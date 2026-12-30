@@ -276,6 +276,21 @@ void main() {
       expect(calls, isEmpty);
     });
 
+    test('off Android TV the home screen leaves no pending timer', () async {
+      TvHomeService.instance.supportedForTest = false;
+      TvHomeService.instance.onHomeReady();
+      TvHomeService.instance.scheduleSync();
+      await Future<void>.delayed(const Duration(seconds: 3));
+      expect(calls, isEmpty);
+    });
+
+    test('on a TV, home-ready publishes after the debounce', () async {
+      TvHomeService.instance.onHomeReady();
+      await Future<void>.delayed(const Duration(seconds: 3));
+      expect(calls.where((c) => c.method == 'syncChannel').length, 3);
+      TvHomeService.instance.onHomeGone();
+    });
+
     test('a native failure does not throw', () async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(TvHomeService.channel, (call) async {

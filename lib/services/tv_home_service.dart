@@ -201,7 +201,11 @@ class TvHomeService {
   /// possible: publishes the rows and opens a card that launched the app.
   void onHomeReady() {
     _homeReady = true;
-    scheduleSync();
+    // Ask first, schedule after: off Android TV no timer is ever created (a
+    // pending timer would also fail every widget test that mounts the home).
+    unawaited(isSupported().then((ok) {
+      if (ok && _homeReady) scheduleSync();
+    }));
     final link = _pendingLink;
     if (link != null) {
       _pendingLink = null;
@@ -210,7 +214,10 @@ class TvHomeService {
   }
 
   /// The home screen went away (playlist switch / back to the list).
-  void onHomeGone() => _homeReady = false;
+  void onHomeGone() {
+    _homeReady = false;
+    _debounce?.cancel();
+  }
 
   void _onLink(String? raw) {
     final link = TvHomeLink.tryParse(raw);
@@ -225,6 +232,7 @@ class TvHomeService {
   /// Debounced: several triggers in a burst (history saves, settings toggles)
   /// collapse into one provider write.
   void scheduleSync({Duration delay = const Duration(seconds: 2)}) {
+    if (_supported != true) return;
     _debounce?.cancel();
     _debounce = Timer(delay, () => unawaited(sync()));
   }
