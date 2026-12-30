@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:ui' show PlatformDispatcher;
 import 'package:rensi_iptv/controllers/playlist_controller.dart';
 import 'package:rensi_iptv/screens/app_initializer_screen.dart';
-import 'package:rensi_iptv/screens/tv/tv_receiver_home.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/download_service.dart';
@@ -204,14 +203,11 @@ class MyApp extends StatelessWidget {
         }
         return withCast(themed);
       },
-      // En un dispositivo Android TV la app se reduce a receptor + histórico +
-      // ajustes mínimos (sin búsqueda ni catálogo): TvReceiverHost sigue
-      // escuchando en la LAN y superpone el PIN. En móvil/tablet, la app normal.
-      home: TvReceiverHost(
-        child: ResponsiveHelper.isTelevisionDevice
-            ? const TvReceiverHome()
-            : AppInitializerScreen(),
-      ),
+      // App completa también en Android TV (catálogo, búsqueda, live). El
+      // receptor de casting no se pierde: TvReceiverHost sigue escuchando en
+      // la LAN y superpone el PIN sobre cualquier pantalla. TvReceiverHome
+      // (modo solo-receptor) queda disponible pero ya no es la portada.
+      home: TvReceiverHost(child: AppInitializerScreen()),
       debugShowCheckedModeBanner: false,
     );
   }
