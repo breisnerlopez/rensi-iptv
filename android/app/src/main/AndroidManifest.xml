@@ -48,6 +48,11 @@
          cuando la función está activa y el casting en curso; si el usuario no
          concede el permiso, la función es un no-op silencioso (nunca crashea). -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <!-- Android TV / Google TV home screen: lets the app write ITS OWN preview
+         channels (rows of movies/series/live) and "Watch Next" entries to the
+         TV provider. A normal-level permission; it grants no access to other
+         apps' channels. See TvHomePublisher.kt. -->
+    <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
 
     <!-- In-app file browser (mainly for Android-TV boxes whose stripped
          DocumentsUI can't satisfy the system picker). Scoped to legacy
@@ -115,6 +120,21 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
+            </intent-filter>
+
+            <!-- Cards published on the TV home screen open the app through
+                 rensi://open?… (ids only, never a stream URL). MainActivity
+                 forwards the link to Dart over the tvhome channel, so Flutter's
+                 own deep-link → Navigator route handling is switched off: with
+                 `home:` and no route table it would throw on an unknown route. -->
+            <meta-data
+                android:name="flutter_deeplinking_enabled"
+                android:value="false" />
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="rensi" android:host="open"/>
             </intent-filter>
         </activity>
 

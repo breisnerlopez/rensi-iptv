@@ -745,5 +745,17 @@
   "dev_yes": "Ja",
   "dev_no": "Nein",
   "dev_no_data": "Keine Daten verfügbar",
-  "dev_status": "Status"
+  "dev_status": "Status",
+  "tv_home_section": "Google TV-Startbildschirm",
+  "tv_home_section_subtitle": "Wähle, was Rensi auf dem Startbildschirm deines Fernsehers veröffentlicht",
+  "tv_home_movies": "Filmreihe",
+  "tv_home_series": "Serienreihe",
+  "tv_home_live": "Live-TV-Reihe",
+  "tv_home_watch_next": "Weiterschauen",
+  "tv_home_watch_next_subtitle": "Angefangene Titel erscheinen in der Reihe „Weiterschauen“ des Fernsehers",
+  "tv_home_row_movies": "Rensi · Filme",
+  "tv_home_row_series": "Rensi · Serien",
+  "tv_home_row_live": "Rensi · Live-TV",
+  "tv_home_published": "Veröffentlicht: {count} Karten",
+  "tv_home_not_published": "Nicht veröffentlicht"
 }

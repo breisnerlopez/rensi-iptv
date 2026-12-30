@@ -761,5 +761,18 @@
   "dev_yes": "Yes",
   "dev_no": "No",
   "dev_no_data": "No data available",
-  "dev_status": "Status"
+  "dev_status": "Status",
+  "tv_home_section": "Google TV home screen",
+  "tv_home_section_subtitle": "Choose what Rensi publishes on your TV's home screen",
+  "tv_home_movies": "Movies row",
+  "tv_home_series": "Series row",
+  "tv_home_live": "Live TV row",
+  "tv_home_watch_next": "Continue watching",
+  "tv_home_watch_next_subtitle": "Titles you left unfinished appear in the TV's \"Continue watching\" row",
+  "tv_home_row_movies": "Rensi · Movies",
+  "tv_home_row_series": "Rensi · Series",
+  "tv_home_row_live": "Rensi · Live TV",
+  "tv_home_published": "Published: {count} cards",
+  "@tv_home_published": {"placeholders": {"count": {"type": "int"}}},
+  "tv_home_not_published": "Not published"
 }

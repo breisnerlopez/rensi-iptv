@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:rensi_iptv/services/tv_home_service.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
@@ -109,6 +110,18 @@ class _XtreamCodeHomeScreenState extends State<XtreamCodeHomeScreen>
     // freshen too, not only an app resume.
     WidgetsBinding.instance
         .addPostFrameCallback((_) => _maybeBackgroundRefresh());
+    // Android TV: publish the home-screen rows for this playlist and open the
+    // card that launched the app, if any (no-op elsewhere).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final loc = context.loc;
+      TvHomeService.instance.rowTitle = (row) => switch (row) {
+            TvHomeRow.movies => loc.tv_home_row_movies,
+            TvHomeRow.series => loc.tv_home_row_series,
+            TvHomeRow.live => loc.tv_home_row_live,
+          };
+      TvHomeService.instance.onHomeReady();
+    });
   }
 
   @override
@@ -164,6 +177,7 @@ class _XtreamCodeHomeScreenState extends State<XtreamCodeHomeScreen>
 
   @override
   void dispose() {
+    TvHomeService.instance.onHomeGone();
     WidgetsBinding.instance.removeObserver(this);
     _historyChangedSub?.cancel();
     _controller.removeListener(_onTabChanged);

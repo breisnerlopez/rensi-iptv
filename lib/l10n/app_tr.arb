@@ -745,5 +745,17 @@
   "dev_yes": "Evet",
   "dev_no": "Hayır",
   "dev_no_data": "Veri yok",
-  "dev_status": "Durum"
+  "dev_status": "Durum",
+  "tv_home_section": "Google TV ana ekranı",
+  "tv_home_section_subtitle": "Rensi'nin TV ana ekranında ne yayınlayacağını seçin",
+  "tv_home_movies": "Film satırı",
+  "tv_home_series": "Dizi satırı",
+  "tv_home_live": "Canlı TV satırı",
+  "tv_home_watch_next": "İzlemeye devam et",
+  "tv_home_watch_next_subtitle": "Yarım bıraktıklarınız TV'nin «İzlemeye devam et» satırında görünür",
+  "tv_home_row_movies": "Rensi · Filmler",
+  "tv_home_row_series": "Rensi · Diziler",
+  "tv_home_row_live": "Rensi · Canlı TV",
+  "tv_home_published": "Yayınlandı: {count} kart",
+  "tv_home_not_published": "Yayınlanmadı"
 }

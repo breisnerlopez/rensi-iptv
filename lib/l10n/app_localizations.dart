@@ -3713,6 +3713,78 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Status'**
   String get dev_status;
+
+  /// No description provided for @tv_home_section.
+  ///
+  /// In en, this message translates to:
+  /// **'Google TV home screen'**
+  String get tv_home_section;
+
+  /// No description provided for @tv_home_section_subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose what Rensi publishes on your TV\'s home screen'**
+  String get tv_home_section_subtitle;
+
+  /// No description provided for @tv_home_movies.
+  ///
+  /// In en, this message translates to:
+  /// **'Movies row'**
+  String get tv_home_movies;
+
+  /// No description provided for @tv_home_series.
+  ///
+  /// In en, this message translates to:
+  /// **'Series row'**
+  String get tv_home_series;
+
+  /// No description provided for @tv_home_live.
+  ///
+  /// In en, this message translates to:
+  /// **'Live TV row'**
+  String get tv_home_live;
+
+  /// No description provided for @tv_home_watch_next.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue watching'**
+  String get tv_home_watch_next;
+
+  /// No description provided for @tv_home_watch_next_subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Titles you left unfinished appear in the TV\'s \"Continue watching\" row'**
+  String get tv_home_watch_next_subtitle;
+
+  /// No description provided for @tv_home_row_movies.
+  ///
+  /// In en, this message translates to:
+  /// **'Rensi · Movies'**
+  String get tv_home_row_movies;
+
+  /// No description provided for @tv_home_row_series.
+  ///
+  /// In en, this message translates to:
+  /// **'Rensi · Series'**
+  String get tv_home_row_series;
+
+  /// No description provided for @tv_home_row_live.
+  ///
+  /// In en, this message translates to:
+  /// **'Rensi · Live TV'**
+  String get tv_home_row_live;
+
+  /// No description provided for @tv_home_published.
+  ///
+  /// In en, this message translates to:
+  /// **'Published: {count} cards'**
+  String tv_home_published(int count);
+
+  /// No description provided for @tv_home_not_published.
+  ///
+  /// In en, this message translates to:
+  /// **'Not published'**
+  String get tv_home_not_published;
 }
 
 class _AppLocalizationsDelegate

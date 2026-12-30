@@ -745,5 +745,17 @@
   "dev_yes": "Sim",
   "dev_no": "Não",
   "dev_no_data": "Nenhum dado disponível",
-  "dev_status": "Status"
+  "dev_status": "Status",
+  "tv_home_section": "Tela inicial do Google TV",
+  "tv_home_section_subtitle": "Escolha o que o Rensi publica na tela inicial da sua TV",
+  "tv_home_movies": "Linha de filmes",
+  "tv_home_series": "Linha de séries",
+  "tv_home_live": "Linha de TV ao vivo",
+  "tv_home_watch_next": "Continuar assistindo",
+  "tv_home_watch_next_subtitle": "O que você deixou pela metade aparece na linha «Continuar assistindo» da TV",
+  "tv_home_row_movies": "Rensi · Filmes",
+  "tv_home_row_series": "Rensi · Séries",
+  "tv_home_row_live": "Rensi · TV ao vivo",
+  "tv_home_published": "Publicado: {count} cartões",
+  "tv_home_not_published": "Não publicado"
 }

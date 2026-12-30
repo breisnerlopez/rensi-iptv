@@ -22,6 +22,15 @@ class MainActivity : AudioServiceActivity() {
     private val voiceChannel = "info.breisner.rensi.iptv/voice"
     private val hwVolumeChannel = "info.breisner.rensi.iptv/hwvolume"
     private val callStateChannel = "info.breisner.rensi.iptv/callstate"
+    private val tvHomeChannel = "info.breisner.rensi.iptv/tvhome"
+
+    // TV home screen (preview channels + Watch Next). Provider I/O is blocking,
+    // so every call runs on this single background thread and answers on main.
+    private val tvHomeExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var tvHomeMethodChannel: MethodChannel? = null
+    // A rensi://open?… link that launched the activity before Dart was ready.
+    // Dart collects it once with "takeInitialLink".
+    private var pendingTvLink: String? = null
 
     // While casting, the phone's hardware VOLUME_UP/DOWN keys must control the
     // TV's cast volume, not the phone's. Dart flips [castingActive] via the
@@ -125,6 +134,51 @@ class MainActivity : AudioServiceActivity() {
                 }
             }
 
+        val tvHome = TvHomePublisher(applicationContext)
+        tvHomeMethodChannel =
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, tvHomeChannel).apply {
+                setMethodCallHandler { call, result ->
+                    when (call.method) {
+                        "takeInitialLink" -> {
+                            result.success(pendingTvLink)
+                            pendingTvLink = null
+                        }
+                        "isSupported" -> result.success(tvHome.isSupported())
+                        "syncChannel", "removeChannel", "syncWatchNext", "status" ->
+                            tvHomeExecutor.execute {
+                                try {
+                                    val value: Any? = when (call.method) {
+                                        "syncChannel" -> tvHome.syncChannel(
+                                            call.argument<String>("key") ?: "",
+                                            call.argument<String>("name") ?: "",
+                                            call.argument<String>("appLink") ?: "rensi://open",
+                                            call.argument<List<Map<String, Any?>>>("programs")
+                                                ?: emptyList(),
+                                        )
+                                        "removeChannel" ->
+                                            tvHome.removeChannel(call.argument<String>("key") ?: "")
+                                        "syncWatchNext" -> tvHome.syncWatchNext(
+                                            call.argument<List<Map<String, Any?>>>("items")
+                                                ?: emptyList(),
+                                        )
+                                        else -> tvHome.status()
+                                    }
+                                    runOnUiThread { result.success(value) }
+                                } catch (e: Exception) {
+                                    // Never crash the app over a launcher row: report
+                                    // the class only (messages can carry URIs).
+                                    runOnUiThread {
+                                        result.error("tvhome", e.javaClass.simpleName, null)
+                                    }
+                                }
+                            }
+                        else -> result.notImplemented()
+                    }
+                }
+            }
+        // Cold start from a home-screen card.
+        tvLinkOf(intent)?.let { pendingTvLink = it }
+
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, callStateChannel)
             .setStreamHandler(object : EventChannel.StreamHandler {
                 override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
@@ -137,6 +191,27 @@ class MainActivity : AudioServiceActivity() {
                     callStateSink = null
                 }
             })
+    }
+
+    // Only our own rensi://open links are forwarded; any other VIEW data is ignored.
+    private fun tvLinkOf(intent: Intent?): String? {
+        val data = intent?.data ?: return null
+        if (intent.action != Intent.ACTION_VIEW) return null
+        if (data.scheme != "rensi" || data.host != "open") return null
+        return data.toString()
+    }
+
+    // Warm start: the app is already running when a home-screen card is opened.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val link = tvLinkOf(intent) ?: return
+        val channel = tvHomeMethodChannel
+        if (channel == null) {
+            pendingTvLink = link
+        } else {
+            channel.invokeMethod("onLink", link)
+        }
     }
 
     // Maps an Android CALL_STATE_* constant to the string Dart expects and pushes

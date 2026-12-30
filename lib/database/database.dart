@@ -1321,6 +1321,47 @@ class AppDatabase extends _$AppDatabase {
     return rows.map((row) => VodStream.fromDriftVodStream(row)).toList();
   }
 
+  // ── TV home screen rows (TvHomeService) ────────────────────────────────────
+  // Small SQL-limited samples for the launcher rows. [excludedCategoryIds]
+  // carries the hidden + parental-locked categories so neither can surface on
+  // the TV home screen, which sits outside the app's PIN gate.
+
+  Future<List<VodStream>> getTvHomeMovies(String playlistId,
+      {int limit = 20, List<String> excludedCategoryIds = const []}) async {
+    final rows = await (select(vodStreams)
+          ..where((vs) =>
+              vs.playlistId.equals(playlistId) &
+              vs.categoryId.isNotIn(excludedCategoryIds))
+          ..orderBy([(vs) => OrderingTerm.desc(vs.createdAt)])
+          ..limit(limit))
+        .get();
+    return rows.map((row) => VodStream.fromDriftVodStream(row)).toList();
+  }
+
+  Future<List<SeriesStream>> getTvHomeSeries(String playlistId,
+      {int limit = 20, List<String> excludedCategoryIds = const []}) async {
+    final rows = await (select(seriesStreams)
+          ..where((ss) =>
+              ss.playlistId.equals(playlistId) &
+              (ss.categoryId.isNull() |
+                  ss.categoryId.isNotIn(excludedCategoryIds)))
+          ..orderBy([(ss) => OrderingTerm.desc(ss.createdAt)])
+          ..limit(limit))
+        .get();
+    return rows.map((row) => SeriesStream.fromDriftSeriesStream(row)).toList();
+  }
+
+  Future<List<LiveStream>> getTvHomeLive(String playlistId,
+      {int limit = 20, List<String> excludedCategoryIds = const []}) async {
+    final rows = await (select(liveStreams)
+          ..where((ls) =>
+              ls.playlistId.equals(playlistId) &
+              ls.categoryId.isNotIn(excludedCategoryIds))
+          ..limit(limit))
+        .get();
+    return rows.map((row) => LiveStream.fromDriftLiveStream(row)).toList();
+  }
+
   /// Persist a corrected container extension after the player self-healed a
   /// stale one, so future plays of the same title don't pay the retry cost
   /// again. Best-effort: a no-op if the row is gone.

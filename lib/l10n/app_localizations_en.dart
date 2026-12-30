@@ -1954,4 +1954,44 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get dev_status => 'Status';
+
+  @override
+  String get tv_home_section => 'Google TV home screen';
+
+  @override
+  String get tv_home_section_subtitle =>
+      'Choose what Rensi publishes on your TV\'s home screen';
+
+  @override
+  String get tv_home_movies => 'Movies row';
+
+  @override
+  String get tv_home_series => 'Series row';
+
+  @override
+  String get tv_home_live => 'Live TV row';
+
+  @override
+  String get tv_home_watch_next => 'Continue watching';
+
+  @override
+  String get tv_home_watch_next_subtitle =>
+      'Titles you left unfinished appear in the TV\'s \"Continue watching\" row';
+
+  @override
+  String get tv_home_row_movies => 'Rensi · Movies';
+
+  @override
+  String get tv_home_row_series => 'Rensi · Series';
+
+  @override
+  String get tv_home_row_live => 'Rensi · Live TV';
+
+  @override
+  String tv_home_published(int count) {
+    return 'Published: $count cards';
+  }
+
+  @override
+  String get tv_home_not_published => 'Not published';
 }

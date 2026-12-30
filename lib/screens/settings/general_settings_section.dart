@@ -1,5 +1,6 @@
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/screens/settings/subtitle_settings_section.dart';
+import 'package:rensi_iptv/screens/settings/tv_home_settings_card.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/pip_service.dart';
 import 'package:rensi_iptv/services/recent_searches_service.dart';
@@ -1225,6 +1226,9 @@ String _videoDecoder = 'auto';
                 ),
               ),
               const SizedBox(height: 10),
+              // Android TV only (renders nothing elsewhere): which rows the
+              // app publishes on the TV home screen.
+              const TvHomeSettingsCard(),
               // Group 5 — Backup/data: export/import plus clearing local
               // history, all operations on the app's stored data.
               SectionTitleWidget(title: context.loc.backup_section),

@@ -1951,4 +1951,44 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get dev_status => 'الحالة';
+
+  @override
+  String get tv_home_section => 'الشاشة الرئيسية لـ Google TV';
+
+  @override
+  String get tv_home_section_subtitle =>
+      'اختر ما ينشره Rensi على الشاشة الرئيسية للتلفاز';
+
+  @override
+  String get tv_home_movies => 'صف الأفلام';
+
+  @override
+  String get tv_home_series => 'صف المسلسلات';
+
+  @override
+  String get tv_home_live => 'صف البث المباشر';
+
+  @override
+  String get tv_home_watch_next => 'متابعة المشاهدة';
+
+  @override
+  String get tv_home_watch_next_subtitle =>
+      'ما لم تكمله يظهر في صف «متابعة المشاهدة» على التلفاز';
+
+  @override
+  String get tv_home_row_movies => 'Rensi · أفلام';
+
+  @override
+  String get tv_home_row_series => 'Rensi · مسلسلات';
+
+  @override
+  String get tv_home_row_live => 'Rensi · بث مباشر';
+
+  @override
+  String tv_home_published(int count) {
+    return 'تم النشر: $count بطاقة';
+  }
+
+  @override
+  String get tv_home_not_published => 'غير منشور';
 }

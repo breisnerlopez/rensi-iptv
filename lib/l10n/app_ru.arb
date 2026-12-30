@@ -745,5 +745,17 @@
   "dev_yes": "Да",
   "dev_no": "Нет",
   "dev_no_data": "Нет доступных данных",
-  "dev_status": "Статус"
+  "dev_status": "Статус",
+  "tv_home_section": "Главный экран Google TV",
+  "tv_home_section_subtitle": "Выберите, что Rensi публикует на главном экране телевизора",
+  "tv_home_movies": "Ряд фильмов",
+  "tv_home_series": "Ряд сериалов",
+  "tv_home_live": "Ряд прямого эфира",
+  "tv_home_watch_next": "Продолжить просмотр",
+  "tv_home_watch_next_subtitle": "Недосмотренное появляется в ряду «Продолжить просмотр» на телевизоре",
+  "tv_home_row_movies": "Rensi · Фильмы",
+  "tv_home_row_series": "Rensi · Сериалы",
+  "tv_home_row_live": "Rensi · Прямой эфир",
+  "tv_home_published": "Опубликовано: {count} карточек",
+  "tv_home_not_published": "Не опубликовано"
 }

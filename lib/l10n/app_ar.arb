@@ -745,5 +745,17 @@
   "dev_yes": "نعم",
   "dev_no": "لا",
   "dev_no_data": "لا توجد بيانات متاحة",
-  "dev_status": "الحالة"
+  "dev_status": "الحالة",
+  "tv_home_section": "الشاشة الرئيسية لـ Google TV",
+  "tv_home_section_subtitle": "اختر ما ينشره Rensi على الشاشة الرئيسية للتلفاز",
+  "tv_home_movies": "صف الأفلام",
+  "tv_home_series": "صف المسلسلات",
+  "tv_home_live": "صف البث المباشر",
+  "tv_home_watch_next": "متابعة المشاهدة",
+  "tv_home_watch_next_subtitle": "ما لم تكمله يظهر في صف «متابعة المشاهدة» على التلفاز",
+  "tv_home_row_movies": "Rensi · أفلام",
+  "tv_home_row_series": "Rensi · مسلسلات",
+  "tv_home_row_live": "Rensi · بث مباشر",
+  "tv_home_published": "تم النشر: {count} بطاقة",
+  "tv_home_not_published": "غير منشور"
 }

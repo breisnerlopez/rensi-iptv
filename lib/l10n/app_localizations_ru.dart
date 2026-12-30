@@ -1963,4 +1963,44 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get dev_status => 'Статус';
+
+  @override
+  String get tv_home_section => 'Главный экран Google TV';
+
+  @override
+  String get tv_home_section_subtitle =>
+      'Выберите, что Rensi публикует на главном экране телевизора';
+
+  @override
+  String get tv_home_movies => 'Ряд фильмов';
+
+  @override
+  String get tv_home_series => 'Ряд сериалов';
+
+  @override
+  String get tv_home_live => 'Ряд прямого эфира';
+
+  @override
+  String get tv_home_watch_next => 'Продолжить просмотр';
+
+  @override
+  String get tv_home_watch_next_subtitle =>
+      'Недосмотренное появляется в ряду «Продолжить просмотр» на телевизоре';
+
+  @override
+  String get tv_home_row_movies => 'Rensi · Фильмы';
+
+  @override
+  String get tv_home_row_series => 'Rensi · Сериалы';
+
+  @override
+  String get tv_home_row_live => 'Rensi · Прямой эфир';
+
+  @override
+  String tv_home_published(int count) {
+    return 'Опубликовано: $count карточек';
+  }
+
+  @override
+  String get tv_home_not_published => 'Не опубликовано';
 }

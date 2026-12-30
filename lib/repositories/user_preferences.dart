@@ -36,6 +36,38 @@ class UserPreferences {
   static const String _keyTvStandaloneAllowed = 'tv_standalone_allowed';
   static const String _keyDvrExperimental = 'dvr_experimental_enabled';
   static const String _keyPauseCastOnCall = 'pause_cast_on_call';
+  // Google TV home-screen publishing: which of Rensi's own rows the launcher
+  // shows (see TvHomeService) and whether "continue watching" feeds Google's
+  // "Seguir viendo" (Watch Next) row.
+  static const String _keyTvHomeMovies = 'tv_home_publish_movies';
+  static const String _keyTvHomeSeries = 'tv_home_publish_series';
+  static const String _keyTvHomeLive = 'tv_home_publish_live';
+  static const String _keyTvHomeWatchNext = 'tv_home_watch_next';
+  // Owned by other services but backed up through this allowlist so ONE place
+  // decides what a backup carries. Literal values must match those services.
+  static const String _keyRecentSearches = 'recent.searches';
+  static const String _keyTmdbWishlist = 'tmdb.wishlist';
+
+  /// Keys deliberately kept OUT of the backup because they describe THIS
+  /// device/install, not the user's choices: restoring them on another device
+  /// would be wrong or harmful. `test/repositories/backup_coverage_test.dart`
+  /// fails if a key constant in this file is in neither this list nor
+  /// [_backupKeys], so a new setting can't silently skip the backup.
+  @visibleForTesting
+  static const List<String> deviceLocalKeys = [
+    // Cast pairing identity of this device; cloning it would make two devices
+    // impersonate each other on the LAN.
+    _keyCastDeviceId,
+    // Hardware-specific: the right decoder on a phone can green-screen a TV box.
+    _keyVideoDecoder,
+    // One-shot onboarding/hint counters: per-install UX state.
+    _keyOkHintCount,
+    _keyTmdbOnboardingSeen,
+  ];
+
+  /// Every key a backup carries (read-only view of the allowlist, for tests).
+  @visibleForTesting
+  static List<String> get backupKeys => List.unmodifiable(_backupKeys);
 
   static const List<String> _backupKeys = [
     _keyLastPlaylist,
@@ -64,6 +96,19 @@ class UserPreferences {
     _keyAutoPipOnHome,
     _keyTvStandaloneAllowed,
     _keyPauseCastOnCall,
+    _keyPlaybackSpeed,
+    _keyDvrExperimental,
+    _keyVideoFit,
+    _keyXmltvUrl,
+    _keyAmoled,
+    _keyAccentId,
+    _lockedCategoriesKey,
+    _keyRecentSearches,
+    _keyTmdbWishlist,
+    _keyTvHomeMovies,
+    _keyTvHomeSeries,
+    _keyTvHomeLive,
+    _keyTvHomeWatchNext,
   ];
 
   static Future<Map<String, Object>> exportSettings() async {
@@ -128,6 +173,27 @@ class UserPreferences {
         return v;
       }
       return null;
+    },
+    _keyPlaybackSpeed: (v) {
+      if (v is num) return v.toDouble().clamp(0.25, 4.0);
+      return null;
+    },
+    _keyVideoFit: (v) {
+      if (v is String && (v == 'contain' || v == 'cover' || v == 'fill')) {
+        return v;
+      }
+      return null;
+    },
+    // A backup is user-supplied JSON: only accept an http(s) EPG source.
+    _keyXmltvUrl: (v) {
+      if (v is! String) return null;
+      final s = v.trim();
+      if (s.isEmpty) return s;
+      final uri = Uri.tryParse(s);
+      if (uri == null || !(uri.scheme == 'http' || uri.scheme == 'https')) {
+        return null;
+      }
+      return s;
     },
   };
 
@@ -622,4 +688,33 @@ class UserPreferences {
     }
     return id;
   }
+
+  // ── Google TV home screen (see TvHomeService) ──────────────────────────────
+  // All default ON: on a TV the rows are the point of the feature, and the user
+  // turns off what they don't want in Settings → Pantalla de inicio de Google TV.
+
+  static Future<bool> getTvHomePublishMovies() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyTvHomeMovies) ?? true;
+
+  static Future<void> setTvHomePublishMovies(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyTvHomeMovies, value);
+
+  static Future<bool> getTvHomePublishSeries() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyTvHomeSeries) ?? true;
+
+  static Future<void> setTvHomePublishSeries(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyTvHomeSeries, value);
+
+  static Future<bool> getTvHomePublishLive() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyTvHomeLive) ?? true;
+
+  static Future<void> setTvHomePublishLive(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyTvHomeLive, value);
+
+  static Future<bool> getTvHomeWatchNext() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyTvHomeWatchNext) ??
+      true;
+
+  static Future<void> setTvHomeWatchNext(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyTvHomeWatchNext, value);
 }

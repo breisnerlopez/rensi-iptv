@@ -1892,4 +1892,42 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get dev_status => '状态';
+
+  @override
+  String get tv_home_section => 'Google TV 主屏幕';
+
+  @override
+  String get tv_home_section_subtitle => '选择 Rensi 在电视主屏幕上发布的内容';
+
+  @override
+  String get tv_home_movies => '电影行';
+
+  @override
+  String get tv_home_series => '剧集行';
+
+  @override
+  String get tv_home_live => '直播电视行';
+
+  @override
+  String get tv_home_watch_next => '继续观看';
+
+  @override
+  String get tv_home_watch_next_subtitle => '未看完的内容会显示在电视的“继续观看”行中';
+
+  @override
+  String get tv_home_row_movies => 'Rensi · 电影';
+
+  @override
+  String get tv_home_row_series => 'Rensi · 剧集';
+
+  @override
+  String get tv_home_row_live => 'Rensi · 直播电视';
+
+  @override
+  String tv_home_published(int count) {
+    return '已发布：$count 张卡片';
+  }
+
+  @override
+  String get tv_home_not_published => '未发布';
 }

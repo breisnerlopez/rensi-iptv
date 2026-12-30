@@ -1969,4 +1969,44 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get dev_status => 'Estado';
+
+  @override
+  String get tv_home_section => 'Pantalla de inicio de Google TV';
+
+  @override
+  String get tv_home_section_subtitle =>
+      'Elige qué publica Rensi en la pantalla de inicio de tu TV';
+
+  @override
+  String get tv_home_movies => 'Fila de películas';
+
+  @override
+  String get tv_home_series => 'Fila de series';
+
+  @override
+  String get tv_home_live => 'Fila de TV en vivo';
+
+  @override
+  String get tv_home_watch_next => 'Seguir viendo';
+
+  @override
+  String get tv_home_watch_next_subtitle =>
+      'Lo que dejaste a medias aparece en la fila «Seguir viendo» de la TV';
+
+  @override
+  String get tv_home_row_movies => 'Rensi · Películas';
+
+  @override
+  String get tv_home_row_series => 'Rensi · Series';
+
+  @override
+  String get tv_home_row_live => 'Rensi · TV en vivo';
+
+  @override
+  String tv_home_published(int count) {
+    return 'Publicado: $count tarjetas';
+  }
+
+  @override
+  String get tv_home_not_published => 'Sin publicar';
 }

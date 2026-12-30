@@ -1959,4 +1959,44 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get dev_status => 'Durum';
+
+  @override
+  String get tv_home_section => 'Google TV ana ekranı';
+
+  @override
+  String get tv_home_section_subtitle =>
+      'Rensi\'nin TV ana ekranında ne yayınlayacağını seçin';
+
+  @override
+  String get tv_home_movies => 'Film satırı';
+
+  @override
+  String get tv_home_series => 'Dizi satırı';
+
+  @override
+  String get tv_home_live => 'Canlı TV satırı';
+
+  @override
+  String get tv_home_watch_next => 'İzlemeye devam et';
+
+  @override
+  String get tv_home_watch_next_subtitle =>
+      'Yarım bıraktıklarınız TV\'nin «İzlemeye devam et» satırında görünür';
+
+  @override
+  String get tv_home_row_movies => 'Rensi · Filmler';
+
+  @override
+  String get tv_home_row_series => 'Rensi · Diziler';
+
+  @override
+  String get tv_home_row_live => 'Rensi · Canlı TV';
+
+  @override
+  String tv_home_published(int count) {
+    return 'Yayınlandı: $count kart';
+  }
+
+  @override
+  String get tv_home_not_published => 'Yayınlanmadı';
 }
