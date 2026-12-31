@@ -161,8 +161,11 @@ void main() {
       await press(tester, LogicalKeyboardKey.arrowDown);
       await waitFocus(tester, es.bak_place_usb);
       await press(tester, ok);
-      // Sin contraseña no van las claves de las listas: se propone ponerla.
+      // Sin contraseña va todo sin cifrar: se avisa y se propone ponerla.
       await waitFocus(tester, es.bak_protect_yes);
+      expect(find.text(es.bak_protect_body_local), findsOneWidget);
+      expect(es.bak_protect_body_local, contains('SIN CIFRAR'));
+      await shot(tester, 'backup_aviso_$where.png');
       for (final k in [
         LogicalKeyboardKey.arrowLeft,
         LogicalKeyboardKey.arrowUp,
@@ -175,47 +178,33 @@ void main() {
       await waitFor(tester, find.text(es.bak_saved(es.bak_place_usb)));
       final saved = Directory('${root.path}/usb/backups').listSync();
       expect(saved.single.path, endsWith('.json'));
+      expect(
+          BackupCodec.peekHeader((saved.single as File).readAsBytesSync())!
+              .includesSecrets,
+          isTrue);
       expect(find.textContaining(es.bak_status_none), findsNothing);
       await toastGone(tester);
     });
 
-    for (final clean in [true, false]) {
-      testWidgets(
-          '$where: copias antiguas con claves, '
-          '«${clean ? 'Limpiar' : 'Dejar'}»', (tester) async {
-        await start(tv: tv);
-        late final File old;
-        late final Uint8List before;
-        await tester.runAsync(() async {
-          await addPlaylist();
-          before = await BackupService.exportBackupBytes();
-          final dir = Directory('${root.path}/app/backups')
-            ..createSync(recursive: true);
-          old = File('${dir.path}/vieja.json')..writeAsBytesSync(before);
-        });
-        await show(tester, const BackupScreen(), tv: tv);
-        final notice = find.text(es.bak_exposed_title(1));
-        await waitFor(tester, notice);
-        await waitFocus(tester, es.bak_create, reason: 'no roba el foco');
-        await shot(tester, 'backup_antiguas_$where.png');
-        await press(tester, LogicalKeyboardKey.arrowUp);
-        expect(focusedLabel(), startsWith(es.bak_exposed_keep));
-        if (clean) {
-          await press(tester, LogicalKeyboardKey.arrowUp);
-          expect(focusedLabel(), startsWith(es.bak_exposed_clean));
-        }
-        expect(old.readAsBytesSync(), before, reason: 'nada sin pulsar');
-        await press(tester, ok);
-        await until(tester, () => notice.evaluate().isEmpty);
-        expect(notice, findsNothing);
-        final now = BackupCodec.peekHeader(old.readAsBytesSync())!;
-        expect(now.includesSecrets, !clean);
-        await io(tester);
-        await press(tester, LogicalKeyboardKey.arrowDown);
-        expect(focusedLabel(), isNotNull);
-        await toastGone(tester);
+    testWidgets('$where: las copias con claves de este aparato no se avisan',
+        (tester) async {
+      await start(tv: tv);
+      await tester.runAsync(() async {
+        await addPlaylist();
+        Directory('${root.path}/app/backups').createSync(recursive: true);
+        File('${root.path}/app/backups/vieja.json')
+            .writeAsBytesSync(await BackupService.exportBackupBytes());
       });
-    }
+      await show(tester, const BackupScreen(), tv: tv);
+      await waitFocus(tester, es.bak_create);
+      expect(find.byType(ExposedBackupsNotice), findsNothing);
+      // La automática dice que va sin cifrar.
+      expect(es.bak_auto_subtitle, contains('sin cifrar'));
+      await tester.scrollUntilVisible(find.text(es.bak_auto_subtitle), 200,
+          scrollable: find.byType(Scrollable).first);
+      expect(find.text(es.bak_auto_subtitle), findsOneWidget);
+      await shot(tester, 'backup_aviso_auto_$where.png');
+    });
 
     testWidgets('$where: se llega a todas las filas y ATRÁS sale',
         (tester) async {

@@ -391,7 +391,7 @@ void main() {
           now: DateTime(2026, 1, day));
     }
 
-    testWidgets('.json o .aipbak; la gemela, solo cifrada o sin claves',
+    testWidgets('.json o .aipbak, y cada una con su gemela',
         (tester) async {
       await start();
       FakeAndroidFiles(31);
@@ -407,8 +407,7 @@ void main() {
         expect(main.where((f) => RegExp(r'\d\.aipbak$').hasMatch(f)),
             hasLength(1));
         expect(all.where((f) => f.startsWith(twins)), [
-          for (final f in main)
-            if (!f.contains('20260101')) '$twins/$f.srt',
+          for (final f in main) '$twins/$f.srt',
         ]);
 
         final store = LocalBackupStore.instance;

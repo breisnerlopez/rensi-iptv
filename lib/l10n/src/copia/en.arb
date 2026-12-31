@@ -12,7 +12,7 @@
   "bak_local_warning": "Backups kept in the app folder are deleted when you uninstall Rensi. Send one to your phone to have it off this device too.",
   "bak_create_section": "Create",
   "bak_create": "Back up now",
-  "bak_create_subtitle": "Lists, settings, favorites and history. With a password, also logins and accounts",
+  "bak_create_subtitle": "Lists with their logins, accounts, settings, favorites and history",
   "bak_to_phone": "Send a backup to your phone",
   "bak_to_device": "Send a backup to another device",
   "bak_to_phone_subtitle": "With a QR code, over your home network",
@@ -34,7 +34,7 @@
   "bak_undo_action": "Undo",
   "bak_auto_section": "Automatic backup",
   "bak_auto_title": "Weekly automatic backup",
-  "bak_auto_subtitle": "Keeps the last 5 on this device. They include the names of your lists and the titles in favorites and history, but no logins or accounts",
+  "bak_auto_subtitle": "Keeps the last 5 on this device, unencrypted and with everything: your list logins, accounts and PIN. Any app with access to your files can read them",
   "bak_auto_failed": "The last automatic backup failed. It will try again when you open the app.",
   "bak_auto_target": "Save the automatic backup to",
   "bak_place_app": "App folder",
@@ -188,14 +188,6 @@
   "bak_access_title": "Android will ask for a permission",
   "bak_access_why": "If Rensi was reinstalled or its data was cleared, Android treats your backups as if they belonged to another app. To see them, it asks for access to photos, music or media files. Rensi only uses it to look for your backups and open the files you choose.",
   "bak_from_file_sub": "Also works for backups from before reinstalling, with no permission needed. Those saved in Downloads are in the Rensi folder",
-  "bak_exposed_title": "{count, plural, =1{1 old backup contains the logins of your playlists} other{{count} old backups contain the logins of your playlists}}",
-  "@bak_exposed_title": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "bak_exposed_drive": "{count, plural, =1{1 old backup in your Drive contains the logins of your playlists} other{{count} old backups in your Drive contain the logins of your playlists}}",
   "@bak_exposed_drive": {
     "placeholders": {
@@ -225,5 +217,6 @@
         "type": "int"
       }
     }
-  }
+  },
+  "bak_protect_body_local": "Without a password, the backup is saved UNENCRYPTED and includes everything: your list logins, accounts and PIN. Any app with access to your files can read it. With a password it includes the same, encrypted; if you forget it, the backup cannot be restored."
 }
