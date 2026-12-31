@@ -1,697 +1,444 @@
-// Pantalla de gestión de descargas offline (VOD/series): progreso, acciones
-// (pausar/reanudar/cancelar/borrar) y reproducción local al tocar una
-// descarga completa. Integración pendiente de quien cablea la ruta (ver
-// reporte del encargo): esta pantalla es autocontenida y no depende de
-// argumentos de navegación.
-//
-// Sin claves de i18n todavía (ver reporte): los textos son literales.
+// Mi lista → Descargas: lo que baja, lo que hay para ver sin red y cuánto
+// ocupa. Funciona sin conexión y sin lista activa.
 import 'dart:async';
-import 'dart:io';
 
-import 'package:cached_network_image/cached_network_image.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
-import '../design/design.dart';
-import '../l10n/localization_extension.dart';
 import '../database/database.dart';
-import '../models/content_type.dart';
-import '../models/m3u_item.dart';
-import '../models/playlist_content_model.dart';
-import '../models/playlist_model.dart';
-import '../models/tmdb_search_result.dart';
-import '../services/app_state.dart';
+import '../design/design.dart';
+import '../l10n/app_localizations.dart';
+import '../l10n/localization_extension.dart';
+import '../repositories/prefs/descargas_prefs.dart';
 import '../services/download_service.dart';
-import '../services/tmdb_service.dart';
-import '../utils/imported_filename.dart';
-import '../utils/responsive_helper.dart';
-import '../widgets/cast/cast_flow.dart';
-import '../widgets/player_widget.dart';
-import 'file_browser_screen.dart';
+import 'downloads/download_menu.dart';
+import 'downloads/download_settings.dart';
+import 'downloads/download_texts.dart';
+import 'downloads/import_video.dart';
+import 'downloads/play_download.dart';
 
-const _offlinePlaylistId = '__offline__';
+export 'downloads/import_video.dart' show importLocalVideo;
 
-/// Lo que falta para que filas y botones, con sus 16 dp propios, queden dentro de
-/// la zona segura de la TV.
-double _tvInset(BuildContext context) {
-  final m = RensiMetrics.of(context);
-  return m.isTv ? m.marginH - 16 : 0;
-}
+/// Rótulo de la entrada a Descargas: en la TV avisa de que es vista previa.
+String downloadsEntryTitle(BuildContext context) =>
+    RensiFormFactor.of(context).isTv
+        ? context.loc.des_preview_entry
+        : context.loc.downloads_title;
 
-class DownloadsScreen extends StatelessWidget {
+class DownloadsScreen extends StatefulWidget {
   const DownloadsScreen({super.key});
 
   @override
+  State<DownloadsScreen> createState() => _DownloadsScreenState();
+}
+
+class _DownloadsScreenState extends State<DownloadsScreen> {
+  final _service = DownloadService.instance;
+  late final StreamSubscription<List<Download>> _sub;
+  final _nodes = <int, FocusNode>{};
+  List<Download>? _rows;
+  int? _focused;
+  int? _freeBytes;
+  int _quotaGb = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_service.enablePreview());
+    unawaited(_service.network());
+    _sub = _service.watchAll().listen(_onRows);
+    _loadSpace();
+  }
+
+  @override
+  void dispose() {
+    _sub.cancel();
+    for (final n in _nodes.values) {
+      n.dispose();
+    }
+    super.dispose();
+  }
+
+  FocusNode _node(int id) =>
+      _nodes.putIfAbsent(id, () => FocusNode(debugLabel: 'descarga $id'));
+
+  Future<void> _loadSpace() async {
+    try {
+      final free = (await _service.selectedVolume())?.freeBytes;
+      final quota = await dlQuotaGb.read();
+      if (!mounted) return;
+      setState(() {
+        _freeBytes = free;
+        _quotaGb = quota;
+      });
+    } catch (_) {/* se enseña solo lo ocupado */}
+  }
+
+  static bool _done(Download d) => d.status == 'complete';
+
+  void _onRows(List<Download> rows) {
+    final before = _rows ?? const [];
+    // Primero lo que está en marcha, en el orden en que bajará; después lo
+    // descargado, lo último arriba y los episodios de una tanda en su orden.
+    final sorted = [
+      ...rows.where((d) => !_done(d)).toList()
+        ..sort((a, b) {
+          final t = a.addedAt.compareTo(b.addedAt);
+          return t != 0 ? t : a.id.compareTo(b.id);
+        }),
+      ...rows.where(_done).toList()
+        ..sort((a, b) {
+          final t = b.addedAt.compareTo(a.addedAt);
+          return t != 0 ? t : a.id.compareTo(b.id);
+        }),
+    ];
+    final focused = _focused;
+    setState(() => _rows = sorted);
+    if (before.length != sorted.length ||
+        before.where(_done).length != sorted.where(_done).length) {
+      _loadSpace();
+    }
+    final ids = {for (final d in sorted) d.id};
+    if (focused != null && !ids.contains(focused)) {
+      // La fila enfocada desapareció: el foco pasa a la que ocupa su sitio.
+      final at = before.indexWhere((d) => d.id == focused);
+      _focused = null;
+      if (sorted.isNotEmpty && at >= 0) {
+        _node(sorted[at.clamp(0, sorted.length - 1)].id).requestFocus();
+      }
+    }
+    _nodes.removeWhere((id, node) {
+      if (ids.contains(id)) return false;
+      WidgetsBinding.instance.addPostFrameCallback((_) => node.dispose());
+      return true;
+    });
+  }
+
+  Future<void> _settings() async {
+    await showDownloadSettings(context);
+    await _loadSpace();
+  }
+
+  Future<void> _toggleAll(bool pause) async {
+    final rows = _rows ?? const [];
+    // Del final al principio: si no, al parar una empezaría la siguiente.
+    for (final d in rows.reversed.toList()) {
+      if (pause && (d.status == 'downloading' || d.status == 'queued')) {
+        await _service.pause(d.id);
+      }
+    }
+    if (pause) return;
+    for (final d in rows) {
+      if (d.status == 'paused') await _service.resume(d.id);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(context.loc.downloads_title),
-        actions: [
-          IconButton(
-            tooltip: context.loc.import_file,
-            icon: const Icon(Icons.file_upload_outlined),
-            onPressed: () => importLocalVideo(context),
+    final loc = context.loc;
+    final m = RensiMetrics.of(context);
+    final rows = _rows;
+    final moving = rows?.any(
+            (d) => d.status == 'downloading' || d.status == 'queued') ??
+        false;
+    final paused = rows?.any((d) => d.status == 'paused') ?? false;
+    final actions = [
+      if (moving || paused)
+        (
+          id: 'todas',
+          icon: moving ? RensiIcons.pause : RensiIcons.play,
+          label: moving ? loc.des_pause_all : loc.des_resume_all,
+          run: () => unawaited(_toggleAll(moving)),
+        ),
+      (
+        id: 'importar',
+        icon: RensiIcons.add,
+        label: loc.import_file,
+        run: () => unawaited(importLocalVideo(context)),
+      ),
+      (
+        id: 'ajustes',
+        icon: RensiIcons.settings,
+        label: loc.des_settings,
+        run: () => unawaited(_settings()),
+      ),
+    ];
+    return RensiScreen(
+      appBar: m.isTv
+          ? null
+          : AppBar(
+              title: Text(loc.downloads_title),
+              actions: [
+                for (final a in actions)
+                  IconButton(
+                    key: ValueKey('f:descargas:${a.id}'),
+                    tooltip: a.label,
+                    icon: Icon(a.icon),
+                    onPressed: a.run,
+                  ),
+              ],
+            ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (m.isTv)
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                  m.marginH, m.marginV, m.marginH, RensiSpace.s3),
+              child: Row(children: [
+                Expanded(
+                  child: Text(
+                    downloadsEntryTitle(context),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: RensiType.of(context).title,
+                  ),
+                ),
+                for (final a in actions)
+                  Padding(
+                    padding:
+                        const EdgeInsetsDirectional.only(start: RensiSpace.s2),
+                    child: RensiButton(
+                      key: ValueKey('f:descargas:${a.id}'),
+                      label: a.label,
+                      icon: a.icon,
+                      compact: true,
+                      onPressed: a.run,
+                    ),
+                  ),
+              ]),
+            ),
+          ValueListenableBuilder(
+            valueListenable: _service.offline,
+            builder: (context, offline, _) =>
+                offline ? const _OfflineBar() : const SizedBox.shrink(),
           ),
-          SizedBox(width: _tvInset(context)),
+          if (rows != null && rows.isNotEmpty)
+            _Usage(rows: rows, freeBytes: _freeBytes, quotaGb: _quotaGb),
+          Expanded(child: _body(context, rows)),
         ],
       ),
-      body: StreamBuilder<List<Download>>(
-        stream: DownloadService.instance.watchAll(),
-        builder: (context, snapshot) {
-          final rows = snapshot.data ?? const <Download>[];
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (rows.isEmpty) {
-            return RensiTextScale(
-              child: RensiStateView.empty(
-                icon: RensiIcons.download,
-                title: context.loc.downloads_title,
-                message: context.loc.downloads_empty,
-                actionLabel: context.loc.import_file,
-                onAction: () => importLocalVideo(context),
-                autofocus: RensiFormFactor.of(context).isTv,
-              ),
-            );
-          }
-          // Más recientes primero.
-          final sorted = [...rows]
-            ..sort((a, b) => b.addedAt.compareTo(a.addedAt));
-          final usedBytes = rows.fold<int>(
-            0,
-            (sum, d) => sum + (d.bytesDownloaded),
+    );
+  }
+
+  Widget _body(BuildContext context, List<Download>? rows) {
+    final loc = context.loc;
+    final m = RensiMetrics.of(context);
+    if (rows == null) return const Center(child: RensiLoadingDots());
+    if (rows.isEmpty) {
+      return RensiStateView.empty(
+        icon: RensiIcons.download,
+        title: loc.downloads_empty,
+        message: loc.des_empty_help,
+        actionLabel: loc.import_file,
+        onAction: () => importLocalVideo(context),
+        autofocus: m.isTv,
+      );
+    }
+    final firstDone = rows.indexWhere(_done);
+    // Títulos de grupo solo si hay de las dos clases.
+    final split = firstDone > 0;
+    return ValueListenableBuilder(
+      valueListenable: _service.deleting,
+      builder: (context, deleting, _) => ListView.builder(
+        padding: EdgeInsets.fromLTRB(
+            m.marginH, 0, m.marginH, m.marginV + MediaQuery.paddingOf(context).bottom),
+        itemCount: rows.length,
+        itemBuilder: (context, i) {
+          final d = rows[i];
+          final row = _DownloadRow(
+            key: ValueKey('f:descarga:${d.id}'),
+            download: d,
+            deleting: deleting.contains(d.id),
+            focusNode: _node(d.id),
+            autofocus: m.isTv && i == 0,
+            onFocusChange: (on) {
+              if (on) _focused = d.id;
+            },
           );
-          return Padding(
-            padding: EdgeInsets.symmetric(horizontal: _tvInset(context)),
-            child: Column(
-            children: [
-              _UsageHeader(
-                usedBytes: usedBytes,
-                capBytes: DownloadService.instance.policy.capBytes,
-              ),
-              const Divider(height: 1),
-              Expanded(
-                child: ListView.separated(
-                  itemCount: sorted.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1),
-                  itemBuilder: (context, index) =>
-                      _DownloadTile(download: sorted[index]),
-                ),
-              ),
-            ],
-          ));
+          final header = !split
+              ? null
+              : i == 0
+                  ? loc.des_in_progress
+                  : i == firstDone
+                      ? loc.des_on_device
+                      : null;
+          if (header == null) return row;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [_Header(header), row],
+          );
         },
       ),
     );
   }
 }
 
-class _UsageHeader extends StatelessWidget {
-  const _UsageHeader({required this.usedBytes, required this.capBytes});
+class _Header extends StatelessWidget {
+  const _Header(this.text);
+  final String text;
 
-  final int usedBytes;
-  final int capBytes;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsetsDirectional.only(
+            start: RensiSpace.s3, top: RensiSpace.s3, bottom: RensiSpace.s1),
+        child: Semantics(
+          header: true,
+          child: Text(
+            text.toUpperCase(),
+            style: RensiType.of(context)
+                .caption
+                .weight(700)
+                .copyWith(color: RensiColors.of(context).accentText),
+          ),
+        ),
+      );
+}
+
+class _OfflineBar extends StatelessWidget {
+  const _OfflineBar();
 
   @override
   Widget build(BuildContext context) {
-    final ratio = capBytes > 0 ? (usedBytes / capBytes).clamp(0.0, 1.0) : 0.0;
+    final c = RensiColors.of(context);
+    final m = RensiMetrics.of(context);
+    return Container(
+      margin: EdgeInsets.fromLTRB(m.marginH, 0, m.marginH, RensiSpace.s3),
+      padding: const EdgeInsets.symmetric(
+          horizontal: RensiSpace.s3, vertical: RensiSpace.s2),
+      decoration: BoxDecoration(
+          color: c.surface2, borderRadius: RensiRadius.controlAll),
+      child: Row(children: [
+        Icon(RensiIcons.offline, size: m.iconSize, color: c.accentText),
+        const SizedBox(width: RensiSpace.s2),
+        Expanded(
+          child: Text(context.loc.des_offline,
+              style: RensiType.of(context).body.copyWith(color: c.text)),
+        ),
+      ]),
+    );
+  }
+}
+
+/// Lo ocupado y lo que queda de verdad.
+class _Usage extends StatelessWidget {
+  const _Usage({
+    required this.rows,
+    required this.freeBytes,
+    required this.quotaGb,
+  });
+
+  final List<Download> rows;
+  final int? freeBytes;
+  final int quotaGb;
+
+  String _text(AppLocalizations loc, int used) => [
+        loc.des_used(formatDownloadBytes(used)),
+        if (freeBytes != null) loc.des_free(formatDownloadBytes(freeBytes!)),
+        if (quotaGb > 0) loc.des_quota_now('$quotaGb GB'),
+      ].join(' · ');
+
+  @override
+  Widget build(BuildContext context) {
+    final m = RensiMetrics.of(context);
+    final used = rows.fold(0, (sum, d) => sum + d.bytesDownloaded);
+    final quota = quotaGb * 1024 * 1024 * 1024;
+    final room = quota > 0
+        ? quota
+        : freeBytes == null
+            ? null
+            : used + freeBytes!;
     return Padding(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.fromLTRB(
+          m.marginH + RensiSpace.s3, 0, m.marginH + RensiSpace.s3, RensiSpace.s2),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '${context.loc.downloads_storage_used}: '
-            '${_formatBytes(usedBytes)} / ${_formatBytes(capBytes)}',
-            style: Theme.of(context).textTheme.bodyMedium,
+            _text(context.loc, used),
+            style: RensiType.of(context)
+                .caption
+                .copyWith(color: RensiColors.of(context).text2),
           ),
-          const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: LinearProgressIndicator(
-              value: ratio,
-              minHeight: 6,
-              backgroundColor:
-                  Theme.of(context).colorScheme.surfaceContainerHighest,
+          if (room != null && room > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: RensiSpace.s1),
+              child: RensiProgressBar(value: used / room),
             ),
-          ),
         ],
       ),
     );
   }
 }
 
-class _DownloadTile extends StatelessWidget {
-  const _DownloadTile({required this.download});
+class _DownloadRow extends StatelessWidget {
+  const _DownloadRow({
+    super.key,
+    required this.download,
+    required this.deleting,
+    required this.focusNode,
+    required this.autofocus,
+    required this.onFocusChange,
+  });
 
   final Download download;
+  final bool deleting;
+  final FocusNode focusNode;
+  final bool autofocus;
+  final ValueChanged<bool> onFocusChange;
 
-  double? get _progress {
-    final total = download.totalBytes;
-    if (total == null || total <= 0) return null;
-    return (download.bytesDownloaded / total).clamp(0.0, 1.0);
-  }
+  void _menu(BuildContext context) => unawaited(showDownloadMenu(
+        context,
+        download,
+        onDelete: () => DownloadService.instance.deleteWithUndo(download.id),
+      ));
 
-  String _statusLabel(BuildContext context) {
-    switch (download.status) {
-      case 'queued':
-        return context.loc.download_status_queued;
-      case 'downloading':
-        return context.loc.download_status_downloading;
-      case 'paused':
-        return context.loc.download_status_paused;
-      case 'complete':
-        return context.loc.download_status_complete;
-      case 'failed':
-        return context.loc.download_status_failed;
-      default:
-        return download.status;
-    }
-  }
-
-  Future<void> _play(BuildContext context) async {
-    final path = download.filePath;
-    if (path == null) return;
-
-    // El archivo pudo borrarse fuera de la app (limpieza manual, tarjeta SD
-    // desmontada, etc.): si ya no está, no intentamos reproducirlo — se
-    // marca la fila como fallida (con motivo) para que quede claro y sea
-    // reintentable desde el propio diálogo de fallo.
-    if (!await File(path).exists()) {
-      await DownloadService.instance.markMissing(download.id);
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(context.loc.download_err_file_missing),
-          ),
-        );
-      }
-      return;
-    }
-    if (!context.mounted) return;
-
-    final contentType =
-        download.contentType == 'series' ? ContentType.series : ContentType.vod;
-
-    // Mismo patrón que TvReceiverHost: para que ContentItem resuelva su url al
-    // archivo local (y no a la URL Xtream) hace falta una playlist "m3u" activa
-    // mientras se construye el ContentItem; se restaura la anterior al volver.
-    final saved = AppState.currentPlaylist;
-    AppState.currentPlaylist = Playlist(
-      id: _offlinePlaylistId,
-      name: 'Offline',
-      type: PlaylistType.m3u,
-      createdAt: DateTime(2026, 1, 1),
-    );
-    final item = ContentItem(
-      download.contentId,
-      download.title,
-      download.imagePath,
-      contentType,
-      m3uItem: M3uItem(
-        id: download.contentId,
-        playlistId: _offlinePlaylistId,
-        url: path,
-        contentType: contentType,
-        name: download.title,
-      ),
-    );
-
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => Scaffold(
-          backgroundColor: Colors.black,
-          body: PlayerWidget(contentItem: item, queue: [item]),
-        ),
-      ),
-    );
-    AppState.currentPlaylist = saved;
-  }
-
-  /// Diálogo mostrado al tocar una fila 'failed': motivo completo del fallo
-  /// y acción para reintentar (borra la fila y vuelve a encolar).
-  /// Traduce el CÓDIGO de error guardado en la BD al idioma del usuario.
-  /// 'http:<code>' antepone el código HTTP; el resto son claves fijas.
-  String _localizedError(BuildContext context, String code) {
+  @override
+  Widget build(BuildContext context) {
+    final d = download;
     final loc = context.loc;
-    if (code.startsWith('http:')) {
-      final c = code.substring(5);
-      return c.isNotEmpty ? '${loc.download_err_http} $c' : loc.download_err_http;
-    }
-    switch (code) {
-      case 'start_failed':
-        return loc.download_err_start_failed;
-      case 'file_missing':
-        return loc.download_err_file_missing;
-      case 'canceled_or_notfound':
-        return loc.download_err_canceled;
-      case 'server_error_page':
-        return loc.download_err_server_page;
-      case 'failed':
-      default:
-        return loc.download_err_generic;
-    }
-  }
-
-  Future<void> _showFailedDialog(BuildContext context) async {
-    final code = download.error;
-    final reason =
-        code == null ? _statusLabel(context) : _localizedError(context, code);
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(
-          download.title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        content: Text(reason),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: Text(dialogContext.loc.close),
-          ),
-          // Import: no hay re-descarga posible; el botón borra la fila (honesto)
-          // en vez de "reintentar" (que borraría en silencio).
-          TextButton(
-            onPressed: () {
-              Navigator.of(dialogContext).pop();
-              if (download.imported) {
-                DownloadService.instance.delete(download.id);
-              } else {
-                DownloadService.instance.retry(download.id);
-              }
-            },
-            child: Text(download.imported
-                ? dialogContext.loc.download_delete
-                : dialogContext.loc.download_retry),
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isComplete = download.status == 'complete';
-    final isFailed = download.status == 'failed';
-    return ListTile(
-      leading: SizedBox(
-        width: 56,
-        height: 56,
-        child: download.imagePath.isEmpty
-            ? const ColoredBox(
-                color: Colors.black26,
-                child: Icon(Icons.movie_outlined),
-              )
-            : CachedNetworkImage(
-                imageUrl: download.imagePath,
-                fit: BoxFit.cover,
-                errorWidget: (_, __, ___) => const ColoredBox(
-                  color: Colors.black26,
-                  child: Icon(Icons.movie_outlined),
+    final m = RensiMetrics.of(context);
+    final complete = d.status == 'complete';
+    final showBar =
+        !deleting && (d.status == 'downloading' || d.status == 'paused');
+    return RensiListRow(
+      focusNode: focusNode,
+      autofocus: autofocus,
+      onFocusChange: onFocusChange,
+      title: d.title,
+      subtitle: deleting ? loc.des_deleted : downloadStatusText(loc, d),
+      icon: deleting ? RensiIcons.delete : null,
+      leading: deleting
+          ? null
+          : SizedBox(
+              width: m.isTv ? 28 : 36,
+              height: m.isTv ? 42 : 54,
+              child: RensiArtwork(url: d.imagePath, title: d.title, logo: true),
+            ),
+      value: deleting ? loc.des_undo : null,
+      trailing: deleting
+          ? null
+          : Row(mainAxisSize: MainAxisSize.min, children: [
+              if (showBar)
+                SizedBox(
+                  width: m.isTv ? 120 : 56,
+                  child: RensiProgressBar(value: downloadFraction(d) ?? 0),
+                )
+              else if (complete)
+                Icon(RensiIcons.play, size: m.iconSize),
+              // En táctil, lo mismo que la pulsación larga pero a la vista.
+              if (!m.isTv)
+                IconButton(
+                  tooltip: loc.des_more,
+                  icon: const Icon(RensiIcons.more),
+                  onPressed: () => _menu(context),
                 ),
-              ),
-      ),
-      title: Text(download.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            '${_statusLabel(context)}'
-            '${_progress != null ? ' • ${(_progress! * 100).round()}%' : ''}'
-            ' • ${_formatBytes(download.bytesDownloaded)}'
-            '${download.totalBytes != null ? ' / ${_formatBytes(download.totalBytes!)}' : ''}',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          if (download.status == 'downloading' || download.status == 'paused')
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: LinearProgressIndicator(value: _progress),
-            ),
-          if (isFailed && (download.error ?? '').isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text(
-                _localizedError(context, download.error!),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-              ),
-            ),
-        ],
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ..._actionsFor(context),
-        ],
-      ),
-      onTap: isComplete
-          ? () => _play(context)
-          : (isFailed ? () => _showFailedDialog(context) : null),
+            ]),
+      onPressed: deleting
+          ? () => DownloadService.instance.undoDelete(d.id)
+          : complete
+              ? () => unawaited(playDownload(context, d))
+              : () => _menu(context),
+      onLongPress: deleting ? null : () => _menu(context),
     );
   }
-
-  List<Widget> _actionsFor(BuildContext context) {
-    switch (download.status) {
-      case 'downloading':
-      case 'queued':
-        return [
-          IconButton(
-            tooltip: context.loc.download_pause,
-            icon: const Icon(Icons.pause),
-            onPressed: () => DownloadService.instance.pause(download.id),
-          ),
-          IconButton(
-            tooltip: context.loc.download_cancel,
-            icon: const Icon(Icons.close),
-            onPressed: () => DownloadService.instance.cancel(download.id),
-          ),
-        ];
-      case 'paused':
-        return [
-          IconButton(
-            tooltip: context.loc.download_resume,
-            icon: const Icon(Icons.play_arrow),
-            onPressed: () => DownloadService.instance.resume(download.id),
-          ),
-          IconButton(
-            tooltip: context.loc.download_cancel,
-            icon: const Icon(Icons.close),
-            onPressed: () => DownloadService.instance.cancel(download.id),
-          ),
-        ];
-      case 'failed':
-        return [
-          // Un import no es re-descargable (no tiene URL de origen); "reintentar"
-          // solo borraría la fila en silencio, así que se omite para imports.
-          if (!download.imported)
-            IconButton(
-              tooltip: context.loc.download_retry,
-              icon: const Icon(Icons.refresh),
-              onPressed: () => DownloadService.instance.retry(download.id),
-            ),
-          IconButton(
-            tooltip: context.loc.download_delete,
-            icon: const Icon(Icons.delete_outline),
-            onPressed: () => DownloadService.instance.delete(download.id),
-          ),
-        ];
-      case 'complete':
-      default:
-        return [
-          if (download.filePath != null)
-            const Padding(
-              padding: EdgeInsetsDirectional.only(end: 4),
-              child: Icon(Icons.play_arrow),
-            ),
-          if (download.filePath != null)
-            IconButton(
-              tooltip: context.loc.download_send_to_tv,
-              icon: const Icon(Icons.cast),
-              onPressed: () async {
-                // Serie descargada: arma la cola de episodios hermanos
-                // descargados para que la TV auto-avance. Película o episodio
-                // suelto → cola null (cast único, sin cambios).
-                final (queue, index) =
-                    await buildDownloadedSeriesQueue(download);
-                if (!context.mounted) return;
-                startLocalFileCastFlow(
-                  context,
-                  filePath: download.filePath!,
-                  contentId: download.contentId,
-                  title: download.title,
-                  ext: download.ext ?? '',
-                  queue: queue,
-                  index: index,
-                );
-              },
-            ),
-          IconButton(
-            tooltip: context.loc.download_delete,
-            icon: const Icon(Icons.delete_outline),
-            onPressed: () => DownloadService.instance.delete(download.id),
-          ),
-        ];
-    }
-  }
-}
-
-/// Extensiones de video aceptadas al importar (para el navegador in-app de la
-/// TV; en móvil file_picker filtra por FileType.video).
-const List<String> _importVideoExtensions = [
-  'mp4', 'mkv', 'avi', 'mov', 'webm', 'm4v', 'ts', 'flv', 'wmv', 'mpg', 'mpeg',
-  '3gp',
-];
-
-// Debounce: un import en vuelo bloquea otro (doble-tap del botón o mientras se
-// copia) → evita abrir dos selectores y duplicar el archivo en disco.
-bool _importInFlight = false;
-
-/// Flujo de import de un video local: elegir → traer a la biblioteca → aparece
-/// en Descargas → enriquecer con TMDb (best-effort). Botón "Importar".
-Future<void> importLocalVideo(BuildContext context) async {
-  if (_importInFlight) return;
-  _importInFlight = true;
-  try {
-    final picked = await _pickVideoSource(context);
-    if (picked == null || !context.mounted) return;
-
-    // Móvil → `movePath` (file_picker ya cacheó el archivo; MOVERLO es
-    // instantáneo, no hace falta barra). TV → `source` (copia del original, con
-    // barra de progreso).
-    final isCopy = picked.source != null;
-    final progress = ValueNotifier<double?>(null);
-    final navigator = Navigator.of(context, rootNavigator: true);
-    if (isCopy) {
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) =>
-            _ImportProgressDialog(name: picked.name, progress: progress),
-      );
-    }
-
-    Download? row;
-    Object? error;
-    try {
-      row = await DownloadService.instance.importLocalFile(
-        source: picked.source,
-        movePath: picked.movePath,
-        fileName: picked.name,
-        sizeBytes: picked.size,
-        onProgress: (copied, total) {
-          progress.value = (total != null && total > 0)
-              ? (copied / total).clamp(0.0, 1.0)
-              : null;
-        },
-      );
-    } catch (e) {
-      error = e;
-    }
-
-    if (isCopy && navigator.mounted) navigator.pop(); // cerrar el progreso
-    progress.dispose();
-
-    if (!context.mounted) return;
-    if (error != null || row == null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.loc.import_failed)));
-      return;
-    }
-    // Best-effort, NO bloquea: la fila ya aparece con el nombre del archivo.
-    unawaited(_enrichImportWithTmdb(row, picked.name));
-  } finally {
-    _importInFlight = false;
-  }
-}
-
-/// Elige un video. Móvil: file_picker cachea el archivo → devolvemos `movePath`
-/// (esa cache, para MOVERLA a la biblioteca; NO usamos `withReadStream`, que en
-/// file_picker 8.x lanza si el `path` viene nulo). Muestra un overlay
-/// "Importando…" mientras file_picker copia (paso opaco y lento en archivos
-/// grandes → sin esto la app se ve congelada). TV: navegador in-app → `source`
-/// (copia del original, sin moverlo).
-Future<
-    ({
-      Stream<List<int>>? source,
-      String? movePath,
-      String name,
-      int? size
-    })?> _pickVideoSource(BuildContext context) async {
-  if (ResponsiveHelper.isDesktopOrTV(context)) {
-    final file = await Navigator.of(context).push<File?>(
-      MaterialPageRoute(
-        builder: (_) => FileBrowserScreen(
-          title: context.loc.import_file,
-          extensions: _importVideoExtensions,
-        ),
-      ),
-    );
-    if (file == null) return null;
-    final size = await file.length();
-    final name = file.uri.pathSegments.isNotEmpty
-        ? file.uri.pathSegments.last
-        : file.path;
-    return (source: file.openRead(), movePath: null, name: name, size: size);
-  }
-
-  final nav = Navigator.of(context, rootNavigator: true);
-  var busyShown = false;
-  void showBusy() {
-    if (busyShown || !context.mounted) return;
-    busyShown = true;
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const _ImportBusyDialog(),
-    );
-  }
-
-  void hideBusy() {
-    if (busyShown && nav.mounted) {
-      nav.pop();
-      busyShown = false;
-    }
-  }
-
-  FilePickerResult? result;
-  try {
-    result = await FilePicker.platform.pickFiles(
-      type: FileType.video,
-      allowMultiple: false,
-      // file_picker copia el content:// a su cache DENTRO de este await (lento y
-      // opaco en archivos grandes); el callback nos deja mostrar "Importando…".
-      onFileLoading: (status) =>
-          status == FilePickerStatus.picking ? showBusy() : hideBusy(),
-    );
-  } catch (e) {
-    hideBusy();
-    if (context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.loc.import_failed)));
-    }
-    return null;
-  }
-  hideBusy(); // seguridad si el 'done' no llegó
-  if (result == null || result.files.isEmpty) return null; // cancelado
-  final f = result.files.single;
-
-  final path = f.path;
-  if (path != null && path.isNotEmpty) {
-    // file_picker ya cacheó el archivo aquí → MOVER esa copia a la biblioteca.
-    return (source: null, movePath: path, name: f.name, size: f.size);
-  }
-  // Sin ruta (algún provider cloud sin archivo local): no se pudo leer → avisar.
-  if (context.mounted) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(context.loc.import_failed)));
-  }
-  return null;
-}
-
-/// Overlay indeterminado mientras file_picker copia el archivo elegido a su
-/// cache (paso que no reporta progreso). Evita que la app se vea congelada.
-class _ImportBusyDialog extends StatelessWidget {
-  const _ImportBusyDialog();
-  @override
-  Widget build(BuildContext context) {
-    // PopScope(canPop:false): el back no debe cerrar este overlay (si no, el pop
-    // programático de cierre caería sobre DownloadsScreen y echaría al usuario).
-    return PopScope(
-      canPop: false,
-      child: AlertDialog(
-        content: Row(
-          children: [
-            const SizedBox(
-              width: 22,
-              height: 22,
-              child: CircularProgressIndicator(strokeWidth: 3),
-            ),
-            const SizedBox(width: 20),
-            Expanded(child: Text(context.loc.importing)),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Empareja el import con TMDb (best-effort): parsea el nombre, busca como serie
-/// o película según el patrón de episodio, y si hay match actualiza
-/// título+póster. Silencioso ante sin-clave/sin-red/sin-match (queda el nombre).
-Future<void> _enrichImportWithTmdb(Download row, String fileName) async {
-  try {
-    final info = parseImportedFilename(fileName);
-    final results = await TmdbService().searchTitle(
-      info.title,
-      year: info.year,
-      mediaType: info.isEpisode ? TmdbMediaType.tv : TmdbMediaType.movie,
-    );
-    if (results.isEmpty) return;
-    final best = results.first;
-    if (best.title.isEmpty) return;
-    await DownloadService.instance.updateImportMetadata(
-      row.id,
-      title: best.title,
-      imagePath: best.posterUrl,
-    );
-  } catch (_) {
-    // sin clave / sin red / sin match → se conserva el nombre del archivo.
-  }
-}
-
-class _ImportProgressDialog extends StatelessWidget {
-  const _ImportProgressDialog({required this.name, required this.progress});
-  final String name;
-  final ValueNotifier<double?> progress;
-
-  @override
-  Widget build(BuildContext context) {
-    // PopScope(canPop:false): el botón/mando ATRÁS no debe cerrar este diálogo
-    // (si no, el pop de cierre programático caería sobre DownloadsScreen y
-    // echaría al usuario). Solo se cierra por código al terminar el import.
-    return PopScope(
-      canPop: false,
-      child: AlertDialog(
-        title: Text(context.loc.importing),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(name, maxLines: 2, overflow: TextOverflow.ellipsis),
-            const SizedBox(height: 16),
-            ValueListenableBuilder<double?>(
-              valueListenable: progress,
-              builder: (context, value, _) => Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  LinearProgressIndicator(value: value),
-                  if (value != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text('${(value * 100).round()}%',
-                          style: Theme.of(context).textTheme.bodySmall),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-String _formatBytes(int bytes) {
-  if (bytes < 1024) return '$bytes B';
-  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-  if (bytes < 1024 * 1024 * 1024) {
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-  }
-  return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
 }
