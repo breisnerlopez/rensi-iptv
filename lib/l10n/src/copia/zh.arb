@@ -121,5 +121,14 @@
   "bak_lost_title": "部分更改未能保留",
   "bak_lost_body": "你的数据已更新，但以下内容的最新更改未能转移：{items}。其余一切正常。Rensi 会在下个版本再尝试一次。",
   "bak_lost_file_lists": "从文件加载的列表内容",
-  "bak_rollback_failed": "无法恢复到更新前的状态。一切保持原样。请释放空间后重试。"
+  "bak_rollback_failed": "无法恢复到更新前的状态。一切保持原样。请释放空间后重试。",
+  "bak_find_old": "查找重新安装前的备份",
+  "bak_find_old_sub": "Android 会请求权限，以便 Rensi 读取",
+  "bak_access_denied": "没有该权限，Android 不允许 Rensi 读取。请再次选择此项，在 Android 设置中授予权限，或从手机发送备份。",
+  "bak_files_grant": "授予权限",
+  "bak_files_no_access": "未经您的许可，Android 不会向 Rensi 显示此设备上的文件。",
+  "bak_files_none_title": "这里没有可选内容",
+  "bak_files_none": "Rensi 正在查找以下类型的文件：{types}。Android 可能会隐藏其他应用保存的文件。",
+  "bak_files_system": "使用 Android 文件选择器",
+  "bak_files_storage": "此设备"
 }

@@ -46,7 +46,8 @@ class LocalBackup {
 /// permiso de acceso a todos los archivos:
 ///
 /// - la carpeta de la app en el almacenamiento externo;
-/// - `Download/Rensi`, si el sistema deja escribir en ella;
+/// - `Download/Rensi`, si el sistema deja escribir en ella. Es la única que
+///   sobrevive a desinstalar la app o borrar sus datos (ver [visibleMark]);
 /// - la carpeta de la app en cada unidad USB o tarjeta que Android exponga.
 class LocalBackupStore {
   LocalBackupStore({
@@ -64,6 +65,13 @@ class LocalBackupStore {
 
   /// Cuántas copias automáticas se conservan.
   static const autoKept = 5;
+
+  /// Al reinstalar Rensi, sus archivos de Descargas pasan a ser «de otra app».
+  /// Con permiso, Android enseña los de audio, listas y subtítulos, pero nunca
+  /// un `.json`; y en una TV no hay selector con el que abrirlo. Por eso las
+  /// copias de esa carpeta se llaman `….json.srt`: es lo que permite volver a
+  /// encontrarlas (comprobado en Google TV 12 y 16).
+  static const visibleMark = '.srt';
 
   static const _folder = 'backups';
   static const _downloadFolder = 'Rensi';
@@ -149,11 +157,14 @@ class LocalBackupStore {
     bool automatic = false,
     DateTime? now,
   }) async {
-    final name = await BackupService.suggestedFileName(
+    final plain = await BackupService.suggestedFileName(
       encrypted: BackupCodec.looksEncrypted(bytes),
       automatic: automatic,
       now: now,
     );
+    final name = location.place == BackupPlace.downloads
+        ? '$plain$visibleMark'
+        : plain;
     final part = File('${location.directory.path}/$name.part');
     try {
       await part.writeAsBytes(bytes, flush: true);
@@ -196,13 +207,38 @@ class LocalBackupStore {
       RegExp(r'\d{8}-\d{6}').firstMatch(_name(path))?.group(0) ?? '';
 
   static bool _isBackupName(String path) {
-    final name = _name(path).toLowerCase();
+    var name = _name(path).toLowerCase();
+    if (name.endsWith(visibleMark)) {
+      name = name.substring(0, name.length - visibleMark.length);
+    }
     return name.endsWith('.json') || name.endsWith('.aipbak');
+  }
+
+  /// Pone [visibleMark] a las copias que versiones anteriores dejaron en
+  /// Descargas. Solo puede hacerse mientras son de esta instalación.
+  Future<void> keepFindable() async {
+    for (final root in _downloadRoots) {
+      try {
+        final dir = Directory('$root/$_downloadFolder');
+        if (!await dir.exists()) continue;
+        final old = await dir
+            .list(followLinks: false)
+            .where((e) =>
+                e is File &&
+                _isBackupName(e.path) &&
+                !e.path.toLowerCase().endsWith(visibleMark))
+            .toList();
+        for (final file in old) {
+          await file.rename('${file.path}$visibleMark');
+        }
+      } on FileSystemException {/* sin permiso: siguen como estaban */}
+    }
   }
 
   /// Las copias que hay en este aparato, de la más reciente a la más antigua.
   /// Incluye las que el usuario haya dejado en Descargas con su propio nombre.
   Future<List<LocalBackup>> list() async {
+    await keepFindable();
     final folders = <(BackupPlace, Directory)>[
       for (final l in await locations()) (l.place, l.directory),
       for (final root in _downloadRoots)

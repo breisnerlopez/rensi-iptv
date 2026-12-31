@@ -121,5 +121,14 @@
   "bak_lost_title": "Einige Änderungen wurden nicht übernommen",
   "bak_lost_body": "Deine Daten sind aktualisiert, aber die letzten Änderungen hieran konnten nicht übernommen werden: {items}. Alles andere ist in Ordnung. Rensi versucht es mit der nächsten Version noch einmal.",
   "bak_lost_file_lists": "Inhalt der aus einer Datei geladenen Listen",
-  "bak_rollback_failed": "Der Zustand vor dem Update konnte nicht wiederhergestellt werden. Alles ist unverändert. Gib Speicherplatz frei und versuche es erneut."
+  "bak_rollback_failed": "Der Zustand vor dem Update konnte nicht wiederhergestellt werden. Alles ist unverändert. Gib Speicherplatz frei und versuche es erneut.",
+  "bak_find_old": "Sicherungen von vor der Neuinstallation suchen",
+  "bak_find_old_sub": "Android fragt nach einer Berechtigung, damit Rensi sie lesen kann",
+  "bak_access_denied": "Ohne diese Berechtigung lässt Android Rensi sie nicht lesen. Wähle die Option noch einmal, um sie in den Android-Einstellungen zu erteilen, oder sende die Sicherung vom Handy.",
+  "bak_files_grant": "Berechtigung erteilen",
+  "bak_files_no_access": "Ohne deine Berechtigung zeigt Android Rensi die Dateien auf diesem Gerät nicht.",
+  "bak_files_none_title": "Hier gibt es nichts auszuwählen",
+  "bak_files_none": "Rensi sucht Dateien dieses Typs: {types}. Android blendet Dateien anderer Apps eventuell aus.",
+  "bak_files_system": "Android-Dateiauswahl verwenden",
+  "bak_files_storage": "Dieses Gerät"
 }

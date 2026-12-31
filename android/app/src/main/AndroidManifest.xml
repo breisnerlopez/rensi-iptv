@@ -57,13 +57,20 @@
     <!-- Actualizador (GitHub Releases): entregar el APK al instalador del sistema. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-    <!-- In-app file browser (mainly for Android-TV boxes whose stripped
-         DocumentsUI can't satisfy the system picker). Scoped to legacy
-         storage; on API 33+ the system grants a no-op stub and the
-         browser is limited to app-private dirs, which is by design. -->
+    <!-- Copias en Descargas y archivos que se eligen dentro de la app. Las TV no
+         traen selector de documentos, y tras reinstalar o borrar los datos los
+         archivos que la app guardó dejan de ser suyos: sin permiso no puede ni
+         verlos. Con «audio» (Android 13+) o «almacenamiento» (hasta 12) Android
+         enseña listas y subtítulos de otras apps; por eso las copias llevan una
+         extensión de ese grupo (ver LocalBackupStore). Se pide solo cuando el
+         usuario lo necesita. Hasta Android 10 hace falta además para escribir. -->
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
 
     <!-- Android TV / Leanback support: app appears in the TV launcher and
          declares that touchscreen/telephony are not required so it installs
@@ -98,6 +105,7 @@
         android:icon="@mipmap/ic_launcher"
         android:banner="@drawable/tv_banner"
         android:isGame="false"
+        android:requestLegacyExternalStorage="true"
         android:usesCleartextTraffic="true"
         android:allowBackup="false"
         android:fullBackupContent="false"
@@ -335,6 +343,11 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <!-- Saber si hay un selector de documentos de verdad (VisibleFiles). -->
+        <intent>
+            <action android:name="android.intent.action.OPEN_DOCUMENT"/>
+            <data android:mimeType="*/*"/>
+        </intent>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

@@ -163,5 +163,21 @@
     }
   },
   "bak_lost_file_lists": "contents of playlists loaded from a file",
-  "bak_rollback_failed": "Rensi could not go back to the state before the update. Everything is still as it was. Free up space and try again."
+  "bak_rollback_failed": "Rensi could not go back to the state before the update. Everything is still as it was. Free up space and try again.",
+  "bak_find_old": "Look for backups from before reinstalling",
+  "bak_find_old_sub": "Android will ask for a permission so Rensi can read them",
+  "bak_access_denied": "Without that permission Android does not let Rensi read them. Choose this option again to grant it in Android settings, or send the backup from your phone.",
+  "bak_files_grant": "Give permission",
+  "bak_files_no_access": "Android does not show Rensi the files on this device without your permission.",
+  "bak_files_none_title": "Nothing to choose here",
+  "bak_files_none": "Rensi is looking for files of this type: {types}. Android may hide the ones other apps saved.",
+  "@bak_files_none": {
+    "placeholders": {
+      "types": {
+        "type": "String"
+      }
+    }
+  },
+  "bak_files_system": "Use the Android file picker",
+  "bak_files_storage": "This device"
 }
