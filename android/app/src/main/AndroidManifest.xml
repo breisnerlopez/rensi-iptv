@@ -85,7 +85,7 @@
         android:required="false" />
 
     <application
-        android:label="Rensi IPTV"
+        android:label="${appLabel}"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:banner="@drawable/tv_banner"
