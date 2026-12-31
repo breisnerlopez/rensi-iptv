@@ -224,15 +224,19 @@ class _SondaAppState extends State<SondaApp> with WidgetsBindingObserver {
   Future<void> _beat() async {
     final data = <String, Object?>{};
     if (_frames.isNotEmpty) {
-      int p90(int Function(FrameTiming) of) {
+      int at(double q, int Function(FrameTiming) of) {
         final v = _frames.map(of).toList()..sort();
-        return v[(v.length * 0.9).floor().clamp(0, v.length - 1)];
+        return v[(v.length * q).floor().clamp(0, v.length - 1)];
       }
+
+      int p90(int Function(FrameTiming) of) => at(.9, of);
 
       data.addAll({
         'ui_fotogramas': _frames.length,
         'ui_dart_p90_us': p90((f) => f.buildDuration.inMicroseconds),
         'ui_gpu_p90_us': p90((f) => f.rasterDuration.inMicroseconds),
+        'ui_gpu_p50_us': at(.5, (f) => f.rasterDuration.inMicroseconds),
+        'ui_gpu_max_us': at(1, (f) => f.rasterDuration.inMicroseconds),
         'ui_total_p90_us': p90((f) =>
             f.timestampInMicroseconds(FramePhase.rasterFinish) -
             f.timestampInMicroseconds(FramePhase.vsyncStart)),
