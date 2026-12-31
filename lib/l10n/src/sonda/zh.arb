@@ -9,5 +9,6 @@
   "son_fallback_software": "电视没有此格式的解码器：播放可能不够流畅",
   "son_dolby_vision_colors": "杜比视界无兼容模式：颜色可能不正确",
   "son_image_subs_skipped": "此内容的字幕为图像格式。可在字幕中开启，但视频质量会降低",
-  "son_image_subs_too_big": "此电视无法在该分辨率下显示图像字幕"
+  "son_image_subs_too_big": "此电视无法在该分辨率下显示图像字幕",
+  "son_playback_stopped": "播放已停止。重试将从原处重新打开。"
 }

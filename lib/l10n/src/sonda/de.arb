@@ -9,5 +9,6 @@
   "son_fallback_software": "Kein TV-Decoder für dieses Format: Wiedergabe evtl. weniger flüssig",
   "son_dolby_vision_colors": "Dolby Vision ohne kompatible Ebene: Farben können falsch sein",
   "son_image_subs_skipped": "Die Untertitel dieses Titels sind Bilder. Du kannst sie unter Untertitel einschalten, bei geringerer Videoqualität",
-  "son_image_subs_too_big": "Dieser Fernseher kann Bilduntertitel in dieser Auflösung nicht anzeigen"
+  "son_image_subs_too_big": "Dieser Fernseher kann Bilduntertitel in dieser Auflösung nicht anzeigen",
+  "son_playback_stopped": "Die Wiedergabe ist stehen geblieben. Ein neuer Versuch öffnet sie an derselben Stelle."
 }
