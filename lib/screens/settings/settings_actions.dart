@@ -73,7 +73,7 @@ Future<void> openPlaylists(BuildContext context, SettingsStore store) async {
   if (!await parentalAllows(context, ParentalScope.sources)) return;
   if (!context.mounted) return;
   // Encima de Ajustes: ATRÁS vuelve aquí. Elegir otra lista reinicia la app.
-  await pushSettingsPage<void>(context, const PlaylistScreen());
+  await pushSettingsPage<void>(context, const PlaylistScreen(fromSettings: true));
   await store.load();
 }
 

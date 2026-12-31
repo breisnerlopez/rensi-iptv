@@ -10,9 +10,12 @@ import 'package:rensi_iptv/services/external_player_service.dart';
 import 'package:rensi_iptv/utils/build_media_url.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState;
+import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/playback/unreadable_subtitles.dart';
 import 'package:rensi_iptv/services/cinema/engine_features.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
+
+import 'cinema_touch_section.dart';
 
 class VideoSettingsWidget extends StatefulWidget {
   const VideoSettingsWidget({super.key});
@@ -383,6 +386,10 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
                 ),
                 const SizedBox(height: 16),
                 _buildExternalSubtitleButton(context),
+                const SizedBox(height: 16),
+                CinemaTouchSection(
+                    isLive: PlayerState.currentContent?.contentType ==
+                        ContentType.liveStream),
                 const SizedBox(height: 16),
                 _buildSpeedSection(context),
               ],

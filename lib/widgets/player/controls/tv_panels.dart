@@ -154,6 +154,11 @@ const List<int> kSkipIntroSeconds = [30, 45, 60, 85, 90, 120];
 const Duration kDelayStep = Duration(milliseconds: 50);
 const Duration kDelayMax = Duration(seconds: 5);
 const double kDefaultSubtitleSize = 32;
+const int kSubtitlePositionStep = 5;
+const int kSubtitlePositionMax = 40;
+
+String _levelName(int level, String none, String medium, String high) =>
+    switch (level) { 0 => none, 1 => medium, _ => high };
 
 /// Tamaños de subtítulo: el valor es el de `UserPreferences` (px a 1080p).
 const List<double> kSubtitleSizes = [24, 28, 32, 38, 44, 52, 60];
@@ -227,6 +232,24 @@ TvPanelData buildTvPanel(TvPanelKind kind, TvPlayerController c) {
             onAdjust: (dir) => d.setAudioDelay(_stepDelay(s.audioDelay, dir)),
             onOk: () => d.setAudioDelay(Duration.zero),
           ),
+          if (s.nightMode case final night?)
+            TvPanelRow(
+              id: 'audio_night',
+              kind: TvRowKind.toggle,
+              label: loc.cin_night,
+              detail: loc.cin_night_short,
+              selected: night,
+              onOk: () => d.setNightMode(!night),
+            ),
+          if (s.dialogueBoost case final level?)
+            TvPanelRow(
+              id: 'audio_dialogue',
+              kind: TvRowKind.stepper,
+              label: loc.cin_dialogue,
+              detail: _levelName(level, loc.rep_off, loc.cin_medium, loc.cin_high),
+              onAdjust: (dir) => d.setDialogueBoost((level + dir).clamp(0, 2)),
+              onOk: () => d.setDialogueBoost(0),
+            ),
         ],
       );
 
@@ -262,7 +285,7 @@ TvPanelData buildTvPanel(TvPanelKind kind, TvPlayerController c) {
                   ? d.selectSubtitle(tracks[i].id)
                   : c.showToast(c.onlyUnreadableSubtitles
                       ? loc.son_subs_only_unsupported
-                      : loc.son_image_subs_unsupported),
+                      : loc.cin_subs_unsupported),
             ),
           if (external)
             TvPanelRow(
@@ -291,6 +314,26 @@ TvPanelData buildTvPanel(TvPanelKind kind, TvPlayerController c) {
             onOk: () => c.onRequestSubtitleUrl?.call(),
           ),
           TvPanelRow(id: 'h_adjust', kind: TvRowKind.header, label: loc.rep_adjust),
+          TvPanelRow(
+            id: 'subs_position',
+            kind: TvRowKind.stepper,
+            label: loc.cin_subs_position,
+            detail: '${s.subtitlePosition} %',
+            onAdjust: (dir) => d.setSubtitlePosition(
+                (s.subtitlePosition + dir * kSubtitlePositionStep)
+                    .clamp(0, kSubtitlePositionMax)),
+            onOk: () => d.setSubtitlePosition(0),
+          ),
+          TvPanelRow(
+            id: 'subs_outline',
+            kind: TvRowKind.stepper,
+            label: loc.cin_subs_outline,
+            detail: _levelName(s.subtitleOutline, loc.cin_outline_none,
+                loc.cin_outline_thin, loc.cin_outline_thick),
+            onAdjust: (dir) =>
+                d.setSubtitleOutline((s.subtitleOutline + dir).clamp(0, 2)),
+            onOk: () => d.setSubtitleOutline(0),
+          ),
           TvPanelRow(
             id: 'subs_size',
             kind: TvRowKind.stepper,
