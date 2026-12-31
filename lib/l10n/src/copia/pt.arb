@@ -2,7 +2,7 @@
   "bak_title": "Cópia de segurança",
   "bak_status_none": "Ainda não há cópias neste aparelho.",
   "bak_status_latest": "Última cópia: {backup}",
-  "bak_local_warning": "Se você desinstalar o Rensi, as cópias da pasta do app e do USB são apagadas. As de Downloads são mantidas.",
+  "bak_local_warning": "Se você desinstalar o Rensi, as cópias da pasta do app são apagadas. As de Downloads são mantidas.",
   "bak_create_section": "Criar",
   "bak_create": "Criar cópia agora",
   "bak_create_subtitle": "Listas com suas credenciais, contas, ajustes, favoritos e histórico",

@@ -20,6 +20,8 @@ import 'package:rensi_iptv/services/drive/drive_device.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_sync.dart';
 import 'package:rensi_iptv/services/drive/drive_tokens.dart';
+import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/history_received.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/sync/sync_journal.dart';
 import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
@@ -213,6 +215,33 @@ void main() {
     later();
     await tv.run();
     expect(await minutes('lista-tv', '7'), 60);
+  });
+
+  test('el historial que llega se anuncia como ajeno; el propio, no', () async {
+    final received = <HistoryReceived>[];
+    final sub = EventBus()
+        .on<HistoryReceived>(HistoryReceived.event)
+        .listen(received.add);
+    addTearDown(sub.cancel);
+    await tv.use();
+    await source('lista-tv');
+    await watch('lista-tv', '7', 40);
+    final at = _Device._on!.auth.now();
+    await tv.run();
+    later();
+    await tv.run();
+    expect(received, isEmpty);
+    await phone.use();
+    await source('lista-movil');
+    await watch('lista-movil', '8', 10);
+    await phone.run();
+    final row = received.single.rows.single;
+    expect(row.playlistId, 'lista-movil');
+    expect(row.at.difference(at).inSeconds, 0);
+    // Es la fecha con la que ha quedado guardada.
+    final saved =
+        await WatchHistoryService().getWatchHistory('lista-movil', '7');
+    expect(row.at.difference(saved!.lastWatched).inSeconds, 0);
   });
 
   test('un aparato vacío recibe favoritos, Mi lista y ajustes; no fuentes',

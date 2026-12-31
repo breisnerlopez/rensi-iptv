@@ -173,8 +173,11 @@ class _Proxy {
     // Lo recién bajado puede no estar aún en el disco.
     t.cachedHead ??= await cache.read(t.url, tail: false);
     t.cachedTail ??= await cache.read(t.url, tail: true);
-    // Piezas de versiones distintas del archivo: no se mezclan.
-    if (t.cachedHead?.total != t.cachedTail?.total && t.cachedTail != null) {
+    // Piezas de versiones distintas del archivo: no se mezclan. El índice sirve sin
+    // el principio, que con una red lenta no llega a guardarse: al abrir se
+    // comprueba que el archivo mide lo mismo.
+    final head = t.cachedHead, tail = t.cachedTail;
+    if (head != null && tail != null && head.total != tail.total) {
       t.cachedTail = null;
     }
   }
@@ -346,8 +349,14 @@ class _Proxy {
         : [t.cachedTail].nonNulls.where((p) => p.covers(from)).firstOrNull;
     if (piece != null) {
       await client.send(_partial(from, piece.total, piece.type));
-      await client.send(Uint8List.sublistView(piece.bytes, from - piece.start));
-      from = piece.end;
+      // Por trozos: de una vez, el sistema llega a copiar varias veces los megas
+      // de un índice grande, y en una TV de 32 bits no caben.
+      while (from < piece.end && !client.isGone) {
+        final chunk = piece.slice(from);
+        await client.send(chunk);
+        from += chunk.length;
+      }
+      if (client.isGone) return;
       if (from >= piece.total) return client.gone;
       // Lo normal es que se vaya a otro punto: solo si se queda hace falta pedir
       // la continuación.
@@ -507,6 +516,8 @@ class _Proxy {
         network.stop();
         if (chunk == null) {
           if (client.isGone) break;
+          // Mientras esperaba, otra petición se quedó con la conexión.
+          if (!identical(source.reader, client)) continue;
           if (source.retired && at < source.total) {
             if (next == null) continue;
             final more = await next;
@@ -826,6 +837,13 @@ class IndexPiece {
       end >= total ||
       ByteData.sublistView(bytes).getUint32(0) <= bytes.length;
   bool covers(int at) => at >= start && at < end;
+
+  /// Lo que se manda de una vez.
+  static const maxSlice = _mega ~/ 4;
+
+  /// El trozo que empieza en [at], de [maxSlice] como mucho.
+  Uint8List slice(int at) => Uint8List.sublistView(
+      bytes, at - start, at - start + maxSlice < bytes.length ? at - start + maxSlice : null);
 }
 
 /// Va juntando lo servido hasta tener la pieza entera; si no lo es, la descarta.

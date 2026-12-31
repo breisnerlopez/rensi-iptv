@@ -37,6 +37,8 @@ class _Sink implements TraktScrobbleSink {
   Future<void> scrobblePause(TraktRef r, double p, DateTime at) async => log.add('pause ${p.round()}');
   @override
   Future<void> scrobbleWatched(TraktRef r, double p, DateTime at) async => log.add('watched ${p.round()}');
+  @override
+  Future<void> scrobbleLeave(TraktRef r, double p) async => log.add('leave ${p.round()}');
 }
 
 TmdbSearchResult wish(int id) => TmdbSearchResult(

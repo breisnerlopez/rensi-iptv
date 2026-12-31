@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:math' as math;
+import 'package:rensi_iptv/qa/qa_mode.dart';
+import 'package:rensi_iptv/repositories/prefs/qa_prefs.dart';
 import 'package:rensi_iptv/services/playlist_problem.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
@@ -46,6 +49,7 @@ import 'package:rensi_iptv/widgets/player/player_focus_guard.dart';
 import 'package:rensi_iptv/widgets/player/player_result.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_info_widget.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_next_episode_widget.dart';
+import 'package:rensi_iptv/widgets/player/mobile/touch_chrome.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_settings_widget.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -1944,6 +1948,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _tvControls?.dispose();
     _tvDelegate?.dispose();
     _failedChannelTimer?.cancel();
+    _glitchTimer?.cancel();
     // Cancel timer and save watch history one last time before disposing
     WidgetsBinding.instance.removeObserver(this);
     _watchHistoryTimer?.cancel();
@@ -2381,6 +2386,61 @@ class _PlayerWidgetState extends State<PlayerWidget>
     );
   }
 
+  /// Vigilancia tras un error suelto de descodificación.
+  Timer? _glitchTimer;
+  int _glitchStill = 0;
+
+  /// Un trozo que no se descodifica no detiene nada: solo si la posición se para
+  /// [_glitchLimit] segundos se reabre, con la espera y el tope de «Failed to
+  /// open». Un minuto avanzando lo da por superado.
+  void _watchGlitch(String error) {
+    if (!mounted || _playerDisposed || hasError) return;
+    if (_glitchTimer?.isActive ?? false) return;
+    final key = PlayerLinks.recallKey(contentItem);
+    final isLive = contentItem.contentType == ContentType.liveStream;
+    var last = _player.state.position;
+    var advanced = 0;
+    _glitchStill = 0;
+    _glitchTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted ||
+          _playerDisposed ||
+          hasError ||
+          _held ||
+          PlayerLinks.recallKey(contentItem) != key ||
+          (!isLive && _player.state.completed)) {
+        timer.cancel();
+        return;
+      }
+      final pos = _player.state.position;
+      final moved = pos > last;
+      last = pos;
+      if (moved) {
+        _glitchStill = 0;
+        if (++advanced < 60) return;
+        timer.cancel();
+        if (!_errorHandler.hasPending) _errorHandler.reset();
+        return;
+      }
+      // Parada a propósito, o ya hay quien la reabra.
+      if ((!_player.state.playing && !_player.state.completed) ||
+          _tvHidden ||
+          _seekInProgress ||
+          _pendingSeekTarget != null ||
+          _castCommitted ||
+          _reopenInProgress ||
+          _errorHandler.hasPending) {
+        _glitchStill = 0;
+        return;
+      }
+      if (++_glitchStill < _glitchLimit) return;
+      _glitchStill = advanced = 0;
+      _errorHandler.handleError(error, _reopenWhenFree, _showPlaybackError,
+          isLive: isLive, retry: true);
+    });
+  }
+
+  static const _glitchLimit = 10;
+
   /// Como [_reopenCurrent], sin perderse si hay otra apertura en marcha.
   Future<void> _reopenWhenFree() async {
     while (_reopenInProgress) {
@@ -2575,6 +2635,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   void _resetLiveWatchdogBaseline() {
     _lastLiveAdvanceAt = DateTime.now();
     _lastLivePosMs = _player.state.position.inMilliseconds;
+    _glitchStill = 0;
   }
 
   /// If a VOD failed because its cached container extension is stale, reopen
@@ -3342,10 +3403,17 @@ class _PlayerWidgetState extends State<PlayerWidget>
       await _prepareQuickOpen();
       await _freeConnection();
       if (_playerDisposed) return;
+      final live = contentItem.contentType == ContentType.liveStream;
       await _player.open(
         Playlist([
-          _quickMedia(contentItem.url,
-              Duration(milliseconds: _resumeMsFor(watchHistory))),
+          // Un directo ni tiene posición ni pasa por el intermediario, aunque su
+          // dirección acabe como la de una película.
+          _quickMedia(
+              contentItem.url,
+              live
+                  ? null
+                  : Duration(milliseconds: _resumeMsFor(watchHistory)),
+              direct: live),
         ]),
         play: true,
       );
@@ -3590,7 +3658,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // Keep the resume position fresh, but never index past the current
         // playlist length (guards against RangeError during open/reset).
         final medias = _player.state.playlist.medias;
-        if (currentItemIndex >= 0 && currentItemIndex < medias.length) {
+        // En directo no: mpv usa esta misma lista al cargar, y el canal recién
+        // pedido se abriría con un salto que no admite («Cannot seek»).
+        if (contentItem.contentType != ContentType.liveStream &&
+            currentItemIndex >= 0 &&
+            currentItemIndex < medias.length) {
           medias[currentItemIndex] = Media(contentItem.url, start: position);
         }
         // Debounce: guarda el historial ~5s tras la última actualización.
@@ -3756,6 +3828,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
       if (_plane?.absorbs(error) ?? false) return; // va a pasar a textura
       // Try to self-heal a stale container extension before surfacing anything.
       if (await _tryHealExtension(error)) return;
+      if (PlayerErrorHandler.isDecodeGlitch(error)) {
+        _watchGlitch(error);
+        return;
+      }
       _handlePlaybackError(error);
     });
 
@@ -4255,11 +4331,18 @@ class _PlayerWidgetState extends State<PlayerWidget>
         resumeOnReturn: resumeOnReturn);
   }
 
+  /// Solo en la app de pruebas: [qaLavf].
+  static String _qaLavf = '';
+
   /// Tune libmpv (via media_kit) for smooth IPTV playback on low-power Android
   /// TV boxes (e.g. Amlogic Mi Box). NOTE: `hwdec`/`vo` are intentionally NOT set
   /// here: VideoDecoderSession owns them, and the AndroidVideoController writes
   /// them AFTER this runs.
   Future<void> _tuneForPerformance() async {
+    if (kRensiQa) {
+      final more = await qaLavf.read();
+      _qaLavf = more.isEmpty ? '' : ',$more';
+    }
     if (_player.platform is NativePlayer) {
       final isLive =
           widget.contentItem.contentType == ContentType.liveStream;
@@ -4296,7 +4379,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         set(
             'demuxer-lavf-o',
             'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,'
-                'reconnect_delay_max=5');
+                'reconnect_delay_max=5$_qaLavf');
         // DESENTRELAZADO: mucho contenido IPTV es ENTRELAZADO (1080i/576i) y sin
         // desentrelazar se ve con microcortes/"peine" — justo el síntoma de
         // "algunos formatos cortan". mpv solo desentrelaza los frames MARCADOS
@@ -4639,6 +4722,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
     final tv = _tvControls;
     if (tv != null) return tv.handleKey(event);
+
+    if (TouchChrome.blocks(key)) return KeyEventResult.handled;
 
     // TV pause panel: while the focus ring sits on the "Siguiente episodio"
     // button, OK skips to the next episode instead of resuming. Consume every
@@ -5570,26 +5655,31 @@ class _PlayerWidgetState extends State<PlayerWidget>
           // Experimental DVR: record-while-watching a live channel (opt-in flag).
           if (_dvrEnabled &&
               contentItem.contentType == ContentType.liveStream)
-            Positioned(
-              // En táctil, debajo de la flecha de volver y fuera de la muesca.
-              top: ResponsiveHelper.isTenFoot(context)
-                  ? 8
-                  : MediaQuery.paddingOf(context).top + 72,
-              left: 8 +
-                  (ResponsiveHelper.isTenFoot(context)
-                      ? 0
-                      : MediaQuery.paddingOf(context).left),
-              child: IconButton(
-                onPressed: _toggleRecording,
-                tooltip: _recording ? context.loc.dvr_stop : context.loc.dvr_record,
-                icon: Icon(
-                  _recording
-                      ? Icons.stop_circle
-                      : Icons.fiber_manual_record,
-                  color: _recording ? Colors.red : Colors.white,
-                  size: 24,
+            ValueListenableBuilder<bool>(
+              valueListenable: TouchChrome.locked,
+              builder: (context, locked, button) =>
+                  locked ? const SizedBox.shrink() : button!,
+              child: Positioned(
+                // En táctil, debajo de la flecha de volver y fuera de la muesca.
+                top: ResponsiveHelper.isTenFoot(context)
+                    ? 8
+                    : MediaQuery.paddingOf(context).top + 72,
+                left: 8 +
+                    (ResponsiveHelper.isTenFoot(context)
+                        ? 0
+                        : MediaQuery.paddingOf(context).left),
+                child: IconButton(
+                  onPressed: _toggleRecording,
+                  tooltip: _recording ? context.loc.dvr_stop : context.loc.dvr_record,
+                  icon: Icon(
+                    _recording
+                        ? Icons.stop_circle
+                        : Icons.fiber_manual_record,
+                    color: _recording ? Colors.red : Colors.white,
+                    size: 24,
+                  ),
+                  style: IconButton.styleFrom(backgroundColor: Colors.black54),
                 ),
-                style: IconButton.styleFrom(backgroundColor: Colors.black54),
               ),
             ),
 
@@ -5687,7 +5777,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
           // episodio de serie con un siguiente en la cola. NO auto-reproduce
           // (media_kit ya lo hace al EOF): es un salto anticipado manual, o —
           // si se está casteando— el envío del siguiente episodio a la TV.
-          if (_showNextEpisodePrompt) _buildNextEpisodePrompt(context),
+          // Con la pantalla bloqueada no está, y sube con las barras táctiles.
+          if (_showNextEpisodePrompt)
+            ListenableBuilder(
+              listenable: TouchChrome.changes,
+              builder: (context, _) => TouchChrome.locked.value
+                  ? const SizedBox.shrink()
+                  : _buildNextEpisodePrompt(context),
+            ),
 
         ],
       ),
@@ -5697,7 +5794,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   Widget _buildNextEpisodePrompt(BuildContext context) {
     return Positioned(
       right: 16,
-      bottom: 28,
+      bottom: math.max(28, TouchChrome.bottom.value + 8),
       child: Material(
         color: Colors.black.withValues(alpha: 0.78),
         borderRadius: BorderRadius.circular(10),

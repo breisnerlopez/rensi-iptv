@@ -199,15 +199,22 @@ class _DownloadLocationRowState extends State<DownloadLocationRow> {
     final loc = context.loc;
     final volumes = _volumes;
     final now = volumes?.where((v) => v.id == _id).firstOrNull;
+    final info = [
+      if (now?.freeBytes case final int free)
+        loc.des_free(formatDownloadBytes(free)),
+      // Con un solo sitio no hay nada que elegir: se dice cómo tener otro.
+      if (now != null && volumes!.length == 1) loc.des_location_only,
+    ];
     return RensiListRow(
       title: loc.des_location,
-      // Con un solo almacenamiento el aviso largo no cabe en la fila del
-      // teléfono: se enseña el espacio libre.
       subtitle: volumes != null && now == null
-              ? loc.des_wait_storage
-              : now?.freeBytes == null
-                  ? null
-                  : loc.des_free(formatDownloadBytes(now!.freeBytes!)),
+          ? loc.des_wait_storage
+          : info.isEmpty
+              ? null
+              : info.join('\n'),
+      // El aviso de conectar una unidad ocupa dos líneas (tres con letra grande)
+      // junto al valor en un teléfono: cortado no diría qué hacer.
+      subtitleLines: 5,
       value: downloadVolumeName(loc, _id),
       onPressed: _choose,
       autofocus: widget.autofocus,

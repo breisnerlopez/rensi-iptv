@@ -279,6 +279,20 @@ class _TouchGesturesState extends State<TouchGestures> {
     if (d.pointerCount == 0) _untilUp = false;
   }
 
+  /// El sistema se queda el gesto (INICIO, pantalla apagada, una llamada).
+  /// Flutter lo cuenta después como un final normal: cancelar no confirma.
+  void _cancel() {
+    final was = _drag;
+    if (was != _Drag.seek && was != _Drag.level) return;
+    _drag = _Drag.ignored;
+    _seekTarget = null;
+    if (was == _Drag.seek) {
+      _t.previewSeek(null, _from, taps: false);
+    } else {
+      _t.levelDone();
+    }
+  }
+
   void _hold(bool on) {
     if (_holding == on) return;
     _holding = on;
@@ -295,7 +309,10 @@ class _TouchGesturesState extends State<TouchGestures> {
         _fingers.add(e.pointer);
       },
       onPointerUp: (e) => _lifted(e.pointer),
-      onPointerCancel: (e) => _lifted(e.pointer),
+      onPointerCancel: (e) {
+        _cancel();
+        _lifted(e.pointer);
+      },
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         // Quien usa lector de pantalla tiene los botones y su propia acción.

@@ -3,6 +3,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/redesign/rensi_widgets.dart';
 import 'package:rensi_iptv/services/trakt/trakt_models.dart';
+import 'package:rensi_iptv/services/trakt/trakt_service.dart';
 import 'package:rensi_iptv/widgets/tv/focus_highlight.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 
@@ -20,6 +21,33 @@ String traktErrorText(BuildContext context, TraktErrorKind kind) {
       loc.trk_reconnect_sub,
     _ => loc.trk_err_server,
   };
+}
+
+/// «Hay N elementos vistos sin enviar»: lo que dejó en cola una versión
+/// anterior. Nada sale sin un «Enviar»; ATRÁS deja la pregunta para luego.
+Future<void> askTraktHeld(BuildContext context, TraktService service) async {
+  final loc = context.loc;
+  final send = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(loc.trk_held_q(service.heldCount)),
+      content: Text(loc.trk_held_body),
+      actions: [
+        TraktButton(
+          key: const ValueKey('f:trakt:descartar_pendientes'),
+          label: loc.trk_held_discard,
+          autofocus: true,
+          onPressed: () => Navigator.pop(context, false),
+        ),
+        TraktButton(
+          key: const ValueKey('f:trakt:enviar_pendientes'),
+          label: loc.trk_review_send,
+          onPressed: () => Navigator.pop(context, true),
+        ),
+      ],
+    ),
+  );
+  if (send != null) await service.answerHeld(send: send);
 }
 
 /// QR oscuro sobre crema con el margen de cuatro módulos que piden los

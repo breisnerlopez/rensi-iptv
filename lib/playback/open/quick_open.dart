@@ -99,6 +99,7 @@ abstract final class QuickOpen {
           case ('ahead', final int bytes, final int ms, final bool whole):
             debugPrint('RENSI_ARRANQUE adelanta bytes=$bytes ms=$ms entero=$whole');
           case ('failed', final String url):
+            debugPrint('RENSI_ARRANQUE falla');
             _refusedAt = DateTime.now();
             _failures.add(QuickOpenFailure(url));
           default: // el isolate no pudo abrir el puerto o terminó

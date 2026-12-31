@@ -13,6 +13,7 @@ import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/pip_service.dart';
 import 'package:rensi_iptv/services/player_state.dart';
+import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/player-buttons/back_button_widget.dart';
 import 'package:rensi_iptv/widgets/player-buttons/sleep_timer_widget.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_channel_selector_widget.dart';
@@ -22,6 +23,7 @@ import 'package:rensi_iptv/widgets/player-buttons/video_next_episode_widget.dart
 import 'package:rensi_iptv/widgets/player-buttons/video_settings_widget.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_title_widget.dart';
 
+import 'touch_chrome.dart';
 import 'touch_device.dart';
 import 'touch_gestures.dart';
 
@@ -82,6 +84,8 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
   bool _pip = false;
   bool _autoPip = false;
   bool _dimmed = false;
+  bool _couldSeek = false;
+  final GlobalKey _bottomKey = GlobalKey();
   Timer? _hide, _hudHide;
   double? _rateBefore;
   double? _slider;
@@ -109,7 +113,10 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
     _subs.addAll([
       _p.stream.playing.listen(_onPlaying),
       _p.stream.buffering.listen((_) => _rebuild()),
-      _p.stream.duration.listen((_) => _onSeekable()),
+      _p.stream.duration.listen((_) {
+        // En directo la duración crece sin parar: solo importa si se puede saltar.
+        if (_seekable != _couldSeek) _onSeekable();
+      }),
       _p.stream.position.listen((at) {
         final to = _pending;
         if (to != null && (at - to).abs() < const Duration(seconds: 2)) {
@@ -123,6 +130,7 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
         _onSeekable();
       }),
     ]);
+    _couldSeek = _seekable;
     unawaited(_preparePip());
   }
 
@@ -137,6 +145,9 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
     _hudHide?.cancel();
     _pendingTimeout?.cancel();
     _hud.dispose();
+    // Desmontada con el dedo puesto (un error, un reintento): el motor sigue.
+    if (_rateBefore case final before?) _p.setRate(before).ignore();
+    TouchChrome.reset();
     if (_dimmed) unawaited(_device.resetBrightness());
     TouchOrientation.detach();
     super.dispose();
@@ -163,6 +174,7 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
   }
 
   void _onSeekable() {
+    _couldSeek = _seekable;
     unawaited(_syncPip());
     _rebuild();
   }
@@ -373,12 +385,14 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
   void _lock() {
     _setChrome(false);
     setState(() => _locked = true);
+    TouchChrome.locked.value = true;
     _showUnlock();
   }
 
   void _unlock() {
     _hide?.cancel();
     setState(() => _locked = _unlockShown = false);
+    TouchChrome.locked.value = false;
     _setChrome(true);
   }
 
@@ -411,8 +425,11 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
   Future<void> _preparePip() async {
     final available = await PipService.instance.isAvailable();
     if (!available || !mounted) return;
-    _autoPip = await UserPreferences.getAutoPipOnHome();
+    final wanted = await UserPreferences.getAutoPipOnHome();
+    final touch = await _device.hasTouchscreen();
     if (!mounted) return;
+    // En una caja de TV que no se declara como tal, INICIO no deja nada flotando.
+    _autoPip = wanted && (touch ?? !ResponsiveHelper.isDesktopOrTV(context));
     setState(() => _pip = true);
     await _syncPip();
   }
@@ -470,10 +487,21 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
     );
   }
 
+  /// Lo que se pinta encima (el aviso de siguiente episodio) sube con la barra.
+  void _measureBottom() {
+    if (!mounted) return;
+    final bar = _bottomKey.currentContext?.findRenderObject() as RenderBox?;
+    final all = context.findRenderObject() as RenderBox?;
+    TouchChrome.bottom.value = bar == null || all == null || !bar.hasSize
+        ? 0
+        : all.size.height - bar.localToGlobal(Offset.zero, ancestor: all).dy;
+  }
+
   // --- Dibujo --------------------------------------------------------------------
 
   @override
   Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measureBottom());
     // En la ventana flotante solo cabe el vídeo; los botones los pone Android.
     if (PipService.instance.isInPip.value) return const SizedBox.expand();
     final loc = context.loc;
@@ -571,7 +599,7 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
           children: [
             _topBar(),
             Expanded(child: Center(child: _transport(context))),
-            _bottomBar(context),
+            KeyedSubtree(key: _bottomKey, child: _bottomBar(context)),
           ],
         ),
       ),
@@ -760,6 +788,7 @@ class _TouchTimeline extends StatefulWidget {
 
 class _TouchTimelineState extends State<_TouchTimeline> {
   double? _drag;
+  bool _cancelled = false;
 
   @override
   Widget build(BuildContext context) {
@@ -794,21 +823,26 @@ class _TouchTimelineState extends State<_TouchTimeline> {
                     inactiveTrackColor: c.text.withValues(alpha: 0.24),
                     trackHeight: 4,
                   ),
-                  child: Slider(
-                    max: total,
-                    value: value,
-                    secondaryTrackValue: s.buffer.inMilliseconds
-                        .toDouble()
-                        .clamp(0.0, total),
-                    semanticFormatterCallback: time,
-                    onChanged: (v) {
-                      setState(() => _drag = v);
-                      widget.onScrub(v);
-                    },
-                    onChangeEnd: (v) {
-                      setState(() => _drag = null);
-                      widget.onSeek(Duration(milliseconds: v.round()));
-                    },
+                  child: Listener(
+                    onPointerDown: (_) => _cancelled = false,
+                    onPointerCancel: (_) => _cancelled = true,
+                    child: Slider(
+                      max: total,
+                      value: value,
+                      secondaryTrackValue: s.buffer.inMilliseconds
+                          .toDouble()
+                          .clamp(0.0, total),
+                      semanticFormatterCallback: time,
+                      onChanged: (v) {
+                        setState(() => _drag = v);
+                        widget.onScrub(v);
+                      },
+                      onChangeEnd: (v) {
+                        setState(() => _drag = null);
+                        if (_cancelled) return widget.onScrub(null);
+                        widget.onSeek(Duration(milliseconds: v.round()));
+                      },
+                    ),
                   ),
                 ),
               ),
