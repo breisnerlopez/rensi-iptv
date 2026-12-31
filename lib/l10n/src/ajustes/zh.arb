@@ -192,6 +192,7 @@
   "aju_double_tap": "双击快进或快退",
   "aju_drive_preview_help": "测试中的功能：可能出错，或更改你其他设备上的内容。请先备份",
   "aju_drive_no_password": "没有密码时，备份不包含来源的登录信息、账户和 PIN：恢复后需要重新输入。",
+  "aju_drive_auto_off": "自动备份默认关闭。",
   "aju_drive_sync_locked": "要同步，请先用密码保护备份",
   "aju_list_edit": "编辑列表",
   "aju_list_no_access": "缺少登录信息",

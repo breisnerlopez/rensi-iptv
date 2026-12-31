@@ -192,6 +192,7 @@
   "aju_double_tap": "Toque duplo para avançar",
   "aju_drive_preview_help": "Funções em teste: podem falhar ou alterar coisas nos seus outros aparelhos. Faça antes uma cópia",
   "aju_drive_no_password": "Sem senha, a cópia não inclui as credenciais das fontes, as contas nem o PIN: será preciso informá-los de novo ao restaurar.",
+  "aju_drive_auto_off": "A cópia automática começa desativada.",
   "aju_drive_sync_locked": "Para sincronizar, proteja antes as cópias com uma senha",
   "aju_list_edit": "Editar lista",
   "aju_list_no_access": "Faltam os dados de acesso",

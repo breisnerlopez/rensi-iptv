@@ -192,6 +192,7 @@
   "aju_double_tap": "Doppeltippen zum Springen",
   "aju_drive_preview_help": "Funktionen im Test: Sie können fehlschlagen oder auf deinen anderen Geräten etwas ändern. Sichere vorher",
   "aju_drive_no_password": "Ohne Passwort fehlen in der Sicherung Zugangsdaten, Konten und PIN: Nach dem Wiederherstellen gibst du sie neu ein.",
+  "aju_drive_auto_off": "Die automatische Sicherung ist anfangs ausgeschaltet.",
   "aju_drive_sync_locked": "Schütze zum Synchronisieren zuerst deine Sicherungen mit einem Passwort",
   "aju_list_edit": "Liste bearbeiten",
   "aju_list_no_access": "Zugangsdaten fehlen",

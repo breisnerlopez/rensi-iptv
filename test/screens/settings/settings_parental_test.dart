@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/design/design.dart' show RensiSwitchMark;
 import 'package:rensi_iptv/repositories/prefs/ajustes_prefs.dart';
 import 'package:rensi_iptv/screens/playlist_screen.dart';
 import 'package:rensi_iptv/screens/settings/registry/settings_registry.dart';
@@ -79,10 +80,18 @@ void main() {
     });
   });
 
+  int lit(WidgetTester tester) => tester
+      .widgetList<RensiSwitchMark>(find.byType(RensiSwitchMark))
+      .where((m) => m.on)
+      .length;
+
   testWidgets('mientras se guarda el PIN la fila lo dice', (tester) async {
+    await tester.runAsync(() => parentalScopePref.write(['settings']));
     await pumpTv(tester, const SettingsScreen());
     await enterSection(tester, 'Control parental');
     expect(find.text('Sin configurar'), findsOneWidget);
+    // De una copia puede llegar lo elegido, pero no el PIN: no protege nada.
+    expect(lit(tester), 0);
     await ok(tester);
     for (var i = 0; i < 2; i++) {
       for (var d = 1; d <= 4; d++) {
@@ -167,6 +176,7 @@ void main() {
   testWidgets('dentro del plazo, quitar o cambiar el PIN lo pide igualmente',
       (tester) async {
     await setPin(tester, '1234', unlocked: true);
+    await tester.runAsync(() => parentalScopePref.write(['sources']));
     await seedSource(tester);
     await pumpTv(tester, const SettingsScreen());
     await enterSection(tester, 'Control parental');
@@ -205,6 +215,9 @@ void main() {
     await ok(tester);
     await letDataIn(tester);
     expect(await service.hasPin(), isFalse);
+    expect(await parentalScopePref.read(), isEmpty,
+        reason: 'otro PIN no la vuelve a encender');
+    expect(lit(tester), 0);
     expect(tester.takeException(), isNull);
   });
 
