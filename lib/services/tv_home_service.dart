@@ -125,6 +125,11 @@ enum TvHomeLauncher {
   /// so what a sideloaded app adds to the system's Watch Next is probably not
   /// shown.
   bool get singleRow => this == googleTv;
+
+  /// What was left unfinished gets a row of its own. Only the classic launcher
+  /// is known to show the system's Watch Next, and Google TV starts its single
+  /// row with it: any other may have no place for it at all.
+  bool get resumeRow => this == other;
 }
 
 /// A title to go on with: [history] itself or, when that episode was watched to
@@ -227,6 +232,15 @@ class TvHomePayloads {
   /// ([withArt]), so unlike `poster` it may carry the subscription.
   static const artKey = 'art';
 
+  /// Key of the group of an M3U title that has no category to go by. Only for
+  /// [forAdults]; it is not published either.
+  static const groupKey = 'group';
+
+  /// A title that says it is for adults, by its name or by its group's.
+  static bool forAdults(Map<String, Object?> card) =>
+      isAdultTitle('${card['title']}') ||
+      isAdultCategory(card[groupKey] as String?);
+
   static String? _art(String? url) {
     final uri = Uri.tryParse(url ?? '');
     return uri != null && (uri.isScheme('http') || uri.isScheme('https'))
@@ -244,7 +258,7 @@ class TvHomePayloads {
         for (final card in cards)
           {
             for (final e in card.entries)
-              if (e.key != artKey) e.key: e.value,
+              if (e.key != artKey && e.key != groupKey) e.key: e.value,
             'poster': images[card['id']] ?? card['poster'],
           },
       ];
@@ -282,8 +296,20 @@ class TvHomePayloads {
     return [...first, ...mixed, ...live.take(liveCount)];
   }
 
+  /// The name of a title for the launcher (`setContentId`): the same one in the
+  /// rows and in Watch Next, and different in each playlist, whose ids are all
+  /// small numbers. [show] for an episode, whose id may be just its number.
+  static String contentId(
+    String type,
+    String playlistId,
+    String id, {
+    String? show,
+  }) =>
+      [type, playlistId, if (show != null) show, id].join(':');
+
   static Map<String, Object?> movie(VodStream v, Playlist playlist) => {
         'id': 'movie:${v.streamId}',
+        'contentId': contentId('movie', playlist.id, v.streamId),
         'type': 'movie',
         'playlist': playlist.id,
         'category': v.categoryId,
@@ -299,6 +325,7 @@ class TvHomePayloads {
 
   static Map<String, Object?> series(SeriesStream s, Playlist playlist) => {
         'id': 'series:${s.seriesId}',
+        'contentId': contentId('series', playlist.id, s.seriesId),
         'type': 'series',
         'playlist': playlist.id,
         'category': s.categoryId,
@@ -315,6 +342,7 @@ class TvHomePayloads {
 
   static Map<String, Object?> live(LiveStream l, Playlist playlist) => {
         'id': 'live:${l.streamId}',
+        'contentId': contentId('live', playlist.id, l.streamId),
         'type': 'live',
         'playlist': playlist.id,
         'category': l.categoryId,
@@ -333,19 +361,26 @@ class TvHomePayloads {
     final type = item.contentType == ContentType.vod ? 'movie' : 'live';
     return {
       'id': '$type:${item.id}',
+      'contentId': contentId(type, playlist.id, item.id),
       'type': type,
       'playlist': playlist.id,
       'category': item.categoryId,
       'title': item.name ?? '',
       'poster': safePoster(item.tvgLogo, playlist),
       artKey: _art(item.tvgLogo),
+      groupKey: groupOf(item),
       'link': TvHomeLink(playlistId: playlist.id, type: type, id: item.id)
           .toUri(),
     };
   }
 
+  /// Both ways a list has of saying it (`group-title`, `#EXTGRP`).
+  static String groupOf(M3uItem? item) =>
+      [item?.groupTitle, item?.groupName].nonNulls.join(' | ');
+
   static Map<String, Object?> m3uSeries(M3uSerie s, Playlist playlist) => {
         'id': 'series:${s.seriesId}',
+        'contentId': contentId('series', playlist.id, s.seriesId),
         'type': 'series',
         'playlist': playlist.id,
         'category': s.categoryId,
@@ -436,6 +471,9 @@ class TvHomePayloads {
       'id': '$resumeIdPrefix:${h.playlistId}:'
           // Only unique within its show.
           '${episode?.numbered == true ? '$seriesId:' : ''}$streamId',
+      'contentId': isSeries
+          ? contentId('episode', h.playlistId, streamId, show: seriesId)
+          : contentId('movie', h.playlistId, streamId),
       'type': isSeries ? 'episode' : 'movie',
       'playlist': h.playlistId,
       'category': show?.category ?? category,
@@ -490,6 +528,9 @@ enum TvHomeRow {
 
   /// The row that holds every type together (see [TvHomeLauncher.singleRow]).
   static const combinedKey = 'rensi.home';
+
+  /// The row of what was left unfinished (see [TvHomeLauncher.resumeRow]).
+  static const resumeKey = 'rensi.resume';
 
   static final List<String> keys = [for (final row in values) row.key];
 
@@ -588,7 +629,18 @@ class TvHomeService {
 
   /// The row of [TvHomeLauncher.singleRow]. Google TV titles it with the name of
   /// the app and ignores this one.
-  static String _singleRowTitle(TvHomeTexts texts) => texts.loc.gtv_row_title;
+  static String _singleRowTitle(
+    TvHomeTexts texts,
+    List<Map<String, Object?>> cards,
+  ) =>
+      cards.every(
+        (c) => '${c['id']}'.startsWith('${TvHomePayloads.resumeIdPrefix}:'),
+      )
+          ? texts.loc.gtv_row_resume
+          : texts.loc.gtv_row_title;
+
+  /// Those that the single row takes the place of.
+  static final _otherRows = [...TvHomeRow.keys, TvHomeRow.resumeKey];
 
   Future<bool> isSupported() async {
     if (_supported != null) return _supported!;
@@ -607,9 +659,13 @@ class TvHomeService {
     _started = true;
     if (!await isSupported()) return;
     channel.setMethodCallHandler((call) async {
-      if (call.method == 'onLink') {
-        _onLink(call.arguments as String?);
+      switch (call.method) {
+        case 'onLink':
+          _onLink(call.arguments as String?);
+        case 'resync':
+          return _resync();
       }
+      return null;
     });
     // The Flutter engine outlives the Activity (audio_service caches it): after
     // BACK, a card relaunches the Activity into this same isolate and start()
@@ -643,6 +699,20 @@ class TvHomeService {
           .listen((_) => unawaited(categoriesChanged())),
     );
     await _takePendingLink();
+  }
+
+  /// The periodic job (TvHomeKeeper.kt) found the app alive: what it should
+  /// publish is read again from the database. False if that can't be done now,
+  /// and then the job puts back what was last published.
+  Future<bool> _resync() async {
+    final playlist = AppState.currentPlaylist;
+    if (_homeOwner == null ||
+        playlist == null ||
+        isTemporaryPlaylist(playlist)) {
+      return false;
+    }
+    await sync();
+    return !_failed;
   }
 
   void _onHistoryChanged() {
@@ -794,6 +864,16 @@ class TvHomeService {
     _playbackSync?.cancel();
     _playbackSync = null;
     _dueRows = _dueWatchNext = false;
+    if (_supported == true) unawaited(_withdrawIfClosed());
+  }
+
+  /// The user left the playlist to choose another one (Ajustes › lista de
+  /// reproducción), which is as close as Rensi gets to signing out: until one is
+  /// open there is nothing to publish. A refresh, or a change of playlist from a
+  /// card, also takes the home away but the app still has a playlist to go to.
+  Future<void> _withdrawIfClosed() async {
+    if (await UserPreferences.getLastPlaylist() != null) return;
+    if (_homeOwner == null) await _withdraw({'everything': true});
   }
 
   void _onLink(String? raw) {
@@ -882,7 +962,7 @@ class TvHomeService {
     );
     // What is being watched opens the single row: both change together.
     final withRows = rows || launcher.singleRow;
-    final resume = watchNext || launcher.singleRow
+    final resume = watchNext || launcher.singleRow || launcher.resumeRow
         ? await _resumeCards(catalogue)
         : const <Map<String, Object?>>[];
     final items = [
@@ -892,7 +972,9 @@ class TvHomeService {
             : TvHomePayloads.maxWatchNext,
       ),
     ];
-    final plan = withRows ? await _planRows(catalogue, launcher, resume) : null;
+    final plan = withRows || launcher.resumeRow
+        ? await _planRows(catalogue, launcher, resume, only: !withRows)
+        : null;
 
     // Published right away with the artwork at hand (first Watch Next, because
     // Google asks for it within 5 s of leaving the player) and again when the
@@ -964,8 +1046,12 @@ class TvHomeService {
   Future<_RowsPlan> _planRows(
     _Catalogue catalogue,
     TvHomeLauncher launcher,
-    List<Map<String, Object?>> resume,
-  ) async {
+    List<Map<String, Object?>> resume, {
+    required bool only,
+  }) async {
+    final own = launcher.resumeRow ? resume : null;
+    // Playback moves nothing else.
+    if (only) return _RowsPlan(want: const {}, cards: const {}, resume: own);
     final want = {
       TvHomeRow.movies: await UserPreferences.getTvHomePublishMovies(),
       TvHomeRow.series: await UserPreferences.getTvHomePublishSeries(),
@@ -985,20 +1071,27 @@ class TvHomeService {
             live: cards[TvHomeRow.live]!,
           )
         : null;
-    return _RowsPlan(want: want, cards: cards, mixed: mixed);
+    return _RowsPlan(want: want, cards: cards, mixed: mixed, resume: own);
   }
 
-  /// The cards of [row]. A playlist without groups only has the titles to tell
-  /// what is for adults, so those are left out too.
+  /// The cards of [row] without what is for adults, for the playlists that have
+  /// no category to tell and only say it in the title or in the group. A list may
+  /// well start with hundreds of those: then it looks further down.
   static Future<List<Map<String, Object?>>> _presentable(
     _Catalogue catalogue,
     TvHomeRow row,
   ) async {
     const max = TvHomePayloads.maxCards;
-    return [
-      for (final card in await catalogue.cards(row, 3 * max))
-        if (!isAdultTitle('${card['title']}')) card,
-    ].take(max).toList();
+    for (var read = 3 * max;; read *= 8) {
+      final cards = await catalogue.cards(row, read);
+      final fit = [
+        for (final card in cards)
+          if (!TvHomePayloads.forAdults(card)) card,
+      ];
+      if (fit.length >= max || cards.length < read || read > 3000) {
+        return fit.take(max).toList();
+      }
+    }
   }
 
   Future<Map<String, int>> _writeRows(
@@ -1015,14 +1108,14 @@ class TvHomeService {
       if (mixed.isEmpty) {
         await channel.invokeMethod('clearChannel', {
           'key': TvHomeRow.combinedKey,
-          'replaces': TvHomeRow.keys,
+          'replaces': _otherRows,
         });
       } else {
         result[TvHomeRow.combinedKey] = await _publish(
           TvHomeRow.combinedKey,
-          _singleRowTitle(TvHomeTexts.current()),
+          _singleRowTitle(TvHomeTexts.current(), mixed),
           TvHomePayloads.withArt(mixed, images),
-          replaces: TvHomeRow.keys,
+          replaces: _otherRows,
         );
       }
       for (final row in TvHomeRow.values) {
@@ -1032,6 +1125,28 @@ class TvHomeService {
       }
       return result;
     }
+    // The first one written is the one a launcher shows without asking.
+    if (plan.resume case final resume?) {
+      const key = TvHomeRow.resumeKey;
+      result[key] = 0;
+      if (!await UserPreferences.getTvHomeWatchNext()) {
+        await channel.invokeMethod('removeChannel', {'key': key});
+      } else if (resume.isEmpty) {
+        await channel.invokeMethod('clearChannel', {'key': key});
+      } else {
+        result[key] = await _publish(
+          key,
+          TvHomeTexts.current().loc.gtv_row_resume,
+          TvHomePayloads.withArt(resume, images),
+          replaces: const [TvHomeRow.combinedKey],
+        );
+      }
+    }
+    if (plan.cards.isEmpty) return result;
+    final leftOver = [
+      TvHomeRow.combinedKey,
+      if (!launcher.resumeRow) TvHomeRow.resumeKey,
+    ];
     for (final row in TvHomeRow.values) {
       final cards = plan.cards[row]!;
       result[row.key] = 0;
@@ -1048,7 +1163,7 @@ class TvHomeService {
           row.key,
           rowTitle(row),
           TvHomePayloads.withArt(cards, images),
-          replaces: const [TvHomeRow.combinedKey],
+          replaces: leftOver,
         );
       }
     }
@@ -1056,6 +1171,7 @@ class TvHomeService {
     if (plan.cards.values.every((c) => c.isEmpty)) {
       await channel.invokeMethod('clearChannel', {
         'key': TvHomeRow.combinedKey,
+        'replaces': leftOver.skip(1).toList(),
       });
     }
     return result;
@@ -1090,7 +1206,7 @@ class TvHomeService {
       resumable = candidates.length;
       for (final c in candidates) {
         final card = await catalogue.resumeCard(c);
-        if (card == null || isAdultTitle('${card['title']}')) {
+        if (card == null || TvHomePayloads.forAdults(card)) {
           dropped++;
           continue;
         }
@@ -1372,7 +1488,9 @@ class TvHomeService {
   }
 
   /// Plays an episode from where it was left, with the rest of the show queued
-  /// after it. From the local catalogue: no request to the panel in between.
+  /// after it. From the local catalogue: no request to the panel in between,
+  /// unless the show was watched somewhere else (Trakt, a restored backup) and
+  /// its episodes were never read here.
   Future<bool> _openEpisode(
     AppDatabase db,
     TvHomeLink link,
@@ -1382,8 +1500,19 @@ class TvHomeService {
     if (seriesId == null) return false;
     final series = await db.findSeriesById(seriesId, playlist.id);
     if (series == null) return false;
-    final episodes = await db.getEpisodesBySeriesId(seriesId, playlist.id);
-    final i = episodes.indexWhere((e) => e.episodeId == link.id);
+    var episodes = await db.getEpisodesBySeriesId(seriesId, playlist.id);
+    bool isIt(EpisodesData e) => e.episodeId == link.id;
+    if (!episodes.any(isIt)) {
+      try {
+        final info = await AppState.xtreamCodeRepository
+            ?.getSeriesInfo(seriesId, forceRefresh: true)
+            .timeout(const Duration(seconds: 15));
+        episodes = info?.episodes ?? episodes;
+      } catch (e) {
+        _lastError = '${_now()} episodes ${_describe(e)}';
+      }
+    }
+    final i = episodes.indexWhere(isIt);
     final context = appNavigatorKey.currentContext;
     if (context == null || !context.mounted) return false;
     if (i < 0) {
@@ -1598,15 +1727,25 @@ class _ResumeObserver with WidgetsBindingObserver {
 
 /// The rows of one sync, before their images are known.
 class _RowsPlan {
-  const _RowsPlan({required this.want, required this.cards, this.mixed});
+  const _RowsPlan({
+    required this.want,
+    required this.cards,
+    this.mixed,
+    this.resume,
+  });
   final Map<TvHomeRow, bool> want;
+
+  /// Empty when only [resume] is to be written.
   final Map<TvHomeRow, List<Map<String, Object?>>> cards;
+
+  /// The row of their own, for [TvHomeLauncher.resumeRow].
+  final List<Map<String, Object?>>? resume;
 
   /// The only row, for [TvHomeLauncher.singleRow].
   final List<Map<String, Object?>>? mixed;
 
   List<Map<String, Object?>> get published =>
-      mixed ?? [for (final c in cards.values) ...c];
+      mixed ?? [...?resume, for (final c in cards.values) ...c];
 }
 
 /// Where the cards come from: the local copy of the playlist's catalogue,
@@ -1733,7 +1872,11 @@ class _M3uCatalogue extends _Catalogue {
           limit: limit,
           excludedCategoryIds: excluded,
         ))
-          TvHomePayloads.m3uSeries(s, playlist),
+          {
+            ...TvHomePayloads.m3uSeries(s, playlist),
+            if (s.categoryId == null)
+              TvHomePayloads.groupKey: await _groupOfShow(s.seriesId),
+          },
       ];
     }
     return [
@@ -1752,6 +1895,15 @@ class _M3uCatalogue extends _Catalogue {
   Future<M3uItem?> _itemOf(WatchHistory h) => h.streamId.contains('://')
       ? db.findM3uItemByUrl(h.playlistId, h.streamId)
       : db.getM3uItemsByIdAndPlaylist(h.playlistId, h.streamId);
+
+  /// The group of a show without category: that of its episodes.
+  Future<String> _groupOfShow(String seriesId) async {
+    final episodes = await db.getM3uEpisodesBySeriesId(playlist.id, seriesId);
+    if (episodes.isEmpty) return '';
+    return TvHomePayloads.groupOf(
+      await db.findM3uItemByUrl(playlist.id, episodes.first.url),
+    );
+  }
 
   @override
   Future<List<String>> otherResumeKeys(WatchHistory h) async {
@@ -1810,12 +1962,15 @@ class _M3uCatalogue extends _Catalogue {
     if (h.contentType != ContentType.series) {
       final item = await _itemOf(h);
       if (item == null || excluded.contains(item.categoryId)) return null;
-      return TvHomePayloads.watchNextCard(
-        h,
-        playlist,
-        id: item.id,
-        category: item.categoryId,
-      );
+      return {
+        ...TvHomePayloads.watchNextCard(
+          h,
+          playlist,
+          id: item.id,
+          category: item.categoryId,
+        ),
+        TvHomePayloads.groupKey: TvHomePayloads.groupOf(item),
+      };
     }
     var episode = _episodes[h];
     final s = await db.findM3uSeries(h.playlistId, h.seriesId!);
@@ -1832,23 +1987,27 @@ class _M3uCatalogue extends _Catalogue {
       );
       if (episode == null) return null;
     }
-    return TvHomePayloads.watchNextCard(
-      h,
-      playlist,
-      show: (
-        id: s.seriesId,
-        name: s.name,
-        cover: s.cover ?? episode.cover,
-        category: s.categoryId,
+    return {
+      ...TvHomePayloads.watchNextCard(
+        h,
+        playlist,
+        show: (
+          id: s.seriesId,
+          name: s.name,
+          cover: s.cover ?? episode.cover,
+          category: s.categoryId,
+        ),
+        episode: (
+          id: TvHomePayloads.m3uEpisodeId(episode),
+          title: episode.name,
+          season: episode.seasonNumber,
+          number: episode.episodeNumber,
+          numbered: true,
+        ),
+        next: resume.next,
       ),
-      episode: (
-        id: TvHomePayloads.m3uEpisodeId(episode),
-        title: episode.name,
-        season: episode.seasonNumber,
-        number: episode.episodeNumber,
-        numbered: true,
-      ),
-      next: resume.next,
-    );
+      if (s.categoryId == null)
+        TvHomePayloads.groupKey: await _groupOfShow(s.seriesId),
+    };
   }
 }
