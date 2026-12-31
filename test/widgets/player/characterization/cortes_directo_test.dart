@@ -1,5 +1,6 @@
 // Cortes del directo: aviso con el número de intento, espera creciente y tope.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/widgets/player/controls/player_links.dart';
 
 import '../../../helpers/player/player_bench.dart';
@@ -59,7 +60,7 @@ void main() {
   });
 
   group('tope', () {
-    testReproductor('se cierra siempre: 12 reaperturas cada vez más separadas',
+    testReproductor('se cierra siempre: 12 seguidas y luego una cada 45 s',
         (b) async {
       await _viendo(b);
       final cuando = <int>[];
@@ -69,13 +70,19 @@ void main() {
         await b.avanza(_s);
         if (_aperturas(b) > antes) cuando.add(t);
       }
-      expect(_aperturas(b), 12, reason: '$cuando');
-      expect(cuando.last - cuando[cuando.length - 2], greaterThan(20));
+      expect(cuando[11] - cuando[10], greaterThan(20));
+      expect(cuando.sublist(12), isNotEmpty);
+      for (var i = 13; i < cuando.length; i++) {
+        expect(cuando[i] - cuando[i - 1], 45, reason: '$cuando');
+      }
       expect(cuando[1] - cuando[0], lessThan(5));
-      expect(b.capas(), contains('error'));
+      expect(b.capas(), isNot(contains('error')));
+      expect(find.text('Se perdió la conexión. Reintentando…'), findsOneWidget);
       expect(b.foco(), 'Intentar de nuevo');
+      b.motor.ordenes.clear();
       await b.pulsa(Tecla.ok);
-      expect(_aperturas(b), 13, reason: 'OK empieza de nuevo');
+      expect(_aperturas(b), 1, reason: 'OK reabre ya');
+      expect(find.text('Intentar de nuevo'), findsNothing);
     });
 
     testReproductor('rechazo (403): 5 y pantalla; no insiste por debajo',
@@ -95,6 +102,18 @@ void main() {
       b.motor.emiteBuffering(true);
       await b.avanza(_s * 120);
       expect(_aperturas(b), 5);
+    });
+
+    testReproductor('«Connection refused» no salta a la pantalla de error',
+        (b) async {
+      await _viendo(b);
+      b.motor.cargaSolo = false;
+      b.motor.emiteError(
+          'tcp: Connection to tcp://panel.invalid:80 failed: Connection refused');
+      b.motor.emiteError(_noAbre);
+      await b.avanza(_s * 2);
+      expect(b.capas(), isNot(contains('error')));
+      expect(_aperturas(b), 1);
     });
 
     testReproductor('servidor caído: sigue más allá de 5 y vuelve sola',
@@ -119,20 +138,93 @@ void main() {
       expect(find.textContaining('Se perdió'), findsNothing);
     });
 
-    testReproductor('servidor caído del todo: también acaba en pantalla',
+    for (final (minutos, como) in [
+      (5, 'rechaza la conexión'),
+      (15, 'rechaza la conexión'),
+      (5, 'se cuelga'),
+      (15, 'se cuelga'),
+    ]) {
+      testReproductor('caída de $minutos min ($como): al volver, se ve sola',
+          (b) async {
+        await _viendo(b);
+        final rechaza = como == 'rechaza la conexión';
+        PlayerLinks.serverDown = (_) async => rechaza;
+        b.motor.cargaSolo = false;
+        rechaza ? b.motor.emiteError(_noAbre) : b.motor.emiteBuffering(true);
+        for (var seg = 0; seg < minutos * 60; seg++) {
+          final antes = _aperturas(b);
+          await b.avanza(_s);
+          if (rechaza && _aperturas(b) > antes) b.motor.emiteError(_noAbre);
+        }
+        expect(b.capas(), isNot(contains('error')));
+        expect(find.text('Se perdió la conexión. Reintentando…'), findsOneWidget);
+        expect(b.foco(), 'Intentar de nuevo');
+        b.motor.cargaSolo = true;
+        b.motor.ordenes.clear();
+        await b.avanza(_s * 46);
+        expect(_aperturas(b), 1);
+        await _avanza(b, 2);
+        expect(find.textContaining('Se perdió'), findsNothing);
+        expect(find.text('Intentar de nuevo'), findsNothing);
+        await _avanza(b, 60);
+        expect(_aperturas(b), 1, reason: 'ya no insiste');
+      });
+    }
+
+    testReproductor('esperando, un rechazo repetido (403) sí es definitivo',
         (b) async {
       await _viendo(b);
       PlayerLinks.serverDown = (_) async => true;
       b.motor.cargaSolo = false;
       b.motor.emiteError(_noAbre);
-      for (var seg = 0; seg < 400; seg++) {
-        final antes = _aperturas(b);
-        await b.avanza(_s);
-        if (_aperturas(b) > antes) b.motor.emiteError(_noAbre);
+      Future<void> pasa(int n) async {
+        for (var seg = 0; seg < n; seg++) {
+          final antes = _aperturas(b);
+          await b.avanza(_s);
+          if (_aperturas(b) > antes) b.motor.emiteError(_noAbre);
+        }
       }
-      expect(_aperturas(b), 13);
+
+      await pasa(300);
+      PlayerLinks.serverDown = (_) async => false;
+      b.motor.ordenes.clear();
+      await pasa(600);
+      expect(_aperturas(b), 3);
       expect(b.capas(), contains('error'));
     });
+
+    testReproductor('esperando se puede cambiar de canal', (b) async {
+      await _viendo(b);
+      final antes = PlayerState.currentContent!.id;
+      b.motor.cargaSolo = false;
+      b.motor.emiteBuffering(true);
+      await b.avanza(_s * 300);
+      expect(b.foco(), 'Intentar de nuevo');
+      b.motor.cargaSolo = true;
+      await b.pulsa(Tecla.canalMas);
+      await b.avanza(_s * 2);
+      expect(PlayerState.currentContent!.id, isNot(antes));
+      expect(find.textContaining('Se perdió'), findsNothing);
+      b.motor.ordenes.clear();
+      await _avanza(b, 100);
+      expect(_aperturas(b), 0);
+    });
+
+    for (final cada in [8, 13, 20]) {
+      testReproductor('emisión que se cierra cada $cada s: se sigue viendo',
+          (b) async {
+        await _viendo(b);
+        for (var i = 0; i < 40; i++) {
+          b.motor.emitePlaying(false);
+          b.motor.emiteCompletado(true);
+          await b.avanza(const Duration(milliseconds: 2100));
+          expect(_aperturas(b), i + 1);
+          await _avanza(b, cada);
+        }
+        expect(b.capas(), isNot(contains('error')));
+        expect(find.textContaining('Se perdió'), findsNothing);
+      });
+    }
 
     testReproductor('tras medio minuto viéndose, la cuenta empieza de cero',
         (b) async {

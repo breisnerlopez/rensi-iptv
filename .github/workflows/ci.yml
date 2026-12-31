@@ -90,5 +90,6 @@ jobs:
     needs: [analyze, test]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - run: '[ "${{ needs.analyze.result }} ${{ needs.test.result }}" = "success success" ]'

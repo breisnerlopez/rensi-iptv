@@ -8,6 +8,8 @@
 /// Sin estado y sin excepciones: se usa dentro de `ErrorWidget.builder`.
 library;
 
+import 'dart:convert';
+
 const _m = '***';
 
 /// `http%3A%2F%2Fservidor%2FUSUARIO…`, hasta donde acaba el valor.
@@ -51,27 +53,52 @@ final _mapEntry = RegExp(
 
 /// Cabeceras de autorización.
 final _header = RegExp(
-  r'\b((?:proxy-)?authorization["' "'" r']?\s*[:=]\s*["' "'" r']?|'
-  // Sin la cabecera delante, solo algo que parezca codificado: «Basic
-  // Instinct» es una película.
-  r'(?:bearer|basic)\s+(?=[\w.~+/=\-]*[\d+/=_]|[\w.~\-]{20}))'
+  r'\b((?:proxy-)?authorization["' "'" r']?\s*[:=]\s*["' "'" r']?)'
   r'(?:(?:bearer|basic)\s+)?[\w.~+/=\-]{6,}',
   caseSensitive: false,
 );
 
+/// `Basic …` y `Bearer …` sin la cabecera delante. «Basic Instinct» es una
+/// película y «Basic channels» una frase: decide [_looksLikeToken].
+final _looseHeader = RegExp(
+  r'\b(basic|bearer)(\s+)([\w.~+/=\-]{8,})',
+  caseSensitive: false,
+);
+
+/// Lo que tiene forma de testigo: `usuario:clave` en base64, un UUID o hexadecimal
+/// largo, letras y cifras revueltas, o un trozo largo que no es una palabra.
+bool _looksLikeToken(String value) {
+  final text = value.replaceFirst(RegExp(r'[.\-]+$'), '');
+  try {
+    final plain = utf8.decode(base64.decode(base64.normalize(text)));
+    if (plain.contains(':') && !plain.contains(RegExp(r'[\x00-\x1f]'))) {
+      return true;
+    }
+  } on FormatException {
+    // No es base64 de un texto.
+  }
+  if (RegExp(r'^[0-9a-fA-F\-]{32,}$').hasMatch(text)) return true;
+  if (RegExp(r'[a-zA-Z]\d+[a-zA-Z]').hasMatch(text)) return true;
+  return text.split(RegExp(r'[.\-/]')).any((part) =>
+      part.length >= 24 ||
+      (part.length >= 12 && RegExp(r'(?=.*\d).*[a-z][A-Z]').hasMatch(part)) ||
+      (part.length >= 16 && RegExp(r'\d|[a-z][A-Z]').hasMatch(part)));
+}
+
 /// `panel.tv/USUARIO/CLAVE/1.ts` y `panel.tv:8080/…`. Más exigente que
-/// [_hostPath]: en un título, «AC/DC» y «24/7» no son direcciones.
+/// [_hostPath]: en un título, «AC/DC», «24/7» y «Rock.FM:101» no son
+/// direcciones. Sin ruta no hay cuenta que tapar.
 final _bareAddress = RegExp(
   r'(?<![\w:/.@\-])(?://)?((?:[\w\-]{1,63}\.){1,8}[a-z]{2,24}|'
   r'(?:\d{1,3}\.){3}\d{1,3}|localhost)'
-  r'(?::\d{2,5}(?:/\S*)?|(?=/\S*(?:\.\w{2,4}|/\d+|\?\S+)(?:\s|$))/\S+)',
+  r'(?::\d{2,5}/\S*|(?=/\S*(?:\.\w{2,4}|/\d+|\?\S+)(?:\s|$))/\S+)',
   caseSensitive: false,
 );
 final _bareUserInfo = RegExp(
   r'(?<![\w/@:])[^\s:/@]{1,200}:[^\s/@]{1,200}@(?=[\w\-]+(?:\.[\w\-]+)+)',
 );
 final _accountQuery = RegExp(
-  r'\b(username|password)=[^\s&]+',
+  r'(?<=[?&])(username|password)=[^\s&]+',
   caseSensitive: false,
 );
 
@@ -97,6 +124,9 @@ String redactLooseSecrets(String text) => text
     .replaceAllMapped(_streamPath, (m) => '/${m[1]}/$_m/$_m')
     .replaceAll(_userInfo, '$_m@')
     .replaceAllMapped(_header, (m) => '${m[1]}$_m')
+    .replaceAllMapped(
+        _looseHeader,
+        (m) => _looksLikeToken(m[3]!) ? '${m[1]}${m[2]}$_m' : m[0]!)
     .replaceAllMapped(_equals, (m) => '${m[1]}${m[2]}${_quoted(m[3]!)}')
     .replaceAllMapped(_mapEntry, (m) => '${m[1]}${_quoted(m[2]!)}')
     .replaceAll(_shapes, _m);
