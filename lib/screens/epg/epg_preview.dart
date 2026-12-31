@@ -59,10 +59,10 @@ class EpgPreviewController {
   }
 
   /// Corta y espera a que todo quede libre. Con [want] vuelve a empezar.
-  Future<void> release() {
+  Future<void> release({Duration within = const Duration(seconds: 2)}) {
     _wanted = null;
     _timer?.cancel();
-    return _close().timeout(const Duration(seconds: 2), onTimeout: () {});
+    return _close().timeout(within, onTimeout: () {});
   }
 
   void _open(String id) {

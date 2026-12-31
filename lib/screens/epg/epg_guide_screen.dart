@@ -25,6 +25,8 @@ import 'package:rensi_iptv/screens/epg/epg_sources_screen.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/channel_number_buffer.dart';
 import 'package:rensi_iptv/services/epg/epg_channels.dart';
+import 'package:rensi_iptv/services/live/live_connections.dart';
+import 'package:rensi_iptv/services/live/live_rules.dart';
 import 'package:rensi_iptv/services/epg/epg_models.dart';
 import 'package:rensi_iptv/services/epg/epg_panel.dart';
 import 'package:rensi_iptv/services/epg/epg_repository.dart';
@@ -119,9 +121,16 @@ class _EpgGuideScreenState extends State<EpgGuideScreen> {
       ? null
       : EpgPreviewController(
           player: widget.previewPlayer,
-          resolve: (id) async => (await EpgChannels(getIt<AppDatabase>())
-                  .resolve(_playlist.id, _playlist.type, id))
-              ?.url,
+          resolve: (id) async {
+            // Ni con candado ni si la cuenta no admite otra conexión.
+            final item = await EpgChannels(getIt<AppDatabase>())
+                .resolve(_playlist.id, _playlist.type, id);
+            return item == null ||
+                    await LiveRules.asksPinFor(_playlist.id, item) ||
+                    !await LiveConnections.mayPreview(_playlist)
+                ? null
+                : item.url;
+          },
         );
   bool _previewOn = false;
 
@@ -427,7 +436,11 @@ class _EpgGuideScreenState extends State<EpgGuideScreen> {
     await _video?.release();
     if (!mounted) return;
     await epgPlayArchive(context,
-        streamId: channel.id, programme: p, categoryId: channel.category);
+        streamId: channel.id,
+        programme: p,
+        categoryId: channel.category,
+        playlist: _playlist,
+        channelKey: channel.key);
   }
 
   Future<void> _findProgramme() async {
@@ -488,6 +501,7 @@ class _EpgGuideScreenState extends State<EpgGuideScreen> {
         playlistId: _playlist.id,
         channelName: channel.name,
         streamId: _playlist.type == PlaylistType.xtream ? channel.id : null,
+        archiveId: channel.id,
         hasArchive: channel.hasArchive,
         archiveDays: channel.archiveDays,
         categoryId: channel.category,

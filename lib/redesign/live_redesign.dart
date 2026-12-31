@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+import 'package:rensi_iptv/controllers/cast_sender_controller.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/epg_entry.dart';
@@ -13,17 +15,39 @@ import 'package:rensi_iptv/navigation/focus_edge.dart';
 import 'package:rensi_iptv/navigation/guide_bridge.dart';
 import 'package:rensi_iptv/navigation/resume_point.dart';
 import 'package:rensi_iptv/navigation/section_back.dart';
-import 'package:rensi_iptv/repositories/favorites_repository.dart';
+import 'package:rensi_iptv/repositories/prefs/vivo_prefs.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/catalog/catalog_labels.dart';
+import 'package:rensi_iptv/screens/epg/epg_actions.dart';
+import 'package:rensi_iptv/screens/epg/epg_assign_screen.dart';
+import 'package:rensi_iptv/screens/epg/epg_preview.dart';
+import 'package:rensi_iptv/screens/live_stream/live_favorites_order_screen.dart';
+import 'package:rensi_iptv/screens/live_stream/live_hidden_screen.dart';
+import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/epg/epg_channels.dart';
+import 'package:rensi_iptv/services/epg/epg_models.dart';
 import 'package:rensi_iptv/services/epg_service.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/global_search_service.dart';
+import 'package:rensi_iptv/services/live/live_archive.dart';
+import 'package:rensi_iptv/services/live/live_connections.dart';
+import 'package:rensi_iptv/services/live/live_favorites.dart';
+import 'package:rensi_iptv/services/live/live_recents.dart';
+import 'package:rensi_iptv/services/live/live_rules.dart';
+import 'package:rensi_iptv/services/live/live_zap_queue.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
+import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/live/channel_number_pad.dart';
 import 'package:rensi_iptv/widgets/live/live_channel_pager.dart';
 import 'package:rensi_iptv/widgets/live/live_channel_source.dart';
+import 'package:rensi_iptv/widgets/epg_guide_sheet.dart';
 import 'package:rensi_iptv/widgets/live/live_guide.dart';
+import 'package:rensi_iptv/widgets/live/live_menus.dart';
+import 'package:rensi_iptv/widgets/live/live_multi_source.dart';
 import 'package:rensi_iptv/widgets/live/remote_list.dart';
+import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 import 'package:rensi_iptv/widgets/tv/tv_keyboard.dart';
 
 /// «TV en vivo»: grupos → canales → ficha del canal.
@@ -42,17 +66,28 @@ class LiveRedesign extends StatefulWidget {
     required this.onPlay,
     this.epgService,
     this.source,
-      this.playLastChannel = false,
+    this.previewPlayer,
+    this.playLastChannel = false,
   });
 
   final Playlist playlist;
-  final void Function(ContentItem) onPlay;
+  /// Abre el canal; si devuelve un futuro, termina al cerrarse el reproductor.
+  final FutureOr<void> Function(ContentItem) onPlay;
 
   /// Null en M3U: no hay panel al que preguntar (queda la guía guardada).
   final EpgService? epgService;
 
   @visibleForTesting
   final LiveChannelSource? source;
+
+  @visibleForTesting
+  final EpgPreviewPlayer Function()? previewPlayer;
+
+  /// La tecla «Live TV» del mando: lleva al último canal.
+  static const String lastChannelEvent = 'live_last_channel';
+
+  /// Pedido antes de que la sección existiera: lo atiende al cargar.
+  static bool lastChannelWanted = false;
 
   static const Duration groupDelay = Duration(milliseconds: 150);
   /// Al abrir la app con «Último canal»: lo pone nada más cargar.
@@ -68,10 +103,45 @@ class LiveRedesign extends StatefulWidget {
 }
 
 class LiveRedesignState extends State<LiveRedesign> {
-  late final LiveChannelSource _source =
+  /// La de la lista activa o, con «Todas las fuentes», la que las junta.
+  late LiveChannelSource _source =
       widget.source ?? LiveChannelSource(widget.playlist);
   late final LiveGuide _guide =
       LiveGuide(playlistId: widget.playlist.id, service: widget.epgService);
+
+  /// Guía de las otras listas: solo la guardada. A sus paneles no se les
+  /// pregunta canal a canal.
+  final Map<String, LiveGuide> _otherGuides = {};
+
+  List<Playlist> _playlists = const [];
+  bool _allSources = false;
+  bool _opening = false;
+
+  late final EpgPreviewController _video = EpgPreviewController(
+      player: widget.previewPlayer, resolve: _previewUrl);
+  bool _previewOn = false;
+  bool _covered = false;
+  bool _background = false;
+  late final AppLifecycleListener _life = AppLifecycleListener(
+    onHide: () {
+      _background = true;
+      _syncPreview();
+    },
+    onShow: () {
+      _background = false;
+      _syncPreview();
+    },
+  );
+
+  /// Enviando a otra TV: esa ya es una conexión.
+  bool get _casting {
+    try {
+      return Provider.of<CastSenderController>(context, listen: false)
+          .isCasting;
+    } catch (_) {
+      return false; // sin casting en el árbol (tests)
+    }
+  }
 
   final RemoteListController _groupList = RemoteListController();
   final RemoteListController _channelList = RemoteListController();
@@ -131,13 +201,24 @@ class LiveRedesignState extends State<LiveRedesign> {
   @override
   void initState() {
     super.initState();
+    _life; // se registra una vez
     _reload();
-    for (final e in ['favorites_changed', 'history_changed']) {
+    _loadPreview();
+    for (final e in [
+      'favorites_changed',
+      'history_changed',
+      LiveRecents.changedEvent,
+    ]) {
       _subs.add(EventBus().on<dynamic>(e).listen((_) => _reload()));
     }
+    for (final e in ['catalogue_changed', LiveRules.changedEvent]) {
+      _subs.add(EventBus()
+          .on<dynamic>(e)
+          .listen((_) => _reload(content: true)));
+    }
     _subs.add(EventBus()
-        .on<dynamic>('catalogue_changed')
-        .listen((_) => _reload(content: true)));
+        .on<dynamic>(LiveRedesign.lastChannelEvent)
+        .listen((_) => _focusLast()));
   }
 
   @override
@@ -146,8 +227,13 @@ class LiveRedesignState extends State<LiveRedesign> {
     // El armazón apaga los tickers de las secciones ocultas: al volver se
     // releen los grupos (categorías ocultas o bloqueadas desde Ajustes).
     final active = TickerMode.of(context);
-    if (active && !_active) _reload();
+    if (active && !_active) {
+      _reload();
+      _loadPreview();
+    }
     _active = active;
+    _covered = ModalRoute.isCurrentOf(context) == false;
+    _syncPreview();
   }
 
   @override
@@ -161,6 +247,8 @@ class LiveRedesignState extends State<LiveRedesign> {
     _digitsTimer?.cancel();
     _position.dispose();
     _digits.dispose();
+    _life.dispose();
+    _video.dispose();
     _pager?.dispose();
     _sideScope.dispose();
     _channelScope.dispose();
@@ -175,12 +263,20 @@ class LiveRedesignState extends State<LiveRedesign> {
   Future<void> _reload({bool content = false}) async {
     final token = ++_reloadToken;
     List<LiveGroup> groups;
+    final source = await _pickSource();
+    if (!mounted || token != _reloadToken) return;
+    // Otra fuente es otra identidad de canales y grupos.
+    if (!identical(source, _source)) {
+      _remembered.clear();
+      content = true;
+    }
     try {
-      groups = await _source.groups();
+      groups = await source.groups();
     } catch (_) {
       groups = const [];
     }
     if (!mounted || token != _reloadToken) return;
+    _source = source;
     LiveGroup? resumed;
     if (_group == null) resumed = await _resumeGroup(groups);
     if (!mounted || token != _reloadToken) return;
@@ -211,6 +307,7 @@ class LiveRedesignState extends State<LiveRedesign> {
         _detailStale = _column != _Column.detail;
       }
     });
+    if (LiveRedesign.lastChannelWanted) _focusLast();
     if (hadFocus && (_pager?.length ?? 0) == 0) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _toSide();
@@ -218,9 +315,34 @@ class LiveRedesignState extends State<LiveRedesign> {
     }
   }
 
+  Future<LiveChannelSource> _pickSource() async {
+    if (widget.source != null) return _source;
+    try {
+      _playlists = await PlaylistService.getPlaylists();
+      _allSources = _playlists.length > 1 && await liveAllSources.read();
+    } catch (_) {
+      _allSources = false;
+    }
+    final now = _source;
+    if (!_allSources) {
+      return now is LiveMultiSource ? LiveChannelSource(widget.playlist) : now;
+    }
+    return now is LiveMultiSource && now.covers(_playlists)
+        ? now
+        : LiveMultiSource(widget.playlist, _playlists);
+  }
+
+  LiveGuide _guideOf(ContentItem item) {
+    final id = _source.playlistOf(item).id;
+    return id == widget.playlist.id
+        ? _guide
+        : _otherGuides[id] ??= LiveGuide(playlistId: id);
+  }
+
   static bool _equivalent(LiveGroup a, LiveGroup b) =>
       a.count == b.count &&
       a.locked == b.locked &&
+      a.pinned == b.pinned &&
       (a.ids ?? const []).join('\n') == (b.ids ?? const []).join('\n');
 
   /// Favoritos si hay alguno; si no, todos.
@@ -242,7 +364,7 @@ class LiveRedesignState extends State<LiveRedesign> {
           ModalRoute.of(context)?.isCurrent == false) {
         return;
       }
-      widget.onPlay(last);
+      await _play(last);
     } catch (_) {
       // Queda En vivo, con ese canal el primero de Recientes.
     }
@@ -296,6 +418,7 @@ class LiveRedesignState extends State<LiveRedesign> {
       _detail = focused;
       _detailStale = false;
     });
+    _syncPreview();
   }
 
   void _selectGroup(LiveGroup group) {
@@ -322,7 +445,7 @@ class LiveRedesignState extends State<LiveRedesign> {
 
   Future<void> _enterGroup(LiveGroup group) async {
     if (group.locked) {
-      if (!await parentalAllowsCategory(context, group.id.substring(2))) return;
+      if (!await parentalAllowsCategory(context, group.categoryId)) return;
       if (!mounted) return;
       await _reload();
       if (!mounted) return;
@@ -347,6 +470,7 @@ class LiveRedesignState extends State<LiveRedesign> {
         _detail = item ?? _detail;
         _detailStale = item == null;
       });
+      _syncPreview();
       if (item != null && group.kind != LiveGroupKind.search) {
         ResumePoint.rememberFocus(widget.playlist.id, AppSection.live,
             '${group.id}\n${_key(item)}');
@@ -361,6 +485,287 @@ class LiveRedesignState extends State<LiveRedesign> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _position.value = index;
     });
+  }
+
+  // --- Último canal ---------------------------------------------------------
+
+  LiveGroup? get _recents =>
+      _groups?.where((g) => g.kind == LiveGroupKind.recents).firstOrNull;
+
+  /// Foco en el último canal visto, sin reproducirlo.
+  void _focusLast() {
+    // Aún cargando: lo repite `_reload` al terminar.
+    if (_groups == null) return;
+    LiveRedesign.lastChannelWanted = false;
+    final recents = _recents;
+    if (recents == null) return;
+    if (_filtering) _closeFilter();
+    _remembered[recents.id] = 0;
+    setState(() => _open(recents));
+    _channelList.moveTo(0);
+    _toChannels();
+  }
+
+  Future<ContentItem?> _lastChannel() async {
+    final recents = _recents;
+    if (recents == null) return null;
+    try {
+      return (await _source.page(recents, 0, limit: 1)).firstOrNull;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // --- Menús ----------------------------------------------------------------
+
+  Future<void> _channelMenu(ContentItem item, {BuildContext? anchor}) async {
+    final rules = _source.rulesOf(item);
+    final locked = rules.isLocked(item);
+    final days = LiveArchive.daysOf(item);
+    // Ya se preguntó para pintar la fila: sale de la guía guardada o de la
+    // caché, no cuesta otra petición.
+    final now = days == 0 || rules.asksPin(item)
+        ? null
+        : (await _guideOf(item).upcoming(item, wanted: () => false))
+            .where((e) => e.isLiveAt(DateTime.now()))
+            .firstOrNull;
+    if (!mounted) return;
+    final group = _group;
+    final action = await showLiveChannelMenu(
+      anchor != null && anchor.mounted ? anchor : context,
+      name: item.name,
+      favorite: _isFavorite(item),
+      locked: locked,
+      canStartOver: now != null,
+      hasArchive: days > 0,
+      group: group?.kind,
+      canOrder: (group?.count ?? 0) > 1,
+    );
+    if (action == null || !mounted) return;
+    final playlist = _source.playlistOf(item);
+    final key = LiveRules.keyOf(item);
+    switch (action) {
+      case LiveChannelAction.watch:
+        await _play(item);
+      case LiveChannelAction.favorite:
+        await _toggleFavorite(item);
+      case LiveChannelAction.fromStart:
+        await _playArchive(item, EpgProgramme.fromEntry(now!));
+      case LiveChannelAction.rewind:
+        final minutes = await chooseLiveRewind(context, days);
+        if (minutes == null || !mounted) return;
+        final at = epgSeconds(DateTime.now());
+        await _playArchive(
+            item,
+            EpgProgramme(
+                start: at - minutes * 60, end: at, title: item.name));
+      case LiveChannelAction.schedule:
+        await _schedule(item);
+      case LiveChannelAction.orderFavorites:
+        await _orderFavorites(playlist);
+      case LiveChannelAction.removeRecent:
+        await _removeRecent(item);
+      case LiveChannelAction.assignGuide:
+        final m3u = item.m3uItem;
+        await openEpgAssign(
+            context,
+            playlist,
+            EpgChannelRef(
+              id: LiveFavorites.idOf(item),
+              key: key,
+              name: item.name,
+              guideId: item.liveStream?.epgChannelId ?? m3u?.tvgId ?? '',
+              logo: item.imagePath,
+              category: item.liveStream?.categoryId ?? m3u?.categoryId,
+            ));
+      case LiveChannelAction.lock:
+        if (locked) {
+          if (!await showParentalPinDialog(context)) return;
+        } else if (!await preparePinForLock(context)) {
+          return;
+        }
+        await LiveRules.setLocked(playlist.id, [key], !locked);
+        _afterLock(!locked);
+      case LiveChannelAction.hide:
+        await LiveRules.setHidden(playlist.id, [key], true);
+        if (mounted) {
+          RensiToast.show(context, context.loc.vivo_channel_hidden,
+              icon: RensiIcons.hide);
+        }
+    }
+  }
+
+  void _afterLock(bool locked) {
+    // Un candado recién puesto cierra ya, no en el próximo arranque.
+    if (locked) ParentalService.instance.relock();
+    EventBus().emit(LiveRules.changedEvent, null);
+    if (!mounted) return;
+    RensiToast.show(
+        context,
+        locked
+            ? context.loc.vivo_locked_done
+            : context.loc.vivo_unlocked_done,
+        icon: locked ? RensiIcons.lock : RensiIcons.unlock);
+  }
+
+  Future<void> _removeRecent(ContentItem item) async {
+    final playlist = _source.playlistOf(item);
+    // La primera vez «Recientes» sale del historial: se copia antes de quitar.
+    if (await LiveRecents.read(playlist.id) == null) {
+      final recents = _recents;
+      if (recents == null) return;
+      final all = await _source.page(recents, 0, limit: recents.count);
+      for (final other in all.reversed) {
+        await LiveRecents.add(_source.playlistOf(other).id, other);
+      }
+    }
+    await LiveRecents.remove(playlist.id, LiveRules.keyOf(item));
+  }
+
+  Future<void> _schedule(ContentItem item) async {
+    final playlist = _source.playlistOf(item);
+    final m3u = item.m3uItem;
+    final days = LiveArchive.daysOf(item);
+    final tv = ResponsiveHelper.isTenFoot(context);
+    if (!await _allowed(item) || !mounted) return;
+    await _onPlaylistOf(
+      item,
+      () => showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: Colors.transparent,
+        constraints: BoxConstraints(
+          maxWidth: RensiPanelWidth.tabletSheet +
+              (tv ? 2 * RensiMetrics.tv.marginH : 0),
+          maxHeight: MediaQuery.sizeOf(context).height * 0.88,
+        ),
+        builder: (sheet) => EpgGuideSheet(
+          channelId: item.liveStream?.epgChannelId ?? m3u?.tvgId ?? '',
+          channelKey: EpgChannels.keyOf(item),
+          playlistId: playlist.id,
+          channelName: item.name,
+          streamId: item.liveStream?.streamId,
+          archiveId: LiveFavorites.idOf(item),
+          hasArchive: days > 0,
+          archiveDays: days,
+          categoryId: item.liveStream?.categoryId ?? m3u?.categoryId,
+          onWatch: () {
+            Navigator.of(sheet).pop();
+            unawaited(_play(item));
+          },
+        ),
+      ),
+    );
+  }
+
+  /// PIN del canal, para lo que enseña qué emite sin abrirlo.
+  Future<bool> _allowed(ContentItem item) async =>
+      !_source.rulesOf(item).asksPin(item) || await showParentalPinDialog(context);
+
+  Future<void> _orderFavorites(Playlist playlist) async {
+    final favorites = _groups
+        ?.where((g) => g.kind == LiveGroupKind.favorites)
+        .firstOrNull;
+    if (favorites == null) return;
+    final items = [
+      for (final i
+          in await _source.page(favorites, 0, limit: favorites.count))
+        if (_source.playlistOf(i).id == playlist.id) i,
+    ];
+    if (!mounted || items.length < 2) return;
+    await Navigator.of(context).push<void>(MaterialPageRoute(
+        builder: (_) =>
+            LiveFavoritesOrderScreen(playlist: playlist, items: items)));
+  }
+
+  Future<void> _groupMenu([LiveGroup? on, BuildContext? anchor]) async {
+    final group = on ?? _group;
+    final last = await _lastChannel();
+    final lockedNow = await UserPreferences.getLockedCategories();
+    if (!mounted) return;
+    final category = group?.categoryId;
+    final locked = lockedNow.contains(category);
+    final playlist = group?.playlist ?? widget.playlist;
+    final favorites = _groups
+        ?.where((g) => g.kind == LiveGroupKind.favorites)
+        .firstOrNull;
+    final wide = ResponsiveHelper.isTenFoot(context);
+    final action = await showLiveGroupMenu(
+      anchor != null && anchor.mounted ? anchor : context,
+      title: category == null ? context.loc.vivo_options : group!.name,
+      group: group,
+      locked: locked,
+      lastChannel: last?.name,
+      canOrderFavorites: (favorites?.count ?? 0) > 1,
+      preview: wide ? _previewOn : null,
+      allSources: _playlists.length > 1 ? _allSources : null,
+    );
+    if (action == null || !mounted) return;
+    switch (action) {
+      case LiveGroupAction.lastChannel:
+        await _play(last!);
+      case LiveGroupAction.pin:
+        await LiveRules.setPinned(playlist.id, category!, !group!.pinned);
+      case LiveGroupAction.lock:
+        if (locked) {
+          if (!await showParentalPinDialog(context)) return;
+        } else if (!await preparePinForLock(context)) {
+          return;
+        }
+        await UserPreferences.setLockedCategories([
+          for (final id in lockedNow)
+            if (id != category) id,
+          if (!locked) category!,
+        ]);
+        _afterLock(!locked);
+      case LiveGroupAction.hide:
+        await UserPreferences.setHiddenCategories(
+            {...await UserPreferences.getHiddenCategories(), category!}
+                .toList());
+        EventBus().emit(LiveRules.changedEvent, playlist.id);
+        if (mounted) {
+          RensiToast.show(context, context.loc.vivo_group_hidden,
+              icon: RensiIcons.hide);
+        }
+      case LiveGroupAction.sortChannels:
+        final rules = await LiveRules.load(playlist.id);
+        if (!mounted) return;
+        final v = await chooseLiveChannelOrder(context, rules.channelOrder,
+            // En M3U el número ES el puesto en la lista.
+            numbers: playlist.type == PlaylistType.xtream);
+        if (v != null) await LiveRules.setChannelOrder(playlist.id, v);
+      case LiveGroupAction.sortGroups:
+        final rules = await LiveRules.load(playlist.id);
+        if (!mounted) return;
+        final v = await chooseLiveGroupOrder(context, rules.groupOrder);
+        if (v != null) await LiveRules.setGroupOrder(playlist.id, v);
+      case LiveGroupAction.orderFavorites:
+        await _orderFavorites(playlist);
+      case LiveGroupAction.hidden:
+        final source = _source;
+        await Navigator.of(context).push<void>(MaterialPageRoute(
+            builder: (_) => LiveHiddenScreen(source: source, playlistIds: {
+                  if (_allSources)
+                    for (final p in _playlists) p.id
+                  else
+                    widget.playlist.id,
+                })));
+      case LiveGroupAction.preview:
+        final on = !_previewOn;
+        await UserPreferences.setEpgPreview(on);
+        final max = await LiveConnections.max(widget.playlist);
+        if (!mounted) return;
+        setState(() => _previewOn = on);
+        _syncPreview();
+        if (on && (max ?? 1) == 1) {
+          RensiToast.show(context, context.loc.vivo_preview_single,
+              icon: RensiIcons.info);
+        }
+      case LiveGroupAction.allSources:
+        await liveAllSources.write(!_allSources);
+        await _reload(content: true);
+    }
   }
 
   // --- Ir a un canal --------------------------------------------------------
@@ -419,8 +824,20 @@ class LiveRedesignState extends State<LiveRedesign> {
       k: i,
   };
 
-  /// Cifras del mando («123» o teclas propias): atajo de «Ir al número».
+  /// Cifras del mando («123» o teclas propias): atajo de «Ir al número». Y MENÚ.
   KeyEventResult _onDigit(FocusNode _, KeyEvent event) {
+    if (event.logicalKey == LogicalKeyboardKey.contextMenu &&
+        ResponsiveHelper.isTenFoot(context)) {
+      // Una fila enfocada ya la ha usado; aquí llega desde la ficha y desde
+      // los botones.
+      if (event is KeyDownEvent) {
+        final item = _detail;
+        unawaited(_detailScope.hasFocus && item != null
+            ? _channelMenu(item)
+            : _groupMenu());
+      }
+      return KeyEventResult.handled;
+    }
     final digit = _digitKeys[event.logicalKey];
     if (digit == null || _filtering || !ResponsiveHelper.isTenFoot(context)) {
       return KeyEventResult.ignored;
@@ -439,7 +856,7 @@ class LiveRedesignState extends State<LiveRedesign> {
 
   Future<void> _toggleFavorite(ContentItem item) async {
     final key = _key(item);
-    final saved = await FavoritesRepository().toggleFavorite(item);
+    final saved = await _source.toggleFavorite(item);
     if (!mounted) return;
     // Sin esperar a releer: la estrella responde a la pulsación.
     setState(() => _favorites = saved
@@ -447,17 +864,119 @@ class LiveRedesignState extends State<LiveRedesign> {
         : _favorites.where((id) => id != key).toSet());
   }
 
-  static String _key(ContentItem item) => item.m3uItem?.id ?? item.id;
+  String _key(ContentItem item) => _source.idOf(item);
 
   bool _isFavorite(ContentItem item) => _favorites.contains(_key(item));
 
-  void _openGuide([ContentItem? item]) =>
-      unawaited(GuideBridge.open(context, channel: item));
+  void _openGuide([ContentItem? item]) => unawaited(_onPlaylistOf(
+      item, () => GuideBridge.open(context, channel: item)));
+
+  // --- Reproducir -----------------------------------------------------------
+
+  /// [run] con la lista de [item] como activa; al terminar vuelve la de antes.
+  /// Lo que se guarde mientras (historial, favoritos) es de la lista correcta.
+  Future<void> _onPlaylistOf(
+      ContentItem? item, FutureOr<void> Function() run) async {
+    final previous = AppState.currentPlaylist;
+    final own = item == null ? null : _source.playlistOf(item);
+    if (own == null || previous == null || own.id == previous.id) {
+      await run();
+      return;
+    }
+    final service = GlobalSearchService()..repointTo(own);
+    try {
+      await run();
+    } finally {
+      service.repointTo(previous);
+    }
+  }
+
+  Future<void> _play(ContentItem item) => _launch(item, () {
+        LiveZapQueue.openingFrom(_source, _group);
+        return widget.onPlay(item);
+      });
+
+  /// Todo lo que abre un reproductor pasa por aquí: suelta antes la vista
+  /// previa, que es la misma conexión y el mismo descodificador.
+  Future<void> _launch(
+      ContentItem item, FutureOr<void> Function() run) async {
+    if (_opening) return;
+    _opening = true;
+    try {
+      if (_video.player.value != null) {
+        await _video.release(within: await _closeLimit(item));
+        if (!mounted) return;
+      } else {
+        unawaited(_video.release());
+      }
+      await _onPlaylistOf(item, run);
+    } finally {
+      LiveZapQueue.openingFrom(null);
+      _opening = false;
+      if (mounted) _syncPreview();
+    }
+  }
+
+  /// Con una sola conexión hay que esperar a que la vista previa la suelte de
+  /// verdad: si no, el panel rechaza la segunda (o castiga la cuenta).
+  Future<Duration> _closeLimit(ContentItem item) async => Duration(
+      seconds:
+          (await LiveConnections.max(_source.playlistOf(item)) ?? 1) > 1
+              ? 2
+              : 6);
+
+  Future<void> _playArchive(ContentItem item, EpgProgramme programme) =>
+      _launch(
+          item,
+          () => epgPlayArchive(
+                context,
+                streamId: LiveFavorites.idOf(item),
+                programme: programme,
+                categoryId:
+                    item.liveStream?.categoryId ?? item.m3uItem?.categoryId,
+                playlist: _source.playlistOf(item),
+                channelKey: EpgChannels.keyOf(item),
+              ));
+
+  // --- Vista previa ---------------------------------------------------------
+
+  Future<void> _loadPreview() async {
+    final on = await UserPreferences.getEpgPreview();
+    if (!mounted || on == _previewOn) return;
+    setState(() => _previewOn = on);
+    _syncPreview();
+  }
+
+  void _syncPreview() {
+    if (!mounted) return;
+    final item = _detail;
+    final show = _previewOn &&
+        !_opening &&
+        _active &&
+        !_covered &&
+        !_background &&
+        !_casting &&
+        !_filtering &&
+        !_detailStale &&
+        item != null &&
+        ResponsiveHelper.isTenFoot(context) &&
+        !_source.rulesOf(item).asksPin(item);
+    _video.want(show ? _key(item) : null);
+  }
+
+  Future<String?> _previewUrl(String key) async {
+    final item = _detail;
+    if (item == null || _key(item) != key) return null;
+    return await LiveConnections.mayPreview(_source.playlistOf(item))
+        ? item.url
+        : null;
+  }
 
   // --- Filtro ---------------------------------------------------------------
 
   void _startFilter() {
     if (_filtering) return;
+    unawaited(_video.release());
     setState(() {
       _filtering = true;
       _beforeFilter = _group?.id;
@@ -596,7 +1115,8 @@ class LiveRedesignState extends State<LiveRedesign> {
   String _name(LiveGroup g) => switch (g.kind) {
         LiveGroupKind.favorites => context.loc.nav_live_favorites,
         LiveGroupKind.recents => context.loc.nav_live_recents,
-        LiveGroupKind.all => context.loc.nav_live_all,
+        LiveGroupKind.all =>
+          g.playlist == null ? context.loc.nav_live_all : g.name,
         LiveGroupKind.search => context.loc.nav_live_results,
         LiveGroupKind.category => g.name,
       };
@@ -604,9 +1124,14 @@ class LiveRedesignState extends State<LiveRedesign> {
   static IconData? _icon(LiveGroup g) => switch (g.kind) {
         LiveGroupKind.favorites => RensiIcons.favoriteOn,
         LiveGroupKind.recents => RensiIcons.history,
-        LiveGroupKind.all => RensiIcons.viewGrid,
+        LiveGroupKind.all =>
+          g.playlist == null ? RensiIcons.viewGrid : RensiIcons.source,
         LiveGroupKind.search => RensiIcons.search,
-        LiveGroupKind.category => g.locked ? RensiIcons.lock : null,
+        LiveGroupKind.category => g.locked
+            ? RensiIcons.lock
+            : g.pinned
+                ? RensiIcons.chevronUp
+                : null,
       };
 
   // --- Construcción ---------------------------------------------------------
@@ -691,9 +1216,17 @@ class LiveRedesignState extends State<LiveRedesign> {
                           ? const SizedBox.shrink()
                           : _ChannelDetail(
                               item: _detail!,
-                              guide: _guide,
+                              guide: _guideOf(_detail!),
+                              locked: _source
+                                  .rulesOf(_detail!)
+                                  .asksPin(_detail!),
+                              preview: _previewOn ? _video : null,
                               favorite: _isFavorite(_detail!),
-                              onPlay: () => widget.onPlay(_detail!),
+                              onPlay: () => unawaited(_play(_detail!)),
+                              onStartOver: (now) => unawaited(_playArchive(
+                                  _detail!, EpgProgramme.fromEntry(now))),
+                              onMenu: (context) => unawaited(
+                                  _channelMenu(_detail!, anchor: context)),
                               onFavorite: () => _toggleFavorite(_detail!),
                               onGuide: () => _openGuide(_detail!),
                               onPage: _page,
@@ -746,28 +1279,78 @@ class LiveRedesignState extends State<LiveRedesign> {
   }
 
   Widget _groupsPanel(BuildContext context, double vertical, bool tv) {
-    final m = RensiMetrics.of(context);
-    final t = RensiType.of(context);
     final groups = _groups!;
     final active = groups.indexWhere((g) => g.id == _group?.id);
     return Column(
       children: [
         SizedBox(height: vertical),
-        if (tv)
-          Focus(
+        Row(children: [
+          Expanded(
+            child: tv ? _filterButtonTile(context) : _filterTextField(context),
+          ),
+          const SizedBox(width: RensiSpace.s2),
+          _optionsButton(context, tv),
+        ]),
+        const SizedBox(height: RensiSpace.s2),
+        Expanded(
+          child: _groupRows(context, vertical, tv, groups, active),
+        ),
+      ],
+    );
+  }
+
+  /// Lo mismo que OK mantenido o MENÚ sobre un grupo, para quien no lo sepa.
+  Widget _optionsButton(BuildContext context, bool tv) {
+    if (!tv) {
+      return IconButton(
+        key: const ValueKey('live_options'),
+        icon: const Icon(RensiIcons.more),
+        tooltip: context.loc.vivo_options,
+        onPressed: () => unawaited(_groupMenu()),
+      );
+    }
+    final m = RensiMetrics.of(context);
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: (_, e) => _aboveGroups(e, onEnd: _toChannels),
+      child: Builder(
+        builder: (context) => RensiFocusable(
+          key: const ValueKey('f:live:options'),
+          reveal: const RensiReveal.none(),
+          onPressed: () => unawaited(_groupMenu(null, context)),
+          fill: RensiColors.of(context).surface2,
+          semanticLabel: context.loc.vivo_options,
+          child: SizedBox(
+            width: m.rowHeight,
+            height: m.rowHeight,
+            child: Icon(RensiIcons.more, size: m.iconSize),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// ARRIBA y ABAJO en la línea del filtro, y salida hacia los lados.
+  KeyEventResult _aboveGroups(KeyEvent e, {VoidCallback? onEnd}) {
+    if (e is KeyUpEvent) return KeyEventResult.ignored;
+    if (e.logicalKey == LogicalKeyboardKey.arrowDown) {
+      if (e is KeyDownEvent) _groupList.focusIndex(0);
+      return KeyEventResult.handled;
+    }
+    if (e.logicalKey == LogicalKeyboardKey.arrowUp) {
+      return KeyEventResult.handled;
+    }
+    return _edgeKeys(e, onEnd: onEnd);
+  }
+
+  Widget _filterButtonTile(BuildContext context) {
+    final m = RensiMetrics.of(context);
+    final t = RensiType.of(context);
+    return Focus(
             canRequestFocus: false,
             skipTraversal: true,
-            onKeyEvent: (_, e) {
-              if (e is KeyUpEvent) return KeyEventResult.ignored;
-              if (e.logicalKey == LogicalKeyboardKey.arrowDown) {
-                if (e is KeyDownEvent) _groupList.focusIndex(0);
-                return KeyEventResult.handled;
-              }
-              if (e.logicalKey == LogicalKeyboardKey.arrowUp) {
-                return KeyEventResult.handled;
-              }
-              return _edgeKeys(e, onEnd: _toChannels);
-            },
+            onKeyEvent: (_, e) => _aboveGroups(e, onEnd: _toChannels),
             child: RensiFocusable(
               key: const ValueKey('f:live:filter'),
               focusNode: _filterButton,
@@ -791,14 +1374,18 @@ class LiveRedesignState extends State<LiveRedesign> {
                 ),
               ),
             ),
-          )
-        else
-          _filterTextField(context),
-        const SizedBox(height: RensiSpace.s2),
-        Expanded(
-          child: RemoteList(
+          );
+  }
+
+  Widget _groupRows(BuildContext context, double vertical, bool tv,
+      List<LiveGroup> groups, int active) {
+    final m = RensiMetrics.of(context);
+    final t = RensiType.of(context);
+    return RemoteList(
             controller: _groupList,
             initialIndex: active < 0 ? 0 : active,
+            // Si se reordenan (fijar, ordenar), el foco sigue a su grupo.
+            itemKey: (i) => groups[i].id,
             itemCount: groups.length,
             itemExtent: m.rowHeight,
             padding: EdgeInsets.only(bottom: vertical),
@@ -815,6 +1402,7 @@ class LiveRedesignState extends State<LiveRedesign> {
                 selected: g.id == _group?.id,
                 onPressed: () =>
                     tv ? unawaited(_enterGroup(g)) : unawaited(_tapGroup(g)),
+                onLongPress: () => unawaited(_groupMenu(g, node.context)),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   child: Builder(builder: (context) {
@@ -841,10 +1429,7 @@ class LiveRedesignState extends State<LiveRedesign> {
                 ),
               );
             },
-          ),
-        ),
-      ],
-    );
+          );
   }
 
   /// Al tacto no hay foco que mover: solo se abre.
@@ -966,11 +1551,15 @@ class LiveRedesignState extends State<LiveRedesign> {
         node: node,
         number: pager.at(i)?.liveStream?.number ?? i + 1,
         item: pager.at(i),
-        guide: _guide,
+        guide: pager.at(i) == null ? _guide : _guideOf(pager.at(i)!),
+        rules: pager.at(i) == null
+            ? const LiveRules()
+            : _source.rulesOf(pager.at(i)!),
         touch: touch,
         favorite: pager.at(i) != null && _isFavorite(pager.at(i)!),
-        onPlay: widget.onPlay,
+        onPlay: (item) => unawaited(_play(item)),
         onFavorite: _toggleFavorite,
+        onMenu: (item) => unawaited(_channelMenu(item, anchor: node.context)),
       ),
     );
   }
@@ -1011,7 +1600,7 @@ class LiveRedesignState extends State<LiveRedesign> {
   Widget _emptyPanel(BuildContext context, LiveGroup? group) {
     final loc = context.loc;
     final text = switch (group?.kind) {
-      LiveGroupKind.favorites => loc.nav_live_fav_empty,
+      LiveGroupKind.favorites => loc.vivo_fav_empty,
       LiveGroupKind.search => loc.nav_live_no_match(_query.trim()),
       _ => loc.no_channels,
     };
@@ -1036,7 +1625,10 @@ class LiveRedesignState extends State<LiveRedesign> {
       children: [
         Padding(
           padding: EdgeInsets.fromLTRB(m.marginH, 4, m.marginH, 8),
-          child: _filterTextField(context),
+          child: Row(children: [
+            Expanded(child: _filterTextField(context)),
+            _optionsButton(context, false),
+          ]),
         ),
         SizedBox(
           height: 48,
@@ -1183,8 +1775,10 @@ class _ChannelRow extends StatelessWidget {
     required this.guide,
     required this.favorite,
     required this.touch,
+    required this.rules,
     required this.onPlay,
     required this.onFavorite,
+    required this.onMenu,
   });
 
   final FocusNode node;
@@ -1196,17 +1790,21 @@ class _ChannelRow extends StatelessWidget {
   final bool favorite, touch;
   final void Function(ContentItem) onPlay;
   final void Function(ContentItem) onFavorite;
+  final void Function(ContentItem) onMenu;
+  final LiveRules rules;
 
   @override
   Widget build(BuildContext context) {
     final t = RensiType.of(context);
     final c = RensiColors.of(context);
     final item = this.item;
+    final locked = item != null && rules.isLocked(item);
+    final secret = item != null && rules.asksPin(item);
     final row = RensiFocusable(
       focusNode: node,
       reveal: const RensiReveal.none(),
       onPressed: item == null ? null : () => onPlay(item),
-      onLongPress: item == null ? null : () => onFavorite(item),
+      onLongPress: item == null ? null : () => onMenu(item),
       child: Builder(builder: (context) {
         final tone = RensiTone.of(context);
         return Padding(
@@ -1234,6 +1832,12 @@ class _ChannelRow extends StatelessWidget {
                               color: c.surface3,
                               borderRadius: BorderRadius.circular(3))),
                     )
+                  : secret
+                  // De un canal con candado no se dice qué emite.
+                  ? Text(item.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.bodyStrong.copyWith(color: tone.primary))
                   : LiveGuideBuilder(
                       item: item,
                       guide: guide,
@@ -1264,6 +1868,22 @@ class _ChannelRow extends StatelessWidget {
                       ),
                     ),
             ),
+            if (item != null && LiveArchive.daysOf(item) > 0)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 8),
+                child: Icon(RensiIcons.history,
+                    size: 14,
+                    color: tone.tertiary,
+                    semanticLabel: context.loc.vivo_archive),
+              ),
+            if (locked)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 8),
+                child: Icon(RensiIcons.lock,
+                    size: 14,
+                    color: tone.tertiary,
+                    semanticLabel: context.loc.vivo_locked),
+              ),
             if (favorite && !touch)
               Padding(
                 padding: const EdgeInsetsDirectional.only(start: 8),
@@ -1308,9 +1928,13 @@ class _ChannelDetail extends StatelessWidget {
     required this.item,
     required this.guide,
     required this.favorite,
+    required this.locked,
+    required this.preview,
     required this.onPlay,
+    required this.onStartOver,
     required this.onFavorite,
     required this.onGuide,
+    required this.onMenu,
     required this.onPage,
     required this.onNumber,
   });
@@ -1318,8 +1942,19 @@ class _ChannelDetail extends StatelessWidget {
   final ContentItem item;
   final LiveGuide guide;
   final bool favorite;
+
+
+  /// Pide el PIN: ni imagen ni programación hasta entonces.
+  final bool locked;
+
+  /// Null = apagada: se ve el logo.
+  final EpgPreviewController? preview;
   final VoidCallback onPlay, onFavorite, onNumber;
   final VoidCallback onGuide;
+
+  /// «Desde el principio» lo que se emite ahora.
+  final ValueChanged<EpgEntry> onStartOver;
+  final ValueChanged<BuildContext> onMenu;
 
   /// -1 = pantalla anterior de canales; 1 = siguiente.
   final ValueChanged<int> onPage;
@@ -1381,67 +2016,140 @@ class _ChannelDetail extends StatelessWidget {
           ),
         );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
+    Widget half(String id, IconData icon, Color? color, String text,
+            String label, ValueChanged<BuildContext> onTap) =>
         Expanded(
-          child: ClipRect(
-            child: SingleChildScrollView(
-              physics: const NeverScrollableScrollPhysics(),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(children: [
-                    _ChannelLogo(url: item.imagePath, size: 64),
-                    const SizedBox(width: RensiSpace.s3),
-                    Expanded(
-                      child: Text(item.name,
-                          key: const ValueKey('live_detail_name'),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: t.title.copyWith(color: c.text)),
+          child: Builder(
+            builder: (context) => RensiFocusable(
+              key: ValueKey('f:live:$id'),
+              reveal: const RensiReveal.none(),
+              onPressed: () => onTap(context),
+              fill: c.surface2,
+              semanticLabel: label,
+              child: SizedBox(
+                height: m.buttonHeight,
+                child: ExcludeSemantics(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(icon, size: 18, color: color),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(text,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.label.weight(600)),
+                        ),
+                      ],
                     ),
-                  ]),
-                  const SizedBox(height: RensiSpace.s3),
-                  LiveGuideBuilder(
-                    item: item,
-                    guide: guide,
-                    builder: (context, now, next, loaded) =>
-                        _programmes(context, now, next, loaded),
                   ),
-                ],
+                ),
               ),
             ),
           ),
-        ),
-        action('watch', RensiIcons.play, loc.nav_live_watch, onPlay),
-        action(
-          'favorite',
-          favorite ? RensiIcons.favoriteOn : RensiIcons.favorite,
-          favorite ? loc.nav_live_fav_remove : loc.nav_live_fav_add,
-          onFavorite,
-        ),
-          action('guide', RensiIcons.guide, loc.epg_guide,
-              onGuide),
-        const SizedBox(height: RensiSpace.s2),
-        Row(children: [
-          small('page_up', Icon(RensiIcons.chevronUp, size: m.iconSize),
-              loc.nav_live_page_up, () => onPage(-1)),
-          const SizedBox(width: RensiSpace.s2),
-          small(
-            'number',
-            Text(loc.nav_live_number,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: t.label.weight(600)),
-            loc.nav_live_jump,
-            onNumber,
+        );
+
+    final video = locked ? null : preview;
+    final archive = !locked && LiveArchive.daysOf(item) > 0;
+    final name = Text(item.name,
+        key: const ValueKey('live_detail_name'),
+        maxLines: video == null ? 2 : 1,
+        overflow: TextOverflow.ellipsis,
+        style: t.title.copyWith(color: c.text));
+    return LiveGuideBuilder(
+      item: item,
+      guide: guide,
+      enabled: !locked,
+      builder: (context, now, next, loaded) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: ClipRect(
+              child: SingleChildScrollView(
+                physics: const NeverScrollableScrollPhysics(),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (video != null) ...[
+                      // 224×126: textura pequeña, la misma que en la guía.
+                      SizedBox(
+                        width: 224,
+                        height: 126,
+                        child: EpgPreviewBox(
+                          controller: video,
+                          logo: Center(
+                              child:
+                                  _ChannelLogo(url: item.imagePath, size: 96)),
+                        ),
+                      ),
+                      const SizedBox(height: RensiSpace.s2),
+                      name,
+                    ] else
+                      Row(children: [
+                        _ChannelLogo(url: item.imagePath, size: 64),
+                        const SizedBox(width: RensiSpace.s3),
+                        Expanded(child: name),
+                      ]),
+                    SizedBox(
+                        height: video == null ? RensiSpace.s3 : RensiSpace.s1),
+                    if (locked)
+                      Text(loc.vivo_locked,
+                          style: t.body.copyWith(color: c.text2))
+                    else
+                      _programmes(context, now, next, loaded),
+                  ],
+                ),
+              ),
+            ),
           ),
-          const SizedBox(width: RensiSpace.s2),
-          small('page_down', Icon(RensiIcons.chevronDown, size: m.iconSize),
-              loc.nav_live_page_down, () => onPage(1)),
-        ]),
-      ],
+          action('watch', RensiIcons.play, loc.nav_live_watch, onPlay),
+          if (archive && now != null)
+            action('start_over', RensiIcons.restart, loc.epg_from_start,
+                () => onStartOver(now)),
+          const SizedBox(height: RensiSpace.s2),
+          Row(children: [
+            half(
+              'favorite',
+              favorite ? RensiIcons.favoriteOn : RensiIcons.favorite,
+              null,
+              loc.vivo_favorite,
+              favorite ? loc.nav_live_fav_remove : loc.nav_live_fav_add,
+              (_) => onFavorite(),
+            ),
+            const SizedBox(width: RensiSpace.s2),
+            half('guide', RensiIcons.guide, null, loc.epg_guide, loc.epg_guide,
+                (_) => onGuide()),
+          ]),
+          const SizedBox(height: RensiSpace.s2),
+          Row(children: [
+            small('page_up', Icon(RensiIcons.chevronUp, size: m.iconSize),
+                loc.nav_live_page_up, () => onPage(-1)),
+            const SizedBox(width: RensiSpace.s2),
+            small(
+              'number',
+              Text(loc.nav_live_number,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.label.weight(600)),
+              loc.nav_live_jump,
+              onNumber,
+            ),
+            const SizedBox(width: RensiSpace.s2),
+            small('page_down', Icon(RensiIcons.chevronDown, size: m.iconSize),
+                loc.nav_live_page_down, () => onPage(1)),
+            const SizedBox(width: RensiSpace.s2),
+            Builder(
+              builder: (context) => small(
+                  'more',
+                  Icon(RensiIcons.more, size: m.iconSize),
+                  loc.vivo_more,
+                  () => onMenu(context)),
+            ),
+          ]),
+        ],
+      ),
     );
   }
 

@@ -9,6 +9,8 @@ import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/navigation/app_section.dart';
 import 'package:rensi_iptv/navigation/focus_edge.dart';
 import 'package:rensi_iptv/navigation/guide_bridge.dart';
+import 'package:rensi_iptv/redesign/live_redesign.dart';
+import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/navigation/resume_point.dart';
 import 'package:rensi_iptv/navigation/section_back.dart';
 import 'package:rensi_iptv/navigation/source_panel.dart';
@@ -373,12 +375,14 @@ class HomeShellState extends State<HomeShell>
       unawaited(GuideBridge.open(context));
       return KeyEventResult.handled;
     }
-    // Tecla «Live TV» del mando.
+    // Tecla «Live TV» del mando: TV en vivo, en el último canal.
     if (key == LogicalKeyboardKey.tv) {
       if (!widget.sections.contains(AppSection.live)) {
         return KeyEventResult.ignored;
       }
+      LiveRedesign.lastChannelWanted = true;
       goTo(AppSection.live);
+      EventBus().emit(LiveRedesign.lastChannelEvent, null);
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;

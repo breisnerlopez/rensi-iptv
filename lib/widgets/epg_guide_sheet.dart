@@ -28,6 +28,7 @@ class EpgGuideSheet extends StatefulWidget {
     required this.playlistId,
     required this.channelName,
     this.streamId,
+    this.archiveId,
     this.hasArchive = false,
     this.archiveDays = 0,
     this.categoryId,
@@ -45,6 +46,10 @@ class EpgGuideSheet extends StatefulWidget {
 
   /// Live stream id used to build the catch-up/timeshift URL (null → no catch-up).
   final String? streamId;
+
+  /// Canal al que pedir el archivo: por defecto [streamId]; en M3U, que no
+  /// tiene, el id de su fila.
+  final String? archiveId;
 
   /// Whether this channel exposes a catch-up archive.
   final bool hasArchive;
@@ -83,7 +88,8 @@ class _EpgGuideSheetState extends State<EpgGuideSheet> {
           : EpgChannelRef.m3uKey(widget.channelId, widget.channelName));
 
   int get _archive =>
-      widget.hasArchive && (widget.streamId ?? '').isNotEmpty
+      widget.hasArchive &&
+              (widget.archiveId ?? widget.streamId ?? '').isNotEmpty
           ? widget.archiveDays
           : 0;
 
@@ -199,9 +205,10 @@ class _EpgGuideSheetState extends State<EpgGuideSheet> {
       final context_ = navigator.context;
       navigator.pop(); // primero se cierra la hoja
       await epgPlayArchive(context_,
-          streamId: widget.streamId!,
+          streamId: widget.archiveId ?? widget.streamId!,
           programme: p,
-          categoryId: widget.categoryId);
+          categoryId: widget.categoryId,
+          channelKey: _key);
       return;
     }
     if (p.isLiveAt(now)) widget.onWatch?.call();

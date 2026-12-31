@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -6,6 +8,12 @@ import 'package:rensi_iptv/models/m3u_item.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/repositories/prefs/vivo_prefs.dart';
+import 'package:rensi_iptv/services/epg/epg_models.dart';
+import 'package:rensi_iptv/services/live/live_favorites.dart';
+import 'package:rensi_iptv/services/live/live_recents.dart';
+import 'package:rensi_iptv/services/live/live_rules.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 
@@ -14,13 +22,16 @@ enum LiveGroupKind { favorites, recents, all, category, search }
 /// Un grupo de canales: automático (Favoritos, Recientes, Todos), una categoría
 /// del proveedor o el resultado de un filtro.
 class LiveGroup {
-  const LiveGroup._({
+  const LiveGroup({
     required this.kind,
     required this.id,
     required this.count,
     this.name = '',
     this.locked = false,
     this.ids,
+    this.playlist,
+    this.categoryId,
+    this.pinned = false,
   });
 
   final LiveGroupKind kind;
@@ -37,6 +48,16 @@ class LiveGroup {
 
   /// Lista explícita (favoritos, recientes, filtro). Null = consulta paginada.
   final List<String>? ids;
+
+  /// Lista a la que pertenece, cuando se enseñan todas; null en los grupos que
+  /// mezclan varias y cuando solo hay una.
+  final Playlist? playlist;
+
+  /// Solo en las categorías del proveedor.
+  final String? categoryId;
+
+  /// Fijado arriba por el usuario.
+  final bool pinned;
 }
 
 /// Lee los canales de una lista de la base de datos POR PÁGINAS.
@@ -52,12 +73,16 @@ class LiveChannelSource {
   final AppDatabase _db;
 
   static const int pageSize = 100;
-  static const int maxRecents = 20;
 
   bool get _xtream => playlist.type == PlaylistType.xtream;
 
   Set<String> _hidden = const {};
   Set<String> _locked = const {};
+  LiveRules _rules = const LiveRules();
+
+  /// Orden elegido por el usuario: los `rowid` de cada grupo, ya ordenados. Son
+  /// 8 bytes por canal; las filas se siguen leyendo por páginas.
+  final Map<String, Future<List<int>>> _sorted = {};
   List<_IndexEntry>? _index;
 
   /// Categorías que no deben asomar en los grupos mezclados.
@@ -67,6 +92,8 @@ class LiveChannelSource {
   /// Los grupos, con su recuento real. Vuelve a leer ajustes y base de datos.
   Future<List<LiveGroup>> groups() async {
     _index = null;
+    _sorted.clear();
+    _rules = await LiveRules.load(playlist.id);
     _hidden = (await UserPreferences.getHiddenCategories()).toSet();
     _locked = (await UserPreferences.getLockedCategories()).toSet();
     final unlocked = ParentalService.instance.isUnlocked;
@@ -84,74 +111,166 @@ class LiveChannelSource {
       if (!excluded.contains(category)) total += n;
     });
 
-    final favorites = await _existing(await _favoriteIds());
+    final favorites =
+        await _existing(await LiveFavorites(_db, playlist).ids());
     final recents = await _existing(await _recentIds());
 
     return [
-      LiveGroup._(
+      LiveGroup(
         kind: LiveGroupKind.favorites,
         id: 'favorites',
         count: favorites.length,
         ids: favorites,
       ),
       if (recents.isNotEmpty)
-        LiveGroup._(
+        LiveGroup(
           kind: LiveGroupKind.recents,
           id: 'recents',
           count: recents.length,
           ids: recents,
         ),
-      LiveGroup._(kind: LiveGroupKind.all, id: 'all', count: total),
-      for (final c in categories)
+      LiveGroup(kind: LiveGroupKind.all, id: 'all', count: total),
+      for (final c in _arranged(categories))
         if (!_hidden.contains(c.categoryId) && (counts[c.categoryId] ?? 0) > 0)
-          LiveGroup._(
+          LiveGroup(
             kind: LiveGroupKind.category,
             id: 'c:${c.categoryId}',
+            categoryId: c.categoryId,
             name: c.categoryName,
             count: counts[c.categoryId]!,
             locked: !unlocked && _locked.contains(c.categoryId),
+            pinned: _rules.pinned.contains(c.categoryId),
           ),
     ];
   }
 
-  /// Canales [offset], [offset]+1… de [group], en el orden del proveedor.
+  /// Fijadas primero; las demás, en el orden elegido.
+  List<CategoriesData> _arranged(List<CategoriesData> all) {
+    final rest = [
+      for (final c in all)
+        if (!_rules.pinned.contains(c.categoryId)) c,
+    ];
+    if (_rules.groupOrder == LiveGroupOrder.name) {
+      final names = {for (final c in rest) c: foldForSearch(c.categoryName)};
+      rest.sort((a, b) => names[a]!.compareTo(names[b]!));
+    }
+    return [
+      for (final id in _rules.pinned) ...all.where((c) => c.categoryId == id),
+      ...rest,
+    ];
+  }
+
+  LiveRules rulesOf(ContentItem item) => _rules;
+
+  /// Lista de la que sale [item].
+  Playlist playlistOf(ContentItem item) => playlist;
+
+  /// Identidad de [item] dentro de los grupos ([LiveGroup.ids]).
+  String idOf(ContentItem item) => LiveFavorites.idOf(item);
+
+  /// Pone o quita un favorito. Devuelve cómo queda.
+  Future<bool> toggleFavorite(ContentItem item) =>
+      LiveFavorites(_db, playlistOf(item)).toggle(item);
+
+  bool get _byProvider =>
+      _rules.channelOrder == LiveChannelOrder.provider ||
+      (_rules.channelOrder == LiveChannelOrder.number && !_xtream);
+
+  Expression<bool> _in(LiveGroup group) => _xtream
+      ? _inXtream(_db.liveStreams, group.categoryId)
+      : _inM3u(_db.m3uItems, group.categoryId);
+
+  Future<List<int>> _sortedRows(LiveGroup group) =>
+      _sorted[group.id] ??= _sortRows(group);
+
+  /// Lo ordena SQLite en su isolate: con 30.000 canales no se nota en el foco.
+  Future<List<int>> _sortRows(LiveGroup group) async {
+    final ResultSetImplementation<HasResultSet, dynamic> table =
+        _xtream ? _db.liveStreams : _db.m3uItems;
+    final rows = await (_db.selectOnly(table)
+          ..addColumns([_rowId])
+          ..where(_in(group))
+          ..orderBy([
+            if (_rules.channelOrder == LiveChannelOrder.name)
+              OrderingTerm(expression: _nameKey)
+            else
+              OrderingTerm(
+                  expression: _db.liveStreams.channelNumber,
+                  nulls: NullsOrder.last),
+            _rowOrder,
+          ]))
+        .get();
+    return [for (final r in rows) r.read(_rowId)!];
+  }
+
+  /// Nombre en minúsculas y sin tildes: el orden de SQLite pondría la «Á»
+  /// detrás de la «z».
+  static final Expression<String> _nameKey = CustomExpression<String>(() {
+    var sql = "coalesce(name, '')";
+    const folds = {
+      'a': 'áàäâãÁÀÄÂÃ', 'e': 'éèëêÉÈËÊ', 'i': 'íìïîÍÌÏÎ', //
+      'o': 'óòöôõÓÒÖÔÕ', 'u': 'úùüûÚÙÜÛ', 'n~': 'ñÑ', 'c': 'çÇ',
+    };
+    folds.forEach((plain, accented) {
+      for (final ch in accented.split('')) {
+        sql = "replace($sql, '$ch', '$plain')";
+      }
+    });
+    return 'lower($sql)';
+  }());
+
+  /// Canales [offset], [offset]+1… de [group], en su orden.
   Future<List<ContentItem>> page(LiveGroup group, int offset,
       {int limit = pageSize}) async {
     final ids = group.ids;
     if (ids != null) {
       return _byIds(ids.skip(offset).take(limit).toList());
     }
-    final category =
-        group.kind == LiveGroupKind.category ? group.id.substring(2) : null;
+    if (!_byProvider) {
+      final rows = await _sortedRows(group);
+      return _byRowIds(rows.skip(offset).take(limit).toList());
+    }
+    final category = group.categoryId;
     if (_xtream) {
       final rows = await (_db.select(_db.liveStreams)
             ..where((c) => _inXtream(c, category))
             ..orderBy([(_) => _rowOrder])
             ..limit(limit, offset: offset))
           .get();
-      return [for (final r in rows) _xtreamItem(r)];
+      return _bake(() => [for (final r in rows) _xtreamItem(r)]);
     }
     final rows = await (_db.select(_db.m3uItems)
           ..where((c) => _inM3u(c, category))
           ..orderBy([(_) => _rowOrder])
           ..limit(limit, offset: offset))
         .get();
-    return [for (final r in rows) _m3uItem(r)];
+    return _bake(() => [for (final r in rows) _m3uItem(r)]);
   }
 
   Expression<bool> _inXtream($LiveStreamsTable c, String? category) =>
       c.playlistId.equals(playlist.id) &
+      _shown(c.streamId) &
       (category != null
           ? c.categoryId.equals(category)
           : c.categoryId.isNotIn(_excluded));
 
   Expression<bool> _inM3u($M3uItemsTable c, String? category) =>
       _isLiveM3u(c) &
+      _shown(_m3uKey) &
       (category != null
           ? c.categoryId.equals(category)
           : c.categoryId.isNull() | c.categoryId.isNotIn(_excluded));
 
   static const Expression<int> _rowId = CustomExpression<int>('rowid');
+
+  /// `EpgChannelRef.m3uKey`, en SQL.
+  static const Expression<String> _m3uKey = CustomExpression<String>(
+      "coalesce(tvg_id, '') || '|' || coalesce(name, '')",
+      precedence: Precedence.stringConcatenation);
+
+  Expression<bool> _shown(Expression<String> key) => _rules.hidden.isEmpty
+      ? const Constant(true)
+      : _InJson(key, _rules.hidden).not();
 
   /// Posición en [group] del canal [id], o null si no está.
   Future<int?> indexOfId(LiveGroup group, String id) async {
@@ -160,14 +279,9 @@ class LiveChannelSource {
       final i = ids.indexOf(id);
       return i < 0 ? null : i;
     }
-    final category =
-        group.kind == LiveGroupKind.category ? group.id.substring(2) : null;
-    if (_xtream) {
-      final t = _db.liveStreams;
-      return _rank(t, _inXtream(t, category), t.streamId.equals(id));
-    }
-    final t = _db.m3uItems;
-    return _rank(t, _inM3u(t, category), t.id.equals(id));
+    return _xtream
+        ? _rank(_db.liveStreams, group, _db.liveStreams.streamId.equals(id))
+        : _rank(_db.m3uItems, group, _db.m3uItems.id.equals(id));
   }
 
   /// Posición a la que lleva escribir [number]: el canal con ese número del
@@ -200,9 +314,7 @@ class LiveChannelSource {
           return best;
         }
       } else {
-        final category =
-            group.kind == LiveGroupKind.category ? group.id.substring(2) : null;
-        final here = _inXtream(t, category);
+        final here = _in(group);
         final next = await (_db.selectOnly(t)
               ..addColumns([t.channelNumber])
               ..where(here & t.channelNumber.isBiggerOrEqualValue(number))
@@ -211,7 +323,7 @@ class LiveChannelSource {
             .getSingleOrNull();
         if (next != null) {
           return _rank(
-              t, here, t.channelNumber.equals(next.read(t.channelNumber)!));
+              t, group, t.channelNumber.equals(next.read(t.channelNumber)!));
         }
         final any = await (_db.selectOnly(t)
               ..addColumns([t.channelNumber])
@@ -224,9 +336,10 @@ class LiveChannelSource {
     return number >= 1 && number <= group.count ? number - 1 : null;
   }
 
-  /// Cuántas filas de [here] van antes de la primera que cumple [target].
+  /// Puesto en [group] de la primera fila que cumple [target].
   Future<int?> _rank<T extends HasResultSet, R>(ResultSetImplementation<T, R> table,
-      Expression<bool> here, Expression<bool> target) async {
+      LiveGroup group, Expression<bool> target) async {
+    final here = _in(group);
     final row = await (_db.selectOnly(table)
           ..addColumns([_rowId])
           ..where(here & target)
@@ -235,6 +348,10 @@ class LiveChannelSource {
         .getSingleOrNull();
     final at = row?.read<int>(_rowId);
     if (at == null) return null;
+    if (!_byProvider) {
+      final i = (await _sortedRows(group)).indexOf(at);
+      return i < 0 ? null : i;
+    }
     final n = countAll();
     final before = await (_db.selectOnly(table)
           ..addColumns([n])
@@ -248,7 +365,7 @@ class LiveChannelSource {
   Future<LiveGroup> search(String query) async {
     final words = foldForSearch(query).split(' ').where((w) => w.isNotEmpty);
     if (words.isEmpty) {
-      return const LiveGroup._(
+      return const LiveGroup(
           kind: LiveGroupKind.search, id: 'search:', count: 0, ids: []);
     }
     final index = _index ??= await _loadIndex();
@@ -259,7 +376,7 @@ class LiveChannelSource {
             words.every(e.folded.contains))
           e.id,
     ];
-    return LiveGroup._(
+    return LiveGroup(
       kind: LiveGroupKind.search,
       id: 'search:${words.join(' ')}',
       count: ids.length,
@@ -299,7 +416,7 @@ class LiveChannelSource {
       final t = _db.liveStreams;
       final rows = await (_db.selectOnly(t)
             ..addColumns([t.categoryId, n])
-            ..where(t.playlistId.equals(playlist.id))
+            ..where(t.playlistId.equals(playlist.id) & _shown(t.streamId))
             ..groupBy([t.categoryId]))
           .get();
       return {for (final r in rows) r.read(t.categoryId): r.read(n) ?? 0};
@@ -307,7 +424,7 @@ class LiveChannelSource {
     final t = _db.m3uItems;
     final rows = await (_db.selectOnly(t)
           ..addColumns([t.categoryId, n])
-          ..where(_isLiveM3u(t))
+          ..where(_isLiveM3u(t) & _shown(_m3uKey))
           ..groupBy([t.categoryId]))
         .get();
     return {for (final r in rows) r.read(t.categoryId): r.read(n) ?? 0};
@@ -318,7 +435,7 @@ class LiveChannelSource {
       final t = _db.liveStreams;
       final rows = await (_db.selectOnly(t)
             ..addColumns([t.streamId, t.name, t.categoryId])
-            ..where(t.playlistId.equals(playlist.id))
+            ..where(t.playlistId.equals(playlist.id) & _shown(t.streamId))
             ..orderBy([_rowOrder]))
           .get();
       return [
@@ -330,7 +447,7 @@ class LiveChannelSource {
     final t = _db.m3uItems;
     final rows = await (_db.selectOnly(t)
           ..addColumns([t.id, t.name, t.categoryId])
-          ..where(_isLiveM3u(t))
+          ..where(_isLiveM3u(t) & _shown(_m3uKey))
           ..orderBy([_rowOrder]))
         .get();
     return [
@@ -340,31 +457,54 @@ class LiveChannelSource {
     ];
   }
 
-  Future<List<String>> _favoriteIds() async {
-    final rows = await (_db.select(_db.favorites)
-          ..where((f) =>
-              f.playlistId.equals(playlist.id) &
-              f.contentType.equals(ContentType.liveStream.index))
-          ..orderBy([
-            (f) => OrderingTerm(
-                expression: f.sortOrder, nulls: NullsOrder.last),
-            (f) => OrderingTerm.desc(f.createdAt),
-          ]))
-        .get();
-    return [
-      for (final f in rows) _xtream ? f.streamId : f.m3uItemId ?? f.streamId,
-    ];
-  }
-
+  /// Los vistos de verdad ([LiveRecents]); si aún no hay ninguno (versión
+  /// anterior, copia restaurada), lo que diga el historial.
   Future<List<String>> _recentIds() async {
+    final max = await liveRecentsCount.read();
+    final keys = await LiveRecents.read(playlist.id);
+    if (keys != null) return _idsOfKeys(keys);
     final rows = await (_db.select(_db.watchHistories)
           ..where((h) =>
               h.playlistId.equals(playlist.id) &
               h.contentType.equalsValue(ContentType.liveStream))
           ..orderBy([(h) => OrderingTerm.desc(h.lastWatched)])
-          ..limit(maxRecents))
+          ..limit(max))
         .get();
     return [for (final h in rows) h.streamId];
+  }
+
+  /// Ids actuales de los canales con esas claves estables, en su orden.
+  Future<List<String>> _idsOfKeys(List<String> keys) async {
+    if (_xtream || keys.isEmpty) return keys;
+    final t = _db.m3uItems;
+    final rows = await (_db.selectOnly(t)
+          ..addColumns([t.id, t.tvgId, t.name])
+          ..where(_isLiveM3u(t) & _InJson(_m3uKey, keys)))
+        .get();
+    final byKey = <String, String>{};
+    for (final r in rows) {
+      byKey.putIfAbsent(
+          EpgChannelRef.m3uKey(r.read(t.tvgId), r.read(t.name)),
+          () => r.read(t.id)!);
+    }
+    return [
+      for (final k in keys)
+        if (byKey[k] != null) byKey[k]!,
+    ];
+  }
+
+  /// Los canales ocultos a mano, para poder volver a enseñarlos. Los que ya no
+  /// están en la lista no salen.
+  Future<List<ContentItem>> hiddenChannels() async {
+    final rules = await LiveRules.load(playlist.id);
+    if (rules.hidden.isEmpty) return const [];
+    if (_xtream) return _byIds(rules.hidden.toList());
+    final t = _db.m3uItems;
+    final rows = await (_db.select(t)
+          ..where((_) => _isLiveM3u(t) & _InJson(_m3uKey, rules.hidden))
+          ..orderBy([(_) => _rowOrder]))
+        .get();
+    return _bake(() => [for (final r in rows) _m3uItem(r)]);
   }
 
   /// De [ids], los que siguen en la lista y se pueden enseñar, en su orden.
@@ -377,7 +517,9 @@ class LiveChannelSource {
         final t = _db.liveStreams;
         final rows = await (_db.selectOnly(t)
               ..addColumns([t.streamId, t.categoryId])
-              ..where(t.playlistId.equals(playlist.id) & t.streamId.isIn(chunk)))
+              ..where(t.playlistId.equals(playlist.id) &
+                  t.streamId.isIn(chunk) &
+                  _shown(t.streamId)))
             .get();
         for (final r in rows) {
           if (!excluded.contains(r.read(t.categoryId))) {
@@ -388,7 +530,9 @@ class LiveChannelSource {
         final t = _db.m3uItems;
         final rows = await (_db.selectOnly(t)
               ..addColumns([t.id, t.categoryId])
-              ..where(t.playlistId.equals(playlist.id) & t.id.isIn(chunk)))
+              ..where(t.playlistId.equals(playlist.id) &
+                  t.id.isIn(chunk) &
+                  _shown(_m3uKey)))
             .get();
         for (final r in rows) {
           if (!excluded.contains(r.read(t.categoryId))) known.add(r.read(t.id)!);
@@ -410,23 +554,57 @@ class LiveChannelSource {
               ..where((c) =>
                   c.playlistId.equals(playlist.id) & c.streamId.isIn(chunk)))
             .get();
-        for (final r in rows) {
-          byId[r.streamId] = _xtreamItem(r);
-        }
+        _bake(() {
+          for (final r in rows) {
+            byId[r.streamId] = _xtreamItem(r);
+          }
+        });
       } else {
         final rows = await (_db.select(_db.m3uItems)
               ..where(
                   (c) => c.playlistId.equals(playlist.id) & c.id.isIn(chunk)))
             .get();
-        for (final r in rows) {
-          byId[r.id] = _m3uItem(r);
-        }
+        _bake(() {
+          for (final r in rows) {
+            byId[r.id] = _m3uItem(r);
+          }
+        });
       }
     }
     return [
       for (final id in ids)
         if (byId[id] != null) byId[id]!,
     ];
+  }
+
+  Future<List<ContentItem>> _byRowIds(List<int> rows) async {
+    if (rows.isEmpty) return const [];
+    final found = await _db.customSelect(
+      _xtream
+          ? 'SELECT rowid AS r, stream_id AS k FROM live_streams '
+              'WHERE rowid IN (${rows.join(',')})'
+          : 'SELECT rowid AS r, id AS k FROM m3u_items '
+              'WHERE rowid IN (${rows.join(',')})',
+    ).get();
+    final keys = {for (final r in found) r.read<int>('r'): r.read<String>('k')};
+    return _byIds([
+      for (final r in rows)
+        if (keys[r] != null) keys[r]!,
+    ]);
+  }
+
+  /// La dirección de un canal se calcula al construirlo con las credenciales de
+  /// la lista ACTIVA. Para los de otra lista se cambia y se repone en el mismo
+  /// tick, sin ninguna espera en medio (ver `FavoritesRepository`).
+  T _bake<T>(T Function() build) {
+    final active = AppState.currentPlaylist;
+    if (active?.id == playlist.id) return build();
+    AppState.currentPlaylist = playlist;
+    try {
+      return build();
+    } finally {
+      AppState.currentPlaylist = active;
+    }
   }
 
   /// SQLite admite 999 parámetros por consulta en Android antiguos.
@@ -456,4 +634,25 @@ class _IndexEntry {
   final String id;
   final String folded;
   final String? category;
+}
+
+/// `[value] IN (…)` con cualquier número de valores en un solo parámetro.
+class _InJson extends Expression<bool> {
+  _InJson(this.value, Iterable<String> values)
+      : _json = jsonEncode(values.toList());
+
+  final Expression<String> value;
+  final String _json;
+
+  @override
+  Precedence get precedence => Precedence.comparisonEq;
+
+  @override
+  void writeInto(GenerationContext context) {
+    context.buffer.write('(');
+    value.writeInto(context);
+    context.buffer.write(') IN (SELECT value FROM json_each(');
+    Variable.withString(_json).writeInto(context);
+    context.buffer.write('))');
+  }
 }
