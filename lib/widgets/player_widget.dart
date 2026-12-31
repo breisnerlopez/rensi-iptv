@@ -51,7 +51,13 @@ import 'package:rensi_iptv/models/series_response.dart';
 import 'package:rensi_iptv/utils/build_media_url.dart';
 import '../../utils/audio_handler.dart';
 import '../utils/player_error_handler.dart';
+import 'package:rensi_iptv/widgets/player/mpv_tuning.dart';
+import 'package:rensi_iptv/widgets/player/seek_controller.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
+
+// Los tests y otros archivos los importan desde aquí.
+export 'package:rensi_iptv/widgets/player/seek_controller.dart'
+    show seekStepForLevel, shouldEscalateSeek;
 
 class PlayerWidget extends StatefulWidget {
   final ContentItem contentItem;
@@ -116,26 +122,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
   Duration? _seekPos;
   Duration? _seekDur;
   Timer? _seekHideTimer;
-  // Seek acumulado + acelerado (mando de TV). Pulsaciones consecutivas en la
-  // misma dirección crecen el paso (15s → 1min → 3min → 5min) y ACUMULAN sobre
-  // un objetivo pendiente; el seek real se hace UNA sola vez ~350ms tras la
-  // última pulsación (patrón de _changeChannel) para no re-bufferizar en cada
-  // paso, y se reanuda con play() para no quedar en el spinner de carga.
-  Duration? _pendingSeekTarget;
-  Timer? _seekCommitTimer;
-  Timer? _seekGraceTimer;
-  int _seekStreak = 0; // nivel de escalado del paso (0..._maxSeekLevel)
-  // Escalado del paso de seek THROTTLEADO POR TIEMPO: un KeyRepeat rápido no debe
-  // disparar la racha a su tope en unas pocas décimas (antes cada evento subía el
-  // paso → mantener la flecha saltaba a 5min y se pasaba del final). Se sube como
-  // mucho un nivel cada ~750ms de mantener pulsado.
-  DateTime? _lastSeekEscalationAt;
-  static const int _maxSeekLevel = 2;
-  static const Duration _seekEscalateEvery = Duration(milliseconds: 750);
-  bool _seekForward = true;
-  bool _seekWasPlaying = true;
-  bool _seekInProgress = false; // ventana de gracia del re-buffer tras el seek
-  DateTime? _lastSeekPressAt;
+  // Salto acumulado y acelerado del mando.
+  late final SeekController _seek = SeekController(
+    player: () => _player,
+    isAlive: () => mounted && !_playerDisposed,
+    onTarget: _showSeekFeedback,
+    onCommitted: _resetLiveWatchdogBaseline,
+  );
   // Rich pause panel (TV only): while paused, show title + synopsis + cast.
   bool _showPausePanel = false;
   // "Siguiente episodio" prompt (phone only): shown over the player in the last
@@ -1398,7 +1391,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // swallow the first BACK of this one.
     PlayerState.overlayClosedByBack = false;
     // NOTA: en media_kit, PlayerConfiguration.bufferSize fija demuxer-max-bytes
-    // /-back-bytes al CONSTRUIR (real.dart:2417-2418); _tuneForPerformance (justo
+    // /-back-bytes al CONSTRUIR (real.dart:2417-2418); MpvTuning (justo
     // debajo) los sobrescribe con setProperty, que es lo autoritativo en régimen.
     // Este valor solo gobierna la ventana inicial: en VIVO se mantiene grande
     // (2× el default, señal débil en cajas de TV); en VOD se deja en el default
@@ -1410,7 +1403,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         bufferSize: (isLiveStream ? 64 : 32) * 1024 * 1024,
       ),
     );
-    _tuneForPerformance();
+    unawaited(MpvTuning.forContent(isLive: isLiveStream).applyTo(_player));
     watchHistoryService = WatchHistoryService();
 
     // Experimental DVR is opt-in and live-only; load the flag without blocking.
@@ -1446,7 +1439,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // play/pausa por el canal de control y aquí se aplica.
     _castPlayPauseSubscription =
         EventBus().on<bool>('cast_play_pause').listen((_) {
-      _settleSeekForManualToggle(); // la pausa remota gana a un seek local pendiente
+      _seek.settleForManualToggle(); // la pausa remota gana a un seek local pendiente
       _player.playOrPause();
       // The phone toggled play/pause: reveal the info bar so the TV viewer sees
       // the title + progress react to the remote press.
@@ -1481,14 +1474,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
         final capMs = durMs > 1000 ? durMs - 1000 : durMs;
         if (target > capMs) target = capMs;
       }
-      _pendingSeekTarget = Duration(milliseconds: target);
       // Reusar EXACTAMENTE la ruta del seek local: confirmar con `resume` según el
       // estado ACTUAL de reproducción — un scrub NO debe des-pausar la TV (si el
       // usuario la había pausado, sigue pausada tras el salto). Así _commitSeek
       // activa la gracia (`_seekInProgress`) que impide que el re-buffer del salto
       // levante el panel de pausa, hace el seek y reinicia la línea base del
       // watchdog; solo reanuda con play() si ya estaba reproduciendo.
-      _commitSeek(resume: _player.state.playing);
+      _seek.jumpTo(Duration(milliseconds: target),
+          resume: _player.state.playing);
     });
 
     // External subtitle from a URL (.srt/.ass/.vtt).
@@ -1560,8 +1553,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // pausa, seek en curso, cast comprometido, o un reopen ya en vuelo. Se
       // reinicia la línea base y se espera al próximo tick.
       if (!_player.state.playing ||
-          _seekInProgress ||
-          _pendingSeekTarget != null ||
+          _seek.isBusy ||
           _castCommitted ||
           _reopenInProgress) {
         _resetLiveWatchdogBaseline();
@@ -1616,8 +1608,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _castSetVolumeSubscription?.cancel();
     _castSeekSubscription?.cancel();
     _seekHideTimer?.cancel();
-    _seekCommitTimer?.cancel();
-    _seekGraceTimer?.cancel();
+    _seek.dispose();
     _vodStuckTimer?.cancel();
     _midPlayBufferTimer?.cancel();
     _backExitTimer?.cancel();
@@ -1666,8 +1657,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _playerDisposed = true;
     // Cubre el camino AppLifecycleState.detached (no pasa por State.dispose):
     // un seek diferido no debe dispararse sobre un player ya liberado.
-    _seekCommitTimer?.cancel();
-    _seekGraceTimer?.cancel();
+    _seek.dispose();
     // Idem para el watchdog en vivo: sin esto podría hacer un tick contra el
     // player recién liberado (detached libera aquí sin pasar por dispose()).
     _liveWatchdogTimer?.cancel();
@@ -2578,8 +2568,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
             !hasError &&
             // No durante un seek: el 'playing=false' es el re-buffer transitorio
             // del salto (o la acumulación en curso), no una pausa del usuario.
-            !_seekInProgress &&
-            _pendingSeekTarget == null &&
+            !_seek.isBusy &&
             // No al FINAL del archivo: al completar un episodio, 'playing' pasa a
             // false justo antes del swap al siguiente → el panel parpadearía.
             !_player.state.completed &&
@@ -2605,8 +2594,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
           !isLoading &&
           !_preBuffering &&
           !hasError &&
-          !_seekInProgress &&
-          _pendingSeekTarget == null;
+          !_seek.isBusy;
       if (midPlay != _midPlayBuffering) {
         if (mounted) setState(() => _midPlayBuffering = midPlay);
         if (midPlay) {
@@ -2967,62 +2955,6 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
   }
 
-  /// Tune libmpv (via media_kit) for smooth IPTV playback on low-power Android
-  /// TV boxes (e.g. Amlogic Mi Box). NOTE: `hwdec` is intentionally NOT set here
-  /// — the AndroidVideoController fixes it to `auto-safe` AFTER this runs, so a
-  /// value here would be overwritten. HW decode is already active via that path.
-  Future<void> _tuneForPerformance() async {
-    final platform = _player.platform;
-    if (platform is NativePlayer) {
-      final isLive =
-          widget.contentItem.contentType == ContentType.liveStream;
-      try {
-        await platform.setProperty('cache', 'yes');
-        // Root cause of the stutter on TV boxes: media_kit defaults to caching
-        // to DISK; on slow eMMC/flash that causes periodic I/O stalls. Cache in
-        // RAM instead.
-        await platform.setProperty('cache-on-disk', 'no');
-        // Perfil de caché diferenciado live/VOD (esto es lo AUTORITATIVO: pisa
-        // los valores que bufferSize dejó en la construcción — ver nota arriba).
-        // VIVO queda IGUAL que antes (señal débil en cajas de TV). En VOD el
-        // TECHO de demuxer baja 128→64 MiB; pero lo que gobierna el consumo y el
-        // BURST inicial es readahead-secs (abajo): mpv solo llena esos segundos,
-        // acotado por este techo. 64 MiB deja holgura para VOD 4K de bitrate alto
-        // (10s a ~50 Mbps ≈ 62 MB).
-        await platform.setProperty(
-            'demuxer-max-bytes', isLive ? '128MiB' : '64MiB');
-        await platform.setProperty(
-            'demuxer-max-back-bytes', isLive ? '32MiB' : '16MiB');
-        // Colchón de lectura anticipada — la palanca REAL contra el arranque
-        // lento: mpv descarga A TOPE para llenar estos segundos, así que en VOD
-        // 20→10 ~halva el burst inicial que saturaba red/memoria. Vivo se
-        // mantiene en 15s (era 5s; se subió para señal débil).
-        await platform.setProperty(
-            'demuxer-readahead-secs', isLive ? '15' : '10');
-        // Don't freeze on brief IPTV network hiccups.
-        await platform.setProperty('cache-pause', 'no');
-        // AUTO-RECONEXIÓN de red (ffmpeg): si el stream HTTP se corta un instante
-        // (señal débil), reconecta solo en vez de quedarse entrecortado o parar
-        // (evita además el reopen que reinicia). Clave para conexiones malas.
-        await platform.setProperty(
-            'demuxer-lavf-o',
-            'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,'
-                'reconnect_delay_max=5');
-        // DESENTRELAZADO: mucho contenido IPTV es ENTRELAZADO (1080i/576i) y sin
-        // desentrelazar se ve con microcortes/"peine" — justo el síntoma de
-        // "algunos formatos cortan". mpv solo desentrelaza los frames MARCADOS
-        // como entrelazados (respeta el flag de campo), así que el contenido
-        // PROGRESIVO no se toca ni se suaviza. En su propio try para que, si el
-        // build de libmpv no acepta el valor, no afecte a los ajustes de arriba.
-        try {
-          await platform.setProperty('deinterlace', 'yes');
-        } catch (_) {}
-      } catch (_) {
-        // Best-effort; defaults are fine if a property is unsupported.
-      }
-    }
-  }
-
   void _showSeekFeedback(Duration pos, Duration dur,
       {Duration hold = const Duration(milliseconds: 1500)}) {
     _seekHideTimer?.cancel();
@@ -3037,114 +2969,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
     });
   }
 
-  /// Avance/retroceso ACELERADO en la TV (solo VOD). Cada pulsación consecutiva
-  /// en la misma dirección crece el paso (15s → 1min → 3min → 5min) y ACUMULA
-  /// sobre un objetivo pendiente que se muestra en la barra; el seek real ocurre
-  /// UNA vez ~350ms tras la última pulsación. Ventajas: (1) para contenido largo
-  /// se recorre rápido manteniendo pulsado mientras se ve el tiempo proyectado;
-  /// (2) no hay un re-buffer por cada paso (antes cada pulsación hacía un seek);
-  /// (3) al comprometer se reanuda con play() — algunas cajas de TV dejan el
-  /// stream buffering-sin-reanudar tras un seek (parecía pausado con spinner y
-  /// exigía un OK). Cambiar de dirección o una pausa larga reinicia la racha al
-  /// paso fino.
-  void _seekBy(bool forward) {
-    final dur = _player.state.duration;
-    if (dur <= Duration.zero) return; // sin duración fiable (no es VOD)
-    final now = DateTime.now();
-    final gap =
-        _lastSeekPressAt == null ? null : now.difference(_lastSeekPressAt!);
-    _lastSeekPressAt = now;
-    if (_pendingSeekTarget == null ||
-        _seekForward != forward ||
-        (gap != null && gap > const Duration(milliseconds: 900))) {
-      _seekStreak = 0;
-      _lastSeekEscalationAt = now;
-      _seekForward = forward;
-      _seekWasPlaying = _player.state.playing || _seekInProgress;
-      _pendingSeekTarget = _player.state.position;
-    } else if (shouldEscalateSeek(
-      level: _seekStreak,
-      lastEscalation: _lastSeekEscalationAt,
-      now: now,
-      maxLevel: _maxSeekLevel,
-      every: _seekEscalateEvery,
-    )) {
-      // Subir de nivel como mucho una vez cada ~750ms de mantener pulsado (no por
-      // evento): así un KeyRepeat veloz no dispara el paso a su tope de golpe.
-      _seekStreak++;
-      _lastSeekEscalationAt = now;
-    }
-    final step = seekStepForLevel(_seekStreak);
-    var target = _pendingSeekTarget! + (forward ? step : -step);
-    // Tope 1s antes del final: evita seek EXACTO a EOF (que carreraría con el
-    // evento `completed`/auto-avance de serie) y deja algo que reproducir.
-    final cap =
-        dur > const Duration(seconds: 1) ? dur - const Duration(seconds: 1) : dur;
-    if (target > cap) target = cap;
-    if (target < Duration.zero) target = Duration.zero;
-    _pendingSeekTarget = target;
-    _showSeekFeedback(target, dur); // la barra muestra el objetivo proyectado
-    _seekCommitTimer?.cancel();
-    _seekCommitTimer =
-        Timer(const Duration(milliseconds: 350), _commitPendingSeek);
-  }
-
-  void _commitPendingSeek() => _commitSeek(resume: _seekWasPlaying);
-
-  /// Ejecuta el seek acumulado una sola vez. [resume]=true reanuda con play()
-  /// (arregla el "buffering sin reanudar" de algunas cajas de TV tras un seek);
-  /// se pasa false cuando el usuario tomó control explícito de la pausa alrededor
-  /// del seek, para NO revertir su pausa.
-  void _commitSeek({required bool resume}) {
-    final target = _pendingSeekTarget;
-    _seekCommitTimer?.cancel();
-    _seekCommitTimer = null;
-    _pendingSeekTarget = null;
-    _seekStreak = 0;
-    if (target == null) return;
-    // El timer pudo sobrevivir a un dispose (p.ej. AppLifecycleState.detached):
-    // no tocar un player liberado.
-    if (!mounted || _playerDisposed) return;
-    _player.seek(target);
-    // La posición saltó por el seek: reiniciar la línea base del watchdog en vivo
-    // para que el salto no cuente como avance ni como cuelgue.
-    _resetLiveWatchdogBaseline();
-    if (resume) {
-      _player.play();
-      // Gracia: ignorar el 'playing=false' del re-buffer para no levantar el
-      // panel de pausa mientras el stream se recompone.
-      _seekInProgress = true;
-      _seekGraceTimer?.cancel();
-      _seekGraceTimer = Timer(const Duration(milliseconds: 1200), () {
-        _seekInProgress = false;
-      });
-    } else {
-      _seekInProgress = false;
-      _seekGraceTimer?.cancel();
-    }
-  }
-
-  /// El usuario pulsa play/pausa alrededor de un seek: cerrar el seek pendiente
-  /// SIN reanudar y soltar la supresión del panel de pausa, para que su toggle
-  /// mande sobre la reanudación automática del commit.
-  void _settleSeekForManualToggle() {
-    if (_pendingSeekTarget == null && !_seekInProgress) return;
-    _seekWasPlaying = false;
-    _seekGraceTimer?.cancel();
-    _seekInProgress = false;
-    if (_pendingSeekTarget != null) _commitSeek(resume: false);
-  }
-
-  /// Descarta un seek acumulado SIN ejecutarlo ni tocar el player. Para cuando la
-  /// posición pendiente deja de tener sentido (p.ej. al saltar de episodio).
+  /// Descarta un salto acumulado sin ejecutarlo y oculta su barra.
   void _cancelPendingSeek() {
-    _seekCommitTimer?.cancel();
-    _seekCommitTimer = null;
-    _seekGraceTimer?.cancel();
-    _pendingSeekTarget = null;
-    _seekStreak = 0;
-    _seekInProgress = false;
-    if (mounted) setState(() => _seekPos = null); // oculta la barra del objetivo
+    _seek.cancel();
+    if (mounted) setState(() => _seekPos = null);
   }
 
   /// Short OK during playback. First press reveals the playback info bar (the
@@ -3156,8 +2984,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // OK alrededor de un seek: cerrar el seek pendiente y que ESTE OK gobierne
     // play/pausa (la reanudación automática del commit no debe revertirlo). Deja
     // el estado estable para que un 'playing=false' de pausa levante el panel.
-    if (_pendingSeekTarget != null || _seekInProgress) {
-      _settleSeekForManualToggle();
+    if (_seek.isBusy) {
+      _seek.settleForManualToggle();
       _player.playOrPause();
       _revealInfoBar(hold: const Duration(seconds: 4));
       return;
@@ -3527,7 +3355,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         key == LogicalKeyboardKey.mediaPlayPause ||
         key == LogicalKeyboardKey.mediaPlay ||
         key == LogicalKeyboardKey.mediaPause) {
-      _settleSeekForManualToggle(); // la pausa explícita gana al seek pendiente
+      _seek.settleForManualToggle(); // la pausa explícita gana al seek pendiente
       _player.playOrPause();
       // Dedicated play/pause keys reveal the info bar (title + progress) too.
       _revealInfoBar();
@@ -3558,13 +3386,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (key == LogicalKeyboardKey.arrowRight ||
         key == LogicalKeyboardKey.mediaFastForward ||
         key == LogicalKeyboardKey.mediaStepForward) {
-      if (!isLive) _seekBy(true);
+      if (!isLive) _seek.step(forward: true);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowLeft ||
         key == LogicalKeyboardKey.mediaRewind ||
         key == LogicalKeyboardKey.mediaStepBackward) {
-      if (!isLive) _seekBy(false);
+      if (!isLive) _seek.step(forward: false);
       return KeyEventResult.handled;
     }
 
@@ -4466,36 +4294,6 @@ Duration? computeReopenStart({
   if (isLive) return null;
   if (livePos > Duration.zero) return livePos;
   return lastGood ?? pending ?? Duration.zero;
-}
-
-/// Seek step by escalation LEVEL (0..N): starts fine (10s) and ramps gently to a
-/// moderate cap (60s) — never to high minutes, so holding the arrow accelerates
-/// controllably without racing past the end.
-@visibleForTesting
-Duration seekStepForLevel(int level) {
-  switch (level) {
-    case 0:
-      return const Duration(seconds: 10);
-    case 1:
-      return const Duration(seconds: 30);
-    default:
-      return const Duration(seconds: 60);
-  }
-}
-
-/// Whether the seek step should escalate one level. Throttled by TIME (not per
-/// key event) so a fast KeyRepeat can't rocket the step to its cap: at most one
-/// level per [every] of holding, capped at [maxLevel].
-@visibleForTesting
-bool shouldEscalateSeek({
-  required int level,
-  required DateTime? lastEscalation,
-  required DateTime now,
-  int maxLevel = 2,
-  Duration every = const Duration(milliseconds: 750),
-}) {
-  if (level >= maxLevel) return false;
-  return lastEscalation == null || now.difference(lastEscalation) >= every;
 }
 
 /// Small informative mid-play re-buffer indicator (Fix #5). A pill with a
