@@ -165,7 +165,7 @@ class HomeTouch extends StatelessWidget {
               for (final c in cats.shown)
                 (
                   'c:${c.category.type.name}:${c.category.categoryId}',
-                  (_) => _category(context, c, m),
+                  (_) => _category(context, c, cats.shown, m),
                 ),
             ],
         },
@@ -255,6 +255,7 @@ class HomeTouch extends StatelessWidget {
                 child: ExcludeSemantics(
                   child: WatchThumbnail(
                       entry: h,
+                      wideArt: e?.art,
                       width: m.landscapeWidth,
                       height: m.landscapeHeight),
                 ),
@@ -309,13 +310,14 @@ class HomeTouch extends StatelessWidget {
         ),
       );
 
-  Widget _category(BuildContext context, CategoryViewModel c, RensiMetrics m) {
+  Widget _category(BuildContext context, CategoryViewModel c,
+      List<CategoryViewModel> all, RensiMetrics m) {
     RedesignHome.debugRailBuilds++;
     final items = c.contentItems.take(12).toList();
     final more = onSeeAll != null && c.contentItems.length > items.length;
     return _section(
       context,
-      title: homeRowTitle(context, c),
+      title: homeRowTitle(context, c, all),
       onSeeAll: more ? () => onSeeAll!(c) : null,
       child: RensiRail(
         sidePadding: m.marginH,
@@ -517,7 +519,7 @@ class _HeroState extends State<_Hero> {
     final loc = context.loc;
     final info = item == null ? null : HomeSpotlight.item(item);
     final title =
-        resume != null ? watchTitle(resume, widget.episode) : item!.name;
+        resume != null ? watchTitle(resume, widget.episode) : displayName(item!);
     final caption = resume != null
         ? watchCaption(context, resume, widget.episode)
         : [if (info!.rating != null) '★ ${info.rating}', ...info.meta]
@@ -529,11 +531,12 @@ class _HeroState extends State<_Hero> {
         if (item != null)
           _HeroArt(item: item)
         else
-          RensiKeyArt.raw(
-            seed: resume!.streamId,
+          RensiArtwork(
+            url: widget.episode?.art ?? resume!.imagePath,
             title: title,
-            imagePath: resume.imagePath ?? '',
-            titleScale: 0,
+            radius: 0,
+            framed: true,
+            compactFallback: true,
           ),
         DecoratedBox(
           decoration: BoxDecoration(

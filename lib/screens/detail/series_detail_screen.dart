@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show DateFormat;
+import 'package:rensi_iptv/utils/provider_title.dart';
 import 'package:rensi_iptv/screens/trakt/trakt_unmark.dart';
 import 'package:rensi_iptv/database/database.dart' show Download;
 import 'package:rensi_iptv/design/design.dart';
@@ -306,7 +307,9 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
     try {
       result = await DetailServices.instance
           .tmdb(
-            title: d?.name ?? widget.contentItem.name,
+            // Sin ficha guardada, el nombre viene tal cual del proveedor.
+            title:
+                d?.name ?? parseProviderTitle(widget.contentItem.name).title,
             type: TmdbMediaType.tv,
             locale: Localizations.localeOf(context),
             year: yearIn(

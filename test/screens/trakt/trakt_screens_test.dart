@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/design/design.dart'
+    show RensiListRow, RensiSwitchMark;
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/screens/settings/trakt_settings_card.dart';
 import 'package:rensi_iptv/screens/trakt/trakt_connect_screen.dart';
@@ -510,6 +512,20 @@ void main() {
       expect(find.textContaining('Trakt no acepta'), findsNothing);
     });
 
+    testWidgets('la hora de la última sincronización cambia sin salir de Ajustes',
+        (tester) async {
+      await tester.runAsync(h.connect);
+      await show(tester, card(), tv: true);
+      expect(find.textContaining('20:00'), findsOneWidget);
+      await tester.runAsync(() async {
+        h.clock.advance(const Duration(minutes: 25));
+        await h.service.syncNow();
+      });
+      await settle(tester);
+      expect(find.textContaining('20:00'), findsNothing);
+      expect(find.textContaining('20:25'), findsOneWidget);
+    });
+
     testWidgets('interruptor de envío y línea de última sincronización',
         (tester) async {
       await tester.runAsync(() async {
@@ -530,12 +546,12 @@ void main() {
       await key(tester, ok);
       await settle(tester);
       expect(h.service.settings.send, isFalse);
-      SwitchListTile row(String id) =>
+      RensiListRow row(String id) =>
           tester.widget(find.byKey(ValueKey('f:trakt:$id')));
-      expect(row('enviar_lo_visto').value, isFalse);
-      expect(row('registrar').onChanged, isNull,
+      expect((row('enviar_lo_visto').trailing! as RensiSwitchMark).on, isFalse);
+      expect(row('registrar').onPressed, isNull,
           reason: 'sin envío no hay nada que avisar');
-      expect(row('vistos').onChanged, isNotNull);
+      expect(row('vistos').onPressed, isNotNull);
       expect(tester.takeException(), isNull);
     });
 

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
+import 'package:rensi_iptv/utils/provider_title.dart';
 import 'package:rensi_iptv/database/title_cleaner.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -183,7 +184,7 @@ class CatalogEntry {
     required this.playlist,
     required this.id,
     required this.rawName,
-    required this.title,
+    required String title,
     required this.image,
     this.categoryId,
     this.year,
@@ -191,7 +192,7 @@ class CatalogEntry {
     this.genre,
     this.quality,
     this.lang,
-  });
+  }) : title = cleanProviderTitle(title);
 
   final Playlist playlist;
   final String id;
@@ -199,6 +200,8 @@ class CatalogEntry {
   /// Único también al mezclar fuentes.
   String get key => '${playlist.id}|$id';
   final String rawName;
+
+  /// Para mostrar: sin las marcas que a la columna limpia se le escapan.
   final String title;
   final String image;
   final String? categoryId;
@@ -238,8 +241,24 @@ class CatalogEntry {
 }
 
 class CatalogCategory {
-  const CatalogCategory(this.id, this.name, this.count);
+  const CatalogCategory(this.id, this.rawName, this.name, this.count);
+
+  /// Todas las de una vista: el rótulo depende de las demás.
+  static List<CatalogCategory> labelled(
+      Iterable<(String id, String rawName, int? count)> all) {
+    final names = groupLabels([for (final (_, raw, _) in all) raw]);
+    return [
+      for (final (i, (id, raw, count)) in all.indexed)
+        CatalogCategory(id, raw, names[i], count),
+    ];
+  }
+
   final String id;
+
+  /// Como lo escribe el proveedor: es lo que identifica a la categoría.
+  final String rawName;
+
+  /// Para mostrar.
   final String name;
 
   /// Null si no se sabe (la misma categoría en varias listas).
@@ -786,11 +805,10 @@ class CatalogRepository implements CatalogReader {
       'WHERE c.playlist_id = ? AND c.type = ?$not ORDER BY c.rowid',
       [_pid, _pid, series ? 'series' : 'vod', ...excluded],
     );
-    return [
+    return CatalogCategory.labelled([
       for (final r in rows)
-        CatalogCategory(
-            r.read<String>('id'), r.read<String>('name'), r.read<int>('n')),
-    ];
+        (r.read<String>('id'), r.read<String>('name'), r.read<int>('n')),
+    ]);
   }
 
   /// Géneros y décadas presentes, para el panel de filtros. Los de categorías

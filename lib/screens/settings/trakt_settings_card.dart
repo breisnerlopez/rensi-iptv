@@ -1,15 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
-import 'package:rensi_iptv/design/rensi_icons.dart';
-import 'package:rensi_iptv/redesign/rensi_settings.dart';
-import 'package:rensi_iptv/redesign/rensi_widgets.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/trakt/trakt_connect_screen.dart';
 import 'package:rensi_iptv/screens/trakt/trakt_review_screen.dart';
 import 'package:rensi_iptv/screens/trakt/trakt_unmatched_screen.dart';
 import 'package:rensi_iptv/screens/trakt/trakt_widgets.dart';
 import 'package:rensi_iptv/services/trakt/trakt_service.dart';
-import 'package:rensi_iptv/widgets/section_title_widget.dart';
 
 /// Ajustes → Trakt: cuenta, estado y qué se sincroniza.
 class TraktSettingsCard extends StatefulWidget {
@@ -117,34 +114,37 @@ class _TraktSettingsCardState extends State<TraktSettingsCard> {
 
   Widget _tile(
     String id,
-    IconData icon,
     String title, {
     String? subtitle,
     VoidCallback? onTap,
+    bool opens = false,
+    bool destructive = false,
   }) =>
-      ListTile(
+      RensiListRow(
         key: ValueKey('f:trakt:$id'),
-        leading: Icon(icon),
-        title: Text(title),
-        subtitle: subtitle == null ? null : Text(subtitle),
-        onTap: onTap,
+        title: title,
+        subtitle: subtitle,
+        // El motivo de un fallo de sincronización no puede salir cortado.
+        subtitleLines: 3,
+        chevron: opens,
+        destructive: destructive,
+        onPressed: onTap,
       );
 
   Widget _switch(
     String id,
-    IconData icon,
     String title,
     bool value,
     Future<void> Function(bool) save, {
     String? subtitle,
     bool enabled = true,
   }) =>
-      SwitchListTile(
+      RensiListRow.toggle(
         key: ValueKey('f:trakt:$id'),
-        secondary: Icon(icon),
-        title: Text(title),
-        subtitle: subtitle == null ? null : Text(subtitle),
-        value: value,
+        title: title,
+        subtitle: subtitle,
+        subtitleLines: 2,
+        on: value,
         onChanged: enabled
             ? (v) => _service.updateSettings(() => save(v))
             : null,
@@ -155,7 +155,6 @@ class _TraktSettingsCardState extends State<TraktSettingsCard> {
     final s = _service.settings;
     final own = _tile(
       'id_propio',
-      Icons.key_outlined,
       loc.trk_client_id,
       subtitle: _ownId.isEmpty ? loc.trk_client_id_sub : loc.trk_client_id_set,
       onTap: _editOwnId,
@@ -165,40 +164,41 @@ class _TraktSettingsCardState extends State<TraktSettingsCard> {
         return const [];
       case TraktStatus.notConfigured:
         return [
-          _tile('sin_configurar', Icons.sync_disabled, loc.trk_not_configured,
+          _tile('sin_configurar', loc.trk_not_configured,
               subtitle: loc.trk_not_configured_sub),
           own,
         ];
       case TraktStatus.disconnected:
         return [
-          _tile('conectar', Icons.link, loc.trk_connect,
+          _tile('conectar', loc.trk_connect,
               subtitle: loc.trk_intro,
-              onTap: () => _push(TraktConnectScreen(service: _service))),
+              opens: true,
+                onTap: () => _push(TraktConnectScreen(service: _service))),
           own,
         ];
       case TraktStatus.needsReconnect:
         return [
-          _tile('reconectar', Icons.link_off, loc.trk_reconnect,
+          _tile('reconectar', loc.trk_reconnect,
               subtitle: loc.trk_reconnect_sub,
-              onTap: () => _push(TraktConnectScreen(service: _service))),
-          _tile('desconectar', Icons.logout, loc.trk_disconnect,
-              onTap: _disconnect),
+              opens: true,
+                onTap: () => _push(TraktConnectScreen(service: _service))),
+          _tile('desconectar', loc.trk_disconnect,
+              destructive: true, onTap: _disconnect),
         ];
       case TraktStatus.connected:
         final on = s.enabled;
         final undoable = _service.undoable;
         return [
           if (_service.heldCount > 0)
-            _tile('pendientes', RensiIcons.outbox,
+            _tile('pendientes',
                 loc.trk_held_q(_service.heldCount),
                 onTap: () => askTraktHeld(context, _service)),
           if (!_service.plan.isEmpty)
-            _tile('vista_previa', RensiIcons.send,
-                loc.trk_review_tile,
+            _tile('vista_previa', loc.trk_review_tile,
+                opens: true,
                 onTap: () => _push(TraktReviewScreen(service: _service))),
           _tile(
             'sincronizar',
-            Icons.sync,
             _service.username.isEmpty
                 ? loc.trk_connected
                 : loc.trk_connected_as(_service.username),
@@ -211,36 +211,35 @@ class _TraktSettingsCardState extends State<TraktSettingsCard> {
             onTap: on ? () => _service.syncNow(force: true) : null,
           ),
           if (_service.store.accountLimitHit)
-            _tile('limite', Icons.info_outline, loc.trk_limit),
-          _switch('activo', Icons.power_settings_new, loc.trk_opt_enabled,
+            _tile('limite', loc.trk_limit),
+          _switch('activo', loc.trk_opt_enabled,
               s.enabled, UserPreferences.setTraktEnabled,
               subtitle: loc.trk_opt_enabled_sub),
-          _switch('enviar_lo_visto', RensiIcons.send,
-              loc.trk_opt_send, s.send, UserPreferences.setTraktSend,
+          _switch('enviar_lo_visto', loc.trk_opt_send, s.send,
+              UserPreferences.setTraktSend,
               subtitle: loc.trk_opt_send_sub, enabled: on),
-          _switch('registrar', Icons.play_circle_outline,
-              loc.trk_opt_scrobble, s.scrobble,
+          _switch('registrar', loc.trk_opt_scrobble, s.scrobble,
               UserPreferences.setTraktSyncScrobble,
               subtitle: loc.trk_opt_scrobble_sub, enabled: s.sends),
-          _switch('vistos', Icons.check_circle_outline, loc.trk_opt_history,
+          _switch('vistos', loc.trk_opt_history,
               s.history, UserPreferences.setTraktSyncHistory,
               enabled: on),
-          _switch('posiciones', Icons.timelapse, loc.trk_opt_progress,
+          _switch('posiciones', loc.trk_opt_progress,
               s.progress, UserPreferences.setTraktSyncProgress,
               enabled: on),
-          _switch('deseos', Icons.bookmark_border, loc.trk_opt_watchlist,
+          _switch('deseos', loc.trk_opt_watchlist,
               s.watchlist, UserPreferences.setTraktSyncWatchlist,
               subtitle: loc.trk_opt_watchlist_sub, enabled: on),
           if (_service.unmatched.isNotEmpty)
-            _tile('sin_emparejar', Icons.help_outline,
-                loc.trk_unmatched(_service.unmatched.length),
+            _tile('sin_emparejar', loc.trk_unmatched(_service.unmatched.length),
                 subtitle: loc.trk_unmatched_sub,
+                opens: true,
                 onTap: () => _push(TraktUnmatchedScreen(service: _service))),
           if (undoable > 0)
-            _tile('deshacer', Icons.undo, loc.trk_undo,
+            _tile('deshacer', loc.trk_undo,
                 subtitle: loc.trk_undo_sub(undoable), onTap: _undo),
-          _tile('desconectar', Icons.logout, loc.trk_disconnect,
-              onTap: _disconnect),
+          _tile('desconectar', loc.trk_disconnect,
+              destructive: true, onTap: _disconnect),
         ];
     }
   }
@@ -251,34 +250,22 @@ class _TraktSettingsCardState extends State<TraktSettingsCard> {
         builder: (context, _) {
           final rows = _rows();
           if (rows.isEmpty) return const SizedBox.shrink();
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          final m = RensiMetrics.of(context);
+          return RensiRowGroup(
+            title: context.loc.trk_title,
+            flat: true,
             children: [
-              SectionTitleWidget(title: context.loc.trk_title),
-              RensiSettingsCard(
-                child: Column(
-                  children: [
-                    for (final (i, row) in rows.indexed) ...[
-                      if (i > 0) const Divider(height: 1),
-                      row,
-                    ],
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                      child: Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: Text(
-                          context.loc.trk_attribution,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: rensi(context).text2,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+              ...rows,
+              Padding(
+                padding: EdgeInsets.symmetric(
+                    horizontal: m.rowPadding, vertical: RensiSpace.s2),
+                child: Text(
+                  context.loc.trk_attribution,
+                  style: RensiType.of(context)
+                      .caption
+                      .copyWith(color: RensiColors.of(context).text2),
                 ),
               ),
-              const SizedBox(height: 10),
             ],
           );
         },

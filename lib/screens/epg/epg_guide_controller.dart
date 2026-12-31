@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:drift/drift.dart' show BooleanExpressionOperators, OrderingTerm;
 import 'package:flutter/foundation.dart';
+import 'package:rensi_iptv/utils/provider_title.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/category_type.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -207,17 +208,22 @@ class EpgGuideController extends ChangeNotifier {
               for (final k in recentKeys)
                 if (byKey[k] case final c?) c,
             ];
+      final shown = [
+        for (final c in categories)
+          if (!hidden.contains(c.categoryId) &&
+              byCategory.containsKey(c.categoryId))
+            c,
+      ];
+      final labels = groupLabels([for (final c in shown) c.categoryName]);
       groups = [
         EpgGroup(EpgGroupKind.favorites, 'favorites', '', favoriteChannels),
         if (recents.isNotEmpty)
           EpgGroup(EpgGroupKind.recents, 'recents', '', recents),
         EpgGroup(EpgGroupKind.all, 'all', '', open),
-        for (final c in categories)
-          if (!hidden.contains(c.categoryId))
-            if (byCategory[c.categoryId] case final list?)
-              EpgGroup(EpgGroupKind.category, 'c:${c.categoryId}',
-                  c.categoryName, list,
-                  locked: locked.contains(c.categoryId)),
+        for (final (i, c) in shown.indexed)
+          EpgGroup(EpgGroupKind.category, 'c:${c.categoryId}', labels[i],
+              byCategory[c.categoryId]!,
+              locked: locked.contains(c.categoryId)),
       ];
       final wanted = groupId ?? group?.id;
       group = groups.where((g) => g.id == wanted && !g.locked).firstOrNull ??

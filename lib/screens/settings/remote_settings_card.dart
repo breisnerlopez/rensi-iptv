@@ -1,12 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
-import 'package:rensi_iptv/design/mando_parts.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
-import 'package:rensi_iptv/redesign/rensi_settings.dart';
 import 'package:rensi_iptv/screens/remote/remote_settings_screen.dart';
 import 'package:rensi_iptv/screens/remote/remote_test_screen.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
-import 'package:rensi_iptv/widgets/section_title_widget.dart';
 
 /// Ajustes → «Mando»: remapeo de botones y «Probar mando».
 ///
@@ -26,34 +23,23 @@ class RemoteSettingsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!isRelevant(context)) return const SizedBox.shrink();
     final loc = context.loc;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return RensiRowGroup(
+      flat: true,
       children: [
-        SectionTitleWidget(title: loc.map_section),
-        RensiSettingsCard(
-          child: Column(
-            children: [
-              ListTile(
-                key: const ValueKey('settingsRemote'),
-                leading: const Icon(RensiIcons.remote),
-                title: Text(loc.map_title),
-                subtitle: Text(loc.map_card_subtitle),
-                trailing: const Icon(RensiIcons.chevronEnd),
-                onTap: () => _open(context, const RemoteSettingsScreen()),
-              ),
-              const Divider(height: 1),
-              ListTile(
-                key: const ValueKey('settingsRemoteTest'),
-                leading: const Icon(MandoIcons.test),
-                title: Text(loc.map_test),
-                subtitle: Text(loc.map_test_subtitle),
-                trailing: const Icon(RensiIcons.chevronEnd),
-                onTap: () => _open(context, const RemoteTestScreen()),
-              ),
-            ],
-          ),
+        RensiListRow(
+          key: const ValueKey('settingsRemote'),
+          title: loc.map_title,
+          subtitle: loc.map_card_subtitle,
+          chevron: true,
+          onPressed: () => _open(context, const RemoteSettingsScreen()),
         ),
-        const SizedBox(height: 10),
+        RensiListRow(
+          key: const ValueKey('settingsRemoteTest'),
+          title: loc.map_test,
+          subtitle: loc.map_test_subtitle,
+          chevron: true,
+          onPressed: () => _open(context, const RemoteTestScreen()),
+        ),
       ],
     );
   }

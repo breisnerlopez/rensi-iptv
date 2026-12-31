@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/navigation/home/home_rows.dart' show displayName;
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/security/network_policy.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
@@ -24,7 +26,7 @@ class RensiKeyArt extends StatelessWidget {
     this.titleScale = 1.0,
     this.onArtUnavailable,
   })  : seed = item.id,
-        title = item.name,
+        title = displayName(item),
         imagePath = item.imagePath,
         backdrop = item.seriesStream?.backdropPath;
 
@@ -294,6 +296,8 @@ class _RensiPosterState extends State<RensiPoster> {
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
+    final name = displayName(item);
+    final live = item.contentType == ContentType.liveStream;
     final width = widget.width;
     final autofocus = widget.autofocus;
     final onTap = widget.onTap;
@@ -318,7 +322,7 @@ class _RensiPosterState extends State<RensiPoster> {
     // Screen reader: the title is painted only on focus-with-art, so a poster
     // was a nameless "button" to TalkBack. Give it an always-present name, with
     // the badge ("Guardado"/"No en tus listas") spoken alongside the title.
-    final semanticName = tag == null ? item.name : '${item.name}, $tag';
+    final semanticName = tag == null ? name : '$name, $tag';
     return Semantics(
       button: true,
       label: semanticName,
@@ -355,6 +359,8 @@ class _RensiPosterState extends State<RensiPoster> {
                 // slid the other way.
                 RensiKeyArt(
                   item: item,
+                  // El logo de un canal, entero.
+                  fit: live ? BoxFit.contain : BoxFit.cover,
                   // Only a KNOWN failure gets the centred title, and only when
                   // the overlay is not already printing one — otherwise a caller
                   // that forces showMeta on an art-less tile renders the name
@@ -397,7 +403,7 @@ class _RensiPosterState extends State<RensiPoster> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          item.name,
+                          name,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(

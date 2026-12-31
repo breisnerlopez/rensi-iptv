@@ -1,3 +1,5 @@
+import 'package:rensi_iptv/models/category.dart';
+import 'package:rensi_iptv/utils/provider_title.dart' show groupLabels;
 import 'package:rensi_iptv/widgets/player/mobile/touch_panel.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'dart:async';
@@ -352,11 +354,7 @@ class _VideoChannelSelectorWidgetState
                           _showCategories && isLiveStream
                               ? context.loc.categories
                               : _selectedCategoryId != null && isLiveStream
-                                  ? (PlaylistContentState.liveCategories
-                                          .firstWhereOrNull((c) =>
-                                              c.categoryId ==
-                                              _selectedCategoryId)
-                                          ?.categoryName ??
+                                  ? (_categoryLabels()[_selectedCategoryId] ??
                                       context.loc.categories)
                                       : _showSeasons && isSeries
                                           ? context.loc.seasons
@@ -527,6 +525,18 @@ class _VideoChannelSelectorWidgetState
 
   /// El PIN se pide sin el selector delante: este vive por encima de las rutas y
   /// taparía el diálogo.
+  static List<Category> _visibleCategories() => [
+        for (final c in PlaylistContentState.liveCategories)
+          if (PlayerCategoryGate.access(c.categoryId) != CategoryAccess.hidden)
+            c,
+      ];
+
+  static Map<String, String> _categoryLabels() {
+    final all = _visibleCategories();
+    final labels = groupLabels([for (final c in all) c.categoryName]);
+    return {for (final (i, c) in all.indexed) c.categoryId: labels[i]};
+  }
+
   Future<bool> _enterCategory(String categoryId) async {
     if (PlayerCategoryGate.access(categoryId) == CategoryAccess.open) {
       PlayerCategoryGate.enter(categoryId);
@@ -548,10 +558,8 @@ class _VideoChannelSelectorWidgetState
     const primaryColor = Colors.blue;
     final primaryContainer = Colors.blue.withOpacity(0.2);
 
-    final categories = [
-      for (final c in PlaylistContentState.liveCategories)
-        if (PlayerCategoryGate.access(c.categoryId) != CategoryAccess.hidden) c,
-    ];
+    final categories = _visibleCategories();
+    final labels = _categoryLabels();
     final currentContent = PlayerState.currentContent;
     
     String? currentCategoryId;
@@ -611,7 +619,7 @@ class _VideoChannelSelectorWidgetState
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          category.categoryName,
+                          labels[category.categoryId]!,
                           style: TextStyle(
                             fontSize: AppThemes.labelSize,
                             fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,

@@ -564,8 +564,9 @@ class RensiMetrics {
 
 /// Anchos de panel en TV.
 abstract final class RensiPanelWidth {
-  static const double rail = 64;
-  static const double railExpanded = 240;
+  /// Margen del 5 % (48) + icono (24); el contenido deja su propio aire.
+  static const double rail = 72;
+  static const double railExpanded = 264;
   static const double categories = 224;
   static const double settingsIndex = 264;
   static const double settingsDetail = 560;

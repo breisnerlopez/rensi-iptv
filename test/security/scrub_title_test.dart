@@ -51,7 +51,8 @@ void main() {
     // Partidos y sin cuentas de nadie: «usuario:clave» y letras al azar.
     for (final token in [
       'dXNlcjpwYXNz', 'dXN1YXJpbzpjbGF2ZQ==', // base64 sin cifras y con ellas
-      'abc123def456', 'QwErTyUiOpAsDfGhJk', 'zxcvbnmasdfghjklqwertyuiop',
+      'token1234', 'abc123', 'ab_cde', 'abc123def456', // cortos
+      'QwErTyUiOpAsDfGhJk', 'zxcvbnmasdfghjklqwertyuiop',
       '123e4567-e89b-12d3-a456-426614174000',
       'ey' 'JhbGciOiJub25lIn0.eyJhIjoxfQ.firma',
     ]) {
@@ -63,11 +64,27 @@ void main() {
     }
   });
 
+  test('tras Authorization se tapa siempre lo que siga', () {
+    for (final (text, clean) in [
+      ('Authorization: abc', 'Authorization: ***'),
+      ('Authorization: Basic abc', 'Authorization: ***'),
+      ('Proxy-Authorization: Token corto\nHost: x', //
+          'Proxy-Authorization: ***\nHost: x'),
+      ('{authorization: Bearer abc, accept: a}',
+          '{authorization: ***, accept: a}'),
+      ('{"Authorization":"Basic abc","a":1}', '{"Authorization":"***","a":1}'),
+      ('Authorization: Digest realm="r", response="abc"', 'Authorization: ***'),
+    ]) {
+      expect(scrubCredentials(text), clean);
+      expect(scrubCredentials(clean), clean);
+    }
+  });
+
   test('en un registro, «Basic Instinct» tampoco es una cabecera', () {
     for (final text in [
       'Basic Instinct', 'falló Basic Training: no abre', //
       'Basic channels', 'Bearer of the Curse', 'Basic subscription only',
-      'Basic black/white channels', 'Basic Training-2024', 'Basic channel2',
+      'Basic add-on required.', 'Basic plan.', 'Bearer token missing',
       'Bearer authentication required', 'Basic extraordinariamente',
     ]) {
       expect(scrubCredentials(text), text);

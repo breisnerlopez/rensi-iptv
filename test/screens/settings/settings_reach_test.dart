@@ -144,7 +144,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Enviar a la TV').first);
     await letDataIn(tester);
-    await tester.tap(find.byType(SwitchListTile).first);
+    await tester.tap(find.byType(RensiSwitchMark).first);
     await letDataIn(tester);
     expect(await UserPreferences.getCastVolumeKeys(), isFalse);
     expect(tester.takeException(), isNull);

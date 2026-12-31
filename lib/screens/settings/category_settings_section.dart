@@ -275,6 +275,7 @@ class _CategorySettingsScreenState extends State<CategorySettingsScreen> {
                     final access = _accessOf(c.categoryId);
                     return RensiListRow(
                       key: ValueKey('f:categorias:${c.categoryId}'),
+                      // El original: aquí hay que saber cuál es cuál.
                       title: c.categoryName,
                       value: access.label(loc),
                       onPressed: () => _choose(c),
