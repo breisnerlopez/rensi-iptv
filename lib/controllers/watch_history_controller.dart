@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:rensi_iptv/services/tv_home_service.dart';
 import 'package:rensi_iptv/utils/get_playlist_type.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/database/database.dart';
@@ -123,6 +126,8 @@ class WatchHistoryController extends ChangeNotifier {
         history.playlistId,
         history.streamId,
       );
+      // It must also leave the TV's home screen (no-op elsewhere).
+      unawaited(TvHomeService.instance.historyDeleted(history));
       await loadWatchHistory();
     } catch (e) {
       _setError('Hata oluştu: ${scrubCredentials(e)}');
@@ -132,6 +137,9 @@ class WatchHistoryController extends ChangeNotifier {
   Future<void> clearAllHistory() async {
     try {
       await _historyService.clearAllHistory();
+      // Awaited: the caller confirms that the history is gone, and on a TV the
+      // home screen shows it too.
+      await TvHomeService.instance.historyDeleted();
       await loadWatchHistory();
     } catch (e) {
       // Rethrow after recording: the caller shows a confirmation, and

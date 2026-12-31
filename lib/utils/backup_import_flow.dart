@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/utils/picker_helper.dart';
+import 'package:rensi_iptv/widgets/dispose_with_dialog.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 
 /// Runs the full backup-import UX: file picker → passphrase prompt (if the
@@ -139,15 +140,17 @@ Future<BackupImportResult?> _continueBackupImport(
 
 Future<String?> _askForUrl(BuildContext context) async {
   final controller = TextEditingController();
-  try {
-    return await showDialog<String?>(
+  return showDialog<String?>(
       context: context,
       builder: (dialogContext) {
         void submit() {
           Navigator.pop(dialogContext, controller.text.trim());
         }
 
-        return AlertDialog(
+        return DisposeWithDialog(
+          disposables: [controller],
+          child: AlertDialog(
+          scrollable: true, // the keyboard leaves half a panel on TV
           title: Text(dialogContext.loc.import_from_url),
           content: TvFieldTraversal(child: TextField(
             controller: controller,
@@ -170,24 +173,24 @@ Future<String?> _askForUrl(BuildContext context) async {
             ),
             FilledButton(
               onPressed: submit,
-              child: Text(dialogContext.loc.tmdb_search_button),
+              child: Text(dialogContext.loc.confirm),
             ),
           ],
+        ),
         );
       },
     );
-  } finally {
-    controller.dispose();
-  }
 }
 
 Future<String?> _askPassphrase(BuildContext context) async {
   final controller = TextEditingController();
-  try {
-    return await showDialog<String?>(
+  return showDialog<String?>(
       context: context,
       builder: (dialogContext) {
-        return AlertDialog(
+        return DisposeWithDialog(
+          disposables: [controller],
+          child: AlertDialog(
+          scrollable: true,
           title: Text(dialogContext.loc.backup_passphrase_required),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -217,15 +220,13 @@ Future<String?> _askPassphrase(BuildContext context) async {
             ),
             FilledButton(
               onPressed: () => Navigator.pop(dialogContext, controller.text),
-              child: Text(dialogContext.loc.tmdb_search_button),
+              child: Text(dialogContext.loc.confirm),
             ),
           ],
+        ),
         );
       },
     );
-  } finally {
-    controller.dispose();
-  }
 }
 
 Future<BackupMergeStrategy?> _askMergeStrategy(BuildContext context) {
@@ -244,6 +245,8 @@ Future<BackupMergeStrategy?> _askMergeStrategy(BuildContext context) {
                   Navigator.pop(dialogContext, BackupMergeStrategy.overwrite),
             ),
             ListTile(
+              // The option that destroys nothing.
+              autofocus: true,
               leading: const Icon(Icons.shield_outlined),
               title: Text(dialogContext.loc.backup_strategy_keep_local),
               onTap: () =>
