@@ -326,7 +326,6 @@ class TvReadable extends StatelessWidget {
       );
     }
     return FocusHighlight(
-      scale: 1,
       borderRadius: borderRadius,
       child: Focus(focusNode: focusNode, child: child),
     );

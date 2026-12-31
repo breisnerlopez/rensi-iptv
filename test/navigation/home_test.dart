@@ -10,6 +10,7 @@ import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/navigation/app_section.dart';
 import 'package:rensi_iptv/navigation/home_shell.dart';
+import 'package:rensi_iptv/redesign/continue_watching_all_screen.dart';
 import 'package:rensi_iptv/redesign/home_redesign.dart';
 import 'package:rensi_iptv/redesign/live_redesign.dart';
 import 'package:rensi_iptv/screens/catalog/catalog_screen.dart';
@@ -289,6 +290,33 @@ void main() {
     await tester.tap(find.text('Reanudar'));
     expect(_host(tester).log, ['resume A medias 0']);
   });
+
+  for (final size in [tv960, phone390]) {
+    testWidgets('«Seguir viendo · Ver todo» cabe y se recorre a $size',
+        (tester) async {
+      await setUpHarness(tv: size == tv960);
+      AppState.currentPlaylist = fakePlaylist;
+      final resumed = <String>[];
+      await pumpAt(
+          tester,
+          ContinueWatchingAllScreen(
+            listenable: ValueNotifier(0),
+            itemsBuilder: () => [for (var i = 0; i < 12; i++) _watch(i)],
+            onResume: (h) => resumed.add(h.streamId),
+          ),
+          size);
+      expect(tester.takeException(), isNull);
+      await shot(tester, 'nav_continue_all_${size.width.toInt()}.png');
+      if (size != tv960) return;
+      expect(focusedKey(), 'f:continue_all:h0');
+      expect(tester.getRect(find.text('Seguir viendo')).top,
+          greaterThanOrEqualTo(24));
+      await key(tester, kDown);
+      expect(focusedKey(), 'f:continue_all:h4');
+      await key(tester, kOk);
+      expect(resumed, ['h4']);
+    });
+  }
 
   group('pantallas reales', () {
     testWidgets('Xtream: el raíl abre Películas, Series y TV en vivo',

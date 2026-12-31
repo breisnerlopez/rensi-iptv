@@ -14,11 +14,6 @@
   "fontSize": 5,
   "radio": 1
  },
- "lib/redesign/continue_watching_all_screen.dart": {
-  "color": 5,
-  "radio": 3,
-  "icono": 1
- },
  "lib/redesign/list_redesign.dart": {
   "radio": 1,
   "icono": 4
@@ -71,9 +66,8 @@
   "color": 1
  },
  "lib/screens/m3u/new_m3u_playlist_screen.dart": {
-  "color": 1,
-  "radio": 19,
-  "icono": 11
+  "radio": 18,
+  "icono": 10
  },
  "lib/screens/m3u/series/m3u_episode_screen.dart": {
   "color": 1
@@ -87,6 +81,10 @@
   "color": 24,
   "radio": 8,
   "icono": 11
+ },
+ "lib/screens/playlist_form_support.dart": {
+  "radio": 1,
+  "icono": 1
  },
  "lib/screens/playlist_screen.dart": {
   "color": 4,
@@ -105,12 +103,12 @@
   "icono": 18
  },
  "lib/screens/settings/category_settings_section.dart": {
-  "icono": 7
+  "icono": 3
  },
  "lib/screens/settings/general_settings_section.dart": {
   "color": 1,
   "fontSize": 1,
-  "icono": 54
+  "icono": 53
  },
  "lib/screens/settings/subtitle_settings_section.dart": {
   "color": 5,
@@ -131,8 +129,8 @@
  },
  "lib/screens/xtream-codes/new_xtream_code_playlist_screen.dart": {
   "fontSize": 1,
-  "radio": 9,
-  "icono": 13
+  "radio": 8,
+  "icono": 12
  },
  "lib/screens/xtream-codes/xtream_code_data_loader_screen.dart": {
   "color": 26,
@@ -196,8 +194,8 @@
   "radio": 1
  },
  "lib/widgets/color_picker_tile_widget.dart": {
-  "color": 13,
-  "radio": 5
+  "color": 12,
+  "radio": 6
  },
  "lib/widgets/download_button.dart": {
   "color": 2,
@@ -214,6 +212,9 @@
  },
  "lib/widgets/info_tile_widget.dart": {
   "color": 1
+ },
+ "lib/widgets/parental_pin_dialog.dart": {
+  "icono": 1
  },
  "lib/widgets/player-buttons/back_button_widget.dart": {
   "color": 1,
@@ -296,8 +297,18 @@
  "lib/widgets/tmdb_enrichment.dart": {
   "color": 5
  },
+ "lib/widgets/tv/tv_field_traversal.dart": {
+  "radio": 1
+ },
  "lib/widgets/tv/tv_keyboard.dart": {
   "radio": 4
+ },
+ "lib/widgets/tv/tv_page_focus.dart": {
+  "radio": 1
+ },
+ "lib/widgets/tv/tv_pin_pad.dart": {
+  "radio": 3,
+  "icono": 2
  },
  "lib/widgets/video_widget.dart": {
   "color": 3,

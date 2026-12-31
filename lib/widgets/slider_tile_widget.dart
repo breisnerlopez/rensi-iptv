@@ -53,7 +53,6 @@ class SliderTileWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!ResponsiveHelper.isTenFoot(context)) return _tile(context);
     return FocusHighlight(
-      scale: 1,
       child: Focus(
         onKeyEvent: (_, event) => _onKey(context, event),
         child: ExcludeFocus(child: _tile(context)),
