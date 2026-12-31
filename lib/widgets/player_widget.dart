@@ -1653,7 +1653,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // of the process. Best-effort — never let it block teardown.
     if (DvrService.instance.isRecording) {
       try {
-        await DvrService.instance.stop(_player);
+        // Con límite: si mpv no responde, aún hay que soltar el decodificador.
+        await DvrService.instance
+            .stop(_player)
+            .timeout(const Duration(seconds: 1), onTimeout: () => null);
       } catch (_) {}
     }
     // Primero el decodificador y la Surface; luego el reproductor.
@@ -2064,15 +2067,20 @@ class _PlayerWidgetState extends State<PlayerWidget>
           duration: const Duration(seconds: 2),
         ));
       },
-      onExhausted: (error) {
+      onExhausted: (error, {required dead}) {
         if (!mounted) return;
         // Si mpv está bloqueado, la reapertura en curso no termina nunca.
         _reopenInProgress = false;
         setState(() {
           isLoading = false;
           hasError = true;
+          // Que no quede delante el aviso de carga: su "Reintentar" no dice que
+          // reinicia la app.
+          _preBufferTimer?.cancel();
+          _preBuffering = false;
+          _preBufferTooSlow = false;
           errorMessage =
-              error.isEmpty ? context.loc.dec_blocked : scrubCredentials(error);
+              dead ? context.loc.dec_blocked : scrubCredentials(error);
         });
       },
     );

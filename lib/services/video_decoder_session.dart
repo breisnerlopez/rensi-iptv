@@ -121,8 +121,9 @@ class VideoDecoderSession {
   /// Se pasó a otro modo porque el anterior no daba imagen.
   final VoidCallback? onFallback;
 
-  /// Ningún modo dio imagen.
-  final void Function(String lastError)? onExhausted;
+  /// Ningún modo dio imagen, o ([dead]) mpv dejó de responder y solo reiniciar la
+  /// app lo arregla.
+  final void Function(String lastError, {required bool dead})? onExhausted;
   final bool Function() isForeground;
   final void Function(String line) log;
   final Duration sampleEvery;
@@ -236,7 +237,7 @@ class VideoDecoderSession {
     _dead = true;
     _exhausted = true;
     _switching = false; // la orden en curso no va a terminar
-    onExhausted?.call('');
+    onExhausted?.call('', dead: true);
   }
 
   void dispose() {
@@ -515,7 +516,7 @@ class VideoDecoderSession {
         return;
       }
       log(_line('agotado', motivo: reason));
-      onExhausted?.call(error);
+      onExhausted?.call(error, dead: false);
       return;
     }
     log(_line('respaldo', motivo: reason, extra: ' desde=${from.id}'));
@@ -662,7 +663,7 @@ class MediaKitDecoderPort implements DecoderPort {
   @override
   Future<void> applyMode(VideoDecoderMode mode) async {
     configuration.mode = mode;
-    await controller.platform.future;
+    if (_android == null) await controller.platform.future;
     await _set('vid', 'no');
     await _set('hwdec', configuration.effectiveHwdec);
     await _mountOutput(selectTrack: false);
@@ -671,9 +672,17 @@ class MediaKitDecoderPort implements DecoderPort {
 
   static const _timeout = Duration(seconds: 5);
 
-  Future<void> _set(String name, String value) =>
-      MpvProperties.write(player, name, value)
-          .timeout(_timeout, onTimeout: () {});
+  /// Única salida de las órdenes que montan la imagen. Se mira aquí, y no solo al
+  /// empezar, porque se puede salir a mitad: una orden que llegara después de
+  /// [release] volvería a crear el decodificador recién soltado.
+  Future<void> _set(String name, String value) async {
+    if (_released) return;
+    await write(name, value).timeout(_timeout, onTimeout: () {});
+  }
+
+  @visibleForTesting
+  Future<void> write(String name, String value) =>
+      MpvProperties.write(player, name, value);
 
   // AndroidVideoController no se exporta: se usa como dynamic.
   dynamic _android;
@@ -691,6 +700,12 @@ class MediaKitDecoderPort implements DecoderPort {
       log('RENSI_DEC superficie_fallida n=$number ${e.runtimeType}');
       return e is! TimeoutException;
     }
+    attachSurface(android);
+    return true;
+  }
+
+  @visibleForTesting
+  void attachSurface(dynamic android) {
     // ignore: avoid_dynamic_calls
     android.wid.removeListener(android.widListener);
     // ignore: avoid_dynamic_calls
@@ -698,7 +713,6 @@ class MediaKitDecoderPort implements DecoderPort {
     _android = android;
     // ignore: avoid_dynamic_calls
     if (android.wid.value != null) _onSurfaceChanged();
-    return true;
   }
 
   void _onSurfaceChanged() {
@@ -761,9 +775,11 @@ class MediaKitDecoderPort implements DecoderPort {
     if (_released) return DecoderRelease.clean;
     _released = true;
     final freed = () async {
-      await MpvProperties.write(player, 'vid', 'no');
-      await MpvProperties.write(player, 'vo', 'null');
-      await MpvProperties.write(player, 'wid', '0');
+      await write('vid', 'no');
+      // Si algo reactivara la pista mientras se cierra, que no pida el hardware.
+      await write('hwdec', 'no');
+      await write('vo', 'null');
+      await write('wid', '0');
     }();
     if (await _finishes(freed, const Duration(milliseconds: 1500))) {
       return DecoderRelease.clean;
@@ -779,6 +795,7 @@ class MediaKitDecoderPort implements DecoderPort {
     final answer = MpvProperties.read(player, 'pause');
     await _dropSurface();
     if (!await _finishes(answer, const Duration(seconds: 4))) return false;
+    if (_released) return true; // se cerró entretanto: nada que montar
     // Surface nueva para el mismo reproductor; al recibirla se vuelve a montar.
     await _surfaceCall('Create');
     // ignore: avoid_dynamic_calls
@@ -812,7 +829,7 @@ Future<(VideoDecoderSession, VideoController)?> startVideoDecoderSession({
   required bool Function() isLive,
   required Future<void> Function(Duration start) reopen,
   required VoidCallback onFallback,
-  required void Function(String lastError) onExhausted,
+  required void Function(String lastError, {required bool dead}) onExhausted,
 }) async {
   final debugPort = debugDecoderPort;
   if (debugPort == null && (kIsWeb || !Platform.isAndroid)) return null;

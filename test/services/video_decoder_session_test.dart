@@ -163,7 +163,10 @@ class _Rig {
       isLive: () => live,
       isForeground: () => foreground,
       onFallback: () => fallbacks++,
-      onExhausted: (e) => exhausted = e,
+      onExhausted: (e, {required dead}) {
+        exhausted = e;
+        this.dead = dead;
+      },
       log: lines.add,
     );
     player.mode = session.mode;
@@ -176,6 +179,7 @@ class _Rig {
   bool foreground = true;
   int fallbacks = 0;
   String? exhausted;
+  bool? dead;
   Map<String, String>? saved;
   final lines = <String>[];
 
@@ -248,6 +252,17 @@ void main() {
     expect(r.exhausted, isNull);
   });
 
+  _run('sin imagen y sin error de mpv: agotado, pero no se anuncia un reinicio',
+      (async) {
+    final r = _Rig(async, good: const {});
+    r.player.emitsError = false;
+    r.open('1');
+    async.elapse(const Duration(minutes: 3));
+    expect(r.exhausted, '');
+    expect(r.dead, isFalse);
+    expect(r.session.isDead, isFalse);
+  });
+
   _run('mpv bloqueado a mitad, con el modo ya dado por bueno', (async) {
     final r = _Rig(async)..open('1');
     async.elapse(const Duration(seconds: 60));
@@ -264,6 +279,7 @@ void main() {
       ..unblocks = false;
     async.elapse(const Duration(seconds: 12));
     expect(r.exhausted, '');
+    expect(r.dead, isTrue);
     expect(r.session.isDead, isTrue, reason: '"Reintentar" reinicia la app');
     async.elapse(const Duration(minutes: 1));
     expect(r.events('bloqueado'), hasLength(1), reason: 'no insiste');
