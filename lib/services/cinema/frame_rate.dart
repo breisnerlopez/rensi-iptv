@@ -4,15 +4,18 @@ import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:rensi_iptv/repositories/prefs/cine_prefs.dart';
 import 'package:rensi_iptv/services/mpv_properties.dart';
+import 'package:rensi_iptv/utils/responsive_helper.dart';
 
 import 'cinema_device.dart';
 
 /// Modo de pantalla en el que un vídeo de [fps] sale sin tirones, o null para no
 /// tocar nada: ya va bien, no hay ninguno mejor o cambiar haría parpadear la
-/// imagen y [seamlessOnly] no lo permite.
+/// imagen y [seamlessOnly] no lo permite. Solo en TV: un móvil sube y baja su
+/// frecuencia él solo.
 ScreenMode? chooseScreenMode(ScreenModes screen, double fps,
     {required bool seamlessOnly}) {
   final now = screen.current;
+  if (!ResponsiveHelper.isTelevisionDevice) return null;
   if (now == null || !(fps >= 10 && fps <= 130)) return null;
   // Cuánto se aparta de un múltiplo exacto: 24 en 60 Hz es el tirón de siempre;
   // 23,976 en 24 Hz es un fotograma repetido cada 40 s.
@@ -56,16 +59,10 @@ class FrameRateMatcher {
   bool _disposed = false;
   bool _busy = false;
 
-  /// `false` cuando el usuario no quiere que se toque la frecuencia. Lo mira
-  /// también el plano, que da su propia pista al compositor.
-  static bool hintAllowed = true;
-
   static Future<String> modeFor({required bool isLive}) async {
     final scope = await afrScopePref.read();
     final applies = scope == 'all' || (scope == 'live') == isLive;
-    final mode = applies ? await afrModePref.read() : 'off';
-    hintAllowed = mode != 'off';
-    return mode;
+    return applies ? await afrModePref.read() : 'off';
   }
 
   Future<void> _match() async {

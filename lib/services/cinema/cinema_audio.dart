@@ -12,12 +12,15 @@ import 'engine_features.dart';
 /// Lleva los ajustes de sonido al reproductor: envolvente, modo noche, diálogos
 /// y el retraso de cada equipo. Con todo de fábrica no escribe nada en mpv.
 class CinemaAudio {
-  CinemaAudio(this.player, {this.onSurroundFailed});
+  CinemaAudio(this.player, {this.onSurroundFailed, this.onDialogueFailed});
 
   final Player player;
 
   /// El envolvente no sonó y se ha vuelto a estéreo.
   final VoidCallback? onSurroundFailed;
+
+  /// El filtro de los diálogos no arrancó y se ha quitado.
+  final VoidCallback? onDialogueFailed;
 
   /// Retraso del equipo que suena, en ms.
   final ValueNotifier<int> delayMs = ValueNotifier(0);
@@ -30,6 +33,13 @@ class CinemaAudio {
   bool _nightEffect = false;
   bool _disposed = false;
   Timer? _watchTimer;
+  Timer? _filterTimer;
+  bool _filterBroken = false;
+
+  /// Equipos que han callado con este reproductor abierto.
+  final Set<String> _silent = {};
+  List<StreamSubscription<dynamic>> _subs = const [];
+  (String?, String) _playing = (null, '');
   Future<void> _turn = Future.value();
 
   static bool get _android =>
@@ -38,7 +48,23 @@ class CinemaAudio {
   /// Antes de abrir el primer título.
   Future<void> prepare() async {
     CinemaDevice.output.addListener(_onOutput);
+    _subs = [
+      player.stream.playlist.listen((_) => _onTitle()),
+      player.stream.track.listen((_) => _onTitle()),
+    ];
     await refresh(reload: false);
+  }
+
+  /// Otro título u otra pista pueden no sonar aunque la anterior sí.
+  void _onTitle() {
+    final list = player.state.playlist;
+    final now = (
+      list.medias.elementAtOrNull(list.index)?.uri,
+      player.state.track.audio.id,
+    );
+    if (now == _playing) return;
+    _playing = now;
+    _startWatch();
   }
 
   void _onOutput() => unawaited(refresh());
@@ -61,6 +87,7 @@ class CinemaAudio {
     if (!_android) return;
     final surround = await audioPassthroughPref.read();
     final failed =
+        _silent.contains(output.id) ||
         (await audioSurroundFailedPref.read()).contains(output.id);
     AudioPlan plan({required int session}) => planAudio(
           surround: surround,
@@ -71,6 +98,7 @@ class CinemaAudio {
           dialogue: dialogue.value,
           session: session,
           failed: failed,
+          canFilter: EngineFeatures.current.equalizer && !_filterBroken,
         );
     // Una sesión propia solo hace falta para el modo noche.
     var next = plan(
@@ -109,29 +137,48 @@ class CinemaAudio {
       'audio-swresample-o',
       'audio-normalize-downmix',
       'audio-spdif',
+      // Solo al abrirla se sabe si el filtro arranca.
+      'af',
     };
     if (reload && changed.any(onlyAtOpen.contains)) await _reopenTrack();
     _startWatch();
   }
 
+  /// mpv apaga la pista (`aid` = no) si no consigue que suene.
+  bool get _wantsSound =>
+      player.state.track.audio.id != 'no' &&
+      player.state.tracks.audio.any((t) => t.id != 'auto' && t.id != 'no');
+
   /// mpv solo mira estas opciones al abrir la pista.
-  Future<void> _reopenTrack() async {
-    if (!player.state.playing || player.state.position <= Duration.zero) return;
-    final id = await MpvProperties.read(player, 'aid');
-    if (_disposed || int.tryParse(id) == null) return;
+  Future<void> _reopenTrack({bool evenPaused = false}) async {
+    final s = player.state;
+    if (!evenPaused && (!s.playing || s.position <= Duration.zero)) return;
+    var id = await MpvProperties.read(player, 'aid');
+    if (_disposed) return;
+    if (int.tryParse(id) == null) {
+      if (id.isEmpty || !_wantsSound) return;
+      id = s.track.audio.id;
+    }
     await MpvProperties.write(player, 'aid', 'no');
     await MpvProperties.write(player, 'aid', id);
   }
 
   void _startWatch() {
+    _watchFilter();
     _watchTimer?.cancel();
-    if (!_plan.needsWatch) return;
+    if (!_plan.needsWatch || _disposed) return;
     final watch = AudioWatch();
-    var asking = false;
+    var asking = false, tick = 0;
     _watchTimer = Timer.periodic(const Duration(seconds: 2), (t) async {
       final s = player.state;
       if (asking || !s.playing || s.buffering || s.position <= Duration.zero) {
         return;
+      }
+      if (watch.done) {
+        // Ya sonó: basta con mirar cada 10 s. Cerca del final no: muchas pistas
+        // de sonido acaban antes que la imagen.
+        if (++tick % 5 != 0) return;
+        if (s.duration > Duration.zero && s.position > s.duration * .9) return;
       }
       asking = true;
       try {
@@ -141,13 +188,10 @@ class CinemaAudio {
         if (_disposed || !t.isActive || !player.state.playing) return;
         if (watch.beat(
             currentAo: ao,
-            audioTrack: track,
+            audioTrack: track == 'no' && _wantsSound ? 'auto' : track,
             audioPts: double.tryParse(pts))) {
           t.cancel();
-          await surroundFailed();
-        } else if (watch.done) {
-          debugPrint('RENSI_CINE sonido bien ao=$ao');
-          t.cancel();
+          await surroundFailed(remember: !watch.done);
         }
       } finally {
         asking = false;
@@ -155,18 +199,76 @@ class CinemaAudio {
     });
   }
 
-  /// No suena: estéreo ya, y con este equipo no se vuelve a intentar hasta que
-  /// el usuario toque el ajuste.
+  /// Si el filtro no arranca, mpv deja el vídeo sin sonido y no lo cuenta. Se
+  /// mira al abrir cada pista, dos veces por segundo, y se quita enseguida.
+  void _watchFilter() {
+    _filterTimer?.cancel();
+    if (_disposed || _plan.properties['af']!.isEmpty) return;
+    var bad = 0, asking = false;
+    _filterTimer = Timer.periodic(const Duration(milliseconds: 500), (t) async {
+      if (asking || !_wantsSound || player.state.buffering) return;
+      asking = true;
+      try {
+        final track = await MpvProperties.read(player, 'aid');
+        final ao = await MpvProperties.read(player, 'current-ao');
+        if (_disposed || !t.isActive) return;
+        if (int.tryParse(track) != null) {
+          bad = 0;
+          if (ao.isNotEmpty) t.cancel(); // abierta y con salida
+        } else if (track == 'no' && ++bad >= 2) {
+          t.cancel();
+          await _filterFailed();
+        }
+      } finally {
+        asking = false;
+      }
+    });
+  }
+
+  /// Verdadero si [error] es que el filtro no arrancó: ya se está arreglando.
+  bool absorbs(String error) {
+    if (!error.contains('Audio filter initialized failed') ||
+        _plan.properties['af']!.isEmpty) {
+      return false;
+    }
+    unawaited(_filterFailed());
+    return true;
+  }
+
+  Future<void> _filterFailed() async {
+    if (_filterBroken || _disposed) return;
+    _filterTimer?.cancel();
+    debugPrint('RENSI_CINE sonido filtro=quitado motivo=no_arranca');
+    _filterBroken = true;
+    await refresh(reload: false);
+    if (_disposed) return;
+    final list = player.state.playlist;
+    if (_wantsSound || list.medias.isEmpty) {
+      await _reopenTrack(evenPaused: true);
+    } else if (player.state.track.audio.id != 'no') {
+      // Una radio no tiene imagen que siga: mpv ya ha cerrado el archivo.
+      await player.open(list, play: true);
+    }
+    onDialogueFailed?.call();
+  }
+
+  /// No suena: estéreo ya, y con este equipo no se vuelve a intentar mientras el
+  /// reproductor siga abierto. Con [remember], hasta que el usuario toque el
+  /// ajuste: si antes sí sonaba, el equipo vale y el problema es del vídeo.
   @visibleForTesting
-  Future<void> surroundFailed() async {
+  Future<void> surroundFailed({bool remember = true}) async {
     final id = CinemaDevice.output.value.id;
     debugPrint('RENSI_CINE sonido vuelve=estereo motivo=no_suena');
-    final known = await audioSurroundFailedPref.read();
-    if (!known.contains(id)) {
-      await audioSurroundFailedPref.write([...known, id]);
+    _silent.add(id);
+    if (remember) {
+      final known = await audioSurroundFailedPref.read();
+      if (!known.contains(id)) {
+        await audioSurroundFailedPref.write([...known, id]);
+      }
     }
     if (_disposed) return;
-    await refresh();
+    await refresh(reload: false);
+    await _reopenTrack(evenPaused: true);
     onSurroundFailed?.call();
   }
 
@@ -199,6 +301,10 @@ class CinemaAudio {
   void dispose() {
     _disposed = true;
     _watchTimer?.cancel();
+    _filterTimer?.cancel();
+    for (final s in _subs) {
+      unawaited(s.cancel());
+    }
     CinemaDevice.output.removeListener(_onOutput);
     if (_nightEffect) unawaited(CinemaDevice.nightEffect(false));
   }

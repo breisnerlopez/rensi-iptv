@@ -10,10 +10,14 @@ import 'package:media_kit/ffi/ffi.dart';
 /// darlo por hecho: con otra compilación, las dos funciones aparecen solas.
 @immutable
 class EngineFeatures {
-  const EngineFeatures({required this.passthrough, required this.missing});
+  const EngineFeatures(
+      {required this.passthrough, required this.missing, this.equalizer = true});
 
   /// Puede mandar Dolby y DTS sin decodificar.
   final bool passthrough;
+
+  /// Trae el filtro del refuerzo de diálogos.
+  final bool equalizer;
 
   /// Códecs de subtítulos (nombre de la pista) que no sabe leer.
   final Set<String> missing;
@@ -52,6 +56,9 @@ class EngineFeatures {
           Pointer<Void> Function(Pointer<Utf8>),
           Pointer<Void> Function(
               Pointer<Utf8>)>('avcodec_find_decoder_by_name');
+      final filter = lib.lookupFunction<
+          Pointer<Void> Function(Pointer<Utf8>),
+          Pointer<Void> Function(Pointer<Utf8>)>('avfilter_get_by_name');
       bool has(String name, Pointer<Void> Function(Pointer<Utf8>) find) {
         final text = name.toNativeUtf8();
         final found = find(text) != nullptr;
@@ -60,6 +67,7 @@ class EngineFeatures {
       }
 
       return EngineFeatures(
+        equalizer: has('equalizer', filter),
         passthrough: has('spdif', (n) => format(n, nullptr, nullptr)),
         missing: {
           for (final MapEntry(key: codec, value: name)
@@ -70,7 +78,9 @@ class EngineFeatures {
     } catch (e) {
       debugPrint('RENSI_CINE motor sin consultar: ${e.runtimeType}');
       return const EngineFeatures(
-          passthrough: false, missing: {'hdmv_pgs_subtitle'});
+          passthrough: false,
+          equalizer: false,
+          missing: {'hdmv_pgs_subtitle'});
     }
   }
 }

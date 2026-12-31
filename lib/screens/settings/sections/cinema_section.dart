@@ -7,6 +7,7 @@ import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
 import 'package:rensi_iptv/services/cinema/cinema_device.dart';
 import 'package:rensi_iptv/services/cinema/engine_features.dart';
+import 'package:rensi_iptv/utils/responsive_helper.dart';
 
 import '../registry/settings_category.dart';
 import '../registry/settings_entry.dart';
@@ -81,6 +82,7 @@ class _SurroundEntry extends ChoiceEntry<Object> {
 }
 
 bool _screenChangesRate(SettingsStore _) =>
+    ResponsiveHelper.isTelevisionDevice &&
     CinemaDevice.screen.value.canChangeRate;
 
 final cinemaEntries = <SettingsEntry>[

@@ -23,8 +23,11 @@ class CinemaSession {
     required bool isLive,
     required String Function() titleKey,
     VoidCallback? onSurroundFailed,
+    VoidCallback? onDialogueFailed,
   })  : _titleKey = titleKey,
-        audio = CinemaAudio(player, onSurroundFailed: onSurroundFailed),
+        audio = CinemaAudio(player,
+            onSurroundFailed: onSurroundFailed,
+            onDialogueFailed: onDialogueFailed),
         _frameRate = FrameRateMatcher(player, isLive: isLive),
         _isLive = isLive {
     current = this;
@@ -74,7 +77,6 @@ class CinemaSession {
 
   Future<void> _prepare() async {
     await CinemaDevice.load();
-    await FrameRateMatcher.modeFor(isLive: _isLive);
     // Solo vale para archivos del aparato: mpv no lista carpetas de la red.
     await MpvProperties.write(player, 'sub-auto', 'fuzzy');
     await MpvProperties.write(player, 'sub-file-paths', subtitleFolders);
@@ -84,9 +86,11 @@ class CinemaSession {
 
   // --- Subtítulos -------------------------------------------------------------
 
-  /// La pista que toca encender sola en el título que se acaba de abrir.
+  /// La pista que toca encender sola en el título que se acaba de abrir. Con
+  /// [evenUnreadable], la que tocaría si el motor supiera leerlas todas.
   Future<SubtitleTrack> initialSubtitle(List<SubtitleTrack> tracks,
-          {bool Function(SubtitleTrack)? canShow}) async =>
+          {bool Function(SubtitleTrack)? canShow,
+          bool evenUnreadable = false}) async =>
       chooseSubtitle(
         tracks: tracks,
         preferred: await UserPreferences.getSubtitleTrack(),
@@ -95,7 +99,8 @@ class CinemaSession {
         audioLanguage: _audioLanguage(),
         flags: await _flagsOf(tracks),
         canShow: (t) =>
-            EngineFeatures.current.canShowSubtitle(t.codec) &&
+            (evenUnreadable ||
+                EngineFeatures.current.canShowSubtitle(t.codec)) &&
             (canShow?.call(t) ?? true),
       );
 

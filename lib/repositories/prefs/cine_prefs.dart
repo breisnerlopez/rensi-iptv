@@ -9,10 +9,12 @@ String? _jsonMap(String v) => jsonDecode(v) is Map ? v : null;
 String? Function(String) _oneOf(Set<String> valid) =>
     (v) => valid.contains(v) ? v : null;
 
+/// De fábrica nada cambia respecto a no tener estos ajustes.
+///
 /// `auto`: multicanal si el equipo lo admite · `stereo` · `passthrough`.
 final audioPassthroughPref = PrefKey<String>(
   'audio_passthrough',
-  defaultValue: 'auto',
+  defaultValue: 'stereo',
   scope: PrefScope.backupPerModel,
   normalize: _oneOf(const {'auto', 'stereo', 'passthrough'}),
 );
@@ -39,10 +41,11 @@ const audioSurroundFailedPref = PrefKey<List<String>>(
   reason: 'equipos de sonido con los que el envolvente no sonó en este aparato',
 );
 
-/// Igualar la frecuencia de la pantalla a la del vídeo.
+/// Cambiar el modo de la pantalla según el vídeo. `off` no quita la pista de
+/// cadencia que el plano da siempre al sistema.
 final afrModePref = PrefKey<String>(
   'afr_mode',
-  defaultValue: 'seamless',
+  defaultValue: 'off',
   scope: PrefScope.backupPerModel,
   normalize: _oneOf(const {'off', 'seamless', 'always'}),
 );
@@ -57,7 +60,7 @@ final afrScopePref = PrefKey<String>(
 const subtitleSecondPref =
     PrefKey<String>('subtitle_track_second', defaultValue: 'none');
 const subtitleForcedPref =
-    PrefKey<bool>('subtitle_forced', defaultValue: true);
+    PrefKey<bool>('subtitle_forced', defaultValue: false);
 
 /// Borde de las letras: 0 ninguno, 1 fino, 2 grueso.
 const subtitleOutlinePref =

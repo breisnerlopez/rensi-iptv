@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:rensi_iptv/repositories/prefs/cine_prefs.dart';
 import 'package:rensi_iptv/services/cinema/engine_features.dart';
 import 'package:rensi_iptv/services/subtitles/subtitle_choice.dart';
 import 'package:rensi_iptv/services/subtitles/subtitle_delays.dart';
@@ -74,6 +75,18 @@ void main() {
       expect(pick('null', audio: 'es'), '2');
       expect(pick('auto', audio: 'eng'), 'no');
       expect(pick('auto', audio: 'spa', forced: false), 'no');
+    });
+    test('de fábrica no se enciende nada; con idioma pedido, lo que haya', () {
+      final only = [_t('2', 'spa', 'Forzados')];
+      expect(
+          chooseSubtitle(
+                  tracks: only,
+                  preferred: 'auto',
+                  audioLanguage: 'spa',
+                  forced: subtitleForcedPref.defaultValue)
+              .id,
+          'no');
+      expect(pick('spa', of: only, forced: false), '2');
     });
     test('«Desactivados» es desactivados', () {
       expect(pick('off', audio: 'spa'), 'no');

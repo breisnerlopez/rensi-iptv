@@ -1738,6 +1738,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
       onSurroundFailed: () {
         if (mounted) _showNotice(context.loc.cin_surround_failed);
       },
+      onDialogueFailed: () {
+        if (mounted) _showNotice(context.loc.cin_dialogue_failed);
+      },
     );
     _tuning = _tuneForPerformance();
     unawaited(planeIsDefaultHere().then((v) => _softwareBroken = v));
@@ -3397,16 +3400,20 @@ class _PlayerWidgetState extends State<PlayerWidget>
                 ? null
                 : (s) => !isImageSubtitleCodec(s.codec));
         if (kept == null &&
-            (plane != null || _refusesImageSubs) &&
             initial == SubtitleTrack.no() &&
-            _imageSubsNoticeFor != contentItem.id &&
-            await _cinema.initialSubtitle(event.subtitle) !=
-                SubtitleTrack.no() &&
-            mounted) {
-          _imageSubsNoticeFor = contentItem.id;
-          _showNotice(plane?.canShowImageSubtitles ?? false
-              ? context.loc.son_image_subs_skipped
-              : _imageSubsRefusal(context));
+            _imageSubsNoticeFor != contentItem.id) {
+          // La que habría tocado de poder mostrarse: hay que decir por qué no.
+          final wanted = await _cinema.initialSubtitle(event.subtitle,
+              evenUnreadable: true);
+          if (!mounted) return;
+          if (wanted != SubtitleTrack.no()) {
+            _imageSubsNoticeFor = contentItem.id;
+            _showNotice(!EngineFeatures.current.canShowSubtitle(wanted.codec)
+                ? context.loc.cin_subs_unsupported
+                : plane?.canShowImageSubtitles ?? false
+                    ? context.loc.son_image_subs_skipped
+                    : _imageSubsRefusal(context));
+          }
         }
         await _player.setSubtitleTrack(kept ?? initial);
       }
@@ -3675,6 +3682,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         _openFailed = true;
       }
       debugPrint('PLAYER ERROR -> ${scrubCredentials(error)}');
+      if (_cinema.audio.absorbs(error)) return; // quita el filtro y sigue
       if (_decoder?.absorbs(error) ?? false) return; // ya cambia de modo
       if (_plane?.absorbs(error) ?? false) return; // va a pasar a textura
       // Try to self-heal a stale container extension before surfacing anything.

@@ -74,8 +74,9 @@ void main() {
   test('los diálogos suben el canal central al mezclar, sin salir de opensles',
       () {
     final p = plan(_tv, dialogue: 2);
-    expect(p.properties['audio-swresample-o'], contains('center_mix_level=1.41'));
-    expect(p.properties['audio-normalize-downmix'], 'yes');
+    expect(p.properties['audio-swresample-o'], contains('center_mix_level=1.2'));
+    // Normalizar bajaría también las voces.
+    expect(p.properties['audio-normalize-downmix'], 'no');
     expect(p.properties['af'], startsWith('format=floatp,lavfi=[equalizer='));
     expect(p.ao, 'opensles');
     // Sin mezclar no hay canal central que repartir.
@@ -83,6 +84,25 @@ void main() {
     // Sin decodificar no hay nada que filtrar.
     expect(
         plan(_bar, surround: 'passthrough', dialogue: 2).properties['af'], '');
+  });
+
+  test('los diálogos suben de verdad y sin más pico que la mezcla normal', () {
+    const normal = 0.7071; // de cada uno: centro y trasero
+    double level(AudioPlan p, String name) => double.parse(
+        RegExp('$name=([0-9.]+)').firstMatch(p.properties['audio-swresample-o']!)![1]!);
+    var last = normal;
+    for (final n in [1, 2]) {
+      final p = plan(_tv, dialogue: n);
+      final center = level(p, 'center_mix_level');
+      final surround = level(p, 'surround_mix_level');
+      expect(center, greaterThan(last));
+      expect(surround, lessThan(normal));
+      expect(1 + center + surround, lessThanOrEqualTo(1 + 2 * normal));
+      last = center;
+      final gains = RegExp(r':g=(-?\d+)').allMatches(p.properties['af']!);
+      expect(gains, hasLength(2));
+      expect(gains.every((g) => int.parse(g[1]!) <= 0), isTrue);
+    }
   });
 
   group('vigilancia', () {

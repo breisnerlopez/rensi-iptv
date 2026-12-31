@@ -36,7 +36,10 @@ class AudioPlan {
 /// - `audiotrack` es la única salida de mpv en Android que da más de dos canales;
 ///   detrás va `opensles`, por si no abre.
 /// - El refuerzo de diálogos sube el canal central al mezclar 5.1 en estéreo, que
-///   es donde están las voces; en lo que ya viene en estéreo, realza su banda.
+///   es donde están las voces, y baja los traseros en la misma medida: con todos
+///   los canales a tope, el pico es el de siempre (1 + 0,707 + 0,707). No se
+///   normaliza, porque eso baja también las voces.
+/// - En lo que no se mezcla solo recorta graves y agudos ([dialogueFilter]).
 AudioPlan planAudio({
   required String surround,
   required AudioOutput output,
@@ -45,6 +48,7 @@ AudioPlan planAudio({
   int dialogue = 0,
   int session = 0,
   bool failed = false,
+  bool canFilter = true,
 }) {
   final p = Map.of(AudioPlan.factory);
   final direct = surround == 'passthrough' &&
@@ -64,11 +68,10 @@ AudioPlan planAudio({
   if (dialogue > 0 && !direct) {
     if (!wide) {
       p['audio-swresample-o'] = dialogue == 1
-          ? 'center_mix_level=1.0,surround_mix_level=0.5'
-          : 'center_mix_level=1.41,surround_mix_level=0.35';
-      p['audio-normalize-downmix'] = 'yes';
+          ? 'center_mix_level=1.0,surround_mix_level=0.41'
+          : 'center_mix_level=1.2,surround_mix_level=0.2';
     }
-    p['af'] = dialogueFilter(dialogue);
+    if (canFilter) p['af'] = dialogueFilter(dialogue);
   }
   if (direct || wide || effect) {
     p['ao'] = 'audiotrack,opensles';
@@ -77,12 +80,12 @@ AudioPlan planAudio({
   return AudioPlan(Map.unmodifiable(p), nightEffect: effect);
 }
 
-/// Menos graves y más presencia (2,5 kHz). El libmpv de Android solo trae el
+/// Menos graves y agudos alrededor de la voz. Solo recorta, así que no satura. El libmpv de Android solo trae el
 /// filtro `equalizer`, y sin conversor: por eso el formato va fijado antes.
 String dialogueFilter(int level) {
-  final (low, high) = level == 1 ? (-3, 2) : (-6, 4);
+  final (low, high) = level == 1 ? (-3, -2) : (-6, -4);
   return 'format=floatp,'
-      'lavfi=[equalizer=f=120:t=o:w=2:g=$low,equalizer=f=2500:t=o:w=2:g=$high]';
+      'lavfi=[equalizer=f=100:t=o:w=2:g=$low,equalizer=f=10000:t=o:w=1.5:g=$high]';
 }
 
 /// Vigila que el sonido salga de verdad. Un equipo puede aceptar el formato y no

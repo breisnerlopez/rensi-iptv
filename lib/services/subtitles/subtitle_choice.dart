@@ -71,14 +71,15 @@ final _commentTitle = RegExp(r'comment|comentario', caseSensitive: false);
 /// Pista de subtítulos al abrir. Orden: idioma preferido, segundo idioma y, si el
 /// usuario quiere subtítulos, el archivo que esté junto al vídeo aunque no diga
 /// su idioma. Sin preferencia no se enciende nada, salvo los forzados (los que
-/// solo traducen lo que se habla en otra lengua) en el idioma del sonido.
+/// solo traducen lo que se habla en otra lengua) en el idioma del sonido y solo
+/// si [forced]. A quien pidió un idioma le valen aunque sea lo único que hay.
 ///
 /// [canShow] descarta lo que el motor no sabe pintar.
 SubtitleTrack chooseSubtitle({
   required List<SubtitleTrack> tracks,
   required String preferred,
   String second = 'none',
-  bool forced = true,
+  bool forced = false,
   String? audioLanguage,
   SubtitleFlags flags = const SubtitleFlags(),
   bool Function(SubtitleTrack)? canShow,
@@ -116,10 +117,7 @@ SubtitleTrack chooseSubtitle({
                   !isForced(t))
               .firstOrNull;
   if (chosen != null) return chosen;
-  if (forced) {
-    final f = of(audioLanguage ?? '', onlyForced: true) ??
-        (wants ? of(preferred, onlyForced: true) : null);
-    if (f != null) return f;
-  }
-  return SubtitleTrack.no();
+  return (forced ? of(audioLanguage ?? '', onlyForced: true) : null) ??
+      (wants ? of(preferred, onlyForced: true) : null) ??
+      SubtitleTrack.no();
 }

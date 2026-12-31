@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/services/cinema/cinema_device.dart';
 import 'package:rensi_iptv/services/cinema/frame_rate.dart';
 
+import '../../helpers/television.dart';
+
 ScreenModes _screen(List<double> rates,
         {double active = 60, List<double> seamless = const []}) =>
     ScreenModes(active: rates.indexOf(active) + 1, modes: [
@@ -11,6 +13,10 @@ ScreenModes _screen(List<double> rates,
     ]);
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => pretendTelevision(true));
+  tearDown(() => pretendTelevision(false));
+
   double? pick(ScreenModes s, double fps, {bool seamlessOnly = false}) =>
       chooseScreenMode(s, fps, seamlessOnly: seamlessOnly)?.hz;
 
@@ -57,5 +63,10 @@ void main() {
     expect(pick(_screen([60, 50]), 0), isNull);
     expect(pick(_screen([60, 50]), 90000), isNull);
     expect(pick(const ScreenModes(), 24), isNull);
+  });
+
+  test('un móvil de 60/120 Hz se queda como está', () async {
+    await pretendTelevision(false);
+    expect(pick(_screen([60, 120]), 24), isNull);
   });
 }

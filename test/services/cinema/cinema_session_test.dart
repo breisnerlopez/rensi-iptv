@@ -1,16 +1,16 @@
+// ignore_for_file: invalid_use_of_protected_member
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:rensi_iptv/repositories/prefs/cine_prefs.dart';
 import 'package:rensi_iptv/services/cinema/cinema_device.dart';
 import 'package:rensi_iptv/services/cinema/cinema_session.dart';
 import 'package:rensi_iptv/services/cinema/engine_features.dart';
-import 'package:rensi_iptv/services/cinema/frame_rate.dart';
 import 'package:rensi_iptv/services/mpv_properties.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/player/fake_player.dart';
+import '../../helpers/television.dart';
 
 const _tv = {'tipo': 'altavoz', 'nombre': '', 'canales': 2};
 const _bar = {
@@ -44,12 +44,11 @@ void main() {
   late int warned;
   var title = 'lista/movie/1';
 
-  setUp(() {
+  setUp(() async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     SharedPreferences.setMockInitialValues({});
     CinemaDevice.debugReset();
     CinemaDevice.debugNative = true;
-    FrameRateMatcher.hintAllowed = true;
     EngineFeatures.debugOverride =
         const EngineFeatures(passthrough: false, missing: {'hdmv_pgs_subtitle'});
     engine = FakePlayer();
@@ -98,8 +97,26 @@ void main() {
     }
   });
 
+  test('de fábrica tampoco cambia nada con un equipo 5.1 ni en una TV con modos',
+      () async {
+    await pretendTelevision(true);
+    addTearDown(() => pretendTelevision(false));
+    out = _bar;
+    screen = _screen();
+    engine.propiedades['container-fps'] = '24.000';
+    await open();
+    engine.videoParamsController
+        .add(const VideoParams(w: 1920, h: 1080, dw: 1920, dh: 1080));
+    await settle();
+    for (final name in ['ao', 'audio-channels', 'audio-spdif', 'af', 'audio-delay', 'sub-delay', 'sub-visibility']) {
+      expect(engine.propiedades.containsKey(name), isFalse, reason: name);
+    }
+    expect(native.map((c) => c.$1), isNot(contains('pon_modo')));
+  });
+
   test('con un equipo 5.1 salen varios canales, y al quitarlo vuelve el estéreo',
       () async {
+    await audioPassthroughPref.write('auto');
     out = _bar;
     final s = await open();
     expect(engine.propiedades['ao'], 'audiotrack,opensles');
@@ -111,6 +128,7 @@ void main() {
   });
 
   test('si no suena: estéreo, aviso y no se reintenta con ese equipo', () async {
+    await audioPassthroughPref.write('auto');
     out = _bar;
     final s = await open();
     await s.audio.surroundFailed();
@@ -127,6 +145,159 @@ void main() {
     out = _bar;
     await open();
     expect(engine.propiedades['audio-spdif'] ?? '', '');
+  });
+
+  group('vigilancia', () {
+    const media = Tracks(audio: [
+      AudioTrack('1', null, 'spa'),
+      AudioTrack('2', null, 'eng'),
+    ]);
+    late bool sounds;
+    late bool filterWorks;
+    late double pts;
+
+    setUp(() {
+      sounds = filterWorks = true;
+      pts = 0;
+      MpvProperties.readOverride = (_, name) async {
+        final p = engine.propiedades;
+        final broken = !filterWorks && (p['af'] ?? '').isNotEmpty;
+        return switch (name) {
+          'aid' => broken || p['aid'] == 'no' ? 'no' : '1',
+          'current-ao' => broken ? '' : p['ao'] ?? 'opensles',
+          'audio-pts' => broken ? '' : '${sounds ? pts += 2 : pts}',
+          _ => p[name] ?? '',
+        };
+      };
+    });
+
+    Future<CinemaSession> playing(WidgetTester t) async {
+      final s = CinemaSession(player,
+          isLive: false,
+          titleKey: () => title,
+          onSurroundFailed: () => warned++,
+          onDialogueFailed: () => warned += 100);
+      await s.prepare();
+      engine.state = engine.state.copyWith(
+          playing: true,
+          tracks: media,
+          duration: const Duration(hours: 2),
+          position: const Duration(seconds: 5),
+          playlist: Playlist([Media('a.mkv'), Media('b.mkv')]));
+      return s;
+    }
+
+    Future<void> wait(WidgetTester t, int seconds) async {
+      for (var i = 0; i < seconds * 2; i++) {
+        await t.pump(const Duration(milliseconds: 500));
+      }
+    }
+
+    void end(CinemaSession s) {
+      s.dispose();
+      debugDefaultTargetPlatformOverride = null;
+    }
+
+    testWidgets('sin sonido vuelve a estéreo una vez, sin bucle', (t) async {
+      await audioPassthroughPref.write('auto');
+      out = _bar;
+      sounds = false;
+      final s = await playing(t);
+      await wait(t, 120);
+      expect(engine.propiedades['ao'], 'opensles');
+      expect(warned, 1);
+      end(s);
+    });
+
+    testWidgets('el título siguiente también se vigila, desde el principio',
+        (t) async {
+      await audioPassthroughPref.write('auto');
+      out = _bar;
+      final s = await playing(t);
+      await wait(t, 40);
+      sounds = false;
+      engine.state = engine.state.copyWith(
+          playlist: Playlist(engine.state.playlist.medias, index: 1));
+      engine.playlistController.add(engine.state.playlist);
+      await wait(t, 12);
+      expect(warned, 1);
+      expect(engine.propiedades['ao'], 'opensles');
+      expect(await audioSurroundFailedPref.read(), isNotEmpty);
+      end(s);
+    });
+
+    testWidgets('si calla a mitad, estéreo sin condenar al equipo; al final de '
+        'la película no se toca', (t) async {
+      await audioPassthroughPref.write('auto');
+      out = _bar;
+      final s = await playing(t);
+      await wait(t, 30);
+      sounds = false;
+      engine.state =
+          engine.state.copyWith(position: const Duration(minutes: 119));
+      await wait(t, 60);
+      expect(warned, 0);
+      engine.state =
+          engine.state.copyWith(position: const Duration(minutes: 30));
+      await wait(t, 60);
+      expect(warned, 1);
+      expect(await audioSurroundFailedPref.read(), isEmpty);
+      end(s);
+    });
+
+    testWidgets('un filtro de diálogos que no arranca se quita y vuelve el sonido',
+        (t) async {
+      await audioDialoguePref.write(2);
+      filterWorks = false;
+      final s = await playing(t);
+      expect(engine.propiedades['af'], isNotEmpty);
+      await wait(t, 2);
+      expect(engine.propiedades['af'], '');
+      expect(engine.propiedades['aid'], isNot('no'), reason: 'pista reabierta');
+      expect(warned, 100);
+      // El centro sigue subiendo en la mezcla, y ya no se vuelve a pedir.
+      expect(engine.propiedades['audio-swresample-o'], contains('center'));
+      await s.audio.setDialogue(1);
+      expect(engine.propiedades['af'], '');
+      end(s);
+    });
+
+    testWidgets('en una radio mpv cierra el archivo: se quita el filtro y se reabre',
+        (t) async {
+      await audioDialoguePref.write(1);
+      filterWorks = false;
+      final s = await playing(t);
+      engine.state = engine.state.copyWith(tracks: const Tracks());
+      expect(s.audio.absorbs('Failed to open x'), isFalse);
+      expect(s.audio.absorbs('Audio filter initialized failed!'), isTrue);
+      await wait(t, 1);
+      expect(engine.propiedades['af'], '');
+      expect(engine.ordenes.where((o) => o.startsWith('open')), hasLength(1));
+      expect(warned, 100);
+      end(s);
+    });
+
+    testWidgets('con el filtro bien, o el sonido apagado a mano, no se toca nada',
+        (t) async {
+      await audioDialoguePref.write(1);
+      final s = await playing(t);
+      await wait(t, 5);
+      expect(engine.propiedades['af'], isNotEmpty);
+      filterWorks = false;
+      await engine.setAudioTrack(AudioTrack.no());
+      await wait(t, 5);
+      expect(engine.propiedades['af'], isNotEmpty);
+      expect(warned, 0);
+      end(s);
+    });
+
+    test('sin el filtro en el motor, ni se pide', () async {
+      EngineFeatures.debugOverride = const EngineFeatures(
+          passthrough: false, equalizer: false, missing: {});
+      await audioDialoguePref.write(2);
+      await open();
+      expect(engine.propiedades['af'] ?? '', '');
+    });
   });
 
   test('cada equipo recuerda su retraso', () async {
@@ -181,6 +352,9 @@ void main() {
   });
 
   group('frecuencia de la pantalla', () {
+    setUp(() => pretendTelevision(true));
+    tearDown(() => pretendTelevision(false));
+
     Future<List<Object?>> modesFor(
         {String mode = 'seamless', String scope = 'all', bool live = false}) async {
       await afrModePref.write(mode);
@@ -206,10 +380,14 @@ void main() {
       expect(await modesFor(), isEmpty);
       expect(await modesFor(mode: 'always'), [2, 0]);
     });
+    test('en un móvil, ni con «Siempre»', () async {
+      await pretendTelevision(false);
+      screen = _screen();
+      expect(await modesFor(mode: 'always'), isEmpty);
+    });
     test('apagado, o fuera de su ámbito, no se toca nada', () async {
       screen = _screen();
       expect(await modesFor(mode: 'off'), isEmpty);
-      expect(FrameRateMatcher.hintAllowed, isFalse);
       expect(await modesFor(scope: 'vod', live: true), isEmpty);
     });
   });
