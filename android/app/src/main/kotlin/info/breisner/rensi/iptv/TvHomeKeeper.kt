@@ -8,11 +8,15 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.util.AtomicFile
+import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The threads of the TV home screen. They belong to the process, not to the
@@ -38,7 +42,9 @@ object TvHomeThreads {
  * when the launcher asks for it.
  *
  * That needs neither Flutter nor the network: what Rensi publishes only changes
- * when the app itself changes it, and each change ends up here.
+ * when the app itself changes it, and each change ends up here. If the app is
+ * alive the periodic job asks it to read its database again instead
+ * ([TvHomeJobService.askWhileAlive]).
  *
  * Call it on [TvHomeThreads.provider] only.
  */
@@ -51,9 +57,20 @@ class TvHomeKeeper(private val context: Context) {
         appLink: String,
         programs: List<Map<String, Any?>>,
         replaces: List<String>,
-    ): Int = keeping({
-        it.withRow(key, TvHomeSnapshot.Row(name, appLink, replaces, programs))
-    }) { publisher.syncChannel(key, name, appLink, programs, replaces) }
+    ): Int {
+        // Dart may not know yet of a playlist that is gone.
+        val allowed = load()?.allowed(programs) ?: programs
+        return keeping({
+            it.withRow(key, TvHomeSnapshot.Row(name, appLink, replaces, allowed))
+        }) {
+            if (allowed.isEmpty() && programs.isNotEmpty()) {
+                publisher.clearChannel(key, replaces)
+                0
+            } else {
+                publisher.syncChannel(key, name, appLink, allowed, replaces)
+            }
+        }
+    }
 
     fun removeChannel(key: String): Boolean =
         keeping({ it.withoutRows(listOf(key)) }) { publisher.removeChannel(key) }
@@ -61,10 +78,19 @@ class TvHomeKeeper(private val context: Context) {
     fun clearChannel(key: String, replaces: List<String>): Boolean =
         keeping({ it.withoutRows(replaces + key) }) { publisher.clearChannel(key, replaces) }
 
-    fun syncWatchNext(items: List<Map<String, Any?>>, purge: Boolean): Int =
-        keeping({ it.withWatchNext(if (purge) emptyList() else items) }) {
-            publisher.syncWatchNext(items, purge)
+    fun syncWatchNext(items: List<Map<String, Any?>>, purge: Boolean): Int {
+        val allowed = load()?.allowed(items) ?: items
+        return keeping({ it.withWatchNext(if (purge) emptyList() else allowed) }) {
+            publisher.syncWatchNext(allowed, purge)
         }
+    }
+
+    /** The user opened [playlist]: its cards are welcome again. */
+    fun playlistOpened(playlist: String): Boolean {
+        val snapshot = load() ?: return false
+        if (snapshot.closed || playlist in snapshot.deleted) save(snapshot.opened(playlist))
+        return true
+    }
 
     /**
      * Takes the cards of [withdrawal] off the home screen, now and without
@@ -76,7 +102,7 @@ class TvHomeKeeper(private val context: Context) {
         if (before == null) {
             // Published by a version that kept no record: there is no telling
             // which cards these are. All of them go; the next sync fills in.
-            return keeping({ it }) {
+            return keeping({ it.without(withdrawal) }) {
                 for (key in TvHomeRules.ROW_KEYS) publisher.clearChannel(key)
                 withdrawal.forgets?.let(publisher::forgetRemovedResume)
                 publisher.syncWatchNext(emptyList(), purge = withdrawal.allResume)
@@ -91,10 +117,17 @@ class TvHomeKeeper(private val context: Context) {
         }
     }
 
-    /** Puts back what should be published. False if nothing is known. */
+    /**
+     * Puts back what should be published, except what Dart's preferences say by
+     * now that should not. False if nothing is known.
+     */
     fun republish(): Boolean {
         if (!publisher.isSupported()) return false
-        val snapshot = load() ?: return false
+        val recorded = load() ?: return false
+        // Not marked as closed: only what is opened next could undo it.
+        val snapshot = recorded.without(TvHomeRules.forbidden(dartPreferences(context))).let {
+            TvHomeSnapshot(it.rows, it.watchNext, it.deleted, recorded.closed)
+        }
         val cards = snapshot.rows.values.flatMap { it.programs } + snapshot.watchNext
         TvPosterCache(context).keep(cards.mapNotNull { it["poster"] as? String })
         return keeping({ snapshot }) {
@@ -153,11 +186,22 @@ class TvHomeKeeper(private val context: Context) {
 }
 
 /**
- * Runs [TvHomeKeeper.republish] every six hours, and soon after a failure, less
- * and less often ([TvHomeRules.retryDelayMinutes]).
+ * Every six hours brings the home screen up to date: from the database if the app
+ * is alive, else with [TvHomeKeeper.republish]. The latter also soon after a
+ * failure, less and less often ([TvHomeRules.retryDelayMinutes]).
  */
 class TvHomeJobService : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
+        val dart = live
+        if (params.jobId == PERIODIC_ID && dart != null) {
+            ask(dart) { done -> if (done) jobFinished(params, false) else republish(params) }
+        } else {
+            republish(params)
+        }
+        return true
+    }
+
+    private fun republish(params: JobParameters) {
         val app = applicationContext
         TvHomeThreads.provider.execute {
             if (params.jobId == RETRY_ID) retryStarted(app)
@@ -168,7 +212,21 @@ class TvHomeJobService : JobService() {
             }
             jobFinished(params, false)
         }
-        return true
+    }
+
+    /** On the main thread, like every job. [then] is called there, once. */
+    private fun ask(dart: MethodChannel, then: (Boolean) -> Unit) {
+        val answered = AtomicBoolean()
+        fun answer(done: Boolean) {
+            if (answered.compareAndSet(false, true)) then(done)
+        }
+        // An engine that is gone never answers.
+        Handler(Looper.getMainLooper()).postDelayed({ answer(false) }, ANSWER_MS)
+        dart.invokeMethod("resync", null, object : MethodChannel.Result {
+            override fun success(result: Any?) = answer(result == true)
+            override fun error(code: String, message: String?, details: Any?) = answer(false)
+            override fun notImplemented() = answer(false)
+        })
     }
 
     // What was cut short is still on record for the next time.
@@ -179,6 +237,18 @@ class TvHomeJobService : JobService() {
         private const val PERIODIC_ID = 0x54560001
         private const val RETRY_ID = 0x54560002
         private const val EVERY_MS = 6L * 60 * 60 * 1000
+
+        // More than Dart waits for the artwork.
+        private const val ANSWER_MS = 45_000L
+
+        /** The engine outlives the activity, and so does this. */
+        @Volatile
+        private var live: MethodChannel? = null
+
+        /** [dart] answers "resync" from now on. */
+        fun askWhileAlive(dart: MethodChannel) {
+            live = dart
+        }
 
         fun schedule(context: Context) = guarded(context) { jobs ->
             // Scheduling it again would start the six hours over.

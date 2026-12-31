@@ -18,6 +18,13 @@
             android:authorities="${applicationId}.qabridge"
             android:exported="false" />
 
+        <!-- Las filas publicadas, para adb. Ver QaTvRowsProvider.kt. -->
+        <provider
+            android:name=".QaTvRowsProvider"
+            android:authorities="${applicationId}.qarows"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+
         <!-- Órdenes sin traer la actividad al frente (pausa, salto, estado).
              DUMP solo lo tienen adb y el sistema. -->
         <receiver

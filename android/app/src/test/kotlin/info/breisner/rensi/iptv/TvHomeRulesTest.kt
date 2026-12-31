@@ -163,6 +163,75 @@ class TvHomeRulesTest {
     }
 
     @Test
+    fun `without a playlist open nothing is left, but what was removed by hand is remembered`() {
+        val withdrawal = TvHomeWithdrawal(everything = true)
+        val after = TvHomeSnapshot()
+            .withRow("rensi.home", row(card("movie:1"), card("wn:a:1")))
+            .withWatchNext(listOf(card("wn:a:1")))
+            .without(withdrawal)
+        assertTrue(after.rows.isEmpty())
+        assertTrue(after.watchNext.isEmpty())
+        assertNull(withdrawal.forgets)
+    }
+
+    @Test
+    fun `what arrives late for a deleted or closed playlist is refused until it is opened`() {
+        val gone = TvHomeSnapshot().without(TvHomeWithdrawal(playlist = "a"))
+        val saved = TvHomeSnapshot.parse(gone.toJson())!!
+        val late = saved
+            .withRow("rensi.movies", row(card("movie:1"), card("movie:2", playlist = "b")))
+            .withWatchNext(listOf(card("wn:a:1")))
+        assertEquals(listOf("movie:2"), ids(late.rows.getValue("rensi.movies").programs))
+        assertTrue(late.watchNext.isEmpty())
+        assertEquals(1, late.opened("a").allowed(listOf(card("movie:1"))).size)
+
+        val closed = TvHomeSnapshot.parse(
+            TvHomeSnapshot().without(TvHomeWithdrawal(everything = true)).toJson(),
+        )!!
+        assertTrue(closed.withWatchNext(listOf(card("wn:b:1", playlist = "b"))).watchNext.isEmpty())
+        assertEquals(1, closed.opened("b").allowed(listOf(card("movie:1", playlist = "b"))).size)
+        // From a version that did not know about this.
+        val old = TvHomeSnapshot.parse("{\"version\":1,\"rows\":{},\"watchNext\":[]}")!!
+        assertEquals(1, old.allowed(listOf(card("movie:1"))).size)
+    }
+
+    @Test
+    fun `without Dart its preferences are still obeyed`() {
+        val prefix = "VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu"
+        val bytes = java.io.ByteArrayOutputStream()
+        java.io.ObjectOutputStream(bytes).use { it.writeObject(arrayListOf("H")) }
+        val former = prefix + java.util.Base64.getEncoder().encodeToString(bytes.toByteArray())
+        val open = mapOf("flutter.last_playlist" to "a")
+        fun left(prefs: Map<String, Any?>) = TvHomeSnapshot()
+            .withRow("rensi.home", row(card("movie:1"), card("movie:9", "X"), card("movie:8", "H")))
+            .without(TvHomeRules.forbidden(prefs)).rows["rensi.home"]?.programs.orEmpty().let(::ids)
+
+        assertEquals(3, left(open).size)
+        assertEquals(
+            listOf("movie:1"),
+            left(
+                open + ("flutter.locked_categories" to "$prefix![\"X\"]") +
+                    ("flutter.hidden_categories" to former),
+            ),
+        )
+        // No playlist open, or locks that can't be read: better nothing.
+        assertTrue(left(emptyMap()).isEmpty())
+        assertTrue(left(open + ("flutter.locked_categories" to "?")).isEmpty())
+    }
+
+    @Test
+    fun `the row of what is being watched is one of ours`() {
+        val rows = listOf(Row(1, "rensi.resume", true), Row(2, "rensi.movies", false))
+        val movies = TvHomeRules.chooseRow(rows, "rensi.movies", listOf("rensi.home"))
+        assertEquals(2L, movies.target)
+        assertTrue(movies.delete.isEmpty())
+        // On Google TV the single row adopts it: it is the one already shown.
+        val home = TvHomeRules.chooseRow(rows, "rensi.home", types + "rensi.resume")
+        assertEquals(1L, home.target)
+        assertEquals(listOf(2L), home.delete)
+    }
+
+    @Test
     fun `deleting history takes what was watched, not the catalogue`() {
         val before = TvHomeSnapshot().withRow(
             "rensi.home",

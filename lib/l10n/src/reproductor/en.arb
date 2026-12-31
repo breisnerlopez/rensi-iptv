@@ -1,0 +1,269 @@
+{
+  "rep_toast_not_here": "Not available for this video",
+  "rep_toast_no_episodes": "This is a movie: there are no other episodes",
+  "rep_back_to_live": "Back to live",
+  "rep_subs_online": "Search online",
+  "rep_online_searching": "Searching…",
+  "rep_online_none": "No subtitles found for this title",
+  "rep_online_error": "Could not reach OpenSubtitles. Try again",
+  "rep_online_busy": "Too many requests. Wait a moment",
+  "rep_online_quota": "No downloads left today",
+  "rep_online_bad_key": "OpenSubtitles rejected the key. Check it in Settings",
+  "rep_online_downloading": "Downloading…",
+  "rep_online_saved": "Saved",
+  "rep_online_ai": "Machine translation",
+  "rep_online_left": "{count} downloads left",
+  "@rep_online_left": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "rep_online_daily": "5 downloads a day",
+  "rep_video_bad": "Does the picture look wrong?",
+  "rep_video_bad_help": "Try another way of playing it",
+  "rep_toast_video_mode": "Trying another way of playing it…",
+  "rep_toast_video_mode_none": "There are no other ways left to try",
+  "rep_go_to": "Go to…",
+  "rep_go_live": "Live TV",
+  "rep_go_movies": "Movies",
+  "rep_go_series": "Series",
+  "rep_go_search": "Search",
+  "rep_confirm_exit": "Ask before leaving",
+  "rep_os_title": "Online subtitles",
+  "rep_os_hint": "With your own OpenSubtitles key, the player can search for subtitles. Get one at opensubtitles.com › API consumers",
+  "rep_os_field": "OpenSubtitles key",
+  "rep_os_saved": "Key saved",
+  "rep_os_remove": "Remove key",
+  "rep_adjust": "Adjust",
+  "rep_audio": "Audio",
+  "rep_audio_delay": "Audio delay",
+  "rep_auto": "Auto",
+  "rep_autoplay": "Play next episode automatically",
+  "rep_back_10": "Back 10 seconds",
+  "rep_channel_range": "Channels 1 to {count}",
+  "@rep_channel_range": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "rep_channels": "Channels",
+  "rep_duration_long": "Long",
+  "rep_duration_never": "Never hide",
+  "rep_duration_normal": "Normal",
+  "rep_duration_short": "Short",
+  "rep_ends_at": "Ends at {time}",
+  "@rep_ends_at": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "rep_episode_n": "Episode {episode}",
+  "@rep_episode_n": {
+    "placeholders": {
+      "episode": {
+        "type": "String"
+      }
+    }
+  },
+  "rep_episode_settings": "Episode settings",
+  "rep_episodes": "Episodes",
+  "rep_external": "External",
+  "rep_external_player": "Open in another player",
+  "rep_favorite": "Favorite",
+  "rep_fit_contain": "Fit",
+  "rep_fit_contain_help": "The whole picture, uncropped",
+  "rep_fit_cover": "Zoom",
+  "rep_fit_cover_help": "Fills the screen, crops the edges",
+  "rep_fit_fill": "Stretch",
+  "rep_fit_fill_help": "Fills the screen, changes the proportions",
+  "rep_forced": "Forced",
+  "rep_forward_10": "Forward 10 seconds",
+  "rep_go": "Go",
+  "rep_go_to_channel": "Go to channel…",
+  "rep_hint_audio_subs": "Audio and subtitles",
+  "rep_hint_back_to_live": "Paused · OK to go back to live",
+  "rep_hint_change": "Change",
+  "rep_hint_controls": "Controls",
+  "rep_hint_jump": "OK to jump · BACK to cancel",
+  "rep_hint_jump_now": "Jump now",
+  "rep_hint_pause": "Pause",
+  "rep_hint_remote": "OK pause · ◀︎ ▶︎ seek · ▼ audio and subtitles",
+  "rep_hint_remote_live": "OK options · ▲ ▼ channel · ◀︎ channel list",
+  "rep_hint_seek": "Move",
+  "rep_incognito": "Incognito",
+  "rep_incognito_help": "Not saved to history",
+  "rep_info": "Stream information",
+  "rep_info_audio": "Audio",
+  "rep_info_audio_bitrate": "Audio bitrate",
+  "rep_info_buffer": "Buffer",
+  "rep_info_container": "Format",
+  "rep_info_decoder": "Decoder",
+  "rep_info_download": "Download speed",
+  "rep_info_dropped": "Dropped frames",
+  "rep_info_fps": "Frames per second",
+  "rep_info_hardware": "Hardware",
+  "rep_info_loading": "Reading stream data…",
+  "rep_info_output": "Video output",
+  "rep_info_resolution": "Resolution",
+  "rep_info_software": "Software",
+  "rep_info_video": "Video",
+  "rep_keep_watching": "Keep watching",
+  "rep_last_channel": "Last channel",
+  "rep_leave": "Exit",
+  "rep_live": "Live",
+  "rep_menu_duration": "Time on screen of the menus",
+  "rep_minutes": "{minutes} minutes",
+  "@rep_minutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "String"
+      }
+    }
+  },
+  "rep_mono": "Mono",
+  "rep_more": "More",
+  "rep_more_value": "Settings",
+  "rep_my_list": "My list",
+  "rep_never": "Never",
+  "rep_next_card": "“Next episode” notice",
+  "rep_next_in": "Next episode in {seconds} s",
+  "@rep_next_in": {
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "rep_next_programme": "Next",
+  "rep_no": "No",
+  "rep_no_subs": "This video has no subtitles",
+  "rep_off": "Off",
+  "rep_pause": "Pause",
+  "rep_paused": "Paused",
+  "rep_play": "Play",
+  "rep_prev_episode": "Previous episode",
+  "rep_record": "Record this channel",
+  "rep_restart": "From the start",
+  "rep_screen": "Screen",
+  "rep_season_episode": "S{season} E{episode}",
+  "@rep_season_episode": {
+    "placeholders": {
+      "season": {
+        "type": "String"
+      },
+      "episode": {
+        "type": "String"
+      }
+    }
+  },
+  "rep_season_n": "Season {season}",
+  "@rep_season_n": {
+    "placeholders": {
+      "season": {
+        "type": "String"
+      }
+    }
+  },
+  "rep_seconds": "{seconds} seconds",
+  "@rep_seconds": {
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "rep_seconds_before": "{seconds} seconds before the end",
+  "@rep_seconds_before": {
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "rep_skip_intro": "Skip intro",
+  "rep_skip_intro_series": "Skip intro in this series",
+  "rep_sleep": "Sleep timer",
+  "rep_sleep_end": "At the end of this video",
+  "rep_speed": "Speed",
+  "rep_speed_normal": "Normal",
+  "rep_stereo": "Stereo",
+  "rep_still_there": "Are you still there?",
+  "rep_still_there_body": "“{title}” is paused. Press OK to keep watching.",
+  "@rep_still_there_body": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "rep_still_there_setting": "Ask if you are still there",
+  "rep_subs_delay": "Subtitle delay",
+  "rep_subs_file": "From a file…",
+  "rep_subs_load": "Load subtitles",
+  "rep_subs_off": "Off",
+  "rep_subs_size": "Text size",
+  "rep_subs_url": "From a web address…",
+  "rep_subtitles": "Subtitles",
+  "rep_timeline": "Timeline",
+  "rep_toast_fav_added": "Added to your list",
+  "rep_toast_fav_removed": "Removed from your list",
+  "rep_toast_first_episode": "This is the first episode",
+  "rep_toast_last_episode": "This is the last episode",
+  "rep_toast_no_channel": "There is no channel {number}",
+  "@rep_toast_no_channel": {
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "rep_toast_no_last_channel": "You have not watched another channel yet",
+  "rep_toast_playing": "Playing {title}",
+  "@rep_toast_playing": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "rep_toast_sleep": "Playback will pause in {minutes} minutes",
+  "@rep_toast_sleep": {
+    "placeholders": {
+      "minutes": {
+        "type": "String"
+      }
+    }
+  },
+  "rep_toast_sleep_done": "Sleep timer: playback stopped",
+  "rep_toast_sleep_end": "Playback will stop at the end of this video",
+  "rep_toast_sleep_off": "Sleep timer off",
+  "rep_toast_subs": "Subtitles: {track}",
+  "@rep_toast_subs": {
+    "placeholders": {
+      "track": {
+        "type": "String"
+      }
+    }
+  },
+  "rep_toast_subs_failed": "The subtitle file could not be read",
+  "rep_toast_subs_loaded": "Subtitles loaded",
+  "rep_toast_subs_off": "Subtitles off",
+  "rep_track_n": "Track {number}",
+  "@rep_track_n": {
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "rep_video_track": "Video track",
+  "rep_watch_now": "Watch now",
+  "rep_yes": "Yes",
+  "rep_zap_invert": "Reverse channel up/down"
+}

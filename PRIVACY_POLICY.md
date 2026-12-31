@@ -9,7 +9,7 @@ Versión publicada, con la misma información y su fecha:
   credenciales van al almacén seguro del sistema.
 - **Tu proveedor de listas:** la app se conecta al servidor que tú pones.
 - **TMDb:** recibe títulos o identificadores para traer carátulas y fichas.
-- **GitHub:** las versiones con aviso de actualizaciones consultan si hay una nueva.
+- **GitHub:** se consulta si hay una versión nueva.
 - **Google Drive (opcional):** solo para tu copia de seguridad y para reproducir
   los vídeos que elijas. El uso de los datos de las API de Google cumple la
   [Política de Datos de Usuario de los Servicios de API de Google](https://developers.google.com/terms/api-services-user-data-policy),

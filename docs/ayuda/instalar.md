@@ -31,7 +31,11 @@ desconocidas» cuando lo pida.
      ```
   3. Al acabar, desactiva la depuración.
 
-## Actualizaciones automáticas con Obtainium
+## Actualizar
+
+Rensi avisa cuando hay una versión nueva y la instala si tú aceptas.
+
+### Con Obtainium
 
 [Obtainium](https://github.com/ImranR98/Obtainium) instala y actualiza apps desde
 sus páginas de origen. Añade `https://github.com/breisnerlopez/rensi-iptv` y, si te

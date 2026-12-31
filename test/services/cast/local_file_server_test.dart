@@ -104,6 +104,25 @@ void main() {
       expect(body, isEmpty);
     });
 
+    test('addFile publica varios a la vez y no repite el mismo archivo',
+        () async {
+      final sub = File('${tmpDir.path}/a.srt');
+      await sub.writeAsString('hola');
+      final video = await server.serve(tmpFile.path);
+      final extra = await server.addFile(sub.path);
+      expect(extra, isNot(video));
+      expect(await server.addFile(sub.path), extra);
+      expect(await server.addFile(tmpFile.path), video);
+      for (final (url, size) in [(video, 20), (extra, 4)]) {
+        final res = await (await client.getUrl(Uri.parse(url))).close();
+        final body = await res.fold<int>(0, (n, part) => n + part.length);
+        expect((res.statusCode, body), (200, size));
+      }
+      final other = await (await client.getUrl(Uri.parse('$video/9'))).close();
+      expect(other.statusCode, 404);
+      await other.drain<void>();
+    });
+
     test('stop() cierra el server y deja de responder', () async {
       final url = await server.serve(tmpFile.path);
       final port = Uri.parse(url).port;
