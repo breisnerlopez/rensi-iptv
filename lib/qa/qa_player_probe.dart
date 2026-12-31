@@ -6,6 +6,7 @@ import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/player_state.dart' as app;
 
 import 'qa_bridge.dart';
+import 'qa_mpv_reader.dart';
 import 'qa_tree.dart';
 
 /// Balizas `PLAYER`. Localiza el reproductor montado buscando su vista de vídeo
@@ -113,7 +114,7 @@ class QaPlayerProbe {
         _clock.reset();
         _emit('opening');
       }));
-    unawaited(_stats('attached'));
+    unawaited(_openReader(player));
   }
 
   void _detach() {
@@ -121,36 +122,56 @@ class QaPlayerProbe {
       unawaited(s.cancel());
     }
     _subs.clear();
+    _reader?.close();
+    _reader = null;
     _view = null;
     _player = null;
     _firstFrame = false;
   }
 
-  Future<String?> _prop(String name) async {
-    final platform = _player?.platform;
-    if (platform is! NativePlayer) return null;
-    try {
-      final v = await platform
-          .getProperty(name)
-          .timeout(const Duration(seconds: 2));
-      return v.isEmpty ? null : v;
-    } catch (_) {
-      return null; // Cerrado entre medias (puede no contestar nunca), o sin valor todavía.
+  QaMpvReader? _reader;
+
+  Future<void> _openReader(Player player) async {
+    final platform = player.platform;
+    if (platform is! NativePlayer) return;
+    final handle = await platform.handle;
+    if (player != _player || platform.disposed) return;
+    final reader = await QaMpvReader.open(handle);
+    if (player != _player) return reader?.close();
+    _reader = reader;
+    await _stats('attached');
+  }
+
+  /// Propiedades de mpv. Vacío si no contesta, y entonces lo dice una vez.
+  Future<Map<String, String>> _read(List<String> names) async {
+    final reader = _reader;
+    if (reader == null) return const {};
+    final was = reader.stalled;
+    final values = await reader.read(names);
+    if (values == null && !was && reader == _reader) {
+      _emit('stalled', {'posMs': _player?.state.position.inMilliseconds});
     }
+    return values ?? const {};
   }
 
   /// Hay imagen cuando una salida de vídeo real presenta un fotograma NUEVO.
   /// No basta con «salida configurada y un fotograma contado»: media_kit arranca
   /// con `vo=null`, que también cuenta, y cambia de salida al tener superficie.
   Future<void> _checkFirstFrame() async {
-    if (_reading || _player == null) return;
+    if (_reading || _reader == null) return;
     _reading = true;
     try {
       final player = _player!;
-      final vo = await _prop('current-vo') ?? 'null';
-      final real = vo != 'null' && await _prop('vo-configured') == 'yes';
-      final seeking = await _prop('seeking') == 'yes';
-      final frame = int.tryParse(await _prop('estimated-frame-number') ?? '');
+      final p = await _read(const [
+        'current-vo',
+        'vo-configured',
+        'seeking',
+        'estimated-frame-number',
+      ]);
+      final vo = p['current-vo'] ?? 'null';
+      final real = vo != 'null' && p['vo-configured'] == 'yes';
+      final seeking = p['seeking'] == 'yes';
+      final frame = int.tryParse(p['estimated-frame-number'] ?? '');
       if (player != _player || _firstFrame) return;
       if (!real || seeking || frame == null) {
         _baseFrame = null;
@@ -179,21 +200,23 @@ class QaPlayerProbe {
   }
 
   /// Pausa en el fotograma [n] (los clips llevan el contador impreso).
-  Future<void> showFrame(int n) async {
+  /// False si el vídeo aún no tiene cadencia conocida.
+  Future<bool> showFrame(int n) async {
     final player = _player;
     final platform = player?.platform;
-    if (player == null || platform is! NativePlayer) return;
-    final fps = double.tryParse(await _prop('container-fps') ?? '') ?? 0;
-    if (fps <= 0) return;
+    if (player == null || platform is! NativePlayer) return false;
+    final fps = double.tryParse((await _read(const ['container-fps']))['container-fps'] ?? '') ?? 0;
+    if (fps <= 0) return false;
     await player.pause();
     // mpv muestra el primer fotograma que empieza en el punto pedido o después:
     // se pide medio fotograma antes para que un redondeo no salte al siguiente.
     await platform.command(
         ['seek', (n == 0 ? 0 : (n - 0.5) / fps).toStringAsFixed(6), 'absolute+exact']);
-    for (var i = 0; i < 50 && await _prop('seeking') != 'no'; i++) {
+    for (var i = 0; i < 50 && (await _read(const ['seeking']))['seeking'] != 'no'; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
     await _stats('frame');
+    return true;
   }
 
   /// Formato del audio al entrar y al salir de mpv: dice si hubo mezcla a menos
@@ -215,17 +238,18 @@ class QaPlayerProbe {
       'volume': 'volume',
       'avsync': 'avsync',
     };
+    final p = await _read(names.values.toList());
     _bridge.beacon('AUDIO', {
-      for (final MapEntry(:key, :value) in names.entries)
-        key: await _prop(value),
+      for (final MapEntry(:key, :value) in names.entries) key: p[value],
     });
   }
 
   Future<void> _onSubtitle(List<String> lines) async {
     final text = lines.where((l) => l.trim().isNotEmpty).join(' / ');
     if (text.isEmpty) return;
-    final start = double.tryParse(await _prop('sub-start') ?? '');
-    final shown = double.tryParse(await _prop('time-pos') ?? '');
+    final p = await _read(const ['sub-start', 'time-pos']);
+    final start = double.tryParse(p['sub-start'] ?? '');
+    final shown = double.tryParse(p['time-pos'] ?? '');
     _bridge.beacon('SUB', {
       'startMs': start == null ? null : (start * 1000).round(),
       'shownMs': shown == null ? null : (shown * 1000).round(),
@@ -243,25 +267,46 @@ class QaPlayerProbe {
     final player = _player;
     if (player == null) return const {};
     num? number(String? v) => v == null ? null : num.tryParse(v);
+    final p = await _read(const [
+      'current-vo',
+      'vo',
+      'hwdec',
+      'hwdec-current',
+      'video-format',
+      'video-codec',
+      'video-params/w',
+      'video-params/h',
+      'video-params/pixelformat',
+      'container-fps',
+      'estimated-vf-fps',
+      'estimated-frame-number',
+      'frame-drop-count',
+      'decoder-frame-drop-count',
+      'avsync',
+      'current-ao',
+      'audio-codec-name',
+      'audio-params/channel-count',
+      'audio-out-params/channel-count',
+    ]);
     return {
-      'vo': await _prop('current-vo') ?? await _prop('vo'),
-      'hwdec': await _prop('hwdec'),
-      'hwdecCurrent': await _prop('hwdec-current'),
-      'codec': await _prop('video-format'),
-      'decoder': await _prop('video-codec'),
-      'w': number(await _prop('video-params/w')),
-      'h': number(await _prop('video-params/h')),
-      'pixfmt': await _prop('video-params/pixelformat'),
-      'fps': number(await _prop('container-fps')),
-      'fpsReal': number(await _prop('estimated-vf-fps')),
-      'frame': number(await _prop('estimated-frame-number')),
-      'dropVo': number(await _prop('frame-drop-count')),
-      'dropDec': number(await _prop('decoder-frame-drop-count')),
-      'avsync': number(await _prop('avsync')),
-      'ao': await _prop('current-ao'),
-      'audio': await _prop('audio-codec-name'),
-      'chIn': number(await _prop('audio-params/channel-count')),
-      'chOut': number(await _prop('audio-out-params/channel-count')),
+      'vo': p['current-vo'] ?? p['vo'],
+      'hwdec': p['hwdec'],
+      'hwdecCurrent': p['hwdec-current'],
+      'codec': p['video-format'],
+      'decoder': p['video-codec'],
+      'w': number(p['video-params/w']),
+      'h': number(p['video-params/h']),
+      'pixfmt': p['video-params/pixelformat'],
+      'fps': number(p['container-fps']),
+      'fpsReal': number(p['estimated-vf-fps']),
+      'frame': number(p['estimated-frame-number']),
+      'dropVo': number(p['frame-drop-count']),
+      'dropDec': number(p['decoder-frame-drop-count']),
+      'avsync': number(p['avsync']),
+      'ao': p['current-ao'],
+      'audio': p['audio-codec-name'],
+      'chIn': number(p['audio-params/channel-count']),
+      'chOut': number(p['audio-out-params/channel-count']),
       'posMs': player.state.position.inMilliseconds,
       'durMs': player.state.duration.inMilliseconds,
       'playing': player.state.playing,

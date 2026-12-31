@@ -166,7 +166,9 @@ sin usuario ni clave.
 (pedido), `hwdecCurrent` (en uso; `no` es software), `codec`, `w`, `h`, `pixfmt`,
 `fps`, `fpsReal`, `dropVo`, `dropDec`, `avsync`, `ao`, `audio`, `chIn`, `chOut`,
 `posMs`, `durMs`. `first_frame` solo sale cuando una salida de vídeo real (no
-`null`) ha presentado un fotograma nuevo; se mide cada 100 ms. `no_video` significa que el sonido avanza y no hay imagen.
+`null`) ha presentado un fotograma nuevo; se mide cada 100 ms. `stalled`: mpv
+lleva 2 s sin contestar (la sonda lee desde otro isolate, así que no congela la
+app). `no_video` significa que el sonido avanza y no hay imagen.
 
 ## Panel falso y clips
 

@@ -473,9 +473,9 @@ class QaRuntime {
     if (!await _bridge.hold(key, ms)) throw const _QaError('tecla desconocida');
   }
 
-  Future<void> _showFrame(int n) {
+  Future<void> _showFrame(int n) async {
     _needPlayer();
-    return _player.showFrame(n);
+    if (!await _player.showFrame(n)) throw const _QaError('no hay vídeo');
   }
 
   Future<void> _audioProbe() {
