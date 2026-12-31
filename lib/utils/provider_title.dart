@@ -7,6 +7,8 @@
 /// Funciones puras: sin Flutter, sin estado.
 library;
 
+import 'package:rensi_iptv/database/title_cleaner.dart' show originPrefixes;
+
 class DetailTitle {
   const DetailTitle({required this.title, this.year, this.badges = const []});
 
@@ -30,17 +32,29 @@ final _edgeDecor = RegExp(
     r'|[\s\u2022\u2500-\u27BF\u2B00-\u2BFF\uFE0F]+$');
 final _topPrefix = RegExp(r'^top\s*\d{0,3}\s*[-–:|]\s*', caseSensitive: false);
 
-const _langCodes = 'ES|EN|LAT|MX|FR|DE|PT|BR|TR|AR|IT|RU|UK|US|CA|CO|CL|PE|VE|EC|'
-    'UY|BO|NL|BE|PL|RO|GR|SE|NO|DK|FI|CH|AT|IN|HI|CN|ZH|JP|KR|IL|IR|ENG|ESP|'
-    'SPA|CAST|MULTI|VOSE';
+/// Con barra, cualquier código de país de dos letras y los de más letras que se
+/// conocen: plataformas y países de `title_cleaner.dart`, más idiomas.
+final _barCodes = [
+  '[A-Z]{2}',
+  for (final o in originPrefixes)
+    if (o.length > 2) RegExp.escape(o.toUpperCase()),
+  ...['LAT', 'ENG', 'ESP', 'SPA', 'CAST', 'MULTI', 'VOSE', 'AFR', 'ALB', 'AMZN'],
+  ...['BRA', 'MEX', 'POR', 'TUR', 'RUS', 'POL', 'NED', 'SWE', 'NOR', 'DEN'],
+  ...['FIN', 'ISR', 'IND', 'PAK', 'KUR', 'ARA', 'GRE', 'ROM', 'SRB', 'CRO'],
+].join('|');
 
-/// «ES| », «|LAT| », «EN - »: país o idioma del catálogo. Solo códigos conocidos:
-/// en «WWE | RAW», lo de delante es parte del nombre. Con guion, solo los
-/// habituales: «IT - Capítulo 2» es un título.
+/// «ES| », «|LAT| », «NF | », «EN - »: país, plataforma o idioma del catálogo. En
+/// «WWE | RAW» lo de delante es parte del nombre. Con guion, solo los códigos de
+/// idioma habituales: «IT - Capítulo 2» es un título.
 final _langPrefix = RegExp(
-  '^(?:[|┃│]\\s*(?:$_langCodes)\\s*[|┃│]\\s*|(?:$_langCodes)\\s*[|┃│]\\s*|'
+  '^(?:[|┃│]\\s*(?:$_barCodes)\\s*[|┃│]\\s*|(?:$_barCodes)\\s*[|┃│]\\s*|'
   '(?:ES|EN|LAT|MX|FR|DE|PT|BR|TR|AR)\\s+[-–]\\s+)(?=\\S)',
 );
+
+/// Un artículo suelto no es un título: «THE DUAL», «LA ESP».
+final _article = RegExp(
+    r'^(the|an?|el|la|los|las|una?|le|les|der|die|das|il|lo|os?|as?)$',
+    caseSensitive: false);
 
 /// Al final de un nombre todo en mayúsculas, estas pueden ser parte de él: «EL
 /// ÚLTIMO SUB».
@@ -154,6 +168,7 @@ DetailTitle parseProviderTitle(String raw) {
   while (true) {
     final words = t.split(' ');
     if (words.length < 2) break;
+    if (words.length == 2 && _article.hasMatch(words.first)) break;
     final last = words.last;
     final previous = words[words.length - 2];
     if (last.toUpperCase() == 'FPS' && previous == '60') {

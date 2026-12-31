@@ -55,6 +55,9 @@ class FakeServices extends DetailServices {
   /// Coincidencia guardada a mano, por id de contenido.
   final Map<String, int> manual = {};
   final List<int?> tmdbIds = [];
+
+  /// Con qué nombre se ha preguntado a TMDb.
+  final List<String> tmdbTitles = [];
   final List<ContentItem> downloaded = [];
 
   /// Ids que el proveedor ya no tiene.
@@ -122,6 +125,7 @@ class FakeServices extends DetailServices {
     int? tmdbId,
   }) async {
     tmdbIds.add(tmdbId);
+    tmdbTitles.add(title);
     return tmdbResult;
   }
 

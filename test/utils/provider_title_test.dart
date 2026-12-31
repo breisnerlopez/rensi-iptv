@@ -28,6 +28,14 @@ void main() {
   test('lo que es parte del nombre no se corta', () {
     for (final (raw, title) in [
       ('WWE | RAW', 'WWE | RAW'),
+      ('THE DUAL', 'THE DUAL'),
+      ('LA ESP', 'LA ESP'),
+      ('THE DUAL 4K', 'THE DUAL'),
+      for (final origin in [
+        'NF', 'AMZ', 'NETFLIX', 'EXYU', 'EX-YU', 'ALB', 'PK', 'SC', 'KU', //
+        'SO', 'PH', 'AFR',
+      ])
+        ('$origin | Una Serie', 'Una Serie'),
       ('EL ULTIMO SUB', 'EL ULTIMO SUB'),
       ('ES| X', 'ES| X'), // quedaría una letra
       ('ES| Una Película', 'Una Película'),

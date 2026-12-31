@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/screens/detail/series_detail_model.dart';
 import 'package:rensi_iptv/screens/series/series_screen.dart';
 
@@ -116,6 +118,27 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets('a TMDb se le pregunta sin el prefijo de la plataforma', (
+      tester,
+    ) async {
+      for (final (raw, asked) in [
+        ('NF | Una Serie', 'Una Serie'),
+        ('EXYU | Una Serie (2020)', 'Una Serie'),
+        ('WWE | RAW', 'WWE | RAW'),
+      ]) {
+        final item = ContentItem('serie1', raw, '', ContentType.series);
+        final s = _with(null);
+        // Sin id: la consulta va por nombre.
+        s.fetched = s.seriesFromParts(item, null, const []);
+        await setUpDetail(s, tv: true);
+        await openDetail(tester, SeriesScreen(contentItem: item), dp: tvDp);
+        expect(s.tmdbTitles, isNotEmpty);
+        expect(s.tmdbTitles.last, asked, reason: raw);
+        expect(s.tmdbIds.last, isNull);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
 
     testWidgets('a medias: foco en su episodio, OK reproduce con cola', (
       tester,
