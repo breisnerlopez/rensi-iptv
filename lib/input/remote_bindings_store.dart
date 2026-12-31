@@ -11,9 +11,7 @@ import 'package:rensi_iptv/repositories/user_preferences.dart';
 /// Mapa de teclas en memoria + su persistencia. Único punto que escribe
 /// `remote_bindings_v1` (viaja en la copia) y `remote_keys_seen_v1` (local).
 class RemoteBindingsStore extends ChangeNotifier {
-  RemoteBindingsStore._() {
-    UserPreferences.remoteBindingsRevision.addListener(_reload);
-  }
+  RemoteBindingsStore._();
   static final RemoteBindingsStore instance = RemoteBindingsStore._();
 
   KeyBindings _bindings = KeyBindings();
@@ -38,8 +36,6 @@ class RemoteBindingsStore extends ChangeNotifier {
       };
 
   Future<void> ensureLoaded() => _loading ??= _load();
-
-  void _reload() => unawaited(_loading = _load());
 
   /// Vuelve a leer las preferencias (copia restaurada, tests).
   Future<void> reload() => _loading = _load();

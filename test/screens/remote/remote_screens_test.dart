@@ -517,7 +517,7 @@ void main() {
       await store.reload();
       expect(store.bindings.hasUserChanges, isFalse);
       await UserPreferences.importSettings(Map<String, dynamic>.from(exported));
-      await store.ensureLoaded();
+      await store.refreshIfChanged();
       expect(store.bindings.actionOf(vod, RemoteKeys.netflix, KeyPress.short),
           RensiAction.resumeLast);
     });
@@ -529,7 +529,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       for (final bad in ['x', 7, ['a'], '{"v":99}']) {
         await UserPreferences.importSettings({'remote_bindings_v1': bad});
-        await store.ensureLoaded();
+        await store.refreshIfChanged();
         expect(store.bindings.hasUserChanges, isTrue, reason: '$bad');
       }
     });

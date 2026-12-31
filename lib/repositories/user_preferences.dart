@@ -257,7 +257,6 @@ class UserPreferences {
         await prefs.setStringList(key, value.map((item) => '$item').toList());
       }
     }
-    if (values.containsKey(_keyRemoteBindings)) remoteBindingsRevision.value++;
   }
 
   static Future<void> setLastPlaylist(String playlistId) async {
@@ -754,10 +753,6 @@ class UserPreferences {
       (await SharedPreferences.getInstance()).setBool(_keyTvHomeWatchNext, value);
 
   // ── Remote control mapping (see lib/input) ─────────────────────────────────
-
-  /// Bumped when a restored backup replaces the mapping, so the running app
-  /// picks it up without a restart.
-  static final ValueNotifier<int> remoteBindingsRevision = ValueNotifier(0);
 
   static Future<String?> getRemoteBindings() async =>
       _stringPref(_keyRemoteBindings);
