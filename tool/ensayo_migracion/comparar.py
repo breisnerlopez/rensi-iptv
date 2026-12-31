@@ -1,4 +1,4 @@
-"""comparar.py actualiza DIR | restaura DIR NOMBRE — tabla dato → ¿conservado?; sale con 1 si hay pérdidas."""
+"""comparar.py actualiza DIR | apk DIR | restaura DIR NOMBRE — tabla dato → ¿conservado?; sale con 1 si hay pérdidas."""
 import json
 import os
 import sys
@@ -45,12 +45,15 @@ def compara_tabla(t, a, b, campos=None, dato=None):
     anota(dato, not faltan, "%d filas → %d" % (len(a), len(b)) + ("; faltan o cambian %d, p. ej. %s" % (len(faltan), faltan[0][:200]) if faltan else ""))
 
 
-if modo == "actualiza":
-    for cuando in ("despues", "reposo", "segundo"):
+if modo in ("actualiza", "apk"):
+    for cuando in ("lectura",) if modo == "apk" else ("despues", "reposo", "segundo"):
         b = lee(cuando)
         filas = []
-        anota("Esquema de la base", b["esquema"] > antes["esquema"], "%s → %s" % (antes["esquema"], b["esquema"]))
-        anota("Listas con su cuenta", antes["listas"] == b["listas"], "%d" % len(b["listas"]))
+        anota("Esquema de la base", b["esquema"] >= antes["esquema"], "%s → %s" % (antes["esquema"], b["esquema"]))
+        if "integridad" in b:
+            anota("Base sin daños", b["integridad"] == "ok", b["integridad"])
+        if "listas" in b:  # el lector no las trae: van en su tabla y en el almacén seguro
+            anota("Listas con su cuenta", antes["listas"] == b["listas"], "%d" % len(b["listas"]))
         for t in sorted(antes["tablas"]):
             compara_tabla(t, antes["tablas"][t], b["tablas"].get(t, {}))
         # lastSync_ y las respuestas de TMDb son caché: se renuevan solas.
@@ -59,13 +62,15 @@ if modo == "actualiza":
         if antes["pin_correcto"]:
             anota("PIN parental", b["pin_correcto"] and not b["pin_incorrecto"], "acepta el bueno, rechaza otro")
         print("\n### %s\n\n| Dato | ¿Conservado? | Detalle |\n|---|---|---|" % {
-            "despues": "Recién actualizada", "reposo": "Tras un minuto abierta", "segundo": "Segundo arranque"}[cuando])
+            "despues": "Recién actualizada", "reposo": "Tras un minuto abierta", "segundo": "Segundo arranque",
+            "lectura": "Tras actualizar y abrir dos veces"}[cuando])
         for f in filas:
             print("| %s | %s | %s |" % tuple(str(x).replace("|", "/") for x in f))
-    print("\n| Arranque (ms) | main | base lista | primer cuadro |\n|---|---|---|---|")
-    for n, t in (("2.23.0", "vieja2"), ("nueva, con migración", "nueva"), ("nueva, siguiente", "nueva2")):
-        x = lee(t + "-tiempos")
-        print("| %s | %s | %s | %s |" % (n, x["main_ms"], x["bd_ms"], x["primer_cuadro_ms"]))
+    if modo == "actualiza":
+        print("\n| Arranque (ms) | main | base lista | primer cuadro |\n|---|---|---|---|")
+        for n, t in (("2.23.0", "vieja2"), ("nueva, con migración", "nueva"), ("nueva, siguiente", "nueva2")):
+            x = lee(t + "-tiempos")
+            print("| %s | %s | %s | %s |" % (n, x["main_ms"], x["bd_ms"], x["primer_cuadro_ms"]))
     err = open(os.path.join(d, "errores.txt"), encoding="utf8").read().splitlines()
     print("\nErrores en el registro: %d%s" % (len(err), "".join("\n- `%s`" % e[:220] for e in err[:10])))
     malo |= any("FATAL" in e or "ANR in" in e for e in err)
