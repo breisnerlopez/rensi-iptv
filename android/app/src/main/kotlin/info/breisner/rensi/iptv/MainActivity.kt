@@ -80,6 +80,8 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Diagnostics and self-update channel (no-op if the cached engine has it).
+        flutterEngine.plugins.add(info.breisner.rensi.iptv.update.RensiSystemPlugin())
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, pipChannel)
             .setMethodCallHandler { call, result ->

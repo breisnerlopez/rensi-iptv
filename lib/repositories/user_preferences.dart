@@ -64,6 +64,12 @@ class UserPreferences {
     // One-shot onboarding/hint counters: per-install UX state.
     _keyOkHintCount,
     _keyTmdbOnboardingSeen,
+    // Actualizador y ayuda: qué pasó en ESTE aparato (última comprobación,
+    // última versión vista, bienvenida hecha, último cierre avisado).
+    _keyUpdateLastCheck,
+    _keyUpdateSeenVersion,
+    _keyWelcomeDone,
+    _keyCrashNoticeSeen,
   ];
 
   /// Every key a backup carries (read-only view of the allowlist, for tests).
@@ -112,6 +118,12 @@ class UserPreferences {
     _keyTvHomeWatchNext,
     _keyTvTextScale,
     _keyTvReduceMotion,
+    _keyUpdateCheck,
+    _keyUpdateChannel,
+    _keyUpdateSkippedTag,
+    _keyShowRemoteHints,
+    _keyRemoteHintCounts,
+    _keySetupCardDismissed,
   ];
 
   static Future<Map<String, Object>> exportSettings() async {
@@ -192,6 +204,14 @@ class UserPreferences {
       return null;
     },
     _keyTvReduceMotion: (v) => v is bool ? v : null,
+    _keyUpdateCheck: (v) =>
+        v == 'daily' || v == 'weekly' || v == 'never' ? v : null,
+    _keyUpdateChannel: (v) =>
+        v == 'stable' || v == 'beta' || v == 'beta-qa' ? v : null,
+    _keyUpdateSkippedTag: (v) => v is String && v.length <= 40 ? v : null,
+    _keyShowRemoteHints: (v) => v is bool ? v : null,
+    _keyRemoteHintCounts: _hintCountsOrNull,
+    _keySetupCardDismissed: (v) => v is bool ? v : null,
     // A backup is user-supplied JSON: only accept an http(s) EPG source.
     _keyXmltvUrl: (v) {
       if (v is! String) return null;
@@ -761,4 +781,105 @@ class UserPreferences {
 
   static Future<void> setTvReduceMotion(bool value) async =>
       (await SharedPreferences.getInstance()).setBool(_keyTvReduceMotion, value);
+
+  // ── Actualizador, diagnóstico y ayuda (lib/update, lib/diagnostics,
+  //    lib/screens/onboarding, lib/screens/help) ─────────────────────────────
+
+  static const String _keyUpdateCheck = 'update_check';
+  static const String _keyUpdateChannel = 'update_channel';
+  static const String _keyUpdateSkippedTag = 'update_skipped_tag';
+  static const String _keyUpdateLastCheck = 'update_last_check';
+  static const String _keyUpdateSeenVersion = 'update_seen_version';
+  static const String _keyShowRemoteHints = 'show_remote_hints';
+  static const String _keyRemoteHintCounts = 'remote_hint_counts';
+  static const String _keySetupCardDismissed = 'setup_card_dismissed';
+  static const String _keyWelcomeDone = 'welcome_done';
+  static const String _keyCrashNoticeSeen = 'crash_notice_seen';
+
+  static Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
+
+  /// Cada cuánto se busca una versión nueva: 'daily', 'weekly' o 'never'.
+  static Future<String> getUpdateCheck() async =>
+      (await _prefs).getString(_keyUpdateCheck) ?? 'daily';
+
+  static Future<void> setUpdateCheck(String value) async =>
+      (await _prefs).setString(_keyUpdateCheck, value);
+
+  /// 'stable' o 'beta'. La app QA guarda su beta como 'beta-qa': restaurar su
+  /// copia en la app real no la mete en el canal beta.
+  static Future<String> getUpdateChannel({required bool isQa}) async {
+    final v = (await _prefs).getString(_keyUpdateChannel);
+    if (isQa) return v == 'stable' ? 'stable' : 'beta';
+    return v == 'beta' ? 'beta' : 'stable';
+  }
+
+  static Future<void> setUpdateChannel(String value,
+          {required bool isQa}) async =>
+      (await _prefs).setString(
+          _keyUpdateChannel, value == 'beta' && isQa ? 'beta-qa' : value);
+
+  /// Etiqueta que se eligió no instalar («omitir esta versión»), o vacío.
+  static Future<String> getUpdateSkippedTag() async =>
+      (await _prefs).getString(_keyUpdateSkippedTag) ?? '';
+
+  static Future<void> setUpdateSkippedTag(String value) async =>
+      (await _prefs).setString(_keyUpdateSkippedTag, value);
+
+  static Future<DateTime?> getUpdateLastCheck() async {
+    final ms = (await _prefs).getInt(_keyUpdateLastCheck);
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+
+  static Future<void> setUpdateLastCheck(DateTime value) async =>
+      (await _prefs).setInt(_keyUpdateLastCheck, value.millisecondsSinceEpoch);
+
+  /// Versión instalada la última vez que se abrió la app (para «Novedades»).
+  static Future<String?> getUpdateSeenVersion() async =>
+      (await _prefs).getString(_keyUpdateSeenVersion);
+
+  static Future<void> setUpdateSeenVersion(String value) async =>
+      (await _prefs).setString(_keyUpdateSeenVersion, value);
+
+  static Future<bool> getShowRemoteHints() async =>
+      (await _prefs).getBool(_keyShowRemoteHints) ?? true;
+
+  static Future<void> setShowRemoteHints(bool value) async =>
+      (await _prefs).setBool(_keyShowRemoteHints, value);
+
+  /// Veces que se ha mostrado cada ayuda breve, como 'id=n'.
+  static Future<Map<String, int>> getRemoteHintCounts() async => {
+        for (final e in (await _prefs).getStringList(_keyRemoteHintCounts) ??
+            const <String>[])
+          if (e.contains('='))
+            e.substring(0, e.lastIndexOf('=')):
+                int.tryParse(e.substring(e.lastIndexOf('=') + 1)) ?? 0,
+      };
+
+  static Future<void> setRemoteHintCounts(Map<String, int> value) async =>
+      (await _prefs).setStringList(_keyRemoteHintCounts,
+          [for (final e in value.entries) '${e.key}=${e.value}']);
+
+  static Object? _hintCountsOrNull(Object? v) =>
+      v is List && v.length <= 100 && v.every((e) => e is String)
+          ? List<String>.from(v)
+          : null;
+
+  static Future<bool> getSetupCardDismissed() async =>
+      (await _prefs).getBool(_keySetupCardDismissed) ?? false;
+
+  static Future<void> setSetupCardDismissed(bool value) async =>
+      (await _prefs).setBool(_keySetupCardDismissed, value);
+
+  static Future<bool> getWelcomeDone() async =>
+      (await _prefs).getBool(_keyWelcomeDone) ?? false;
+
+  static Future<void> setWelcomeDone(bool value) async =>
+      (await _prefs).setBool(_keyWelcomeDone, value);
+
+  /// Momento (ms) del último cierre inesperado que ya se avisó.
+  static Future<int> getCrashNoticeSeen() async =>
+      (await _prefs).getInt(_keyCrashNoticeSeen) ?? 0;
+
+  static Future<void> setCrashNoticeSeen(int value) async =>
+      (await _prefs).setInt(_keyCrashNoticeSeen, value);
 }

@@ -1,0 +1,75 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+/// Detecta el bucle de cierres: arranques seguidos que no llegaron a
+/// funcionar. A partir de [threshold], la app entra en modo seguro.
+///
+/// Guarda su cuenta en un archivo propio, no en las preferencias ni en la base
+/// de datos: cualquiera de las dos puede ser la causa del cierre.
+///
+/// Un arranque queda «abierto» en [begin] y se cierra con [markHealthy] (llevaba
+/// un rato en marcha) o [markLeft] (la persona salió). Si el siguiente [begin]
+/// lo encuentra abierto, falló.
+class BootGuard {
+  BootGuard(this.file, {this.threshold = 3});
+
+  final File file;
+  final int threshold;
+
+  Map<String, dynamic> _state = {};
+
+  int get failures => (_state['failures'] as num?)?.toInt() ?? 0;
+  bool get shouldEnterSafeMode => failures >= threshold;
+
+  /// Aleatoria por instalación; la usa el tachado de servidores.
+  String get salt => _state['salt'] as String? ?? '';
+
+  void load() {
+    try {
+      _state = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+    } catch (_) {
+      _state = {}; // No existe, o quedó a medias.
+    }
+    if (salt.isEmpty) {
+      final r = Random.secure();
+      _state['salt'] =
+          List.generate(12, (_) => r.nextInt(36).toRadixString(36)).join();
+    }
+  }
+
+  /// El arranque anterior no terminó bien. Tras [load] y antes de [begin].
+  bool get previousUnfinished => _state['open'] == true;
+
+  /// Apunta un arranque nuevo. [deliberate]: Android dice que el final anterior
+  /// fue a propósito (cerrada por la persona, actualizada…), así que no cuenta.
+  /// Una versión distinta empieza de cero: puede traer el arreglo.
+  void begin({required String version, bool deliberate = false}) {
+    final failed = previousUnfinished && !deliberate;
+    final sameVersion = _state['version'] == version;
+    _state['failures'] = failed && sameVersion ? failures + 1 : 0;
+    _state['version'] = version;
+    _state['open'] = true;
+    _save();
+  }
+
+  void markHealthy() {
+    _state['failures'] = 0;
+    markLeft();
+  }
+
+  void markLeft() {
+    if (_state['open'] == false) return;
+    _state['open'] = false;
+    _save();
+  }
+
+  void _save() {
+    try {
+      file.parent.createSync(recursive: true);
+      file.writeAsStringSync(jsonEncode(_state), flush: true);
+    } catch (_) {
+      // Sin disco no hay modo seguro, pero la app arranca.
+    }
+  }
+}

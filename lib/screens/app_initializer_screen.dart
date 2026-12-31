@@ -1,6 +1,6 @@
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/screens/m3u/m3u_home_screen.dart';
-import 'package:rensi_iptv/screens/playlist_screen.dart';
+import 'package:rensi_iptv/screens/onboarding/welcome_screen.dart';
 import 'package:rensi_iptv/screens/tmdb_onboarding_screen.dart';
 import 'package:rensi_iptv/services/tmdb_credentials_service.dart';
 import 'package:flutter/material.dart';
@@ -68,7 +68,7 @@ class _AppInitializerScreenState extends State<AppInitializerScreen> {
     }
 
     if (_lastPlaylist == null) {
-      return const PlaylistScreen();
+      return const WelcomeGate();
     }
 
     // One-time TMDb key nudge, gated before the home so a fresh install shows

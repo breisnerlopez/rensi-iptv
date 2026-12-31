@@ -9,6 +9,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 import 'controllers/locale_provider.dart';
 import 'design/rensi_display.dart';
+import 'diagnostics/diagnostics_boot.dart';
 import 'controllers/theme_provider.dart';
 import 'controllers/active_playlist_controller.dart';
 import 'controllers/cast_sender_controller.dart';
@@ -27,6 +28,8 @@ import 'widgets/cast/cast_foreground_bridge.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   _installErrorGuards();
+  // Registro de errores; tras varios cierres seguidos abre el modo seguro.
+  if (await DiagnosticsBoot.start(onContinue: main)) return;
   // Prepara el foreground service del casting (canal de comunicación + config).
   // No arranca nada; el CastForegroundBridge lo activa solo mientras se castea.
   CastForegroundService.init();
