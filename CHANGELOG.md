@@ -12,7 +12,6 @@ la 2.23.0 no permite hacerla.
 * **Catálogos grandes sin esperas:** películas y series se cargan por páginas, con filtros, orden y salto de la A a la Z. La búsqueda ignora tildes y agrupa las versiones de una misma obra
 * **Fichas de película y serie:** el episodio que toca, versiones disponibles, títulos limpios y recomendaciones
 * **Reproductor para el mando de la TV:** barra, listas de audio, subtítulos y episodios, y salida con una sola pulsación de Atrás
-* **Inicio más completo:** franja con sinopsis y fondo de cada título, menú al mantener OK en «Seguir viendo» y Mi lista que se ordena y se vacía
 * **Sonido y subtítulos:** sonido envolvente si tu equipo lo admite, modo noche, realce de diálogos, frecuencia de la pantalla, segundo idioma y estilos de subtítulos. De fábrica todo sigue como estaba
 * **Reproductor táctil en el móvil:** gestos para buscar, brillo y volumen, bloqueo de pantalla, giro e imagen en imagen
 * **TV en vivo y guía:** canales por grupo con número, favoritos, recientes, ocultos y bloqueados; vista previa, y guía en rejilla
