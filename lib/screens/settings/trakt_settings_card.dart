@@ -189,7 +189,7 @@ class _TraktSettingsCardState extends State<TraktSettingsCard> {
                 loc.trk_pending(_service.pendingCount),
               if (on && !_service.syncing) loc.trk_sync_now,
             ].join(' · '),
-            onTap: on ? _service.syncNow : null,
+            onTap: on ? () => _service.syncNow(force: true) : null,
           ),
           if (_service.store.accountLimitHit)
             _tile('limite', Icons.info_outline, loc.trk_limit),

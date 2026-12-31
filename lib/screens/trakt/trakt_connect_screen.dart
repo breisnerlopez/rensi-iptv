@@ -33,11 +33,13 @@ class TraktConnectScreen extends StatefulWidget {
     this.service,
     this.openUrl,
     this.startRelay = TraktRelay.start,
+    this.now = DateTime.now,
   });
 
   final TraktService? service;
   final Future<bool> Function(Uri)? openUrl;
   final TraktRelayStarter startRelay;
+  final DateTime Function() now;
 
   @override
   State<TraktConnectScreen> createState() => _TraktConnectScreenState();
@@ -51,6 +53,10 @@ class _TraktConnectScreenState extends State<TraktConnectScreen> {
   TraktRelay? _relay;
   Timer? _ticker;
   int _left = 0;
+  late DateTime _expiresAt;
+
+  /// Trakt no admite el segundo método con este identificador de app.
+  bool _noPkce = false;
   int _untilPoll = 0;
   int _interval = 5;
   bool _busy = false;
@@ -102,6 +108,7 @@ class _TraktConnectScreenState extends State<TraktConnectScreen> {
         _code = code;
         _step = _Step.code;
         _left = code.expiresIn.inSeconds;
+        _expiresAt = widget.now().add(code.expiresIn);
         _interval = _untilPoll = code.interval.inSeconds;
       });
       _ticker = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
@@ -117,7 +124,9 @@ class _TraktConnectScreenState extends State<TraktConnectScreen> {
   }
 
   void _tick() {
-    if (--_left <= 0) return _stop(context.loc.trk_link_expired);
+    // Por reloj y no por tics: en segundo plano el temporizador se para.
+    _left = _expiresAt.difference(widget.now()).inSeconds;
+    if (_left <= 0) return _stop(context.loc.trk_link_expired);
     if (--_untilPoll <= 0 && !_busy) {
       _untilPoll = _interval;
       _poll();
@@ -130,6 +139,9 @@ class _TraktConnectScreenState extends State<TraktConnectScreen> {
     _busy = true;
     try {
       final r = await _service.auth.pollDevice(_code!);
+      // Aprobado en el teléfono justo al salir o al pedir otro código: la
+      // sesión ya existe, así que se termina de conectar.
+      if (r == TraktPoll.approved && attempt != _attempt) return _finish();
       if (!mounted || attempt != _attempt) return;
       _note = null;
       switch (r) {
@@ -162,10 +174,19 @@ class _TraktConnectScreenState extends State<TraktConnectScreen> {
   Future<void> _startPkce() async {
     final loc = context.loc;
     final tv = ResponsiveHelper.isDesktopOrTV(context);
-    _reset(_Step.pkce);
+    _reset(_Step.loading);
     final attempt = _attempt;
     final session = _service.auth.startPkce();
-    setState(() => _pkce = session);
+    final accepted = await _service.auth.pkceAccepted(session);
+    if (!mounted || attempt != _attempt) return;
+    if (!accepted) {
+      _noPkce = true;
+      return _stop(loc.trk_err_client);
+    }
+    setState(() {
+      _pkce = session;
+      _step = _Step.pkce;
+    });
     if (!tv) return;
     final relay = await widget.startRelay(
       authorizeUrl: session.authorizeUrl,
@@ -196,11 +217,8 @@ class _TraktConnectScreenState extends State<TraktConnectScreen> {
     });
     try {
       await _service.auth.exchangeCode(code, session);
-      if (!mounted || attempt != _attempt) return true;
       // La página del teléfono aún tiene que recibir su «Listo».
-      Timer(const Duration(milliseconds: 600), () {
-        if (mounted && attempt == _attempt) _finish();
-      });
+      Timer(const Duration(milliseconds: 600), _finish);
       return true;
     } on TraktException catch (e) {
       if (!mounted || attempt != _attempt) return false;
@@ -223,6 +241,11 @@ class _TraktConnectScreenState extends State<TraktConnectScreen> {
   // ── Final ─────────────────────────────────────────────────────────────────
 
   void _finish() {
+    if (!mounted) {
+      unawaited(_service.onConnected());
+      return;
+    }
+    if (_step == _Step.done) return;
     _reset(_Step.done);
     _service.onConnected().whenComplete(() {
       if (!mounted) return;
@@ -335,11 +358,12 @@ class _TraktConnectScreenState extends State<TraktConnectScreen> {
             autofocus: tv,
             onPressed: _requestCode,
           ),
-          TraktButton(
-            key: const ValueKey('f:trakt:otro_metodo'),
-            label: loc.trk_link_other,
-            onPressed: _startPkce,
-          ),
+          if (!_noPkce)
+            TraktButton(
+              key: const ValueKey('f:trakt:otro_metodo'),
+              label: loc.trk_link_other,
+              onPressed: _startPkce,
+            ),
           _cancel(),
         ]);
       case _Step.pkce:
@@ -384,11 +408,12 @@ class _TraktConnectScreenState extends State<TraktConnectScreen> {
             autofocus: tv,
             onPressed: _requestCode,
           ),
-          TraktButton(
-            key: const ValueKey('f:trakt:otro_metodo'),
-            label: loc.trk_link_other,
-            onPressed: _startPkce,
-          ),
+          if (!_noPkce)
+            TraktButton(
+              key: const ValueKey('f:trakt:otro_metodo'),
+              label: loc.trk_link_other,
+              onPressed: _startPkce,
+            ),
           _cancel(),
         ]);
       case _Step.done:

@@ -34,6 +34,8 @@ void main() {
     db = createTestDatabase();
     getIt.registerSingleton<AppDatabase>(db);
     h = TraktHarness(db: db);
+    // Aquí corre el reloj del test y no el del simulado.
+    h.server.enforceRates = false;
   });
 
   tearDown(() async {
@@ -128,6 +130,7 @@ void main() {
       TraktConnectScreen(
         service: h.service,
         openUrl: open,
+        now: TestWidgetsFlutterBinding.instance.clock.now,
         startRelay: relay ??
             ({required authorizeUrl, required texts, required onCode}) async =>
                 null,
@@ -243,6 +246,56 @@ void main() {
       expect(h.service.isConnected, isTrue);
     });
 
+    testWidgets('app Production: el segundo método ni se ofrece',
+        (tester) async {
+      h.server
+        ..production = true
+        ..rejectDeviceExchange = true;
+      await show(tester, connect(), tv: true);
+      h.server.deviceState = 'approved';
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      await real(tester);
+      expect(find.text('Trakt no acepta el identificador de esta app'),
+          findsOneWidget);
+      expect(find.byType(TraktQr), findsNothing);
+      expect(find.byKey(const ValueKey('f:trakt:otro_metodo')), findsNothing);
+      expect(focused(), 'f:trakt:reintentar');
+    });
+
+    testWidgets('aprobado justo al salir: se termina de conectar',
+        (tester) async {
+      await show(tester, connect(), tv: true);
+      h.server.deviceState = 'approved';
+      h.http.latency = const Duration(milliseconds: 300);
+      await tester.pump(const Duration(seconds: 5)); // sondeo en vuelo
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      h.http.latency = Duration.zero;
+      await settle(tester);
+      expect(find.text('entrar'), findsOneWidget);
+      expect(h.service.isConnected, isTrue);
+    });
+
+    testWidgets('la cuenta atrás sigue al reloj, no a los tics',
+        (tester) async {
+      var skip = Duration.zero;
+      await show(
+        tester,
+        TraktConnectScreen(
+          service: h.service,
+          now: () => tester.binding.clock.now().add(skip),
+        ),
+        tv: true,
+      );
+      skip = const Duration(minutes: 11); // en segundo plano, sin tics
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(find.text('El código ha caducado'), findsOneWidget);
+    });
+
     for (final locale in ['de', 'ru', 'ar', 'hi']) {
       testWidgets('sin desbordes a 1,3 en $locale', (tester) async {
         await show(tester, connect(),
@@ -324,6 +377,33 @@ void main() {
     });
   }
 
+  testWidgets('vista previa: DERECHA llega a Enviar y ATRÁS sube un nivel',
+      (tester) async {
+    await connectedWithPlan(tester);
+    await show(tester, TraktReviewScreen(service: h.service), tv: true);
+    await key(tester, ok);
+    await key(tester, down);
+    expect(focused(), startsWith('f:trakt:op:'));
+    await key(tester, LogicalKeyboardKey.arrowRight);
+    expect(focused(), anyOf('f:trakt:enviar', 'f:trakt:solo_descargar'));
+    await tester.binding.handlePopRoute();
+    await real(tester);
+    expect(focused(), 'f:trakt:revisar');
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final locale in ['de', 'ru', 'ar']) {
+    testWidgets('vista previa sin desbordes a 1,3 en $locale', (tester) async {
+      await connectedWithPlan(tester);
+      await show(tester, TraktReviewScreen(service: h.service),
+          tv: true, locale: Locale(locale), textScale: 1.3);
+      expect(tester.takeException(), isNull);
+      await key(tester, ok);
+      expect(focused(), startsWith('f:trakt:op:'));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('vista previa: ATRÁS no decide nada', (tester) async {
     await connectedWithPlan(tester);
     await show(tester, TraktReviewScreen(service: h.service), tv: true);
@@ -357,6 +437,22 @@ void main() {
           body: ListView(children: [TraktSettingsCard(service: h.service)]),
         );
 
+    testWidgets('app rechazada: se ve en la tarjeta y OK reintenta',
+        (tester) async {
+      await tester.runAsync(() async {
+        await h.connect();
+        h.server.unapproved = true;
+        await h.service.syncNow();
+      });
+      await show(tester, card(), tv: true);
+      final row = find.byKey(const ValueKey('f:trakt:sincronizar'));
+      expect(find.textContaining('Trakt no acepta'), findsOneWidget);
+      h.server.unapproved = false;
+      await tester.tap(row);
+      await settle(tester);
+      expect(find.textContaining('Trakt no acepta'), findsNothing);
+    });
+
     testWidgets('sin configurar ofrece poner un identificador propio',
         (tester) async {
       TraktConfig.debugClientId = '';
@@ -367,6 +463,7 @@ void main() {
       await tester.enterText(find.byType(TextField), 'mio');
       await tester.tap(find.byKey(const ValueKey('f:trakt:guardar')));
       await tester.pump(const Duration(seconds: 1));
+      await real(tester);
       expect(h.service.status, TraktStatus.disconnected);
       expect(find.text('Conectar con Trakt'), findsOneWidget);
     });

@@ -31,9 +31,8 @@ class _TraktReviewScreenState extends State<TraktReviewScreen> {
     Navigator.of(context).pop(true);
   }
 
-  void _toggle(String key) => setState(
-        () => _skip.contains(key) ? _skip.remove(key) : _skip.add(key),
-      );
+  void _toggle(String key) =>
+      setState(() => _skip.contains(key) ? _skip.remove(key) : _skip.add(key));
 
   @override
   Widget build(BuildContext context) {
@@ -47,113 +46,147 @@ class _TraktReviewScreenState extends State<TraktReviewScreen> {
       if (_plan.wishes > 0) loc.trk_review_wishes(_plan.wishes),
     ].join(' · ');
 
+    final actions = [
+      if (!_listing)
+        TraktButton(
+          key: const ValueKey('f:trakt:revisar'),
+          label: loc.trk_review_list,
+          autofocus: tv,
+          onPressed: () => setState(() => _listing = true),
+        ),
+      TraktButton(
+        key: const ValueKey('f:trakt:enviar'),
+        label: loc.trk_review_send,
+        primary: true,
+        onPressed: _skip.length < ops.length ? () => _decide(true) : null,
+      ),
+      TraktButton(
+        key: const ValueKey('f:trakt:solo_descargar'),
+        label: loc.trk_review_download,
+        onPressed: () => _decide(false),
+      ),
+    ];
     final buttons = Wrap(
       key: ValueKey(_listing),
       spacing: 12,
       runSpacing: 10,
-      children: [
-        if (!_listing)
-          TraktButton(
-            key: const ValueKey('f:trakt:revisar'),
-            label: loc.trk_review_list,
-            autofocus: tv,
-            onPressed: () => setState(() => _listing = true),
-          ),
-        TraktButton(
-          key: const ValueKey('f:trakt:enviar'),
-          label: loc.trk_review_send,
-          primary: true,
-          onPressed: _skip.length < ops.length ? () => _decide(true) : null,
-        ),
-        TraktButton(
-          key: const ValueKey('f:trakt:solo_descargar'),
-          label: loc.trk_review_download,
-          onPressed: () => _decide(false),
-        ),
-      ],
+      children: actions,
     );
     final header = [
-      Text(
-        loc.trk_review_title,
-        style: Theme.of(context).textTheme.titleLarge,
-      ),
+      Text(loc.trk_review_title, style: Theme.of(context).textTheme.titleLarge),
       const SizedBox(height: 8),
       Text(counts, style: const TextStyle(fontSize: 17, height: 1.4)),
     ];
 
-    return Scaffold(
-      appBar: tv ? null : AppBar(),
-      body: SafeArea(
-        child: RensiSafeColumn(
-          child: _listing
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ...header,
-                    const SizedBox(height: 12),
-                    buttons,
-                    const SizedBox(height: 12),
-                    Expanded(
-                      child: ListView.builder(
-                        itemCount: ops.length,
-                        itemBuilder: (context, i) {
-                          final op = ops[i];
-                          final on = !_skip.contains(op.target);
-                          return Semantics(
-                            checked: on,
-                            child: TraktRow(
-                              key: ValueKey('f:trakt:op:${op.target}'),
-                              autofocus: tv && i == 0,
-                              leading: Icon(on
-                                  ? Icons.check_box
-                                  : Icons.check_box_outline_blank),
-                              title: op.ref?.label ?? op.title,
-                              subtitle: switch (op.type) {
-                                TraktOpType.pause =>
-                                  '${op.progress.round()} %',
-                                TraktOpType.history =>
-                                  MaterialLocalizations.of(context)
-                                      .formatShortDate(op.at),
-                                _ => null,
-                              },
-                              onTap: () => _toggle(op.target),
-                            ),
-                          );
-                        },
+    final list = ListView.builder(
+      itemCount: ops.length,
+      itemBuilder: (context, i) {
+        final op = ops[i];
+        final on = !_skip.contains(op.target);
+        return Semantics(
+          checked: on,
+          child: TraktRow(
+            key: ValueKey('f:trakt:op:${op.target}'),
+            autofocus: tv && i == 0,
+            leading: Icon(on ? Icons.check_box : Icons.check_box_outline_blank),
+            title: op.ref?.label ?? op.title,
+            subtitle: switch (op.type) {
+              TraktOpType.pause => '${op.progress.round()} %',
+              TraktOpType.history => MaterialLocalizations.of(
+                context,
+              ).formatShortDate(op.at),
+              _ => null,
+            },
+            onTap: () => _toggle(op.target),
+          ),
+        );
+      },
+    );
+
+    // ATRÁS desde la lista vuelve al resumen; desde el resumen, sale.
+    return PopScope(
+      canPop: !_listing,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) setState(() => _listing = false);
+      },
+      child: Scaffold(
+        appBar: tv ? null : AppBar(),
+        body: SafeArea(
+          child: RensiSafeColumn(
+            child: _listing
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ...header,
+                      const SizedBox(height: 12),
+                      if (!tv) ...[buttons, const SizedBox(height: 12)],
+                      Expanded(
+                        // En TV los botones van al lado: con DERECHA se llega
+                        // desde cualquier fila, sin volver arriba del todo.
+                        child: tv
+                            ? Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(child: list),
+                                  const SizedBox(width: 24),
+                                  SizedBox(
+                                    width: 210,
+                                    child: FocusTraversalGroup(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          for (final a in actions) ...[
+                                            a,
+                                            const SizedBox(height: 6),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : list,
                       ),
-                    ),
-                  ],
-                )
-              : Center(
-                  child: SingleChildScrollView(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 600),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          ...header,
-                          const SizedBox(height: 16),
-                          Text(
-                            loc.trk_review_body,
-                            style: TextStyle(
-                                fontSize: 16, height: 1.4, color: r.text2),
-                          ),
-                          if (ops.length > TraktOutbox.firstDayCap) ...[
-                            const SizedBox(height: 8),
+                    ],
+                  )
+                : Center(
+                    child: SingleChildScrollView(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 600),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            ...header,
+                            const SizedBox(height: 16),
                             Text(
-                              loc.trk_review_cap(TraktOutbox.firstDayCap),
+                              loc.trk_review_body,
                               style: TextStyle(
-                                  fontSize: 14, height: 1.4, color: r.text2),
+                                fontSize: 16,
+                                height: 1.4,
+                                color: r.text2,
+                              ),
                             ),
+                            if (ops.length > TraktOutbox.firstDayCap) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                loc.trk_review_cap(TraktOutbox.firstDayCap),
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  height: 1.4,
+                                  color: r.text2,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 24),
+                            buttons,
                           ],
-                          const SizedBox(height: 24),
-                          buttons,
-                        ],
+                        ),
                       ),
                     ),
                   ),
-                ),
+          ),
         ),
       ),
     );
