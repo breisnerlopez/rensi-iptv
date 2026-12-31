@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/services/trakt/trakt_auth.dart';
 import 'package:rensi_iptv/services/trakt/trakt_client.dart';
-import 'package:rensi_iptv/services/trakt/trakt_config.dart';
+import 'package:rensi_iptv/services/trakt/trakt_endpoints.dart';
 import 'package:rensi_iptv/services/trakt/trakt_models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 

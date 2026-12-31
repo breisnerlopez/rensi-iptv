@@ -15,7 +15,7 @@ import 'package:rensi_iptv/services/tmdb_service.dart';
 import 'playback_events.dart';
 import 'trakt_auth.dart';
 import 'trakt_client.dart';
-import 'trakt_config.dart';
+import 'trakt_endpoints.dart';
 import 'trakt_library.dart';
 import 'trakt_match.dart';
 import 'trakt_models.dart';

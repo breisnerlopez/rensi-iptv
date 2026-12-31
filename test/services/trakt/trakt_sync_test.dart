@@ -5,7 +5,7 @@ import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
-import 'package:rensi_iptv/services/trakt/trakt_config.dart';
+import 'package:rensi_iptv/services/trakt/trakt_endpoints.dart';
 import 'package:rensi_iptv/services/trakt/trakt_models.dart';
 import 'package:rensi_iptv/services/trakt/trakt_service.dart';
 import 'package:rensi_iptv/services/trakt/trakt_store.dart';

@@ -11,7 +11,7 @@ import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/trakt/playback_events.dart';
-import 'package:rensi_iptv/services/trakt/trakt_config.dart';
+import 'package:rensi_iptv/services/trakt/trakt_endpoints.dart';
 import 'package:rensi_iptv/services/trakt/trakt_models.dart';
 import 'package:rensi_iptv/services/trakt/trakt_scrobbler.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';

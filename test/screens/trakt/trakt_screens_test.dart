@@ -11,7 +11,7 @@ import 'package:rensi_iptv/screens/trakt/trakt_review_screen.dart';
 import 'package:rensi_iptv/screens/trakt/trakt_unmatched_screen.dart';
 import 'package:rensi_iptv/screens/trakt/trakt_widgets.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
-import 'package:rensi_iptv/services/trakt/trakt_config.dart';
+import 'package:rensi_iptv/services/trakt/trakt_endpoints.dart';
 import 'package:rensi_iptv/services/trakt/trakt_relay.dart';
 import 'package:rensi_iptv/services/trakt/trakt_service.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
