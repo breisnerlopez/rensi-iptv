@@ -196,6 +196,15 @@ class _HomeTvState extends State<HomeTv> {
     final before = [for (final r in _rows) r.id];
     _rows = _buildRows();
     if (_rows.isEmpty) return;
+    final top = _focusedRow == null || _focusedRow == _rows.first.id;
+    if (top != _atTop.value) {
+      // Entró o se fue una fila por encima. Se está construyendo: después.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _atTop.value = _focusedRow == null || _focusedRow == _rows.first.id;
+        }
+      });
+    }
     _spotlight.value ??= _rows.first.spotlight(0);
     _refreshSpotlight();
     if (_restore()) return;
