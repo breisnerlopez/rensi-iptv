@@ -213,6 +213,8 @@ class UserPreferences {
     _hiddenCategoriesKey: _stringListOrNull,
     _lockedCategoriesKey: _stringListOrNull,
     _keyRecentSearches: _stringListOrNull,
+    _keyCatalogMovies: (v) => v is String ? v : null,
+    _keyCatalogSeries: (v) => v is String ? v : null,
     _keyTmdbWishlist: (v) {
       if (v is! String) return null;
       try {
