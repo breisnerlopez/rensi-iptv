@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/cine_parts.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/services/cinema/cinema_session.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
@@ -58,13 +59,13 @@ class CinemaTouchSection extends StatelessWidget {
   }
 
   static const _text =
-      TextStyle(color: Colors.white, fontSize: AppThemes.labelSize);
+      TextStyle(color: cineOnVideo, fontSize: AppThemes.labelSize);
 
   Widget _stepper(String label, String value, void Function(int) onStep) {
     Widget button(IconData icon, int dir) => Semantics(
           label: label,
           child: IconButton(
-            icon: Icon(icon, color: Colors.white),
+            icon: Icon(icon, color: cineOnVideo),
             onPressed: () => onStep(dir),
           ),
         );
@@ -72,10 +73,10 @@ class CinemaTouchSection extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(label, style: _text),
       Row(children: [
-        button(Icons.remove, -1),
+        button(cineLess, -1),
         Expanded(
             child: Text(value, textAlign: TextAlign.center, style: _text)),
-        button(Icons.add, 1),
+        button(cineMore, 1),
       ]),
     ]);
   }

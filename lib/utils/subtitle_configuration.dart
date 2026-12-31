@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:rensi_iptv/design/cine_parts.dart';
 import 'package:rensi_iptv/repositories/prefs/cine_prefs.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:flutter/cupertino.dart';
@@ -34,9 +35,7 @@ Future<SubtitleViewConfiguration> getSubtitleConfiguration() async {
 /// trazo a la vez. Negro, o blanco si la letra es oscura.
 List<Shadow>? subtitleOutline(int level, Color text) {
   if (level <= 0) return null;
-  final color = text.computeLuminance() < .2
-      ? const Color(0xffffffff)
-      : const Color(0xff000000);
+  final color = subtitleOutlineColor(text);
   final width = level == 1 ? 1.0 : 2.0;
   final steps = level == 1 ? 8 : 12;
   return [
