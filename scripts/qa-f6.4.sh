@@ -70,12 +70,15 @@ command adb -s "$S" logcat -T 1 -v raw -s RENSI_QA >>"$LOG" 2>/dev/null & LOGGER
 size=$(stat -c %s "$(find "$CLIPS" -maxdepth 1 -type f | sort | head -1)")
 
 mark
-start "${DECODER:+--es qa_decoder $DECODER} --es qa_pref 'dl_tv_preview=true,locale=s:es' --es qa_seed_xtream 'http://127.0.0.1:$PORT|qa|qa|Panel QA'"
+start "${DECODER:+--es qa_decoder $DECODER} --es qa_pref 'dl_tv_preview=true' --es qa_seed_xtream 'http://127.0.0.1:$PORT|qa|qa|Panel QA'"
 wait_for 120 '"e":"SEED","state":"done"' >/dev/null || die "siembra"
 ok "panel sembrado"
 
+start "--es qa_cmd locale --es qa_arg es"; sleep 2
 start "--es qa_open 'movie|1001'"; sleep 6
-seek 'escargar|Download' 22 22 22 22 20 22 22 22 || die "no hay botón de descargar en la ficha"
+# El botón de la ficha es solo un icono: se reconoce por ser cuadrado y no estar
+# en el borde (ahí está la flecha de volver).
+seek 'escargar|"rect":\[[1-9][0-9]{2},[0-9]+,(4[0-9]|5[0-9]),(4[0-9]|5[0-9])\]' 19 21 21 22 22 22 || die "no hay botón de descargar en la ficha"
 shot 1-ficha
 key 23 3
 wire 20 'EMPIEZA /movie/qa/qa/1001' || die "la película no se pidió al panel"
@@ -87,8 +90,11 @@ mark
 start "--es qa_play 'movie|1002'"
 wire 15 'ACABA /movie/qa/qa/1001' || die "ver otra película no apartó la descarga"
 ok "al reproducir, la descarga suelta la única conexión"
-wire 40 'EMPIEZA /movie/qa/qa/1002' || die "el reproductor no consiguió la conexión"
-sleep 5
+wait_for 30 '"e":"PLAYER".*"state":"first_frame"' >/dev/null || die "el vídeo no se ve (¿falta el enganche yieldTo en el reproductor?)"
+grep -q 'EXCESO' "$WIRE" && die "el vídeo y la descarga coincidieron en el proveedor"
+grep 'EMPIEZA' "$WIRE" | grep -vqE '/(1001|1002)\.' && die "el reproductor saltó de título"
+ok "el vídeo pedido se ve, sin coincidir con la descarga"
+sleep 3
 cmd stop
 end=$((SECONDS + 40))
 until [ "$(grep -c 'EMPIEZA /movie/qa/qa/1001' "$WIRE")" -ge 2 ]; do
@@ -107,33 +113,43 @@ until [ "$(grep -c 'EMPIEZA /movie/qa/qa/1001' "$WIRE")" -gt "$n" ]; do
 done
 ok "tras matar la app, sigue sola"
 
-done_bytes() { adb shell run-as $P ls -l files/downloads 2>/dev/null | awk '{s+=$5} END{print s+0}'; }
 end=$((SECONDS + size / RATE * 3 + 60))
 until wire 1 "EMPIEZA /movie/qa/qa/1001.* desde=[0-9]+" && \
       [ "$(grep -c 'EMPIEZA /movie/qa/qa/1001' "$WIRE")" = "$(grep -c 'ACABA /movie/qa/qa/1001' "$WIRE")" ]; do
   [ $SECONDS -lt $end ] || die "la descarga no termina"; sleep 2
 done
 sleep 5
-echo "      en disco: $(done_bytes) de $size (0 si la app no es depurable)"
+last=$(grep '/movie/qa/qa/1001' "$WIRE" | tail -2)
+from=$(sed -n 's/.*desde=\([0-9]*\).*/\1/p' <<<"$last"); got=$(sed -n 's/.*bytes=\([0-9]*\).*/\1/p' <<<"$last")
+[ $((from + got)) -ge "$size" ] || die "la última conexión no llegó al final ($from + $got de $size)"
+ok "descarga completa ($size bytes)"
 kill $PANEL; wait $PANEL 2>/dev/null; PANEL=''
 adb reverse --remove tcp:"$PORT" >/dev/null 2>&1
 ok "panel apagado"
 
+# Mi lista → Descargas; si esta versión aún no tiene ahí la entrada, por Ajustes.
+rail() { # rail <regex>: abre una sección del riel desde el contenido
+  seek '"rect":\[3,' 21 21 21 21 21 21 21 21 || return 1
+  seek "$1" 19 19 19 19 19 19 20 20 20 20 20 20 20 && key 23 3
+}
+many() { local i; for i in $(seq "$2"); do printf '%s ' "$1"; done; }
 cmd stop; sleep 3
-seek 'escargas|Downloads' 19 19 19 19 22 22 22 22 22 || die "no se llega a Descargas desde Inicio"
+{ rail '"text":"(Mi lista|My List)"' && seek 'escargas|Downloads' 22 19 20 22 22; } || {
+  rail '"text":"(Ajustes|Settings)"' && key 22 1 && seek '"text":"[^"]*(Descargas|Downloads)' $(many 20 45)
+} || die "no se llega a Descargas desde el menú"
 key 23 3
 see 8 'vista previa|preview' || die "no se abre Descargas"
 shot 3-descargas
-seek 'f:descarga|(MB|GB)' 20 20 || true
+seek '"text":"[^"]*(MB|GB)' 20 20 20 || die "la descarga no está en la lista"
 mark
 key 23 1
 wait_for 40 '"e":"PLAYER".*"state":"first_frame"' >/dev/null || die "no hay imagen con el panel apagado"
 ok "se ve con el panel apagado"
 sleep 6; shot 4-reproductor
 since | grep '"state":"stats"' | tail -1 | cut -c1-260
-key 4 2
-see 5 'vista previa|preview' || key 4 2
-see 8 'vista previa|preview' || die "ATRÁS no vuelve a Descargas"
+# El reproductor pide dos ATRÁS seguidos; el primero puede solo quitar los controles.
+back() { adb shell "input keyevent 4; sleep 0.6; input keyevent 4"; }
+back; see 4 'vista previa|preview' || { back; see 6 'vista previa|preview'; } || die "ATRÁS no vuelve a Descargas"
 ok "ATRÁS vuelve a Descargas"
-grep EXCESO "$WIRE" | sort | uniq -c
+echo "      rechazos del proveedor en toda la prueba: $(grep -c EXCESO "$WIRE")"
 echo "VERDE · capturas en $OUT"

@@ -4,6 +4,10 @@
 
 Cada vídeo servido deja una línea: `EMPIEZA <ruta> desde=<byte> a la vez=<n>` y
 `ACABA <ruta> bytes=<n>`. Pasarse del límite contesta 403 y escribe `EXCESO`.
+
+El límite cuenta títulos distintos a la vez: el reproductor abre una segunda
+conexión al mismo MP4 para leer su índice. Con `--strict` cuenta conexiones, y
+entonces el reproductor tropieza consigo mismo aunque no haya descargas.
 """
 import argparse
 import os
@@ -16,10 +20,16 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from fake_panel import H  # noqa: E402
 
 
+def say(text):
+    print("%s %s" % (time.strftime("%H:%M:%S") + ("%.3f" % (time.time() % 1))[1:], text), flush=True)
+
+
 class Limited(H):
     limit = 1
     rate = 0
     now = 0
+    strict = False
+    open = []
     lock = threading.Lock()
 
     def account(self, user, password):
@@ -30,15 +40,17 @@ class Limited(H):
 
     def send_file(self, path):
         with Limited.lock:
-            full = Limited.now >= self.limit
+            busy = Limited.open if self.strict else set(Limited.open) - {self.path}
+            full = len(busy) >= self.limit
             if not full:
                 Limited.now += 1
+                Limited.open.append(self.path)
             count = Limited.now
         if full:
-            print("EXCESO %s" % self.path, flush=True)
+            say("EXCESO %s" % self.path)
             return self.send_json(403, {"error": "too many connections"})
         start = self.headers.get("Range", "bytes=0-")[6:].partition("-")[0]
-        print("EMPIEZA %s desde=%s a la vez=%d" % (self.path, start, count), flush=True)
+        say("EMPIEZA %s desde=%s a la vez=%d" % (self.path, start, count))
         wire, sent = self.wfile, [0]
         rate = self.rate
 
@@ -61,7 +73,8 @@ class Limited(H):
             self.wfile = wire
             with Limited.lock:
                 Limited.now -= 1
-            print("ACABA %s bytes=%d" % (self.path, sent[0]), flush=True)
+                Limited.open.remove(self.path)
+            say("ACABA %s bytes=%d" % (self.path, sent[0]))
 
 
 if __name__ == "__main__":
@@ -74,9 +87,10 @@ if __name__ == "__main__":
     ap.add_argument("--live", type=int, default=5)
     ap.add_argument("--max-connections", type=int, default=1)
     ap.add_argument("--rate", type=int, default=0, help="bytes por segundo; 0 = sin freno")
+    ap.add_argument("--strict", action="store_true", help="cuenta conexiones, no títulos")
     a = ap.parse_args()
     Limited.movies, Limited.series, Limited.live = a.movies, a.series, a.live
-    Limited.limit, Limited.rate = a.max_connections, a.rate
+    Limited.limit, Limited.rate, Limited.strict = a.max_connections, a.rate, a.strict
     Limited.clips = sorted(os.path.join(a.clips, n) for n in os.listdir(a.clips)
                            if os.path.isfile(os.path.join(a.clips, n)))
     print("panel con límite en %s:%d" % (a.host, a.port), flush=True)
