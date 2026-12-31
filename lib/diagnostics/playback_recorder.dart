@@ -6,7 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState;
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:rensi_iptv/diagnostics/diagnostic_log.dart';
-import 'package:rensi_iptv/qa/qa_mpv_reader.dart';
+import 'package:rensi_iptv/services/mpv_properties.dart';
 import 'package:rensi_iptv/services/player_state.dart' as app;
 import 'package:rensi_iptv/widgets/video_widget.dart';
 
@@ -100,7 +100,7 @@ class PlaybackRecorder {
   Timer? _timer;
   Player? _player;
   PlaybackSummary? _current;
-  QaMpvReader? _reader;
+  PlaybackSummary? _sampling;
   PlaybackSummary? _last;
   int _ticks = 0;
 
@@ -163,7 +163,6 @@ class PlaybackRecorder {
     detach();
     _player = player;
     _begin(kind);
-    unawaited(_openReader(player));
     _subs
       ..add(
         player.stream.error.listen((e) {
@@ -216,25 +215,22 @@ class PlaybackRecorder {
 
   /// Nunca `NativePlayer.getProperty`: espera a mpv en el hilo de la interfaz,
   /// y con el decodificador atascado congela la app entera (ANR).
-  Future<void> _openReader(Player player) async {
-    final native = player.platform;
-    if (native is! NativePlayer) return;
-    try {
-      final handle = await native.handle;
-      if (player != _player || native.disposed) return;
-      final reader = await QaMpvReader.open(handle);
-      if (player != _player) return reader?.close();
-      _reader = reader;
-      if (_current?.firstFrameMs != null) await _sample();
-    } catch (_) {
-      // Sin acceso a mpv: el resumen sale sin datos técnicos.
-    }
-  }
-
   Future<void> _sample() async {
-    final summary = _current;
-    if (summary == null) return;
-    summary.props.addAll(await _reader?.read(properties) ?? const {});
+    final player = _player, summary = _current;
+    // Si mpv no contesta, no se le amontonan más preguntas.
+    if (player == null || summary == null || _sampling == summary) return;
+    _sampling = summary;
+    try {
+      for (final name in properties) {
+        if (_player != player || _current != summary) return;
+        final v = await MpvProperties.read(player, name);
+        if (v.isNotEmpty && _current == summary) summary.props[name] = v;
+      }
+    } catch (_) {
+      // Cerrado entre medias: el resumen sale con lo que haya.
+    } finally {
+      if (_sampling == summary) _sampling = null;
+    }
   }
 
   void detach() {
@@ -242,8 +238,6 @@ class PlaybackRecorder {
       unawaited(s.cancel());
     }
     _subs.clear();
-    _reader?.close();
-    _reader = null;
     if (_player != null) _finish();
     _player = null;
   }
