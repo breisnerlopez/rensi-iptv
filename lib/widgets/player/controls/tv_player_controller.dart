@@ -1700,6 +1700,7 @@ class TvPlayerController extends ChangeNotifier {
   void _onSnapshot() {
     final old = _snap;
     _snap = delegate.snapshot.value;
+    final focusedRow = _focusedRowId;
     if (_panelDependsOn(old)) _panelData = null;
     if (old.itemId != _snap.itemId) _onItemChanged(old);
     if (_pendingChannel != null && _pendingChannel == _snap.queueIndex) {
@@ -1723,7 +1724,7 @@ class TvPlayerController extends ChangeNotifier {
     if (old.completed && !_snap.completed && _layer != TvPlayerLayer.panel) {
       _arm(); // en el final no caduca nada; al seguir, sí
     }
-    _relocatePanelFocus(old);
+    _relocatePanelFocus(old, focusedRow);
     _notify();
   }
 
@@ -1741,15 +1742,32 @@ class TvPlayerController extends ChangeNotifier {
         old.isFavorite != _snap.isFavorite;
   }
 
-  /// La lista cambió bajo el foco (llegaron las pistas): que siga en su fila.
-  void _relocatePanelFocus(PlayerSnapshot old) {
+  String? get _focusedRowId {
+    final rows = _panelData?.rows;
+    if (_layer != TvPlayerLayer.panel || _panels.isEmpty || rows == null) {
+      return null;
+    }
+    final i = _panels.last.index;
+    return i >= 0 && i < rows.length ? rows[i].id : null;
+  }
+
+  /// La lista cambió bajo el foco: que siga en su fila ([focusedRow]), aunque
+  /// ahora tenga otras delante («Último canal» al hacer zapping con la lista
+  /// abierta). Si cambiaron las pistas, a la activa.
+  void _relocatePanelFocus(PlayerSnapshot old, String? focusedRow) {
     if (_layer != TvPlayerLayer.panel || _panels.isEmpty) return;
     final level = _panels.last;
     final p = panel!;
     if (listEquals(old.audioTracks, _snap.audioTracks) &&
         listEquals(old.subtitleTracks, _snap.subtitleTracks) &&
         level.index < p.rows.length) {
-      return;
+      if (level.index < 0) return; // selector sin filas con foco
+      final row = p.rows.indexWhere((r) => r.id == focusedRow);
+      if (row >= 0) {
+        level.index = row;
+        return;
+      }
+      if (p.rows[level.index].focusable) return;
     }
     level.index = p.initialIndex;
   }

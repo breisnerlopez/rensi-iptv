@@ -739,6 +739,17 @@ void main() {
       expect(d.listRequests, greaterThan(before));
     });
 
+    run('cambiar de canal con la lista abierta deja el foco en su fila',
+        FakeControlsDelegate.live, (t, h, d) async {
+      await send(t, [left]);
+      expect(h.c.focusId, 'item_5');
+      d.playQueueIndex(6); // «Último canal» entra por delante
+      await t.pump();
+      expect(h.c.focusId, 'item_5');
+      await send(t, [ok]);
+      expect(d.log, contains('index 5'));
+    });
+
     run('CH▲ repetido cambia de canal una vez, al destino', FakeControlsDelegate.live,
         (t, h, d) async {
       await send(t, [up, up, up]);

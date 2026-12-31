@@ -1896,6 +1896,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (!mounted) return;
     // When entering PiP, force-hide overlays. Triggers a rebuild that
     // re-evaluates the conditional widgets in _buildPlayerContent.
+    if (PipService.instance.isInPip.value) _tvControls?.reset();
     setState(() {
       if (PipService.instance.isInPip.value) {
         _showChannelList = false;
@@ -2166,6 +2167,16 @@ class _PlayerWidgetState extends State<PlayerWidget>
       _loadTicker?.cancel();
       _loadClock.stop();
       if (mounted) setState(() => isLoading = false);
+      _focusTvRemote();
+    });
+  }
+
+  /// El foco estaba en «Reintentar», que desaparece al volver el vídeo: sin
+  /// esto el mando se quedaría sin destinatario.
+  void _focusTvRemote() {
+    if (_tvControls == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _remoteFocusNode.requestFocus();
     });
   }
 
@@ -2762,6 +2773,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
               bufferedAhead < const Duration(seconds: 1) &&
               !hasError &&
               !isLoading) {
+            _tvControls?.reset(); // la tarjeta tapa lo que hubiera abierto
             setState(() => _stuckBuffering = true);
           }
         });
@@ -2905,10 +2917,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
             // Salir de un canal caído quita su pantalla de error.
             if (hasError && mounted) {
               setState(() => hasError = false);
-              // El foco estaba en «Reintentar», que se va en este fotograma.
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted) _remoteFocusNode.requestFocus();
-              });
+              _focusTvRemote();
             }
             await _player.open(Playlist([Media(item.url)]), play: true);
             // Cambio de canal en vivo: reiniciar la línea base del watchdog para no
