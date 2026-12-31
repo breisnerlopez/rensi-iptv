@@ -296,6 +296,7 @@ class MpvPlaneController {
     _epoch++;
     _suspicious = 0;
     _still = _noPicture = _healthy = 0;
+    _lastPicture = null;
     _grace = _isLive ? _liveGrace : 0;
     hasFrame.value = false;
   }
@@ -490,9 +491,12 @@ class MpvPlaneController {
   ///  - parado con datos: lo mismo con datos por delante;
   ///  - imagen perdida: `audio-pts` avanza y la posición no, porque la lleva el
   ///    último fotograma. Si mpv llega a dar el vídeo por terminado, la posición
-  ///    pasa a seguir al sonido y `avsync` queda en 0 exacto.
+  ///    pasa a seguir al sonido y `avsync` queda en 0. Eso solo es un indicio: un
+  ///    vídeo sano bien sincronizado también se lee «0.000000» (mpv redondea a seis
+  ///    decimales). Lo decide si cambia la imagen de la superficie ([_pictureStill]).
   /// `estimated-frame-number` no sirve: mpv lo calcula a partir de la posición.
   Future<void> _beat() async {
+    final epoch = _epoch;
     final p = await _read(const [
       'pause',
       'paused-for-cache',
@@ -540,10 +544,13 @@ class MpvPlaneController {
         s.duration - s.position < const Duration(seconds: 30);
     // Un pase de diapositivas tarda más que esto en cambiar de fotograma.
     final slow = (double.tryParse(p['container-fps'] ?? '') ?? 25) < 1;
-    final pictureLost = heard &&
-        !ending &&
-        !slow &&
-        (!moved || double.tryParse(p['avsync'] ?? '') == 0);
+    final suspect = heard && !ending && !slow;
+    final unsynced =
+        suspect && moved && double.tryParse(p['avsync'] ?? '') == 0;
+    if (!unsynced) _lastPicture = null;
+    final pictureLost =
+        suspect && !moved || unsynced && await _pictureStill();
+    if (_disposed || epoch != _epoch) return;
     // Parado del todo: en directo lo reabre ya el vigilante del reproductor.
     final stopped = !_isLive && !moved && !heard;
     final cache = double.tryParse(p['demuxer-cache-duration'] ?? '') ?? 0;
@@ -566,6 +573,24 @@ class MpvPlaneController {
           ? PlaneFallbackReason.noPicture
           : PlaneFallbackReason.stalled);
     }
+  }
+
+  String? _lastPicture;
+
+  /// ¿Sigue en la superficie la misma imagen que en el latido anterior? En el
+  /// primero, sin nada con que comparar, sí: hacen falta [_maxStill] seguidos. Si no
+  /// se puede mirar, no: ante la duda no se reabre.
+  Future<bool> _pictureStill() async {
+    String? now;
+    try {
+      final s = await sample().timeout(const Duration(seconds: 1));
+      if (s.code == 0) now = s.hash;
+    } catch (_) {
+      // Sin muestra.
+    }
+    final still = now != null && (_lastPicture == null || _lastPicture == now);
+    _lastPicture = now;
+    return still;
   }
 
   bool get _hasVideo => player.state.tracks.video.any((t) =>
