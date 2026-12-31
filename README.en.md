@@ -109,3 +109,7 @@ This product uses the [TMDB](https://www.themoviedb.org/) API but is not endorse
 certified by TMDB. Rensi is not affiliated with any IPTV provider. You are responsible
 for having the right to watch what you play. For any claim,
 [open an issue](https://github.com/breisnerlopez/rensi-iptv/issues).
+
+The Trakt integration is optional and off until you connect your account. **Rensi IPTV uses Trakt but is not endorsed or certified by Trakt.**
+
+What leaves the device, to whom and when: [Privacy policy](PRIVACY_POLICY.md) · [Política de privacidad](docs/PRIVACIDAD.md).
