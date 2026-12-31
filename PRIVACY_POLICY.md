@@ -164,6 +164,7 @@ title or identifier, season, episode and subtitle languages.
 | With a password (device or Drive) | Playlists with their credentials, settings, favourites, history, reminders, the Trakt session, your keys and a hash of the PIN. Encrypted with AES-256. Without the password it cannot be restored |
 | On the device, without a password | The same, **unencrypted**. The app warns you. Anyone who opens the file can read your credentials |
 | Sent out of the device without a password (Google Drive, your phone, another app) | Playlist names, settings, favourites, history and reminders, unencrypted. No credentials, account sessions or PIN |
+| "Send my settings to the TV", from your phone to a paired TV | The same as a backup with a password: playlists with their credentials, settings, favourites, history, reminders, the Trakt session, your TMDB and OpenSubtitles keys and a hash of the PIN. It needs no password: it travels over your local network encrypted with AES-256, only when you ask for it, and is saved on the TV once it is accepted there |
 
 The permission for Google Drive is not included in any backup.
 
