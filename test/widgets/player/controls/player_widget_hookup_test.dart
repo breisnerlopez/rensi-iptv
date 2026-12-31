@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit_video/media_kit_video.dart' show SubtitleView;
 import 'package:rensi_iptv/design/player_tokens.dart';
+import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/player_state.dart';
@@ -333,6 +335,29 @@ void main() {
       expect(b.motor.state.playing, isFalse, reason: 'OK pausa el vídeo');
     });
   }
+
+  testReproductor('una película va sola aunque llegue con su categoría', (
+    b,
+  ) async {
+    final otra = ContentItem('99', 'Otra', '', ContentType.vod,
+        overrideUrl: 'http://127.0.0.1:1/99.mp4');
+    await b.reproduce(pelicula(), cola: [pelicula(), otra]);
+    expect(PlayerState.queue, hasLength(1));
+    await b.pulsa(Tecla.ok); // pausa
+    expect(find.text('Siguiente episodio'), findsNothing);
+    // MENU: opciones con el foco puesto, no la lista de la categoría.
+    await b.pulsa(Tecla.menu);
+    expect(b.capas().where((c) => c.startsWith('lista')), isEmpty);
+    expect(b.controlesTv!.controller.focusId, isNotEmpty);
+  });
+
+  testReproductor('un ATRÁS sale también mientras se prepara', (b) async {
+    await b.abre(pelicula(), esperaCarga: false);
+    await b.pulsa(Tecla.atras);
+    await b.avanza(const Duration(milliseconds: 600));
+    expect(b.fuera, isTrue);
+    expect(find.byType(SnackBar), findsNothing);
+  });
 
   testReproductor('la pista de teclas espera al vídeo y no usa emoji', (
     b,

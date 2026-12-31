@@ -314,6 +314,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
   // verdad. Evita salidas accidentales de la reproducción con el mando.
   bool _backExitArmed = false;
   Timer? _backExitTimer;
+
+  /// El aviso de la primera pulsación: se va con el reproductor.
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _exitHint;
   // Debounce channel surfing (holding channel up/down) so we reopen the stream
   // once the user stops, not on every key repeat.
   int? _pendingChannelIndex;
@@ -1536,7 +1539,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
   void initState() {
     WidgetsBinding.instance.addObserver(this);
     contentItem = widget.contentItem;
-    _queue = widget.queue;
+    // Una película va sola: ni «siguiente» ni salto a otra de su categoría al
+    // acabar. Solo el receptor puede traer varias: la cola la hizo el usuario.
+    _queue = widget.contentItem.contentType == ContentType.vod &&
+            !_isCastReceiver &&
+            widget.queue != null
+        ? [widget.contentItem]
+        : widget.queue;
     PlayerCategoryGate.enter(PlayerCategoryGate.categoryOf(widget.contentItem));
 
     // --- INSERTION 1: INITIAL CONTENT SET ---
@@ -3061,7 +3070,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         final atEnd = (_lastGoodPosition ?? Duration.zero) >= total * 0.95;
         if (!atEnd) {
           _finish(PlayerEnd.networkError);
-        } else if (!_hasNextEpisode) {
+        } else if (_currentItemIndex + 1 >= (_queue?.length ?? 0)) {
           _finish(PlayerEnd.completed);
         }
       }
@@ -4487,9 +4496,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // saldría del vídeo. Decide el callback, y sale con UNA pulsación.
       canPop: _tvControls == null &&
           !_anyOverlayOpen &&
-          (_backExitArmed || _preBufferTooSlow),
+          // En TV, una pulsación también antes de que existan los controles.
+          (_backExitArmed ||
+              _preBufferTooSlow ||
+              ResponsiveHelper.isTenFoot(context)),
       onPopInvokedWithResult: (didPop, result) {
-        if (didPop) return _finish(PlayerEnd.closedByUser);
+        if (didPop) {
+          _exitHint?.close();
+          return _finish(PlayerEnd.closedByUser);
+        }
         // Controles de TV: ATRÁS cierra primero su capa más alta. (Si la tecla
         // ya la cerró, este «atrás» de ruta es su eco y se descarta.)
         final tv = _tvControls;
@@ -4542,15 +4557,17 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // sin poder salir; el segundo BACK sale de todos modos (a lo sumo pierde la
     // pista visual). En la app real el player siempre vive bajo un Scaffold.
     final messenger = ScaffoldMessenger.maybeOf(context);
-    messenger
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(context.loc.player_exit_press_back_again),
-          duration: const Duration(seconds: 3),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+    messenger?.hideCurrentSnackBar();
+    final hint = _exitHint = messenger?.showSnackBar(
+      SnackBar(
+        content: Text(context.loc.player_exit_press_back_again),
+        duration: const Duration(seconds: 3),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+    hint?.closed.then((_) {
+      if (identical(_exitHint, hint)) _exitHint = null;
+    });
     setState(() => _backExitArmed = true);
     _backExitTimer?.cancel();
     _backExitTimer = Timer(const Duration(seconds: 3), () {

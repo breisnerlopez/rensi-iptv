@@ -88,8 +88,10 @@ void main() {
     await b.asienta();
     expect(b.capas(), ['aviso-salir']);
     await b.t.binding.handlePopRoute();
-    await b.avanza(_ms * 400);
+    await b.avanza(_ms * 700);
     expect(b.fuera, isTrue);
+    expect(find.text('Pulsa atrás de nuevo para salir'), findsNothing,
+        reason: 'el aviso se va con el reproductor');
   });
 
   _enTelefono('deslizar en vertical no cambia de canal', (b) async {
