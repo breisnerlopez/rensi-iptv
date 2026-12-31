@@ -102,7 +102,7 @@ class TvFadeIn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) return child;
+    if (RensiMotion.reduced(context)) return child;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
       duration: PlayerTokens.fade,

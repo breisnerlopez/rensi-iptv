@@ -328,8 +328,7 @@ class _PanelRow extends StatelessWidget {
         if (row.kind == TvRowKind.stepper) ...[
           Icon(RensiIcons.chevronStart, size: 18, color: tone.secondary),
           Text(row.detail,
-              style: PlayerTokens.label
-                  .copyWith(color: tone.primary, fontWeight: FontWeight.w700)),
+              style: PlayerTokens.labelStrong.copyWith(color: tone.primary)),
           Icon(RensiIcons.chevronEnd, size: 18, color: tone.secondary),
         ],
         if (row.kind == TvRowKind.toggle) _Switch(on: row.selected, tone: tone, focused: focused),

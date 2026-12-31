@@ -412,6 +412,8 @@ class TvPlayerController extends ChangeNotifier {
     if (event is KeyDownEvent) {
       _lastKeyAt = _now();
       _autoEpisodes = 0;
+      // Una pulsación nueva: el eco de la anterior ya no puede llegar.
+      _lastBackHandled = null;
       if (!handleBack()) return KeyEventResult.ignored;
       _backDown = true;
       _lastBackHandled = _now();

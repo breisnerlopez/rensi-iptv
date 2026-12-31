@@ -322,12 +322,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
         _cast = cast..addListener(_onCastChanged);
       }
     } catch (_) {/* sin CastSenderController en el árbol */}
-    if (_tvControls == null && ResponsiveHelper.isTenFoot(context)) {
-      _createTvControls();
-    }
   }
 
+  /// Se llama con el motor ya preparado, antes de abrir nada.
   void _createTvControls() {
+    if (!mounted || _tvControls != null) return;
+    if (!ResponsiveHelper.isTenFoot(context)) return;
     final delegate = _tvDelegate = MediaKitControlsDelegate(
       player: _player,
       content: () => contentItem,
@@ -2195,6 +2195,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     PlayerState.backgroundPlay = await UserPreferences.getBackgroundPlay()
         .timeout(const Duration(seconds: 4), onTimeout: () => true);
     _audioHandler.setPlayer(_player);
+    _createTvControls();
     final decoderMode = await UserPreferences.getVideoDecoder()
         .timeout(const Duration(seconds: 4), onTimeout: () => 'auto');
     _videoController = _createVideoController(decoderMode);
