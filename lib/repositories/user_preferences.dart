@@ -112,6 +112,12 @@ class UserPreferences {
     _keyTvHomeWatchNext,
     _keyTvTextScale,
     _keyTvReduceMotion,
+    _keyEpgSources,
+    _keyEpgOverrides,
+    _keyEpgRetentionDays,
+    _keyEpgFutureDays,
+    _keyEpgAutoRefreshHours,
+    _keyEpgPhoneList,
   ];
 
   static Future<Map<String, Object>> exportSettings() async {
@@ -192,6 +198,12 @@ class UserPreferences {
       return null;
     },
     _keyTvReduceMotion: (v) => v is bool ? v : null,
+    _keyEpgSources: (v) => _jsonOrNull<List>(v),
+    _keyEpgOverrides: (v) => _jsonOrNull<Map>(v),
+    _keyEpgRetentionDays: (v) => v is num ? v.toInt().clamp(1, 14) : null,
+    _keyEpgFutureDays: (v) => v is num ? v.toInt().clamp(1, 14) : null,
+    _keyEpgAutoRefreshHours: (v) => v is num ? v.toInt().clamp(0, 168) : null,
+    _keyEpgPhoneList: (v) => v is bool ? v : null,
     // A backup is user-supplied JSON: only accept an http(s) EPG source.
     _keyXmltvUrl: (v) {
       if (v is! String) return null;
@@ -218,6 +230,15 @@ class UserPreferences {
       }
     },
   };
+
+  static Object? _jsonOrNull<T>(Object? v) {
+    if (v is! String) return null;
+    try {
+      return jsonDecode(v) is T ? v : null;
+    } catch (_) {
+      return null;
+    }
+  }
 
   static Object? _stringListOrNull(Object? v) =>
       v is List && v.every((item) => item is String) ? v : null;
@@ -761,4 +782,62 @@ class UserPreferences {
 
   static Future<void> setTvReduceMotion(bool value) async =>
       (await SharedPreferences.getInstance()).setBool(_keyTvReduceMotion, value);
+
+  // ── Guía EPG (ver lib/services/epg/epg_settings.dart) ──────────────────────
+
+  /// Fuentes de guía (JSON: lista de `EpgSourceConfig`).
+  static const String _keyEpgSources = 'epg_sources';
+
+  /// Asignaciones a mano (JSON: lista → clave de canal → id de la guía).
+  static const String _keyEpgOverrides = 'epg_overrides';
+  static const String _keyEpgRetentionDays = 'epg_retention_days';
+  static const String _keyEpgFutureDays = 'epg_future_days';
+  static const String _keyEpgAutoRefreshHours = 'epg_auto_refresh_h';
+
+  /// En el teléfono, la guía como lista «ahora y después» y no como rejilla.
+  static const String _keyEpgPhoneList = 'epg_phone_list';
+
+  static Future<String> getEpgSourcesJson() async =>
+      (await SharedPreferences.getInstance()).getString(_keyEpgSources) ?? '';
+
+  static Future<void> setEpgSourcesJson(String value) async =>
+      (await SharedPreferences.getInstance()).setString(_keyEpgSources, value);
+
+  static Future<String> getEpgOverridesJson() async =>
+      (await SharedPreferences.getInstance()).getString(_keyEpgOverrides) ?? '';
+
+  static Future<void> setEpgOverridesJson(String value) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keyEpgOverrides, value);
+
+  /// Días que se conserva lo ya emitido (los canales con archivo, más).
+  static Future<int> getEpgRetentionDays() async =>
+      (await SharedPreferences.getInstance()).getInt(_keyEpgRetentionDays) ?? 1;
+
+  static Future<void> setEpgRetentionDays(int value) async =>
+      (await SharedPreferences.getInstance())
+          .setInt(_keyEpgRetentionDays, value.clamp(1, 14));
+
+  static Future<int> getEpgFutureDays() async =>
+      (await SharedPreferences.getInstance()).getInt(_keyEpgFutureDays) ?? 7;
+
+  static Future<void> setEpgFutureDays(int value) async =>
+      (await SharedPreferences.getInstance())
+          .setInt(_keyEpgFutureDays, value.clamp(1, 14));
+
+  /// Horas entre actualizaciones automáticas; 0 = solo a mano.
+  static Future<int> getEpgAutoRefreshHours() async =>
+      (await SharedPreferences.getInstance()).getInt(_keyEpgAutoRefreshHours) ??
+      12;
+
+  static Future<void> setEpgAutoRefreshHours(int value) async =>
+      (await SharedPreferences.getInstance())
+          .setInt(_keyEpgAutoRefreshHours, value.clamp(0, 168));
+
+  static Future<bool> getEpgPhoneList() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyEpgPhoneList) ??
+      false;
+
+  static Future<void> setEpgPhoneList(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyEpgPhoneList, value);
 }
