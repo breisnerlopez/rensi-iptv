@@ -90,5 +90,9 @@
   "trk_held_body": "它们在旧版本中等待发送到 Trakt。放弃后仍会保留在本设备上。",
   "trk_held_discard": "放弃",
   "trk_list_both": "与您的 Trakt 待看列表同步",
-  "trk_list_receive": "仅在本设备上。标有“Trakt”的内容在您的 Trakt 列表中"
+  "trk_list_receive": "仅在本设备上。标有“Trakt”的内容在您的 Trakt 列表中",
+  "trk_unmark_q": "也会从你的 Trakt 历史记录中移除",
+  "trk_unmark_body": "{count, plural, =0{Trakt 将删除其中的所有观看记录及日期。Rensi 无法全部恢复。} other{Trakt 将删除所有观看记录及日期：截至上次同步共 {count} 条。Rensi 无法全部恢复。}}",
+  "trk_unmark_here": "仅此处",
+  "trk_unmark_both": "此处和 Trakt"
 }

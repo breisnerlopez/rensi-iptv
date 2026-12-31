@@ -2,6 +2,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/favorite.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
@@ -9,6 +10,7 @@ import 'package:rensi_iptv/navigation/my_list.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/history_received.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
@@ -216,5 +218,78 @@ void main() {
     await favorites.removeFavorites(card.favIds);
     expect(await shown(), isEmpty);
     expect(h.service.listMode, TraktListMode.none);
+  });
+
+  group('recibido de otro aparato', () {
+    Future<void> receive(String id, ContentType type) async {
+      final f = Favorite(
+        id: 'r$id',
+        playlistId: 'p1',
+        contentType: type,
+        streamId: id,
+        name: 'Recibido $id',
+        createdAt: h.clock.value,
+        updatedAt: h.clock.value,
+      );
+      SavedReceived(favorites: [
+        (row: 'p1|${type.name}|$id', at: f.createdAt, had: null),
+      ]).emit();
+      await db.restoreFavorite(f);
+    }
+
+    Future<void> settle() =>
+        Future<void>.delayed(const Duration(milliseconds: 40));
+    final gump = TmdbSearchResult.fromJson(
+        {'id': 13, 'mediaType': 'movie', 'title': 'Forrest Gump'});
+
+    test('favoritos y deseos ajenos no suben; los de aquí, sí', () async {
+      await h.connect();
+      await h.service.start(delay: const Duration(hours: 1));
+      await receive('1', ContentType.vod);
+      SavedReceived(wishes: {'13|movie'}).emit();
+      await TmdbWishlistService.toggle(gump);
+      await toggle(dark);
+      await settle();
+      await h.service.syncNow();
+      expect(h.server.watchlist, [('show', 70523)]);
+      expect(h.service.plan.isEmpty, isTrue, reason: 'ni se ofrecen');
+      // Tampoco tras cerrar y abrir la app.
+      h.service.dispose();
+      h.service = h.create();
+      await h.service.syncNow();
+      expect(h.server.watchlist, [('show', 70523)]);
+      expect(await favs(), {'1', 's'});
+      // Quitado y vuelto a añadir aquí, ya es de aquí.
+      await toggle(matrix);
+      await TmdbWishlistService.remove(gump);
+      await h.service.syncNow();
+      h.clock.advance(const Duration(minutes: 1));
+      await toggle(matrix);
+      await TmdbWishlistService.toggle(gump);
+      await h.service.syncNow();
+      expect(h.server.watchlist.toSet(),
+          {('show', 70523), ('movie', 603), ('movie', 13)});
+    });
+
+    test('lo quitado en otro aparato no se quita de Trakt desde aquí',
+        () async {
+      await h.connect();
+      await h.service.start(delay: const Duration(hours: 1));
+      await toggle(matrix);
+      await TmdbWishlistService.toggle(gump);
+      await h.service.syncNow();
+      expect(h.server.watchlist, hasLength(2));
+      SavedReceived(
+        goneFavorites: {'p1|vod|1'},
+        goneWishes: {'13|movie'},
+      ).emit();
+      await db.deleteFavorite((await db.getAllFavorites()).single.id);
+      await TmdbWishlistService.remove(gump);
+      await settle();
+      await h.service.syncNow();
+      await h.service.syncNow();
+      expect(h.server.watchlist, hasLength(2));
+      expect(await shown(), isEmpty, reason: 'ni vuelve aquí');
+    });
   });
 }

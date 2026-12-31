@@ -435,6 +435,40 @@ void main() {
       expect(plays(), {'m:603', 'm:13'});
     });
 
+    // Al sincronizar, al abrir una ficha o al enviar, y lo llame como lo llame.
+    for (final (name, status, body) in [
+      ('invalid_grant', 400, '{"error":"invalid_grant"}'),
+      ('401 vacío', 401, ''),
+      ('401 invalid_token', 401, '{"error":"invalid_token"}'),
+    ]) {
+      for (final (where, act) in <(String, Future<void> Function())>[
+        ('sincronizar', () => h.service.syncNow()),
+        ('ficha', () => h.service.refreshPositions()),
+      ]) {
+        test('renovación rechazada ($name) al $where: pide reconectar',
+            () async {
+          await h.connect();
+          h.clock.advance(const Duration(minutes: 5));
+          h.server.accessExpires = h.clock.value;
+          h.http.refreshAnswer = (status, body);
+          await act();
+          expect(h.service.status, TraktStatus.needsReconnect);
+          h.service = h.create();
+          await h.service.load();
+          expect(h.service.status, TraktStatus.needsReconnect,
+              reason: 'también tras reabrir la app');
+        });
+      }
+    }
+
+    test('sin red o con Trakt caído al renovar, sigue conectado', () async {
+      await h.connect();
+      h.server.accessExpires = h.clock.value;
+      h.http.refreshAnswer = (503, '');
+      await h.service.syncNow();
+      expect(h.service.status, TraktStatus.connected);
+    });
+
     test('reconectar con la red floja no pierde la cola', () async {
       await h.connect();
       h.service.outbox.add(TraktOp(
