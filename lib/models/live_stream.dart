@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/utils/type_convertions.dart';
+import 'package:rensi_iptv/utils/xtream_json.dart';
 
 class LiveStream {
   final String streamId;
@@ -16,6 +17,9 @@ class LiveStream {
   /// How many days of archive the provider retains (0 when none).
   final int tvArchiveDuration;
 
+  /// Número de canal del proveedor (`num`); null si no lo da.
+  final int? number;
+
   /// Whether this channel supports timeshift/catch-up playback.
   bool get hasArchive => tvArchive > 0 && tvArchiveDuration > 0;
 
@@ -28,18 +32,20 @@ class LiveStream {
     this.playlistId,
     this.tvArchive = 0,
     this.tvArchiveDuration = 0,
+    this.number,
   });
 
   factory LiveStream.fromJson(Map<String, dynamic> json, String playlistId) {
     return LiveStream(
-      streamId: safeString(json['stream_id']),
+      streamId: xtreamId(json['stream_id']),
       name: safeString(json['name']),
       streamIcon: safeString(json['stream_icon']),
-      categoryId: safeString(json['category_id']),
+      categoryId: xtreamCategoryId(json),
       epgChannelId: safeString(json['epg_channel_id']),
       playlistId: safeString(playlistId),
       tvArchive: _asInt(json['tv_archive']),
       tvArchiveDuration: _asInt(json['tv_archive_duration']),
+      number: _asInt(json['num']) > 0 ? _asInt(json['num']) : null,
     );
   }
 
@@ -53,6 +59,7 @@ class LiveStream {
       playlistId: driftLiveStream.playlistId,
       tvArchive: driftLiveStream.tvArchive,
       tvArchiveDuration: driftLiveStream.tvArchiveDuration,
+      number: driftLiveStream.channelNumber,
     );
   }
 
@@ -66,14 +73,12 @@ class LiveStream {
       playlistId: Value(playlistId),
       tvArchive: Value(tvArchive),
       tvArchiveDuration: Value(tvArchiveDuration),
+      channelNumber: Value(number),
     );
   }
 
   /// Xtream returns these as either ints or numeric strings ("0"/"1"/"7").
   static int _asInt(dynamic v) {
-    if (v is int) return v;
-    if (v is num) return v.toInt();
-    if (v is String) return int.tryParse(v.trim()) ?? 0;
-    return 0;
+    return safeInt(v);
   }
 }

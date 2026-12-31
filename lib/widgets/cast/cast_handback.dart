@@ -1,5 +1,6 @@
 // «Seguir viendo aquí»: detiene la TV y abre lo mismo en el teléfono, en el
 // segundo exacto donde iba.
+import 'package:rensi_iptv/design/design.dart';
 import 'package:flutter/material.dart';
 
 import '../../controllers/cast_sender_controller.dart';
@@ -24,7 +25,7 @@ Future<void> continueCastHere(
   if (!nav.mounted) return;
   await nav.push(MaterialPageRoute<void>(
     builder: (_) => Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: RensiColors.dark(amoled: true).bg,
       body: PlayerWidget(
         contentItem: items[back.index],
         queue: items,

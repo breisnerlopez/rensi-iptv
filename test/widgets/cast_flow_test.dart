@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/controllers/cast_sender_controller.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
@@ -108,7 +109,7 @@ void main() {
     // la TV está reproduciendo, así que muestra el icono de PAUSA (MOV-M3: antes
     // mostraba siempre play_arrow sin importar el estado). Al tocarlo envía el
     // comando play/pausa.
-    await tester.tap(find.byIcon(Icons.pause));
+    await tester.tap(find.byIcon(RensiIcons.pause));
     await tester.pump();
     expect(fake.commands, contains('play_pause'));
 

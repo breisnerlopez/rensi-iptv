@@ -13,6 +13,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState, Playlist;
 
+import 'design/design.dart';
 import 'l10n/app_localizations.dart';
 import 'models/content_type.dart';
 import 'models/live_stream.dart';
@@ -35,6 +36,7 @@ Future<void> main() async {
   // exponer installErrorGuards() como API pública (hoy es @visibleForTesting).
   await ResponsiveHelper.initTelevisionFlag();
   await setupServiceLocator();
+  await RensiDisplay.instance.load();
   MediaKit.ensureInitialized();
   if (kRensiQa) unawaited(QaRuntime.instance.start());
   runApp(const RensiTvReceiverApp());
@@ -121,45 +123,50 @@ class _TvReceiverScreenState extends State<TvReceiverScreen> {
         body: PlayerWidget(contentItem: _playing!, queue: [_playing!]),
       );
     }
-    return Scaffold(
-      backgroundColor: const Color(0xFF0B0B0D),
-      body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Text('📺  Rensi TV',
-                style: TextStyle(color: Colors.white, fontSize: 44, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 24),
-            const Text('Listo para recibir contenido desde tu móvil',
-                style: TextStyle(color: Colors.white70, fontSize: 22)),
-            const SizedBox(height: 40),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1A1A20),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFFD2603A), width: 2),
+    return RensiScreen(
+      child: Builder(builder: (context) {
+        final c = RensiColors.of(context);
+        final t = RensiType.of(context);
+        return Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('Rensi TV', style: t.display),
+              const SizedBox(height: RensiSpace.s3),
+              Text('Listo para recibir contenido desde tu móvil',
+                  style: t.bodyLarge.copyWith(color: c.text2)),
+              const SizedBox(height: RensiSpace.s6),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: RensiSpace.s6, vertical: RensiSpace.s5),
+                decoration: BoxDecoration(
+                  color: c.surface2,
+                  borderRadius: RensiRadius.containerAll,
+                  border: Border.all(color: c.hairline2),
+                ),
+                child: Column(
+                  children: [
+                    Text('Código de emparejamiento',
+                        style: t.label.copyWith(color: c.text2)),
+                    const SizedBox(height: RensiSpace.s2),
+                    // Cifras: siempre la fuente de interfaz.
+                    Text(_receiver.pin,
+                        style: t.heading.weight(700).copyWith(
+                            // Se lee desde el otro lado de la sala.
+                            fontSize: 48, height: 1.1, letterSpacing: 10)),
+                  ],
+                ),
               ),
-              child: Column(
-                children: [
-                  const Text('Código de emparejamiento',
-                      style: TextStyle(color: Colors.white54, fontSize: 16)),
-                  const SizedBox(height: 8),
-                  Text(_receiver.pin,
-                      style: const TextStyle(
-                          color: Color(0xFFD2603A),
-                          fontSize: 56,
-                          letterSpacing: 12,
-                          fontWeight: FontWeight.bold)),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-            Text(_port == 0 ? 'Iniciando…' : 'Descubrible en la red · puerto $_port',
-                style: const TextStyle(color: Colors.white38, fontSize: 14)),
-          ],
-        ),
-      ),
+              const SizedBox(height: RensiSpace.s5),
+              Text(
+                  _port == 0
+                      ? 'Iniciando…'
+                      : 'Descubrible en la red · puerto $_port',
+                  style: t.label.copyWith(color: c.text3)),
+            ],
+          ),
+        );
+      }),
     );
   }
 }

@@ -1,6 +1,7 @@
 // CastPlaybackPort sobre el reproductor real de la app: abre la ruta del
 // PlayerWidget y habla con él por los eventos que ya publica (EventBus) y, si se
 // registró, por CastPlayerBridge.
+import 'package:rensi_iptv/design/design.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -497,7 +498,7 @@ class _CastRouteState extends State<_CastRoute> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        backgroundColor: Colors.black,
+        backgroundColor: RensiColors.dark(amoled: true).bg,
         body: ValueListenableBuilder<CastPlayerRequest?>(
           valueListenable: widget.request,
           builder: (context, request, _) => request == null

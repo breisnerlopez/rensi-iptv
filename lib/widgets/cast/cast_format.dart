@@ -1,4 +1,5 @@
 // Piezas que comparten el mando, el minicontrol y la notificación de casting.
+import 'package:rensi_iptv/design/design.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
@@ -70,7 +71,7 @@ class CastArtwork extends StatelessWidget {
     final r = rensi(context);
     final live = media?.contentType == 'live';
     final fallback = Center(
-        child: Icon(live ? Icons.live_tv : Icons.movie_outlined,
+        child: Icon(live ? RensiIcons.liveOn : RensiIcons.movies,
             color: r.text3, size: width * 0.4));
     final url = (media?.imagePath ?? '').isNotEmpty
         ? media!.imagePath

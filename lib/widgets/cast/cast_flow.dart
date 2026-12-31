@@ -2,6 +2,7 @@
 // guía descubrir → elegir TV → emparejar por PIN → (error/reintentar). Cuando
 // el emparejamiento termina, el modal se cierra y el player muestra la pantalla
 // de control (casting_screen.dart). Todo reactivo al CastSenderController.
+import 'package:rensi_iptv/design/design.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -41,7 +42,7 @@ class CastButton extends StatelessWidget {
     final casting = context.select<CastSenderController, bool>((c) => c.isCasting);
     return IconButton(
       tooltip: context.loc.cast_to_tv,
-      icon: Icon(casting ? Icons.cast_connected : Icons.cast, color: color),
+      icon: Icon(casting ? RensiIcons.castOn : RensiIcons.cast, color: color),
       onPressed: () => startCastFlow(context, media, queue: queue, index: index),
     );
   }
@@ -57,7 +58,7 @@ Future<void> _showCastSheet(
     isScrollControlled: true,
     useSafeArea: true,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      borderRadius: RensiRadius.sheetTopOnly,
     ),
     builder: (_) => ChangeNotifierProvider<CastSenderController>.value(
       value: controller,
@@ -323,7 +324,7 @@ class _CastDeviceSheetState extends State<CastDeviceSheet> {
         };
         if (_helping) return _helpBody(context, c, loc);
         return [
-          _status(msg, icon: Icons.tv_off),
+          _status(msg, icon: RensiIcons.offline),
           const SizedBox(height: 16),
           _primaryButton(loc.cast_retry, c.retry),
           _helpLink(loc),
@@ -341,7 +342,7 @@ class _CastDeviceSheetState extends State<CastDeviceSheet> {
     return ListTile(
       minTileHeight: 56,
       contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-      leading: Icon(Icons.tv, color: rensi(context).accent),
+      leading: Icon(RensiIcons.liveOn, color: rensi(context).accent),
       title: Text(d.name,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -349,7 +350,7 @@ class _CastDeviceSheetState extends State<CastDeviceSheet> {
       subtitle: Text(trusted ? loc.cst_tv_trusted : loc.cst_tv_needs_code,
           style: TextStyle(
               color: rensi(context).text2, fontSize: AppThemes.labelSize)),
-      trailing: Icon(trusted ? Icons.check_circle_outline : Icons.pin_outlined,
+      trailing: Icon(trusted ? RensiIcons.watched : RensiIcons.lock,
           color: rensi(context).text3),
       onTap: () => c.connectTo(d),
     );
@@ -519,7 +520,7 @@ class CastPinField extends StatelessWidget {
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
                                 color: r.surface3,
-                                borderRadius: BorderRadius.circular(10),
+                                borderRadius: RensiRadius.controlAll,
                                 border: Border.all(
                                   color: error != null
                                       ? scheme.error

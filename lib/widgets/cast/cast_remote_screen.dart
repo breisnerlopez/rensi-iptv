@@ -1,5 +1,6 @@
 // Modo Mando: el teléfono hace de mando de la TV (cruceta, OK, atrás, menú y
 // texto), haya o no algo reproduciéndose. También envía la configuración.
+import 'package:rensi_iptv/design/design.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -80,18 +81,18 @@ class _CastRemoteScreenState extends State<CastRemoteScreen> {
                     textDirection: TextDirection.ltr,
                     child: Column(
                       children: [
-                        _button(Icons.keyboard_arrow_up, loc.cst_remote_up, 'up'),
+                        _button(RensiIcons.chevronUp, loc.cst_remote_up, 'up'),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            _button(Icons.keyboard_arrow_left,
+                            _button(RensiIcons.chevronStart,
                                 loc.cst_remote_left, 'left'),
                             _button(null, loc.cst_remote_ok, 'ok'),
-                            _button(Icons.keyboard_arrow_right,
+                            _button(RensiIcons.chevronEnd,
                                 loc.cst_remote_right, 'right'),
                           ],
                         ),
-                        _button(Icons.keyboard_arrow_down, loc.cst_remote_down,
+                        _button(RensiIcons.chevronDown, loc.cst_remote_down,
                             'down'),
                       ],
                     ),
@@ -100,9 +101,9 @@ class _CastRemoteScreenState extends State<CastRemoteScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      _button(Icons.arrow_back, loc.cst_remote_back, 'back'),
+                      _button(RensiIcons.back, loc.cst_remote_back, 'back'),
                       const SizedBox(width: 24),
-                      _button(Icons.menu, loc.cst_remote_menu, 'menu'),
+                      _button(RensiIcons.more, loc.cst_remote_menu, 'menu'),
                     ],
                   ),
                   const SizedBox(height: 24),
@@ -113,7 +114,7 @@ class _CastRemoteScreenState extends State<CastRemoteScreen> {
                       border: const OutlineInputBorder(),
                       suffixIcon: IconButton(
                         tooltip: loc.cst_send,
-                        icon: const Icon(Icons.keyboard_return),
+                        icon: const Icon(RensiIcons.check),
                         onPressed: _submit,
                       ),
                     ),
@@ -126,7 +127,7 @@ class _CastRemoteScreenState extends State<CastRemoteScreen> {
                     const SizedBox(height: 16),
                     TextButton.icon(
                       onPressed: () => confirmSendConfiguration(context, c),
-                      icon: const Icon(Icons.settings_input_antenna),
+                      icon: const Icon(RensiIcons.share),
                       label: Text(loc.cst_send_config,
                           textAlign: TextAlign.center),
                     ),

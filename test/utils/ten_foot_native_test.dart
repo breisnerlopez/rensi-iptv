@@ -7,13 +7,13 @@ import '../integration/harness.dart';
 
 // Exercises the 10-foot signal the way PRODUCTION reaches it.
 //
-// `isTenFoot` is `_isTelevisionDevice || navigationMode == directional`, and
+// `isTenFoot` is `isTelevisionDevice || navigationMode == directional`, and
 // nothing in lib/ ever sets NavigationMode.directional — Flutter does not set it
 // on Android TV either. So in a shipped build the second half is dead and the
 // native flag is the whole mechanism.
 //
 // Every other test of this helper injected `directional`, i.e. tested only the
-// branch production never takes. Deleting `_isTelevisionDevice ||` therefore
+// branch production never takes. Deleting `isTelevisionDevice ||` therefore
 // left the entire suite green while switching the promotion off on every real
 // television: the type-scale tests still passed (they inject directional), and
 // the settings-clipping test still passed (smaller text fits its box even
@@ -43,7 +43,7 @@ void main() {
         );
       }),
     ));
-    expect(resolved, AppThemes.bodySmallSize,
+    expect(resolved, greaterThan(12),
         reason: '12dp stayed at $resolved on a device that reports itself as a '
             'television — the promotion is off where it matters most');
   });

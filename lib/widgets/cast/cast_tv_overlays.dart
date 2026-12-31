@@ -1,6 +1,7 @@
 // Lo que el receptor de casting dibuja en la TV: el código de emparejamiento,
 // los avisos de lo que ordena el teléfono y la pregunta para recibir la
 // configuración. Todo cuelga del navegador raíz (ver CastReceiverRuntime).
+import 'package:rensi_iptv/design/design.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -84,7 +85,7 @@ class _PinScreen extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.connected_tv, color: r.accent, size: 48),
+              Icon(RensiIcons.castOn, color: r.accent, size: 48),
               const SizedBox(height: 16),
               Text(loc.cst_pair_title,
                   style: TextStyle(
@@ -102,7 +103,7 @@ class _PinScreen extends StatelessWidget {
                     const EdgeInsets.symmetric(horizontal: 40, vertical: 20),
                 decoration: BoxDecoration(
                   color: scheme.surface,
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: RensiRadius.containerAll,
                   border: Border.all(color: r.accent, width: 2),
                 ),
                 child: Text(
@@ -178,7 +179,7 @@ class _Panel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Material(
         color: rensi(context).surface2,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: RensiRadius.containerAll,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
           child: child,
@@ -252,7 +253,7 @@ class _Toast extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.connected_tv,
+                Icon(RensiIcons.castOn,
                     color: rensi(context).accent, size: 20),
                 const SizedBox(width: 10),
                 Flexible(

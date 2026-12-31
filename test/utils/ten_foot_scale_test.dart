@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
 
 // AppThemes.tenFoot is the single place that decides how a phone-tuned size is
@@ -9,7 +10,8 @@ import 'package:rensi_iptv/utils/app_themes.dart';
 Future<double> _resolve(WidgetTester tester,
     {required double phone,
     required Size size,
-    bool? directional}) async {
+    bool? directional,
+    bool legacy = false}) async {
   late double out;
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -28,8 +30,13 @@ Future<double> _resolve(WidgetTester tester,
               tenFoot ? NavigationMode.directional : NavigationMode.traditional,
         ),
         child: Builder(builder: (context) {
-          out = AppThemes.tenFoot(context, phone);
-          return const SizedBox.shrink();
+          Widget probe() => Builder(builder: (context) {
+                // Lo que se VE: el tamaño que devuelve, ya escalado.
+                out = MediaQuery.textScalerOf(context)
+                    .scale(AppThemes.tenFoot(context, phone));
+                return const SizedBox.shrink();
+              });
+          return legacy ? RensiLegacyTextBridge(child: probe()) : probe();
         }),
       );
     }),
@@ -78,39 +85,45 @@ void main() {
     }
   });
 
-  testWidgets('a television lifts everything to the readable floor',
+  final steps = <double, double>{
+    9: 11, 10: 11, 11: 12, 12: 13, 13: 13, 14: 14, 15: 14, 16: 16, 17: 16, //
+    18: 18, 20: 18, 22: 22, 26: 22, 28: 32, 52: 32,
+  };
+
+  testWidgets('cada tamaño cae en su escalón de la escala de TV',
       (tester) async {
-    for (final s in [9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0]) {
-      final got = await _resolve(tester, phone: s, size: tv);
-      expect(got, greaterThanOrEqualTo(AppThemes.tvBodyMin),
-          reason: '${s}dp resolved to ${got}dp, which is decoration at 3 m');
+    final scale = RensiType.tv.all.values.map((s) => s.fontSize).toSet();
+    for (final MapEntry(key: phone, value: step) in steps.entries) {
+      expect(await _resolve(tester, phone: phone, size: tv), step);
+      expect(scale, contains(step));
     }
   });
 
-  testWidgets('the mapping is monotonic and lands on real scale steps',
+  testWidgets('en una pantalla antigua se ve del mismo tamaño que en una nueva',
       (tester) async {
-    // A list, not a const Set: doubles have no primitive equality in Dart, so
-    // a const Set of them does not compile.
-    const scale = <double>[
-      AppThemes.labelSize,
-      AppThemes.bodySmallSize,
-      AppThemes.bodySize,
-    ];
-    double previous = 0;
-    // 15, 16, 17 and 17.5 are in this list deliberately. The earlier version
-    // stopped at 16 and the "already on the scale" test started at 18, so the
-    // only place the mapping could dip — 16 promoted to 18 while 17 stayed 17 —
-    // was the one place nothing looked.
-    for (final s in [9.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 17.5]) {
-      final got = await _resolve(tester, phone: s, size: tv);
-      expect(scale, contains(got),
-          reason: '${s}dp resolved to ${got}dp, which is not a step of the '
-              'scale — the arbitrary numbers this mapping exists to remove');
-      // Monotonic: if a bigger phone size came out smaller, the mapping would
-      // invert the hierarchy the original author expressed.
-      expect(got, greaterThanOrEqualTo(previous),
-          reason: 'the mapping inverted the type hierarchy at ${s}dp');
-      previous = got;
+    for (final MapEntry(key: phone, value: step) in steps.entries) {
+      expect(await _resolve(tester, phone: phone, size: tv, legacy: true), step,
+          reason: 'tenFoot($phone) bajo el puente');
+    }
+  });
+
+  testWidgets('un teléfono apaisado no pasa por el puente', (tester) async {
+    for (final s in [10.0, 12.0, 15.0, 22.0]) {
+      expect(
+          await _resolve(tester,
+              phone: s, size: phoneLandscape, directional: false, legacy: true),
+          s);
+    }
+  });
+
+  test('el puente es monótono y nada escrito como texto baja de 11', () {
+    var previous = 0.0;
+    for (var s = 8.0; s <= 80; s += 0.5) {
+      final step = RensiLegacyTextScaler.step(s);
+      expect(step, greaterThanOrEqualTo(previous), reason: '$s');
+      expect(step, greaterThanOrEqualTo(11));
+      if (s >= AppThemes.tvBodyMin) expect(step, greaterThanOrEqualTo(13));
+      previous = step;
     }
   });
 
@@ -129,13 +142,5 @@ void main() {
         reason: 'a caption and secondary text collapsed to the same size');
     expect(secondary, lessThan(primary),
         reason: 'secondary and primary text collapsed to the same size');
-  });
-
-  testWidgets('sizes already on the scale are left untouched', (tester) async {
-    for (final s in [18.0, 22.0, 28.0, 36.0, 52.0]) {
-      expect(await _resolve(tester, phone: s, size: tv), s,
-          reason: 'a heading that already sized itself for the 10-foot scale '
-              'must not be rewritten');
-    }
   });
 }

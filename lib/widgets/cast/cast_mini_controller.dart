@@ -3,6 +3,7 @@
 // usuario siga navegando/buscando contenido. Al tocarla se expande a los controles
 // completos (canal ±, audio, subtítulos, detener). Se monta app-wide en el
 // `builder` de MaterialApp; se auto-oculta cuando no hay casting.
+import 'package:rensi_iptv/design/design.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -56,7 +57,7 @@ class CastMiniController extends StatelessWidget {
           child: Material(
             color: r.surface2,
             elevation: 10,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: RensiRadius.containerAll,
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: () => _openControls(context, c),
@@ -116,10 +117,10 @@ class CastMiniController extends StatelessWidget {
                       child: IconButton(
                         icon: Icon(
                           c.connectionLost
-                              ? Icons.refresh
+                              ? RensiIcons.refresh
                               : c.isTvPlaying
-                                  ? Icons.pause
-                                  : Icons.play_arrow,
+                                  ? RensiIcons.pause
+                                  : RensiIcons.play,
                           color: scheme.onSurface,
                         ),
                         onPressed:
@@ -131,7 +132,7 @@ class CastMiniController extends StatelessWidget {
                         label: loc.cst_next,
                         button: true,
                         child: IconButton(
-                          icon: Icon(Icons.skip_next, color: scheme.onSurface),
+                          icon: Icon(RensiIcons.next, color: scheme.onSurface),
                           onPressed: c.castNextEpisode,
                         ),
                       ),
@@ -139,7 +140,7 @@ class CastMiniController extends StatelessWidget {
                       label: c.connectionLost ? loc.cst_disconnect : loc.cst_stop,
                       button: true,
                       child: IconButton(
-                        icon: Icon(c.connectionLost ? Icons.close : Icons.stop,
+                        icon: Icon(c.connectionLost ? RensiIcons.close : Icons.stop,
                             color: r.text2),
                         onPressed:
                             c.connectionLost ? c.disconnect : c.stopCasting,

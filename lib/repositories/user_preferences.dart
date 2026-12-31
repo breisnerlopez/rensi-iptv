@@ -69,6 +69,8 @@ class UserPreferences {
     _keyCastTvName,
     _keyCastLastTv,
     _keyCastActive,
+    // Dónde se quedó el foco en cada categoría: posición, no preferencia.
+    _keyCatalogFocus,
   ];
 
   /// Every key a backup carries (read-only view of the allowlist, for tests).
@@ -124,6 +126,10 @@ class UserPreferences {
     _keyTraktSyncWatchlist,
     _keyTraktClientIdCustom,
     _keyTraktMatches,
+    _keyCatalogMovies,
+    _keyCatalogSeries,
+    _keyTvTextScale,
+    _keyTvReduceMotion,
   ];
 
   static Future<Map<String, Object>> exportSettings() async {
@@ -199,6 +205,11 @@ class UserPreferences {
       }
       return null;
     },
+    _keyTvTextScale: (v) {
+      if (v is num) return v.toDouble().clamp(1.0, 1.3);
+      return null;
+    },
+    _keyTvReduceMotion: (v) => v is bool ? v : null,
     // A backup is user-supplied JSON: only accept an http(s) EPG source.
     _keyXmltvUrl: (v) {
       if (v is! String) return null;
@@ -216,6 +227,8 @@ class UserPreferences {
     _hiddenCategoriesKey: _stringListOrNull,
     _lockedCategoriesKey: _stringListOrNull,
     _keyRecentSearches: _stringListOrNull,
+    _keyCatalogMovies: (v) => v is String ? v : null,
+    _keyCatalogSeries: (v) => v is String ? v : null,
     _keyTmdbWishlist: (v) {
       if (v is! String) return null;
       try {
@@ -867,4 +880,46 @@ class UserPreferences {
 
   static Future<void> setTraktMatches(String json) async =>
       (await SharedPreferences.getInstance()).setString(_keyTraktMatches, json);
+
+  // ── Presentación en TV (ver RensiDisplay, lib/design/rensi_display.dart) ───
+
+  static const String _keyTvTextScale = 'tv_text_scale';
+  static const String _keyTvReduceMotion = 'tv_reduce_motion';
+
+  /// Tamaño del texto en TV: 1,0 / 1,15 / 1,3. Null si nunca se eligió.
+  static Future<double?> getTvTextScale() async =>
+      (await SharedPreferences.getInstance()).getDouble(_keyTvTextScale);
+
+  static Future<void> setTvTextScale(double value) async =>
+      (await SharedPreferences.getInstance()).setDouble(_keyTvTextScale, value);
+
+  static Future<bool> getTvReduceMotion() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyTvReduceMotion) ??
+      false;
+
+  static Future<void> setTvReduceMotion(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyTvReduceMotion, value);
+
+  // ── Catálogo (Películas / Series) ──────────────────────────────────────────
+  // JSON con orden, filtros y última categoría de cada sección. Quien lo lee
+  // tolera cualquier cosa (CatalogSettings.decode): una copia vieja no rompe.
+  static const String _keyCatalogMovies = 'catalog_view_movies';
+  static const String _keyCatalogSeries = 'catalog_view_series';
+  static const String _keyCatalogFocus = 'catalog_focus_memory';
+
+  static Future<String?> getCatalogView({required bool series}) async =>
+      (await SharedPreferences.getInstance())
+          .getString(series ? _keyCatalogSeries : _keyCatalogMovies);
+
+  static Future<void> setCatalogView(String json,
+          {required bool series}) async =>
+      (await SharedPreferences.getInstance())
+          .setString(series ? _keyCatalogSeries : _keyCatalogMovies, json);
+
+  static Future<String?> getCatalogFocus() async =>
+      (await SharedPreferences.getInstance()).getString(_keyCatalogFocus);
+
+  static Future<void> setCatalogFocus(String json) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keyCatalogFocus, json);
 }

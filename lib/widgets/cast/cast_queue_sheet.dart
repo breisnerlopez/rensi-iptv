@@ -1,4 +1,5 @@
 // Cola de la TV: ver, saltar a un elemento, quitar, y si avanza sola.
+import 'package:rensi_iptv/design/design.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -107,7 +108,7 @@ class _CastQueueSheetState extends State<CastQueueSheet> {
             SizedBox(
               width: 20,
               child: current
-                  ? Icon(Icons.play_arrow, color: r.accent, size: 18)
+                  ? Icon(RensiIcons.play, color: r.accent, size: 18)
                   : null,
             ),
             CastArtwork(media: m, width: 52, height: 36, radius: 6),
@@ -125,7 +126,7 @@ class _CastQueueSheetState extends State<CastQueueSheet> {
       trailing: canEdit && !current
           ? IconButton(
               tooltip: loc.cst_queue_remove,
-              icon: Icon(Icons.close, color: r.text3),
+              icon: Icon(RensiIcons.close, color: r.text3),
               onPressed: () => c.removeFromQueue(i),
             )
           : null,

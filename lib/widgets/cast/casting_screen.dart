@@ -1,6 +1,7 @@
 // Mando a pantalla completa de lo que se reproduce en la TV: progreso, transporte,
 // volumen, pistas, cola y salida. Se abre desde el minicontrol y al terminar de
 // enviar algo.
+import 'package:rensi_iptv/design/design.dart';
 import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
@@ -86,7 +87,7 @@ class _CastingScreenState extends State<CastingScreen> {
             child: Navigator.canPop(context)
                 ? IconButton(
                     tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-                    icon: const Icon(Icons.keyboard_arrow_down),
+                    icon: const Icon(RensiIcons.chevronDown),
                     onPressed: () => Navigator.of(context).maybePop(),
                   )
                 : null,
@@ -95,7 +96,7 @@ class _CastingScreenState extends State<CastingScreen> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.cast_connected, color: r.accent, size: 18),
+                Icon(RensiIcons.castOn, color: r.accent, size: 18),
                 const SizedBox(width: 8),
                 Flexible(
                   child: Text(c.device?.name ?? '',
@@ -288,21 +289,21 @@ class _CastingScreenState extends State<CastingScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
-          _roundBtn(context, Icons.skip_previous, loc.cst_previous,
+          _roundBtn(context, RensiIcons.previous, loc.cst_previous,
               enabled ? prev : null),
           if (!c.isLive)
-            _roundBtn(context, Icons.replay_10, loc.cst_back_10,
+            _roundBtn(context, RensiIcons.back10, loc.cst_back_10,
                 seek ? () => c.seekBy(-10) : null),
           _roundBtn(
               context,
-              c.isTvPlaying ? Icons.pause : Icons.play_arrow,
+              c.isTvPlaying ? RensiIcons.pause : RensiIcons.play,
               c.isTvPlaying ? loc.pause : loc.play,
               enabled ? c.playPause : null,
               big: true),
           if (!c.isLive)
-            _roundBtn(context, Icons.forward_10, loc.cst_forward_10,
+            _roundBtn(context, RensiIcons.forward10, loc.cst_forward_10,
                 seek ? () => c.seekBy(10) : null),
-          _roundBtn(context, Icons.skip_next, loc.cst_next,
+          _roundBtn(context, RensiIcons.next, loc.cst_next,
               enabled ? next : null),
         ],
       ),
@@ -397,10 +398,10 @@ class _CastingScreenState extends State<CastingScreen> {
       children: [
         Icon(
             v <= 0
-                ? Icons.volume_off
+                ? RensiIcons.mute
                 : v < 50
                     ? Icons.volume_down
-                    : Icons.volume_up,
+                    : RensiIcons.volume,
             color: rensi(context).text2,
             size: 22),
         Expanded(
@@ -436,19 +437,19 @@ class _CastingScreenState extends State<CastingScreen> {
       runSpacing: 8,
       children: [
         ActionChip(
-          avatar: const Icon(Icons.audiotrack, size: 18),
+          avatar: const Icon(RensiIcons.audio, size: 18),
           label: Text(loc.cast_audio),
           onPressed: offline ? null : () => _openTracks(context, c, audio: true),
         ),
         ActionChip(
-          avatar: const Icon(Icons.subtitles, size: 18),
+          avatar: const Icon(RensiIcons.subtitles, size: 18),
           label: Text(loc.cast_subtitles),
           onPressed:
               offline ? null : () => _openTracks(context, c, audio: false),
         ),
         if (c.hasQueue)
           ActionChip(
-            avatar: const Icon(Icons.queue_play_next, size: 18),
+            avatar: const Icon(RensiIcons.episodes, size: 18),
             label: Text(
                 loc.cst_queue_position(c.queueIndex + 1, c.queue.length)),
             tooltip: loc.cst_queue,
@@ -612,7 +613,7 @@ class _TuningSheet extends StatelessWidget {
                 child: Text('$ms ms', textAlign: TextAlign.center)),
             IconButton(
                 tooltip: context.loc.cst_later,
-                icon: const Icon(Icons.add),
+                icon: const Icon(RensiIcons.add),
                 onPressed: () => onChanged(ms + _delayStep)),
           ],
         ),
@@ -699,7 +700,7 @@ class TrackSheetBodyState extends State<TrackSheetBody> {
               for (final t in tracks)
                 ListTile(
                   leading: Icon(
-                      t.selected ? Icons.check : Icons.circle_outlined,
+                      t.selected ? RensiIcons.check : Icons.circle_outlined,
                       color: t.selected ? r.accent : r.text3),
                   title: Text(t.label,
                       style: TextStyle(

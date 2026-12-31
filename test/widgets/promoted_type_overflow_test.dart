@@ -166,14 +166,14 @@ void main() {
     // dropdown option.
     final help = find.byKey(dropdownTileDescriptionKey);
     expect(help, findsWidgets, reason: 'no settings row rendered a help line');
-    // bodySmall, not body: a help line is secondary to the label above it, and
-    // demanding the same size here would flatten the very hierarchy the rest of
-    // this work exists to keep. What matters is that it was promoted at all —
-    // left alone it stays at its authored 12dp, below the 10-foot floor.
-    expect(tester.widget<Text>(help.first).style?.fontSize,
-        AppThemes.bodySmallSize,
-        reason: 'the settings description rendered at '
-            '${tester.widget<Text>(help.first).style?.fontSize}dp');
+    // Medido como se DIBUJA (tamaño escrito × escalador), que es lo que ve el
+    // espectador: 13 dp es el escalón `label` del plan para TV. Sin promover,
+    // los 12 dp escritos se dibujarían a 12.
+    final authored = tester.widget<Text>(help.first).style!.fontSize!;
+    final drawn =
+        MediaQuery.textScalerOf(tester.element(help.first)).scale(authored);
+    expect(drawn, 13,
+        reason: 'the settings description is drawn at ${drawn}dp');
   });
 
   testWidgets('a handset keeps the authored size', (tester) async {

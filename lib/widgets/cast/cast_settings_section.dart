@@ -1,6 +1,7 @@
 // Sección «Enviar a la TV» de Ajustes. En la TV: nombre, dirección, estado y
 // teléfonos emparejados. En el teléfono: modo Mando, teclas de volumen, siguiente
 // automático y TVs emparejadas. Se monta con `const CastSettingsSection()`.
+import 'package:rensi_iptv/design/design.dart';
 import 'package:flutter/material.dart';
 
 import '../../l10n/localization_extension.dart';
@@ -62,7 +63,7 @@ class _TvCastSettings extends StatelessWidget {
           children: [
             ListTile(
               autofocus: autofocus,
-              leading: const Icon(Icons.connected_tv),
+              leading: const Icon(RensiIcons.castOn),
               title: Text(loc.cst_tv_name),
               subtitle: Text(runtime.deviceName),
               onTap: () async {
@@ -71,7 +72,7 @@ class _TvCastSettings extends StatelessWidget {
               },
             ),
             ListTile(
-              leading: Icon(on ? Icons.wifi : Icons.wifi_off),
+              leading: Icon(on ? RensiIcons.castOn : RensiIcons.offline),
               title: Text(on
                   ? loc.cst_receiver_on(runtime.address)
                   : loc.cst_receiver_off),
@@ -183,12 +184,12 @@ class _PhoneCastSettingsState extends State<_PhoneCastSettings> {
       mainAxisSize: MainAxisSize.min,
       children: [
         ListTile(
-          leading: const Icon(Icons.settings_remote),
+          leading: const Icon(RensiIcons.remote),
           title: Text(loc.cst_remote_mode),
           onTap: () => startCastRemote(context),
         ),
         SwitchListTile(
-          secondary: const Icon(Icons.volume_up),
+          secondary: const Icon(RensiIcons.volume),
           title: Text(loc.cst_volume_keys),
           subtitle: Text(loc.cst_volume_keys_sub),
           value: _volumeKeys,
@@ -198,7 +199,7 @@ class _PhoneCastSettingsState extends State<_PhoneCastSettings> {
           },
         ),
         SwitchListTile(
-          secondary: const Icon(Icons.queue_play_next),
+          secondary: const Icon(RensiIcons.episodes),
           title: Text(loc.cst_auto_next),
           value: _autoNext,
           onChanged: (v) {
@@ -242,7 +243,7 @@ class _Trusted extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         ListTile(
-          leading: const Icon(Icons.verified_user_outlined),
+          leading: const Icon(RensiIcons.lock),
           title: Text(title),
           subtitle: entries.isEmpty
               ? Text(loc.cst_none_trusted)
