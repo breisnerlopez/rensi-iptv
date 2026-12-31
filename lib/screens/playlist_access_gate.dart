@@ -10,7 +10,9 @@ import 'package:rensi_iptv/screens/m3u/new_m3u_playlist_screen.dart';
 import 'package:rensi_iptv/screens/playlist_screen.dart';
 import 'package:rensi_iptv/screens/xtream-codes/new_xtream_code_playlist_screen.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
+import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 
 /// El formulario de alta con los datos de [playlist], que conserva su id: de él
@@ -23,8 +25,11 @@ Widget playlistEditor(Playlist playlist, {bool atRoot = false}) =>
         NewM3uPlaylistScreen(editing: playlist, atRoot: atRoot),
     };
 
+enum _Access { ready, locked, ask }
+
 /// Abre una lista solo si se puede: a la que le faltan sus datos de acceso
-/// ([Playlist.lacksAccess]) se los pide antes.
+/// ([Playlist.lacksAccess]) se los pide antes, y con las listas protegidas
+/// pide primero el PIN, como «Editar lista».
 class PlaylistAccessGate extends StatefulWidget {
   const PlaylistAccessGate({
     super.key,
@@ -40,9 +45,30 @@ class PlaylistAccessGate extends StatefulWidget {
 }
 
 class _PlaylistAccessGateState extends State<PlaylistAccessGate> {
-  late Future<bool> _open = _canOpen();
+  late Future<_Access> _access = _check();
 
-  Future<bool> _canOpen() async {
+  Future<_Access> _check() async {
+    if (await _hasCatalogue()) return _Access.ready;
+    try {
+      return await ParentalService.instance.asksFor(ParentalScope.sources)
+          ? _Access.locked
+          : _Access.ask;
+    } catch (_) {
+      return _Access.locked; // sin saberlo, no se abre
+    }
+  }
+
+  Future<void> _enterPin() async {
+    if (!await parentalAllows(context, ParentalScope.sources) || !mounted) {
+      return;
+    }
+    // Ya está dado: con «pedirlo cada vez» volver a mirar lo pediría otra vez.
+    setState(() {
+      _access = Future.value(_Access.ask);
+    });
+  }
+
+  Future<bool> _hasCatalogue() async {
     final p = widget.playlist;
     // Quien mire la lista activa (diagnóstico, guía…) ve esta, no la anterior.
     AppState.currentPlaylist = p;
@@ -58,18 +84,32 @@ class _PlaylistAccessGateState extends State<PlaylistAccessGate> {
   @override
   void didUpdateWidget(PlaylistAccessGate old) {
     super.didUpdateWidget(old);
-    if (old.playlist.id != widget.playlist.id) _open = _canOpen();
+    if (old.playlist.id != widget.playlist.id) _access = _check();
   }
 
   @override
   Widget build(BuildContext context) {
     if (!widget.playlist.lacksAccess) return widget.builder(context);
-    return FutureBuilder<bool>(
-      future: _open,
-      builder: (context, open) => switch (open.data) {
+    return FutureBuilder<_Access>(
+      future: _access,
+      builder: (context, access) => switch (access.data) {
         null => const RensiScreen(child: SizedBox.shrink()),
-        true => widget.builder(context),
-        false => _BackToLists(
+        _Access.ready => widget.builder(context),
+        _Access.locked => _BackToLists(
+            child: RensiScreen(
+              child: RensiStateView.empty(
+                icon: RensiIcons.lock,
+                title: context.loc.aju_list_no_access,
+                message: context.loc.aju_list_no_access_help,
+                messageLines: 8,
+                actionLabel: context.loc.aju_enter_pin,
+                onAction: _enterPin,
+                secondaryLabel: context.loc.my_playlists,
+                onSecondary: () => openPlaylistsAtRoot(context),
+              ),
+            ),
+          ),
+        _Access.ask => _BackToLists(
             child: playlistEditor(widget.playlist, atRoot: true)),
       },
     );
