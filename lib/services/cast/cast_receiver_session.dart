@@ -46,7 +46,7 @@ class CastReceiverSession {
     this.stillThereEpisodes = 3,
     this.stillThereAfter = const Duration(hours: 4),
     this.retryDelay = const Duration(seconds: 3),
-    this.stallTimeout = const Duration(seconds: 20),
+    this.stallTimeout = const Duration(seconds: 12),
     this.confirmTimeout = const Duration(seconds: 8),
     this.heartbeat = const Duration(seconds: 5),
     this.startTimeout = const Duration(seconds: 60),
