@@ -667,17 +667,14 @@ void main() {
   });
 
   test('main.dart lo llama antes de que nada abra la base de datos', () {
-    final main = File('lib/main.dart').readAsStringSync();
-    if (!main.contains('AutoBackup.onAppStart()')) {
-      markTestSkipped('pendiente: la llamada la pone quien integra la rama');
-      return;
+    for (final path in ['lib/main.dart', 'lib/main_tv.dart']) {
+      expect(
+        File(path).readAsStringSync(),
+        matches(RegExp(r'await setupServiceLocator\(\);\s*'
+            r'(?://[^\n]*\s*)*await AutoBackup\.onAppStart\(\);')),
+        reason: '$path: justo después de registrar la base, que aún no se ha '
+            'abierto: una actualización o restauración a medias se resuelve ahí',
+      );
     }
-    expect(
-      main,
-      matches(RegExp(r'await setupServiceLocator\(\);\s*'
-          r'(?://[^\n]*\s*)*await AutoBackup\.onAppStart\(\);')),
-      reason: 'justo después de registrar la base, que aún no se ha abierto: '
-          'una actualización o restauración a medias se resuelve ahí',
-    );
   });
 }
