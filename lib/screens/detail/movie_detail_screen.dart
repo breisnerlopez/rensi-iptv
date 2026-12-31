@@ -372,6 +372,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
       delete: [_historyKey],
       undoTo: HistoryUndo(restore: [previous]),
       message: context.loc.fic_history_removed,
+      change: HistoryChange.other,
     );
   }
 

@@ -272,6 +272,15 @@ class TraktSync {
     return w > p ? w : p;
   }
 
+  /// El usuario quitó estos vistos aquí: lo que Trakt sabe hoy de ellos no se
+  /// vuelve a escribir; lo que cambie allí después, sí.
+  void keepAway(Iterable<String> keys) {
+    for (final k in keys) {
+      final stamp = _remoteStamp(k);
+      if (stamp > 0) store.applied[k] = stamp;
+    }
+  }
+
   /// Aplica lo de Trakt aquí y apunta en [up] lo que falta allí.
   Future<int> _merge(
     TraktSyncOptions options,

@@ -195,9 +195,11 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
     List<String> delete = const [],
     required HistoryUndo undoTo,
     required String message,
+    HistoryChange change = HistoryChange.mark,
   }) async {
     try {
-      await DetailServices.instance.applyHistory(save: save, delete: delete);
+      await DetailServices.instance
+          .applyHistory(save: save, delete: delete, change: change);
       undoTo.written.addAll({for (final h in save) h.streamId: h});
     } catch (e) {
       debugPrint('Historial: ${scrubCredentials(e)}');
@@ -230,6 +232,7 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
           for (final key in u.delete)
             if (untouched(key)) key,
         ],
+        change: HistoryChange.undo,
       );
     } catch (e) {
       debugPrint('Deshacer: ${scrubCredentials(e)}');

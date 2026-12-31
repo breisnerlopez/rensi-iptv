@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/design/rensi_icons.dart';
 import 'package:rensi_iptv/redesign/rensi_settings.dart';
 import 'package:rensi_iptv/redesign/rensi_widgets.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
@@ -188,11 +189,11 @@ class _TraktSettingsCardState extends State<TraktSettingsCard> {
         final undoable = _service.undoable;
         return [
           if (_service.heldCount > 0)
-            _tile('pendientes', Icons.outbox_outlined,
+            _tile('pendientes', RensiIcons.outbox,
                 loc.trk_held_q(_service.heldCount),
                 onTap: () => askTraktHeld(context, _service)),
           if (!_service.plan.isEmpty)
-            _tile('vista_previa', Icons.cloud_upload_outlined,
+            _tile('vista_previa', RensiIcons.send,
                 loc.trk_review_tile,
                 onTap: () => _push(TraktReviewScreen(service: _service))),
           _tile(
@@ -214,7 +215,7 @@ class _TraktSettingsCardState extends State<TraktSettingsCard> {
           _switch('activo', Icons.power_settings_new, loc.trk_opt_enabled,
               s.enabled, UserPreferences.setTraktEnabled,
               subtitle: loc.trk_opt_enabled_sub),
-          _switch('enviar_lo_visto', Icons.cloud_upload_outlined,
+          _switch('enviar_lo_visto', RensiIcons.send,
               loc.trk_opt_send, s.send, UserPreferences.setTraktSend,
               subtitle: loc.trk_opt_send_sub, enabled: on),
           _switch('registrar', Icons.play_circle_outline,

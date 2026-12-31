@@ -14,6 +14,8 @@ import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/tmdb_service.dart';
 
 import 'playback_events.dart';
+import 'package:rensi_iptv/utils/credential_scrubber.dart';
+
 import 'trakt_auth.dart';
 import 'trakt_cast.dart';
 import 'trakt_client.dart';
@@ -26,6 +28,7 @@ import 'trakt_outbox.dart';
 import 'trakt_scrobbler.dart';
 import 'trakt_store.dart';
 import 'trakt_sync.dart';
+import 'watched_mark.dart';
 
 enum TraktStatus {
   loading,
@@ -392,6 +395,13 @@ class TraktService extends ChangeNotifier
     for (final e in const ['tmdb_wishlist_changed', 'favorites_changed']) {
       _subs.add(EventBus().on<dynamic>(e).listen((_) => _syncSoon()));
     }
+    _subs.add(EventBus().on<WatchedMark>(WatchedMark.event).listen((m) async {
+      try {
+        await onMarked(m);
+      } catch (e) {
+        debugPrint('Trakt: ${scrubCredentials(e)}');
+      }
+    }));
     // Catálogo nuevo: los títulos sin identificar se vuelven a buscar en él.
     _subs.add(EventBus()
         .on<dynamic>('catalogue_changed')
@@ -763,29 +773,89 @@ class TraktService extends ChangeNotifier
 
   // ── Marcar a mano (fichas) ────────────────────────────────────────────────
 
-  /// «Marcar como visto» / «no visto» desde una ficha: la única vía por la que
-  /// Rensi quita un visto de Trakt.
+  /// «Marcar como visto» / «no visto»: la única vía por la que Rensi quita un
+  /// visto de Trakt.
   Future<void> setWatched(TraktRef ref, bool watched) async {
     await load();
+    await _mark({
+      if (watched) ref.key: (ref, _now()),
+    }, {
+      if (!watched) ref.key: ref,
+    });
+  }
+
+  /// Lo que cambió en Trakt la última marca de cada título, para deshacerla sin
+  /// tocar lo que ya estaba allí de antes.
+  final _markAdded = <String>{}, _markRemoved = <String>{};
+
+  /// Lleva a Trakt lo que el usuario marcó en la app. Con el envío apagado no
+  /// sale nada, y lo desmarcado aquí no vuelve en la siguiente sincronización.
+  Future<void> onMarked(WatchedMark mark) async {
+    await load();
+    if (!isConnected) return;
+    final add = <String, (TraktRef, DateTime)>{}, remove = <String, TraktRef>{};
+    final gone = <String>{};
+    for (final e in await library.resolve(mark.unwatched)) {
+      final ref = e.id.ref;
+      if (ref == null) continue;
+      gone.add(ref.key);
+      if (e.id.confident && !e.id.private) remove[ref.key] = ref;
+    }
+    for (final e in await library.resolve(mark.watched)) {
+      final ref = e.id.ref;
+      if (ref == null || e.id.private || !e.id.confident) continue;
+      add[ref.key] = (ref, e.row.watchedAt ?? e.row.lastWatched);
+    }
+    if (mark.undo) {
+      add.removeWhere((k, _) => !_markRemoved.contains(k));
+      remove.removeWhere((k, _) => !_markAdded.contains(k));
+    }
+    // Antes y después: una sincronización en marcha no debe reponer lo quitado,
+    // y al acabar trae otra copia de Trakt.
+    _sync.keepAway(gone);
+    await _run;
+    _sync.keepAway(gone);
+    await _mark(add, remove);
+    _sync.keepAway(gone);
+    await store.save();
+  }
+
+  Future<void> _mark(
+    Map<String, (TraktRef, DateTime)> add,
+    Map<String, TraktRef> remove,
+  ) async {
     if (!isConnected || !_settings.sends || !_settings.history) return;
     final now = store.toServer(_now());
-    if (watched) {
-      if (store.remote.watched.containsKey(ref.key)) return;
-      store.excluded.remove(ref.key);
-      store.unwatched.remove(ref.key);
-    } else {
-      store.unwatched[ref.key] = now.millisecondsSinceEpoch;
-      store.remote.watched.remove(ref.key);
-      store.sent.removeWhere((s) => s.key == ref.key);
+    void push(TraktOpType type, TraktRef ref, DateTime at) => outbox.add(
+          TraktOp(
+            type: type,
+            target: ref.key,
+            title: ref.title,
+            year: ref.year,
+            at: at,
+          ),
+          asked: true,
+        );
+    for (final MapEntry(:key, value: (ref, at)) in add.entries) {
+      _markRemoved.remove(key);
+      _markAdded.remove(key);
+      if (store.remote.watched.containsKey(key)) continue;
+      final server = store.toServer(at);
+      store.excluded.remove(key);
+      store.unwatched.remove(key);
+      push(TraktOpType.history, ref, server);
+      store.remote.watched[key] = server;
+      _markAdded.add(key);
     }
-    outbox.add(TraktOp(
-      type: watched ? TraktOpType.history : TraktOpType.historyRemove,
-      target: ref.key,
-      title: ref.title,
-      year: ref.year,
-      at: now,
-    ));
-    if (watched) store.remote.watched[ref.key] = now;
+    for (final MapEntry(:key, value: ref) in remove.entries) {
+      _markAdded.remove(key);
+      store.unwatched[key] = now.millisecondsSinceEpoch;
+      store.remote.watched.remove(key) != null
+          ? _markRemoved.add(key)
+          : _markRemoved.remove(key);
+      store.sent.removeWhere((s) => s.key == key);
+      push(TraktOpType.historyRemove, ref, now);
+    }
     await store.save();
     await flushOutbox();
   }

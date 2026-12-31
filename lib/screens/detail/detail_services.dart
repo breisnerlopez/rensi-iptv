@@ -36,6 +36,7 @@ import 'package:rensi_iptv/widgets/player_widget.dart';
 import 'package:rensi_iptv/widgets/tmdb_enrichment.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:rensi_iptv/services/trakt/watched_mark.dart';
 
 /// Datos de TMDb de un episodio, para rellenar lo que el proveedor no da.
 class TmdbEpisodeInfo {
@@ -58,6 +59,9 @@ class TmdbEpisodeInfo {
 
 /// Latido del reproductor: lo que publica para la notificación del sistema.
 typedef PlaybackBeat = ({bool playing, Duration position, Duration? duration});
+
+/// Por qué cambia el historial: solo marcar (y deshacerlo) llega a Trakt.
+enum HistoryChange { mark, undo, other }
 
 /// Todo lo que las fichas piden al exterior (panel, base de datos, TMDb, otras
 /// apps, reproductor), en un solo sitio que los tests pueden sustituir.
@@ -678,10 +682,18 @@ class DetailServices {
   Future<void> applyHistory({
     List<WatchHistory> save = const [],
     List<String> delete = const [],
+    HistoryChange change = HistoryChange.other,
   }) async {
     if (_playlistId.isEmpty) return;
     final service = WatchHistoryService();
+    final gone = <WatchHistory>[];
     await _db.transaction(() async {
+      if (change != HistoryChange.other) {
+        for (final id in delete) {
+          final h = await service.getWatchHistory(_playlistId, id);
+          if (h != null) gone.add(h);
+        }
+      }
       for (final h in save) {
         await service.deleteWatchHistory(h.playlistId, h.streamId);
         await service.saveWatchHistory(h);
@@ -691,6 +703,14 @@ class DetailServices {
       }
     });
     EventBus().emit('history_changed', null);
+    if (change == HistoryChange.other) return;
+    // Al deshacer también vuelven filas que solo tenían una posición.
+    bool seen(WatchHistory h) => h.isFinished || h.watchedAt != null;
+    WatchedMark(
+      watched: [for (final h in save) if (seen(h)) h],
+      unwatched: [...gone, for (final h in save) if (!seen(h)) h],
+      undo: change == HistoryChange.undo,
+    ).emit();
   }
 
   // --- Otras apps y reproductor -------------------------------------------

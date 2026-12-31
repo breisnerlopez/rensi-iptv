@@ -75,8 +75,9 @@ class TraktOutbox {
 
   /// Añade [op] fusionándola con lo que ya espera para el mismo título. Lo que
   /// no se admite (ver [admits]) no entra: ni ahora ni al volver a encender.
-  void add(TraktOp op) {
-    if (!admits(op)) return;
+  /// [asked]: el usuario lo pide ahora, aunque la fecha del visto sea anterior.
+  void add(TraktOp op, {bool asked = false}) {
+    if (asked ? !client.mayWrite() : !admits(op)) return;
     final q = store.outbox;
     bool same(TraktOp o, TraktOpType t) => o.type == t && o.target == op.target;
     switch (op.type) {
