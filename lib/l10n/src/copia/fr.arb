@@ -2,7 +2,7 @@
   "bak_title": "Sauvegarde",
   "bak_status_none": "Aucune sauvegarde sur cet appareil pour le moment.",
   "bak_status_latest": "Dernière sauvegarde : {backup}",
-  "bak_local_warning": "Les sauvegardes du dossier de l'application sont supprimées si tu désinstalles Rensi. Envoies-en une sur ton téléphone pour l'avoir aussi ailleurs.",
+  "bak_local_warning": "Si vous désinstallez Rensi, les sauvegardes du dossier de l’application et de la clé USB sont supprimées. Celles de Téléchargements sont conservées.",
   "bak_create_section": "Créer",
   "bak_create": "Sauvegarder maintenant",
   "bak_create_subtitle": "Listes avec leurs identifiants, comptes, réglages, favoris et historique",
@@ -148,5 +148,10 @@
   "bak_exposed_failed": "Une sauvegarde n’a pas pu être modifiée et reste telle quelle",
   "bak_exposed_foreign": "{count, plural, =1{1 vient d’une autre application : Rensi ne la modifie pas} other{{count} viennent d’une autre application : Rensi ne les modifie pas}}",
   "bak_exposed_unreadable": "{count, plural, =1{1 sauvegarde est illisible et pourrait contenir des identifiants} other{{count} sauvegardes sont illisibles et pourraient contenir des identifiants}}",
-  "bak_protect_body_local": "Sans mot de passe, la sauvegarde est enregistrée NON CHIFFRÉE et contient tout : identifiants de vos listes, comptes et code PIN. Toute application ayant accès à vos fichiers peut la lire. Avec un mot de passe, elle contient la même chose, chiffrée ; si vous l’oubliez, elle ne pourra pas être restaurée."
+  "bak_protect_body_local": "Sans mot de passe, la sauvegarde est enregistrée NON CHIFFRÉE et contient tout : identifiants de vos listes, comptes et code PIN. Toute application ayant accès à vos fichiers peut la lire. Avec un mot de passe, elle contient la même chose, chiffrée ; si vous l’oubliez, elle ne pourra pas être restaurée.",
+  "bak_place_lost": "Supprimée si vous désinstallez Rensi",
+  "bak_place_kept": "Conservée si vous désinstallez Rensi",
+  "bak_plain_title": "Enregistrer sans chiffrement ?",
+  "bak_plain_confirm": "Le fichier contiendra en clair les identifiants de vos listes, vos comptes et le code PIN. Choisissez un dossier de cet appareil ou d’une clé USB, pas dans le cloud.",
+  "bak_plain_action": "Enregistrer sans chiffrer"
 }

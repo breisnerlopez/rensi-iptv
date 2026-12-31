@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -30,6 +31,24 @@ import 'package:rensi_iptv/utils/backup_import_flow.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../integration/harness.dart';
+
+class _Picker extends FilePicker {
+  Uint8List? saved;
+
+  @override
+  Future<String?> saveFile({
+    String? dialogTitle,
+    String? fileName,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Uint8List? bytes,
+    bool lockParentWindow = false,
+  }) async {
+    saved = bytes;
+    return '/elegida/$fileName';
+  }
+}
 
 void main() {
   late Directory root;
@@ -184,6 +203,51 @@ void main() {
           isTrue);
       expect(find.textContaining(es.bak_status_none), findsNothing);
       await toastGone(tester);
+    });
+
+    if (!tv) {
+      testWidgets('guardar en otra carpeta: avisa, confirma y lo lleva todo',
+          (tester) async {
+        await start(tv: false);
+        final picker = _Picker();
+        FilePicker.platform = picker;
+        await tester.runAsync(addPlaylist);
+        await show(tester, const BackupScreen(), tv: false);
+
+        Future<void> toConfirm() async {
+          await tester.ensureVisible(find.text(es.bak_save_as));
+          await tester.tap(find.text(es.bak_save_as));
+          await waitFor(tester, find.text(es.bak_protect_body_local));
+          await tester.tap(find.text(es.bak_protect_no));
+          await waitFor(tester, find.text(es.bak_plain_confirm));
+          expect(focusedLabel(), es.cancel);
+        }
+
+        await toConfirm();
+        await tester.tap(find.text(es.cancel));
+        await io(tester);
+        expect(picker.saved, isNull, reason: 'cancelar no guarda nada');
+
+        await toConfirm();
+        await shot(tester, 'backup_confirmar_sin_cifrar.png');
+        await tester.tap(find.text(es.bak_plain_action));
+        await until(tester, () => picker.saved != null);
+        final header = BackupCodec.peekHeader(picker.saved!)!;
+        expect((header.includesSecrets, header.settingsOnly), (true, false));
+        await io(tester);
+      });
+    }
+
+    testWidgets('$where: dice qué copias sobreviven a desinstalar',
+        (tester) async {
+      await start(tv: tv);
+      await show(tester, const BackupScreen(), tv: tv);
+      expect(find.textContaining(es.bak_local_warning), findsOneWidget);
+      final loss = tv ? es.bak_place_kept : es.bak_place_lost;
+      final row = find.textContaining(loss);
+      await tester.scrollUntilVisible(row, 200,
+          scrollable: find.byType(Scrollable).first);
+      expect(row, findsOneWidget);
     });
 
     testWidgets('$where: las copias con claves de este aparato no se avisan',

@@ -72,7 +72,8 @@ class BackupService {
             automatic: automatic,
           ));
 
-  /// La copia que se queda en este aparato, a mano o automática. Lo lleva todo
+  /// La copia que se queda en este aparato o en la carpeta que elija el usuario,
+  /// a mano o automática. Lo lleva todo
   /// (claves de las listas, cuentas y PIN) también sin [passphrase], para poder
   /// recuperarlo tras reinstalar: lo decidió el dueño, y las pantallas avisan de
   /// que entonces va sin cifrar.
@@ -362,7 +363,7 @@ class BackupService {
   static Future<bool> exportToFile({
     String? passphrase,
   }) async {
-    final bytes = await exportOutside(passphrase: passphrase);
+    final bytes = await exportLocal(passphrase: passphrase);
     // Same FileType.any rationale as the import picker — the SAF picker on
     // some Android TV firmwares (Mi Box, certain Realtek boxes) rejects
     // the MIME-constrained intent and would otherwise throw here.

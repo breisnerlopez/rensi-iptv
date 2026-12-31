@@ -2,7 +2,7 @@
   "bak_title": "Yedekleme",
   "bak_status_none": "Bu cihazda henüz yedek yok.",
   "bak_status_latest": "Son yedek: {backup}",
-  "bak_local_warning": "Uygulama klasöründeki yedekler Rensi kaldırılınca silinir. Bu cihazın dışında da olması için birini telefonuna gönder.",
+  "bak_local_warning": "Rensi’yi kaldırırsan uygulama klasöründeki ve USB’deki yedekler silinir. İndirilenler’dekiler korunur.",
   "bak_create_section": "Oluştur",
   "bak_create": "Şimdi yedekle",
   "bak_create_subtitle": "Giriş bilgileriyle listeler, hesaplar, ayarlar, favoriler ve geçmiş",
@@ -148,5 +148,10 @@
   "bak_exposed_failed": "Bazı yedekler değiştirilemedi ve olduğu gibi duruyor",
   "bak_exposed_foreign": "{count, plural, =1{1 tanesi başka bir uygulamaya ait: Rensi onu değiştirmez} other{{count} tanesi başka bir uygulamaya ait: Rensi onları değiştirmez}}",
   "bak_exposed_unreadable": "{count, plural, =1{1 yedek okunamıyor ve giriş bilgileri içerebilir} other{{count} yedek okunamıyor ve giriş bilgileri içerebilir}}",
-  "bak_protect_body_local": "Parola olmazsa yedek ŞİFRELENMEDEN kaydedilir ve her şeyi içerir: listelerinin giriş bilgileri, hesapların ve PIN. Dosyalarına erişebilen her uygulama onu okuyabilir. Parolayla aynı içerik şifrelenir; parolayı unutursan yedek geri yüklenemez."
+  "bak_protect_body_local": "Parola olmazsa yedek ŞİFRELENMEDEN kaydedilir ve her şeyi içerir: listelerinin giriş bilgileri, hesapların ve PIN. Dosyalarına erişebilen her uygulama onu okuyabilir. Parolayla aynı içerik şifrelenir; parolayı unutursan yedek geri yüklenemez.",
+  "bak_place_lost": "Rensi kaldırılınca silinir",
+  "bak_place_kept": "Rensi kaldırılınca korunur",
+  "bak_plain_title": "Şifrelemeden kaydedilsin mi?",
+  "bak_plain_confirm": "Dosyada listelerinin giriş bilgileri, hesapların ve PIN açıkça görünür. Bulutta değil, bu cihazda ya da bir USB’de klasör seç.",
+  "bak_plain_action": "Şifrelemeden kaydet"
 }

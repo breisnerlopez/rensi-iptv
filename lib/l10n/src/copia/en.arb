@@ -9,7 +9,7 @@
       }
     }
   },
-  "bak_local_warning": "Backups kept in the app folder are deleted when you uninstall Rensi. Send one to your phone to have it off this device too.",
+  "bak_local_warning": "If you uninstall Rensi, backups in the app folder and on the USB drive are deleted. Those in Downloads are kept.",
   "bak_create_section": "Create",
   "bak_create": "Back up now",
   "bak_create_subtitle": "Lists with their logins, accounts, settings, favorites and history",
@@ -218,5 +218,10 @@
       }
     }
   },
-  "bak_protect_body_local": "Without a password, the backup is saved UNENCRYPTED and includes everything: your list logins, accounts and PIN. Any app with access to your files can read it. With a password it includes the same, encrypted; if you forget it, the backup cannot be restored."
+  "bak_protect_body_local": "Without a password, the backup is saved UNENCRYPTED and includes everything: your list logins, accounts and PIN. Any app with access to your files can read it. With a password it includes the same, encrypted; if you forget it, the backup cannot be restored.",
+  "bak_place_lost": "Deleted when you uninstall Rensi",
+  "bak_place_kept": "Kept when you uninstall Rensi",
+  "bak_plain_title": "Save unencrypted?",
+  "bak_plain_confirm": "The file will show your list logins, accounts and PIN to anyone who opens it. Choose a folder on this device or a USB drive, not in the cloud.",
+  "bak_plain_action": "Save unencrypted"
 }
