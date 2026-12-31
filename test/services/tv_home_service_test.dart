@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -1383,6 +1384,14 @@ void main() {
 
       test('a restored backup brings its locks', () async {
         FlutterSecureStorage.setMockInitialValues({});
+        // The restore saves the current state first, to be able to undo it.
+        const paths = MethodChannel('plugins.flutter.io/path_provider');
+        final dir = Directory.systemTemp.createTempSync('rensi_tvhome');
+        messenger.setMockMethodCallHandler(paths, (_) async => dir.path);
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(paths, null);
+          dir.deleteSync(recursive: true);
+        });
         await TvHomeService.instance.start();
         calls.clear();
         await BackupService.importBytes(

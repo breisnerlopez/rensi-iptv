@@ -1427,8 +1427,11 @@ class TvHomeService {
     final home = owner is State && owner.mounted
         ? ModalRoute.of(owner.context)
         : null;
-    appNavigatorKey.currentState
-        ?.popUntil((route) => route == home || route.isFirst);
+    // With a home mounted this also leaves it on Inicio, focused.
+    if (!AppNavigation.prepareForExternalLink()) {
+      appNavigatorKey.currentState
+          ?.popUntil((route) => route == home || route.isFirst);
+    }
   }
 
   /// False when the content is not there any more.

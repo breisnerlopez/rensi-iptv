@@ -101,12 +101,12 @@ void main() {
           reason: 'no debe volver al onboarding tras cargar una lista');
 
       // --- 5) NAVEGACIÓN por mando -----------------------------------------
-      // Foco inicial en el hero (comportamiento TV comercial).
-      expect(focusedInfo(), contains('Comenzar a ver'),
-          reason: 'el foco inicial debe caer en el hero, no en el rail');
+      // Foco inicial en la primera tarjeta del catálogo.
+      expect(focusedInfo(), contains('El Conjuro'),
+          reason: 'el foco inicial debe caer en el contenido, no en el rail');
       // El rail lateral se alcanza con LEFT.
       await left(tester);
-      bool onRail() => ['Inicio', 'Explorar', 'vivo', 'lista', 'Ajustes']
+      bool onRail() => ['Inicio', 'Películas', 'Series', 'vivo', 'lista', 'Ajustes']
           .any((s) => focusedInfo().contains(s));
       expect(onRail(), isTrue, reason: 'el rail debe alcanzarse con LEFT');
       // Ir a "En vivo" y conmutar la pestaña; deben aparecer canales sembrados.
@@ -132,10 +132,10 @@ void main() {
       await _bootInitializer(tester);
       expect(find.byType(XtreamCodeHomeScreen), findsOneWidget,
           reason: 'la persistencia debe ser estable entre reinicios');
-      // El home abre en su pestaña por defecto (hero), no en "En vivo"; el hero
+      // El home abre en su pestaña por defecto (Inicio), no en "TV en vivo"; el carril
       // solo se renderiza cuando el contenido de la lista cargó → prueba que la
       // lista sigue disponible tras reiniciar.
-      expect(tester.any(find.text('Comenzar a ver')), isTrue,
+      expect(tester.any(find.text('El Conjuro')), isTrue,
           reason: 'el contenido de la lista sigue disponible tras reiniciar');
     },
     timeout: const Timeout(Duration(seconds: 120)),

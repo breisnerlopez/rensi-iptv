@@ -1,0 +1,10 @@
+{
+  "dec_auto_resolved": "Automatique ({mode})",
+  "dec_mode_direct": "matériel direct",
+  "dec_mode_copy": "matériel",
+  "dec_mode_software": "logiciel",
+  "dec_no_response": "Le serveur met trop de temps à répondre",
+  "dec_hw_copy": "Matériel avec copie",
+  "dec_switching": "Changement de décodeur vidéo…",
+  "dec_blocked": "Le lecteur ne répond plus. Réessayer redémarrera l'application."
+}

@@ -1,0 +1,121 @@
+import 'package:flutter/material.dart';
+import 'package:rensi_iptv/input/input.dart';
+import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/screens/remote/remote_drawing.dart';
+import 'package:rensi_iptv/screens/remote/remote_labels.dart';
+import 'package:rensi_iptv/screens/remote/remote_widgets.dart';
+import 'package:rensi_iptv/utils/responsive_helper.dart';
+
+/// «Guía rápida»: el dibujo del mando y qué hace ahora cada botón, contexto a
+/// contexto. Al recorrer la lista se enciende el botón en el dibujo.
+class RemoteGuideScreen extends StatefulWidget {
+  const RemoteGuideScreen({super.key});
+
+  @override
+  State<RemoteGuideScreen> createState() => _RemoteGuideScreenState();
+}
+
+class _RemoteGuideScreenState extends State<RemoteGuideScreen> {
+  static const _contexts = [
+    RemoteContext.navigation,
+    RemoteContext.vodPlayer,
+    RemoteContext.livePlayer,
+  ];
+
+  final ValueNotifier<RemoteKey?> _focused = ValueNotifier(null);
+
+  @override
+  void dispose() {
+    _focused.dispose();
+    super.dispose();
+  }
+
+  String _describe(BuildContext context, KeySlot slot) {
+    final loc = context.loc;
+    final bindings = RemoteBindingsStore.instance.bindings;
+    return [
+      for (final c in _contexts)
+        if (bindings.actionOf(c, slot.key, slot.press) case final a
+            when a != RensiAction.none &&
+                a != RensiAction.system &&
+                RemoteActions.isAvailable(a))
+          '${loc.remoteContext(c)}: ${loc.remoteAction(a)}',
+    ].join('\n');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = context.loc;
+    final bindings = RemoteBindingsStore.instance.bindings;
+    final rows = <Widget>[];
+    for (final key in [...RemoteKeys.known, ...bindings.customKeys]) {
+      if (!RemoteDrawing.keys.contains(key) && key.isKnown) continue;
+      for (final press in KeyPress.values) {
+        final slot = (key: key, press: press);
+        final text = _describe(context, slot);
+        if (text.isEmpty) continue;
+        rows.add(_GuideRow(
+          title: loc.remoteSlot(slot),
+          text: text,
+          autofocus: rows.isEmpty,
+          onFocus: () => _focused.value = key,
+        ));
+      }
+    }
+    final list = ListView.builder(
+      padding: const EdgeInsets.only(bottom: 24),
+      itemCount: rows.length,
+      itemBuilder: (_, i) => rows[i],
+    );
+    final inset = ResponsiveHelper.safeInset(context);
+    return RemoteScaffold(
+      title: loc.map_quick_guide,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(inset, 0, inset, 16),
+        child: ResponsiveHelper.isDesktopOrTV(context)
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ValueListenableBuilder(
+                    valueListenable: _focused,
+                    builder: (_, key, _) => RemoteDrawing(last: key),
+                  ),
+                  const SizedBox(width: 32),
+                  Expanded(child: list),
+                ],
+              )
+            : list,
+      ),
+    );
+  }
+}
+
+class _GuideRow extends StatelessWidget {
+  const _GuideRow({
+    required this.title,
+    required this.text,
+    required this.autofocus,
+    required this.onFocus,
+  });
+
+  final String title;
+  final String text;
+  final bool autofocus;
+  final VoidCallback onFocus;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onFocusChange: (f) {
+          if (f) onFocus();
+        },
+        child: RemoteRow(
+          title: title,
+          subtitle: text,
+          subtitleLines: 3,
+          autofocus: autofocus,
+          onTap: onFocus,
+        ),
+      );
+}

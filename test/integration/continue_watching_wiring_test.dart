@@ -186,6 +186,7 @@ void main() {
       );
       await tester.pumpAndSettle(const Duration(milliseconds: 600));
 
+      // El último: el primero es la franja de contexto, que no se pulsa.
       final card = find.text('Nostalghia (1983)');
       expect(card, findsWidgets,
           reason: 'precondition: the dead entry has to reach the rail before '
@@ -194,9 +195,9 @@ void main() {
       // On the Xtream home the rail lands at y≈715 of a 720px-tall TV surface,
       // so the label is on screen but its centre is not: tap() reports a missed
       // hit test and the assertion below then fails for the wrong reason.
-      await tester.ensureVisible(card.first);
+      await tester.ensureVisible(card.last);
       await tester.pumpAndSettle();
-      await tester.tap(card.first);
+      await tester.tap(card.last);
       await tester.pumpAndSettle(const Duration(milliseconds: 600));
 
       // Harness locale is 'es'.

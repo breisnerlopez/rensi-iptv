@@ -1,0 +1,435 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart' show BoxFit;
+import 'package:flutter/services.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:rensi_iptv/playback/plane_fallback.dart';
+import 'package:rensi_iptv/playback/plane_geometry.dart';
+
+/// El plano no se pudo usar; el llamante sigue con textura.
+class PlaneUnavailable implements Exception {
+  const PlaneUnavailable(this.message, {this.closed = false});
+  final String message;
+
+  /// El reproductor se cerró mientras se preparaba: no hay que seguir con
+  /// textura ni con nada, solo salir.
+  final bool closed;
+
+  @override
+  String toString() => 'PlaneUnavailable: $message';
+}
+
+/// Lleva el vídeo de un [Player] a la `SurfaceView` nativa que hay debajo de
+/// Flutter. Sustituye a `VideoController` de media_kit, que no puede convivir con
+/// él: reescribe `wid`, `vo` y `vid` por su cuenta y pisaría la superficie.
+///
+/// Reparto: Kotlin (`VideoPlaneHost`) crea la superficie y engancha o suelta mpv
+/// en su ciclo de vida; aquí se fijan las propiedades del motor, la geometría, la
+/// vuelta a la posición y la vigilancia de lo que el plano no sabe reproducir.
+///
+/// Orden de uso: `create` **antes** de `player.open`, y [dispose] (o
+/// `player.dispose`, que lo llama) al terminar.
+class MpvPlaneController {
+  MpvPlaneController._(this.player);
+
+  static const MethodChannel channel =
+      MethodChannel('info.breisner.rensi.iptv/videoplane');
+
+  /// Solo hay una ventana y un plano: el último controlador creado manda.
+  static MpvPlaneController? _current;
+
+  final Player player;
+  String _hwdec = 'mediacodec';
+
+  /// Motivo por el que este título debe reabrirse con textura. Se fija una vez.
+  final ValueNotifier<PlaneFallbackReason?> fallback = ValueNotifier(null);
+
+  /// `true` cuando hay imagen en la superficie (también tras volver de INICIO).
+  final ValueNotifier<bool> hasFrame = ValueNotifier(false);
+
+  /// Perfil de Dolby Vision del título, si el contenedor lo declara y mpv lo dice
+  /// (MP4 y TS; en MKV esta versión de mpv no lo lee). El 5 no lleva capa
+  /// compatible: ni el plano ni la textura le dan los colores correctos.
+  final ValueNotifier<int?> dolbyVisionProfile = ValueNotifier(null);
+
+  final Completer<void> _firstFrame = Completer<void>();
+  Future<void> get firstFrame => _firstFrame.future;
+
+  // `ignore`: si se cierra antes de que alguien lo espere, no es un error suelto.
+  final Completer<void> _attachedOnce = Completer<void>()..future.ignore();
+  final List<StreamSubscription<dynamic>> _subs = [];
+  Timer? _watch;
+  Size _window = Size.zero;
+  Size _video = Size.zero;
+  BoxFit _fit = BoxFit.contain;
+  double _overscan = 0;
+  int _handle = 0;
+  bool _attached = false;
+  bool _disposed = false;
+  Future<void>? _closing;
+
+  /// Cambia con cada título y cada enganche: una lectura pedida antes no vale.
+  int _epoch = 0;
+  bool _checking = false;
+  int _suspicious = 0;
+  bool _codecError = false;
+
+  /// Espera a que el plano anterior suelte el decodificador, con límite. Para
+  /// quien va a abrir por textura; [create] ya lo hace.
+  static Future<void> previousReleased() async => _current?._closing
+      ?.timeout(const Duration(seconds: 3), onTimeout: () {});
+
+  /// `false` fuera de Android o si falta la biblioteca nativa.
+  static Future<bool> isAvailable() async {
+    try {
+      return await channel.invokeMethod<bool>('disponible') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<MpvPlaneController> create(
+    Player player, {
+    BoxFit fit = BoxFit.contain,
+    double overscan = 0,
+    String hwdec = 'mediacodec',
+    Duration timeout = const Duration(seconds: 4),
+  }) async {
+    final platform = player.platform;
+    if (platform is! NativePlayer) {
+      throw const PlaneUnavailable('el reproductor no es libmpv');
+    }
+    final previous = _current;
+    final c = MpvPlaneController._(player)
+      .._fit = fit
+      .._overscan = overscan
+      .._hwdec = hwdec;
+    _current = c;
+    channel.setMethodCallHandler(_onNativeCall);
+    try {
+      await previous?.dispose().timeout(timeout);
+      // Se corre contra el cierre: si el reproductor se destruye con una orden
+      // en vuelo, media_kit no contesta nunca y esto no volvería.
+      final setUp = c._setUp()..ignore();
+      await Future.any([setUp, c._attachedOnce.future]).timeout(timeout);
+      await c._attachedOnce.future.timeout(timeout);
+      return c;
+    } catch (e) {
+      final closed = c._disposed || platform.disposed;
+      // Con mpv atascado el cierre puede no llegar; quien abre no debe colgarse.
+      await c.dispose().timeout(timeout, onTimeout: () {});
+      throw PlaneUnavailable(
+          closed
+              ? 'el reproductor se cerró'
+              : e is TimeoutException
+                  ? 'la superficie no llegó en ${timeout.inSeconds}s'
+                  : e is PlaneUnavailable
+                      ? e.message
+                      : e.runtimeType.toString(),
+          closed: closed);
+    }
+  }
+
+  Future<void> _setUp() async {
+    _handle = await player.handle;
+    // `player.handle` contesta también con el reproductor ya cerrado, y mpv lo
+    // destruye 5 s después: enganchar ese handle acabaría en un SIGSEGV. Sin
+    // esperas entre mirar y apuntarse a `release`, no queda hueco en medio.
+    _throwIfClosed();
+    _native.release.add(dispose);
+    // Lo que `AndroidVideoController.create` fija y aquí sigue haciendo falta.
+    // `vo`, `wid`, `hwdec` y `vid` los pone el lado nativo, en su orden.
+    for (final e in const {
+      'vo': 'null',
+      'force-window': 'yes',
+      'hwdec-codecs': 'h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1',
+      // El desentrelazado lo hace el decodificador; el filtro de mpv no sabe
+      // leer búferes de MediaCodec y dejaría el título sin imagen.
+      'deinterlace': 'no',
+    }.entries) {
+      // Como orden: `setProperty` es síncrona y para el hilo principal.
+      await _native.command(['set', e.key, e.value]);
+      _throwIfClosed();
+    }
+    _listen();
+    await _open();
+  }
+
+  void _throwIfClosed() {
+    if (_disposed || _native.disposed) {
+      throw const PlaneUnavailable('el reproductor se cerró', closed: true);
+    }
+  }
+
+  Future<void> _open() async => _setWindow(
+      await channel.invokeMapMethod<String, dynamic>(
+          'abrir', {'handle': _handle, 'hwdec': _hwdec}));
+
+  NativePlayer get _native => player.platform as NativePlayer;
+
+  /// Lee propiedades en el hilo del plano, nunca en el principal: mpv puede estar
+  /// esperando justo a ese hilo mientras abre el decodificador.
+  Future<Map<String, String>> _read(List<String> names) async {
+    if (_disposed) return const {};
+    try {
+      return await channel.invokeMapMethod<String, String>(
+              'leer', {'handle': _handle, 'nombres': names}) ??
+          const {};
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  static Future<void> _onNativeCall(MethodCall call) async {
+    final c = _current;
+    if (c == null || c._disposed) return;
+    final args = (call.arguments as Map?)?.cast<String, dynamic>();
+    // Un aviso del reproductor anterior puede llegar con el nuevo ya puesto.
+    final from = args?['handle'];
+    if (from != null && from != c._handle) return;
+    switch (call.method) {
+      case 'enganchado':
+        await c._onAttached(ok: args?['ok'] == true);
+      case 'soltado':
+        c._attached = false;
+        c._newEpoch();
+      case 'plano_nuevo':
+        await c._open();
+      case 'contenedor':
+        c._setWindow(args);
+        await c._applyGeometry();
+    }
+  }
+
+  Future<void> _onAttached({required bool ok}) async {
+    if (!ok) {
+      _requestFallback(PlaneFallbackReason.surfaceUnavailable);
+      if (!_attachedOnce.isCompleted) {
+        _attachedOnce.completeError(const PlaneUnavailable('mpv la rechazó'));
+      }
+      return;
+    }
+    _attached = true;
+    _newEpoch();
+    final first = !_attachedOnce.isCompleted;
+    if (first) _attachedOnce.complete();
+    // Al volver, el decodificador nace a mitad de un grupo de imágenes: un salto
+    // al punto actual lo coloca en un fotograma clave y pinta aunque esté en
+    // pausa. En directo no hay a dónde saltar.
+    if (!first && player.state.duration > Duration.zero) {
+      await player.seek(player.state.position);
+    }
+    _startWatch();
+  }
+
+  void _newEpoch() {
+    _epoch++;
+    _suspicious = 0;
+    hasFrame.value = false;
+  }
+
+  void _listen() {
+    _subs
+      ..add(player.stream.videoParams.listen((p) {
+        final w = p.dw ?? 0;
+        final h = p.dh ?? 0;
+        if (w <= 0 || h <= 0) return;
+        final size = Size(w.toDouble(), h.toDouble());
+        // La cadencia, siempre: dos episodios del mismo tamaño pueden ir a 24 y
+        // a 25 fotogramas por segundo.
+        unawaited(_applyFrameRate());
+        if (size == _video) return;
+        _video = size;
+        unawaited(_applyGeometry());
+      }))
+      ..add(player.stream.playing.listen(_keepScreenOn))
+      ..add(player.stream.playlist.listen((_) {
+        _codecError = false;
+        dolbyVisionProfile.value = null;
+        _newEpoch();
+        _logLevel('v');
+        _startWatch();
+      }))
+      ..add(player.stream.error.listen((e) {
+        if (!e.toLowerCase().contains('could not open codec')) return;
+        _codecError = true;
+        _startWatch();
+      }))
+      ..add(player.stream.log.listen((l) {
+        final m = _dolbyVision.firstMatch(l.text);
+        if (m != null) dolbyVisionProfile.value = int.parse(m[1]!);
+      }))
+      ..add(player.stream.track.listen((_) => _startWatch()));
+  }
+
+  static final _dolbyVision =
+      RegExp(r'^Found Dolby Vision config record: profile (\d+)');
+
+  /// mpv solo cuenta el perfil en el registro detallado, y este tiene coste: se
+  /// pide al abrir cada título y se quita en cuanto hay imagen.
+  void _logLevel(String level) =>
+      unawaited(_invoke('registro', {'handle': _handle, 'nivel': level}));
+
+  void _setWindow(Map<String, dynamic>? size) {
+    final w = (size?['ancho'] as num?)?.toDouble() ?? 0;
+    final h = (size?['alto'] as num?)?.toDouble() ?? 0;
+    if (w > 0 && h > 0) _window = Size(w, h);
+  }
+
+  /// Modo de pantalla (ajustar, rellenar, zoom…) y margen de sobrebarrido.
+  Future<void> setFit(BoxFit fit, {double? overscan}) {
+    _fit = fit;
+    _overscan = overscan ?? _overscan;
+    return _applyGeometry();
+  }
+
+  Future<void> _applyGeometry() async {
+    if (_disposed || _window == Size.zero) return;
+    final r = planeRect(
+        window: _window, video: _video, fit: _fit, overscan: _overscan);
+    await _invoke('geometria', {
+      'x': r.left.toInt(),
+      'y': r.top.toInt(),
+      'ancho': r.width.toInt(),
+      'alto': r.height.toInt(),
+    });
+  }
+
+  Future<void> _applyFrameRate() async {
+    final p = await _read(const ['container-fps']);
+    final fps = double.tryParse(p['container-fps'] ?? '') ?? 0;
+    if (fps > 0) await _invoke('cadencia', fps);
+  }
+
+  void _keepScreenOn(bool playing) =>
+      unawaited(_invoke('mantenerEncendida', playing));
+
+  Future<void> _invoke(String method, [Object? args]) async {
+    if (_disposed) return;
+    try {
+      await channel.invokeMethod<void>(method, args);
+    } catch (_) {
+      // Mejoras sobre una imagen que ya está puesta: su fallo no la quita.
+    }
+  }
+
+  // Vigila hasta el primer fotograma, tarde lo que tarde (hay servidores muy
+  // lentos), y 10 s más: es cuando el motor decide si puede con el título. Luego
+  // no se consulta nada.
+  void _startWatch() {
+    _watch?.cancel();
+    if (_disposed) return;
+    var ticks = 0;
+    _watch = Timer.periodic(const Duration(milliseconds: 250), (t) async {
+      if (hasFrame.value && ++ticks > 40) t.cancel();
+      // Si mpv tarda en contestar no se amontonan preguntas.
+      if (_checking) return;
+      _checking = true;
+      try {
+        await _check();
+      } finally {
+        _checking = false;
+      }
+    });
+  }
+
+  static const _watched = [
+    'vo-configured',
+    'video-params/w',
+    'video-params/rotate',
+    'vid',
+    'hwdec-current',
+  ];
+
+  Future<void> _check() async {
+    if (_disposed) return;
+    final tracks = player.state.tracks;
+    bool real(String id) => id != 'auto' && id != 'no';
+    // Decidido el respaldo, o título sin vídeo (radio): nada más que vigilar.
+    if (fallback.value != null ||
+        !tracks.video.any((t) => real(t.id)) &&
+            tracks.audio.any((t) => real(t.id))) {
+      _watch?.cancel();
+      _logLevel('error');
+      return;
+    }
+    final epoch = _epoch;
+    final p = _attached ? await _read(_watched) : const <String, String>{};
+    if (_disposed || epoch != _epoch) return;
+    if (_attached && p.isEmpty) return;
+    final state = player.state;
+    if (!hasFrame.value &&
+        p['vo-configured'] == 'yes' &&
+        // `force-window` configura la salida aunque no haya vídeo: hace falta
+        // que el decodificador haya entregado algo.
+        (p['video-params/w'] ?? '').isNotEmpty &&
+        (state.playing ? state.position > Duration.zero : true)) {
+      hasFrame.value = true;
+      if (!_firstFrame.isCompleted) _firstFrame.complete();
+      _logLevel('error');
+      // La superficie nueva no recuerda la cadencia que tenía la anterior.
+      unawaited(_applyFrameRate());
+    }
+    final sub = state.track.subtitle;
+    final reason = planeFallbackFor(PlaneSnapshot(
+      attached: _attached,
+      videoTracks: state.tracks.video
+          .where((t) => t.id != 'auto' && t.id != 'no')
+          .length,
+      vid: p['vid'] ?? '',
+      hwdecCurrent: hasFrame.value ? p['hwdec-current'] ?? '' : '',
+      rotate: int.tryParse(p['video-params/rotate'] ?? '') ?? 0,
+      subtitleCodec: sub.codec,
+      codecErrorWithoutFrame: _codecError && !hasFrame.value,
+    ));
+    if (reason == null) {
+      _suspicious = 0;
+    } else if (++_suspicious >= 3 ||
+        reason == PlaneFallbackReason.imageSubtitles) {
+      // Tres lecturas seguidas: entre títulos `vid` pasa por «no» un instante.
+      _requestFallback(reason);
+    }
+  }
+
+  void _requestFallback(PlaneFallbackReason reason) {
+    if (_disposed) return;
+    fallback.value ??= reason;
+  }
+
+  /// Huella del fotograma que hay AHORA en la superficie; dos lecturas distintas
+  /// prueban que el vídeo avanza aunque la captura de pantalla salga negra.
+  Future<({int code, int luma, String hash})> sample() async {
+    final m = await channel.invokeMapMethod<String, dynamic>('muestra');
+    return (
+      code: (m?['codigo'] as int?) ?? -9,
+      luma: (m?['luma'] as int?) ?? 0,
+      hash: (m?['huella'] as String?) ?? '-',
+    );
+  }
+
+  /// Idempotente: todas las llamadas esperan al mismo cierre. Al completarse, mpv
+  /// ya no tiene la superficie y nada nativo usa su handle; `player.dispose` lo
+  /// espera, así que con mpv atascado el reproductor no se destruye debajo.
+  Future<void> dispose() => _closing ??= _close();
+
+  Future<void> _close() async {
+    _disposed = true;
+    _watch?.cancel();
+    if (!_attachedOnce.isCompleted) {
+      _attachedOnce.completeError(
+          const PlaneUnavailable('el reproductor se cerró', closed: true));
+    }
+    for (final s in _subs) {
+      unawaited(s.cancel());
+    }
+    // No se retira de `player.platform.release`: media_kit recorre esa lista
+    // mientras nos llama, y tocarla abortaría su cierre (mpv quedaría vivo).
+    try {
+      if (_handle != 0) {
+        await channel.invokeMethod<void>('cerrar', {'handle': _handle});
+      }
+    } catch (_) {}
+    if (identical(_current, this)) _current = null;
+  }
+}
