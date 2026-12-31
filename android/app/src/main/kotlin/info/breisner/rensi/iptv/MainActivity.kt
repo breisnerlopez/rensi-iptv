@@ -156,6 +156,7 @@ class MainActivity : AudioServiceActivity() {
 
         val tvKeeper = TvHomeKeeper(applicationContext)
         val tvHome = tvKeeper.publisher
+        TvHomeThreads.provider.execute { TvHomeJobService.appOpened(applicationContext) }
         tvHomePublisher = tvHome
         tvHomeMethodChannel =
             MethodChannel(flutterEngine.dartExecutor.binaryMessenger, tvHomeChannel).apply {
