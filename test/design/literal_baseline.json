@@ -5,14 +5,9 @@
   "radio": 1,
   "icono": 1
  },
- "lib/main.dart": {
-  "color": 2,
-  "fontSize": 1
- },
  "lib/main_tv.dart": {
-  "color": 9,
-  "fontSize": 5,
-  "radio": 1
+  "color": 1,
+  "fontSize": 1
  },
  "lib/redesign/browse_redesign.dart": {
   "color": 4,
@@ -92,14 +87,6 @@
  "lib/screens/m3u/series/m3u_series_screen.dart": {
   "color": 31,
   "radio": 11,
-  "icono": 3
- },
- "lib/screens/playlist_screen.dart": {
-  "color": 4,
-  "icono": 3
- },
- "lib/screens/playlist_type_screen.dart": {
-  "radio": 5,
   "icono": 3
  },
  "lib/screens/settings/category_settings_section.dart": {
@@ -257,19 +244,9 @@
   "radio": 14,
   "icono": 29
  },
- "lib/widgets/playlist_card.dart": {
-  "color": 4,
-  "radio": 6,
-  "icono": 3
- },
  "lib/widgets/playlist_info_widget.dart": {
   "color": 2,
   "icono": 8
- },
- "lib/widgets/playlist_states.dart": {
-  "color": 1,
-  "radio": 4,
-  "icono": 6
  },
  "lib/widgets/playlist_switcher_button.dart": {
   "icono": 4

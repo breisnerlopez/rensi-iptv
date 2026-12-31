@@ -275,7 +275,7 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
         children: [
           Text(
             loc.fic_series_kicker.toUpperCase(),
-            style: t.badge.copyWith(color: c.accentText),
+            style: t.caption.weight(700).copyWith(color: c.accentText),
           ),
           const SizedBox(height: 6),
           Semantics(

@@ -452,7 +452,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
                   children: [
                     Text(
                       loc.fic_movie_kicker.toUpperCase(),
-                      style: t.badge.copyWith(color: c.accentText),
+                      style: t.caption.weight(700).copyWith(color: c.accentText),
                     ),
                     const SizedBox(height: 6),
                     Semantics(
@@ -659,7 +659,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
       header: [
         Text(
           loc.fic_movie_kicker.toUpperCase(),
-          style: t.badge.copyWith(color: c.accentText),
+          style: t.caption.weight(700).copyWith(color: c.accentText),
         ),
         const SizedBox(height: 4),
         Text(
