@@ -5,8 +5,11 @@ import 'package:rensi_iptv/models/category.dart';
 import 'package:rensi_iptv/models/category_type.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
 import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/live_stream.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/models/series.dart';
 import 'package:rensi_iptv/models/view_state.dart';
+import 'package:rensi_iptv/models/vod_streams.dart';
 import 'package:rensi_iptv/repositories/iptv_repository.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
@@ -235,187 +238,141 @@ class XtreamCodeHomeController extends ChangeNotifier {
     notifyListeners();
   }
 
+  int _loadTurn = 0;
+
+  /// Mientras se lee por primera vez, cada cuánto se enseña lo que ya hay: cada
+  /// aviso rehace el Inicio entero.
+  static const _publishEvery = Duration(milliseconds: 400);
+
+  /// Con estas filas ya está llena la pantalla.
+  static const _firstRows = 3;
+
   Future<void> _loadCategories(bool all) async {
+    final turn = ++_loadTurn;
+    bool stale() => _disposed || turn != _loadTurn;
+    // Con el Inicio ya puesto se cambia todo de una vez: un fallo a medias deja
+    // lo que había, y una fila no puede desaparecer y volver. La primera lectura
+    // enseña las filas según llegan, siempre por debajo de las anteriores.
+    final firstTime = _nothing;
     try {
-      // Build into local lists and only swap them into the published fields at
-      // the very end. This keeps `_loadCategories` idempotent — it can be
-      // re-run by `refreshInBackground` without appending a second copy of
-      // every rail — and, because the swap happens after all awaits succeed, a
-      // mid-way failure leaves the previously loaded catalogue untouched
-      // instead of stranding half-built rails.
+      final hidden = all
+          ? const <String>{}
+          : (await UserPreferences.getHiddenCategories()).toSet();
       final tmpLive = <CategoryViewModel>[];
       final tmpMovie = <CategoryViewModel>[];
       final tmpSeries = <CategoryViewModel>[];
 
-      var liveCategories = await _repository.getLiveCategories();
-      if (liveCategories != null && liveCategories.isNotEmpty) {
-        for (var liveCategory in liveCategories) {
-          var liveStreams = await _repository.getLiveChannelsByCategoryId(
-            categoryId: liveCategory.categoryId,
-            top: 13,
-          );
-
-          if (liveStreams == null || liveStreams.isEmpty) continue;
-
-          var categoryViewModel = CategoryViewModel(
-            category: liveCategory,
-            contentItems: liveStreams
-                .map(
-                  (x) => ContentItem(
-                    x.streamId,
-                    x.name,
-                    x.streamIcon,
-                    ContentType.liveStream,
-                    liveStream: x,
-                  ),
-                )
-                .toList(),
-          );
-          if (!all) {
-            if (!await UserPreferences.getHiddenCategory(
-              liveCategory.categoryId,
-            )) {
-              tmpLive.add(categoryViewModel);
-            }
-          } else {
-            tmpLive.add(categoryViewModel);
-          }
-        }
+      void publish() {
+        _liveCategories
+          ..clear()
+          ..addAll(tmpLive);
+        _movieCategories
+          ..clear()
+          ..addAll(tmpMovie);
+        _seriesCategories
+          ..clear()
+          ..addAll(tmpSeries);
       }
 
-      // "View all movies" pseudo-category — sits above the real list and
-      // aggregates every movie of the playlist when the user opens it.
+      final sincePublish = Stopwatch()..start();
+      var published = 0;
+      void rowReady() {
+        if (!firstTime || stale()) return;
+        final rows = tmpMovie.length + tmpSeries.length;
+        if (published < _firstRows
+            ? rows < _firstRows
+            : sincePublish.elapsed < _publishEvery) {
+          return;
+        }
+        publish();
+        published = rows;
+        sincePublish.reset();
+        notifyListeners();
+      }
+
+      // Primero las dos filas de «todo», que en el Inicio van arriba.
       await _prependAllCategory(
         list: tmpMovie,
         type: CategoryType.vod,
-        // Fetch a small SQL-limited, newest-first slice (a buffer well above
-        // the 13-item preview cap so the empty-name filter can't starve it)
-        // instead of the whole VOD table.
+        // A small SQL-limited, newest-first slice: a buffer well above the
+        // 13-item preview cap so the empty-name filter can't starve it.
         previewLoader: () => _repository.getRecentMovies(limit: 24),
-        toItem: (m) => ContentItem(
-          m.streamId,
-          m.name,
-          m.streamIcon,
-          ContentType.vod,
-          containerExtension: m.containerExtension,
-          vodStream: m,
-        ),
+        toItem: _movieItem,
       );
-
-      var movieCategories = await _repository.getVodCategories();
-      if (movieCategories != null && movieCategories.isNotEmpty) {
-        for (var movieCategory in movieCategories) {
-          var movies = await _repository.getMovies(
-            categoryId: movieCategory.categoryId,
-            top: 13,
-          );
-
-          if (movies == null || movies.isEmpty) {
-            continue;
-          }
-
-          var categoryViewModel = CategoryViewModel(
-            category: movieCategory,
-            contentItems: movies
-                .map(
-                  (x) => ContentItem(
-                    x.streamId,
-                    x.name,
-                    x.streamIcon,
-                    ContentType.vod,
-                    containerExtension: x.containerExtension,
-                    vodStream: x,
-                  ),
-                )
-                .toList(),
-          );
-          if (!all) {
-            if (!await UserPreferences.getHiddenCategory(
-              movieCategory.categoryId,
-            )) {
-              tmpMovie.add(categoryViewModel);
-            }
-          } else {
-            tmpMovie.add(categoryViewModel);
-          }
-        }
-      }
-
-      // "View all series" pseudo-category.
       await _prependAllCategory(
         list: tmpSeries,
         type: CategoryType.series,
-        previewLoader: () => _repository.getSeries(top: 24),
-        toItem: (s) => ContentItem(
-          s.seriesId,
-          s.name,
-          s.cover ?? '',
-          ContentType.series,
-          seriesStream: s,
-        ),
+        previewLoader: () => _repository.getRecentSeries(limit: 24),
+        toItem: _seriesItem,
       );
+      rowReady();
 
-      var seriesCategories = await _repository.getSeriesCategories();
-      if (seriesCategories != null && seriesCategories.isNotEmpty) {
-        for (var seriesCategory in seriesCategories) {
-          var series = await _repository.getSeries(
-            categoryId: seriesCategory.categoryId,
-            top: 13,
-          );
-
-          if (series == null || series.isEmpty) {
-            continue;
-          }
-
-          var categoryViewModel = CategoryViewModel(
-            category: seriesCategory,
-            contentItems: series
-                .map(
-                  (x) => ContentItem(
-                    x.seriesId,
-                    x.name,
-                    x.cover ?? '',
-                    ContentType.series,
-                    seriesStream: x,
-                  ),
-                )
-                .toList(),
-          );
-          if (!all) {
-            if (!await UserPreferences.getHiddenCategory(
-              seriesCategory.categoryId,
-            )) {
-              tmpSeries.add(categoryViewModel);
-            }
-          } else {
-            tmpSeries.add(categoryViewModel);
-          }
+      Future<void> rows<T>(
+        List<CategoryViewModel> into,
+        Future<List<Category>?> Function() categories,
+        Future<List<T>?> Function(String categoryId) load,
+        ContentItem Function(T) toItem,
+      ) async {
+        for (final category in await categories() ?? const <Category>[]) {
+          if (stale()) return;
+          if (hidden.contains(category.categoryId)) continue;
+          final items = await load(category.categoryId);
+          if (items == null || items.isEmpty) continue;
+          into.add(CategoryViewModel(
+            category: category,
+            contentItems: items.map(toItem).toList(),
+          ));
+          rowReady();
         }
       }
 
-      // Atomic publish: replace the rails in one shot (same list instances the
-      // getters expose) only after every fetch above succeeded.
-      _liveCategories
-        ..clear()
-        ..addAll(tmpLive);
-      _movieCategories
-        ..clear()
-        ..addAll(tmpMovie);
-      _seriesCategories
-        ..clear()
-        ..addAll(tmpSeries);
+      await rows(tmpMovie, _repository.getVodCategories,
+          (id) => _repository.getMovies(categoryId: id, top: 13), _movieItem);
+      await rows(tmpSeries, _repository.getSeriesCategories,
+          (id) => _repository.getSeries(categoryId: id, top: 13), _seriesItem);
+      // Los canales, al final: ninguna fila del Inicio es de canales.
+      await rows(
+          tmpLive,
+          _repository.getLiveCategories,
+          (id) =>
+              _repository.getLiveChannelsByCategoryId(categoryId: id, top: 13),
+          (LiveStream x) => ContentItem(
+                x.streamId,
+                x.name,
+                x.streamIcon,
+                ContentType.liveStream,
+                liveStream: x,
+              ));
 
-      // Success: clears any prior error and drops the loading state a retry set
-      // (also harmless for the initial load and background refresh, which start
-      // from idle). _setViewState notifies.
+      if (stale()) return;
+      publish();
+      // Success: clears any prior error and drops the loading state a retry set.
       _setViewState(ViewState.success);
     } catch (e, st) {
+      if (stale()) return;
       debugPrint(scrubCredentials(st));
       _errorMessage = scrubCredentials(e);
       _errorKey = 'preparing_categories_exception';
       _setViewState(ViewState.error);
     }
   }
+
+  static ContentItem _movieItem(VodStream x) => ContentItem(
+        x.streamId,
+        x.name,
+        x.streamIcon,
+        ContentType.vod,
+        containerExtension: x.containerExtension,
+        vodStream: x,
+      );
+
+  static ContentItem _seriesItem(SeriesStream x) => ContentItem(
+        x.seriesId,
+        x.name,
+        x.cover ?? '',
+        ContentType.series,
+        seriesStream: x,
+      );
 
   /// Predicate used to weed out garbage rows that some Xtream providers
   /// ship with empty or whitespace-only titles. Exposed at module scope
