@@ -64,7 +64,7 @@ Future<bool> reviewBackup(
     try {
       final preview = await withBackupProgress(
         context,
-        context.loc.bak_reading,
+        password == null ? context.loc.bak_reading : context.loc.bak_opening,
         () => BackupService.previewBackupBytes(bytes, passphrase: password),
       );
       if (!context.mounted) return false;

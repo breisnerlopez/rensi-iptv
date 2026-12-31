@@ -115,6 +115,16 @@ void main() {
         expect(focusedLabel(), contains(es.bak_find_old));
         expect(android.asked, 0, reason: 'no se pide sin que lo elija');
 
+        // Antes de que pregunte Android, Rensi dice para qué es.
+        await press(tester, ok);
+        expect(find.text(es.bak_access_why), findsOneWidget);
+        expect(android.asked, 0);
+        expect(focusedLabel(), es.bak_continue);
+        await shot(tester, 'permiso_explicado_$sdk.png');
+        await goBack(tester);
+        expect(android.asked, 0, reason: 'ATRÁS no lo pide');
+        expect(focusedLabel(), contains(es.bak_find_old));
+        await press(tester, ok);
         await press(tester, ok);
         expect(android.asked, 1);
         expect(focusedLabel(), contains('Hisense 65'),
@@ -135,6 +145,7 @@ void main() {
         await tester.runAsync(saveInDownloads);
         android.hide(downloads);
         await show(tester, const RestoreScreen());
+        await press(tester, ok);
         await press(tester, ok);
         expect(find.text(es.bak_access_denied), findsOneWidget);
         expect(focusedLabel(), contains(es.bak_find_old));
@@ -266,11 +277,43 @@ void main() {
     expect(picked!.bytes, 'hola'.codeUnits);
   });
 
-  testWidgets('en un teléfono sí se ofrece elegir un archivo', (tester) async {
+  testWidgets('con selector de Android se elige el archivo, sin permisos',
+      (tester) async {
     await start(tv: false);
-    FakeAndroidFiles(36, picker: true);
+    final android = FakeAndroidFiles(36, picker: true);
     await show(tester, const RestoreScreen(), tv: false);
     expect(find.text(es.bak_from_file), findsOneWidget);
+    expect(find.text(es.bak_from_file_sub), findsOneWidget);
+    expect(find.text(es.bak_find_old), findsNothing);
+    expect(android.asked, 0);
+    await shot(tester, 'restaurar_telefono.png');
+  });
+
+  testWidgets('abrir una copia con contraseña lo dice mientras tarda',
+      (tester) async {
+    await start();
+    FakeAndroidFiles(31);
+    await tester.runAsync(() async {
+      final store = LocalBackupStore.instance;
+      await store.save(await BackupService.exportOutside(passphrase: 'clave'),
+          (await store.locationFor('app'))!);
+    });
+    await show(tester, const RestoreScreen());
+    await press(tester, ok);
+    await press(tester, ok);
+    await tester.enterText(find.byType(TextField), 'clave');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    // Sin dejar pasar tiempo real: el otro isolate aún no ha contestado.
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text(es.bak_opening), findsOneWidget);
+    await shot(tester, 'abriendo_cifrada.png');
+    for (var i = 0; i < 20 && find.text(es.bak_opening).evaluate().isNotEmpty; i++) {
+      await io(tester);
+    }
+    expect(find.text(es.bak_opening), findsNothing);
+    expect(focusedLabel(), es.bak_restore_now);
   });
 
   testWidgets('en la TV, crear una copia propone Descargas', (tester) async {
@@ -326,30 +369,111 @@ void main() {
         for (final f in folder.listSync()) f.path.split('/').last,
       ];
       expect(names, containsAll(before.keys));
-      expect(names.where((n) => n.endsWith('.srt') && !n.contains('-auto.')),
-          isEmpty);
+      expect([
+        for (final f in folder.listSync(recursive: true))
+          if (f.path.endsWith('.srt') && !f.path.contains('-auto.')) f.path,
+      ], isEmpty);
     });
   });
 
-  testWidgets('solo una copia cifrada o sin claves se deja a la vista',
-      (tester) async {
-    await start();
-    await tester.runAsync(() async {
+  group('nombre en Descargas', () {
+    List<String> files() => [
+          for (final f in Directory('${downloads.path}/Rensi')
+              .listSync(recursive: true)
+              .whereType<File>())
+            f.path.substring(downloads.path.length + 7),
+        ]..sort();
+    const twins = LocalBackupStore.twinFolder;
+
+    Future<File> save(Uint8List bytes, int day) async {
       final store = LocalBackupStore.instance;
-      final place = (await store.locationFor('downloads'))!;
-      Future<bool> visible(Uint8List bytes, int day) async =>
-          (await store.save(bytes, place, now: DateTime(2026, 1, day)))
-              .path
-              .endsWith(LocalBackupStore.visibleMark);
-      expect(await visible(await BackupService.exportBackupBytes(), 1), isFalse);
-      expect(
-          await visible(
-              await BackupService.exportBackupBytes(passphrase: 'x'), 2),
-          isTrue);
-      expect(
-          await visible(
-              await BackupService.exportBackupBytes(includeSecrets: false), 3),
-          isTrue);
+      return store.save(bytes, (await store.locationFor('downloads'))!,
+          now: DateTime(2026, 1, day));
+    }
+
+    testWidgets('.json o .aipbak; la gemela, solo cifrada o sin claves',
+        (tester) async {
+      await start();
+      FakeAndroidFiles(31);
+      await tester.runAsync(() async {
+        await save(await BackupService.exportBackupBytes(), 1);
+        await save(await BackupService.exportBackupBytes(passphrase: 'x'), 2);
+        await save(await BackupService.exportOutside(), 3);
+        final all = files();
+        final main = [for (final f in all) if (!f.startsWith(twins)) f];
+        expect(main, hasLength(3));
+        expect(main.where((f) => RegExp(r'\d\.json$').hasMatch(f)),
+            hasLength(2));
+        expect(main.where((f) => RegExp(r'\d\.aipbak$').hasMatch(f)),
+            hasLength(1));
+        expect(all.where((f) => f.startsWith(twins)), [
+          for (final f in main)
+            if (!f.contains('20260101')) '$twins/$f.srt',
+        ]);
+
+        final store = LocalBackupStore.instance;
+        final found = await store.list();
+        expect(found, hasLength(3), reason: 'copia y gemela son una');
+        expect(found.every((b) => !b.file.path.endsWith('.srt')), isTrue);
+        for (final b in found) {
+          await store.delete(b);
+        }
+        expect(files(), isEmpty, reason: 'la gemela se va con ella');
+      });
+    });
+
+    testWidgets('sin gemela donde Android tiene selector', (tester) async {
+      await start(tv: false);
+      FakeAndroidFiles(36, picker: true);
+      await tester.runAsync(() async {
+        await save(await BackupService.exportOutside(), 1);
+        expect(files().single, matches(r'^[^/]+\d\.json$'));
+      });
+    });
+
+    testWidgets('las antiguas .json.srt y .aipbak.srt se listan y restauran',
+        (tester) async {
+      await start();
+      FakeAndroidFiles(31);
+      await tester.runAsync(() async {
+        final folder = Directory('${downloads.path}/Rensi')..createSync();
+        File('${folder.path}/rensi-a-20260101-000000.json.srt')
+            .writeAsBytesSync(await BackupService.exportOutside());
+        File('${folder.path}/rensi-a-20260102-000000.aipbak.srt')
+            .writeAsBytesSync(
+                await BackupService.exportOutside(passphrase: 'x'));
+        final found = await LocalBackupStore.instance.list();
+        expect(found, hasLength(2));
+        for (final b in found) {
+          await BackupService.importBackupBytes(b.file.readAsBytesSync(),
+              passphrase: b.encrypted ? 'x' : null);
+        }
+        await LocalBackupStore.instance.delete(found.first);
+        expect(files(), hasLength(1));
+      });
+    });
+
+    testWidgets('la automática conserva cinco, y cinco gemelas',
+        (tester) async {
+      await start();
+      FakeAndroidFiles(31);
+      await tester.runAsync(() async {
+        await PlaylistService.savePlaylist(Playlist(
+          id: 'a',
+          name: 'Lista a',
+          type: PlaylistType.m3u,
+          url: 'a.m3u',
+          createdAt: DateTime(2026),
+        ));
+        for (var i = 0; i < 7; i++) {
+          expect(
+              await AutoBackup.runIfDue(now: DateTime(2026, 1 + i, 1)), isTrue);
+        }
+        final all = files();
+        expect(all.where((f) => f.startsWith(twins)), hasLength(5));
+        expect(all, hasLength(10));
+        expect(await LocalBackupStore.instance.list(), hasLength(5));
+      });
     });
   });
 }
