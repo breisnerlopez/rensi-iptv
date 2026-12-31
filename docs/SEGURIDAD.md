@@ -8,7 +8,7 @@ Qué protege Rensi, de quién, y qué prueba lo comprueba. Se actualiza con cada
 |---|---|
 | Cuenta del proveedor (servidor, usuario, clave) | Almacén seguro (`playlist.<id>.*`). Las direcciones de una lista M3U la llevan dentro, y esas están en la base de datos privada de la app |
 | Sesiones de Trakt, Drive y OpenSubtitles, clave propia de TMDb | Almacén seguro |
-| PIN parental | Almacén seguro: PBKDF2-HMAC-SHA256 con sal al azar, nunca el PIN |
+| PIN parental | Almacén seguro: PBKDF2-HMAC-SHA256 con sal al azar y su coste, nunca el PIN |
 | Emparejamientos y certificado de casting | Almacén seguro (`cast.*`) |
 
 En IPTV la dirección de un vídeo **es** la cuenta (`/live/USUARIO/CLAVE/1.ts`). Cualquier texto que la cite es una fuga: por eso casi todo lo de abajo trata de textos.
@@ -67,7 +67,8 @@ R8 ya está activo en la versión publicada. `proguard-rules.pro` conserva lo qu
 
 ## Lo que se acepta
 
-- **La copia normal lleva las cuentas** (y el resumen del PIN), por decisión del proyecto: restaurar tiene que dejarlo todo igual. Sin contraseña va en claro; la app propone cifrarla si contiene cuentas. Un PIN de cuatro cifras se saca de su resumen en minutos.
+- **La copia normal lleva las cuentas** (y el resumen del PIN), por decisión del proyecto: restaurar tiene que dejarlo todo igual. Sin contraseña va en claro; la app propone cifrarla si contiene cuentas. Un PIN de cuatro cifras se saca de su resumen en segundos o minutos, con cualquier coste que una TV aguante.
+- **El coste del PIN se ajusta al aparato** (`lib/security/pin_hash.dart`): unos 300 ms, entre 10.000 y 60.000 vueltas, guardadas junto al resumen (`sal:resumen:vueltas`). Con 120.000 fijas una TV de 32 bits tardaba 6 s. Lo que protege el PIN es el almacén seguro y la espera entre intentos. Un PIN del formato antiguo (`sal:resumen`) se vuelve a guardar al primer acierto; una versión anterior de la app no entiende el nuevo y, al restaurar una copia que lo lleve, lo descarta.
 - **«Abrir con» y «Copiar dirección»** entregan la dirección completa: es lo que se pide al pulsarlos.
 - **El tráfico hacia el panel** va como lo ofrezca el panel.
 - **Sin `FLAG_SECURE`**: impediría las capturas de las pruebas.

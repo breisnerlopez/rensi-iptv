@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart' show FontWeight, TextAlign;
 
+import '../../security/pin_hash.dart';
 import 'pref_key.dart';
 
 /// Las claves que existían antes del registro. Se siguen leyendo y escribiendo
@@ -143,11 +144,7 @@ final corePrefs = PrefsFragment(
     // Viaja el resumen con sal, nunca el PIN.
     SecretPref(
       'parental.pin',
-      normalize: (v) {
-        final parts = v.split(':');
-        if (parts.length != 2) return null;
-        return parts.every((p) => base64Decode(p).isNotEmpty) ? v : null;
-      },
+      normalize: (v) => PinHash.tryParse(v) == null ? null : v,
     ),
     const SecretPref(
       'playlist.',

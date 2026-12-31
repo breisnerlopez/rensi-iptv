@@ -54,6 +54,7 @@ montado.
 | Ajuste | Id | TV | Teléfono | Clave | Por defecto |
 |---|---|---|---|---|---|
 | Decodificación de vídeo | `video_decoder_mode` | sí | sí | `video_decoder_mode` | `auto` |
+| Salida de vídeo | `video_surface` | sí | no | `video_surface` | `auto` |
 | Velocidad | `playback_speed` | sí | sí | `playback_speed` | `1.0` |
 | Tamaño de la imagen | `video_fit` | sí | sí | `video_fit` | `contain` |
 | Seguir en segundo plano | `background_play` | no | sí | `background_play` | `true` |
@@ -187,7 +188,6 @@ montado.
 | `show_remote_hints` | Apariencia | `true` |
 | `external_player_default` | Reproducción | `false` |
 | `user_agent_global` | Fuentes | `` |
-| `video_surface` | fila de otro flujo | `auto` |
 | `launch_on_boot` | Ayuda y acerca de | `false` |
 
 <!-- tabla generada: fin -->

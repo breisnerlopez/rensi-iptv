@@ -45,7 +45,7 @@ void main() {
       expect(raw, isNotNull);
       expect(raw!.contains('4321'), isFalse,
           reason: 'the raw PIN must never appear in storage');
-      expect(raw.split(':').length, 2, reason: 'stored as salt:hash');
+      expect(raw.split(':').length, 3, reason: 'sal, resumen y coste');
     });
 
     test('same PIN yields DIFFERENT stored hashes (random per-PIN salt)',

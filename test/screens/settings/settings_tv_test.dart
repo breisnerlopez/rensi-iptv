@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/playback/video_surface_setting_tile.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/redesign/rensi_settings.dart' show RensiSettingsCard;
 import 'package:rensi_iptv/screens/about/about_screen.dart';
@@ -102,6 +103,30 @@ void main() {
       await up(tester);
       await right(tester);
       expect(focusedLabel(), 'Velocidad');
+    });
+
+    testWidgets('«Salida de vídeo»: se llega con la cruceta y vuelve a textura',
+        (tester) async {
+      await seedSource(tester);
+      await pumpTv(tester, const SettingsScreen());
+      await downTo(tester, 'Reproducción');
+      await right(tester);
+      bool onRow() =>
+          FocusManager.instance.primaryFocus?.context
+              ?.findAncestorWidgetOfExactType<VideoSurfaceSettingTile>() !=
+          null;
+      for (var i = 0; i < 12 && !onRow(); i++) {
+        await down(tester);
+      }
+      expect(onRow(), isTrue);
+      await ok(tester); // abre las opciones en «Automático»
+      await down(tester);
+      await down(tester);
+      await ok(tester);
+      await letDataIn(tester);
+      expect(await UserPreferences.getVideoSurface(), 'textura');
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('ATRÁS del sistema: detalle → índice → quien aloja',
