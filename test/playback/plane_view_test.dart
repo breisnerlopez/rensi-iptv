@@ -1,0 +1,139 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:media_kit_video/media_kit_video.dart'
+    show SubtitleViewConfiguration;
+import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/playback/plane_view.dart';
+import 'package:rensi_iptv/playback/video_surface_setting_tile.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void _surface(WidgetTester tester, Size size, double dpr) {
+  tester.view
+    ..devicePixelRatio = dpr
+    ..physicalSize = size * dpr;
+  addTearDown(tester.view.reset);
+}
+
+Widget _settings({required bool tv}) => MaterialApp(
+      locale: const Locale('es'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+            navigationMode:
+                tv ? NavigationMode.directional : NavigationMode.traditional),
+        child: child!,
+      ),
+      home: const Scaffold(
+        body: SingleChildScrollView(child: VideoSurfaceSettingTile()),
+      ),
+    );
+
+void main() {
+  group('PlaneHole', () {
+    // El alfa real de los píxeles, no el árbol: lo que importa es que la vista
+    // de Flutter quede transparente aunque debajo haya una pantalla opaca.
+    testWidgets('perfora el fondo opaco y respeta lo que va encima',
+        (tester) async {
+      _surface(tester, const Size(960, 540), 1);
+      final key = GlobalKey();
+      await tester.pumpWidget(RepaintBoundary(
+        key: key,
+        child: const MaterialApp(
+          debugShowCheckedModeBanner: false,
+          home: Scaffold(
+            backgroundColor: Colors.black,
+            body: Stack(children: [
+              Positioned(
+                  left: 0, top: 0, width: 800, height: 540, child: PlaneHole()),
+              Positioned(
+                left: 0,
+                top: 440,
+                width: 800,
+                height: 100,
+                child: ColoredBox(color: Color(0xFFB34F33)),
+              ),
+            ]),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      final boundary =
+          key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final bytes = await tester.runAsync(() async {
+        final image = await boundary.toImage();
+        return image.toByteData();
+      });
+      int alpha(int x, int y) => bytes!.getUint8((y * 960 + x) * 4 + 3);
+      expect(alpha(400, 200), 0, reason: 'el hueco');
+      expect(alpha(900, 200), 255, reason: 'la pantalla fuera del hueco');
+      expect(alpha(400, 500), 255, reason: 'los controles sobre el vídeo');
+    });
+  });
+
+  group('PlaneSubtitles', () {
+    testWidgets('pinta, une líneas y se vacía', (tester) async {
+      _surface(tester, const Size(960, 540), 2);
+      final lines = StreamController<List<String>>();
+      addTearDown(lines.close);
+      await tester.pumpWidget(MaterialApp(
+        home: PlaneSubtitles(
+          lines: lines.stream,
+          configuration: const SubtitleViewConfiguration(),
+        ),
+      ));
+      expect(find.byType(Text), findsNothing);
+      lines.add(['Hola', '  ', 'mundo']);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Hola\nmundo'), findsOneWidget);
+      expect(tester.getBottomLeft(find.byType(Text)).dy, lessThanOrEqualTo(540));
+      lines.add(['']);
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(Text), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('VideoSurfaceSettingTile', () {
+    setUp(() => SharedPreferences.setMockInitialValues({}));
+
+    testWidgets('en TV: se elige con la cruceta y se guarda', (tester) async {
+      _surface(tester, const Size(960, 540), 2);
+      await tester.pumpWidget(_settings(tv: true));
+      await tester.pumpAndSettle();
+      expect(find.text('Salida de vídeo'), findsOneWidget);
+      expect(find.text('Automática'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(await UserPreferences.getVideoSurface(), 'plano');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('en teléfono no aparece', (tester) async {
+      _surface(tester, const Size(390, 844), 3);
+      await tester.pumpWidget(_settings(tv: false));
+      await tester.pumpAndSettle();
+      expect(find.text('Salida de vídeo'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  test('la clave viaja en la copia y de fábrica es auto', () async {
+    SharedPreferences.setMockInitialValues({});
+    expect(await UserPreferences.getVideoSurface(), 'auto');
+    expect(UserPreferences.backupKeys, contains('video_surface'));
+  });
+}
