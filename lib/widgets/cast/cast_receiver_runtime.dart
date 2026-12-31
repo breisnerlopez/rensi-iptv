@@ -14,7 +14,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
-import '../../database/database.dart' hide Playlist, Playlists;
+import '../../database/database.dart' show AppDatabase;
 import '../../models/api_configuration_model.dart';
 import '../../models/playlist_model.dart';
 import '../../models/watch_history.dart';
