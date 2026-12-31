@@ -26,5 +26,8 @@
   "son_surface_texture_risk": "Auf diesem TV kann Textur bei manchen HEVC-Videos einfrieren.",
   "son_plane_failed": "Dieser TV konnte das Video nicht anzeigen. Ein neuer Versuch öffnet es an derselben Stelle.",
   "son_texture_blocked": "Der Player reagiert nicht mehr. Mit der Videoausgabe Textur kann dieser TV einfrieren; Automatisch verhindert das. Die App startet neu.",
-  "son_texture_leave": "Zu Automatisch wechseln"
+  "son_texture_leave": "Zu Automatisch wechseln",
+  "son_subs_unsupported": "Auf diesem Gerät nicht unterstützt",
+  "son_subs_only_unsupported": "Dieser Titel hat nur Bild-Untertitel, die dieses Gerät nicht anzeigen kann. Suche online oder lade eine Datei",
+  "son_texture_only_direct": "Mit der Ausgabe „Textur“ zeigt dieser TV nur bei direkter Hardware-Decodierung ein Bild."
 }

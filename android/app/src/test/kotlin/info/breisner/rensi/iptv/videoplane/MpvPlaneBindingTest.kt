@@ -57,6 +57,28 @@ class MpvPlaneBindingTest {
         assertEquals(listOf<Pair<String, Any?>>("enganchado" to 7L, "soltado" to 7L), avisos)
     }
 
+    @Test fun `por software pinta mpv y sabe el tamano de la superficie`() {
+        union.superficie("A")
+        union.mide(1920, 1080)
+        union.asocia(7, "no", "gpu")
+        union.mide(1440, 1080)
+        vacia()
+        assertEquals(
+            listOf(
+                "ref+101", "7 vo=null", "7 wid=101", "7 hwdec=no", "7 gpu-context=android", "7 opengl-es=yes",
+                "7 android-surface-size=1920x1080", "7 vo=gpu", "7 vid=auto", "7 android-surface-size=1440x1080",
+            ),
+            motor.pasos,
+        )
+        // Otro título por hardware no arrastra la salida ni el tamaño.
+        motor.pasos.clear()
+        union.asocia(8, "mediacodec")
+        union.mide(800, 600)
+        vacia()
+        assertTrue("8 vo=mediacodec_embed" in motor.pasos)
+        assertFalse(motor.pasos.any { "surface-size" in it || "gpu" in it })
+    }
+
     @Test fun `sin audio nunca pone vid=no`() {
         motor.audio = ""
         union.superficie("A")

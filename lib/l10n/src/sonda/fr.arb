@@ -26,5 +26,8 @@
   "son_surface_texture_risk": "Sur cette TV, Texture peut se bloquer avec certaines vidéos HEVC.",
   "son_plane_failed": "Cette TV n'a pas pu afficher la vidéo. Réessayer la rouvre là où vous en étiez.",
   "son_texture_blocked": "Le lecteur ne répond plus. Avec la sortie vidéo Texture, cette TV peut se bloquer ; Automatique l'évite. L'application va redémarrer.",
-  "son_texture_leave": "Passer à Automatique"
+  "son_texture_leave": "Passer à Automatique",
+  "son_subs_unsupported": "Non compatible avec cet appareil",
+  "son_subs_only_unsupported": "Ce titre n'a que des sous-titres en image, que cet appareil ne peut pas afficher. Cherchez en ligne ou chargez un fichier",
+  "son_texture_only_direct": "Avec la sortie Texture, cette TV n'affiche l'image qu'avec le matériel direct."
 }

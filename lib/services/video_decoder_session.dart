@@ -337,7 +337,9 @@ class VideoDecoderSession {
   }
 
   DecoderFallbackPlan _newPlan(VideoDecoderMode m) =>
-      DecoderFallbackPlan(m, skipCopy: facts?.isTelevision ?? false);
+      DecoderFallbackPlan(m,
+          skipCopy: facts?.isTelevision ?? false,
+          skipSoftware: !mpvPaintsOnTexture(facts));
 
   DecoderChoice _choose() => chooseDecoder(
         facts: facts,
@@ -346,6 +348,7 @@ class VideoDecoderSession {
         profile: _profile,
         learned: memory.modeFor(
             title: isLive() ? '' : titleKey(), codec: _codec),
+        forTexture: true,
       );
 
   void _logMode() => log(_line('modo', motivo: _choice.reason));

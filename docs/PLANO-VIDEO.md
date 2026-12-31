@@ -3,7 +3,7 @@
 Estado: `video_surface = auto` usa el plano **solo en TV MediaTek** (`isMediaTekTv` en Dart y `MediaTekTv` en Kotlin, con
 la misma tabla de prueba); en el resto, textura. Ajustes › Reproducción › «Salida de vídeo» lo cambia. La ventana
 nace opaca o transparente según el ajuste: pasar a «Plano» puede pedir reiniciar la app; volver a «Textura», no.
-Si el plano falla con un título, ese título sigue en textura hasta que se cierre la app (`RENSI_SALIDA … motivo=`).
+Si el plano falla con un título, ese título sigue en textura (en MediaTek, por software en el plano) hasta que se cierre la app (`RENSI_SALIDA … motivo=`).
 Diagnóstico enseña la salida real del último vídeo.
 
 ## Qué es
@@ -66,19 +66,52 @@ el compositor de hardware la escala y la procesa. Flutter pinta los controles en
 12. **Quien cierra usa `close()`, no `dispose()`:** espera 4 s como mucho y, si vence, marca
     `VideoDecoderSession.processStuck`, compartido con la textura: el título siguiente no abre otro códec encima.
     No hay liberación forzada: quitar la `Surface` no rescata a mpv (visto en la TV), y el plano no retiene imágenes.
-13. **Subtítulos de imagen (PGS, VobSub, DVB):** mpv no puede pintarlos en el plano ni los entrega como imagen, así
-    que no hay capa propia. Por el idioma guardado solo se eligen pistas de texto; si no hay, se avisa. Elegidos a
-    mano, hasta 1080p pasan el título a software; por encima se rechazan con un aviso y el vídeo sigue en hardware.
-    **En TV MediaTek se rechazan siempre**, también por textura: ahí `vo=gpu` sale azul o negro aunque mpv dé todo por
-    bueno. Por eso «Software» en Ajustes pide confirmación y, en el primer vídeo, `SoftwareTrial` pregunta a los 8 s si
-    se ve; sin respuesta vuelve a «Automático». Ninguna propiedad de mpv delata este fallo.
-14. **El respaldo vale para un título.** El siguiente vuelve al plano, salvo que falle por el mismo códec y perfil. El
-    plano respeta `video_decoder_mode` y lo aprendido por `DecoderMemory`: solo se usa si tocaría `hw_direct`.
-15. **En TV MediaTek, HEVC nunca cae a textura:** se bloquea y el rescate no lo recupera (2 de 8 aperturas en la TV). Si el
-    plano falla, se insiste una vez y después sale un error con «Intentar de nuevo»; el título siguiente vuelve al plano.
-    H.264 sí cae a textura. Si se bloquea con «Textura» puesta a mano, el aviso ofrece pasar a «Automática».
+13. **Subtítulos de imagen.** El libmpv de la app no trae decodificador de PGS: ninguna salida puede mostrarlos.
+    `EngineFeatures` se lo pregunta a la biblioteca; la pista sale apagada en el selector («No compatible en este
+    aparato»), nunca llega al motor y, si es la única, se avisa. VobSub y DVB sí tienen decodificador: por el idioma
+    guardado solo se eligen pistas de texto; elegidos a mano, hasta 1080p pasan el título a software y por encima se
+    rechazan. En TV MediaTek se rechazan siempre.
+14. **El respaldo vale para un título.** El siguiente vuelve al hardware, salvo que falle por el mismo códec y perfil.
+    El plano respeta `video_decoder_mode` y lo aprendido por `DecoderMemory`.
+15. **En TV MediaTek, el software va por el plano** (`vo=gpu`, `hwdec=no`, `MpvPlaneController.software`): visto en la
+    TV de 65 con imagen perfecta, mientras que por textura sale azul o negro. Ahí pinta mpv, así que hay que decirle el
+    tamaño de la superficie (`android-surface-size`). Con «Textura» puesta a mano no se ofrece.
+16. **En TV MediaTek nada cae a textura si el hardware falla:** HEVC insiste una vez, después se decodifica por
+    software en el plano, y si tampoco (o pasa de 1080p) sale un error con «Intentar de nuevo». Solo si la superficie no
+    engancha se usa textura, y nunca con HEVC, que ahí se bloquea (2 de 8 aperturas). Con «Textura» puesta a mano, el
+    aviso de bloqueo ofrece pasar a «Automática».
     Con el error a la vista mpv queda parado (`_held`): zapear, reelegir o reintentar montan antes el plano y
     vuelven a tener su reintento. Nunca sonido sin imagen.
+
+## Decodificador × salida en TV MediaTek
+
+Medido en la TV de 65 (022): **lo que mpv pinta (`vo=gpu`) en una textura de Flutter sale en negro**, decodifique quien
+decodifique, y sin error. En el plano, el mismo `vo=gpu` da imagen perfecta. Por eso la textura solo se usa con el
+hardware directo. Lo fija `test/playback/output_matrix_test.dart`.
+
+| «Salida de vídeo» | «Decodificador» | Lo que hace la app (`vo` + `hwdec`) | ¿Se ve? |
+|---|---|---|---|
+| `auto` | `auto` | plano, `mediacodec_embed` + `mediacodec` | sí (013, 017) |
+| `auto` | `hw_direct` | plano, `mediacodec_embed` + `mediacodec` | sí (013, 017) |
+| `auto` | `hw_copy` | plano, `gpu` + `mediacodec` | sí (022, variante 8, H.264 1080p) |
+| `auto` | `software` | plano, `gpu` + `no` | sí (022, variante 7, H.264 1080p) |
+| `plano` | `auto` | plano, `mediacodec_embed` + `mediacodec` | sí (013, 017) |
+| `plano` | `hw_direct` | plano, `mediacodec_embed` + `mediacodec` | sí (013, 017) |
+| `plano` | `hw_copy` | plano, `gpu` + `mediacodec` | sí (022, variante 8, H.264 1080p) |
+| `plano` | `software` | plano, `gpu` + `no` | sí (022, variante 7, H.264 1080p) |
+| `textura` | `auto` | textura, `mediacodec_embed` + `mediacodec` | sí, pero puede bloquearse con HEVC (012) |
+| `textura` | `hw_direct` | textura, `mediacodec_embed` + `mediacodec` | sí, pero puede bloquearse con HEVC (012) |
+| `textura` | `hw_copy` | textura, `mediacodec_embed` + `mediacodec` | como `auto`: esa opción no se ofrece |
+| `textura` | `software` | textura, `mediacodec_embed` + `mediacodec` | como `auto`: esa opción no se ofrece |
+
+- **Automático + Automática** es plano con hardware directo. Si falla: software en el plano (hasta 1080p) y, si tampoco,
+  error con «Intentar de nuevo».
+- **«Hardware con copia» no copia aquí:** `hwdec=mediacodec-copy` sale en negro por textura (022, variante 5) y no se ha
+  probado en el plano; se usa la variante 8, que decodifica igual y pinta mpv.
+- **Combinaciones que la app no usa:** textura con `gpu` + `no` y con `gpu` + `auto-safe`: negro.
+- **Sin probar en la TV:** HEVC, 10 bits, entrelazado y formatos que no sean 16:9 con `vo=gpu` en el plano.
+- En otros chips nada cambia: `gpu` va por textura. Una TV que solo parece MediaTek por sus códecs va por textura, y ahí
+  «Software» pide confirmación y se pregunta si se ve (`SoftwareTrial`).
 
 ## Pruebas
 
