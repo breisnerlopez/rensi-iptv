@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' hide Category;
+import 'package:rensi_iptv/database/pre_upgrade_snapshot.dart';
+import 'package:rensi_iptv/database/title_cleaner.dart';
 import 'package:rensi_iptv/database/drift_flutter.dart';
 import 'package:rensi_iptv/models/category.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -138,6 +140,10 @@ class LiveStreams extends Table {
   IntColumn get tvArchiveDuration =>
       integer().withDefault(const Constant(0))();
 
+  /// Número de canal que da el proveedor; null si no lo da o aún no se ha
+  /// vuelto a sincronizar.
+  IntColumn get channelNumber => integer().nullable().named('num')();
+
   @override
   Set<Column> get primaryKey => {streamId, playlistId};
 
@@ -176,6 +182,24 @@ class VodStreams extends Table {
   // rows and providers that omit it stay NULL, and search falls back to title
   // matching for them.
   IntColumn get tmdbId => integer().nullable()();
+
+  // --- Claves de catálogo (esquema 19) ---
+  // Derivadas de las columnas del proveedor al insertar (ver title_cleaner.dart)
+  // para ordenar, filtrar y saltar por letra con índice. NULL = fila anterior a
+  // la migración, aún sin rellenar.
+  TextColumn get sortName => text().nullable()();
+
+  TextColumn get cleanTitle => text().nullable()();
+
+  IntColumn get releaseYear => integer().nullable()();
+
+  TextColumn get qualityTag => text().nullable()();
+
+  TextColumn get langTag => text().nullable()();
+
+  RealColumn get ratingValue => real().nullable()();
+
+  TextColumn get genreKey => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {streamId, playlistId};
@@ -227,6 +251,27 @@ class SeriesStreams extends Table {
   // the bulk list or backfilled lazily from get_series_info). Nullable for the
   // same reasons as VodStreams.tmdbId.
   IntColumn get tmdbId => integer().nullable()();
+
+  // --- Claves de catálogo (esquema 19) ---
+  // Derivadas de las columnas del proveedor al insertar (ver title_cleaner.dart)
+  // para ordenar, filtrar y saltar por letra con índice. NULL = fila anterior a
+  // la migración, aún sin rellenar.
+  TextColumn get sortName => text().nullable()();
+
+  TextColumn get cleanTitle => text().nullable()();
+
+  IntColumn get releaseYear => integer().nullable()();
+
+  TextColumn get qualityTag => text().nullable()();
+
+  TextColumn get langTag => text().nullable()();
+
+  RealColumn get ratingValue => real().nullable()();
+
+  TextColumn get genreKey => text().nullable()();
+
+  // Segundos Unix de `last_modified`, que llega como texto en dos formatos.
+  IntColumn get addedAt => integer().nullable()();
 
   @override
   Set<Column> get primaryKey => {seriesId, playlistId};
@@ -421,6 +466,20 @@ class M3uItems extends Table {
 
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
 
+  // --- Claves de catálogo (esquema 19) ---
+  // Derivadas de las columnas del proveedor al insertar (ver title_cleaner.dart)
+  // para ordenar, filtrar y saltar por letra con índice. NULL = fila anterior a
+  // la migración, aún sin rellenar.
+  TextColumn get sortName => text().nullable()();
+
+  TextColumn get cleanTitle => text().nullable()();
+
+  IntColumn get releaseYear => integer().nullable()();
+
+  TextColumn get qualityTag => text().nullable()();
+
+  TextColumn get langTag => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 
@@ -450,6 +509,20 @@ class M3uSeries extends Table {
   TextColumn get categoryId => text().nullable()();
 
   TextColumn get cover => text().nullable()();
+
+  // --- Claves de catálogo (esquema 19) ---
+  // Derivadas de las columnas del proveedor al insertar (ver title_cleaner.dart)
+  // para ordenar, filtrar y saltar por letra con índice. NULL = fila anterior a
+  // la migración, aún sin rellenar.
+  TextColumn get sortName => text().nullable()();
+
+  TextColumn get cleanTitle => text().nullable()();
+
+  IntColumn get releaseYear => integer().nullable()();
+
+  TextColumn get qualityTag => text().nullable()();
+
+  TextColumn get langTag => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {playlistId, seriesId};
@@ -612,8 +685,15 @@ class AppDatabase extends _$AppDatabase {
         e ??
             driftDatabase(
               name: 'rensi-iptv',
-              native: const DriftNativeOptions(
-                databaseDirectory: getApplicationSupportDirectory,
+              native: DriftNativeOptions(
+                // Se resuelve justo antes de abrir el archivo.
+                databaseDirectory: () async {
+                  final dir = await getApplicationSupportDirectory();
+                  await prepareDatabaseFile(
+                      File(p.join(dir.path, 'rensi-iptv.sqlite')),
+                      currentSchema);
+                  return dir;
+                },
               ),
               web: DriftWebOptions(
                 sqlite3Wasm: Uri.parse('sqlite3.wasm'),
@@ -630,8 +710,11 @@ class AppDatabase extends _$AppDatabase {
             ),
       );
 
+  /// Al subirlo, añadir la fila a `drift_schemas/REGISTRO.tsv`.
+  static const int currentSchema = 19;
+
   @override
-  int get schemaVersion => 18;
+  int get schemaVersion => currentSchema;
 
   // === PLAYLIST İŞLEMLERİ ===
 
@@ -1192,6 +1275,7 @@ class AppDatabase extends _$AppDatabase {
             categoryId: Value(liveStream.categoryId),
             epgChannelId: Value(liveStream.epgChannelId),
             playlistId: Value(liveStream.playlistId ?? ''),
+            channelNumber: Value(liveStream.number),
           ),
         )
         .toList();
@@ -1289,15 +1373,48 @@ class AppDatabase extends _$AppDatabase {
   }
 
   // Vod Streams
-  Future<void> insertVodStreams(List<VodStream> vodStreams) async {
-    final vodStreamsCompanions = vodStreams
-        .map((vodStream) => vodStream.toDriftCompanion())
-        .toList();
+  Future<void> insertVodStreams(List<VodStream> vodStreams) async =>
+      _writeVodStreams(await _vodCompanions(vodStreams));
 
-    await batch((batch) {
-      batch.insertAllOnConflictUpdate(this.vodStreams, vodStreamsCompanions);
+  /// Sustituye el catálogo de películas de una lista. Las claves se calculan
+  /// ANTES de abrir la transacción: dentro, dejarían esperando a cualquier otra
+  /// consulta de la app.
+  Future<void> replaceVodStreams(
+      String playlistId, List<VodStream> vodStreams) async {
+    final rows = await _vodCompanions(vodStreams);
+    await transaction(() async {
+      await deleteVodStreamsByPlaylistId(playlistId);
+      await _writeVodStreams(rows);
     });
   }
+
+  Future<List<VodStreamsCompanion>> _vodCompanions(
+      List<VodStream> vodStreams) async {
+    final keys = await deriveCatalogKeys([
+      for (final v in vodStreams)
+        CatalogRaw(
+          name: v.name,
+          genre: v.genre,
+          rating: v.rating,
+          rating5: v.rating5based,
+        ),
+    ]);
+    return [
+      for (final (i, v) in vodStreams.indexed)
+        v.toDriftCompanion().copyWith(
+              sortName: Value(keys[i].sortName),
+              cleanTitle: Value(keys[i].title),
+              releaseYear: Value(keys[i].year),
+              qualityTag: Value(keys[i].quality),
+              langTag: Value(keys[i].lang),
+              ratingValue: Value(keys[i].rating),
+              genreKey: Value(keys[i].genreKey),
+            ),
+    ];
+  }
+
+  Future<void> _writeVodStreams(List<VodStreamsCompanion> rows) => batch(
+      (batch) => batch.insertAllOnConflictUpdate(vodStreams, rows));
 
   Future<List<VodStream>> getVodStreamsByPlaylistId(String playlistId) async {
     final rows = await (select(
@@ -1562,18 +1679,49 @@ class AppDatabase extends _$AppDatabase {
         .go();
   }
 
-  Future<void> insertSeriesStreams(List<SeriesStream> seriesStreams) async {
-    final seriesStreamsCompanions = seriesStreams
-        .map((seriesStream) => seriesStream.toDriftCompanion())
-        .toList();
+  Future<void> insertSeriesStreams(List<SeriesStream> seriesStreams) async =>
+      _writeSeriesStreams(await _seriesCompanions(seriesStreams));
 
-    await batch((batch) {
-      batch.insertAllOnConflictUpdate(
-        this.seriesStreams,
-        seriesStreamsCompanions,
-      );
+  /// Como [replaceVodStreams], para series.
+  Future<void> replaceSeriesStreams(
+      String playlistId, List<SeriesStream> seriesStreams) async {
+    final rows = await _seriesCompanions(seriesStreams);
+    await transaction(() async {
+      await deleteSeriesStreamsByPlaylistId(playlistId);
+      await _writeSeriesStreams(rows);
     });
   }
+
+  Future<List<SeriesStreamsCompanion>> _seriesCompanions(
+      List<SeriesStream> seriesStreams) async {
+    final keys = await deriveCatalogKeys([
+      for (final s in seriesStreams)
+        CatalogRaw(
+          name: s.name,
+          genre: s.genre,
+          rating: s.rating,
+          rating5: s.rating5based,
+          releaseDate: s.releaseDate,
+          added: s.lastModified,
+        ),
+    ]);
+    return [
+      for (final (i, s) in seriesStreams.indexed)
+        s.toDriftCompanion().copyWith(
+              sortName: Value(keys[i].sortName),
+              cleanTitle: Value(keys[i].title),
+              releaseYear: Value(keys[i].year),
+              qualityTag: Value(keys[i].quality),
+              langTag: Value(keys[i].lang),
+              ratingValue: Value(keys[i].rating),
+              genreKey: Value(keys[i].genreKey),
+              addedAt: Value(keys[i].addedAt),
+            ),
+    ];
+  }
+
+  Future<void> _writeSeriesStreams(List<SeriesStreamsCompanion> rows) => batch(
+      (batch) => batch.insertAllOnConflictUpdate(seriesStreams, rows));
 
   Future<List<SeriesStream>> getSeriesStreamsByPlaylistId(
     String playlistId,
@@ -1913,9 +2061,21 @@ class AppDatabase extends _$AppDatabase {
     return into(m3uItems).insert(item.toCompanion());
   }
 
-  Future<void> insertM3uItems(List<M3uItem> items) {
-    return batch((batch) {
-      batch.insertAll(m3uItems, items.map((item) => item.toCompanion()));
+  Future<void> insertM3uItems(List<M3uItem> items) async {
+    final keys = await deriveCatalogKeys([
+      for (final item in items) CatalogRaw(name: item.name ?? ''),
+    ]);
+    await batch((batch) {
+      batch.insertAll(m3uItems, [
+        for (final (i, item) in items.indexed)
+          item.toCompanion().copyWith(
+                sortName: Value(keys[i].sortName),
+                cleanTitle: Value(keys[i].title),
+                releaseYear: Value(keys[i].year),
+                qualityTag: Value(keys[i].quality),
+                langTag: Value(keys[i].lang),
+              ),
+      ]);
     });
   }
 
@@ -2040,8 +2200,24 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<void> insertM3uSeries(List<M3uSeriesCompanion> seriesList) async {
+    final keys = await deriveCatalogKeys([
+      for (final s in seriesList) CatalogRaw(name: s.name.value),
+    ]);
     await batch((batch) {
-      batch.insertAll(m3uSeries, seriesList, mode: InsertMode.insertOrReplace);
+      batch.insertAll(
+        m3uSeries,
+        [
+          for (final (i, s) in seriesList.indexed)
+            s.copyWith(
+              sortName: Value(keys[i].sortName),
+              cleanTitle: Value(keys[i].title),
+              releaseYear: Value(keys[i].year),
+              qualityTag: Value(keys[i].quality),
+              langTag: Value(keys[i].lang),
+            ),
+        ],
+        mode: InsertMode.insertOrReplace,
+      );
     });
   }
 
@@ -2226,6 +2402,7 @@ class AppDatabase extends _$AppDatabase {
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (Migrator m) async {
       await m.createAll();
+      await createCatalogIndexes();
     },
     onUpgrade: (Migrator m, int from, int to) async {
       // Atomicidad: Drift 2.29 NO envuelve onUpgrade en una transacción. Sin
@@ -2378,6 +2555,55 @@ class AppDatabase extends _$AppDatabase {
           // → filas existentes quedan como NO-import. Idempotente.
           await _addColumnIfMissing(m, downloads, downloads.imported);
         }
+        if (from <= 18) {
+          // Claves de catálogo (título de orden, título limpio, año, nota,
+          // géneros, calidad, idioma). Todas nullable y derivadas: aquí solo se
+          // crean, y [CatalogRepository.backfill] rellena las filas antiguas por
+          // lotes en segundo plano, para que actualizar no bloquee el arranque
+          // con 45 000 títulos. Cada sincronización las escribe ya calculadas.
+          for (final c in [
+            vodStreams.sortName,
+            vodStreams.cleanTitle,
+            vodStreams.releaseYear,
+            vodStreams.qualityTag,
+            vodStreams.langTag,
+            vodStreams.ratingValue,
+            vodStreams.genreKey,
+          ]) {
+            await _addColumnIfMissing(m, vodStreams, c);
+          }
+          for (final c in [
+            seriesStreams.sortName,
+            seriesStreams.cleanTitle,
+            seriesStreams.releaseYear,
+            seriesStreams.qualityTag,
+            seriesStreams.langTag,
+            seriesStreams.ratingValue,
+            seriesStreams.genreKey,
+            seriesStreams.addedAt,
+          ]) {
+            await _addColumnIfMissing(m, seriesStreams, c);
+          }
+          for (final c in [
+            m3uItems.sortName,
+            m3uItems.cleanTitle,
+            m3uItems.releaseYear,
+            m3uItems.qualityTag,
+            m3uItems.langTag,
+          ]) {
+            await _addColumnIfMissing(m, m3uItems, c);
+          }
+          for (final c in [
+            m3uSeries.sortName,
+            m3uSeries.cleanTitle,
+            m3uSeries.releaseYear,
+            m3uSeries.qualityTag,
+            m3uSeries.langTag,
+          ]) {
+            await _addColumnIfMissing(m, m3uSeries, c);
+          }
+          await _addColumnIfMissing(m, liveStreams, liveStreams.channelNumber);
+        }
       });
     },
     beforeOpen: (_) async {
@@ -2462,6 +2688,54 @@ class AppDatabase extends _$AppDatabase {
       'CREATE INDEX IF NOT EXISTS idx_favorites_lookup '
       'ON favorites (playlist_id, stream_id, content_type)',
     );
+  }
+
+  /// Índices del catálogo (esquema 19). Cada orden de «Todas» tiene el suyo,
+  /// con category_id al final para descartar categorías ocultas sin leer la fila.
+  static final Map<String, String> _catalogIndexes = {
+    for (final (table, added) in const [
+      ('vod_streams', 'created_at'),
+      ('series_streams', 'added_at'),
+    ]) ...{
+      'idx_${table}_cat_sort': '$table (playlist_id, category_id, sort_name)',
+      'idx_${table}_sort': '$table (playlist_id, sort_name, category_id)',
+      'idx_${table}_added':
+          '$table (playlist_id, $added DESC, sort_name, category_id)',
+      'idx_${table}_year':
+          '$table (playlist_id, release_year DESC, sort_name, category_id)',
+      'idx_${table}_rating':
+          '$table (playlist_id, rating_value DESC, sort_name, category_id)',
+    },
+    'idx_m3u_items_sort':
+        'm3u_items (playlist_id, content_type, sort_name, category_id)',
+    'idx_m3u_series_sort': 'm3u_series (playlist_id, sort_name, category_id)',
+    'idx_watch_histories_series': 'watch_histories (playlist_id, series_id)',
+    'idx_episodes_series': 'episodes (playlist_id, series_id)',
+  };
+
+  Future<Set<String>> _missingCatalogIndexes() async {
+    final rows = await customSelect(
+            "SELECT name FROM sqlite_master WHERE type = 'index'")
+        .get();
+    return _catalogIndexes.keys
+        .toSet()
+        .difference({for (final r in rows) r.read<String>('name')});
+  }
+
+  Future<bool> get hasCatalogIndexes async =>
+      (await _missingCatalogIndexes()).isEmpty;
+
+  /// Una base nueva nace con ellos. Al actualizar una llena NO se crean en el
+  /// arranque, donde nadie vería por qué tarda: los crea el catálogo, de uno en
+  /// uno y con su indicador, tras rellenar las claves.
+  Future<void> createCatalogIndexes(
+      {void Function(double progress)? onProgress}) async {
+    final missing = await _missingCatalogIndexes();
+    for (final (i, name) in missing.indexed) {
+      await customStatement(
+          'CREATE INDEX IF NOT EXISTS $name ON ${_catalogIndexes[name]}');
+      onProgress?.call((i + 1) / missing.length);
+    }
   }
 
   Future<void> deleteDatabase() async {
