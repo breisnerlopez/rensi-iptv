@@ -53,12 +53,6 @@
   "color": 4,
   "icono": 1
  },
- "lib/screens/m3u/m3u_data_loader_screen.dart": {
-  "color": 26,
-  "radio": 5,
-  "icono": 7,
-  "animación": 1
- },
  "lib/screens/m3u/m3u_player_screen.dart": {
   "color": 1
  },
@@ -145,12 +139,6 @@
   "fontSize": 1,
   "radio": 8,
   "icono": 12
- },
- "lib/screens/xtream-codes/xtream_code_data_loader_screen.dart": {
-  "color": 26,
-  "radio": 5,
-  "icono": 7,
-  "animación": 1
  },
  "lib/utils/app_themes.dart": {
   "color": 4,
