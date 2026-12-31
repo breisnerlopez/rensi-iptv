@@ -12,7 +12,13 @@ enum PlaneFallbackReason {
 
   /// Pista de subtítulos de imagen (PGS, VobSub, DVB): los pinta mpv, y en el
   /// plano mpv no puede pintar.
-  imageSubtitles,
+  imageSubtitles;
+
+  /// Reabrir por textura no basta: con `mediacodec_embed` la textura tiene los
+  /// mismos dos límites que el plano, y copiar el fotograma desde MediaCodec sale
+  /// corrupto en MediaTek. Solo queda decodificar por software (`vo=gpu`,
+  /// `hwdec=no`), con su coste de procesador: por eso el aviso lo dice.
+  bool get needsSoftware => this == codecUnsupported || this == imageSubtitles;
 }
 
 /// Foto de las propiedades de mpv que bastan para decidir.

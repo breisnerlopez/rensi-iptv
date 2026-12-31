@@ -56,8 +56,10 @@ class _VideoSurfaceSettingTileState extends State<VideoSurfaceSettingTile> {
   }
 }
 
-/// Aviso que ve el usuario al reabrir un título con textura.
+/// Aviso que ve el usuario al reabrir un título fuera del plano.
 String planeFallbackMessage(BuildContext context, PlaneFallbackReason reason) =>
-    reason == PlaneFallbackReason.imageSubtitles
-        ? context.loc.son_fallback_image_subs
-        : context.loc.son_fallback_format;
+    switch (reason) {
+      PlaneFallbackReason.imageSubtitles => context.loc.son_fallback_image_subs,
+      PlaneFallbackReason.codecUnsupported => context.loc.son_fallback_software,
+      _ => context.loc.son_fallback_format,
+    };

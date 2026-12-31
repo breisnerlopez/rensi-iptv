@@ -5,5 +5,6 @@
   "son_surface_plane": "Plano de vídeo de la TV",
   "son_surface_texture": "Compatible",
   "son_fallback_format": "Este formato usa el modo compatible",
-  "son_fallback_image_subs": "Subtítulos de imagen: calidad de vídeo reducida"
+  "son_fallback_image_subs": "Subtítulos de imagen: calidad de vídeo reducida",
+  "son_fallback_software": "Formato sin decodificador en la TV: puede ir menos fluido"
 }

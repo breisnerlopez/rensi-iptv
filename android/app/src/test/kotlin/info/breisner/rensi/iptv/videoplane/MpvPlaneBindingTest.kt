@@ -1,0 +1,159 @@
+package info.breisner.rensi.iptv.videoplane
+
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** mpv de mentira: apunta lo que se le pide y puede quedarse atascado. */
+private class MotorFalso : MotorPlano<String> {
+    val pasos: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    val validas = Collections.synchronizedSet(mutableSetOf("A", "B"))
+    @Volatile var audio = "1"
+    @Volatile var atasco: CountDownLatch? = null
+    private var ref = 100L
+
+    override fun valida(superficie: String) = superficie in validas
+    override fun nuevaReferencia(superficie: String) = (++ref).also { pasos += "ref+$it" }
+    override fun borrarReferencia(ref: Long) { pasos += "ref-$ref" }
+    override fun texto(handle: Long, nombre: String): String {
+        if (nombre == "current-tracks/audio/id") return audio
+        pasos += "$handle lee $nombre"
+        return "v"
+    }
+    override fun propiedad(handle: Long, nombre: String, valor: String): Int {
+        atasco?.await()
+        pasos += "$handle $nombre=$valor"
+        return 0
+    }
+}
+
+class MpvPlaneBindingTest {
+    private val motor = MotorFalso()
+    private val cola = ColaMpv(limiteMs = 200)
+    private val avisos: MutableList<Pair<String, Any?>> = Collections.synchronizedList(mutableListOf())
+    private fun une() = MpvPlaneBinding(motor, cola, { it() }, { _, _ -> }) { e, d -> avisos += e to d["handle"] }
+    private val union = une()
+
+    private fun vacia() = cola.encola {}.get(5, TimeUnit.SECONDS)
+    private fun ms(f: () -> Unit) = System.nanoTime().let { f(); (System.nanoTime() - it) / 1_000_000 }
+
+    @Test fun `engancha y suelta en el orden que exige mpv`() {
+        union.superficie("A")
+        union.asocia(7, "mediacodec")
+        assertTrue(union.superficiePerdida())
+        assertEquals(
+            listOf(
+                "ref+101", "7 vo=null", "7 wid=101", "7 hwdec=mediacodec", "7 vo=mediacodec_embed", "7 vid=auto",
+                "7 vid=no", "7 vo=null", "7 wid=0", "ref-101",
+            ),
+            motor.pasos,
+        )
+        assertEquals(listOf<Pair<String, Any?>>("enganchado" to 7L, "soltado" to 7L), avisos)
+    }
+
+    @Test fun `sin audio nunca pone vid=no`() {
+        motor.audio = ""
+        union.superficie("A")
+        union.asocia(7, "mediacodec")
+        union.superficiePerdida()
+        assertEquals(listOf("7 vo=null", "7 hwdec=no", "7 wid=0", "ref-101"), motor.pasos.takeLast(4))
+    }
+
+    @Test fun `cambiar de reproductor suelta el viejo antes de enganchar el nuevo`() {
+        union.superficie("A")
+        union.asocia(7, "mediacodec")
+        union.asocia(8, "mediacodec")
+        vacia()
+        assertTrue(motor.pasos.indexOf("ref-101") < motor.pasos.indexOf("ref+102"))
+        assertTrue(motor.pasos.lastIndexOf("7 wid=0") < motor.pasos.indexOf("8 vo=null"))
+    }
+
+    @Test fun `cerrar no avisa hasta que mpv suelta de verdad`() {
+        union.superficie("A")
+        union.asocia(7, "mediacodec")
+        vacia()
+        motor.atasco = CountDownLatch(1)
+        val avisado = CountDownLatch(1)
+        assertTrue("no bloquea al que llama", ms { union.desasocia(7) { avisado.countDown() } } < 150)
+        assertFalse(avisado.await(500, TimeUnit.MILLISECONDS))
+        motor.atasco!!.countDown()
+        assertTrue(avisado.await(5, TimeUnit.SECONDS))
+        assertEquals("ref-101", motor.pasos.last())
+        assertTrue(union.libre)
+    }
+
+    @Test fun `un cierre tardio del viejo espera a lo suyo y no toca al nuevo`() {
+        union.superficie("A")
+        union.asocia(7, "mediacodec")
+        vacia()
+        motor.atasco = CountDownLatch(1)
+        union.asocia(8, "mediacodec")
+        val avisado = CountDownLatch(1)
+        union.desasocia(7) { avisado.countDown() }
+        assertFalse(avisado.await(300, TimeUnit.MILLISECONDS))
+        motor.atasco!!.countDown()
+        assertTrue(avisado.await(5, TimeUnit.SECONDS))
+        assertFalse(union.libre)
+        assertEquals("8 vid=auto", motor.pasos.last())
+    }
+
+    @Test fun `con mpv atascado una salida espera un solo limite`() {
+        union.superficie("A")
+        union.asocia(7, "mediacodec")
+        vacia()
+        motor.atasco = CountDownLatch(1)
+        val total = ms {
+            union.suelta("actividad_parada")
+            assertFalse(union.superficiePerdida())
+            union.cierra()
+        }
+        assertTrue("esperó $total ms", total in 190..380)
+        assertTrue(cola.atascada)
+        assertFalse("la referencia sigue viva", motor.pasos.contains("ref-101"))
+        motor.atasco!!.countDown()
+        vacia()
+        assertFalse(cola.atascada)
+        assertEquals(1, motor.pasos.count { it == "ref-101" })
+    }
+
+    @Test fun `otra actividad no da por cerrado lo que sigue atascado en la anterior`() {
+        union.superficie("A")
+        union.asocia(7, "mediacodec")
+        vacia()
+        motor.atasco = CountDownLatch(1)
+        union.cierra()
+        val avisado = CountDownLatch(1)
+        une().desasocia(7) { avisado.countDown() }
+        assertFalse(avisado.await(300, TimeUnit.MILLISECONDS))
+        motor.atasco!!.countDown()
+        assertTrue(avisado.await(5, TimeUnit.SECONDS))
+    }
+
+    @Test fun `no engancha una superficie que murio mientras esperaba`() {
+        union.superficie("A")
+        motor.validas.remove("A")
+        union.asocia(7, "mediacodec")
+        vacia()
+        assertTrue(motor.pasos.isEmpty())
+    }
+
+    @Test fun `despues de cerrar no se lee ni se rechaza nada`() {
+        union.superficie("A")
+        union.asocia(7, "mediacodec")
+        var leido: Map<String, String>? = null
+        union.lee(7, listOf("vid")) { leido = it }
+        vacia()
+        assertEquals(mapOf("vid" to "v"), leido)
+        union.cierra()
+        var tarde: Map<String, String>? = emptyMap()
+        union.lee(7, listOf("vid")) { tarde = it }
+        assertNull(tarde)
+        // La superficie puede morir después que la actividad.
+        assertTrue(union.superficiePerdida())
+    }
+}

@@ -5,5 +5,6 @@
   "son_surface_plane": "طبقة فيديو التلفاز",
   "son_surface_texture": "متوافق",
   "son_fallback_format": "يستخدم هذا التنسيق وضع التوافق",
-  "son_fallback_image_subs": "ترجمة على شكل صور: جودة الفيديو منخفضة"
+  "son_fallback_image_subs": "ترجمة على شكل صور: جودة الفيديو منخفضة",
+  "son_fallback_software": "لا يوجد في التلفاز مفكك ترميز لهذه الصيغة: قد يكون التشغيل أقل سلاسة"
 }

@@ -26,9 +26,10 @@ class VideoPlaneHost(private val activity: Activity) :
 
     val vista = VideoPlaneView(activity)
     private var canal: MethodChannel? = null
-    private val union = MpvPlaneBinding { evento, datos -> canal?.invokeMethod(evento, datos) }
+    private val union = uneConMpv { evento, datos -> canal?.invokeMethod(evento, datos) }
     private var parada = false
     private var propia = true
+    private var cerrado = false
 
     /**
      * [insertar] = false cuando la vista la coloca otro (vista de plataforma de
@@ -64,14 +65,18 @@ class VideoPlaneHost(private val activity: Activity) :
     }
 
     fun cierra() {
-        union.cierra()
+        cerrado = true
         activity.application.unregisterActivityLifecycleCallbacks(this)
-        // Una actividad nueva pudo registrar ya su canal sobre el mismo motor.
-        if (vigente === this) {
-            canal?.setMethodCallHandler(null)
-            vigente = null
+        // El canal sigue atendiendo hasta que mpv suelte de verdad: sin quien
+        // conteste a «cerrar», Dart daría el reproductor por libre y lo destruiría.
+        union.cierra {
+            // Una actividad nueva pudo registrar ya su canal sobre el mismo motor.
+            if (vigente === this) {
+                canal?.setMethodCallHandler(null)
+                vigente = null
+            }
+            canal = null
         }
-        canal = null
         vista.oyente = null
         (vista.parent as? ViewGroup)?.removeView(vista)
     }
@@ -81,7 +86,7 @@ class VideoPlaneHost(private val activity: Activity) :
             "disponible" -> result.success(MpvNativo.utilizable)
             "abrir" -> {
                 val handle = call.argument<Number>("handle")?.toLong() ?: 0L
-                if (handle == 0L || !MpvNativo.utilizable) {
+                if (handle == 0L || cerrado || !MpvNativo.utilizable) {
                     result.error("sin_plano", "Plano de vídeo no disponible", null)
                     return
                 }
@@ -90,12 +95,21 @@ class VideoPlaneHost(private val activity: Activity) :
                 union.asocia(handle, call.argument<String>("hwdec") ?: "mediacodec")
                 result.success(mapOf("ancho" to vista.width, "alto" to vista.height))
             }
-            "cerrar" -> {
-                union.desasocia(call.argument<Number>("handle")?.toLong() ?: 0L)
-                vista.mantenEncendida(false)
-                vista.visibility = View.GONE
+            // Contesta cuando mpv ya soltó todo, tarde lo que tarde: hasta
+            // entonces Dart no puede destruir el reproductor.
+            "cerrar" -> union.desasocia(call.argument<Number>("handle")?.toLong() ?: 0L) {
+                // Un cierre tardío del reproductor viejo no debe tapar al nuevo.
+                if (union.libre) {
+                    vista.mantenEncendida(false)
+                    vista.visibility = View.GONE
+                }
                 result.success(null)
             }
+            "leer" -> union.lee(
+                call.argument<Number>("handle")?.toLong() ?: 0L,
+                call.argument<List<String>>("nombres").orEmpty(),
+                result::success,
+            )
             "geometria" -> {
                 vista.coloca(
                     call.argument<Int>("x") ?: 0, call.argument<Int>("y") ?: 0,
@@ -119,7 +133,9 @@ class VideoPlaneHost(private val activity: Activity) :
         if (!parada) union.superficie(surface)
     }
 
-    override fun superficieMuere() = union.superficiePerdida()
+    override fun superficieMuere() {
+        union.superficiePerdida()
+    }
 
     override fun contenedorCambia(ancho: Int, alto: Int) {
         canal?.invokeMethod("contenedor", mapOf("ancho" to ancho, "alto" to alto))
@@ -127,6 +143,7 @@ class VideoPlaneHost(private val activity: Activity) :
 
     // Desenganche anticipado: al parar la actividad la Surface muere enseguida,
     // pero no siempre (depende del fabricante). Se suelta ya y se repone al volver.
+    // Sin esperar: de eso se encarga `surfaceDestroyed`, y así no se suman.
     override fun onActivityStopped(a: Activity) {
         if (a !== activity) return
         parada = true

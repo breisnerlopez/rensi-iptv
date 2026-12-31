@@ -9,8 +9,13 @@ import 'package:rensi_iptv/playback/plane_geometry.dart';
 
 /// El plano no se pudo usar; el llamante sigue con textura.
 class PlaneUnavailable implements Exception {
-  const PlaneUnavailable(this.message);
+  const PlaneUnavailable(this.message, {this.closed = false});
   final String message;
+
+  /// El reproductor se cerró mientras se preparaba: no hay que seguir con
+  /// textura ni con nada, solo salir.
+  final bool closed;
+
   @override
   String toString() => 'PlaneUnavailable: $message';
 }
@@ -46,7 +51,8 @@ class MpvPlaneController {
   final Completer<void> _firstFrame = Completer<void>();
   Future<void> get firstFrame => _firstFrame.future;
 
-  final Completer<void> _attachedOnce = Completer<void>();
+  // `ignore`: si se cierra antes de que alguien lo espere, no es un error suelto.
+  final Completer<void> _attachedOnce = Completer<void>()..future.ignore();
   final List<StreamSubscription<dynamic>> _subs = [];
   Timer? _watch;
   Size _window = Size.zero;
@@ -56,6 +62,11 @@ class MpvPlaneController {
   int _handle = 0;
   bool _attached = false;
   bool _disposed = false;
+  Future<void>? _closing;
+
+  /// Cambia con cada título y cada enganche: una lectura pedida antes no vale.
+  int _epoch = 0;
+  bool _checking = false;
   int _suspicious = 0;
   bool _codecError = false;
 
@@ -79,7 +90,7 @@ class MpvPlaneController {
     if (platform is! NativePlayer) {
       throw const PlaneUnavailable('el reproductor no es libmpv');
     }
-    await _current?.dispose();
+    final previous = _current;
     final c = MpvPlaneController._(player)
       .._fit = fit
       .._overscan = overscan
@@ -87,29 +98,57 @@ class MpvPlaneController {
     _current = c;
     channel.setMethodCallHandler(_onNativeCall);
     try {
-      c._handle = await player.handle;
-      // Lo que `AndroidVideoController.create` fija y aquí sigue haciendo falta.
-      // `vo`, `wid`, `hwdec` y `vid` los pone el lado nativo, en su orden.
-      for (final e in const {
-        'vo': 'null',
-        'force-window': 'yes',
-        'hwdec-codecs': 'h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1',
-        // El desentrelazado lo hace el decodificador; el filtro de mpv no sabe
-        // leer búferes de MediaCodec y dejaría el título sin imagen.
-        'deinterlace': 'no',
-      }.entries) {
-        await c._set(e.key, e.value);
-      }
-      c._listen();
-      player.platform?.release.add(c.dispose);
-      await c._open();
+      await previous?.dispose().timeout(timeout);
+      // Se corre contra el cierre: si el reproductor se destruye con una orden
+      // en vuelo, media_kit no contesta nunca y esto no volvería.
+      final setUp = c._setUp()..ignore();
+      await Future.any([setUp, c._attachedOnce.future]).timeout(timeout);
       await c._attachedOnce.future.timeout(timeout);
       return c;
     } catch (e) {
-      await c.dispose();
-      throw PlaneUnavailable(e is TimeoutException
-          ? 'la superficie no llegó en ${timeout.inSeconds}s'
-          : e.runtimeType.toString());
+      final closed = c._disposed || platform.disposed;
+      // Con mpv atascado el cierre puede no llegar; quien abre no debe colgarse.
+      await c.dispose().timeout(timeout, onTimeout: () {});
+      throw PlaneUnavailable(
+          closed
+              ? 'el reproductor se cerró'
+              : e is TimeoutException
+                  ? 'la superficie no llegó en ${timeout.inSeconds}s'
+                  : e is PlaneUnavailable
+                      ? e.message
+                      : e.runtimeType.toString(),
+          closed: closed);
+    }
+  }
+
+  Future<void> _setUp() async {
+    _handle = await player.handle;
+    // `player.handle` contesta también con el reproductor ya cerrado, y mpv lo
+    // destruye 5 s después: enganchar ese handle acabaría en un SIGSEGV. Sin
+    // esperas entre mirar y apuntarse a `release`, no queda hueco en medio.
+    _throwIfClosed();
+    _native.release.add(dispose);
+    // Lo que `AndroidVideoController.create` fija y aquí sigue haciendo falta.
+    // `vo`, `wid`, `hwdec` y `vid` los pone el lado nativo, en su orden.
+    for (final e in const {
+      'vo': 'null',
+      'force-window': 'yes',
+      'hwdec-codecs': 'h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1',
+      // El desentrelazado lo hace el decodificador; el filtro de mpv no sabe
+      // leer búferes de MediaCodec y dejaría el título sin imagen.
+      'deinterlace': 'no',
+    }.entries) {
+      // Como orden: `setProperty` es síncrona y para el hilo principal.
+      await _native.command(['set', e.key, e.value]);
+      _throwIfClosed();
+    }
+    _listen();
+    await _open();
+  }
+
+  void _throwIfClosed() {
+    if (_disposed || _native.disposed) {
+      throw const PlaneUnavailable('el reproductor se cerró', closed: true);
     }
   }
 
@@ -119,26 +158,32 @@ class MpvPlaneController {
 
   NativePlayer get _native => player.platform as NativePlayer;
 
-  Future<void> _set(String name, String value) async {
-    if (_native.disposed) return;
-    await _native.setProperty(name, value, waitForInitialization: false);
-  }
-
-  Future<String> _get(String name) async {
-    if (_native.disposed) return '';
-    return _native.getProperty(name, waitForInitialization: false);
+  /// Lee propiedades en el hilo del plano, nunca en el principal: mpv puede estar
+  /// esperando justo a ese hilo mientras abre el decodificador.
+  Future<Map<String, String>> _read(List<String> names) async {
+    if (_disposed) return const {};
+    try {
+      return await channel.invokeMapMethod<String, String>(
+              'leer', {'handle': _handle, 'nombres': names}) ??
+          const {};
+    } catch (_) {
+      return const {};
+    }
   }
 
   static Future<void> _onNativeCall(MethodCall call) async {
     final c = _current;
     if (c == null || c._disposed) return;
     final args = (call.arguments as Map?)?.cast<String, dynamic>();
+    // Un aviso del reproductor anterior puede llegar con el nuevo ya puesto.
+    final from = args?['handle'];
+    if (from != null && from != c._handle) return;
     switch (call.method) {
       case 'enganchado':
         await c._onAttached(ok: args?['ok'] == true);
       case 'soltado':
         c._attached = false;
-        c.hasFrame.value = false;
+        c._newEpoch();
       case 'plano_nuevo':
         await c._open();
       case 'contenedor':
@@ -156,7 +201,7 @@ class MpvPlaneController {
       return;
     }
     _attached = true;
-    _suspicious = 0;
+    _newEpoch();
     final first = !_attachedOnce.isCompleted;
     if (first) _attachedOnce.complete();
     // Al volver, el decodificador nace a mitad de un grupo de imágenes: un salto
@@ -168,6 +213,12 @@ class MpvPlaneController {
     _startWatch();
   }
 
+  void _newEpoch() {
+    _epoch++;
+    _suspicious = 0;
+    hasFrame.value = false;
+  }
+
   void _listen() {
     _subs
       ..add(player.stream.videoParams.listen((p) {
@@ -175,16 +226,17 @@ class MpvPlaneController {
         final h = p.dh ?? 0;
         if (w <= 0 || h <= 0) return;
         final size = Size(w.toDouble(), h.toDouble());
+        // La cadencia, siempre: dos episodios del mismo tamaño pueden ir a 24 y
+        // a 25 fotogramas por segundo.
+        unawaited(_applyFrameRate());
         if (size == _video) return;
         _video = size;
         unawaited(_applyGeometry());
-        unawaited(_applyFrameRate());
       }))
       ..add(player.stream.playing.listen(_keepScreenOn))
       ..add(player.stream.playlist.listen((_) {
-        _suspicious = 0;
         _codecError = false;
-        hasFrame.value = false;
+        _newEpoch();
         _startWatch();
       }))
       ..add(player.stream.error.listen((e) {
@@ -221,7 +273,8 @@ class MpvPlaneController {
   }
 
   Future<void> _applyFrameRate() async {
-    final fps = double.tryParse(await _get('container-fps')) ?? 0;
+    final p = await _read(const ['container-fps']);
+    final fps = double.tryParse(p['container-fps'] ?? '') ?? 0;
     if (fps > 0) await _invoke('cadencia', fps);
   }
 
@@ -237,30 +290,51 @@ class MpvPlaneController {
     }
   }
 
-  // Vigilancia corta (10 s) después de abrir, volver o cambiar de pista: es
-  // cuando el motor decide si puede con el título. Luego no se consulta nada.
+  // Vigila hasta el primer fotograma, tarde lo que tarde (hay servidores muy
+  // lentos), y 10 s más: es cuando el motor decide si puede con el título. Luego
+  // no se consulta nada.
   void _startWatch() {
     _watch?.cancel();
     if (_disposed) return;
     var ticks = 0;
     _watch = Timer.periodic(const Duration(milliseconds: 250), (t) async {
-      if (++ticks > 40) t.cancel();
-      await _check();
+      if (hasFrame.value && ++ticks > 40) t.cancel();
+      // Si mpv tarda en contestar no se amontonan preguntas.
+      if (_checking) return;
+      _checking = true;
+      try {
+        await _check();
+      } finally {
+        _checking = false;
+      }
     });
   }
 
+  static const _watched = [
+    'vo-configured',
+    'video-params/w',
+    'video-params/rotate',
+    'vid',
+    'hwdec-current',
+  ];
+
   Future<void> _check() async {
     if (_disposed || fallback.value != null) return;
+    final epoch = _epoch;
+    final p = _attached ? await _read(_watched) : const <String, String>{};
+    if (_disposed || epoch != _epoch) return;
+    if (_attached && p.isEmpty) return;
     final state = player.state;
     if (!hasFrame.value &&
-        _attached &&
-        await _get('vo-configured') == 'yes' &&
+        p['vo-configured'] == 'yes' &&
         // `force-window` configura la salida aunque no haya vídeo: hace falta
         // que el decodificador haya entregado algo.
-        (await _get('video-params/w')).isNotEmpty &&
+        (p['video-params/w'] ?? '').isNotEmpty &&
         (state.playing ? state.position > Duration.zero : true)) {
       hasFrame.value = true;
       if (!_firstFrame.isCompleted) _firstFrame.complete();
+      // La superficie nueva no recuerda la cadencia que tenía la anterior.
+      unawaited(_applyFrameRate());
     }
     final sub = state.track.subtitle;
     final reason = planeFallbackFor(PlaneSnapshot(
@@ -268,9 +342,9 @@ class MpvPlaneController {
       videoTracks: state.tracks.video
           .where((t) => t.id != 'auto' && t.id != 'no')
           .length,
-      vid: await _get('vid'),
-      hwdecCurrent: hasFrame.value ? await _get('hwdec-current') : '',
-      rotate: int.tryParse(await _get('video-params/rotate')) ?? 0,
+      vid: p['vid'] ?? '',
+      hwdecCurrent: hasFrame.value ? p['hwdec-current'] ?? '' : '',
+      rotate: int.tryParse(p['video-params/rotate'] ?? '') ?? 0,
       subtitleCodec: sub.codec,
       codecErrorWithoutFrame: _codecError && !hasFrame.value,
     ));
@@ -299,18 +373,27 @@ class MpvPlaneController {
     );
   }
 
-  /// Idempotente. Al completarse, mpv ya no tiene la superficie.
-  Future<void> dispose() async {
-    if (_disposed) return;
+  /// Idempotente: todas las llamadas esperan al mismo cierre. Al completarse, mpv
+  /// ya no tiene la superficie y nada nativo usa su handle; `player.dispose` lo
+  /// espera, así que con mpv atascado el reproductor no se destruye debajo.
+  Future<void> dispose() => _closing ??= _close();
+
+  Future<void> _close() async {
     _disposed = true;
     _watch?.cancel();
+    if (!_attachedOnce.isCompleted) {
+      _attachedOnce.completeError(
+          const PlaneUnavailable('el reproductor se cerró', closed: true));
+    }
     for (final s in _subs) {
-      await s.cancel();
+      unawaited(s.cancel());
     }
     // No se retira de `player.platform.release`: media_kit recorre esa lista
     // mientras nos llama, y tocarla abortaría su cierre (mpv quedaría vivo).
     try {
-      await channel.invokeMethod<void>('cerrar', {'handle': _handle});
+      if (_handle != 0) {
+        await channel.invokeMethod<void>('cerrar', {'handle': _handle});
+      }
     } catch (_) {}
     if (identical(_current, this)) _current = null;
   }
