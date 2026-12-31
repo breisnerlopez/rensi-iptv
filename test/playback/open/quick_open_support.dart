@@ -44,6 +44,9 @@ class FakeProvider {
   /// Corta la conexión tras estos bytes, una vez.
   int? cutAfter;
 
+  /// Cuenta de una conexión: al entrar otra, echa a la que hubiera.
+  bool evict = false;
+
   final _sockets = <Socket>{};
 
   /// Echa a quien esté conectado.
@@ -52,6 +55,8 @@ class FakeProvider {
       s.destroy();
     }
   }
+
+  int get port => _server.port;
 
   String url(String name) => 'http://127.0.0.1:${_server.port}/movie/u/p/$name';
 
@@ -62,6 +67,7 @@ class FakeProvider {
     agents.add(r.headers.value('user-agent'));
     final bytes = files[r.uri.pathSegments.last]!;
     final socket = await r.response.detachSocket(writeHeaders: false);
+    if (evict) await kick();
     _sockets.add(socket);
     var gone = false, counting = false;
     void leave([_]) {

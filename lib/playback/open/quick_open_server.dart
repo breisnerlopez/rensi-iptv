@@ -170,9 +170,12 @@ class _Proxy {
   }
 
   Future<void> _load(_Title t) async {
-    // Lo recién bajado puede no estar aún en el disco.
-    t.cachedHead ??= await cache.read(t.url, tail: false);
-    t.cachedTail ??= await cache.read(t.url, tail: true);
+    final savedHead = await cache.read(t.url, tail: false);
+    final savedTail = await cache.read(t.url, tail: true);
+    // Lo recién bajado puede no estar aún en el disco, y puede llegar mientras se
+    // lee: manda lo que haya en memoria.
+    t.cachedHead ??= savedHead;
+    t.cachedTail ??= savedTail;
     // Piezas de versiones distintas del archivo: no se mezclan. El índice sirve sin
     // el principio, que con una red lenta no llega a guardarse: al abrir se
     // comprueba que el archivo mide lo mismo.
@@ -268,14 +271,22 @@ class _Proxy {
   _Source? _early;
   Object? _errand;
 
+  /// Sin haber adelantado nada, abrir se comporta como si esto no existiera.
+  bool _aheadUsed = false;
+
   /// Baja el índice del final de [url] sin que haya empezado a verse, para que al
   /// darle a reproducir ya esté. Dos peticiones, una detrás de otra: el principio
   /// dice dónde está el índice. Cualquier petición del reproductor lo corta, con
   /// [_alone], antes de abrir la suya; lo que hubiera bajado le sirve.
+  ///
+  /// Al primer corte o rechazo se abandona y se avisa: puede ser otro aparato con
+  /// la misma cuenta, e insistir sería echarlo.
   Future<void> ahead(int id, String url, String agent) async {
     if (_errand != null || _clients.isNotEmpty || _live > 0) return;
     final errand = _errand = Object();
     bool stopped() => !identical(_errand, errand) || _clients.isNotEmpty;
+    _aheadUsed = true;
+    cache.maxAge = const Duration(days: 14);
     final t = _titles[id] ??= _Title(url);
     final clock = Stopwatch()..start();
     try {
@@ -291,7 +302,7 @@ class _Proxy {
         far = await _take(t, far, headers, stopped);
       }
     } catch (_) {
-      // Un rechazo ya quedó apuntado al pedir. Se abrirá como siempre.
+      if (!stopped()) main.send('dropped');
     } finally {
       final got = t.cachedTail;
       if (got != null) {
@@ -313,7 +324,7 @@ class _Proxy {
   /// índice; null si es esto, si va delante o si no es un MP4.
   Future<int?> _take(_Title t, int from, Map<String, String> headers,
       bool Function() stopped) async {
-    final source = _early = _source(t, from, headers);
+    final source = _early = _source(t, from, headers)..once = true;
     int? far;
     _Recorder? record;
     try {
@@ -327,6 +338,7 @@ class _Proxy {
         record.add(chunk);
         source.consumed(at += chunk.length);
       }
+      if (source.dropped && !stopped()) throw const _Refused(HttpStatus.badGateway);
     } finally {
       if (source.live) _lastClosed = DateTime.now();
       t.sources.remove(source..cancel());
@@ -360,7 +372,7 @@ class _Proxy {
       if (from >= piece.total) return client.gone;
       // Lo normal es que se vaya a otro punto: solo si se queda hace falta pedir
       // la continuación.
-      if (piece.whole) {
+      if (piece.whole || !_aheadUsed) {
         await Future.any([
           client.gone,
           Future<void>.delayed(const Duration(milliseconds: 800)),
@@ -619,6 +631,9 @@ class _Source {
   bool partial = false;
   bool opened = false;
 
+  /// No continuar si el proveedor corta; [dropped] dice que cortó.
+  bool once = false, dropped = false;
+
   /// El último que se puso a leer de aquí.
   _Client? reader;
 
@@ -755,6 +770,10 @@ class _Source {
         drops = 0;
         _notify();
         continue;
+      }
+      if (partial && _end < total && once) {
+        dropped = true;
+        break;
       }
       if (!partial || _end >= total || ++drops > 4) break;
       unawaited(_body!.cancel().catchError((Object _) {}));
@@ -952,8 +971,8 @@ class IndexCache {
   final Directory directory;
   final int maxBytes;
 
-  /// Lo que no se ha vuelto a abrir en este tiempo se borra.
-  static const maxAge = Duration(days: 14);
+  /// Lo que no se ha vuelto a abrir en este tiempo se borra. Null = no caduca.
+  Duration? maxAge;
 
   File _file(String url, bool tail) =>
       File('${directory.path}/${sha1.convert(utf8.encode(url))}.${tail ? 'f' : 'p'}');
@@ -1012,7 +1031,9 @@ class IndexCache {
     var sum = 0;
     for (final (file, stat) in files) {
       sum += stat.size;
-      if (sum > maxBytes || DateTime.now().difference(stat.modified) > maxAge) {
+      final age = maxAge;
+      if (sum > maxBytes ||
+          age != null && DateTime.now().difference(stat.modified) > age) {
         await file.delete();
       }
     }

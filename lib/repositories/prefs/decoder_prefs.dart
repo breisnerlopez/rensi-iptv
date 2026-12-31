@@ -4,7 +4,7 @@ import 'setting_descriptor.dart';
 /// Ir bajando el índice de la película con el foco en «Reproducir» (`IndexAhead`).
 final indexAheadEnabled = PrefKey<bool>(
   'index_ahead',
-  defaultValue: true,
+  defaultValue: false,
   setting: SettingDescriptor.toggle(
     section: SettingSection.advanced,
     title: (loc) => loc.aju_ahead,

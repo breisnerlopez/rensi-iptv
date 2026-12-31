@@ -260,5 +260,5 @@
   "aju_list_no_access": "Login details missing",
   "aju_list_no_access_help": "This list was restored without its login details. Fill them in to watch it again: your favorites and history are still saved.",
   "aju_ahead": "Prepare movies on their page",
-  "aju_ahead_help": "When you stop on “Play”, the app starts downloading the index so playback begins sooner. Turn it off if your provider drops the connection."
+  "aju_ahead_help": "When you stay on “Play” for a few seconds, the app starts downloading the index so playback begins sooner. Only works if your account allows two or more connections."
 }

@@ -198,5 +198,5 @@
   "aju_list_no_access": "Zugangsdaten fehlen",
   "aju_list_no_access_help": "Diese Liste wurde ohne Zugangsdaten wiederhergestellt. Ergänze sie, um sie wieder zu nutzen: Favoriten und Verlauf sind noch gespeichert.",
   "aju_ahead": "Film auf der Detailseite vorbereiten",
-  "aju_ahead_help": "Wenn du auf „Abspielen“ stehen bleibst, lädt die App schon den Index, damit der Film schneller startet. Schalte es aus, wenn dein Anbieter die Verbindung trennt."
+  "aju_ahead_help": "Wenn du ein paar Sekunden auf „Abspielen“ bleibst, lädt die App schon den Index, damit der Film schneller startet. Nur aktiv, wenn dein Konto mindestens zwei Verbindungen erlaubt."
 }

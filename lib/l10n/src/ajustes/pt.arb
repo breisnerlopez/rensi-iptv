@@ -198,5 +198,5 @@
   "aju_list_no_access": "Faltam os dados de acesso",
   "aju_list_no_access_help": "Esta lista foi restaurada sem os dados de acesso. Preencha-os para voltar a vê-la: seus favoritos e seu histórico continuam salvos.",
   "aju_ahead": "Preparar o filme na ficha",
-  "aju_ahead_help": "Quando você para em “Reproduzir”, o app já baixa o índice para começar antes. Desative se o seu provedor cortar a conexão."
+  "aju_ahead_help": "Quando você fica alguns segundos em “Reproduzir”, o app já baixa o índice para começar antes. Só funciona se a sua conta permitir duas ou mais conexões."
 }

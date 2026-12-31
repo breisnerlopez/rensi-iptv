@@ -182,6 +182,70 @@ void main() {
       expect(provider.refused, refused);
     });
 
+    test('otro aparato con la misma cuenta: un corte como mucho, y se deja',
+        () async {
+      final moov = Uint8List(20 * _mega)
+        ..buffer.asByteData().setUint32(0, 20 * _mega)
+        ..setRange(4, 8, 'moov'.codeUnits);
+      film = Uint8List.fromList([...film.sublist(0, index), ...moov]);
+      provider
+        ..files['1.mp4'] = film
+        ..files['3.mp4'] = film
+        ..evict = true
+        ..pace = const Duration(milliseconds: 20);
+      // El otro aparato, que vuelve a entrar en cuanto lo echan.
+      var cuts = 0, stop = false;
+      addTearDown(() => stop = true);
+      final port = provider.port;
+      final other = () async {
+        while (!stop) {
+          final socket = await Socket.connect('127.0.0.1', port);
+          socket.write('GET /movie/u/p/2.ts HTTP/1.1\r\nHost: x\r\n'
+              'User-Agent: otro\r\n\r\n');
+          final out = Timer.periodic(const Duration(milliseconds: 50), (_) {
+            if (stop) socket.destroy();
+          });
+          await socket.drain<void>().catchError((_) {});
+          out.cancel();
+          socket.destroy();
+          if (stop) return;
+          cuts++;
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+        }
+      }();
+      await settle();
+      int mine() => provider.agents.where((a) => a == 'libmpv').length;
+
+      await QuickOpen.ahead(provider.url('1.mp4'));
+      await Future<void>.delayed(const Duration(seconds: 3));
+      // Principio, relleno e índice, seguidos: lo echan por el camino y ahí acaba.
+      expect(mine(), lessThanOrEqualTo(3));
+      expect(cuts, lessThanOrEqualTo(2));
+      expect(QuickOpen.aheadPaused, isTrue);
+
+      // Ni insiste en esta ficha ni prueba en la siguiente.
+      final before = (mine(), cuts);
+      await QuickOpen.ahead(provider.url('1.mp4'));
+      await QuickOpen.ahead(provider.url('3.mp4'));
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect((mine(), cuts), before);
+      stop = true;
+      await other;
+    });
+
+    test('un corte a mitad no se reanuda, y reproducir sigue funcionando',
+        () async {
+      provider.cutAfter = 128 * 1024;
+      final url = provider.url('1.mp4');
+      await QuickOpen.ahead(url);
+      await Future<void>.delayed(const Duration(seconds: 2));
+      expect(provider.asked, [0]);
+      expect(QuickOpen.aheadPaused, isTrue);
+      final play = await openLikeMpv(QuickOpen.urlFor(url, resume: false), 48);
+      expect(await play.read(3 * _mega), film.sublist(48, 48 + 3 * _mega));
+      play.close();
+    });
+
     test('un MKV o un canal no se adelantan', () async {
       provider.files['4.mkv'] = film;
       await QuickOpen.ahead(provider.url('4.mkv'));

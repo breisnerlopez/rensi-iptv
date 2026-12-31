@@ -198,5 +198,5 @@
   "aju_list_no_access": "Identifiants manquants",
   "aju_list_no_access_help": "Cette liste a été restaurée sans ses identifiants. Complétez-les pour la revoir : vos favoris et votre historique sont conservés.",
   "aju_ahead": "Préparer le film sur sa fiche",
-  "aju_ahead_help": "Quand vous vous arrêtez sur « Lire », l’app télécharge déjà l’index pour démarrer plus vite. Désactivez-le si votre fournisseur coupe la connexion."
+  "aju_ahead_help": "Quand vous restez quelques secondes sur « Lire », l’app télécharge déjà l’index pour démarrer plus vite. Ne fonctionne que si votre compte autorise au moins deux connexions."
 }

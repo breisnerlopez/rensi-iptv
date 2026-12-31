@@ -2325,10 +2325,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// En la TV las películas y los episodios se abren por [QuickOpen], también al
   /// reabrir: nunca hay dos conexiones con el proveedor.
   Future<void> _prepareQuickOpen() async {
-    if (!ResponsiveHelper.isTelevisionDevice ||
-        contentItem.contentType == ContentType.liveStream) {
-      return;
-    }
+    if (!ResponsiveHelper.isTelevisionDevice) return;
+    // También ante un directo, que no pasa por el intermediario.
+    await QuickOpen.stopAhead();
+    if (contentItem.contentType == ContentType.liveStream) return;
     await QuickOpen.ready();
     if (!QuickOpen.running) return;
     await _setQuickTimeout(true);

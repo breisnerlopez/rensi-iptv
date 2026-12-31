@@ -52,6 +52,13 @@ abstract final class QuickOpen {
       DateTime.now().difference(_refusedAt) < const Duration(minutes: 1);
   static DateTime _refusedAt = DateTime(0);
 
+  /// Cortaron o rechazaron una descarga adelantada: quizá otro aparato usa la
+  /// cuenta. No se adelanta nada, de ningún título, durante [aheadRest].
+  static bool get aheadPaused => DateTime.now().difference(_droppedAt) < aheadRest;
+  static const Duration aheadRest = Duration(minutes: 30);
+  static DateTime _droppedAt = DateTime(0);
+  static int _aheadRunning = 0;
+
   /// Arranca el intermediario si hace falta. No falla nunca.
   static Future<void> ready() async {
     if (_off) return;
@@ -98,6 +105,9 @@ abstract final class QuickOpen {
                 ' reproductor=$player caja=$box pieza=$size');
           case ('ahead', final int bytes, final int ms, final bool whole):
             debugPrint('RENSI_ARRANQUE adelanta bytes=$bytes ms=$ms entero=$whole');
+          case 'dropped':
+            debugPrint('RENSI_ARRANQUE adelanta: cortado, se deja');
+            _droppedAt = DateTime.now();
           case ('failed', final String url):
             debugPrint('RENSI_ARRANQUE falla');
             _refusedAt = DateTime.now();
@@ -130,26 +140,29 @@ abstract final class QuickOpen {
     return local;
   }
 
-  /// Baja el índice de [url] antes de que se reproduzca; vuelve al acabar. Solo MP4: un MKV ya
-  /// abre en una petición. Quién y cuándo puede pedirlo: `IndexAhead`.
+  /// Baja el índice de [url] antes de que se reproduzca; vuelve al acabar. Solo
+  /// MP4: un MKV ya abre en una petición. Quién y cuándo puede pedirlo: `IndexAhead`.
   static Future<void> ahead(String url) async {
+    if (aheadPaused) return;
     await ready();
     final server = _server;
     if (server == null || !const {'mp4', 'm4v', 'mov'}.contains(_extension(url))) {
       return;
     }
     final done = ReceivePort();
+    _aheadRunning++;
     server.send(
         ('ahead', _ids[url] ??= _ids.length + 1, url, 'libmpv', done.sendPort));
     // Se corta sola: cada paso tiene su propio límite.
     await done.first.timeout(const Duration(minutes: 2), onTimeout: () {});
+    _aheadRunning--;
     done.close();
   }
 
-  /// Vuelve con la conexión de [ahead] ya cerrada.
+  /// Vuelve con la conexión de [ahead] ya cerrada. Si no hay ninguna, no hace nada.
   static Future<void> stopAhead() async {
     final server = _server;
-    if (server == null) return;
+    if (server == null || _aheadRunning == 0) return;
     final done = ReceivePort();
     server.send(('stop', done.sendPort));
     await done.first.timeout(const Duration(milliseconds: 300), onTimeout: () {});
@@ -186,7 +199,8 @@ abstract final class QuickOpen {
     _server?.send(null);
     _server = null;
     _starting = null;
-    _refusedAt = DateTime(0);
+    _refusedAt = _droppedAt = DateTime(0);
+    _aheadRunning = 0;
     _ids.clear();
     _urls.clear();
   }

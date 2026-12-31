@@ -198,5 +198,5 @@
   "aju_list_no_access": "Giriş bilgileri eksik",
   "aju_list_no_access_help": "Bu liste giriş bilgileri olmadan geri yüklendi. Yeniden izlemek için bilgileri tamamla: favorilerin ve geçmişin duruyor.",
   "aju_ahead": "Filmi sayfasında hazırla",
-  "aju_ahead_help": "“Oynat” üzerinde durduğunda uygulama daha çabuk başlaması için dizini indirir. Sağlayıcın bağlantıyı kesiyorsa kapat."
+  "aju_ahead_help": "“Oynat” üzerinde birkaç saniye kaldığında uygulama daha çabuk başlaması için dizini indirir. Yalnızca hesabın iki veya daha fazla bağlantıya izin veriyorsa çalışır."
 }
