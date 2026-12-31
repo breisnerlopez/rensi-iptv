@@ -3,28 +3,58 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../../repositories/prefs/copia_prefs.dart';
+import '../../screens/backup/upgrade_notice.dart';
 import '../../utils/credential_scrubber.dart';
 import '../backup_service.dart';
+import '../player_state.dart';
 import '../playlist_service.dart';
 import 'backup_local_store.dart';
+import 'upgrade_guard.dart';
 
 /// Copia semanal en el propio aparato. Las copias de las que cuida se rotan
 /// (`LocalBackupStore.autoKept`); las hechas a mano no se tocan.
 abstract final class AutoBackup {
   static const every = Duration(days: 7);
 
-  /// Lo que hay que hacer al arrancar, con la base de datos lista y antes de
-  /// `runApp`: deshacer una restauración que se quedó a medias (se espera, para
-  /// que nada lea un estado mezclado) y, pasado el arranque, la copia semanal
-  /// si toca. Nunca lanza.
+  static Timer? _timer;
+
+  /// Lo que hay que hacer al arrancar, justo después de `setupServiceLocator`
+  /// (nada debe haber abierto aún la base de datos) y antes de `runApp`. Se
+  /// espera, para que nada lea un estado a medias:
+  ///
+  /// 1. lo pendiente de una actualización ([UpgradeGuard]);
+  /// 2. deshacer una restauración que se quedó a medias.
+  ///
+  /// Pasado el arranque hace la copia semanal si toca. Nunca lanza.
   static Future<void> onAppStart() async {
+    try {
+      await UpgradeGuard.onAppStart();
+    } catch (e) {
+      debugPrint('AutoBackup: actualización: ${scrubCredentials(e)}');
+    }
     try {
       await BackupService.recoverInterruptedRestore();
     } catch (e) {
       debugPrint('AutoBackup: recuperación fallida: ${scrubCredentials(e)}');
     }
-    Timer(const Duration(seconds: 20), runIfDue);
+    if (UpgradeGuard.failure.value != null) UpgradeNotice.schedule();
+    _schedule(const Duration(seconds: 20));
   }
+
+  static void _schedule(Duration delay) {
+    _timer?.cancel();
+    _timer = Timer(delay, () {
+      // Copiar un catálogo grande mientras se ve un vídeo lo haría tartamudear.
+      if (PlayerState.isPlayerActive) {
+        _schedule(const Duration(minutes: 5));
+      } else {
+        unawaited(runIfDue());
+      }
+    });
+  }
+
+  @visibleForTesting
+  static void debugCancel() => _timer?.cancel();
 
   /// Devuelve true si hizo una copia. Un fallo no lanza: queda anotado en
   /// [backupLastFailed] y se reintenta en el siguiente arranque.

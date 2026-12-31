@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
-import 'prefs/pref_key.dart';
 import 'prefs/prefs_registry.dart';
 
 class UserPreferences {
@@ -227,12 +226,9 @@ class UserPreferences {
 
   /// Stores the settings in [values]; unknown keys and values of the wrong
   /// type are skipped. Restoring a whole backup goes through `BackupService`.
-  static Future<void> importSettings(Map<String, dynamic> values) async {
-    final prefs = await SharedPreferences.getInstance();
-    for (final e in PrefsRegistry.parse(values).values.entries) {
-      await PrefKey.writeRaw(prefs, e.key, e.value);
-    }
-  }
+  static Future<void> importSettings(Map<String, dynamic> values) async =>
+      PrefsRegistry.importValues(
+          await SharedPreferences.getInstance(), values);
 
   static Future<void> setLastPlaylist(String playlistId) async {
     final prefs = await SharedPreferences.getInstance();

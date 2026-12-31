@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/copia_parts.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/services/backup/backup_local_store.dart';
 import 'package:rensi_iptv/utils/picker_helper.dart';
@@ -73,12 +75,7 @@ class _RestoreScreenState extends State<RestoreScreen> {
   Widget build(BuildContext context) {
     final loc = context.loc;
     final found = _found;
-    if (found == null) {
-      return Scaffold(
-        appBar: AppBar(title: Text(loc.bak_restore)),
-        body: const Center(child: CircularProgressIndicator()),
-      );
-    }
+    if (found == null) return BackupPage(title: loc.bak_restore);
     return BackupPage(
       title: loc.bak_restore,
       children: [
@@ -87,52 +84,49 @@ class _RestoreScreenState extends State<RestoreScreen> {
           rows: [
             if (found.isEmpty)
               Padding(
-                padding: const EdgeInsets.all(16),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Text(loc.bak_found_none),
-                ),
+                padding: const EdgeInsets.all(RensiSpace.s3),
+                child: Text(loc.bak_found_none),
               ),
             for (final (index, backup) in found.indexed)
-              ListTile(
+              BackupRow(
                 key: ValueKey(backup.file.path),
                 autofocus: index == 0,
-                leading: Icon(backup.encrypted
-                    ? Icons.lock_outline
-                    : Icons.inventory_2_outlined),
-                title: Text(describeBackup(context, backup)),
-                subtitle: Text([
+                icon: backup.encrypted ? RensiIcons.lock : CopiaIcons.archive,
+                title: describeBackup(context, backup),
+                subtitle: [
                   backupPlaceName(loc, backup.place),
                   if (backup.automatic) loc.bak_automatic,
                   if (backup.encrypted) loc.bak_protect_yes,
-                ].join(' · ')),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _openLocal(backup),
+                  if (backup.header?.settingsOnly ?? false)
+                    loc.bak_settings_only_note,
+                ].join(' · '),
+                chevron: true,
+                onPressed: () => _openLocal(backup),
               ),
           ],
         ),
         BackupGroup(
           title: loc.bak_other_sources,
           rows: [
-            ListTile(
+            BackupRow(
               autofocus: found.isEmpty,
-              leading: const Icon(Icons.phone_android),
-              title: Text(loc.bak_from_phone),
-              subtitle: Text(loc.bak_to_phone_subtitle),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: _fromPhone,
+              icon: CopiaIcons.phone,
+              title: loc.bak_from_phone,
+              subtitle: loc.bak_to_phone_subtitle,
+              chevron: true,
+              onPressed: _fromPhone,
             ),
-            ListTile(
-              leading: const Icon(Icons.folder_open),
-              title: Text(loc.bak_from_file),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: _fromFile,
+            BackupRow(
+              icon: CopiaIcons.folder,
+              title: loc.bak_from_file,
+              chevron: true,
+              onPressed: _fromFile,
             ),
-            ListTile(
-              leading: const Icon(Icons.link),
-              title: Text(loc.bak_from_url),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => restoreFromUrl(context),
+            BackupRow(
+              icon: CopiaIcons.link,
+              title: loc.bak_from_url,
+              chevron: true,
+              onPressed: () => restoreFromUrl(context),
             ),
           ],
         ),

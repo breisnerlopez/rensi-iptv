@@ -11,4 +11,11 @@ const deviceIsTelevision = PrefKey<bool>(
   reason: 'qué clase de aparato es este, no una elección',
 );
 
-final disenoPrefs = PrefsFragment('diseno', keys: [deviceIsTelevision]);
+const disenoPrefs = PrefsFragment(
+  'diseno',
+  keys: [
+    deviceIsTelevision,
+    PrefKey<double>('tv_text_scale', defaultValue: 1),
+    PrefKey<bool>('tv_reduce_motion', defaultValue: false),
+  ],
+);

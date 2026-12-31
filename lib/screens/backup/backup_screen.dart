@@ -1,13 +1,16 @@
 import 'dart:async';
+import 'dart:io' show exit;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/copia_parts.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/repositories/prefs/copia_prefs.dart';
 import 'package:rensi_iptv/services/backup/auto_backup.dart';
 import 'package:rensi_iptv/services/backup/backup_local_store.dart';
+import 'package:rensi_iptv/services/backup/upgrade_guard.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
-import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'backup_widgets.dart';
@@ -20,9 +23,18 @@ Future<void> openBackupScreen(BuildContext context) => Navigator.of(context)
 
 /// Ajustes → Copia de seguridad.
 class BackupScreen extends StatefulWidget {
-  const BackupScreen({super.key, this.restart = restartAfterRestore});
+  const BackupScreen({
+    super.key,
+    this.restart = restartAfterRestore,
+    this.closeApp = _exitApp,
+  });
 
   final Future<void> Function(BuildContext context) restart;
+
+  /// Termina el proceso: la base de datos se sustituye al volver a abrir.
+  final void Function() closeApp;
+
+  static void _exitApp() => exit(0);
 
   @override
   State<BackupScreen> createState() => _BackupScreenState();
@@ -32,6 +44,7 @@ class _BackupScreenState extends State<BackupScreen> {
   bool _loading = true;
   LocalBackup? _latest;
   DateTime? _undo;
+  PreUpgradeState? _before;
   bool _auto = true;
   bool _autoFailed = false;
   BackupPlace _autoPlace = BackupPlace.app;
@@ -48,6 +61,7 @@ class _BackupScreenState extends State<BackupScreen> {
       latest = (await LocalBackupStore.instance.list()).firstOrNull;
     } catch (_) {/* sin almacenamiento: se dirá al intentar guardar */}
     final undo = await BackupService.undoPoint();
+    final before = await UpgradeGuard.available();
     final auto = await backupAuto.read();
     final failed = await backupLastFailed.read();
     final place = await backupAutoTarget.read();
@@ -55,6 +69,7 @@ class _BackupScreenState extends State<BackupScreen> {
     setState(() {
       _latest = latest;
       _undo = undo;
+      _before = before;
       _auto = auto;
       _autoFailed = failed;
       _autoPlace = BackupPlace.values.byName(place);
@@ -69,13 +84,17 @@ class _BackupScreenState extends State<BackupScreen> {
   }
 
   /// Contraseña y bytes de una copia nueva, o null si se cancela o falla.
-  Future<Uint8List?> _build() async {
-    final password = await _askPassword();
+  /// [settingsOnly] no lleva secretos: no hace falta protegerla.
+  Future<Uint8List?> _build({bool settingsOnly = false}) async {
+    final password = settingsOnly ? '' : await _askPassword();
     if (password == null || !mounted) return null;
     return withBackupProgress(
       context,
       context.loc.bak_working,
-      () => BackupService.exportBackupBytes(passphrase: password),
+      () => BackupService.exportBackupBytes(
+        passphrase: password,
+        settingsOnly: settingsOnly,
+      ),
     );
   }
 
@@ -88,7 +107,7 @@ class _BackupScreenState extends State<BackupScreen> {
     }
   }
 
-  Future<void> _create() => _guard(() async {
+  Future<void> _create({bool settingsOnly = false}) => _guard(() async {
         final loc = context.loc;
         final store = LocalBackupStore.instance;
         final locations = await store.locations();
@@ -98,7 +117,7 @@ class _BackupScreenState extends State<BackupScreen> {
             ? locations.single
             : await askBackupLocation(context, locations);
         if (location == null || !mounted) return;
-        final bytes = await _build();
+        final bytes = await _build(settingsOnly: settingsOnly);
         if (bytes == null) return;
         await store.save(bytes, location);
         await _load();
@@ -159,6 +178,23 @@ class _BackupScreenState extends State<BackupScreen> {
     }
   }
 
+  Future<void> _rollBackUpgrade(PreUpgradeState state) async {
+    final loc = context.loc;
+    final ok = await confirmBackupAction(
+      context,
+      title: loc.bak_rollback,
+      body: loc.bak_rollback_confirm,
+      action: loc.bak_rollback_action,
+    );
+    if (!ok) return;
+    try {
+      await UpgradeGuard.request(state);
+      widget.closeApp();
+    } catch (e) {
+      if (mounted) showBackupMessage(context, backupErrorText(loc, e));
+    }
+  }
+
   Future<void> _setAuto(bool value) async {
     setState(() => _auto = value);
     await backupAuto.write(value);
@@ -180,98 +216,112 @@ class _BackupScreenState extends State<BackupScreen> {
   @override
   Widget build(BuildContext context) {
     final loc = context.loc;
-    if (_loading) {
-      return Scaffold(
-        appBar: AppBar(title: Text(loc.bak_title)),
-        body: const Center(child: CircularProgressIndicator()),
-      );
-    }
+    if (_loading) return BackupPage(title: loc.bak_title);
     final latest = _latest;
     final undo = _undo;
-    final touch = !ResponsiveHelper.isDesktopOrTV(context);
-    const chevron = Icon(Icons.chevron_right);
+    final before = _before;
+    final touch = !RensiFormFactor.of(context).isTv;
     return BackupPage(
       title: loc.bak_title,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(6, 0, 6, 12),
+          padding: const EdgeInsetsDirectional.only(
+              start: RensiSpace.s3, end: RensiSpace.s3, bottom: RensiSpace.s4),
           child: Text(
             '${latest == null ? loc.bak_status_none : loc.bak_status_latest(describeBackup(context, latest))}\n'
             '${loc.bak_local_warning}',
+            style: RensiType.of(context)
+                .label
+                .copyWith(color: RensiColors.of(context).text2),
           ),
         ),
         BackupGroup(
           title: loc.bak_create_section,
           rows: [
-            ListTile(
+            BackupRow(
               autofocus: true,
-              leading: const Icon(Icons.backup_outlined),
-              title: Text(loc.bak_create),
-              subtitle: Text(loc.bak_create_subtitle),
-              trailing: chevron,
-              onTap: _create,
+              icon: CopiaIcons.create,
+              title: loc.bak_create,
+              subtitle: loc.bak_create_subtitle,
+              chevron: true,
+              onPressed: _create,
             ),
             if (touch)
-              ListTile(
-                leading: const Icon(Icons.share_outlined),
-                title: Text(loc.bak_share),
-                trailing: chevron,
-                onTap: _share,
+              BackupRow(
+                icon: RensiIcons.share,
+                title: loc.bak_share,
+                chevron: true,
+                onPressed: _share,
               ),
             if (touch)
-              ListTile(
-                leading: const Icon(Icons.drive_folder_upload_outlined),
-                title: Text(loc.bak_save_as),
-                trailing: chevron,
-                onTap: _saveAs,
+              BackupRow(
+                icon: CopiaIcons.saveAs,
+                title: loc.bak_save_as,
+                chevron: true,
+                onPressed: _saveAs,
               ),
-            ListTile(
-              leading: const Icon(Icons.qr_code_2),
-              title: Text(touch ? loc.bak_to_device : loc.bak_to_phone),
-              subtitle: Text(loc.bak_to_phone_subtitle),
-              trailing: chevron,
-              onTap: _toPhone,
+            BackupRow(
+              icon: CopiaIcons.qr,
+              title: touch ? loc.bak_to_device : loc.bak_to_phone,
+              subtitle: loc.bak_to_phone_subtitle,
+              chevron: true,
+              onPressed: _toPhone,
+            ),
+            BackupRow(
+              icon: CopiaIcons.settingsOnly,
+              title: loc.bak_settings_only,
+              subtitle: loc.bak_settings_only_sub,
+              chevron: true,
+              onPressed: () => _create(settingsOnly: true),
             ),
           ],
         ),
         BackupGroup(
           title: loc.bak_restore_section,
           rows: [
-            ListTile(
-              leading: const Icon(Icons.settings_backup_restore),
-              title: Text(loc.bak_restore),
-              subtitle: Text(loc.bak_restore_subtitle),
-              trailing: chevron,
-              onTap: _openRestore,
+            BackupRow(
+              icon: CopiaIcons.restore,
+              title: loc.bak_restore,
+              subtitle: loc.bak_restore_subtitle,
+              chevron: true,
+              onPressed: _openRestore,
             ),
             if (undo != null)
-              ListTile(
-                leading: const Icon(Icons.undo),
-                title: Text(loc.bak_undo),
-                subtitle: Text(loc.bak_undo_subtitle(backupDate(context, undo))),
-                onTap: _undoRestore,
+              BackupRow(
+                icon: CopiaIcons.undo,
+                title: loc.bak_undo,
+                subtitle: loc.bak_undo_subtitle(backupDate(context, undo)),
+                onPressed: _undoRestore,
+              ),
+            if (before != null)
+              BackupRow(
+                icon: CopiaIcons.rollback,
+                title: loc.bak_rollback,
+                subtitle:
+                    loc.bak_undo_subtitle(backupDate(context, before.date)),
+                onPressed: () => _rollBackUpgrade(before),
               ),
           ],
         ),
         BackupGroup(
           title: loc.bak_auto_section,
           rows: [
-            SwitchListTile(
-              secondary: const Icon(Icons.event_repeat),
-              title: Text(loc.bak_auto_title),
-              subtitle: Text(_auto && _autoFailed
+            BackupRow(
+              icon: CopiaIcons.weekly,
+              title: loc.bak_auto_title,
+              subtitle: _auto && _autoFailed
                   ? loc.bak_auto_failed
-                  : loc.bak_auto_subtitle),
-              value: _auto,
-              onChanged: _setAuto,
+                  : loc.bak_auto_subtitle,
+              on: _auto,
+              onPressed: () => _setAuto(!_auto),
             ),
             if (_auto)
-              ListTile(
-                leading: const Icon(Icons.folder_outlined),
-                title: Text(loc.bak_auto_target),
-                subtitle: Text(backupPlaceName(loc, _autoPlace)),
-                trailing: chevron,
-                onTap: _chooseAutoPlace,
+              BackupRow(
+                icon: CopiaIcons.folder,
+                title: loc.bak_auto_target,
+                subtitle: backupPlaceName(loc, _autoPlace),
+                chevron: true,
+                onPressed: _chooseAutoPlace,
               ),
           ],
         ),
