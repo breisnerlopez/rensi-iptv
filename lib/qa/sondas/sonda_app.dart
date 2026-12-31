@@ -198,7 +198,8 @@ class _SondaAppState extends State<SondaApp> with WidgetsBindingObserver {
     final player = _player;
     if (player == null) return;
     // Como la app en TV: al salir se pausa, al volver sigue donde estaba.
-    if (state == AppLifecycleState.hidden) {
+    // `paused` y no `hidden`: este último se emite también en el camino de vuelta.
+    if (state == AppLifecycleState.paused) {
       _wasPlaying = player.state.playing;
       unawaited(player.pause());
     } else if (state == AppLifecycleState.resumed && _wasPlaying) {
