@@ -244,12 +244,24 @@ class HomeShellState extends State<HomeShell>
     SchedulerBinding.instance.ensureVisualUpdate();
   }
 
+  /// Ocupa sitio en la pantalla.
+  static bool _hasBox(FocusNode n) => n.rect.isFinite && !n.rect.isEmpty;
+
   static void _focusFirst(FocusScopeNode scope) {
     final context = scope.context;
     if (context == null) return;
     final policy = FocusTraversalGroup.maybeOf(context);
-    final first = policy?.findFirstFocus(scope, ignoreCurrentFocus: true);
+    var first = policy?.findFirstFocus(scope, ignoreCurrentFocus: true);
     if (first == null || first == scope) return;
+    if (!_hasBox(first)) {
+      // Encogido a cero por una animación: enfocarlo no resaltaría nada.
+      final seen = scope.traversalDescendants.where(_hasBox).toList()
+        ..sort((a, b) => a.rect.top != b.rect.top
+            ? a.rect.top.compareTo(b.rect.top)
+            : a.rect.left.compareTo(b.rect.left));
+      if (seen.isEmpty) return;
+      first = seen.first;
+    }
     // La política recuerda por dónde vinieron las flechas y las desharía.
     policy?.invalidateScopeData(scope);
     first.requestFocus();
@@ -304,6 +316,7 @@ class HomeShellState extends State<HomeShell>
     final frame = scope.context?.findRenderObject();
     if (focused == null || frame is! RenderBox || !frame.attached) return false;
     if (focused is FocusScopeNode) return scope.traversalDescendants.isNotEmpty;
+    if (!_hasBox(focused)) return scope.traversalDescendants.any(_hasBox);
     if (_touched.contains(section)) return false;
     final view = frame.localToGlobal(Offset.zero) & frame.size;
     return !focused.rect.overlaps(view);

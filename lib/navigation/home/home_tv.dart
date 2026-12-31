@@ -246,10 +246,9 @@ class _HomeTvState extends State<HomeTv> {
 
   static const String _more = 'more';
 
-  /// Lo que hace el rótulo bajo la carátula, medido una vez por construcción.
-  double get _posterRow => RensiPosterCard.sizeOf(context,
-          width: RensiMetrics.tv.posterWidth)
-      .height;
+  /// Alto de una fila de carátulas con su rótulo. Se mide una vez por tanda de
+  /// filas: puede haber cientos.
+  double _posterRow = 0;
 
   static List<E> _unique<E>(Iterable<E> items, String Function(E) keyOf) {
     final seen = <String>{};
@@ -266,7 +265,11 @@ class _HomeTvState extends State<HomeTv> {
       ? '${h.contentType.name}:${h.streamId}'
       : 'series:${h.seriesId}';
 
-  List<_HomeRow> _buildRows() => [
+  List<_HomeRow> _buildRows() {
+    _posterRow =
+        RensiPosterCard.sizeOf(context, width: RensiMetrics.tv.posterWidth)
+            .height;
+    return [
         for (final block in widget.layout.visible)
           ...switch (block) {
             HomeBlock.continueWatching => _continueRow(),
@@ -303,7 +306,8 @@ class _HomeTvState extends State<HomeTv> {
             onTap: widget.onCustomize,
           ),
         ),
-      ];
+    ];
+  }
 
   List<_HomeRow> _continueRow() {
     const m = RensiMetrics.tv;

@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/models/epg_entry.dart';
+import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/navigation/app_section.dart';
+import 'package:rensi_iptv/navigation/guide_bridge.dart';
 import 'package:rensi_iptv/navigation/home_shell.dart';
+import 'package:rensi_iptv/navigation/resume_point.dart';
 
 import '../integration/harness.dart';
 
@@ -91,6 +95,21 @@ final Playlist fakePlaylist = Playlist(
   createdAt: DateTime(2026),
 );
 
+/// Sin guía guardada: los tests no dependen de la base de la que salga.
+class NoGuide implements GuideStore {
+  const NoGuide();
+  @override
+  Future<List<EpgEntry>> range(ContentItem _, DateTime __, DateTime ___) async =>
+      const [];
+}
+
+/// Guía y arranque como si la app acabara de abrirse.
+void resetNavigation() {
+  GuideBridge.open = null;
+  GuideBridge.store = (_) => const NoGuide();
+  ResumePoint.reset();
+}
+
 const allSections = AppSection.values;
 
 /// El elemento enfocado se ve: tiene caja, está en pantalla y a la derecha del
@@ -101,7 +120,9 @@ void expectFocusVisible(WidgetTester tester, String where) {
   expect(focus, isNot(isA<FocusScopeNode>()),
       reason: '$where: el foco está en el aire');
   final screen = Offset.zero & tester.view.physicalSize / 2;
-  expect(focus!.rect.overlaps(screen), isTrue,
+  expect(focus!.rect.isFinite && !focus.rect.isEmpty, isTrue,
+      reason: '$where: lo enfocado no ocupa sitio (${focus.rect})');
+  expect(focus.rect.overlaps(screen), isTrue,
       reason: '$where: lo enfocado (${focus.rect}) no se ve');
 }
 

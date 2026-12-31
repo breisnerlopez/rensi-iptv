@@ -93,6 +93,7 @@ Widget _app({
 
 void main() {
   setUpAll(loadFonts);
+  setUp(resetNavigation);
   tearDown(tearDownHarness);
 
   group('raíl (TV 960×540)', () {

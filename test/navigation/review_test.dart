@@ -150,6 +150,7 @@ Widget _shellWith(Widget Function(AppSection) page) => HomeShell(
 
 void main() {
   setUpAll(loadFonts);
+  setUp(resetNavigation);
   setUp(() async {
     await setUpHarness();
     AppState.currentPlaylist = fakePlaylist;

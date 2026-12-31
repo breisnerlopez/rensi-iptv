@@ -11,6 +11,7 @@ import 'nav_harness.dart';
 
 void main() {
   setUpAll(loadFonts);
+  setUp(resetNavigation);
   tearDown(tearDownHarness);
 
   Future<Playlist> seedTwo(WidgetTester tester) async {

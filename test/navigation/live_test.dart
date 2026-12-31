@@ -57,6 +57,7 @@ int _rows(WidgetTester t) => find
 
 void main() {
   setUpAll(loadFonts);
+  setUp(resetNavigation);
   tearDown(tearDownHarness);
 
   Future<List<String>> pumpLive(WidgetTester tester, Size size,

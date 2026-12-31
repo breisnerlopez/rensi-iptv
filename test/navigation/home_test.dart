@@ -94,6 +94,7 @@ Rect _card(WidgetTester t, String key) => t.getRect(find.byKey(ValueKey(key)));
 
 void main() {
   setUpAll(loadFonts);
+  setUp(resetNavigation);
   setUp(() async {
     await setUpHarness();
     AppState.currentPlaylist = fakePlaylist;

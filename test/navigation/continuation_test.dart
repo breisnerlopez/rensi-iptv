@@ -88,14 +88,13 @@ String? _counter(WidgetTester t) =>
 
 void main() {
   setUpAll(loadFonts);
+  setUp(resetNavigation);
   setUp(() async {
     await setUpHarness();
-    ResumePoint.reset();
     AppState.currentPlaylist = fakePlaylist;
   });
   tearDown(() async {
-    GuideBridge.open = null;
-    ResumePoint.reset();
+    resetNavigation();
     await tearDownHarness();
   });
 
