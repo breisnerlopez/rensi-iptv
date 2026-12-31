@@ -92,3 +92,72 @@ final Playlist fakePlaylist = Playlist(
 );
 
 const allSections = AppSection.values;
+
+/// El elemento enfocado se ve: tiene caja, está en pantalla y a la derecha del
+/// raíl.
+void expectFocusVisible(WidgetTester tester, String where) {
+  final focus = FocusManager.instance.primaryFocus;
+  expect(focus, isNotNull, reason: '$where: nada enfocado');
+  expect(focus, isNot(isA<FocusScopeNode>()),
+      reason: '$where: el foco está en el aire');
+  final screen = Offset.zero & tester.view.physicalSize / 2;
+  expect(focus!.rect.overlaps(screen), isTrue,
+      reason: '$where: lo enfocado (${focus.rect}) no se ve');
+}
+
+/// CONTRATO armazón ↔ sección, para cualquier sección en TV. Deja el foco en
+/// el raíl.
+///
+///  1. OK en el raíl la abre y el foco queda en un elemento que SE VE, sin
+///     pulsar nada más ([first], si se dice cuál);
+///  2. las flechas mueven el foco (si hay más de un elemento);
+///  3. IZQUIERDA acaba en la entrada activa del raíl;
+///  4. DERECHA vuelve al contenido.
+Future<void> expectSectionContract(WidgetTester tester, AppSection section,
+    {String? first}) async {
+  final where = section.name;
+  Future<void> toRail() async {
+    for (var i = 0; i < 12 && focusedKey()?.startsWith('f:rail:') != true; i++) {
+      await key(tester, kLeft);
+    }
+    expect(focusedKey(), startsWith('f:rail:'),
+        reason: '$where: IZQUIERDA no llega al raíl');
+  }
+
+  await toRail();
+  final target = 'f:rail:${section.name}';
+  for (final k in [kUp, kDown]) {
+    for (var i = 0; i < 9 && focusedKey() != target; i++) {
+      await key(tester, k);
+    }
+  }
+  expect(focusedKey(), target);
+  await key(tester, kOk);
+  await settle(tester);
+  await tester.pump(const Duration(milliseconds: 400));
+  await settle(tester);
+  expect(shell(tester).current, section);
+  expect(focusedKey()?.startsWith('f:rail:'), isNot(isTrue),
+      reason: '$where: el foco sigue en el raíl');
+  expectFocusVisible(tester, where);
+  if (first != null) expect(focusedKey(), first);
+
+  final entered = FocusManager.instance.primaryFocus;
+  final scope = entered!.nearestScope!;
+  if (scope.traversalDescendants.length > 1) {
+    await key(tester, kDown);
+    if (FocusManager.instance.primaryFocus == entered) await key(tester, kUp);
+    if (FocusManager.instance.primaryFocus == entered) {
+      await key(tester, kRight);
+    }
+    expect(FocusManager.instance.primaryFocus, isNot(entered),
+        reason: '$where: las flechas no mueven nada');
+    expectFocusVisible(tester, where);
+  }
+  await toRail();
+  expect(focusedKey(), target, reason: '$where: vuelve a su entrada');
+  await key(tester, kRight);
+  expect(focusedKey()?.startsWith('f:rail:'), isNot(isTrue));
+  expectFocusVisible(tester, '$where, al volver');
+  await toRail();
+}

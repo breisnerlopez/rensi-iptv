@@ -11,6 +11,15 @@ class RemoteListController {
 
   void focusIndex(int index) => _state?._focus(index);
 
+  /// Mueve la fila recordada sin llevarse el foco (botones de página o de ir a
+  /// un número, que están en otra columna).
+  void moveTo(int index) => _state?._moveTo(index);
+
+  /// Filas enteras que caben a la vez.
+  int get pageRows => _state?._pageRows ?? 1;
+
+  int? get current => _state?._current;
+
   bool get hasFocus => _state?._hasFocus ?? false;
 
   bool get isAttached => _state != null;
@@ -32,9 +41,12 @@ class RemoteList extends StatefulWidget {
     required this.itemExtent,
     required this.itemBuilder,
     this.controller,
+    this.itemKey,
+    this.initialKey,
     this.initialIndex = 0,
     this.autofocus = false,
     this.onFocusIndex,
+    this.onMoved,
     this.onStart,
     this.onEnd,
     this.onTop,
@@ -50,9 +62,21 @@ class RemoteList extends StatefulWidget {
   final Widget Function(BuildContext context, int index, FocusNode node)
       itemBuilder;
   final RemoteListController? controller;
+
+  /// Identidad de cada elemento. Con ella, si la lista se reordena (lo último
+  /// visto pasa al principio), el foco sigue al ELEMENTO y no a la posición.
+  /// Sin ella manda la posición: para listas que no se reordenan.
+  final Object Function(int index)? itemKey;
+
+  /// Dónde empezar, por identidad; si ya no está, [initialIndex].
+  final Object? initialKey;
   final int initialIndex;
   final bool autofocus;
   final ValueChanged<int>? onFocusIndex;
+
+  /// La fila recordada cambió de sitio (o de elemento) sin que nadie moviera el
+  /// foco. Se avisa en plena reconstrucción: no hacer `setState` aquí.
+  final ValueChanged<int>? onMoved;
 
   /// Tecla hacia el lado de inicio (izquierda) y de fin. Null = no se consume.
   final VoidCallback? onStart, onEnd;
@@ -70,10 +94,19 @@ class RemoteList extends StatefulWidget {
 }
 
 class _RemoteListState extends State<RemoteList> {
-  final Map<int, FocusNode> _nodes = {};
+  final Map<Object, FocusNode> _nodes = {};
   ScrollController? _scroll;
-  late int _current = widget.initialIndex;
+  late int _current = _firstIndex();
+  late Object? _currentKey = _keyAt(_current);
   bool _hasFocus = false;
+
+  /// Una pantalla de encima (ficha, reproductor) se llevó el foco de aquí: a su
+  /// vuelta sigue siendo de esta lista.
+  bool _covered = false;
+
+  /// La lista cambió estando tapada: hay que recolocar el foco al volver.
+  bool _restore = false;
+  bool _routeCurrent = true;
   int _repeats = 0;
 
   /// Compartido: al saltar de carril en carril manda la misma tecla mantenida.
@@ -107,15 +140,73 @@ class _RemoteListState extends State<RemoteList> {
       if (old.controller?._state == this) old.controller?._state = null;
       widget.controller?._state = this;
     }
-    if (widget.itemCount > 0 && _current >= widget.itemCount) {
-      final hadFocus = _hasFocus;
-      _current = widget.itemCount - 1;
-      if (hadFocus) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _focus(_current);
-        });
-      }
+    if (widget.itemCount == 0) return;
+    final key = _currentKey;
+    var at = _current.clamp(0, widget.itemCount - 1);
+    if (widget.itemKey != null && _keyAt(at) != key) {
+      final found = _indexOf(key);
+      if (found >= 0) at = found;
     }
+    final now = _keyAt(at);
+    if (at == _current && now == key) return;
+    _current = at;
+    _currentKey = now;
+    widget.onMoved?.call(at);
+    // Se decide ANTES de reconstruir: si la fila sale de lo construido, su nodo
+    // muere y ya no se sabría que el foco estaba aquí.
+    final held = _hasFocus || _covered;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!held) return _reveal(_current, jump: true);
+      if (!_routeCurrent) {
+        _restore = true;
+        return;
+      }
+      _refocus();
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final current = ModalRoute.isCurrentOf(context) ?? true;
+    if (current && !_routeCurrent && _restore) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _restore && _routeCurrent) _refocus();
+      });
+    }
+    _routeCurrent = current;
+  }
+
+  void _refocus() {
+    _restore = false;
+    _reveal(_current, jump: true);
+    _focus(_current);
+    // El nodo puede ser el mismo de antes, y entonces no hay aviso de foco.
+    widget.onFocusIndex?.call(_current);
+  }
+
+  void _onFocusChange(bool focused) {
+    _hasFocus = focused;
+    _covered = !focused && ModalRoute.of(context)?.isCurrent == false;
+  }
+
+  Object? _keyAt(int i) => i < 0 || i >= widget.itemCount
+      ? null
+      : widget.itemKey?.call(i) ?? i;
+
+  int _indexOf(Object? key) {
+    if (widget.itemKey == null) return key is int ? key : -1;
+    for (var i = 0; i < widget.itemCount; i++) {
+      if (widget.itemKey!(i) == key) return i;
+    }
+    return -1;
+  }
+
+  int _firstIndex() {
+    if (widget.itemCount == 0) return 0;
+    final at = widget.initialKey == null ? -1 : _indexOf(widget.initialKey);
+    return at >= 0 ? at : widget.initialIndex.clamp(0, widget.itemCount - 1);
   }
 
   @override
@@ -128,8 +219,10 @@ class _RemoteListState extends State<RemoteList> {
     super.dispose();
   }
 
-  FocusNode _node(int i) =>
-      _nodes.putIfAbsent(i, () => FocusNode(debugLabel: 'row:$i'));
+  FocusNode _node(int i) => _nodeOf(_keyAt(i) ?? i);
+
+  FocusNode _nodeOf(Object key) =>
+      _nodes.putIfAbsent(key, () => FocusNode(debugLabel: 'row:$key'));
 
   bool get _rtl => Directionality.of(context) == TextDirection.rtl;
   double get _lead => !_horizontal
@@ -162,14 +255,14 @@ class _RemoteListState extends State<RemoteList> {
     return to;
   }
 
-  void _reveal(int index) {
+  void _reveal(int index, {bool jump = false}) {
     final s = _scroll;
     if (s == null || !s.hasClients) return;
     final p = s.position;
     final to = _offsetFor(index, p.pixels)
         .clamp(p.minScrollExtent, p.maxScrollExtent);
     if ((to - p.pixels).abs() < 0.5) return;
-    final d = RensiKeyRepeat.active
+    final d = jump || RensiKeyRepeat.active
         ? Duration.zero
         : RensiMotion.resolve(context, RensiMotion.scroll);
     if (d == Duration.zero) {
@@ -183,7 +276,8 @@ class _RemoteListState extends State<RemoteList> {
     if (widget.itemCount == 0) return;
     final i = index.clamp(0, widget.itemCount - 1);
     _current = i;
-    if (_nodes[i]?.context != null) {
+    _currentKey = _keyAt(i);
+    if (_nodes[_currentKey]?.context != null) {
       _node(i).requestFocus();
       return;
     }
@@ -198,8 +292,17 @@ class _RemoteListState extends State<RemoteList> {
     });
   }
 
+  void _moveTo(int index) {
+    if (widget.itemCount == 0) return;
+    _current = index.clamp(0, widget.itemCount - 1);
+    _currentKey = _keyAt(_current);
+    _reveal(_current);
+    widget.onFocusIndex?.call(_current);
+  }
+
   void _onRowFocus(int index) {
     _current = index;
+    _currentKey = _keyAt(index);
     _reveal(index);
     widget.onFocusIndex?.call(index);
   }
@@ -289,7 +392,7 @@ class _RemoteListState extends State<RemoteList> {
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,
-      onFocusChange: (f) => _hasFocus = f,
+      onFocusChange: _onFocusChange,
       onKeyEvent: _onKey,
       child: LayoutBuilder(builder: (context, box) {
         _viewport = _horizontal ? box.maxWidth : box.maxHeight;
@@ -313,10 +416,17 @@ class _RemoteListState extends State<RemoteList> {
           itemCount: widget.itemCount,
           // Una pantalla por cada lado: el destino de un salto ya existe.
           cacheExtent: _viewport + widget.itemExtent,
+          findChildIndexCallback: widget.itemKey == null
+              ? null
+              : (key) {
+                  final i = _indexOf((key as ValueKey<Object>).value);
+                  return i < 0 ? null : i;
+                },
           itemBuilder: (context, i) => _RemoteRow(
-            key: ValueKey(i),
+            key: ValueKey<Object>(_keyAt(i) ?? i),
             list: this,
             index: i,
+            id: _keyAt(i) ?? i,
           ),
         );
       }),
@@ -325,9 +435,11 @@ class _RemoteListState extends State<RemoteList> {
 }
 
 class _RemoteRow extends StatefulWidget {
-  const _RemoteRow({super.key, required this.list, required this.index});
+  const _RemoteRow(
+      {super.key, required this.list, required this.index, required this.id});
   final _RemoteListState list;
   final int index;
+  final Object id;
 
   @override
   State<_RemoteRow> createState() => _RemoteRowState();
@@ -341,7 +453,7 @@ class _RemoteRowState extends State<_RemoteRow> {
     if (l.widget.autofocus && widget.index == l._current && !l._hasFocus) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        final node = l._node(widget.index);
+        final node = l._nodeOf(widget.id);
         // Como `autofocus`: solo si su ámbito aún no tenía a nadie.
         if (node.enclosingScope?.focusedChild == null) node.requestFocus();
       });
@@ -351,7 +463,7 @@ class _RemoteRowState extends State<_RemoteRow> {
   @override
   void dispose() {
     // El nodo muere con su fila: con 3.000 canales no se guardan 3.000 nodos.
-    widget.list._nodes.remove(widget.index)?.dispose();
+    widget.list._nodes.remove(widget.id)?.dispose();
     super.dispose();
   }
 
@@ -363,6 +475,6 @@ class _RemoteRowState extends State<_RemoteRow> {
           if (f) widget.list._onRowFocus(widget.index);
         },
         child: widget.list.widget
-            .itemBuilder(context, widget.index, widget.list._node(widget.index)),
+            .itemBuilder(context, widget.index, widget.list._nodeOf(widget.id)),
       );
 }

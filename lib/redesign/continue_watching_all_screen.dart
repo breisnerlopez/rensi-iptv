@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/navigation/focus_grid.dart';
 import 'package:rensi_iptv/navigation/home/home_rows.dart';
 import 'package:rensi_iptv/navigation/home/home_tv.dart';
 
@@ -91,9 +92,18 @@ class _ContinueWatchingAllScreenState extends State<ContinueWatchingAllScreen> {
     );
   }
 
+  /// Una serie es la misma tarjeta aunque se pase al episodio siguiente.
+  static String _keyOf(WatchHistory h) => h.seriesId == null
+      ? '${h.contentType.name}:${h.streamId}'
+      : 'series:${h.seriesId}';
+
   Widget _grid(BuildContext context) {
     final m = RensiMetrics.of(context);
-    final items = widget.itemsBuilder();
+    final seen = <String>{};
+    final items = [
+      for (final h in widget.itemsBuilder())
+        if (seen.add(_keyOf(h))) h,
+    ];
     if (items.isEmpty) {
       return Center(
         child: Padding(
@@ -115,27 +125,23 @@ class _ContinueWatchingAllScreenState extends State<ContinueWatchingAllScreen> {
           ((width + m.cardGap) / (m.landscapeWidth + m.cardGap)).floor().clamp(
               m.isTv ? 4 : 1, 8);
       final card = (width - (columns - 1) * m.cardGap) / columns;
-      return GridView.builder(
+      return FocusGrid(
         padding: EdgeInsets.fromLTRB(
             m.marginH - ring, 0, m.marginH - ring, m.marginV),
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: columns,
-          mainAxisExtent: card * 9 / 16 + 2 * ring + 56,
-          crossAxisSpacing: m.cardGap - 2 * ring,
-        ),
-        itemCount: items.length,
-        itemBuilder: (context, i) {
+        columns: columns,
+        rowExtent: card * 9 / 16 + 2 * ring + 56,
+        keys: [for (final h in items) _keyOf(h)],
+        itemBuilder: (context, i, node) {
           final h = items[i];
           final e = _episodes[h.streamId];
           final title = watchTitle(h, e);
           final caption = watchCaption(context, h, e);
           return Align(
-            key: ValueKey(h.streamId),
             alignment: AlignmentDirectional.topStart,
             child: RensiFocusable(
-              key: ValueKey('f:continue_all:${h.streamId}'),
+              key: ValueKey('f:continue_all:${h.seriesId ?? h.streamId}'),
+              focusNode: node,
               kind: RensiFocusKind.ring,
-              autofocus: i == 0,
               onPressed: () => widget.onResume(h),
               semanticLabel: '$title, $caption',
               footer: ExcludeSemantics(

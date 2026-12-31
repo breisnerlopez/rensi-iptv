@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -11,9 +12,15 @@ import 'package:rensi_iptv/models/category_view_model.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/navigation/app_section.dart';
+import 'package:rensi_iptv/navigation/home/home_layout.dart';
 import 'package:rensi_iptv/navigation/home/home_rows.dart';
+import 'package:rensi_iptv/navigation/home/home_shelves.dart';
 import 'package:rensi_iptv/navigation/home/popular_controller.dart';
+import 'package:rensi_iptv/navigation/my_list.dart';
+import 'package:rensi_iptv/navigation/resume_point.dart';
 import 'package:rensi_iptv/redesign/home_redesign.dart';
+import 'package:rensi_iptv/screens/catalog/catalog_labels.dart';
 import 'package:rensi_iptv/redesign/rensi_widgets.dart' show RensiKeyArt;
 import 'package:rensi_iptv/services/tmdb_service.dart';
 import 'package:rensi_iptv/widgets/live/remote_list.dart';
@@ -25,7 +32,7 @@ class _HomeRow {
     required this.id,
     this.title,
     required this.cards,
-    required this.count,
+    required this.keys,
     required this.build,
     required this.spotlight,
     this.lead = 0,
@@ -39,7 +46,11 @@ class _HomeRow {
 
   /// Alto de las tarjetas, anillo y rótulo incluidos.
   final double cards;
-  final int count;
+
+  /// Identidad de cada tarjeta, sin repetidos: el foco sigue al título aunque
+  /// la fila se reordene.
+  final List<String> keys;
+  int get count => keys.length;
   final Widget Function(BuildContext context, FocusNode node, int index) build;
   final HomeSpotlight? Function(int index) spotlight;
 
@@ -63,6 +74,11 @@ class HomeTv extends StatefulWidget {
     required this.episodes,
     required this.categories,
     required this.popular,
+    required this.shelves,
+    this.layout = const HomeLayout(),
+    this.playlistId = '',
+    required this.onCustomize,
+    required this.onOpenMine,
     required this.onResume,
     required this.onRemove,
     required this.onOpen,
@@ -74,6 +90,11 @@ class HomeTv extends StatefulWidget {
   final Map<String, EpisodeLabel> episodes;
   final List<CategoryViewModel> categories;
   final PopularController popular;
+  final HomeShelves shelves;
+  final HomeLayout layout;
+  final String playlistId;
+  final VoidCallback onCustomize;
+  final void Function(MyListCard) onOpenMine;
   final void Function(WatchHistory) onResume;
 
   /// Ya con confirmación.
@@ -90,8 +111,9 @@ class HomeTv extends StatefulWidget {
 }
 
 class _HomeTvState extends State<HomeTv> {
-  static const double _top = 160;
-  static const double _pad = HomeTv.anchor - _top;
+  /// Sin franja queda una línea de 20 dp.
+  double get _top => widget.layout.strip ? 160 : 52;
+  static const double _pad = HomeTv.anchor - 160;
   static const double _ring = RensiFocusSpec.ringReserve;
 
   /// Título y «quedan…» bajo la tarjeta de Seguir viendo.
@@ -103,7 +125,8 @@ class _HomeTvState extends State<HomeTv> {
 
   final ScrollController _scroll = ScrollController();
   final Map<String, RemoteListController> _rails = {};
-  final Map<String, int> _remembered = {};
+  /// Tarjeta recordada en cada fila.
+  final Map<String, String> _remembered = {};
   final ValueNotifier<HomeSpotlight?> _spotlight = ValueNotifier(null);
   Timer? _spotTimer;
 
@@ -113,6 +136,10 @@ class _HomeTvState extends State<HomeTv> {
 
   /// El usuario ya ha pulsado algo: el foco es suyo y no se le mueve.
   bool _touched = false;
+
+  /// Fila y tarjeta en las que se estaba cuando Android cerró la app.
+  late List<String>? _resume =
+      ResumePoint.takeFocus(widget.playlistId, AppSection.home)?.split('\n');
 
   @override
   void initState() {
@@ -146,6 +173,8 @@ class _HomeTvState extends State<HomeTv> {
     _rows = _buildRows();
     if (_rows.isEmpty) return;
     _spotlight.value ??= _rows.first.spotlight(0);
+    _refreshSpotlight();
+    if (_restore()) return;
     if (before.isEmpty) return;
     final focused = _focusedRow;
     if (focused == null) {
@@ -174,106 +203,237 @@ class _HomeTvState extends State<HomeTv> {
     });
   }
 
+  /// Vuelve a la tarjeta de la sesión anterior en cuanto aparece su fila.
+  bool _restore() {
+    final saved = _resume;
+    if (saved == null || saved.length != 2 || _touched) return false;
+    final row = _rows.indexWhere((r) => r.id == saved.first);
+    if (row < 0) return false;
+    final card = _rows[row].keys.indexOf(saved.last);
+    _resume = null;
+    if (card < 0) return false;
+    _remembered[saved.first] = saved.last;
+    _touched = true;
+    // Dos fotogramas: el `autofocus` de la primera fila va antes.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _hasFocus ? _focusRow(row, card: card) : _anchor(row, jump: true);
+      });
+      WidgetsBinding.instance.ensureVisualUpdate();
+    });
+    return true;
+  }
+
+  /// Lo que se ve arriba es de la tarjeta enfocada, también si acaba de cambiar
+  /// lo que le queda por ver.
+  void _refreshSpotlight() {
+    final row = _rows.where((r) => r.id == _focusedRow).firstOrNull;
+    if (row == null) return;
+    final i = row.keys.indexOf(_remembered[row.id] ?? '');
+    final next = i < 0 ? null : row.spotlight(i);
+    final shown = _spotlight.value;
+    if (next == null ||
+        shown?.id == next.id &&
+            shown?.title == next.title &&
+            listEquals(shown?.meta, next.meta)) {
+      return;
+    }
+    _spotlight.value = next;
+  }
+
   // --- Filas ----------------------------------------------------------------
 
-  List<_HomeRow> _buildRows() {
-    const m = RensiMetrics.tv;
-    final poster = m.posterHeight + 2 * _ring;
-    final loc = context.loc;
-    final cw = widget.continueWatching;
-    final popular = widget.popular.results;
+  static const String _more = 'more';
+
+  /// Lo que hace el rótulo bajo la carátula, medido una vez por construcción.
+  double get _posterRow => RensiPosterCard.sizeOf(context,
+          width: RensiMetrics.tv.posterWidth)
+      .height;
+
+  static List<E> _unique<E>(Iterable<E> items, String Function(E) keyOf) {
+    final seen = <String>{};
     return [
-      if (cw.isNotEmpty)
-        _HomeRow(
-          id: 'continue',
-          title: loc.continue_watching,
-          cards: m.landscapeHeight + 2 * _ring + _caption,
-          count: cw.length + (widget.onSeeAllContinue == null ? 0 : 1),
-          spotlight: (i) => i >= cw.length ? null : _continueSpotlight(cw[i]),
-          build: (context, node, i) => i >= cw.length
-              ? _SeeAllCard(
-                  node: node,
-                  width: m.landscapeWidth,
-                  height: m.landscapeHeight,
-                  onTap: widget.onSeeAllContinue!,
-                )
-              : _ContinueCard(
-                  node: node,
-                  entry: cw[i],
-                  episode: widget.episodes[cw[i].streamId],
-                  onTap: () => widget.onResume(cw[i]),
-                  onRemove: () => widget.onRemove(cw[i]),
-                ),
-        ),
-      if (popular.isNotEmpty) ...[
-        _HomeRow(
-          id: 'popular_window',
-          title: loc.popular_section_title,
-          cards: 44,
-          count: PopularWindow.values.length,
-          gap: false,
-          spotlight: (_) => HomeSpotlight.item(
-              PopularController.itemOf(widget.popular.results.first)),
-          build: (context, node, i) {
-            final w = PopularWindow.values[i];
-            return _WindowChip(
-              node: node,
-              label: PopularController.windowLabel(context, w),
-              active: widget.popular.window == w,
-              onTap: () {
-                _remembered.remove('popular');
-                widget.popular.select(w);
-              },
-            );
-          },
-        ),
-        _HomeRow(
-          id: 'popular',
-          cards: poster,
-          lead: _HomeRow.header + 44,
-          count: popular.length,
-          spotlight: (i) =>
-              HomeSpotlight.item(PopularController.itemOf(popular[i])),
-          build: (context, node, i) => _PosterCard(
-            node: node,
-            item: PopularController.itemOf(popular[i]),
-            badge: PopularController.owned(popular[i])
-                ? null
-                : loc.search_not_in_lists,
-            onTap: () =>
-                widget.popular.open(context, popular[i], widget.onOpen),
-          ),
-        ),
-      ],
-      for (final c in widget.categories) _categoryRow(c, poster),
+      for (final e in items)
+        if (seen.add(keyOf(e))) e,
     ];
   }
 
-  _HomeRow _categoryRow(CategoryViewModel c, double cards) {
+  static String _itemKey(ContentItem it) => '${it.contentType.name}:${it.id}';
+
+  /// Una serie es la misma tarjeta aunque se pase al episodio siguiente.
+  static String _watchKey(WatchHistory h) => h.seriesId == null
+      ? '${h.contentType.name}:${h.streamId}'
+      : 'series:${h.seriesId}';
+
+  List<_HomeRow> _buildRows() => [
+        for (final block in widget.layout.visible)
+          ...switch (block) {
+            HomeBlock.continueWatching => _continueRow(),
+            HomeBlock.myList => _myListRow(),
+            HomeBlock.recentMovies => _itemsRow('recent_movies',
+                block.title(context), widget.shelves.movies),
+            HomeBlock.recentSeries => _itemsRow('recent_series',
+                block.title(context), widget.shelves.series),
+            HomeBlock.popular => _popularRows(),
+            HomeBlock.categories => [
+                for (final c in widget.categories)
+                  ..._itemsRow(
+                    'c:${c.category.type.name}:${c.category.categoryId}',
+                    homeRowTitle(context, c),
+                    c.contentItems,
+                    onMore: widget.onSeeAll == null
+                        ? null
+                        : () => widget.onSeeAll!(c),
+                  ),
+              ],
+          },
+        _HomeRow(
+          id: 'customize',
+          cards: 56,
+          keys: const ['customize'],
+          gap: false,
+          spotlight: (_) => null,
+          build: (context, node, _) => _WindowChip(
+            key: const ValueKey('f:home:customize'),
+            node: node,
+            width: 224,
+            label: context.loc.nav_home_customize,
+            active: false,
+            onTap: widget.onCustomize,
+          ),
+        ),
+      ];
+
+  List<_HomeRow> _continueRow() {
+    const m = RensiMetrics.tv;
+    final cw = _unique(widget.continueWatching, _watchKey);
+    if (cw.isEmpty) return const [];
+    return [
+      _HomeRow(
+        id: 'continue',
+        title: context.loc.continue_watching,
+        cards: m.landscapeHeight + 2 * _ring + _caption,
+        keys: [
+          for (final h in cw) _watchKey(h),
+          if (widget.onSeeAllContinue != null) _more,
+        ],
+        spotlight: (i) => i >= cw.length ? null : _continueSpotlight(cw[i]),
+        build: (context, node, i) => i >= cw.length
+            ? _SeeAllCard(
+                node: node,
+                width: m.landscapeWidth,
+                height: m.landscapeHeight,
+                onTap: widget.onSeeAllContinue!,
+              )
+            : _ContinueCard(
+                node: node,
+                entry: cw[i],
+                episode: widget.episodes[cw[i].streamId],
+                onTap: () => widget.onResume(cw[i]),
+                onRemove: () => widget.onRemove(cw[i]),
+              ),
+      ),
+    ];
+  }
+
+  List<_HomeRow> _myListRow() {
+    final mine = _unique(widget.shelves.myList, (c) => c.key);
+    if (mine.isEmpty) return const [];
+    return [
+      _HomeRow(
+        id: 'mylist',
+        title: context.loc.nav_my_list,
+        cards: _posterRow,
+        keys: [for (final c in mine) c.key],
+        spotlight: (i) => HomeSpotlight.item(mine[i].content),
+        build: (context, node, i) => _PosterCard(
+          node: node,
+          item: mine[i].content,
+          badge: mine[i].fromActivePlaylist ? null : mine[i].origin.name,
+          onTap: () => widget.onOpenMine(mine[i]),
+        ),
+      ),
+    ];
+  }
+
+  List<_HomeRow> _popularRows() {
+    final popular = _unique(widget.popular.results,
+        (r) => '${r.tmdb.mediaType.name}:${r.tmdb.id}');
+    if (popular.isEmpty) return const [];
+    return [
+      _HomeRow(
+        id: 'popular_window',
+        title: context.loc.popular_section_title,
+        cards: 44,
+        keys: [for (final w in PopularWindow.values) w.name],
+        gap: false,
+        spotlight: (_) =>
+            HomeSpotlight.item(PopularController.itemOf(popular.first)),
+        build: (context, node, i) {
+          final w = PopularWindow.values[i];
+          return _WindowChip(
+            node: node,
+            label: PopularController.windowLabel(context, w),
+            active: widget.popular.window == w,
+            onTap: () {
+              _remembered.remove('popular');
+              widget.popular.select(w);
+            },
+          );
+        },
+      ),
+      _HomeRow(
+        id: 'popular',
+        cards: _posterRow,
+        lead: _HomeRow.header + 44,
+        keys: [
+          for (final r in popular) '${r.tmdb.mediaType.name}:${r.tmdb.id}',
+        ],
+        spotlight: (i) =>
+            HomeSpotlight.item(PopularController.itemOf(popular[i])),
+        build: (context, node, i) => _PosterCard(
+          node: node,
+          item: PopularController.itemOf(popular[i]),
+          badge: PopularController.owned(popular[i])
+              ? null
+              : context.loc.search_not_in_lists,
+          onTap: () => widget.popular.open(context, popular[i], widget.onOpen),
+        ),
+      ),
+    ];
+  }
+
+  List<_HomeRow> _itemsRow(String id, String title, List<ContentItem> source,
+      {VoidCallback? onMore}) {
     // El controlador carga 13 por categoría: 12 a la vista y uno que delata que
     // hay más.
-    final items = c.contentItems.take(12).toList();
-    final more = widget.onSeeAll != null && c.contentItems.length > 12;
-    return _HomeRow(
-      id: 'c:${c.category.type.name}:${c.category.categoryId}',
-      title: homeRowTitle(context, c),
-      cards: cards,
-      count: items.length + (more ? 1 : 0),
-      spotlight: (i) =>
-          i >= items.length ? null : HomeSpotlight.item(items[i]),
-      build: (context, node, i) => i >= items.length
-          ? _SeeAllCard(
-              node: node,
-              width: RensiMetrics.tv.posterWidth,
-              height: RensiMetrics.tv.posterHeight,
-              onTap: () => widget.onSeeAll!(c),
-            )
-          : _PosterCard(
-              node: node,
-              item: items[i],
-              onTap: () => widget.onOpen(items[i]),
-            ),
-    );
+    final all = _unique(source, _itemKey);
+    if (all.isEmpty) return const [];
+    final more = onMore != null && all.length > 12;
+    final items = all.take(12).toList();
+    return [
+      _HomeRow(
+        id: id,
+        title: title,
+        cards: _posterRow,
+        keys: [for (final it in items) _itemKey(it), if (more) _more],
+        spotlight: (i) =>
+            i >= items.length ? null : HomeSpotlight.item(items[i]),
+        build: (context, node, i) => i >= items.length
+            ? _SeeAllCard(
+                node: node,
+                width: RensiMetrics.tv.posterWidth,
+                height: RensiMetrics.tv.posterHeight,
+                onTap: onMore!,
+              )
+            : _PosterCard(
+                node: node,
+                item: items[i],
+                onTap: () => widget.onOpen(items[i]),
+              ),
+      ),
+    ];
   }
 
   HomeSpotlight _continueSpotlight(WatchHistory h) {
@@ -289,6 +449,7 @@ class _HomeTvState extends State<HomeTv> {
   static double _extent(_HomeRow r) => switch (r.id) {
         'continue' => RensiMetrics.tv.landscapeWidth + RensiMetrics.tv.cardGap,
         'popular_window' => 140,
+        'customize' => 240,
         _ => RensiMetrics.tv.posterWidth + RensiMetrics.tv.cardGap,
       };
 
@@ -318,12 +479,12 @@ class _HomeTvState extends State<HomeTv> {
         : p.animateTo(to, duration: d, curve: RensiMotion.enter);
   }
 
-  void _focusRow(int row) {
+  void _focusRow(int row, {int? card}) {
     if (row < 0 || row >= _rows.length) return;
     final id = _rows[row].id;
     _anchor(row);
     if (_rail(id).isAttached) {
-      _rail(id).focus();
+      card == null ? _rail(id).focus() : _rail(id).focusIndex(card);
     } else {
       _anchor(row, jump: true);
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -338,7 +499,11 @@ class _HomeTvState extends State<HomeTv> {
   }
 
   void _onCardFocus(String row, int index) {
-    _remembered[row] = index;
+    final focused = _rows.where((r) => r.id == row).firstOrNull;
+    if (focused == null || index >= focused.count) return;
+    _remembered[row] = focused.keys[index];
+    ResumePoint.rememberFocus(
+        widget.playlistId, AppSection.home, '$row\n${focused.keys[index]}');
     if (_focusedRow != row) {
       _focusedRow = row;
       final i = _rows.indexWhere((r) => r.id == row);
@@ -376,14 +541,18 @@ class _HomeTvState extends State<HomeTv> {
               top: 0,
               width: math.min(512, box.maxWidth),
               height: 288,
-              child: _Backdrop(spotlight: _spotlight),
+              child: widget.layout.strip
+                  ? _Backdrop(spotlight: _spotlight)
+                  : const SizedBox.shrink(),
             ),
             PositionedDirectional(
               start: 16,
               end: 32,
               top: 24,
-              height: 132,
-              child: _ContextStrip(spotlight: _spotlight),
+              height: widget.layout.strip ? 132 : 24,
+              child: widget.layout.strip
+                  ? _ContextStrip(spotlight: _spotlight)
+                  : _ContextLine(spotlight: _spotlight),
             ),
             Positioned(
               left: 0,
@@ -445,7 +614,9 @@ class _HomeTvState extends State<HomeTv> {
             child: RemoteList(
               axis: Axis.horizontal,
               controller: _rail(r.id),
-              initialIndex: (_remembered[r.id] ?? 0).clamp(0, r.count - 1),
+              itemKey: (index) => r.keys[index],
+              initialKey: _remembered[r.id],
+              onMoved: (index) => _remembered[r.id] = r.keys[index],
               autofocus: i == 0,
               itemCount: r.count,
               itemExtent: _extent(r),
@@ -503,7 +674,13 @@ class _ContextStrip extends StatelessWidget {
                   if (s.rating != null) ...[
                     Icon(RensiIcons.favoriteOn, size: 16, color: c.gold),
                     const SizedBox(width: 4),
-                    Text(s.rating!, style: t.body.copyWith(color: c.text)),
+                    Text(
+                        switch (double.tryParse(s.rating!)) {
+                          final r? =>
+                            CatalogLabels(context, series: false).rating(r),
+                          null => s.rating!,
+                        },
+                        style: t.body.copyWith(color: c.text)),
                     const SizedBox(width: RensiSpace.s3),
                   ],
                   Flexible(
@@ -530,6 +707,28 @@ class _ContextStrip extends StatelessWidget {
       },
     );
   }
+}
+
+/// Sin franja: una línea con el título y sus datos.
+class _ContextLine extends StatelessWidget {
+  const _ContextLine({required this.spotlight});
+  final ValueNotifier<HomeSpotlight?> spotlight;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+        valueListenable: spotlight,
+        builder: (context, s, _) => ExcludeSemantics(
+          child: Text(
+            [if (s != null) s.title, ...?s?.meta].join(' · '),
+            key: const ValueKey('home_context'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: RensiType.of(context)
+                .body
+                .copyWith(color: RensiColors.of(context).text2),
+          ),
+        ),
+      );
 }
 
 class _Backdrop extends StatelessWidget {
@@ -680,45 +879,20 @@ class _PosterCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const m = RensiMetrics.tv;
-    final c = RensiColors.of(context);
-    return RensiFocusable(
+    final rating = double.tryParse(
+        item.vodStream?.rating ?? item.seriesStream?.rating ?? '');
+    return RensiPosterCard(
       key: ValueKey('f:home:${item.contentType.name}:${item.id}'),
       focusNode: node,
-      kind: RensiFocusKind.ring,
+      width: RensiMetrics.tv.posterWidth,
       reveal: const RensiReveal.none(),
+      title: item.name,
+      imageUrl: item.imagePath.isEmpty ? null : item.imagePath,
+      rating: rating == null || rating <= 0
+          ? null
+          : CatalogLabels(context, series: false).rating(rating),
+      badge: badge,
       onPressed: onTap,
-      semanticLabel: badge == null ? item.name : '${item.name}, $badge',
-      child: ExcludeSemantics(
-        child: ClipRRect(
-          borderRadius: RensiRadius.imageAll,
-          child: SizedBox(
-            width: m.posterWidth,
-            height: m.posterHeight,
-            child: Stack(fit: StackFit.expand, children: [
-              RensiKeyArt(item: item),
-              if (badge != null)
-                PositionedDirectional(
-                  start: 0,
-                  end: 0,
-                  bottom: 0,
-                  child: Container(
-                    color: c.surface3,
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                    child: Text(badge!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: RensiType.of(context)
-                            .caption
-                            .copyWith(color: c.text2)),
-                  ),
-                ),
-            ]),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -743,7 +917,8 @@ class _ContinueCard extends StatelessWidget {
     final title = watchTitle(entry, episode);
     final caption = watchCaption(context, entry, episode);
     return RensiFocusable(
-      key: ValueKey('f:home:continue:${entry.streamId}'),
+      key: ValueKey(
+          'f:home:continue:${entry.seriesId ?? entry.streamId}'),
       focusNode: node,
       kind: RensiFocusKind.ring,
       reveal: const RensiReveal.none(),
@@ -891,14 +1066,17 @@ class _SeeAllCard extends StatelessWidget {
 
 class _WindowChip extends StatelessWidget {
   const _WindowChip({
+    super.key,
     required this.node,
     required this.label,
     required this.active,
     required this.onTap,
+    this.width = 124,
   });
 
   final FocusNode node;
   final String label;
+  final double width;
   final bool active;
   final VoidCallback onTap;
 
@@ -913,7 +1091,7 @@ class _WindowChip extends StatelessWidget {
           fill: RensiColors.of(context).surface2,
           onPressed: onTap,
           child: SizedBox(
-            width: 124,
+            width: width,
             height: 32,
             child: Center(
               child: Padding(

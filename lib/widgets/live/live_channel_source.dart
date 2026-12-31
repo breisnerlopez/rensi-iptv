@@ -125,27 +125,122 @@ class LiveChannelSource {
         group.kind == LiveGroupKind.category ? group.id.substring(2) : null;
     if (_xtream) {
       final rows = await (_db.select(_db.liveStreams)
-            ..where((c) =>
-                c.playlistId.equals(playlist.id) &
-                (category != null
-                    ? c.categoryId.equals(category)
-                    : c.categoryId.isNotIn(_excluded)))
+            ..where((c) => _inXtream(c, category))
             ..orderBy([(_) => _rowOrder])
             ..limit(limit, offset: offset))
           .get();
       return [for (final r in rows) _xtreamItem(r)];
     }
     final rows = await (_db.select(_db.m3uItems)
-          ..where((c) =>
-              _isLiveM3u(c) &
-              (category != null
-                  ? c.categoryId.equals(category)
-                  : c.categoryId.isNull() |
-                      c.categoryId.isNotIn(_excluded)))
+          ..where((c) => _inM3u(c, category))
           ..orderBy([(_) => _rowOrder])
           ..limit(limit, offset: offset))
         .get();
     return [for (final r in rows) _m3uItem(r)];
+  }
+
+  Expression<bool> _inXtream($LiveStreamsTable c, String? category) =>
+      c.playlistId.equals(playlist.id) &
+      (category != null
+          ? c.categoryId.equals(category)
+          : c.categoryId.isNotIn(_excluded));
+
+  Expression<bool> _inM3u($M3uItemsTable c, String? category) =>
+      _isLiveM3u(c) &
+      (category != null
+          ? c.categoryId.equals(category)
+          : c.categoryId.isNull() | c.categoryId.isNotIn(_excluded));
+
+  static const Expression<int> _rowId = CustomExpression<int>('rowid');
+
+  /// Posición en [group] del canal [id], o null si no está.
+  Future<int?> indexOfId(LiveGroup group, String id) async {
+    final ids = group.ids;
+    if (ids != null) {
+      final i = ids.indexOf(id);
+      return i < 0 ? null : i;
+    }
+    final category =
+        group.kind == LiveGroupKind.category ? group.id.substring(2) : null;
+    if (_xtream) {
+      final t = _db.liveStreams;
+      return _rank(t, _inXtream(t, category), t.streamId.equals(id));
+    }
+    final t = _db.m3uItems;
+    return _rank(t, _inM3u(t, category), t.id.equals(id));
+  }
+
+  /// Posición a la que lleva escribir [number]: el canal con ese número del
+  /// proveedor; si no existe, el siguiente que lo tenga; y si la lista no trae
+  /// números, el que ocupa ese puesto. Null si se pasa del final.
+  Future<int?> indexOfNumber(LiveGroup group, int number) async {
+    if (_xtream) {
+      final t = _db.liveStreams;
+      final ids = group.ids;
+      if (ids != null) {
+        final numbers = <String, int>{};
+        for (final chunk in _chunks(ids)) {
+          final rows = await (_db.selectOnly(t)
+                ..addColumns([t.streamId, t.channelNumber])
+                ..where(t.playlistId.equals(playlist.id) &
+                    t.streamId.isIn(chunk) &
+                    t.channelNumber.isNotNull()))
+              .get();
+          for (final r in rows) {
+            numbers[r.read(t.streamId)!] = r.read(t.channelNumber)!;
+          }
+        }
+        if (numbers.isNotEmpty) {
+          int? best;
+          for (var i = 0; i < ids.length; i++) {
+            final n = numbers[ids[i]];
+            if (n == null || n < number) continue;
+            if (best == null || n < numbers[ids[best]]!) best = i;
+          }
+          return best;
+        }
+      } else {
+        final category =
+            group.kind == LiveGroupKind.category ? group.id.substring(2) : null;
+        final here = _inXtream(t, category);
+        final next = await (_db.selectOnly(t)
+              ..addColumns([t.channelNumber])
+              ..where(here & t.channelNumber.isBiggerOrEqualValue(number))
+              ..orderBy([OrderingTerm.asc(t.channelNumber)])
+              ..limit(1))
+            .getSingleOrNull();
+        if (next != null) {
+          return _rank(
+              t, here, t.channelNumber.equals(next.read(t.channelNumber)!));
+        }
+        final any = await (_db.selectOnly(t)
+              ..addColumns([t.channelNumber])
+              ..where(here & t.channelNumber.isNotNull())
+              ..limit(1))
+            .getSingleOrNull();
+        if (any != null) return null;
+      }
+    }
+    return number >= 1 && number <= group.count ? number - 1 : null;
+  }
+
+  /// Cuántas filas de [here] van antes de la primera que cumple [target].
+  Future<int?> _rank<T extends HasResultSet, R>(ResultSetImplementation<T, R> table,
+      Expression<bool> here, Expression<bool> target) async {
+    final row = await (_db.selectOnly(table)
+          ..addColumns([_rowId])
+          ..where(here & target)
+          ..orderBy([_rowOrder])
+          ..limit(1))
+        .getSingleOrNull();
+    final at = row?.read<int>(_rowId);
+    if (at == null) return null;
+    final n = countAll();
+    final before = await (_db.selectOnly(table)
+          ..addColumns([n])
+          ..where(here & _rowId.isSmallerThanValue(at)))
+        .getSingle();
+    return before.read<int>(n) ?? 0;
   }
 
   /// Filtra por nombre en TODOS los canales, sin distinguir tildes ni

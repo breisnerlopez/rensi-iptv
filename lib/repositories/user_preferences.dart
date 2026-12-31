@@ -66,6 +66,9 @@ class UserPreferences {
     _keyTmdbOnboardingSeen,
     // Dónde se quedó el foco en cada categoría: posición, no preferencia.
     _keyCatalogFocus,
+    // Dónde estaba la app al morir el proceso: posición, no preferencia.
+    _keyLastSection,
+    _keyFocusMemory,
   ];
 
   /// Every key a backup carries (read-only view of the allowlist, for tests).
@@ -116,6 +119,11 @@ class UserPreferences {
     _keyCatalogSeries,
     _keyTvTextScale,
     _keyTvReduceMotion,
+    _keyStartSection,
+    _keyHomeRows,
+    _keyHomeContextStrip,
+    _keySourcesRefreshHours,
+    _keySourceOrder,
   ];
 
   static Future<Map<String, Object>> exportSettings() async {
@@ -196,6 +204,11 @@ class UserPreferences {
       return null;
     },
     _keyTvReduceMotion: (v) => v is bool ? v : null,
+    _keyStartSection: (v) => v is String && startSections.contains(v) ? v : null,
+    _keyHomeContextStrip: (v) => v is bool ? v : null,
+    _keySourcesRefreshHours: (v) => v is num ? v.toInt().clamp(0, 168) : null,
+    _keyHomeRows: _stringListOrNull,
+    _keySourceOrder: _stringListOrNull,
     // A backup is user-supplied JSON: only accept an http(s) EPG source.
     _keyXmltvUrl: (v) {
       if (v is! String) return null;
@@ -790,4 +803,78 @@ class UserPreferences {
   static Future<void> setCatalogFocus(String json) async =>
       (await SharedPreferences.getInstance())
           .setString(_keyCatalogFocus, json);
+
+  // ── Navegación (ver lib/navigation/) ───────────────────────────────────────
+
+  /// Con qué se abre la app. `last` = donde se dejó; `channel` = el último canal.
+  static const String _keyStartSection = 'start_section';
+  static const List<String> startSections = [
+    'home', 'movies', 'series', 'live', 'last', 'channel', //
+  ];
+
+  /// Filas del Inicio en su orden; las escondidas llevan «-» delante.
+  static const String _keyHomeRows = 'home_rows';
+  static const String _keyHomeContextStrip = 'home_context_strip';
+
+  /// Horas entre actualizaciones del catálogo; 0 = solo a mano.
+  static const String _keySourcesRefreshHours = 'sources_refresh_h';
+
+  /// Identificadores de las listas, en el orden elegido.
+  static const String _keySourceOrder = 'source_order';
+  static const String _keyLastSection = 'last_section';
+  static const String _keyFocusMemory = 'focus_memory';
+
+  static Future<String> getStartSection() async {
+    final v =
+        (await SharedPreferences.getInstance()).getString(_keyStartSection);
+    return startSections.contains(v) ? v! : 'home';
+  }
+
+  static Future<void> setStartSection(String value) async =>
+      (await SharedPreferences.getInstance()).setString(_keyStartSection, value);
+
+  static Future<List<String>> getHomeRows() async =>
+      (await SharedPreferences.getInstance()).getStringList(_keyHomeRows) ??
+      const [];
+
+  static Future<void> setHomeRows(List<String> value) async =>
+      (await SharedPreferences.getInstance())
+          .setStringList(_keyHomeRows, value);
+
+  static Future<bool> getHomeContextStrip() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyHomeContextStrip) ??
+      true;
+
+  static Future<void> setHomeContextStrip(bool value) async =>
+      (await SharedPreferences.getInstance())
+          .setBool(_keyHomeContextStrip, value);
+
+  static Future<int> getSourcesRefreshHours() async =>
+      (await SharedPreferences.getInstance()).getInt(_keySourcesRefreshHours) ??
+      4;
+
+  static Future<List<String>> getSourceOrder() async =>
+      (await SharedPreferences.getInstance()).getStringList(_keySourceOrder) ??
+      const [];
+
+  static Future<void> setSourceOrder(List<String> value) async =>
+      (await SharedPreferences.getInstance())
+          .setStringList(_keySourceOrder, value);
+
+  /// JSON de `ResumePoint`; null = la última vez se salió a propósito.
+  static Future<String?> getLastSection() async =>
+      (await SharedPreferences.getInstance()).getString(_keyLastSection);
+
+  static Future<void> setLastSection(String? value) async {
+    final prefs = await SharedPreferences.getInstance();
+    value == null
+        ? await prefs.remove(_keyLastSection)
+        : await prefs.setString(_keyLastSection, value);
+  }
+
+  static Future<String?> getFocusMemory() async =>
+      (await SharedPreferences.getInstance()).getString(_keyFocusMemory);
+
+  static Future<void> setFocusMemory(String value) async =>
+      (await SharedPreferences.getInstance()).setString(_keyFocusMemory, value);
 }

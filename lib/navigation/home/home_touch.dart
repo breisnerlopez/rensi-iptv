@@ -10,9 +10,12 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/navigation/home/home_layout.dart';
 import 'package:rensi_iptv/navigation/home/home_rows.dart';
+import 'package:rensi_iptv/navigation/home/home_shelves.dart';
 import 'package:rensi_iptv/navigation/home/home_tv.dart';
 import 'package:rensi_iptv/navigation/home/popular_controller.dart';
+import 'package:rensi_iptv/navigation/my_list.dart';
 import 'package:rensi_iptv/redesign/home_redesign.dart';
 import 'package:rensi_iptv/redesign/rensi_widgets.dart';
 import 'package:rensi_iptv/services/tmdb_service.dart';
@@ -27,6 +30,10 @@ class HomeTouch extends StatelessWidget {
     required this.episodes,
     required this.categories,
     required this.popular,
+    required this.shelves,
+    this.layout = const HomeLayout(),
+    required this.onCustomize,
+    required this.onOpenMine,
     required this.onResume,
     required this.onRemove,
     required this.onOpen,
@@ -40,6 +47,10 @@ class HomeTouch extends StatelessWidget {
   final Map<String, EpisodeLabel> episodes;
   final List<CategoryViewModel> categories;
   final PopularController popular;
+  final HomeShelves shelves;
+  final HomeLayout layout;
+  final VoidCallback onCustomize;
+  final void Function(MyListCard) onOpenMine;
   final void Function(WatchHistory) onResume, onRemove;
   final void Function(ContentItem) onOpen, onPlay;
   final VoidCallback? onSearch;
@@ -79,25 +90,63 @@ class HomeTouch extends StatelessWidget {
                 onPlay: onPlay,
               ),
         ),
-      if (continueWatching.isNotEmpty)
-        (
-          'continue',
-          (_) => _section(
-                context,
-                title: loc.continue_watching,
-                onSeeAll: onSeeAllContinue,
-                child: _continueRail(m),
-              ),
-        ),
-      if (popular.results.isNotEmpty) ('popular', (_) => _popular(context, m)),
-      for (final c in categories)
-        (
-          'c:${c.category.type.name}:${c.category.categoryId}',
-          (_) => _category(context, c, m),
-        ),
+      for (final block in layout.visible)
+        ...switch (block) {
+          HomeBlock.continueWatching => [
+              if (continueWatching.isNotEmpty)
+                (
+                  'continue',
+                  (_) => _section(
+                        context,
+                        title: loc.continue_watching,
+                        onSeeAll: onSeeAllContinue,
+                        child: _continueRail(m),
+                      ),
+                ),
+            ],
+          HomeBlock.myList => [
+              if (shelves.myList.isNotEmpty)
+                ('mylist', (_) => _mine(context, m)),
+            ],
+          HomeBlock.recentMovies => [
+              if (shelves.movies.isNotEmpty)
+                (
+                  'recent_movies',
+                  (_) => _posters(context, m, block, shelves.movies),
+                ),
+            ],
+          HomeBlock.recentSeries => [
+              if (shelves.series.isNotEmpty)
+                (
+                  'recent_series',
+                  (_) => _posters(context, m, block, shelves.series),
+                ),
+            ],
+          HomeBlock.popular => [
+              if (popular.results.isNotEmpty)
+                ('popular', (_) => _popular(context, m)),
+            ],
+          HomeBlock.categories => [
+              for (final c in categories)
+                (
+                  'c:${c.category.type.name}:${c.category.categoryId}',
+                  (_) => _category(context, c, m),
+                ),
+            ],
+        },
       // Una sola sección y nada a medias: la pantalla quedaría casi vacía.
       if (categories.length <= 1 && continueWatching.isEmpty)
         ('hint', (_) => _hint(context)),
+      (
+        'customize',
+        (_) => Center(
+              child: TextButton.icon(
+                onPressed: onCustomize,
+                icon: const Icon(RensiIcons.edit, size: 18),
+                label: Text(loc.nav_home_customize),
+              ),
+            ),
+      ),
     ];
     return Material(
       color: ds.RensiColors.of(context).bg,
@@ -177,6 +226,42 @@ class HomeTouch extends StatelessWidget {
               ),
             );
           },
+        ),
+      );
+
+  Widget _mine(BuildContext context, RensiMetrics m) => _section(
+        context,
+        title: context.loc.nav_my_list,
+        child: RensiRail(
+          sidePadding: m.marginH,
+          posterWidth: m.posterWidth,
+          children: [
+            for (final c in shelves.myList)
+              RensiPoster(
+                key: ValueKey('mine:${c.key}'),
+                item: c.content,
+                width: m.posterWidth,
+                badge: c.fromActivePlaylist ? null : c.origin.name,
+                badgeTone: RensiBadgeTone.neutral,
+                onTap: () => onOpenMine(c),
+              ),
+          ],
+        ),
+      );
+
+  Widget _posters(BuildContext context, RensiMetrics m, HomeBlock block,
+          List<ContentItem> items) =>
+      _section(
+        context,
+        title: block.title(context),
+        child: RensiRail(
+          sidePadding: m.marginH,
+          posterWidth: m.posterWidth,
+          children: [
+            for (final it in items.take(12))
+              RensiPoster(
+                  item: it, width: m.posterWidth, onTap: () => onOpen(it)),
+          ],
         ),
       );
 

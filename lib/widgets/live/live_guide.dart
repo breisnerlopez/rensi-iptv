@@ -2,12 +2,11 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:flutter/material.dart';
-import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/models/epg_entry.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/navigation/guide_bridge.dart';
 import 'package:rensi_iptv/services/epg_service.dart';
-import 'package:rensi_iptv/services/service_locator.dart';
 
 /// Programación de los canales que se están MIRANDO.
 ///
@@ -17,12 +16,11 @@ import 'package:rensi_iptv/services/service_locator.dart';
 /// sigue en pantalla cuando le toca el turno: pasar de largo por 2.900 canales
 /// no puede ser 2.900 peticiones.
 class LiveGuide {
-  LiveGuide({required this.playlistId, this.service, AppDatabase? database})
-      : _db = database ?? getIt<AppDatabase>();
+  LiveGuide({required String playlistId, this.service, GuideStore? store})
+      : _store = store ?? GuideBridge.store(playlistId);
 
-  final String playlistId;
   final EpgService? service;
-  final AppDatabase _db;
+  final GuideStore _store;
 
   static const int maxConcurrent = 4;
 
@@ -32,36 +30,18 @@ class LiveGuide {
   int _running = 0;
   final Queue<Completer<void>> _waiting = Queue();
 
-  static String? guideId(ContentItem item) {
-    final id = item.liveStream?.epgChannelId ?? item.m3uItem?.tvgId;
-    return id == null || id.isEmpty ? null : id;
-  }
-
   /// Programas desde ahora, en orden. Vacío = no se sabe. [wanted] se consulta
   /// justo antes de gastar una petición.
   Future<List<EpgEntry>> upcoming(ContentItem item,
       {bool Function()? wanted}) async {
     final now = DateTime.now();
-    final channel = guideId(item);
-    if (channel != null) {
-      try {
-        final rows = await _db.getEpgForChannel(channel, playlistId,
-            from: now, to: now.add(const Duration(hours: 8)));
-        final stored = _fromNow([
-          for (final p in rows)
-            EpgEntry(
-              id: '${p.channelId}-${p.start.millisecondsSinceEpoch}',
-              channelId: p.channelId,
-              title: p.title,
-              description: p.description ?? '',
-              start: p.start,
-              end: p.stop,
-            ),
-        ], now);
-        if (stored.isNotEmpty) return stored;
-      } catch (_) {
-        // Sin guía guardada: se prueba con el panel.
-      }
+    try {
+      final stored = _fromNow(
+          await _store.range(item, now, now.add(const Duration(hours: 8))),
+          now);
+      if (stored.isNotEmpty) return stored;
+    } catch (_) {
+      // Sin guía guardada: se prueba con el panel.
     }
     final panel = service;
     if (panel == null || wanted?.call() == false) return const [];
@@ -127,20 +107,34 @@ class _LiveGuideBuilderState extends State<LiveGuideBuilder> {
   Timer? _settle;
   Timer? _tick;
 
-  @override
-  void initState() {
-    super.initState();
-    _schedule();
+  bool _active = false;
+
+  /// Con la sección oculta o tapada por el reproductor, ni reloj ni peticiones.
+  void _setActive(bool active) {
+    if (active == _active) return;
+    _active = active;
+    _tick?.cancel();
+    _tick = null;
+    if (!active) {
+      _settle?.cancel();
+      return;
+    }
+    if (!_loaded) _schedule();
     // Sin esto la barra se pinta una vez y se queda congelada.
-    _tick = Timer.periodic(const Duration(minutes: 1), (_) {
-      if (!mounted) return;
-      final now = DateTime.now();
-      if (_entries.isNotEmpty && !_entries.any((e) => e.isLiveAt(now))) {
-        _load();
-      } else {
-        setState(() {});
-      }
-    });
+    _tick = Timer.periodic(const Duration(minutes: 1), (_) => _refresh());
+    if (_loaded) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
+    }
+  }
+
+  void _refresh() {
+    if (!mounted) return;
+    final now = DateTime.now();
+    if (_entries.isNotEmpty && !_entries.any((e) => e.isLiveAt(now))) {
+      _load();
+    } else {
+      setState(() {});
+    }
   }
 
   @override
@@ -166,6 +160,7 @@ class _LiveGuideBuilderState extends State<LiveGuideBuilder> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _setActive(TickerMode.of(context));
     final position = Scrollable.maybeOf(context)?.position;
     if (position == _position) return;
     _position?.removeListener(_onScroll);
@@ -179,6 +174,7 @@ class _LiveGuideBuilderState extends State<LiveGuideBuilder> {
 
   void _schedule() {
     _settle?.cancel();
+    if (!_active) return;
     _settle = Timer(widget.delay, () {
       // Construida por adelantado pero aún fuera de la vista: ya se pedirá al
       // llegar a ella.

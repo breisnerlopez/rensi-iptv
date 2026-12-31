@@ -299,7 +299,7 @@ void main() {
       await key(tester, kDown);
       await key(tester, kRight);
       expect(focusedKey(), 'f:live:watch');
-      await key(tester, kDown, times: 4);
+      await key(tester, kDown);
       expect(focusedKey(), 'f:live:favorite');
       await key(tester, kUp);
       await key(tester, kOk);

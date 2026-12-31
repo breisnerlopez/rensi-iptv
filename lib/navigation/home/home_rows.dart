@@ -100,6 +100,11 @@ String watchCaption(BuildContext context, WatchHistory h, EpisodeLabel? e) {
 String? yearOf(String? date) =>
     date == null ? null : RegExp(r'(19|20)\d\d').firstMatch(date)?.group(0);
 
+/// «Título (1999)» o «Título - 1999»: así escriben los proveedores el año de las
+/// películas, que en su lista no viene aparte.
+final RegExp _yearTail = RegExp(
+    r'\s*(?:[\(\[]|[-–|]\s)\s*((?:19|20)\d\d)\s*[\)\]]?\s*$');
+
 /// Lo que enseña la franja de contexto del elemento enfocado.
 @immutable
 class HomeSpotlight {
@@ -124,10 +129,15 @@ class HomeSpotlight {
     final art = series?.backdropPath;
     return HomeSpotlight(
       id: '${item.contentType.name}:${item.id}',
-      title: item.name,
+      title: item.name.replaceFirst(_yearTail, '').trim().isEmpty
+          ? item.name
+          : item.name.replaceFirst(_yearTail, '').trim(),
       rating: rating.isEmpty || double.tryParse(rating) == 0 ? null : rating,
       meta: [
-        if (yearOf(series?.releaseDate) != null) yearOf(series?.releaseDate)!,
+        if (yearOf(series?.releaseDate) ??
+                _yearTail.firstMatch(item.name)?.group(1)
+            case final year?)
+          year,
         if (genre.isNotEmpty) genre,
       ],
       synopsis: plot.isEmpty ? null : plot,

@@ -1112,8 +1112,11 @@ class TvHomeService {
     final home = owner is State && owner.mounted
         ? ModalRoute.of(owner.context)
         : null;
-    appNavigatorKey.currentState
-        ?.popUntil((route) => route == home || route.isFirst);
+    // With a home mounted this also leaves it on Inicio, focused.
+    if (!AppNavigation.prepareForExternalLink()) {
+      appNavigatorKey.currentState
+          ?.popUntil((route) => route == home || route.isFirst);
+    }
     for (var i = 0; i < 40 && PlayerState.isPlayerActive; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }

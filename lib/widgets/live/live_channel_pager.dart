@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
@@ -16,7 +17,11 @@ class LiveChannelPager extends ChangeNotifier {
 
   final LinkedHashMap<int, List<ContentItem>> _pages = LinkedHashMap();
   final Set<int> _loading = {};
+  final Map<int, Timer> _retries = {};
   bool _disposed = false;
+
+  /// Lo que se espera antes de volver a pedir una página que falló.
+  static const Duration retryDelay = Duration(seconds: 2);
 
   /// Consultas hechas (tests: ninguna pide la lista entera).
   @visibleForTesting
@@ -41,13 +46,20 @@ class LiveChannelPager extends ChangeNotifier {
   }
 
   Future<void> _load(int n) async {
-    if (_disposed || !_loading.add(n)) return;
+    if (_disposed || _retries.containsKey(n) || !_loading.add(n)) return;
     queries++;
     List<ContentItem> page;
     try {
       page = await source.page(group, n * LiveChannelSource.pageSize);
     } catch (_) {
-      page = const [];
+      _loading.remove(n);
+      if (_disposed) return;
+      // No se guarda: sería una página vacía para siempre.
+      _retries[n] = Timer(retryDelay, () {
+        _retries.remove(n);
+        if (!_disposed) notifyListeners();
+      });
+      return;
     }
     _loading.remove(n);
     if (_disposed) return;
@@ -61,6 +73,9 @@ class LiveChannelPager extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    for (final t in _retries.values) {
+      t.cancel();
+    }
     super.dispose();
   }
 }

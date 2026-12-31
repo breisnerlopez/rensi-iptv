@@ -8,14 +8,19 @@ import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/epg_entry.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/navigation/app_section.dart';
 import 'package:rensi_iptv/navigation/focus_edge.dart';
+import 'package:rensi_iptv/navigation/guide_bridge.dart';
+import 'package:rensi_iptv/navigation/resume_point.dart';
 import 'package:rensi_iptv/navigation/section_back.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
+import 'package:rensi_iptv/screens/catalog/catalog_labels.dart';
 import 'package:rensi_iptv/services/epg_service.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/epg_guide_sheet.dart';
+import 'package:rensi_iptv/widgets/live/channel_number_pad.dart';
 import 'package:rensi_iptv/widgets/live/live_channel_pager.dart';
 import 'package:rensi_iptv/widgets/live/live_channel_source.dart';
 import 'package:rensi_iptv/widgets/live/live_guide.dart';
@@ -38,6 +43,7 @@ class LiveRedesign extends StatefulWidget {
     required this.onPlay,
     this.epgService,
     this.source,
+      this.playLastChannel = false,
   });
 
   final Playlist playlist;
@@ -50,7 +56,13 @@ class LiveRedesign extends StatefulWidget {
   final LiveChannelSource? source;
 
   static const Duration groupDelay = Duration(milliseconds: 150);
+  /// Al abrir la app con «Último canal»: lo pone nada más cargar.
+  final bool playLastChannel;
+
   static const Duration detailDelay = Duration(milliseconds: 200);
+
+  /// Pausa tras la última cifra antes de saltar al canal.
+  static const Duration digitsDelay = Duration(milliseconds: 1500);
 
   @override
   State<LiveRedesign> createState() => LiveRedesignState();
@@ -78,6 +90,26 @@ class LiveRedesignState extends State<LiveRedesign> {
 
   /// Fila recordada en cada grupo.
   final Map<String, int> _remembered = {};
+
+  /// Columna en la que está el foco, también mientras el reproductor la tapa.
+  _Column _column = _Column.channels;
+
+  /// Grupo enfocado que aún no se ha abierto (ver [LiveRedesign.groupDelay]).
+  LiveGroup? _pendingGroup;
+
+  /// La ficha es de antes de recargar: se cambia al llegar la página.
+  bool _detailStale = false;
+
+  /// Fila actual del grupo, para el contador.
+  final ValueNotifier<int> _position = ValueNotifier(0);
+
+  /// Cifras marcadas con el mando.
+  final ValueNotifier<String> _digits = ValueNotifier('');
+  Timer? _digitsTimer;
+
+  /// Canal en el que se estaba cuando murió la app: «grupo\ncanal».
+  late final List<String>? _resume =
+      ResumePoint.takeFocus(widget.playlist.id, AppSection.live)?.split('\n');
 
   /// Grupo al que se vuelve al cerrar el filtro.
   String? _beforeFilter;
@@ -127,6 +159,9 @@ class LiveRedesignState extends State<LiveRedesign> {
     _groupTimer?.cancel();
     _detailTimer?.cancel();
     _searchTimer?.cancel();
+    _digitsTimer?.cancel();
+    _position.dispose();
+    _digits.dispose();
     _pager?.dispose();
     _sideScope.dispose();
     _channelScope.dispose();
@@ -147,6 +182,9 @@ class LiveRedesignState extends State<LiveRedesign> {
       groups = const [];
     }
     if (!mounted || token != _reloadToken) return;
+    LiveGroup? resumed;
+    if (_group == null) resumed = await _resumeGroup(groups);
+    if (!mounted || token != _reloadToken) return;
     final favorites =
         groups.where((g) => g.kind == LiveGroupKind.favorites).firstOrNull;
     final hadFocus = _channelScope.hasFocus;
@@ -155,7 +193,8 @@ class LiveRedesignState extends State<LiveRedesign> {
       _favorites = {...?favorites?.ids};
       final current = _group;
       if (current == null) {
-        _open(_initial(groups));
+        _open(resumed ?? _initial(groups));
+        if (widget.playLastChannel) unawaited(_playLast(groups));
         return;
       }
       if (current.kind == LiveGroupKind.search) {
@@ -167,8 +206,10 @@ class LiveRedesignState extends State<LiveRedesign> {
         _open(_initial(groups));
       } else if (content || !_equivalent(same, current)) {
         // Conserva la ficha: quien acaba de quitar un favorito desde ella sigue
-        // teniendo delante el botón para volver a ponerlo.
+        // teniendo delante el botón para volver a ponerlo. En otro caso es la
+        // del canal enfocado, que puede haber cambiado de sitio.
         _open(same, detail: _detail);
+        _detailStale = _column != _Column.detail;
       }
     });
     if (hadFocus && (_pager?.length ?? 0) == 0) {
@@ -190,9 +231,50 @@ class LiveRedesignState extends State<LiveRedesign> {
           .firstOrNull ??
       groups.where((g) => g.kind == LiveGroupKind.all).firstOrNull;
 
+  Future<void> _playLast(List<LiveGroup> groups) async {
+    final recents =
+        groups.where((g) => g.kind == LiveGroupKind.recents).firstOrNull;
+    if (recents == null) return;
+    try {
+      final last = (await _source.page(recents, 0, limit: 1)).firstOrNull;
+      // Si algo se abrió antes (un enlace del Inicio de Android), manda eso.
+      if (last == null ||
+          !mounted ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      widget.onPlay(last);
+    } catch (_) {
+      // Queda En vivo, con ese canal el primero de Recientes.
+    }
+  }
+
+  /// El grupo de la sesión anterior, con su canal ya anotado.
+  Future<LiveGroup?> _resumeGroup(List<LiveGroup> groups) async {
+    final saved = _resume;
+    if (saved == null || saved.length != 2) return null;
+    final group = groups.where((g) => g.id == saved.first).firstOrNull;
+    if (group == null || group.locked || group.count == 0) return null;
+    try {
+      _remembered[group.id] =
+          await _source.indexOfId(group, saved.last) ?? 0;
+    } catch (_) {
+      return null;
+    }
+    return group;
+  }
+
   /// Dentro de un `setState`.
   void _open(LiveGroup? group, {ContentItem? detail}) {
     _groupTimer?.cancel();
+    _pendingGroup = null;
+    _detailStale = false;
+    if (group?.id != _group?.id) {
+      _position.value = _remembered[group?.id] ?? 0;
+      // La lista que tenía el foco desaparece con su grupo: que no se quede en
+      // el aire.
+      if (_channelScope.hasFocus) _toChannels();
+    }
     final old = _pager;
     old?.removeListener(_onPage);
     // Tras el fotograma: la lista que sale aún lo está leyendo.
@@ -209,7 +291,11 @@ class LiveRedesignState extends State<LiveRedesign> {
   void _onPage() {
     if (!mounted) return;
     setState(() {
-      _detail ??= _pager?.at(_remembered[_group?.id] ?? 0);
+      if (_detail != null && !_detailStale) return;
+      final focused = _pager?.at(_remembered[_group?.id] ?? 0);
+      if (focused == null) return;
+      _detail = focused;
+      _detailStale = false;
     });
   }
 
@@ -221,10 +307,18 @@ class LiveRedesignState extends State<LiveRedesign> {
   /// Enfocar un grupo lo abre, pero no al pasar de largo.
   void _onGroupFocus(LiveGroup group) {
     _entered = true;
+    _column = _Column.side;
     _groupTimer?.cancel();
-    _groupTimer = Timer(LiveRedesign.groupDelay, () {
-      if (mounted) _selectGroup(group);
-    });
+    _pendingGroup = group;
+    _groupTimer = Timer(LiveRedesign.groupDelay, _openPending);
+  }
+
+  /// Abre ya el grupo enfocado, sin esperar al reposo.
+  void _openPending() {
+    _groupTimer?.cancel();
+    final group = _pendingGroup;
+    _pendingGroup = null;
+    if (mounted && group != null) _selectGroup(group);
   }
 
   Future<void> _enterGroup(LiveGroup group) async {
@@ -243,11 +337,105 @@ class LiveRedesignState extends State<LiveRedesign> {
     final group = _group;
     if (group == null) return;
     _entered = true;
+    if (_channelScope.hasFocus) _column = _Column.channels;
     _remembered[group.id] = index;
+    _position.value = index;
     _detailTimer?.cancel();
     _detailTimer = Timer(LiveRedesign.detailDelay, () {
-      if (mounted) setState(() => _detail = _pager?.at(index));
+      if (!mounted) return;
+      final item = _pager?.at(index);
+      setState(() {
+        _detail = item ?? _detail;
+        _detailStale = item == null;
+      });
+      if (item != null && group.kind != LiveGroupKind.search) {
+        ResumePoint.rememberFocus(widget.playlist.id, AppSection.live,
+            '${group.id}\n${_key(item)}');
+      }
     });
+  }
+
+  /// El canal recordado cambió de puesto al recargar el grupo.
+  void _onChannelMoved(int index) {
+    final id = _group?.id;
+    if (id != null) _remembered[id] = index;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _position.value = index;
+    });
+  }
+
+  // --- Ir a un canal --------------------------------------------------------
+
+  void _page(int direction) {
+    final now = _channelList.current;
+    if (now != null) {
+      _channelList.moveTo(now + direction * _channelList.pageRows);
+    }
+  }
+
+  Future<void> _goToNumber(int number) async {
+    final group = _group;
+    if (group == null) return;
+    int? at;
+    try {
+      at = await _source.indexOfNumber(group, number);
+    } catch (_) {
+      return;
+    }
+    if (!mounted || group.id != _group?.id) return;
+    if (at == null) {
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+            content: Text(context.loc.nav_live_no_number(number))));
+      return;
+    }
+    _channelList.moveTo(at);
+    _toChannels();
+  }
+
+  Future<void> _askNumber() async {
+    final group = _group;
+    if (group == null) return;
+    final number = await showChannelNumberPad(context);
+    if (number != null && mounted) await _goToNumber(number);
+  }
+
+  static final Map<LogicalKeyboardKey, int> _digitKeys = {
+    for (final (i, k) in const [
+      LogicalKeyboardKey.digit0, LogicalKeyboardKey.digit1, //
+      LogicalKeyboardKey.digit2, LogicalKeyboardKey.digit3,
+      LogicalKeyboardKey.digit4, LogicalKeyboardKey.digit5,
+      LogicalKeyboardKey.digit6, LogicalKeyboardKey.digit7,
+      LogicalKeyboardKey.digit8, LogicalKeyboardKey.digit9,
+    ].indexed)
+      k: i,
+    for (final (i, k) in const [
+      LogicalKeyboardKey.numpad0, LogicalKeyboardKey.numpad1, //
+      LogicalKeyboardKey.numpad2, LogicalKeyboardKey.numpad3,
+      LogicalKeyboardKey.numpad4, LogicalKeyboardKey.numpad5,
+      LogicalKeyboardKey.numpad6, LogicalKeyboardKey.numpad7,
+      LogicalKeyboardKey.numpad8, LogicalKeyboardKey.numpad9,
+    ].indexed)
+      k: i,
+  };
+
+  /// Cifras del mando («123» o teclas propias): atajo de «Ir al número».
+  KeyEventResult _onDigit(FocusNode _, KeyEvent event) {
+    final digit = _digitKeys[event.logicalKey];
+    if (digit == null || _filtering || !ResponsiveHelper.isTenFoot(context)) {
+      return KeyEventResult.ignored;
+    }
+    if (event is KeyDownEvent && _digits.value.length < 5) {
+      _digits.value += '$digit';
+      _digitsTimer?.cancel();
+      _digitsTimer = Timer(LiveRedesign.digitsDelay, () {
+        final number = int.tryParse(_digits.value);
+        _digits.value = '';
+        if (mounted && number != null) unawaited(_goToNumber(number));
+      });
+    }
+    return KeyEventResult.handled;
   }
 
   Future<void> _toggleFavorite(ContentItem item) async {
@@ -265,8 +453,13 @@ class LiveRedesignState extends State<LiveRedesign> {
   bool _isFavorite(ContentItem item) => _favorites.contains(_key(item));
 
   void _openGuide(ContentItem item) {
+    final grid = GuideBridge.open;
+    if (grid != null) {
+      unawaited(grid(context, channel: item));
+      return;
+    }
     final live = item.liveStream;
-    final channel = LiveGuide.guideId(item);
+    final channel = guideIdOf(item);
     if (channel == null) return;
     showModalBottomSheet<void>(
       context: context,
@@ -347,6 +540,9 @@ class LiveRedesignState extends State<LiveRedesign> {
   // --- Foco -----------------------------------------------------------------
 
   void _toChannels() {
+    // DERECHA antes de que el grupo enfocado se abra: se abre ya. Si no, el
+    // foco entraba en los canales del grupo anterior y se perdía con ellos.
+    _openPending();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if ((_pager?.length ?? 0) > 0) {
@@ -354,6 +550,8 @@ class LiveRedesignState extends State<LiveRedesign> {
       } else if (_channelScope.traversalDescendants.isNotEmpty) {
         // Grupo bloqueado: su botón de PIN.
         _channelScope.traversalDescendants.first.requestFocus();
+      } else if (_channelScope.hasFocus) {
+        _toSide();
       }
     });
     WidgetsBinding.instance.ensureVisualUpdate();
@@ -374,6 +572,7 @@ class LiveRedesignState extends State<LiveRedesign> {
 
   void _toDetail() {
     if (_detail == null || _detailScope.traversalDescendants.isEmpty) return;
+    _column = _Column.detail;
     _detailScope.requestFocus();
     if (_detailScope.focusedChild == null) {
       _detailScope.traversalDescendants.first.requestFocus();
@@ -441,7 +640,11 @@ class LiveRedesignState extends State<LiveRedesign> {
       onBack: _onBack,
       child: RensiScreen(
         resizeToAvoidBottomInset: false,
-        child: Builder(builder: (context) {
+        child: Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onKeyEvent: _onDigit,
+          child: Builder(builder: (context) {
           if (_groups == null) {
             return const Center(child: CircularProgressIndicator());
           }
@@ -451,6 +654,7 @@ class LiveRedesignState extends State<LiveRedesign> {
                 : _phone(context),
           );
         }),
+        ),
       ),
     );
   }
@@ -481,12 +685,17 @@ class LiveRedesignState extends State<LiveRedesign> {
               flex: 320,
               child: FocusScope(
                 node: _channelScope,
-                child: _channelsPanel(
-                  context,
-                  EdgeInsets.symmetric(vertical: vertical),
-                  touch: !tv,
-                  onEnd: detail ? _toDetail : null,
-                ),
+                child: Column(children: [
+                  _channelsHeader(context, vertical),
+                  Expanded(
+                    child: _channelsPanel(
+                      context,
+                      EdgeInsets.only(bottom: vertical),
+                      touch: !tv,
+                      onEnd: detail ? _toDetail : null,
+                    ),
+                  ),
+                ]),
               ),
             ),
             if (detail) ...[
@@ -509,9 +718,12 @@ class LiveRedesignState extends State<LiveRedesign> {
                               favorite: _isFavorite(_detail!),
                               onPlay: () => widget.onPlay(_detail!),
                               onFavorite: () => _toggleFavorite(_detail!),
-                              onGuide: LiveGuide.guideId(_detail!) == null
+                              onGuide: GuideBridge.open == null &&
+                                      guideIdOf(_detail!) == null
                                   ? null
                                   : () => _openGuide(_detail!),
+                              onPage: _page,
+                              onNumber: () => unawaited(_askNumber()),
                             ),
                     ),
                   ),
@@ -520,6 +732,41 @@ class LiveRedesignState extends State<LiveRedesign> {
             ],
           ],
         ),
+      ),
+    );
+  }
+
+  static String _count(BuildContext context, int n) =>
+      CatalogLabels(context, series: false).number(n);
+
+  /// Dónde se está dentro del grupo: «144 / 2.900», o las cifras marcadas.
+  Widget _channelsHeader(BuildContext context, double vertical) {
+    final t = RensiType.of(context);
+    final c = RensiColors.of(context);
+    final total = _pager?.length ?? 0;
+    return SizedBox(
+      height: vertical + 28,
+      child: Padding(
+        padding: EdgeInsetsDirectional.only(top: vertical, start: 8, end: 8),
+        child: Row(children: [
+          const Spacer(),
+          ListenableBuilder(
+            listenable: Listenable.merge([_position, _digits]),
+            builder: (context, _) {
+              if (_digits.value.isNotEmpty) {
+                return Text('${_digits.value}_',
+                    key: const ValueKey('live_digits'),
+                    style: t.heading.copyWith(color: c.accentText));
+              }
+              if (total == 0) return const SizedBox.shrink();
+              final at = (_position.value + 1).clamp(1, total);
+              return Text(
+                  '${_count(context, at)} / ${_count(context, total)}',
+                  key: const ValueKey('live_counter'),
+                  style: t.label.copyWith(color: c.text2));
+            },
+          ),
+        ]),
       ),
     );
   }
@@ -613,7 +860,7 @@ class LiveRedesignState extends State<LiveRedesign> {
                         ),
                       ),
                       const SizedBox(width: RensiSpace.s2),
-                      Text('${g.count}',
+                      Text(_count(context, g.count),
                           style: t.label.copyWith(color: tone.tertiary)),
                     ]);
                   }),
@@ -725,6 +972,8 @@ class LiveRedesignState extends State<LiveRedesign> {
     return RemoteList(
       key: ValueKey('channels:${group.id}'),
       controller: _channelList,
+      itemKey: group.ids == null ? null : (i) => group.ids![i],
+      onMoved: _onChannelMoved,
       initialIndex:
           (_remembered[group.id] ?? 0).clamp(0, pager.length - 1),
       autofocus: !touch && !_entered,
@@ -737,9 +986,11 @@ class LiveRedesignState extends State<LiveRedesign> {
           : _toSide,
       onEnd: onEnd,
       itemBuilder: (context, i, node) => _ChannelRow(
-        key: ValueKey('f:live:channel:$i'),
+        // Con identidad propia (favoritos, recientes), la fila la conserva al
+        // cambiar de puesto; así su foco no se queda sin pintar.
+        key: ValueKey('f:live:channel:${group.ids?[i] ?? i}'),
         node: node,
-        number: i + 1,
+        number: pager.at(i)?.liveStream?.number ?? i + 1,
         item: pager.at(i),
         guide: _guide,
         touch: touch,
@@ -894,7 +1145,7 @@ class LiveRedesignState extends State<LiveRedesign> {
             return ListTile(
               leading: Icon(_icon(g) ?? RensiIcons.chevronEnd),
               title: Text(_name(g)),
-              trailing: Text('${g.count}'),
+              trailing: Text(_count(context, g.count)),
               selected: g.id == _group?.id,
               onTap: () => Navigator.of(context).pop(g),
             );
@@ -905,6 +1156,9 @@ class LiveRedesignState extends State<LiveRedesign> {
     if (picked != null && mounted) await _tapGroup(picked);
   }
 }
+
+/// Columnas de TV en vivo.
+enum _Column { side, channels, detail }
 
 class _ChannelLogo extends StatelessWidget {
   const _ChannelLogo({required this.url, required this.size});
@@ -1077,13 +1331,18 @@ class _ChannelDetail extends StatelessWidget {
     required this.onPlay,
     required this.onFavorite,
     required this.onGuide,
+    required this.onPage,
+    required this.onNumber,
   });
 
   final ContentItem item;
   final LiveGuide guide;
   final bool favorite;
-  final VoidCallback onPlay, onFavorite;
+  final VoidCallback onPlay, onFavorite, onNumber;
   final VoidCallback? onGuide;
+
+  /// -1 = pantalla anterior de canales; 1 = siguiente.
+  final ValueChanged<int> onPage;
 
   static String _time(BuildContext context, DateTime at) =>
       MaterialLocalizations.of(context).formatTimeOfDay(
@@ -1125,6 +1384,23 @@ class _ChannelDetail extends StatelessWidget {
           ),
         );
 
+    // Pasar pantallas y saltar a un número sin teclas especiales: el mando
+    // puede no tener CANAL ± ni cifras.
+    Widget small(String id, Widget child, String label, VoidCallback onTap) =>
+        Expanded(
+          child: RensiFocusable(
+            key: ValueKey('f:live:$id'),
+            reveal: const RensiReveal.none(),
+            onPressed: onTap,
+            fill: c.surface2,
+            semanticLabel: label,
+            child: SizedBox(
+              height: m.buttonHeight,
+              child: Center(child: ExcludeSemantics(child: child)),
+            ),
+          ),
+        );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1135,12 +1411,17 @@ class _ChannelDetail extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _ChannelLogo(url: item.imagePath, size: 72),
-                  const SizedBox(height: RensiSpace.s3),
-                  Text(item.name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.title.copyWith(color: c.text)),
+                  Row(children: [
+                    _ChannelLogo(url: item.imagePath, size: 64),
+                    const SizedBox(width: RensiSpace.s3),
+                    Expanded(
+                      child: Text(item.name,
+                          key: const ValueKey('live_detail_name'),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.title.copyWith(color: c.text)),
+                    ),
+                  ]),
                   const SizedBox(height: RensiSpace.s3),
                   LiveGuideBuilder(
                     item: item,
@@ -1163,6 +1444,24 @@ class _ChannelDetail extends StatelessWidget {
         if (onGuide != null)
           action('guide', RensiIcons.guide, loc.epg_guide,
               onGuide!),
+        const SizedBox(height: RensiSpace.s2),
+        Row(children: [
+          small('page_up', Icon(RensiIcons.chevronUp, size: m.iconSize),
+              loc.nav_live_page_up, () => onPage(-1)),
+          const SizedBox(width: RensiSpace.s2),
+          small(
+            'number',
+            Text(loc.nav_live_number,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.label.weight(600)),
+            loc.nav_live_jump,
+            onNumber,
+          ),
+          const SizedBox(width: RensiSpace.s2),
+          small('page_down', Icon(RensiIcons.chevronDown, size: m.iconSize),
+              loc.nav_live_page_down, () => onPage(1)),
+        ]),
       ],
     );
   }

@@ -25,6 +25,9 @@ import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/navigation/app_section.dart';
 import 'package:rensi_iptv/navigation/catalog_section.dart';
 import 'package:rensi_iptv/navigation/home_shell.dart';
+import 'package:rensi_iptv/navigation/home_slot.dart';
+import 'package:rensi_iptv/navigation/resume_point.dart';
+import 'package:rensi_iptv/navigation/start_gate.dart';
 import 'package:rensi_iptv/redesign/home_redesign.dart';
 import 'package:rensi_iptv/redesign/continue_watching_all_screen.dart';
 import 'package:rensi_iptv/redesign/list_redesign.dart';
@@ -33,7 +36,7 @@ import 'package:rensi_iptv/redesign/search_redesign.dart';
 import 'package:rensi_iptv/screens/downloads_screen.dart';
 import 'package:rensi_iptv/services/epg_service.dart';
 
-class XtreamCodeHomeScreen extends StatefulWidget {
+class XtreamCodeHomeScreen extends StatelessWidget {
   final Playlist playlist;
   final int initialIndex;
 
@@ -44,16 +47,28 @@ class XtreamCodeHomeScreen extends StatefulWidget {
   });
 
   @override
-  State<XtreamCodeHomeScreen> createState() => _XtreamCodeHomeScreenState();
+  Widget build(BuildContext context) => HomeSlot(
+        child: StartGate(
+          playlist: playlist,
+          initialIndex: initialIndex,
+          builder: (context, plan) => _XtreamHome(playlist: playlist, start: plan),
+        ),
+      );
 }
 
-class _XtreamCodeHomeScreenState extends State<XtreamCodeHomeScreen>
+class _XtreamHome extends StatefulWidget {
+  const _XtreamHome({required this.playlist, required this.start});
+  final Playlist playlist;
+  final StartPlan start;
+
+  @override
+  State<_XtreamHome> createState() => _XtreamCodeHomeScreenState();
+}
+
+class _XtreamCodeHomeScreenState extends State<_XtreamHome>
     with WidgetsBindingObserver {
   late XtreamCodeHomeController _controller;
 
-  /// Refresh the catalogue in the background when the user returns to a
-  /// playlist last synced more than this ago. Internal constant, not exposed.
-  static const Duration _staleAfter = Duration(hours: 4);
   late EpgService _epgService;
 
   /// Continue-watching, loaded here because the home screen is the only place
@@ -109,8 +124,13 @@ class _XtreamCodeHomeScreenState extends State<XtreamCodeHomeScreen>
     if (playlist == null || playlist.type != PlaylistType.xtream) return;
     if (PlayerState.isPlayerActive) return;
     if (_controller.isRefreshing) return;
+    final hours = await UserPreferences.getSourcesRefreshHours();
+    if (hours <= 0) return; // solo a mano
     final last = await UserPreferences.getLastSync(playlist.id);
-    if (last != null && DateTime.now().difference(last) < _staleAfter) return;
+    if (last != null &&
+        DateTime.now().difference(last) < Duration(hours: hours)) {
+      return;
+    }
     // A TV is wired/plugged; a phone on cellular should not spend data silently.
     if (!ResponsiveHelper.isTelevisionDevice) {
       try {
@@ -215,7 +235,7 @@ class _XtreamCodeHomeScreenState extends State<XtreamCodeHomeScreen>
       key: _shellKey,
       playlist: widget.playlist,
       sections: AppSection.values,
-      initialSection: AppSection.fromIndex(widget.initialIndex),
+      initialSection: widget.start.section,
       onSectionChanged: _onSectionChanged,
       onSearch: _openSearch,
       onDownloads: _openDownloads,
@@ -276,6 +296,7 @@ class _XtreamCodeHomeScreenState extends State<XtreamCodeHomeScreen>
         return LiveRedesign(
           playlist: widget.playlist,
           onPlay: (it) => navigateByContentType(context, it),
+          playLastChannel: widget.start.playLastChannel,
           // Xtream only: M3U playlists have no panel to ask for a schedule, and
           // their item ids are not stream ids.
           epgService: _epgService,

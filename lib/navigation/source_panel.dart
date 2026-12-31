@@ -6,12 +6,13 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/navigation/app_section.dart';
+import 'package:rensi_iptv/navigation/home_slot.dart';
+import 'package:rensi_iptv/navigation/reorder_list.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
-import 'package:rensi_iptv/screens/m3u/m3u_home_screen.dart';
 import 'package:rensi_iptv/screens/playlist_screen.dart';
 import 'package:rensi_iptv/screens/playlist_type_screen.dart';
-import 'package:rensi_iptv/screens/xtream-codes/xtream_code_home_screen.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
+import 'package:rensi_iptv/widgets/cast/tv_receiver_host.dart';
 
 /// Panel de fuentes: las listas guardadas, «Añadir» y «Gestionar».
 ///
@@ -24,7 +25,9 @@ Future<void> showSourcePanel(
 }) async {
   final controller = context.read<ActivePlaylistController>();
   final navigator = Navigator.of(context);
-  final playlists = await controller.loadPlaylists(forceRefresh: true);
+  final playlists = sortSources(
+      await controller.loadPlaylists(forceRefresh: true),
+      await UserPreferences.getSourceOrder());
   if (!context.mounted) return;
 
   final body = _SourceList(playlists: playlists, activeId: active.id);
@@ -69,17 +72,22 @@ Future<void> showSourcePanel(
       await UserPreferences.removeLastPlaylist();
       await navigator.pushReplacement(MaterialPageRoute<void>(
           builder: (_) => const PlaylistScreen()));
+    case _SortSources():
+      await navigator.push(MaterialPageRoute<void>(
+          builder: (_) => _SortScreen(playlists: playlists)));
     case _UseSource(:final playlist):
       if (playlist.id == active.id) return;
       await controller.selectPlaylist(playlist);
+      // Del envoltorio de la ruta raíz cuelga el receptor de Enviar a la TV:
+      // quitarla lo apagaba. Se cambia lo de dentro.
+      if (context.mounted &&
+          context.findAncestorWidgetOfExactType<TvReceiverHost>() != null) {
+        HomeSlot.switchTo(context, playlist, section);
+        return;
+      }
       await navigator.pushAndRemoveUntil(
         MaterialPageRoute<void>(
-          builder: (_) => switch (playlist.type) {
-            PlaylistType.xtream => XtreamCodeHomeScreen(
-                playlist: playlist, initialIndex: section.index),
-            PlaylistType.m3u =>
-              M3UHomeScreen(playlist: playlist, initialIndex: section.index),
-          },
+          builder: (_) => homeFor(playlist, section),
         ),
         (route) => false,
       );
@@ -101,6 +109,42 @@ class _AddSource extends _SourceChoice {
 
 class _ManageSources extends _SourceChoice {
   const _ManageSources();
+}
+
+class _SortSources extends _SourceChoice {
+  const _SortSources();
+}
+
+/// Las listas en el orden elegido; las que no estaban, detrás.
+List<Playlist> sortSources(List<Playlist> playlists, List<String> order) {
+  final rank = {for (final (i, id) in order.indexed) id: i};
+  final indexed = playlists.indexed.toList()
+    ..sort((a, b) {
+      final by = (rank[a.$2.id] ?? order.length)
+          .compareTo(rank[b.$2.id] ?? order.length);
+      return by != 0 ? by : a.$1.compareTo(b.$1);
+    });
+  return [for (final (_, p) in indexed) p];
+}
+
+class _SortScreen extends StatelessWidget {
+  const _SortScreen({required this.playlists});
+  final List<Playlist> playlists;
+
+  @override
+  Widget build(BuildContext context) => ReorderPage(
+        title: context.loc.nav_sources_order,
+        list: (context, padding) => ReorderList<Playlist>(
+          padding: padding,
+          items: playlists,
+          idOf: (p) => p.id,
+          titleOf: (_, p) => p.name,
+          subtitleOf: (p) =>
+              p.type == PlaylistType.xtream ? 'Xtream Codes' : 'M3U',
+          onChanged: (all) =>
+              UserPreferences.setSourceOrder([for (final p in all) p.id]),
+        ),
+      );
 }
 
 class _SourceList extends StatelessWidget {
@@ -198,6 +242,13 @@ class _SourceList extends StatelessWidget {
         autofocus: !hasActive,
         choice: const _AddSource(),
       ),
+      if (playlists.length > 1)
+        row(
+          id: 'sort',
+          icon: RensiIcons.sort,
+          title: loc.nav_sources_order,
+          choice: const _SortSources(),
+        ),
       row(
         id: 'manage',
         icon: RensiIcons.edit,

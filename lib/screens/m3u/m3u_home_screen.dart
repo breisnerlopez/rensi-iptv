@@ -23,6 +23,9 @@ import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/navigation/app_section.dart';
 import 'package:rensi_iptv/navigation/catalog_section.dart';
 import 'package:rensi_iptv/navigation/home_shell.dart';
+import 'package:rensi_iptv/navigation/home_slot.dart';
+import 'package:rensi_iptv/navigation/resume_point.dart';
+import 'package:rensi_iptv/navigation/start_gate.dart';
 import 'package:rensi_iptv/redesign/home_redesign.dart';
 import 'package:rensi_iptv/screens/m3u/series/m3u_series_screen.dart';
 import 'package:rensi_iptv/redesign/continue_watching_all_screen.dart';
@@ -34,7 +37,7 @@ import 'package:rensi_iptv/screens/downloads_screen.dart';
 import '../../services/app_state.dart';
 import '../../services/service_locator.dart';
 
-class M3UHomeScreen extends StatefulWidget {
+class M3UHomeScreen extends StatelessWidget {
   final Playlist playlist;
   final int initialIndex;
 
@@ -45,10 +48,25 @@ class M3UHomeScreen extends StatefulWidget {
   });
 
   @override
-  State<M3UHomeScreen> createState() => _M3UHomeScreenState();
+  Widget build(BuildContext context) => HomeSlot(
+        child: StartGate(
+          playlist: playlist,
+          initialIndex: initialIndex,
+          builder: (context, plan) => _M3uHome(playlist: playlist, start: plan),
+        ),
+      );
 }
 
-class _M3UHomeScreenState extends State<M3UHomeScreen> {
+class _M3uHome extends StatefulWidget {
+  const _M3uHome({required this.playlist, required this.start});
+  final Playlist playlist;
+  final StartPlan start;
+
+  @override
+  State<_M3uHome> createState() => _M3UHomeScreenState();
+}
+
+class _M3UHomeScreenState extends State<_M3uHome> {
   late M3UHomeController _controller;
 
   /// Continue-watching. M3U playlists record history the same way Xtream ones
@@ -134,7 +152,7 @@ class _M3UHomeScreenState extends State<M3UHomeScreen> {
       key: _shellKey,
       playlist: widget.playlist,
       sections: _sections(controller),
-      initialSection: AppSection.fromIndex(widget.initialIndex),
+      initialSection: widget.start.section,
       onSectionChanged: _onSectionChanged,
       onSearch: _openSearch,
       onDownloads: _openDownloads,
@@ -244,6 +262,7 @@ class _M3UHomeScreenState extends State<M3UHomeScreen> {
         return LiveRedesign(
           playlist: widget.playlist,
           onPlay: (it) => navigateByContentType(context, it),
+          playLastChannel: widget.start.playLastChannel,
         );
       case AppSection.myList:
         return ListRedesign(

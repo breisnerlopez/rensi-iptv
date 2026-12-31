@@ -146,7 +146,9 @@ void main() {
             reason: 'fila $n');
       }
       await key(tester, kDown);
-      expect(focusedKey(), 'f:home:vod:4-0', reason: 'no se sale por abajo');
+      expect(focusedKey(), 'f:home:customize');
+      await key(tester, kDown);
+      expect(focusedKey(), 'f:home:customize', reason: 'no se sale por abajo');
     });
 
     testWidgets('recorrer un carril no recorta la tarjeta enfocada',

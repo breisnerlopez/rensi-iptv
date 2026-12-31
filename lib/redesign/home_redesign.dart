@@ -7,11 +7,16 @@ import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/navigation/home/home_customize_screen.dart';
+import 'package:rensi_iptv/navigation/home/home_layout.dart';
 import 'package:rensi_iptv/navigation/home/home_rows.dart';
+import 'package:rensi_iptv/navigation/home/home_shelves.dart';
 import 'package:rensi_iptv/navigation/home/home_touch.dart';
 import 'package:rensi_iptv/navigation/home/home_tv.dart';
 import 'package:rensi_iptv/navigation/home/popular_controller.dart';
+import 'package:rensi_iptv/navigation/my_list.dart';
 import 'package:rensi_iptv/redesign/rensi_widgets.dart';
+import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 
 /// «Inicio»: lo que dejaste a medias y el catálogo en carriles. Elige la
@@ -48,7 +53,10 @@ class RedesignHome extends StatefulWidget {
   /// Retira una entrada (OK mantenido o MENU), tras confirmar. Sin esto, una
   /// entrada cuyo contenido ya no existe era imborrable.
   final void Function(WatchHistory) onRemove;
-  final void Function(ContentItem) onOpen;
+
+  /// Si devuelve un futuro, termina al cerrar lo que abrió: un favorito de otra
+  /// lista cambia de credenciales mientras tanto.
+  final FutureOr<void> Function(ContentItem) onOpen;
   final void Function(ContentItem) onPlay;
   final VoidCallback? onSearch;
 
@@ -66,12 +74,17 @@ class RedesignHome extends StatefulWidget {
 
 class _RedesignHomeState extends State<RedesignHome> {
   final PopularController _popular = PopularController();
+  final HomeShelves _shelves = HomeShelves();
+  HomeLayout _layout = const HomeLayout();
+  bool? _visible;
   Map<String, EpisodeLabel> _episodes = const {};
 
   @override
   void initState() {
     super.initState();
     _popular.addListener(_onPopular);
+    _shelves.addListener(_onPopular);
+    unawaited(_shelves.load());
     _loadEpisodes();
   }
 
@@ -79,7 +92,29 @@ class _RedesignHomeState extends State<RedesignHome> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     unawaited(_popular.start(Localizations.localeOf(context)));
+    // Ajustes también cambia estas preferencias: se releen al volver aquí.
+    final visible = TickerMode.of(context);
+    if (visible && visible != _visible) unawaited(_loadLayout());
+    _visible = visible;
   }
+
+  Future<void> _loadLayout() async {
+    try {
+      final next = await HomeLayout.load();
+      if (mounted) setState(() => _layout = next);
+    } catch (_) {
+      // Se queda el orden de fábrica.
+    }
+  }
+
+  Future<void> _customize() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => const HomeCustomizeScreen()));
+    await _loadLayout();
+  }
+
+  void _openMine(MyListCard card) =>
+      unawaited(MyList.open(card, widget.onOpen));
 
   @override
   void didUpdateWidget(RedesignHome old) {
@@ -93,6 +128,9 @@ class _RedesignHomeState extends State<RedesignHome> {
   @override
   void dispose() {
     _popular
+      ..removeListener(_onPopular)
+      ..dispose();
+    _shelves
       ..removeListener(_onPopular)
       ..dispose();
     super.dispose();
@@ -140,6 +178,7 @@ class _RedesignHomeState extends State<RedesignHome> {
         homeCategories(widget.movieCategories, widget.seriesCategories);
     if (categories.isEmpty &&
         widget.continueWatching.isEmpty &&
+        _shelves.myList.isEmpty &&
         _popular.results.isEmpty) {
       return Material(
         color: Theme.of(context).scaffoldBackgroundColor,
@@ -161,6 +200,11 @@ class _RedesignHomeState extends State<RedesignHome> {
         episodes: _episodes,
         categories: categories,
         popular: _popular,
+        shelves: _shelves,
+        layout: _layout,
+        playlistId: AppState.currentPlaylist?.id ?? '',
+        onCustomize: _customize,
+        onOpenMine: _openMine,
         onResume: widget.onResume,
         onRemove: _confirmRemove,
         onOpen: widget.onOpen,
@@ -173,6 +217,10 @@ class _RedesignHomeState extends State<RedesignHome> {
       episodes: _episodes,
       categories: categories,
       popular: _popular,
+      shelves: _shelves,
+      layout: _layout,
+      onCustomize: _customize,
+      onOpenMine: _openMine,
       onResume: widget.onResume,
       onRemove: _confirmRemove,
       onOpen: widget.onOpen,

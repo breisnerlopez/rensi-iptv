@@ -8,6 +8,8 @@ import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/navigation/app_section.dart';
 import 'package:rensi_iptv/navigation/focus_edge.dart';
+import 'package:rensi_iptv/navigation/guide_bridge.dart';
+import 'package:rensi_iptv/navigation/resume_point.dart';
 import 'package:rensi_iptv/navigation/section_back.dart';
 import 'package:rensi_iptv/navigation/source_panel.dart';
 import 'package:rensi_iptv/navigation/tv_nav_rail.dart';
@@ -63,7 +65,9 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => HomeShellState();
 }
 
-class HomeShellState extends State<HomeShell> implements AppNavigationShell {
+class HomeShellState extends State<HomeShell>
+    with WidgetsBindingObserver
+    implements AppNavigationShell {
   late AppSection _current = widget.sections.contains(widget.initialSection)
       ? widget.initialSection
       : AppSection.home;
@@ -83,6 +87,16 @@ class HomeShellState extends State<HomeShell> implements AppNavigationShell {
   /// El usuario fue al raíl por su cuenta: una sección que termina de cargar
   /// (y hace `autofocus`) no puede quitarle el foco.
   bool _railOwned = false;
+
+  /// Secciones en las que ya se ha pulsado algo: el foco es del usuario.
+  final Set<AppSection> _touched = {};
+
+  /// Vigilancia de la primera entrada en una sección (ver [_settle]).
+  int _settleToken = 0;
+  Timer? _settleTimer;
+
+  /// Pidieron el foco para el contenido con otra pantalla encima.
+  bool _focusOnReturn = false;
 
   Timer? _exitTimer;
   bool _exitArmed = false;
@@ -111,6 +125,36 @@ class HomeShellState extends State<HomeShell> implements AppNavigationShell {
   void initState() {
     super.initState();
     AppNavigation.attach(this);
+    WidgetsBinding.instance.addObserver(this);
+    HardwareKeyboard.instance.addHandler(_onAnyKey);
+    ResumePoint.rememberSection(widget.playlist.id, _current);
+    // La primera sección toma el foco con su `autofocus`; se vigila igual.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _remote) _settle();
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if ((ModalRoute.isCurrentOf(context) ?? true) && _focusOnReturn) {
+      _focusOnReturn = false;
+      _focusContent();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Desde aquí Android puede matar el proceso sin avisar más.
+    if (state == AppLifecycleState.paused) unawaited(ResumePoint.save());
+  }
+
+  /// No consume nada: solo anota que alguien está usando la sección.
+  bool _onAnyKey(KeyEvent event) {
+    if (event is KeyDownEvent && !_railFocused && _scope(_current).hasFocus) {
+      _touched.add(_current);
+    }
+    return false;
   }
 
   @override
@@ -123,7 +167,11 @@ class HomeShellState extends State<HomeShell> implements AppNavigationShell {
   @override
   void dispose() {
     AppNavigation.detach(this);
+    ResumePoint.flush();
+    WidgetsBinding.instance.removeObserver(this);
+    HardwareKeyboard.instance.removeHandler(_onAnyKey);
     _exitTimer?.cancel();
+    _settleTimer?.cancel();
     for (final n in _railNodes.values) {
       n.dispose();
     }
@@ -146,6 +194,7 @@ class HomeShellState extends State<HomeShell> implements AppNavigationShell {
     _disarmExit();
     if (section != _current) {
       setState(() => _current = section);
+      ResumePoint.rememberSection(widget.playlist.id, section);
       widget.onSectionChanged?.call(section);
     }
     _focusContent();
@@ -168,24 +217,88 @@ class HomeShellState extends State<HomeShell> implements AppNavigationShell {
   void _focusContent() {
     _railOwned = false;
     if (!ResponsiveHelper.useNavigationRail(context)) return;
+    if (ModalRoute.of(context)?.isCurrent == false) {
+      // Pedir el foco ahora se lo quitaría a la pantalla de encima.
+      _focusOnReturn = true;
+      return;
+    }
     final section = _current;
     // Tras el fotograma: la sección que entra aún está excluida del foco.
     SchedulerBinding.instance.addPostFrameCallback((_) {
       if (!mounted || section != _current) return;
       final scope = _scope(section)..requestFocus();
-      if (scope.focusedChild != null) return;
-      // Una pantalla sin `autofocus`: el foco no puede quedarse en el aire. Se
-      // le da un fotograma más por si la sección acaba de construirse.
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || section != _current || _railOwned) return;
-        if (scope.focusedChild != null || scope.context == null) return;
-        final first = FocusTraversalGroup.maybeOf(scope.context!)
-            ?.findFirstFocus(scope, ignoreCurrentFocus: true);
-        if (first != null && first != scope) first.requestFocus();
-      });
-      SchedulerBinding.instance.ensureVisualUpdate();
+      if (scope.focusedChild == null) {
+        // Una pantalla sin `autofocus`: el foco no puede quedarse en el aire.
+        // Un fotograma más, por si la sección acaba de construirse.
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || section != _current || _railOwned) return;
+          if (scope.focusedChild == null) _focusFirst(scope);
+        });
+        SchedulerBinding.instance.ensureVisualUpdate();
+      }
+      _settle();
     });
     SchedulerBinding.instance.ensureVisualUpdate();
+  }
+
+  static void _focusFirst(FocusScopeNode scope) {
+    final context = scope.context;
+    if (context == null) return;
+    final policy = FocusTraversalGroup.maybeOf(context);
+    final first = policy?.findFirstFocus(scope, ignoreCurrentFocus: true);
+    if (first == null || first == scope) return;
+    // La política recuerda por dónde vinieron las flechas y las desharía.
+    policy?.invalidateScopeData(scope);
+    first.requestFocus();
+  }
+
+  /// Contrato armazón ↔ sección: al entrar por primera vez, el foco está en un
+  /// elemento que SE VE, aunque la sección termine de cargar después.
+  ///
+  /// Una página que mete contenido por encima de lo ya enfocado lo empuja fuera
+  /// de la pantalla: nada resaltado y las flechas sin efecto. Mientras nadie
+  /// haya pulsado nada en ella, se vuelve al primer elemento. Después de la
+  /// primera pulsación el foco es del usuario y solo se rescata si se ha quedado
+  /// en el aire (la sección quitó el elemento que lo tenía).
+  void _settle() {
+    final token = ++_settleToken;
+    final section = _current;
+    _settleTimer?.cancel();
+    if (!_remote) return;
+
+    bool over() =>
+        !mounted || token != _settleToken || section != _current;
+
+    void check(_) {
+      if (over()) return;
+      // Sin pedir fotogramas: solo mira los que haya por otros motivos.
+      SchedulerBinding.instance.addPostFrameCallback(check);
+      if (_settleTimer?.isActive ?? false) return;
+      if (!_lostIn(section)) return;
+      // Puede ser un desplazamiento a medias.
+      _settleTimer = Timer(const Duration(milliseconds: 300), () {
+        if (!over() && _lostIn(section)) _focusFirst(_scope(section));
+      });
+    }
+
+    SchedulerBinding.instance.addPostFrameCallback(check);
+  }
+
+  /// El foco es de [section] pero no se ve dónde está.
+  bool _lostIn(AppSection section) {
+    final scope = _scope(section);
+    if (_railOwned ||
+        !scope.hasFocus ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return false;
+    }
+    final focused = FocusManager.instance.primaryFocus;
+    final frame = scope.context?.findRenderObject();
+    if (focused == null || frame is! RenderBox || !frame.attached) return false;
+    if (focused is FocusScopeNode) return scope.traversalDescendants.isNotEmpty;
+    if (_touched.contains(section)) return false;
+    final view = frame.localToGlobal(Offset.zero) & frame.size;
+    return !focused.rect.overlaps(view);
   }
 
   void _focusRail([Object? id]) {
@@ -220,6 +333,12 @@ class HomeShellState extends State<HomeShell> implements AppNavigationShell {
     // si nadie consume la tecla, el sistema la convierte en `popRoute`.
     if (key == LogicalKeyboardKey.escape) {
       unawaited(_handleBack());
+      return KeyEventResult.handled;
+    }
+    // Tecla GUÍA: la rejilla, si la app ya la tiene.
+    final guide = GuideBridge.open;
+    if (key == LogicalKeyboardKey.guide && guide != null) {
+      unawaited(guide(context));
       return KeyEventResult.handled;
     }
     // Tecla TV/guía y «Live TV» del mando.
@@ -284,7 +403,7 @@ class HomeShellState extends State<HomeShell> implements AppNavigationShell {
       if (_current != AppSection.home) {
         goTo(AppSection.home);
       } else {
-        await SystemNavigator.pop();
+        await _exit();
       }
       return;
     }
@@ -294,12 +413,18 @@ class HomeShellState extends State<HomeShell> implements AppNavigationShell {
     }
     if (_exitArmed) {
       _disarmExit();
-      await SystemNavigator.pop();
+      await _exit();
       return;
     }
     setState(() => _exitArmed = true);
     _exitTimer?.cancel();
     _exitTimer = Timer(HomeShell.exitWindow, _disarmExit);
+  }
+
+  Future<void> _exit() async {
+    // Salir a propósito no es que Android haya matado la app.
+    await ResumePoint.save(closed: true);
+    await SystemNavigator.pop();
   }
 
   void _disarmExit() {
