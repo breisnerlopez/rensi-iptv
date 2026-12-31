@@ -1,196 +1,280 @@
+import 'package:flutter/material.dart';
+import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/models/all_category_sentinel.dart';
+import 'package:rensi_iptv/models/category.dart';
+import 'package:rensi_iptv/models/category_type.dart';
+import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
+import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/tv_home_service.dart';
-import 'package:flutter/material.dart';
-import 'package:rensi_iptv/l10n/localization_extension.dart';
-import 'package:provider/provider.dart';
-import '../../controllers/xtream_code_home_controller.dart';
-import '../../redesign/rensi_widgets.dart';
-import '../../widgets/section_title_widget.dart';
-import 'package:rensi_iptv/models/all_category_sentinel.dart';
-import 'package:rensi_iptv/models/category_view_model.dart';
-import 'package:rensi_iptv/utils/responsive_helper.dart';
-import 'package:rensi_iptv/widgets/tv/tv_page_focus.dart';
 
+import 'settings_search.dart' show foldForSearch;
+
+/// Qué pasa con una categoría. Ocultar la quita de la vista; el candado la deja
+/// a la vista pero pide el PIN al abrirla.
+enum CategoryAccess {
+  visible,
+  locked,
+  hidden,
+  hiddenAndLocked;
+
+  factory CategoryAccess.of({required bool hidden, required bool locked}) =>
+      hidden
+          ? (locked ? hiddenAndLocked : CategoryAccess.hidden)
+          : (locked ? CategoryAccess.locked : visible);
+
+  bool get isHidden => this == hidden || this == hiddenAndLocked;
+  bool get isLocked => this == locked || this == hiddenAndLocked;
+
+  String label(AppLocalizations loc) => switch (this) {
+        visible => loc.aju_access_visible,
+        locked => loc.aju_access_locked,
+        hidden => loc.aju_access_hidden,
+        hiddenAndLocked => loc.aju_access_hidden_locked,
+      };
+}
+
+final _adultWords = RegExp(
+    r'(^|[^a-z0-9])(xxx|adults?|adultos?|adulte?s?|erwachsene|porno?|hentai|'
+    r'erotica?s?|yetiskin|for adults)([^a-z0-9]|$)|\+ ?18(?!\d)|(?<!\d)18 ?\+');
+
+/// Si el nombre que da el proveedor delata contenido para adultos.
+bool looksAdult(String categoryName) =>
+    _adultWords.hasMatch(foldForSearch(categoryName)) ||
+    categoryName.contains('🔞') ||
+    RegExp('взросл|成人|للكبار', caseSensitive: false).hasMatch(categoryName);
+
+/// Categorías de [playlist]: cuáles se ven y cuáles piden el PIN. Se cierra
+/// devolviendo true si algo cambió.
 class CategorySettingsScreen extends StatefulWidget {
-  final XtreamCodeHomeController controller;
+  const CategorySettingsScreen({super.key, required this.playlist});
 
-  const CategorySettingsScreen({super.key, required this.controller});
+  final Playlist playlist;
 
   @override
   State<CategorySettingsScreen> createState() => _CategorySettingsScreenState();
 }
 
 class _CategorySettingsScreenState extends State<CategorySettingsScreen> {
-  Set<String> _hiddenCategories = {};
-  Set<String> _lockedCategories = {};
-  bool _hasChanges = false;
+  Map<CategoryType, List<Category>>? _all;
+  CategoryType _type = CategoryType.live;
+  Set<String> _hidden = {}, _locked = {};
+  bool _changed = false;
 
   @override
   void initState() {
     super.initState();
-    _loadHiddenCategories();
+    _load();
   }
 
-  Future<void> _loadHiddenCategories() async {
+  Future<void> _load() async {
+    final db = getIt<AppDatabase>();
     final hidden = await UserPreferences.getHiddenCategories();
     final locked = await UserPreferences.getLockedCategories();
+    final all = <CategoryType, List<Category>>{};
+    for (final type in CategoryType.values) {
+      final found =
+          await db.getCategoriesByTypeAndPlaylist(widget.playlist.id, type);
+      final own = [
+        for (final c in found)
+          if (!isAllCategorySentinel(c.categoryId)) c,
+      ];
+      if (own.isNotEmpty) all[type] = own;
+    }
     if (!mounted) return;
     setState(() {
-      _hiddenCategories = hidden.toSet();
-      _lockedCategories = locked.toSet();
+      _hidden = hidden.toSet();
+      _locked = locked.toSet();
+      _all = all;
+      if (!all.containsKey(_type) && all.isNotEmpty) _type = all.keys.first;
     });
   }
 
-  /// Parental lock toggle for a category (asks for the PIN on open — the PIN is
-  /// set in Settings; if none is set the lock is a no-op until then).
-  Future<void> _toggleLocked(String categoryId) async {
-    final adding = !_lockedCategories.contains(categoryId);
+  List<Category> get _shown => _all?[_type] ?? const [];
+
+  CategoryAccess _accessOf(String id) => CategoryAccess.of(
+      hidden: _hidden.contains(id), locked: _locked.contains(id));
+
+  Future<void> _set(
+    Iterable<String> ids, {
+    bool? hidden,
+    bool? locked,
+  }) async {
     setState(() {
-      if (adding) {
-        _lockedCategories.add(categoryId);
-      } else {
-        _lockedCategories.remove(categoryId);
+      _changed = true;
+      if (hidden != null) {
+        hidden ? _hidden.addAll(ids) : _hidden.removeAll(ids);
+      }
+      if (locked != null) {
+        locked ? _locked.addAll(ids) : _locked.removeAll(ids);
       }
     });
-    await UserPreferences.setLockedCategories(_lockedCategories.toList());
-    // A locked category must also leave the TV home screen (no-op off TV).
+    await UserPreferences.setHiddenCategories(_hidden.toList());
+    await UserPreferences.setLockedCategories(_locked.toList());
+    // Lo oculto o bloqueado tampoco sale en el inicio de Google TV.
     TvHomeService.instance.scheduleSync();
-    // Locking is a no-op without a PIN — nudge the user to set one so the lock
-    // actually gates content (fail-open otherwise).
-    if (adding && !await ParentalService.instance.hasPin() && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.loc.parental_locked_note)),
-      );
+    // Sin PIN, el candado no cierra nada: hay que decirlo.
+    if ((locked ?? false) &&
+        !await ParentalService.instance.hasPin() &&
+        mounted) {
+      RensiToast.show(context, context.loc.aju_lock_needs_pin,
+          icon: RensiIcons.lock);
     }
   }
 
-  Future<void> _toggleHidden(bool isVisible, String categoryId) async {
-    setState(() {
-      _hasChanges = true;
-      if (isVisible) {
-        _hiddenCategories.remove(categoryId);
-      } else {
-        _hiddenCategories.add(categoryId);
-      }
-    });
-    await UserPreferences.setHiddenCategories(_hiddenCategories.toList());
-    TvHomeService.instance.scheduleSync();
-    await widget.controller.refreshCategoryVisibility();
+  Future<void> _choose(Category category) async {
+    final loc = context.loc;
+    final id = category.categoryId;
+    final chosen = await showRensiChoice<CategoryAccess>(
+      context,
+      title: category.categoryName,
+      options: [for (final a in CategoryAccess.values) (a, a.label(loc))],
+      current: _accessOf(id),
+    );
+    if (chosen == null || chosen == _accessOf(id)) return;
+    await _set([id], hidden: chosen.isHidden, locked: chosen.isLocked);
   }
 
-  Future<void> _setAllCategoriesVisible(
-    Iterable<String> ids,
-    bool visible,
-  ) async {
-    setState(() {
-      _hasChanges = true;
-      if (visible) {
-        _hiddenCategories.removeAll(ids);
-      } else {
-        _hiddenCategories.addAll(ids);
-      }
-    });
-    await UserPreferences.setHiddenCategories(_hiddenCategories.toList());
-    TvHomeService.instance.scheduleSync();
-    await widget.controller.refreshCategoryVisibility();
+  Future<void> _lockAdult() async {
+    final loc = context.loc;
+    final adult = [
+      for (final list in _all!.values)
+        for (final c in list)
+          if (looksAdult(c.categoryName)) c.categoryId,
+    ];
+    if (adult.isNotEmpty) await _set(adult, locked: true);
+    if (!mounted) return;
+    if (adult.isEmpty || await ParentalService.instance.hasPin()) {
+      if (mounted) RensiToast.show(context, loc.aju_adult_locked(adult.length));
+    }
   }
+
+  String _typeName(AppLocalizations loc, CategoryType type) => switch (type) {
+        CategoryType.live => loc.live,
+        CategoryType.vod => loc.movies,
+        CategoryType.series => loc.series_plural,
+      };
+
+  Future<void> _chooseType() async {
+    final loc = context.loc;
+    final chosen = await showRensiChoice<CategoryType>(
+      context,
+      title: loc.aju_content_type,
+      options: [for (final t in _all!.keys) (t, _typeName(loc, t))],
+      current: _type,
+    );
+    if (chosen != null && mounted) setState(() => _type = chosen);
+  }
+
+  void _leave() => Navigator.of(context).pop(_changed);
 
   @override
-  Widget build(BuildContext context) {
-    return ChangeNotifierProvider.value(
-      value: widget.controller,
-      child: PopScope(
+  Widget build(BuildContext context) => PopScope<Object?>(
         canPop: false,
-        onPopInvokedWithResult: (didPop, result) {
-          if (didPop) return;
-          Navigator.pop(context, _hasChanges);
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _leave();
         },
-        child: Scaffold(
-          appBar: AppBar(
-            title: Text(context.loc.hide_category),
-            leading: IconButton(
-              icon: const Icon(Icons.arrow_back),
-              onPressed: () {
-                Navigator.pop(context, _hasChanges);
-              },
-            ),
-          ),
-          body: Consumer<XtreamCodeHomeController>(
-            builder: (context, controller, _) {
-              return TvPageFocus(
-                autofocus: true,
-                child: RensiSafeColumn(
-                  verticalPadding: 8,
-                  child: ListView(
-                    children: [
-                      ..._section(
-                          context.loc.live, controller.liveCategories ?? const []),
-                      const Divider(),
-                      ..._section(context.loc.movies, controller.movieCategories),
-                      const Divider(),
-                      ..._section(
-                          context.loc.series_plural, controller.seriesCategories),
-                    ],
-                  ),
+        child: RensiScreen(
+          appBar: RensiFormFactor.of(context).isTv
+              ? null
+              : AppBar(
+                  title: Text(context.loc.aju_categories),
+                  leading: BackButton(onPressed: _leave),
                 ),
-              );
-            },
+          child: Builder(builder: _body),
+        ),
+      );
+
+  Widget _body(BuildContext context) {
+    final loc = context.loc;
+    final m = RensiMetrics.of(context);
+    final t = RensiType.of(context);
+    final all = _all;
+    if (all == null) return const Center(child: CircularProgressIndicator());
+    if (all.isEmpty) {
+      return RensiStateView.empty(
+        title: loc.aju_categories_empty,
+        message: loc.aju_categories_empty_body,
+        actionLabel: loc.aju_back,
+        onAction: _leave,
+      );
+    }
+    final categories = _shown;
+    final ids = [for (final c in categories) c.categoryId];
+    final head = <Widget>[
+      RensiListRow(
+        key: const ValueKey('f:categorias:tipo'),
+        title: loc.aju_content_type,
+        value: _typeName(loc, _type),
+        autofocus: m.isTv,
+        onPressed: _chooseType,
+      ),
+      RensiListRow(
+        key: const ValueKey('f:categorias:adultos'),
+        icon: RensiIcons.lock,
+        title: loc.aju_lock_adult,
+        onPressed: _lockAdult,
+      ),
+      RensiListRow(
+        key: const ValueKey('f:categorias:mostrar'),
+        icon: RensiIcons.show,
+        title: loc.aju_show_all,
+        onPressed: () => _set(ids, hidden: false),
+      ),
+      RensiListRow(
+        key: const ValueKey('f:categorias:ocultar'),
+        icon: RensiIcons.hide,
+        title: loc.aju_hide_all,
+        onPressed: () => _set(ids, hidden: true),
+      ),
+      const SizedBox(height: RensiSpace.s4),
+    ];
+    return SafeArea(
+      top: false,
+      child: Center(
+        child: SizedBox(
+          width: m.isTv ? RensiPanelWidth.settingsDetail : 720,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (m.isTv)
+                Padding(
+                  padding: EdgeInsetsDirectional.only(
+                      start: m.rowPadding,
+                      top: m.marginV,
+                      bottom: RensiSpace.s3),
+                  child: Text(loc.aju_categories, style: t.title),
+                ),
+              Expanded(
+                child: ListView.builder(
+                  // Otro tipo de contenido es otra lista: empieza arriba.
+                  key: ValueKey(_type),
+                  padding: EdgeInsets.only(
+                      left: m.isTv ? 0 : m.marginH,
+                      right: m.isTv ? 0 : m.marginH,
+                      bottom: m.marginV),
+                  itemCount: head.length + categories.length,
+                  itemBuilder: (context, i) {
+                    if (i < head.length) return head[i];
+                    final c = categories[i - head.length];
+                    final access = _accessOf(c.categoryId);
+                    return RensiListRow(
+                      key: ValueKey('f:categorias:${c.categoryId}'),
+                      title: c.categoryName,
+                      value: access.label(loc),
+                      onPressed: () => _choose(c),
+                    );
+                  },
+                ),
+              ),
+            ],
           ),
         ),
       ),
-    );
-  }
-
-  List<Widget> _section(String title, List<CategoryViewModel> all) {
-    // The home screen's synthetic "view all" entry is not the provider's: it
-    // was listed here under its internal name.
-    final categories = [
-      for (final c in all)
-        if (!isAllCategorySentinel(c.category.categoryId)) c,
-    ];
-    final ids = categories.map((c) => c.category.categoryId);
-    return [
-      SectionTitleWidget(title: title),
-      Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          TextButton(
-            onPressed: () => _setAllCategoriesVisible(ids, true),
-            child: Text(context.loc.select_all),
-          ),
-          TextButton(
-            onPressed: () => _setAllCategoriesVisible(ids, false),
-            child: Text(context.loc.deselect_all),
-          ),
-        ],
-      ),
-      for (final cat in categories) _categoryRow(cat),
-    ];
-  }
-
-  Widget _categoryRow(CategoryViewModel cat) {
-    final id = cat.category.categoryId;
-    final isLocked = _lockedCategories.contains(id);
-    final lock = IconButton(
-      icon: Icon(isLocked ? Icons.lock : Icons.lock_open_outlined),
-      tooltip: context.loc.parental_lock_category,
-      onPressed: () => _toggleLocked(id),
-    );
-    // A button nested in the row cannot be reached sideways with a D-pad (the
-    // focus it would travel from contains it), and gets in the way of UP/DOWN.
-    // On television it sits beside the row: RIGHT goes to it, LEFT comes back.
-    final tv = ResponsiveHelper.isTenFoot(context);
-    final tile = SwitchListTile(
-      secondary: tv ? null : lock,
-      title: Text(cat.category.categoryName),
-      value: !_hiddenCategories.contains(id),
-      onChanged: (value) => _toggleHidden(value, id),
-    );
-    if (!tv) return tile;
-    return Row(
-      key: ValueKey('f:categories:$id'),
-      children: [Expanded(child: tile), const SizedBox(width: 8), lock],
     );
   }
 }
