@@ -11,6 +11,7 @@ import '../../l10n/localization_extension.dart';
 import '../../redesign/rensi_widgets.dart';
 import '../../services/app_navigator.dart';
 import '../../utils/app_themes.dart';
+import 'cast_format.dart';
 import 'casting_screen.dart';
 
 /// True mientras la hoja de controles completos (CastingScreen) está abierta. El
@@ -60,10 +61,16 @@ class CastMiniController extends StatelessWidget {
             child: InkWell(
               onTap: () => _openControls(context, c),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                child: Row(
+                padding: EdgeInsets.zero,
+                child: SizedBox(
+                  height: 64,
+                  child: Column(
+                    children: [
+                      Expanded(
+                          child: Row(
                   children: [
-                    Icon(Icons.cast_connected, color: r.accent, size: 26),
+                    const SizedBox(width: 8),
+                    CastArtwork(media: c.media, width: 36, height: 48),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -71,14 +78,14 @@ class CastMiniController extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            '${loc.cast_playing_on} $device'.trim(),
+                            castStatusText(loc, c, device),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(color: r.text2, fontSize: AppThemes.labelSize),
                           ),
                           if (title.isNotEmpty)
                             Text(
-                              title,
+                              castTitleLine(loc, c.media),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -97,25 +104,58 @@ class CastMiniController extends StatelessWidget {
                     // which blows the Row out by ~1940px ("RIGHT OVERFLOWED"). A
                     // Semantics label keeps the a11y affordance without an Overlay.
                     Semantics(
-                      label: 'Play/Pause',
+                      label: c.connectionLost
+                          ? loc.cast_retry
+                          : c.isTvPlaying
+                              ? loc.pause
+                              : loc.play,
                       button: true,
                       child: IconButton(
                         icon: Icon(
-                          c.isTvPlaying ? Icons.pause : Icons.play_arrow,
+                          c.connectionLost
+                              ? Icons.refresh
+                              : c.isTvPlaying
+                                  ? Icons.pause
+                                  : Icons.play_arrow,
                           color: scheme.onSurface,
                         ),
-                        onPressed: c.playPause,
+                        onPressed:
+                            c.connectionLost ? c.retryConnection : c.playPause,
                       ),
                     ),
+                    if (c.canCastNextEpisode)
+                      Semantics(
+                        label: loc.cst_next,
+                        button: true,
+                        child: IconButton(
+                          icon: Icon(Icons.skip_next, color: scheme.onSurface),
+                          onPressed: c.castNextEpisode,
+                        ),
+                      ),
                     Semantics(
-                      label: loc.cast_stop,
+                      label: c.connectionLost ? loc.cst_disconnect : loc.cst_stop,
                       button: true,
                       child: IconButton(
-                        icon: Icon(Icons.stop, color: r.text2),
-                        onPressed: c.stopCasting,
+                        icon: Icon(c.connectionLost ? Icons.close : Icons.stop,
+                            color: r.text2),
+                        onPressed:
+                            c.connectionLost ? c.disconnect : c.stopCasting,
                       ),
                     ),
                   ],
+                )),
+                      if (!c.isLive)
+                        LinearProgressIndicator(
+                          value: c.castDurationMs > 0
+                              ? (c.castPositionMs / c.castDurationMs)
+                                  .clamp(0.0, 1.0)
+                              : 0,
+                          minHeight: 2,
+                          color: r.accent,
+                          backgroundColor: r.surface3,
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -134,22 +174,22 @@ class CastMiniController extends StatelessWidget {
 /// mini-control y por el handoff del reproductor: al enviar un título a la TV,
 /// tras cerrar el player se muestran estos controles para tenerlos a mano.
 void openCastControls(BuildContext context, CastSenderController controller) {
+  if (castControlsSheetOpen.value) return;
   // Ocultar el mini mientras la hoja está abierta (se restaura al cerrarse).
   castControlsSheetOpen.value = true;
+  final root = appNavigatorKey.currentContext ?? context;
   showModalBottomSheet<void>(
-    context: appNavigatorKey.currentContext ?? context,
+    context: root,
     useRootNavigator: true,
-    backgroundColor: Colors.transparent,
+    backgroundColor: Theme.of(root).scaffoldBackgroundColor,
     isScrollControlled: true,
+    useSafeArea: true,
+    shape: const RoundedRectangleBorder(),
+    constraints: const BoxConstraints(maxWidth: double.infinity),
     builder: (_) => ChangeNotifierProvider<CastSenderController>.value(
       value: controller,
-      child: FractionallySizedBox(
-        heightFactor: 0.72,
-        child: ClipRRect(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-          child: const CastingScreen(),
-        ),
-      ),
+      child: const FractionallySizedBox(
+          heightFactor: 1, child: CastingScreen(closeWhenDone: true)),
     ),
   ).whenComplete(() => castControlsSheetOpen.value = false);
 }

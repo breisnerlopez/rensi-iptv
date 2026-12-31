@@ -5,7 +5,6 @@
 // queda en las dos.
 import '../../models/playlist_model.dart';
 import '../../models/watch_history.dart';
-import '../playlist_service.dart';
 import '../watch_history_service.dart';
 import 'cast_protocol.dart';
 import 'cast_protocol_v2.dart';
@@ -34,13 +33,6 @@ Playlist? matchCastSource(
     if (castSourceKey(url: p.url, username: p.username) == source) return p;
   }
   return null;
-}
-
-Future<Playlist?> resolveCastSource(
-    {required String source, String providerId = ''}) async {
-  if (source.isEmpty && providerId.isEmpty) return null;
-  return matchCastSource(await PlaylistService.getPlaylists(),
-      source: source, providerId: providerId);
 }
 
 /// Mezcla en la TV los deltas de «continuar viendo» de un móvil y devuelve los

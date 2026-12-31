@@ -1,6 +1,5 @@
 // Protocolo v2 de extremo a extremo: emisor y receptor REALES por 127.0.0.1 en
 // el mismo proceso, con un reproductor simulado detrás del receptor.
-import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/services/cast/cast_events.dart';

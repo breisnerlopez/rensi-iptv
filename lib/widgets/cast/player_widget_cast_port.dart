@@ -257,7 +257,9 @@ class PlayerWidgetCastPort implements CastPlaybackPort {
     return [
       for (final it in queue)
         ContentItem(
-          it.id,
+          // La clave con la que el teléfono guarda este título: así el progreso
+          // cae en la misma fila que si se hubiera visto desde la TV.
+          it.historyKey,
           it.title.isEmpty ? 'Cast' : it.title,
           it.image.isNotEmpty ? it.image : (load.meta?.posterUrl ?? ''),
           type,
