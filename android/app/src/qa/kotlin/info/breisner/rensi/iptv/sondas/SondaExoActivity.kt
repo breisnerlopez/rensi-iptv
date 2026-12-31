@@ -18,10 +18,10 @@ class SondaExoActivity : Activity() {
         base = SondaBase(this, "S3", vista)
         val url = base.url() ?: return finish()
         if (SerieAperturas.pedida(intent)) {
-            serie = SerieAperturas(intent, ExoRepetido(this, vista), { vista.superficie }).also { it.empieza() }
+            serie = SerieAperturas(intent, ExoRepetido(this, vista, base.muda), { vista.superficie }).also { it.empieza() }
             return
         }
-        exo = ExoEnPlano(this, vista).also { e ->
+        exo = ExoEnPlano(this, vista, base.muda).also { e ->
             e.abre(url, intent.getLongExtra("inicio_ms", 0))
             base.late(e::late)
         }
@@ -49,12 +49,14 @@ class SondaExoActivity : Activity() {
 }
 
 /** Un ExoPlayer nuevo por apertura, sobre la misma vista (S4d). */
-class ExoRepetido(private val contexto: android.content.Context, private val vista: VideoPlaneView) : Reproductor {
+class ExoRepetido(
+    private val contexto: android.content.Context, private val vista: VideoPlaneView, private val muda: Boolean,
+) : Reproductor {
     @Volatile private var actual: ExoEnPlano? = null
     private val principal = android.os.Handler(android.os.Looper.getMainLooper())
 
     override fun abre(url: String, inicioMs: Long, listo: () -> Unit) {
-        actual = ExoEnPlano(contexto, vista).also { it.abre(url, inicioMs) }
+        actual = ExoEnPlano(contexto, vista, muda).also { it.abre(url, inicioMs) }
         listo()
     }
 

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.View
 import info.breisner.rensi.iptv.videoplane.Baliza
 import info.breisner.rensi.iptv.videoplane.VideoPlaneView
@@ -11,7 +12,7 @@ import info.breisner.rensi.iptv.videoplane.VideoPlaneView
 /** Lo común a las sondas: etiqueta, latido periódico y huella del fotograma. */
 class SondaBase(private val actividad: Activity, sonda: String, private val vista: VideoPlaneView?) {
     private val reloj = Handler(Looper.getMainLooper())
-    private var latido: Runnable? = null
+    private val enMarcha = mutableListOf<Runnable>()
     private var ultima = ""
 
     init {
@@ -32,30 +33,51 @@ class SondaBase(private val actividad: Activity, sonda: String, private val vist
         if (it.isNullOrEmpty()) Baliza.emite("ERROR", "que" to "falta el extra url")
     }
 
+    /** Las sondas van mudas salvo `--ez sonido true`: se lanzan en casa de alguien. */
+    val muda get() = !actividad.intent.getBooleanExtra("sonido", false)
+
+    /** Extra `mpv`: `opcion=valor;opcion=valor`, para comparar variantes. */
+    val opcionesMpv: Map<String, String>
+        get() = actividad.intent.getStringExtra("mpv").orEmpty().split(';')
+            .filter { '=' in it }.associate { it.substringBefore('=') to it.substringAfter('=') }
+
+    /**
+     * Extras: `latido_ms` (5000; 0 = nunca) y `muestra_ms` (como el latido).
+     * La muestra se puede apagar aparte (`--ez muestra false`): copiar un
+     * fotograma 4K ocupa la GPU y el hilo principal más de medio segundo.
+     */
     fun late(cada: () -> Unit) {
-        val periodo = actividad.intent.getIntExtra("latido_ms", 5000).toLong()
-        if (periodo <= 0) return
-        latido = object : Runnable {
+        val latido = actividad.intent.getIntExtra("latido_ms", 5000)
+        repite(latido, cada)
+        if (actividad.intent.getBooleanExtra("muestra", true)) {
+            repite(actividad.intent.getIntExtra("muestra_ms", latido), ::muestra)
+        }
+    }
+
+    private fun repite(ms: Int, tarea: () -> Unit) {
+        if (ms <= 0) return
+        enMarcha += object : Runnable {
             override fun run() {
-                cada()
-                if (actividad.intent.getBooleanExtra("muestra", true)) muestra()
-                reloj.postDelayed(this, periodo)
+                tarea()
+                reloj.postDelayed(this, ms.toLong())
             }
-        }.also { reloj.postDelayed(it, periodo) }
+        }.also { reloj.postDelayed(it, ms.toLong()) }
     }
 
     private fun muestra() {
+        val t0 = SystemClock.uptimeMillis()
         vista?.muestra { codigo, luma, huella ->
             Baliza.emite(
                 "MUESTRA", "codigo" to codigo, "luma" to luma, "huella" to huella,
                 "cambia" to (huella != ultima),
+                "ms" to SystemClock.uptimeMillis() - t0,
             )
             ultima = huella
         }
     }
 
     fun para() {
-        latido?.let(reloj::removeCallbacks)
-        latido = null
+        enMarcha.forEach(reloj::removeCallbacks)
+        enMarcha.clear()
     }
 }

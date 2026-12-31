@@ -39,6 +39,7 @@ class SondaConfig {
     this.series = false,
     this.orderlyClose = false,
     this.syncReads = false,
+    this.options = const {},
   });
 
   factory SondaConfig.from(Map<String, dynamic> m) => SondaConfig(
@@ -52,6 +53,7 @@ class SondaConfig {
         series: m['serie'] == true,
         orderlyClose: m['ordenado'] == true,
         syncReads: m['lecturasSync'] == true,
+        options: (m['opciones'] as Map?)?.cast<String, String>() ?? const {},
       );
 
   final String url;
@@ -72,6 +74,9 @@ class SondaConfig {
 
   /// S0: leer mpv desde el hilo principal, como hacía la app que se bloqueó.
   final bool syncReads;
+
+  /// Opciones de mpv que cambia esta ejecución (extra `mpv`, y `mute`).
+  final Map<String, String> options;
 
   String get label => texture
       ? 'S0 · textura de Flutter'
@@ -142,6 +147,9 @@ class _SondaAppState extends State<SondaApp> with WidgetsBindingObserver {
     await native.setProperty('cache-on-disk', 'no');
     await native.setProperty('demuxer-max-bytes', '64MiB');
     await native.setProperty('demuxer-max-back-bytes', '16MiB');
+    for (final e in c.options.entries) {
+      await native.setProperty(e.key, e.value);
+    }
     _subs
       ..add(player.stream.error.listen((e) => baliza('ERROR', {'que': e})))
       ..add(player.stream.videoParams.listen((p) {

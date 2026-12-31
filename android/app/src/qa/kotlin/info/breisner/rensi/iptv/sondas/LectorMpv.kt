@@ -73,6 +73,8 @@ class LectorMpv {
                 "perdidos_vo" to ahora.first, "perdidos_dec" to ahora.second, "fotograma" to ahora.third,
                 "d_perdidos" to ahora.first - base.first + ahora.second - base.second,
                 "d_fotogramas" to ahora.third - base.third, "avsync" to t("avsync"),
+                // Descartan la red y miden el pico: segundos en memoria y bits por segundo.
+                "cache_s" to t("demuxer-cache-duration"), "bitrate" to t("video-bitrate"),
                 *extra.map { it.key to it.value }.toTypedArray(),
             )
         }

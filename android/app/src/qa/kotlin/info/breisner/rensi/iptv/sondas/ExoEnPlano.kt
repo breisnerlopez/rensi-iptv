@@ -21,7 +21,7 @@ import kotlin.math.roundToInt
 
 /** ExoPlayer sobre un [VideoPlaneView], con balizas. Lo usan S3 y S3b. */
 @OptIn(UnstableApi::class)
-class ExoEnPlano(context: Context, private val vista: VideoPlaneView) : VideoPlaneView.Oyente {
+class ExoEnPlano(context: Context, private val vista: VideoPlaneView, muda: Boolean) : VideoPlaneView.Oyente {
     /** Posición leída por última vez en el hilo principal; la usa la serie S4d. */
     @Volatile var posicionMs = 0L
         private set
@@ -40,6 +40,7 @@ class ExoEnPlano(context: Context, private val vista: VideoPlaneView) : VideoPla
 
     init {
         vista.oyente = this
+        if (muda) motor.volume = 0f
         motor.addAnalyticsListener(object : AnalyticsListener {
             override fun onVideoSizeChanged(t: AnalyticsListener.EventTime, v: VideoSize) {
                 Baliza.emite("VIDEO", "bufer" to "${v.width}x${v.height}", "par" to v.pixelWidthHeightRatio)
