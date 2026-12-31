@@ -70,13 +70,24 @@ void main() {
     }
   }
 
-  /// Espera a [finder]: descifrar tarda lo que tarde la máquina.
-  Future<void> waitFor(WidgetTester tester, Finder finder) async {
+  /// Espera a que se cumpla [ready]: leer, escribir o descifrar tarda lo que
+  /// tarde la máquina.
+  Future<void> until(WidgetTester tester, bool Function() ready) async {
     final limit = DateTime.now().add(const Duration(seconds: 40));
-    while (finder.evaluate().isEmpty && DateTime.now().isBefore(limit)) {
+    while (!ready() && DateTime.now().isBefore(limit)) {
       await io(tester, 5);
     }
+  }
+
+  Future<void> waitFor(WidgetTester tester, Finder finder) async {
+    await until(tester, () => finder.evaluate().isNotEmpty);
     expect(finder, findsOneWidget);
+  }
+
+  Future<void> waitFocus(WidgetTester tester, String label,
+      {String? reason}) async {
+    await until(tester, () => focusedLabel() == label);
+    expect(focusedLabel(), label, reason: reason);
   }
 
   Future<void> show(WidgetTester tester, Widget screen,
@@ -138,24 +149,22 @@ void main() {
       await tester.runAsync(addPlaylist);
       await show(tester, const BackupScreen(), tv: tv);
 
-      expect(focusedLabel(), es.bak_create);
-      expect(find.textContaining(es.bak_status_none), findsOneWidget);
+      await waitFocus(tester, es.bak_create);
+      await waitFor(tester, find.textContaining(es.bak_status_none));
       expect(find.text(es.bak_share), tv ? findsNothing : findsOneWidget);
       expect(find.text(es.bak_save_as), tv ? findsNothing : findsOneWidget);
       await shot(tester, 'backup_$where.png');
 
       await press(tester, ok);
-      expect(focusedLabel(), es.bak_place_app);
+      await waitFocus(tester, es.bak_place_app);
       await press(tester, LogicalKeyboardKey.arrowDown);
-      expect(focusedLabel(), es.bak_place_usb);
+      await waitFocus(tester, es.bak_place_usb);
       await press(tester, ok);
-      expect(focusedLabel(), es.bak_protect_no);
+      await waitFocus(tester, es.bak_protect_no);
       await press(tester, ok);
-      await io(tester, 60);
-
+      await waitFor(tester, find.text(es.bak_saved(es.bak_place_usb)));
       final saved = Directory('${root.path}/usb/backups').listSync();
       expect(saved.single.path, endsWith('.json'));
-      expect(find.text(es.bak_saved(es.bak_place_usb)), findsOneWidget);
       expect(find.textContaining(es.bak_status_none), findsNothing);
       await toastGone(tester);
     });
@@ -184,7 +193,7 @@ void main() {
       await shot(tester, 'backup_foco_$where.png');
 
       await press(tester, ok); // dónde guardar la automática
-      expect(find.text(es.bak_where), findsOneWidget);
+      await waitFor(tester, find.text(es.bak_where));
       await goBack(tester);
       expect(find.text(es.bak_where), findsNothing);
 
@@ -221,10 +230,10 @@ void main() {
       await shot(tester, 'backup_lista_$where.png');
       await press(tester, ok);
       await io(tester);
-      expect(find.text(es.bak_preview_title), findsOneWidget);
-      expect(find.text('Lista a'), findsOneWidget);
+      await waitFor(tester, find.text(es.bak_preview_title));
+      await waitFor(tester, find.text('Lista a'));
       expect(find.text(es.bak_other_model_note), findsNothing);
-      expect(focusedLabel(), es.bak_restore_now);
+      await waitFocus(tester, es.bak_restore_now);
       await shot(tester, 'backup_vista_previa_$where.png');
 
       await downTo(tester, es.bak_mode_merge);
@@ -236,16 +245,16 @@ void main() {
       }
       await press(tester, ok);
       await io(tester, 120);
-      expect(find.text(es.bak_done_title), findsOneWidget);
-      expect(focusedLabel(), es.bak_open);
+      await waitFor(tester, find.text(es.bak_done_title));
+      await waitFocus(tester, es.bak_open);
       await shot(tester, 'backup_hecha_$where.png');
       await press(tester, ok);
       await io(tester, 60);
 
       // Sin «última lista» en la copia, se abre en la elección de lista.
-      expect(find.byType(PlaylistScreen), findsOneWidget);
+      await waitFor(tester, find.byType(PlaylistScreen));
       expect(find.byType(RestoreScreen), findsNothing);
-      expect(find.text('Lista a'), findsOneWidget);
+      await waitFor(tester, find.text('Lista a'));
       expect(find.text('Lista local'), findsNothing);
       expect(await tester.runAsync(UserPreferences.getAccentId), 'ocean');
     });
@@ -254,8 +263,8 @@ void main() {
   testWidgets('sin copias: lo dice y ofrece las otras formas', (tester) async {
     await start(tv: true);
     await show(tester, const RestoreScreen(), tv: true);
-    expect(find.text(es.bak_found_none), findsOneWidget);
-    expect(focusedLabel(), es.bak_from_phone);
+    await waitFor(tester, find.text(es.bak_found_none));
+    await waitFocus(tester, es.bak_from_phone);
     await downTo(tester, es.bak_from_file);
     await downTo(tester, es.bak_from_url);
     await press(tester, ok);
@@ -273,7 +282,7 @@ void main() {
     });
     await show(tester, const RestoreScreen(), tv: true);
     await press(tester, ok);
-    expect(find.text(es.bak_password_needed), findsOneWidget);
+    await waitFor(tester, find.text(es.bak_password_needed));
     // El teclado solo se abre con OK, y ATRÁS lo cierra sin perder el diálogo.
     expect(tester.testTextInput.isVisible, isFalse);
     await press(tester, ok);
@@ -281,7 +290,7 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(tester.testTextInput.isVisible, isFalse);
-    expect(find.text(es.bak_password_needed), findsOneWidget);
+    await waitFor(tester, find.text(es.bak_password_needed));
     await press(tester, ok);
     await tester.enterText(find.byType(TextField), 'mala');
     await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -306,8 +315,8 @@ void main() {
     await show(tester, const RestoreScreen(), tv: true);
     await press(tester, ok);
     await io(tester);
-    expect(find.text(es.bak_err_corrupt), findsOneWidget);
-    expect(find.byType(RestoreScreen), findsOneWidget);
+    await waitFor(tester, find.text(es.bak_err_corrupt));
+    await waitFor(tester, find.byType(RestoreScreen));
     await toastGone(tester);
   });
 
@@ -323,12 +332,12 @@ void main() {
     await io(tester);
     await downTo(tester, es.bak_delete);
     await press(tester, ok);
-    expect(focusedLabel(), es.cancel, reason: 'el foco no cae en borrar');
+    await waitFocus(tester, es.cancel, reason: 'el foco no cae en borrar');
     await press(tester, LogicalKeyboardKey.arrowRight);
-    expect(focusedLabel(), es.bak_delete_action);
+    await waitFocus(tester, es.bak_delete_action);
     await press(tester, ok);
     await io(tester);
-    expect(find.text(es.bak_found_none), findsOneWidget);
+    await waitFor(tester, find.text(es.bak_found_none));
     expect(Directory('${root.path}/app/backups').listSync(), isEmpty);
   });
 
@@ -348,7 +357,7 @@ void main() {
     await press(tester, ok);
     await press(tester, LogicalKeyboardKey.arrowRight);
     await press(tester, ok);
-    await io(tester, 60);
+    await until(tester, () => restarted > 0);
     expect(restarted, 1);
     expect(await tester.runAsync(PlaylistService.getPlaylists), hasLength(1));
   });
@@ -359,7 +368,7 @@ void main() {
     await show(tester, const BackupScreen(), tv: true);
     await downTo(tester, es.bak_settings_only);
     await press(tester, ok);
-    await io(tester, 40);
+    await waitFor(tester, find.text(es.bak_saved(es.bak_place_app)));
     final saved = Directory('${root.path}/app/backups').listSync().single;
     final preview = await tester.runAsync(() async =>
         BackupService.previewBackupBytes(
@@ -371,7 +380,7 @@ void main() {
     await show(tester, const RestoreScreen(), tv: true);
     await press(tester, ok);
     await io(tester);
-    expect(find.text(es.bak_settings_only_note), findsOneWidget);
+    await waitFor(tester, find.text(es.bak_settings_only_note));
     expect(find.text(es.bak_mode_replace), findsNothing);
     expect(find.text(es.bak_history), findsNothing);
   });
@@ -400,7 +409,7 @@ void main() {
     }
     await press(tester, ok);
     await io(tester);
-    expect(find.text(es.bak_no_undo_replace), findsOneWidget);
+    await waitFor(tester, find.text(es.bak_no_undo_replace));
     expect(find.text(es.bak_no_undo_action), findsNothing);
     await press(tester, ok);
 
@@ -412,14 +421,14 @@ void main() {
     }
     await press(tester, ok);
     await io(tester);
-    expect(find.text(es.bak_no_undo_body), findsOneWidget);
-    expect(focusedLabel(), es.cancel);
+    await waitFor(tester, find.text(es.bak_no_undo_body));
+    await waitFocus(tester, es.cancel);
     expect(await tester.runAsync(PlaylistService.getPlaylists), isEmpty);
     await press(tester, LogicalKeyboardKey.arrowRight);
-    expect(focusedLabel(), es.bak_no_undo_action);
+    await waitFocus(tester, es.bak_no_undo_action);
     await press(tester, ok);
     await io(tester, 80);
-    expect(find.text(es.bak_done_title), findsOneWidget);
+    await waitFor(tester, find.text(es.bak_done_title));
     expect(find.textContaining(es.bak_done_undo), findsNothing);
     expect(await tester.runAsync(PlaylistService.getPlaylists), hasLength(1));
   });
@@ -445,11 +454,11 @@ void main() {
     await downTo(tester, es.bak_rollback);
     await shot(tester, 'backup_retroceso.png');
     await press(tester, ok);
-    expect(find.text(es.bak_rollback_confirm), findsOneWidget);
-    expect(focusedLabel(), es.cancel);
+    await waitFor(tester, find.text(es.bak_rollback_confirm));
+    await waitFocus(tester, es.cancel);
     await press(tester, LogicalKeyboardKey.arrowRight);
     await press(tester, ok);
-    await io(tester);
+    await until(tester, () => closed > 0);
     expect(closed, 1);
     expect(File('${support.path}/upgrade/request').existsSync(), isTrue);
   });
@@ -472,15 +481,15 @@ void main() {
       tv: true,
     );
     await press(tester, ok);
-    expect(find.text(es.bak_upgrade_failed_title), findsOneWidget);
-    expect(focusedLabel(), es.bak_continue);
+    await waitFor(tester, find.text(es.bak_upgrade_failed_title));
+    await waitFocus(tester, es.bak_continue);
     await shot(tester, 'backup_actualizacion_fallida.png');
     await press(tester, LogicalKeyboardKey.arrowRight);
-    expect(focusedLabel(), es.bak_upgrade_report);
+    await waitFocus(tester, es.bak_upgrade_report);
     await press(tester, ok);
     await io(tester);
-    expect(find.textContaining('DB 18 → 19'), findsOneWidget);
-    expect(focusedLabel(), es.bak_close);
+    await waitFor(tester, find.textContaining('DB 18 → 19'));
+    await waitFocus(tester, es.bak_close);
   });
 
   testWidgets('avisos de la actualización: cada uno dice la verdad',
@@ -506,7 +515,7 @@ void main() {
     UpgradeGuard.rollbackFailed = true;
     UpgradeGuard.notKept.value = const {'downloads', 'm3u_items', 'm3u_series'};
     await press(tester, ok);
-    expect(find.text(es.bak_rollback_failed), findsOneWidget);
+    await waitFor(tester, find.text(es.bak_rollback_failed));
     await press(tester, ok);
     expect(
         find.text(es.bak_lost_body(
@@ -523,7 +532,7 @@ void main() {
       UpgradeGuard.failure.value =
           UpgradeFailure(from: 18, to: 19, error: 'x', mode: mode);
       await press(tester, ok);
-      expect(find.text(body), findsOneWidget);
+      await waitFor(tester, find.text(body));
       expect(find.text(es.bak_upgrade_failed_body), findsNothing);
       await shot(tester, 'backup_actualizacion_${mode.name}.png');
       await press(tester, ok);
@@ -545,7 +554,7 @@ void main() {
       tv: true,
     );
     await io(tester);
-    expect(find.text(es.bak_qr_expired), findsOneWidget);
+    await waitFor(tester, find.text(es.bak_qr_expired));
     expect(find.byType(QrImageView), findsNothing);
   });
 
@@ -568,9 +577,9 @@ void main() {
         ),
         tv: tv,
       );
-      expect(find.byType(QrImageView), findsOneWidget);
-      expect(find.text('${link.uri}'), findsOneWidget);
-      expect(focusedLabel(), es.cancel);
+      await waitFor(tester, find.byType(QrImageView));
+      await waitFor(tester, find.text('${link.uri}'));
+      await waitFocus(tester, es.cancel);
       await shot(tester, 'backup_qr_${tv ? 'TV' : 'tel'}.png');
       await tester.runAsync(link.close);
     });
@@ -588,8 +597,8 @@ void main() {
       ),
       tv: true,
     );
-    expect(find.text(es.bak_no_network), findsOneWidget);
-    expect(focusedLabel(), es.bak_close);
+    await waitFor(tester, find.text(es.bak_no_network));
+    await waitFocus(tester, es.bak_close);
   });
 
   testWidgets('las entradas de siempre abren la pantalla nueva',
@@ -608,7 +617,7 @@ void main() {
     );
     await press(tester, ok);
     await io(tester);
-    expect(find.byType(RestoreScreen), findsOneWidget);
+    await waitFor(tester, find.byType(RestoreScreen));
   });
 
   // Los diez idiomas en el ancho más estrecho: ninguno desborda.
