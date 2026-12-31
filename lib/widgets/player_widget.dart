@@ -1704,6 +1704,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _player = Player(
       configuration: PlayerConfiguration(
         bufferSize: (isLiveStream ? 64 : 32) * 1024 * 1024,
+        logLevel: MPVLogLevel.warn, // ahí dice «HTTP error 403»
       ),
     );
     if (widget.castReceiver) CastPlayerBridge.attach(_player);
@@ -2361,7 +2362,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   void _handlePlaybackError(String error) {
     if (_waiting) {
-      unawaited(_onWaitError(error));
+      _onWaitError(error);
       return;
     }
     _glitchRetry = false;
@@ -2382,6 +2383,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   int _emptySamples = 0;
 
   Future<void> _autoReopen() {
+    _httpStatus = null;
     _seen = Duration.zero;
     _lossTries++;
     _bufferHudTick.value++;
@@ -2442,6 +2444,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       if (PlayerLinks.recallKey(contentItem) != key) return _stopWaiting();
       if (_tvHidden) return; // al volver se reabre
       _refusedNow = false;
+      _httpStatus = null;
       unawaited(_reopenWhenFree());
     });
   }
@@ -2455,13 +2458,21 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _focusTvRemote();
   }
 
-  /// Un servidor caído se sigue esperando. Uno que contesta y rechaza (403), no:
-  /// se le da algún margen, porque al arrancar también puede rechazar.
-  Future<void> _onWaitError(String error) async {
+  static final _httpError = RegExp(r'HTTP error (\d{3})');
+
+  /// Lo que contestó el servidor a la última apertura, si fue un error.
+  int? _httpStatus;
+
+  /// Solo una respuesta de verdad es un rechazo. Uno que no acepta la conexión,
+  /// o que la acepta y calla, está caído.
+  bool get _refused => _httpStatus == 401 || _httpStatus == 403;
+
+  /// Un servidor caído se sigue esperando. Uno que rechaza, no: se le da algún
+  /// margen, porque al arrancar también puede rechazar.
+  void _onWaitError(String error) {
     if (!error.contains('Failed to open') || _refusedNow) return;
     _refusedNow = true;
-    if (await PlayerLinks.serverDown(contentItem.url)) return;
-    if (!mounted || _playerDisposed || !_waiting || ++_refusals < 3) return;
+    if (!_refused || ++_refusals < 3) return;
     _showPlaybackError(error);
   }
 
@@ -2541,23 +2552,17 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   /// Agotados los reintentos. Un canal que se estaba viendo sigue esperando a un
   /// servidor caído; a uno que rechaza, no.
-  Future<void> _giveUp(String message) async {
-    final key = PlayerLinks.recallKey(contentItem);
+  void _giveUp(String message) {
     if (contentItem.contentType == ContentType.liveStream &&
         message.contains('Failed to open') &&
-        _watchedChannelKey == key &&
+        _watchedChannelKey == PlayerLinks.recallKey(contentItem) &&
         !hasError &&
-        await PlayerLinks.serverDown(contentItem.url)) {
-      if (!mounted ||
-          _playerDisposed ||
-          PlayerLinks.recallKey(contentItem) != key) {
-        return;
-      }
+        !_refused) {
       if (_liveTries < 4) _liveTries = 4; // ya se esperó al principio
       _recoverLive();
       return;
     }
-    if (PlayerLinks.recallKey(contentItem) == key) _showPlaybackError(message);
+    _showPlaybackError(message);
   }
 
   /// Vigilancia tras un error suelto de descodificación.
@@ -4038,6 +4043,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
           }
         });
       }
+    });
+
+    _player.stream.log.listen((l) {
+      final m = _httpError.firstMatch(l.text);
+      if (m != null) _httpStatus = int.parse(m[1]!);
     });
 
     _player.stream.error.listen((error) async {
