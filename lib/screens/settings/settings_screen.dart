@@ -34,6 +34,8 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   final _store = SettingsStore();
 
+  bool _covered = false;
+
   @override
   void initState() {
     super.initState();
@@ -42,9 +44,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   bool _visible = false;
 
+  /// Las pantallas que se abren desde aquí cambian las mismas preferencias.
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final covered = !(ModalRoute.isCurrentOf(context) ?? true);
+    if (_covered && !covered) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _store.refresh();
+      });
+    }
+    _covered = covered;
     // Ajustes sigue montado detrás de las demás secciones: el panel se consulta
     // cada vez que se vuelve a ver.
     final visible = TickerMode.of(context);

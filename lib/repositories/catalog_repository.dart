@@ -10,6 +10,8 @@ import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
+import 'package:rensi_iptv/services/sync/sync_journal.dart';
+import 'package:rensi_iptv/utils/resume_position.dart';
 
 /// Qué parte del catálogo se está viendo: las entradas fijas del panel o una
 /// categoría del proveedor.
@@ -401,11 +403,16 @@ class CatalogRepository implements CatalogReader {
   Future<void> dispose() async {}
 
   // Condiciones de historial; los umbrales son los de [resumableFrom].
-  static const _seen = 'total_duration > 0 '
-      'AND watch_duration * 100 >= total_duration * 95';
+  static const _finished = '(watch_duration * 100 >= total_duration * 95 '
+      'OR (watch_duration * 2 >= total_duration '
+      'AND total_duration - watch_duration < $kFinishedRemainingMs))';
+  static const _seen = '(watched_at IS NOT NULL '
+      'OR (total_duration > 0 AND $_finished))';
   static const _resumable = "TRIM(title) <> '' AND total_duration > 0 "
-      'AND watch_duration * 100 < total_duration * 95 '
-      'AND (watch_duration >= 30000 OR watch_duration * 50 > total_duration)';
+      'AND NOT $_finished '
+      'AND CASE WHEN watched_at IS NULL '
+      'THEN watch_duration >= 30000 OR watch_duration * 50 > total_duration '
+      'ELSE watch_duration >= 60000 AND watch_duration * 50 > total_duration END';
 
   _Sql _from(CatalogQuery q) {
     final sql = _Sql();
@@ -665,8 +672,8 @@ class CatalogRepository implements CatalogReader {
     }
     if (!series) {
       final rows = await _run(
-        'SELECT stream_id AS k, watch_duration AS w, total_duration AS d '
-        'FROM watch_histories WHERE playlist_id = ? '
+        'SELECT stream_id AS k, watch_duration AS w, total_duration AS d, '
+        '$_seen AS seen FROM watch_histories WHERE playlist_id = ? '
         'AND stream_id IN (${_marks(hist.length)})',
         [_pid, ...hist.keys],
       );
@@ -675,7 +682,7 @@ class CatalogRepository implements CatalogReader {
         if (d <= 0) continue;
         final p = (r.readNullable<int>('w') ?? 0) / d;
         for (final e in hist[r.read<String>('k')]!) {
-          e.watched = p >= 0.95;
+          e.watched = r.read<bool>('seen');
           e.progress = e.watched || p <= 0 ? null : p;
         }
       }
@@ -711,22 +718,30 @@ class CatalogRepository implements CatalogReader {
   Future<List<CatalogLetter>> letters(CatalogQuery q) async {
     final from = _from(q);
     final rows = await _run(
-      "SELECT substr(COALESCE(t.sort_name, ''), 1, 1) AS c, COUNT(*) AS n "
+      "SELECT ${CatalogRepository.initialOf('t.sort_name')} AS c, COUNT(*) AS n "
       'FROM ${from.text} GROUP BY c ORDER BY c',
       from.args,
     );
     return lettersOf(rows);
   }
 
+  /// Inicial de una clave de orden; `n~` es la Ñ ([sortNameOf]).
+  static String initialOf(String column) =>
+      "CASE WHEN substr($column, 1, 2) = 'n~' THEN 'n~' "
+      "ELSE substr(COALESCE($column, ''), 1, 1) END";
+
   /// [rows]: inicial `c` de la clave de orden y cuántos `n`, por orden.
   static List<CatalogLetter> lettersOf(List<QueryRow> rows) {
     final counts = <String, int>{'#': 0};
     for (var c = 0x41; c <= 0x5A; c++) {
       counts[String.fromCharCode(c)] = 0;
+      if (c == 0x4E) counts['Ñ'] = 0;
     }
     for (final r in rows) {
       final c = r.read<String>('c');
-      final label = c.isEmpty || c.compareTo('a') < 0 ? '#' : c.toUpperCase();
+      final label = c.isEmpty || c.compareTo('a') < 0
+          ? '#'
+          : (c == 'n~' ? 'Ñ' : c.toUpperCase());
       counts[label] = (counts[label] ?? 0) + r.read<int>('n');
     }
     final out = <CatalogLetter>[];
@@ -865,11 +880,22 @@ class CatalogRepository implements CatalogReader {
   }
 
   /// Borra el historial de esta sección (películas o series) en esta fuente.
-  Future<void> clearHistory() => _db.customUpdate(
-        'DELETE FROM watch_histories WHERE playlist_id = ? AND content_type = ?',
-        variables: [Variable.withString(_pid), Variable.withInt(_type.index)],
-        updates: {_db.watchHistories},
-      );
+  Future<void> clearHistory() =>
+      _deleteHistory('content_type', Variable.withInt(_type.index));
+
+  /// Borra historial y lo anota, para que también se quite en los demás
+  /// aparatos si se sincronizan por Drive.
+  Future<void> _deleteHistory(String column, Variable<Object> value) async {
+    final where = 'FROM watch_histories WHERE playlist_id = ? AND $column = ?';
+    final variables = [Variable.withString(_pid), value];
+    final rows = await _db
+        .customSelect('SELECT stream_id $where', variables: variables)
+        .get();
+    await SyncJournal.historyRemovedAll(
+        _pid, [for (final r in rows) r.read<String>('stream_id')]);
+    await _db.customUpdate('DELETE $where',
+        variables: variables, updates: {_db.watchHistories});
+  }
 
   // ------------------------------------------------------------------ Visto
 
@@ -917,11 +943,8 @@ class CatalogRepository implements CatalogReader {
     return true;
   }
 
-  Future<void> _forget(String column, String id) => _db.customUpdate(
-        'DELETE FROM watch_histories WHERE playlist_id = ? AND $column = ?',
-        variables: [Variable.withString(_pid), Variable.withString(id)],
-        updates: {_db.watchHistories},
-      );
+  Future<void> _forget(String column, String id) =>
+      _deleteHistory(column, Variable.withString(id));
 
   Future<void> _markWatched(
       List<
@@ -964,6 +987,7 @@ class CatalogRepository implements CatalogReader {
               lastWatched: now,
               imagePath: e.image,
               title: e.title,
+              watchedAt: now,
             ).toDriftCompanion();
           }(),
       ]);

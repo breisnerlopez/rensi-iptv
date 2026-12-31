@@ -74,12 +74,10 @@ class RensiArtwork extends StatelessWidget {
         );
       });
     }
-    final shape = circle
-        ? const CircleBorder() as ShapeBorder
-        : RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius));
+    // Recorte de rectángulo redondeado y no de trazado (el de `Container` con
+    // `ShapeDecoration`): con treinta carátulas a la vista, Impeller tenía que
+    // teselar treinta trazados por cuadro.
     return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: ShapeDecoration(color: c.surface2, shape: shape),
       foregroundDecoration: ShapeDecoration(
         shape: circle
             ? CircleBorder(side: BorderSide(color: c.hairline))
@@ -88,7 +86,11 @@ class RensiArtwork extends StatelessWidget {
                 side: BorderSide(color: c.hairline),
               ),
       ),
-      child: image,
+      child: circle
+          ? ClipOval(child: ColoredBox(color: c.surface2, child: image))
+          : ClipRRect(
+              borderRadius: BorderRadius.circular(radius),
+              child: ColoredBox(color: c.surface2, child: image)),
     );
   }
 }

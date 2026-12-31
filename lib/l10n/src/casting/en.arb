@@ -247,5 +247,14 @@
   "cst_still_yes": "Keep watching",
   "cst_other_version": "Other version",
   "cst_forget_all": "Forget all",
-  "cst_trusted_note": "Paired phones connect without a code until you forget them."
+  "cst_trusted_note": "Paired phones connect without a code until you forget them.",
+  "cst_send_season": "Send the season to the TV",
+  "cst_err_tv_closed": "The TV can’t open the video on its own. Open Rensi on the TV and try again.",
+  "cst_open_alone": "Open on its own when something is sent",
+  "cst_open_alone_on": "Allowed: Rensi opens even if you’re in another app",
+  "cst_open_alone_off": "Turn on “Display over other apps” for Rensi. Without it, you must have Rensi open on the TV.",
+  "cst_ready_note": "Ready to receive from your phone",
+  "cst_channel_receive": "Receiving from phone",
+  "cst_channel_receive_desc": "Keeps the TV available to phones",
+  "cst_sent_row": "Sent from your phone"
 }

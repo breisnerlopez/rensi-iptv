@@ -11,6 +11,7 @@ import 'package:rensi_iptv/l10n/supported_languages.dart';
 import 'package:rensi_iptv/models/m3u_item.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/redesign/continue_watching_all_screen.dart';
 import 'package:rensi_iptv/screens/help/remote_buttons.dart';
 import 'package:rensi_iptv/screens/m3u/m3u_data_loader_screen.dart';
 import 'package:rensi_iptv/screens/onboarding/phone_setup_screen.dart';
@@ -20,6 +21,8 @@ import 'package:rensi_iptv/services/m3u_parser.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/utils/backup_import_flow.dart';
 import 'package:rensi_iptv/utils/show_loading_dialog.dart';
+import 'package:rensi_iptv/utils/responsive_helper.dart';
+import 'package:rensi_iptv/widgets/cast/cast_history_replay.dart';
 import 'package:rensi_iptv/widgets/confirm_exit_scope.dart';
 
 /// Lo que se abre cuando no hay una lista activa: la bienvenida si no hay
@@ -34,6 +37,13 @@ class WelcomeGate extends StatefulWidget {
 class _WelcomeGateState extends State<WelcomeGate> {
   bool? _hasLists;
   bool _done = false;
+  final CastHistoryStore _sent = CastHistoryStore();
+
+  @override
+  void dispose() {
+    _sent.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -49,6 +59,7 @@ class _WelcomeGateState extends State<WelcomeGate> {
     } catch (_) {
       has = true; // La pantalla de listas ya sabe contar ese error.
     }
+    if (!has && ResponsiveHelper.isTelevisionDevice) await _sent.load();
     if (mounted) {
       setState(() {
         _hasLists = has;
@@ -65,7 +76,31 @@ class _WelcomeGateState extends State<WelcomeGate> {
       ),
     ),
     true => const PlaylistScreen(),
-    false => WelcomeScreen(onlySource: _done),
+    // Una TV que solo recibe: su portada es lo que le han enviado.
+    false => ListenableBuilder(
+      listenable: _sent,
+      builder: (context, _) => _sent.items.isEmpty
+          ? WelcomeScreen(onlySource: _done)
+          : ConfirmExitScope(
+              child: ContinueWatchingAllScreen(
+                title: context.loc.cst_sent_row,
+                listenable: _sent,
+                itemsBuilder: () => _sent.items,
+                onResume: (h) => CastHistoryReplay.play(context, h),
+                onRemove: _sent.remove,
+                action: RensiButton(
+                  key: const ValueKey('f:enviado:lista'),
+                  icon: RensiIcons.add,
+                  label: context.loc.dia_source_add,
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const WelcomeScreen(onlySource: true),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+    ),
   };
 }
 
@@ -150,6 +185,8 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     );
     // Uno u otro, nunca los dos: un ATRÁS vetado avisa a todos los PopScope de
     // la ruta, y además de retroceder preguntaría si salir.
+    // Abierta desde la portada de lo enviado, ATRÁS vuelve a ella.
+    if (first && (ModalRoute.of(context)?.canPop ?? false)) return content;
     if (first) return ConfirmExitScope(child: content);
     return PopScope<Object?>(
       canPop: false,

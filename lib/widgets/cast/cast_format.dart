@@ -50,6 +50,7 @@ String castErrorText(AppLocalizations loc, String code) => switch (code) {
       CastErrorCode.unsupported => loc.cst_err_unsupported,
       CastErrorCode.network => loc.cst_err_network,
       CastErrorCode.timeout => loc.cst_err_timeout,
+      CastErrorCode.tvClosed => loc.cst_err_tv_closed,
       _ => loc.cst_err_unknown,
     };
 

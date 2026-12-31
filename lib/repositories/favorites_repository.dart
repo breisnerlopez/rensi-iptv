@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/a11y/active_localizations.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/api_configuration_model.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -8,6 +9,7 @@ import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
+import 'package:rensi_iptv/services/sync/sync_journal.dart';
 import 'package:rensi_iptv/repositories/iptv_repository.dart';
 import 'package:rensi_iptv/repositories/m3u_repository.dart';
 import 'package:uuid/uuid.dart';
@@ -77,6 +79,7 @@ class FavoritesRepository {
       orElse: () => throw Exception('No estaba en favoritos'),
     );
 
+    await SyncJournal.favoriteRemoved(favorite);
     await _database.deleteFavorite(favorite.id);
     EventBus().emit('favorites_changed', null);
   }
@@ -176,6 +179,7 @@ class FavoritesRepository {
     final favorites = await _database.getFavoritesByPlaylist(playlistId);
 
     for (final favorite in favorites) {
+      await SyncJournal.favoriteRemoved(favorite);
       await _database.deleteFavorite(favorite.id);
     }
     if (favorites.isNotEmpty) EventBus().emit('favorites_changed', null);
@@ -307,7 +311,7 @@ class FavoritesRepository {
                 playlist,
                 () => ContentItem(
                   m3uItem.url,
-                  m3uItem.name ?? 'NO NAME',
+                  m3uItem.name ?? activeLocalizations().acc_no_name,
                   m3uItem.tvgLogo ?? '',
                   ContentType.liveStream,
                   m3uItem: m3uItem,
@@ -318,7 +322,7 @@ class FavoritesRepository {
                 playlist,
                 () => ContentItem(
                   m3uItem.url,
-                  m3uItem.name ?? 'NO NAME',
+                  m3uItem.name ?? activeLocalizations().acc_no_name,
                   m3uItem.tvgLogo ?? '',
                   ContentType.vod,
                   m3uItem: m3uItem,

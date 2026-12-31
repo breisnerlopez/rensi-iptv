@@ -139,7 +139,8 @@ void main() {
         () async {
       final r = repo();
       await save(watched('1', 600, 6000, day: 1));
-      await save(watched('2', 5900, 6000, day: 2));
+      // Vista antes y abierta otra vez un momento: sigue vista.
+      await save(watched('2', 40, 6000, day: 2)..watchedAt = DateTime(2026));
       final page = await r.page(const CatalogQuery(scope: all),
           offset: 0, limit: 10);
       final byId = {for (final e in page) e.id: e};

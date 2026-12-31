@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/redesign/rensi_settings.dart' show RensiSettingsCard;
+import 'package:rensi_iptv/screens/about/about_screen.dart';
 import 'package:rensi_iptv/screens/settings/category_settings_section.dart';
 import 'package:rensi_iptv/screens/settings/overscan_screen.dart';
 import 'package:rensi_iptv/screens/settings/registry/settings_entry.dart';
@@ -116,9 +118,9 @@ void main() {
       // La tecla se atiende aquí: no llega a ser un ATRÁS de ruta.
       await back(tester);
       expect(focusedLabel(), 'Fuentes');
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byKey(const ValueKey('f:dialogo:0')), findsNothing);
       await systemBack(tester);
-      expect(find.byType(AlertDialog), findsOneWidget,
+      expect(find.byKey(const ValueKey('f:dialogo:0')), findsOneWidget,
           reason: 'en el índice, ATRÁS ya no es de Ajustes');
     });
 
@@ -317,12 +319,12 @@ void main() {
         (tester) async {
       await pumpTv(tester, const SettingsScreen());
       await enterSection(tester, 'Audio y subtítulos');
-      await downTo(tester, 'Tamaño de fuente');
+      await downTo(tester, 'Tamaño de la letra');
       await right(tester, times: 2);
       expect(await UserPreferences.getSubtitleFontSize(), 40);
       await left(tester, times: 20);
       expect(await UserPreferences.getSubtitleFontSize(), 24);
-      expect(focusedLabel(), 'Tamaño de fuente');
+      expect(focusedLabel(), 'Tamaño de la letra');
       await down(tester);
       expect(focusedLabel(), 'Color del texto');
 
@@ -503,12 +505,41 @@ void main() {
     expect(focusedLabel(), 'izq');
   });
 
+  testWidgets('las licencias se alcanzan y se abren con el mando',
+      (tester) async {
+    await seedSource(tester);
+    await pumpTv(tester, const SettingsScreen());
+    await enterSection(tester, 'Ayuda y acerca de');
+    await downTo(tester, 'Acerca de Rensi y licencias');
+    await ok(tester);
+    expect(find.byType(AboutScreen), findsOneWidget);
+  });
+
+  testWidgets('en las tarjetas el foco es el anillo de la marca, no un gris',
+      (tester) async {
+    await pumpTv(tester, const SettingsScreen());
+    for (final (section, row) in [
+      ('Mando', 'Probar mando'),
+      ('Enviar a la TV', 'Teléfonos emparejados'),
+    ]) {
+      await enterSection(tester, section);
+      await letDataIn(tester);
+      if (section == 'Mando') await down(tester);
+      final card = find.byType(RensiSettingsCard);
+      final ring = RensiColors.of(tester.element(card)).focus;
+      expect(find.descendant(of: card, matching: find.text(row)), findsOneWidget);
+      expect(card, paints..rrect()..rrect()..rrect(color: ring),
+          reason: '$section: ${focusedLabel()}');
+      await left(tester);
+    }
+  });
+
   testWidgets('borrar el historial pregunta con el foco en Cancelar',
       (tester) async {
     await seedSource(tester);
     await pumpTv(tester, const SettingsScreen());
     await enterSection(tester, 'Ayuda y acerca de');
-    await downTo(tester, 'Limpiar todo el historial');
+    await downTo(tester, 'Borrar todo el historial');
     final row = primary;
     await ok(tester);
     expect(focusedLabel(), 'Cancelar');

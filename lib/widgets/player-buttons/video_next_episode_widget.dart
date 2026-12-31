@@ -11,21 +11,22 @@ import 'package:rensi_iptv/services/player_state.dart';
 /// Pure "is there a next episode?" predicate, shared by the player widget's
 /// `_hasNextEpisode` getter and this button so both agree on visibility.
 ///
-/// True only for non-live content that has a queue and is not already sitting
-/// on the last item. Live streams never advance a queue, a null queue means
-/// there is nothing to advance into, and the last item has no successor.
+/// True only for a series episode that has a queue and is not already sitting
+/// on the last item. Live streams and movies have no "next episode", a null
+/// queue means there is nothing to advance into, and the last item has no
+/// successor.
 bool hasNextEpisode({
   required ContentType? contentType,
   required List<ContentItem>? queue,
   required int currentIndex,
 }) {
-  if (contentType == ContentType.liveStream) return false;
+  if (contentType != ContentType.series) return false;
   if (queue == null) return false;
   return currentIndex >= 0 && currentIndex < queue.length - 1;
 }
 
 /// Mobile/desktop player-control button that jumps to the next queue item
-/// (next episode / next movie) without waiting for the current one to finish.
+/// (next episode) without waiting for the current one to finish.
 ///
 /// It renders only when [hasNextEpisode] is true. Advancing reuses the exact
 /// same path the in-app episode picker uses: it emits

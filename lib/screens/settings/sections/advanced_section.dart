@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
+import 'package:rensi_iptv/screens/about/about_screen.dart';
 import 'package:rensi_iptv/screens/developer_screen.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -44,17 +45,12 @@ final advancedEntries = <SettingsEntry>[
     id: 'licences',
     category: _category,
     order: 91,
-    title: (loc) => loc.aju_licences,
-    help: (loc) => loc.aju_licences_help,
+    title: (loc) => loc.mar_about,
+    help: (loc) => loc.mar_about_help,
     group: (loc) => loc.about,
     opens: true,
-    // La página de licencias se desplaza con el dedo: con un mando no se lee.
-    audience: SettingAudience.touchOnly,
-    onPressed: (context, store) async => showLicensePage(
-      context: context,
-      applicationName: 'Rensi IPTV',
-      applicationVersion: store.appVersion,
-    ),
+    onPressed: (context, _) =>
+        pushSettingsPage<void>(context, const AboutScreen()),
   ),
   ActionEntry(
     id: 'github',

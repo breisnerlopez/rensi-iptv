@@ -9,6 +9,7 @@ import '../watch_history_service.dart';
 import 'cast_protocol.dart';
 import 'cast_protocol_v2.dart';
 import 'cast_receiver_server.dart';
+import 'package:rensi_iptv/utils/resume_position.dart';
 
 const castPlaylistId = '__cast__';
 
@@ -76,7 +77,10 @@ Future<int> migrateCastPartition(
             : existing?.imagePath,
         title: h.title.isNotEmpty ? h.title : (existing?.title ?? ''),
         containerExtension: h.containerExtension,
+        watchedAt: h.watchedAt,
       ));
+    } else if (h.watchedAt != null) {
+      await svc.saveWatchHistory(existing!..watchedAt ??= h.watchedAt);
     }
     await svc.deleteWatchHistory(from, h.streamId);
   }
@@ -94,7 +98,7 @@ int chooseCastStart({
 }) {
   final tvMs = tv?.watchDuration?.inMilliseconds ?? 0;
   final total = tv?.totalDuration?.inMilliseconds ?? 0;
-  if (tv == null || tvMs <= 0 || (total > 0 && tvMs >= total * 0.95)) {
+  if (tv == null || tvMs <= 0 || isFinished(tvMs, total)) {
     return phoneMs;
   }
   if (phoneAgeMs < 0) return phoneMs > 0 ? phoneMs : tvMs;

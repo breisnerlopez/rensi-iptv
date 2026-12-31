@@ -63,11 +63,13 @@ abstract final class BackupCollector {
       };
     }
     final playlists = await PlaylistService.getPlaylists();
+    final settings = PrefsRegistry.exportValues(prefs);
+    // Las direcciones de la guía suelen llevar el usuario y la clave.
+    if (!includeSecrets) _withAddresses.forEach(settings.remove);
     return {
-      // Una guía `xmltv.php?username=…` es un ajuste, pero lleva la cuenta.
-      'settings': includeSecrets
-          ? PrefsRegistry.exportValues(prefs)
-          : withoutEmbeddedCredentials(PrefsRegistry.exportValues(prefs)),
+      // Y lo que quede con cuenta dentro: `xmltv.php?username=…` es un ajuste.
+      'settings':
+          includeSecrets ? settings : withoutEmbeddedCredentials(settings),
       'deviceSettings': await _deviceSettings(prefs),
       'playlists': [
         for (final p in playlists) p.toJson(includeSecrets: includeSecrets),
@@ -77,6 +79,8 @@ abstract final class BackupCollector {
       if (includeSecrets) 'credentials': await _credentials(destination),
     };
   }
+
+  static const _withAddresses = ['xmltv_url', 'epg_sources'];
 
   /// Las tablas que viajan, por trozos.
   static Stream<RowPage> pages() async* {

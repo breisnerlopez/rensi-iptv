@@ -12,7 +12,6 @@ import 'package:media_kit/media_kit.dart' hide PlayerState, Playlist;
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/cast/cast_history_link.dart';
-import 'package:rensi_iptv/services/cast/cast_player_bridge.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol_v2.dart';
 import 'package:rensi_iptv/services/cast/cast_sender_channel.dart';
@@ -28,16 +27,13 @@ import 'player_e2e_support.dart';
 // Opcional, como los demás E2E del reproductor: ruta a un clip local corto.
 const String _clip = String.fromEnvironment('RENSI_TESTCLIP');
 
-/// Se entera del motor en cuanto nace, para dos cosas: sin tarjeta de sonido hace
-/// falta la salida nula de mpv, que respeta el reloj; y registra el puente del
-/// casting, como haría el reproductor con las líneas pedidas en el informe.
+/// Sin tarjeta de sonido hace falta la salida nula de mpv, que respeta el reloj.
 class _Audio extends MyAudioHandler {
   @override
   void setPlayer(Player? player) {
     super.setPlayer(player);
     if (player == null) return;
     (player.platform! as NativePlayer).setProperty('ao', 'null');
-    CastPlayerBridge.attach(player);
   }
 }
 

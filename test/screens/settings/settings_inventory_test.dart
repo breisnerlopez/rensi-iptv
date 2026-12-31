@@ -38,7 +38,7 @@ const _before = {
   'Acelerar al mantener': 'speed_up_on_long_press',
   'Buscar con doble toque': 'seek_on_double_tap',
   // Subtítulos (era una pantalla aparte)
-  'Tamaño de fuente': 'subtitle_font_size',
+  'Tamaño de la letra': 'subtitle_font_size',
   'Altura de línea': 'subtitle_height',
   'Espaciado de letras': 'subtitle_letter_spacing',
   'Espaciado de palabras': 'subtitle_word_spacing',
@@ -64,7 +64,7 @@ const _before = {
   'Exportar': 'backup_open',
   'Importar': 'backup_restore',
   'Importar desde URL': 'backup_from_url',
-  'Limpiar todo el historial': 'clear_history',
+  'Borrar todo el historial': 'clear_history',
   'Versión': 'app_version',
   'Desarrollador': 'developer',
   'GitHub': 'github',
@@ -92,7 +92,6 @@ const _elsewhere = {
   'tmdb.wishlist': 'ficha de búsqueda',
   'tmdb.matches': 'ficha: corregir la coincidencia de TMDb',
   'discovery_dismissed': 'Inicio → «Siguiente por ver», al quitar una obra',
-  'dl_location': 'Descargas → ajustes de descargas (ubicación)',
   'backup_auto_target': 'pantalla de copia de seguridad',
   'parental_scope': 'filas parental_scope_*',
   'user_agent_source_': 'tarjeta user_agent_by_source',
@@ -108,7 +107,7 @@ const _byFlow = {
   'long_press_ms': 'sin fila',
   'seek_step_': 'sin fila',
   'video_decoder_mode_device': 'la elige sola el reproductor',
-  'update_': 'aviso de versión nueva',
+  'update_skipped_tag': 'aviso de versión nueva → Omitir',
   'remote_': 'tarjeta del mando',
   'setup_card_dismissed': 'aviso del Inicio',
   'drive_': 'tarjeta de Google Drive',
@@ -195,7 +194,6 @@ void main() {
       'pause_cast_on_call',
       'tv_standalone_grants',
       'dl_wifi_only',
-      'licences',
       'github',
     });
     expect(tv.difference(phone), {

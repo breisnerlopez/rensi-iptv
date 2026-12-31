@@ -115,7 +115,7 @@ void main() {
       await down(tester, times: 4);
       await tester.pumpAndSettle();
       expect(_focus, 'xc-submit');
-      final info = tester.getRect(find.textContaining('se almacenan'));
+      final info = tester.getRect(find.textContaining('se guardan de forma'));
       expect(info.bottom, lessThanOrEqualTo(540 - 27));
       await down(tester);
       expect(_focus, 'xc-submit');
@@ -457,11 +457,11 @@ void main() {
     _setKeyboardInset(tester, _keyboardHeight);
     await tester.pump();
     await _systemBack(tester);
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byKey(const ValueKey('f:dialogo:0')), findsNothing);
     _setKeyboardInset(tester, 0);
     await tester.pump();
     await _systemBack(tester);
-    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.byKey(const ValueKey('f:dialogo:0')), findsOneWidget);
   });
 
   testWidgets('en un teléfono el campo sigue editándose al enfocarlo',

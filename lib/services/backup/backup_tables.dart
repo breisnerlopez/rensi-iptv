@@ -6,6 +6,7 @@ import '../../models/favorite.dart';
 import '../../models/watch_history.dart';
 import '../../repositories/prefs/pref_key.dart';
 import '../../repositories/prefs/prefs_registry.dart';
+import '../../utils/resume_position.dart';
 import 'backup_format.dart';
 
 typedef SqlRow = Map<String, Object?>;
@@ -188,7 +189,8 @@ class BackupTables {
   /// Combina [incoming] con lo que ya hay y devuelve cuántas filas entraron.
   /// Si una fila existe en los dos sitios queda la de aquí con [keepLocal] y la
   /// que llega sin él. En el historial, [newerHistoryWins] deja la vista más
-  /// tarde: lo visto después de hacer la copia no retrocede.
+  /// tarde: lo visto después de hacer la copia no retrocede. La marca de visto va
+  /// aparte: al combinar queda la más reciente de las dos, sea cual sea la fila.
   Future<int> merge(
     String name,
     List<SqlRow> incoming, {
@@ -198,10 +200,15 @@ class BackupTables {
     final byDate = newerHistoryWins && name == 'watch_histories';
     int date(SqlRow row) => row['last_watched'] as int? ?? 0;
 
+    final seen = byDate && !keepLocal;
+    final marks = <String, int>{};
     final keys = <String, int>{};
     final favorites = <String>{};
     for (final row in await read(name)) {
       keys[keyOf(name, row)] = byDate ? date(row) : 0;
+      if (seen) {
+        if (_seenAt(row) case final at?) marks[keyOf(name, row)] = at;
+      }
       if (name == 'favorites') favorites.add(_favoriteTarget(row));
     }
     final rows = <SqlRow>[];
@@ -214,11 +221,43 @@ class BackupTables {
           : byDate
               ? (keepLocal ? date(row) > local : date(row) >= local)
               : !keepLocal;
+      if (seen && local != null) {
+        final mine = marks[keyOf(name, row)];
+        final theirs = _seenAt(row);
+        final at = mine == null || (theirs != null && theirs > mine)
+            ? theirs
+            : mine;
+        if (enters) {
+          rows.add({...row, 'watched_at': at});
+        } else if (at != null && at != mine) {
+          await db.customUpdate(
+            'UPDATE watch_histories SET watched_at = ? '
+            'WHERE playlist_id = ? AND stream_id = ?',
+            variables: [
+              Variable(at),
+              Variable(row['playlist_id']),
+              Variable(row['stream_id']),
+            ],
+            updates: {db.watchHistories},
+            updateKind: UpdateKind.update,
+          );
+        }
+        continue;
+      }
       if (enters) rows.add(row);
     }
     await insert(name, rows);
     return rows.length;
   }
+
+  /// Cuándo se vio: la marca o, en filas anteriores al esquema 20, la fecha de lo
+  /// que está terminado por su posición.
+  static int? _seenAt(SqlRow row) =>
+      row['watched_at'] as int? ??
+      (isFinished(row['watch_duration'] as int? ?? 0,
+              row['total_duration'] as int? ?? 0)
+          ? row['last_watched'] as int?
+          : null);
 
   static String _favoriteTarget(SqlRow row) => [
         for (final c in const [

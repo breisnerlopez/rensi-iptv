@@ -199,12 +199,11 @@ class _DownloadLocationRowState extends State<DownloadLocationRow> {
     final loc = context.loc;
     final volumes = _volumes;
     final now = volumes?.where((v) => v.id == _id).firstOrNull;
-    final only = volumes != null && volumes.length == 1 && now != null;
     return RensiListRow(
       title: loc.des_location,
-      subtitle: only
-          ? loc.des_location_only
-          : volumes != null && now == null
+      // Con un solo almacenamiento el aviso largo no cabe en la fila del
+      // teléfono: se enseña el espacio libre.
+      subtitle: volumes != null && now == null
               ? loc.des_wait_storage
               : now?.freeBytes == null
                   ? null

@@ -142,6 +142,9 @@ class CastForegroundService {
         serviceTypes: [ForegroundServiceTypes.dataSync],
         notificationTitle: title,
         notificationText: text,
+        notificationIcon: const NotificationIcon(
+          metaDataName: 'info.breisner.rensi.iptv.NOTIFICATION_ICON',
+        ),
         notificationButtons: buttons,
         callback: castForegroundTaskEntry,
       );

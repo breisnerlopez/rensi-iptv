@@ -256,7 +256,7 @@ void main() {
       await key(t, kOk);
       await settle(t);
       expect(focusedKey(), 'f:reorder:continue');
-      await key(t, kDown, times: 3);
+      await key(t, kDown, times: 4);
       expect(focusedKey(), 'f:reorder:mylist');
       // Coger, bajar dos y soltar.
       await key(t, kOk);
@@ -277,8 +277,8 @@ void main() {
       await key(t, kOk);
       await settle(t);
       expect(await UserPreferences.getHomeRows(), [
-        'continue', 'up_next', 'new_episodes', 'recent_movies', //
-        'recent_series', 'mylist', 'because', '-popular', 'categories',
+        'continue', 'from_phone', 'up_next', 'new_episodes', //
+        'recent_movies', 'recent_series', 'mylist', 'because', '-popular', 'categories',
       ]);
       await androidBack(t);
       await settle(t);
@@ -564,9 +564,9 @@ void main() {
       t.takeException(); // el desborde del cargador no es de esta prueba
       await androidBack(t);
       expect(exits, isEmpty);
-      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.byKey(const ValueKey('f:dialogo:0')), findsOneWidget);
       await androidBack(t);
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byKey(const ValueKey('f:dialogo:0')), findsNothing);
       expect(exits, isEmpty);
       await androidBack(t);
       await t.tap(find.text('Salir'));

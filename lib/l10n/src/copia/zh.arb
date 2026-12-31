@@ -79,6 +79,7 @@
   "bak_included": "已包含",
   "bak_damaged": "跳过的损坏数据：{count}",
   "bak_other_model_note": "此备份来自其他型号的设备。与屏幕或视频硬件相关的设置会保留，但不会在此应用。",
+  "bak_old_format_note": "此备份来自旧版本，旧版本不保存 PIN 码、已锁定的分类和收藏顺序。恢复后请检查这些设置。",
   "bak_mode_title": "如何处理现有数据",
   "bak_mode_merge": "合并",
   "bak_mode_merge_sub": "以备份为准；仅在此处的内容和之后观看的记录会保留",
