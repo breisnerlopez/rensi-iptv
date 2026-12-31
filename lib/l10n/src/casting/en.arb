@@ -241,5 +241,11 @@
   "cst_forget": "Forget",
   "cst_volume_keys": "Phone volume keys",
   "cst_volume_keys_sub": "While sending, they change the TV volume",
-  "cst_save": "Save"
+  "cst_save": "Save",
+  "cst_still_title": "Are you still watching?",
+  "cst_still_body": "Playback is paused.",
+  "cst_still_yes": "Keep watching",
+  "cst_other_version": "Other version",
+  "cst_forget_all": "Forget all",
+  "cst_trusted_note": "Paired phones connect without a code until you forget them."
 }

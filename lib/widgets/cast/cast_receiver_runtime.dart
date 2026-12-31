@@ -9,11 +9,16 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../database/database.dart' hide Playlist, Playlists;
+import '../../models/api_configuration_model.dart';
 import '../../models/playlist_model.dart';
 import '../../models/watch_history.dart';
+import '../../repositories/iptv_repository.dart';
 import '../../repositories/user_preferences.dart';
 import '../../screens/app_initializer_screen.dart';
 import '../../services/app_navigator.dart';
@@ -28,9 +33,12 @@ import '../../services/cast/cast_tls.dart';
 import '../../services/cast/tv_receiver_service.dart';
 import '../../services/cast/tv_standalone_creds_service.dart';
 import '../../services/event_bus.dart';
+import '../../services/player_state.dart';
 import '../../services/playlist_service.dart';
+import '../../services/service_locator.dart';
 import '../../services/watch_history_service.dart';
 import 'cast_remote_input.dart';
+import 'cast_settings_section.dart';
 import 'cast_tv_overlays.dart';
 import 'player_widget_cast_port.dart';
 
@@ -228,7 +236,13 @@ class CastReceiverRuntime extends ChangeNotifier {
         server: service,
         port: port,
         resolveStart: _resolveStart,
-        playlistIdFor: (load) => port.playlistFor(load).id,
+        // Vacío si la TV no tiene esa lista: así no se declara capaz de
+        // registrar un título que no puede identificar.
+        playlistIdFor: (load) => _sourceOf(load)?.id ?? '',
+        moreAfter: _episodesAfter,
+        askStillThere: () async =>
+            (await SharedPreferences.getInstance()).getBool(_stillThereKey) ??
+            true,
       );
       _port = port;
       _session = session;
@@ -268,7 +282,17 @@ class CastReceiverRuntime extends ChangeNotifier {
     }
   }
 
+  /// El mismo ajuste que usa el reproductor para lo que se ve sin casting.
+  static const _stillThereKey = 'still_there_enabled';
+  final _stillThere = CastStillThereDialog();
+
+  bool _onKey(KeyEvent _) {
+    _session?.userPresent();
+    return false;
+  }
+
   void _listen(TvReceiverService service, CastReceiverSession session) {
+    HardwareKeyboard.instance.addHandler(_onKey);
     _subs.addAll([
       service.onPendingPairing.listen(_onPendingPairing),
       service.onLoad.listen((load) {
@@ -279,6 +303,12 @@ class CastReceiverRuntime extends ChangeNotifier {
       service.onCommand.listen(_onCommand),
       service.onHistorySync.listen(_onHistorySync),
       service.onConfig.listen(_onConfig),
+      session.onAsking.listen((asking) {
+        final nav = _navigator();
+        asking && nav != null
+            ? _stillThere.show(nav, session.answerStillThere)
+            : _stillThere.hide();
+      }),
       session.notices.listen((n) {
         final overlay = _navigator()?.overlay;
         if (overlay == null) return;
@@ -288,6 +318,8 @@ class CastReceiverRuntime extends ChangeNotifier {
   }
 
   Future<void> _tearDown() async {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    _stillThere.hide();
     _pinTimer?.cancel();
     _pin?.hide();
     _pin = null;
@@ -370,7 +402,16 @@ class CastReceiverRuntime extends ChangeNotifier {
               case final TrustedPhone p)
             p
       ]);
+    // Versiones anteriores daban siete días de confianza. Lo que ya había
+    // caducado no debe revivir ahora que dura hasta «Olvidar».
+    if (await _store.read(key: _trustVersionKey) != null) return;
+    final limit = DateTime.now().subtract(const Duration(days: 7));
+    _trusted.removeWhere((p) => p.pairedAt.isBefore(limit));
+    await _store.write(key: _trustVersionKey, value: '2');
+    _saveTrusted();
   }
+
+  static const _trustVersionKey = 'cast.tv.tokens.version';
 
   void _saveTrusted() {
     unawaited(_store
@@ -386,10 +427,21 @@ class CastReceiverRuntime extends ChangeNotifier {
     if (i < 0) return;
     final p = _trusted[i];
     // Un teléfono que volvió a emparejarse deja atrás su token anterior.
-    _trusted.removeWhere((o) =>
-        o.token != token &&
-        o.deviceId.isNotEmpty &&
-        o.deviceId == hello.deviceId);
+    // Solo al estrenar el suyo: el id lo declara él, y uno ya emparejado podría
+    // dar el de otro para echarlo.
+    final retired = p.deviceId.isNotEmpty
+        ? const <TrustedPhone>[]
+        : [
+            for (final o in _trusted)
+              if (o.token != token &&
+                  o.deviceId.isNotEmpty &&
+                  o.deviceId == hello.deviceId)
+                o
+          ];
+    for (final o in retired) {
+      _trusted.remove(o);
+      _service?.revokeToken(o.token);
+    }
     _trusted[_trusted.indexOf(p)] = TrustedPhone(
         token: token,
         pairedAt: p.pairedAt,
@@ -403,6 +455,12 @@ class CastReceiverRuntime extends ChangeNotifier {
     _service?.revokeToken(phone.token);
     _saveTrusted();
     if (_trusted.isEmpty) await _wipeStandaloneCreds();
+  }
+
+  Future<void> forgetAll() async {
+    for (final p in trustedPhones) {
+      await forget(p);
+    }
   }
 
   Future<void> _wipeStandaloneCreds() async {
@@ -436,18 +494,36 @@ class CastReceiverRuntime extends ChangeNotifier {
       _hidePin();
       return;
     }
-    if (_pin?.visible ?? false) return;
+    if (_pin?.visible ?? false) {
+      _pin!.update(pin);
+      return;
+    }
     _pinTimer = Timer(pinDelay, () {
       final nav = _navigator();
       final code = pin;
       if (nav == null || code.isEmpty) return;
       _setStatus(ReceiverStatus.pairing);
-      // Reproduciendo: una tarjeta que no quita el foco al vídeo.
+      // Con cualquier vídeo en marcha, o si acaban de cerrarlo: una tarjeta que
+      // no tapa ni quita el foco.
+      final closed = _pinClosedAt;
+      final compact = (_session?.isActive ?? false) ||
+          PlayerState.isPlayerActive ||
+          (closed != null &&
+              DateTime.now().difference(closed) < const Duration(minutes: 2));
       _pin = CastPinPresenter()
-        ..show(nav, code, compact: _session?.isActive ?? false,
-            onClosed: () => _setStatus(_idleStatus));
+        ..show(nav, code,
+            compact: compact,
+            onManage: _trusted.isEmpty
+                ? null
+                : () => openCastReceiverScreen(nav, this),
+            onClosed: () {
+          _pinClosedAt = DateTime.now();
+          _setStatus(_idleStatus);
+        });
     });
   }
+
+  DateTime? _pinClosedAt;
 
   void _hidePin() {
     _pinTimer?.cancel();
@@ -466,6 +542,8 @@ class CastReceiverRuntime extends ChangeNotifier {
         final pid = wireString(m['pid']);
         if (pid.isNotEmpty) unawaited(TvStandaloneCredsService.delete(pid));
       case MsgType.remoteKey:
+        // La pregunta de la configuración se contesta delante de la TV.
+        if (_askingConfig) return;
         CastRemoteInput.handle(wireString(m['k']),
             text: m['text'] is String ? m['text'] as String : null);
     }
@@ -473,10 +551,16 @@ class CastReceiverRuntime extends ChangeNotifier {
 
   Future<void> _onConfig(CastConfigTransfer transfer) async {
     final service = _service, nav = _navigator();
-    if (service == null || nav == null) return;
+    if (service == null || nav == null || _askingConfig) return;
     void reply(bool ok) => service.sendMessageTo(
         transfer.peer.socket, MsgType.configResult, {'ok': ok});
-    final accepted = await askReceiveConfig(nav, transfer.peer.name);
+    _askingConfig = true;
+    final bool accepted;
+    try {
+      accepted = await askReceiveConfig(nav, transfer.peer.name);
+    } finally {
+      _askingConfig = false;
+    }
     if (!accepted) return reply(false);
     try {
       await BackupService.importBytes(Uint8List.fromList(transfer.bytes),
@@ -495,6 +579,51 @@ class CastReceiverRuntime extends ChangeNotifier {
     unawaited(nav.pushAndRemoveUntil(
         MaterialPageRoute<void>(builder: (_) => AppInitializerScreen()),
         (_) => false));
+  }
+
+  bool _askingConfig = false;
+
+  // ── Continuar una serie sin el móvil ──────────────────────────────────────
+
+  /// Los episodios que siguen a [last] en la lista de la TV: de su base de datos
+  /// o, si no los tiene, del proveedor.
+  Future<List<CastQueueItem>> _episodesAfter(
+      CastLoadRequest load, CastQueueItem last) async {
+    final source = _sourceOf(load);
+    if (source == null || source.type != PlaylistType.xtream) return const [];
+    final db = getIt<AppDatabase>();
+    Future<List<CastQueueItem>> read() async {
+      final all = await db.getEpisodesBySeriesId(load.seriesId, source.id);
+      final at = all.indexWhere((e) => e.episodeId == last.id);
+      return [
+        if (at >= 0)
+          for (final e in all.skip(at + 1).take(kCastMaxQueue))
+            CastQueueItem(
+              id: e.episodeId,
+              title: e.title,
+              seriesTitle: last.seriesTitle,
+              ext: e.containerExtension ?? '',
+              season: e.season,
+              episode: e.episodeNum,
+              durationMs: (e.durationSecs ?? 0) * 1000,
+              image: e.movieImage ?? '',
+            )
+      ];
+    }
+
+    final known = await read();
+    if (known.isNotEmpty) return known;
+    await IptvRepository(
+      ApiConfig(
+        baseUrl: source.url ?? '',
+        username: source.username ?? '',
+        password: source.password ?? '',
+      ),
+      source.id,
+    )
+        .getSeriesInfo(load.seriesId, forceRefresh: true)
+        .timeout(const Duration(seconds: 20));
+    return read();
   }
 
   // ── Historial ─────────────────────────────────────────────────────────────

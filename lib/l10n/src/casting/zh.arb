@@ -99,5 +99,11 @@
   "cst_forget": "忘记",
   "cst_volume_keys": "手机音量键",
   "cst_volume_keys_sub": "发送时调节电视音量",
-  "cst_save": "保存"
+  "cst_save": "保存",
+  "cst_still_title": "还在看吗？",
+  "cst_still_body": "播放已暂停。",
+  "cst_still_yes": "继续观看",
+  "cst_other_version": "其他版本",
+  "cst_forget_all": "全部忘记",
+  "cst_trusted_note": "已配对的手机无需代码即可连接，直到您将其忘记。"
 }

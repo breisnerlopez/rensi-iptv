@@ -99,5 +99,11 @@
   "cst_forget": "Oublier",
   "cst_volume_keys": "Touches de volume du téléphone",
   "cst_volume_keys_sub": "Pendant l’envoi, elles règlent le volume de la TV",
-  "cst_save": "Enregistrer"
+  "cst_save": "Enregistrer",
+  "cst_still_title": "Toujours là ?",
+  "cst_still_body": "La lecture est en pause.",
+  "cst_still_yes": "Continuer",
+  "cst_other_version": "Autre version",
+  "cst_forget_all": "Tout oublier",
+  "cst_trusted_note": "Les téléphones associés se connectent sans code jusqu'à ce que vous les oubliiez."
 }

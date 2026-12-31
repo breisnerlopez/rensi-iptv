@@ -3,7 +3,10 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol.dart';
@@ -11,6 +14,7 @@ import 'package:rensi_iptv/services/cast/cast_protocol_v2.dart';
 import 'package:rensi_iptv/services/cast/cast_receiver_session.dart';
 import 'package:rensi_iptv/services/cast/cast_sender_channel.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/widgets/cast/cast_receiver_runtime.dart';
 import 'package:rensi_iptv/widgets/cast/cast_remote_input.dart';
@@ -18,6 +22,7 @@ import 'package:rensi_iptv/widgets/cast/cast_settings_section.dart';
 import 'package:rensi_iptv/widgets/cast/cast_tv_overlays.dart';
 import 'package:rensi_iptv/widgets/cast/player_widget_cast_port.dart';
 import 'package:rensi_iptv/widgets/cast/tv_receiver_host.dart';
+import 'package:rensi_iptv/widgets/player_widget.dart';
 
 import '../../integration/harness.dart';
 
@@ -45,6 +50,27 @@ class _PlayerState extends State<_Player> {
   @override
   Widget build(BuildContext context) =>
       const Focus(autofocus: true, child: Text('VIDEO'));
+}
+
+/// El reproductor propio de la TV: al destruirse guarda en la lista activa.
+class _Local extends PlayerWidget {
+  _Local() : super(contentItem: _item);
+  static final _item = ContentItem('l1', 'Local', '', ContentType.vod);
+  static String? savedIn;
+  @override
+  State<PlayerWidget> createState() => _LocalState();
+}
+
+class _LocalState extends State<PlayerWidget> {
+  @override
+  void dispose() {
+    _Local.savedIn = AppState.currentPlaylist?.id;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      const Focus(autofocus: true, child: Text('LOCAL'));
 }
 
 void main() {
@@ -231,7 +257,7 @@ void main() {
     await shutdown(t, ch);
   });
 
-  testWidgets('configuración: pregunta en la TV y ATRÁS la rechaza', (t) async {
+  testWidgets('configuración: el foco nace en «Rechazar» y el Modo Mando no contesta', (t) async {
     await boot(t);
     final ch = await phone(t);
     bool? answer;
@@ -243,11 +269,159 @@ void main() {
         'pregunta');
     expect(find.textContaining('Pixel'), findsOneWidget);
     expect(t.takeException(), isNull);
-    await left(t);
+    // El propio móvil que la envía no puede aceptarla.
+    for (final k in ['right', 'ok', 'back', 'left', 'ok']) {
+      ch.sendRemoteKey(k);
+    }
+    await live(t, () => true, 'llegan');
+    for (var i = 0; i < 20; i++) {
+      await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await t.pump();
+    }
+    expect(answer, isNull);
+    expect(find.text('¿Recibir la configuración?'), findsOneWidget);
     await ok(t);
     await live(t, () => answer != null, 'respuesta');
     expect(answer, isFalse);
     await shutdown(t, ch);
+  });
+
+  testWidgets('la TV reproducía lo suyo: se cierra antes de abrir el envío, '
+      'guarda en su lista y al acabar se vuelve a donde estaba', (t) async {
+    await PlaylistService.savePlaylist(Playlist(
+        id: 'lista-tv',
+        name: 'Mía',
+        type: PlaylistType.xtream,
+        createdAt: DateTime(2026),
+        url: 'http://h:80',
+        username: 'u',
+        password: 'p'));
+    await boot(t);
+    AppState.currentPlaylist = Playlist(
+        id: 'otra', name: 'Otra', type: PlaylistType.m3u,
+        createdAt: DateTime(2026));
+    nav.currentState!.push(MaterialPageRoute<void>(
+        builder: (_) => const Scaffold(body: Text('FICHA'))));
+    nav.currentState!.push(MaterialPageRoute<void>(
+        builder: (_) => Scaffold(body: _Local())));
+    await settle(t);
+    nav.currentState!.push(RawDialogRoute<void>(
+        pageBuilder: (_, __, ___) => const Text('PANEL')));
+    await settle(t);
+    final ch = await phone(t);
+    await t.runAsync(() => ch.sendQueueLoad(spec()));
+    await live(t, () => _Player.opened.isNotEmpty, 'abre');
+    expect(find.byType(_Local, skipOffstage: false), findsNothing);
+    expect(_Local.savedIn, 'otra', reason: 'guardó antes de cambiar de lista');
+    expect(_Player.playlistId, 'lista-tv');
+    ch.sendCommand(CmdType.stop);
+    await live(t, () => find.text('VIDEO').evaluate().isEmpty, 'cierra');
+    await settle(t);
+    expect(find.text('FICHA'), findsOneWidget);
+    expect(find.text('PANEL'), findsNothing);
+    await shutdown(t, ch);
+  });
+
+  testWidgets('enviar y detener enseguida: no queda nada reproduciendo',
+      (t) async {
+    await boot(t);
+    final ch = await phone(t);
+    await t.runAsync(() async {
+      await ch.sendQueueLoad(spec());
+      ch.sendCommand(CmdType.stop);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    for (var i = 0; i < 40; i++) {
+      await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await t.pump(const Duration(milliseconds: 20));
+    }
+    expect(find.text('VIDEO'), findsNothing);
+    expect(tv.session!.isActive, isFalse);
+    expect(find.text('INICIO'), findsOneWidget);
+    await shutdown(t, ch);
+  });
+
+  testWidgets('con un vídeo propio en marcha el código es una tarjeta',
+      (t) async {
+    PlayerState.isPlayerActive = true;
+    addTearDown(() => PlayerState.isPlayerActive = false);
+    await boot(t);
+    final ch = await phone(t, pair: false);
+    await live(t, () => find.text(tv.pin).evaluate().isNotEmpty, 'código');
+    expect(find.text('INICIO'), findsOneWidget, reason: 'no tapa');
+    expect(find.text('Cerrar'), findsNothing);
+    await shutdown(t, ch);
+  });
+
+  testWidgets('teléfonos emparejados: se llega con el mando desde el código, y '
+      'olvidar los desconecta y cambia el código', (t) async {
+    await boot(t);
+    final a = await phone(t);
+    var gone = false;
+    a.onDisconnected = () => gone = true;
+    await live(t, () => tv.trustedPhones.any((p) => p.name == 'Pixel'), 'A');
+    final b = await phone(t, pair: false);
+    final code = tv.pin;
+    await live(t, () => find.text(code).evaluate().isNotEmpty, 'código');
+    await down(t);
+    await ok(t);
+    await settle(t);
+    expect(find.text('Pixel'), findsOneWidget);
+    expect(t.takeException(), isNull);
+    // Nombre · estado · título de la lista (sin acción) · primer teléfono.
+    for (var i = 0; i < 4 && tv.trustedPhones.isNotEmpty; i++) {
+      await down(t);
+      final focused = FocusManager.instance.primaryFocus!.context!;
+      final tile = focused.findAncestorWidgetOfExactType<ListTile>();
+      if (tile?.title is Text && (tile!.title! as Text).data == 'Pixel') {
+        await ok(t);
+      }
+    }
+    expect(tv.trustedPhones, isEmpty);
+    await live(t, () => gone, 'se desconecta');
+    expect(tv.pin, isNot(code));
+    await t.runAsync(b.close);
+    await shutdown(t, a);
+  });
+
+  testWidgets('volver a emparejarse anula el token anterior', (t) async {
+    await boot(t);
+    final first = await phone(t);
+    await live(t, () => tv.trustedPhones.any((p) => p.name == 'Pixel'), '1');
+    final second = await phone(t);
+    await live(t, () => tv.trustedPhones.length == 1 &&
+        tv.trustedPhones.single.token == second.issuedToken, '2');
+    final accepted = await t.runAsync(() async {
+      final ch = CastSenderChannel();
+      await ch.connect('127.0.0.1', tv.port);
+      final ok = await ch.resume(first.issuedToken!);
+      await ch.close();
+      return ok;
+    });
+    expect(accepted, isFalse);
+    await t.runAsync(first.close);
+    await shutdown(t, second);
+  });
+
+  testWidgets('al actualizar no reviven los emparejamientos ya caducados',
+      (t) async {
+    int ago(int days) => DateTime.now()
+        .subtract(Duration(days: days))
+        .millisecondsSinceEpoch;
+    FlutterSecureStorage.setMockInitialValues({
+      'cast.tv.tokens':
+          '[{"t":"viejo","iat":${ago(20)}},{"t":"vale","iat":${ago(2)}}]'
+    });
+    await t.runAsync(tv.start);
+    expect(tv.trustedPhones.map((p) => p.token), ['vale']);
+    // Ya migrado: la antigüedad deja de importar.
+    await t.runAsync(() => const FlutterSecureStorage().write(
+        key: 'cast.tv.tokens', value: '[{"t":"vale","iat":${ago(300)}}]'));
+    await t.runAsync(tv.start);
+    expect(tv.trustedPhones.map((p) => p.token), ['vale']);
+    await shutdown(t);
   });
 
   testWidgets('modo Mando: la cruceta y OK del móvil mueven el foco de la TV',

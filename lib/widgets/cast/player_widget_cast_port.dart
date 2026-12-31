@@ -41,6 +41,7 @@ class PlayerWidgetCastPort implements CastPlaybackPort {
     required this.navigator,
     this.resolveSource,
     this.playerBuilder = defaultCastPlayer,
+    this.isLocalPlayer = _isPlayerWidget,
   }) {
     final bus = EventBus();
     _subs.addAll([
@@ -73,6 +74,10 @@ class PlayerWidgetCastPort implements CastPlaybackPort {
   /// La lista real de la TV para un LOAD, o null si no tiene esa fuente.
   final Playlist? Function(CastLoadRequest load)? resolveSource;
   final CastPlayerBuilder playerBuilder;
+
+  /// Reconoce el reproductor de la propia TV en el árbol de widgets.
+  final bool Function(Widget widget) isLocalPlayer;
+  static bool _isPlayerWidget(Widget w) => w is PlayerWidget;
 
   final _events = StreamController<CastPortEvent>.broadcast();
   final List<StreamSubscription<Object?>> _subs = [];
@@ -181,14 +186,22 @@ class PlayerWidgetCastPort implements CastPlaybackPort {
   @override
   Future<void> open(CastLoadRequest load, List<CastQueueItem> queue, int index,
       {int? startMs}) async {
+    // Un «detener» (o un envío posterior) durante cualquiera de estas esperas
+    // cambia [_seq] y esta apertura se abandona.
+    final seq = ++_seq;
+    if (!isOpen) await _closeLocalPlayer();
+    if (seq != _seq) return;
     await _applyLanguages(load);
+    if (seq != _seq) {
+      if (!isOpen) unawaited(_restoreLanguages());
+      return;
+    }
     final nav = navigator();
     if (nav == null || !nav.mounted) {
       _add(const CastPortClosed());
       return;
     }
     _saved ??= (playlist: AppState.currentPlaylist);
-    final seq = ++_seq;
     _ids = [for (final it in queue) it.id];
     _opening = queue[index].id;
 
@@ -223,6 +236,40 @@ class PlayerWidgetCastPort implements CastPlaybackPort {
     );
     _route = route;
     unawaited(nav.push(route).whenComplete(() => _onRouteClosed(notifier)));
+  }
+
+  /// Cierra lo que la TV estuviera reproduciendo por su cuenta. Encima seguiría
+  /// sonando, gastaría la conexión del proveedor y obedecería las mismas órdenes.
+  /// Al destruirse guarda su posición; al acabar el envío la TV queda en la
+  /// pantalla desde la que se abrió.
+  Future<void> _closeLocalPlayer() async {
+    final root = navigator();
+    if (root == null || !root.mounted) return;
+    Element? player;
+    void find(Element e) {
+      if (player != null) return;
+      if (isLocalPlayer(e.widget)) {
+        player = e;
+      } else {
+        e.visitChildren(find);
+      }
+    }
+
+    root.context.visitChildElements(find);
+    final found = player;
+    if (found == null) return;
+    final route = ModalRoute.of(found);
+    final nav = route?.navigator;
+    if (route == null || nav == null || route.isFirst) return;
+    // Sin animación: mientras durara, el reproductor seguiría vivo.
+    nav.popUntil((r) => identical(r, route) || r.isFirst);
+    if (route.isActive) nav.removeRoute(route);
+    // Los paneles que tuviera encima sí se animan, y hasta entonces no se va.
+    final limit = Stopwatch()..start();
+    while (found.mounted && limit.elapsed < const Duration(seconds: 1)) {
+      WidgetsBinding.instance.scheduleFrame();
+      await WidgetsBinding.instance.endOfFrame;
+    }
   }
 
   void _onRouteClosed(ValueNotifier<CastPlayerRequest?> notifier) {
@@ -393,6 +440,7 @@ class PlayerWidgetCastPort implements CastPlaybackPort {
 
   @override
   void close() {
+    _seq++; // también anula una apertura a medias
     final route = _route;
     final nav = route?.navigator;
     if (route == null || nav == null) return;

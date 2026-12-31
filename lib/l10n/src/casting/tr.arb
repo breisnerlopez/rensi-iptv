@@ -99,5 +99,11 @@
   "cst_forget": "Unut",
   "cst_volume_keys": "Telefonun ses tuşları",
   "cst_volume_keys_sub": "Gönderirken TV’nin sesini değiştirir",
-  "cst_save": "Kaydet"
+  "cst_save": "Kaydet",
+  "cst_still_title": "Hâlâ izliyor musun?",
+  "cst_still_body": "Oynatma duraklatıldı.",
+  "cst_still_yes": "İzlemeye devam et",
+  "cst_other_version": "Başka sürüm",
+  "cst_forget_all": "Tümünü unut",
+  "cst_trusted_note": "Eşleştirilen telefonlar, sen onları unutana kadar kodsuz bağlanır."
 }

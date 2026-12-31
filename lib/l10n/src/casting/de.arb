@@ -99,5 +99,11 @@
   "cst_forget": "Vergessen",
   "cst_volume_keys": "Lautstärketasten des Telefons",
   "cst_volume_keys_sub": "Beim Senden regeln sie die TV-Lautstärke",
-  "cst_save": "Speichern"
+  "cst_save": "Speichern",
+  "cst_still_title": "Schaust du noch?",
+  "cst_still_body": "Die Wiedergabe ist pausiert.",
+  "cst_still_yes": "Weiterschauen",
+  "cst_other_version": "Andere Version",
+  "cst_forget_all": "Alle vergessen",
+  "cst_trusted_note": "Gekoppelte Telefone verbinden sich ohne Code, bis du sie vergisst."
 }

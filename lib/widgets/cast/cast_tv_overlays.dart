@@ -18,15 +18,26 @@ class CastPinPresenter {
   Route<void>? _route;
   OverlayEntry? _card;
 
+  final _code = ValueNotifier('');
+
   bool get visible => _route != null || _card != null;
 
+  /// El código cambia tras cada emparejamiento, quizá con otro teléfono esperando.
+  void update(String pin) => _code.value = pin;
+
   void show(NavigatorState nav, String pin,
-      {required bool compact, required VoidCallback onClosed}) {
+      {required bool compact,
+      required VoidCallback onClosed,
+      VoidCallback? onManage}) {
     if (visible) return;
+    _code.value = pin;
     if (compact) {
       final overlay = nav.overlay;
       if (overlay == null) return;
-      final card = _card = OverlayEntry(builder: (_) => _PinCard(pin: pin));
+      final card = _card = OverlayEntry(
+          builder: (_) => ValueListenableBuilder<String>(
+              valueListenable: _code,
+              builder: (_, code, __) => _PinCard(pin: code)));
       overlay.insert(card);
       return;
     }
@@ -34,7 +45,9 @@ class CastPinPresenter {
       barrierDismissible: false,
       barrierColor: null,
       transitionDuration: const Duration(milliseconds: 120),
-      pageBuilder: (_, __, ___) => _PinScreen(pin: pin),
+      pageBuilder: (_, __, ___) => ValueListenableBuilder<String>(
+          valueListenable: _code,
+          builder: (_, code, __) => _PinScreen(pin: code, onManage: onManage)),
     );
     unawaited(nav.push(route).whenComplete(() {
       if (!identical(_route, route)) return;
@@ -53,8 +66,11 @@ class CastPinPresenter {
 }
 
 class _PinScreen extends StatelessWidget {
-  const _PinScreen({required this.pin});
+  const _PinScreen({required this.pin, this.onManage});
   final String pin;
+
+  /// Abre los teléfonos emparejados. null = no hay ninguno.
+  final VoidCallback? onManage;
 
   @override
   Widget build(BuildContext context) {
@@ -106,6 +122,11 @@ class _PinScreen extends StatelessWidget {
                 onPressed: () => Navigator.of(context).pop(),
                 child: Text(loc.cst_pair_close),
               ),
+              if (onManage != null) ...[
+                const SizedBox(height: 12),
+                TextButton(
+                    onPressed: onManage, child: Text(loc.cst_trusted_phones)),
+              ],
             ],
           ),
         ),
@@ -266,12 +287,13 @@ Future<bool> askReceiveConfig(NavigatorState nav, String phone) async {
         content: Text(loc.cst_config_body(
             phone.isEmpty ? loc.cst_unknown_phone : phone)),
         actions: [
+          // Sobrescribe la TV entera: aceptar exige moverse hasta el botón.
           TextButton(
+            autofocus: true,
             onPressed: () => Navigator.of(context).pop(false),
             child: Text(loc.cst_config_reject),
           ),
           FilledButton(
-            autofocus: true,
             onPressed: () => Navigator.of(context).pop(true),
             child: Text(loc.cst_config_accept),
           ),
@@ -280,6 +302,48 @@ Future<bool> askReceiveConfig(NavigatorState nav, String phone) async {
     },
   );
   return ok ?? false;
+}
+
+/// «¿Sigues ahí?» en la TV. Se retira sola si contesta el teléfono; ATRÁS = no.
+class CastStillThereDialog {
+  Route<bool>? _route;
+
+  void show(NavigatorState nav, void Function(bool goOn) onAnswer) {
+    if (_route != null) return;
+    final route = _route = DialogRoute<bool>(
+      context: nav.context,
+      barrierDismissible: false,
+      builder: (context) {
+        final loc = context.loc;
+        return AlertDialog(
+          title: Text(loc.cst_still_title),
+          content: Text(loc.cst_still_body),
+          actions: [
+            FilledButton(
+              autofocus: true,
+              onPressed: () => Navigator.of(context).pop(true),
+              child: Text(loc.cst_still_yes),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: Text(loc.cst_stop),
+            ),
+          ],
+        );
+      },
+    );
+    unawaited(nav.push(route).then((ok) {
+      if (!identical(_route, route)) return;
+      _route = null;
+      onAnswer(ok ?? false);
+    }));
+  }
+
+  void hide() {
+    final route = _route;
+    _route = null;
+    if (route != null && route.isActive) route.navigator?.removeRoute(route);
+  }
 }
 
 void showCastTvMessage(NavigatorState nav, {required bool ok}) {

@@ -99,5 +99,11 @@
   "cst_forget": "Olvidar",
   "cst_volume_keys": "Teclas de volumen del teléfono",
   "cst_volume_keys_sub": "Mientras envías, cambian el volumen de la TV",
-  "cst_save": "Guardar"
+  "cst_save": "Guardar",
+  "cst_still_title": "¿Sigues ahí?",
+  "cst_still_body": "La reproducción está en pausa.",
+  "cst_still_yes": "Seguir viendo",
+  "cst_other_version": "Otra versión",
+  "cst_forget_all": "Olvidar todos",
+  "cst_trusted_note": "Los teléfonos emparejados se conectan sin código hasta que los olvides."
 }

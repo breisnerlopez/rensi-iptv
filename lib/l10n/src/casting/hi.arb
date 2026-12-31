@@ -99,5 +99,11 @@
   "cst_forget": "भूलें",
   "cst_volume_keys": "फ़ोन की वॉल्यूम कुंजियाँ",
   "cst_volume_keys_sub": "भेजते समय टीवी का वॉल्यूम बदलती हैं",
-  "cst_save": "सहेजें"
+  "cst_save": "सहेजें",
+  "cst_still_title": "क्या आप अभी भी देख रहे हैं?",
+  "cst_still_body": "प्लेबैक रुका हुआ है।",
+  "cst_still_yes": "देखना जारी रखें",
+  "cst_other_version": "दूसरा संस्करण",
+  "cst_forget_all": "सभी भूलें",
+  "cst_trusted_note": "युग्मित फ़ोन बिना कोड के जुड़ते हैं, जब तक आप उन्हें भूल न जाएँ।"
 }

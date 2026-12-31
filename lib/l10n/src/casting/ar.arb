@@ -99,5 +99,11 @@
   "cst_forget": "نسيان",
   "cst_volume_keys": "أزرار صوت الهاتف",
   "cst_volume_keys_sub": "أثناء الإرسال تغيّر صوت التلفاز",
-  "cst_save": "حفظ"
+  "cst_save": "حفظ",
+  "cst_still_title": "هل ما زلت تشاهد؟",
+  "cst_still_body": "التشغيل متوقف مؤقتًا.",
+  "cst_still_yes": "متابعة المشاهدة",
+  "cst_other_version": "نسخة أخرى",
+  "cst_forget_all": "نسيان الكل",
+  "cst_trusted_note": "تتصل الهواتف المقترنة دون رمز إلى أن تنساها."
 }

@@ -20,9 +20,33 @@ class CastSettingsSection extends StatelessWidget {
       : const _PhoneCastSettings();
 }
 
+/// Pantalla propia del receptor en la TV: nombre, dirección y teléfonos
+/// emparejados. Se abre desde el código de emparejamiento, sin pasar por Ajustes.
+void openCastReceiverScreen(NavigatorState nav, CastReceiverRuntime runtime) {
+  nav.push(MaterialPageRoute<void>(
+    builder: (context) => Scaffold(
+      body: SingleChildScrollView(
+        padding: EdgeInsets.all(ResponsiveHelper.safeInset(context)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: 16, bottom: 8),
+              child: Text(context.loc.cst_settings_title,
+                  style: Theme.of(context).textTheme.headlineSmall),
+            ),
+            _TvCastSettings(runtime, autofocus: true),
+          ],
+        ),
+      ),
+    ),
+  ));
+}
+
 class _TvCastSettings extends StatelessWidget {
-  const _TvCastSettings(this.runtime);
+  const _TvCastSettings(this.runtime, {this.autofocus = false});
   final CastReceiverRuntime runtime;
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
@@ -37,6 +61,7 @@ class _TvCastSettings extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
+              autofocus: autofocus,
               leading: const Icon(Icons.connected_tv),
               title: Text(loc.cst_tv_name),
               subtitle: Text(runtime.deviceName),
@@ -55,6 +80,8 @@ class _TvCastSettings extends StatelessWidget {
             ),
             _Trusted(
               title: loc.cst_trusted_phones,
+              note: loc.cst_trusted_note,
+              onForgetAll: runtime.forgetAll,
               entries: [
                 for (final p in phones)
                   (
@@ -198,8 +225,14 @@ class _PhoneCastSettingsState extends State<_PhoneCastSettings> {
 }
 
 class _Trusted extends StatelessWidget {
-  const _Trusted({required this.title, required this.entries});
+  const _Trusted(
+      {required this.title,
+      required this.entries,
+      this.note,
+      this.onForgetAll});
   final String title;
+  final String? note;
+  final VoidCallback? onForgetAll;
   final List<(String, VoidCallback)> entries;
 
   @override
@@ -211,7 +244,11 @@ class _Trusted extends StatelessWidget {
         ListTile(
           leading: const Icon(Icons.verified_user_outlined),
           title: Text(title),
-          subtitle: entries.isEmpty ? Text(loc.cst_none_trusted) : null,
+          subtitle: entries.isEmpty
+              ? Text(loc.cst_none_trusted)
+              : note == null
+                  ? null
+                  : Text(note!),
         ),
         // La fila entera se activa con OK: un botón al final obligaría a
         // apuntar con la cruceta.
@@ -223,6 +260,14 @@ class _Trusted extends StatelessWidget {
             trailing: Text(loc.cst_forget,
                 style: TextStyle(color: Theme.of(context).colorScheme.error)),
             onTap: forget,
+          ),
+        if (onForgetAll != null && entries.length > 1)
+          ListTile(
+            contentPadding:
+                const EdgeInsetsDirectional.only(start: 56, end: 16),
+            title: Text(loc.cst_forget_all,
+                style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            onTap: onForgetAll,
           ),
       ],
     );
