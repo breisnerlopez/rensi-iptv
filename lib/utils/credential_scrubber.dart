@@ -21,7 +21,7 @@
 /// would silently be a no-op on exactly the M3U path it is meant to protect.
 library;
 
-import 'package:rensi_iptv/security/loose_secrets.dart';
+import 'package:rensi_iptv/security/loose_redactor.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 
 const String _mask = '***';

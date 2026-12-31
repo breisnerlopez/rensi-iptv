@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rensi_iptv/security/loose_secrets.dart';
+import 'package:rensi_iptv/security/loose_redactor.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
 
 const user = 'usuario-trampa', pass = 'clave-trampa';
