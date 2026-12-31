@@ -17,6 +17,11 @@ import 'package:rensi_iptv/utils/resume_position.dart';
 import 'package:rensi_iptv/widgets/channel_number_overlay.dart';
 import 'package:rensi_iptv/widgets/player/controls/media_kit_controls_delegate.dart';
 import 'package:rensi_iptv/widgets/player/controls/subtitle_lift.dart';
+import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
+import 'package:rensi_iptv/playback/plane_hookup.dart';
+import 'package:rensi_iptv/playback/plane_view.dart';
+import 'package:rensi_iptv/playback/video_surface_setting_tile.dart'
+    show planeFallbackMessage;
 import 'package:rensi_iptv/widgets/player/controls/tv_panels.dart' show TvPanelKind;
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
@@ -157,6 +162,16 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   late Player _player;
   VideoController? _videoController;
+
+  // Plano de vídeo de la TV (lib/playback, desactivado de fábrica). Con [_plane]
+  // no hay [_videoController]: los dos escriben las mismas propiedades de mpv.
+  MpvPlaneController? _plane;
+  final ValueNotifier<double> _planeSubtitleLift = ValueNotifier(0);
+  Future<void> _tuning = Future.value();
+
+  // Al reabrir por subtítulos de imagen, la pista EXACTA que se acababa de
+  // elegir: la preferencia guardada solo distingue idiomas.
+  ({String content, SubtitleTrack track})? _keepSubtitle;
   late WatchHistoryService watchHistoryService;
   final MyAudioHandler _audioHandler = getIt<MyAudioHandler>();
   final AppDatabase _database = getIt<AppDatabase>();
@@ -371,6 +386,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       _tvSubtitlesUp = tv.raiseSubtitles;
       liftSubtitles(context, PlayerState.subtitleConfiguration.padding,
           _tvSubtitlesUp ? 130 : 0);
+      _planeSubtitleLift.value = _tvSubtitlesUp ? 130 : 0;
     }
     // Solo `canPop` depende de esto: reconstruir únicamente cuando cambia.
     if (tv.wantsBack != _tvWantsBack) {
@@ -1474,7 +1490,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         bufferSize: (isLiveStream ? 64 : 32) * 1024 * 1024,
       ),
     );
-    _tuneForPerformance();
+    _tuning = _tuneForPerformance();
     watchHistoryService = WatchHistoryService();
 
     // Experimental DVR is opt-in and live-only; load the flag without blocking.
@@ -2160,6 +2176,37 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
   }
 
+  void _onDolbyVision() {
+    if (!mounted || _plane?.dolbyVisionProfile.value != 5) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text(context.loc.son_dolby_vision_colors)));
+  }
+
+  /// El plano no puede con este título: seguir donde iba, con textura.
+  Future<void> _onPlaneFallback() async {
+    final plane = _plane;
+    final reason = plane?.fallback.value;
+    if (plane == null || reason == null || !mounted || _playerDisposed) return;
+    _keepSubtitle =
+        (content: contentItem.id, track: _player.state.track.subtitle);
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text(planeFallbackMessage(context, reason))));
+    setState(() => _plane = null);
+    // Primero suelta la superficie; el VideoController escribe lo mismo.
+    await plane.dispose();
+    if (!mounted || _playerDisposed) return;
+    final mode = reason.needsSoftware
+        ? 'software'
+        : await UserPreferences.getVideoDecoder();
+    if (!mounted || _playerDisposed) return;
+    setState(() => _videoController = _createVideoController(mode));
+    final platform = _player.platform;
+    if (platform is NativePlayer) {
+      await platform.command(['set', 'deinterlace', 'yes']);
+    }
+    await _reopenCurrent(); // reanuda en la posición actual
+  }
+
   Future<void> _initializePlayer() async {
     if (!mounted) return;
 
@@ -2204,7 +2251,23 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _createTvControls();
     final decoderMode = await UserPreferences.getVideoDecoder()
         .timeout(const Duration(seconds: 4), onTimeout: () => 'auto');
-    _videoController = _createVideoController(decoderMode);
+    if (!mounted || _playerDisposed) return;
+    // Los ajustes de arranque ponen `deinterlace=yes` y el plano exige `no`: que
+    // no lleguen después.
+    await _tuning.timeout(const Duration(seconds: 4), onTimeout: () {});
+    if (!mounted || _playerDisposed) return;
+    final onPlane = await openOnPlane(
+      _player,
+      decoderMode: decoderMode,
+      fit: PlayerState.videoFit.value,
+      isLive: widget.contentItem.contentType == ContentType.liveStream,
+    );
+    // Si se cerró entre medias, `_player.dispose()` ya suelta el plano.
+    if (!mounted || _playerDisposed || onPlane.closed) return;
+    _plane = onPlane.controller
+      ?..fallback.addListener(_onPlaneFallback)
+      ..dolbyVisionProfile.addListener(_onDolbyVision);
+    if (_plane == null) _videoController = _createVideoController(decoderMode);
 
     // Coexistencia móvil↔TV — política "el casting manda": si YA se está
     // casteando, NO reproducir aquí (evita doble reproducción y controles
@@ -2484,9 +2547,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // eligió una explícitamente (ver chooseInitialSubtitle). Antes, sin
       // preferencia caía a SubtitleTrack.auto → subtítulos encendidos.
       final selectedSubtitleLanguage = await UserPreferences.getSubtitleTrack();
-      await _player.setSubtitleTrack(
-        chooseInitialSubtitle(event.subtitle, selectedSubtitleLanguage),
-      );
+      final keep = _keepSubtitle;
+      final kept = keep != null && keep.content == contentItem.id
+          ? event.subtitle.where((s) => s.id == keep.track.id).firstOrNull
+          : null;
+      if (kept != null) _keepSubtitle = null;
+      await _player.setSubtitleTrack(kept ??
+          chooseInitialSubtitle(event.subtitle, selectedSubtitleLanguage));
 
       // Apply the remembered playback speed.
       final rate = await UserPreferences.getPlaybackSpeed();
@@ -2728,6 +2795,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
     _player.stream.error.listen((error) async {
       debugPrint('PLAYER ERROR -> ${scrubCredentials(error)}');
+      if (_plane?.absorbs(error) ?? false) return; // va a pasar a textura
       // Try to self-heal a stale container extension before surfacing anything.
       if (await _tryHealExtension(error)) return;
       _errorHandler.handleError(
@@ -3046,6 +3114,26 @@ class _PlayerWidgetState extends State<PlayerWidget>
     } finally {
       _dvrBusy = false;
     }
+  }
+
+  Widget _buildVideo(BuildContext context) {
+    final plane = _plane;
+    final controller = _videoController;
+    if (plane != null) {
+      return ValueListenableBuilder<BoxFit>(
+        valueListenable: PlayerState.videoFit,
+        builder: (_, fit, __) => PlaneVideoView(
+          controller: plane,
+          subtitles: PlayerState.subtitleConfiguration,
+          fit: fit,
+          subtitleLift: _planeSubtitleLift,
+          pauseInBackground: !PlayerState.backgroundPlay,
+        ),
+      );
+    }
+    // Solo durante el cambio del plano a textura.
+    if (controller == null) return const ColoredBox(color: Colors.black);
+    return getVideo(context, controller, PlayerState.subtitleConfiguration);
   }
 
   /// Tune libmpv (via media_kit) for smooth IPTV playback on low-power Android
@@ -4285,11 +4373,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // episodio" cubre el salto anticipado en móvil.
       child: Stack(
         children: [
-          getVideo(
-            context,
-            _videoController!,
-            PlayerState.subtitleConfiguration,
-          ),
+          _buildVideo(context),
 
           if (widget.onFullscreen != null &&
               (Theme.of(context).platform == TargetPlatform.macOS ||

@@ -218,6 +218,14 @@ class MpvPlaneController {
     _startWatch();
   }
 
+  static bool _isCodecError(String e) =>
+      e.toLowerCase().contains('could not open codec');
+
+  /// ¿Es [error] el aviso de un códec que acabará en [fallback]? Entonces quien
+  /// reproduce no debe enseñarlo ni reintentar por su cuenta.
+  bool absorbs(String error) =>
+      !_disposed && !hasFrame.value && _isCodecError(error);
+
   void _newEpoch() {
     _epoch++;
     _suspicious = 0;
@@ -245,7 +253,7 @@ class MpvPlaneController {
         _startWatch();
       }))
       ..add(player.stream.error.listen((e) {
-        if (!e.toLowerCase().contains('could not open codec')) return;
+        if (!_isCodecError(e)) return;
         _codecError = true;
         _startWatch();
       }))

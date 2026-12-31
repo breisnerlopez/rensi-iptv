@@ -12,6 +12,8 @@ import android.telephony.TelephonyManager
 import android.util.Rational
 import android.view.KeyEvent
 import com.ryanheise.audioservice.AudioServiceActivity
+import info.breisner.rensi.iptv.videoplane.VideoPlaneHost
+import io.flutter.embedding.android.TransparencyMode
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
@@ -78,8 +80,21 @@ class MainActivity : AudioServiceActivity() {
     // Any? so the class still loads on older API levels (the type is 31+).
     private var telephonyCallback: Any? = null
 
+    // Plano de vídeo de la TV: apagado salvo que el ajuste lo pida. Se decide una
+    // vez, porque la transparencia queda fijada al crear la vista de Flutter.
+    private val usesVideoPlane by lazy { VideoPlaneHost.activoPara(this, isTelevision()) }
+    private var videoPlane: VideoPlaneHost? = null
+
+    override fun getTransparencyMode(): TransparencyMode =
+        if (usesVideoPlane) TransparencyMode.transparent else super.getTransparencyMode()
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        if (usesVideoPlane) {
+            videoPlane = VideoPlaneHost(this).also {
+                it.conecta(flutterEngine.dartExecutor.binaryMessenger)
+            }
+        }
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, pipChannel)
             .setMethodCallHandler { call, result ->
@@ -524,6 +539,12 @@ class MainActivity : AudioServiceActivity() {
 
     // True on real Android TV / leanback devices. Used by Dart as the primary
     // (platform-level) TV signal instead of guessing from screen width.
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        videoPlane?.cierra()
+        videoPlane = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
     private fun isTelevision(): Boolean {
         val uiModeManager = getSystemService(android.content.Context.UI_MODE_SERVICE)
             as? android.app.UiModeManager
