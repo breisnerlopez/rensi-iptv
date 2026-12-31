@@ -11,10 +11,6 @@ on:
         type: choice
         options: [ todas, armeabi-v7a, x86_64 ]
         default: todas
-  # TEMPORAL: GitHub no deja lanzar a mano un flujo que nunca ha corrido.
-  push:
-    branches: [ 'feat/ci-emulador' ]
-    paths: [ '.github/workflows/build-qa.yml' ]
 
 permissions:
   contents: read

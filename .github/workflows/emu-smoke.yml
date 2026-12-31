@@ -5,7 +5,7 @@ name: Humo en emulador de TV
 
 on:
   push:
-    branches: [ 'integracion/**', 'feat/ci-emulador' ]
+    branches: [ 'integracion/**' ]
     tags: [ 'v*' ]
   workflow_dispatch:
     inputs:
