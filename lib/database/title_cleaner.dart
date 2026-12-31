@@ -363,14 +363,22 @@ String foldText(String s) {
 
 final RegExp _combining = RegExp('[\u0300-\u036f]');
 
+/// Clave de orden. Una Ñ inicial se guarda como `n~`: va detrás de toda la N y
+/// delante de la O, como en el diccionario. Dentro de la palabra es una n.
 String sortNameOf(String title) {
-  final s = foldText(title).replaceAll(_nonWord, ' ').trim();
+  // «ŋ» sobrevive al plegado y marca dónde había una ñ.
+  final marked = title
+      .toLowerCase()
+      .replaceAll('ñ', 'ŋ')
+      .replaceAll('n\u0303', 'ŋ');
+  var s = foldText(marked).replaceAll(_nonWord, ' ').trim();
   if (s.isEmpty) return title.trim().toLowerCase();
   final cut = s.indexOf(' ');
   if (cut > 0 && _articles.contains(s.substring(0, cut))) {
-    return s.substring(cut + 1);
+    s = s.substring(cut + 1);
   }
-  return s;
+  if (s.startsWith('ŋ')) s = 'n~${s.substring(1)}';
+  return s.replaceAll('ŋ', 'n');
 }
 
 final RegExp _genreSplit = RegExp(r'[,/\\|;،]+');

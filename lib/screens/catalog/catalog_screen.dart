@@ -90,6 +90,12 @@ class _CatalogScreenState extends State<CatalogScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _c.language = Localizations.localeOf(context).languageCode;
+  }
+
+  @override
   void dispose() {
     _preview?.cancel();
     _c.removeListener(_onController);
@@ -543,6 +549,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
 
   bool _remoteJump(int index) {
     if (_c.total == 0) return false;
+    _grid.currentState?.settle();
     if (_stripOpen) setState(() => _stripOpen = false);
     unawaited(_c.jumpTo(index).then((_) {
       if (mounted) _afterFrame(_focusBody);
@@ -747,7 +754,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
               Padding(
                 padding: EdgeInsetsDirectional.only(start: start, end: end),
                 child: SizedBox(
-                    height: card ? 32 : _barHeight, child: _tvBar(context)),
+                    height: card ? 32 : _barHeight,
+                    child: RepaintBoundary(child: _tvBar(context))),
               ),
               Padding(
                 padding: EdgeInsetsDirectional.only(
@@ -793,9 +801,9 @@ class _CatalogScreenState extends State<CatalogScreen> {
             end: end,
             top: m.marginV,
             bottom: m.marginV,
-            width: 30,
+            width: 36,
             child: ValueListenableBuilder(
-              valueListenable: _c.selected,
+              valueListenable: _c.settled,
               builder: (context, i, _) => CatalogLetterStrip(
                 letters: _c.letters,
                 current: _c.letterAt(i),
@@ -912,11 +920,14 @@ class _CatalogScreenState extends State<CatalogScreen> {
       return Text(labels.loc.cat_indexing((p * 100).round()), style: style);
     }
     if (_c.total == 0) return const SizedBox.shrink();
-    return ValueListenableBuilder(
-      valueListenable: _c.selected,
-      builder: (_, i, __) => Text(
-        '${labels.number(i + 1)} / ${labels.number(_c.total)}',
-        style: style,
+    return ListenableBuilder(
+      listenable: Listenable.merge([_c.settled, _c.held]),
+      builder: (_, __) => Opacity(
+        opacity: _c.held.value ? 0 : 1,
+        child: Text(
+          '${labels.number(_c.settled.value + 1)} / ${labels.number(_c.total)}',
+          style: style,
+        ),
       ),
     );
   }
@@ -926,11 +937,12 @@ class _CatalogScreenState extends State<CatalogScreen> {
     final c = RensiColors.of(context);
     final t = RensiType.of(context);
     final labels = CatalogLabels(context, series: _series);
-    return ValueListenableBuilder(
-      valueListenable: _c.selected,
-      builder: (_, i, __) {
-        final e = _c.entryAt(i);
-        if (e == null) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: _c.settledEntry,
+      builder: (_, __) {
+        final e = _c.entryAt(_c.settled.value);
+        // Con la cruceta mantenida, la posición la da la burbuja.
+        if (e == null || _c.held.value) return const SizedBox.shrink();
         final details = labels.details(e);
         return Text.rich(
           TextSpan(
@@ -984,7 +996,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
             bottom: RensiSpace.s4,
             width: 28,
             child: ValueListenableBuilder(
-              valueListenable: _c.selected,
+              valueListenable: _c.settled,
               builder: (_, i, __) => CatalogLetterStrip(
                 letters: _c.letters,
                 current: _c.letterAt(i),

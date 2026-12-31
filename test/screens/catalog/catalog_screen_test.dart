@@ -160,6 +160,7 @@ void main() {
         await t.sendKeyRepeatEvent(LogicalKeyboardKey.arrowDown);
       }
       expect(find.byType(CatalogLetterBubble), findsOneWidget);
+      await shot(t, 'catalogo-tv-mantenida.png');
       await t.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
       await settle(t);
       expect(find.byType(CatalogLetterBubble), findsNothing);
@@ -207,6 +208,54 @@ void main() {
       final i = c.selected.value;
       expect(_key(), 'f:catalogo:$i');
       expect(c.letters.any((l) => l.count > 0 && l.offset == i), isTrue);
+    });
+
+    testWidgets('A–Z: legible, solo el alfabeto de la app, y el ATRÁS del mando '
+        'vuelve al póster', (t) async {
+      await t.runAsync(() => harnessDb.insertVodStreams([
+            for (final (i, name) in const [
+              'Мастер', 'أفلام', 'हिन्दी', 'தமிழ்', 'かぐや', '中国', //
+            ].indexed)
+              VodStream(
+                  streamId: 'x$i',
+                  name: name,
+                  streamIcon: '',
+                  categoryId: 'v1',
+                  rating: '',
+                  rating5based: 0,
+                  containerExtension: 'mkv',
+                  playlistId: catalogPlaylist.id,
+                  createdAt: DateTime(2026)),
+          ]));
+      await open(t);
+      final c = controller(t);
+      expect(c.letters.map((l) => l.label).join(),
+          '#ABCDEFGHIJKLMNÑOPQRSTUVWXYZ');
+      await right(t, times: 7);
+      final strip = find.byType(CatalogLetterStrip);
+      for (final l in t.widgetList<Text>(find.descendant(
+          of: find.descendant(of: strip, matching: find.byType(Column)),
+          matching: find.byType(Text)))) {
+        expect(l.style!.fontSize, greaterThanOrEqualTo(14));
+      }
+      // Nada se ha encogido para caber.
+      final m = find.descendant(
+          of: find.descendant(of: strip, matching: find.byType(Column)),
+          matching: find.text('M'));
+      expect(t.getRect(m).height, greaterThanOrEqualTo(14));
+      await down(t, times: 12);
+      expect(c.selected.value, greaterThan(200));
+      // Android: primero la tecla, que nadie consume, y luego el ATRÁS de ruta.
+      await t.sendKeyDownEvent(LogicalKeyboardKey.goBack,
+          physicalKey: PhysicalKeyboardKey.escape);
+      expect(strip, findsOneWidget);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.goBack,
+          physicalKey: PhysicalKeyboardKey.escape);
+      await t.binding.handlePopRoute();
+      await settle(t);
+      expect(strip, findsNothing);
+      expect(_key(), 'f:catalogo:6');
+      expect(c.selected.value, 6);
     });
 
     testWidgets('OK largo → Ir a letra → letra', (t) async {
