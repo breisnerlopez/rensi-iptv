@@ -13,7 +13,9 @@ import 'package:rensi_iptv/models/vod_streams.dart';
 import 'package:rensi_iptv/models/series.dart';
 import 'package:rensi_iptv/utils/type_convertions.dart';
 import 'package:rensi_iptv/utils/xtream_json.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/category_type.dart';
+import '../services/catalogue_notice.dart';
 import '../services/service_locator.dart';
 import '../services/http_service.dart';
 
@@ -151,6 +153,29 @@ class IptvRepository {
     }
   }
 
+  /// Whether to keep what is stored in [table] instead of the answer to
+  /// [action]. A panel that is failing often says "nothing" with a 200, so an
+  /// empty answer only counts when the next synchronisation says the same.
+  Future<bool> _keepStored(
+    bool empty,
+    String action,
+    drift.TableInfo table, {
+    CategoryType? type,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = 'empty_answer:$_playlistId:$action';
+    final again = prefs.getBool(key) ?? false;
+    if (empty &&
+        !again &&
+        await _database.hasCatalogueRows(table, _playlistId, type: type)) {
+      await prefs.setBool(key, true);
+      CatalogueNotice.emptyAnswerIgnored();
+      return true;
+    }
+    if (again) await prefs.remove(key);
+    return false;
+  }
+
   Future<List<LiveStream>?> getLiveChannelsFromApi({
     String? categoryId,
     bool forceRefresh = false,
@@ -176,6 +201,10 @@ class IptvRepository {
         var liveStreams = jsonData
             .map((json) => LiveStream.fromJson(json, _playlistId))
             .toList();
+
+        if (await _keepStored(liveStreams.isEmpty, 'get_live_streams', _database.liveStreams)) {
+          return await _database.getLiveStreams(_playlistId);
+        }
 
         // One transaction so no reader (watch-history resume, search,
         // favourites) can observe the table empty between delete and insert.
@@ -274,6 +303,10 @@ class IptvRepository {
             .map((json) => VodStream.fromJson(json, _playlistId))
             .toList();
 
+        if (await _keepStored(vodStreams.isEmpty, 'get_vod_streams', _database.vodStreams)) {
+          return await _database.getVodStreamsByPlaylistId(_playlistId);
+        }
+
         await _database.replaceVodStreams(_playlistId, vodStreams);
 
         return vodStreams;
@@ -357,6 +390,10 @@ class IptvRepository {
         var series = jsonData
             .map((json) => SeriesStream.fromJson(json, _playlistId))
             .toList();
+
+        if (await _keepStored(series.isEmpty, 'get_series', _database.seriesStreams)) {
+          return await _database.getSeriesStreamsByPlaylistId(_playlistId);
+        }
 
         await _database.replaceSeriesStreams(_playlistId, series);
 
@@ -496,6 +533,18 @@ class IptvRepository {
         final categories = jsonData
             .map((json) => Category.fromJson(json, _playlistId, type))
             .toList();
+
+        if (await _keepStored(
+          categories.isEmpty,
+          action,
+          _database.categories,
+          type: type,
+        )) {
+          return await _database.getCategoriesByTypeAndPlaylist(
+            _playlistId,
+            type,
+          );
+        }
 
         await _database.transaction(() async {
           await _database.deleteCategoriesByTypeAndPlaylist(_playlistId, type);

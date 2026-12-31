@@ -1,11 +1,19 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/controllers/m3u_controller.dart';
-import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/database/database.dart'
+    hide Category, M3uEpisodes, M3uSeries;
+import 'package:rensi_iptv/models/category.dart';
 import 'package:rensi_iptv/models/category_type.dart';
 import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/favorite.dart';
 import 'package:rensi_iptv/models/m3u_item.dart';
+import 'package:rensi_iptv/models/m3u_series.dart';
+import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/m3u_parser.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
+import 'package:rensi_iptv/services/watch_history_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/test_database.dart';
 
@@ -146,6 +154,7 @@ void main() {
 
     setUp(() async {
       await getIt.reset();
+      SharedPreferences.setMockInitialValues({});
       db = createTestDatabase();
       getIt.registerSingleton<AppDatabase>(db);
     });
@@ -195,6 +204,144 @@ void main() {
             .map((c) => c.categoryId),
         category.map((c) => c.categoryId),
       );
+    });
+
+    test('an episode without a name does not take the others with it',
+        () async {
+      await import('#EXTINF:-1 tvg-name="Otra S01E02" group-title="S"\n'
+          'http://h/series/u/p/5.mkv\n${entry('The Show S01E01', 1)}');
+      final series = await db.select(db.m3uSeries).get();
+      expect(series.map((s) => s.name), unorderedEquals(['Otra', 'The Show']));
+      final other = series.firstWhere((s) => s.name == 'Otra').seriesId;
+      expect(
+        (await db.getM3uEpisodesBySeriesId('p', other)).single.name,
+        'Otra S01E02',
+      );
+    });
+
+    group('series stored several times by older refreshes', () {
+      Future<void> store(List<String> ids) => db.insertM3uSeries([
+            for (final id in ids)
+              M3uSerie(playlistId: 'p', seriesId: id, name: 'The Show')
+                  .toCompanion(),
+          ]);
+      Future<void> mark(String id, {String playlist = 'p'}) =>
+          db.insertFavorite(Favorite(
+            id: 'fav-$playlist-$id',
+            playlistId: playlist,
+            contentType: ContentType.series,
+            streamId: id,
+            name: 'The Show',
+            createdAt: DateTime(2026),
+            updatedAt: DateTime(2026),
+          ));
+      Future<void> watch(String id, int day) =>
+          WatchHistoryService().saveWatchHistory(WatchHistory(
+            playlistId: 'p',
+            contentType: ContentType.series,
+            streamId: 'episode-of-$id',
+            seriesId: id,
+            lastWatched: DateTime(2026, 1, day),
+            title: 'x',
+          ));
+      Future<String> kept() async =>
+          (await db.select(db.m3uSeries).get()).single.seriesId;
+      Future<List<String>> marked([String playlist = 'p']) async => [
+            for (final f in await db.getFavoritesByPlaylist(playlist))
+              f.streamId,
+          ];
+      Future<Set<String?>> watched() async => {
+            for (final h in await db.select(db.watchHistories).get())
+              h.seriesId,
+          };
+      final show = entry('The Show S01E01', 1);
+
+      test('the favourite one stays, and the history moves to it', () async {
+        await store(['a', 'b', 'c']);
+        await mark('b');
+        await watch('c', 9);
+        await watch('a', 1);
+        await import(show);
+        expect(await kept(), 'b');
+        expect(await marked(), ['b']);
+        expect(await watched(), {'b'});
+      });
+
+      test('several favourites become one', () async {
+        await store(['a', 'b', 'c']);
+        await mark('a');
+        await mark('b');
+        // The same id in another playlist is another series.
+        await mark('a', playlist: 'other');
+        await import(show);
+        expect(await marked(), [await kept()]);
+        expect(await marked('other'), ['a']);
+      });
+
+      test('without favourites, the last one watched', () async {
+        await store(['a', 'b', 'c']);
+        await watch('a', 9);
+        await watch('b', 1);
+        await import(show);
+        expect(await kept(), 'a');
+        expect(await watched(), {'a'});
+      });
+
+      test('without either, the newest', () async {
+        await store(['a', 'c', 'b']);
+        await import(show);
+        expect(await kept(), 'b');
+      });
+    });
+
+    test('a category stored twice stays hidden and locked', () async {
+      await db.insertCategories([
+        for (final id in ['a', 'b', 'c'])
+          Category(
+            categoryId: id,
+            categoryName: 'Drama',
+            parentId: 0,
+            playlistId: 'p',
+            type: CategoryType.series,
+          ),
+      ]);
+      await UserPreferences.setHiddenCategories(['b', 'else']);
+      await UserPreferences.setLockedCategories(['c']);
+      await import(entry('The Show S01E01', 1));
+      final id = (await db.getAllCategoriesByPlaylist('p'))[CategoryType.series]!
+          .single
+          .categoryId;
+      expect(await UserPreferences.getHiddenCategories(),
+          containsAll([id, 'else']));
+      expect(await UserPreferences.getLockedCategories(), contains(id));
+    });
+  });
+
+  group('the group', () {
+    for (final (what, lines, group, name) in [
+      ('with a comma', '#EXTINF:-1 group-title="Adultos, +18",Peli',
+          'Adultos, +18', 'Peli'),
+      ('in its own line', '#EXTINF:-1,Peli\n#EXTGRP:XXX', 'XXX', 'Peli'),
+      ('in the line before', '#EXTGRP:XXX\n#EXTINF:-1,Peli', 'XXX', 'Peli'),
+      ('empty, and in its own line',
+          '#EXTINF:-1 group-title="",Peli\n#EXTGRP:XXX', 'XXX', 'Peli'),
+      ('said twice', '#EXTINF:-1 group-title="A",Peli\n#EXTGRP:B', 'A', 'Peli'),
+      ('a name with commas and quotes',
+          '#EXTINF:-1 group-title="A",Uno, "dos, tres"', 'A',
+          'Uno, "dos, tres"'),
+      ('quotes left open', '#EXTINF:-1 tvg-name="5" TV" group-title="A",Peli',
+          'A', 'Peli'),
+    ]) {
+      test(what, () {
+        final item = M3uParser.parseM3u('p', '$lines\nhttp://h/1.mkv').single;
+        expect((item.groupTitle, item.name), (group, name));
+      });
+    }
+
+    test('does not pass on to the next one', () {
+      final items = M3uParser.parseM3u(
+          'p', '#EXTINF:-1,A\n#EXTGRP:XXX\nhttp://h/1\n#EXTINF:-1,B\nhttp://h/2');
+      expect(items.map((i) => i.groupTitle), ['XXX', null]);
     });
   });
 }

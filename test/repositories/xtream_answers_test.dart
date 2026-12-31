@@ -10,6 +10,7 @@ import 'package:rensi_iptv/models/series.dart';
 import 'package:rensi_iptv/models/vod_streams.dart';
 import 'package:rensi_iptv/repositories/iptv_repository.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/test_database.dart';
 
@@ -23,6 +24,7 @@ void main() {
 
   setUp(() async {
     HttpOverrides.global = null;
+    SharedPreferences.setMockInitialValues({});
     await getIt.reset();
     db = createTestDatabase();
     getIt.registerSingleton<AppDatabase>(db);
@@ -383,6 +385,42 @@ void main() {
             ...utf8.encode('cula"}]'),
           ];
           expect(await load(), ['1']);
+        });
+
+        group('an empty answer over a full catalogue', () {
+          Future<int> stored() async => switch (action) {
+                'get_vod_streams' => await db.select(db.vodStreams).get(),
+                'get_series' => await db.select(db.seriesStreams).get(),
+                'get_live_streams' => await db.select(db.liveStreams).get(),
+                _ => await db.select(db.categories).get(),
+              }
+                  .length;
+
+          setUp(() async {
+            answers[action] = [row(1), row(2)];
+            await load();
+          });
+
+          for (final empty in [<Object>[], <String, Object>{}]) {
+            test('$empty is not believed until it is repeated', () async {
+              answers[action] = empty;
+              // What is stored, not a failure: the synchronisation goes on.
+              expect(await load(), ['1', '2']);
+              expect(await stored(), 2);
+              await load();
+              expect(await stored(), 0);
+            });
+          }
+
+          test('has to be repeated in a row', () async {
+            for (var i = 0; i < 3; i++) {
+              answers[action] = <Object>[];
+              await load();
+              expect(await stored(), 2);
+              answers[action] = [row(1), row(2)];
+              await load();
+            }
+          });
         });
 
         for (final (what, answer) in [

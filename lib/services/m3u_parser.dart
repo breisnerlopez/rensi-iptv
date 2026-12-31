@@ -256,11 +256,23 @@ class _M3uLineParser {
 
   _M3uLineParser(this.playlistId);
 
+  /// The comma before the name: the first one outside quotes, since a group may
+  /// be called "Action, Drama". With the quotes unbalanced, just the first.
+  static int _nameComma(String line) {
+    var quoted = false;
+    for (var i = 0; i < line.length; i++) {
+      final c = line.codeUnitAt(i);
+      if (c == 0x22) quoted = !quoted;
+      if (c == 0x2c && !quoted) return i;
+    }
+    return line.indexOf(',');
+  }
+
   void addLine(String rawLine) {
     final line = rawLine.trim();
 
     if (line.startsWith('#EXTINF')) {
-      final commaIndex = line.indexOf(',');
+      final commaIndex = _nameComma(line);
       final metadataPart = commaIndex != -1
           ? line.substring(0, commaIndex)
           : line;
@@ -278,6 +290,8 @@ class _M3uLineParser {
         'tvg-shift': M3uParser._extractTvgShift(metadataPart),
         'group-title': M3uParser._extractGroupTitle(metadataPart),
         'user-agent': M3uParser._extractUserAgent(metadataPart),
+        // It may also come in the line before.
+        'group-name': _currentMeta['group-name'],
       };
       return;
     }
@@ -289,6 +303,7 @@ class _M3uLineParser {
 
     if (line.isEmpty || line.startsWith('#')) return;
 
+    final group = _currentMeta['group-title']?.trim() ?? '';
     items.add(
       M3uItem(
         id: _uuid.v4(),
@@ -302,7 +317,11 @@ class _M3uLineParser {
         tvgUrl: _currentMeta['tvg-url'],
         tvgRec: _currentMeta['tvg-rec'],
         tvgShift: _currentMeta['tvg-shift'],
-        groupTitle: _currentMeta['group-title'],
+        // The other way of saying it. Categories are made from this one, and
+        // with them what is hidden, locked or for adults.
+        groupTitle: group.isEmpty
+            ? _currentMeta['group-name']
+            : _currentMeta['group-title'],
         groupName: _currentMeta['group-name'],
         userAgent: _currentMeta['user-agent'],
         referrer: null,

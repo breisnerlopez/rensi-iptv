@@ -5,6 +5,7 @@ import 'package:rensi_iptv/models/category_type.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/m3u_item.dart';
 import 'package:rensi_iptv/models/progress_step.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/m3u_parser.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:collection/collection.dart';
@@ -115,10 +116,9 @@ class M3uController extends ChangeNotifier {
       // Same id after a refresh: hidden and PIN-locked categories are kept by
       // id, and used to come back visible and unlocked.
       final known = await appDatabase.getAllCategoriesByPlaylist(playlistId);
-      _knownCategoryIds = {
-        for (final list in known.values)
-          for (final c in list) (c.type, c.categoryName): c.categoryId,
-      };
+      _knownCategoryIds = await _mergeCategories([
+        for (final list in known.values) ...list,
+      ]);
 
       _categories = [
         ..._generateCategories(
@@ -152,6 +152,42 @@ class M3uController extends ChangeNotifier {
       );
       return false;
     }
+  }
+
+  /// The id to keep of each category. Older versions added all of them again in
+  /// every refresh, so there may be several: what was hidden or locked under
+  /// any of them stays so.
+  Future<Map<(CategoryType, String), String>> _mergeCategories(
+    List<Category> stored,
+  ) async {
+    final ids = <(CategoryType, String), List<String>>{};
+    for (final c in stored) {
+      (ids[(c.type, c.categoryName)] ??= []).add(c.categoryId);
+    }
+    for (final list in ids.values) {
+      list.sort();
+    }
+    Future<void> carry(
+      Future<List<String>> Function() read,
+      Future<void> Function(List<String>) write,
+    ) async {
+      final marked = (await read()).toSet();
+      final more = {
+        for (final list in ids.values)
+          if (list.any(marked.contains)) list.first,
+      }.difference(marked);
+      if (more.isNotEmpty) await write([...marked, ...more]);
+    }
+
+    await carry(
+      UserPreferences.getHiddenCategories,
+      UserPreferences.setHiddenCategories,
+    );
+    await carry(
+      UserPreferences.getLockedCategories,
+      UserPreferences.setLockedCategories,
+    );
+    return ids.map((key, list) => MapEntry(key, list.first));
   }
 
   List<Category> _generateCategories({
@@ -254,12 +290,8 @@ class M3uController extends ChangeNotifier {
         var grouped = groupByName(m3uTempSeries);
         // A refresh used to add every show again under a new id, next to the
         // old one: listed twice, and favourites and history left behind.
-        final known = {
-          for (final s in await (appDatabase.select(appDatabase.m3uSeries)
-                ..where((t) => t.playlistId.equals(playlistId)))
-              .get())
-            s.name: s.seriesId,
-        };
+        final merge = await appDatabase.planM3uSeriesMerge(playlistId);
+        final known = merge.kept;
         var m3uSeries = convertToSeriesStreams(playlistId, grouped, known);
         final idOf = {for (final s in m3uSeries) s.name: s.seriesId};
         var m3uEpisodes = m3uTempSeries.map((x) {
@@ -268,7 +300,7 @@ class M3uController extends ChangeNotifier {
             seriesId: idOf[x.name]!,
             seasonNumber: x.seasonNumber,
             episodeNumber: x.episodeNumber,
-            name: x.m3uItem.name!,
+            name: x.m3uItem.name ?? x.m3uItem.tvgName ?? x.name,
             url: x.m3uItem.url,
             cover: x.m3uItem.tvgLogo,
           );
@@ -283,6 +315,7 @@ class M3uController extends ChangeNotifier {
           await appDatabase.insertM3uEpisodes(
             m3uEpisodes.map((x) => x.toCompanion()).toList(),
           );
+          await appDatabase.moveM3uSeriesReferences(playlistId, merge.moved);
         });
       }
 
