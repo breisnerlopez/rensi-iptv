@@ -645,14 +645,141 @@ void main() {
           reason: 'aquí sigue');
     });
 
-    test('quien eligió «Solo descargar» queda en solo recibir', () async {
+    /// Vinculado en la 2.24.0 con algo ya en el aparato, y contestado.
+    Future<void> linkedIn2240({
+      required bool downloadOnly,
+      required bool scrobble,
+    }) async {
+      await watch('viejo', 7000, .4);
+      h.clock.advance(const Duration(minutes: 1));
       await h.connect();
-      await h.service.decideUpload(send: false);
-      await reopenAsOld();
+      await h.service.decideUpload(send: !downloadOnly);
+      SharedPreferences.setMockInitialValues({
+        'trakt_enabled': true,
+        'trakt_sync_scrobble': scrobble,
+        'trakt_sync_history': true,
+        'trakt_sync_progress': true,
+        'trakt_sync_watchlist': true,
+      });
+    }
+
+    for (final downloadOnly in [true, false]) {
+      for (final scrobble in [true, false]) {
+        test('«${downloadOnly ? 'Solo descargar' : 'Enviar'}» con el registro '
+            '${scrobble ? 'encendido: envía lo nuevo' : 'apagado: solo recibe'}',
+            () async {
+          await linkedIn2240(downloadOnly: downloadOnly, scrobble: scrobble);
+          await reopenAsOld();
+          expect(h.service.settings.send, scrobble);
+          expect(h.service.asksSendOff, isFalse);
+          h.server.log.clear();
+          await watch('nuevo', 7001);
+          await h.service.syncNow();
+          expect(plays(), scrobble ? {'m:7001'} : isEmpty);
+          if (!scrobble) expect(writes(), isEmpty);
+          expect(h.server.playback.containsKey('m:7000'), !downloadOnly,
+              reason: 'lo que ya había, según lo elegido');
+        });
+      }
+    }
+
+    group('quien ya abrió la 2.24.1', () {
+      Future<void> reopen() async {
+        h.service.dispose();
+        h.service = h.create();
+        await h.service.load();
+      }
+
+      /// Lo que dejó: sin la marca nueva.
+      Future<void> as2241() async {
+        await h.service.store.save();
+        await h.disk.write(
+            'state', (await h.disk.read('state'))!..remove('askSendOff'));
+        await reopen();
+      }
+
+      /// Su adopción apagaba el envío a quien eligió «Solo descargar».
+      Future<void> turnedOff() async {
+        await linkedIn2240(downloadOnly: true, scrobble: true);
+        await UserPreferences.setTraktSend(false);
+        h.service.store.sending = false;
+        await as2241();
+      }
+
+      test('apagado por ella: no se enciende solo y se pregunta una vez',
+          () async {
+        await turnedOff();
+        expect(h.service.settings.send, isFalse);
+        expect(h.service.asksSendOff, isTrue);
+        h.server.log.clear();
+        await watch('entre', 7001);
+        await h.service.syncNow();
+        expect(writes(), isEmpty);
+        await reopen();
+        expect(h.service.asksSendOff, isTrue, reason: 'sin contestar, sigue');
+
+        await h.service.answerSendOff(turnOn: true);
+        expect(h.service.settings.send, isTrue);
+        expect(h.service.asksSendOff, isFalse);
+        await watch('nuevo', 7002);
+        await h.service.syncNow();
+        expect(plays(), {'m:7002'}, reason: 'nada de lo de antes');
+      });
+
+      test('«Dejarlo apagado» se respeta y no se repite', () async {
+        await turnedOff();
+        await h.service.answerSendOff(turnOn: false);
+        await reopen();
+        expect(h.service.settings.send, isFalse);
+        expect(h.service.asksSendOff, isFalse);
+      });
+
+      test('encenderlo y apagarlo en Ajustes también contesta', () async {
+        await turnedOff();
+        await send(true);
+        await send(false);
+        await reopen();
+        expect(h.service.asksSendOff, isFalse);
+      });
+
+      test('apagado a mano: nunca se enciende', () async {
+        // Eligió enviar y luego lo apagó: no pudo ser la versión.
+        await linkedIn2240(downloadOnly: false, scrobble: true);
+        await send(false);
+        await as2241();
+        expect(h.service.settings.send, isFalse);
+        expect(h.service.asksSendOff, isFalse);
+
+        // Con «Solo descargar» su estado es igual al del fallo: se pregunta,
+        // pero sigue apagado.
+        h.service.store.decision = TraktUploadDecision.downloadOnly;
+        await as2241();
+        expect(h.service.asksSendOff, isTrue);
+        h.server.log.clear();
+        await doEverything('q', 7100);
+        expect(h.service.settings.send, isFalse);
+        expect(writes(), isEmpty);
+      });
+
+      test('con el registro apagado no se pregunta', () async {
+        await linkedIn2240(downloadOnly: true, scrobble: false);
+        await UserPreferences.setTraktSend(false);
+        h.service.store.sending = false;
+        await as2241();
+        expect(h.service.settings.send, isFalse);
+        expect(h.service.asksSendOff, isFalse);
+      });
+    });
+
+    test('vinculado ya con esta versión, «Solo recibir» no se cuestiona',
+        () async {
+      await h.connect();
+      await h.service.decideUpload(send: false, receiveOnly: true);
+      h.service.dispose();
+      h.service = h.create();
+      await h.service.load();
       expect(h.service.settings.send, isFalse);
-      expect(await UserPreferences.getTraktSend(), isFalse);
-      await doEverything('x', 7000);
-      expect(writes(), isEmpty);
+      expect(h.service.asksSendOff, isFalse);
     });
 
     test('sin cola ni «Solo descargar» todo sigue igual', () async {

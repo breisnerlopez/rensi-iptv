@@ -450,6 +450,11 @@ class BackupRestorer {
         _ids.settingName(e.key): _ids.settingValue(e.value),
       ...?backup.ownModelSettings,
     };
+    // Hasta la 2.24.0 no había «Enviar a Trakt lo que veo»: quien apagó
+    // «Registrar lo que veo» no quería enviar. Si lo trae, manda lo que diga.
+    if (values['trakt_sync_scrobble'] == false) {
+      values.putIfAbsent('trakt_send', () => false);
+    }
     if (_keepLocal) values.removeWhere((name, _) => prefs.containsKey(name));
 
     final drop = <String>[];

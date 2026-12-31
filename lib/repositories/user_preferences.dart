@@ -1386,6 +1386,10 @@ class UserPreferences {
   static Future<bool> getTraktSend() => _traktFlag(_keyTraktSend);
   static Future<void> setTraktSend(bool v) => _setTraktFlag(_keyTraktSend, v);
 
+  /// ¿Está decidido? Sin decidir puede ser de una versión que no lo tenía.
+  static Future<bool> hasTraktSend() async =>
+      (await SharedPreferences.getInstance()).containsKey(_keyTraktSend);
+
   static Future<bool> getTraktSyncScrobble() =>
       _traktFlag(_keyTraktSyncScrobble);
   static Future<void> setTraktSyncScrobble(bool v) =>
