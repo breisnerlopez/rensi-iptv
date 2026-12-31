@@ -17,12 +17,16 @@ class TvPinPad extends StatefulWidget {
     required this.onChanged,
     required this.onSubmit,
     this.maxLength = 12,
+    this.firstKey,
   });
 
   final String value;
   final ValueChanged<String> onChanged;
   final VoidCallback onSubmit;
   final int maxLength;
+
+  /// El foco del «1», para volver a él al empezar otra vez.
+  final FocusNode? firstKey;
 
   @override
   State<TvPinPad> createState() => _TvPinPadState();
@@ -84,7 +88,10 @@ class _TvPinPadState extends State<TvPinPad> {
   }
 
   Widget _key(String label,
-      {required VoidCallback onTap, IconData? icon, bool autofocus = false}) {
+      {required VoidCallback onTap,
+      IconData? icon,
+      bool autofocus = false,
+      FocusNode? focusNode}) {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.all(_gap / 2),
@@ -102,6 +109,7 @@ class _TvPinPadState extends State<TvPinPad> {
               excludeSemantics: true,
               child: InkWell(
                 autofocus: autofocus,
+                focusNode: focusNode,
                 borderRadius: BorderRadius.circular(9),
                 onTap: onTap,
                 child: Center(
@@ -170,7 +178,10 @@ class _TvPinPadState extends State<TvPinPad> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       for (final d in row.split(''))
-                        _key(d, onTap: () => _add(d), autofocus: d == '1'),
+                        _key(d,
+                            onTap: () => _add(d),
+                            autofocus: d == '1',
+                            focusNode: d == '1' ? widget.firstKey : null),
                     ],
                   ),
                 Row(

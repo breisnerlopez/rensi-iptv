@@ -184,10 +184,15 @@ void main() {
       await ok(tester);
       await confirm(tester);
       expect(find.text('Repite el PIN'), findsOneWidget);
+      expect(focusedLabel(), '1', reason: 'se empieza otra vez por arriba');
+      await confirm(tester);
+      expect(find.text('Repite el PIN'), findsOneWidget,
+          reason: 'un ✓ sin dígitos no tira lo elegido');
 
       await press(tester, '1111'); // teclas de número, si el mando las tiene
       await confirm(tester);
       expect(find.textContaining('no coinciden'), findsOneWidget);
+      expect(focusedLabel(), '1');
 
       await press(tester, '1255');
       await confirm(tester);
