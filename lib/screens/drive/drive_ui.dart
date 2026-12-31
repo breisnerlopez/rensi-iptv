@@ -18,6 +18,7 @@ String driveErrorText(AppLocalizations l, DriveError e) => switch (e) {
       DriveError.downloadQuota => l.drv_err_download_quota,
       DriveError.notFound => l.drv_err_not_found,
       DriveError.forbidden => l.drv_err_forbidden,
+      DriveError.catalogue => l.drv_err_catalogue,
       DriveError.apiDisabled ||
       DriveError.server ||
       DriveError.invalidResponse ||

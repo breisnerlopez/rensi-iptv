@@ -88,6 +88,11 @@ class DrivePlayback {
     return ip == null ? null : p.publish(url, ip);
   }
 
+  /// [url] solo se puede abrir en este aparato: su nombre en el catálogo o la
+  /// dirección del servidor local. Nunca se manda a la TV.
+  static bool isPrivate(String url) =>
+      DriveLink.isDrive(url) || (_proxy?.owns(url) ?? false);
+
   /// Al terminar el envío. Si no se llama, se cierra solo a los 15 minutos sin
   /// que nadie pida nada.
   static void endCast() => _proxy?.unpublish();

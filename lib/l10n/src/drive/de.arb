@@ -138,10 +138,13 @@
   "drv_revoke_done": "Rensi hat keinen Zugriff mehr auf dein Google Drive",
   "drv_opening_backup": "Sicherung wird geöffnet…",
   "drv_src_pick": "Videos bei Google auswählen",
-  "drv_src_pick_note": "Rensi sieht nur die Dateien und Ordner, die du markierst. Markiere auch die Untertitel.",
+  "drv_src_pick_note": "Rensi sieht nur die Dateien und Ordner, die du markierst. Markiere auch die Untertitel. Google nennt das die Berechtigung, Markiertes anzusehen, zu ändern und zu löschen. Rensi liest es nur und ändert oder löscht deine Videos nie.",
   "drv_src_all": "Rensi mein ganzes Drive lesen lassen",
   "drv_src_all_note": "Rensi findet neue Videos von selbst. Google zeigt eine Warnung, weil die App nicht geprüft ist.",
   "drv_src_open": "In Filme und Serien ansehen",
   "drv_src_pick_more": "Mehr bei Google auswählen",
-  "drv_src_type_help": "Deine eigenen Filme und Serien in deinem Drive"
+  "drv_src_type_help": "Deine eigenen Filme und Serien in deinem Drive",
+  "drv_src_folders_gone": "Nicht verfügbare Ordner: {names}",
+  "drv_src_gone": "Nicht verfügbar · entfernen oder neu freigeben",
+  "drv_err_catalogue": "Die Videoliste konnte auf diesem Gerät nicht gespeichert werden. Versuche es erneut."
 }

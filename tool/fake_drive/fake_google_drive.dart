@@ -414,6 +414,13 @@ class FakeGoogleDrive {
           .allMatches(query)
           .map((m) => m.group(1))
           .toSet();
+      // Una sola carpeta que no existe, o que no se ve, tumba la consulta.
+      if (parents.any((id) =>
+          id != 'root' &&
+          !sharedDrives.containsKey(id) &&
+          !(files[id] != null && visible(files[id]!)))) {
+        return apiError(404, 'notFound');
+      }
       final prop = RegExp("key='([^']*)' and value='([^']*)'").firstMatch(query);
       final found = files.values.where((f) {
         if (!visible(f)) return false;

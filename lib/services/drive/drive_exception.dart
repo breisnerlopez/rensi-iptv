@@ -25,6 +25,9 @@ enum DriveError {
   apiDisabled,
   server,
   invalidResponse,
+
+  /// No es de Google: el catálogo no se pudo guardar en este aparato.
+  catalogue,
 }
 
 class DriveException implements Exception {

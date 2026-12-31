@@ -46,29 +46,28 @@ abstract final class DriveSource {
   }
 
   /// Deja el catálogo igual que [videos]. Sin carpetas elegidas no se crea la
-  /// lista; si ya existe se vacía. Nunca lanza: el índice sigue valiendo y se
-  /// repite al volver a indexar.
+  /// lista; si ya existe se vacía. Si falla, lanza y queda el catálogo anterior
+  /// entero; se repite al volver a indexar.
   static Future<void> publish(DriveLibrary library) {
     final videos = library.videos;
     final wanted = library.folders.isNotEmpty;
     final at = library.indexedAt;
-    return _queue = _queue.then((_) async {
-      try {
-        // Sin carpetas ni vídeos no hay nada que crear, solo que vaciar.
-        if (await current() == null) {
-          if (!wanted || at == null) return;
-          await ensure();
-        }
-        await _write(videos);
-        if (at != null) {
-          await UserPreferences.setLastSync(DriveLink.playlistId, at);
-        }
-        await SourceReferences.onCatalogue(DriveLink.playlistId);
-        EventBus().emit('catalogue_changed', null);
-      } catch (e) {
-        debugPrint('Drive: catálogo sin guardar (${e.runtimeType})');
+    final done = _queue.then((_) async {
+      // Sin carpetas ni vídeos no hay nada que crear, solo que vaciar.
+      if (await current() == null) {
+        if (!wanted || at == null) return;
+        await ensure();
       }
+      await _write(videos);
+      if (at != null) {
+        await UserPreferences.setLastSync(DriveLink.playlistId, at);
+      }
+      await SourceReferences.onCatalogue(DriveLink.playlistId);
+      EventBus().emit('catalogue_changed', null);
     });
+    // Un fallo no puede dejar atascados los guardados siguientes.
+    _queue = done.catchError((_) {});
+    return done;
   }
 
   static Future<void> _write(List<DriveVideo> videos) async {
@@ -92,7 +91,8 @@ abstract final class DriveSource {
       '${DriveLink.playlistId}:${type.name}:$folder';
 
   /// Las filas del catálogo. Lo que no se reconoce como episodio va a Películas,
-  /// dentro de su carpeta. De un episodio repetido queda el archivo más grande.
+  /// dentro de su carpeta. De un episodio repetido queda el archivo más grande, y
+  /// de un archivo repetido, el primero: dos filas iguales no caben en la tabla.
   @visibleForTesting
   static ({
     List<Category> categories,
@@ -128,7 +128,9 @@ abstract final class DriveSource {
 
     final items = <M3uItem>[];
     final shows = <String, Map<(int, int), DriveVideo>>{};
+    final seen = <String>{};
     for (final v in videos) {
+      if (!seen.add(v.id)) continue;
       if (v.kind == DriveVideoKind.episode) {
         final episodes = shows[v.seriesKey] ??= {};
         final key = (v.season ?? 1, v.episode!);

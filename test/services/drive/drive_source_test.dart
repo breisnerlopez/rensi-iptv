@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/controllers/playlist_controller.dart';
@@ -10,6 +11,7 @@ import 'package:rensi_iptv/repositories/catalog_repository.dart';
 import 'package:rensi_iptv/services/backup/backup_format.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
+import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_library.dart';
 import 'package:rensi_iptv/services/drive/drive_link.dart';
 import 'package:rensi_iptv/services/drive/drive_playback.dart';
@@ -183,6 +185,92 @@ void main() {
     await service.library.reindex();
     expect(service.library.error, isNotNull);
     expect(await titles(), hasLength(3));
+  });
+
+  test('un vídeo que llega por la cuenta y por un enlace entra una vez',
+      () async {
+    await service.library.setFolders(folders);
+    // La carpeta compartida por enlace está dentro de una elegida.
+    drive.byLink.add('casa');
+    drive.add(FakeFile(id: 'n1', name: 'Marea (2021).mkv', parents: ['cine']));
+    await service.library.setFolders(const [
+      ...folders,
+      DriveFolderRef('casa', 'Vídeos de casa', byLink: true),
+    ]);
+    expect(service.library.error, isNull);
+    final twice = service.library.videos.where((v) => v.id == 'c1');
+    expect(twice.single.byLink, isFalse, reason: 'gana el de la cuenta');
+    expect(await titles(), hasLength(4), reason: 'lo nuevo también entra');
+
+    // Aunque el índice trajera repetidos, el catálogo se guarda.
+    final v = service.library.byId('m1')!;
+    expect(DriveSource.buildCatalogue([v, v]).items, hasLength(1));
+  });
+
+  test('si el catálogo no se puede guardar, se dice y no se atasca', () async {
+    await service.library.setFolders(folders);
+    await env.db.customStatement('CREATE TRIGGER falla BEFORE INSERT ON '
+        "m3u_items BEGIN SELECT RAISE(ABORT, 'lleno'); END");
+    drive.files.remove('m2');
+    await service.library.reindex();
+    expect(service.library.error!.error, DriveError.catalogue);
+    expect(service.library.isIndexing, isFalse);
+    expect(await titles(), hasLength(3), reason: 'el de antes sigue entero');
+
+    await env.db.customStatement('DROP TRIGGER falla');
+    await service.library.reindex();
+    expect(service.library.error, isNull);
+    expect(await titles(), hasLength(2));
+  });
+
+  test('una carpeta que ya no existe no frena a las demás', () async {
+    drive.addFolder('vieja', 'Antigua');
+    await service.library
+        .setFolders(const [DriveFolderRef('vieja', 'Antigua'), ...folders]);
+    expect(service.library.missingFolders, isEmpty);
+
+    final lost = drive.files.remove('vieja')!;
+    drive.add(FakeFile(id: 'n1', name: 'Marea (2021).mkv', parents: ['cine']));
+    await service.library.reindex();
+    expect(service.library.error, isNull);
+    expect(service.library.missingFolders.map((f) => f.name), ['Antigua']);
+    expect((await titles()).join(' '), contains('Marea'));
+    expect(await titles(series: true), ['Puerto Gris']);
+
+    // Se recuerda al volver a abrir, y se olvida si reaparece.
+    final again = build();
+    addTearDown(again.dispose);
+    await again.library.load();
+    expect(again.library.missingFolders.single.id, 'vieja');
+    drive.add(lost);
+    await service.library.reindex();
+    expect(service.library.missingFolders, isEmpty);
+  });
+
+  test('la fuente de vídeos solo lee: Rensi no puede escribir con su permiso',
+      () async {
+    await service.library.setFolders(folders);
+    final p = await DrivePlayback(service).proxy();
+    addTearDown(DrivePlayback.stopProxy);
+    expect(p.urlFor('m1', 'a.mkv'), isNotEmpty);
+    final bytes = Uint8List(1);
+    for (final client in [service.library.client, service.library.linkClient]) {
+      for (final write in <Future<Object?> Function()>[
+        () => client.createFolder('x'),
+        () => client.upload(name: 'x', bytes: bytes, mimeType: 'a/b'),
+        () => client.replace('m1', bytes, 'a/b'),
+        () => client.delete('m1'),
+      ]) {
+        await expectLater(
+            write(),
+            throwsA(isA<DriveException>()
+                .having((e) => e.detail, 'detail', 'read_only')));
+      }
+    }
+    expect(drive.files, contains('m1'));
+    expect(
+        drive.log.where((l) => l.contains('/drive/') && !l.startsWith('GET ')),
+        isEmpty);
   });
 
   test('el progreso de Drive sale en su «Seguir viendo»', () async {

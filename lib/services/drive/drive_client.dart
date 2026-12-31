@@ -120,6 +120,11 @@ class DriveClient {
   final DriveGrant? grant;
   final Duration retryDelay;
 
+  /// Solo el permiso de las copias escribe. El de los vídeos (`drive.file`)
+  /// también dejaría cambiar o borrar lo elegido: Rensi no lo hace, y aquí se
+  /// impide, venga la llamada de donde venga.
+  bool get canWrite => grant == DriveGrant.backup;
+
   static const _timeout = Duration(seconds: 30);
   static const _transferTimeout = Duration(minutes: 3);
   static const _attempts = 4;
@@ -421,6 +426,9 @@ class DriveClient {
     Duration timeout = _timeout,
     int? maxBytes,
   }) async {
+    if (method != 'GET' && !canWrite) {
+      throw const DriveException(DriveError.forbidden, 'read_only');
+    }
     String? rejected;
     for (var attempt = 1;; attempt++) {
       final g = grant;

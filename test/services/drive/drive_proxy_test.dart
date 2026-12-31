@@ -298,6 +298,13 @@ void main() {
       expect(await DrivePlayback.castUrlFor(url), isNull);
     });
 
+    test('la dirección de este aparato se reconoce como privada', () async {
+      final p = await DrivePlayback(service).proxy();
+      expect(DrivePlayback.isPrivate(p.urlFor('v1', 'a.mkv')), isTrue);
+      expect(DrivePlayback.isPrivate('gdrive://archivo/v1/a.mkv'), isTrue);
+      expect(DrivePlayback.isPrivate('http://example.org/a'), isFalse);
+    });
+
     test('al desvincular se cierra', () async {
       final p = await DrivePlayback(service).proxy();
       final url = p.urlFor('v1', 'a.mkv');

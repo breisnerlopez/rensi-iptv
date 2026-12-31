@@ -17,6 +17,8 @@ import 'package:rensi_iptv/services/cast/cast_protocol_v2.dart';
 import 'package:rensi_iptv/services/cast/cast_receiver_server.dart';
 import 'package:rensi_iptv/services/cast/cast_receiver_session.dart';
 import 'package:rensi_iptv/services/cast/phone_sender_service.dart';
+import 'package:rensi_iptv/services/drive/drive_link.dart';
+import 'package:rensi_iptv/services/drive/drive_playback.dart';
 import 'package:rensi_iptv/services/hardware_volume_service.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:rensi_iptv/utils/connectivity_helper.dart';
@@ -373,6 +375,54 @@ void main() {
     await _until(() => tv.player.isOpen, 'abre');
     expect(tv.player.openedUrls.single, url);
   });
+
+  for (final v2 in [true, false]) {
+    test('Drive sin red local (TV v${v2 ? 2 : 1}): se avisa y no se envía nada',
+        () async {
+      await tv.close();
+      tv = _Tv(v2: v2);
+      await tv.server.startServer();
+      final lanIp = DrivePlayback.lanIp;
+      DrivePlayback.lanIp = () async => null;
+      addTearDown(() => DrivePlayback.lanIp = lanIp);
+      final said = <CastMessageKind>[];
+      final sub = c.messages.listen((m) => said.add(m.kind));
+      addTearDown(sub.cancel);
+      const film = CastMedia(
+          channelId: 'drive:f1',
+          contentType: 'vod',
+          title: 'Faro',
+          url: 'gdrive://archivo/f1/Faro.mkv',
+          playlistId: DriveLink.playlistId);
+
+      AppState.currentPlaylist = DrivePlayback.playlist;
+      await c.beginCast(film);
+      await c.submitPin('123456');
+      await _until(() => c.phase == CastPhase.error, 'lo dice');
+      expect(c.error, 'no_wifi');
+      expect(tv.player.isOpen, isFalse);
+
+      // Con algo en marcha: la TV sigue con lo suyo.
+      await c.disconnect();
+      AppState.currentPlaylist = Playlist(
+          id: 'm',
+          name: 'M',
+          type: PlaylistType.m3u,
+          createdAt: DateTime(2026),
+          url: 'http://lista');
+      const url = 'http://h/uno.mp4';
+      await c.beginCast(const CastMedia(
+          channelId: url, contentType: 'vod', title: 'Uno', playlistId: 'm'));
+      if (c.phase == CastPhase.pairing) await c.submitPin('123456');
+      await _until(() => tv.player.isOpen, 'abre');
+      AppState.currentPlaylist = DrivePlayback.playlist;
+      expect(await c.castNext(film), isFalse);
+      await _until(() => said.isNotEmpty, 'avisa');
+      expect(said, [CastMessageKind.needsWifi]);
+      expect(c.media!.title, 'Uno');
+      expect(tv.player.openedUrls, [url]);
+    });
+  }
 
   Future<void> addMovie(String id, String name, {int? tmdb}) =>
       db.into(db.vodStreams).insert(VodStreamsCompanion.insert(

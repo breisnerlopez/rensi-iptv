@@ -138,10 +138,13 @@
   "drv_revoke_done": "Rensi n’a plus accès à votre Google Drive",
   "drv_opening_backup": "Ouverture de la sauvegarde…",
   "drv_src_pick": "Choisir des vidéos dans Google",
-  "drv_src_pick_note": "Rensi ne verra que les fichiers et dossiers cochés. Cochez aussi les sous-titres.",
+  "drv_src_pick_note": "Rensi ne verra que les fichiers et dossiers cochés. Cochez aussi les sous-titres. Google parle d’une autorisation de voir, modifier et supprimer ce que vous cochez ; Rensi le lit seulement : elle ne modifie ni ne supprime jamais vos vidéos.",
   "drv_src_all": "Laisser Rensi lire tout mon Drive",
   "drv_src_all_note": "Rensi trouve seule les nouvelles vidéos. Google affiche un avertissement, car il n’a pas validé l’application.",
   "drv_src_open": "Voir dans Films et Séries",
   "drv_src_pick_more": "En choisir d’autres dans Google",
-  "drv_src_type_help": "Vos propres films et séries, dans votre Drive"
+  "drv_src_type_help": "Vos propres films et séries, dans votre Drive",
+  "drv_src_folders_gone": "Dossiers indisponibles : {names}",
+  "drv_src_gone": "Indisponible · retirez-le ou partagez-le à nouveau",
+  "drv_err_catalogue": "Impossible d’enregistrer la liste des vidéos sur cet appareil. Réessayez."
 }

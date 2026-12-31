@@ -138,10 +138,13 @@
   "drv_revoke_done": "Rensi 已无法访问你的 Google 云端硬盘",
   "drv_opening_backup": "正在打开备份…",
   "drv_src_pick": "在 Google 中选择视频",
-  "drv_src_pick_note": "Rensi 只能看到您勾选的文件和文件夹。请同时勾选字幕。",
+  "drv_src_pick_note": "Rensi 只能看到您勾选的文件和文件夹。请同时勾选字幕。Google 将其描述为查看、更改和删除所勾选内容的权限；Rensi 只读取，绝不会更改或删除您的视频。",
   "drv_src_all": "允许读取我的整个云端硬盘",
   "drv_src_all_note": "Rensi 会自动找到新视频。Google 尚未验证此应用，因此会显示警告。",
   "drv_src_open": "在电影和剧集中查看",
   "drv_src_pick_more": "在 Google 中选择更多",
-  "drv_src_type_help": "您保存在云端硬盘中的电影和剧集"
+  "drv_src_type_help": "您保存在云端硬盘中的电影和剧集",
+  "drv_src_folders_gone": "不可用的文件夹：{names}",
+  "drv_src_gone": "不可用 · 请移除或重新共享",
+  "drv_err_catalogue": "无法在此设备上保存视频列表。请重试。"
 }

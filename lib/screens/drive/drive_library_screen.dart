@@ -228,7 +228,7 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
       }
       return RensiStateView.empty(
         title: l.drv_no_videos_title,
-        message: l.drv_no_videos_body,
+        message: _missingText(context) ?? l.drv_no_videos_body,
         actionLabel: l.drv_choose_folders,
         onAction: _chooseFolders,
         secondaryLabel: l.drv_reindex,
@@ -293,7 +293,7 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
             _library.progress!.folders, _library.progress!.videos)
         : _library.error != null
             ? driveErrorText(l, _library.error!.error)
-            : null;
+            : _missingText(context);
 
     if (m.isTv) {
       return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -431,6 +431,14 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
             () => unawaited(_addLink())
           ),
       ];
+
+  /// Qué carpetas elegidas ya no existen, o null.
+  String? _missingText(BuildContext context) {
+    final names = [for (final f in _library.missingFolders) f.name];
+    return names.isEmpty
+        ? null
+        : context.loc.drv_src_folders_gone(names.join(', '));
+  }
 
   Widget _statusLine(BuildContext context, String text) => Padding(
         padding: const EdgeInsets.all(RensiSpace.s3),
