@@ -26,6 +26,13 @@ import 'package:rensi_iptv/screens/tv/tv_receiver_home.dart';
 import 'package:rensi_iptv/screens/xtream-codes/new_xtream_code_playlist_screen.dart';
 import 'package:rensi_iptv/screens/xtream-codes/xtream_code_home_screen.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:drift/drift.dart' show Value;
+import 'package:provider/provider.dart';
+import 'package:rensi_iptv/controllers/xtream_code_home_controller.dart';
+import 'package:rensi_iptv/database/database.dart' show DownloadsCompanion;
+import 'package:rensi_iptv/models/api_configuration_model.dart';
+import 'package:rensi_iptv/models/favorite.dart';
+import 'package:rensi_iptv/repositories/iptv_repository.dart';
 
 import '../integration/harness.dart';
 import '../integration/seed.dart';
@@ -105,7 +112,27 @@ void main() {
         ),
     'receptor': (_) => const TvReceiverHome(),
     'inicio': (p) => XtreamCodeHomeScreen(playlist: p),
+    'explorar': (p) => XtreamCodeHomeScreen(playlist: p),
+    'en-vivo': (p) => XtreamCodeHomeScreen(playlist: p),
+    'ajustes': (p) => XtreamCodeHomeScreen(playlist: p),
+    'descargas-con-filas': (_) => const DownloadsScreen(),
     'pelicula': (_) => MovieScreen(contentItem: item(ContentType.vod)),
+  };
+
+  // Sección de Inicio que abre la prueba, por su icono en el raíl.
+  const tabs = {'explorar': 1, 'en-vivo': 2, 'ajustes': 4};
+
+  // Lo que debe verse para que la prueba no mida una pantalla de error o vacía.
+  const shows = {
+    'categoria': ['Mad Max'],
+    'inicio': ['El Conjuro'],
+    'continuar': ['Una obra'],
+    'mi-lista': ['Obra guardada'],
+    'descargas-con-filas': ['Una descarga'],
+    'explorar': ['Mad Max'],
+    'en-vivo': ['ESPN'],
+    'ajustes': ['Test Xtream'],
+    'pelicula': ['La última función'],
   };
 
   for (final MapEntry(key: name, value: build) in screens.entries) {
@@ -121,13 +148,69 @@ void main() {
                   type: PlaylistType.xtream,
                   createdAt: DateTime(2026))
               : await seedXtreamHome(harnessDb);
+          if (name == 'bienvenida') return;
+          AppState.currentPlaylist = p;
+          AppState.xtreamCodeRepository = IptvRepository(
+            ApiConfig(
+                baseUrl: 'http://example.test',
+                username: 'testuser',
+                password: 'testpass'),
+            p.id,
+          );
+          for (var i = 0; name == 'mi-lista' && i < 7; i++) {
+            await harnessDb.insertFavorite(Favorite(
+              id: 'f$i',
+              playlistId: p.id,
+              contentType: ContentType.vod,
+              streamId: 'vod_1_movie_$i',
+              name: 'Obra guardada con un título largo $i',
+              createdAt: DateTime(2026, 1, 1),
+              updatedAt: DateTime(2026, 1, 1),
+            ));
+          }
+          const states = [
+            'downloading', 'paused', 'complete', 'failed', 'queued', //
+          ];
+          for (final (i, state) in states.indexed) {
+            if (name != 'descargas-con-filas') break;
+            await harnessDb.into(harnessDb.downloads).insert(
+                  DownloadsCompanion.insert(
+                    contentId: 'd$i',
+                    contentType: 'vod',
+                    title: 'Una descarga con un título bastante largo $i',
+                    bytesDownloaded: const Value(900000000),
+                    totalBytes: const Value(2000000000),
+                    status: Value(state),
+                    addedAt: i,
+                    playlistId: p.id,
+                    error: Value(state == 'failed' ? 'http:404' : null),
+                  ),
+                );
+          }
         });
-        if (name != 'bienvenida') AppState.currentPlaylist = p;
         await pumpScreen(tester, build(p), size: _tv, locale: Locale(locale));
+        // La base de datos responde en tiempo real, no en el del test.
+        for (var i = 0; i < 4; i++) {
+          await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 50)));
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        if (tabs[name] case final tab?) {
+          Provider.of<XtreamCodeHomeController>(
+            tester.element(find.byType(IndexedStack).first),
+            listen: false,
+          ).onNavigationTap(tab);
+          await settle(tester);
+        }
         final error = tester.takeException();
         if (_shots != null) {
           await shot(tester, 'dis/$name-$locale.png');
         }
+        for (final text in shows[name] ?? const <String>[]) {
+          expect(find.textContaining(text, skipOffstage: false), findsWidgets,
+              reason: '«$name» no muestra su contenido');
+        }
+        expect(find.textContaining('Null check'), findsNothing);
         final small = _tooSmall(tester);
         // Desmontar cancela los temporizadores de cada pantalla.
         await tester.pumpWidget(const SizedBox());
