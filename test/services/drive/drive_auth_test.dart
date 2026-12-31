@@ -93,7 +93,7 @@ void main() {
         drive.approveDevices();
         async.elapse(const Duration(seconds: 2));
         expect(result!.canWriteBackups, isTrue);
-        expect(result!.canReadLibrary, isFalse);
+        expect(result!.canReadAll, isFalse);
       });
     });
 

@@ -10,6 +10,7 @@ import '../../models/playlist_content_model.dart';
 import '../../services/app_navigator.dart';
 import '../../services/app_state.dart';
 import '../player_widget.dart';
+import 'package:rensi_iptv/screens/drive/drive_player_host.dart';
 
 Future<void> continueCastHere(
     BuildContext context, CastSenderController controller) async {
@@ -26,12 +27,16 @@ Future<void> continueCastHere(
   await nav.push(MaterialPageRoute<void>(
     builder: (_) => Scaffold(
       backgroundColor: RensiColors.dark(amoled: true).bg,
-      body: PlayerWidget(
-        contentItem: items[back.index],
+      body: DrivePlayerGate(
+        item: items[back.index],
         queue: items,
-        // Sin posición (falló al abrir) decide el historial del teléfono.
-        startPositionMs: back.positionMs > 0 ? back.positionMs : null,
-        skipCastGate: true,
+        builder: (item, queue) => PlayerWidget(
+          contentItem: item,
+          queue: queue,
+          // Sin posición (falló al abrir) decide el historial del teléfono.
+          startPositionMs: back.positionMs > 0 ? back.positionMs : null,
+          skipCastGate: true,
+        ),
       ),
     ),
   ));

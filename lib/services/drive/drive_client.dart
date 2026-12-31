@@ -20,6 +20,7 @@ class DriveFile {
     this.properties = const {},
     this.md5 = '',
     this.duration,
+    this.trashed = false,
   });
 
   static const folderMime = 'application/vnd.google-apps.folder';
@@ -54,6 +55,7 @@ class DriveFile {
           ? {for (final e in props.entries) '${e.key}': '${e.value}'}
           : const {},
       md5: '${j['md5Checksum'] ?? ''}',
+      trashed: j['trashed'] == true,
       duration: ms == null || ms <= 0 ? null : Duration(milliseconds: ms),
     );
   }
@@ -67,6 +69,9 @@ class DriveFile {
   final Map<String, String> properties;
   final String md5;
   final Duration? duration;
+
+  /// En la papelera.
+  final bool trashed;
 
   String get extension => extensionOf(name);
   bool get isFolder => mimeType == folderMime;
@@ -115,10 +120,15 @@ class DriveClient {
   final DriveGrant? grant;
   final Duration retryDelay;
 
+  /// Solo el permiso de las copias escribe. El de los vídeos (`drive.file`)
+  /// también dejaría cambiar o borrar lo elegido: Rensi no lo hace, y aquí se
+  /// impide, venga la llamada de donde venga.
+  bool get canWrite => grant == DriveGrant.backup;
+
   static const _timeout = Duration(seconds: 30);
   static const _transferTimeout = Duration(minutes: 3);
   static const _attempts = 4;
-  static const _fields = 'id,name,mimeType,size,modifiedTime,parents,'
+  static const _fields = 'id,name,mimeType,size,modifiedTime,parents,trashed,'
       'properties,md5Checksum,videoMediaMetadata/durationMillis,'
       'shortcutDetails(targetId,targetMimeType)';
 
@@ -239,12 +249,15 @@ class DriveClient {
     required String mimeType,
     String? parentId,
     Map<String, String> properties = const {},
+    DateTime? modified,
   }) =>
       _upload('POST', '/upload/drive/v3/files', bytes, mimeType, {
         'name': name,
         'mimeType': mimeType,
         if (parentId != null) 'parents': [parentId],
         'properties': properties,
+        if (modified != null)
+          'modifiedTime': modified.toUtc().toIso8601String(),
       });
 
   /// Sustituye el contenido de un archivo de Rensi; nombre y marcas siguen.
@@ -374,6 +387,20 @@ class DriveClient {
     return r.bodyBytes;
   }
 
+  /// Los primeros [bytes] de un archivo.
+  Future<Uint8List> downloadStart(String id, int bytes) async {
+    final r = await _send(
+      'GET',
+      auth.config.api('/drive/v3/files/${Uri.encodeComponent(id)}', {
+        'alt': 'media',
+        'supportsAllDrives': 'true',
+      }),
+      headers: {'range': 'bytes=0-${bytes - 1}'},
+      maxBytes: 50 << 20, // un intermediario puede no hacer caso del rango
+    );
+    return r.bodyBytes;
+  }
+
   Future<void> delete(String id) => _send(
         'DELETE',
         auth.config.api('/drive/v3/files/${Uri.encodeComponent(id)}',
@@ -416,6 +443,9 @@ class DriveClient {
     Duration timeout = _timeout,
     int? maxBytes,
   }) async {
+    if (method != 'GET' && !canWrite) {
+      throw const DriveException(DriveError.forbidden, 'read_only');
+    }
     String? rejected;
     for (var attempt = 1;; attempt++) {
       final g = grant;

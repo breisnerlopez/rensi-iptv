@@ -17,6 +17,9 @@ class DriveConsentTexts {
     required this.codeLabel,
     required this.stepOne,
     required this.openGoogle,
+    required this.pickNote,
+    required this.openGoogleAll,
+    required this.allNote,
     required this.warning,
     required this.stepTwo,
     required this.pasteHint,
@@ -32,7 +35,13 @@ class DriveConsentTexts {
   final String intro;
   final String codeLabel;
   final String stepOne;
+  /// Elegir en Google qué ve Rensi.
   final String openGoogle;
+  final String pickNote;
+
+  /// Lectura de todo el Drive.
+  final String openGoogleAll;
+  final String allNote;
   final String warning;
   final String stepTwo;
   final String pasteHint;
@@ -89,7 +98,13 @@ class DriveConsentServer {
   static String _newPin() => '${1000 + Random.secure().nextInt(9000)}';
   DateTime? _lockedUntil;
   HttpServer? _server;
-  late DriveConsentRequest _request = auth.startConsent(_redirect);
+  late var _requests = _newRequests();
+
+  /// Elegir y leerlo todo. Lo pegado dice con su estado a cuál responde.
+  List<DriveConsentRequest> _newRequests() => [
+        auth.startConsent(_redirect, pick: true),
+        auth.startConsent(_redirect),
+      ];
   int _wrongCodes = 0;
   String _address = '';
   bool _busy = false;
@@ -192,8 +207,11 @@ class DriveConsentServer {
           await link(text);
           tokens = null;
         } else {
-          tokens =
-              await auth.finishConsent(_request, _request.readCode(text));
+          final request = _requests.firstWhere(
+            (r) => text.contains(r.state),
+            orElse: () => _requests.first,
+          );
+          tokens = await auth.finishConsent(request, request.readCode(text));
         }
         await _reply(r, HttpStatus.ok, _donePage());
         if (!_result.isCompleted) _result.complete(tokens);
@@ -201,7 +219,7 @@ class DriveConsentServer {
         final notAnAddress = e.error == DriveError.invalidResponse;
         // Un código de Google solo vale una vez: tras un fallo del canje hay
         // que empezar con otra petición.
-        if (!notAnAddress && onLink == null) _request = auth.startConsent(_redirect);
+        if (!notAnAddress && onLink == null) _requests = _newRequests();
         await _reply(r, HttpStatus.badRequest,
             _formPage(notAnAddress ? texts.wrongAddress : texts.failed));
       } finally {
@@ -262,7 +280,10 @@ ${onLink == null ? _consentSteps() : '<p>${_e(texts.stepTwo)}</p>'}
 
   String _consentSteps() => '''
 <h2>1</h2><p>${_e(texts.stepOne)}</p>
-<a class="b" target="_blank" rel="noopener" href="${_e('${_request.url}')}">${_e(texts.openGoogle)}</a>
+<a class="b" target="_blank" rel="noopener" href="${_e('${_requests[0].url}')}">${_e(texts.openGoogle)}</a>
+<p class="s">${_e(texts.pickNote)}</p>
+<a class="b o" target="_blank" rel="noopener" href="${_e('${_requests[1].url}')}">${_e(texts.openGoogleAll)}</a>
+<p class="s">${_e(texts.allNote)}</p>
 <p class="s">${_e(texts.warning)}</p>
 <h2>2</h2><p>${_e(texts.stepTwo)}</p>''';
 
@@ -283,6 +304,7 @@ body{background:#0C0A09;color:#F3F1EE;font:17px/1.5 system-ui,sans-serif;margin:
 h1{font-size:24px}h2{color:#DA8A56;margin:28px 0 0;font-size:20px}
 .b,button{display:block;width:100%;box-sizing:border-box;text-align:center;background:#B04C2E;color:#FFF5F0;border:0;border-radius:10px;padding:14px;font:600 17px system-ui,sans-serif;text-decoration:none;margin:12px 0}
 input,textarea{width:100%;box-sizing:border-box;background:#221D18;color:#F3F1EE;border:1px solid #4A4038;border-radius:10px;padding:12px;font-size:17px;margin-top:8px}
+.o{background:#221D18;color:#F3F1EE;border:1px solid #4A4038}
 .s{color:#B9B2A8;font-size:15px}.err{color:#FF8F8A}.ok{font-size:20px;color:#7FB77E}
 </style></head><body><h1>${const HtmlEscape().convert(t.title)}</h1>$body</body></html>''';
 
@@ -293,7 +315,10 @@ class DriveLoopbackConsent {
     required this.auth,
     required this.texts,
     required this.openBrowser,
+    this.pick = false,
   });
+
+  final bool pick;
 
   final DriveAuth auth;
   final DriveConsentTexts texts;
@@ -303,7 +328,7 @@ class DriveLoopbackConsent {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final done = Completer<DriveTokens>();
     done.future.ignore();
-    final request = auth.startConsent('http://127.0.0.1:${server.port}/');
+    final request = auth.startConsent('http://127.0.0.1:${server.port}/', pick: pick);
     var busy = false;
     server.listen((r) async {
       final p = r.uri.queryParameters;

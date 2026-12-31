@@ -11,7 +11,7 @@ import 'drive_test_support.dart';
 
 const texts = DriveConsentTexts(
   title: 'T', intro: 'I', codeLabel: 'C', stepOne: '1', openGoogle: 'G',
-  warning: 'W', stepTwo: '2', pasteHint: 'P', send: 'S', success: 'LISTO',
+  warning: 'W', pickNote: 'PN', openGoogleAll: 'GA', allNote: 'AN', stepTwo: '2', pasteHint: 'P', send: 'S', success: 'LISTO',
   wrongCode: 'PIN MAL', wrongAddress: 'DIR MAL', failed: 'FALLO', //
 );
 
@@ -101,12 +101,25 @@ void main() {
       final link = googleLink(html);
       expect(link.queryParameters['redirect_uri'],
           startsWith('http://127.0.0.1:'));
-      final landed = drive.consent(link);
+      expect(link.queryParameters['trigger_onepick'], 'true');
+      expect(link.queryParameters['scope'], endsWith('/drive.file'));
+      final landed = drive.consent(link, picks: ['peli']);
       final (ok, page) = await post('$landed');
       expect(ok, 200);
       expect(page, contains('LISTO'));
       expect((await server.result)!.canReadLibrary, isTrue);
       expect(await auth.tokens(DriveGrant.library), isNotNull);
+    });
+
+    test('la otra opción da lectura de todo, con su propia petición', () async {
+      final (_, html) = await get(server.qrData);
+      final all = RegExp('href="([^"]+)"').allMatches(html).last.group(1)!;
+      final link =
+          Uri.parse(all.replaceAll('&amp;', '&').replaceAll('&#47;', '/'));
+      expect(link.queryParameters['scope'], endsWith('/drive.readonly'));
+      expect(link.queryParameters, isNot(contains('trigger_onepick')));
+      expect((await post('${drive.consent(link)}')).$1, 200);
+      expect((await server.result)!.canReadAll, isTrue);
     });
 
     test('pegar otra cosa explica el error y deja reintentar', () async {

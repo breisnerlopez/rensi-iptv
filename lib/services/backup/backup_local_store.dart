@@ -236,14 +236,30 @@ class LocalBackupStore {
   /// Borra una copia de la lista, con su gemela.
   Future<void> delete(LocalBackup backup) async {
     await backup.file.delete();
-    final folder = backup.file.parent;
-    final name = _name(backup.file.path);
-    final other = _name(folder.path) == twinFolder
+    try {
+      await _twinOf(backup.file).delete();
+    } on FileSystemException {/* no la tiene, o Android ya no deja */}
+  }
+
+  /// La otra mitad de una copia de Descargas: ver [twinFolder].
+  static File _twinOf(File file) {
+    final folder = file.parent;
+    final name = _name(file.path);
+    return _name(folder.path) == twinFolder
         ? File('${folder.parent.path}/${_withoutMark(name)}')
         : File('${_twins(folder).path}/$name$visibleMark');
-    try {
-      await other.delete();
-    } on FileSystemException {/* no la tiene, o Android ya no deja */}
+  }
+
+  /// Sustituye el contenido de una copia, y el de su gemela, sin cambiarle el
+  /// nombre. O queda la nueva entera o la que había.
+  Future<void> rewrite(LocalBackup backup, Uint8List bytes) async {
+    final file = backup.file, twin = _twinOf(file);
+    // La gemela primero: si se corta en medio, la otra sigue diciendo que queda
+    // algo por hacer.
+    if (await twin.exists()) {
+      await _write(bytes, twin.parent, _name(twin.path));
+    }
+    await _write(bytes, file.parent, _name(file.path));
   }
 
   Future<void> _rotate(Directory dir) async {
@@ -287,6 +303,37 @@ class LocalBackupStore {
       for (final root in _downloadRoots)
         (BackupPlace.downloads, Directory(root)),
     ];
+    return _collect(folders);
+  }
+
+  /// Como [list], mirando también donde ahora no se puede escribir, y con los
+  /// archivos de copia que no se pueden leer o están rotos desde la cabecera.
+  Future<(List<LocalBackup>, List<File>)> inspectAll() async {
+    final dirs = await _appDirectories();
+    final folders = <(BackupPlace, Directory)>[
+      for (var i = 0; i < dirs.length; i++)
+        (
+          i == 0 ? BackupPlace.app : BackupPlace.usb,
+          Directory('${dirs[i].path}/$_folder'),
+        ),
+      for (final root in _downloadRoots) ...[
+        (BackupPlace.downloads, Directory('$root/$_downloadFolder')),
+        (BackupPlace.downloads, _twins(Directory('$root/$_downloadFolder'))),
+        (BackupPlace.downloads, Directory(root)),
+      ],
+    ];
+    final unreadable = <File>[];
+    final found = await _collect(folders, unreadable);
+    return (found, unreadable);
+  }
+
+  /// Los nombres que pone Rensi: en Descargas hay `.json` de cualquiera.
+  static bool _isOurName(String path) => _name(path).startsWith('rensi-backup');
+
+  Future<List<LocalBackup>> _collect(
+    List<(BackupPlace, Directory)> folders, [
+    List<File>? unreadable,
+  ]) async {
     final out = <LocalBackup>[];
     final seen = <String>{};
     for (final (place, dir) in folders) {
@@ -296,7 +343,10 @@ class LocalBackupStore {
           final twin = _name(dir.path) == twinFolder;
           if (twin && seen.contains(_withoutMark(_name(entity.path)))) continue;
           final backup = await _inspect(entity, place);
-          if (backup == null) continue;
+          if (backup == null) {
+            if (_isOurName(entity.path)) unreadable?.add(entity);
+            continue;
+          }
           out.add(backup);
           if (place == BackupPlace.downloads) seen.add(_name(entity.path));
         }

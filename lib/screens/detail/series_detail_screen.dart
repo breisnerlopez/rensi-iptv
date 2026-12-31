@@ -30,6 +30,7 @@ import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:rensi_iptv/services/discovery/discovery_service.dart';
 import 'package:rensi_iptv/widgets/discovery/discovery_rails.dart';
+import 'package:rensi_iptv/services/drive/drive_link.dart';
 
 part 'series_tv_view.dart';
 part 'series_touch_view.dart';
@@ -813,13 +814,15 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
             label: loc.fic_from_start,
             onSelected: () => play(raw, fromStart: true),
           ),
-        DetailMenuItem(
-          id: 'descargar',
-          icon: d.icon,
-          label: d.label,
-          onSelected: d.run,
-        ),
-        _downloadSeasonItem(seasonView(e.season)!),
+        if (!DriveLink.isDrive(item.url))
+          DetailMenuItem(
+            id: 'descargar',
+            icon: d.icon,
+            label: d.label,
+            onSelected: d.run,
+          ),
+        if (!DriveLink.isDrive(item.url))
+          _downloadSeasonItem(seasonView(e.season)!),
         if (DetailServices.instance.externalPlayerSupported)
           DetailMenuItem(
             id: 'externo',
@@ -891,7 +894,8 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
             label: loc.fic_mark_season_unwatched,
             onSelected: () => mark(s.episodes, watched: false),
           ),
-        _downloadSeasonItem(s),
+        if (!s.episodes.any((e) => DriveLink.isDrive(e.content.url)))
+          _downloadSeasonItem(s),
         if (undo != null)
           DetailMenuItem(
             id: 'deshacer',

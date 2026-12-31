@@ -18,6 +18,7 @@ import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/m3u_parser.dart';
 import 'package:rensi_iptv/services/player_state.dart' as app;
 import 'package:rensi_iptv/services/service_locator.dart';
+import 'package:rensi_iptv/services/drive/drive_link.dart';
 
 /// Primera sincronización que sigue mientras ya se usa la app.
 ///
@@ -148,7 +149,7 @@ class CatalogSync {
         true,
       );
     }
-    if (!canContinue(playlist)) return null;
+    if (DriveLink.isSource(playlist) || !canContinue(playlist)) return null;
     try {
       final items = await compute(M3uParser.parseM3uUrl, {
         'id': playlist.id,

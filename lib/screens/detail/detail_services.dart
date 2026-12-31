@@ -36,6 +36,10 @@ import 'package:rensi_iptv/widgets/player_widget.dart';
 import 'package:rensi_iptv/widgets/tmdb_enrichment.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:rensi_iptv/services/drive/drive_link.dart';
+import 'package:rensi_iptv/screens/drive/drive_player_host.dart';
+import 'package:rensi_iptv/services/drive/drive_playback.dart';
+import 'package:rensi_iptv/services/drive/drive_service.dart';
 
 /// Datos de TMDb de un episodio, para rellenar lo que el proveedor no da.
 class TmdbEpisodeInfo {
@@ -741,6 +745,14 @@ class DetailServices {
   /// muchos proveedores limitan a una; un «no» se confirma con GET, que hay
   /// servidores que no entienden HEAD.
   Future<bool> isGone(ContentItem item) async {
+    final drive = DriveLink.parse(item.url);
+    if (drive != null) {
+      try {
+        return await DrivePlayback(await DriveService.instance()).isGone(drive);
+      } catch (_) {
+        return false;
+      }
+    }
     final urls = [
       item.url,
       if (isXtreamCode)
@@ -781,18 +793,28 @@ class DetailServices {
 
   bool get externalPlayerSupported => ExternalPlayerService.isSupported;
 
-  Future<void> openExternal(ContentItem item, String title) =>
-      ExternalPlayerService.open(item.url, title: title);
+  Future<void> openExternal(ContentItem item, String title) async {
+    if (DriveLink.isDrive(item.url)) {
+      final proxy =
+          await DrivePlayback(await DriveService.instance()).proxy();
+      item = DrivePlayback.playable(item, proxy);
+    }
+    await ExternalPlayerService.open(item.url, title: title);
+  }
 
   /// El reproductor de siempre. [start] null = reanudar con el historial.
   Widget buildPlayer(
     ContentItem item,
     List<ContentItem> queue, {
     Duration? start,
-  }) => PlayerWidget(
-    contentItem: item,
+  }) => DrivePlayerGate(
+    item: item,
     queue: queue,
-    startPositionMs: start?.inMilliseconds,
+    builder: (item, queue) => PlayerWidget(
+      contentItem: item,
+      queue: queue,
+      startPositionMs: start?.inMilliseconds,
+    ),
   );
 }
 

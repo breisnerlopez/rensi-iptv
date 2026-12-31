@@ -15,6 +15,7 @@ import '../repositories/prefs/descargas_prefs.dart';
 import '../screens/downloads/download_menu.dart';
 import '../screens/downloads/download_texts.dart';
 import '../services/download_service.dart';
+import 'package:rensi_iptv/services/drive/drive_link.dart';
 
 class DownloadButton extends StatefulWidget {
   const DownloadButton({super.key, required this.item});
@@ -35,7 +36,10 @@ class _DownloadButtonState extends State<DownloadButton> {
 
   ContentItem get item => widget.item;
 
-  bool get _supported => item.contentType != ContentType.liveStream;
+  /// Los de Drive no se descargan: el testigo no puede ir a la cola del sistema.
+  bool get _supported =>
+      item.contentType != ContentType.liveStream &&
+      !DriveLink.isDrive(item.url);
 
   @override
   void initState() {

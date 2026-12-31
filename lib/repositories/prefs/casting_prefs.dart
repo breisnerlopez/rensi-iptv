@@ -20,6 +20,7 @@ const castingPrefs = PrefsFragment(
       'cast_tv_name',
       defaultValue: '',
       scope: PrefScope.backupPerModel,
+      isAccount: true, // «TV de Ana»: dice de quién es
     ),
     PrefKey<String>(
       'cast_last_tv',

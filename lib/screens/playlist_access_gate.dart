@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -14,11 +16,15 @@ import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
+import 'package:rensi_iptv/services/drive/drive_link.dart';
+import 'package:rensi_iptv/screens/drive/drive_library_screen.dart';
+import 'package:rensi_iptv/services/event_bus.dart';
 
 /// El formulario de alta con los datos de [playlist], que conserva su id: de él
 /// cuelgan favoritos, historial y progreso.
 Widget playlistEditor(Playlist playlist, {bool atRoot = false}) =>
     switch (playlist.type) {
+      _ when DriveLink.isSource(playlist) => const DriveSourceScreen(),
       PlaylistType.xtream =>
         NewXtreamCodePlaylistScreen(editing: playlist, atRoot: atRoot),
       PlaylistType.m3u =>
@@ -46,6 +52,34 @@ class PlaylistAccessGate extends StatefulWidget {
 
 class _PlaylistAccessGateState extends State<PlaylistAccessGate> {
   late Future<_Access> _access = _check();
+  StreamSubscription<void>? _catalogue;
+
+  /// La de Drive no guarda datos de acceso: lo que le puede faltar es la cuenta,
+  /// las carpetas o el primer recorrido, y de eso se ocupa su pantalla.
+  bool get _isDrive => DriveLink.isSource(widget.playlist);
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_isDrive) return;
+    _catalogue = EventBus().on<dynamic>('catalogue_changed').listen((_) async {
+      // Abierta no se cierra sola: se perdería dónde se estaba.
+      if (await _access == _Access.ready ||
+          !await _hasRows() ||
+          !mounted) {
+        return;
+      }
+      setState(() {
+        _access = Future.value(_Access.ready);
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _catalogue?.cancel();
+    super.dispose();
+  }
 
   Future<_Access> _check() async {
     if (await _hasCatalogue()) return _Access.ready;
@@ -72,10 +106,13 @@ class _PlaylistAccessGateState extends State<PlaylistAccessGate> {
     final p = widget.playlist;
     // Quien mire la lista activa (diagnóstico, guía…) ve esta, no la anterior.
     AppState.currentPlaylist = p;
-    if (p.type != PlaylistType.m3u) return false;
+    return p.type == PlaylistType.m3u && await _hasRows();
+  }
+
+  Future<bool> _hasRows() async {
     try {
       final db = getIt<AppDatabase>();
-      return await db.hasCatalogueRows(db.m3uItems, p.id);
+      return await db.hasCatalogueRows(db.m3uItems, widget.playlist.id);
     } catch (_) {
       return false;
     }
@@ -89,7 +126,9 @@ class _PlaylistAccessGateState extends State<PlaylistAccessGate> {
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.playlist.lacksAccess) return widget.builder(context);
+    if (!_isDrive && !widget.playlist.lacksAccess) {
+      return widget.builder(context);
+    }
     return FutureBuilder<_Access>(
       future: _access,
       builder: (context, access) => switch (access.data) {

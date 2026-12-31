@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui';
 
+import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:drift/drift.dart' show DriftSqlType, Variable;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,11 +22,15 @@ import 'package:rensi_iptv/repositories/prefs/pref_key.dart';
 import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/services/backup/auto_backup.dart';
 import 'package:rensi_iptv/services/backup/backup_format.dart';
+import 'package:rensi_iptv/security/public_media.dart';
 import 'package:rensi_iptv/services/backup/backup_local_store.dart';
 import 'package:rensi_iptv/services/backup/backup_tables.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/drive/drive_backup.dart';
 import 'package:rensi_iptv/services/drive/drive_device.dart';
+import 'package:rensi_iptv/services/drive/drive_library.dart';
+import 'package:rensi_iptv/services/drive/drive_link.dart';
+import 'package:rensi_iptv/services/drive/drive_source.dart';
 import 'package:rensi_iptv/services/drive/drive_sync.dart';
 import 'package:rensi_iptv/services/drive/drive_tokens.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
@@ -46,6 +51,8 @@ void main() {
   const art = '$host/images/$user/$pass/1.jpg';
   const guide = '$host/xmltv.php?username=$user&password=$pass';
   const agent = 'Reproductor/$pass';
+  // De quién es cada cuenta: el correo de Drive y el usuario de Trakt.
+  const mail = 'correo.trampa@example.org', person = 'personaTrampa';
   const poster = 'https://image.tmdb.org/t/p/w500/abc.jpg';
   final t = DateTime(2026);
   final env = BackupEnv();
@@ -57,7 +64,9 @@ void main() {
   });
 
   void expectClean(String text, String where) {
-    for (final s in [pass, user, 'panel.example.org']) {
+    for (final s in [
+      pass, user, 'panel.example.org', mail, 'correo.trampa', person, //
+    ]) {
       final at = text.indexOf(s);
       expect(at, -1,
           reason: at < 0
@@ -123,6 +132,12 @@ void main() {
       list('u', PlaylistType.m3u,
           '$host/get.php?username=$user&password=$pass',
           name: '$host/get.php?username=$user&password=$pass'),
+      // Listas que se llaman como la cuenta.
+      list('n', PlaylistType.xtream, host,
+          user: user, pass: pass, name: 'IPTV de $user'),
+      list('m', PlaylistType.m3u, 'otra.m3u', name: mail),
+      list('k', PlaylistType.xtream, host,
+          user: user, pass: pass, name: 'Casa $pass'),
     ]) {
       await PlaylistService.savePlaylist(p);
     }
@@ -196,9 +211,23 @@ void main() {
       traps++;
     }
     expect(traps, greaterThan(5));
+    // Los datos de cuenta, con lo que de verdad guardan. Y cualquier ajuste
+    // de texto libre con un correo dentro, se declare como se declare.
+    await prefs.setString('drive_account_label', mail);
+    await prefs.setString(
+        'drive_folders', jsonEncode([{'id': person, 'name': 'De $person'}]));
+    await prefs.setString('trakt_client_id_custom', person);
+    await prefs.setString('trakt_matches', jsonEncode({'ignored': [mail]}));
+    await prefs.setStringList('recent.searches',
+        ['bien', mail, mail.replaceFirst('@', '%40')]);
+    // Nombres que alguien puso a sus aparatos.
+    await prefs.setString('cast_tv_name', 'TV de $person');
+    await prefs.setString('cast_last_tv', '{"name":"TV de $person"}');
     await prefs.setString('epg_sources', jsonEncode([{'url': guide}]));
     const storage = FlutterSecureStorage();
     await storage.write(key: 'trakt.tokens', value: '{"access_token":"$pass"}');
+    await storage.write(
+        key: 'drive.tokens.backup', value: '{"account":"$mail"}');
     await storage.write(key: 'tmdb.credential', value: pass);
     await storage.write(key: 'parental.pin', value: pass);
   }
@@ -224,7 +253,7 @@ void main() {
     final locked = await BackupService.exportOutside(passphrase: 'abcd');
     expectClean(latin1.decode(locked), 'la copia cifrada');
     final back = await BackupCodec.decode(locked, passphrase: 'abcd');
-    expect(jsonEncode(back.payload), contains(pass));
+    expect(jsonEncode(back.payload), allOf(contains(pass), contains(mail)));
   });
 
   test('Drive: la copia sin contraseña y la sincronización', () async {
@@ -272,12 +301,57 @@ void main() {
     expect((backups, syncs), (1, 1));
   });
 
+  test('Drive como lista: el testigo no sale de este aparato', () async {
+    final drive = FakeGoogleDrive()
+      ..addFolder('cine', 'Cine')
+      ..add(FakeFile(
+          id: 'v1', name: 'Faro (2020).mkv', parents: const ['cine']));
+    final auth = fakeAuth(drive);
+    final library = DriveLibrary(
+      auth: auth,
+      store: DriveIndexStore(directory: env.support),
+      retryDelay: Duration.zero,
+      tmdbDelay: Duration.zero,
+      tmdb: (t, {year, required mediaType}) async => const [],
+    )..onIndexed = DriveSource.publish;
+    await connect(drive, auth, DriveGrant.library);
+    await library.setFolders(const [DriveFolderRef('cine', 'Cine')]);
+    // El testigo trampa, donde estaría el de verdad.
+    await auth.save(
+        DriveGrant.library,
+        (await auth.tokens(DriveGrant.library))!
+            .copyWith(accessToken: pass, refreshToken: user));
+
+    final rows = await env.db.getM3uItemsByPlaylist(DriveLink.playlistId);
+    expectClean('${rows.map((r) => '$r ${r.url}')}', 'el catálogo');
+    expect(rows.single.url, startsWith('gdrive://'));
+    expectClean(
+        File('${env.support.path}/drive_library.json').readAsStringSync(),
+        'el índice');
+    expectClean(await inside(await BackupService.exportOutside()), 'la copia');
+    final locked = await BackupCodec.decode(
+        await BackupService.exportOutside(passphrase: 'abcd'),
+        passphrase: 'abcd');
+    expectClean(jsonEncode(locked.payload), 'la copia con contraseña');
+  });
+
+  test('sesión multimedia: ni dirección ni identificador que lo sea', () {
+    const local = 'http://127.0.0.1:4000/$pass/v1/Faro.mkv';
+    for (final url in [film, local]) {
+      final m = publicMediaItem(
+          MediaItem(id: url, title: 'Faro', extras: {'url': url}), 0);
+      expectClean('$m ${m.id} ${m.extras}', 'la sesión multimedia');
+      expect(m.title, 'Faro');
+    }
+  });
+
   test('diagnóstico', () async {
     await initializeDateFormatting('es');
     final loc = await AppLocalizations.delegate.load(const Locale('es'));
     final log = [
       for (final s in [
         'Failed to open $film',
+        'Failed to open http://127.0.0.1:4000/$pass/v1/Faro.mkv',
         'carátula $art',
         'guía $guide',
         'GET $bare',
