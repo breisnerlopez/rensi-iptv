@@ -673,7 +673,8 @@ class DetailServices {
     return out;
   }
 
-  /// Escribe y borra filas de una vez y avisa al resto de la app.
+  /// Escribe y borra filas de una vez y avisa al resto de la app. Lo escrito
+  /// queda tal cual, también sin marca de visto (al deshacer).
   Future<void> applyHistory({
     List<WatchHistory> save = const [],
     List<String> delete = const [],
@@ -682,6 +683,7 @@ class DetailServices {
     final service = WatchHistoryService();
     await _db.transaction(() async {
       for (final h in save) {
+        await service.deleteWatchHistory(h.playlistId, h.streamId);
         await service.saveWatchHistory(h);
       }
       for (final id in delete) {

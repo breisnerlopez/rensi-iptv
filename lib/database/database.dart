@@ -420,6 +420,11 @@ class WatchHistories extends Table {
   /// necesarias para reconstruir la URL autónoma. Nullable por el mismo motivo.
   TextColumn get providerId => text().nullable()();
 
+  /// Cuándo se vio hasta el final. Independiente de la posición, que cambia al
+  /// volver a verlo. NULL en las filas anteriores al esquema 20: lo dice su
+  /// posición hasta que se guarden otra vez.
+  DateTimeColumn get watchedAt => dateTime().nullable()();
+
   @override
   Set<Column> get primaryKey => {playlistId, streamId};
 
@@ -712,7 +717,7 @@ class AppDatabase extends _$AppDatabase {
       );
 
   /// Al subirlo, añadir la fila a `drift_schemas/REGISTRO.tsv`.
-  static const int currentSchema = 19;
+  static const int currentSchema = 20;
 
   @override
   int get schemaVersion => currentSchema;
@@ -2751,6 +2756,10 @@ class AppDatabase extends _$AppDatabase {
             await _addColumnIfMissing(m, m3uSeries, c);
           }
           await _addColumnIfMissing(m, liveStreams, liveStreams.channelNumber);
+        }
+        if (from <= 19) {
+          await _addColumnIfMissing(
+              m, watchHistories, watchHistories.watchedAt);
         }
       });
     },

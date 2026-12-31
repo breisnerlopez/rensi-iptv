@@ -218,6 +218,8 @@ class HistorySync extends SyncCollection {
           if (h.containerExtension case final x?
               when RegExp(r'^\w{1,8}$').hasMatch(x))
             'x': x,
+          if (h.watchedAt != null)
+            'w': sources.toShared(h.watchedAt!),
         },
       );
     }
@@ -275,6 +277,10 @@ class HistorySync extends SyncCollection {
           title: d['n'] as String? ?? '',
           containerExtension: d['x'] as String?,
           providerId: existing?.providerId,
+          watchedAt: switch (d['w']) {
+            final int at => sources.toLocal(at),
+            _ => null,
+          },
         ));
       }
       done.add(k);

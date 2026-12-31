@@ -1,3 +1,6 @@
+import 'package:rensi_iptv/input/builtin_actions.dart';
+import 'package:rensi_iptv/input/remote_context.dart';
+import 'package:rensi_iptv/input/rensi_action.dart';
 import 'package:rensi_iptv/navigation/app_section.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
@@ -20,12 +23,20 @@ abstract final class PlayerAppLinks {
             ? CategoryAccess.locked
             : CategoryAccess.open;
     PlayerCategoryGate.unlock = (context, _) => showParentalPinDialog(context);
-    PlayerLinks.openSection = (to) => AppNavigation.openSection(switch (to) {
-          PlayerDestination.live => AppSection.live,
-          PlayerDestination.movies => AppSection.movies,
-          PlayerDestination.series => AppSection.series,
-          PlayerDestination.search => null,
-        });
+    PlayerLinks.openSection = (to) {
+      AppNavigation.openSection(switch (to) {
+        PlayerDestination.live ||
+        PlayerDestination.lastChannel => AppSection.live,
+        PlayerDestination.movies => AppSection.movies,
+        PlayerDestination.series => AppSection.series,
+        PlayerDestination.search => null,
+      });
+      // Encima de En vivo: si aún no hay último canal, ahí se queda.
+      if (to == PlayerDestination.lastChannel) {
+        builtinActions[RensiAction.lastLiveChannel]!
+            .run(const RemoteContextInfo(RemoteContext.navigation));
+      }
+    };
   }
 }
 

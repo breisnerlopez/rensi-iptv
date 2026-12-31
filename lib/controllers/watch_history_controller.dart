@@ -122,10 +122,7 @@ class WatchHistoryController extends ChangeNotifier {
 
   Future<void> removeHistory(WatchHistory history) async {
     try {
-      await _historyService.deleteWatchHistory(
-        history.playlistId,
-        history.streamId,
-      );
+      await _historyService.dropProgress(history);
       // It must also leave the TV's home screen (no-op elsewhere).
       unawaited(TvHomeService.instance.historyDeleted(history));
       await loadWatchHistory();
