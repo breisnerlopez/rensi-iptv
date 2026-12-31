@@ -55,7 +55,7 @@ object VideoDeviceInfo {
     }
 
     // SystemProperties is a hidden API: "" when reflection is blocked.
-    private fun systemProperty(name: String): String = try {
+    internal fun systemProperty(name: String): String = try {
         Class.forName("android.os.SystemProperties")
             .getMethod("get", String::class.java)
             .invoke(null, name) as? String ?: ""

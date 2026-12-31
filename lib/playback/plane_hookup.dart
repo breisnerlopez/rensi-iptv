@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
+import 'package:rensi_iptv/playback/plane_fallback.dart';
 import 'package:rensi_iptv/playback/video_surface_strategy.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/player_state.dart' as rensi;
@@ -12,8 +13,11 @@ import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/utils/video_decoder_policy.dart';
 
 /// Resultado de intentar llevar un reproductor al plano de vídeo.
+/// Por qué un título dejó el plano. Sirve para decidir si el siguiente vuelve.
+typedef PlaneLoss = ({PlaneFallbackReason reason, String codec, String profile});
+
 class PlaneAttempt {
-  const PlaneAttempt._(this.controller, this.closed);
+  const PlaneAttempt._(this.controller, this.closed, [this.lost]);
 
   /// Hay que seguir con textura, como siempre.
   static const texture = PlaneAttempt._(null, false);
@@ -22,11 +26,40 @@ class PlaneAttempt {
 
   /// El reproductor se cerró mientras tanto: no hay que crear nada.
   final bool closed;
+
+  /// Va por textura solo porque este título ya falló: el siguiente puede volver.
+  final PlaneLoss? lost;
 }
 
+/// Por dónde fue el último vídeo, para Diagnóstico.
+class VideoOutputStatus {
+  const VideoOutputStatus(this.mode, {required this.plane, this.reason = ''});
+  final VideoSurfaceMode mode;
+  final bool plane;
+
+  /// Por qué va por textura (vacío con el plano).
+  final String reason;
+}
+
+VideoOutputStatus? lastVideoOutput;
+
+/// Títulos en los que el plano falló desde que arrancó la app: van directos a
+/// textura, sin repetir la espera.
+final Map<String, PlaneLoss> _planeFailed = {};
+
+@visibleForTesting
+void resetPlaneHookupForTests() {
+  _planeFailed.clear();
+  lastVideoOutput = null;
+}
+
+/// ¿Va `auto` por el plano en este aparato?
+Future<bool> planeIsDefaultHere() async =>
+    isMediaTekTv(await VideoDecoderService.deviceFacts());
+
 /// Lleva [player] al plano si el ajuste, el aparato y el decodificador lo
-/// permiten. Con el ajuste de fábrica devuelve textura sin tocar el reproductor
-/// ni preguntar al lado nativo.
+/// permiten. Si no, devuelve textura sin tocar el reproductor ni preguntar al
+/// lado nativo.
 Future<PlaneAttempt> openOnPlane(
   Player player, {
   required String decoderMode,
@@ -36,18 +69,34 @@ Future<PlaneAttempt> openOnPlane(
 }) async {
   if (!ResponsiveHelper.isTelevisionDevice) return PlaneAttempt.texture;
   final mode = await loadVideoSurfaceMode();
-  final wanted = resolveVideoSurface(
+  // En directo no se recuerda por canal: un fallo suelto lo condenaría.
+  final failed = isLive ? null : _planeFailed[titleKey];
+  final autoUsesPlane =
+      mode == VideoSurfaceMode.auto && await planeIsDefaultHere();
+  Future<VideoSurfaceStrategy> choose(String key,
+          {bool needsTexture = false}) async =>
+      resolveVideoSurface(
     mode: mode,
     isTelevision: true,
     fullscreen: true,
     planeAvailable: true,
     decoderMode: mode == VideoSurfaceMode.textura
         ? decoderMode
-        : await _decoderFor(decoderMode, isLive ? '' : titleKey),
+        : await _decoderFor(decoderMode, key),
+    titleNeedsTexture: needsTexture,
+    autoUsesPlane: autoUsesPlane,
   );
+  final wanted =
+      await choose(isLive ? '' : titleKey, needsTexture: failed != null);
   if (wanted == VideoSurfaceStrategy.texture) {
-    logVideoOutput(mode, plane: false, reason: 'ajuste');
-    return PlaneAttempt.texture;
+    logVideoOutput(mode,
+        plane: false,
+        reason: failed != null ? 'titulo' : 'ajuste');
+    // Sin contar lo aprendido de este título, ¿tocaría el plano?
+    return failed != null &&
+            await choose('') == VideoSurfaceStrategy.hardwarePlane
+        ? PlaneAttempt._(null, false, failed)
+        : PlaneAttempt.texture;
   }
   // También sin el plano nativo si el ajuste se cambió con la app ya abierta.
   if (!await MpvPlaneController.isAvailable()) {
@@ -99,6 +148,18 @@ Future<String> _decoderFor(String preference, String titleKey) async {
   return choice.reason == 'emulador' ? 'auto' : choice.mode.id;
 }
 
+/// El plano falló con [titleKey]. Los subtítulos de imagen no cuentan:
+/// los eligió el usuario y puede quitarlos.
+Future<void> planeFailed(PlaneLoss loss, {required String titleKey}) async {
+  final reason = loss.reason;
+  if (reason != PlaneFallbackReason.imageSubtitles &&
+      reason != PlaneFallbackReason.surfaceUnavailable) {
+    _planeFailed[titleKey] = loss;
+  }
+  logVideoOutput(await loadVideoSurfaceMode(),
+      plane: false, reason: reason.name);
+}
+
 /// Recuerda que [titleKey] no puede ir por hardware, para no fallar en cada
 /// apertura. Solo si la tabla de códecs lo confirma: un fallo pasajero no debe
 /// condenar el título a software.
@@ -120,7 +181,9 @@ Future<void> rememberPlaneFailure(
 /// Línea `RENSI_SALIDA` de logcat, también en release: qué se pidió y por dónde
 /// va de verdad el vídeo. Sin títulos ni direcciones.
 void logVideoOutput(VideoSurfaceMode mode,
-        {required bool plane, String reason = ''}) =>
-    debugPrint('RENSI_SALIDA pedida=${mode.name}'
+    {required bool plane, String reason = ''}) {
+  lastVideoOutput = VideoOutputStatus(mode, plane: plane, reason: reason);
+  debugPrint('RENSI_SALIDA pedida=${mode.name}'
         ' real=${plane ? 'plano' : 'textura'}'
         '${reason.isEmpty ? '' : ' motivo=${reason.replaceAll(' ', '_')}'}');
+}

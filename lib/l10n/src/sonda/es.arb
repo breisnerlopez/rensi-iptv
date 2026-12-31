@@ -1,14 +1,17 @@
 {
   "son_surface_label": "Salida de vídeo",
-  "son_surface_description": "Plano de vídeo de la TV: la imagen pasa por el motor de imagen de tu televisor. Se aplica al volver a abrir Rensi.",
+  "son_surface_description": "Plano: más fluido y con el motor de imagen de tu TV. Textura: úsala si la imagen falla. Vale desde el próximo vídeo.",
   "son_surface_auto": "Automática",
-  "son_surface_plane": "Plano de vídeo de la TV",
-  "son_surface_texture": "Compatible",
+  "son_surface_plane": "Plano",
+  "son_surface_texture": "Textura",
   "son_fallback_format": "Este formato usa el modo compatible",
   "son_fallback_image_subs": "Subtítulos de imagen: calidad de vídeo reducida",
   "son_fallback_software": "Formato sin decodificador en la TV: puede ir menos fluido",
   "son_dolby_vision_colors": "Dolby Vision sin modo compatible: los colores pueden verse mal",
   "son_image_subs_skipped": "Los subtítulos de este título son de imagen. Puedes activarlos en Subtítulos, con peor calidad de vídeo",
   "son_image_subs_too_big": "Esta TV no puede mostrar subtítulos de imagen a esta resolución",
-  "son_playback_stopped": "La reproducción se ha parado. Al reintentar se volverá a abrir por donde iba."
+  "son_surface_restart": "Para usar el plano hay que reiniciar Rensi.",
+  "son_surface_restart_now": "Reiniciar ahora",
+  "son_surface_restart_later": "Más tarde",
+  "son_output_used": "Salida de vídeo usada"
 }

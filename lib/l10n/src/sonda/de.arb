@@ -1,14 +1,17 @@
 {
   "son_surface_label": "Videoausgabe",
-  "son_surface_description": "Video-Ebene des Fernsehers: Das Bild läuft durch die Bildverarbeitung deines Fernsehers. Gilt ab dem nächsten Start von Rensi.",
+  "son_surface_description": "TV-Ebene: flüssiger, mit der Bildverarbeitung deines Fernsehers. Textur: falls das Bild Probleme macht. Gilt ab dem nächsten Video.",
   "son_surface_auto": "Automatisch",
-  "son_surface_plane": "Video-Ebene des Fernsehers",
-  "son_surface_texture": "Kompatibel",
+  "son_surface_plane": "TV-Ebene",
+  "son_surface_texture": "Textur",
   "son_fallback_format": "Dieses Format nutzt den Kompatibilitätsmodus",
   "son_fallback_image_subs": "Bild-Untertitel: geringere Videoqualität",
   "son_fallback_software": "Kein TV-Decoder für dieses Format: Wiedergabe evtl. weniger flüssig",
   "son_dolby_vision_colors": "Dolby Vision ohne kompatible Ebene: Farben können falsch sein",
   "son_image_subs_skipped": "Die Untertitel dieses Titels sind Bilder. Du kannst sie unter Untertitel einschalten, bei geringerer Videoqualität",
   "son_image_subs_too_big": "Dieser Fernseher kann Bilduntertitel in dieser Auflösung nicht anzeigen",
-  "son_playback_stopped": "Die Wiedergabe ist stehen geblieben. Ein neuer Versuch öffnet sie an derselben Stelle."
+  "son_surface_restart": "Rensi muss für die TV-Ebene neu starten.",
+  "son_surface_restart_now": "Jetzt neu starten",
+  "son_surface_restart_later": "Später",
+  "son_output_used": "Verwendete Videoausgabe"
 }

@@ -1,14 +1,17 @@
 {
   "son_surface_label": "视频输出",
-  "son_surface_description": "电视视频平面：画面由电视自身的图像引擎处理。下次打开 Rensi 时生效。",
+  "son_surface_description": "电视图层：更流畅，使用电视自身的画质引擎。纹理：画面异常时使用。从下一个视频开始生效。",
   "son_surface_auto": "自动",
-  "son_surface_plane": "电视视频平面",
-  "son_surface_texture": "兼容",
+  "son_surface_plane": "电视图层",
+  "son_surface_texture": "纹理",
   "son_fallback_format": "此格式使用兼容模式",
   "son_fallback_image_subs": "图形字幕：视频画质降低",
   "son_fallback_software": "电视没有此格式的解码器：播放可能不够流畅",
   "son_dolby_vision_colors": "杜比视界无兼容模式：颜色可能不正确",
   "son_image_subs_skipped": "此内容的字幕为图像格式。可在字幕中开启，但视频质量会降低",
   "son_image_subs_too_big": "此电视无法在该分辨率下显示图像字幕",
-  "son_playback_stopped": "播放已停止。重试将从原处重新打开。"
+  "son_surface_restart": "需要重新启动 Rensi 才能使用电视图层。",
+  "son_surface_restart_now": "立即重启",
+  "son_surface_restart_later": "稍后",
+  "son_output_used": "当前视频输出"
 }

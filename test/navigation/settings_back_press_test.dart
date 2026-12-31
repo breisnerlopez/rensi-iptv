@@ -68,7 +68,7 @@ void main() {
     for (final (kind, section, row) in [
       ('interruptor', 'Apariencia', 'Reducir animaciones'),
       ('selector', 'Apariencia', 'Tamaño del texto'),
-      ('deslizador', 'Audio y subtítulos', 'Tamaño de fuente'),
+      ('deslizador', 'Audio y subtítulos', 'Tamaño de la letra'),
       ('tarjeta', 'Ayuda y acerca de', 'Diagnóstico'),
       ('subpantalla', 'Ayuda y acerca de', 'Acerca de Rensi y licencias'),
     ]) {

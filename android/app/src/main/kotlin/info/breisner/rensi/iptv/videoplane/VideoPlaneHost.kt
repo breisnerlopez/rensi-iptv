@@ -176,7 +176,7 @@ class VideoPlaneHost(private val activity: Activity) :
         /**
          * ¿Debe esta actividad nacer con la vista de Flutter transparente? El modo
          * se fija al crear la vista, así que se lee la preferencia desde aquí.
-         * Desactivado mientras el usuario no elija «plano de hardware».
+         * En automático, solo en una TV MediaTek ([MediaTekTv]).
          */
         fun activoPara(context: Context, esTelevision: Boolean): Boolean {
             if (!esTelevision) return false
@@ -185,7 +185,7 @@ class VideoPlaneHost(private val activity: Activity) :
             val valor = context
                 .getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
                 .all["flutter.video_surface"]
-            return valor == "plano"
+            return MediaTekTv.quierePlano(valor) { MediaTekTv.esta }
         }
     }
 }

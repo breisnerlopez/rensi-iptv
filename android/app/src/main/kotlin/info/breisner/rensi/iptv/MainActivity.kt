@@ -97,7 +97,7 @@ class MainActivity : AudioServiceActivity() {
         return super.provideFlutterEngine(context)
     }
 
-    // Plano de vídeo de la TV: apagado salvo que el ajuste lo pida. Se decide una
+    // Plano de vídeo de la TV: en automático solo en MediaTek. Se decide una
     // vez, porque la transparencia queda fijada al crear la vista de Flutter.
     private val usesVideoPlane by lazy { VideoPlaneHost.activoPara(this, isTelevision()) }
     private var videoPlane: VideoPlaneHost? = null
@@ -120,6 +120,8 @@ class MainActivity : AudioServiceActivity() {
         }
         // Diagnostics and self-update channel (no-op if the cached engine has it).
         flutterEngine.plugins.add(info.breisner.rensi.iptv.update.RensiSystemPlugin())
+        // Cast receiver: reachable from the background (no-op if already added).
+        flutterEngine.plugins.add(info.breisner.rensi.iptv.cast.CastReceiverPlugin())
         remoteKeys = info.breisner.rensi.iptv.input.RemoteKeyChannel(
             flutterEngine.dartExecutor.binaryMessenger,
         )

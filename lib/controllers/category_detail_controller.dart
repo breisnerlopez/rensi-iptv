@@ -52,6 +52,7 @@ class CategoryDetailController extends ChangeNotifier {
         sortItems('date_added');
       }
     } catch (error) {
+      debugPrint('CategoryDetailController: ${scrubCredentials(error)}');
       _setError(scrubCredentials(error));
     }
   }
