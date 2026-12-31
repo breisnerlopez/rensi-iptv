@@ -61,6 +61,10 @@ class UserPreferences {
   static const String _keyRemoteBindings = 'remote_bindings_v1';
   static const String _keyRemoteKeysSeen = 'remote_keys_seen_v1';
 
+  /// Coincidencias de TMDb corregidas a mano: `{"lista|movie|id": idTmdb}`;
+  /// 0 = «ninguna es correcta».
+  static const String _keyTmdbMatches = 'tmdb.matches';
+
   /// Keys deliberately kept OUT of the backup because they describe THIS
   /// device/install, not the user's choices: restoring them on another device
   /// would be wrong or harmful. `test/repositories/backup_coverage_test.dart`
@@ -146,6 +150,7 @@ class UserPreferences {
     _lockedCategoriesKey,
     _keyRecentSearches,
     _keyTmdbWishlist,
+    _keyTmdbMatches,
     _keyTvHomeMovies,
     _keyTvHomeSeries,
     _keyTvHomeLive,
@@ -306,6 +311,7 @@ class UserPreferences {
     _lockedCategoriesKey: _stringListOrNull,
     _keyRecentSearches: _stringListOrNull,
     _keyRemoteBindings: (v) => KeyBindings.isValid(v) ? v : null,
+    _keyTmdbMatches: (v) => v is String && _decodeMatches(v) != null ? v : null,
     _keyCatalogMovies: (v) => v is String ? v : null,
     _keyCatalogSeries: (v) => v is String ? v : null,
     _keyTmdbWishlist: (v) {
@@ -770,6 +776,32 @@ class UserPreferences {
   static Future<void> setTmdbOnboardingSeen(bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_keyTmdbOnboardingSeen, value);
+  }
+
+  static Map<String, int>? _decodeMatches(String raw) {
+    try {
+      final json = jsonDecode(raw);
+      if (json is! Map) return null;
+      return {
+        for (final e in json.entries)
+          if (e.value is int) '${e.key}': e.value as int,
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<int?> getTmdbMatch(String key) async {
+    final prefs = await SharedPreferences.getInstance();
+    return _decodeMatches(prefs.getString(_keyTmdbMatches) ?? '')?[key];
+  }
+
+  /// [tmdbId] null = volver a la coincidencia automática.
+  static Future<void> setTmdbMatch(String key, int? tmdbId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final all = _decodeMatches(prefs.getString(_keyTmdbMatches) ?? '') ?? {};
+    tmdbId == null ? all.remove(key) : all[key] = tmdbId;
+    await prefs.setString(_keyTmdbMatches, jsonEncode(all));
   }
 
   static const String _keyCastDeviceId = 'cast_device_id';
