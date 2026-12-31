@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:media_kit/media_kit.dart';
 import 'package:rensi_iptv/playback/plane_fallback.dart';
 import 'package:rensi_iptv/playback/plane_geometry.dart';
+import 'package:rensi_iptv/services/cinema/frame_rate.dart';
 import 'package:rensi_iptv/services/video_decoder_session.dart';
 
 /// El plano no se pudo usar; el llamante sigue con textura.
@@ -355,6 +356,7 @@ class MpvPlaneController {
   }
 
   Future<void> _applyFrameRate() async {
+    if (!FrameRateMatcher.hintAllowed) return; // ajuste «Desactivado»
     final p = await _read(const ['container-fps']);
     final fps = double.tryParse(p['container-fps'] ?? '') ?? 0;
     if (fps > 0) await _invoke('cadencia', fps);
