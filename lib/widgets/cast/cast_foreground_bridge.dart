@@ -5,12 +5,17 @@
 // (idle/stop/superseded/error/reconnect-agotado) porque el controller pasa
 // siempre por el único embudo `_set()` que notifica. Rutea los botones de la
 // notificación (play/pausa, detener) de vuelta al controller.
-import 'package:flutter/widgets.dart';
+import 'dart:async';
+
+import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../controllers/cast_sender_controller.dart';
 import '../../l10n/localization_extension.dart';
+import '../../services/app_navigator.dart';
 import '../../services/cast/cast_foreground_service.dart';
+import '../../utils/responsive_helper.dart';
+import 'cast_format.dart';
 
 class CastForegroundBridge extends StatefulWidget {
   const CastForegroundBridge({super.key});
@@ -21,6 +26,7 @@ class CastForegroundBridge extends StatefulWidget {
 
 class _CastForegroundBridgeState extends State<CastForegroundBridge> {
   CastSenderController? _controller;
+  StreamSubscription<CastMessage>? _messages;
   String? _lastKey; // dedup: no llamar al plugin en cada notifyListeners
 
   @override
@@ -35,14 +41,36 @@ class _CastForegroundBridgeState extends State<CastForegroundBridge> {
       CastForegroundService.onAction = (id) {
         final ctrl = _controller;
         if (ctrl == null) return;
-        if (id == CastFgAction.playPause) {
-          ctrl.playPause();
-        } else if (id == CastFgAction.stop) {
-          ctrl.stopCasting();
+        switch (id) {
+          case CastFgAction.playPause:
+            ctrl.playPause();
+          case CastFgAction.stop:
+            ctrl.stopCasting();
+          case CastFgAction.previous:
+            ctrl.castPrevious();
+          case CastFgAction.next:
+            ctrl.castNextEpisode();
         }
       };
+      unawaited(_messages?.cancel());
+      _messages = c.messages.listen(_showMessage);
+      // Si el sistema cerró la app a mitad de un envío, vuelve a engancharse.
+      if (!ResponsiveHelper.isTelevisionDevice) unawaited(c.reattach());
       _sync();
     }
+  }
+
+  void _showMessage(CastMessage m) {
+    final root = appNavigatorKey.currentContext;
+    if (root == null || !root.mounted) return;
+    final loc = root.loc;
+    ScaffoldMessenger.maybeOf(root)?.showSnackBar(SnackBar(
+        content: Text(switch (m.kind) {
+      CastMessageKind.superseded => loc.cst_superseded(
+          m.by.isEmpty ? loc.cst_other_phone : m.by, m.device),
+      CastMessageKind.configAccepted => loc.cst_config_ok,
+      CastMessageKind.configRejected => loc.cst_config_rejected,
+    })));
   }
 
   void _sync() {
@@ -55,21 +83,25 @@ class _CastForegroundBridgeState extends State<CastForegroundBridge> {
       }
       return;
     }
-    final title = c.media?.title ?? '';
+    final loc = context.loc;
+    final title = castTitleLine(loc, c.media);
     final device = c.device?.name ?? '';
     final playing = c.isTvPlaying;
     // Solo tocar el plugin cuando cambia algo que afecta la notificación.
-    final key = '$playing|$title|$device';
+    final text = castStatusText(loc, c, device);
+    final queue = c.canCastNextEpisode && c.canCastPrevious;
+    final key = '$playing|$title|$text|$queue';
     if (key == _lastKey) return;
     _lastKey = key;
-    final loc = context.loc;
     CastForegroundService.startOrUpdate(
       title: title.isEmpty ? loc.cast_active : title,
-      text: '${loc.cast_playing_on} $device'.trim(),
+      text: text,
       playing: playing,
       playLabel: loc.play,
       pauseLabel: loc.pause,
-      stopLabel: loc.cast_stop,
+      stopLabel: loc.cst_stop,
+      previousLabel: queue ? loc.cst_previous : null,
+      nextLabel: queue ? loc.cst_next : null,
     );
   }
 
@@ -77,6 +109,7 @@ class _CastForegroundBridgeState extends State<CastForegroundBridge> {
   void dispose() {
     _controller?.removeListener(_sync);
     CastForegroundService.onAction = null;
+    unawaited(_messages?.cancel());
     super.dispose();
   }
 

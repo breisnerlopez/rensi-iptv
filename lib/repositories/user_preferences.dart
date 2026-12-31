@@ -80,6 +80,21 @@ class UserPreferences {
     // One-shot onboarding/hint counters: per-install UX state.
     _keyOkHintCount,
     _keyTmdbOnboardingSeen,
+    // Actualizador y ayuda: qué pasó en ESTE aparato (última comprobación,
+    // última versión vista, bienvenida hecha, último cierre avisado).
+    _keyUpdateLastCheck,
+    _keyUpdateSeenVersion,
+    _keyUpdateRetryAfter,
+    _keyUpdateFound,
+    _keyUpdatePendingInstall,
+    _keyFirstSyncPending,
+    _keyWelcomeDone,
+    _keyCrashNoticeSeen,
+    // Casting: el nombre de ESTA TV, la última TV usada desde este móvil y la
+    // sesión que retomar. Clonarlos confundiría a los dos aparatos.
+    _keyCastTvName,
+    _keyCastLastTv,
+    _keyCastActive,
     // Which buttons THIS remote sends on THIS TV ("Probar mando").
     _keyRemoteKeysSeen,
     // Dónde se quedó el foco en cada categoría: posición, no preferencia.
@@ -132,6 +147,8 @@ class UserPreferences {
     _keyTvHomeSeries,
     _keyTvHomeLive,
     _keyTvHomeWatchNext,
+    _keyCastVolumeKeys,
+    _keyCastAutoNext,
     _keyRemoteBindings,
     _keyCatalogMovies,
     _keyCatalogSeries,
@@ -142,6 +159,12 @@ class UserPreferences {
     _keyHomeContextStrip,
     _keySourcesRefreshHours,
     _keySourceOrder,
+    _keyUpdateCheck,
+    _keyUpdateChannel,
+    _keyUpdateSkippedTag,
+    _keyShowRemoteHints,
+    _keyRemoteHintCounts,
+    _keySetupCardDismissed,
     _keyTraktEnabled,
     _keyTraktSyncScrobble,
     _keyTraktSyncHistory,
@@ -230,6 +253,14 @@ class UserPreferences {
       return null;
     },
     _keyTvReduceMotion: (v) => v is bool ? v : null,
+    _keyUpdateCheck: (v) =>
+        v == 'daily' || v == 'weekly' || v == 'never' ? v : null,
+    _keyUpdateChannel: (v) =>
+        v == 'stable' || v == 'beta' || v == 'beta-qa' ? v : null,
+    _keyUpdateSkippedTag: (v) => v is String && v.length <= 40 ? v : null,
+    _keyShowRemoteHints: (v) => v is bool ? v : null,
+    _keyRemoteHintCounts: _hintCountsOrNull,
+    _keySetupCardDismissed: (v) => v is bool ? v : null,
     _keyStartSection: (v) => v is String && startSections.contains(v) ? v : null,
     _keyHomeContextStrip: (v) => v is bool ? v : null,
     _keySourcesRefreshHours: (v) => v is num ? v.toInt().clamp(0, 168) : null,
@@ -787,6 +818,168 @@ class UserPreferences {
   static Future<void> setTvHomeWatchNext(bool value) async =>
       (await SharedPreferences.getInstance()).setBool(_keyTvHomeWatchNext, value);
 
+  // ── Casting por LAN v2 ─────────────────────────────────────────────────────
+
+  static const String _keyCastTvName = 'cast_tv_name';
+  static const String _keyCastLastTv = 'cast_last_tv';
+  static const String _keyCastActive = 'cast_active_session';
+  static const String _keyCastVolumeKeys = 'cast_volume_keys';
+  static const String _keyCastAutoNext = 'cast_auto_next';
+
+  /// Nombre con el que esta TV se anuncia ('' = el del modelo).
+  static Future<String> getCastTvName() async =>
+      (await SharedPreferences.getInstance()).getString(_keyCastTvName) ?? '';
+
+  static Future<void> setCastTvName(String value) async =>
+      (await SharedPreferences.getInstance()).setString(_keyCastTvName, value);
+
+  /// Última TV a la que envió este móvil (JSON), para conectar sin buscar.
+  static Future<String?> getCastLastTv() async =>
+      (await SharedPreferences.getInstance()).getString(_keyCastLastTv);
+
+  static Future<void> setCastLastTv(String? json) =>
+      _setOrRemove(_keyCastLastTv, json);
+
+  /// Marca (hora en ms) de una sesión sin cerrar, para retomarla si el sistema
+  /// mató la app mientras la TV reproducía.
+  static Future<int?> getCastActiveSince() async =>
+      (await SharedPreferences.getInstance()).getInt(_keyCastActive);
+
+  static Future<void> setCastActiveSince(int? ms) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (ms == null) {
+      await prefs.remove(_keyCastActive);
+    } else {
+      await prefs.setInt(_keyCastActive, ms);
+    }
+  }
+
+  /// Las teclas de volumen del teléfono mueven el de la TV mientras se envía.
+  static Future<bool> getCastVolumeKeys() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyCastVolumeKeys) ??
+      true;
+
+  static Future<void> setCastVolumeKeys(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyCastVolumeKeys, value);
+
+  /// La TV encadena sola el siguiente episodio de la cola.
+  static Future<bool> getCastAutoNext() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyCastAutoNext) ?? true;
+
+  static Future<void> setCastAutoNext(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyCastAutoNext, value);
+
+  static Future<void> _setOrRemove(String key, String? value) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (value == null) {
+      await prefs.remove(key);
+    } else {
+      await prefs.setString(key, value);
+    }
+  }
+  // ── Controles del reproductor en TV (lib/widgets/player/controls) ──────────
+  // Copia y validación: prefs/controles_prefs.dart.
+
+  static const String _keyPlayerMenuDuration = 'player_menu_duration';
+  static const String _keyAutoplayNext = 'autoplay_next';
+  static const String _keyNextEpisodeCard = 'next_episode_card_s';
+  static const String _keyStillThere = 'still_there_enabled';
+  static const String _keyZapInvert = 'zap_invert';
+  static const String _keySkipIntroBySeries = 'skip_intro_by_series';
+
+  /// `short` / `normal` / `long` / `never`.
+  static Future<String> getPlayerMenuDuration() async =>
+      (await SharedPreferences.getInstance())
+          .getString(_keyPlayerMenuDuration) ??
+      'normal';
+
+  static Future<void> setPlayerMenuDuration(String value) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keyPlayerMenuDuration, value);
+
+  static Future<bool> getAutoplayNext() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyAutoplayNext) ?? true;
+
+  static Future<void> setAutoplayNext(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyAutoplayNext, value);
+
+  /// Segundos antes del final en que se ofrece el siguiente episodio; 0 = nunca.
+  static Future<int> getNextEpisodeCardSeconds() async =>
+      (await SharedPreferences.getInstance()).getInt(_keyNextEpisodeCard) ?? 30;
+
+  static Future<void> setNextEpisodeCardSeconds(int value) async =>
+      (await SharedPreferences.getInstance())
+          .setInt(_keyNextEpisodeCard, value);
+
+  static Future<bool> getStillThereEnabled() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyStillThere) ?? true;
+
+  static Future<void> setStillThereEnabled(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyStillThere, value);
+
+  static Future<bool> getZapInvert() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyZapInvert) ?? false;
+
+  static Future<void> setZapInvert(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyZapInvert, value);
+
+  /// Segundos de intro que se saltan, por id de serie.
+  static Future<Map<String, int>> getSkipIntroBySeries() async {
+    final raw = (await SharedPreferences.getInstance())
+        .getString(_keySkipIntroBySeries);
+    if (raw == null) return {};
+    try {
+      return {
+        for (final e in (jsonDecode(raw) as Map).entries)
+          if (e.value is num) '${e.key}': (e.value as num).toInt(),
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> setSkipIntroBySeries(Map<String, int> value) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keySkipIntroBySeries, jsonEncode(value));
+
+  static const String _keyPlayerExitConfirm = 'player_exit_confirm';
+  static const String _keyLongPress = 'long_press_ms';
+  static const String _keySeekStep = 'seek_step_s';
+  static const String _keySeekStepLong = 'seek_step_long_s';
+
+  /// Pedir dos veces ATRÁS para salir del vídeo en TV.
+  static Future<bool> getPlayerExitConfirm() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyPlayerExitConfirm) ??
+      false;
+
+  static Future<void> setPlayerExitConfirm(bool value) async =>
+      (await SharedPreferences.getInstance())
+          .setBool(_keyPlayerExitConfirm, value);
+
+  /// Umbral de pulsación larga del mando: 300, 450 o 600 ms.
+  static Future<int> getLongPressMs() async =>
+      ((await SharedPreferences.getInstance()).getInt(_keyLongPress) ?? 450)
+          .clamp(300, 600);
+
+  static Future<void> setLongPressMs(int value) async =>
+      (await SharedPreferences.getInstance()).setInt(_keyLongPress, value);
+
+  /// Segundos que salta una pulsación de IZQUIERDA/DERECHA en el vídeo.
+  static Future<int> getSeekStepSeconds() async =>
+      ((await SharedPreferences.getInstance()).getInt(_keySeekStep) ?? 10)
+          .clamp(5, 60);
+
+  static Future<void> setSeekStepSeconds(int value) async =>
+      (await SharedPreferences.getInstance()).setInt(_keySeekStep, value);
+
+  /// Segundos que saltan las teclas de avance y retroceso rápido.
+  static Future<int> getSeekStepLongSeconds() async =>
+      ((await SharedPreferences.getInstance()).getInt(_keySeekStepLong) ?? 30)
+          .clamp(5, 300);
+
+  static Future<void> setSeekStepLongSeconds(int value) async =>
+      (await SharedPreferences.getInstance()).setInt(_keySeekStepLong, value);
+
   /// 'auto' (default) | 'hw_direct' | 'hw_copy' | 'software'.
   static Future<String> getVideoDecoder() async {
     final prefs = await SharedPreferences.getInstance();
@@ -889,6 +1082,140 @@ class UserPreferences {
   static Future<void> setTvReduceMotion(bool value) async =>
       (await SharedPreferences.getInstance()).setBool(_keyTvReduceMotion, value);
 
+  // ── Actualizador, diagnóstico y ayuda (lib/update, lib/diagnostics,
+  //    lib/screens/onboarding, lib/screens/help) ─────────────────────────────
+
+  static const String _keyUpdateCheck = 'update_check';
+  static const String _keyUpdateChannel = 'update_channel';
+  static const String _keyUpdateSkippedTag = 'update_skipped_tag';
+  static const String _keyUpdateLastCheck = 'update_last_check';
+  static const String _keyUpdateSeenVersion = 'update_seen_version';
+  static const String _keyUpdateRetryAfter = 'update_retry_after';
+  static const String _keyUpdateFound = 'update_found';
+  static const String _keyUpdatePendingInstall = 'update_pending_install';
+  static const String _keyFirstSyncPending = 'first_sync_pending';
+  static const String _keyShowRemoteHints = 'show_remote_hints';
+  static const String _keyRemoteHintCounts = 'remote_hint_counts';
+  static const String _keySetupCardDismissed = 'setup_card_dismissed';
+  static const String _keyWelcomeDone = 'welcome_done';
+  static const String _keyCrashNoticeSeen = 'crash_notice_seen';
+
+  static Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
+
+  /// Cada cuánto se busca una versión nueva: 'daily', 'weekly' o 'never'.
+  static Future<String> getUpdateCheck() async =>
+      (await _prefs).getString(_keyUpdateCheck) ?? 'daily';
+
+  static Future<void> setUpdateCheck(String value) async =>
+      (await _prefs).setString(_keyUpdateCheck, value);
+
+  /// 'stable' o 'beta'. La app QA guarda su beta como 'beta-qa': restaurar su
+  /// copia en la app real no la mete en el canal beta.
+  static Future<String> getUpdateChannel({required bool isQa}) async {
+    final v = (await _prefs).getString(_keyUpdateChannel);
+    if (isQa) return v == 'stable' ? 'stable' : 'beta';
+    return v == 'beta' ? 'beta' : 'stable';
+  }
+
+  static Future<void> setUpdateChannel(String value,
+          {required bool isQa}) async =>
+      (await _prefs).setString(
+          _keyUpdateChannel, value == 'beta' && isQa ? 'beta-qa' : value);
+
+  /// Etiqueta que se eligió no instalar («omitir esta versión»), o vacío.
+  static Future<String> getUpdateSkippedTag() async =>
+      (await _prefs).getString(_keyUpdateSkippedTag) ?? '';
+
+  static Future<void> setUpdateSkippedTag(String value) async =>
+      (await _prefs).setString(_keyUpdateSkippedTag, value);
+
+  static Future<DateTime?> getUpdateLastCheck() async {
+    final ms = (await _prefs).getInt(_keyUpdateLastCheck);
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+
+  static Future<void> setUpdateLastCheck(DateTime value) async =>
+      (await _prefs).setInt(_keyUpdateLastCheck, value.millisecondsSinceEpoch);
+
+  /// No volver a buscar antes de este momento (fallo o versión sin compilar).
+  static Future<DateTime?> getUpdateRetryAfter() async {
+    final ms = (await _prefs).getInt(_keyUpdateRetryAfter);
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+
+  static Future<void> setUpdateRetryAfter(DateTime value) async =>
+      (await _prefs).setInt(_keyUpdateRetryAfter, value.millisecondsSinceEpoch);
+
+  /// Versión encontrada y aún sin instalar, en JSON, o vacío.
+  static Future<String> getUpdateFound() async =>
+      (await _prefs).getString(_keyUpdateFound) ?? '';
+
+  static Future<void> setUpdateFound(String value) async =>
+      (await _prefs).setString(_keyUpdateFound, value);
+
+  /// 'etiqueta|ms' mientras se espera el permiso de instalar, o vacío.
+  static Future<String> getUpdatePendingInstall() async =>
+      (await _prefs).getString(_keyUpdatePendingInstall) ?? '';
+
+  static Future<void> setUpdatePendingInstall(String value) async =>
+      (await _prefs).setString(_keyUpdatePendingInstall, value);
+
+  /// Lista cuyo catálogo aún no ha llegado entero (ver CatalogSync), o vacío.
+  static Future<String> getFirstSyncPending() async =>
+      (await _prefs).getString(_keyFirstSyncPending) ?? '';
+
+  static Future<void> setFirstSyncPending(String playlistId) async =>
+      (await _prefs).setString(_keyFirstSyncPending, playlistId);
+
+  /// Versión instalada la última vez que se abrió la app (para «Novedades»).
+  static Future<String?> getUpdateSeenVersion() async =>
+      (await _prefs).getString(_keyUpdateSeenVersion);
+
+  static Future<void> setUpdateSeenVersion(String value) async =>
+      (await _prefs).setString(_keyUpdateSeenVersion, value);
+
+  static Future<bool> getShowRemoteHints() async =>
+      (await _prefs).getBool(_keyShowRemoteHints) ?? true;
+
+  static Future<void> setShowRemoteHints(bool value) async =>
+      (await _prefs).setBool(_keyShowRemoteHints, value);
+
+  /// Veces que se ha mostrado cada ayuda breve, como 'id=n'.
+  static Future<Map<String, int>> getRemoteHintCounts() async => {
+        for (final e in (await _prefs).getStringList(_keyRemoteHintCounts) ??
+            const <String>[])
+          if (e.contains('='))
+            e.substring(0, e.lastIndexOf('=')):
+                int.tryParse(e.substring(e.lastIndexOf('=') + 1)) ?? 0,
+      };
+
+  static Future<void> setRemoteHintCounts(Map<String, int> value) async =>
+      (await _prefs).setStringList(_keyRemoteHintCounts,
+          [for (final e in value.entries) '${e.key}=${e.value}']);
+
+  static Object? _hintCountsOrNull(Object? v) =>
+      v is List && v.length <= 100 && v.every((e) => e is String)
+          ? List<String>.from(v)
+          : null;
+
+  static Future<bool> getSetupCardDismissed() async =>
+      (await _prefs).getBool(_keySetupCardDismissed) ?? false;
+
+  static Future<void> setSetupCardDismissed(bool value) async =>
+      (await _prefs).setBool(_keySetupCardDismissed, value);
+
+  static Future<bool> getWelcomeDone() async =>
+      (await _prefs).getBool(_keyWelcomeDone) ?? false;
+
+  static Future<void> setWelcomeDone(bool value) async =>
+      (await _prefs).setBool(_keyWelcomeDone, value);
+
+  /// Momento (ms) del último cierre inesperado que ya se avisó.
+  static Future<int> getCrashNoticeSeen() async =>
+      (await _prefs).getInt(_keyCrashNoticeSeen) ?? 0;
+
+  static Future<void> setCrashNoticeSeen(int value) async =>
+      (await _prefs).setInt(_keyCrashNoticeSeen, value);
   // ── Catálogo (Películas / Series) ──────────────────────────────────────────
   // JSON con orden, filtros y última categoría de cada sección. Quien lo lee
   // tolera cualquier cosa (CatalogSettings.decode): una copia vieja no rompe.

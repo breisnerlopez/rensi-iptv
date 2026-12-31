@@ -8,6 +8,11 @@ import 'package:rensi_iptv/navigation/home_shell.dart';
 import 'package:rensi_iptv/navigation/section_back.dart';
 import 'package:rensi_iptv/navigation/tv_nav_rail.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
+import 'package:rensi_iptv/widgets/player/controls/player_controls_delegate.dart'
+    show PlayerDestination;
+import 'package:rensi_iptv/widgets/player/controls/player_links.dart';
+import 'package:rensi_iptv/widgets/player/player_app_links.dart';
+import 'package:rensi_iptv/widgets/player/player_category_gate.dart';
 
 import 'nav_harness.dart';
 
@@ -324,6 +329,37 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('ficha'), findsNothing);
       expect(focusedKey(), 'f:home:00');
+    });
+
+    testWidgets('«Ir a…» del reproductor cierra lo de encima y abre la sección',
+        (tester) async {
+      final log = <String>[];
+      await pumpAt(tester, _app(log: log), tv960);
+      Future<void> apila() async {
+        Navigator.of(tester.element(find.byType(HomeShell, skipOffstage: false)))
+            .push(MaterialPageRoute<void>(
+                builder: (_) => const Scaffold(body: Text('ficha'))));
+        await tester.pumpAndSettle();
+      }
+
+      await PlayerAppLinks.install();
+      addTearDown(() {
+        PlayerCategoryGate.accessOf = null;
+        PlayerCategoryGate.unlock = null;
+        PlayerLinks.openSection = null;
+      });
+      await apila();
+      PlayerLinks.openSection!(PlayerDestination.live);
+      await tester.pumpAndSettle();
+      expect(find.text('ficha', skipOffstage: false), findsNothing);
+      expect(shell(tester).current, AppSection.live);
+      expect(focusedKey(), 'f:live:00');
+
+      await apila();
+      PlayerLinks.openSection!(PlayerDestination.search);
+      await tester.pumpAndSettle();
+      expect(find.text('ficha', skipOffstage: false), findsNothing);
+      expect(log, ['search']);
     });
 
     testWidgets('abrir una ficha desde fuera: ATRÁS vuelve a Inicio',

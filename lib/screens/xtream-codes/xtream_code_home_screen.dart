@@ -19,6 +19,7 @@ import 'package:rensi_iptv/repositories/iptv_repository.dart';
 import 'package:rensi_iptv/screens/category_detail_screen.dart';
 import 'package:rensi_iptv/screens/xtream-codes/xtream_code_playlist_settings_screen.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/catalog_sync.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
@@ -86,6 +87,8 @@ class _XtreamCodeHomeScreenState extends State<_XtreamHome>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _initializeController();
+    // El resto de la primera sincronización llega con el Inicio ya abierto.
+    CatalogSync.instance.addListener(_onCatalogReady);
     // Refrescar "Continuar viendo" en cuanto se guarda historial (ver algo local
     // o castear a la TV), sin depender de cambiar de pestaña.
     _historyChangedSub = EventBus()
@@ -125,6 +128,7 @@ class _XtreamCodeHomeScreenState extends State<_XtreamHome>
     if (playlist == null || playlist.type != PlaylistType.xtream) return;
     if (PlayerState.isPlayerActive) return;
     if (_controller.isRefreshing) return;
+    if (CatalogSync.instance.isRunning(playlist.id)) return;
     final hours = await UserPreferences.getSourcesRefreshHours();
     if (hours <= 0) return; // solo a mano
     final last = await UserPreferences.getLastSync(playlist.id);
@@ -148,6 +152,12 @@ class _XtreamCodeHomeScreenState extends State<_XtreamHome>
     await _controller.refreshInBackground();
   }
 
+  Future<void> _onCatalogReady(String playlistId) async {
+    if (mounted && playlistId == widget.playlist.id) {
+      await _controller.reloadCatalogue();
+    }
+  }
+
   void _onHistoryChanged() {
     if (mounted) setState(() {});
   }
@@ -166,6 +176,7 @@ class _XtreamCodeHomeScreenState extends State<_XtreamHome>
   void dispose() {
     TvHomeService.instance.onHomeGone(this);
     WidgetsBinding.instance.removeObserver(this);
+    CatalogSync.instance.removeListener(_onCatalogReady);
     _historyChangedSub?.cancel();
     _history.removeListener(_onHistoryChanged);
     _history.dispose();

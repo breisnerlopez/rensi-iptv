@@ -10,6 +10,7 @@ import 'package:rensi_iptv/services/download_service.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 import 'controllers/locale_provider.dart';
+import 'diagnostics/diagnostics_boot.dart';
 import 'design/design.dart';
 import 'controllers/theme_provider.dart';
 import 'controllers/active_playlist_controller.dart';
@@ -23,6 +24,7 @@ import 'package:rensi_iptv/repositories/search_repository.dart';
 import 'package:rensi_iptv/services/assistant_search_service.dart';
 import 'widgets/cast/cast_mini_controller.dart';
 import 'widgets/cast/tv_receiver_host.dart';
+import 'widgets/player/player_app_links.dart';
 import 'l10n/app_localizations.dart';
 import 'l10n/supported_languages.dart';
 import 'qa/qa_mode.dart';
@@ -37,6 +39,8 @@ import 'widgets/cast/cast_foreground_bridge.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   _installErrorGuards();
+  // Registro de errores; tras varios cierres seguidos abre el modo seguro.
+  if (await DiagnosticsBoot.start(onContinue: main)) return;
   // Prepara el foreground service del casting (canal de comunicación + config).
   // No arranca nada; el CastForegroundBridge lo activa solo mientras se castea.
   CastForegroundService.init();
@@ -56,6 +60,8 @@ Future<void> main() async {
   // Android TV home screen (rows + "Seguir viendo"): wire the native channel
   // and pick up a card that launched the app. No-op off Android TV.
   unawaited(TvHomeService.instance.start());
+  // Control parental dentro del reproductor y su «Ir a…».
+  await PlayerAppLinks.install();
   RemoteKeyInterceptor.instance.install(); // botones del mando (lib/input)
   // Búsquedas del Asistente y Google TV, e índice de búsqueda en reposo.
   unawaited(AssistantSearchService.instance.start());

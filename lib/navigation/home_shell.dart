@@ -288,6 +288,12 @@ class HomeShellState extends State<HomeShell>
   @override
   void showHome() => goTo(AppSection.home);
 
+  @override
+  void showSection(AppSection section) => goTo(section);
+
+  @override
+  void showSearch() => widget.onSearch();
+
   /// En el teléfono Ajustes no cabe en la barra de cinco: es una pantalla.
   void _openSettingsRoute() {
     Navigator.of(context).push(

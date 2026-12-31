@@ -82,6 +82,41 @@ object TvHomeRules {
         else -> CardAction.UPDATE
     }
 
+    // How shared_preferences stores a list of texts, now and formerly.
+    private const val LIST = "VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu"
+
+    /** The list in a preference of Dart's; null if it can't be read. */
+    fun stringList(raw: Any?): List<String>? = try {
+        when {
+            raw == null -> emptyList()
+            raw !is String || !raw.startsWith(LIST) -> null
+            raw.startsWith("$LIST!") ->
+                JSONArray(raw.substring(LIST.length + 1)).let { a -> List(a.length()) { a.getString(it) } }
+            else ->
+                java.io.ObjectInputStream(
+                    java.util.Base64.getMimeDecoder().decode(raw.substring(LIST.length))
+                        .inputStream(),
+                ).use { (it.readObject() as List<*>).map { text -> text as String } }
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * What Dart's preferences [prefs] forbid right now, for when it is not running
+     * to say it: hidden and locked categories, and all if no playlist is open or
+     * they can't be read.
+     */
+    fun forbidden(prefs: Map<String, Any?>): TvHomeWithdrawal {
+        val hidden = stringList(prefs["flutter.hidden_categories"])
+        val locked = stringList(prefs["flutter.locked_categories"])
+        return if (hidden == null || locked == null || prefs["flutter.last_playlist"] == null) {
+            TvHomeWithdrawal(everything = true)
+        } else {
+            TvHomeWithdrawal(categories = (hidden + locked).toSet())
+        }
+    }
+
     private val posterName = Regex("[0-9a-f]{40}\\.(jpg|png)")
 
     /** Whether [segments] is the path of a poster of ours and nothing else. */
@@ -98,10 +133,10 @@ object TvHomeRules {
  */
 class TvHomeWithdrawal(
     private val categories: Set<String> = emptySet(),
-    private val playlist: String? = null,
+    val playlist: String? = null,
     val allResume: Boolean = false,
     private val resumeKeys: Set<String> = emptySet(),
-    private val everything: Boolean = false,
+    val everything: Boolean = false,
 ) {
     /** The marks of what the user removed by hand that must go too, by the
      *  start of their id: they carry titles, and there is nothing left they
@@ -130,10 +165,16 @@ class TvHomeWithdrawal(
  * All that should be on the home screen, as Dart last sent it. Kept on disk
  * ([TvHomeKeeper]) so that it can be put back, or a part of it withdrawn,
  * without Flutter running. Immutable.
+ *
+ * It also remembers what may not be there: the cards of [deleted] playlists and,
+ * once [closed], any. Dart may still be in the middle of publishing them. Both
+ * end when a playlist is [opened].
  */
 class TvHomeSnapshot(
     val rows: Map<String, Row> = emptyMap(),
     val watchNext: List<Map<String, Any?>> = emptyList(),
+    val deleted: Set<String> = emptySet(),
+    val closed: Boolean = false,
 ) {
     class Row(
         val name: String,
@@ -142,12 +183,26 @@ class TvHomeSnapshot(
         val programs: List<Map<String, Any?>>,
     )
 
-    fun withRow(key: String, row: Row) =
-        TvHomeSnapshot(rows - row.replaces.toSet() + (key to row), watchNext)
+    private fun with(
+        rows: Map<String, Row> = this.rows,
+        watchNext: List<Map<String, Any?>> = this.watchNext,
+    ) = TvHomeSnapshot(rows, watchNext, deleted, closed)
 
-    fun withoutRows(keys: Collection<String>) = TvHomeSnapshot(rows - keys.toSet(), watchNext)
+    /** Those of [cards] that may be published. */
+    fun allowed(cards: List<Map<String, Any?>>) =
+        if (closed) emptyList() else cards.filter { it["playlist"] !in deleted }
 
-    fun withWatchNext(items: List<Map<String, Any?>>) = TvHomeSnapshot(rows, items)
+    fun withRow(key: String, row: Row) = with(
+        rows = rows - row.replaces.toSet() +
+            (key to Row(row.name, row.appLink, row.replaces, allowed(row.programs))),
+    )
+
+    fun withoutRows(keys: Collection<String>) = with(rows = rows - keys.toSet())
+
+    fun withWatchNext(items: List<Map<String, Any?>>) = with(watchNext = allowed(items))
+
+    /** [playlist] is on screen: nothing said about it before counts. */
+    fun opened(playlist: String) = TvHomeSnapshot(rows, watchNext, deleted - playlist, false)
 
     /** Without the cards of [withdrawal]; a row left without cards goes. */
     fun without(withdrawal: TvHomeWithdrawal) = TvHomeSnapshot(
@@ -155,6 +210,10 @@ class TvHomeSnapshot(
             Row(row.name, row.appLink, row.replaces, row.programs.filterNot(withdrawal::covers))
         }.filterValues { it.programs.isNotEmpty() },
         watchNext.filterNot(withdrawal::covers),
+        // The last ones are enough: it is about what is being published now.
+        (deleted - setOfNotNull(withdrawal.playlist) + setOfNotNull(withdrawal.playlist))
+            .toList().takeLast(MAX_DELETED).toSet(),
+        closed || withdrawal.everything,
     )
 
     fun toJson(): String = JSONObject()
@@ -175,10 +234,13 @@ class TvHomeSnapshot(
             },
         )
         .put("watchNext", cardsToJson(watchNext))
+        .put("deleted", JSONArray(deleted.toList()))
+        .put("closed", closed)
         .toString()
 
     companion object {
         private const val VERSION = 1
+        private const val MAX_DELETED = 50
 
         /** Null for anything but a snapshot written by this version. */
         fun parse(json: String): TvHomeSnapshot? = try {
@@ -198,7 +260,14 @@ class TvHomeSnapshot(
                         cardsFrom(row.getJSONArray("programs")),
                     )
                 }
-                TvHomeSnapshot(rows, cardsFrom(root.getJSONArray("watchNext")))
+                // Not in those of older versions.
+                val deleted = root.optJSONArray("deleted") ?: JSONArray()
+                TvHomeSnapshot(
+                    rows,
+                    cardsFrom(root.getJSONArray("watchNext")),
+                    List(deleted.length()) { deleted.getString(it) }.toSet(),
+                    root.optBoolean("closed"),
+                )
             }
         } catch (_: Exception) {
             null
