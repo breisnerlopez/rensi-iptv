@@ -12,6 +12,7 @@ import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol_v2.dart';
+import 'package:rensi_iptv/services/cast/cast_receiver_background.dart';
 import 'package:rensi_iptv/services/cast/cast_receiver_session.dart';
 import 'package:rensi_iptv/services/cast/cast_sender_channel.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
@@ -72,6 +73,19 @@ class _LocalState extends State<PlayerWidget> {
   @override
   Widget build(BuildContext context) =>
       const Focus(autofocus: true, child: Text('LOCAL'));
+}
+
+/// Rensi detrás de otra app.
+class _Hidden extends CastReceiverBackground {
+  bool front = false, allowed = false;
+  int opens = 0;
+  @override
+  bool get inFront => front;
+  @override
+  Future<bool> bringToFront() async {
+    opens++;
+    return front = front || allowed;
+  }
 }
 
 void main() {
@@ -625,5 +639,68 @@ void main() {
       toast.dispose();
       await t.pump();
     }
+  });
+
+  testWidgets('con otra app delante: sin permiso lo dice y no suena nada; con '
+      'permiso se abre', (t) async {
+    final hidden = _Hidden();
+    tv = CastReceiverRuntime(
+      navigator: () => nav.currentState,
+      playerBuilder: (_, r) => _Player(r),
+      advertise: false,
+      useTls: false,
+      preferredPort: 0,
+      background: hidden,
+    );
+    await boot(t);
+    final ch = await phone(t);
+    await t.runAsync(() => ch.sendQueueLoad(spec()));
+    await live(t, () => tv.session!.state.errorCode != null, 'avisa');
+    expect(tv.session!.state.errorCode, CastErrorCode.tvClosed);
+    expect(_Player.opened, isEmpty);
+
+    hidden.allowed = true;
+    await t.runAsync(() => ch.sendQueueLoad(spec()));
+    await live(t, () => find.text('VIDEO').evaluate().isNotEmpty, 'abre');
+    expect(hidden.front, isTrue);
+
+    // En pausa detrás de otra app: reanudar la trae delante antes de sonar.
+    var toggles = 0;
+    final sub = EventBus().on<Object?>('cast_play_pause').listen((_) {
+      toggles++;
+    });
+    EventBus().emit('cast_player_playing', false);
+    hidden
+      ..front = false
+      ..allowed = false;
+    await t.pump();
+    ch.sendCommand(CmdType.play);
+    await live(t, () => hidden.opens >= 3, 'lo intenta');
+    expect(toggles, 0);
+    hidden.allowed = true;
+    ch.sendCommand(CmdType.play);
+    await live(t, () => toggles == 1, 'reanuda');
+    unawaited(sub.cancel());
+    await shutdown(t, ch);
+  });
+
+  testWidgets('una lista añadida con el receptor ya en marcha es la que cuenta',
+      (t) async {
+    await boot(t);
+    await t.runAsync(() => PlaylistService.savePlaylist(Playlist(
+        id: 'nueva',
+        name: 'Nueva',
+        type: PlaylistType.xtream,
+        createdAt: DateTime(2026),
+        url: 'http://h:80',
+        username: 'u',
+        password: 'p')));
+    await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)));
+    final ch = await phone(t);
+    await t.runAsync(() => ch.sendQueueLoad(spec()));
+    await live(t, () => find.text('VIDEO').evaluate().isNotEmpty, 'abre');
+    expect(_Player.playlistId, 'nueva');
+    await shutdown(t, ch);
   });
 }

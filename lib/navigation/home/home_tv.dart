@@ -26,6 +26,7 @@ import 'package:rensi_iptv/screens/catalog/catalog_labels.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/discovery/discovery_labels.dart';
 import 'package:rensi_iptv/services/discovery/discovery_service.dart';
+import 'package:rensi_iptv/widgets/cast/cast_history_replay.dart';
 import 'package:rensi_iptv/widgets/discovery/discovery_rails.dart';
 import 'package:rensi_iptv/widgets/live/remote_list.dart';
 import 'package:rensi_iptv/services/tmdb_service.dart' show PopularWindow;
@@ -166,7 +167,13 @@ class _HomeTvState extends State<HomeTv> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
+    _sent
+      ..addListener(_onSent)
+      ..load();
   }
+
+  final CastHistoryStore _sent = CastHistoryStore();
+  void _onSent() => setState(_update);
 
   @override
   void didChangeDependencies() {
@@ -178,11 +185,15 @@ class _HomeTvState extends State<HomeTv> {
   void didUpdateWidget(HomeTv old) {
     super.didUpdateWidget(old);
     _update();
+    if (!listEquals(old.continueWatching, widget.continueWatching)) {
+      _sent.load(); // quizá se acaba de quitar uno
+    }
   }
 
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
+    _sent.dispose();
     _spotTimer?.cancel();
     _scroll.dispose();
     _spotlight.dispose();
@@ -310,6 +321,7 @@ class _HomeTvState extends State<HomeTv> {
         for (final block in widget.layout.visible)
           ...switch (block) {
             HomeBlock.continueWatching => _continueRow(),
+            HomeBlock.fromPhone => _sentRow(),
             HomeBlock.upNext => _upNextRow(),
             HomeBlock.newEpisodes => _newEpisodesRow(),
             HomeBlock.because => _becauseRows(),
@@ -380,6 +392,31 @@ class _HomeTvState extends State<HomeTv> {
       ),
     ];
   }
+
+  /// Lo que enviaron los teléfonos de una fuente que esta TV no tiene.
+  List<_HomeRow> _sentRow() {
+    const m = RensiMetrics.tv;
+    final sent = _unique(_sent.items, _sentKey);
+    if (sent.isEmpty) return const [];
+    return [
+      _HomeRow(
+        id: 'from_phone',
+        title: context.loc.cst_sent_row,
+        cards: m.landscapeHeight + 2 * _ring + _caption,
+        keys: [for (final h in sent) _sentKey(h)],
+        spotlight: (i) => _continueSpotlight(sent[i]),
+        build: (context, node, i) => _ContinueCard(
+          node: node,
+          entry: sent[i],
+          episode: null,
+          onTap: () => CastHistoryReplay.play(context, sent[i]),
+          onRemove: () => widget.onRemove(sent[i]),
+        ),
+      ),
+    ];
+  }
+
+  static String _sentKey(WatchHistory h) => '${h.playlistId} ${_watchKey(h)}';
 
   double get _landscapeRow => RensiLandscapeCard.sizeOf(context,
           width: RensiMetrics.tv.landscapeWidth)
@@ -578,6 +615,7 @@ class _HomeTvState extends State<HomeTv> {
 
   static double _extent(_HomeRow r) => switch (r.id) {
         'continue' ||
+        'from_phone' ||
         'up_next' ||
         'new_episodes' =>
           RensiMetrics.tv.landscapeWidth + RensiMetrics.tv.cardGap,

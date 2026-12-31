@@ -3,6 +3,7 @@ import 'backup/upgrade_guard.dart';
 import 'playlist_secrets_service.dart';
 import 'database_service.dart';
 import 'download_service.dart';
+import 'event_bus.dart';
 import 'tv_home_service.dart';
 
 class PlaylistService {
@@ -14,6 +15,7 @@ class PlaylistService {
     await PlaylistSecretsService.save(playlist);
     _hydratedCache[playlist.id] = playlist;
     await DatabaseService.savePlaylist(playlist.withoutSecrets());
+    _changed();
   }
 
   static Future<List<Playlist>> getPlaylists() async {
@@ -36,13 +38,17 @@ class PlaylistService {
     // a process killed in between would leave them there.
     await TvHomeService.instance.playlistDeleted(id);
     await DatabaseService.deletePlaylist(id);
+    _changed();
   }
+
+  static void _changed() => EventBus().emit('playlists_changed', null);
 
   static Future<void> updatePlaylist(Playlist playlist) async {
     UpgradeGuard.ensureWritable();
     await PlaylistSecretsService.save(playlist);
     _hydratedCache[playlist.id] = playlist;
     await DatabaseService.updatePlaylist(playlist.withoutSecrets());
+    _changed();
   }
 
   static Future<Playlist?> getPlaylistById(String id) async {

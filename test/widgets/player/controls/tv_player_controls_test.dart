@@ -502,6 +502,16 @@ void main() {
       expect(h.c.prompt, TvPlayerPrompt.none);
     });
 
+    run('recibiendo de un teléfono no pregunta: lo hace el casting',
+        () => FakeControlsDelegate.series(canExitAtEnd: false), (t, h, d) async {
+      for (var i = 0; i < 4; i++) {
+        d.autoAdvance();
+        await t.pump();
+      }
+      expect(h.c.layer, TvPlayerLayer.none);
+      expect(d.paused, isFalse);
+    });
+
     run('tras tres episodios sin tocar nada pregunta «¿Sigues ahí?»',
         FakeControlsDelegate.series, (t, h, d) async {
       for (var i = 0; i < 3; i++) {

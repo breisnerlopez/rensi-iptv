@@ -120,6 +120,8 @@ class MainActivity : AudioServiceActivity() {
         }
         // Diagnostics and self-update channel (no-op if the cached engine has it).
         flutterEngine.plugins.add(info.breisner.rensi.iptv.update.RensiSystemPlugin())
+        // Cast receiver: reachable from the background (no-op if already added).
+        flutterEngine.plugins.add(info.breisner.rensi.iptv.cast.CastReceiverPlugin())
         remoteKeys = info.breisner.rensi.iptv.input.RemoteKeyChannel(
             flutterEngine.dartExecutor.binaryMessenger,
         )

@@ -115,6 +115,7 @@ class HomeTouch extends StatelessWidget {
                       ),
                 ),
             ],
+          HomeBlock.fromPhone => const [], // solo la TV recibe
           HomeBlock.upNext => [
               if (discovery.upNext.isNotEmpty)
                 (

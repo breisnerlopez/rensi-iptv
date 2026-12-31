@@ -12,7 +12,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
-import 'package:rensi_iptv/screens/tv/tv_receiver_home.dart';
+import 'package:rensi_iptv/widgets/cast/cast_history_replay.dart';
 import 'package:rensi_iptv/services/cast/standalone_url_builder.dart';
 import 'package:rensi_iptv/services/cast/tv_standalone_creds_service.dart';
 

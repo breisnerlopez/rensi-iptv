@@ -47,7 +47,8 @@ class _Audio extends MyAudioHandler {
     if (player == null) return;
     (player.platform! as NativePlayer).setProperty('ao', 'null');
     players.add(player);
-    if (_bridge) CastPlayerBridge.attach(player);
+    // El reproductor ya lo registró al crearse.
+    if (!_bridge) CastPlayerBridge.current.value = null;
   }
 }
 
