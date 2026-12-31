@@ -62,6 +62,8 @@ class UnifiedCatalog implements CatalogReader {
         continue;
       }
       for (final id in _members[category]?[i] ?? const <String>[]) {
+        // Bloqueada u oculta en esta lista aunque en otra sea libre.
+        if (q.excludedCategoryIds.contains(id)) continue;
         add(s.unifiedRows(q.withCategory(id), i));
       }
     }

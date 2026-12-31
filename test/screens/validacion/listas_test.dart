@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show OffsetLayer;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
@@ -8,7 +11,10 @@ import 'package:rensi_iptv/controllers/playlist_controller.dart';
 import 'package:rensi_iptv/models/live_stream.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/screens/playlist_screen.dart';
+import 'package:rensi_iptv/screens/settings/settings_actions.dart';
 import 'package:rensi_iptv/screens/settings/settings_screen.dart';
+import 'package:rensi_iptv/screens/settings/settings_store.dart';
+import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/screens/xtream-codes/new_xtream_code_playlist_screen.dart';
 import 'package:rensi_iptv/screens/xtream-codes/xtream_code_data_loader_screen.dart';
 import 'package:rensi_iptv/screens/xtream-codes/xtream_code_home_screen.dart';
@@ -104,6 +110,46 @@ void main() {
     }
   });
 
+  testWidgets('en pantalla: el anillo por fuera y el rojo por dentro',
+      (tester) async {
+    await pumpOn(tester, const NewXtreamCodePlaylistScreen(), tv: true);
+    await down(tester, times: 4);
+    await ok(tester); // Guardar vacío: el foco va a la dirección, con error
+    await tester.pumpAndSettle();
+    final theme = Theme.of(tester.element(find.byType(TextFormField).first));
+    final ring =
+        theme.inputDecorationTheme.focusedBorder!.borderSide.color.toARGB32();
+    final red = theme.colorScheme.error.toARGB32();
+    final layer = tester.binding.renderViews.first.debugLayer! as OffsetLayer;
+    late ByteData pixels;
+    await tester.runAsync(() async {
+      final image = await layer.toImage(const Rect.fromLTWH(0, 0, 1920, 1080));
+      pixels = (await image.toByteData())!;
+    });
+    // De fuera adentro por el borde izquierdo, a media altura (2 px por dp).
+    (int, int) scan(int field, int color) {
+      final box = tester.getRect(find.byType(TextFormField).at(field));
+      final y = ((box.top + 28) * 2).round();
+      var n = 0, first = -1;
+      for (var x = (box.left * 2).round() - 8; x < box.left * 2 + 20; x++) {
+        final rgba = pixels.getUint32((y * 1920 + x) * 4);
+        if ((rgba >> 8 | (rgba & 0xFF) << 24) != color) continue;
+        if (first < 0) first = x;
+        n++;
+      }
+      return (n, first);
+    }
+
+    final (ringPx, ringAt) = scan(1, ring);
+    final (redPx, redAt) = scan(1, red);
+    expect(ringPx, greaterThanOrEqualTo(5), reason: 'anillo de 3 dp');
+    expect(redPx, greaterThanOrEqualTo(2), reason: 'y el rojo');
+    expect(ringAt, lessThan(redAt), reason: 'el anillo, por fuera');
+    // El otro campo con error, sin foco: solo rojo.
+    expect(scan(2, ring).$1, 0);
+    expect(scan(2, red).$1, greaterThan(0));
+  });
+
   testWidgets('alta en la TV: un solo título, sin barra, nombre en español',
       (tester) async {
     await pumpOn(tester, const NewXtreamCodePlaylistScreen(), tv: true);
@@ -196,6 +242,8 @@ void main() {
     await ok(tester);
     await letDataIn(tester);
     expect(find.byType(PlaylistScreen), findsOneWidget);
+    expect(find.textContaining('1 ene 2026'), findsOneWidget);
+    expect(find.textContaining('Bugün'), findsNothing);
     await systemBack(tester);
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.byType(PlaylistScreen), findsNothing);
@@ -235,6 +283,64 @@ void main() {
     expect(focusedLabel(), 'Actualizar contenido');
     await _close(tester);
   });
+
+  testWidgets('una cuenta rechazada no es «Sin conexión»', (tester) async {
+    XtreamSignInCheck.debugGet =
+        (_) async => http.Response('{"user_info":{"auth":0}}', 200);
+    await seedSource(tester);
+    await pumpTv(tester, const SettingsScreen());
+    expect(find.text('Necesita atención'), findsOneWidget);
+    expect(find.text('Sin conexión'), findsNothing);
+  });
+
+  for (final cancel in [true, false]) {
+    testWidgets(
+        'actualizar una M3U que falla ${cancel ? 'tras ATRÁS' : 'dice por qué'}: '
+        'la pantalla de debajo sigue', (tester) async {
+      AppState.currentPlaylist = Playlist(
+        id: 'm1',
+        name: 'Casa M3U',
+        type: PlaylistType.m3u,
+        url: 'http://127.0.0.1:9/lista.m3u',
+        createdAt: DateTime(2026),
+      );
+      final store = SettingsStore();
+      addTearDown(store.dispose);
+      late Future<void> refresh;
+      await pumpOn(
+        tester,
+        Builder(
+          builder: (context) => TextButton(
+            autofocus: true,
+            onPressed: () => refresh = refreshContents(context, store),
+            child: const Text('Ajustes'),
+          ),
+        ),
+        tv: true,
+      );
+      await tester.tap(find.text('Ajustes'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(Dialog), findsOneWidget);
+      if (cancel) {
+        await tester.binding.handlePopRoute();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(Dialog), findsNothing);
+      }
+      var done = false;
+      unawaited(refresh.then((_) => done = true));
+      for (var i = 0; i < 200 && !done; i++) {
+        await real(tester, times: 1);
+      }
+      expect(done, isTrue);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.text('Ajustes'), findsOneWidget);
+      expect(find.textContaining('sigue disponible'),
+          cancel ? findsNothing : findsOneWidget);
+      await tester.pump(const Duration(seconds: 10)); // el aviso se va
+      await tester.pump(const Duration(seconds: 1));
+    });
+  }
 
   testWidgets('la fecha de una lista, en el idioma de la app', (tester) async {
     await pumpOn(tester, const Text('x'), tv: true);

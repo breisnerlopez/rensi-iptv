@@ -13,5 +13,7 @@
   "dat_server_address_required": "Sunucu adresini girin",
   "dat_search_hint": "Ad, kanal veya kişi",
   "dat_live_empty_hint": "Bu listede kanal yok. Ayarlar'dan içeriği yenileyin veya kaynağı değiştirin.",
-  "dat_live_no_recents": "Son izlediğiniz kanallar burada görünür."
+  "dat_live_no_recents": "Son izlediğiniz kanallar burada görünür.",
+  "dat_needs_attention": "İlgilenmek gerekiyor",
+  "dat_refresh_running": "Bu liste zaten arka planda güncelleniyor."
 }

@@ -26,7 +26,6 @@
   "aju_sources_manage": "Listas de reprodução",
   "aju_sources_manage_help": "Alternar lista, ou adicionar, editar e excluir.",
   "aju_refresh_help": "Baixa novamente os canais, filmes e séries da lista ativa.",
-  "aju_refresh_empty": "A lista retornou vazia, portanto a anterior foi mantida",
   "aju_refresh_every": "Atualizar o catálogo",
   "aju_refresh_every_help": "Com que frequência ela é baixada novamente ao abrir o Rensi.",
   "aju_only_by_hand": "Apenas quando eu pedir",

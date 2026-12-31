@@ -26,7 +26,6 @@
   "aju_sources_manage": "播放列表",
   "aju_sources_manage_help": "切换播放列表，或进行添加、编辑和删除。",
   "aju_refresh_help": "重新下载当前播放列表的频道、电影和电视剧。",
-  "aju_refresh_empty": "返回的播放列表为空，因此保留您当前的列表",
   "aju_refresh_every": "更新目录",
   "aju_refresh_every_help": "打开 Rensi 时重新下载的频率。",
   "aju_only_by_hand": "仅当手动请求时",

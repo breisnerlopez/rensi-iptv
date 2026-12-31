@@ -4,7 +4,6 @@ import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:rensi_iptv/database/database.dart';
-import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/api_response.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
@@ -60,7 +59,7 @@ class SettingsStore extends ChangeNotifier {
 
   /// Qué le pasa AHORA al panel de la lista activa. [account] sale de la base de
   /// datos: dice cuándo caduca la cuenta, no que haya conexión.
-  String Function(AppLocalizations loc)? sourceProblem;
+  PlaylistProblem? sourceProblem;
   bool sourceChecked = false;
   int _sourceTurn = 0;
   bool epgRefreshing = false;

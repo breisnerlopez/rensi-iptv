@@ -13,5 +13,7 @@
   "dat_server_address_required": "Saisissez l’adresse du serveur",
   "dat_search_hint": "Titre, chaîne ou personne",
   "dat_live_empty_hint": "Cette liste ne contient aucune chaîne. Actualisez le contenu dans les réglages ou changez de source.",
-  "dat_live_no_recents": "Les dernières chaînes regardées apparaîtront ici."
+  "dat_live_no_recents": "Les dernières chaînes regardées apparaîtront ici.",
+  "dat_needs_attention": "À vérifier",
+  "dat_refresh_running": "Cette liste est déjà en cours d’actualisation en arrière-plan."
 }

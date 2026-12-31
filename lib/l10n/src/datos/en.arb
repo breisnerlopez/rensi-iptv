@@ -13,5 +13,7 @@
   "dat_server_address_required": "Enter the server address",
   "dat_search_hint": "Title, channel or person",
   "dat_live_empty_hint": "This playlist has no channels. Refresh the content in Settings or switch source.",
-  "dat_live_no_recents": "The last channels you watch will appear here."
+  "dat_live_no_recents": "The last channels you watch will appear here.",
+  "dat_needs_attention": "Needs attention",
+  "dat_refresh_running": "This playlist is already updating in the background."
 }

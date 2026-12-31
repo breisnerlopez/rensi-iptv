@@ -251,6 +251,18 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('con la búsqueda ya puesta, ATRÁS sale: no se escribió aquí',
+        (tester) async {
+      await _start(tester,
+          initialQuery: 'dune', seed: () => _movies(['Dune']));
+      for (var i = 0; i < 8 && _inside<TvKeyboard>(); i++) {
+        await right(tester);
+      }
+      expect(_inside<TvKeyboard>(), isFalse);
+      await _back(tester);
+      expect(find.text('ORIGEN'), findsOneWidget);
+    });
+
     testWidgets('cruzar de columna conserva el sitio en las dos',
         (tester) async {
       await _start(tester, seed: () => _movies(['Gala', 'Gala 2', 'Gala 3']));

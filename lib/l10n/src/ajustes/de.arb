@@ -26,7 +26,6 @@
   "aju_sources_manage": "Playlists",
   "aju_sources_manage_help": "Playlist wechseln oder hinzufügen, bearbeiten und löschen.",
   "aju_refresh_help": "Lädt die Kanäle, Filme und Serien der aktiven Playlist erneut herunter.",
-  "aju_refresh_empty": "Die Playlist kam leer zurück, daher wird die aktuelle beibehalten",
   "aju_refresh_every": "Katalog aktualisieren",
   "aju_refresh_every_help": "Wie oft er beim Öffnen von Rensi erneut heruntergeladen wird.",
   "aju_only_by_hand": "Nur auf Anfrage",

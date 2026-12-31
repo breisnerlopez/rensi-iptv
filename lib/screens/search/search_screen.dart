@@ -126,6 +126,7 @@ class _SearchScreenState extends State<SearchScreen>
         openDrill(SearchDrill.person(person), const ValueKey('inicial'));
       } else if (query.isNotEmpty) {
         _setQuery(query);
+        _typed = false;
         _goToResults = _isTv;
       }
       if (widget.startWithVoice) unawaited(_startVoice());
@@ -244,7 +245,11 @@ class _SearchScreenState extends State<SearchScreen>
 
   // --- Escribir --------------------------------------------------------------
 
+  /// Lo buscado se escribió aquí; no llegó puesto desde otra pantalla.
+  bool _typed = false;
+
   void _setQuery(String value) {
+    _typed = true;
     if (_text.text != value) {
       _text.value = TextEditingValue(
         text: value,
@@ -668,7 +673,7 @@ class _SearchScreenState extends State<SearchScreen>
       );
 
   /// TV, con algo escrito: ATRÁS desde los resultados va al teclado.
-  bool get _keepsQuery => _isTv && _model.query.trim().isNotEmpty;
+  bool get _keepsQuery => _isTv && _typed && _model.query.trim().isNotEmpty;
 
   bool get _backToAll => _fromSeeAll && _model.onlyType != null;
 

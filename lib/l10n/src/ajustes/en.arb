@@ -26,7 +26,6 @@
   "aju_sources_manage": "Playlists",
   "aju_sources_manage_help": "Switch playlist, or add, edit and delete them.",
   "aju_refresh_help": "Downloads the active playlist's channels, movies and series again.",
-  "aju_refresh_empty": "The playlist came back empty, so the one you had is kept",
   "aju_refresh_every": "Update the catalogue",
   "aju_refresh_every_help": "How often it is downloaded again when you open Rensi.",
   "aju_only_by_hand": "Only when I ask",

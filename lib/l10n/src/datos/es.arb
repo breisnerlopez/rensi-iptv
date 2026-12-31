@@ -13,5 +13,7 @@
   "dat_server_address_required": "Escribe la dirección del servidor",
   "dat_search_hint": "Título, canal o persona",
   "dat_live_empty_hint": "Esta lista no trae canales. Actualiza el contenido en Ajustes o cambia de fuente.",
-  "dat_live_no_recents": "Aquí aparecerán los últimos canales que veas."
+  "dat_live_no_recents": "Aquí aparecerán los últimos canales que veas.",
+  "dat_needs_attention": "Necesita atención",
+  "dat_refresh_running": "Esta lista ya se está actualizando en segundo plano."
 }

@@ -13,5 +13,7 @@
   "dat_server_address_required": "请输入服务器地址",
   "dat_search_hint": "片名、频道或人物",
   "dat_live_empty_hint": "此列表没有频道。请在设置中刷新内容或切换来源。",
-  "dat_live_no_recents": "最近观看的频道会显示在这里。"
+  "dat_live_no_recents": "最近观看的频道会显示在这里。",
+  "dat_needs_attention": "需要处理",
+  "dat_refresh_running": "此列表已在后台更新。"
 }

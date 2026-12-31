@@ -13,5 +13,7 @@
   "dat_server_address_required": "Gib die Serveradresse ein",
   "dat_search_hint": "Titel, Sender oder Person",
   "dat_live_empty_hint": "Diese Liste enthält keine Sender. Aktualisiere die Inhalte in den Einstellungen oder wechsle die Quelle.",
-  "dat_live_no_recents": "Hier erscheinen die zuletzt gesehenen Sender."
+  "dat_live_no_recents": "Hier erscheinen die zuletzt gesehenen Sender.",
+  "dat_needs_attention": "Prüfung nötig",
+  "dat_refresh_running": "Diese Liste wird bereits im Hintergrund aktualisiert."
 }

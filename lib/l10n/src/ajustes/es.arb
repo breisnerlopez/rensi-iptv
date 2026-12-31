@@ -26,7 +26,6 @@
   "aju_sources_manage": "Listas",
   "aju_sources_manage_help": "Cambia de lista, o añade, edita y borra las que tengas.",
   "aju_refresh_help": "Vuelve a descargar los canales, películas y series de la lista activa.",
-  "aju_refresh_empty": "La lista llegó vacía: se conserva la que tenías",
   "aju_refresh_every": "Actualizar el catálogo",
   "aju_refresh_every_help": "Cada cuánto se vuelve a descargar al abrir Rensi.",
   "aju_only_by_hand": "Solo cuando lo pida",

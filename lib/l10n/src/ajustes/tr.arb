@@ -26,7 +26,6 @@
   "aju_sources_manage": "Oynatma listeleri",
   "aju_sources_manage_help": "Liste değiştirin veya liste ekleyin, düzenleyin ve silin.",
   "aju_refresh_help": "Aktif listenin kanallarını, filmlerini ve dizilerini yeniden indirir.",
-  "aju_refresh_empty": "Liste boş döndü, bu yüzden mevcut olan korundu",
   "aju_refresh_every": "Kataloğu güncelle",
   "aju_refresh_every_help": "Rensi açıldığında ne sıklıkla yeniden indirileceği.",
   "aju_only_by_hand": "Yalnızca ben istediğimde",

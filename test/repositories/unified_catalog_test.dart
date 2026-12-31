@@ -206,6 +206,20 @@ void main() {
     expect(await titles(found.first), ['Dune', 'Heat', 'El Zorro']);
     expect(await titles(found.last), ['It']);
     expect(u.members(found.first.id), ['x', 'x']);
+    // Control parental: lo bloqueado en una lista no sale por la otra.
+    await db.insertCategories([cat(_b, 'y', 'Terror')]);
+    await db.insertVodStreams([_movie(_b, '3', 'Saw', category: 'y')]);
+    u.invalidate();
+    final terror = (await u.categories({})).last;
+    expect(await titles(terror), ['It', 'Saw']);
+    CatalogQuery locked(Set<String> ids) => CatalogQuery(
+        scope: CatalogScope.category(terror.id), excludedCategoryIds: ids);
+    Future<List<String>> visible(Set<String> ids) async => [
+          for (final e in await u.page(locked(ids), offset: 0, limit: 9)) e.title,
+        ];
+    expect(await visible({'z'}), ['Saw']);
+    expect(await u.count(locked({'z'})), 1);
+    expect(await visible({'z', 'y'}), isEmpty);
     expect(
         await u.count(
             const CatalogQuery(scope: CatalogScope.category('u:no existe'))),
