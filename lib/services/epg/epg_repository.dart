@@ -70,7 +70,7 @@ class EpgRepository implements EpgStore {
 
   Future<SendPort>? _worker;
   Isolate? _isolate;
-  ReceivePort? _exit;
+  Completer<void>? _exited;
 
   Future<SendPort> _start() async {
     if (path == null && Platform.isAndroid) {
@@ -88,12 +88,15 @@ class EpgRepository implements EpgStore {
       throw StateError('epg.db');
     }
     // Si el isolate muere, la próxima consulta levanta otro.
-    _exit = ReceivePort()
-      ..listen((_) {
-        _worker = null;
-        _exit?.close();
-      });
-    _isolate!.addOnExitListener(_exit!.sendPort);
+    final exited = _exited = Completer<void>();
+    final exit = ReceivePort();
+    exit.listen((_) {
+      exit.close();
+      // Solo el suyo: tras `dispose` puede haber ya otro en marcha.
+      if (identical(_exited, exited)) _worker = null;
+      exited.complete();
+    });
+    _isolate!.addOnExitListener(exit.sendPort);
     return first;
   }
 
@@ -309,12 +312,17 @@ class EpgRepository implements EpgStore {
     return total;
   }
 
+  /// Termina cuando el isolate ha cerrado la base y ha salido: desde ahí nadie
+  /// toca ya `epg.db` ni sus `-wal`/`-shm`, y la carpeta se puede borrar.
   Future<void> dispose() async {
     final worker = _worker;
     _worker = null;
     if (worker == null) return;
     try {
-      (await worker).send(null);
+      final port = await worker;
+      final exited = _exited!.future;
+      port.send(null);
+      await exited.timeout(const Duration(seconds: 30));
     } catch (_) {}
   }
 }

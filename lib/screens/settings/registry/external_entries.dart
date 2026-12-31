@@ -35,12 +35,13 @@ import 'settings_category.dart' as decoder;
 import 'settings_entry.dart';
 
 /// Preferencias ya declaradas (con su fila, sus textos y su sitio en la copia)
-/// que todavía nadie lee: enseñarlas sería ofrecer un interruptor que no hace
+/// que todavía nadie lee, o que aún no toca ofrecer: enseñarlas sería ofrecer un interruptor que no hace
 /// nada. Quien conecte una borra su nombre de aquí y la fila aparece.
 const awaitingConsumer = <String>{
   'show_remote_hints', // se cambia en la pantalla de Ayuda, que la aplica
   'external_player_default', // al abrir un vídeo → ExternalPlayerService
   'user_agent_global', // resolveUserAgent() en reproductor y descargas
+  'video_surface', // el plano, apagado hasta que se apruebe en la TV
   'launch_on_boot', // parte nativa: receptor de BOOT_COMPLETED
 };
 
@@ -110,7 +111,7 @@ final externalEntries = <SettingsEntry>[
     ('updates', 80, (loc) => loc.dia_update_title, const UpdateSettingsEntry()),
     ('diagnostics', 81, (loc) => loc.dia_title,
       const DiagnosticsSettingsEntry()),
-    ('help', 82, (loc) => loc.dia_help_title, const HelpSettingsEntry()),
+    ('help', 5, (loc) => loc.dia_help_title, const HelpSettingsEntry()),
   ])
     CardEntry(
       id: id,

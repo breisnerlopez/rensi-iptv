@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -214,62 +217,110 @@ class HomeSpotlight {
 }
 
 /// Sinopsis y fondo de una película: las listas no los traen. Primero TMDb (en
-/// el idioma del usuario) y, sin clave o si no la conoce, el panel. Se pide una
-/// vez por título y solo tras quedarse quieto en él.
+/// el idioma del usuario; su servicio ya recuerda cada ficha) y, si no basta, el
+/// panel.
+///
+/// Al proveedor se le molesta lo menos posible: una petición a la vez, con el
+/// foco quieto un segundo, y se recuerda también que no tiene datos.
 class MovieDetail {
   const MovieDetail(this.synopsis, this.backdrop);
   final String? synopsis, backdrop;
 
-  static final Map<String, Future<MovieDetail?>> _known = {};
+  /// Con los 250 ms que tarda en cambiar la franja, un segundo de foco quieto.
+  static const Duration panelDelay = Duration(milliseconds: 750);
+
+  /// Cuánto vale un «no tiene ficha» y cuánto se espera tras un fallo suelto.
+  static const Duration emptyFor = Duration(hours: 6);
+  static const Duration failedFor = Duration(minutes: 10);
+  static const int _limit = 500;
+
+  /// null = sin datos hasta esa hora.
+  static final Map<String, (MovieDetail?, DateTime)> _known = {};
+  static Future<void>? _busy;
+  static int _failures = 0;
+  static DateTime? _pausedUntil;
 
   @visibleForTesting
-  static void forget() => _known.clear();
-
-  static Future<MovieDetail?> of(HomeSpotlight s, Locale locale) {
-    final tmdb = s.tmdbId ?? 0;
-    final movie = s.movie;
-    if (tmdb <= 0 && movie == null) return Future.value();
-    final key = '${movie?.playlistId}|${movie?.streamId}|$tmdb|$locale';
-    if (_known.length > 200) _known.clear();
-    return _known[key] ??= _load(tmdb, movie, locale).then((d) {
-      // Un fallo de red no es «no tiene»: se podrá volver a pedir.
-      if (d == null) _known.remove(key);
-      return d;
-    });
+  static void forget() {
+    _known.clear();
+    _busy = null;
+    _failures = 0;
+    _pausedUntil = null;
   }
 
-  static Future<MovieDetail?> _load(
-      int tmdb, VodStream? movie, Locale locale) async {
-    String? synopsis, backdrop;
-    if (tmdb > 0) {
-      try {
-        final d = await TmdbService()
-            .detail(tmdb, TmdbMediaType.movie, locale: locale);
-        synopsis = _text(d.overview);
-        if (_text(d.backdropPath) != null) backdrop = d.backdropUrl;
-      } catch (_) {
-        // Sin clave o sin red: queda el panel.
-      }
+  static String _key(VodStream m) => '${m.playlistId}|${m.streamId}';
+
+  /// Lo que el panel ya contó de esta película.
+  static MovieDetail? known(HomeSpotlight s) =>
+      s.movie == null ? null : _known[_key(s.movie!)]?.$1;
+
+  static Future<MovieDetail?> fromTmdb(HomeSpotlight s, Locale locale) async {
+    final id = s.tmdbId ?? 0;
+    if (id <= 0) return null;
+    try {
+      final d = await TmdbService()
+          .detail(id, TmdbMediaType.movie, locale: locale);
+      return MovieDetail(_text(d.overview),
+          _text(d.backdropPath) == null ? null : d.backdropUrl);
+    } catch (_) {
+      return null; // Sin clave o sin red: queda el panel.
+    }
+  }
+
+  /// [wanted]: si al llegar el turno ya no interesa, no se pide.
+  static Future<MovieDetail?> fromPanel(
+      HomeSpotlight s, bool Function() wanted) async {
+    final movie = s.movie;
+    if (movie == null) return null;
+    while (_busy != null) {
+      await _busy;
+    }
+    final key = _key(movie);
+    final now = clock.now();
+    final known = _known[key];
+    if (known != null && (known.$1 != null || now.isBefore(known.$2))) {
+      return known.$1;
     }
     final panel = AppState.xtreamCodeRepository;
-    if ((synopsis == null || backdrop == null) &&
-        panel != null &&
-        movie != null &&
-        movie.playlistId == AppState.currentPlaylist?.id) {
-      try {
-        final info = (await panel.getVodInfo(movie.streamId))?['info'];
-        if (info is Map) {
-          final art = info['backdrop_path'];
-          synopsis ??= _text(info['plot']);
-          backdrop ??= _text(art is List ? art.firstOrNull : art);
-        }
-      } catch (_) {
-        // Opcional: no es un error que enseñar.
-      }
+    if (panel == null ||
+        movie.playlistId != AppState.currentPlaylist?.id ||
+        (_pausedUntil?.isAfter(now) ?? false) ||
+        !wanted()) {
+      return null;
     }
-    return synopsis == null && backdrop == null
-        ? null
-        : MovieDetail(synopsis, backdrop);
+    final done = Completer<void>();
+    _busy = done.future;
+    MovieDetail? found;
+    var answered = false;
+    try {
+      final info = (await panel.getVodInfo(movie.streamId))?['info'];
+      if (info is Map) {
+        answered = true;
+        final art = info['backdrop_path'];
+        final plot = _text(info['plot']);
+        final backdrop = _text(art is List ? art.firstOrNull : art);
+        if (plot != null || backdrop != null) {
+          found = MovieDetail(plot, backdrop);
+        }
+      }
+    } catch (_) {
+      // Opcional: no es un error que enseñar.
+    } finally {
+      _busy = null;
+      done.complete();
+    }
+    if (answered) {
+      _failures = 0;
+      _pausedUntil = null;
+    } else if (++_failures >= 2) {
+      // Uno suelto puede ser de ese título; dos seguidos, del panel: se le deja
+      // en paz 30 s, 1 min, 2 min… hasta 10.
+      final wait = Duration(seconds: 30 * (1 << (_failures - 2).clamp(0, 5)));
+      _pausedUntil = clock.now().add(wait < failedFor ? wait : failedFor);
+    }
+    if (_known.length >= _limit) _known.remove(_known.keys.first);
+    _known[key] = (found, clock.now().add(answered ? emptyFor : failedFor));
+    return found;
   }
 
   static String? _text(Object? v) =>

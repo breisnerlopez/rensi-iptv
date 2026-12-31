@@ -203,7 +203,7 @@ class _M3uSeriesScreenState extends State<M3uSeriesScreen> {
             const SizedBox(height: 16),
             ElevatedButton(
               onPressed: _loadSeriesDetails,
-              child: Text(context.loc.try_again),
+              child: Text(context.loc.dis_retry),
             ),
           ],
         ),
@@ -445,7 +445,10 @@ class _M3uSeriesScreenState extends State<M3uSeriesScreen> {
                 seasons: seasons,
                 episodes: episodes,
                 contentItem: ContentItem(
-                  m3uItem!.id,
+                  // Por dirección, como la cola que arma la pantalla: el
+                  // reproductor busca ahí dónde empezar y, si no la encuentra,
+                  // empieza por el primero.
+                  episode.url,
                   episode.name,
                   episode.cover ?? "",
                   ContentType.series,

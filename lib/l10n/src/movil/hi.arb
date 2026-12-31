@@ -1,0 +1,11 @@
+{
+  "mov_share": "साझा करें",
+  "mov_cast_short": "भेजें",
+  "mov_open_failed": "यह फ़ाइल नहीं खोली जा सकी",
+  "mov_open_title": "Rensi से खोलें?",
+  "mov_open_host": "Rensi {host} से कनेक्ट होगा।",
+  "mov_open_play": "“{name}” चलाया जाएगा।",
+  "mov_open_add": "“{name}” के साथ नई प्लेलिस्ट जोड़ने की स्क्रीन खुलेगी।",
+  "mov_open_either": "“{name}” अपनी सामग्री के अनुसार वीडियो या नई प्लेलिस्ट के रूप में खुलेगा।",
+  "mov_open_confirm": "खोलें"
+}

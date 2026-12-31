@@ -480,6 +480,10 @@ const _files = {
   'lib/database/connection/file_copy_native.dart':
       'copia de la base antes de actualizar',
   'lib/services/download_service.dart': 'vídeos descargados en este aparato',
+  'lib/services/downloads/direct_download_engine.dart':
+      'vídeos descargados en este aparato',
+  'lib/services/downloads/download_storage.dart':
+      'prueba de escritura en la unidad elegida',
   'lib/diagnostics/boot_guard.dart': 'cierres seguidos de este aparato',
   'lib/diagnostics/diagnostic_log.dart': 'registro de este aparato',
   'lib/diagnostics/playback_recorder.dart': 'registro de este aparato',
@@ -489,6 +493,8 @@ const _files = {
       'índice de vídeos de Drive: se vuelve a crear',
   'lib/services/drive/drive_sync.dart':
       'qué se sincronizó desde este aparato; se olvida al restaurar',
+  'lib/services/discovery/discovery_storage.dart':
+      'respuestas de TMDb y qué episodios se conocían aquí: se rehace solo',
   'lib/services/trakt/trakt_store.dart':
       'cola y estado de Trakt de este aparato: se vuelve a sincronizar',
   'lib/services/subtitles/subtitle_store.dart':

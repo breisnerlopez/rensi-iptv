@@ -20,11 +20,13 @@ import 'nav_harness.dart' show fakePlaylist;
 void main() {
   setUpAll(loadTestSqlite);
 
-  late Directory dir;
-  late EpgRepository repo;
-  setUp(() async {
+  /// Una guía recién importada, con carpeta y base propias de cada test. Los
+  /// `addTearDown` corren al revés: se cierra la base y después se borra.
+  Future<EpgRepository> importedGuide() async {
     AppState.currentPlaylist = fakePlaylist;
-    dir = Directory.systemTemp.createTempSync('nav_epg');
+    addTearDown(() => AppState.currentPlaylist = null);
+    final dir = Directory.systemTemp.createTempSync('nav_epg');
+    addTearDown(() => dir.delete(recursive: true));
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final from = now - now % 3600;
     final xml = File('${dir.path}/guia.xml');
@@ -34,19 +36,10 @@ void main() {
             db, xml.uri.toString(), [channel(1), channel(2)],
             now: now))
         .result;
-    repo = EpgRepository(path: db, setup: loadTestSqlite);
-  });
-  tearDown(() async {
-    await repo.dispose();
-    AppState.currentPlaylist = null;
-    try {
-      dir.deleteSync(recursive: true);
-    } on FileSystemException {
-      // El isolate aún estaba borrando sus `-wal`: a la segunda ya no hay
-      // carrera.
-      if (dir.existsSync()) dir.deleteSync(recursive: true);
-    }
-  });
+    final repo = EpgRepository(path: db, setup: loadTestSqlite);
+    addTearDown(repo.dispose);
+    return repo;
+  }
 
   ContentItem item(String id) => ContentItem(
       id, 'Canal $id', '', ContentType.liveStream,
@@ -60,6 +53,7 @@ void main() {
 
   test('ahora, después y sinopsis salen de epg.db, sin preguntar al panel',
       () async {
+    final repo = await importedGuide();
     var asked = 0;
     final guide = LiveGuide(
       playlistId: 'pl',

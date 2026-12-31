@@ -30,21 +30,11 @@
   "radio": 8,
   "icono": 1
  },
- "lib/redesign/search_detail_sheet.dart": {
-  "color": 1,
-  "radio": 5,
-  "icono": 6
- },
  "lib/screens/category_detail_screen.dart": {
   "icono": 3
  },
  "lib/screens/developer_screen.dart": {
   "icono": 29
- },
- "lib/screens/downloads_screen.dart": {
-  "color": 3,
-  "radio": 1,
-  "icono": 12
  },
  "lib/screens/file_browser_screen.dart": {
   "icono": 9
@@ -57,8 +47,8 @@
   "color": 1
  },
  "lib/screens/m3u/new_m3u_playlist_screen.dart": {
-  "radio": 18,
-  "icono": 10
+  "radio": 17,
+  "icono": 9
  },
  "lib/screens/m3u/series/m3u_episode_screen.dart": {
   "color": 1
@@ -69,25 +59,9 @@
   "icono": 3,
   "peso": 2
  },
- "lib/screens/movies/movie_screen.dart": {
-  "color": 24,
-  "radio": 8,
-  "icono": 11,
-  "peso": 4,
-  "animación": 4
- },
  "lib/screens/playlist_form_support.dart": {
   "radio": 1,
   "icono": 1
- },
- "lib/screens/series/episode_screen.dart": {
-  "color": 1
- },
- "lib/screens/series/series_screen.dart": {
-  "color": 55,
-  "radio": 22,
-  "icono": 18,
-  "peso": 2
  },
  "lib/screens/settings/trakt_settings_card.dart": {
   "fontSize": 1,
@@ -122,14 +96,12 @@
   "icono": 5
  },
  "lib/screens/xtream-codes/new_xtream_code_playlist_screen.dart": {
-  "fontSize": 1,
-  "radio": 8,
-  "icono": 12
+  "radio": 7,
+  "icono": 6
  },
  "lib/utils/app_themes.dart": {
   "color": 4,
   "fontSize": 2,
-  "radio": 1,
   "peso": 1
  },
  "lib/utils/contrast.dart": {
@@ -172,10 +144,6 @@
   "color": 3,
   "fontSize": 1,
   "radio": 1
- },
- "lib/widgets/download_button.dart": {
-  "color": 2,
-  "icono": 5
  },
  "lib/widgets/dropdown_tile_widget.dart": {
   "radio": 4,
@@ -232,19 +200,12 @@
  "lib/widgets/section_title_widget.dart": {
   "fontSize": 1
  },
- "lib/widgets/tmdb_cast_rail.dart": {
-  "radio": 2,
-  "icono": 1
- },
  "lib/widgets/tmdb_enrichment.dart": {
   "color": 5,
   "peso": 2
  },
  "lib/widgets/tv/tv_field_traversal.dart": {
   "radio": 1
- },
- "lib/widgets/tv/tv_keyboard.dart": {
-  "radio": 4
  },
  "lib/widgets/tv/tv_page_focus.dart": {
   "radio": 1

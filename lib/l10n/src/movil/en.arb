@@ -1,0 +1,39 @@
+{
+  "mov_share": "Share",
+  "mov_cast_short": "Send",
+  "mov_open_failed": "Could not open this file",
+  "mov_open_title": "Open with Rensi?",
+  "mov_open_host": "Rensi will connect to {host}.",
+  "@mov_open_host": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "mov_open_play": "“{name}” will be played.",
+  "@mov_open_play": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "mov_open_add": "The form to add a new playlist will open with “{name}”.",
+  "@mov_open_add": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "mov_open_either": "“{name}” will open as a video or as a new playlist, depending on its content.",
+  "@mov_open_either": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "mov_open_confirm": "Open"
+}

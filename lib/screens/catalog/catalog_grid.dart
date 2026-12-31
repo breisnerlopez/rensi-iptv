@@ -254,7 +254,11 @@ class CatalogGridState extends State<CatalogGrid> {
       _reportRange();
     }
     // En táctil no hay foco: la posición que se recuerda es la fila de arriba.
-    if (n is ScrollEndNotification && !_tv && !_holds) {
+    // El hueco tiene foco aunque nadie lo use (`autofocus`): solo cuenta el de
+    // un teclado, que mueve la selección por su cuenta.
+    final byKeyboard = _holds &&
+        FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+    if (n is ScrollEndNotification && !_tv && !byKeyboard) {
       _c.select((n.metrics.pixels / _pitch).round() * widget.columns);
     }
     return false;

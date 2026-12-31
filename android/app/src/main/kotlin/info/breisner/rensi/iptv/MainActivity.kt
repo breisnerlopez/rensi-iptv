@@ -12,6 +12,8 @@ import android.telephony.TelephonyManager
 import android.util.Rational
 import android.view.KeyEvent
 import com.ryanheise.audioservice.AudioServiceActivity
+import info.breisner.rensi.iptv.videoplane.VideoPlaneHost
+import io.flutter.embedding.android.TransparencyMode
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
@@ -60,6 +62,9 @@ class MainActivity : AudioServiceActivity() {
     // Searches coming from the Assistant / Google TV global search.
     private val assistantSearch = AssistantSearch()
 
+    // Playlists and videos opened from another app ("Open with Rensi").
+    private val openWith = OpenWith()
+
     private var pipEventSink: EventChannel.EventSink? = null
     // Last aspect ratio requested by Dart, used by auto-PiP on user-leave.
     private var lastAspectRatio: Rational = Rational(16, 9)
@@ -89,8 +94,27 @@ class MainActivity : AudioServiceActivity() {
         return super.provideFlutterEngine(context)
     }
 
+    // Plano de vídeo de la TV: apagado salvo que el ajuste lo pida. Se decide una
+    // vez, porque la transparencia queda fijada al crear la vista de Flutter.
+    private val usesVideoPlane by lazy { VideoPlaneHost.activoPara(this, isTelevision()) }
+    private var videoPlane: VideoPlaneHost? = null
+
+    override fun getTransparencyMode(): TransparencyMode =
+        if (usesVideoPlane) TransparencyMode.transparent else super.getTransparencyMode()
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        videoPlane?.cierra()
+        videoPlane = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        if (usesVideoPlane) {
+            videoPlane = VideoPlaneHost(this).also {
+                it.conecta(flutterEngine.dartExecutor.binaryMessenger)
+            }
+        }
         // Diagnostics and self-update channel (no-op if the cached engine has it).
         flutterEngine.plugins.add(info.breisner.rensi.iptv.update.RensiSystemPlugin())
         remoteKeys = info.breisner.rensi.iptv.input.RemoteKeyChannel(
@@ -109,8 +133,21 @@ class MainActivity : AudioServiceActivity() {
                     // Último recurso si el decodificador se queda bloqueado: solo
                     // terminar el proceso lo libera.
                     "restartApp" -> {
-                        startActivity(android.content.Intent.makeRestartActivityTask(componentName))
+                        val again = Intent.makeRestartActivityTask(componentName)
+                        // Con un enlace rensi://open, la app vuelve a ese título.
+                        (call.arguments as? String)?.let {
+                            again.action = Intent.ACTION_VIEW
+                            again.data = android.net.Uri.parse(it)
+                        }
+                        startActivity(again)
                         Runtime.getRuntime().exit(0)
+                    }
+                    "videoImages" -> try {
+                        result.success(
+                            VideoImages.inspect(
+                                flutterEngine.renderer, call.arguments == true))
+                    } catch (e: Exception) {
+                        result.error("videoImages", e.toString(), null)
                     }
                     "setAutoEnter" -> {
                         autoPipEnabled = (call.arguments as? Boolean) ?: false
@@ -258,6 +295,7 @@ class MainActivity : AudioServiceActivity() {
             ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
         if (!replayed) tvLinkOf(intent)?.let { pendingTvLink = it }
         assistantSearch.attach(flutterEngine, if (replayed) null else intent)
+        openWith.attach(applicationContext, flutterEngine, if (replayed) null else intent)
 
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, callStateChannel)
             .setStreamHandler(object : EventChannel.StreamHandler {
@@ -288,6 +326,7 @@ class MainActivity : AudioServiceActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         assistantSearch.onNewIntent(intent)
+        openWith.onNewIntent(applicationContext, intent)
         val link = tvLinkOf(intent) ?: return
         val channel = tvHomeMethodChannel
         if (channel == null) {

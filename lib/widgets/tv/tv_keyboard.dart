@@ -1,8 +1,7 @@
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:flutter/material.dart';
-import 'package:rensi_iptv/redesign/rensi_widgets.dart';
-import 'package:rensi_iptv/utils/app_themes.dart';
-import 'package:rensi_iptv/widgets/tv/focus_highlight.dart';
+import 'package:flutter/services.dart';
+import 'package:rensi_iptv/design/design.dart';
 
 /// An on-screen keyboard for 10-foot search.
 ///
@@ -39,21 +38,22 @@ class TvKeyboard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final r = rensi(context);
+    void space() => onKey(' ');
     final keys = <Widget>[
       for (final c in _letters.split(''))
         _Key(
           label: c,
           onTap: () => onKey(c),
+          onSpace: space,
           // The first key takes focus so arriving at the keyboard always lands
           // somewhere; a grid with no focused cell is unusable with a remote.
           autofocus: c == 'A',
         ),
       // Localized: TalkBack was announcing these three keys in Spanish in
       // every locale (incl. Arabic RTL).
-      _Key(label: '␣', onTap: () => onKey(' '), semantic: context.loc.key_space),
-      _Key(label: '⌫', onTap: onBackspace, semantic: context.loc.key_backspace),
-      _Key(label: '✕', onTap: onClear, semantic: context.loc.clear),
+      _Key(label: '␣', onTap: space, onSpace: space, semantic: context.loc.key_space),
+      _Key(label: '⌫', onTap: onBackspace, onSpace: space, semantic: context.loc.key_backspace),
+      _Key(label: '✕', onTap: onClear, onSpace: space, semantic: context.loc.clear),
     ];
 
     return SizedBox(
@@ -62,62 +62,59 @@ class TvKeyboard extends StatelessWidget {
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
         crossAxisCount: columns,
-        mainAxisSpacing: 8,
-        crossAxisSpacing: 8,
-        children: keys
-            .map((k) => DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: r.hairline),
-                  ),
-                  child: k,
-                ))
-            .toList(),
+        mainAxisSpacing: RensiSpace.s1,
+        crossAxisSpacing: RensiSpace.s1,
+        children: keys,
       ),
     );
   }
 }
 
+/// Una letra: placa clara al enfocarla, como cualquier otro control de texto.
 class _Key extends StatelessWidget {
   const _Key({
     required this.label,
     required this.onTap,
+    required this.onSpace,
     this.autofocus = false,
     this.semantic,
   });
 
   final String label;
   final VoidCallback onTap;
+
+  /// La barra espaciadora de un teclado físico escribe un espacio, no repite la
+  /// letra enfocada.
+  final VoidCallback onSpace;
   final bool autofocus;
   final String? semantic;
 
   @override
-  Widget build(BuildContext context) {
-    return FocusHighlight(
-      borderRadius: BorderRadius.circular(12),
-      child: Material(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(12),
-        child: Semantics(
-          button: true,
-          label: semantic ?? label,
-          excludeSemantics: true,
-          child: InkWell(
-            onTap: onTap,
-            autofocus: autofocus,
-            borderRadius: BorderRadius.circular(12),
-            child: Center(
+  Widget build(BuildContext context) => RensiFocusable(
+        autofocus: autofocus,
+        onPressed: onTap,
+        onKeyEvent: (_, event) {
+          if (event.logicalKey != LogicalKeyboardKey.space) {
+            return KeyEventResult.ignored;
+          }
+          if (event is! KeyUpEvent) onSpace();
+          return KeyEventResult.handled;
+        },
+        semanticLabel: semantic ?? label,
+        fill: RensiColors.of(context).surface2,
+        reveal: const RensiReveal.none(),
+        child: Center(
+          child: Builder(
+            builder: (context) => ExcludeSemantics(
               child: Text(
                 label,
-                style: const TextStyle(
-                  fontSize: AppThemes.bodySize,
-                  fontWeight: FontWeight.w600,
-                ),
+                style: RensiType.of(context)
+                    .bodyLarge
+                    .weight(600)
+                    .copyWith(color: RensiTone.of(context).primary),
               ),
             ),
           ),
         ),
-      ),
-    );
-  }
+      );
 }

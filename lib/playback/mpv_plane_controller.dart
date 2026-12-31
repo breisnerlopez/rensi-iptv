@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart' show BoxFit;
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:media_kit/media_kit.dart';
 import 'package:rensi_iptv/playback/plane_fallback.dart';
 import 'package:rensi_iptv/playback/plane_geometry.dart';
+import 'package:rensi_iptv/services/video_decoder_session.dart';
 
 /// El plano no se pudo usar; el llamante sigue con textura.
 class PlaneUnavailable implements Exception {
@@ -18,6 +21,15 @@ class PlaneUnavailable implements Exception {
 
   @override
   String toString() => 'PlaneUnavailable: $message';
+}
+
+/// El vídeo se ha parado y no es por la red ni por el usuario.
+enum PlaneBlock {
+  /// mpv no contesta: solo reiniciar el proceso libera el decodificador.
+  mute,
+
+  /// mpv contesta, dice que reproduce y la posición no avanza.
+  frozen,
 }
 
 /// Lleva el vídeo de un [Player] a la `SurfaceView` nativa que hay debajo de
@@ -39,6 +51,9 @@ class MpvPlaneController {
   /// Solo hay una ventana y un plano: el último controlador creado manda.
   static MpvPlaneController? _current;
 
+  @visibleForTesting
+  static void resetForTests() => _current = null;
+
   final Player player;
   String _hwdec = 'mediacodec';
 
@@ -52,6 +67,15 @@ class MpvPlaneController {
   /// (MP4 y TS; en MKV esta versión de mpv no lo lee). El 5 no lleva capa
   /// compatible: ni el plano ni la textura le dan los colores correctos.
   final ValueNotifier<int?> dolbyVisionProfile = ValueNotifier(null);
+
+  /// Bloqueo en curso; vuelve a `null` si el vídeo se recupera solo.
+  final ValueNotifier<PlaneBlock?> blocked = ValueNotifier(null);
+
+  /// Sube cada vez que se rechaza una pista de imagen elegida por el usuario.
+  final ValueNotifier<int> refusedSubtitles = ValueNotifier(0);
+
+  /// Perfil del códec del título, si mpv llegó a decirlo.
+  String codecProfile = '';
 
   final Completer<void> _firstFrame = Completer<void>();
   Future<void> get firstFrame => _firstFrame.future;
@@ -67,7 +91,9 @@ class MpvPlaneController {
   int _handle = 0;
   bool _attached = false;
   bool _disposed = false;
+  bool _isLive = false;
   Future<void>? _closing;
+  Future<void>? _tracked;
 
   /// Cambia con cada título y cada enganche: una lectura pedida antes no vale.
   int _epoch = 0;
@@ -75,10 +101,9 @@ class MpvPlaneController {
   int _suspicious = 0;
   bool _codecError = false;
 
-  /// Espera a que el plano anterior suelte el decodificador, con límite. Para
-  /// quien va a abrir por textura; [create] ya lo hace.
-  static Future<void> previousReleased() async => _current?._closing
-      ?.timeout(const Duration(seconds: 3), onTimeout: () {});
+  /// Cierra el plano anterior, si queda, y espera con límite. Para quien va a
+  /// abrir por textura; [create] ya lo hace.
+  static Future<void> previousReleased() async => _current?.close();
 
   /// `false` fuera de Android o si falta la biblioteca nativa.
   static Future<bool> isAvailable() async {
@@ -94,6 +119,7 @@ class MpvPlaneController {
     BoxFit fit = BoxFit.contain,
     double overscan = 0,
     String hwdec = 'mediacodec',
+    bool isLive = false,
     Duration timeout = const Duration(seconds: 4),
   }) async {
     final platform = player.platform;
@@ -104,21 +130,26 @@ class MpvPlaneController {
     final c = MpvPlaneController._(player)
       .._fit = fit
       .._overscan = overscan
-      .._hwdec = hwdec;
+      .._hwdec = hwdec
+      .._isLive = isLive;
     _current = c;
     channel.setMethodCallHandler(_onNativeCall);
     try {
-      await previous?.dispose().timeout(timeout);
+      await previous?.close();
+      if (VideoDecoderSession.processStuck) {
+        throw const PlaneUnavailable('decodificador ocupado');
+      }
       // Se corre contra el cierre: si el reproductor se destruye con una orden
       // en vuelo, media_kit no contesta nunca y esto no volvería.
       final setUp = c._setUp()..ignore();
       await Future.any([setUp, c._attachedOnce.future]).timeout(timeout);
       await c._attachedOnce.future.timeout(timeout);
+      c._pulseTimer = Timer.periodic(_pulseEvery, (_) => c._pulse());
       return c;
     } catch (e) {
       final closed = c._disposed || platform.disposed;
       // Con mpv atascado el cierre puede no llegar; quien abre no debe colgarse.
-      await c.dispose().timeout(timeout, onTimeout: () {});
+      await c.close();
       throw PlaneUnavailable(
           closed
               ? 'el reproductor se cerró'
@@ -223,9 +254,18 @@ class MpvPlaneController {
     _startWatch();
   }
 
+  static bool _isCodecError(String e) =>
+      e.toLowerCase().contains('could not open codec');
+
+  /// ¿Es [error] el aviso de un códec que acabará en [fallback]? Entonces quien
+  /// reproduce no debe enseñarlo ni reintentar por su cuenta.
+  bool absorbs(String error) =>
+      !_disposed && !hasFrame.value && _isCodecError(error);
+
   void _newEpoch() {
     _epoch++;
     _suspicious = 0;
+    _still = 0;
     hasFrame.value = false;
   }
 
@@ -246,13 +286,15 @@ class MpvPlaneController {
       ..add(player.stream.playing.listen(_keepScreenOn))
       ..add(player.stream.playlist.listen((_) {
         _codecError = false;
+        codecProfile = '';
+        if (blocked.value == PlaneBlock.frozen) blocked.value = null;
         dolbyVisionProfile.value = null;
         _newEpoch();
         _logLevel('v');
         _startWatch();
       }))
       ..add(player.stream.error.listen((e) {
-        if (!e.toLowerCase().contains('could not open codec')) return;
+        if (!_isCodecError(e)) return;
         _codecError = true;
         _startWatch();
       }))
@@ -340,7 +382,80 @@ class MpvPlaneController {
     'video-params/rotate',
     'vid',
     'hwdec-current',
+    'current-tracks/video/codec-profile',
   ];
+
+  static const _pulseEvery = Duration(seconds: 2);
+
+  /// Latidos seguidos sin respuesta (6 s, como en textura) o sin avanzar (10 s).
+  static const _maxMissed = 3;
+  static const _maxStill = 5;
+  Timer? _pulseTimer;
+  bool _awaitingPulse = false;
+  int _missed = 0;
+  int _still = 0;
+  Duration _lastPosition = Duration.zero;
+
+  static bool get _inForeground {
+    final s = WidgetsBinding.instance.lifecycleState;
+    return s == null || s == AppLifecycleState.resumed;
+  }
+
+  /// Vigila durante todo el título. Con mpv bloqueado dentro del decodificador no
+  /// hay error ni fin de carga: la imagen se queda quieta para siempre.
+  void _pulse() {
+    if (!_awaitingPulse) {
+      _awaitingPulse = true;
+      unawaited(_beat().whenComplete(() => _awaitingPulse = false));
+      return;
+    }
+    // Hay una sola pregunta en vuelo: si mpv no vuelve, no se amontonan.
+    if (!_inForeground) {
+      _missed = 0;
+    } else if (++_missed >= _maxMissed) {
+      _setBlocked(PlaneBlock.mute);
+    }
+  }
+
+  Future<void> _beat() async {
+    final p = await _read(
+        const ['pause', 'paused-for-cache', 'seeking', 'eof-reached']);
+    if (_disposed) return;
+    _missed = 0;
+    final s = player.state;
+    // En directo no se mira el avance: ya lo hace el vigilante del reproductor.
+    final shouldAdvance = !_isLive &&
+        _inForeground &&
+        _attached &&
+        hasFrame.value &&
+        s.playing &&
+        !s.buffering &&
+        !s.completed &&
+        p['pause'] == 'no' &&
+        !p.values.contains('yes');
+    _still = shouldAdvance && s.position == _lastPosition ? _still + 1 : 0;
+    _lastPosition = s.position;
+    _setBlocked(_still >= _maxStill ? PlaneBlock.frozen : null);
+  }
+
+  void _setBlocked(PlaneBlock? now) {
+    if (blocked.value == now) return;
+    blocked.value = now;
+    debugPrint(now == null
+        ? 'RENSI_DEC desbloqueo salida=plano ok=true'
+        : 'RENSI_DEC bloqueado salida=plano'
+            ' motivo=${now == PlaneBlock.mute ? 'mpv_mudo' : 'posicion'}'
+            ' pos=${player.state.position.inMilliseconds}');
+  }
+
+  /// ¿Admite este título los subtítulos de imagen? Sin saber el tamaño, sí.
+  bool get canShowImageSubtitles {
+    var pixels = _video.width * _video.height;
+    for (final t in player.state.tracks.video) {
+      pixels = math.max(pixels, (t.w ?? 0) * (t.h ?? 0).toDouble());
+    }
+    return softwareCanHandle(pixels);
+  }
 
   Future<void> _check() async {
     if (_disposed) return;
@@ -358,6 +473,8 @@ class MpvPlaneController {
     final p = _attached ? await _read(_watched) : const <String, String>{};
     if (_disposed || epoch != _epoch) return;
     if (_attached && p.isEmpty) return;
+    final profile = p['current-tracks/video/codec-profile'] ?? '';
+    if (profile.isNotEmpty) codecProfile = profile;
     final state = player.state;
     if (!hasFrame.value &&
         p['vo-configured'] == 'yes' &&
@@ -383,14 +500,23 @@ class MpvPlaneController {
       subtitleCodec: sub.codec,
       codecErrorWithoutFrame: _codecError && !hasFrame.value,
     ));
+    if (reason != PlaneFallbackReason.imageSubtitles) _refused = null;
     if (reason == null) {
       _suspicious = 0;
+    } else if (reason == PlaneFallbackReason.imageSubtitles &&
+        !canShowImageSubtitles) {
+      if (_refused == sub.id) return; // la orden de quitarla ya va en camino
+      _refused = sub.id;
+      await player.setSubtitleTrack(SubtitleTrack.no());
+      if (!_disposed) refusedSubtitles.value++;
     } else if (++_suspicious >= 3 ||
         reason == PlaneFallbackReason.imageSubtitles) {
       // Tres lecturas seguidas: entre títulos `vid` pasa por «no» un instante.
       _requestFallback(reason);
     }
   }
+
+  String? _refused;
 
   void _requestFallback(PlaneFallbackReason reason) {
     if (_disposed) return;
@@ -413,9 +539,17 @@ class MpvPlaneController {
   /// espera, así que con mpv atascado el reproductor no se destruye debajo.
   Future<void> dispose() => _closing ??= _close();
 
+  /// Como [dispose], pero nunca espera más de 4 s. Si vence, el decodificador
+  /// queda ocupado: `VideoDecoderSession.processStuck` avisa al título siguiente,
+  /// porque solo reiniciar el proceso lo libera. Quitar la Surface no sirve (en
+  /// la TV real mpv siguió pidiendo búferes sin fin).
+  Future<void> close() => _tracked ??=
+      VideoDecoderSession.trackClose(dispose(), output: 'plano');
+
   Future<void> _close() async {
     _disposed = true;
     _watch?.cancel();
+    _pulseTimer?.cancel();
     if (!_attachedOnce.isCompleted) {
       _attachedOnce.completeError(
           const PlaneUnavailable('el reproductor se cerró', closed: true));

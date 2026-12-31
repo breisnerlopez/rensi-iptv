@@ -195,11 +195,14 @@ class _TextDialogState extends State<_TextDialog> {
                     decoration: InputDecoration(
                       hintText: widget.hint,
                       errorText: _invalid ? loc.aju_bad_address : null,
-                      // Con error el borde sigue diciendo dónde está el foco.
-                      focusedErrorBorder: OutlineInputBorder(
-                        borderRadius: RensiRadius.controlAll,
-                        borderSide: BorderSide(color: c.focus, width: 2),
-                      ),
+                      // Con error el borde sigue diciendo dónde está el foco. En
+                      // la TV lo pone el tema: el anillo y, por dentro, el rojo.
+                      focusedErrorBorder: ResponsiveHelper.isTenFoot(context)
+                          ? null
+                          : OutlineInputBorder(
+                              borderRadius: RensiRadius.controlAll,
+                              borderSide: BorderSide(color: c.focus, width: 2),
+                            ),
                     ),
                   ),
                 ),

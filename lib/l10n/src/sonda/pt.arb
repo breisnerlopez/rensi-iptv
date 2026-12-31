@@ -7,5 +7,7 @@
   "son_fallback_format": "Este formato usa o modo compatível",
   "son_fallback_image_subs": "Legendas de imagem: qualidade de vídeo reduzida",
   "son_fallback_software": "Formato sem decodificador na TV: pode ficar menos fluido",
-  "son_dolby_vision_colors": "Dolby Vision sem modo compatível: as cores podem ficar erradas"
+  "son_dolby_vision_colors": "Dolby Vision sem modo compatível: as cores podem ficar erradas",
+  "son_image_subs_skipped": "As legendas deste título são imagens. Pode ativá-las em Legendas, com menor qualidade de vídeo",
+  "son_image_subs_too_big": "Esta TV não consegue mostrar legendas de imagem nesta resolução"
 }

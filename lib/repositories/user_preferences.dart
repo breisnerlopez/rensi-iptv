@@ -38,6 +38,7 @@ class UserPreferences {
   // What 'auto' learnt on this device: the mode that worked for a codec when
   // the resolved one gave no picture.
   static const String _keyVideoDecoderMemory = 'video_decoder_auto_memory';
+  static const String _keyDecoderRestarts = 'video_decoder_auto_restarts';
   static const String _keyVideoSurface = 'video_surface';
   static const String _keySpeedUpOnLongPress = 'speed_up_on_long_press';
   static const String _keySeekOnDoubleTap = 'seek_on_double_tap';
@@ -61,6 +62,10 @@ class UserPreferences {
   static const String _keyRemoteBindings = 'remote_bindings_v1';
   static const String _keyRemoteKeysSeen = 'remote_keys_seen_v1';
 
+  /// Coincidencias de TMDb corregidas a mano: `{"lista|movie|id": idTmdb}`;
+  /// 0 = «ninguna es correcta».
+  static const String _keyTmdbMatches = 'tmdb.matches';
+
   /// Keys deliberately kept OUT of the backup because they describe THIS
   /// device/install, not the user's choices: restoring them on another device
   /// would be wrong or harmful. `test/repositories/backup_coverage_test.dart`
@@ -78,6 +83,8 @@ class UserPreferences {
     _keyVideoDecoder,
     // Learnt from this device's own decoder failures: never travels.
     _keyVideoDecoderMemory,
+    // When the app restarted itself over a stuck decoder: history of this device.
+    _keyDecoderRestarts,
     // One-shot onboarding/hint counters: per-install UX state.
     _keyOkHintCount,
     _keyTmdbOnboardingSeen,
@@ -144,6 +151,7 @@ class UserPreferences {
     _lockedCategoriesKey,
     _keyRecentSearches,
     _keyTmdbWishlist,
+    _keyTmdbMatches,
     _keyTvHomeMovies,
     _keyTvHomeSeries,
     _keyTvHomeLive,
@@ -298,6 +306,7 @@ class UserPreferences {
     _lockedCategoriesKey: _stringListOrNull,
     _keyRecentSearches: _stringListOrNull,
     _keyRemoteBindings: (v) => KeyBindings.isValid(v) ? v : null,
+    _keyTmdbMatches: (v) => v is String && _decodeMatches(v) != null ? v : null,
     _keyCatalogMovies: (v) => v is String ? v : null,
     _keyCatalogSeries: (v) => v is String ? v : null,
     _keyTmdbWishlist: (v) {
@@ -764,6 +773,32 @@ class UserPreferences {
     await prefs.setBool(_keyTmdbOnboardingSeen, value);
   }
 
+  static Map<String, int>? _decodeMatches(String raw) {
+    try {
+      final json = jsonDecode(raw);
+      if (json is! Map) return null;
+      return {
+        for (final e in json.entries)
+          if (e.value is int) '${e.key}': e.value as int,
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<int?> getTmdbMatch(String key) async {
+    final prefs = await SharedPreferences.getInstance();
+    return _decodeMatches(prefs.getString(_keyTmdbMatches) ?? '')?[key];
+  }
+
+  /// [tmdbId] null = volver a la coincidencia automática.
+  static Future<void> setTmdbMatch(String key, int? tmdbId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final all = _decodeMatches(prefs.getString(_keyTmdbMatches) ?? '') ?? {};
+    tmdbId == null ? all.remove(key) : all[key] = tmdbId;
+    await prefs.setString(_keyTmdbMatches, jsonEncode(all));
+  }
+
   static const String _keyCastDeviceId = 'cast_device_id';
 
   /// Feature H (fase 5) — id ESTABLE de este dispositivo (móvil), generado una
@@ -1008,6 +1043,25 @@ class UserPreferences {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyVideoDecoderMemory,
         jsonEncode({'device': device, 'codecs': codecs}));
+  }
+
+  /// True if the app may restart itself over a stuck decoder, and counts it. At
+  /// most twice every ten minutes, so it can never end up in a restart loop.
+  static Future<bool> claimDecoderRestart({DateTime? now}) async {
+    const window = Duration(minutes: 10);
+    final at = now ?? DateTime.now();
+    final prefs = await SharedPreferences.getInstance();
+    final recent = [
+      for (final s in prefs.getStringList(_keyDecoderRestarts) ?? <String>[])
+        if (DateTime.fromMillisecondsSinceEpoch(int.tryParse(s) ?? 0)
+                .difference(at)
+                .abs() <
+            window)
+          s,
+    ];
+    if (recent.length >= 2) return false;
+    return prefs.setStringList(
+        _keyDecoderRestarts, [...recent, '${at.millisecondsSinceEpoch}']);
   }
 
   // ── Remote control mapping (see lib/input) ─────────────────────────────────
@@ -1421,8 +1475,8 @@ class UserPreferences {
 
   // Cómo llega el vídeo a la pantalla en TV: 'auto' | 'plano' | 'textura' (ver
   // VideoSurfaceMode). `VideoPlaneHost.activoPara` lee esta misma clave desde
-  // Kotlin antes de que arranque Dart. Viaja en la copia: en un aparato que no
-  // sea TV no tiene efecto.
+  // Kotlin antes de que arranque Dart. La copia la guarda por modelo: en otro
+  // aparato queda inactiva.
   static Future<String> getVideoSurface() async =>
       (await SharedPreferences.getInstance()).getString(_keyVideoSurface) ??
       'auto';

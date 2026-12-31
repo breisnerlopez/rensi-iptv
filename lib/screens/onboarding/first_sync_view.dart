@@ -17,6 +17,7 @@ class FirstSyncView extends StatelessWidget {
     required this.onClose,
     this.errorText,
     this.onExplore,
+    this.onStored,
   });
 
   final CatalogLoad load;
@@ -29,6 +30,9 @@ class FirstSyncView extends StatelessWidget {
 
   /// Null: esta lista no puede seguir en segundo plano.
   final VoidCallback? onExplore;
+
+  /// Vuelve al catálogo que la lista ya tenía. Null si no tenía ninguno.
+  final VoidCallback? onStored;
 
   @override
   Widget build(BuildContext context) {
@@ -43,12 +47,18 @@ class FirstSyncView extends StatelessWidget {
         child: SafeArea(
           child: RensiStateView.error(
             key: const ValueKey('sync:error'),
-            title: loc.error_occurred,
-            message: error,
+            title: loc.dat_download_failed,
+            message: onStored == null
+                ? error
+                : '$error\n${loc.dat_catalogue_kept}',
             onAction: onRetry,
             // Con parte del catálogo guardado se puede entrar igual.
-            secondaryLabel: explore == null ? loc.close : loc.dia_sync_explore,
-            onSecondary: explore ?? onClose,
+            secondaryLabel: onStored != null
+                ? loc.dat_back_to_catalogue
+                : explore == null
+                    ? loc.close
+                    : loc.dia_sync_explore,
+            onSecondary: onStored ?? explore ?? onClose,
           ),
         ),
       );

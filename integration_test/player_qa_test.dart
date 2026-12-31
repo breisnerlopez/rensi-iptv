@@ -269,7 +269,7 @@ void main() {
     // --- Open the audio/subtitle/video track panel. ---
     await openTrackPanel(tester);
     expect(PlayerState.showVideoSettings, isTrue);
-    expect(find.text('Pista de Audio'), findsOneWidget);
+    expect(find.text('Pista de audio'), findsOneWidget);
 
     // reg#7/E9 — REAL decoded tracks (clip has 2 audio + 1 subtitle), not empty.
     debugPrint('QA_AUDIOS=${PlayerState.audios.length} '
@@ -299,7 +299,7 @@ void main() {
     for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text('Pista de Audio'), findsNothing, reason: '#10b: panel cerrado');
+    expect(find.text('Pista de audio'), findsNothing, reason: '#10b: panel cerrado');
     expect(find.byType(PlayerWidget), findsOneWidget,
         reason: '#10b: cerrar el panel con BACK NO sale del player');
     expect(find.text('BASE-HOME'), findsNothing);
