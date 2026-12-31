@@ -134,8 +134,10 @@ title or identifier, season, episode and subtitle languages.
   not.
 - **History between your devices**: when a paired phone and TV connect, they exchange
   over that encrypted connection which films and episodes you have started and how far
-  you got, so you can continue on either one. The TV leaves out titles in hidden, locked
-  or adult categories; the phone does not, and sends the progress of its active playlist.
+  you got, so you can continue on either one. From version 2.24.2, neither the phone nor
+  the TV includes titles in hidden, locked or adult categories. In 2.24.1 and earlier the
+  phone does include them. What a TV received before stays on it until you delete it, for
+  example by clearing the history on that TV.
 - **Keeping playback going without the phone**: off by default. If you turn it on and
   accept it for a TV, that TV stores your provider credentials in its secure storage.
   You can make it forget them; the TV deletes them the next time the phone connects
