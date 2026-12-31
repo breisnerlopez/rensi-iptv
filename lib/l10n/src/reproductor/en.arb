@@ -1,4 +1,41 @@
 {
+  "rep_toast_not_here": "Not available for this video",
+  "rep_toast_no_episodes": "This is a movie: there are no other episodes",
+  "rep_back_to_live": "Back to live",
+  "rep_subs_online": "Search online",
+  "rep_online_searching": "Searching…",
+  "rep_online_none": "No subtitles found for this title",
+  "rep_online_error": "Could not reach OpenSubtitles. Try again",
+  "rep_online_busy": "Too many requests. Wait a moment",
+  "rep_online_quota": "No downloads left today",
+  "rep_online_bad_key": "OpenSubtitles rejected the key. Check it in Settings",
+  "rep_online_downloading": "Downloading…",
+  "rep_online_saved": "Saved",
+  "rep_online_ai": "Machine translation",
+  "rep_online_left": "{count} downloads left",
+  "@rep_online_left": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "rep_online_daily": "5 downloads a day",
+  "rep_video_bad": "Does the picture look wrong?",
+  "rep_video_bad_help": "Try another way of playing it",
+  "rep_toast_video_mode": "Trying another way of playing it…",
+  "rep_toast_video_mode_none": "There are no other ways left to try",
+  "rep_go_to": "Go to…",
+  "rep_go_live": "Live TV",
+  "rep_go_movies": "Movies",
+  "rep_go_series": "Series",
+  "rep_go_search": "Search",
+  "rep_confirm_exit": "Ask before leaving",
+  "rep_os_title": "Online subtitles",
+  "rep_os_hint": "With your own OpenSubtitles key, the player can search for subtitles. Get one at opensubtitles.com › API consumers",
+  "rep_os_field": "OpenSubtitles key",
+  "rep_os_saved": "Key saved",
+  "rep_os_remove": "Remove key",
   "rep_adjust": "Adjust",
   "rep_audio": "Audio",
   "rep_audio_delay": "Audio delay",

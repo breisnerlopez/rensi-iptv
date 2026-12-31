@@ -37,6 +37,8 @@ class TvLiveBanner extends StatelessWidget {
       if (current)
         if (resolutionBadge(s.videoWidth, s.videoHeight) case final b?) b,
       if (current)
+        if (fpsBadge(s) case final f?) f,
+      if (current)
         if (channelsLabel(resolvedAudio(s)?.channels, loc) case final ch?) ch,
       if (current && s.incognito) loc.rep_incognito,
     ];
@@ -64,7 +66,7 @@ class TvLiveBanner extends StatelessWidget {
               children: [
                 Row(children: [
                   if (s.queueLength > 1) ...[
-                    Text('${index + 1}',
+                    Text('${entry?.displayNumber ?? index + 1}',
                         style: PlayerTokens.heading
                             .copyWith(color: PlayerTokens.text2)),
                     const SizedBox(width: 10),
@@ -89,7 +91,8 @@ class TvLiveBanner extends StatelessWidget {
                   ],
                 ]),
                 const SizedBox(height: 4),
-                if (s.paused && current)
+                // Con las fichas abiertas OK es de la ficha: ahí el directo tiene la suya.
+                if (s.paused && current && c.layer != TvPlayerLayer.options)
                   Text(loc.rep_hint_back_to_live, style: PlayerTokens.body)
                 else if (live != null) ...[
                   Row(children: [

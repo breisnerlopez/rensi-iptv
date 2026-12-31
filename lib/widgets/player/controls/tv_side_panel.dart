@@ -26,6 +26,26 @@ class _TvSidePanelState extends State<TvSidePanel> {
   TvPanelKind? _kind;
   int _index = -2;
 
+  // Alturas de la lista abierta: se calculan una vez, no en cada flecha.
+  TvPanelData? _measured;
+  double _measuredScale = 0;
+  List<double> _extents = const [];
+  List<double> _tops = const [];
+  double _total = 0;
+
+  void _measure(TvPanelData p, double scale) {
+    if (identical(p, _measured) && scale == _measuredScale) return;
+    _measured = p;
+    _measuredScale = scale;
+    _extents = [for (final r in p.rows) _extent(r, scale)];
+    _tops = <double>[];
+    _total = 0;
+    for (final e in _extents) {
+      _tops.add(_total);
+      _total += e;
+    }
+  }
+
   static const double _listPadding = 8;
 
   @override
@@ -84,6 +104,7 @@ class _TvSidePanelState extends State<TvSidePanel> {
 
     final wide = p.kind == TvPanelKind.channels ||
         p.kind == TvPanelKind.episodes ||
+        p.kind == TvPanelKind.onlineSubs ||
         p.kind == TvPanelKind.info;
     final Widget body;
     if (p.kind == TvPanelKind.info) {
@@ -96,18 +117,12 @@ class _TvSidePanelState extends State<TvSidePanel> {
         child: Text(p.emptyText, style: PlayerTokens.body),
       );
     } else {
-      final scale = _scale(context);
-      final extents = [for (final r in p.rows) _extent(r, scale)];
-      final tops = <double>[];
-      var sum = 0.0;
-      for (final e in extents) {
-        tops.add(sum);
-        sum += e;
-      }
-      if (moved) _reveal(p, tops, extents, opened);
+      _measure(p, _scale(context));
+      final extents = _extents;
+      if (moved) _reveal(p, _tops, extents, opened);
       body = Flexible(
         child: SizedBox(
-          height: sum + _listPadding * 2,
+          height: _total + _listPadding * 2,
           child: ListView.builder(
             key: ValueKey('panel_list_${p.kind.name}'),
             controller: _scroll,
@@ -193,6 +208,9 @@ class _PanelHeader extends StatelessWidget {
       trailing = TvKeyHint.icons(const [PlayerIcons.keyRight], loc.rep_subtitles);
     } else if (panel.left != null) {
       trailing = TvKeyHint.icons(const [PlayerIcons.keyLeft], loc.rep_audio);
+    } else if (panel.kind == TvPanelKind.onlineSubs) {
+      trailing = Text(panel.hint,
+          style: PlayerTokens.label.copyWith(color: PlayerTokens.text2));
     } else {
       trailing = null;
     }

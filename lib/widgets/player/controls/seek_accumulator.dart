@@ -4,11 +4,10 @@
 /// aplicado. El paso crece 10 → 30 → 60 s al mantener la tecla (un nivel cada
 /// 750 ms) o al repetir pulsaciones rápidas (un nivel cada 6).
 class SeekAccumulator {
-  static const List<Duration> steps = [
-    Duration(seconds: 10),
-    Duration(seconds: 30),
-    Duration(seconds: 60),
-  ];
+  static const Duration defaultStep = Duration(seconds: 10);
+
+  /// Cuántas veces el paso base se salta en cada nivel.
+  static const List<int> levels = [1, 3, 6];
   static const Duration _escalateEvery = Duration(milliseconds: 750);
   static const int _tapsPerLevel = 6;
 
@@ -43,6 +42,7 @@ class SeekAccumulator {
     required DateTime now,
     bool repeat = false,
     Duration? fixedStep,
+    Duration base = defaultStep,
   }) {
     if (duration <= Duration.zero) return false;
     final gap = _lastPress == null ? null : now.difference(_lastPress!);
@@ -63,7 +63,7 @@ class SeekAccumulator {
     }
     _forward = forward;
     _lastPress = now;
-    final step = fixedStep ?? steps[_level];
+    final step = fixedStep ?? base * levels[_level];
     _target = clampTarget(_target! + (forward ? step : -step), duration);
     return true;
   }
@@ -89,7 +89,7 @@ class SeekAccumulator {
   }
 
   void _levelUp(DateTime now) {
-    if (_level < steps.length - 1) _level++;
+    if (_level < levels.length - 1) _level++;
     _lastEscalation = now;
   }
 

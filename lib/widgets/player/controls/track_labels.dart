@@ -8,7 +8,7 @@ import 'player_controls_delegate.dart';
 /// de la app y no obliga a traducir una tabla de idiomas.
 const Map<String, String> _languages = {
   'spa': 'Español', 'es': 'Español', 'esp': 'Español', 'cas': 'Castellano',
-  'lat': 'Español (Latino)', 'es-419': 'Español (Latino)', 'es-es': 'Castellano',
+  'lat': 'Español (Latino)', 'ea': 'Español (Latino)', 'es-419': 'Español (Latino)', 'es-es': 'Castellano',
   'eng': 'English', 'en': 'English',
   'por': 'Português', 'pt': 'Português', 'pob': 'Português (BR)', 'pt-br': 'Português (BR)',
   'fra': 'Français', 'fre': 'Français', 'fr': 'Français',
@@ -102,6 +102,15 @@ String videoTrackLabel(PlayerTrack t, AppLocalizations loc) {
 String formatFps(double fps) {
   final r = fps.roundToDouble();
   return (fps - r).abs() < 0.01 ? r.toStringAsFixed(0) : fps.toStringAsFixed(2);
+}
+
+/// «24 fps» de la pista que se ve.
+String? fpsBadge(PlayerSnapshot s) {
+  final fps = activeTrack(s.videoTracks, s.videoTrackId)?.fps ??
+      s.videoFps ??
+      realTracks(s.videoTracks).firstOrNull?.fps ??
+      0;
+  return fps > 0 ? '${formatFps(fps)} fps' : null;
 }
 
 /// Insignia de resolución por ANCHO o alto: una película 1920×800 es Full HD.

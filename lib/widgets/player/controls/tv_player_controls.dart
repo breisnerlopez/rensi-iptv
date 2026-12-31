@@ -53,8 +53,10 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
 
   @override
   void dispose() {
-    c.onRequestSubtitleUrl = null;
-    c.onRequestSubtitleFile = null;
+    // Al pasar de la pantalla de error al vídeo, la vista nueva se monta antes de
+    // retirar esta: no quitarle lo suyo.
+    if (c.onRequestSubtitleUrl == _askSubtitleUrl) c.onRequestSubtitleUrl = null;
+    if (c.onRequestSubtitleFile == _askSubtitleFile) c.onRequestSubtitleFile = null;
     super.dispose();
   }
 
@@ -157,6 +159,23 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
           child: Stack(children: [widget.pauseInfoBuilder!(context)]),
         ),
       if (layer == TvPlayerLayer.dimmed) _dimmed(),
+      if (c.showPausedMark)
+        Positioned(
+          key: const ValueKey('player_paused_mark'),
+          left: x,
+          top: PlayerTokens.safeY,
+          child: IgnorePointer(
+            child: Semantics(
+              label: c.loc.rep_paused,
+              child: Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                    color: PlayerTokens.overVideo, shape: BoxShape.circle),
+                child: Icon(RensiIcons.pause, size: 20, color: PlayerTokens.text2),
+              ),
+            ),
+          ),
+        ),
       if (bars)
         Positioned.fill(
           key: ValueKey('player_scrims_$live'),
@@ -233,9 +252,13 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
         Positioned(
           right: x,
           bottom: bars ? 150 : 32,
-          child: c.prompt == TvPlayerPrompt.nextEpisode
-              ? _NextEpisodeCard(controller: c)
-              : _skipIntroButton(),
+          child: switch (c.prompt) {
+            TvPlayerPrompt.nextEpisode => _NextEpisodeCard(controller: c),
+            TvPlayerPrompt.backToLive => _promptButton(
+                'back_to_live', RensiIcons.liveOn, c.loc.rep_back_to_live),
+            _ => _promptButton(
+                'skip_intro', PlayerIcons.skipIntro, c.loc.rep_skip_intro),
+          },
         ),
       if (layer == TvPlayerLayer.panel)
         TvFadeIn(
@@ -278,21 +301,21 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
     );
   }
 
-  Widget _skipIntroButton() {
-    final focused = c.focusId == 'skip_intro';
+  Widget _promptButton(String id, IconData icon, String text) {
+    final focused = c.focusId == id;
     final tone = TvTone.of(context, focused: focused);
     return TvFadeIn(
-      key: const ValueKey('player_skip_intro'),
+      key: ValueKey('player_$id'),
       child: TvPlate(
-        key: const ValueKey('f:player:skip_intro'),
+        key: ValueKey('f:player:$id'),
         focused: focused,
         height: PlayerTokens.buttonSize,
         padding: const EdgeInsets.symmetric(horizontal: 18),
-        onTap: () => c.activate('skip_intro'),
+        onTap: () => c.activate(id),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(PlayerIcons.skipIntro, size: 20, color: tone.primary),
+          Icon(icon, size: 20, color: tone.primary),
           const SizedBox(width: 8),
-          Text(c.loc.rep_skip_intro,
+          Text(text,
               style: PlayerTokens.bodyStrong.copyWith(color: tone.primary)),
         ]),
       ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/playback/plane_fallback.dart';
 import 'package:rensi_iptv/playback/video_surface_strategy.dart';
@@ -38,7 +39,7 @@ class _VideoSurfaceSettingTileState extends State<VideoSurfaceSettingTile> {
     if (!ResponsiveHelper.isTenFoot(context)) return const SizedBox.shrink();
     final loc = context.loc;
     return DropdownTileWidget<VideoSurfaceMode>(
-      icon: Icons.tv,
+      icon: RensiIcons.live,
       label: loc.son_surface_label,
       description: loc.son_surface_description,
       value: _mode,

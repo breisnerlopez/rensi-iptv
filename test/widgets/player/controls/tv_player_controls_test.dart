@@ -72,6 +72,15 @@ void main() {
       expect(h.c.layer, TvPlayerLayer.transport);
     });
 
+    run('las opciones dan 8 s para leerlas desde que se abren',
+        FakeControlsDelegate.new, (t, h, d) async {
+      await send(t, [down]);
+      await t.pump(s(7.8));
+      expect(h.c.layer, TvPlayerLayer.options);
+      await t.pump(s(0.3));
+      expect(h.c.layer, TvPlayerLayer.none);
+    });
+
     run('un selector no caduca hasta elegir; después, a los 4 s',
         FakeControlsDelegate.new, (t, h, d) async {
       await send(t, [down, ok]);
@@ -144,11 +153,13 @@ void main() {
       expect(h.c.displayPosition, const Duration(minutes: 10));
     });
 
-    run('mantenido 0,8 s sale del reproductor', FakeControlsDelegate.new,
+    run('mantenido 0,45 s sale del reproductor', FakeControlsDelegate.new,
         (t, h, d) async {
       await send(t, [down, ok]);
       await t.sendKeyDownEvent(back, physicalKey: PhysicalKeyboardKey.escape);
-      await t.pump(s(0.9));
+      await t.pump(s(0.4));
+      expect(d.log, isNot(contains('exit')));
+      await t.pump(s(0.1));
       expect(d.log, contains('exit'));
       await t.sendKeyUpEvent(back, physicalKey: PhysicalKeyboardKey.escape);
     });
@@ -265,6 +276,23 @@ void main() {
           findsOneWidget);
     });
 
+    run('«Automático» solo dice qué pista suena cuando está puesto',
+        FakeControlsDelegate.new, (t, h, d) async {
+      String detail() => h.c.panel!.rows.first.detail;
+      h.c.openPanel(TvPanelKind.audio);
+      expect(detail(), 'Español');
+      d.selectAudio('2');
+      expect(detail(), '');
+    });
+
+    run('la cabecera dice los fotogramas por segundo',
+        () => FakeControlsDelegate()
+          ..videoFps = 25
+          ..push(), (t, h, d) async {
+      await send(t, [up]);
+      expect(find.text('25 FPS'), findsOneWidget);
+    });
+
     run('retardo y tamaño se ajustan con IZQUIERDA y DERECHA',
         FakeControlsDelegate.new, (t, h, d) async {
       h.c.openPanel(TvPanelKind.subtitles);
@@ -283,8 +311,156 @@ void main() {
     });
   });
 
+  group('subtítulos en línea', () {
+    FakeControlsDelegate withSearch() => FakeControlsDelegate()
+      ..onlineSubtitles = FakeOnlineSubtitles(const [
+        OnlineSubtitle(fileId: 7, language: 'es', release: 'WEB-DL', saved: true),
+        OnlineSubtitle(fileId: 8, language: 'en', aiTranslated: true),
+      ]);
+
+    run('sin clave no aparece', FakeControlsDelegate.new, (t, h, d) async {
+      h.c.openPanel(TvPanelKind.subtitles);
+      expect(h.c.panel!.rows.where((r) => r.id == 'subs_online'), isEmpty);
+    });
+
+    run('buscar y aplicar en ocho pulsaciones o menos',
+        () => withSearch()
+          ..subs = const [PlayerTrack(id: 'auto'), PlayerTrack(id: 'no')]
+          ..push(), (t, h, d) async {
+      // ABAJO, DERECHA, OK · ABAJO, OK · (buscando) · OK
+      const keys = [down, right, ok, down, ok];
+      await send(t, keys);
+      expect(h.c.panelKind, TvPanelKind.onlineSubs);
+      expect(find.text('Buscando…'), findsOneWidget);
+      await t.pump(s(0.4));
+      expect(h.c.focusId, 'online_7');
+      expect(find.text('5 descargas al día'), findsOneWidget);
+      expect(find.text('Guardado · WEB-DL'), findsOneWidget);
+      await send(t, [down, ok]);
+      expect(find.text('Descargando…'), findsOneWidget);
+      await t.pump(s(0.4));
+      expect(d.log, contains('subdata'));
+      expect(h.c.layer, TvPlayerLayer.none);
+      expect(h.c.toast!.text, contains('Quedan 4 descargas'));
+      expect(keys.length + 1, lessThanOrEqualTo(8));
+      await t.pump(s(3));
+    });
+
+    run('sin resultados, sin red y sin cupo lo dice', withSearch, (t, h, d) async {
+      final online = d.onlineSubtitles! as FakeOnlineSubtitles;
+      online.results = const [];
+      h.c.openOnlineSubtitles();
+      await t.pump(s(0.4));
+      expect(find.text('No hay subtítulos para este título'), findsOneWidget);
+      h.c.reset();
+      online.error = OnlineSubtitlesError.network;
+      h.c.openOnlineSubtitles();
+      await t.pump(s(0.4));
+      expect(find.textContaining('No se pudo conectar'), findsOneWidget);
+      h.c.reset();
+      online.error = OnlineSubtitlesError.quota;
+      h.c.pickOnlineSubtitle(const OnlineSubtitle(fileId: 1, language: 'es'));
+      await t.pump(s(0.4));
+      expect(h.c.toast!.text, 'No quedan descargas por hoy');
+      expect(d.log, isNot(contains('subdata')));
+    });
+
+    run('si cambia el episodio mientras baja, no se aplica al nuevo',
+        () => FakeControlsDelegate.series()
+          ..onlineSubtitles = FakeOnlineSubtitles(const []), (t, h, d) async {
+      h.c.pickOnlineSubtitle(const OnlineSubtitle(fileId: 1, language: 'es'));
+      d.playQueueIndex(2);
+      await t.pump(s(0.4));
+      expect(d.log, isNot(contains('subdata')));
+    });
+  });
+
   group('siguiente episodio', () {
     const nearEnd = Duration(minutes: 49, seconds: 40);
+
+    run('al pasar solo al siguiente no queda ninguna barra puesta',
+        FakeControlsDelegate.series, (t, h, d) async {
+      d.at(nearEnd);
+      await t.pump();
+      d.autoAdvance();
+      await t.pump();
+      expect(h.c.layer, TvPlayerLayer.none);
+      await t.pump(s(60));
+      expect(h.c.layer, TvPlayerLayer.none);
+      // Y un OK pausa este episodio; no salta otro.
+      d.log.clear();
+      await send(t, [ok]);
+      expect(d.log, ['pause']);
+      expect(h.c.focusId, 'play');
+    });
+
+    run('con la barra abierta al terminar, en el siguiente se va sola',
+        FakeControlsDelegate.series, (t, h, d) async {
+      await send(t, [up, right, right]);
+      expect(h.c.focusId, 'next');
+      d.autoAdvance();
+      await t.pump();
+      expect(h.c.focusId, 'play');
+      await t.pump(s(8.2));
+      expect(h.c.layer, TvPlayerLayer.none);
+    });
+
+    run('si el motor se queda en el final sin pasar, sale la barra',
+        FakeControlsDelegate.series, (t, h, d) async {
+      d.finish();
+      await t.pump(s(4.5));
+      expect(h.c.layer, TvPlayerLayer.none);
+      await t.pump(s(1));
+      expect((h.c.layer, h.c.focusId), (TvPlayerLayer.transport, 'next'));
+    });
+
+    run('cancelada la tarjeta, al final la barra ofrece «Siguiente» y se va al pasar',
+        FakeControlsDelegate.series, (t, h, d) async {
+      d.at(nearEnd);
+      await t.pump();
+      await send(t, [back]);
+      d.finish();
+      await t.pump();
+      expect(h.c.focusId, 'next');
+      await send(t, [ok]);
+      expect(d.log, contains('index 2'));
+      await t.pump(s(8.2));
+      expect(h.c.layer, TvPlayerLayer.none);
+    });
+
+    run('ATRÁS con la tarjeta y la barra: primero la barra, luego la tarjeta',
+        FakeControlsDelegate.series, (t, h, d) async {
+      d.at(nearEnd);
+      await t.pump();
+      await send(t, [up, back]);
+      expect((h.c.layer, h.c.prompt),
+          (TvPlayerLayer.none, TvPlayerPrompt.nextEpisode));
+      await send(t, [back]);
+      expect(h.c.prompt, TvPlayerPrompt.none);
+      expect(h.c.wantsBack, isFalse);
+    });
+
+    run('un dígito no contesta por su cuenta a «¿Sigues ahí?»',
+        FakeControlsDelegate.series, (t, h, d) async {
+      for (var i = 0; i < 3; i++) {
+        d.autoAdvance();
+        await t.pump();
+      }
+      await send(t, [LogicalKeyboardKey.digit2]);
+      expect(h.c.layer, TvPlayerLayer.stillThere);
+      expect(h.c.isSeeking, isFalse);
+    });
+
+    run('con la app detrás del lanzador no encadena ni cierra nada',
+        FakeControlsDelegate.series, (t, h, d) async {
+      h.c.inBackground = true;
+      expect(d.log.last, 'auto false');
+      d.finish();
+      await t.pump(s(10));
+      expect(h.c.layer, TvPlayerLayer.none);
+      h.c.inBackground = false;
+      expect(d.log.last, 'auto true');
+    });
 
     run('sale a 30 s del final y OK pasa ya', FakeControlsDelegate.series,
         (t, h, d) async {
@@ -346,13 +522,248 @@ void main() {
     });
   });
 
+  group('directo en pausa', () {
+    run('OK vuelve al directo, con el banner puesto y sin él',
+        FakeControlsDelegate.live, (t, h, d) async {
+      for (final closeFirst in [false, true]) {
+        await send(t, [LogicalKeyboardKey.mediaPause]);
+        expect(h.c.layer, TvPlayerLayer.banner);
+        expect(find.textContaining('OK para volver'), findsOneWidget);
+        if (closeFirst) await send(t, [back]);
+        d.log.clear();
+        await send(t, [ok]);
+        expect(d.log.where((x) => !x.startsWith('epg')), ['live']);
+        expect(d.paused, isFalse);
+        expect(h.c.layer, TvPlayerLayer.banner);
+      }
+    });
+
+    run('a los 30 s ofrece «Volver al directo», y también en las opciones',
+        FakeControlsDelegate.live, (t, h, d) async {
+      await send(t, [LogicalKeyboardKey.mediaPause]);
+      await t.pump(s(29));
+      expect(h.c.prompt, TvPlayerPrompt.none);
+      await t.pump(s(1.1));
+      expect(h.c.focusId, 'back_to_live');
+      expect(find.byKey(const ValueKey('f:player:back_to_live')), findsOneWidget);
+      await send(t, [menu]);
+      expect(h.c.focusId, 'go_live');
+      expect(find.textContaining('OK para volver'), findsNothing);
+      await send(t, [ok]);
+      expect(d.log, contains('live'));
+      expect(h.c.prompt, TvPlayerPrompt.none);
+    });
+  });
+
+  group('carga y error', () {
+    for (final (name, make) in [
+      ('película', () => FakeControlsDelegate()),
+      ('canal', () => FakeControlsDelegate.live()),
+    ]) {
+      run('$name con error: el «parado» del motor no abre una capa invisible',
+          make, (t, h, d) async {
+        await send(t, [menu]);
+        d.phase = PlayerPhase.error;
+        h.c.reset();
+        d.paused = true;
+        d.push();
+        await t.pump(s(1));
+        expect(h.c.layer, TvPlayerLayer.none);
+        expect(h.c.wantsBack, isFalse);
+        expect(h.c.handleBack(), isFalse); // una pulsación: fuera
+      });
+    }
+
+    run('cargando: OK reproduce ya y ATRÁS sale aunque hubiera algo abierto',
+        FakeControlsDelegate.new, (t, h, d) async {
+      await send(t, [menu]);
+      d.phase = PlayerPhase.loading;
+      d.log.clear();
+      await send(t, [ok]);
+      expect(d.log, ['startNow']);
+      expect(h.c.layer, TvPlayerLayer.none);
+      expect(h.c.wantsBack, isFalse);
+    });
+
+    run('canal caído: la lista se abre, elige y ATRÁS la cierra',
+        FakeControlsDelegate.live, (t, h, d) async {
+      d.phase = PlayerPhase.error;
+      await send(t, [left]);
+      expect(h.c.focusId, 'item_5');
+      await send(t, [back]);
+      expect(h.c.wantsBack, isFalse);
+      await send(t, [left, down, ok]);
+      expect(d.log, contains('index 6'));
+    });
+  });
+
+  group('en pausa', () {
+    run('elegir pista no cierra el selector y no deja la imagen sola',
+        FakeControlsDelegate.new, (t, h, d) async {
+      await send(t, [ok, down, ok, down, ok]);
+      expect(d.audioId, '1');
+      await t.pump(s(60));
+      expect(h.c.layer, TvPlayerLayer.panel);
+    });
+
+    run('sin ninguna capa queda una marca de pausa', FakeControlsDelegate.new,
+        (t, h, d) async {
+      const mark = ValueKey('player_paused_mark');
+      await send(t, [ok]);
+      expect(find.byKey(mark), findsNothing);
+      await send(t, [back]);
+      expect(find.byKey(mark), findsOneWidget);
+      await send(t, [ok]);
+      expect(find.byKey(mark), findsNothing);
+    });
+  });
+
+  group('Más', () {
+    run('«Ir a…» y «¿El vídeo se ve mal?» solo salen si alguien los conecta',
+        FakeControlsDelegate.new, (t, h, d) async {
+      List<String> ids() => [for (final r in h.c.panel!.rows) r.id];
+      h.c.openPanel(TvPanelKind.more);
+      expect(ids(), isNot(contains('more_goto')));
+      expect(ids(), isNot(contains('more_video_mode')));
+      h.c.reset();
+      d
+        ..canGoTo = true
+        ..canTryVideoMode = true;
+      h.c.openPanel(TvPanelKind.more);
+      expect(ids(), containsAll(['more_goto', 'more_video_mode']));
+      h.c.activate('more_goto');
+      await t.pump(s(0.2));
+      expect(h.c.focusId, 'goto_live');
+      await send(t, [down, ok]);
+      expect(d.log.last, 'goto movies');
+      await send(t, [back]);
+      h.c.activate('more_video_mode');
+      await t.pump(s(0.1));
+      expect(d.log.last, 'videoMode');
+      expect(h.c.toast!.text, 'Probando otra forma de reproducirlo…');
+      d.videoModesLeft = false;
+      h.c.openPanel(TvPanelKind.more);
+      h.c.activate('more_video_mode');
+      await t.pump(s(0.1));
+      expect(h.c.toast!.text, 'No quedan más formas que probar');
+    });
+
+    run('«Confirmar al salir»: la primera avisa y la segunda sale',
+        FakeControlsDelegate.new, (t, h, d) async {
+      expect(h.c.confirmExit(), isTrue);
+      h.c.openPanel(TvPanelKind.more);
+      h.c.activate('more_confirm_exit');
+      expect(h.c.confirmExit(), isFalse);
+      expect(h.c.toast, isNotNull);
+      expect(h.c.confirmExit(), isTrue);
+      await t.pump(s(3.1));
+      expect(h.c.confirmExit(), isFalse);
+      await t.pump(s(3.1));
+    });
+  });
+
+  group('preferencias', () {
+    run('pasos de salto propios; los botones «10» siguen siendo de 10 s',
+        () => FakeControlsDelegate(
+            settings: const PlayerControlsSettings(
+                seekStep: Duration(seconds: 15),
+                seekStepLarge: Duration(seconds: 90))), (t, h, d) async {
+      await send(t, [right]);
+      expect(h.c.seekOffset, const Duration(seconds: 15));
+      await send(t, [back, back, LogicalKeyboardKey.mediaFastForward]);
+      expect(h.c.seekOffset, const Duration(seconds: 90));
+      await send(t, [back, back, up, right, ok]);
+      expect(h.c.focusId, 'fwd10');
+      expect(h.c.seekOffset, const Duration(seconds: 10));
+      await send(t, [back]);
+    });
+
+    run('umbral de pulsación larga propio',
+        () => FakeControlsDelegate(
+            settings: const PlayerControlsSettings(longPressMs: 600)),
+        (t, h, d) async {
+      await t.sendKeyDownEvent(ok);
+      await t.pump(s(0.5));
+      expect(h.c.layer, TvPlayerLayer.none);
+      await t.pump(s(0.15));
+      expect(h.c.layer, TvPlayerLayer.options);
+      await t.sendKeyUpEvent(ok);
+    });
+  });
+
   group('directo', () {
+    FakeControlsDelegate numbered() => FakeControlsDelegate(
+          kind: PlayerContentKind.live,
+          queue: const [
+            PlayerQueueEntry(index: 0, title: 'Uno', number: 101),
+            PlayerQueueEntry(index: 1, title: 'Sin número'),
+            PlayerQueueEntry(index: 2, title: 'Tres', number: 205),
+          ],
+        );
+
+    run('el número es el del proveedor en banner, lista y dígitos', numbered,
+        (t, h, d) async {
+      await send(t, [ok]);
+      expect(find.text('101'), findsOneWidget);
+      await send(t, [back, left]);
+      expect([for (final r in h.c.panel!.rows) r.detail], ['101', '2', '205']);
+      await send(t, [back]);
+      await send(t, [
+        LogicalKeyboardKey.digit2,
+        LogicalKeyboardKey.digit0,
+        LogicalKeyboardKey.digit5,
+      ]);
+      expect(find.text('Tres'), findsOneWidget);
+      await t.pump(s(2.1));
+      expect(d.log, contains('index 2'));
+      h.c.goToNumber(3);
+      expect(h.c.toast!.text, 'No existe el canal 3');
+    });
+
+    run('el temporizador de apagado no rehace la lista cada segundo',
+        () => FakeControlsDelegate.live(count: 3000), (t, h, d) async {
+      await send(t, [left]);
+      final before = d.listRequests;
+      for (var i = 0; i < 20; i++) {
+        d.sleep = Duration(seconds: 100 - i);
+        d.push();
+        await t.pump();
+      }
+      await send(t, [down, down, down]);
+      expect(d.listRequests, before);
+      expect(h.c.focusId, 'item_8');
+      d
+        ..revision = 1
+        ..push();
+      await t.pump();
+      expect(d.listRequests, greaterThan(before));
+    });
+
+    run('cambiar de canal con la lista abierta deja el foco en su fila',
+        FakeControlsDelegate.live, (t, h, d) async {
+      await send(t, [left]);
+      expect(h.c.focusId, 'item_5');
+      d.playQueueIndex(6); // «Último canal» entra por delante
+      await t.pump();
+      expect(h.c.focusId, 'item_5');
+      await send(t, [ok]);
+      expect(d.log, contains('index 5'));
+    });
+
     run('CH▲ repetido cambia de canal una vez, al destino', FakeControlsDelegate.live,
         (t, h, d) async {
       await send(t, [up, up, up]);
       expect(h.c.bannerIndex, 8);
       await t.pump(s(0.4));
       expect(d.log.where((x) => x.startsWith('index')), ['index 8']);
+    });
+
+    run('un canal oculto no se alcanza cambiando de canal',
+        FakeControlsDelegate.live, (t, h, d) async {
+      d.hiddenIndexes.addAll({6, 7});
+      await send(t, [up]);
+      await t.pump(s(0.4));
+      expect(d.log, contains('index 8'));
     });
 
     run('da la vuelta del último al primero',
@@ -440,6 +851,22 @@ void main() {
             await check('transporte');
             await send(t, [menu]);
             await check('opciones');
+            if (d.snapshot.value.isLive) {
+              h.c.reset();
+              d.pause();
+              await send(t, [menu]);
+              await check('opciones de un directo en pausa');
+              h.c.reset();
+              await t.pump(s(31));
+              await check('volver al directo');
+              d.goLive();
+            }
+            d.onlineSubtitles = FakeOnlineSubtitles(const [
+              OnlineSubtitle(fileId: 1, language: 'es', release: long, aiTranslated: true),
+            ]);
+            h.c.openOnlineSubtitles();
+            await t.pump(s(0.4));
+            await check('subtítulos en línea');
             for (final k in TvPanelKind.values) {
               h.c.reset();
               h.c.openPanel(k);
