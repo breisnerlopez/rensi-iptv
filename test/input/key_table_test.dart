@@ -4,6 +4,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/input/builtin_actions.dart';
 import 'package:rensi_iptv/input/input.dart';
+import 'package:rensi_iptv/input/player_remote_actions.dart';
+import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
+
+import '../widgets/player/controls/fake_controls_delegate.dart';
 
 void main() {
   test('todo contexto tiene su tabla', () {
@@ -58,7 +62,7 @@ void main() {
       (n, RemoteKeys.menu, h): RensiAction.goSearch,
       (n, RemoteKeys.channelUp, s): RensiAction.pageUp,
       (n, RemoteKeys.channelDown, s): RensiAction.pageDown,
-      (n, RemoteKeys.guide, s): RensiAction.goLive,
+      (n, RemoteKeys.guide, s): RensiAction.goGuide,
       (n, RemoteKeys.liveTv, s): RensiAction.lastLiveChannel,
       (n, RemoteKeys.star, s): RensiAction.toggleMyList,
       (n, RemoteKeys.back, h): RensiAction.goHome,
@@ -164,12 +168,32 @@ void main() {
   });
 
   test('toda acción que se ofrece tiene quien la ejecute', () {
+    // Las del reproductor de TV las registra su puente mientras está abierto.
+    final player = TvPlayerController(delegate: FakeControlsDelegate());
+    final detach = PlayerRemoteActions.attach(player);
+    addTearDown(() {
+      detach();
+      player.dispose();
+    });
+    // Las registra cada pantalla mientras está montada: se prueban sobre la
+    // pantalla real en remote_bridges_test y remote_consumers_test.
+    const onScreens = {
+      RensiAction.goMovies, RensiAction.goSeries, RensiAction.goLive, //
+      RensiAction.goGuide, RensiAction.goMyList, RensiAction.goSettings,
+      RensiAction.markWatched, RensiAction.listStart, RensiAction.listEnd,
+      RensiAction.jumpToLetter, RensiAction.sortFilter, RensiAction.toggleView,
+      RensiAction.guideNow, RensiAction.guideNextDay,
+      RensiAction.guidePreviousDay,
+    };
+    const info = RemoteContextInfo(RemoteContext.livePlayer);
     for (final a in RensiAction.values) {
       if (!a.assignable || a == RensiAction.none) continue;
-      if (RemoteActions.awaitingConsumer.contains(a)) continue;
+      if (RemoteActions.awaitingConsumer.containsKey(a)) continue;
+      if (onScreens.contains(a)) continue;
       expect(
         RemoteActions.syntheticKeyOf(a) != null ||
-            builtinActions.containsKey(a),
+            builtinActions.containsKey(a) ||
+            RemoteActions.canRunDirectly(a, info),
         isTrue,
         reason: '$a se ofrece y no hace nada: impleméntala o añádela a '
             'RemoteActions.awaitingConsumer',

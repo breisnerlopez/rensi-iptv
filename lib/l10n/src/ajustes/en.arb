@@ -1,0 +1,255 @@
+{
+  "aju_cat_sources": "Sources",
+  "aju_cat_accounts": "Accounts",
+  "aju_cat_playback": "Playback",
+  "aju_cat_audio_subtitles": "Audio and subtitles",
+  "aju_cat_live": "Live TV and guide",
+  "aju_cat_tv_home": "Google TV home",
+  "aju_cat_remote": "Remote control",
+  "aju_cat_casting": "Send to TV",
+  "aju_cat_backup": "Backup",
+  "aju_cat_advanced": "Help and about",
+  "aju_not_set": "Not set",
+  "aju_saved": "Saved",
+  "aju_active": "Active",
+  "aju_never": "Never",
+  "aju_back": "Back",
+  "aju_clear": "Clear",
+  "aju_delete": "Delete",
+  "aju_forget": "Forget",
+  "aju_updating": "Updating…",
+  "aju_bad_address": "Enter an address starting with http:// or https://",
+  "aju_bad_value": "That value is not valid",
+  "aju_search_hint": "Search settings",
+  "aju_search_results": "Results",
+  "aju_search_none": "No setting matches. Try another word.",
+  "aju_sources_manage": "Playlists",
+  "aju_sources_manage_help": "Switch playlist, or add, edit and delete them.",
+  "aju_refresh_help": "Downloads the active playlist's channels, movies and series again.",
+  "aju_refresh_empty": "The playlist came back empty, so the one you had is kept",
+  "aju_refresh_every": "Update the catalogue",
+  "aju_refresh_every_help": "How often it is downloaded again when you open Rensi.",
+  "aju_only_by_hand": "Only when I ask",
+  "aju_hours": "Every {n} h",
+  "@aju_hours": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "aju_user_agent": "User-Agent",
+  "aju_user_agent_help": "How Rensi identifies itself to the provider. Change it only if your provider asks for it.",
+  "aju_user_agent_by_source": "User-Agent by playlist",
+  "aju_same_as_all": "Same as the rest",
+  "aju_my_sources": "My playlists",
+  "aju_source_counts": "{live} channels · {movies} movies · {series} series",
+  "@aju_source_counts": {
+    "placeholders": {
+      "live": {
+        "type": "String"
+      },
+      "movies": {
+        "type": "String"
+      },
+      "series": {
+        "type": "String"
+      }
+    }
+  },
+  "aju_until": "until {date}",
+  "@aju_until": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "aju_categories": "Categories",
+  "aju_categories_help": "Choose which ones are shown and which ones ask for the PIN.",
+  "aju_categories_empty": "No categories",
+  "aju_categories_empty_body": "This playlist does not organise its content into categories.",
+  "aju_n_hidden": "{n} hidden",
+  "@aju_n_hidden": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "aju_content_type": "Content",
+  "aju_access_visible": "Visible",
+  "aju_access_locked": "Asks for PIN",
+  "aju_access_hidden": "Hidden",
+  "aju_access_hidden_locked": "Hidden, with PIN",
+  "aju_lock_adult": "Lock adult categories",
+  "aju_adult_locked": "Adult categories locked: {n}",
+  "@aju_adult_locked": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "aju_show_all": "Show all",
+  "aju_hide_all": "Hide all",
+  "aju_lock_needs_pin": "The lock has no effect until you create a PIN in Parental control",
+  "aju_speed_help": "The speed every video starts at.",
+  "aju_video_fit": "Picture size",
+  "aju_video_fit_help": "What to do when the video and the screen have different shapes.",
+  "aju_fit_contain": "Whole picture",
+  "aju_fit_cover": "Fill, cropping",
+  "aju_fit_fill": "Stretch",
+  "aju_group_gestures": "Touch gestures",
+  "aju_external_player": "Always use an external player",
+  "aju_external_player_help": "Opens every video in another app installed on this device.",
+  "aju_surface": "Video output",
+  "aju_surface_help": "Change it only if the picture looks wrong. Applies to the next video.",
+  "aju_surface_plane": "TV video layer",
+  "aju_surface_texture": "Texture",
+  "aju_menu_duration": "Controls on screen",
+  "aju_menu_duration_help": "How long the player controls stay visible.",
+  "aju_menu_short": "Short",
+  "aju_menu_long": "Long",
+  "aju_menu_never": "Do not hide",
+  "aju_autoplay_next": "Play the next episode",
+  "aju_autoplay_next_help": "When an episode ends, the next one starts by itself.",
+  "aju_next_card": "Offer the next episode",
+  "aju_next_card_help": "When the card with the next episode appears.",
+  "aju_seconds_before": "{n} s before the end",
+  "@aju_seconds_before": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "aju_still_there": "Ask if you are still watching",
+  "aju_still_there_help": "After several episodes in a row, playback pauses and asks.",
+  "aju_audio_help": "Chosen automatically when the video has it.",
+  "aju_subtitles_help": "Turned on automatically when the video has them.",
+  "aju_subtitles_off": "Off",
+  "aju_lang_spa": "Spanish",
+  "aju_lang_eng": "English",
+  "aju_lang_por": "Portuguese",
+  "aju_lang_fra": "French",
+  "aju_lang_ita": "Italian",
+  "aju_lang_deu": "German",
+  "aju_group_style": "Subtitle style",
+  "aju_stepper_help": "LEFT and RIGHT change the value. BACK returns.",
+  "aju_subtitle_margin": "Margin around the text",
+  "aju_subtitle_reset": "Restore the original style",
+  "aju_subtitle_reset_done": "Subtitles are back to their original style",
+  "aju_color_white": "White",
+  "aju_color_yellow": "Yellow",
+  "aju_color_orange": "Orange",
+  "aju_color_red": "Red",
+  "aju_color_green": "Green",
+  "aju_color_blue": "Blue",
+  "aju_color_purple": "Purple",
+  "aju_color_black": "Black",
+  "aju_background_none": "No background",
+  "aju_background_black": "Black, {n} %",
+  "@aju_background_black": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "aju_guide_refresh": "Update the guide now",
+  "aju_guide_refresh_help": "Downloads the XMLTV guide again.",
+  "aju_zap_invert": "Reverse channel up/down",
+  "aju_zap_invert_help": "UP goes to the previous channel and DOWN to the next one.",
+  "aju_language_system": "Same as the device",
+  "aju_theme_system": "Same as the device",
+  "aju_amoled_help": "Pure black background. Only with the dark theme.",
+  "aju_accent_terracotta": "Terracotta",
+  "aju_accent_teal": "Teal",
+  "aju_accent_violet": "Violet",
+  "aju_accent_rose": "Rose",
+  "aju_accent_amber": "Amber",
+  "aju_accent_ocean": "Ocean",
+  "aju_text_size": "Text size",
+  "aju_text_size_help": "Changes every screen of Rensi at once.",
+  "aju_text_large": "Large",
+  "aju_text_larger": "Larger",
+  "aju_reduce_motion": "Reduce motion",
+  "aju_reduce_motion_help": "Screens and panels change without transitions.",
+  "aju_overscan": "Screen margins",
+  "aju_overscan_help": "If your TV cuts off the edges, move the picture inwards.",
+  "aju_overscan_none": "No margin",
+  "aju_overscan_instructions": "Press UP or DOWN until you can see the four corner marks in full. OK saves.",
+  "aju_start_section": "Open Rensi on",
+  "aju_start_section_help": "The section you see first.",
+  "aju_context_strip": "Details of the focused title",
+  "aju_context_strip_help": "Shows a summary at the top of Home as you move through the rows.",
+  "aju_remote_hints": "Remote control hints",
+  "aju_remote_hints_help": "A line at the bottom says what the buttons do.",
+  "aju_launch_on_boot": "Open Rensi when the TV turns on",
+  "aju_launch_on_boot_help": "Rensi opens by itself after the TV starts.",
+  "aju_pin": "PIN",
+  "aju_pin_help": "Protects what is locked and these options. If you forget it, the only way out is clearing Rensi’s data.",
+  "aju_pin_on": "On",
+  "aju_pin_saved": "PIN saved",
+  "aju_locked_categories": "Locked categories",
+  "aju_locked_categories_help": "They ask for the PIN when opened and do not appear on the Google TV home.",
+  "aju_grace": "Ask again after",
+  "aju_grace_help": "How long everything stays open once the PIN is entered.",
+  "aju_grace_always": "Every time",
+  "aju_grace_session": "When Rensi closes",
+  "aju_minutes": "After {n} min",
+  "@aju_minutes": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "aju_lock_now": "Lock now",
+  "aju_lock_now_help": "The next locked thing will ask for the PIN again.",
+  "aju_locked_now": "Locked",
+  "aju_group_pin_also": "Also ask for the PIN to",
+  "aju_scope_app": "Open Rensi",
+  "aju_scope_app_help": "Nothing is shown until the PIN is entered.",
+  "aju_scope_settings": "Open Settings",
+  "aju_scope_settings_help": "Settings stays closed until the PIN is entered.",
+  "aju_scope_sources": "Change playlists or backups",
+  "aju_scope_sources_help": "Managing playlists, creating backups and restoring them.",
+  "aju_settings_locked": "Settings is protected",
+  "aju_settings_locked_body": "Enter the parental control PIN to continue.",
+  "aju_app_locked": "Rensi is locked",
+  "aju_enter_pin": "Enter PIN",
+  "aju_tmdb_key": "TMDb key",
+  "aju_tmdb_key_help": "Your own API key or access token from themoviedb.org. Adds artwork, synopsis, cast and global search.",
+  "aju_tmdb_key_remove": "Remove the TMDb key",
+  "aju_trusted_tvs": "TVs with your credentials",
+  "aju_forget_tv_body": "The TV will no longer play this playlist on its own. Its copy is erased the next time you connect to it.",
+  "aju_downloads_open": "My downloads",
+  "aju_downloads_help": "Videos saved on this device and the ones still downloading.",
+  "aju_backup_open": "Create a backup",
+  "aju_clear_history_help": "Erases what you have watched, Continue watching and recent searches.",
+  "aju_developer_help": "Technical details of the account and the server, and experimental features.",
+  "aju_licences": "Licences",
+  "aju_licences_help": "Open-source software used by Rensi.",
+  "aju_background": "Play in the background",
+  "aju_standalone": "Watch without the phone",
+  "aju_pause_call": "Pause the TV on calls",
+  "aju_no_trusted": "No TVs saved",
+  "aju_categories_applied": "Categories updated. Going back to the home screen.",
+  "aju_remove_pin_body": "Everything will open without a PIN, locked categories included.",
+  "aju_remove_pin_help": "Asks for the current PIN. Nothing stays locked.",
+  "aju_language_help": "The language of Rensi’s menus and texts.",
+  "aju_theme_help": "Dark, light or whatever the phone uses.",
+  "aju_accent_help": "The colour of buttons and of what is selected.",
+  "aju_text_color_help": "The colour of the subtitle letters.",
+  "aju_subtitle_reset_body": "The size, colours and spacing you chose will be lost.",
+  "aju_subtitle_reset_action": "Reset",
+  "aju_adult_none": "No adult categories found",
+  "aju_account_status": "Account status",
+  "aju_access_data": "Access details",
+  "aju_access_data_help": "Server, username and password of the active playlist. Asks for the PIN first, if there is one.",
+  "aju_start_last": "Where I left off",
+  "aju_start_channel": "The last channel",
+  "aju_double_tap": "Double-tap to skip"
+}

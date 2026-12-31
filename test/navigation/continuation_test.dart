@@ -256,7 +256,7 @@ void main() {
       await key(t, kOk);
       await settle(t);
       expect(focusedKey(), 'f:reorder:continue');
-      await key(t, kDown);
+      await key(t, kDown, times: 3);
       expect(focusedKey(), 'f:reorder:mylist');
       // Coger, bajar dos y soltar.
       await key(t, kOk);
@@ -270,15 +270,15 @@ void main() {
       await androidBack(t);
       expect(focusedKey(), 'f:reorder:mylist', reason: 'no sale de aquí');
       // Esconder la de debajo.
-      await key(t, kDown);
+      await key(t, kDown, times: 2);
       expect(focusedKey(), 'f:reorder:popular');
       await key(t, kRight);
       expect(focusedKey(), 'f:home_row:popular');
       await key(t, kOk);
       await settle(t);
       expect(await UserPreferences.getHomeRows(), [
-        'continue', 'recent_movies', 'recent_series', 'mylist', //
-        '-popular', 'categories',
+        'continue', 'up_next', 'new_episodes', 'recent_movies', //
+        'recent_series', 'mylist', 'because', '-popular', 'categories',
       ]);
       await androidBack(t);
       await settle(t);
@@ -558,7 +558,7 @@ void main() {
         locale: const Locale('es'),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: XtreamCodeDataLoaderScreen(playlist: p, refreshAll: true),
+        home: XtreamCodeDataLoaderScreen(playlist: p),
       ));
       await t.pump(const Duration(milliseconds: 50));
       t.takeException(); // el desborde del cargador no es de esta prueba
@@ -574,6 +574,27 @@ void main() {
       expect(exits, hasLength(1));
     });
   }
+
+  testWidgets('descarga fallida sin nada debajo: lo dice, y ATRÁS abre lo guardado',
+      (t) async {
+    late Playlist p;
+    await t.runAsync(() async => p = await seedXtreamHome(harnessDb));
+    AppState.currentPlaylist = p;
+    await pumpAt(
+        t, XtreamCodeDataLoaderScreen(playlist: p, refreshAll: true), tv960);
+    for (var i = 0;
+        i < 60 && find.textContaining('sigue disponible').evaluate().isEmpty;
+        i++) {
+      await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await t.pump(const Duration(milliseconds: 200));
+    }
+    expect(find.textContaining('sigue disponible'), findsOneWidget);
+    await androidBack(t);
+    await settle(t);
+    expect(find.byType(XtreamCodeHomeScreen), findsOneWidget);
+    expect(shell(t).current, AppSection.home);
+  });
 
   testWidgets('una tarjeta del Inicio de Android deja Inicio detrás',
       (t) async {

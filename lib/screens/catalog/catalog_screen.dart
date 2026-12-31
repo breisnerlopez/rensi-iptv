@@ -8,6 +8,7 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/navigation/section_back.dart';
 import 'package:rensi_iptv/redesign/search_redesign.dart';
 import 'package:rensi_iptv/repositories/catalog_repository.dart';
+import 'package:rensi_iptv/input/input.dart';
 import 'package:rensi_iptv/screens/catalog/catalog_card.dart';
 import 'package:rensi_iptv/screens/catalog/catalog_controller.dart';
 import 'package:rensi_iptv/screens/catalog/catalog_filter_panel.dart';
@@ -347,21 +348,25 @@ class _CatalogScreenState extends State<CatalogScreen> {
       case null:
         return;
       case _TileAction.list:
-        _report(
-          await _c.toggleFavorite(entry),
-          loc.cat_toast_added,
-          loc.cat_toast_removed,
-        );
+        await _toggleList(entry);
       case _TileAction.watched:
-        _report(
-          await _c.setWatched(entry, !entry.watched),
-          loc.cat_toast_watched,
-          loc.cat_toast_unwatched,
-        );
+        await _toggleWatched(entry);
       case _TileAction.letter:
         await _pickLetter();
     }
   });
+
+  Future<void> _toggleWatched(CatalogEntry entry) async {
+    final loc = CatalogLabels(context, series: _series).loc;
+    _report(await _c.setWatched(entry, !entry.watched), loc.cat_toast_watched,
+        loc.cat_toast_unwatched);
+  }
+
+  Future<void> _toggleList(CatalogEntry entry) async {
+    final loc = CatalogLabels(context, series: _series).loc;
+    _report(await _c.toggleFavorite(entry), loc.cat_toast_added,
+        loc.cat_toast_removed);
+  }
 
   void _report(CatalogActionResult r, String on, String off) {
     if (!mounted) return;
@@ -500,10 +505,53 @@ class _CatalogScreenState extends State<CatalogScreen> {
     }
   }
 
+  // ------------------------------------------------------ Botones del mando
+
+  late final Map<RensiAction, RemoteActionHandler> _remoteActions = {
+    RensiAction.listStart: (_) => _remoteJump(0),
+    RensiAction.listEnd: (_) => _remoteJump(_c.total - 1),
+    RensiAction.jumpToLetter: (_) =>
+        _remoteRun(_c.canJumpToLetter, () => _once(_pickLetter)),
+    RensiAction.sortFilter: (_) => _remoteRun(_c.canFilter, _filter),
+    RensiAction.toggleView: (_) =>
+        _remoteRun(true, () => _c.setWithCard(!_c.withCard)),
+    RensiAction.markWatched: (_) => _remoteOnTile(_toggleWatched),
+    RensiAction.toggleMyList: (_) => _remoteOnTile(_toggleList),
+  };
+
+  bool _remoteRun(bool possible, VoidCallback action) {
+    if (possible) action();
+    return possible;
+  }
+
+  bool _remoteJump(int index) {
+    if (_c.total == 0) return false;
+    if (_stripOpen) setState(() => _stripOpen = false);
+    unawaited(_c.jumpTo(index).then((_) {
+      if (mounted) _afterFrame(_focusBody);
+    }));
+    return true;
+  }
+
+  bool _remoteOnTile(Future<void> Function(CatalogEntry entry) action) {
+    final entry = _holder.hasFocus && _grid.currentState != null
+        ? _c.entryAt(_c.selected.value)
+        : null;
+    if (entry == null) return false;
+    unawaited(_once(() => action(entry)));
+    return true;
+  }
+
   // ---------------------------------------------------------------- Dibujo
 
   @override
-  Widget build(BuildContext context) => SectionBack(
+  Widget build(BuildContext context) => RemoteActionScope(
+    actions: _remoteActions,
+    onlyWithFocus: true,
+    child: _section(context),
+  );
+
+  Widget _section(BuildContext context) => SectionBack(
     onBack: _onBack,
     child: RensiTextScale(
       child: FocusTraversalGroup(

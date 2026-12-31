@@ -4,6 +4,7 @@ import 'package:rensi_iptv/design/copia_parts.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
+import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 
 import 'backup_widgets.dart';
 import 'restore_flow.dart';
@@ -37,6 +38,8 @@ class _RestorePreviewScreenState extends State<RestorePreviewScreen> {
 
   Future<void> _restore({bool withoutUndo = false}) async {
     final loc = context.loc;
+    if (!withoutUndo && !await parentalAllowsRestore(context)) return;
+    if (!mounted) return;
     final BackupReport report;
     try {
       report = await withBackupProgress(

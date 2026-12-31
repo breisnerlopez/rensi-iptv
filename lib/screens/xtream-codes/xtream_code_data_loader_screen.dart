@@ -190,11 +190,14 @@ class XtreamCodeDataLoaderScreenState extends State<XtreamCodeDataLoaderScreen> 
           ? PopScope<Object?>(onPopInvokedWithResult: _onPopped, child: screen)
           : screen;
     }
-    if (!_busy && _stored) {
+    final downloading = widget.refreshAll && _busy;
+    if (downloading || (!_busy && _stored)) {
       return PopScope<Object?>(
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) _backToCatalogue();
+          if (didPop) return;
+          // Aún bajando: se entra ya y el resto llega en segundo plano.
+          downloading ? unawaited(_explore()) : _backToCatalogue();
         },
         child: screen,
       );

@@ -3,18 +3,22 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:provider/provider.dart';
+import 'package:rensi_iptv/controllers/playlist_controller.dart';
 import 'package:rensi_iptv/models/live_stream.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/screens/playlist_screen.dart';
+import 'package:rensi_iptv/screens/settings/settings_screen.dart';
 import 'package:rensi_iptv/screens/xtream-codes/new_xtream_code_playlist_screen.dart';
 import 'package:rensi_iptv/screens/xtream-codes/xtream_code_data_loader_screen.dart';
 import 'package:rensi_iptv/screens/xtream-codes/xtream_code_home_screen.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/xtream_sign_in_check.dart';
 import 'package:rensi_iptv/utils/playlist_utils.dart';
-import 'package:rensi_iptv/widgets/status_card_widget.dart';
+import 'package:rensi_iptv/widgets/playlist_card.dart';
 
-import '../../integration/harness.dart';
-import '../onboarding/support.dart';
+import '../onboarding/support.dart' hide systemBack;
+import '../settings/settings_harness.dart';
 
 // Validación en emulador de la integración: alta con errores, «Actualizar» sin
 // panel, «Conectado» sin preguntar y fechas en turco.
@@ -47,6 +51,10 @@ Future<void> _store(WidgetTester tester, {required bool channels}) =>
         ),
       ]);
     });
+
+void _panel(bool up) => XtreamSignInCheck.debugGet = (_) async => up
+    ? http.Response('{"user_info":{"auth":1,"status":"Active"}}', 200)
+    : throw const SocketException('caído');
 
 Future<void> _until(WidgetTester tester, Finder finder) async {
   for (var i = 0; i < 200 && finder.evaluate().isEmpty; i++) {
@@ -168,18 +176,64 @@ void main() {
   });
 
   testWidgets('«Conectado» solo si el panel contesta', (tester) async {
+    await seedSource(tester);
     for (final (up, text) in [(false, 'Sin conexión'), (true, 'Conectado')]) {
-      XtreamSignInCheck.debugGet = (_) async => up
-          ? http.Response('{"user_info":{"auth":1,"status":"Active"}}', 200)
-          : throw const SocketException('caído');
-      await pumpOn(
-        tester,
-        StatusCardWidget(
-            key: ValueKey(up), serverInfo: null, playlist: _playlist),
-        tv: true,
-      );
+      _panel(up);
+      await pumpTv(tester, SettingsScreen(key: ValueKey(up)));
       expect(find.text(text), findsOneWidget);
+      expect(find.textContaining('no responde'),
+          up ? findsNothing : findsOneWidget);
     }
+  });
+
+  testWidgets('Ajustes › Listas: ATRÁS vuelve a Ajustes, sin preguntar',
+      (tester) async {
+    _panel(true);
+    final source = await seedSource(tester);
+    await pumpTv(tester, const SettingsScreen());
+    await right(tester);
+    await downTo(tester, 'Listas');
+    await ok(tester);
+    await letDataIn(tester);
+    expect(find.byType(PlaylistScreen), findsOneWidget);
+    await systemBack(tester);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(PlaylistScreen), findsNothing);
+    expect(focusedLabel(), 'Listas');
+
+    // Elegir la que ya se ve también vuelve.
+    await ok(tester);
+    await letDataIn(tester);
+    await tester.runAsync(() => tester.tap(find.text(source.name).last));
+    await letDataIn(tester);
+    expect(find.byType(PlaylistScreen), findsNothing);
+    expect(focusedLabel(), 'Listas');
+
+    // Borrada la activa, debajo no queda nada a lo que volver.
+    await ok(tester);
+    await letDataIn(tester);
+    final controller = tester
+        .element(find.byType(PlaylistCard).first)
+        .read<PlaylistController>();
+    await tester.runAsync(() => controller.deletePlaylist(source.id));
+    await letDataIn(tester);
+    await systemBack(tester);
+    expect(find.byType(AlertDialog), findsOneWidget);
+  });
+
+  testWidgets('Ajustes › Actualizar sin panel: ATRÁS vuelve a la misma fila',
+      (tester) async {
+    _panel(false);
+    await seedSource(tester);
+    await pumpTv(tester, const SettingsScreen());
+    await right(tester);
+    await downTo(tester, 'Actualizar contenido');
+    await ok(tester);
+    await _until(tester, find.text('Volver al catálogo'));
+    await systemBack(tester);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(focusedLabel(), 'Actualizar contenido');
+    await _close(tester);
   });
 
   testWidgets('la fecha de una lista, en el idioma de la app', (tester) async {

@@ -19,6 +19,7 @@ import 'package:rensi_iptv/screens/xtream-codes/xtream_code_home_screen.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 
 import '../integration/seed.dart';
+import '../helpers/android_hold.dart';
 import 'nav_harness.dart';
 
 CategoryViewModel _cat(int n, {int items = 13}) => CategoryViewModel(
@@ -152,6 +153,30 @@ void main() {
       expect(focusedKey(), 'f:home:customize', reason: 'no se sale por abajo');
     });
 
+    testWidgets('las filas de abajo no heredan el desplazamiento de otra',
+        (tester) async {
+      await pumpAt(tester, const _Host(), tv960);
+      await key(tester, kRight, times: 6);
+      await key(tester, kDown, times: 4);
+      await settle(tester);
+      final row = int.parse(focusedKey()!.split(':').last.split('-').first);
+      expect(_card(tester, 'f:home:vod:${row + 1}-0').left,
+          _card(tester, 'f:home:vod:$row-0').left);
+    });
+
+    testWidgets('si entra una fila por encima, el carril sigue en su sitio',
+        (tester) async {
+      await pumpAt(tester, const _Host(watching: 0), tv960);
+      await key(tester, kDown, times: 3);
+      await settle(tester);
+      final card = focusedKey()!;
+      final before = _card(tester, card);
+      _host(tester).change(() => _host(tester).watching = [_watch(1)]);
+      await settle(tester);
+      expect(focusedKey(), card);
+      expect(_card(tester, card), before);
+    });
+
     testWidgets('recorrer un carril no recorta la tarjeta enfocada',
         (tester) async {
       await pumpAt(tester, const _Host(), tv960);
@@ -216,6 +241,17 @@ void main() {
       expect(find.text('Seguir viendo'), findsNothing);
       expect(focusedKey(), 'f:home:vod:0-0');
       expect(_host(tester).log, hasLength(1));
+    });
+
+    testWidgets('OK mantenido en Seguir viendo: el diálogo se queda',
+        (tester) async {
+      await pumpAt(tester, const _Host(), tv960);
+      await holdAndroidKey(
+          tester, kOk, const Duration(milliseconds: 1500));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(_host(tester).watching, hasLength(6));
+      expect(_host(tester).log, isEmpty);
     });
 
     testWidgets('que llegue «Seguir viendo» no reconstruye los carriles ni '

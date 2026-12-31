@@ -17,7 +17,12 @@ Future<bool> isDeviceOffline() async {
 /// Qué le pasa a una lista Xtream YA guardada, en una frase, o null si su panel
 /// contesta bien. A diferencia del alta, aquí la dirección funcionó alguna vez:
 /// no se pide revisarla.
-Future<String?> playlistProblem(AppLocalizations loc, Playlist playlist) async {
+Future<String?> playlistProblem(AppLocalizations loc, Playlist playlist) async =>
+    (await findPlaylistProblem(playlist))?.call(loc);
+
+/// Lo mismo, para quien pregunta sin tener a mano el idioma.
+Future<String Function(AppLocalizations loc)?> findPlaylistProblem(
+    Playlist playlist) async {
   final check = await XtreamSignInCheck.run(
     ApiConfig(
       baseUrl: playlist.url ?? '',
@@ -26,16 +31,22 @@ Future<String?> playlistProblem(AppLocalizations loc, Playlist playlist) async {
     ),
     timeout: const Duration(seconds: 10),
   );
-  return switch (check.status) {
-    XtreamSignInStatus.ok => null,
-    XtreamSignInStatus.unreachable ||
-    XtreamSignInStatus.timeout =>
-      await isDeviceOffline() ? loc.dat_offline : loc.dat_panel_down,
-    XtreamSignInStatus.badCredentials => loc.foc_signin_bad_credentials,
-    XtreamSignInStatus.expired => loc.foc_signin_expired,
-    XtreamSignInStatus.disabled => loc.foc_signin_disabled,
-    XtreamSignInStatus.notAPanel => loc.dat_panel_down,
-    XtreamSignInStatus.httpError =>
-      loc.foc_signin_http_error(check.httpCode ?? 0),
-  };
+  switch (check.status) {
+    case XtreamSignInStatus.ok:
+      return null;
+    case XtreamSignInStatus.unreachable || XtreamSignInStatus.timeout:
+      final offline = await isDeviceOffline();
+      return (AppLocalizations loc) => offline ? loc.dat_offline : loc.dat_panel_down;
+    case XtreamSignInStatus.badCredentials:
+      return (AppLocalizations loc) => loc.foc_signin_bad_credentials;
+    case XtreamSignInStatus.expired:
+      return (AppLocalizations loc) => loc.foc_signin_expired;
+    case XtreamSignInStatus.disabled:
+      return (AppLocalizations loc) => loc.foc_signin_disabled;
+    case XtreamSignInStatus.notAPanel:
+      return (AppLocalizations loc) => loc.dat_panel_down;
+    case XtreamSignInStatus.httpError:
+      final code = check.httpCode ?? 0;
+      return (AppLocalizations loc) => loc.foc_signin_http_error(code);
+  }
 }

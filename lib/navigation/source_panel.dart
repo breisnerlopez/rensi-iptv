@@ -11,8 +11,10 @@ import 'package:rensi_iptv/navigation/reorder_list.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/playlist_screen.dart';
 import 'package:rensi_iptv/screens/playlist_type_screen.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/cast/tv_receiver_host.dart';
+import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 
 /// Panel de fuentes: las listas guardadas, «Añadir» y «Gestionar».
 ///
@@ -63,20 +65,26 @@ Future<void> showSourcePanel(
     );
   }
   if (choice == null) return;
+  if (choice case _UseSource(:final playlist) when playlist.id == active.id) {
+    return;
+  }
+  // Las listas pueden ir protegidas con el PIN (Ajustes → Control parental).
+  if (!context.mounted ||
+      !await parentalAllows(context, ParentalScope.sources)) {
+    return;
+  }
 
   switch (choice) {
     case _AddSource():
       await navigator.push(MaterialPageRoute<void>(
           builder: (_) => const PlaylistTypeScreen()));
     case _ManageSources():
-      await UserPreferences.removeLastPlaylist();
-      await navigator.pushReplacement(MaterialPageRoute<void>(
+      await navigator.push(MaterialPageRoute<void>(
           builder: (_) => const PlaylistScreen()));
     case _SortSources():
       await navigator.push(MaterialPageRoute<void>(
           builder: (_) => _SortScreen(playlists: playlists)));
     case _UseSource(:final playlist):
-      if (playlist.id == active.id) return;
       await controller.selectPlaylist(playlist);
       // Del envoltorio de la ruta raíz cuelga el receptor de Enviar a la TV:
       // quitarla lo apagaba. Se cambia lo de dentro.
