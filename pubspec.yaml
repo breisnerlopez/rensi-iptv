@@ -47,6 +47,7 @@ dependencies:
   audio_session: ^0.2.2
   drift_dev: any
   sqlite3: any
+  ffi: any
   path_provider: any
   path: any
   meta: any

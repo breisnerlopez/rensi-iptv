@@ -16,6 +16,9 @@ class LiveStream {
   /// How many days of archive the provider retains (0 when none).
   final int tvArchiveDuration;
 
+  /// Número de canal del proveedor (`num`); null si no lo da.
+  final int? number;
+
   /// Whether this channel supports timeshift/catch-up playback.
   bool get hasArchive => tvArchive > 0 && tvArchiveDuration > 0;
 
@@ -28,6 +31,7 @@ class LiveStream {
     this.playlistId,
     this.tvArchive = 0,
     this.tvArchiveDuration = 0,
+    this.number,
   });
 
   factory LiveStream.fromJson(Map<String, dynamic> json, String playlistId) {
@@ -40,6 +44,7 @@ class LiveStream {
       playlistId: safeString(playlistId),
       tvArchive: _asInt(json['tv_archive']),
       tvArchiveDuration: _asInt(json['tv_archive_duration']),
+      number: _asInt(json['num']) > 0 ? _asInt(json['num']) : null,
     );
   }
 
@@ -53,6 +58,7 @@ class LiveStream {
       playlistId: driftLiveStream.playlistId,
       tvArchive: driftLiveStream.tvArchive,
       tvArchiveDuration: driftLiveStream.tvArchiveDuration,
+      number: driftLiveStream.channelNumber,
     );
   }
 
@@ -66,6 +72,7 @@ class LiveStream {
       playlistId: Value(playlistId),
       tvArchive: Value(tvArchive),
       tvArchiveDuration: Value(tvArchiveDuration),
+      channelNumber: Value(number),
     );
   }
 
