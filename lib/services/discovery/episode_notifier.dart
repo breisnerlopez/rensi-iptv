@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:rensi_iptv/services/reminder_service.dart';
+import 'package:rensi_iptv/utils/credential_scrubber.dart';
 
 /// Avisos del sistema de «Nuevo episodio de ‹serie›». Solo en el móvil: Android
 /// TV no enseña notificaciones de apps.
@@ -28,7 +29,7 @@ class SystemEpisodeNotifier implements EpisodeNotifier {
       // Inicializa el complemento, que es único en la app, y pide el permiso.
       return await ReminderService.ensureNotificationPermission();
     } catch (e) {
-      debugPrint('Avisos de episodios: $e');
+      debugPrint('Avisos de episodios: ${scrubCredentials(e)}');
       return false;
     }
   }
@@ -70,7 +71,7 @@ class SystemEpisodeNotifier implements EpisodeNotifier {
         ),
       );
     } catch (e) {
-      debugPrint('Avisos de episodios: $e');
+      debugPrint('Avisos de episodios: ${scrubCredentials(e)}');
     }
   }
 }

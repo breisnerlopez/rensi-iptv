@@ -3033,7 +3033,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
                 connectivity == ConnectivityResult.ethernet,
           );
         } catch (e) {
-          debugPrint('checkConnectivity failed, assuming online: $e');
+          debugPrint('checkConnectivity failed, assuming online: ${scrubCredentials(e)}');
           hasConnection = true;
         }
         _isFirstCheck = false;

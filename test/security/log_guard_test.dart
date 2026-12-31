@@ -8,10 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   /// Archivos de otros frentes, con el arreglo entregado como parche. Al
   /// aplicarlo hay que borrar la línea de aquí (el test lo pide).
-  const pending = {
-    'lib/widgets/player_widget.dart',
-    'lib/services/discovery/episode_notifier.dart',
-  };
+  const pending = <String>{};
 
   // La app de pruebas lee estas líneas, y sus datos son inventados.
   bool skipped(String path) =>
