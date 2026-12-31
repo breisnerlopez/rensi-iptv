@@ -14,6 +14,7 @@ import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 import '../../widgets/confirm_exit_scope.dart';
 import '../../widgets/playlist_card.dart';
 import '../../widgets/playlist_states.dart';
+import 'playlist_form_support.dart';
 import 'playlist_type_screen.dart';
 
 class PlaylistScreen extends StatefulWidget {
@@ -116,7 +117,8 @@ class _PlaylistScreenBody extends StatelessWidget {
 
     if (controller.error != null) {
       return PlaylistErrorState(
-        error: controller.error!,
+        error: playlistErrorMessage(
+            context.loc, controller.errorKey, controller.errorDetail),
         onRetry: () => controller.loadPlaylists(context),
       );
     }

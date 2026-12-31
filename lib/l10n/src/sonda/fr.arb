@@ -1,14 +1,17 @@
 {
   "son_surface_label": "Sortie vidéo",
-  "son_surface_description": "Plan vidéo du téléviseur : l’image passe par le moteur d’image de votre téléviseur. Prend effet à la prochaine ouverture de Rensi.",
+  "son_surface_description": "Plan TV : plus fluide, avec le moteur d'image de votre TV. Texture : si l'image pose problème. S'applique dès la prochaine vidéo.",
   "son_surface_auto": "Automatique",
-  "son_surface_plane": "Plan vidéo du téléviseur",
-  "son_surface_texture": "Compatible",
+  "son_surface_plane": "Plan TV",
+  "son_surface_texture": "Texture",
   "son_fallback_format": "Ce format utilise le mode compatible",
   "son_fallback_image_subs": "Sous-titres image : qualité vidéo réduite",
   "son_fallback_software": "Format sans décodeur sur la TV : lecture peut-être moins fluide",
   "son_dolby_vision_colors": "Dolby Vision sans mode compatible : les couleurs peuvent être fausses",
   "son_image_subs_skipped": "Les sous-titres de ce titre sont des images. Vous pouvez les activer dans Sous-titres, avec une qualité vidéo réduite",
   "son_image_subs_too_big": "Cette TV ne peut pas afficher de sous-titres image à cette résolution",
-  "son_playback_stopped": "La lecture s'est arrêtée. Réessayer la rouvrira là où elle en était."
+  "son_surface_restart": "Rensi doit redémarrer pour utiliser le plan TV.",
+  "son_surface_restart_now": "Redémarrer",
+  "son_surface_restart_later": "Plus tard",
+  "son_output_used": "Sortie vidéo utilisée"
 }

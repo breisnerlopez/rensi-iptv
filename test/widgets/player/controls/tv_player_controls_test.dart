@@ -502,6 +502,16 @@ void main() {
       expect(h.c.prompt, TvPlayerPrompt.none);
     });
 
+    run('recibiendo de un teléfono no pregunta: lo hace el casting',
+        () => FakeControlsDelegate.series(canExitAtEnd: false), (t, h, d) async {
+      for (var i = 0; i < 4; i++) {
+        d.autoAdvance();
+        await t.pump();
+      }
+      expect(h.c.layer, TvPlayerLayer.none);
+      expect(d.paused, isFalse);
+    });
+
     run('tras tres episodios sin tocar nada pregunta «¿Sigues ahí?»',
         FakeControlsDelegate.series, (t, h, d) async {
       for (var i = 0; i < 3; i++) {
@@ -646,6 +656,9 @@ void main() {
       expect(h.c.focusId, 'goto_live');
       await send(t, [down, ok]);
       expect(d.log.last, 'goto movies');
+      await t.sendKeyEvent(LogicalKeyboardKey.tv,
+          physicalKey: PhysicalKeyboardKey.f1);
+      expect(d.log.last, 'goto lastChannel');
       await send(t, [back]);
       h.c.activate('more_video_mode');
       await t.pump(s(0.1));

@@ -335,13 +335,14 @@ void main() {
         (tester) async {
       await setUpHarness(tv: size == tv960);
       AppState.currentPlaylist = fakePlaylist;
-      final resumed = <String>[];
+      final resumed = <String>[], removed = <String>[];
       await pumpAt(
           tester,
           ContinueWatchingAllScreen(
             listenable: ValueNotifier(0),
             itemsBuilder: () => [for (var i = 0; i < 12; i++) _watch(i)],
             onResume: (h) => resumed.add(h.streamId),
+            onRemove: (h) => removed.add(h.streamId),
           ),
           size);
       expect(tester.takeException(), isNull);
@@ -354,6 +355,16 @@ void main() {
       expect(focusedKey(), 'f:continue_all:h4');
       await key(tester, kOk);
       expect(resumed, ['h4']);
+      // OK mantenido: quitarlo, tras confirmar; no lo reproduce.
+      await tester.sendKeyDownEvent(kOk);
+      await tester.pump(const Duration(milliseconds: 900));
+      await tester.sendKeyUpEvent(kOk);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(resumed, ['h4']);
+      await tester.tap(find.text('Eliminar'));
+      await tester.pumpAndSettle();
+      expect(removed, ['h4']);
     });
   }
 

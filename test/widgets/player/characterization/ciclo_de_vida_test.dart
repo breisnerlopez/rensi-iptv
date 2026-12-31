@@ -57,17 +57,17 @@ void main() {
       expect(b.motor.ordenes.first, 'open pelicula.mkv @0s');
     });
 
-    testReproductor('serie: abre la cola entera; los ya vistos, desde 0',
+    testReproductor('serie: abre la cola entera; los ya vistos, desde 0, también el elegido',
         (b) async {
       final e = episodios(4);
       await _visto(e[0], const Duration(minutes: 58));
       await _visto(e[1], const Duration(minutes: 58));
       await _visto(e[2], const Duration(minutes: 5));
       await b.abre(e[1], cola: e);
-      expect(b.motor.ordenes.first, 'open ep2.mkv [2/4] @3480s');
+      expect(b.motor.ordenes.first, 'open ep2.mkv [2/4] @0s');
       expect(
           b.motor.state.playlist.medias.map((m) => m.start?.inMinutes).toList(),
-          [0, 58, 5, 0]);
+          [0, 0, 5, 0]);
     });
 
     // Defecto actual: el directo se abre DOS veces. El primer aviso que recibe
@@ -251,6 +251,26 @@ void main() {
       await b.asienta();
       expect(await b.historial(p), isNull);
     });
+  });
+
+  group('lo ya visto empieza de cero', () {
+    for (final tv in [true, false]) {
+      final donde = tv ? 'TV' : 'teléfono';
+      testReproductor('$donde: el episodio elegido, al 95 %', (b) async {
+        final e = episodios();
+        await _visto(e[1], const Duration(minutes: 57));
+        await b.abre(e[1], cola: e);
+        expect(b.motor.ordenes.first, 'open ep2.mkv [2/3] @0s');
+      }, tv: tv);
+
+      testReproductor('$donde: una película al 94 % sigue donde estaba',
+          (b) async {
+        final p = pelicula();
+        await _visto(p, const Duration(minutes: 56));
+        await b.abre(p);
+        expect(b.motor.ordenes.first, 'open pelicula.mkv @3360s');
+      }, tv: tv);
+    }
   });
 
   group('segundo plano', () {

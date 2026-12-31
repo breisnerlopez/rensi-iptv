@@ -173,25 +173,8 @@ class _RedesignHomeState extends State<RedesignHome> {
   }
 
   Future<void> _confirmRemove(WatchHistory h) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.loc.remove_from_history),
-        content: Text(context.loc.remove_from_history_confirmation),
-        actions: [
-          TextButton(
-            autofocus: true,
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(context.loc.cancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(context.loc.remove),
-          ),
-        ],
-      ),
-    );
-    if (ok == true && mounted) widget.onRemove(h);
+    final ok = await confirmRemoveFromHistory(context);
+    if (ok && mounted) widget.onRemove(h);
   }
 
   @override

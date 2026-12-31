@@ -22,7 +22,12 @@ class VideoWidget extends StatefulWidget {
     super.key,
     required this.controller,
     required this.subtitleViewConfiguration,
+    this.resumeOnReturn = true,
   });
+
+  /// Falso cuando quien lo coloca ya reanuda al volver a la app: aquí se haría
+  /// antes de saber si hay que pedir el PIN.
+  final bool resumeOnReturn;
 
   @override
   State<VideoWidget> createState() => _VideoWidgetState();
@@ -156,7 +161,7 @@ class _VideoWidgetState extends State<VideoWidget> {
           body: Video(
             controller: widget.controller,
             fit: _fit,
-            resumeUponEnteringForegroundMode: true,
+            resumeUponEnteringForegroundMode: widget.resumeOnReturn,
             pauseUponEnteringBackgroundMode: !PlayerState.backgroundPlay,
             subtitleViewConfiguration: widget.subtitleViewConfiguration,
           ),
@@ -204,7 +209,7 @@ class _VideoWidgetState extends State<VideoWidget> {
             body: Video(
               controller: widget.controller,
             fit: _fit,
-              resumeUponEnteringForegroundMode: true,
+              resumeUponEnteringForegroundMode: widget.resumeOnReturn,
               pauseUponEnteringBackgroundMode: !PlayerState.backgroundPlay,
               subtitleViewConfiguration: widget.subtitleViewConfiguration,
             ),
@@ -215,7 +220,7 @@ class _VideoWidgetState extends State<VideoWidget> {
           controller: widget.controller,
           fit: _fit,
           controls: NoVideoControls,
-          resumeUponEnteringForegroundMode: true,
+          resumeUponEnteringForegroundMode: widget.resumeOnReturn,
           pauseUponEnteringBackgroundMode: !PlayerState.backgroundPlay,
           subtitleViewConfiguration: widget.subtitleViewConfiguration,
         );
@@ -227,11 +232,13 @@ class _VideoWidgetState extends State<VideoWidget> {
 Widget getVideo(
   BuildContext context,
   VideoController controller,
-  SubtitleViewConfiguration subtitleViewConfiguration,
-) {
+  SubtitleViewConfiguration subtitleViewConfiguration, {
+  bool resumeOnReturn = true,
+}) {
   return VideoWidget(
     controller: controller,
     subtitleViewConfiguration: subtitleViewConfiguration,
+    resumeOnReturn: resumeOnReturn,
   );
 }
 

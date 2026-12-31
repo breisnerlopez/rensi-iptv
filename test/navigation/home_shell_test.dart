@@ -355,11 +355,38 @@ void main() {
       expect(shell(tester).current, AppSection.live);
       expect(focusedKey(), 'f:live:00');
 
+      // La tecla Live TV en una película; sin historial se queda en la sección.
+      shell(tester).goTo(AppSection.home);
+      await tester.pumpAndSettle();
+      await apila();
+      PlayerLinks.openSection!(PlayerDestination.lastChannel);
+      await tester.pumpAndSettle();
+      expect(find.text('ficha', skipOffstage: false), findsNothing);
+      expect(shell(tester).current, AppSection.live);
+
       await apila();
       PlayerLinks.openSection!(PlayerDestination.search);
       await tester.pumpAndSettle();
       expect(find.text('ficha', skipOffstage: false), findsNothing);
       expect(log, ['search']);
+    });
+
+    testWidgets('no pide el foco si se abre otra pantalla justo entonces',
+        (tester) async {
+      await pumpAt(tester, _app(), tv960);
+      final encima = FocusNode(debugLabel: 'encima');
+      addTearDown(encima.dispose);
+      shell(tester).goTo(AppSection.home);
+      Navigator.of(tester.element(find.byType(HomeShell)))
+          .push(MaterialPageRoute<void>(
+              builder: (_) => Scaffold(
+                  body: Focus(
+                      autofocus: true,
+                      focusNode: encima,
+                      child: const SizedBox(width: 9, height: 9)))));
+      await tester.pumpAndSettle();
+      expect(encima.hasPrimaryFocus, isTrue,
+          reason: '${FocusManager.instance.primaryFocus}');
     });
 
     testWidgets('abrir una ficha desde fuera: ATRÁS vuelve a Inicio',

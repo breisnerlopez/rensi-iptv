@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/utils/video_decoder_policy.dart';
 
@@ -14,7 +15,11 @@ void main() {
     await playInWidget(
         tester,
         // El mismo archivo por otra ruta: para el reproductor es otro título.
-        [clipItem('1'), clipItem('2', clip.replaceFirst('/test/', '/./test/'))],
+        [
+          clipItem('1', null, ContentType.series),
+          clipItem('2', clip.replaceFirst('/test/', '/./test/'),
+              ContentType.series),
+        ],
         deviceInfo: hisense);
     unawaited(port.player.seek(const Duration(seconds: 40)));
     await until(tester, () => position.inSeconds >= 44);

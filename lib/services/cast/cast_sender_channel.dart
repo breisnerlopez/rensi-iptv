@@ -43,6 +43,19 @@ class CastDevice {
           otherHosts: [for (final h in hosts) if (h != host) h],
         );
 
+  /// La misma TV con el nombre que dice tener. A la que se llega escribiendo su
+  /// dirección no se le conoce otro.
+  CastDevice named(String real) => real.isEmpty || !hosts.contains(name)
+      ? this
+      : CastDevice(
+          name: real,
+          host: host,
+          port: port,
+          secure: secure,
+          tvId: tvId,
+          otherHosts: otherHosts,
+        );
+
   CastDevice(
       {required this.name,
       required this.host,

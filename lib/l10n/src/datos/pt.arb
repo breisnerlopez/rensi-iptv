@@ -15,5 +15,7 @@
   "dat_live_empty_hint": "Esta lista não tem canais. Atualize o conteúdo em Configurações ou troque de fonte.",
   "dat_live_no_recents": "Os últimos canais que você assistir aparecerão aqui.",
   "dat_needs_attention": "Requer atenção",
-  "dat_refresh_running": "Esta lista já está sendo atualizada em segundo plano."
+  "dat_refresh_running": "Esta lista já está sendo atualizada em segundo plano.",
+  "dat_play_unreachable": "O servidor não responde ou não permite abrir este conteúdo. Verifique a conexão; se o resto funciona, o problema é do seu provedor.",
+  "dat_play_unreadable": "O vídeo chegou danificado ou em um formato que este aparelho não consegue ler."
 }

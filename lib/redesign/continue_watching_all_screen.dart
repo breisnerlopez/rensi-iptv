@@ -14,7 +14,16 @@ class ContinueWatchingAllScreen extends StatefulWidget {
     required this.listenable,
     required this.itemsBuilder,
     required this.onResume,
+    this.title,
+    this.action,
+    required this.onRemove,
   });
+
+  /// Por defecto, «Seguir viendo».
+  final String? title;
+
+  /// A la derecha del título.
+  final Widget? action;
 
   /// El controlador del historial: al reanudar o retirar algo, la rejilla se
   /// rehace sin salir de la pantalla.
@@ -23,6 +32,9 @@ class ContinueWatchingAllScreen extends StatefulWidget {
   /// La lista ya filtrada y ordenada, recalculada en cada aviso.
   final List<WatchHistory> Function() itemsBuilder;
   final void Function(WatchHistory) onResume;
+
+  /// Quitar de «Seguir viendo», ya confirmado.
+  final void Function(WatchHistory) onRemove;
 
   @override
   State<ContinueWatchingAllScreen> createState() =>
@@ -45,6 +57,10 @@ class _ContinueWatchingAllScreenState extends State<ContinueWatchingAllScreen> {
     } catch (_) {
       // Solo son rótulos: queda el título del historial.
     }
+  }
+
+  Future<void> _confirmRemove(WatchHistory h) async {
+    if (await confirmRemoveFromHistory(context) && mounted) widget.onRemove(h);
   }
 
   @override
@@ -71,12 +87,13 @@ class _ContinueWatchingAllScreenState extends State<ContinueWatchingAllScreen> {
                   Expanded(
                     child: Semantics(
                       header: true,
-                      child: Text(context.loc.continue_watching,
+                      child: Text(widget.title ?? context.loc.continue_watching,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: t.title.copyWith(color: c.text)),
                     ),
                   ),
+                  ?widget.action,
                 ]),
               ),
               Expanded(
@@ -143,6 +160,7 @@ class _ContinueWatchingAllScreenState extends State<ContinueWatchingAllScreen> {
               focusNode: node,
               kind: RensiFocusKind.ring,
               onPressed: () => widget.onResume(h),
+              onLongPress: () => _confirmRemove(h),
               semanticLabel: '$title, $caption',
               footer: ExcludeSemantics(
                 child: WatchLabel(

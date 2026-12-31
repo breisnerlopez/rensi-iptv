@@ -10,7 +10,9 @@ import 'package:rensi_iptv/repositories/prefs/core_prefs.dart';
 import 'package:rensi_iptv/repositories/prefs/pref_key.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/playback/plane_view.dart';
+import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
 import 'package:rensi_iptv/playback/video_surface_setting_tile.dart';
+import 'package:rensi_iptv/playback/video_surface_strategy.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -32,7 +34,9 @@ Widget _settings({required bool tv}) => MaterialApp(
         child: child!,
       ),
       home: const Scaffold(
-        body: SingleChildScrollView(child: VideoSurfaceSettingTile()),
+        body: SingleChildScrollView(
+            child: VideoSurfaceSettingTile(
+                value: 'auto', onChanged: UserPreferences.setVideoSurface)),
       ),
     );
 
@@ -110,8 +114,9 @@ void main() {
       _surface(tester, const Size(960, 540), 2);
       await tester.pumpWidget(_settings(tv: true));
       await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 3)); // tope de deviceFacts
       expect(find.text('Salida de vídeo'), findsOneWidget);
-      expect(find.text('Automática'), findsOneWidget);
+      expect(find.text('Automático (Textura)'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -124,12 +129,45 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('en teléfono no aparece', (tester) async {
-      _surface(tester, const Size(390, 844), 3);
-      await tester.pumpWidget(_settings(tv: false));
+    testWidgets('al elegir plano con la ventana opaca ofrece reiniciar',
+        (tester) async {
+      final restarts = <Object?>[];
+      final m = tester.binding.defaultBinaryMessenger;
+      const pip = MethodChannel('info.breisner.rensi.iptv/pip');
+      m.setMockMethodCallHandler(pip, (c) async {
+        if (c.method == 'restartApp') restarts.add(c.arguments);
+        return null;
+      });
+      addTearDown(() => m.setMockMethodCallHandler(pip, null));
+      var plane = false;
+      m.setMockMethodCallHandler(
+          MpvPlaneController.channel, (c) async => plane);
+      addTearDown(
+          () => m.setMockMethodCallHandler(MpvPlaneController.channel, null));
+      _surface(tester, const Size(960, 540), 2);
+      await tester.pumpWidget(_settings(tv: true));
       await tester.pumpAndSettle();
-      expect(find.text('Salida de vídeo'), findsNothing);
-      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(seconds: 3)); // tope de deviceFacts
+      Future<void> pick(String option) async {
+        tester
+            .widget<DropdownButton<VideoSurfaceMode>>(
+                find.byType(DropdownButton<VideoSurfaceMode>))
+            .onChanged!(VideoSurfaceMode.parse(option));
+        await tester.pumpAndSettle();
+      }
+
+      await pick('textura');
+      expect(find.byType(AlertDialog), findsNothing,
+          reason: 'vale desde el siguiente vídeo');
+      await pick('plano');
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(restarts, hasLength(1));
+
+      plane = true; // la ventana ya nació transparente
+      await pick('plano');
+      expect(find.byType(AlertDialog), findsNothing);
     });
   });
 

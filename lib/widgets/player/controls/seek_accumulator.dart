@@ -13,6 +13,8 @@ class SeekAccumulator {
 
   /// Con la tecla mantenida el sistema repite ~20 veces/s; se atienden 10.
   static const Duration _repeatEvery = Duration(milliseconds: 95);
+  /// Lo que queda por ver, como poco, al soltar una tecla mantenida.
+  static const Duration holdStop = Duration(seconds: 30);
   static const Duration _streakGap = Duration(milliseconds: 900);
 
   Duration? _target;
@@ -64,7 +66,13 @@ class SeekAccumulator {
     _forward = forward;
     _lastPress = now;
     final step = fixedStep ?? base * levels[_level];
-    _target = clampTarget(_target! + (forward ? step : -step), duration);
+    final next = clampTarget(_target! + (forward ? step : -step), duration);
+    // Mantener la tecla frena antes del final: a un segundo de él empezaría el
+    // episodio siguiente. Pulsando otra vez sí se llega.
+    final brake = duration - holdStop;
+    _target = repeat && forward && brake > Duration.zero && next > brake
+        ? (_target! > brake ? _target : brake)
+        : next;
     return true;
   }
 
