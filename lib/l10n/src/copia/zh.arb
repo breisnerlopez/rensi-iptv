@@ -2,7 +2,7 @@
   "bak_title": "备份",
   "bak_status_none": "此设备上还没有备份。",
   "bak_status_latest": "最近的备份：{backup}",
-  "bak_local_warning": "卸载 Rensi 后，应用文件夹和 USB 中的备份会被删除，“下载”中的备份会保留。",
+  "bak_local_warning": "卸载 Rensi 后，应用文件夹中的备份会被删除，“下载”中的备份会保留。",
   "bak_create_section": "创建",
   "bak_create": "立即备份",
   "bak_create_subtitle": "列表及其登录信息、账户、设置、收藏和历史记录",

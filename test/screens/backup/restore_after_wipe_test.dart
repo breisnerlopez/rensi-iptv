@@ -324,7 +324,7 @@ void main() {
     expect(focusedLabel(), contains(es.bak_place_downloads));
   });
 
-  testWidgets('la automática va a Descargas en la TV y a la app en el teléfono',
+  testWidgets('la automática va a Descargas en la TV y en el teléfono',
       (tester) async {
     await start();
     expect(await AutoBackup.target(), BackupPlace.downloads);
@@ -334,7 +334,50 @@ void main() {
     await backupAutoTarget.remove();
     await tearDownHarness();
     await setUpHarness(tv: false);
-    expect(await AutoBackup.target(), BackupPlace.app);
+    expect(await AutoBackup.target(), BackupPlace.downloads);
+  });
+
+  testWidgets('teléfono: propone Descargas y dice qué sitio sobrevive',
+      (tester) async {
+    await start(tv: false);
+    FakeAndroidFiles(36, picker: true);
+    await show(tester, const BackupScreen(), tv: false);
+    final row = find.text('${es.bak_place_downloads} · ${es.bak_place_kept}');
+    await tester.scrollUntilVisible(row, 200,
+        scrollable: find.byType(Scrollable).first);
+    expect(row, findsOneWidget);
+    await tester.scrollUntilVisible(find.text(es.bak_create), -200,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text(es.bak_create));
+    await io(tester);
+    expect(focusedLabel(), contains(es.bak_place_downloads));
+    expect(find.textContaining(es.bak_place_lost), findsWidgets);
+    await shot(tester, 'copia_sitios_telefono.png');
+  });
+
+  testWidgets('teléfono sin permiso para Descargas (Android 10): va a la app, '
+      'y la pantalla lo dice', (tester) async {
+    await start(tv: false);
+    FakeAndroidFiles(29, picker: true);
+    // Crear la carpeta falla, como sin permiso.
+    File('${downloads.path}/Rensi').writeAsStringSync('');
+    await tester.runAsync(() async {
+      await PlaylistService.savePlaylist(Playlist(
+        id: 'a',
+        name: 'Lista a',
+        type: PlaylistType.m3u,
+        url: 'a.m3u',
+        createdAt: DateTime(2026),
+      ));
+      expect(await AutoBackup.runIfDue(), isTrue);
+      expect((await LocalBackupStore.instance.list()).single.place,
+          BackupPlace.app);
+    });
+    await show(tester, const BackupScreen(), tv: false);
+    final row = find.text('${es.bak_place_app} · ${es.bak_place_lost}');
+    await tester.scrollUntilVisible(row, 200,
+        scrollable: find.byType(Scrollable).first);
+    expect(row, findsOneWidget);
   });
 
   testWidgets('lo que ya había en Descargas no se renombra: puede llevar claves',

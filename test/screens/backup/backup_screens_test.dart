@@ -243,8 +243,8 @@ void main() {
       await start(tv: tv);
       await show(tester, const BackupScreen(), tv: tv);
       expect(find.textContaining(es.bak_local_warning), findsOneWidget);
-      final loss = tv ? es.bak_place_kept : es.bak_place_lost;
-      final row = find.textContaining(loss);
+      // Aquí no hay Descargas: la automática acaba en la carpeta de la app.
+      final row = find.textContaining(es.bak_place_lost);
       await tester.scrollUntilVisible(row, 200,
           scrollable: find.byType(Scrollable).first);
       expect(row, findsOneWidget);
