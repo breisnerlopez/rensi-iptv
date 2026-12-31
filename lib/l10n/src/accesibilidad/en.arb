@@ -19,5 +19,25 @@
   "acc_machine_translated_help": "No one has reviewed it yet. Corrections are welcome on GitHub.",
   "acc_no_name": "No name",
   "acc_reminders_channel": "Programme reminders",
-  "acc_reminders_channel_help": "Notifies you before a programme you marked begins"
+  "acc_reminders_channel_help": "Notifies you before a programme you marked begins",
+  "acc_slow_open": "This is taking longer than usual. The channel or video may not open.",
+  "acc_slow_open_tv": "This is taking longer than usual. The TV may not be able to open it.",
+  "acc_cast_channel": "Sending to the TV",
+  "acc_cast_channel_help": "Shown while you send something to the TV",
+  "acc_days_ago": "{days, plural, =1{1 day ago} other{{days} days ago}}",
+  "@acc_days_ago": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "acc_receiver_port": "Visible on the network · port {port}",
+  "@acc_receiver_port": {
+    "placeholders": {
+      "port": {
+        "type": "int"
+      }
+    }
+  }
 }

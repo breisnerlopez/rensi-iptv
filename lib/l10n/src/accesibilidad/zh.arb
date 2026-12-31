@@ -5,5 +5,11 @@
   "acc_machine_translated_help": "尚无人审校，欢迎在 GitHub 上提交更正。",
   "acc_no_name": "未命名",
   "acc_reminders_channel": "节目提醒",
-  "acc_reminders_channel_help": "在您标记的节目开始前通知您"
+  "acc_reminders_channel_help": "在您标记的节目开始前通知您",
+  "acc_slow_open": "耗时比平时长，可能无法打开。",
+  "acc_slow_open_tv": "耗时比平时长，电视可能无法打开。",
+  "acc_cast_channel": "发送到电视",
+  "acc_cast_channel_help": "向电视发送内容时显示",
+  "acc_days_ago": "{days, plural, other{{days} 天前}}",
+  "acc_receiver_port": "网络中可见 · 端口 {port}"
 }

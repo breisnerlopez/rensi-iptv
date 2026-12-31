@@ -5,5 +5,11 @@
   "acc_machine_translated_help": "Его ещё никто не проверял. Исправления можно предложить на GitHub.",
   "acc_no_name": "Без названия",
   "acc_reminders_channel": "Напоминания о передачах",
-  "acc_reminders_channel_help": "Предупреждает перед началом отмеченной передачи"
+  "acc_reminders_channel_help": "Предупреждает перед началом отмеченной передачи",
+  "acc_slow_open": "Это занимает больше времени, чем обычно. Возможно, открыть не получится.",
+  "acc_slow_open_tv": "Это занимает больше времени, чем обычно. Возможно, ТВ не сможет это открыть.",
+  "acc_cast_channel": "Отправка на ТВ",
+  "acc_cast_channel_help": "Отображается, пока вы отправляете что-то на ТВ",
+  "acc_days_ago": "{days, plural, one{{days} день назад} few{{days} дня назад} many{{days} дней назад} other{{days} дня назад}}",
+  "acc_receiver_port": "Виден в сети · порт {port}"
 }

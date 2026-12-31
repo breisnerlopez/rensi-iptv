@@ -5,5 +5,11 @@
   "acc_machine_translated_help": "अभी किसी ने इसकी समीक्षा नहीं की है। GitHub पर सुधारों का स्वागत है।",
   "acc_no_name": "बिना नाम",
   "acc_reminders_channel": "कार्यक्रम रिमाइंडर",
-  "acc_reminders_channel_help": "आपके चुने कार्यक्रम के शुरू होने से पहले सूचित करता है"
+  "acc_reminders_channel_help": "आपके चुने कार्यक्रम के शुरू होने से पहले सूचित करता है",
+  "acc_slow_open": "सामान्य से अधिक समय लग रहा है। हो सकता है यह न खुले।",
+  "acc_slow_open_tv": "सामान्य से अधिक समय लग रहा है। हो सकता है TV इसे न खोल पाए।",
+  "acc_cast_channel": "TV पर भेजना",
+  "acc_cast_channel_help": "TV पर कुछ भेजते समय दिखता है",
+  "acc_days_ago": "{days, plural, other{{days} दिन पहले}}",
+  "acc_receiver_port": "नेटवर्क पर दृश्यमान · पोर्ट {port}"
 }

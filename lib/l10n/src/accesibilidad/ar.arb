@@ -5,5 +5,11 @@
   "acc_machine_translated_help": "لم يراجعها أحد بعد. نرحّب بالتصحيحات على GitHub.",
   "acc_no_name": "بلا اسم",
   "acc_reminders_channel": "تذكيرات البرامج",
-  "acc_reminders_channel_help": "ينبّهك قبل بدء برنامج حدّدته"
+  "acc_reminders_channel_help": "ينبّهك قبل بدء برنامج حدّدته",
+  "acc_slow_open": "يستغرق الأمر وقتًا أطول من المعتاد. قد لا يُفتح.",
+  "acc_slow_open_tv": "يستغرق الأمر وقتًا أطول من المعتاد. قد لا يتمكن التلفاز من فتحه.",
+  "acc_cast_channel": "الإرسال إلى التلفاز",
+  "acc_cast_channel_help": "يظهر أثناء إرسال محتوى إلى التلفاز",
+  "acc_days_ago": "{days, plural, =1{قبل يوم واحد} =2{قبل يومين} few{قبل {days} أيام} many{قبل {days} يومًا} other{قبل {days} يوم}}",
+  "acc_receiver_port": "مرئي على الشبكة · المنفذ {port}"
 }

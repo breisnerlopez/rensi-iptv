@@ -5,5 +5,11 @@
   "acc_machine_translated_help": "Personne ne l'a encore relue. Les corrections sont bienvenues sur GitHub.",
   "acc_no_name": "Sans nom",
   "acc_reminders_channel": "Rappels de programmes",
-  "acc_reminders_channel_help": "Vous prévient avant le début d'un programme choisi"
+  "acc_reminders_channel_help": "Vous prévient avant le début d'un programme choisi",
+  "acc_slow_open": "C'est plus long que d'habitude. L'ouverture risque d'échouer.",
+  "acc_slow_open_tv": "C'est plus long que d'habitude. La TV n'arrivera peut-être pas à l'ouvrir.",
+  "acc_cast_channel": "Envoi vers la TV",
+  "acc_cast_channel_help": "Affiché pendant un envoi vers la TV",
+  "acc_days_ago": "{days, plural, =1{il y a 1 jour} other{il y a {days} jours}}",
+  "acc_receiver_port": "Visible sur le réseau · port {port}"
 }
