@@ -1,5 +1,6 @@
 // Siembra con el código de 2.23.0: nada se escribe a mano en la base salvo lo
 // que la app escribe igual (descargas y guía, que exigirían red o archivos).
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Variable;
@@ -63,7 +64,10 @@ Future<void> _tv(String panel) async {
       url: panel, user: 'qa', pass: 'qa');
   await const FlutterSecureStorage(
           aOptions: AndroidOptions(encryptedSharedPreferences: true))
-      .write(key: 'cast.tv.tokens', value: '[]');
+      // Sin ningún móvil emparejado, 2.23.0 borra esas cuentas al arrancar.
+      .write(key: 'cast.tv.tokens', value: jsonEncode([
+        {'t': 'token-de-ensayo', 'iat': _hoy.millisecondsSinceEpoch},
+      ]));
   await UserPreferences.setVideoDecoder('hw_direct');
 }
 

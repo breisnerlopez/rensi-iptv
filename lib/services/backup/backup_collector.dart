@@ -8,6 +8,7 @@ import '../../models/playlist_model.dart';
 import '../../repositories/prefs/copia_prefs.dart';
 import '../../repositories/prefs/pref_key.dart';
 import '../../repositories/prefs/prefs_registry.dart';
+import '../../security/shareable_settings.dart';
 import '../../utils/source_privacy.dart';
 import '../playlist_service.dart';
 import '../service_locator.dart';
@@ -86,7 +87,8 @@ abstract final class BackupCollector {
   }) {
     final all = PrefsRegistry.exportValues(prefs);
     if (!open) return all;
-    return _clean(all).cast<String, Object>();
+    // Dos redes: fuera toda dirección y, además, lo que lleve una cuenta.
+    return _clean(withoutEmbeddedCredentials(all)).cast<String, Object>();
   }
 
   static Map<String, dynamic> _clean(Map<String, dynamic> values) => {

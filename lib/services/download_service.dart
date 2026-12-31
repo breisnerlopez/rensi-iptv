@@ -929,7 +929,9 @@ class DownloadService {
       headers: {'User-Agent': await _resolveUserAgent(url)},
       directory: dir,
       fileName: name,
-      title: row.title,
+      // Una lista M3U mal hecha puede traer la dirección como título, y este
+      // sale en el aviso y en el nombre del archivo.
+      title: scrubTitle(row.title),
       wifiOnly: wifiOnly,
     );
     final run = _runs[row.id] = _runFor(row, engine);
@@ -970,9 +972,9 @@ class DownloadService {
         .replaceAll(RegExp('[^$allowed]'), ' ')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
-    var base = clean(row.title, r'A-Za-z0-9 _.\-');
+    var base = clean(scrubTitle(row.title), r'A-Za-z0-9 _.\-');
     if (base.length > 80) base = base.substring(0, 80).trim();
-    if (base.isEmpty) base = clean(row.contentId, r'A-Za-z0-9_\-');
+    if (base.isEmpty) base = clean(scrubCredentials(row.contentId), r'A-Za-z0-9_\-');
     if (base.length > 80) base = base.substring(0, 80).trim();
     final ext = row.ext;
     return '$base (${row.id})${ext == null || ext.isEmpty ? '' : '.$ext'}';

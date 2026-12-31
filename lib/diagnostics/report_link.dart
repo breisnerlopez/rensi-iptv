@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:rensi_iptv/security/lan_guard.dart';
 import 'package:rensi_iptv/services/cast/local_file_server.dart';
 
 /// Sirve el informe en la red de casa para bajarlo con el teléfono.
@@ -32,7 +33,7 @@ class ReportLink {
       server,
       Uri(scheme: 'http', host: host, port: server.port, path: '/$token'),
     );
-    server.listen((request) async {
+    server.lanOnly.listen((request) async {
       try {
         final response = request.response;
         if (request.method != 'GET' || request.uri.path != link.uri.path) {

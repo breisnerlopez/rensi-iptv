@@ -15,6 +15,30 @@ abstract final class PlayerLinks {
   /// `PlayerLinks.beforeOpen = DownloadService.instance.yieldTo`.
   static Future<void> Function(String url)? beforeOpen;
 
+  /// Identidad en la cola: dos listas pueden usar el mismo id para canales
+  /// distintos, y la búsqueda las mezcla.
+  static (String?, String) keyOf(ContentItem item) =>
+      (item.liveStream?.playlistId ?? item.m3uItem?.playlistId, item.id);
+
+  /// ¿Son el mismo? Si uno no dice de qué lista es, basta el id.
+  static bool same(ContentItem a, ContentItem b) {
+    final (la, ia) = keyOf(a);
+    final (lb, ib) = keyOf(b);
+    return ia == ib && (la == null || lb == null || la == lb);
+  }
+
+  /// Trae a la cola el canal con ese número cuando no está en ella (un grupo de
+  /// miles se carga por partes). Falso si no existe o está bloqueado.
+  static Future<bool> Function(int number)? loadNumber;
+
+  /// ¿Se da la vuelta al llegar al final de la cola? No, si es solo un trozo del
+  /// grupo: se saltaría al otro extremo del trozo. Null = sí.
+  static bool Function()? zapWraps;
+
+  /// «Ver desde el principio» el programa del canal que se ve, si tiene archivo.
+  /// Se llama con el reproductor abierto: quien la conecta lo cierra.
+  static void Function()? startOver;
+
   /// Número de canal del proveedor, o null si la lista no lo trae.
   static int? Function(ContentItem item)? channelNumber =
       (item) => item.liveStream?.number;
