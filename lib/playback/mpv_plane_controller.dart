@@ -57,6 +57,7 @@ class MpvPlaneController {
   bool _attached = false;
   bool _disposed = false;
   int _suspicious = 0;
+  bool _codecError = false;
 
   /// `false` fuera de Android o si falta la biblioteca nativa.
   static Future<bool> isAvailable() async {
@@ -182,7 +183,13 @@ class MpvPlaneController {
       ..add(player.stream.playing.listen(_keepScreenOn))
       ..add(player.stream.playlist.listen((_) {
         _suspicious = 0;
+        _codecError = false;
         hasFrame.value = false;
+        _startWatch();
+      }))
+      ..add(player.stream.error.listen((e) {
+        if (!e.toLowerCase().contains('could not open codec')) return;
+        _codecError = true;
         _startWatch();
       }))
       ..add(player.stream.track.listen((_) => _startWatch()));
@@ -248,6 +255,9 @@ class MpvPlaneController {
     if (!hasFrame.value &&
         _attached &&
         await _get('vo-configured') == 'yes' &&
+        // `force-window` configura la salida aunque no haya vídeo: hace falta
+        // que el decodificador haya entregado algo.
+        (await _get('video-params/w')).isNotEmpty &&
         (state.playing ? state.position > Duration.zero : true)) {
       hasFrame.value = true;
       if (!_firstFrame.isCompleted) _firstFrame.complete();
@@ -262,6 +272,7 @@ class MpvPlaneController {
       hwdecCurrent: hasFrame.value ? await _get('hwdec-current') : '',
       rotate: int.tryParse(await _get('video-params/rotate')) ?? 0,
       subtitleCodec: sub.codec,
+      codecErrorWithoutFrame: _codecError && !hasFrame.value,
     ));
     if (reason == null) {
       _suspicious = 0;
@@ -296,7 +307,8 @@ class MpvPlaneController {
     for (final s in _subs) {
       await s.cancel();
     }
-    player.platform?.release.remove(dispose);
+    // No se retira de `player.platform.release`: media_kit recorre esa lista
+    // mientras nos llama, y tocarla abortaría su cierre (mpv quedaría vivo).
     try {
       await channel.invokeMethod<void>('cerrar', {'handle': _handle});
     } catch (_) {}

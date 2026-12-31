@@ -122,6 +122,7 @@ void main() {
       String hwdec = 'mediacodec',
       int rotate = 0,
       String? sub,
+      bool codecError = false,
     }) =>
         planeFallbackFor(PlaneSnapshot(
           attached: attached,
@@ -130,6 +131,7 @@ void main() {
           hwdecCurrent: hwdec,
           rotate: rotate,
           subtitleCodec: sub,
+          codecErrorWithoutFrame: codecError,
         ));
 
     test('todo bien, o aún sin datos', () {
@@ -149,6 +151,12 @@ void main() {
     test('códec que el hardware no admite', () {
       expect(of(vid: 'no'), PlaneFallbackReason.codecUnsupported);
       expect(of(hwdec: 'no'), PlaneFallbackReason.codecUnsupported);
+    });
+
+    test('códec no admitido en un título sin audio: mpv ya cerró el archivo', () {
+      expect(of(tracks: 0, vid: 'auto', hwdec: '', codecError: true),
+          PlaneFallbackReason.codecUnsupported);
+      expect(of(attached: false, tracks: 0, codecError: true), isNull);
     });
 
     test('vídeo girado', () {
