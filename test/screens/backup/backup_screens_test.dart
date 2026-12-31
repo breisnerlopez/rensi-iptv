@@ -274,11 +274,21 @@ void main() {
     await show(tester, const RestoreScreen(), tv: true);
     await press(tester, ok);
     expect(find.text(es.bak_password_needed), findsOneWidget);
+    // El teclado solo se abre con OK, y ATRÁS lo cierra sin perder el diálogo.
+    expect(tester.testTextInput.isVisible, isFalse);
+    await press(tester, ok);
+    expect(tester.testTextInput.isVisible, isTrue);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isFalse);
+    expect(find.text(es.bak_password_needed), findsOneWidget);
+    await press(tester, ok);
     await tester.enterText(find.byType(TextField), 'mala');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await waitFor(tester, find.text(es.bak_err_password));
     expect(find.text(es.bak_password_needed), findsOneWidget,
         reason: 'deja volver a intentarlo');
+    await press(tester, ok);
     await tester.enterText(find.byType(TextField), 'buena');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await waitFor(tester, find.text(es.bak_preview_title));

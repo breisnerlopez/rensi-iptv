@@ -392,10 +392,16 @@ class _TextDialogState extends State<_TextDialog> {
     FocusNode? node,
     required bool last,
   }) =>
-      TvFieldTraversal(
-        child: TextField(
+      // En la TV el teclado se abre con OK, no al llegar al campo, y ATRÁS lo
+      // cierra sin perder el diálogo.
+      TvFieldTraversal.editOnOk(
+        focusNode: node,
+        builder: (context, field) => TextField(
           controller: controller,
-          focusNode: node,
+          focusNode: field.focusNode,
+          readOnly: field.readOnly,
+          onTap: field.onTap,
+          onEditingComplete: field.onEditingComplete,
           autofocus: node == null,
           obscureText: !_isUrl,
           keyboardType: _isUrl ? TextInputType.url : null,
