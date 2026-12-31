@@ -428,14 +428,16 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
       parseRating(widget.contentItem.seriesStream?.rating) ??
       ((tmdb?.voteAverage ?? 0) > 0 ? tmdb!.voteAverage : null);
 
+  int? get _year => yearIn(
+    (_fixed ? tmdb!.releaseDate : null) ??
+        detail?.releaseDate ??
+        widget.contentItem.seriesStream?.releaseDate ??
+        tmdb?.releaseDate,
+  );
+
   List<String> metaTexts() {
     final d = detail;
-    final year = yearIn(
-      (_fixed ? tmdb!.releaseDate : null) ??
-          d?.releaseDate ??
-          widget.contentItem.seriesStream?.releaseDate ??
-          tmdb?.releaseDate,
-    );
+    final year = _year;
     final seasons = d?.seasons.where((s) => !s.isSpecials).length ?? 0;
     final own =
         d?.genre ?? cleanText(widget.contentItem.seriesStream?.genre);
@@ -851,6 +853,16 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
           icon: RensiIcons.info,
           label: loc.fic_more_info,
           onSelected: openInfo,
+        ),
+        ...shareItem(
+          year: _year,
+          series: true,
+          tmdbId: _match == 0
+              ? null
+              : _match ??
+                    d?.tmdbId ??
+                    widget.contentItem.seriesStream?.tmdbId ??
+                    tmdb?.id,
         ),
         if (undo != null)
           DetailMenuItem(
