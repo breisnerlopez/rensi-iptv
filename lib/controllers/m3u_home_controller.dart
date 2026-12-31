@@ -1,4 +1,3 @@
-import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/category_type.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -91,21 +90,6 @@ class M3UHomeController extends ChangeNotifier {
     notifyListeners();
   }
 
-  String getPageTitle(BuildContext context) {
-    switch (currentIndex) {
-      case 0:
-        return context.loc.history;
-      case 1:
-        return context.loc.all;
-      case 2:
-        return context.loc.tmdb_global_search;
-      case 3:
-        return context.loc.settings;
-      default:
-        return 'Rensi IPTV';
-    }
-  }
-
   void _setViewState(ViewState state) {
     _viewState = state;
     if (state != ViewState.error) {
@@ -125,7 +109,7 @@ class M3UHomeController extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
     } catch (e) {
-      _errorMessage = 'M3U items cannot loaded: ${scrubCredentials(e)}';
+      _errorMessage = 'Elementos M3U: ${scrubCredentials(e)}';
       _setViewState(ViewState.error);
       _isLoading = false;
     }
@@ -209,7 +193,7 @@ class M3UHomeController extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
     } catch (e) {
-      _errorMessage = 'Kategoriler yüklenemedi: ${scrubCredentials(e)}';
+      _errorMessage = 'Categorías: ${scrubCredentials(e)}';
       _setViewState(ViewState.error);
       _isLoading = false;
     }

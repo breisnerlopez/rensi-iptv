@@ -203,7 +203,7 @@ class _M3uSeriesScreenState extends State<M3uSeriesScreen> {
             const SizedBox(height: 16),
             ElevatedButton(
               onPressed: _loadSeriesDetails,
-              child: Text(context.loc.try_again),
+              child: Text(context.loc.dis_retry),
             ),
           ],
         ),

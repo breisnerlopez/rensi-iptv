@@ -333,7 +333,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
             const SizedBox(height: 16),
             ElevatedButton(
               onPressed: _loadSeriesDetails,
-              child: Text(context.loc.try_again),
+              child: Text(context.loc.dis_retry),
             ),
           ],
         ),
@@ -1122,15 +1122,6 @@ class _SeriesScreenState extends State<SeriesScreen> {
                           : null,
                       color: Colors.white70,
                     ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Görsel yükleniyor...',
-                      // Bu string için de localization ekleyebiliriz
-                      style: TextStyle(
-                        color: Colors.white70,
-                        fontSize: AppThemes.labelSize,
-                      ),
-                    ),
                   ],
                 ),
               ),
@@ -1160,16 +1151,6 @@ class _SeriesScreenState extends State<SeriesScreen> {
                 shape: BoxShape.circle,
               ),
               child: Icon(Icons.tv, size: 64, color: Colors.white60),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Görsel Bulunamadı',
-              // Bu string için de localization ekleyebiliriz
-              style: TextStyle(
-                color: Colors.white70,
-                fontSize: AppThemes.bodySmallSize,
-                fontWeight: FontWeight.w500,
-              ),
             ),
             const SizedBox(height: 8),
             Text(

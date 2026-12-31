@@ -1,5 +1,4 @@
 import 'package:rensi_iptv/controllers/category_detail_controller.dart';
-import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/models/all_category_sentinel.dart';
 import 'package:rensi_iptv/models/category.dart';
@@ -209,23 +208,6 @@ class XtreamCodeHomeController extends ChangeNotifier {
   void onPageChanged(int index) {
     _currentIndex = index;
     notifyListeners();
-  }
-
-  String getPageTitle(BuildContext context) {
-    switch (currentIndex) {
-      case 0:
-        return 'Inicio';
-      case 1:
-        return 'Explorar';
-      case 2:
-        return context.loc.live_streams;
-      case 3:
-        return 'Mi lista';
-      case 4:
-        return context.loc.settings;
-      default:
-        return 'Rensi IPTV';
-    }
   }
 
   void _setViewState(ViewState state) {

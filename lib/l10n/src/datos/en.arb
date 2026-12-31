@@ -1,3 +1,17 @@
 {
-  "dat_empty_catalogue_kept": "Your provider returned an empty list, so the saved content was kept. If that is right, refresh again."
+  "dat_empty_catalogue_kept": "Your provider returned an empty list, so the saved content was kept. If that is right, refresh again.",
+  "dat_offline": "This device is offline. Check the network and try again.",
+  "dat_panel_down": "This playlist's server is not responding. It may be the network, or the provider may be down.",
+  "dat_download_failed": "The content could not be downloaded",
+  "dat_catalogue_kept": "Your saved catalogue is still available.",
+  "dat_back_to_catalogue": "Back to the catalogue",
+  "dat_m3u_empty": "The playlist came back empty or could not be read.",
+  "dat_content_failed": "The saved content could not be loaded. Try again.",
+  "dat_type_m3u": "M3U playlist",
+  "dat_list_name": "Playlist",
+  "dat_server_address": "Server address",
+  "dat_server_address_required": "Enter the server address",
+  "dat_search_hint": "Title, channel or person",
+  "dat_live_empty_hint": "This playlist has no channels. Refresh the content in Settings or switch source.",
+  "dat_live_no_recents": "The last channels you watch will appear here."
 }

@@ -1,3 +1,17 @@
 {
-  "dat_empty_catalogue_kept": "Votre fournisseur a renvoyé une liste vide ; le contenu enregistré est conservé. Si c’est normal, actualisez à nouveau."
+  "dat_empty_catalogue_kept": "Votre fournisseur a renvoyé une liste vide ; le contenu enregistré est conservé. Si c’est normal, actualisez à nouveau.",
+  "dat_offline": "Cet appareil est hors ligne. Vérifiez le réseau et réessayez.",
+  "dat_panel_down": "Le serveur de cette liste ne répond pas. Cela peut venir du réseau ou du fournisseur.",
+  "dat_download_failed": "Impossible de télécharger le contenu",
+  "dat_catalogue_kept": "Votre catalogue enregistré reste disponible.",
+  "dat_back_to_catalogue": "Retour au catalogue",
+  "dat_m3u_empty": "La liste est vide ou illisible.",
+  "dat_content_failed": "Impossible de charger le contenu enregistré. Réessayez.",
+  "dat_type_m3u": "Liste M3U",
+  "dat_list_name": "Liste",
+  "dat_server_address": "Adresse du serveur",
+  "dat_server_address_required": "Saisissez l’adresse du serveur",
+  "dat_search_hint": "Titre, chaîne ou personne",
+  "dat_live_empty_hint": "Cette liste ne contient aucune chaîne. Actualisez le contenu dans les réglages ou changez de source.",
+  "dat_live_no_recents": "Les dernières chaînes regardées apparaîtront ici."
 }

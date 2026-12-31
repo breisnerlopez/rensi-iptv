@@ -1,3 +1,17 @@
 {
-  "dat_empty_catalogue_kept": "Sağlayıcınız boş bir liste gönderdi, bu yüzden kayıtlı içerik korundu. Bu doğruysa yeniden güncelleyin."
+  "dat_empty_catalogue_kept": "Sağlayıcınız boş bir liste gönderdi, bu yüzden kayıtlı içerik korundu. Bu doğruysa yeniden güncelleyin.",
+  "dat_offline": "Bu cihaz çevrimdışı. Ağı kontrol edip yeniden deneyin.",
+  "dat_panel_down": "Bu listenin sunucusu yanıt vermiyor. Sorun ağda ya da sağlayıcıda olabilir.",
+  "dat_download_failed": "İçerik indirilemedi",
+  "dat_catalogue_kept": "Kayıtlı kataloğunuz hâlâ kullanılabilir.",
+  "dat_back_to_catalogue": "Kataloğa dön",
+  "dat_m3u_empty": "Liste boş geldi veya okunamadı.",
+  "dat_content_failed": "Kayıtlı içerik yüklenemedi. Yeniden deneyin.",
+  "dat_type_m3u": "M3U listesi",
+  "dat_list_name": "Liste",
+  "dat_server_address": "Sunucu adresi",
+  "dat_server_address_required": "Sunucu adresini girin",
+  "dat_search_hint": "Ad, kanal veya kişi",
+  "dat_live_empty_hint": "Bu listede kanal yok. Ayarlar'dan içeriği yenileyin veya kaynağı değiştirin.",
+  "dat_live_no_recents": "Son izlediğiniz kanallar burada görünür."
 }

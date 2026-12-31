@@ -1,3 +1,17 @@
 {
-  "dat_empty_catalogue_kept": "您的提供商返回了空列表，因此保留了已保存的内容。如果确实如此，请再次刷新。"
+  "dat_empty_catalogue_kept": "您的提供商返回了空列表，因此保留了已保存的内容。如果确实如此，请再次刷新。",
+  "dat_offline": "此设备未联网。请检查网络后重试。",
+  "dat_panel_down": "此列表的服务器没有响应。可能是网络问题，也可能是服务商故障。",
+  "dat_download_failed": "无法下载内容",
+  "dat_catalogue_kept": "已保存的目录仍可使用。",
+  "dat_back_to_catalogue": "返回目录",
+  "dat_m3u_empty": "列表为空或无法读取。",
+  "dat_content_failed": "无法加载已保存的内容。请重试。",
+  "dat_type_m3u": "M3U 列表",
+  "dat_list_name": "列表",
+  "dat_server_address": "服务器地址",
+  "dat_server_address_required": "请输入服务器地址",
+  "dat_search_hint": "片名、频道或人物",
+  "dat_live_empty_hint": "此列表没有频道。请在设置中刷新内容或切换来源。",
+  "dat_live_no_recents": "最近观看的频道会显示在这里。"
 }
