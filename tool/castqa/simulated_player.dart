@@ -14,7 +14,15 @@ class SimulatedPlayer implements CastPlaybackPort {
     this.speed = 1,
     this.canEditQueue = true,
     this.autoRun = true,
+    this.jumpDelay = Duration.zero,
   });
+
+  /// Lo que tarda en cumplir y anunciar un salto. Como media_kit, dos saltos
+  /// seguidos anuncian también el elemento de paso.
+  Duration jumpDelay;
+
+  /// Ids que fallan al abrirse.
+  final Set<String> broken = {};
 
   final int durationMs;
   final double speed;
@@ -119,6 +127,15 @@ class SimulatedPlayer implements CastPlaybackPort {
   void _begin(int startMs) {
     pos = startMs;
     openedUrls.add(load!.urlFor(queue[index]));
+    if (broken.contains(queue[index].id)) {
+      playing = false;
+      scheduleMicrotask(() {
+        if (!isOpen) return;
+        _emit(CastPortItemChanged(current!.id));
+        fail('HTTP error 404 Not Found');
+      });
+      return;
+    }
     playing = true;
     if (autoRun) {
       _timer ??=
@@ -157,8 +174,13 @@ class SimulatedPlayer implements CastPlaybackPort {
   @override
   void jump(int index) {
     log.add('jump ${queue[index].id}');
-    this.index = index;
-    _begin(0);
+    void go() {
+      if (!isOpen) return;
+      this.index = index;
+      _begin(0);
+    }
+
+    jumpDelay == Duration.zero ? go() : Timer(jumpDelay, go);
   }
 
   @override
@@ -236,6 +258,13 @@ class SimulatedPlayer implements CastPlaybackPort {
   void fail(String raw) {
     playing = false;
     _emit(CastPortError(CastErrorCode.classify(raw)));
+  }
+
+  /// El servidor corta: el motor cree que el archivo acabó aquí.
+  void cutOff() {
+    playing = false;
+    _emit(const CastPortPlaying(false));
+    _emit(const CastPortCompleted());
   }
 
   void dispose() {

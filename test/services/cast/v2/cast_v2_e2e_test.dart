@@ -30,10 +30,12 @@ class _Tv {
     session = CastReceiverSession(
       server: server,
       port: player,
+      playlistIdFor: (_) => 'lista-tv',
       heartbeat: const Duration(milliseconds: 200),
       finishedGrace: const Duration(milliseconds: 300),
       errorGrace: const Duration(milliseconds: 300),
       startTimeout: const Duration(seconds: 2),
+      retryDelay: const Duration(milliseconds: 500),
     );
   }
   late final SimulatedPlayer player;
@@ -387,7 +389,8 @@ void main() {
 
   test('error: viaja con código y la TV no se queda en la pantalla de error',
       () async {
-    final p = await phoneWith(2);
+    final p = await phoneWith(1);
+    tv.player.broken.add('e1'); // el reintento tampoco sirve
     tv.player.fail('HTTP error 403 Forbidden');
     await _until(() => p.states.last.errorCode == CastErrorCode.forbidden);
     await _until(() => !tv.player.isOpen);
@@ -421,10 +424,16 @@ void main() {
     expect(done.single.role, CastRole.tv);
     expect(events.every((e) => e.reportsToTrakt), isTrue);
     events.clear();
+    // Se decide por sesión: el siguiente envío ya lo registra el teléfono.
     CastTrakt.isConnected = () => false;
     tv.player.advance(60000);
     await _settle();
-    expect(events, isNotEmpty);
+    expect(events.every((e) => e.reportsToTrakt), isTrue);
+    events.clear();
+    await phoneWith(1);
+    tv.player.advance(60000);
+    await _settle();
+    expect(events.where((e) => e.type == CastEventType.completed), isNotEmpty);
     expect(events.any((e) => e.reportsToTrakt), isFalse);
   });
 

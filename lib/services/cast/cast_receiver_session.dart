@@ -41,6 +41,13 @@ class CastReceiverSession {
     required CastPlaybackPort port,
     this.resolveStart,
     this.playlistIdFor,
+    this.moreAfter,
+    this.askStillThere,
+    this.stillThereEpisodes = 3,
+    this.stillThereAfter = const Duration(hours: 4),
+    this.retryDelay = const Duration(seconds: 3),
+    this.stallTimeout = const Duration(seconds: 20),
+    this.confirmTimeout = const Duration(seconds: 8),
     this.heartbeat = const Duration(seconds: 5),
     this.startTimeout = const Duration(seconds: 60),
     this.finishedGrace = const Duration(seconds: 15),
@@ -64,6 +71,31 @@ class CastReceiverSession {
   /// Lista local de la TV para un LOAD ('' si no la tiene).
   final String Function(CastLoadRequest load)? playlistIdFor;
 
+  /// Lo que sigue a [last] según el catálogo de la TV: así una serie de más de
+  /// [kCastMaxQueue] episodios continúa sin el móvil. Vacío = no lo sabe.
+  final Future<List<CastQueueItem>> Function(
+      CastLoadRequest load, CastQueueItem last)? moreAfter;
+
+  /// ¿Preguntar «¿Sigues ahí?»? (ajuste de la TV). null = nunca.
+  final Future<bool> Function()? askStillThere;
+  final int stillThereEpisodes;
+  final Duration stillThereAfter;
+
+  /// Espera antes de reintentar un elemento que falló, o de pasar al siguiente.
+  final Duration retryDelay;
+
+  /// Sin avanzar este tiempo mientras dice reproducir = se cortó.
+  final Duration stallTimeout;
+
+  /// Margen para que el reproductor confirme un salto.
+  final Duration confirmTimeout;
+
+  /// Elementos seguidos que pueden fallar antes de rendirse.
+  static const _maxFailures = 3;
+
+  /// Avance que da por bueno un elemento tras un fallo.
+  static const _healthyMs = 30000;
+
   final Duration heartbeat;
   final Duration startTimeout;
 
@@ -74,6 +106,17 @@ class CastReceiverSession {
 
   final _notices = StreamController<CastNotice>.broadcast();
   Stream<CastNotice> get notices => _notices.stream;
+
+  final _askings = StreamController<bool>.broadcast();
+
+  /// true al preguntar «¿Sigues ahí?»; false cuando deja de hacer falta.
+  Stream<bool> get onAsking => _askings.stream;
+
+  void _setAsking(bool value) {
+    if (_asking == value) return;
+    _asking = value;
+    if (!_askings.isClosed) _askings.add(value);
+  }
 
   CastLoadRequest? _load;
   String _sessionId = '';
@@ -87,6 +130,7 @@ class CastReceiverSession {
 
   /// Elemento al que alguien pidió ir y aún no confirmó el reproductor.
   String? _requestedId;
+  String? _portItem; // último que anunció el reproductor
 
   bool _playing = false;
   bool _buffering = false;
@@ -100,6 +144,7 @@ class CastReceiverSession {
   String? _error;
   bool _started = false; // el elemento actual llegó a reproducir
   bool _finished = false; // la cola se agotó
+  bool _accounted = false; // este visionado ya se cerró ([_endCurrent])
   bool _holdAtStart = false; // pausar en cuanto arranque
   int _playCounter = 0;
   int _loadGen = 0;
@@ -110,7 +155,25 @@ class CastReceiverSession {
   Timer? _advanceTimer;
   Timer? _volumeTimer;
   Timer? _tracksTimer;
+  Timer? _confirmTimer;
+  Timer? _retryTimer;
   DateTime? _lastState;
+
+  /// Quién registra en Trakt: se decide al recibir el envío y no cambia.
+  bool _reports = false;
+  String _playlistId = '';
+
+  final _clock = Stopwatch()..start();
+  Duration _lastAdvance = Duration.zero;
+  int _failures = 0; // elementos fallidos seguidos
+  bool _retried = false; // el actual ya se reintentó
+  int? _healthyFrom;
+
+  int _autoAdvances = 0; // episodios encadenados sin que nadie toque nada
+  Duration _lastPresence = Duration.zero;
+  bool _asking = false;
+  bool _askEnabled = false;
+  int _fetchingGen = -1; // envío para el que se está preguntando
 
   /// Cierres de elemento que el móvil dueño aún no ha confirmado.
   final List<(DateTime, CastItemEnd)> _unacked = [];
@@ -130,8 +193,8 @@ class CastReceiverSession {
       _index >= 0 && _index < _queue.length ? _queue[_index] : null;
   bool get _senderIsV2 => _load?.isV2 ?? false;
 
-  /// Registra la TV si tiene Trakt; si no, lo hará el móvil.
-  bool get _reports => CastTrakt.connected;
+  bool get isAsking => _asking;
+  String get _playId => '$_sessionId-$_playCounter';
 
   CastSessionInfo? get info {
     final load = _load;
@@ -150,8 +213,9 @@ class CastReceiverSession {
     }
     _cancelTimers();
     _heartbeatTimer?.cancel();
-    if (isActive) CastEvents.sessionActive = false;
+    if (isActive) CastEvents.setReceiving(false);
     await _notices.close();
+    await _askings.close();
   }
 
   void _cancelTimers() {
@@ -160,6 +224,8 @@ class CastReceiverSession {
     _advanceTimer?.cancel();
     _volumeTimer?.cancel();
     _tracksTimer?.cancel();
+    _confirmTimer?.cancel();
+    _retryTimer?.cancel();
   }
 
   // ── LOAD ──────────────────────────────────────────────────────────────────
@@ -169,12 +235,19 @@ class CastReceiverSession {
     if (isActive) _endCurrent(CastEndReason.replaced, notify: false);
     _cancelTimers();
     _load = load;
+    _commandPeer = null;
     _sessionId = const Uuid().v4();
     _queue = load.effectiveQueue;
     _index = load.queueIndex.clamp(0, _queue.length - 1);
     _autoNext = load.autoNext;
-    CastEvents.sessionActive = true;
+    CastEvents.setReceiving(true);
+    _playlistId = playlistIdFor?.call(load) ?? '';
+    _reports = CastTrakt.connected && _playlistId.isNotEmpty;
+    _failures = 0;
+    _retried = false;
+    _present();
     _resetItem();
+    unawaited(_loadAskSetting(gen));
     _notice(CastNoticeKind.sentFrom, detail: current?.title ?? '');
     var start = load.startPositionMs;
     if (load.isV2 && load.contentType != 'live') {
@@ -184,16 +257,29 @@ class CastReceiverSession {
       if (gen != _loadGen || !isActive) return; // llegó otro LOAD o un stop
     }
     await _openCurrent(startMs: start);
+    if (gen != _loadGen || !isActive) return;
     _heartbeatTimer ??= Timer.periodic(heartbeat, (_) {
-      if (isActive) _sendState();
+      if (!isActive) return;
+      _watchStall();
+      _sendState();
     });
+    unawaited(_fetchMore());
     _sendItem();
     _sendState();
+  }
+
+  Future<void> _loadAskSetting(int gen) async {
+    var on = false;
+    try {
+      on = await (askStillThere?.call() ?? Future.value(false));
+    } catch (_) {/* sin preferencias: no se pregunta */}
+    if (gen == _loadGen) _askEnabled = on;
   }
 
   Future<void> _openCurrent({int? startMs}) {
     _portIds = [for (final it in _queue) it.id];
     _requestedId = null;
+    _confirmTimer?.cancel();
     _armStartTimer();
     return _port.open(_load!, _queue, _index, startMs: startMs);
   }
@@ -219,6 +305,11 @@ class CastReceiverSession {
     _error = null;
     _started = false;
     _finished = false;
+    _accounted = false;
+    _setAsking(false);
+    _healthyFrom = null;
+    _lastAdvance = _clock.elapsed;
+    _retryTimer?.cancel();
     _holdAtStart = false;
     _subDelay = 0;
     _audioDelay = 0;
@@ -234,18 +325,31 @@ class CastReceiverSession {
     _advanceTimer?.cancel();
     _endCurrent(reason);
     _index = i;
+    _retried = false;
     _resetItem();
+    unawaited(_fetchMore());
     final id = _queue[i].id;
     final at = _portIds.indexOf(id);
     if (at >= 0 && _portMatchesFrom(at, i)) {
       _requestedId = id;
       _armStartTimer();
+      _confirmTimer?.cancel();
+      _confirmTimer = Timer(confirmTimeout, _onUnconfirmed);
       _port.jump(at);
     } else {
       unawaited(_openCurrent());
     }
     _sendItem();
     _sendState();
+  }
+
+  /// El reproductor no llegó a anunciar el salto: o ya estaba en ese elemento, o
+  /// la orden se perdió y se abre de nuevo.
+  void _onUnconfirmed() {
+    final want = _requestedId;
+    if (!isActive || want == null) return;
+    _requestedId = null;
+    if (_portItem != want) unawaited(_openCurrent());
   }
 
   /// El reproductor tiene, desde [at], lo mismo que la cola desde [i] (o un
@@ -283,6 +387,7 @@ class CastReceiverSession {
       case CastPortPlaying(:final playing):
         if (playing && _holdAtStart) {
           _holdAtStart = false;
+          _startTimer?.cancel(); // arrancó: queda en pausa a propósito
           _port.togglePlay();
           return;
         }
@@ -333,6 +438,8 @@ class CastReceiverSession {
 
   void _onPosition(CastPortPosition e) {
     if (e.posMs <= 0) return;
+    // Con un salto pedido, el tiempo aún es del elemento que se deja.
+    if (_requestedId != null) return;
     if (_previousPos > 3000 &&
         (e.posMs - _previousPos).abs() < 3000 &&
         DateTime.now().difference(_changedAt!) < const Duration(seconds: 1)) {
@@ -340,12 +447,18 @@ class CastReceiverSession {
     }
     // La posición avanza: el vídeo sale aunque nadie avisara del búfer.
     final advanced = e.posMs > _pos;
+    if (e.posMs != _pos) _lastAdvance = _clock.elapsed;
     _pos = e.posMs;
     if (e.durMs > 0) _dur = e.durMs;
     _buffered = e.bufferedMs;
     if (advanced) {
       _markStarted();
       if (_buffering && e.bufferedMs == 0) _buffering = false;
+      final from = _healthyFrom ??= e.posMs;
+      if (e.posMs - from >= _healthyMs) {
+        _failures = 0;
+        _retried = false;
+      }
     }
     final last = _lastState;
     if (last == null || DateTime.now().difference(last) >= heartbeat) {
@@ -355,8 +468,20 @@ class CastReceiverSession {
   }
 
   void _onPortItem(String id) {
-    if (id == _requestedId) {
+    _portItem = id;
+    final want = _requestedId;
+    if (want != null) {
+      // Al saltar pueden anunciarse elementos de paso: no los eligió nadie.
+      if (id != want) return;
       _requestedId = null;
+      _confirmTimer?.cancel();
+      _lastAdvance = _clock.elapsed;
+      final at = _queue.indexWhere((it) => it.id == want);
+      if (at >= 0 && at != _index) {
+        _index = at;
+        _sendItem();
+        _sendState();
+      }
       return;
     }
     if (id == current?.id) return;
@@ -366,14 +491,17 @@ class CastReceiverSession {
       // Avance automático del reproductor.
       if (!_hasNext) {
         // El reproductor siguió con algo que ya se quitó de la cola.
-        _onCompleted();
+        _complete();
         _port.close();
         return;
       }
       final expected = _index + 1;
       _endCurrent(CastEndReason.eof);
       _index = expected;
+      _retried = false;
       _resetItem();
+      unawaited(_fetchMore());
+      _countAutoAdvance();
       if (_queue[expected].id != id) {
         // Su cola iba por detrás de la nuestra (se insertó o quitó algo).
         unawaited(_openCurrent());
@@ -393,21 +521,41 @@ class CastReceiverSession {
       }
       _endCurrent(CastEndReason.skipped);
       _index = i;
+      _retried = false;
+      _present();
       _resetItem();
+      unawaited(_fetchMore());
       _armStartTimer();
     }
     _sendItem();
     _sendState();
   }
 
+  /// «Terminado» solo vale cerca del final: un servidor que corta a mitad se
+  /// anuncia igual, y contarlo como visto falsearía el historial.
+  static bool _nearEnd(int pos, int dur) =>
+      dur <= 0 || pos >= dur - (dur * 0.05).clamp(5000, 60000);
+
   void _onCompleted() {
     if (_finished || _load!.contentType == 'live') return;
+    if (_requestedId != null) return; // es el elemento que se deja
+    if (_error != null) return;
+    if (!_nearEnd(_pos, _dur)) {
+      _setError(CastErrorCode.network);
+      return;
+    }
+    _complete();
+  }
+
+  void _complete() {
+    if (_finished) return;
     if (_dur > 0) _pos = _dur;
     if (_hasNext && _autoNext) {
       final id = current!.id;
       final portHasNext = _portIds.isNotEmpty && _portIds.last != id;
       if (!portHasNext) {
         _goTo(_index + 1, reason: CastEndReason.eof);
+        _countAutoAdvance();
         return;
       }
       // El reproductor debería encadenar solo; si no lo hace, se le empuja.
@@ -415,6 +563,7 @@ class CastReceiverSession {
       _advanceTimer = Timer(const Duration(seconds: 2), () {
         if (isActive && current?.id == id && _hasNext) {
           _goTo(_index + 1, reason: CastEndReason.eof);
+          _countAutoAdvance();
         }
       });
       return;
@@ -424,7 +573,7 @@ class CastReceiverSession {
     _playing = false;
     _sendState();
     // Un móvil v1 responde a esto reenviando el LOAD del siguiente.
-    _server.sendMessage(MsgType.completed, {'id': current?.id ?? ''});
+    _send(MsgType.completed, {'id': current?.id ?? ''});
     if (_senderIsV2 && !_hasNext) _armClose(finishedGrace);
   }
 
@@ -436,18 +585,145 @@ class CastReceiverSession {
   }
 
   void _setError(String code) {
+    // El motor avisa varias veces del mismo fallo.
+    final repeated = _error != null;
     _error = code;
     _playing = false;
     _buffering = false;
     _startTimer?.cancel();
+    // Lo visto hasta aquí se apunta ya: quizá no haya otra ocasión.
+    if (!repeated) _endCurrent(CastEndReason.error);
     _sendState();
-    // La TV no se queda en una pantalla de error: vuelve a donde estaba.
-    if (_senderIsV2) _armClose(errorGrace);
+    if (!repeated && _senderIsV2) _recover(code);
+  }
+
+  /// Un reintento donde se quedó; si vuelve a fallar, el siguiente de la cola, y
+  /// tras varios seguidos la TV vuelve a donde estaba.
+  void _recover(String code) {
+    _retryTimer?.cancel();
+    final id = current?.id;
+    final again = !_retried && code != CastErrorCode.timeout;
+    if (!again) {
+      _failures++;
+      if (!_hasNext || !_autoNext || _failures >= _maxFailures) {
+        _armClose(errorGrace);
+        return;
+      }
+    }
+    _retryTimer = Timer(retryDelay, () {
+      if (!isActive || _error == null || current?.id != id) return;
+      if (again) {
+        _retried = true;
+        _reopen(_pos);
+      } else {
+        _goTo(_index + 1, reason: CastEndReason.error);
+      }
+    });
+  }
+
+  void _reopen(int at) {
+    _closeTimer?.cancel();
+    _resetItem();
+    // Hasta que el motor diga otra cosa: si vuelve a fallar no se pierde el sitio.
+    if (_load!.contentType != 'live') _pos = at;
+    unawaited(_openCurrent(startMs: at));
+    _sendState();
+  }
+
+  /// Un servidor que corta a mitad deja la imagen quieta sin avisar de nada.
+  void _watchStall() {
+    if (!_playing ||
+        !_started ||
+        _finished ||
+        _asking ||
+        _error != null ||
+        _requestedId != null ||
+        _load!.contentType == 'live') {
+      return;
+    }
+    // Cargando se tolera más: la red lenta no es un corte.
+    final limit = _buffering ? stallTimeout * 3 : stallTimeout;
+    if (_clock.elapsed - _lastAdvance < limit) return;
+    _dur > 0 && _nearEnd(_pos, _dur)
+        ? _complete()
+        : _setError(CastErrorCode.network);
+  }
+
+  // ── Continuar sin el móvil ────────────────────────────────────────────────
+
+  /// En el último elemento, pregunta al catálogo de la TV qué viene después.
+  Future<void> _fetchMore() async {
+    final load = _load, last = current, more = moreAfter;
+    if (load == null ||
+        last == null ||
+        more == null ||
+        _hasNext ||
+        _fetchingGen == _loadGen ||
+        !load.isV2 ||
+        load.contentType != 'series' ||
+        load.seriesId.isEmpty) {
+      return;
+    }
+    final gen = _fetchingGen = _loadGen;
+    var items = const <CastQueueItem>[];
+    try {
+      items = await more(load, last);
+    } catch (_) {/* sin catálogo: la serie acaba aquí o la sigue el móvil */}
+    if (gen != _loadGen || !isActive) return;
+    _fetchingGen = -1;
+    _insert(_queue.length, items);
+  }
+
+  // ── «¿Sigues ahí?» ────────────────────────────────────────────────────────
+
+  /// Alguien usa el mando de la TV o el móvil.
+  void userPresent() {
+    if (!_asking) _present();
+  }
+
+  void _present() {
+    _autoAdvances = 0;
+    _lastPresence = _clock.elapsed;
+  }
+
+  void _countAutoAdvance() {
+    if (_load?.contentType != 'series') return;
+    _autoAdvances++;
+    if (!_askEnabled || !_senderIsV2) return;
+    if (_autoAdvances < stillThereEpisodes &&
+        _clock.elapsed - _lastPresence < stillThereAfter) {
+      return;
+    }
+    _setAsking(true);
+    _holdAtStart = true; // en pausa en cuanto arranque
+    _sendState();
+  }
+
+  /// Respuesta desde la TV o desde el móvil: la primera vale.
+  void answerStillThere(bool goOn) {
+    if (!isActive || !_asking) return;
+    _setAsking(false);
+    _present();
+    if (!goOn) return stop();
+    if (_holdAtStart) {
+      _holdAtStart = false; // aún no había arrancado
+    } else if (!_playing) {
+      _port.togglePlay();
+    }
+    _sendState();
+  }
+
+  void stop() {
+    _port.close();
+    // Puede no haber nada abierto aún: la sesión acaba igual, y con ella
+    // cualquier apertura en curso.
+    _finish();
   }
 
   /// El reproductor se cerró: fin de la sesión.
   void _finish() {
-    if (!isActive) return;
+    final load = _load;
+    if (load == null) return;
     if (!_finished) {
       _endCurrent(
           _error != null ? CastEndReason.error : CastEndReason.stopped);
@@ -459,25 +735,28 @@ class CastReceiverSession {
     _queue = const [];
     _portIds = const [];
     _index = 0;
+    _setAsking(false);
+    _requestedId = null;
     _loadGen++;
-    CastEvents.sessionActive = false;
-    _server.sendMessage(MsgType.ended, const {});
+    CastEvents.setReceiving(false);
+    _sendTo(load, MsgType.ended, const {});
   }
 
   /// Cierra la contabilidad del elemento actual: un evento y un `item_end`.
   void _endCurrent(String reason, {bool notify = true}) {
     final load = _load, item = current;
-    // Agotada la cola, su final ya se contó en [_onCompleted].
-    if (load == null || item == null || _finished) return;
+    if (load == null || item == null || _accounted) return;
     if (_pos <= 0 || _dur <= 0) return;
+    _accounted = true;
     final end = CastItemEnd(
-      key: '$_sessionId-$_playCounter',
+      key: _playId,
       item: item,
       contentType: load.contentType,
       seriesId: load.seriesId,
       posMs: _pos,
       durMs: _dur,
       reason: reason,
+      tvReports: _reports,
     );
     _emit(end.completed ? CastEventType.completed : CastEventType.stopped);
     if (!load.isV2 || load.contentType == 'live') return;
@@ -485,7 +764,7 @@ class CastReceiverSession {
     _unackedOwner = load.deviceId;
     _unacked.add((DateTime.now(), end));
     if (_unacked.length > _maxUnacked) _unacked.removeAt(0);
-    if (notify) _server.sendMessage(MsgType.itemEnd, end.toJson());
+    if (notify) _send(MsgType.itemEnd, end.toJson());
   }
 
   void _emit(CastEventType type) {
@@ -493,12 +772,15 @@ class CastReceiverSession {
     if (load == null || item == null) return;
     CastEvents.emit(CastPlaybackEvent(
       type: type,
+      playId: _playId,
       role: CastRole.tv,
       reportsToTrakt: _reports,
       item: item,
       contentType: load.contentType,
       seriesId: load.seriesId,
-      playlistId: playlistIdFor?.call(load) ?? '',
+      playlistId: _playlistId,
+      tmdbId: load.meta?.tmdbId,
+      year: load.meta?.year,
       posMs: _pos,
       durMs: _dur,
       watchedAt: DateTime.now(),
@@ -507,7 +789,11 @@ class CastReceiverSession {
 
   // ── Órdenes del móvil ─────────────────────────────────────────────────────
 
+  static const _queries = {CmdType.getState, CmdType.getTracks, CmdType.getQueue};
+
   void _onCommand(Map<String, dynamic> m) {
+    final from = m[kCastFrom] is CastPeer ? m[kCastFrom] as CastPeer : null;
+    if (m['c'] == MsgType.remoteKey) return userPresent();
     if (m['c'] == MsgType.ack) {
       final k = wireString(m['k']);
       _unacked.removeWhere((e) => e.$2.key == k);
@@ -515,14 +801,44 @@ class CastReceiverSession {
     }
     if (!isActive) {
       // Un móvil que cree que seguimos: que salga del modo casting.
-      if (m['c'] == CmdType.getState) {
-        _server.sendMessage(MsgType.ended, const {});
+      if (m['c'] == CmdType.getState) _reply(from, MsgType.ended, const {});
+      return;
+    }
+    // Una consulta la hace la app sola: no significa que haya nadie, y se
+    // contesta a quien pregunta.
+    if (_queries.contains(m['c'])) {
+      switch (m['c']) {
+        case CmdType.getTracks:
+          sendTracks(to: from);
+        case CmdType.getState:
+          _reply(from, MsgType.state, state.toJson());
+        case CmdType.getQueue:
+          _sendQueue(to: from);
       }
       return;
     }
-    // Cualquier orden significa que hay alguien al mando.
-    if (_finished) _closeTimer?.cancel();
+    _commandPeer = from;
+    if (_asking && m['c'] != CmdType.stop && m['c'] != CmdType.stillThere) {
+      // Reproducir u otra orden también contesta que sí.
+      const answers = {CmdType.playPause, CmdType.play, CmdType.next, CmdType.jump};
+      if (answers.contains(m['c'])) {
+        answerStillThere(true);
+        if (m['c'] == CmdType.play || m['c'] == CmdType.playPause) return;
+      }
+    } else {
+      _present();
+    }
+    _apply(m);
+    // Tras el final, la orden da más tiempo pero la TV acaba volviendo igual.
+    if (isActive && _finished && _senderIsV2 && !_hasNext) {
+      _armClose(finishedGrace);
+    }
+  }
+
+  void _apply(Map<String, dynamic> m) {
     switch (m['c']) {
+      case CmdType.stillThere:
+        answerStillThere(wireBool(m['on'], true));
       case CmdType.playPause:
         _togglePlay();
       case CmdType.play:
@@ -531,13 +847,7 @@ class CastReceiverSession {
         if (_playing) _port.togglePlay();
       case CmdType.stop:
         _notice(CastNoticeKind.stopped);
-        _port.close();
-      case CmdType.getTracks:
-        sendTracks();
-      case CmdType.getState:
-        _sendState();
-      case CmdType.getQueue:
-        _sendQueue();
+        stop();
       case CmdType.selectAudio:
         final id = wireString(m['id']);
         _port.selectAudio(id);
@@ -621,11 +931,8 @@ class CastReceiverSession {
   void _togglePlay() {
     // Reproducir tras el final (o tras un error) vuelve a abrir el elemento.
     if (_error != null || _finished) {
-      final at = _finished ? 0 : _pos;
-      _closeTimer?.cancel();
-      _resetItem();
-      unawaited(_openCurrent(startMs: at));
-      _sendState();
+      _retried = false;
+      _reopen(_finished ? 0 : _pos);
       return;
     }
     _port.togglePlay();
@@ -636,8 +943,11 @@ class CastReceiverSession {
     if (_finished) {
       // Volver atrás tras el final es otro visionado: cuenta aparte.
       _finished = false;
+      _accounted = false;
       _playCounter++;
     }
+    _lastAdvance = _clock.elapsed;
+    _healthyFrom = null;
     _pos = ms < 0 ? 0 : ms;
     _port.seek(_pos);
     _sendState();
@@ -665,8 +975,11 @@ class CastReceiverSession {
     return '';
   }
 
+  /// Quién dio la última orden, para nombrarlo en los avisos.
+  CastPeer? _commandPeer;
+
   void _notice(CastNoticeKind kind, {String detail = ''}) {
-    final name = _server.activePeer?.name ?? '';
+    final name = _commandPeer?.name ?? '';
     if (!_notices.isClosed) {
       _notices.add(CastNotice(kind,
           peerName: name.isNotEmpty ? name : (_load?.sender?.name ?? ''),
@@ -675,6 +988,21 @@ class CastReceiverSession {
   }
 
   // ── Hacia el móvil ────────────────────────────────────────────────────────
+
+  /// Al dueño de la sesión, esté quien esté conectado además.
+  void _send(String type, Map<String, dynamic> body) =>
+      _sendTo(_load, type, body);
+
+  void _sendTo(CastLoadRequest? load, String type, Map<String, dynamic> body) {
+    if (load == null) return;
+    // Un móvil v1 no se identifica al reconectar.
+    load.isV2 && load.deviceId.isNotEmpty
+        ? _server.sendToDevice(load.deviceId, type, body)
+        : _server.sendMessage(type, body);
+  }
+
+  void _reply(CastPeer? to, String type, Map<String, dynamic> body) =>
+      to == null ? _send(type, body) : _server.sendMessageTo(to.socket, type, body);
 
   /// Un móvil v2 se (re)enganchó. Si es el dueño, se le pone al día de golpe:
   /// estado, elemento, pistas y los cierres que se perdió.
@@ -713,18 +1041,21 @@ class CastReceiverSession {
         autoNext: _autoNext,
         errorCode: _error,
         caps: _port.caps,
+        playId: _playId,
+        tvReports: _reports,
+        asking: _asking,
       );
 
   void _sendState() {
     if (!isActive) return;
     _lastState = DateTime.now();
-    _server.sendMessage(MsgType.state, state.toJson());
+    _send(MsgType.state, state.toJson());
   }
 
   void _sendItem() {
     final it = current;
     if (it == null || !_senderIsV2) return;
-    _server.sendMessage(MsgType.item, {
+    _send(MsgType.item, {
       ...it.toJson(withUrl: false),
       'qi': _index,
       'qn': _queue.length,
@@ -733,10 +1064,10 @@ class CastReceiverSession {
     });
   }
 
-  void _sendQueue() {
+  void _sendQueue({CastPeer? to}) {
     if (!_senderIsV2) return;
     // Sin URLs: el móvil no las necesita y en M3U llevan credenciales.
-    _server.sendMessage(MsgType.queue, {
+    _reply(to, MsgType.queue, {
       'qi': _index,
       'items': [for (final it in _queue) it.toJson(withUrl: false)],
     });
@@ -747,9 +1078,9 @@ class CastReceiverSession {
     _tracksTimer = Timer(const Duration(milliseconds: 60), sendTracks);
   }
 
-  void sendTracks() {
+  void sendTracks({CastPeer? to}) {
     if (!isActive) return;
-    _server.sendMessage(MsgType.tracks, {
+    _reply(to, MsgType.tracks, {
       'id': current?.id ?? '',
       'audio': [for (final t in _port.audioTracks) t.toJson()],
       'sub': [for (final t in _port.subtitleTracks) t.toJson()],

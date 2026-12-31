@@ -25,6 +25,8 @@ class MsgType {
   static const pairChallenge = 'pair_challenge'; // TV -> móvil: {salt, nonce}
   static const pairProof = 'pair_proof'; // móvil -> TV: {proof}
   static const pairResult = 'pair_result'; // TV -> móvil: {ok}
+  /// móvil -> TV, sin emparejar: alguien está escribiendo el código.
+  static const pairWait = 'pair_wait';
   // móvil -> TV: reproducir contenido. Campos OPCIONALES del cuerpo del LOAD
   // (feature H — reproducción standalone de la TV): `standalone` (bool) y `pid`
   // (String = id de la playlist del móvil, opaco, NO derivado de las
@@ -122,6 +124,7 @@ class CmdType {
   static const subDelay = 'sub_delay'; // + 'ms'
   static const audioDelay = 'audio_delay'; // + 'ms'
   static const rate = 'rate'; // + 'x'
+  static const stillThere = 'still_there'; // + 'on' (false = detener)
 }
 
 /// String tolerante: cualquier valor no-String del wire → ''. El `meta` viene de
@@ -195,12 +198,16 @@ class CastMeta {
   /// receptor mantiene su degradado (nunca se cae a una URL cruda del proveedor).
   final String? posterPath;
 
+  /// Id de TMDb de la película o de la serie; null si no se conoce.
+  final int? tmdbId;
+
   const CastMeta({
     this.overview = '',
     this.cast = const [],
     this.title = '',
     this.year,
     this.posterPath,
+    this.tmdbId,
   });
 
   /// Sin nada que mostrar (ni sinopsis ni reparto ni póster): el emisor NO
@@ -226,6 +233,7 @@ class CastMeta {
         if (title.isNotEmpty) 'title': title,
         if (year != null) 'year': year,
         if (posterPath != null && posterPath!.isNotEmpty) 'poster': posterPath,
+        if (tmdbId != null) 'tmdb': tmdbId,
       };
 
   /// DEFENSIVO: todo cast del wire es tolerante (fallback), los miembros no-Map se
@@ -259,6 +267,7 @@ class CastMeta {
       title: _wireString(j['title']),
       year: j['year'] is num ? (j['year'] as num).toInt() : null,
       posterPath: poster.isEmpty ? null : poster,
+      tmdbId: j['tmdb'] is num ? (j['tmdb'] as num).toInt() : null,
     );
   }
 }

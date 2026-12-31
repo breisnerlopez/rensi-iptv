@@ -203,6 +203,7 @@ class CastSenderChannel {
     // Latido: mantiene vivo el socket ocioso y detecta el medio-abierto (ver arriba).
     _ws!.pingInterval = _kPingInterval;
     _sub = _ws!.listen(_onMessage, onDone: () {
+      _waiting?.cancel();
       if (_pairResult?.isCompleted == false) _pairResult!.complete(false);
       // Tras `superseded` el cierre es esperado (nos cedieron el control): NO
       // notificar caída, o el controlador intentaría reconectar contra la TV.
@@ -213,7 +214,12 @@ class CastSenderChannel {
         .timeout(const Duration(seconds: 5), onTimeout: () {
       throw TimeoutException('sin reto de emparejamiento de la TV');
     });
+    // La TV retira el código de quien calla: avisa de que hay alguien leyéndolo.
+    _waiting = Timer.periodic(const Duration(seconds: 5),
+        (_) => _send(MsgType.pairWait, const {}));
   }
+
+  Timer? _waiting;
 
   /// Prueba el PIN. Devuelve true si la TV lo acepta.
   /// Empareja con el PIN (primera vez con esa TV).
@@ -240,7 +246,10 @@ class CastSenderChannel {
     _ws!.add(encodeMsg(MsgType.pairProof, {'proof': proof}));
     final ok = await result.future
         .timeout(const Duration(seconds: 5), onTimeout: () => false);
-    if (ok) await _negotiate();
+    if (ok) {
+      _waiting?.cancel();
+      await _negotiate();
+    }
     return ok;
   }
 
@@ -459,6 +468,7 @@ class CastSenderChannel {
   }
 
   Future<void> close() async {
+    _waiting?.cancel();
     await _sub?.cancel();
     await _ws?.close();
     await _stateController.close();

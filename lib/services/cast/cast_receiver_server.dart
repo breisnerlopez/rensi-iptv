@@ -15,6 +15,7 @@ import 'package:cryptography/cryptography.dart';
 
 import 'cast_protocol.dart';
 import 'cast_protocol_v2.dart';
+import 'cast_socket_guard.dart';
 import 'cast_tls.dart';
 
 /// Quién está al otro lado de un socket emparejado.
@@ -182,6 +183,10 @@ typedef HistorySyncEvent = (
   List<HistorySyncItem> items,
 );
 
+/// Clave que el servidor añade a cada orden con el [CastPeer] que la envió. La
+/// pone él siempre, así que un móvil no puede suplantarla.
+const String kCastFrom = '_from';
+
 /// Copia de seguridad recibida de un móvil (ya descifrada).
 class CastConfigTransfer {
   final CastPeer peer;
@@ -203,7 +208,10 @@ class CastReceiverServer {
     this.pinLockoutMax = const Duration(minutes: 15),
     this.helloBuilder,
     this.onPeerIdentified,
-  })  : pin = pin ?? _genPin(),
+    this.silentPairing = const Duration(seconds: 18),
+    this.maxPairing = const Duration(seconds: 90),
+  })  : _fixedPin = pin != null,
+        _pin = pin ?? _genPin(),
         // Conjunto VIVO de tokens que esta sesión honra sin PIN: parte de los
         // persistidos y CRECE al emitir uno nuevo (ver pairProof). Sin esto, un
         // móvil emparejado por PIN durante ESTE arranque de la TV volvería a
@@ -213,8 +221,38 @@ class CastReceiverServer {
 
   final String deviceName;
 
-  /// PIN de 6 dígitos que la UI de la TV muestra al usuario.
-  final String pin;
+  /// Código de 6 dígitos que muestra la TV. Vale para un emparejamiento:
+  /// después (y al olvidar un teléfono) cambia, y quien lo recuerde no entra.
+  String get pin => _pin;
+  String _pin;
+  final bool _fixedPin; // dado por quien construye (pruebas): no rota
+
+  void renewPin() {
+    if (!_fixedPin) _pin = _genPin();
+  }
+
+  /// Un socket sin emparejar que no da señales deja de contar (y de enseñar el
+  /// código) pasado este tiempo. El teléfono las da mientras pide el código.
+  final Duration silentPairing;
+
+  /// Tope para emparejarse; después se cierra la conexión.
+  final Duration maxPairing;
+
+  // Sin emparejar solo hacen falta la prueba y las señales de vida.
+  static const _maxUnpairedMessage = 4 << 10;
+  static const _maxUnpairedTotal = 32 << 10;
+
+  /// El mensaje más grande legítimo es una copia de seguridad.
+  static const _maxPairedMessage = 16 << 20;
+  static const _maxConfigBytes = 64 << 20;
+  static const _maxPending = 8;
+  static const _maxPendingPerPeer = 3;
+
+  /// Conexiones sin emparejar que un aparato puede abrir por minuto: cada una
+  /// enseña el código en la pantalla.
+  static const _maxUnpairedPerMinute = 10;
+  final Map<String, List<DateTime>> _unpairedOpens = {};
+  final Map<String, int> _openUnpaired = {};
 
   /// Saludo v2 de esta TV, evaluado en cada emparejamiento (capacidades, Trakt
   /// y sesión en curso cambian). Null = se comporta como un receptor v1.
@@ -268,7 +306,9 @@ class CastReceiverServer {
   List<int> get _certfp => tls?.fingerprint ?? const [];
 
   HttpServer? _server;
-  WebSocket? _activeWs; // socket emparejado en curso (para responder a la app)
+  // Destinatario por defecto de los mensajes: quien controla la reproducción o,
+  // si nadie lo hace, el último emparejado. Una orden o consulta no lo mueve.
+  WebSocket? _activeWs;
   // Socket que CONTROLA la reproducción (el del último LOAD válido). Modelo
   // last-load-wins: cuando OTRO socket toma el control, al anterior se le manda
   // `superseded` y se le cierra → soporte multi-dispositivo (toma de control).
@@ -337,6 +377,20 @@ class CastReceiverServer {
     if (ws != null) sendMessageTo(ws, type, body);
   }
 
+  /// Envía un mensaje al móvil [deviceId] y a ningún otro. Sin él conectado, el
+  /// mensaje se pierde (lo recupera al reconectar).
+  void sendToDevice(String deviceId, String type, Map<String, dynamic> body) {
+    final owner = _peers[_controllingWs];
+    if (owner?.hello?.deviceId == deviceId) {
+      return sendMessageTo(owner!.socket, type, body);
+    }
+    for (final p in _peers.values.toList().reversed) {
+      if (p.hello?.deviceId == deviceId) {
+        return sendMessageTo(p.socket, type, body);
+      }
+    }
+  }
+
   /// Envía un mensaje a UN socket concreto (no al `_activeWs` global). Es lo que
   /// hace la respuesta de historySync socket-bound: la contestación al lote de
   /// un móvil vuelve EXACTAMENTE por su propio socket, aunque entretanto otro
@@ -391,6 +445,7 @@ class CastReceiverServer {
   /// corta el canal.
   void revokeToken(String token) {
     _liveTokens.remove(token);
+    renewPin();
     for (final p in _peers.values.where((p) => p.token == token).toList()) {
       unawaited(p.socket.close().catchError((_) {}));
     }
@@ -415,8 +470,42 @@ class CastReceiverServer {
     // Peer (IP remota) para el guardia anti-fuerza-bruta cross-socket (AC2).
     // Se resuelve ANTES del upgrade (connectionInfo sigue disponible aquí).
     final peer = req.connectionInfo?.remoteAddress.address ?? 'unknown';
-    final ws = await WebSocketTransformer.upgrade(req);
-    _handleSocket(ws, peer);
+    if (!_admit(peer)) {
+      req.response.statusCode = HttpStatus.tooManyRequests;
+      await req.response.close();
+      return;
+    }
+    final limits = CastSocketLimits(
+        maxMessage: _maxUnpairedMessage, maxTotal: _maxUnpairedTotal);
+    _openUnpaired[peer] = (_openUnpaired[peer] ?? 0) + 1;
+    try {
+      _handleSocket(await upgradeGuarded(req, limits), peer, limits);
+    } catch (_) {
+      _leaveUnpaired(peer); // se fue a mitad del saludo
+    }
+  }
+
+  /// Limita las conexiones sin emparejar, en total y por aparato.
+  bool _admit(String peer) {
+    final now = DateTime.now();
+    _unpairedOpens.removeWhere((_, times) {
+      times.removeWhere((t) => now.difference(t) > const Duration(minutes: 1));
+      return times.isEmpty;
+    });
+    final total = _openUnpaired.values.fold(0, (a, b) => a + b);
+    final recent = _unpairedOpens.putIfAbsent(peer, () => []);
+    if (total >= _maxPending ||
+        (_openUnpaired[peer] ?? 0) >= _maxPendingPerPeer ||
+        recent.length >= _maxUnpairedPerMinute) {
+      return false;
+    }
+    recent.add(now);
+    return true;
+  }
+
+  void _leaveUnpaired(String peer) {
+    final left = (_openUnpaired[peer] ?? 0) - 1;
+    left > 0 ? _openUnpaired[peer] = left : _openUnpaired.remove(peer);
   }
 
   /// Latido de la conexión de control (mismo motivo/valor que el emisor móvil,
@@ -426,7 +515,7 @@ class CastReceiverServer {
   /// suelta `_controllingWs`/`_activeWs`). Frames transparentes al protocolo.
   static const _kPingInterval = Duration(seconds: 12);
 
-  void _handleSocket(WebSocket ws, [String peer = 'unknown']) {
+  void _handleSocket(WebSocket ws, String peer, CastSocketLimits limits) {
     // Latido: mantiene vivo el socket ocioso durante la reproducción (el móvil
     // no manda nada por el canal) y detecta el medio-abierto (ver arriba).
     ws.pingInterval = _kPingInterval;
@@ -439,6 +528,39 @@ class CastReceiverServer {
     var paired = false;
     var attempts = 0;
     final peerInfo = CastPeer(ws);
+
+    Timer? silence;
+    void listenForSilence() {
+      silence?.cancel();
+      silence = Timer(silentPairing, () => _setPending(ws, false));
+    }
+
+    listenForSilence();
+    final deadline = Timer(maxPairing, () {
+      unawaited(ws.close().catchError((_) {}));
+      _releaseSocket(ws);
+    });
+    var counted = true;
+    void leavePairing() {
+      silence?.cancel();
+      deadline.cancel();
+      if (counted) _leaveUnpaired(peer);
+      counted = false;
+    }
+
+    void onPaired(String token) {
+      paired = true;
+      leavePairing();
+      _unpairedOpens.remove(peer);
+      limits
+        ..maxMessage = _maxPairedMessage
+        ..maxTotal = null;
+      // Emparejarse no quita el estado a quien controla la reproducción.
+      _activeWs = _controllingWs ?? ws;
+      _peers[ws] = peerInfo..token = token;
+      _setPending(ws, false);
+    }
+
     // Feature H (fase 5) — deviceId ESTABLECIDO por el LOAD de ESTE socket. Vive
     // en el estado por-conexión (esta clausura), así que es intrínsecamente
     // socket-bound y NO spoofeable: un historySync solo puede mezclarse/
@@ -478,7 +600,6 @@ class CastReceiverServer {
             //    de confianza (para no volver a pedir PIN durante 7 días).
             final pinKey = await CastCrypto.deriveSessionKey(pin, salt);
             if (await CastCrypto.verifyProof(pinKey, nonce, proofB64, _certfp)) {
-              paired = true;
               sessionKey = pinKey;
               _clearPinGuard(peer); // emparejamiento OK → se olvidan los fallos
               final token = base64.encode(randomBytes(32));
@@ -486,9 +607,8 @@ class CastReceiverServer {
               // así una reconexión posterior del mismo móvil reanuda sin PIN.
               onIssueToken?.call(token);
               _liveTokens.add(token);
-              _activeWs = ws;
-              _peers[ws] = peerInfo..token = token;
-              _setPending(ws, false);
+              onPaired(token);
+              renewPin();
               ws.add(encodeMsg(MsgType.pairResult,
                   {'ok': true, 'token': token, ..._versionField}));
             } else {
@@ -500,11 +620,8 @@ class CastReceiverServer {
               for (final t in [..._liveTokens]) {
                 final tk = await CastCrypto.deriveSessionKey(t, salt);
                 if (await CastCrypto.verifyProof(tk, nonce, proofB64, _certfp)) {
-                  paired = true;
                   sessionKey = tk;
-                  _activeWs = ws;
-                  _peers[ws] = peerInfo..token = t;
-                  _setPending(ws, false);
+                  onPaired(t);
                   break;
                 }
               }
@@ -527,6 +644,12 @@ class CastReceiverServer {
                 }
               }
             }
+            break;
+
+          case MsgType.pairWait:
+            if (paired) return;
+            _setPending(ws, true);
+            listenForSilence();
             break;
 
           case MsgType.hello:
@@ -556,8 +679,9 @@ class CastReceiverServer {
             if (!paired || sessionKey == null) return;
             final enc = wireMap(msg['data']);
             if (enc == null) return;
-            final bytes =
-                gzip.decode(await CastCrypto.decryptBytes(sessionKey!, enc));
+            final bytes = castGunzip(
+                await CastCrypto.decryptBytes(sessionKey!, enc),
+                max: _maxConfigBytes);
             if (!_configController.isClosed) {
               _configController.add(CastConfigTransfer(peerInfo, bytes));
             }
@@ -567,12 +691,12 @@ class CastReceiverServer {
             if (!paired) return;
             // No mueve `_activeWs`: navegar por la TV no es tomar el control de
             // lo que reproduce.
-            _commandController.add({...msg, 'c': MsgType.remoteKey});
+            _commandController.add({...msg, 'c': MsgType.remoteKey, kCastFrom: peerInfo});
             break;
 
           case MsgType.ack:
             if (!paired) return;
-            _commandController.add({...msg, 'c': MsgType.ack});
+            _commandController.add({...msg, 'c': MsgType.ack, kCastFrom: peerInfo});
             break;
 
           case MsgType.load:
@@ -585,6 +709,25 @@ class CastReceiverServer {
             // `superseded` ANTES de cerrarlo, para que su móvil vaya a idle en
             // silencio (no lo trata como caída → no dispara reconexión). Un
             // pequeño respiro deja salir el frame antes del cierre.
+            // Se lee entero antes de tomar el control: un envío ilegible no debe
+            // echar a quien está reproduciendo.
+            final creds = await CastCrypto.decryptJson(
+                sessionKey!, msg['creds'] as Map<String, dynamic>);
+            final ct = (msg['ct'] as String?) ?? 'live';
+            final rawUrl = creds['url'] as String;
+            final url = castUrlAllowed(rawUrl) ? rawUrl : '';
+            // Cola v2. Ilegible o vacía → se reproduce el título suelto.
+            var queue = const <CastQueueItem>[];
+            if (msg['q'] != null) {
+              try {
+                queue = await decryptCastQueue(sessionKey!, msg['q']);
+              } catch (_) {/* cola ilegible: queda el título suelto */}
+            }
+            // Sin servidor solo se puede abrir lo que trae su propia dirección.
+            if (url.isEmpty) {
+              queue = [for (final it in queue) if (it.url.isNotEmpty) it];
+              if (queue.isEmpty) throw const FormatException('url');
+            }
             final prev = _controllingWs;
             if (prev != null && !identical(prev, ws)) {
               sendMessageTo(prev, MsgType.superseded,
@@ -595,9 +738,6 @@ class CastReceiverServer {
             }
             _controllingWs = ws;
             _activeWs = ws; // el control (state/tracks) va al dueño actual
-            // Credenciales cifradas con la clave de sesión (nunca en claro).
-            final creds =
-                await CastCrypto.decryptJson(sessionKey!, msg['creds'] as Map<String, dynamic>);
             // Metadatos TMDb opcionales (público, sin cifrar). Se parsea en su
             // PROPIO try/catch: un `meta` malformado (tipos inválidos de un peer)
             // NUNCA debe abortar el LOAD — sin meta ese mismo LOAD sí reproduce.
@@ -612,13 +752,6 @@ class CastReceiverServer {
                 meta = null;
               }
             }
-            // Cola v2. Ilegible o vacía → se reproduce el título suelto.
-            var queue = const <CastQueueItem>[];
-            if (msg['q'] != null) {
-              try {
-                queue = await decryptCastQueue(sessionKey!, msg['q']);
-              } catch (_) {/* cola ilegible: queda el título suelto */}
-            }
             var queueIndex = queue.indexWhere((it) => it.id == msg['id']);
             if (queueIndex < 0) {
               queueIndex = queue.isEmpty
@@ -627,8 +760,8 @@ class CastReceiverServer {
             }
             _loadController.add(CastLoadRequest(
               channelId: msg['id'] as String,
-              contentType: (msg['ct'] as String?) ?? 'live',
-              url: creds['url'] as String,
+              contentType: ct,
+              url: url,
               username: creds['user'] as String,
               password: creds['pass'] as String,
               title: (msg['title'] as String?) ?? '',
@@ -668,12 +801,11 @@ class CastReceiverServer {
 
           case MsgType.command:
             if (!paired) return;
-            _activeWs = ws;
             // Órdenes que llevan una cola cifrada: se entregan ya descifradas.
             if (msg['q'] != null && sessionKey != null) {
               msg['items'] = await decryptCastQueue(sessionKey!, msg['q']);
             }
-            _commandController.add(msg);
+            _commandController.add({...msg, kCastFrom: peerInfo});
             break;
 
           case MsgType.historySync:
@@ -699,8 +831,13 @@ class CastReceiverServer {
     // En serie: varios mensajes esperan a descifrar algo, y una orden no debe
     // adelantar al LOAD o a la cola que la precede.
     var chain = Future<void>.value();
+    void gone() {
+      leavePairing();
+      _releaseSocket(ws);
+    }
+
     ws.listen((data) => chain = chain.then((_) => handle(data)),
-        onDone: () => _releaseSocket(ws), onError: (_) => _releaseSocket(ws));
+        onDone: gone, onError: (_) => gone());
   }
 
   /// Un socket de control se cerró — BACK/stop del móvil, o el [pingInterval]

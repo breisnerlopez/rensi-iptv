@@ -16,6 +16,7 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:cryptography/cryptography.dart';
 
 import 'cast_protocol.dart';
+import 'cast_socket_guard.dart';
 
 const int kCastProtocolVersion = 2;
 
@@ -176,6 +177,18 @@ class CastSessionInfo {
       );
 }
 
+const _schemes = {
+  'http', 'https', 'rtsp', 'rtsps', 'rtmp', 'rtmps', 'rtmpt', 'rtmpe', //
+  'rtp', 'udp', 'srt', 'mms', 'mmsh', 'mmst',
+};
+
+/// Solo direcciones de red: la TV nunca abre archivos ni bases de datos suyas
+/// (`file:`, `content:`, rutas sueltas) porque un móvil se lo diga.
+bool castUrlAllowed(String url) {
+  final colon = url.indexOf('://');
+  return colon > 0 && _schemes.contains(url.substring(0, colon).toLowerCase());
+}
+
 /// Un elemento de la cola de la TV: película, episodio, canal o archivo.
 class CastQueueItem {
   /// Id de stream (Xtream), URL (M3U) o id de contenido (archivo).
@@ -223,7 +236,7 @@ class CastQueueItem {
       };
 
   factory CastQueueItem.fromJson(Map<String, dynamic> j) {
-    // Solo http(s): la TV nunca debe abrir rutas locales que le dicten.
+    final url = _cap(wireString(j['url']), 4096);
     String http(dynamic v) {
       final s = _cap(wireString(v), 4096);
       return s.startsWith('http://') || s.startsWith('https://') ? s : '';
@@ -239,7 +252,7 @@ class CastQueueItem {
       episode: wireIntOrNull(j['e']),
       durationMs: wireInt(j['dur']),
       image: http(j['thumb']),
-      url: _cap(wireString(j['url']), 4096),
+      url: castUrlAllowed(url) ? url : '',
     );
   }
 }
@@ -273,7 +286,7 @@ Future<List<CastQueueItem>> decryptCastQueue(SecretKey key, dynamic enc) async {
   final map = wireMap(enc);
   if (map == null) return const [];
   final clear = await CastCrypto.decryptBytes(key, map);
-  return parseCastQueue(jsonDecode(utf8.decode(gzip.decode(clear))));
+  return parseCastQueue(jsonDecode(utf8.decode(castGunzip(clear, max: 4 << 20))));
 }
 
 /// Una pista con el detalle que muestra el móvil.
@@ -347,6 +360,15 @@ class CastReceiverState {
   final String? errorCode;
   final Set<String>? caps;
 
+  /// Identificador del visionado ([CastItemEnd.key]).
+  final String playId;
+
+  /// La TV registra esta sesión en Trakt.
+  final bool tvReports;
+
+  /// La TV está en pausa preguntando «¿Sigues ahí?».
+  final bool asking;
+
   const CastReceiverState({
     this.itemId = '',
     this.index = 0,
@@ -363,6 +385,9 @@ class CastReceiverState {
     this.autoNext = true,
     this.errorCode,
     this.caps,
+    this.playId = '',
+    this.tvReports = false,
+    this.asking = false,
   });
 
   Map<String, dynamic> toJson() => {
@@ -385,6 +410,9 @@ class CastReceiverState {
         if (audioDelayMs != 0) 'ad': audioDelayMs,
         'an': autoNext,
         if (errorCode != null) 'err': {'code': errorCode},
+        if (playId.isNotEmpty) 'k': playId,
+        'rep': tvReports,
+        if (asking) 'ask': true,
         if (caps != null) 'caps': caps!.toList()..sort(),
       };
 
@@ -411,6 +439,9 @@ class CastReceiverState {
               ? CastErrorCode.unknown
               : wireString(err['code'])),
       caps: caps is List ? caps.whereType<String>().toSet() : null,
+      playId: wireString(j['k']),
+      tvReports: wireBool(j['rep']),
+      asking: wireBool(j['ask']),
     );
   }
 }
@@ -436,6 +467,9 @@ class CastItemEnd {
   final int durMs;
   final String reason;
   final int agoMs;
+
+  /// La TV ya lo registra en Trakt: el móvil no debe hacerlo.
+  final bool tvReports;
   const CastItemEnd({
     required this.key,
     required this.item,
@@ -445,8 +479,10 @@ class CastItemEnd {
     required this.durMs,
     required this.reason,
     this.agoMs = 0,
+    this.tvReports = false,
   });
 
+  /// Un fallo cerca del final también cuenta: los créditos no cambian nada.
   bool get completed =>
       reason == CastEndReason.eof || castIsCompleted(posMs, durMs);
 
@@ -459,6 +495,7 @@ class CastItemEnd {
         'dur': durMs,
         'why': reason,
         'ago': agoMs,
+        'rep': tvReports,
       };
 
   factory CastItemEnd.fromJson(Map<String, dynamic> j) => CastItemEnd(
@@ -471,6 +508,7 @@ class CastItemEnd {
         durMs: wireInt(j['dur']),
         reason: wireString(j['why']),
         agoMs: wireInt(j['ago']),
+        tvReports: wireBool(j['rep']),
       );
 }
 
