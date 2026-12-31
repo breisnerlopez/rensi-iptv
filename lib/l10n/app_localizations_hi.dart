@@ -33,15 +33,13 @@ class AppLocalizationsHi extends AppLocalizations {
   String get dvr_experimental => 'DVR (प्रायोगिक)';
 
   @override
-  String get dvr_experimental_hint =>
-      'देखते हुए लाइव चैनल रिकॉर्ड करें। विश्वसनीयता प्रदाता स्ट्रीम पर निर्भर करती है।';
+  String get dvr_experimental_hint => 'देखते हुए लाइव चैनल रिकॉर्ड करें। विश्वसनीयता प्रदाता स्ट्रीम पर निर्भर करती है।';
 
   @override
   String get epg_catchup_play => 'शुरू से देखें';
 
   @override
-  String get epg_catchup_unavailable =>
-      'इस कार्यक्रम के लिए कैच-अप उपलब्ध नहीं है';
+  String get epg_catchup_unavailable => 'इस कार्यक्रम के लिए कैच-अप उपलब्ध नहीं है';
 
   @override
   String get epg_section => 'टीवी गाइड (EPG)';
@@ -50,8 +48,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get epg_xmltv_url => 'XMLTV गाइड URL';
 
   @override
-  String get epg_xmltv_hint =>
-      'वैकल्पिक. अभी/अगला टाइमलाइन के लिए पूर्ण प्रोग्राम गाइड (XMLTV)।';
+  String get epg_xmltv_hint => 'वैकल्पिक. अभी/अगला टाइमलाइन के लिए पूर्ण प्रोग्राम गाइड (XMLTV)।';
 
   @override
   String get epg_refresh => 'सहेजें और गाइड ताज़ा करें';
@@ -101,8 +98,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get parental_pin_hint => '4-अंकीय PIN';
 
   @override
-  String get parental_locked_note =>
-      'लॉक की गई श्रेणियां खोलने पर PIN मांगती हैं। सक्षम करने के लिए PIN सेट करें।';
+  String get parental_locked_note => 'लॉक की गई श्रेणियां खोलने पर PIN मांगती हैं। सक्षम करने के लिए PIN सेट करें।';
 
   @override
   String get amoled_dark => 'AMOLED (शुद्ध काला)';
@@ -135,8 +131,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get tmdb_onboarding_title => 'बेहतरीन आर्टवर्क पाएं';
 
   @override
-  String get tmdb_onboarding_body =>
-      'Rensi आपके कैटलॉग के पोस्टर और बैकड्रॉप दिखाने के लिए TMDb का उपयोग करता है। बेहतरीन अनुभव के लिए अपनी मुफ़्त TMDb API कुंजी जोड़ें, या छोड़ दें — आप इसे बाद में सेटिंग्स में जोड़ सकते हैं।';
+  String get tmdb_onboarding_body => 'Rensi आपके कैटलॉग के पोस्टर और बैकड्रॉप दिखाने के लिए TMDb का उपयोग करता है। बेहतरीन अनुभव के लिए अपनी मुफ़्त TMDb API कुंजी जोड़ें, या छोड़ दें — आप इसे बाद में सेटिंग्स में जोड़ सकते हैं।';
 
   @override
   String get tmdb_onboarding_skip => 'अभी छोड़ें';
@@ -196,8 +191,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get cast_searching => 'आपके नेटवर्क पर टीवी खोजे जा रहे हैं…';
 
   @override
-  String get cast_no_devices =>
-      'कोई टीवी नहीं मिला। पक्का करें कि आपके टीवी पर ऐप खुला है और दोनों एक ही Wi-Fi पर हैं।';
+  String get cast_no_devices => 'कोई टीवी नहीं मिला। पक्का करें कि आपके टीवी पर ऐप खुला है और दोनों एक ही Wi-Fi पर हैं।';
 
   @override
   String get cast_choose_device => 'एक टीवी चुनें';
@@ -250,19 +244,16 @@ class AppLocalizationsHi extends AppLocalizations {
   String get tv_standalone_section => 'टीवी / कास्टिंग';
 
   @override
-  String get tv_standalone_master_title =>
-      'फ़ोन के बिना टीवी पर देखना जारी रखें';
+  String get tv_standalone_master_title => 'फ़ोन के बिना टीवी पर देखना जारी रखें';
 
   @override
-  String get tv_standalone_master_subtitle =>
-      'किसी विश्वसनीय टीवी को आपके प्रोवाइडर की क्रेडेंशियल एन्क्रिप्टेड रूप में सहेजने देता है, ताकि ऐप बंद करने के बाद भी वह चलता रहे। डिफ़ॉल्ट रूप से बंद।';
+  String get tv_standalone_master_subtitle => 'किसी विश्वसनीय टीवी को आपके प्रोवाइडर की क्रेडेंशियल एन्क्रिप्टेड रूप में सहेजने देता है, ताकि ऐप बंद करने के बाद भी वह चलता रहे। डिफ़ॉल्ट रूप से बंद।';
 
   @override
   String get pause_cast_on_call_title => 'कॉल के दौरान टीवी रोकें';
 
   @override
-  String get pause_cast_on_call_subtitle =>
-      'कास्टिंग के दौरान, आने वाली कॉल टीवी पर प्लेबैक को रोक देती है और कॉल समाप्त होने पर फिर से शुरू कर देती है।';
+  String get pause_cast_on_call_subtitle => 'कास्टिंग के दौरान, आने वाली कॉल टीवी पर प्लेबैक को रोक देती है और कॉल समाप्त होने पर फिर से शुरू कर देती है।';
 
   @override
   String tv_standalone_consent_title(String device) {
@@ -281,8 +272,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get tv_standalone_consent_decline => 'अभी नहीं';
 
   @override
-  String get tv_standalone_revoke_empty =>
-      'किसी टीवी में क्रेडेंशियल सहेजी नहीं गई हैं।';
+  String get tv_standalone_revoke_empty => 'किसी टीवी में क्रेडेंशियल सहेजी नहीं गई हैं।';
 
   @override
   String get tv_standalone_revoke_action => 'इस टीवी पर क्रेडेंशियल भूल जाएं';
@@ -360,15 +350,13 @@ class AppLocalizationsHi extends AppLocalizations {
   String get day => 'दिन';
 
   @override
-  String get clear_all_confirmation_message =>
-      'क्या आप वाकई सारा इतिहास हटाना चाहते हैं?';
+  String get clear_all_confirmation_message => 'क्या आप वाकई सारा इतिहास हटाना चाहते हैं?';
 
   @override
   String get try_again => 'फिर से कोशिश करें';
 
   @override
-  String get player_exit_press_back_again =>
-      'बाहर निकलने के लिए फिर से बैक दबाएँ';
+  String get player_exit_press_back_again => 'बाहर निकलने के लिए फिर से बैक दबाएँ';
 
   @override
   String get history => 'इतिहास';
@@ -497,15 +485,13 @@ class AppLocalizationsHi extends AppLocalizations {
   String get continue_on_background => 'बैकग्राउंड में चलाना जारी रखें';
 
   @override
-  String get continue_on_background_description =>
-      'ऐप बैकग्राउंड में होने पर भी प्लेबैक जारी रखें';
+  String get continue_on_background_description => 'ऐप बैकग्राउंड में होने पर भी प्लेबैक जारी रखें';
 
   @override
   String get auto_pip_on_home => 'होम पर पिक्चर-इन-पिक्चर';
 
   @override
-  String get auto_pip_on_home_description =>
-      'ऐप छोड़ने पर प्लेयर को फ्लोटिंग विंडो में बदलें';
+  String get auto_pip_on_home_description => 'ऐप छोड़ने पर प्लेयर को फ्लोटिंग विंडो में बदलें';
 
   @override
   String get sleep_timer => 'स्लीप टाइमर';
@@ -526,8 +512,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get subtitle_settings => 'सबटाइटल सेटिंग्स';
 
   @override
-  String get subtitle_settings_description =>
-      'सबटाइटल की दिखावट को कस्टमाइज़ करें';
+  String get subtitle_settings_description => 'सबटाइटल की दिखावट को कस्टमाइज़ करें';
 
   @override
   String get sample_text => 'नमूना सबटाइटल टेक्स्ट\nयह इस तरह दिखेगा';
@@ -642,8 +627,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get empty_playlist_title => 'अभी तक कोई प्लेलिस्ट नहीं';
 
   @override
-  String get empty_playlist_message =>
-      'अपनी पहली प्लेलिस्ट बनाकर शुरुआत करें।\nआप Xtream Code या M3U फॉर्मेट में प्लेलिस्ट जोड़ सकते हैं।';
+  String get empty_playlist_message => 'अपनी पहली प्लेलिस्ट बनाकर शुरुआत करें।\nआप Xtream Code या M3U फॉर्मेट में प्लेलिस्ट जोड़ सकते हैं।';
 
   @override
   String get empty_playlist_button => 'मेरी पहली प्लेलिस्ट बनाएं';
@@ -673,20 +657,16 @@ class AppLocalizationsHi extends AppLocalizations {
   String get select_playlist_type => 'प्लेलिस्ट प्रकार चुनें';
 
   @override
-  String get select_playlist_message =>
-      'आप जो प्लेलिस्ट बनाना चाहते हैं उसका प्रकार चुनें';
+  String get select_playlist_message => 'आप जो प्लेलिस्ट बनाना चाहते हैं उसका प्रकार चुनें';
 
   @override
-  String get xtream_code_title =>
-      'API URL, उपयोगकर्ता नाम और पासवर्ड के साथ कनेक्ट करें';
+  String get xtream_code_title => 'API URL, उपयोगकर्ता नाम और पासवर्ड के साथ कनेक्ट करें';
 
   @override
-  String get xtream_code_description =>
-      'अपने IPTV प्रदाता की जानकारी के साथ आसानी से कनेक्ट करें';
+  String get xtream_code_description => 'अपने IPTV प्रदाता की जानकारी के साथ आसानी से कनेक्ट करें';
 
   @override
-  String get select_playlist_type_footer =>
-      'आपकी प्लेलिस्ट की जानकारी आपके डिवाइस पर सुरक्षित रूप से संग्रहीत है।';
+  String get select_playlist_type_footer => 'आपकी प्लेलिस्ट की जानकारी आपके डिवाइस पर सुरक्षित रूप से संग्रहीत है।';
 
   @override
   String get api_url => 'API URL';
@@ -768,24 +748,19 @@ class AppLocalizationsHi extends AppLocalizations {
   String get server_message => 'सर्वर संदेश';
 
   @override
-  String get all_datas_are_stored_in_device =>
-      'सभी डेटा आपके डिवाइस पर सुरक्षित रूप से संग्रहीत है';
+  String get all_datas_are_stored_in_device => 'सभी डेटा आपके डिवाइस पर सुरक्षित रूप से संग्रहीत है';
 
   @override
-  String get url_format_validate_message =>
-      'URL फॉर्मेट http://server:port की तरह होना चाहिए';
+  String get url_format_validate_message => 'URL फॉर्मेट http://server:port की तरह होना चाहिए';
 
   @override
-  String get url_format_validate_error =>
-      'कृपया एक वैध URL दर्ज करें (http:// या https:// से शुरू होना चाहिए)';
+  String get url_format_validate_error => 'कृपया एक वैध URL दर्ज करें (http:// या https:// से शुरू होना चाहिए)';
 
   @override
-  String get playlist_name_already_exists =>
-      'इस नाम की प्लेलिस्ट पहले से मौजूद है';
+  String get playlist_name_already_exists => 'इस नाम की प्लेलिस्ट पहले से मौजूद है';
 
   @override
-  String get invalid_credentials =>
-      'आपके IPTV प्रदाता से प्रतिक्रिया नहीं मिल सकी, कृपया अपनी जानकारी जांचें';
+  String get invalid_credentials => 'आपके IPTV प्रदाता से प्रतिक्रिया नहीं मिल सकी, कृपया अपनी जानकारी जांचें';
 
   @override
   String get error_occurred => 'एक त्रुटि हुई';
@@ -838,8 +813,7 @@ class AppLocalizationsHi extends AppLocalizations {
   }
 
   @override
-  String get preparing_user_info_exception_1 =>
-      'उपयोगकर्ता की जानकारी नहीं मिल सकी';
+  String get preparing_user_info_exception_1 => 'उपयोगकर्ता की जानकारी नहीं मिल सकी';
 
   @override
   String preparing_user_info_exception_2(Object error) {
@@ -850,22 +824,19 @@ class AppLocalizationsHi extends AppLocalizations {
   String get m3u_playlist_title => 'M3U फ़ाइल या URL के साथ प्लेलिस्ट जोड़ें';
 
   @override
-  String get m3u_playlist_description =>
-      'पारंपरिक M3U प्रारूप फ़ाइलों का समर्थन करता है';
+  String get m3u_playlist_description => 'पारंपरिक M3U प्रारूप फ़ाइलों का समर्थन करता है';
 
   @override
   String get m3u_playlist => 'M3U प्लेलिस्ट';
 
   @override
-  String get m3u_playlist_load_description =>
-      'M3U प्लेलिस्ट फ़ाइल या URL के साथ IPTV चैनल लोड करें';
+  String get m3u_playlist_load_description => 'M3U प्लेलिस्ट फ़ाइल या URL के साथ IPTV चैनल लोड करें';
 
   @override
   String get playlist_name_hint => 'प्लेलिस्ट का नाम दर्ज करें';
 
   @override
-  String get playlist_name_min_length =>
-      'प्लेलिस्ट का नाम कम से कम 2 अक्षर का होना चाहिए';
+  String get playlist_name_min_length => 'प्लेलिस्ट का नाम कम से कम 2 अक्षर का होना चाहिए';
 
   @override
   String get source_type => 'स्रोत प्रकार';
@@ -916,8 +887,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get error_occurred_title => 'त्रुटि हुई';
 
   @override
-  String get m3u_info_message =>
-      'सभी डेटा आपके डिवाइस पर सुरक्षित रूप से संग्रहीत है।\nसमर्थित प्रारूप: .m3u, .m3u8\nURL प्रारूप: http:// या https:// से शुरू होना चाहिए';
+  String get m3u_info_message => 'सभी डेटा आपके डिवाइस पर सुरक्षित रूप से संग्रहीत है।\nसमर्थित प्रारूप: .m3u, .m3u8\nURL प्रारूप: http:// या https:// से शुरू होना चाहिए';
 
   @override
   String get m3u_parse_error => 'M3U पार्सिंग त्रुटि';
@@ -998,8 +968,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get remove_from_history => 'इतिहास से हटाएं';
 
   @override
-  String get remove_from_history_confirmation =>
-      'क्या आप वाकई इस आइटम को देखने के इतिहास से हटाना चाहते हैं?';
+  String get remove_from_history_confirmation => 'क्या आप वाकई इस आइटम को देखने के इतिहास से हटाना चाहते हैं?';
 
   @override
   String get remove => 'हटाएं';
@@ -1008,8 +977,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get clear_old_records => 'पुराने रिकॉर्ड साफ़ करें';
 
   @override
-  String get clear_old_records_confirmation =>
-      'क्या आप 30 दिन से पुराने देखने के रिकॉर्ड को हटाना चाहते हैं?';
+  String get clear_old_records_confirmation => 'क्या आप 30 दिन से पुराने देखने के रिकॉर्ड को हटाना चाहते हैं?';
 
   @override
   String get clear_old => 'पुराने साफ़ करें';
@@ -1018,8 +986,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get clear_all_history => 'सभी इतिहास साफ़ करें';
 
   @override
-  String get clear_all_history_confirmation =>
-      'क्या आप सभी देखने का इतिहास हटाना चाहते हैं?';
+  String get clear_all_history_confirmation => 'क्या आप सभी देखने का इतिहास हटाना चाहते हैं?';
 
   @override
   String get resume_failed => 'यह शीर्षक अब इस प्लेलिस्ट में उपलब्ध नहीं है';
@@ -1034,19 +1001,16 @@ class AppLocalizationsHi extends AppLocalizations {
   String get search_not_in_lists => 'आपकी सूचियों में नहीं';
 
   @override
-  String get search_global_disabled =>
-      'अपनी सूचियों से परे टाइटल खोजने के लिए अपनी TMDb कुंजी जोड़ें।';
+  String get search_global_disabled => 'अपनी सूचियों से परे टाइटल खोजने के लिए अपनी TMDb कुंजी जोड़ें।';
 
   @override
   String get search_enable_global => 'ग्लोबल सर्च चालू करें';
 
   @override
-  String get search_key_rejected =>
-      'आपकी TMDb कुंजी अस्वीकृत हो गई। इसे सेटिंग्स में जाँचें।';
+  String get search_key_rejected => 'आपकी TMDb कुंजी अस्वीकृत हो गई। इसे सेटिंग्स में जाँचें।';
 
   @override
-  String get search_tmdb_rate_limited =>
-      'बहुत ज़्यादा खोजें। कुछ देर बाद फिर कोशिश करें।';
+  String get search_tmdb_rate_limited => 'बहुत ज़्यादा खोजें। कुछ देर बाद फिर कोशिश करें।';
 
   @override
   String get search_tmdb_error => 'TMDb तक नहीं पहुँच सके।';
@@ -1058,8 +1022,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get search_play_from => 'यहाँ से चलाएँ';
 
   @override
-  String get search_not_available_body =>
-      'आपकी सूचियों में नहीं। इसे सहेजें, उपलब्ध होने पर हम जाँच लेंगे।';
+  String get search_not_available_body => 'आपकी सूचियों में नहीं। इसे सहेजें, उपलब्ध होने पर हम जाँच लेंगे।';
 
   @override
   String get search_keep_typing_global => 'TMDb पर खोजने के लिए टाइप करते रहें';
@@ -1074,8 +1037,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get search_removed_confirm => 'आपकी इच्छा-सूची से हटाया गया';
 
   @override
-  String get search_in_wishlist_body =>
-      'आपकी इच्छा-सूची में। उपलब्ध होने पर हम आपको सूचित करेंगे।';
+  String get search_in_wishlist_body => 'आपकी इच्छा-सूची में। उपलब्ध होने पर हम आपको सूचित करेंगे।';
 
   @override
   String get key_space => 'स्पेस';
@@ -1084,12 +1046,10 @@ class AppLocalizationsHi extends AppLocalizations {
   String get key_backspace => 'बैकस्पेस';
 
   @override
-  String get home_empty_title =>
-      'इस प्लेलिस्ट में अभी कोई फ़िल्म या सीरीज़ नहीं है।';
+  String get home_empty_title => 'इस प्लेलिस्ट में अभी कोई फ़िल्म या सीरीज़ नहीं है।';
 
   @override
-  String get home_empty_hint =>
-      'चैनल देखने के लिए मेन्यू में “लाइव” चुनें, या सामग्री खोजें।';
+  String get home_empty_hint => 'चैनल देखने के लिए मेन्यू में “लाइव” चुनें, या सामग्री खोजें।';
 
   @override
   String get loading => 'लोड हो रहा है...';
@@ -1188,15 +1148,13 @@ class AppLocalizationsHi extends AppLocalizations {
   String get brightness_gesture => 'चमक जेस्चर';
 
   @override
-  String get brightness_gesture_description =>
-      'बाईं ओर लंबवत स्वाइप करके चमक नियंत्रित करें';
+  String get brightness_gesture_description => 'बाईं ओर लंबवत स्वाइप करके चमक नियंत्रित करें';
 
   @override
   String get volume_gesture => 'वॉल्यूम जेस्चर';
 
   @override
-  String get volume_gesture_description =>
-      'दाईं ओर लंबवत स्वाइप करके वॉल्यूम नियंत्रित करें';
+  String get volume_gesture_description => 'दाईं ओर लंबवत स्वाइप करके वॉल्यूम नियंत्रित करें';
 
   @override
   String get seek_gesture => 'सीक जेस्चर';
@@ -1208,8 +1166,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get speed_up_on_long_press => 'लंबे दबाव पर गति बढ़ाएं';
 
   @override
-  String get speed_up_on_long_press_description =>
-      'लंबे दबाव पर प्लेबैक गति बढ़ाएं';
+  String get speed_up_on_long_press_description => 'लंबे दबाव पर प्लेबैक गति बढ़ाएं';
 
   @override
   String get seek_on_double_tap => 'डबल टैप पर खोजें';
@@ -1230,8 +1187,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get support_on_github => 'GitHub पर समर्थन करें';
 
   @override
-  String get support_on_github_description =>
-      'GitHub पर प्रोजेक्ट में योगदान दें';
+  String get support_on_github_description => 'GitHub पर प्रोजेक्ट में योगदान दें';
 
   @override
   String get last_channel => 'पिछला चैनल';
@@ -1324,12 +1280,10 @@ class AppLocalizationsHi extends AppLocalizations {
   String get tmdb_global_search => 'TMDb वैश्विक खोज';
 
   @override
-  String get tmdb_credential_configured =>
-      'TMDb क्रेडेंशियल सुरक्षित रूप से संग्रहीत';
+  String get tmdb_credential_configured => 'TMDb क्रेडेंशियल सुरक्षित रूप से संग्रहीत';
 
   @override
-  String get tmdb_credential_missing =>
-      'वैश्विक खोज सक्षम करने के लिए अपनी TMDb API कुंजी या रीड एक्सेस टोकन जोड़ें';
+  String get tmdb_credential_missing => 'वैश्विक खोज सक्षम करने के लिए अपनी TMDb API कुंजी या रीड एक्सेस टोकन जोड़ें';
 
   @override
   String get tmdb_credential_label => 'TMDb API टोकन';
@@ -1350,8 +1304,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get tmdb_search_button => 'खोजें';
 
   @override
-  String get tmdb_search_description =>
-      'कम से कम 3 अक्षर टाइप करें और खोजें दबाएं। API उपयोग कम करने के लिए परिणाम 24 घंटे तक कैश किए जाते हैं।';
+  String get tmdb_search_description => 'कम से कम 3 अक्षर टाइप करें और खोजें दबाएं। API उपयोग कम करने के लिए परिणाम 24 घंटे तक कैश किए जाते हैं।';
 
   @override
   String get tmdb_exact_match => 'सटीक मिलान';
@@ -1371,19 +1324,16 @@ class AppLocalizationsHi extends AppLocalizations {
   String get save => 'सहेजें';
 
   @override
-  String get export_playlists_and_settings =>
-      'प्लेलिस्ट और सेटिंग्स निर्यात करें';
+  String get export_playlists_and_settings => 'प्लेलिस्ट और सेटिंग्स निर्यात करें';
 
   @override
-  String get export_subtitle =>
-      'सभी प्लेलिस्ट, क्रेडेंशियल और ऐप सेटिंग्स सहेजें';
+  String get export_subtitle => 'सभी प्लेलिस्ट, क्रेडेंशियल और ऐप सेटिंग्स सहेजें';
 
   @override
   String get import_playlists_and_settings => 'प्लेलिस्ट और सेटिंग्स आयात करें';
 
   @override
-  String get import_subtitle =>
-      'प्लेलिस्ट पुनर्स्थापित करें और मेल खाती सेटिंग्स को अधिलेखित करें';
+  String get import_subtitle => 'प्लेलिस्ट पुनर्स्थापित करें और मेल खाती सेटिंग्स को अधिलेखित करें';
 
   @override
   String get backup_section => 'बैकअप';
@@ -1420,8 +1370,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get backup_passphrase_title => 'इस बैकअप की सुरक्षा करें';
 
   @override
-  String get backup_passphrase_subtitle =>
-      'बैकअप को एन्क्रिप्ट करने के लिए एक पासफ़्रेज़ चुनें। प्लेन JSON निर्यात के लिए खाली छोड़ें (क्रेडेंशियल पढ़ने योग्य होंगे)।';
+  String get backup_passphrase_subtitle => 'बैकअप को एन्क्रिप्ट करने के लिए एक पासफ़्रेज़ चुनें। प्लेन JSON निर्यात के लिए खाली छोड़ें (क्रेडेंशियल पढ़ने योग्य होंगे)।';
 
   @override
   String get backup_passphrase_field => 'पासफ़्रेज़';
@@ -1433,8 +1382,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get backup_passphrase_mismatch => 'पासफ़्रेज़ मेल नहीं खाते';
 
   @override
-  String get backup_passphrase_required =>
-      'यह बैकअप एन्क्रिप्टेड है। इसे बनाते समय उपयोग किया गया पासफ़्रेज़ दर्ज करें।';
+  String get backup_passphrase_required => 'यह बैकअप एन्क्रिप्टेड है। इसे बनाते समय उपयोग किया गया पासफ़्रेज़ दर्ज करें।';
 
   @override
   String get backup_passphrase_invalid => 'गलत पासफ़्रेज़ या दूषित बैकअप';
@@ -1448,12 +1396,10 @@ class AppLocalizationsHi extends AppLocalizations {
   }
 
   @override
-  String get backup_plain_warning =>
-      'बिना एन्क्रिप्शन वाला निर्यात URL, उपयोगकर्ता नाम और पासवर्ड को फ़ाइल में पढ़ने योग्य रखता है।';
+  String get backup_plain_warning => 'बिना एन्क्रिप्शन वाला निर्यात URL, उपयोगकर्ता नाम और पासवर्ड को फ़ाइल में पढ़ने योग्य रखता है।';
 
   @override
-  String get backup_strategy_title =>
-      'आयात समान आईडी वाली प्लेलिस्ट को बदल देगा।';
+  String get backup_strategy_title => 'आयात समान आईडी वाली प्लेलिस्ट को बदल देगा।';
 
   @override
   String get backup_strategy_overwrite => 'मौजूदा को अधिलेखित करें';
@@ -1508,8 +1454,7 @@ class AppLocalizationsHi extends AppLocalizations {
   }
 
   @override
-  String get m3u_url_invalid_scheme =>
-      'URL http:// या https:// से शुरू होना चाहिए';
+  String get m3u_url_invalid_scheme => 'URL http:// या https:// से शुरू होना चाहिए';
 
   @override
   String m3u_url_http_status(String status) {
@@ -1540,8 +1485,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get search_filter_people => 'कलाकार';
 
   @override
-  String get search_person_hint =>
-      'किसी कलाकार की फ़िल्मोग्राफ़ी देखने के लिए खोजें';
+  String get search_person_hint => 'किसी कलाकार की फ़िल्मोग्राफ़ी देखने के लिए खोजें';
 
   @override
   String get search_person_no_results => 'इस कलाकार के लिए कोई परिणाम नहीं';
@@ -1568,8 +1512,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get search_genre_hint => 'अपने टाइटल देखने के लिए एक शैली चुनें';
 
   @override
-  String get search_genre_no_results =>
-      'इस शैली में आपके पास कोई टाइटल नहीं है';
+  String get search_genre_no_results => 'इस शैली में आपके पास कोई टाइटल नहीं है';
 
   @override
   String get search_back_to_genres => 'शैलियों पर वापस जाएँ';
@@ -1587,8 +1530,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get search_remove_from_wishlist => 'इच्छा सूची से हटाएँ';
 
   @override
-  String get search_wishlist_empty =>
-      'आपकी इच्छा सूची खाली है. किसी भी TMDb परिणाम पर बुकमार्क दबाकर उसे यहाँ सहेजें.';
+  String get search_wishlist_empty => 'आपकी इच्छा सूची खाली है. किसी भी TMDb परिणाम पर बुकमार्क दबाकर उसे यहाँ सहेजें.';
 
   @override
   String get search_detail_overview => 'सारांश';
@@ -1607,8 +1549,7 @@ class AppLocalizationsHi extends AppLocalizations {
   }
 
   @override
-  String get search_detail_not_in_playlists =>
-      'आपकी किसी भी प्लेलिस्ट में नहीं है';
+  String get search_detail_not_in_playlists => 'आपकी किसी भी प्लेलिस्ट में नहीं है';
 
   @override
   String get stream_info => 'स्ट्रीम जानकारी';
@@ -1647,8 +1588,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get import_from_url => 'URL से आयात करें';
 
   @override
-  String get import_url_subtitle =>
-      'HTTP पर बैकअप फ़ाइल डाउनलोड करें — फ़ाइल पिकर के बिना टीवी बॉक्स के लिए उपयोगी';
+  String get import_url_subtitle => 'HTTP पर बैकअप फ़ाइल डाउनलोड करें — फ़ाइल पिकर के बिना टीवी बॉक्स के लिए उपयोगी';
 
   @override
   String get import_url_hint => 'https://example.com/backup.aipbak';
@@ -1663,8 +1603,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get import_from_device => 'डिवाइस ब्राउज़ करें';
 
   @override
-  String get import_from_device_subtitle =>
-      'इन-ऐप फ़ाइल ब्राउज़र — सिस्टम पिकर के बिना टीवी बॉक्स के लिए';
+  String get import_from_device_subtitle => 'इन-ऐप फ़ाइल ब्राउज़र — सिस्टम पिकर के बिना टीवी बॉक्स के लिए';
 
   @override
   String get file_browser_root_picker => 'प्रारंभिक फ़ोल्डर बदलें';
@@ -1673,19 +1612,16 @@ class AppLocalizationsHi extends AppLocalizations {
   String get file_browser_parent_directory => 'मूल फ़ोल्डर';
 
   @override
-  String get file_browser_permission_denied =>
-      'स्टोरेज अनुमति अस्वीकार। फ़ाइलें ब्राउज़ करने के लिए सिस्टम सेटिंग्स से अनुमति दें।';
+  String get file_browser_permission_denied => 'स्टोरेज अनुमति अस्वीकार। फ़ाइलें ब्राउज़ करने के लिए सिस्टम सेटिंग्स से अनुमति दें।';
 
   @override
   String get file_browser_unreadable => 'यह फ़ोल्डर पठनीय नहीं है।';
 
   @override
-  String get file_browser_no_roots =>
-      'इस डिवाइस पर कोई एक्सेस योग्य स्टोरेज नहीं मिला।';
+  String get file_browser_no_roots => 'इस डिवाइस पर कोई एक्सेस योग्य स्टोरेज नहीं मिला।';
 
   @override
-  String get file_browser_empty =>
-      'इस फ़ोल्डर में कोई मेल खाने वाली फ़ाइल नहीं।';
+  String get file_browser_empty => 'इस फ़ोल्डर में कोई मेल खाने वाली फ़ाइल नहीं।';
 
   @override
   String get exit_confirm_title => 'क्या आप ऐप से बाहर जाना चाहते हैं?';
@@ -1709,8 +1645,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get nav_my_list => 'मेरी सूची';
 
   @override
-  String get onboarding_requirements_hint =>
-      'आपको अपने IPTV प्रदाता का URL या लॉगिन विवरण चाहिए होगा';
+  String get onboarding_requirements_hint => 'आपको अपने IPTV प्रदाता का URL या लॉगिन विवरण चाहिए होगा';
 
   @override
   String get nav_settings => 'सेटिंग';
@@ -1728,8 +1663,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get video_decoding_label => 'वीडियो डिकोडिंग';
 
   @override
-  String get video_decoding_description =>
-      'स्वचालित लगभग सभी डिवाइस पर काम करता है। केवल तभी बदलें जब कोई चैनल न चले।';
+  String get video_decoding_description => 'स्वचालित लगभग सभी डिवाइस पर काम करता है। केवल तभी बदलें जब कोई चैनल न चले।';
 
   @override
   String get video_decoding_auto => 'स्वचालित';
@@ -1792,37 +1726,31 @@ class AppLocalizationsHi extends AppLocalizations {
   String get importing => 'Importing…';
 
   @override
-  String get download_failed_retry =>
-      'डाउनलोड विफल — पुनः प्रयास के लिए टैप करें';
+  String get download_failed_retry => 'डाउनलोड विफल — पुनः प्रयास के लिए टैप करें';
 
   @override
   String get download_on_cellular_title => 'Download on mobile data?';
 
   @override
-  String get download_on_cellular_body =>
-      'You\'re on mobile data and this download may use a lot of it. Continue?';
+  String get download_on_cellular_body => 'You\'re on mobile data and this download may use a lot of it. Continue?';
 
   @override
   String get download_anyway => 'Download';
 
   @override
-  String get reminder_needs_notifications =>
-      'Turn on notifications to get reminders.';
+  String get reminder_needs_notifications => 'Turn on notifications to get reminders.';
 
   @override
-  String get tv_ready_subtitle =>
-      'आपके फ़ोन से सामग्री प्राप्त करने के लिए तैयार';
+  String get tv_ready_subtitle => 'आपके फ़ोन से सामग्री प्राप्त करने के लिए तैयार';
 
   @override
   String get tv_playback_settings => 'प्लेबैक सेटिंग्स';
 
   @override
-  String get tv_replay_failed =>
-      'इस सामग्री को चलाने के लिए प्राप्त नहीं किया जा सका।';
+  String get tv_replay_failed => 'इस सामग्री को चलाने के लिए प्राप्त नहीं किया जा सका।';
 
   @override
-  String get cast_need_wifi =>
-      'कास्ट करने के लिए अपने TV के समान Wi‑Fi नेटवर्क से कनेक्ट करें।';
+  String get cast_need_wifi => 'कास्ट करने के लिए अपने TV के समान Wi‑Fi नेटवर्क से कनेक्ट करें।';
 
   @override
   String get download_err_http => 'HTTP त्रुटि';
@@ -1831,15 +1759,13 @@ class AppLocalizationsHi extends AppLocalizations {
   String get download_err_start_failed => 'डाउनलोड शुरू नहीं हो सका';
 
   @override
-  String get download_err_file_missing =>
-      'डाउनलोड की गई फ़ाइल अब उपलब्ध नहीं है';
+  String get download_err_file_missing => 'डाउनलोड की गई फ़ाइल अब उपलब्ध नहीं है';
 
   @override
   String get download_err_canceled => 'डाउनलोड रद्द किया गया या नहीं मिला';
 
   @override
-  String get download_err_server_page =>
-      'सर्वर ने एक त्रुटि पृष्ठ लौटाया (सत्र समाप्त हो गया या अमान्य id)';
+  String get download_err_server_page => 'सर्वर ने एक त्रुटि पृष्ठ लौटाया (सत्र समाप्त हो गया या अमान्य id)';
 
   @override
   String get download_err_generic => 'डाउनलोड विफल हो गया';
@@ -1848,8 +1774,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get download_retry => 'पुनः प्रयास करें';
 
   @override
-  String get tv_cast_replay_hint =>
-      'आपके फ़ोन से कास्ट करके देखा गया। इसे यहाँ चलाने के लिए अपने फ़ोन से दोबारा भेजें।';
+  String get tv_cast_replay_hint => 'आपके फ़ोन से कास्ट करके देखा गया। इसे यहाँ चलाने के लिए अपने फ़ोन से दोबारा भेजें।';
 
   @override
   String tv_status_discoverable(String deviceName) {
@@ -1965,8 +1890,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get tv_home_section => 'Google TV होम स्क्रीन';
 
   @override
-  String get tv_home_section_subtitle =>
-      'चुनें कि Rensi आपके टीवी की होम स्क्रीन पर क्या प्रकाशित करे';
+  String get tv_home_section_subtitle => 'चुनें कि Rensi आपके टीवी की होम स्क्रीन पर क्या प्रकाशित करे';
 
   @override
   String get tv_home_movies => 'फ़िल्मों की पंक्ति';
@@ -1981,8 +1905,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get tv_home_watch_next => 'देखना जारी रखें';
 
   @override
-  String get tv_home_watch_next_subtitle =>
-      'अधूरे छोड़े गए शीर्षक टीवी की «देखना जारी रखें» पंक्ति में दिखते हैं';
+  String get tv_home_watch_next_subtitle => 'अधूरे छोड़े गए शीर्षक टीवी की «देखना जारी रखें» पंक्ति में दिखते हैं';
 
   @override
   String get tv_home_row_movies => 'Rensi · फ़िल्में';

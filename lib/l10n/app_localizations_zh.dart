@@ -131,8 +131,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tmdb_onboarding_title => '获取最佳封面';
 
   @override
-  String get tmdb_onboarding_body =>
-      'Rensi 使用 TMDb 显示您目录的海报和背景图。添加您免费的 TMDb API 密钥以获得最佳体验，或跳过——您随时可以在设置中添加。';
+  String get tmdb_onboarding_body => 'Rensi 使用 TMDb 显示您目录的海报和背景图。添加您免费的 TMDb API 密钥以获得最佳体验，或跳过——您随时可以在设置中添加。';
 
   @override
   String get tmdb_onboarding_skip => '暂时跳过';
@@ -248,8 +247,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tv_standalone_master_title => '无需手机在电视上继续观看';
 
   @override
-  String get tv_standalone_master_subtitle =>
-      '允许受信任的电视加密保存你的服务商凭据，以便在关闭应用后继续播放。默认关闭。';
+  String get tv_standalone_master_subtitle => '允许受信任的电视加密保存你的服务商凭据，以便在关闭应用后继续播放。默认关闭。';
 
   @override
   String get pause_cast_on_call_title => '来电时暂停电视播放';
@@ -629,8 +627,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get empty_playlist_title => '暂无播放列表';
 
   @override
-  String get empty_playlist_message =>
-      '从创建您的第一个播放列表开始。\n您可以添加 Xtream Code 或 M3U 格式的播放列表。';
+  String get empty_playlist_message => '从创建您的第一个播放列表开始。\n您可以添加 Xtream Code 或 M3U 格式的播放列表。';
 
   @override
   String get empty_playlist_button => '创建我的第一个播放列表';
@@ -890,8 +887,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get error_occurred_title => '发生错误';
 
   @override
-  String get m3u_info_message =>
-      '所有数据都安全存储在您的设备上。\n支持的格式：.m3u, .m3u8\n网址格式：必须以http://或https://开头';
+  String get m3u_info_message => '所有数据都安全存储在您的设备上。\n支持的格式：.m3u, .m3u8\n网址格式：必须以http://或https://开头';
 
   @override
   String get m3u_parse_error => 'M3U解析错误';
@@ -1374,8 +1370,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backup_passphrase_title => '保护此备份';
 
   @override
-  String get backup_passphrase_subtitle =>
-      '选择一个密码短语来加密备份。留空将以未加密的 JSON 导出（凭证将可读）。';
+  String get backup_passphrase_subtitle => '选择一个密码短语来加密备份。留空将以未加密的 JSON 导出（凭证将可读）。';
 
   @override
   String get backup_passphrase_field => '密码短语';
@@ -1737,15 +1732,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get download_on_cellular_title => 'Download on mobile data?';
 
   @override
-  String get download_on_cellular_body =>
-      'You\'re on mobile data and this download may use a lot of it. Continue?';
+  String get download_on_cellular_body => 'You\'re on mobile data and this download may use a lot of it. Continue?';
 
   @override
   String get download_anyway => 'Download';
 
   @override
-  String get reminder_needs_notifications =>
-      'Turn on notifications to get reminders.';
+  String get reminder_needs_notifications => 'Turn on notifications to get reminders.';
 
   @override
   String get tv_ready_subtitle => '已准备好从您的手机接收内容';

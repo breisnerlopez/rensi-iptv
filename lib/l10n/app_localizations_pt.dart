@@ -33,15 +33,13 @@ class AppLocalizationsPt extends AppLocalizations {
   String get dvr_experimental => 'DVR (experimental)';
 
   @override
-  String get dvr_experimental_hint =>
-      'Grave um canal ao vivo enquanto assiste. A confiabilidade depende do provedor.';
+  String get dvr_experimental_hint => 'Grave um canal ao vivo enquanto assiste. A confiabilidade depende do provedor.';
 
   @override
   String get epg_catchup_play => 'Assistir desde o início';
 
   @override
-  String get epg_catchup_unavailable =>
-      'O catch-up não está disponível para este programa';
+  String get epg_catchup_unavailable => 'O catch-up não está disponível para este programa';
 
   @override
   String get epg_section => 'Guia de TV (EPG)';
@@ -50,8 +48,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get epg_xmltv_url => 'URL do guia XMLTV';
 
   @override
-  String get epg_xmltv_hint =>
-      'Opcional. Um guia completo (XMLTV) para a linha agora/próximo.';
+  String get epg_xmltv_hint => 'Opcional. Um guia completo (XMLTV) para a linha agora/próximo.';
 
   @override
   String get epg_refresh => 'Salvar e atualizar guia';
@@ -101,8 +98,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get parental_pin_hint => 'PIN de 4 dígitos';
 
   @override
-  String get parental_locked_note =>
-      'Categorias bloqueadas pedem o PIN ao abrir. Defina um PIN para ativar.';
+  String get parental_locked_note => 'Categorias bloqueadas pedem o PIN ao abrir. Defina um PIN para ativar.';
 
   @override
   String get amoled_dark => 'AMOLED (preto puro)';
@@ -135,8 +131,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get tmdb_onboarding_title => 'Obtenha a melhor arte';
 
   @override
-  String get tmdb_onboarding_body =>
-      'O Rensi usa o TMDb para mostrar pôsteres e imagens de fundo do seu catálogo. Adicione sua chave de API gratuita do TMDb para a melhor experiência, ou pule — você sempre pode adicioná-la depois nas Configurações.';
+  String get tmdb_onboarding_body => 'O Rensi usa o TMDb para mostrar pôsteres e imagens de fundo do seu catálogo. Adicione sua chave de API gratuita do TMDb para a melhor experiência, ou pule — você sempre pode adicioná-la depois nas Configurações.';
 
   @override
   String get tmdb_onboarding_skip => 'Pular por agora';
@@ -196,8 +191,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get cast_searching => 'Procurando TVs na sua rede…';
 
   @override
-  String get cast_no_devices =>
-      'Nenhuma TV encontrada. Verifique se o app está aberto na sua TV e se ambos estão no mesmo Wi-Fi.';
+  String get cast_no_devices => 'Nenhuma TV encontrada. Verifique se o app está aberto na sua TV e se ambos estão no mesmo Wi-Fi.';
 
   @override
   String get cast_choose_device => 'Escolha uma TV';
@@ -250,19 +244,16 @@ class AppLocalizationsPt extends AppLocalizations {
   String get tv_standalone_section => 'TV / Transmissão';
 
   @override
-  String get tv_standalone_master_title =>
-      'Continuar assistindo na TV sem o celular';
+  String get tv_standalone_master_title => 'Continuar assistindo na TV sem o celular';
 
   @override
-  String get tv_standalone_master_subtitle =>
-      'Permite que uma TV confiável armazene suas credenciais do provedor, criptografadas, para continuar reproduzindo após fechar o app. Desativado por padrão.';
+  String get tv_standalone_master_subtitle => 'Permite que uma TV confiável armazene suas credenciais do provedor, criptografadas, para continuar reproduzindo após fechar o app. Desativado por padrão.';
 
   @override
   String get pause_cast_on_call_title => 'Pausar a TV ao receber uma chamada';
 
   @override
-  String get pause_cast_on_call_subtitle =>
-      'Durante a transmissão, uma chamada recebida pausa a reprodução na TV e a retoma quando a chamada termina.';
+  String get pause_cast_on_call_subtitle => 'Durante a transmissão, uma chamada recebida pausa a reprodução na TV e a retoma quando a chamada termina.';
 
   @override
   String tv_standalone_consent_title(String device) {
@@ -281,8 +272,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get tv_standalone_consent_decline => 'Agora não';
 
   @override
-  String get tv_standalone_revoke_empty =>
-      'Nenhuma TV tem credenciais armazenadas.';
+  String get tv_standalone_revoke_empty => 'Nenhuma TV tem credenciais armazenadas.';
 
   @override
   String get tv_standalone_revoke_action => 'Esquecer credenciais nesta TV';
@@ -303,8 +293,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get search_series => 'Pesquisar série';
 
   @override
-  String get not_found_in_category =>
-      'Nenhum conteúdo encontrado nesta categoria';
+  String get not_found_in_category => 'Nenhum conteúdo encontrado nesta categoria';
 
   @override
   String get live_stream_not_found => 'Nenhuma transmissão ao vivo encontrada';
@@ -361,15 +350,13 @@ class AppLocalizationsPt extends AppLocalizations {
   String get day => 'Dia';
 
   @override
-  String get clear_all_confirmation_message =>
-      'Tem certeza de que deseja excluir todo o histórico?';
+  String get clear_all_confirmation_message => 'Tem certeza de que deseja excluir todo o histórico?';
 
   @override
   String get try_again => 'Tentar Novamente';
 
   @override
-  String get player_exit_press_back_again =>
-      'Pressione voltar novamente para sair';
+  String get player_exit_press_back_again => 'Pressione voltar novamente para sair';
 
   @override
   String get history => 'Histórico';
@@ -495,19 +482,16 @@ class AppLocalizationsPt extends AppLocalizations {
   String get app_language => 'Idioma do App';
 
   @override
-  String get continue_on_background =>
-      'Continuar Reproduzindo em Segundo Plano';
+  String get continue_on_background => 'Continuar Reproduzindo em Segundo Plano';
 
   @override
-  String get continue_on_background_description =>
-      'Continuar reproduzindo mesmo quando o app estiver em segundo plano';
+  String get continue_on_background_description => 'Continuar reproduzindo mesmo quando o app estiver em segundo plano';
 
   @override
   String get auto_pip_on_home => 'Picture-in-Picture ao sair';
 
   @override
-  String get auto_pip_on_home_description =>
-      'Reduz o player a uma janela flutuante ao sair do app';
+  String get auto_pip_on_home_description => 'Reduz o player a uma janela flutuante ao sair do app';
 
   @override
   String get sleep_timer => 'Temporizador para dormir';
@@ -528,8 +512,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get subtitle_settings => 'Configurações de Legendas';
 
   @override
-  String get subtitle_settings_description =>
-      'Personalizar a aparência das legendas';
+  String get subtitle_settings_description => 'Personalizar a aparência das legendas';
 
   @override
   String get sample_text => 'Texto de legenda de exemplo\nFicará assim';
@@ -644,8 +627,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get empty_playlist_title => 'Ainda Não Há Playlists';
 
   @override
-  String get empty_playlist_message =>
-      'Comece criando sua primeira playlist.\nVocê pode adicionar playlists no formato Xtream Code ou M3U.';
+  String get empty_playlist_message => 'Comece criando sua primeira playlist.\nVocê pode adicionar playlists no formato Xtream Code ou M3U.';
 
   @override
   String get empty_playlist_button => 'Criar Minha Primeira Playlist';
@@ -675,20 +657,16 @@ class AppLocalizationsPt extends AppLocalizations {
   String get select_playlist_type => 'Selecionar Tipo de Playlist';
 
   @override
-  String get select_playlist_message =>
-      'Escolha o tipo de playlist que deseja criar';
+  String get select_playlist_message => 'Escolha o tipo de playlist que deseja criar';
 
   @override
-  String get xtream_code_title =>
-      'Conectar com URL da API, Nome de Usuário e Senha';
+  String get xtream_code_title => 'Conectar com URL da API, Nome de Usuário e Senha';
 
   @override
-  String get xtream_code_description =>
-      'Conecte-se facilmente com as informações do seu provedor IPTV';
+  String get xtream_code_description => 'Conecte-se facilmente com as informações do seu provedor IPTV';
 
   @override
-  String get select_playlist_type_footer =>
-      'As informações da sua playlist são armazenadas com segurança no seu dispositivo.';
+  String get select_playlist_type_footer => 'As informações da sua playlist são armazenadas com segurança no seu dispositivo.';
 
   @override
   String get api_url => 'URL da API';
@@ -706,8 +684,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get username_required => 'Nome de usuário é obrigatório';
 
   @override
-  String get username_min_3 =>
-      'Nome de usuário deve ter pelo menos 3 caracteres';
+  String get username_min_3 => 'Nome de usuário deve ter pelo menos 3 caracteres';
 
   @override
   String get password => 'Senha';
@@ -771,24 +748,19 @@ class AppLocalizationsPt extends AppLocalizations {
   String get server_message => 'Mensagem do Servidor';
 
   @override
-  String get all_datas_are_stored_in_device =>
-      'Todos os dados são armazenados com segurança no seu dispositivo';
+  String get all_datas_are_stored_in_device => 'Todos os dados são armazenados com segurança no seu dispositivo';
 
   @override
-  String get url_format_validate_message =>
-      'O formato da URL deve ser como http://servidor:porta';
+  String get url_format_validate_message => 'O formato da URL deve ser como http://servidor:porta';
 
   @override
-  String get url_format_validate_error =>
-      'Digite uma URL válida (deve começar com http:// ou https://)';
+  String get url_format_validate_error => 'Digite uma URL válida (deve começar com http:// ou https://)';
 
   @override
-  String get playlist_name_already_exists =>
-      'Já existe uma playlist com este nome';
+  String get playlist_name_already_exists => 'Já existe uma playlist com este nome';
 
   @override
-  String get invalid_credentials =>
-      'Não foi possível obter resposta do seu provedor IPTV, verifique suas informações';
+  String get invalid_credentials => 'Não foi possível obter resposta do seu provedor IPTV, verifique suas informações';
 
   @override
   String get error_occurred => 'Ocorreu um erro';
@@ -811,8 +783,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get preparing_live_streams => 'Carregando canais ao vivo';
 
   @override
-  String get preparing_live_streams_exception_1 =>
-      'Não foi possível obter os canais ao vivo';
+  String get preparing_live_streams_exception_1 => 'Não foi possível obter os canais ao vivo';
 
   @override
   String preparing_live_streams_exception_2(Object error) {
@@ -842,8 +813,7 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String get preparing_user_info_exception_1 =>
-      'Não foi possível obter informações do usuário';
+  String get preparing_user_info_exception_1 => 'Não foi possível obter informações do usuário';
 
   @override
   String preparing_user_info_exception_2(Object error) {
@@ -854,22 +824,19 @@ class AppLocalizationsPt extends AppLocalizations {
   String get m3u_playlist_title => 'Adicionar playlist com arquivo M3U ou URL';
 
   @override
-  String get m3u_playlist_description =>
-      'Suporta arquivos de formato M3U tradicional';
+  String get m3u_playlist_description => 'Suporta arquivos de formato M3U tradicional';
 
   @override
   String get m3u_playlist => 'Playlist M3U';
 
   @override
-  String get m3u_playlist_load_description =>
-      'Carregar canais IPTV com arquivo de playlist M3U ou URL';
+  String get m3u_playlist_load_description => 'Carregar canais IPTV com arquivo de playlist M3U ou URL';
 
   @override
   String get playlist_name_hint => 'Digite o nome da playlist';
 
   @override
-  String get playlist_name_min_length =>
-      'O nome da playlist deve ter pelo menos 2 caracteres';
+  String get playlist_name_min_length => 'O nome da playlist deve ter pelo menos 2 caracteres';
 
   @override
   String get source_type => 'Tipo de fonte';
@@ -920,8 +887,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get error_occurred_title => 'Erro ocorrido';
 
   @override
-  String get m3u_info_message =>
-      'Todos os dados são armazenados com segurança no seu dispositivo.\nFormatos suportados: .m3u, .m3u8\nFormato de URL: Deve começar com http:// ou https://';
+  String get m3u_info_message => 'Todos os dados são armazenados com segurança no seu dispositivo.\nFormatos suportados: .m3u, .m3u8\nFormato de URL: Deve começar com http:// ou https://';
 
   @override
   String get m3u_parse_error => 'Erro de análise M3U';
@@ -930,8 +896,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get loading_m3u => 'Carregando M3U';
 
   @override
-  String get preparing_m3u_exception_no_source =>
-      'Nenhuma fonte M3U encontrada';
+  String get preparing_m3u_exception_no_source => 'Nenhuma fonte M3U encontrada';
 
   @override
   String get preparing_m3u_exception_empty => 'Arquivo M3U está vazio';
@@ -1003,8 +968,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get remove_from_history => 'Remover do histórico';
 
   @override
-  String get remove_from_history_confirmation =>
-      'Tem certeza de que deseja remover este item do histórico de reprodução?';
+  String get remove_from_history_confirmation => 'Tem certeza de que deseja remover este item do histórico de reprodução?';
 
   @override
   String get remove => 'Remover';
@@ -1013,8 +977,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get clear_old_records => 'Limpar registros antigos';
 
   @override
-  String get clear_old_records_confirmation =>
-      'Tem certeza de que deseja excluir registros de reprodução com mais de 30 dias?';
+  String get clear_old_records_confirmation => 'Tem certeza de que deseja excluir registros de reprodução com mais de 30 dias?';
 
   @override
   String get clear_old => 'Limpar antigos';
@@ -1023,8 +986,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get clear_all_history => 'Limpar todo o histórico';
 
   @override
-  String get clear_all_history_confirmation =>
-      'Tem certeza de que deseja excluir todo o histórico de reprodução?';
+  String get clear_all_history_confirmation => 'Tem certeza de que deseja excluir todo o histórico de reprodução?';
 
   @override
   String get resume_failed => 'Este título já não está disponível nesta lista';
@@ -1039,19 +1001,16 @@ class AppLocalizationsPt extends AppLocalizations {
   String get search_not_in_lists => 'Fora das suas listas';
 
   @override
-  String get search_global_disabled =>
-      'Adicione a sua chave TMDb para descobrir títulos além das suas listas.';
+  String get search_global_disabled => 'Adicione a sua chave TMDb para descobrir títulos além das suas listas.';
 
   @override
   String get search_enable_global => 'Ativar pesquisa global';
 
   @override
-  String get search_key_rejected =>
-      'A sua chave TMDb foi rejeitada. Verifique-a nas Definições.';
+  String get search_key_rejected => 'A sua chave TMDb foi rejeitada. Verifique-a nas Definições.';
 
   @override
-  String get search_tmdb_rate_limited =>
-      'Demasiadas pesquisas. Tente novamente daqui a pouco.';
+  String get search_tmdb_rate_limited => 'Demasiadas pesquisas. Tente novamente daqui a pouco.';
 
   @override
   String get search_tmdb_error => 'Não foi possível aceder ao TMDb.';
@@ -1063,12 +1022,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get search_play_from => 'Reproduzir de';
 
   @override
-  String get search_not_available_body =>
-      'Fora das suas listas. Guarde-o e verificamos quando aparecer.';
+  String get search_not_available_body => 'Fora das suas listas. Guarde-o e verificamos quando aparecer.';
 
   @override
-  String get search_keep_typing_global =>
-      'Continue a escrever para pesquisar no TMDb';
+  String get search_keep_typing_global => 'Continue a escrever para pesquisar no TMDb';
 
   @override
   String get search_saved => 'Guardado';
@@ -1080,8 +1037,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get search_removed_confirm => 'Removido da sua lista de desejos';
 
   @override
-  String get search_in_wishlist_body =>
-      'Na sua lista de desejos. Avisamos quando estiver disponível para reproduzir.';
+  String get search_in_wishlist_body => 'Na sua lista de desejos. Avisamos quando estiver disponível para reproduzir.';
 
   @override
   String get key_space => 'Espaço';
@@ -1093,8 +1049,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get home_empty_title => 'Ainda não há filmes nem séries nesta lista.';
 
   @override
-  String get home_empty_hint =>
-      'Usa “Em Direto” no menu para ver canais, ou pesquisa conteúdo.';
+  String get home_empty_hint => 'Usa “Em Direto” no menu para ver canais, ou pesquisa conteúdo.';
 
   @override
   String get loading => 'A carregar...';
@@ -1152,8 +1107,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get history_cleared => 'Histórico de reprodução apagado';
 
   @override
-  String get history_clear_failed =>
-      'Não foi possível apagar o histórico de reprodução';
+  String get history_clear_failed => 'Não foi possível apagar o histórico de reprodução';
 
   @override
   String get appearance => 'Aparência';
@@ -1194,15 +1148,13 @@ class AppLocalizationsPt extends AppLocalizations {
   String get brightness_gesture => 'Gesto de brilho';
 
   @override
-  String get brightness_gesture_description =>
-      'Controlar o brilho deslizando verticalmente no lado esquerdo';
+  String get brightness_gesture_description => 'Controlar o brilho deslizando verticalmente no lado esquerdo';
 
   @override
   String get volume_gesture => 'Gesto de volume';
 
   @override
-  String get volume_gesture_description =>
-      'Controlar o volume deslizando verticalmente no lado direito';
+  String get volume_gesture_description => 'Controlar o volume deslizando verticalmente no lado direito';
 
   @override
   String get seek_gesture => 'Gesto de busca';
@@ -1214,15 +1166,13 @@ class AppLocalizationsPt extends AppLocalizations {
   String get speed_up_on_long_press => 'Acelerar com toque longo';
 
   @override
-  String get speed_up_on_long_press_description =>
-      'Acelerar a reprodução ao manter pressionado';
+  String get speed_up_on_long_press_description => 'Acelerar a reprodução ao manter pressionado';
 
   @override
   String get seek_on_double_tap => 'Buscar com toque duplo';
 
   @override
-  String get seek_on_double_tap_description =>
-      'Buscar para frente/trás com toque duplo';
+  String get seek_on_double_tap_description => 'Buscar para frente/trás com toque duplo';
 
   @override
   String get copied_to_clipboard => 'Copiado para a área de transferência';
@@ -1237,8 +1187,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get support_on_github => 'Apoiar no GitHub';
 
   @override
-  String get support_on_github_description =>
-      'Contribuir para o projeto no GitHub';
+  String get support_on_github_description => 'Contribuir para o projeto no GitHub';
 
   @override
   String get last_channel => 'Último canal';
@@ -1292,8 +1241,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get duration_unknown => 'Desconhecido';
 
   @override
-  String get url_copied_to_clipboard =>
-      'URL copiada para a área de transferência';
+  String get url_copied_to_clipboard => 'URL copiada para a área de transferência';
 
   @override
   String get stream_id => 'ID da Transmissão';
@@ -1332,19 +1280,16 @@ class AppLocalizationsPt extends AppLocalizations {
   String get tmdb_global_search => 'Pesquisa Global TMDb';
 
   @override
-  String get tmdb_credential_configured =>
-      'Credencial TMDb armazenada com segurança';
+  String get tmdb_credential_configured => 'Credencial TMDb armazenada com segurança';
 
   @override
-  String get tmdb_credential_missing =>
-      'Adicione sua chave de API TMDb ou token de acesso de leitura para habilitar a pesquisa global';
+  String get tmdb_credential_missing => 'Adicione sua chave de API TMDb ou token de acesso de leitura para habilitar a pesquisa global';
 
   @override
   String get tmdb_credential_label => 'Token de API TMDb';
 
   @override
-  String get tmdb_credential_field_label =>
-      'Chave de API ou token de acesso de leitura';
+  String get tmdb_credential_field_label => 'Chave de API ou token de acesso de leitura';
 
   @override
   String get tmdb_credential_save => 'Salvar credencial';
@@ -1359,8 +1304,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get tmdb_search_button => 'Pesquisar';
 
   @override
-  String get tmdb_search_description =>
-      'Digite pelo menos 3 caracteres e pressione Pesquisar. Os resultados ficam em cache por 24 horas para reduzir o uso da API.';
+  String get tmdb_search_description => 'Digite pelo menos 3 caracteres e pressione Pesquisar. Os resultados ficam em cache por 24 horas para reduzir o uso da API.';
 
   @override
   String get tmdb_exact_match => 'Correspondência exata';
@@ -1383,15 +1327,13 @@ class AppLocalizationsPt extends AppLocalizations {
   String get export_playlists_and_settings => 'Exportar listas e configurações';
 
   @override
-  String get export_subtitle =>
-      'Salvar todas as listas, credenciais e configurações do app';
+  String get export_subtitle => 'Salvar todas as listas, credenciais e configurações do app';
 
   @override
   String get import_playlists_and_settings => 'Importar listas e configurações';
 
   @override
-  String get import_subtitle =>
-      'Restaurar listas e sobrescrever configurações correspondentes';
+  String get import_subtitle => 'Restaurar listas e sobrescrever configurações correspondentes';
 
   @override
   String get backup_section => 'Backup';
@@ -1428,8 +1370,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get backup_passphrase_title => 'Proteger este backup';
 
   @override
-  String get backup_passphrase_subtitle =>
-      'Escolha uma frase secreta para criptografar o backup. Deixe em branco para uma exportação JSON sem criptografia (as credenciais ficarão legíveis).';
+  String get backup_passphrase_subtitle => 'Escolha uma frase secreta para criptografar o backup. Deixe em branco para uma exportação JSON sem criptografia (as credenciais ficarão legíveis).';
 
   @override
   String get backup_passphrase_field => 'Frase secreta';
@@ -1441,12 +1382,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get backup_passphrase_mismatch => 'As frases secretas não coincidem';
 
   @override
-  String get backup_passphrase_required =>
-      'Este backup está criptografado. Digite a frase secreta usada para criá-lo.';
+  String get backup_passphrase_required => 'Este backup está criptografado. Digite a frase secreta usada para criá-lo.';
 
   @override
-  String get backup_passphrase_invalid =>
-      'Frase secreta incorreta ou backup corrompido';
+  String get backup_passphrase_invalid => 'Frase secreta incorreta ou backup corrompido';
 
   @override
   String get backup_invalid_format => 'Arquivo de backup inválido';
@@ -1457,12 +1396,10 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String get backup_plain_warning =>
-      'Uma exportação sem criptografia mantém URLs, nomes de usuário e senhas legíveis no arquivo.';
+  String get backup_plain_warning => 'Uma exportação sem criptografia mantém URLs, nomes de usuário e senhas legíveis no arquivo.';
 
   @override
-  String get backup_strategy_title =>
-      'A importação substituirá listas com o mesmo id.';
+  String get backup_strategy_title => 'A importação substituirá listas com o mesmo id.';
 
   @override
   String get backup_strategy_overwrite => 'Sobrescrever existentes';
@@ -1517,8 +1454,7 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String get m3u_url_invalid_scheme =>
-      'A URL deve começar com http:// ou https://';
+  String get m3u_url_invalid_scheme => 'A URL deve começar com http:// ou https://';
 
   @override
   String m3u_url_http_status(String status) {
@@ -1588,15 +1524,13 @@ class AppLocalizationsPt extends AppLocalizations {
   String get search_clear_history => 'Limpar histórico';
 
   @override
-  String get search_clear_history_confirm =>
-      'Remover todas as pesquisas recentes?';
+  String get search_clear_history_confirm => 'Remover todas as pesquisas recentes?';
 
   @override
   String get search_remove_from_wishlist => 'Remover da lista de desejos';
 
   @override
-  String get search_wishlist_empty =>
-      'Sua lista de desejos está vazia. Toque no marcador em qualquer resultado do TMDb para salvá-lo aqui.';
+  String get search_wishlist_empty => 'Sua lista de desejos está vazia. Toque no marcador em qualquer resultado do TMDb para salvá-lo aqui.';
 
   @override
   String get search_detail_overview => 'Sinopse';
@@ -1615,8 +1549,7 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String get search_detail_not_in_playlists =>
-      'Não está em nenhuma das suas listas';
+  String get search_detail_not_in_playlists => 'Não está em nenhuma das suas listas';
 
   @override
   String get stream_info => 'Informações do stream';
@@ -1655,8 +1588,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get import_from_url => 'Importar de URL';
 
   @override
-  String get import_url_subtitle =>
-      'Baixa um arquivo de backup via HTTP — útil em TV boxes sem seletor de arquivos';
+  String get import_url_subtitle => 'Baixa um arquivo de backup via HTTP — útil em TV boxes sem seletor de arquivos';
 
   @override
   String get import_url_hint => 'https://exemplo.com/backup.aipbak';
@@ -1671,8 +1603,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get import_from_device => 'Explorar o dispositivo';
 
   @override
-  String get import_from_device_subtitle =>
-      'Explorador de arquivos integrado — funciona em TV boxes sem seletor do sistema';
+  String get import_from_device_subtitle => 'Explorador de arquivos integrado — funciona em TV boxes sem seletor do sistema';
 
   @override
   String get file_browser_root_picker => 'Mudar pasta inicial';
@@ -1681,15 +1612,13 @@ class AppLocalizationsPt extends AppLocalizations {
   String get file_browser_parent_directory => 'Pasta superior';
 
   @override
-  String get file_browser_permission_denied =>
-      'Permissão de armazenamento negada. Conceda nas configurações para explorar arquivos.';
+  String get file_browser_permission_denied => 'Permissão de armazenamento negada. Conceda nas configurações para explorar arquivos.';
 
   @override
   String get file_browser_unreadable => 'Esta pasta não pode ser lida.';
 
   @override
-  String get file_browser_no_roots =>
-      'Nenhum armazenamento acessível encontrado neste dispositivo.';
+  String get file_browser_no_roots => 'Nenhum armazenamento acessível encontrado neste dispositivo.';
 
   @override
   String get file_browser_empty => 'Nenhum arquivo compatível nesta pasta.';
@@ -1716,8 +1645,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get nav_my_list => 'Minha lista';
 
   @override
-  String get onboarding_requirements_hint =>
-      'Você vai precisar da URL ou dos dados de acesso do seu provedor IPTV';
+  String get onboarding_requirements_hint => 'Você vai precisar da URL ou dos dados de acesso do seu provedor IPTV';
 
   @override
   String get nav_settings => 'Ajustes';
@@ -1726,8 +1654,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get empty_list_title => 'Sua lista está vazia';
 
   @override
-  String get empty_list_body =>
-      'Adicione títulos à sua lista e encontre-os aqui.';
+  String get empty_list_body => 'Adicione títulos à sua lista e encontre-os aqui.';
 
   @override
   String get action_browse_catalogue => 'Explorar catálogo';
@@ -1736,8 +1663,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get video_decoding_label => 'Decodificação de vídeo';
 
   @override
-  String get video_decoding_description =>
-      'Automático funciona em quase todos os aparelhos. Mude apenas se um canal não reproduzir.';
+  String get video_decoding_description => 'Automático funciona em quase todos os aparelhos. Mude apenas se um canal não reproduzir.';
 
   @override
   String get video_decoding_auto => 'Automático';
@@ -1800,22 +1726,19 @@ class AppLocalizationsPt extends AppLocalizations {
   String get importing => 'Importing…';
 
   @override
-  String get download_failed_retry =>
-      'Falha no download — toque para tentar novamente';
+  String get download_failed_retry => 'Falha no download — toque para tentar novamente';
 
   @override
   String get download_on_cellular_title => 'Download on mobile data?';
 
   @override
-  String get download_on_cellular_body =>
-      'You\'re on mobile data and this download may use a lot of it. Continue?';
+  String get download_on_cellular_body => 'You\'re on mobile data and this download may use a lot of it. Continue?';
 
   @override
   String get download_anyway => 'Download';
 
   @override
-  String get reminder_needs_notifications =>
-      'Turn on notifications to get reminders.';
+  String get reminder_needs_notifications => 'Turn on notifications to get reminders.';
 
   @override
   String get tv_ready_subtitle => 'Pronto para receber conteúdo do seu celular';
@@ -1824,12 +1747,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get tv_playback_settings => 'Configurações de reprodução';
 
   @override
-  String get tv_replay_failed =>
-      'Não foi possível recuperar este conteúdo para reproduzi-lo.';
+  String get tv_replay_failed => 'Não foi possível recuperar este conteúdo para reproduzi-lo.';
 
   @override
-  String get cast_need_wifi =>
-      'Conecte-se à mesma rede Wi‑Fi da sua TV para transmitir.';
+  String get cast_need_wifi => 'Conecte-se à mesma rede Wi‑Fi da sua TV para transmitir.';
 
   @override
   String get download_err_http => 'Erro HTTP';
@@ -1838,15 +1759,13 @@ class AppLocalizationsPt extends AppLocalizations {
   String get download_err_start_failed => 'Não foi possível iniciar o download';
 
   @override
-  String get download_err_file_missing =>
-      'O arquivo baixado não está mais disponível';
+  String get download_err_file_missing => 'O arquivo baixado não está mais disponível';
 
   @override
   String get download_err_canceled => 'Download cancelado ou não encontrado';
 
   @override
-  String get download_err_server_page =>
-      'O servidor retornou uma página de erro (sessão expirada ou id inválido)';
+  String get download_err_server_page => 'O servidor retornou uma página de erro (sessão expirada ou id inválido)';
 
   @override
   String get download_err_generic => 'O download falhou';
@@ -1855,8 +1774,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get download_retry => 'Tentar novamente';
 
   @override
-  String get tv_cast_replay_hint =>
-      'Assistido por transmissão do seu celular. Envie novamente do seu celular para reproduzir aqui.';
+  String get tv_cast_replay_hint => 'Assistido por transmissão do seu celular. Envie novamente do seu celular para reproduzir aqui.';
 
   @override
   String tv_status_discoverable(String deviceName) {
@@ -1972,8 +1890,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get tv_home_section => 'Tela inicial do Google TV';
 
   @override
-  String get tv_home_section_subtitle =>
-      'Escolha o que o Rensi publica na tela inicial da sua TV';
+  String get tv_home_section_subtitle => 'Escolha o que o Rensi publica na tela inicial da sua TV';
 
   @override
   String get tv_home_movies => 'Linha de filmes';
@@ -1988,8 +1905,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get tv_home_watch_next => 'Continuar assistindo';
 
   @override
-  String get tv_home_watch_next_subtitle =>
-      'O que você deixou pela metade aparece na linha «Continuar assistindo» da TV';
+  String get tv_home_watch_next_subtitle => 'O que você deixou pela metade aparece na linha «Continuar assistindo» da TV';
 
   @override
   String get tv_home_row_movies => 'Rensi · Filmes';
