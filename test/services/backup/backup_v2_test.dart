@@ -297,6 +297,7 @@ void main() {
     test('en otro quedan guardados, y vuelven al regresar al primero',
         () async {
       await UserPreferences.setVideoDecoder('hw_direct');
+      await UserPreferences.setVolume(30);
       final fromTv = await BackupService.exportBackupBytes();
 
       await env.wipe();
@@ -304,6 +305,7 @@ void main() {
       final report = await BackupService.importBackupBytes(fromTv);
       expect(report.waitingForModels, ['Hisense 65']);
       expect(await UserPreferences.getVideoDecoder(), 'auto');
+      expect(await UserPreferences.getVolume(), 100);
       await UserPreferences.setVideoDecoder('software');
       final fromPhone = await BackupService.exportBackupBytes();
 
@@ -311,6 +313,7 @@ void main() {
       DeviceModel.override = 'Hisense 65';
       await BackupService.importBackupBytes(fromPhone);
       expect(await UserPreferences.getVideoDecoder(), 'hw_direct');
+      expect(await UserPreferences.getVolume(), 30);
       expect(await backupOtherModels.read(), contains('Pixel 9'));
     });
 
@@ -566,14 +569,16 @@ void main() {
       });
       final preview = await BackupService.previewBackupBytes(bytes);
       expect(preview.header.formatVersion, 1);
-      expect((preview.history, preview.favorites, preview.settings), (1, 1, 2));
+      expect((preview.history, preview.favorites, preview.settings), (1, 1, 1));
       expect(preview.invalidItems, 1);
       expect(await PlaylistService.getPlaylists(), isEmpty,
           reason: 'mirar no escribe');
 
       final report = await BackupService.importBackupBytes(bytes);
-      expect(report.ignoredKeys, ['clave_retirada']);
-      expect(await UserPreferences.getVolume(), 30);
+      expect(report.ignoredKeys, unorderedEquals(['volume', 'clave_retirada']));
+      expect(await UserPreferences.getLocale(), 'pt');
+      expect(await UserPreferences.getVolume(), 100,
+          reason: 'no dice de qué aparato era');
       expect(await TmdbCredentialsService.getStoredCredential(), 'antigua');
       final fav = (await env.db.getAllFavorites()).single;
       expect(fav.updatedAt.toUtc(), DateTime.utc(2025, 1, 2));

@@ -198,6 +198,23 @@ void main() {
       }
     });
 
+    test('pantalla, sonido y carpetas: el valor es de cada modelo', () {
+      expect(PrefsRegistry.find('volume')?.scope, PrefScope.backupPerModel);
+      // Aún no existen todas: se comprueban cuando su flujo las declare.
+      for (final name in [
+        'video_surface',
+        'afr_mode',
+        'afr_scope',
+        'audio_passthrough',
+        'dl_location',
+        'tv_overscan',
+        'launch_on_boot',
+      ]) {
+        expect(PrefsRegistry.find(name)?.scope,
+            anyOf(isNull, PrefScope.backupPerModel), reason: name);
+      }
+    });
+
     test('ninguna clave se declara dos veces', () {
       for (final names in [
         [
