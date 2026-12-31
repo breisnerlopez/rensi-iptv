@@ -67,7 +67,7 @@ class MpvPlaneController {
   final ValueNotifier<bool> starved = ValueNotifier(false);
 
   /// Sube cuando hay que reabrir el título donde iba: se paró teniendo datos. Una
-  /// vez por título; si se repite, [fallback].
+  /// vez por título, que se repone tras 5 min bien; si no, [fallback].
   final ValueNotifier<int> reopenRequests = ValueNotifier(0);
   String? _uri;
   bool _reopened = false;
@@ -266,7 +266,8 @@ class MpvPlaneController {
   void _newEpoch() {
     _epoch++;
     _suspicious = 0;
-    _still = _noPicture = 0;
+    _still = _noPicture = _healthy = 0;
+    _grace = _isLive ? _liveGrace : 0;
     hasFrame.value = false;
   }
 
@@ -403,6 +404,15 @@ class MpvPlaneController {
   int _missed = 0;
   int _still = 0;
   int _noPicture = 0;
+
+  /// Latidos de margen tras cada enganche en directo: no se puede saltar, y la
+  /// imagen espera al siguiente fotograma clave (los hay cada 14 s).
+  static const _liveGrace = 5;
+  int _grace = 0;
+
+  /// Latidos seguidos avanzando bien que devuelven la oportunidad de reabrir: 5 min.
+  static const _healthyBeats = 150;
+  int _healthy = 0;
   int _dry = 0;
   Duration _lastPosition = Duration.zero;
   double? _lastAudio;
@@ -471,6 +481,10 @@ class MpvPlaneController {
       starved.value = false;
       return;
     }
+    if (_grace > 0) {
+      _grace--;
+      return;
+    }
     if (!hasFrame.value) {
       _noPicture = _hasVideo && (heard || moved) ? _noPicture + 1 : 0;
       if (_noPicture >= _maxNoPicture) _loseTitle(PlaneFallbackReason.noPicture);
@@ -490,6 +504,8 @@ class MpvPlaneController {
     _dry = stopped && cache < 1 ? _dry + 1 : 0;
     starved.value = _dry >= 2;
     _still = pictureLost || stopped && cache >= 1 ? _still + 1 : 0;
+    _healthy = moved && !pictureLost ? _healthy + 1 : 0;
+    if (_healthy >= _healthyBeats) _reopened = false;
     if (_still < _maxStill) return;
     if (!_reopened) {
       _reopened = true;

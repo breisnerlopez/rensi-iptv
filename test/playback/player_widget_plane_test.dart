@@ -553,6 +553,37 @@ void main() {
     });
   }
 
+  testPlane('directo con fotogramas clave cada 14 s: volver no reabre el canal',
+      (t) async {
+    await open(t, item: canales().first);
+    props.addAll(healthy);
+    await play(t, 20);
+    engine.ordenes.clear();
+    await t.binding.defaultBinaryMessenger.handlePlatformMessage(
+        MpvPlaneController.channel.name,
+        MpvPlaneController.channel.codec.encodeMethodCall(const MethodCall(
+            'enganchado', {'handle': _handle, 'ok': true})),
+        (_) {});
+    await play(t, 14, picture: false);
+    await play(t, 6);
+    expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty);
+    expect(find.byType(PlaneVideoView), findsOneWidget);
+    // Pero si la imagen no vuelve, sí actúa.
+    await play(t, 16, picture: false);
+    expect(engine.ordenes.where((o) => o.startsWith('open')), hasLength(1));
+    await close(t);
+  });
+
+  testPlane('tras 5 min bien, otra parada vuelve a reabrir', (t) async {
+    await openPlaying(t);
+    await play(t, 14, picture: false);
+    await play(t, 320);
+    await play(t, 14, picture: false);
+    expect(engine.ordenes.where((o) => o.startsWith('open')), hasLength(2));
+    expect(find.byType(PlaneVideoView), findsOneWidget);
+    await close(t);
+  });
+
   testPlane('la imagen no llega nunca y suena: pasa a textura', (t) async {
     await open(t);
     props

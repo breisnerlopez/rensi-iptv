@@ -58,6 +58,8 @@ el compositor de hardware la escala y la procesa. Flutter pinta los controles en
     | quieta, o avanza con `avsync` en 0 exacto | avanza | da igual | imagen perdida | a los 10 s reabre; si se repite, textura |
     | avanza, sin primera imagen | avanza | da igual | no llega la imagen | a los 8 s, textura |
 
+    En directo hay 10 s más de margen tras cada enganche. La reapertura se repone tras 5 min avanzando bien.
+
     Con `cache-pause=no`, `paused-for-cache` no se activa nunca. `estimated-frame-number` y los contadores de
     fotogramas tirados no sirven: el primero sale de la posición y los otros no cambian. Límite: mpv solo sabe lo que
     entrega al códec; si el compositor de la TV deja de pintar, nada de esto lo ve.
