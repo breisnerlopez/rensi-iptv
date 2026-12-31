@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -43,12 +44,22 @@ abstract class DecoderPort {
   /// Reabre el título actual en [start] (en vivo se ignora).
   Future<void> reopen(Duration start);
 
-  /// Suelta decodificador y Surface. Hay que llamarlo antes de cerrar el
-  /// reproductor.
-  Future<void> release();
+  /// Suelta el decodificador y después la Surface, en ese orden y con límite de
+  /// tiempo. Hay que llamarlo antes de cerrar el reproductor: hay televisores con
+  /// un solo decodificador, y mientras siga ocupado no se ve nada más.
+  Future<DecoderRelease> release();
+
+  /// Saca a mpv de un bloqueo dentro del decodificador. False = sigue sin responder.
+  Future<bool> unblock();
 
   /// Número de reproductor desde que arrancó la app.
   int get number;
+}
+
+enum DecoderRelease {
+  clean, // mpv lo soltó
+  forced, // hubo que quitarle la Surface
+  stuck, // sigue ocupado
 }
 
 class OpenedMedia {
@@ -91,7 +102,7 @@ class VideoDecoderSession {
 
   /// Espera a que el reproductor anterior suelte el decodificador.
   static Future<void> previousReleased() => _closing
-      .timeout(const Duration(seconds: 3), onTimeout: () {})
+      .timeout(const Duration(seconds: 5), onTimeout: () {})
       .catchError((_) {});
 
   final DecoderPort port;
@@ -155,18 +166,77 @@ class VideoDecoderSession {
 
   void start() {
     current = this;
+    // vivos > 1: alguno anterior no soltó el decodificador.
     log('RENSI_DEC crear n=${port.number} vivos=${++_alive}');
     _subs
       ..add(port.opened.listen(_onOpened))
       ..add(port.tracksChanged.listen((_) => unawaited(_onTracks())))
       ..add(port.errors.listen(_onError));
     _clock.start();
+    _pulseTimer = Timer.periodic(_pulseEvery, (_) => _pulse());
     _logMode();
+  }
+
+  static const _pulseEvery = Duration(seconds: 2);
+
+  /// Latidos seguidos sin respuesta (6 s) para dar a mpv por bloqueado.
+  static const _maxMissed = 3;
+  Timer? _pulseTimer;
+  bool _awaitingPulse = false;
+  int _missed = 0;
+  bool _recovering = false;
+  int _recoveries = 0; // en este título
+
+  /// Vigila que mpv responda. Con el núcleo bloqueado no hay error ni fin de
+  /// carga: sin esto el usuario se queda ante una pantalla negra para siempre.
+  void _pulse() {
+    if (_recovering || _exhausted) return;
+    if (!_awaitingPulse) {
+      _missed = 0;
+      _awaitingPulse = true;
+      port.property('pause').whenComplete(() => _awaitingPulse = false).ignore();
+      return;
+    }
+    if (!isForeground()) {
+      _missed = 0;
+      return;
+    }
+    if (++_missed >= _maxMissed) unawaited(_recover());
+  }
+
+  Future<void> _recover() async {
+    _recovering = true;
+    _timer?.cancel();
+    log(_line('bloqueado', extra: ' n=${port.number} vivos=$_alive'));
+    final clock = Stopwatch()..start();
+    var ok = false;
+    try {
+      ok = await port
+          .unblock()
+          .timeout(const Duration(seconds: 6), onTimeout: () => false);
+    } catch (e) {
+      log('RENSI_DEC desbloqueo_fallido ${e.runtimeType}');
+    }
+    _recovering = false;
+    _missed = 0;
+    if (_disposed) return;
+    log('RENSI_DEC desbloqueo n=${port.number} ok=$ok'
+        ' ms=${clock.elapsedMilliseconds}');
+    if (!ok) {
+      _exhausted = true;
+      _switching = false; // la orden en curso no va a terminar
+      onExhausted?.call('');
+      return;
+    }
+    // La primera vez, el mismo modo; si se repite, el siguiente.
+    if (++_recoveries > 1) return _fallBack('bloqueado');
+    await _switch();
   }
 
   void dispose() {
     _disposed = true;
     _timer?.cancel();
+    _pulseTimer?.cancel();
     for (final s in _subs) {
       s.cancel();
     }
@@ -183,13 +253,18 @@ class VideoDecoderSession {
     dispose();
     return _closing = () async {
       final clock = Stopwatch()..start();
+      var how = DecoderRelease.stuck;
       try {
-        await port.release().timeout(const Duration(seconds: 3));
+        how = await port.release().timeout(const Duration(seconds: 5),
+            onTimeout: () => DecoderRelease.stuck);
       } catch (e) {
-        log('RENSI_DEC soltar_fallido n=${port.number} ${e.runtimeType}');
+        log('RENSI_DEC cierre_fallido n=${port.number} ${e.runtimeType}');
       }
-      log('RENSI_DEC soltar n=${port.number} vivos=${--_alive}'
-          ' ms=${clock.elapsedMilliseconds}');
+      if (how != DecoderRelease.stuck) _alive--;
+      log('RENSI_DEC cierre n=${port.number}'
+          ' liberado=${how != DecoderRelease.stuck}'
+          ' forzado=${how == DecoderRelease.forced}'
+          ' vivos=$_alive ms=${clock.elapsedMilliseconds}');
       await previous;
     }();
   }
@@ -250,6 +325,7 @@ class VideoDecoderSession {
     _exhausted = false;
     _worked = false;
     _retries = 0;
+    _recoveries = 0;
     _claimed = null;
     _userSwitched = false;
     _titleLogged = false;
@@ -652,16 +728,58 @@ class MediaKitDecoderPort implements DecoderPort {
 
   bool _released = false;
 
-  /// Suelta el decodificador y después la Surface, en ese orden, antes de cerrar
-  /// el reproductor. Hay televisores con un solo decodificador de video: el
-  /// siguiente título no puede abrirse hasta que este lo deje libre.
+  /// mpv puede quedarse esperando para siempre un búfer del decodificador (la
+  /// pantalla ya no consume imágenes, o el fabricante no los devuelve), y entonces
+  /// no atiende ninguna orden, ni la de parar. Quitarle la Surface hace que
+  /// MediaCodec falle y mpv vuelva en sí.
+  Future<void> _dropSurface() => _surfaceCall('Dispose');
+
+  Future<void> _surfaceCall(String method, [Map<String, String>? args]) async {
+    if (_android == null) return;
+    await const MethodChannel('com.alexmercerind/media_kit_video').invokeMethod(
+        'VideoOutputManager.$method',
+        {'handle': '${await player.handle}', ...?args});
+  }
+
+  static Future<bool> _finishes(Future<void> work, Duration limit) => work
+      .then((_) => true)
+      .timeout(limit, onTimeout: () => false)
+      .catchError((_) => false);
+
   @override
-  Future<void> release() async {
-    if (_released) return;
+  Future<DecoderRelease> release() async {
+    if (_released) return DecoderRelease.clean;
     _released = true;
-    await _set('vid', 'no');
-    await _set('vo', 'null');
-    await _set('wid', '0');
+    final freed = () async {
+      await MpvProperties.write(player, 'vid', 'no');
+      await MpvProperties.write(player, 'vo', 'null');
+      await MpvProperties.write(player, 'wid', '0');
+    }();
+    if (await _finishes(freed, const Duration(milliseconds: 1500))) {
+      return DecoderRelease.clean;
+    }
+    await _dropSurface();
+    return await _finishes(freed, const Duration(milliseconds: 2500))
+        ? DecoderRelease.forced
+        : DecoderRelease.stuck;
+  }
+
+  @override
+  Future<bool> unblock() async {
+    final answer = MpvProperties.read(player, 'pause');
+    await _dropSurface();
+    if (!await _finishes(answer, const Duration(seconds: 4))) return false;
+    // Surface nueva para el mismo reproductor; al recibirla se vuelve a montar.
+    await _surfaceCall('Create');
+    // ignore: avoid_dynamic_calls
+    final rect = _android?.rect.value as Rect?;
+    if (rect != null && rect.width > 1) {
+      await _surfaceCall('SetSurfaceSize', {
+        'width': '${rect.width.toInt()}',
+        'height': '${rect.height.toInt()}',
+      });
+    }
+    return true;
   }
 
   @override

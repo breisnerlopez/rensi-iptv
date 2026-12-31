@@ -70,20 +70,48 @@ class _FakePlayer implements DecoderPort {
   @override
   String videoCodec = '';
   @override
-  Future<String> property(String name) async =>
-      props[name] ??
-      (name == 'hwdec-current'
-          ? (mode == VideoDecoderMode.software ? 'no' : 'mediacodec')
-          : '');
+  Future<String> property(String name) async {
+    await _responsive();
+    return props[name] ??
+        (name == 'hwdec-current'
+            ? (mode == VideoDecoderMode.software ? 'no' : 'mediacodec')
+            : '');
+  }
   @override
   int get number => 1;
-  Completer<void>? releasing;
+  Completer<DecoderRelease>? releasing;
   @override
-  Future<void> release() async => releasing?.future;
+  Future<DecoderRelease> release() =>
+      releasing?.future ?? Future.value(DecoderRelease.clean);
+
+  /// mpv no contesta a nada, como cuando espera un búfer que no llega.
+  bool get hung => _hang != null;
+  set hung(bool value) {
+    if (value) {
+      _hang ??= Completer<void>();
+      _hungAt = elapsed();
+    } else {
+      _openedAt += elapsed() - _hungAt; // bloqueado no avanza
+      _hang?.complete();
+      _hang = null;
+    }
+  }
+
+  Completer<void>? _hang;
+  Duration _hungAt = Duration.zero;
+  Future<void> _responsive() => _hang?.future ?? Future.value();
+  bool unblocks = true;
+  @override
+  Future<bool> unblock() async {
+    log.add('desbloquear');
+    if (unblocks) hung = false;
+    return unblocks;
+  }
   @override
   Duration get lastPosition => _frozen;
   @override
   Future<DecoderSample> sample(Duration at) async {
+    await _responsive();
     final open = videoCodec.isNotEmpty;
     final ok = open && good.contains(mode);
     return DecoderSample(
@@ -182,17 +210,17 @@ void main() {
       expect(r.events('primer_fotograma'), hasLength(1), reason: 'apertura $i');
       expect(r.player.log, isEmpty, reason: 'nada heredado de la anterior');
 
-      final releasing = r.player.releasing = Completer<void>();
+      final releasing = r.player.releasing = Completer<DecoderRelease>();
       r.session.close();
       r.session.close(); // cerrar dos veces no cuenta doble
       free = false;
       VideoDecoderSession.previousReleased().then((_) => free = true);
       async.elapse(const Duration(seconds: 1));
       expect(free, isFalse, reason: 'el decodificador sigue ocupado');
-      releasing.complete();
+      releasing.complete(DecoderRelease.clean);
       async.elapse(const Duration(milliseconds: 1));
       expect(free, isTrue);
-      expect(r.events('soltar').single, contains('n=1 '));
+      expect(r.events('cierre').single, contains('liberado=true'));
       expect(VideoDecoderSession.current, isNull);
     }
   });
@@ -200,13 +228,49 @@ void main() {
   _run('si el decodificador no se suelta, el siguiente título no espera sin fin',
       (async) {
     final r = _Rig(async)..open('1');
-    r.player.releasing = Completer<void>();
+    r.player.releasing = Completer<DecoderRelease>();
     r.session.close();
     var free = false;
     VideoDecoderSession.previousReleased().then((_) => free = true);
-    async.elapse(const Duration(seconds: 4));
+    async.elapse(const Duration(seconds: 6));
     expect(free, isTrue);
-    expect(r.events('soltar_fallido'), hasLength(1));
+    expect(r.events('cierre').single, contains('liberado=false'));
+  });
+
+  _run('mpv bloqueado al abrir: se desbloquea y reabre donde iba', (async) {
+    final r = _Rig(async)..open('1', start: const Duration(seconds: 30));
+    r.player.hung = true;
+    async.elapse(const Duration(seconds: 20));
+    expect(r.events('bloqueado'), hasLength(1));
+    expect(r.player.log, ['desbloquear', 'modo hw_direct', 'reabrir']);
+    expect(r.player.starts.single, const Duration(seconds: 30));
+    expect(r.events('primer_fotograma'), hasLength(1));
+    expect(r.exhausted, isNull);
+  });
+
+  _run('mpv bloqueado a mitad, con el modo ya dado por bueno', (async) {
+    final r = _Rig(async)..open('1');
+    async.elapse(const Duration(seconds: 60));
+    r.player.hung = true;
+    async.elapse(const Duration(seconds: 20));
+    expect(r.player.log, contains('reabrir'));
+    expect(r.exhausted, isNull);
+  });
+
+  _run('mpv no revive: pantalla de error, nunca negro sin fin', (async) {
+    final r = _Rig(async)..open('1');
+    r.player
+      ..hung = true
+      ..unblocks = false;
+    async.elapse(const Duration(seconds: 12));
+    expect(r.exhausted, '');
+    // "Reintentar" vuelve a intentarlo.
+    r.exhausted = null;
+    r.player.unblocks = true;
+    r.session.restart();
+    async.elapse(const Duration(seconds: 20));
+    expect(r.exhausted, isNull);
+    expect(r.events('primer_fotograma'), hasLength(1));
   });
 
   _run('TV MediaTek: directo desde el principio, sin reabrir', (async) {

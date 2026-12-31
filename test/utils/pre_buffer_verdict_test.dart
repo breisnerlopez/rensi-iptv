@@ -108,6 +108,27 @@ void main() {
     expect(tick(6, buf: 0, speed: 0, stalled: true), PreBufferOutcome.proceed);
   });
 
+  test('looksSlow exige velocidad medida por debajo de lo que pide', () {
+    tick(int ms, double bps) => j.tick(
+        elapsed: Duration(milliseconds: ms),
+        bufferedSecs: 1,
+        speedBps: bps,
+        realPlayback: false,
+        ready: false,
+        stalled: false);
+    for (var i = 1; i <= 8; i++) {
+      tick(i * 500, 2.32 * 1024 * 1024);
+      expect(j.looksSlow, isFalse); // caso real: 2.32 MB/s en la red local
+    }
+    j = PreBufferJudge();
+    for (var i = 1; i <= 3; i++) {
+      tick(i * 500, 90 * 1000);
+    }
+    expect(j.looksSlow, isFalse, reason: 'aún con pocas medidas');
+    tick(2000, 90 * 1000);
+    expect(j.looksSlow, isTrue);
+  });
+
   test('averageBytesPerSecond', () {
     expect(averageBytesPerSecond(1000, 10), 100);
     expect(averageBytesPerSecond(null, 10), isNull);

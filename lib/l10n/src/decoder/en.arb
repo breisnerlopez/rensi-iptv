@@ -12,5 +12,6 @@
   "dec_mode_software": "software",
   "dec_no_response": "The server is taking too long to respond",
   "dec_hw_copy": "Hardware with copy",
-  "dec_switching": "Switching video decoder…"
+  "dec_switching": "Switching video decoder…",
+  "dec_blocked": "The player stopped responding. If it happens again, close the app and open it again."
 }

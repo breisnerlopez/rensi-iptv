@@ -1031,7 +1031,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
     final m = _preBuffer!;
     final speedMbps = m.speedBps / (1024 * 1024);
-    final (String status, Color color, IconData icon) = switch (m.phase) {
+    final phase = m.phase == BufferPhase.slow && !_preBufferJudge.looksSlow
+        ? BufferPhase.buffering
+        : m.phase;
+    final (String status, Color color, IconData icon) = switch (phase) {
       BufferPhase.ready => (loc.prebuffer_ready, Colors.greenAccent, Icons.check_circle),
       BufferPhase.slow => (loc.prebuffer_slow, Colors.orangeAccent, Icons.warning_amber),
       BufferPhase.stalled => (loc.prebuffer_stalled, Colors.redAccent, Icons.wifi_off),
@@ -2058,9 +2061,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
       },
       onExhausted: (error) {
         if (!mounted) return;
+        // Si mpv está bloqueado, la reapertura en curso no termina nunca.
+        _reopenInProgress = false;
         setState(() {
+          isLoading = false;
           hasError = true;
-          errorMessage = scrubCredentials(error);
+          errorMessage =
+              error.isEmpty ? context.loc.dec_blocked : scrubCredentials(error);
         });
       },
     );

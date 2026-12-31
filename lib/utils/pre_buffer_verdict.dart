@@ -40,6 +40,12 @@ class PreBufferJudge {
   /// Lecturas con dato necesarias para fiarse de la media (2 s de ticks).
   static const int _minSpeedSamples = 4;
   int _slowStreak = 0;
+  double _required = defaultRequiredBps;
+
+  /// La velocidad MEDIDA hasta ahora no alcanza para este título. Que la caché
+  /// tarde en crecer no basta: en la TV el video ya la consume mientras se llena.
+  bool get looksSlow =>
+      _speedCount >= _minSpeedSamples && _speedSum / _speedCount < _required;
 
   /// [bufferedSecs]/[speedBps] null = mpv no pudo dar la métrica.
   PreBufferOutcome tick({
@@ -52,6 +58,7 @@ class PreBufferJudge {
     bool minShown = true,
     double? requiredBps,
   }) {
+    _required = requiredBps ?? defaultRequiredBps;
     if (realPlayback) {
       _slowStreak = 0;
       return minShown ? PreBufferOutcome.proceed : PreBufferOutcome.wait;
@@ -87,7 +94,7 @@ class PreBufferJudge {
           : PreBufferOutcome.wait;
     }
     final speed = _speedSum / _speedCount;
-    if (speed >= (requiredBps ?? defaultRequiredBps)) {
+    if (speed >= _required) {
       // Entra dato de sobra: lo que retrasa el arranque no es la conexión.
       return PreBufferOutcome.proceed;
     }

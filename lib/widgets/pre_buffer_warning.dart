@@ -31,7 +31,8 @@ class PreBufferWarning extends StatelessWidget {
     final (main, other) = noResponse ? (retry, play) : (play, retry);
     const padding = EdgeInsets.symmetric(vertical: 13);
     return Container(
-      color: Colors.black.withValues(alpha: 0.92),
+      // Opaco: detrás puede haber otra pantalla de error.
+      color: Colors.black,
       alignment: Alignment.center,
       padding: const EdgeInsets.all(28),
       child: Column(

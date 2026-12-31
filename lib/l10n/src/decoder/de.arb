@@ -5,5 +5,6 @@
   "dec_mode_software": "Software",
   "dec_no_response": "Der Server braucht zu lange für eine Antwort",
   "dec_hw_copy": "Hardware mit Kopie",
-  "dec_switching": "Videodecoder wird gewechselt…"
+  "dec_switching": "Videodecoder wird gewechselt…",
+  "dec_blocked": "Der Player reagiert nicht mehr. Falls es erneut passiert, schließe die App und öffne sie wieder."
 }
