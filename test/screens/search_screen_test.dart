@@ -15,6 +15,7 @@ import 'package:rensi_iptv/repositories/search_repository.dart';
 import 'package:rensi_iptv/screens/search/search_cards.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
+import 'package:rensi_iptv/services/recent_searches_service.dart';
 import 'package:rensi_iptv/services/voice_search_service.dart';
 import 'package:rensi_iptv/widgets/tv/tv_keyboard.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -242,8 +243,11 @@ void main() {
       await _back(tester);
       expect(_card(), '4K - Dune (2021)', reason: 'vuelve al mismo resultado');
       await _back(tester);
-      expect(find.text('ORIGEN'), findsOneWidget,
-          reason: 'ATRÁS cierra la búsqueda de una vez');
+      expect(_inside<TvKeyboard>(), isTrue,
+          reason: 'ATRÁS vuelve antes a lo escrito');
+      expect(_query(tester), 'dun');
+      await _back(tester);
+      expect(find.text('ORIGEN'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -484,6 +488,34 @@ void main() {
       expect(_opened.single.url, startsWith('https://b.example'));
       await _back(tester);
       expect(AppState.currentPlaylist!.id, 'a');
+    });
+
+    testWidgets('la misma copia en dos listas sale una vez; otra versión, no',
+        (tester) async {
+      await _start(tester, seed: () async {
+        await PlaylistService.savePlaylist(_list('b'));
+        await _movies(['El faro (2019)', 'El faro (2019) 4K']);
+        await _movies(['El faro (2019)', 'El faro (1998)'], pl: 'b');
+      });
+      await _spell(tester, 'faro');
+      expect(find.byType(SearchOwnedCard), findsNWidgets(3));
+    });
+
+    testWidgets('dictar algo que no existe no lo deja en Recientes',
+        (tester) async {
+      for (final (said, kept) in [('zzqq', false), ('dune', true)]) {
+        await _start(tester,
+            voice: true,
+            onVoice: (_) => said,
+            seed: () => _movies(['Dune']));
+        voiceSearchService.inject(said);
+        await settle(tester);
+        await tester.runAsync(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          expect(await RecentSearchesService.getAll(), kept ? [said] : isEmpty);
+        });
+        await tester.pumpWidget(const SizedBox());
+      }
     });
 
     testWidgets('filtrar por lista', (tester) async {
