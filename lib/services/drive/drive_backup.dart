@@ -226,25 +226,32 @@ class DriveBackup {
 
   /// Copias de versiones anteriores, de cualquiera de los aparatos, que llevan a
   /// la vista las claves de las listas. Lo dice su cabecera: se lee solo eso.
-  Future<List<DriveBackupEntry>> exposed() async {
+  Future<ExposedBackups<DriveBackupEntry>> exposed() async {
     final kept = await backupExposedKept.read();
     final client = await _client();
-    final out = <DriveBackupEntry>[];
+    final own = <DriveBackupEntry>[], foreign = <DriveBackupEntry>[];
+    final unreadable = <String>[];
     for (final e in await list()) {
       if (e.encrypted || kept.contains(e.id) || _seenSafe.contains(e.id)) {
         continue;
       }
       final start = await client.downloadStart(e.id, _headerBytes);
-      if (OldBackups.exposes(
-        encrypted: BackupCodec.looksEncrypted(start),
-        header: BackupCodec.peekHeader(start),
-      )) {
-        out.add(e);
-      } else {
+      final header = BackupCodec.peekHeader(start);
+      if (BackupCodec.looksEncrypted(start) ||
+          (header != null && !header.includesSecrets)) {
         _seenSafe.add(e.id);
+      } else if (header == null) {
+        unreadable.add(e.id);
+      } else {
+        (await OldBackups.isOwn(header) ? own : foreign).add(e);
       }
     }
-    return out;
+    return ExposedBackups(
+      own: own,
+      foreign: foreign,
+      unreadable: unreadable,
+      idOf: (e) => e.id,
+    );
   }
 
   final _seenSafe = <String>{};
@@ -260,7 +267,9 @@ class DriveBackup {
     var failed = 0;
     for (final e in entries) {
       try {
-        final bytes = await OldBackups.cleaned(await download(e));
+        final old = await download(e);
+        if (!await OldBackups.isOwn(BackupCodec.peekHeader(old))) continue;
+        final bytes = await OldBackups.cleaned(old);
         if (bytes == null) continue;
         final file = await client.upload(
           name: e.file.name,
@@ -283,8 +292,8 @@ class DriveBackup {
           rethrow;
         }
         failed++;
-      } on BackupFormatException {
-        failed++;
+      } catch (_) {
+        failed++; // no se entiende: se queda como está
       }
     }
     return failed;

@@ -33,7 +33,7 @@ class DriveBackupScreen extends StatefulWidget {
 
 class _DriveBackupScreenState extends State<DriveBackupScreen> {
   DriveBackupState _state = const DriveBackupState();
-  List<DriveBackupEntry> _exposed = const [];
+  ExposedBackups<DriveBackupEntry>? _exposed;
   bool _looked = false;
   bool _auto = false;
   bool _encrypted = false;
@@ -99,7 +99,7 @@ class _DriveBackupScreenState extends State<DriveBackupScreen> {
     var isError = true;
     try {
       final failed = await withBackupProgress(context, l.bak_working,
-          () => _service.backup.cleanExposed(_exposed));
+          () => _service.backup.cleanExposed(_exposed?.own ?? const []));
       isError = failed > 0;
       message = isError ? l.bak_exposed_failed : l.bak_exposed_done;
     } on DriveException catch (e) {
@@ -110,8 +110,8 @@ class _DriveBackupScreenState extends State<DriveBackupScreen> {
   }
 
   Future<void> _keepExposed() async {
-    await OldBackups.keep([for (final e in _exposed) e.id]);
-    if (mounted) setState(() => _exposed = const []);
+    await OldBackups.keep([...?_exposed?.ids]);
+    if (mounted) setState(() => _exposed = null);
   }
 
   Future<void> _connect() async {
@@ -237,9 +237,10 @@ class _DriveBackupScreenState extends State<DriveBackupScreen> {
             ],
           ),
         ),
-        if (_exposed.isNotEmpty)
+        if (_exposed case final exposed? when !exposed.isEmpty)
           ExposedBackupsNotice(
-            title: l.bak_exposed_drive(_exposed.length),
+            exposed: exposed,
+            title: l.bak_exposed_drive,
             onClean: _cleanExposed,
             onKeep: _keepExposed,
           ),

@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
@@ -292,6 +293,13 @@ void main() {
 
       testWidgets('copia: avisa de las antiguas con claves y solo limpia al '
           'pulsar', (tester) async {
+        PackageInfo.setMockInitialValues(
+          appName: 'Rensi',
+          packageName: 'info.breisner.rensi.iptv',
+          version: '1.0.0',
+          buildNumber: '1',
+          buildSignature: '',
+        );
         await seedPlaylist();
         await grantBackup();
         late final String id;

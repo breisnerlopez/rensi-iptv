@@ -146,5 +146,7 @@
   "bak_exposed_keep": "So lassen",
   "bak_exposed_keep_sub": "Wer diese Dateien öffnet, kann die Zugangsdaten sehen",
   "bak_exposed_done": "Fertig: Diese Sicherungen enthalten keine Zugangsdaten mehr",
-  "bak_exposed_failed": "Mindestens eine Sicherung konnte nicht geändert werden und ist wie zuvor"
+  "bak_exposed_failed": "Mindestens eine Sicherung konnte nicht geändert werden und ist wie zuvor",
+  "bak_exposed_foreign": "{count, plural, =1{1 stammt von einer anderen App: Rensi ändert sie nicht} other{{count} stammen von einer anderen App: Rensi ändert sie nicht}}",
+  "bak_exposed_unreadable": "{count, plural, =1{1 Sicherung ist nicht lesbar und könnte Zugangsdaten enthalten} other{{count} Sicherungen sind nicht lesbar und könnten Zugangsdaten enthalten}}"
 }

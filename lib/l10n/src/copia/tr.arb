@@ -146,5 +146,7 @@
   "bak_exposed_keep": "Olduğu gibi bırak",
   "bak_exposed_keep_sub": "Bu dosyaları açan herkes giriş bilgilerini görebilir",
   "bak_exposed_done": "Tamam: bu yedeklerde artık giriş bilgisi yok",
-  "bak_exposed_failed": "Bazı yedekler değiştirilemedi ve olduğu gibi duruyor"
+  "bak_exposed_failed": "Bazı yedekler değiştirilemedi ve olduğu gibi duruyor",
+  "bak_exposed_foreign": "{count, plural, =1{1 tanesi başka bir uygulamaya ait: Rensi onu değiştirmez} other{{count} tanesi başka bir uygulamaya ait: Rensi onları değiştirmez}}",
+  "bak_exposed_unreadable": "{count, plural, =1{1 yedek okunamıyor ve giriş bilgileri içerebilir} other{{count} yedek okunamıyor ve giriş bilgileri içerebilir}}"
 }

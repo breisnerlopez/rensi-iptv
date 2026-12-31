@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../database/database.dart';
 import '../../models/playlist_model.dart';
@@ -117,34 +118,62 @@ abstract final class OldBackups {
                 : mine == other;
       });
 
-  /// Limpia UNA vez las copias AUTOMÁTICAS de este aparato. La que no se puede
-  /// reescribir se borra: Rensi la hizo sola y ya no vale lo que expone. Las
-  /// cifradas y las hechas a mano no se tocan. Nunca lanza.
+  /// ¿La hizo este mismo paquete? La versión de prueba y la de verdad pueden
+  /// compartir Descargas y Drive. Las muy antiguas no lo dicen: valen si están
+  /// en la carpeta propia de la app ([ownFolder]).
+  static Future<bool> isOwn(BackupHeader? header,
+      {bool ownFolder = false}) async {
+    final id = header?.appId;
+    if (id == null) return ownFolder;
+    try {
+      return id == (await PackageInfo.fromPlatform()).packageName;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> _isOwn(LocalBackup b) =>
+      isOwn(b.header, ownFolder: b.place != BackupPlace.downloads);
+
+  /// Limpia UNA vez las copias AUTOMÁTICAS que hizo esta app en este aparato. La
+  /// que está dañada se borra: Rensi la hizo sola, no se puede restaurar y sigue
+  /// enseñando las claves. Las cifradas, las hechas a mano y las de otra app no
+  /// se tocan. Nunca lanza.
   static Future<void> cleanAutomatic() async {
     try {
       if (await backupOldCleaned.read()) return;
       final store = LocalBackupStore.instance;
       var pending = false;
-      for (final backup in await store.list()) {
-        if (!backup.automatic || backup.encrypted) continue;
+      for (final backup in (await store.inspectAll()).$1) {
+        if (!backup.automatic || backup.encrypted || !await _isOwn(backup)) {
+          continue;
+        }
         if (!await _cleanOrDelete(store, backup)) pending = true;
       }
-      // Lo que Android no dejó cambiar se intenta otra vez al abrir la app.
+      // Lo que no se pudo cambiar se intenta otra vez al abrir la app.
       if (!pending) await backupOldCleaned.write(true);
     } catch (e) {
       debugPrint('OldBackups: ${scrubCredentials(e)}');
     }
   }
 
+  /// False: sigue como estaba y hay que volver a intentarlo.
   static Future<bool> _cleanOrDelete(
       LocalBackupStore store, LocalBackup backup) async {
     try {
-      return await _clean(store, backup);
+      await _clean(store, backup);
+      return true;
     } on BackupFormatException catch (e) {
       // De una versión más nueva: no está rota, es que aquí no se entiende.
       if (e.code == 'backup_schema_unsupported') return true;
+      // SOLO se borra lo dañado. Sin sitio, sin permiso o con cualquier otro
+      // fallo, la copia está sana.
+      if (e.code != 'backup_corrupt' && e.code != 'backup_invalid_format') {
+        return false;
+      }
     } catch (e) {
       debugPrint('OldBackups: ${scrubCredentials(e)}');
+      return false;
     }
     if (!exposes(encrypted: backup.encrypted, header: backup.header)) {
       return true;
@@ -157,23 +186,34 @@ abstract final class OldBackups {
     }
   }
 
-  static Future<bool> _clean(LocalBackupStore store, LocalBackup backup) async {
+  static Future<void> _clean(LocalBackupStore store, LocalBackup backup) async {
     final open = await cleaned(await backup.file.readAsBytes(),
         automatic: backup.automatic);
     if (open != null) await store.rewrite(backup, open);
-    return true;
   }
 
   /// Copias de este aparato con las claves a la vista por las que aún no se ha
-  /// preguntado.
-  static Future<List<LocalBackup>> exposedLocal() async {
+  /// preguntado, y las que no se pueden leer.
+  static Future<ExposedBackups<LocalBackup>> exposedLocal() async {
     final kept = await backupExposedKept.read();
-    return [
-      for (final b in await LocalBackupStore.instance.list())
-        if (exposes(encrypted: b.encrypted, header: b.header) &&
-            !kept.contains(b.file.path))
-          b,
-    ];
+    final (found, broken) = await LocalBackupStore.instance.inspectAll();
+    final own = <LocalBackup>[], foreign = <LocalBackup>[];
+    for (final b in found) {
+      if (!exposes(encrypted: b.encrypted, header: b.header) ||
+          kept.contains(b.file.path)) {
+        continue;
+      }
+      (await _isOwn(b) ? own : foreign).add(b);
+    }
+    return ExposedBackups(
+      own: own,
+      foreign: foreign,
+      unreadable: [
+        for (final f in broken)
+          if (!kept.contains(f.path)) f.path,
+      ],
+      idOf: (b) => b.file.path,
+    );
   }
 
   /// Reescribe [backups] sin claves. Devuelve cuántas no se pudieron: esas
@@ -182,6 +222,7 @@ abstract final class OldBackups {
     var failed = 0;
     for (final b in backups) {
       try {
+        if (!await _isOwn(b)) continue;
         await _clean(LocalBackupStore.instance, b);
       } catch (e) {
         failed++;
@@ -194,4 +235,30 @@ abstract final class OldBackups {
   /// «Dejar»: no se vuelve a avisar de estas.
   static Future<void> keep(Iterable<String> ids) async => backupExposedKept
       .write({...await backupExposedKept.read(), ...ids}.toList());
+}
+
+/// Lo que cuenta el aviso de copias antiguas.
+class ExposedBackups<T> {
+  const ExposedBackups({
+    this.own = const [],
+    this.foreign = const [],
+    this.unreadable = const [],
+    required this.idOf,
+  });
+
+  /// Las hizo esta app: «Limpiar» las reescribe.
+  final List<T> own;
+
+  /// De otra app (o no dicen de cuál): solo se cuentan.
+  final List<T> foreign;
+
+  /// Ruta o id de las que no se pueden leer: quizá lleven claves.
+  final List<String> unreadable;
+
+  final String Function(T) idOf;
+
+  bool get isEmpty => own.isEmpty && foreign.isEmpty && unreadable.isEmpty;
+
+  Iterable<String> get ids =>
+      [...own.map(idOf), ...foreign.map(idOf), ...unreadable];
 }

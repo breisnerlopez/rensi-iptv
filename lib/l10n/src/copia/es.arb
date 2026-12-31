@@ -146,5 +146,7 @@
   "bak_exposed_keep": "Dejar",
   "bak_exposed_keep_sub": "Quien abra esos archivos podrá ver las claves",
   "bak_exposed_done": "Listo: esas copias ya no llevan claves",
-  "bak_exposed_failed": "Alguna copia no se pudo cambiar y sigue como estaba"
+  "bak_exposed_failed": "Alguna copia no se pudo cambiar y sigue como estaba",
+  "bak_exposed_foreign": "{count, plural, =1{1 es de otra app: Rensi no la cambia} other{{count} son de otra app: Rensi no las cambia}}",
+  "bak_exposed_unreadable": "{count, plural, =1{1 copia no se puede leer y podría llevar claves} other{{count} copias no se pueden leer y podrían llevar claves}}"
 }

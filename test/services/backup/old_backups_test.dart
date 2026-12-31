@@ -3,10 +3,12 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/favorite.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/repositories/prefs/copia_prefs.dart';
+import 'package:rensi_iptv/services/backup/backup_collector.dart';
 import 'package:rensi_iptv/services/backup/backup_format.dart';
 import 'package:rensi_iptv/services/backup/backup_local_store.dart';
 import 'package:rensi_iptv/services/backup/old_backups.dart';
@@ -26,8 +28,18 @@ void main() {
   final env = BackupEnv();
   late Directory app, downloads, folder;
 
+  const own = 'info.breisner.rensi.iptv.qa', real = 'info.breisner.rensi.iptv';
+  void package(String id) => PackageInfo.setMockInitialValues(
+        appName: 'Rensi',
+        packageName: id,
+        version: '1.0.0',
+        buildNumber: '1',
+        buildSignature: '',
+      );
+
   setUp(() async {
     await env.setUp();
+    package(own);
     app = Directory('${env.support.path}/app')..createSync();
     downloads = Directory('${env.support.path}/Download')..createSync();
     folder = Directory('${downloads.path}/Rensi')..createSync();
@@ -101,6 +113,7 @@ void main() {
         createdAt: DateTime(2026, 1, 2),
         includesSecrets: false,
         automatic: true,
+        appId: own,
       ),
       {
         'settings': {'drive_account_label': mail, 'theme_mode': 'dark'},
@@ -172,21 +185,22 @@ void main() {
     await OldBackups.cleanAutomatic();
     expect(a.readAsBytesSync(), bytes);
     // La que aparece después (un USB que no estaba) sale en el aviso.
-    expect((await OldBackups.exposedLocal()).single.file.path, a.path);
+    expect((await OldBackups.exposedLocal()).own.single.file.path, a.path);
   });
 
   test('a mano: se cuentan, «Limpiar» las reescribe y «Dejar» calla',
       () async {
+    final inApp = Directory('${app.path}/backups')..createSync();
     final a = put('rensi-backup-tv-20260101-100000.json', await old());
     final v1 = put('vieja.json',
-        File('test/fixtures/copia_2_23_0.json').readAsBytesSync(), downloads);
+        File('test/fixtures/copia_2_23_0.json').readAsBytesSync(), inApp);
     put('limpia.json', await BackupService.exportOutside());
     final found = await OldBackups.exposedLocal();
-    expect({for (final b in found) b.file.path}, {a.path, v1.path});
+    expect({for (final b in found.own) b.file.path}, {a.path, v1.path});
 
     await OldBackups.keep([v1.path]);
-    expect((await OldBackups.exposedLocal()).single.file.path, a.path);
-    expect(await OldBackups.cleanLocal(found), 0);
+    expect((await OldBackups.exposedLocal()).own.single.file.path, a.path);
+    expect(await OldBackups.cleanLocal(found.own), 0);
     await expectClean(a);
 
     // El formato 1 también, y se puede seguir restaurando.
@@ -202,14 +216,14 @@ void main() {
         (whole.favorites, whole.history));
     expect(preview.accounts, 0);
     await backupExposedKept.write([]);
-    expect(await OldBackups.exposedLocal(), isEmpty);
+    expect((await OldBackups.exposedLocal()).isEmpty, isTrue);
   });
 
   test('a mano: la que no se puede limpiar sigue como estaba', () async {
     final bytes = await old();
     bytes[bytes.length - 20] ^= 1;
     final a = put('rensi-backup-tv-20260101-100000.json', bytes);
-    expect(await OldBackups.cleanLocal(await OldBackups.exposedLocal()), 1);
+    expect(await OldBackups.cleanLocal((await OldBackups.exposedLocal()).own), 1);
     expect(a.readAsBytesSync(), bytes);
   });
 
@@ -242,12 +256,12 @@ void main() {
         await upload('rensi-backup-otra.aipbak', await old(passphrase: 'abcd'));
 
     final found = await backup.exposed();
-    expect([for (final e in found) e.id], [bad]);
+    expect([for (final e in found.own) e.id], [bad]);
     expect(drive.files.keys, containsAll([safe.id, bad, locked]));
 
-    expect(await backup.cleanExposed(found), 0);
+    expect(await backup.cleanExposed(found.own), 0);
     expect(drive.files.containsKey(bad), isFalse, reason: 'ni en versiones');
-    expect(await backup.exposed(), isEmpty);
+    expect((await backup.exposed()).isEmpty, isTrue);
     final now = (await backup.list())
         .singleWhere((e) => e.file.name == 'rensi-backup-otra.json');
     expect(now.date.toUtc(), date, reason: 'no pasa por reciente');
@@ -274,9 +288,128 @@ void main() {
       properties: const {'rensi_kind': 'backup'},
     ))
         .id;
-    expect(await backup.exposed(), hasLength(1));
+    expect((await backup.exposed()).own, hasLength(1));
     await OldBackups.keep([id]);
-    expect(await backup.exposed(), isEmpty);
+    expect((await backup.exposed()).isEmpty, isTrue);
     expect(drive.files.containsKey(id), isTrue);
+  });
+
+  test('si falla la escritura, la copia sana se queda y se reintenta',
+      () async {
+    const name = 'rensi-backup-tv-20260101-090000-auto.json';
+    final bytes = await old(automatic: true);
+    final a = put(name, bytes);
+    // Como un disco lleno: no se puede crear el temporal.
+    final block = Directory('${folder.path}/$name.part')..createSync();
+    await OldBackups.cleanAutomatic();
+    expect(a.readAsBytesSync(), bytes);
+    expect(await backupOldCleaned.read(), isFalse);
+    expect((await OldBackups.exposedLocal()).own, hasLength(1));
+
+    if (block.existsSync()) block.deleteSync();
+    await OldBackups.cleanAutomatic();
+    await expectClean(a);
+    expect(await backupOldCleaned.read(), isTrue);
+  });
+
+  test('si falla la gemela, se vuelve a intentar con las dos', () async {
+    const name = 'rensi-backup-tv-20260101-090000-auto.json';
+    final bytes = await old(automatic: true);
+    final twins = Directory('${folder.path}/${LocalBackupStore.twinFolder}')
+      ..createSync();
+    final a = put(name, bytes);
+    final twin = put('$name${LocalBackupStore.visibleMark}', bytes, twins);
+    final block = Directory('${twin.path}.part')..createSync();
+    await OldBackups.cleanAutomatic();
+    expect(a.readAsBytesSync(), bytes);
+    if (block.existsSync()) block.deleteSync();
+    await OldBackups.cleanAutomatic();
+    await expectClean(a);
+    await expectClean(twin);
+  });
+
+  test('las de otra app ni se reescriben ni se borran: solo se cuentan',
+      () async {
+    package(real);
+    final auto = await old(automatic: true);
+    final damaged = Uint8List.fromList(auto)..[auto.length - 20] ^= 1;
+    final manual = await old();
+    package(own);
+    final files = {
+      put('rensi-backup-tv-20260101-090000-auto.json', auto): auto,
+      put('rensi-backup-tv-20260102-090000-auto.json', damaged): damaged,
+      put('rensi-backup-tv-20260103-090000.json', manual): manual,
+    };
+    // Tan antigua que no dice de quién es, y fuera de la carpeta de la app.
+    final v1 = File('test/fixtures/copia_2_23_0.json').readAsBytesSync();
+    files[put('vieja.json', v1, downloads)] = v1;
+
+    await OldBackups.cleanAutomatic();
+    final found = await OldBackups.exposedLocal();
+    expect(found.own, isEmpty);
+    expect(found.foreign, hasLength(4));
+    await OldBackups.cleanLocal(found.foreign);
+    for (final MapEntry(key: f, value: bytes) in files.entries) {
+      expect(f.readAsBytesSync(), bytes, reason: f.path);
+    }
+    await OldBackups.keep(found.ids);
+    expect((await OldBackups.exposedLocal()).isEmpty, isTrue);
+  });
+
+  test('las ilegibles se cuentan y no se tocan', () async {
+    final a = put('rensi-backup-tv-20260101-090000-auto.json', [1, 2, 3]);
+    put('de otra app.json', utf8.encode('{"x":1}'), downloads);
+    await OldBackups.cleanAutomatic();
+    expect((await OldBackups.exposedLocal()).unreadable, [a.path]);
+    expect(a.readAsBytesSync(), [1, 2, 3]);
+  });
+
+  test('Drive: las de otra app se cuentan y no se tocan', () async {
+    final drive = FakeGoogleDrive();
+    final auth = fakeAuth(drive);
+    await connect(drive, auth, DriveGrant.backup);
+    final backup = DriveBackup(
+        auth: auth,
+        device: () async => const DriveDevice(id: 'tv', name: 'TV'),
+        retryDelay: Duration.zero);
+    package(real);
+    final bytes = await old();
+    package(own);
+    final id = (await (await backup.debugClient()).upload(
+      name: 'rensi-backup-a.json',
+      bytes: bytes,
+      mimeType: 'application/json',
+      properties: const {'rensi_kind': 'backup'},
+    ))
+        .id;
+    final found = await backup.exposed();
+    expect(found.own, isEmpty);
+    expect(found.foreign.single.id, id);
+    await backup.cleanExposed(found.foreign);
+    expect(drive.files[id]!.bytes, bytes);
+  });
+
+  test('el nombre de la lista: se tacha la cuenta y lo demás no cambia', () {
+    Playlist list(String name, {String? url}) => Playlist(
+          id: 'n',
+          name: name,
+          type: url == null ? PlaylistType.xtream : PlaylistType.m3u,
+          url: url ?? 'http://panel.example.org',
+          username: url == null ? user : null,
+          password: url == null ? pass : null,
+          createdAt: DateTime(2026),
+        );
+    String open(Playlist p) => BackupCollector.openName(p);
+    expect(open(list('IPTV $pass')), 'IPTV •••');
+    expect(open(list('$user $pass')), 'IPTV');
+    expect(open(list('Casa password=abc')), 'Casa password=•••');
+    expect(open(list('http://x.org/get.php?username=a')), 'IPTV');
+    expect(
+        open(list('Mía $pass',
+            url: 'http://x.org/get.php?username=$user&password=$pass')),
+        'Mía •••');
+    for (final n in ['Casa', 'Deportes 2026', 'Mi lista: cine', 'TV - ñ é']) {
+      expect(open(list(n)), n);
+    }
   });
 }

@@ -146,5 +146,7 @@
   "bak_exposed_keep": "保持不变",
   "bak_exposed_keep_sub": "任何打开这些文件的人都能看到登录信息",
   "bak_exposed_done": "完成：这些备份不再包含登录信息",
-  "bak_exposed_failed": "部分备份无法更改，仍保持原样"
+  "bak_exposed_failed": "部分备份无法更改，仍保持原样",
+  "bak_exposed_foreign": "{count, plural, =1{其中 1 份来自其他应用：Rensi 不会更改} other{其中 {count} 份来自其他应用：Rensi 不会更改}}",
+  "bak_exposed_unreadable": "{count, plural, =1{有 1 份备份无法读取，可能包含登录信息} other{有 {count} 份备份无法读取，可能包含登录信息}}"
 }

@@ -91,7 +91,25 @@ abstract final class BackupCollector {
 
   /// Lo que cambia en una lista para ir sin cifrar.
   static Map<String, dynamic> openPlaylist(Playlist p) =>
-      {'name': SourcePrivacy.openName(p.name, username: p.username)};
+      {'name': openName(p)};
+
+  /// Su nombre sin la cuenta: la de sus campos y la que lleve en la dirección.
+  static String openName(Playlist p) {
+    final query = Uri.tryParse(p.url?.trim() ?? '');
+    Map<String, String> inUrl;
+    try {
+      inUrl = query?.queryParameters ?? const {};
+    } on FormatException {
+      inUrl = const {}; // con un % suelto
+    }
+    return SourcePrivacy.openName(p.name, secrets: [
+      p.username,
+      p.password,
+      ...?query?.userInfo.split(':'),
+      for (final k in ['username', 'user', 'password', 'pass', 'token'])
+        inUrl[k],
+    ]);
+  }
 
   static Map<String, Object> _settings(
     SharedPreferences prefs, {

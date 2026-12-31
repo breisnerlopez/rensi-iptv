@@ -48,7 +48,7 @@ class BackupScreen extends StatefulWidget {
 class _BackupScreenState extends State<BackupScreen> {
   bool _loading = true;
   LocalBackup? _latest;
-  List<LocalBackup> _exposed = const [];
+  ExposedBackups<LocalBackup>? _exposed;
   DateTime? _undo;
   PreUpgradeState? _before;
   bool _auto = true;
@@ -63,7 +63,7 @@ class _BackupScreenState extends State<BackupScreen> {
 
   Future<void> _load() async {
     LocalBackup? latest;
-    var exposed = const <LocalBackup>[];
+    ExposedBackups<LocalBackup>? exposed;
     try {
       latest = (await LocalBackupStore.instance.list()).firstOrNull;
       exposed = await OldBackups.exposedLocal();
@@ -240,7 +240,7 @@ class _BackupScreenState extends State<BackupScreen> {
   Future<void> _cleanExposed() async {
     final loc = context.loc;
     final failed = await withBackupProgress(
-        context, loc.bak_working, () => OldBackups.cleanLocal(_exposed));
+        context, loc.bak_working, () => OldBackups.cleanLocal(_exposed?.own ?? const []));
     await _load();
     if (mounted) {
       showBackupMessage(context,
@@ -249,7 +249,7 @@ class _BackupScreenState extends State<BackupScreen> {
   }
 
   Future<void> _keepExposed() async {
-    await OldBackups.keep([for (final b in _exposed) b.file.path]);
+    await OldBackups.keep([...?_exposed?.ids]);
     await _load();
   }
 
@@ -285,9 +285,10 @@ class _BackupScreenState extends State<BackupScreen> {
                 .copyWith(color: RensiColors.of(context).text2),
           ),
         ),
-        if (_exposed.isNotEmpty)
+        if (_exposed case final exposed? when !exposed.isEmpty)
           ExposedBackupsNotice(
-            title: loc.bak_exposed_title(_exposed.length),
+            exposed: exposed,
+            title: loc.bak_exposed_title,
             onClean: _cleanExposed,
             onKeep: _keepExposed,
           ),

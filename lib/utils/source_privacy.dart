@@ -26,7 +26,8 @@ abstract final class SourcePrivacy {
       caseSensitive: false);
 
   /// Un correo dice de quién es la cuenta.
-  static bool hasEmail(String text) => _email.hasMatch(text);
+  static bool hasEmail(String text) =>
+      _email.hasMatch(text.replaceAll('%40', '@'));
 
   static bool hasAddress(String text) => _address.hasMatch(text);
 
@@ -35,16 +36,34 @@ abstract final class SourcePrivacy {
       text == null || hasAddress(text) ? null : text;
 
   /// El nombre de una lista: sin ponérselo, algunas se llaman como su dirección.
-  /// O como la cuenta: [username] es la clave de algunos proveedores.
-  static String openName(String name, {String? username}) {
+  /// O llevan dentro la cuenta: [secrets] son su usuario y su clave, y se tachan
+  /// del nombre junto con lo que se presente como tal (`password=…`).
+  static String openName(String name, {Iterable<String?> secrets = const []}) {
     final open = text(name);
-    if (open == null ||
-        hasEmail(open) ||
-        (username != null && username.length > 3 && open.contains(username))) {
-      return 'IPTV';
+    if (open == null || hasEmail(open)) return 'IPTV';
+    var out = open.replaceAllMapped(
+        _labelled, (m) => '${m[1]}${m[0]!.contains('=') ? '=' : ':'}$_struck');
+    // El más largo primero: uno puede contener al otro.
+    final known = {
+      for (final s in secrets)
+        // Con menos letras tacharía partes de nombres normales.
+        if (s != null && s.trim().length > 3) ...[
+          s.trim(),
+          Uri.encodeComponent(s.trim()),
+        ],
+    }.toList()
+      ..sort((a, b) => b.length.compareTo(a.length));
+    for (final s in known) {
+      out = out.replaceAll(s, _struck);
     }
-    return open;
+    return out.replaceAll(_struck, '').trim().isEmpty ? 'IPTV' : out;
   }
+
+  static const _struck = '•••';
+  static final _labelled = RegExp(
+      r'\b(user(?:name)?|usuario|pass(?:word)?|pwd|clave|contraseña|token)'
+      r'\s*[=:]\s*[^\s&;,]+',
+      caseSensitive: false);
 
   /// [image], o null si no es una carátula pública.
   static String? image(String? image) =>

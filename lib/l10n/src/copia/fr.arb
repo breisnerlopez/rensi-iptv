@@ -146,5 +146,7 @@
   "bak_exposed_keep": "Laisser",
   "bak_exposed_keep_sub": "Quiconque ouvre ces fichiers peut voir les identifiants",
   "bak_exposed_done": "Terminé : ces sauvegardes ne contiennent plus d’identifiants",
-  "bak_exposed_failed": "Une sauvegarde n’a pas pu être modifiée et reste telle quelle"
+  "bak_exposed_failed": "Une sauvegarde n’a pas pu être modifiée et reste telle quelle",
+  "bak_exposed_foreign": "{count, plural, =1{1 vient d’une autre application : Rensi ne la modifie pas} other{{count} viennent d’une autre application : Rensi ne les modifie pas}}",
+  "bak_exposed_unreadable": "{count, plural, =1{1 sauvegarde est illisible et pourrait contenir des identifiants} other{{count} sauvegardes sont illisibles et pourraient contenir des identifiants}}"
 }

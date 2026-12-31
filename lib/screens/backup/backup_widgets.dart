@@ -5,6 +5,7 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/services/backup/backup_local_store.dart';
+import 'package:rensi_iptv/services/backup/old_backups.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 
 /// Columna de grupos de las pantallas de copia: centrada, con el margen de
@@ -73,18 +74,30 @@ class BackupGroup extends StatelessWidget {
 class ExposedBackupsNotice extends StatelessWidget {
   const ExposedBackupsNotice({
     super.key,
+    required this.exposed,
     required this.title,
     required this.onClean,
     required this.onKeep,
   });
 
-  final String title;
+  final ExposedBackups<Object?> exposed;
+
+  /// El recuento de las que llevan claves, de esta app o de otra.
+  final String Function(int count) title;
   final VoidCallback onClean, onKeep;
 
   @override
   Widget build(BuildContext context) {
     final loc = context.loc;
     final c = RensiColors.of(context);
+    final foreign = exposed.foreign.length;
+    final unreadable = exposed.unreadable.length;
+    final known = exposed.own.length + foreign;
+    final lines = [
+      if (known > 0) title(known),
+      if (foreign > 0) loc.bak_exposed_foreign(foreign),
+      if (unreadable > 0) loc.bak_exposed_unreadable(unreadable),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -97,22 +110,29 @@ class ExposedBackupsNotice extends StatelessWidget {
                   size: RensiMetrics.of(context).iconSize, color: c.accentText),
               const SizedBox(width: RensiSpace.s3),
               Expanded(
-                child: Text(title,
-                    style: RensiType.of(context)
-                        .bodyLarge
-                        .copyWith(color: c.text)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final line in lines)
+                      Text(line,
+                          style: RensiType.of(context)
+                              .bodyLarge
+                              .copyWith(color: c.text)),
+                  ],
+                ),
               ),
             ],
           ),
         ),
         BackupGroup(rows: [
-          BackupRow(
-            key: const ValueKey('f:copia:limpiar'),
-            icon: RensiIcons.check,
-            title: loc.bak_exposed_clean,
-            subtitle: loc.bak_exposed_clean_sub,
-            onPressed: onClean,
-          ),
+          if (exposed.own.isNotEmpty)
+            BackupRow(
+              key: const ValueKey('f:copia:limpiar'),
+              icon: RensiIcons.check,
+              title: loc.bak_exposed_clean,
+              subtitle: loc.bak_exposed_clean_sub,
+              onPressed: onClean,
+            ),
           BackupRow(
             key: const ValueKey('f:copia:dejar'),
             icon: RensiIcons.close,

@@ -131,6 +131,8 @@ void main() {
       list('n', PlaylistType.xtream, host,
           user: user, pass: pass, name: 'IPTV de $user'),
       list('m', PlaylistType.m3u, 'otra.m3u', name: mail),
+      list('k', PlaylistType.xtream, host,
+          user: user, pass: pass, name: 'Casa $pass'),
     ]) {
       await PlaylistService.savePlaylist(p);
     }
@@ -211,7 +213,8 @@ void main() {
         'drive_folders', jsonEncode([{'id': person, 'name': 'De $person'}]));
     await prefs.setString('trakt_client_id_custom', person);
     await prefs.setString('trakt_matches', jsonEncode({'ignored': [mail]}));
-    await prefs.setStringList('recent.searches', ['bien', mail]);
+    await prefs.setStringList('recent.searches',
+        ['bien', mail, mail.replaceFirst('@', '%40')]);
     // Nombres que alguien puso a sus aparatos.
     await prefs.setString('cast_tv_name', 'TV de $person');
     await prefs.setString('cast_last_tv', '{"name":"TV de $person"}');

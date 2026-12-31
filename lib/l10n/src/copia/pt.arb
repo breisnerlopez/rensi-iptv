@@ -146,5 +146,7 @@
   "bak_exposed_keep": "Deixar",
   "bak_exposed_keep_sub": "Quem abrir esses arquivos poderá ver as senhas",
   "bak_exposed_done": "Pronto: essas cópias não têm mais senhas",
-  "bak_exposed_failed": "Alguma cópia não pôde ser alterada e continua como estava"
+  "bak_exposed_failed": "Alguma cópia não pôde ser alterada e continua como estava",
+  "bak_exposed_foreign": "{count, plural, =1{1 é de outro app: o Rensi não a altera} other{{count} são de outro app: o Rensi não as altera}}",
+  "bak_exposed_unreadable": "{count, plural, =1{1 cópia não pode ser lida e pode conter senhas} other{{count} cópias não podem ser lidas e podem conter senhas}}"
 }
