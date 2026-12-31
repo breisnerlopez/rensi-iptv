@@ -101,7 +101,7 @@ void main() {
       await conexionLenta(b);
       await recorre(b, const [
         (Tecla.abajo, 'sí | - | conexion-lenta | Reintentar | ▶'),
-        (Tecla.ok, 'sí | open pelicula.mkv @0s | - | mando | ▶'),
+        (Tecla.ok, 'sí | open pelicula.mkv | - | mando | ▶'),
       ]);
     }, timeout: const Timeout(Duration(seconds: 60)));
 
@@ -118,7 +118,7 @@ void main() {
       expect(find.text('Reproducir ahora'), findsOneWidget);
       await b.t.tap(find.text('Reintentar'));
       await b.asienta();
-      expect(b.motor.ordenes, ['open pelicula.mkv @0s']);
+      expect(b.motor.ordenes, ['open pelicula.mkv']);
       // El reintento no vuelve a poner el velo de pre-búfer.
       expect(b.capas(), isEmpty);
     }, timeout: const Timeout(Duration(seconds: 60)));
@@ -143,7 +143,7 @@ void main() {
     await sinRespuesta(b);
     await recorre(b, const [
       (Tecla.menu, 'sí | - | sin-respuesta | Reintentar | ▶'),
-      (Tecla.ok, 'sí | open pelicula.mkv @0s | - | mando | ▶'),
+      (Tecla.ok, 'sí | open pelicula.mkv | - | mando | ▶'),
     ]);
   }, timeout: const Timeout(Duration(seconds: 60)));
 

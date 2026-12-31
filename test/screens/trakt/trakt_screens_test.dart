@@ -7,6 +7,7 @@ import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/design/design.dart'
     show RensiListRow, RensiSwitchMark;
 import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/settings/trakt_settings_card.dart';
 import 'package:rensi_iptv/screens/trakt/trakt_connect_screen.dart';
 import 'package:rensi_iptv/screens/trakt/trakt_review_screen.dart';
@@ -524,6 +525,26 @@ void main() {
       await settle(tester);
       expect(find.textContaining('20:00'), findsNothing);
       expect(find.textContaining('20:25'), findsOneWidget);
+    });
+
+    testWidgets('de la 2.24.0 con el registro apagado: el envío sale apagado',
+        (tester) async {
+      await tester.runAsync(() async {
+        await h.connect();
+        final old = (await h.disk.read('state'))!..remove('sending');
+        await h.disk.write('state', old);
+        SharedPreferences.setMockInitialValues({'trakt_sync_scrobble': false});
+        h.service.dispose();
+        h.service = h.create();
+      });
+      await show(tester, card(), tv: true);
+      expect(h.service.settings.send, isFalse);
+      expect(await UserPreferences.getTraktSend(), isFalse);
+      final row = find.byKey(const ValueKey('f:trakt:enviar_lo_visto'));
+      final mark = find.descendant(
+          of: row, matching: find.byType(RensiSwitchMark));
+      expect(tester.widget<RensiSwitchMark>(mark).on, isFalse);
+      expect(tester.widget<RensiListRow>(row).onPressed, isNotNull);
     });
 
     testWidgets('interruptor de envío y línea de última sincronización',

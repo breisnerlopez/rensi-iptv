@@ -328,7 +328,7 @@ void main() {
         ..ordenes.clear()
         ..cargaSolo = true;
       await b.emite('player_content_item_index_changed', 2);
-      expect(b.motor.ordenes, ['open ep3.mkv [3/3] @0s']);
+      expect(b.motor.ordenes, ['open ep3.mkv [3/3]']);
       expect(PlayerState.currentContent?.id, episodios()[2].id);
       await b.avanza(_s * 40);
       expect(b.motor.ordenes, hasLength(1), reason: 'sin reintentos viejos');
@@ -440,7 +440,7 @@ void main() {
       b.motor.cargaSolo = false;
       // El segundo intento empieza en 0: la URL nueva cuenta como un cambio de
       // episodio y borra la posición buena.
-      for (final o in ['mp4 @600s', 'avi @0s']) {
+      for (final o in ['mp4 @600s', 'avi']) {
         b.motor.emiteError(fallo);
         await b.asienta();
         expect(b.motor.ordenes, ['open 7.$o']);
@@ -492,8 +492,8 @@ void main() {
     testReproductor('fin inesperado del directo: reabre', (b) async {
       await directoReproduciendo(b);
       b.motor.emiteCompletado(true);
-      await b.asienta();
-      expect(b.motor.ordenes.first, 'open canal1.ts');
+      await b.avanza(_s);
+      expect(b.motor.ordenes, ['open canal1.ts']);
     });
   });
 
@@ -522,7 +522,7 @@ void main() {
     testReproductor('OK reintenta el episodio nuevo desde 0', (b) async {
       await atascado(b);
       await b.pulsa(Tecla.ok);
-      expect(b.motor.ordenes, ['open ep2.mkv [2/3] @0s']);
+      expect(b.motor.ordenes, ['open ep2.mkv [2/3]']);
       expect(b.capas(), isEmpty);
       expect(b.foco(), 'mando');
     });

@@ -184,6 +184,7 @@ montado.
 | Ajuste | Id | TV | Teléfono | Clave | Por defecto |
 |---|---|---|---|---|---|
 | Ayuda | `help` | sí | sí | — | — |
+| Preparar la película en la ficha | `index_ahead` | sí | no | `index_ahead` | `false` |
 | Borrar todo el historial | `clear_history` | sí | sí | — | — |
 | Desarrollador | `developer` | sí | sí | — | — |
 | Actualizaciones | `updates` | sí | sí | — | — |

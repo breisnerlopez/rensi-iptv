@@ -1,25 +1,12 @@
 import 'dart:async';
 
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:rensi_iptv/services/video_decoder_service.dart';
 import 'package:rensi_iptv/services/video_decoder_session.dart';
 import 'package:rensi_iptv/utils/video_decoder_policy.dart';
 
-class _Lock {
-  Future<void> _last = Future.value();
-  Future<void> synchronized(Future<void> Function() body) =>
-      _last = _last.then((_) => body());
-}
-
-/// Lo que se usa de AndroidVideoController.
-class _Android {
-  final wid = ValueNotifier<int?>(null);
-  final rect = ValueNotifier<Rect?>(const Rect.fromLTWH(0, 0, 1920, 1080));
-  final lock = _Lock();
-  void widListener() {}
-}
+import 'fake_android_controller.dart';
 
 /// Cada orden tarda un poco, como en mpv; al llegar a [leaveAt] el usuario sale.
 class _Port extends MediaKitDecoderPort {
@@ -62,18 +49,18 @@ void main() {
   final player = Player();
 
   for (final (what, orders, act) in [
-    ('se monta la Surface', 5, (_Port p, _Android a) => a.wid.value = 7),
+    ('se monta la Surface', 5, (_Port p, FakeAndroidController a) => a.wid.value = 7),
     (
       'se cambia de modo',
       7,
-      (_Port p, _Android a) {
+      (_Port p, FakeAndroidController a) {
         unawaited(p.applyMode(VideoDecoderMode.direct));
       }
     ),
   ]) {
     test('salir mientras $what no vuelve a crear el decodificador', () async {
       for (var leaveAt = 1; leaveAt <= orders; leaveAt++) {
-        final android = _Android();
+        final android = FakeAndroidController();
         final port = _Port(player, leaveAt)..attachSurface(android);
         act(port, android);
         await Future<void>.delayed(const Duration(milliseconds: 80));
@@ -88,7 +75,7 @@ void main() {
 
   test('sin búferes: se rescata devolviendo las imágenes retenidas', () async {
     final port = _Port(player, 0)
-      ..attachSurface(_Android())
+      ..attachSurface(FakeAndroidController())
       ..stuck = Completer();
     expect(await port.release(), DecoderRelease.forced);
     expect(port.rescues, 1);
@@ -97,7 +84,7 @@ void main() {
 
   test('si ni así responde: atascado, y avisa si acaba soltando', () async {
     final port = _Port(player, 0)
-      ..attachSurface(_Android())
+      ..attachSurface(FakeAndroidController())
       ..stuck = Completer()
       ..held = 0;
     var freed = false;
