@@ -60,10 +60,16 @@ enum TraktMergeAction {
 
 /// Regla de fusión: los vistos son la UNIÓN (ninguno se pierde) y la posición
 /// es la más reciente por fecha; con la misma fecha, la más avanzada.
+///
+/// [reconciled]: este aparato y Trakt ya coincidieron alguna vez en el título.
+/// Trakt fecha las pausas al recibirlas, así que en el primer cruce una
+/// posición «de hoy» puede ser de hace semanas: si es menor que la de aquí, se
+/// deja cada una como está y no se pierde nada.
 TraktMergeAction mergeTraktTitle(
   TraktLocalState? local,
-  TraktRemoteState remote,
-) {
+  TraktRemoteState remote, {
+  bool reconciled = true,
+}) {
   const none = TraktMergeAction.none;
   final watchedAt = remote.watchedAt;
 
@@ -85,7 +91,9 @@ TraktMergeAction mergeTraktTitle(
     // cambiaría fechas y reordenaría «Continuar viendo».
     if ((remote.progress! - local.fraction).abs() < 0.01) return none;
     if (_after(remote.pausedAt!, local.at)) {
-      return TraktMergeAction.applyPosition;
+      return reconciled || remote.progress! > local.fraction
+          ? TraktMergeAction.applyPosition
+          : none;
     }
     if (_after(local.at, remote.pausedAt!)) {
       return TraktMergeAction.uploadPosition;

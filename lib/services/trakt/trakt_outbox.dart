@@ -10,11 +10,16 @@ class TraktOutbox {
   TraktOutbox({
     required this.store,
     required this.client,
+    this.refresh,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now;
 
   final TraktStore store;
   final TraktClient client;
+
+  /// Baja vistos y posiciones. Se llama antes de enviar una pausa pendiente:
+  /// Trakt la fecharía ahora y taparía lo que otro aparato hizo después.
+  final Future<void> Function()? refresh;
   final DateTime Function() _now;
 
   static const _batch = 100;
@@ -22,6 +27,9 @@ class TraktOutbox {
   /// Protección de la cuenta: el primer día, como mucho 100 vistos antiguos.
   static const firstDayCap = 100;
   static const _pauseTtl = Duration(days: 7);
+
+  /// Espera cuando Trakt rechaza a la app o a la cuenta entera.
+  static const blockedWait = Duration(hours: 6);
 
   int _failures = 0;
   DateTime? _notBefore;
@@ -76,15 +84,35 @@ class TraktOutbox {
 
   /// Vacía la cola hasta terminar o hasta el primer fallo pasajero. Lanza el
   /// error que obliga a actuar (sesión caducada, cuenta bloqueada).
-  Future<void> flush({bool force = false}) =>
-      _running ??= _flush(force).whenComplete(() => _running = null);
+  /// [fresh]: la copia de Trakt se acaba de bajar.
+  Future<void> flush({bool fresh = false}) =>
+      _running ??= _flush(fresh).whenComplete(() => _running = null);
 
-  Future<void> _flush(bool force) async {
-    final wait = _notBefore;
-    if (!force && wait != null && _now().isBefore(wait)) return;
-    store.outbox.removeWhere((o) =>
-        o.type == TraktOpType.pause && _now().difference(o.at) > _pauseTtl);
+  /// Termina cuando no hay ningún envío en marcha.
+  Future<void> get idle async {
     try {
+      await _running;
+    } on TraktException {
+      // Ya lo atendió quien lo lanzó.
+    }
+  }
+
+  /// Olvida la espera (cuenta nueva, o el usuario pide probar ya).
+  void retryNow() {
+    _notBefore = null;
+    _failures = 0;
+  }
+
+  Future<void> _flush(bool fresh) async {
+    final wait = _notBefore;
+    if (wait != null && _now().isBefore(wait)) return;
+    final now = store.toServer(_now());
+    store.outbox.removeWhere((o) =>
+        o.type == TraktOpType.pause && now.difference(o.at) > _pauseTtl);
+    try {
+      if (!fresh && store.outbox.any((o) => o.type == TraktOpType.pause)) {
+        await refresh?.call();
+      }
       while (true) {
         final batch = _nextBatch();
         if (batch.isEmpty) break;
@@ -103,6 +131,7 @@ class TraktOutbox {
         await store.save();
         return;
       }
+      if (e.isBlocked) _notBefore = _now().add(blockedWait);
       await store.save();
       rethrow;
     }
@@ -134,20 +163,32 @@ class TraktOutbox {
         case TraktOpType.pause:
           await _sendPause(batch.single);
         case TraktOpType.historyRemove:
-          await client.removeHistory([for (final o in batch) if (o.ref case final TraktRef r) r]);
+          await _split(batch, (ops) => client.removeHistory([
+                for (final o in ops)
+                  if (o.ref case final TraktRef r) r,
+              ]));
         case TraktOpType.wishAdd:
         case TraktOpType.wishRemove:
-          await client.changeWatchlist(
-            [
-              for (final o in batch)
-                if (TraktTitle.fromWishKey(o.target) case final TraktTitle t) t,
-            ],
-            add: type == TraktOpType.wishAdd,
+          final add = type == TraktOpType.wishAdd;
+          final bad = await _split(
+            batch,
+            (ops) => client.changeWatchlist(
+              [
+                for (final o in ops)
+                  if (TraktTitle.fromWishKey(o.target) case final TraktTitle t)
+                    t,
+              ],
+              add: add,
+            ),
           );
-          final keys = [for (final o in batch) o.target];
-          type == TraktOpType.wishAdd
+          final keys = [
+            for (final o in batch)
+              if (!bad.contains(o)) o.target,
+          ];
+          add
               ? store.wishBase.addAll(keys)
               : store.wishBase.removeAll(keys);
+          if (add) store.excluded.addAll(bad.map((o) => o.target));
       }
     } on TraktException catch (e) {
       if (e.isAmbiguous) {
@@ -162,13 +203,49 @@ class TraktOutbox {
         case TraktErrorKind.invalid:
         case TraktErrorKind.notFound:
         case TraktErrorKind.conflict:
-          break; // repetirlo daría lo mismo
+          break; // (pausa) repetirla daría lo mismo
         default:
           rethrow;
       }
     }
-    _count(batch);
+    _count([...batch.where(store.outbox.contains)]);
     store.outbox.removeWhere(batch.contains);
+  }
+
+  /// Envía [ops] y, si Trakt rechaza el lote por su contenido, lo va partiendo
+  /// hasta aislar lo que no acepta, que devuelve. Si no acepta nada, el
+  /// problema no son los títulos: se deja para más tarde.
+  Future<Set<TraktOp>> _split(
+    List<TraktOp> ops,
+    Future<void> Function(List<TraktOp>) send,
+  ) async {
+    final bad = <TraktOp>{};
+    var accepted = false;
+    final todo = [ops];
+    while (todo.isNotEmpty) {
+      final part = todo.removeLast();
+      try {
+        await send(part);
+        accepted = true;
+      } on TraktException catch (e) {
+        if (e.kind != TraktErrorKind.invalid &&
+            e.kind != TraktErrorKind.notFound) {
+          rethrow;
+        }
+        if (part.length == 1) {
+          bad.add(part.single);
+          if (!accepted && bad.length >= 5) {
+            throw TraktException(TraktErrorKind.server, status: e.status);
+          }
+        } else {
+          final half = part.length ~/ 2;
+          todo
+            ..add(part.sublist(half))
+            ..add(part.sublist(0, half));
+        }
+      }
+    }
+    return bad;
   }
 
   void _count(List<TraktOp> batch) {
@@ -189,30 +266,44 @@ class TraktOutbox {
       }
     }
     if (pending.isEmpty) return;
-    final result = await client.addHistory([
-      for (final o in pending)
-        if (o.ref case final TraktRef ref) (ref, o.at),
-    ]);
-    for (final o in pending) {
-      if (result.notFound.contains(o.target)) {
-        store.excluded.add(o.target);
-      } else {
-        _log(o);
+    // Se apunta parte a parte: si la red cae a mitad, lo ya aceptado consta.
+    final bad = await _split(pending, (ops) async {
+      final result = await client.addHistory([
+        for (final o in ops)
+          if (o.ref case final TraktRef ref) (ref, o.at),
+      ]);
+      for (final o in ops) {
+        result.notFound.contains(o.target)
+            ? store.excluded.add(o.target)
+            : _log(o);
       }
+      if (ops.length < pending.length) {
+        _count(ops);
+        store.outbox.removeWhere(ops.contains);
+      }
+    });
+    store.excluded.addAll(bad.map((o) => o.target));
+  }
+
+  void _log(TraktOp o) {
+    store.sent.add(TraktSent(
+      key: o.target,
+      title: o.ref?.label ?? o.title,
+      watchedAt: o.at,
+      session: o.session,
+    ));
+    final had = store.remote.watched[o.target];
+    if (had == null || had.isBefore(o.at)) {
+      store.remote.watched[o.target] = o.at;
     }
   }
 
-  void _log(TraktOp o) => store.sent.add(TraktSent(
-        key: o.target,
-        title: o.ref?.label ?? o.title,
-        watchedAt: o.at,
-        session: store.session,
-      ));
-
   /// Busca en el historial de Trakt cada visto dudoso. Un `stop` que sí llegó
-  /// queda con la hora del servidor: de ahí el margen de diez minutos.
+  /// queda con la hora que ponga Trakt, y no está documentado si es la del
+  /// aviso o la de cuando empezó: de ahí las cuatro horas hacia atrás.
   Future<Set<TraktOp>> _alreadyThere(List<TraktOp> ops) async {
     const margin = Duration(minutes: 10);
+    Duration back(TraktOp o) => o.bulk ? margin : const Duration(hours: 4);
     final out = <TraktOp>{};
     final sorted = [...ops]..sort((a, b) => a.at.compareTo(b.at));
     for (var i = 0; i < sorted.length;) {
@@ -224,13 +315,14 @@ class TraktOutbox {
         j++;
       }
       final found = await client.history(
-        sorted[i].at.subtract(margin),
+        sorted[i].at.subtract(const Duration(hours: 4)),
         sorted[j].at.add(margin),
       );
       for (final o in sorted.sublist(i, j + 1)) {
         if (found.any((h) =>
             h.ref.key == o.target &&
-            h.watchedAt.difference(o.at).abs() <= margin)) {
+            !h.watchedAt.isBefore(o.at.subtract(back(o))) &&
+            !h.watchedAt.isAfter(o.at.add(margin)))) {
           out.add(o);
         }
       }
@@ -251,5 +343,12 @@ class TraktOutbox {
       return;
     }
     await client.scrobble('pause', ref, op.progress);
+    store.agree(ref.key, op.at);
+    store.remote.playback[ref.key] = TraktPlayback(
+      ref: ref,
+      progress: op.progress,
+      pausedAt: store.toServer(_now()),
+      runtimeMinutes: store.remote.runtimeOf(ref),
+    );
   }
 }

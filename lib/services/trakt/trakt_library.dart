@@ -39,10 +39,12 @@ class TraktLocalEntry {
   final WatchHistory row;
   final TraktIdentity id;
 
-  TraktLocalState get state => TraktLocalState(
+  /// [clockOffset] pasa la fecha local a la hora de Trakt.
+  TraktLocalState state([Duration clockOffset = Duration.zero]) =>
+      TraktLocalState(
         position: row.watchDuration ?? Duration.zero,
         total: row.totalDuration ?? Duration.zero,
-        at: row.lastWatched,
+        at: row.lastWatched.add(clockOffset),
       );
 }
 

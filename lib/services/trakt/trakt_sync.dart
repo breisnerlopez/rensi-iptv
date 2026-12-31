@@ -23,8 +23,8 @@ class TraktSyncOptions {
   final bool watchlist;
 }
 
-/// Lo que falta en Trakt. En la primera sincronización se enseña y espera el
-/// permiso del usuario; después se envía solo.
+/// Lo que ya estaba en este aparato y falta en Trakt: se enseña y espera el
+/// permiso del usuario. Lo que se ve después de conectar se envía solo.
 class TraktUploadPlan {
   const TraktUploadPlan(this.ops);
   static const empty = TraktUploadPlan([]);
@@ -44,6 +44,13 @@ class TraktSyncResult {
 
   /// Vacío salvo que haga falta preguntar.
   final TraktUploadPlan plan;
+}
+
+/// Lo que falta en Trakt, separado por si necesita permiso.
+class _Uploads {
+  /// Anterior a conectar la cuenta o a restaurar una copia.
+  final List<TraktOp> old = [];
+  final List<TraktOp> recent = [];
 }
 
 typedef TraktPosterLookup = Future<String?> Function(TraktTitle title);
@@ -73,76 +80,86 @@ class TraktSync {
     TraktSyncOptions options, {
     String? preferred,
   }) async {
-    // Primero lo pendiente: así lo que se baja ya lo incluye.
-    await outbox.flush();
-
-    final act = await client.lastActivities();
-    final old = store.activities;
-    final first = store.lastSyncAt == null;
-    var watchedChanged = false, playbackChanged = false;
-
-    if (options.history || options.progress) {
-      final moviesNew = first || act.moviesWatched != old.moviesWatched;
-      final showsNew = first || act.episodesWatched != old.episodesWatched;
-      if (moviesNew) await _pullMovies();
-      if (showsNew) await _pullShows();
-      watchedChanged = moviesNew || showsNew;
-      playbackChanged = first ||
-          watchedChanged ||
-          act.moviesPaused != old.moviesPaused ||
-          act.episodesPaused != old.episodesPaused;
-      if (playbackChanged) await _pullPlayback();
-    }
-    if (watchedChanged || playbackChanged) {
-      await library.linkByTitle();
-    }
-
-    final ops = <TraktOp>[];
-    var writes = 0;
-    if (options.history || options.progress) {
-      writes = await _merge(options, preferred, ops);
-    }
-    if (options.watchlist) {
-      await _syncWatchlist(
-        ops,
-        changed: first || act.watchlist != old.watchlist,
-      );
-    }
-
-    // Las marcas solo avanzan si todo lo anterior salió bien.
-    // Lo que está apagado conserva la suya: al encenderlo se bajará.
     final media = options.history || options.progress;
-    store.activities = TraktActivities(
-      moviesWatched: media ? act.moviesWatched : old.moviesWatched,
-      episodesWatched: media ? act.episodesWatched : old.episodesWatched,
-      moviesPaused: media ? act.moviesPaused : old.moviesPaused,
-      episodesPaused: media ? act.episodesPaused : old.episodesPaused,
-      watchlist: options.watchlist ? act.watchlist : old.watchlist,
-    );
+    final first = store.lastSyncAt == null;
+    final old = store.activities;
+    // Primero se baja: con lo que hay en Trakt a la vista, lo pendiente no pisa
+    // algo más nuevo hecho desde otro aparato.
+    final act = media ? await refreshRemote() : await client.lastActivities();
+    await outbox.flush(fresh: media);
+
+    final up = _Uploads();
+    final writes = media ? await _merge(options, preferred, up) : 0;
+    if (options.watchlist) {
+      await _syncWatchlist(up, changed: first || act.watchlist != old.watchlist);
+      // La marca solo avanza si todo lo anterior salió bien; apagado, conserva
+      // la suya para bajarlo al encenderlo.
+      store.activities = store.activities.withWatchlist(act.watchlist);
+    }
     store.lastSyncAt = _now();
 
+    // Lo de antes de conectar (o de restaurar una copia) pide permiso. Si ya lo
+    // dio, un goteo pequeño pasa; un lote grande vuelve a preguntar.
     var plan = TraktUploadPlan.empty;
-    if (store.decision == TraktUploadDecision.pending) {
-      if (ops.isEmpty) {
-        store.decision = TraktUploadDecision.send;
-      } else {
-        plan = TraktUploadPlan(ops);
-      }
-    } else if (ops.isNotEmpty) {
-      enqueue(ops);
+    if (up.old.isNotEmpty &&
+        store.decision == TraktUploadDecision.send &&
+        up.old.length <= maxSilent) {
+      up.recent.addAll(up.old);
+    } else if (up.old.isNotEmpty) {
+      plan = TraktUploadPlan(up.old..sort((a, b) => a.at.compareTo(b.at)));
     }
+    (up.recent..sort((a, b) => a.at.compareTo(b.at))).forEach(outbox.add);
     await store.save();
     await store.saveCache();
-    if (plan.isEmpty) await outbox.flush();
+    await outbox.flush(fresh: media);
     return TraktSyncResult(localWrites: writes, plan: plan);
   }
 
+  /// Más títulos antiguos que estos no suben sin enseñarlos antes.
+  static const maxSilent = 20;
+
+  /// Lo aprobado en la vista previa: un envío que se puede deshacer.
   void enqueue(List<TraktOp> ops) {
     store.session++;
-    ops.forEach(outbox.add);
+    for (final o in ops) {
+      outbox.add(TraktOp(
+        type: o.type,
+        target: o.target,
+        title: o.title,
+        year: o.year,
+        at: o.at,
+        progress: o.progress,
+        bulk: true,
+        session: store.session,
+      ));
+    }
   }
 
   // ── Bajada ────────────────────────────────────────────────────────────────
+
+  /// Baja los vistos y posiciones que hayan cambiado.
+  Future<TraktActivities> refreshRemote() async {
+    final act = await client.lastActivities();
+    final old = store.activities;
+    final first = store.lastSyncAt == null;
+    final moviesNew = first || act.moviesWatched != old.moviesWatched;
+    final showsNew = first || act.episodesWatched != old.episodesWatched;
+    final playbackNew = first ||
+        moviesNew ||
+        showsNew ||
+        act.moviesPaused != old.moviesPaused ||
+        act.episodesPaused != old.episodesPaused;
+    if (moviesNew) await _pullMovies();
+    if (showsNew) await _pullShows();
+    if (!playbackNew) return act;
+    await _pullPlayback();
+    await library.linkByTitle();
+    // Primero la copia y luego la marca: al revés, un cierre entre medias daría
+    // por bajado algo que no se guardó.
+    await store.saveCache();
+    store.activities = act.withWatchlist(old.watchlist);
+    return act;
+  }
 
   Future<void> _pullMovies() async {
     final list = await client.watchedMovies();
@@ -198,11 +215,11 @@ class TraktSync {
     return w > p ? w : p;
   }
 
-  /// Aplica lo de Trakt aquí y apunta en [ops] lo que falta allí.
+  /// Aplica lo de Trakt aquí y apunta en [up] lo que falta allí.
   Future<int> _merge(
     TraktSyncOptions options,
     String? preferred,
-    List<TraktOp> ops,
+    _Uploads up,
   ) async {
     final rows = (await _history.getAllWatchHistory())
         .where((r) => r.contentType != ContentType.liveStream)
@@ -222,7 +239,7 @@ class TraktSync {
       if (had == null || e.row.lastWatched.isAfter(had.row.lastWatched)) {
         latest[ref.key] = e;
       }
-      if (e.state.watched) {
+      if (e.state().watched) {
         final w = seen[ref.key];
         if (w == null || e.row.lastWatched.isAfter(w.row.lastWatched)) {
           seen[ref.key] = e;
@@ -240,9 +257,31 @@ class TraktSync {
       ...store.remote.watched.keys,
       ...store.remote.playback.keys,
     };
+    final delivered = {for (final s in store.sent) s.key};
     for (final key in keys) {
       final entry = latest[key];
-      final action = mergeTraktTitle(entry?.state, _remoteState(key));
+      final local = entry?.state(store.clockOffset);
+      final remote = _remoteState(key);
+      final action = mergeTraktTitle(
+        local,
+        remote,
+        reconciled: store.agreed.containsKey(key) ||
+            store.applied.containsKey(key) ||
+            delivered.contains(key),
+      );
+      if (local != null &&
+          remote.resumable &&
+          (action == TraktMergeAction.none ||
+              action == TraktMergeAction.uploadWatched)) {
+        if ((remote.progress! - local.fraction).abs() < 0.01) {
+          store.agree(key, local.at);
+        } else if (remote.pausedAt!.difference(local.at) >=
+            const Duration(minutes: 1)) {
+          // Se decidió conservar lo de aquí frente a ESTA posición de Trakt:
+          // no volver a planteárselo hasta que allí cambie algo.
+          store.applied[key] = _remoteStamp(key);
+        }
+      }
       switch (action) {
         case TraktMergeAction.applyWatched || TraktMergeAction.applyPosition:
           final wanted = action == TraktMergeAction.applyWatched
@@ -256,7 +295,7 @@ class TraktSync {
             if (ref != null) toWrite.add(ref);
           }
         case TraktMergeAction.uploadPosition:
-          if (options.progress) _uploadPosition(entry!, ops);
+          if (options.progress) _uploadPosition(entry!, up);
         case TraktMergeAction.uploadWatched || TraktMergeAction.none:
           break;
       }
@@ -264,19 +303,18 @@ class TraktSync {
       if (options.history &&
           whole != null &&
           !store.remote.watched.containsKey(key)) {
-        _uploadWatched(whole, ops);
+        _uploadWatched(whole, up);
       }
     }
 
     writes += await _writeNew(toWrite, preferred);
-    if (ops.length > 1) ops.sort((a, b) => a.at.compareTo(b.at));
     return writes;
   }
 
   void _noteUnmatched(Map<String, TraktUnmatched> out, TraktLocalEntry e) {
     final id = e.id;
     if (id.link.isEmpty || store.ignored.contains(id.link)) return;
-    if (!e.state.started && !e.state.watched) return;
+    if (!e.state().started && !e.state().watched) return;
     // Deducido por título y ya visto allí: no hay nada que decidir.
     final ref = id.ref;
     if (ref != null && store.remote.watched.containsKey(ref.key)) return;
@@ -310,42 +348,60 @@ class TraktSync {
         (at.millisecondsSinceEpoch - stamp).abs() < 60 * 1000;
   }
 
-  void _uploadWatched(TraktLocalEntry e, List<TraktOp> ops) {
+  /// ¿Ya estaba aquí al conectar o al restaurar la copia?
+  List<TraktOp> _bucket(_Uploads up, TraktLocalEntry e) {
+    final since = store.connectedAt;
+    return since != null && e.row.lastWatched.isAfter(since)
+        ? up.recent
+        : up.old;
+  }
+
+  void _uploadWatched(TraktLocalEntry e, _Uploads up) {
     final ref = e.id.ref!;
+    final at = store.toServer(e.row.lastWatched);
     if (!_mayUpload(e) ||
-        store.alreadySent(ref.key, e.row.lastWatched) ||
-        _cameFromTrakt(ref.key, e.row.lastWatched) ||
+        store.alreadySent(ref.key, at) ||
+        _cameFromTrakt(ref.key, at) ||
         _queued(ref.key, TraktOpType.history)) {
       return;
     }
-    ops.add(TraktOp(
+    _bucket(up, e).add(TraktOp(
       type: TraktOpType.history,
       target: ref.key,
       title: ref.title,
       year: ref.year,
-      at: e.row.lastWatched,
+      at: at,
       bulk: true,
     ));
   }
 
-  void _uploadPosition(TraktLocalEntry e, List<TraktOp> ops) {
+  /// Una posición no posterior a la última que Trakt tuvo ya se entregó: si no
+  /// está allí, el usuario la quitó (o Trakt no guarda las de ese tramo).
+  bool _alreadyDelivered(String key, DateTime at) {
+    final last = store.agreed[key];
+    return last != null && at.millisecondsSinceEpoch <= last + 60 * 1000;
+  }
+
+  void _uploadPosition(TraktLocalEntry e, _Uploads up) {
     final ref = e.id.ref!;
-    final f = e.state.fraction;
+    final at = store.toServer(e.row.lastWatched);
+    final f = e.state().fraction;
     // Trakt fecha la pausa al recibirla: subir algo de hace meses lo pondría
     // el primero de «Continuar viendo» en todos los aparatos.
     final fresh = _now().difference(e.row.lastWatched).inDays <= 30;
     if (!_mayUpload(e) ||
         f < 0.01 ||
         !fresh ||
+        _alreadyDelivered(ref.key, at) ||
         _queued(ref.key, TraktOpType.pause)) {
       return;
     }
-    ops.add(TraktOp(
+    _bucket(up, e).add(TraktOp(
       type: TraktOpType.pause,
       target: ref.key,
       title: ref.title,
       year: ref.year,
-      at: e.row.lastWatched,
+      at: at,
       progress: f * 100,
       bulk: true,
     ));
@@ -399,20 +455,21 @@ class TraktSync {
       seriesId: row?.seriesId ?? target?.seriesId,
       watchDuration: position ? total * remote.progress! : total,
       totalDuration: total,
-      lastWatched: at,
+      lastWatched: store.toLocal(at),
       imagePath: row?.imagePath ?? target?.image,
       title: (row?.title ?? '').isNotEmpty ? row!.title : target?.title ?? '',
       containerExtension: row?.containerExtension,
       providerId: row?.providerId,
     ));
     store.applied[key] = _remoteStamp(key);
+    if (position) store.agree(key, at);
     return true;
   }
 
   /// Reaplica lo ya bajado, sin red: tras abrir por primera vez una serie, sus
   /// episodios acaban de aparecer en el catálogo.
   Future<int> applyKnown(TraktSyncOptions options, {String? preferred}) async {
-    final n = await _merge(options, preferred, []);
+    final n = await _merge(options, preferred, _Uploads());
     if (n > 0) {
       await store.save();
       await store.saveCache();
@@ -433,13 +490,14 @@ class TraktSync {
   // ── Deseos ────────────────────────────────────────────────────────────────
 
   Future<void> _syncWatchlist(
-    List<TraktOp> ops, {
+    _Uploads up, {
     required bool changed,
   }) async {
     final items = await TmdbWishlistService.getItems();
     String keyOf(TmdbSearchResult i) => '${i.id}|${i.mediaType.name}';
     final byKey = {for (final i in items) keyOf(i): i};
     final local = byKey.keys.toSet();
+    final before = store.wishBefore ??= {...local};
     if (!changed && local.length == store.wishBase.length &&
         local.containsAll(store.wishBase)) {
       return;
@@ -488,7 +546,7 @@ class TraktSync {
     for (final k in m.addRemote) {
       // Con la lista de Trakt llena, insistir en cada vuelta no la vacía.
       if (store.excluded.contains(k) || store.accountLimitHit) continue;
-      ops.add(TraktOp(
+      (before.contains(k) ? up.old : up.recent).add(TraktOp(
         type: TraktOpType.wishAdd,
         target: k,
         title: byKey[k]!.title,
@@ -497,7 +555,7 @@ class TraktSync {
       ));
     }
     for (final k in m.removeRemote) {
-      ops.add(TraktOp(type: TraktOpType.wishRemove, target: k, at: now));
+      up.recent.add(TraktOp(type: TraktOpType.wishRemove, target: k, at: now));
     }
     // La copia común es SOLO lo que ambos tienen de verdad. Si incluyera lo que
     // aún no ha llegado a Trakt, la siguiente vuelta lo tomaría por borrado

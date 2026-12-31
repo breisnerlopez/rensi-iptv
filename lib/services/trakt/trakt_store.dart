@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:path_provider/path_provider.dart';
 
@@ -20,6 +21,7 @@ class FileTraktStorage implements TraktStorage {
       : _directory = directory ?? getApplicationSupportDirectory;
 
   final Future<Directory> Function() _directory;
+  static const _bigFile = 100 * 1024;
 
   Future<File> _file(String name) async =>
       File('${(await _directory()).path}/trakt_$name.json');
@@ -29,7 +31,11 @@ class FileTraktStorage implements TraktStorage {
     try {
       final f = await _file(name);
       if (!await f.exists()) return null;
-      final v = jsonDecode(await f.readAsString());
+      final text = await f.readAsString();
+      // La copia de Trakt puede pesar cientos de KB: fuera del hilo que pinta.
+      final v = text.length > _bigFile
+          ? await Isolate.run(() => jsonDecode(text))
+          : jsonDecode(text);
       return v is Map<String, dynamic> ? v : null;
     } catch (_) {
       return null; // archivo dañado: se vuelve a sincronizar desde cero
@@ -78,6 +84,7 @@ class TraktOp {
     this.progress = 0,
     this.bulk = false,
     this.ambiguous = false,
+    this.session = 0,
   });
 
   final TraktOpType type;
@@ -87,13 +94,16 @@ class TraktOp {
   final String title;
   final int? year;
 
-  /// Cuándo se vio (historial) o cuándo se dejó (posición).
+  /// Cuándo se vio (historial) o cuándo se dejó (posición), en hora de Trakt.
   final DateTime at;
   final double progress;
 
   /// Viene de una sincronización y no de algo recién visto: cuenta para el
   /// tope del primer día.
   final bool bulk;
+
+  /// Envío aprobado en la vista previa al que pertenece; 0 = ninguno.
+  final int session;
 
   /// Ya se intentó y no se sabe si Trakt lo guardó: comprobar antes de repetir.
   bool ambiguous;
@@ -109,6 +119,7 @@ class TraktOp {
         if (progress > 0) 'p': progress,
         if (bulk) 'b': true,
         if (ambiguous) 'a': true,
+        if (session != 0) 's': session,
       };
 
   static TraktOp? fromJson(Object? j) {
@@ -124,6 +135,7 @@ class TraktOp {
       progress: j['p'] is num ? (j['p'] as num).toDouble() : 0,
       bulk: j['b'] == true,
       ambiguous: j['a'] == true,
+      session: j['s'] is int ? j['s'] as int : 0,
     );
   }
 }
@@ -293,7 +305,11 @@ class TraktRemoteCache {
       for (final e in t.entries) {
         final v = e.value;
         if (v is List && v.length == 3) {
-          titles['${e.key}'] = ('${v[0] ?? ''}', v[1] as int?, v[2] as int?);
+          titles['${e.key}'] = (
+            '${v[0] ?? ''}',
+            v[1] is int ? v[1] as int : null,
+            v[2] is int ? v[2] as int : null,
+          );
         }
       }
     }
@@ -310,11 +326,12 @@ class TraktRemoteCache {
         final v = e.value;
         final ref = refFor('${e.key}');
         if (ref == null || v is! List || v.length != 3) continue;
+        if (v[0] is! num || v[1] is! int) continue;
         playback[ref.key] = TraktPlayback(
           ref: ref,
           progress: (v[0] as num).toDouble(),
           pausedAt: DateTime.fromMillisecondsSinceEpoch(v[1] as int),
-          runtimeMinutes: v[2] as int?,
+          runtimeMinutes: v[2] is int ? v[2] as int : null,
         );
       }
     }
@@ -331,6 +348,8 @@ class TraktStore {
 
   // Cuenta y ritmo.
   String username = '';
+
+  /// Lo visto antes de este momento necesita permiso para subir.
   DateTime? connectedAt;
   DateTime? lastSyncAt;
   bool needsReconnect = false;
@@ -339,7 +358,20 @@ class TraktStore {
   /// Se conectó sin poder preguntar de quién es la cuenta: comprobarlo antes de
   /// usar la cola y las marcas guardadas.
   bool unverifiedAccount = false;
+
+  /// Trakt rechaza a la app o a la cuenta: no insistir hasta entonces.
+  DateTime? blockedUntil;
+  TraktErrorKind? blockedBy;
+
+  /// Hora de Trakt menos hora de este aparato. Muchas TV van desfasadas, y las
+  /// fechas mal puestas duplican vistos y falsean qué es lo más reciente.
+  Duration clockOffset = Duration.zero;
+  DateTime toServer(DateTime d) => d.add(clockOffset);
+  DateTime toLocal(DateTime d) => d.subtract(clockOffset);
+
   TraktActivities activities = const TraktActivities();
+
+  /// Respuesta del usuario a la vista previa. Solo cambia si él contesta.
   TraktUploadDecision decision = TraktUploadDecision.pending;
   DateTime? firstUploadAt;
   int firstDayUploads = 0;
@@ -354,6 +386,20 @@ class TraktStore {
   /// Títulos que el usuario desmarcó en la vista previa: nunca se envían.
   final Set<String> excluded = {};
   final Set<String> wishBase = {};
+
+  /// Deseos que ya estaban aquí al conectar (o al restaurar una copia): suben
+  /// solo con permiso. Null = aún no se ha mirado.
+  Set<String>? wishBefore;
+
+  /// Clave → fecha (hora de Trakt) de la última posición local que Trakt tuvo.
+  /// Una posición no posterior a esa ya se entregó: si allí no está, es que el
+  /// usuario la quitó.
+  final Map<String, int> agreed = {};
+
+  void agree(String key, DateTime at) {
+    final ms = at.millisecondsSinceEpoch;
+    if ((agreed[key] ?? 0) < ms) agreed[key] = ms;
+  }
 
   // Copia de lo que hay en Trakt.
   final TraktRemoteCache remote = TraktRemoteCache();
@@ -381,6 +427,11 @@ class TraktStore {
     needsReconnect = s['needsReconnect'] == true;
     accountLimitHit = s['accountLimitHit'] == true;
     unverifiedAccount = s['unverifiedAccount'] == true;
+    blockedUntil = date('blockedUntil');
+    blockedBy = TraktErrorKind.values.asNameMap()[s['blockedBy']];
+    clockOffset = Duration(
+      seconds: s['clockOffset'] is int ? s['clockOffset'] as int : 0,
+    );
     activities = TraktActivities.fromJson(s['activities']);
     decision = TraktUploadDecision.values.asNameMap()[s['decision']] ??
         TraktUploadDecision.pending;
@@ -411,6 +462,13 @@ class TraktStore {
     wishBase
       ..clear()
       ..addAll(list('wishBase').whereType<String>());
+    wishBefore = s['wishBefore'] is List
+        ? list('wishBefore').whereType<String>().toSet()
+        : null;
+    agreed.clear();
+    for (final e in map(s['agreed']).entries) {
+      if (e.value is int) agreed[e.key] = e.value as int;
+    }
 
     remote.loadJson(c == null ? null : map(c['remote']));
     scannedTitles
@@ -443,6 +501,9 @@ class TraktStore {
           'needsReconnect': needsReconnect,
           'accountLimitHit': accountLimitHit,
           'unverifiedAccount': unverifiedAccount,
+          'blockedUntil': blockedUntil?.millisecondsSinceEpoch,
+          'blockedBy': blockedBy?.name,
+          'clockOffset': clockOffset.inSeconds,
           'activities': activities.toJson(),
           'decision': decision.name,
           'firstUploadAt': firstUploadAt?.millisecondsSinceEpoch,
@@ -455,6 +516,8 @@ class TraktStore {
           'ignored': ignored.toList(),
           'excluded': excluded.toList(),
           'wishBase': wishBase.toList(),
+          'wishBefore': wishBefore?.toList(),
+          'agreed': agreed,
         };
       });
 
@@ -477,6 +540,8 @@ class TraktStore {
     needsReconnect = false;
     accountLimitHit = false;
     unverifiedAccount = false;
+    blockedUntil = null;
+    blockedBy = null;
     activities = const TraktActivities();
     decision = TraktUploadDecision.pending;
     firstUploadAt = null;
@@ -487,6 +552,8 @@ class TraktStore {
     links.removeWhere((_, l) => l.auto);
     excluded.clear();
     wishBase.clear();
+    wishBefore = null;
+    agreed.clear();
     remote.loadJson(null);
     applied.clear();
     scannedTitles.clear();

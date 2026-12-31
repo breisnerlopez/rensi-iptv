@@ -113,9 +113,20 @@ class TraktService extends ChangeNotifier
     httpClient: _http,
     delay: _delay,
     now: _now,
+    onServerDate: (offset) {
+      // Por debajo de un minuto es la latencia; y sin cambios de un minuto no
+      // se mueve, para que las fechas guardadas sigan cuadrando.
+      final d = offset.abs() < _clockSlack ? Duration.zero : offset;
+      if ((d - store.clockOffset).abs() >= _clockSlack) store.clockOffset = d;
+    },
   );
-  late final TraktOutbox outbox =
-      TraktOutbox(store: store, client: client, now: _now);
+  static const _clockSlack = Duration(minutes: 1);
+  late final TraktOutbox outbox = TraktOutbox(
+    store: store,
+    client: client,
+    refresh: () => _sync.refreshRemote(),
+    now: _now,
+  );
   late final TraktLibrary library =
       TraktLibrary(_database ?? getIt<AppDatabase>(), store);
   late final TraktSync _sync = TraktSync(
@@ -148,7 +159,7 @@ class TraktService extends ChangeNotifier
   bool _disposed = false;
   PlaybackEvents? _events;
   TraktScrobbler? _scrobbler;
-  Timer? _syncTimer, _retryTimer, _episodesTimer;
+  Timer? _syncTimer, _retryTimer, _episodesTimer, _firstSync;
   final List<StreamSubscription<dynamic>> _subs = [];
   DateTime? _positionsAt;
 
@@ -157,10 +168,24 @@ class TraktService extends ChangeNotifier
   int get pendingCount => store.outbox.length;
   List<TraktUnmatched> get unmatched => List.unmodifiable(store.unmatched);
 
-  /// Vistos que «Deshacer» quitaría: los del último envío masivo.
+  /// Lo que «Deshacer» quitaría: el último envío aprobado, llegado o en cola.
   int get undoable => store.session == 0
       ? 0
-      : store.sent.where((s) => s.session == store.session).length;
+      : store.sent.where((s) => s.session == store.session).length +
+          store.outbox.where((o) => o.session == store.session).length;
+
+  /// Trakt rechaza a la app o a la cuenta: no se le habla hasta pasado un rato.
+  bool get _blocked {
+    final until = store.blockedUntil;
+    return until != null && _now().isBefore(until);
+  }
+
+  void _unblock() {
+    store.blockedUntil = null;
+    store.blockedBy = null;
+    lastError = null;
+    outbox.retryNow();
+  }
 
   static Future<String?> _tmdbPoster(TraktTitle t) async {
     final d = await TmdbService().detail(
@@ -181,6 +206,7 @@ class TraktService extends ChangeNotifier
     _settings = await TraktSettings.load();
     await store.load();
     await _loadMatches();
+    if (_blocked) lastError = store.blockedBy;
     try {
       auth.userAgent =
           'RensiIPTV/${(await PackageInfo.fromPlatform()).version}';
@@ -207,8 +233,12 @@ class TraktService extends ChangeNotifier
   }
 
   /// Llamar UNA vez al arrancar la app: engancha la reproducción y programa las
-  /// sincronizaciones (al abrir, cada 6 h y al volver a primer plano).
-  Future<void> start({PlaybackEvents? events}) async {
+  /// sincronizaciones (al abrir, cada 6 h y al volver a primer plano). La
+  /// primera espera [delay] para no competir con el Inicio.
+  Future<void> start({
+    PlaybackEvents? events,
+    Duration delay = const Duration(seconds: 8),
+  }) async {
     if (_started) return;
     _started = true;
     final playback = _events = events ?? LegacyPlaybackEvents();
@@ -227,8 +257,8 @@ class TraktService extends ChangeNotifier
         .on<dynamic>('backup_restored')
         .listen((_) => reloadAfterRestore()));
     _syncTimer = Timer.periodic(syncEvery, (_) => syncNow());
-    await load();
-    await syncNow();
+    if (delay == Duration.zero) return syncNow();
+    _firstSync = Timer(delay, syncNow);
   }
 
   @override
@@ -275,7 +305,7 @@ class TraktService extends ChangeNotifier
     }
     _scrobbler?.dispose();
     _events?.dispose();
-    for (final t in [_syncTimer, _retryTimer, _episodesTimer, _soon]) {
+    for (final t in [_syncTimer, _retryTimer, _episodesTimer, _firstSync, _soon]) {
       t?.cancel();
     }
     super.dispose();
@@ -286,6 +316,7 @@ class TraktService extends ChangeNotifier
   /// La pantalla de conexión ya guardó los tokens en [auth].
   Future<void> onConnected() async {
     await _run; // una sincronización a medias escribiría sobre la nueva cuenta
+    _unblock();
     store.needsReconnect = false;
     store.unverifiedAccount = true;
     try {
@@ -316,7 +347,7 @@ class TraktService extends ChangeNotifier
     _retryTimer?.cancel();
     await _run;
     plan = TraktUploadPlan.empty;
-    lastError = null;
+    _unblock();
     await auth.revoke();
     await store.clearAccount();
     await _refreshStatus();
@@ -325,6 +356,8 @@ class TraktService extends ChangeNotifier
   Future<void> setCustomClientId(String value) async {
     await UserPreferences.setTraktClientIdCustom(value);
     auth.config = await TraktConfig.load();
+    _unblock();
+    await store.save();
     await _refreshStatus();
   }
 
@@ -336,14 +369,20 @@ class TraktService extends ChangeNotifier
 
   // ── Sincronización ────────────────────────────────────────────────────────
 
-  Future<void> syncNow() => _run ??= _syncOnce().whenComplete(() {
+  /// [force]: lo pide el usuario; se intenta aunque Trakt nos rechazara antes.
+  Future<void> syncNow({bool force = false}) =>
+      _run ??= _syncOnce(force).whenComplete(() {
         _run = null;
         _scheduleRetry();
       });
 
-  Future<void> _syncOnce() async {
+  Future<void> _syncOnce(bool force) async {
     await load();
     if (!isConnected || !_settings.enabled) return;
+    if (_blocked) {
+      if (!force) return;
+      _unblock();
+    }
     _syncing = true;
     _notify();
     try {
@@ -374,12 +413,21 @@ class TraktService extends ChangeNotifier
       store.needsReconnect = true;
       await store.save();
       await _refreshStatus();
+    } else if (e.isBlocked) {
+      store.blockedUntil = _now().add(TraktOutbox.blockedWait);
+      store.blockedBy = e.kind;
+      await store.save();
+      _notify();
     }
   }
 
   /// Envía lo pendiente sin sincronizar.
   Future<void> flushOutbox() async {
-    if (!isConnected || store.outbox.isEmpty || store.unverifiedAccount) {
+    if (!isConnected ||
+        !_settings.enabled ||
+        _blocked ||
+        store.outbox.isEmpty ||
+        store.unverifiedAccount) {
       return;
     }
     try {
@@ -393,9 +441,11 @@ class TraktService extends ChangeNotifier
 
   void _scheduleRetry() {
     _retryTimer?.cancel();
-    if (!_started || _disposed || !isConnected) return;
-    final next = outbox.nextAttempt;
+    if (!_started || _disposed || !isConnected || !_settings.enabled) return;
+    var next = outbox.nextAttempt;
     if (next == null) return;
+    final until = store.blockedUntil;
+    if (until != null && until.isAfter(next)) next = until;
     final wait = next.difference(_now());
     _retryTimer = Timer(
       wait < const Duration(seconds: 30) ? const Duration(seconds: 30) : wait,
@@ -406,7 +456,7 @@ class TraktService extends ChangeNotifier
   /// Al abrir una ficha: trae las posiciones de otros aparatos. Como mucho una
   /// petición por minuto; sin conexión no hace nada.
   Future<void> refreshPositions() async {
-    if (!isConnected || !_settings.enabled || _syncing) return;
+    if (!isConnected || !_settings.enabled || _syncing || _blocked) return;
     final last = _positionsAt;
     if (last != null && _now().difference(last).inSeconds < 60) return;
     _positionsAt = _now();
@@ -445,11 +495,18 @@ class TraktService extends ChangeNotifier
   }
 
   /// Quita de Trakt lo añadido en el último envío, reproducción a reproducción,
-  /// sin tocar las que el usuario ya tuviera del mismo título.
+  /// sin tocar las que el usuario ya tuviera del mismo título. Lo que aún
+  /// esperaba en la cola ya no saldrá.
   Future<bool> undoLastUpload() async {
+    if (undoable == 0) return false;
+    bool queued(TraktOp o) => o.session == store.session;
+    // También durante un envío en marcha: lo que llegue mientras, se quita.
+    store.excluded.addAll(store.outbox.where(queued).map((o) => o.target));
+    store.outbox.removeWhere(queued);
+    await store.save();
+    await outbox.idle;
     final items =
         store.sent.where((s) => s.session == store.session).toList();
-    if (items.isEmpty) return false;
     try {
       final ids = {
         for (final s in items)
@@ -492,7 +549,6 @@ class TraktService extends ChangeNotifier
       store.remote.watched.remove(s.key);
     }
     store.sent.removeWhere(items.contains);
-    store.outbox.removeWhere((o) => o.bulk);
     await store.save();
     await store.saveCache();
     _notify();
@@ -542,7 +598,7 @@ class TraktService extends ChangeNotifier
   Future<void> setWatched(TraktRef ref, bool watched) async {
     await load();
     if (!isConnected || !_settings.enabled || !_settings.history) return;
-    final now = _now();
+    final now = store.toServer(_now());
     if (watched) {
       if (store.remote.watched.containsKey(ref.key)) return;
       store.excluded.remove(ref.key);
@@ -590,6 +646,7 @@ class TraktService extends ChangeNotifier
 
   @override
   Future<TraktRef?> identify(PlaybackItem item) async {
+    await load();
     if (!_scrobbling || item.type == ContentType.liveStream) return null;
     final id = await library.identify(
       playlistId: item.playlistId,
@@ -601,7 +658,7 @@ class TraktService extends ChangeNotifier
 
   @override
   Future<void> scrobbleStart(TraktRef ref, double progress) async {
-    if (!_scrobbling) return;
+    if (!_scrobbling || _blocked) return;
     try {
       await client.scrobble('start', ref, progress);
     } on TraktException catch (e) {
@@ -617,18 +674,24 @@ class TraktService extends ChangeNotifier
     DateTime at,
   ) async {
     if (!_scrobbling || !_settings.progress) return;
+    final when = store.toServer(at);
     await _deliver(
       () async {
         await client.scrobble('pause', ref, progress);
-        store.remote.playback[ref.key] =
-            TraktPlayback(ref: ref, progress: progress, pausedAt: _now());
+        store.agree(ref.key, when);
+        store.remote.playback[ref.key] = TraktPlayback(
+          ref: ref,
+          progress: progress,
+          pausedAt: store.toServer(_now()),
+          runtimeMinutes: store.remote.runtimeOf(ref),
+        );
       },
       TraktOp(
         type: TraktOpType.pause,
         target: ref.key,
         title: ref.title,
         year: ref.year,
-        at: at,
+        at: when,
         progress: progress,
       ),
     );
@@ -641,18 +704,19 @@ class TraktService extends ChangeNotifier
     DateTime at,
   ) async {
     if (!_scrobbling) return;
+    final when = store.toServer(at);
     await _deliver(
       () async {
         final id = await client.scrobble('stop', ref, progress);
         store.sent.add(TraktSent(
           key: ref.key,
           title: ref.label,
-          watchedAt: at,
+          watchedAt: when,
           // Lo recién visto no forma parte de ningún envío masivo.
           session: 0,
           historyId: id,
         ));
-        store.remote.watched[ref.key] = at;
+        store.remote.watched[ref.key] = when;
         store.remote.playback.remove(ref.key);
       },
       TraktOp(
@@ -660,7 +724,7 @@ class TraktService extends ChangeNotifier
         target: ref.key,
         title: ref.title,
         year: ref.year,
-        at: at,
+        at: when,
       ),
     );
   }
@@ -673,6 +737,11 @@ class TraktService extends ChangeNotifier
 
   /// Envía ahora y, si no hay red, deja [fallback] en la cola.
   Future<void> _deliver(Future<void> Function() send, TraktOp fallback) async {
+    if (_blocked || store.unverifiedAccount) {
+      outbox.add(fallback);
+      await store.save();
+      return _notify();
+    }
     try {
       await send();
     } on TraktException catch (e) {
@@ -731,17 +800,32 @@ class TraktService extends ChangeNotifier
         store.links.containsKey(u.link) || store.ignored.contains(u.link));
   }
 
-  /// Se restauró una copia: ajustes, correspondencias y sesión (D-12: los
-  /// tokens viajan) pueden ser otros. La cuenta se comprueba antes de usar lo
-  /// que había en cola.
+  /// Se restauró una copia: ajustes, correspondencias, historial y deseos
+  /// pueden ser otros.
+  ///
+  /// - La sesión de la copia (D-12) solo se usa si aquí no había una viva.
+  /// - La cuenta se comprueba antes de usar lo que había en cola.
+  /// - Que falten deseos no es que el usuario los quitara: se vuelve a la unión.
+  /// - Lo que trae la copia pide permiso otra vez antes de subir.
   Future<void> reloadAfterRestore() async {
     await load();
     await _run;
     auth.config = await TraktConfig.load();
     _settings = await TraktSettings.load();
     await _loadMatches();
+    await outbox.idle;
     plan = TraktUploadPlan.empty;
-    lastError = null;
+    _unblock();
+    store
+      ..wishBase.clear()
+      ..wishBefore = null
+      ..decision = TraktUploadDecision.pending
+      ..outbox.removeWhere((o) =>
+          o.type == TraktOpType.wishAdd || o.type == TraktOpType.wishRemove);
+    if (store.connectedAt != null) store.connectedAt = _now();
+    store.needsReconnect
+        ? auth.forgetLiveSession()
+        : await auth.keepLiveSession();
     if (await auth.tokens() != null) {
       store.needsReconnect = false;
       store.unverifiedAccount = true;

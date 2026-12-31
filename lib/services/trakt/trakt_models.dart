@@ -121,6 +121,11 @@ class TraktException implements Exception {
       kind == TraktErrorKind.server ||
       kind == TraktErrorKind.rateLimited;
 
+  /// Trakt rechaza a la app o a la cuenta entera (app sin aprobar, cuenta
+  /// bloqueada): repetir en segundos no lo arregla y parece abuso.
+  bool get isBlocked =>
+      kind == TraktErrorKind.client || kind == TraktErrorKind.locked;
+
   /// Trakt pudo haber procesado la escritura aunque no lo sepamos.
   bool get isAmbiguous =>
       kind == TraktErrorKind.network || kind == TraktErrorKind.server;

@@ -220,6 +220,9 @@ void main() {
       await h.service.link(item, found.first);
       await h.service.syncNow();
       expect(h.service.unmatched, isEmpty);
+      expect(h.server.plays, isEmpty, reason: 'es anterior a conectar');
+      expect(h.service.plan.watched, 1);
+      await h.service.decideUpload(send: true);
       expect(plays(), {'m:603'});
     });
 
