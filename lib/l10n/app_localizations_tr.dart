@@ -33,15 +33,13 @@ class AppLocalizationsTr extends AppLocalizations {
   String get dvr_experimental => 'DVR (deneysel)';
 
   @override
-  String get dvr_experimental_hint =>
-      'Bir canlı kanalı izlerken kaydedin. Güvenilirlik sağlayıcıya bağlıdır.';
+  String get dvr_experimental_hint => 'Bir canlı kanalı izlerken kaydedin. Güvenilirlik sağlayıcıya bağlıdır.';
 
   @override
   String get epg_catchup_play => 'Baştan izle';
 
   @override
-  String get epg_catchup_unavailable =>
-      'Bu program için geri sarma kullanılamıyor';
+  String get epg_catchup_unavailable => 'Bu program için geri sarma kullanılamıyor';
 
   @override
   String get epg_section => 'TV Rehberi (EPG)';
@@ -50,8 +48,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get epg_xmltv_url => 'XMLTV rehber URL\'si';
 
   @override
-  String get epg_xmltv_hint =>
-      'İsteğe bağlı. Şimdi/sonraki için tam program rehberi (XMLTV).';
+  String get epg_xmltv_hint => 'İsteğe bağlı. Şimdi/sonraki için tam program rehberi (XMLTV).';
 
   @override
   String get epg_refresh => 'Kaydet ve yenile';
@@ -101,8 +98,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get parental_pin_hint => '4 haneli PIN';
 
   @override
-  String get parental_locked_note =>
-      'Kilitli kategoriler açılırken PIN ister. Etkinleştirmek için bir PIN ayarlayın.';
+  String get parental_locked_note => 'Kilitli kategoriler açılırken PIN ister. Etkinleştirmek için bir PIN ayarlayın.';
 
   @override
   String get amoled_dark => 'AMOLED (saf siyah)';
@@ -135,8 +131,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get tmdb_onboarding_title => 'En iyi görselleri edinin';
 
   @override
-  String get tmdb_onboarding_body =>
-      'Rensi, kataloğunuz için afiş ve arka plan görsellerini göstermek amacıyla TMDb kullanır. En iyi deneyim için ücretsiz TMDb API anahtarınızı ekleyin veya atlayın — daha sonra Ayarlar\'dan ekleyebilirsiniz.';
+  String get tmdb_onboarding_body => 'Rensi, kataloğunuz için afiş ve arka plan görsellerini göstermek amacıyla TMDb kullanır. En iyi deneyim için ücretsiz TMDb API anahtarınızı ekleyin veya atlayın — daha sonra Ayarlar\'dan ekleyebilirsiniz.';
 
   @override
   String get tmdb_onboarding_skip => 'Şimdilik atla';
@@ -196,8 +191,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get cast_searching => 'Ağınızdaki TV\'ler aranıyor…';
 
   @override
-  String get cast_no_devices =>
-      'TV bulunamadı. Uygulamanın TV\'nizde açık olduğundan ve ikisinin de aynı Wi-Fi ağında olduğundan emin olun.';
+  String get cast_no_devices => 'TV bulunamadı. Uygulamanın TV\'nizde açık olduğundan ve ikisinin de aynı Wi-Fi ağında olduğundan emin olun.';
 
   @override
   String get cast_choose_device => 'Bir TV seçin';
@@ -250,19 +244,16 @@ class AppLocalizationsTr extends AppLocalizations {
   String get tv_standalone_section => 'TV / Yayın';
 
   @override
-  String get tv_standalone_master_title =>
-      'Telefon olmadan TV\'de izlemeye devam et';
+  String get tv_standalone_master_title => 'Telefon olmadan TV\'de izlemeye devam et';
 
   @override
-  String get tv_standalone_master_subtitle =>
-      'Güvenilir bir TV\'nin, uygulamayı kapattıktan sonra oynatmaya devam edebilmesi için sağlayıcı kimlik bilgilerinizi şifreli olarak saklamasına izin verir. Varsayılan olarak kapalı.';
+  String get tv_standalone_master_subtitle => 'Güvenilir bir TV\'nin, uygulamayı kapattıktan sonra oynatmaya devam edebilmesi için sağlayıcı kimlik bilgilerinizi şifreli olarak saklamasına izin verir. Varsayılan olarak kapalı.';
 
   @override
   String get pause_cast_on_call_title => 'Arama sırasında TV\'yi duraklat';
 
   @override
-  String get pause_cast_on_call_subtitle =>
-      'Yayın sırasında gelen bir arama TV\'deki oynatmayı duraklatır ve arama bitince devam ettirir.';
+  String get pause_cast_on_call_subtitle => 'Yayın sırasında gelen bir arama TV\'deki oynatmayı duraklatır ve arama bitince devam ettirir.';
 
   @override
   String tv_standalone_consent_title(String device) {
@@ -281,12 +272,10 @@ class AppLocalizationsTr extends AppLocalizations {
   String get tv_standalone_consent_decline => 'Şimdi değil';
 
   @override
-  String get tv_standalone_revoke_empty =>
-      'Hiçbir TV\'de saklanan kimlik bilgisi yok.';
+  String get tv_standalone_revoke_empty => 'Hiçbir TV\'de saklanan kimlik bilgisi yok.';
 
   @override
-  String get tv_standalone_revoke_action =>
-      'Bu TV\'deki kimlik bilgilerini unut';
+  String get tv_standalone_revoke_action => 'Bu TV\'deki kimlik bilgilerini unut';
 
   @override
   String get slogan => 'IPTV Oynatıcı';
@@ -361,22 +350,19 @@ class AppLocalizationsTr extends AppLocalizations {
   String get day => 'Gün';
 
   @override
-  String get clear_all_confirmation_message =>
-      'Tüm izleme geçmişini silmek istediğinize emin misiniz?';
+  String get clear_all_confirmation_message => 'Tüm izleme geçmişini silmek istediğinize emin misiniz?';
 
   @override
   String get try_again => 'Tekrar Dene';
 
   @override
-  String get player_exit_press_back_again =>
-      'Çıkmak için tekrar geri tuşuna basın';
+  String get player_exit_press_back_again => 'Çıkmak için tekrar geri tuşuna basın';
 
   @override
   String get history => 'Geçmiş';
 
   @override
-  String get history_empty_message =>
-      'Video izlemeye başladığınızda burada görünecek';
+  String get history_empty_message => 'Video izlemeye başladığınızda burada görünecek';
 
   @override
   String get live => 'Canlı';
@@ -487,8 +473,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get settings => 'Ayarlar';
 
   @override
-  String get hold_ok_for_options =>
-      'Ses ve altyazı için OK tuşunu basılı tutun';
+  String get hold_ok_for_options => 'Ses ve altyazı için OK tuşunu basılı tutun';
 
   @override
   String get general_settings => 'Genel Ayarlar';
@@ -500,15 +485,13 @@ class AppLocalizationsTr extends AppLocalizations {
   String get continue_on_background => 'Arka Planda Çalmaya Devam Et';
 
   @override
-  String get continue_on_background_description =>
-      'Uygulama arka planda olsa da oynatmaya devam et';
+  String get continue_on_background_description => 'Uygulama arka planda olsa da oynatmaya devam et';
 
   @override
   String get auto_pip_on_home => 'Çıkışta Resim İçinde Resim';
 
   @override
-  String get auto_pip_on_home_description =>
-      'Uygulamadan çıkarken oynatıcıyı kayan pencereye küçültür';
+  String get auto_pip_on_home_description => 'Uygulamadan çıkarken oynatıcıyı kayan pencereye küçültür';
 
   @override
   String get sleep_timer => 'Uyku zamanlayıcısı';
@@ -644,8 +627,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get empty_playlist_title => 'Henüz Playlist Yok';
 
   @override
-  String get empty_playlist_message =>
-      'İlk playlist\'inizi oluşturarak başlayın.\nXtream Code veya M3U formatında\nplaylist ekleyebilirsiniz.';
+  String get empty_playlist_message => 'İlk playlist\'inizi oluşturarak başlayın.\nXtream Code veya M3U formatında\nplaylist ekleyebilirsiniz.';
 
   @override
   String get empty_playlist_button => 'İlk Playlist\'imi Oluştur';
@@ -675,20 +657,16 @@ class AppLocalizationsTr extends AppLocalizations {
   String get select_playlist_type => 'Playlist Türü Seçin';
 
   @override
-  String get select_playlist_message =>
-      'Oluşturmak istediğiniz playlist türünü seçin';
+  String get select_playlist_message => 'Oluşturmak istediğiniz playlist türünü seçin';
 
   @override
-  String get xtream_code_title =>
-      'API URL, Kullanıcı Adı ve Şifre ile bağlanın';
+  String get xtream_code_title => 'API URL, Kullanıcı Adı ve Şifre ile bağlanın';
 
   @override
-  String get xtream_code_description =>
-      'IPTV sağlayıcınızdan aldığınız bilgilerle kolayca bağlanın';
+  String get xtream_code_description => 'IPTV sağlayıcınızdan aldığınız bilgilerle kolayca bağlanın';
 
   @override
-  String get select_playlist_type_footer =>
-      'Playlist bilgileriniz güvenli bir şekilde cihazınızda saklanır.';
+  String get select_playlist_type_footer => 'Playlist bilgileriniz güvenli bir şekilde cihazınızda saklanır.';
 
   @override
   String get api_url => 'API URL';
@@ -770,24 +748,19 @@ class AppLocalizationsTr extends AppLocalizations {
   String get server_message => 'Sunucu Mesajı';
 
   @override
-  String get all_datas_are_stored_in_device =>
-      'Tüm bilgiler güvenli bir şekilde cihazınızda saklanır';
+  String get all_datas_are_stored_in_device => 'Tüm bilgiler güvenli bir şekilde cihazınızda saklanır';
 
   @override
-  String get url_format_validate_message =>
-      'URL formatı http://sunucu:port şeklinde olmalıdır';
+  String get url_format_validate_message => 'URL formatı http://sunucu:port şeklinde olmalıdır';
 
   @override
-  String get url_format_validate_error =>
-      'Geçerli bir URL giriniz (http:// veya https:// ile başlamalı)';
+  String get url_format_validate_error => 'Geçerli bir URL giriniz (http:// veya https:// ile başlamalı)';
 
   @override
-  String get playlist_name_already_exists =>
-      'Bu isimde bir playlist zaten mevcut';
+  String get playlist_name_already_exists => 'Bu isimde bir playlist zaten mevcut';
 
   @override
-  String get invalid_credentials =>
-      'IPTV sağlayıcınızdan cevap alınamadı, bilgilerinizi kontrol edin';
+  String get invalid_credentials => 'IPTV sağlayıcınızdan cevap alınamadı, bilgilerinizi kontrol edin';
 
   @override
   String get error_occurred => 'Hata oluştu';
@@ -851,22 +824,19 @@ class AppLocalizationsTr extends AppLocalizations {
   String get m3u_playlist_title => 'M3U dosyası veya URL ile playlist ekle';
 
   @override
-  String get m3u_playlist_description =>
-      'Geleneksel M3U format dosyalarını destekler';
+  String get m3u_playlist_description => 'Geleneksel M3U format dosyalarını destekler';
 
   @override
   String get m3u_playlist => 'M3U Playlist';
 
   @override
-  String get m3u_playlist_load_description =>
-      'M3U playlist dosyası veya URL\'si ile IPTV kanallarını yükleyin';
+  String get m3u_playlist_load_description => 'M3U playlist dosyası veya URL\'si ile IPTV kanallarını yükleyin';
 
   @override
   String get playlist_name_hint => 'Playlist adını girin';
 
   @override
-  String get playlist_name_min_length =>
-      'Playlist adı en az 2 karakter olmalıdır';
+  String get playlist_name_min_length => 'Playlist adı en az 2 karakter olmalıdır';
 
   @override
   String get source_type => 'Kaynak Türü';
@@ -917,8 +887,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get error_occurred_title => 'Hata Oluştu';
 
   @override
-  String get m3u_info_message =>
-      'Tüm veriler cihazınızda güvenli şekilde saklanır.\nDesteklenen formatlar: .m3u, .m3u8\nURL formatı: http:// veya https:// ile başlamalıdır';
+  String get m3u_info_message => 'Tüm veriler cihazınızda güvenli şekilde saklanır.\nDesteklenen formatlar: .m3u, .m3u8\nURL formatı: http:// veya https:// ile başlamalıdır';
 
   @override
   String get m3u_parse_error => 'M3U ayrıştırma hatası';
@@ -999,8 +968,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get remove_from_history => 'Geçmişten Kaldır';
 
   @override
-  String get remove_from_history_confirmation =>
-      'Bu öğeyi izleme geçmişinden kaldırmak istediğinizden emin misiniz?';
+  String get remove_from_history_confirmation => 'Bu öğeyi izleme geçmişinden kaldırmak istediğinizden emin misiniz?';
 
   @override
   String get remove => 'Kaldır';
@@ -1009,8 +977,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get clear_old_records => 'Eski Kayıtları Temizle';
 
   @override
-  String get clear_old_records_confirmation =>
-      '30 günden eski izleme kayıtlarını silmek istediğinizden emin misiniz?';
+  String get clear_old_records_confirmation => '30 günden eski izleme kayıtlarını silmek istediğinizden emin misiniz?';
 
   @override
   String get clear_old => 'Temizle';
@@ -1019,8 +986,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get clear_all_history => 'Tümünü Temizle';
 
   @override
-  String get clear_all_history_confirmation =>
-      'Tüm izleme geçmişini silmek istediğinizden emin misiniz?';
+  String get clear_all_history_confirmation => 'Tüm izleme geçmişini silmek istediğinizden emin misiniz?';
 
   @override
   String get resume_failed => 'Bu içerik artık bu oynatma listesinde yok';
@@ -1035,19 +1001,16 @@ class AppLocalizationsTr extends AppLocalizations {
   String get search_not_in_lists => 'Listelerinizde yok';
 
   @override
-  String get search_global_disabled =>
-      'Listelerinizin ötesindeki başlıkları keşfetmek için TMDb anahtarınızı ekleyin.';
+  String get search_global_disabled => 'Listelerinizin ötesindeki başlıkları keşfetmek için TMDb anahtarınızı ekleyin.';
 
   @override
   String get search_enable_global => 'Genel aramayı etkinleştir';
 
   @override
-  String get search_key_rejected =>
-      'TMDb anahtarınız reddedildi. Ayarlar\'dan kontrol edin.';
+  String get search_key_rejected => 'TMDb anahtarınız reddedildi. Ayarlar\'dan kontrol edin.';
 
   @override
-  String get search_tmdb_rate_limited =>
-      'Çok fazla arama. Birazdan tekrar deneyin.';
+  String get search_tmdb_rate_limited => 'Çok fazla arama. Birazdan tekrar deneyin.';
 
   @override
   String get search_tmdb_error => 'TMDb\'ye ulaşılamadı.';
@@ -1059,12 +1022,10 @@ class AppLocalizationsTr extends AppLocalizations {
   String get search_play_from => 'Şuradan oynat';
 
   @override
-  String get search_not_available_body =>
-      'Listelerinizde yok. Kaydedin, eklendiğinde kontrol edelim.';
+  String get search_not_available_body => 'Listelerinizde yok. Kaydedin, eklendiğinde kontrol edelim.';
 
   @override
-  String get search_keep_typing_global =>
-      'TMDb\'de aramak için yazmaya devam edin';
+  String get search_keep_typing_global => 'TMDb\'de aramak için yazmaya devam edin';
 
   @override
   String get search_saved => 'Kaydedildi';
@@ -1076,8 +1037,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get search_removed_confirm => 'İstek listenizden kaldırıldı';
 
   @override
-  String get search_in_wishlist_body =>
-      'İstek listenizde. İzlemeye hazır olduğunda sizi bilgilendireceğiz.';
+  String get search_in_wishlist_body => 'İstek listenizde. İzlemeye hazır olduğunda sizi bilgilendireceğiz.';
 
   @override
   String get key_space => 'Boşluk';
@@ -1089,8 +1049,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get home_empty_title => 'Bu listede henüz film veya dizi yok.';
 
   @override
-  String get home_empty_hint =>
-      'Kanalları izlemek için menüdeki “Canlı” bölümünü kullan veya içerik ara.';
+  String get home_empty_hint => 'Kanalları izlemek için menüdeki “Canlı” bölümünü kullan veya içerik ara.';
 
   @override
   String get loading => 'Yükleniyor...';
@@ -1132,8 +1091,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get preferred_subtitles => 'Tercih edilen altyazı';
 
   @override
-  String get decoder_applies_next_video =>
-      'Bir sonraki videoyu açtığında uygulanır';
+  String get decoder_applies_next_video => 'Bir sonraki videoyu açtığında uygulanır';
 
   @override
   String no_results_for(String query) {
@@ -1190,15 +1148,13 @@ class AppLocalizationsTr extends AppLocalizations {
   String get brightness_gesture => 'Parlaklık Hareketi';
 
   @override
-  String get brightness_gesture_description =>
-      'Sol tarafta dikey kaydırarak parlaklığı kontrol et';
+  String get brightness_gesture_description => 'Sol tarafta dikey kaydırarak parlaklığı kontrol et';
 
   @override
   String get volume_gesture => 'Ses Hareketi';
 
   @override
-  String get volume_gesture_description =>
-      'Sağ tarafta dikey kaydırarak sesi kontrol et';
+  String get volume_gesture_description => 'Sağ tarafta dikey kaydırarak sesi kontrol et';
 
   @override
   String get seek_gesture => 'İleri/Sar Hareketi';
@@ -1210,8 +1166,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get speed_up_on_long_press => 'Uzun Basışta Hızlandır';
 
   @override
-  String get speed_up_on_long_press_description =>
-      'Uzun basıldığında oynatmayı hızlandır';
+  String get speed_up_on_long_press_description => 'Uzun basıldığında oynatmayı hızlandır';
 
   @override
   String get seek_on_double_tap => 'Çift Dokunuşta İleri/Sar';
@@ -1232,8 +1187,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get support_on_github => 'GitHub\'da Destekle';
 
   @override
-  String get support_on_github_description =>
-      'Projeye GitHub üzerinden katkıda bulunun';
+  String get support_on_github_description => 'Projeye GitHub üzerinden katkıda bulunun';
 
   @override
   String get last_channel => 'Son kanal';
@@ -1326,19 +1280,16 @@ class AppLocalizationsTr extends AppLocalizations {
   String get tmdb_global_search => 'TMDb Genel Arama';
 
   @override
-  String get tmdb_credential_configured =>
-      'TMDb kimlik bilgileri güvenli şekilde saklandı';
+  String get tmdb_credential_configured => 'TMDb kimlik bilgileri güvenli şekilde saklandı';
 
   @override
-  String get tmdb_credential_missing =>
-      'Genel aramayı etkinleştirmek için TMDb API anahtarınızı veya okuma erişim tokenınızı ekleyin';
+  String get tmdb_credential_missing => 'Genel aramayı etkinleştirmek için TMDb API anahtarınızı veya okuma erişim tokenınızı ekleyin';
 
   @override
   String get tmdb_credential_label => 'TMDb API tokenı';
 
   @override
-  String get tmdb_credential_field_label =>
-      'API anahtarı veya okuma erişim tokenı';
+  String get tmdb_credential_field_label => 'API anahtarı veya okuma erişim tokenı';
 
   @override
   String get tmdb_credential_save => 'Kimlik bilgisini kaydet';
@@ -1353,8 +1304,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get tmdb_search_button => 'Ara';
 
   @override
-  String get tmdb_search_description =>
-      'En az 3 karakter yazıp Ara\'ya basın. Sonuçlar API kullanımını azaltmak için 24 saat önbelleğe alınır.';
+  String get tmdb_search_description => 'En az 3 karakter yazıp Ara\'ya basın. Sonuçlar API kullanımını azaltmak için 24 saat önbelleğe alınır.';
 
   @override
   String get tmdb_exact_match => 'Tam eşleşme';
@@ -1374,20 +1324,16 @@ class AppLocalizationsTr extends AppLocalizations {
   String get save => 'Kaydet';
 
   @override
-  String get export_playlists_and_settings =>
-      'Oynatma listelerini ve ayarları dışa aktar';
+  String get export_playlists_and_settings => 'Oynatma listelerini ve ayarları dışa aktar';
 
   @override
-  String get export_subtitle =>
-      'Tüm oynatma listelerini, kimlik bilgilerini ve uygulama ayarlarını kaydet';
+  String get export_subtitle => 'Tüm oynatma listelerini, kimlik bilgilerini ve uygulama ayarlarını kaydet';
 
   @override
-  String get import_playlists_and_settings =>
-      'Oynatma listelerini ve ayarları içe aktar';
+  String get import_playlists_and_settings => 'Oynatma listelerini ve ayarları içe aktar';
 
   @override
-  String get import_subtitle =>
-      'Oynatma listelerini geri yükle ve eşleşen ayarların üzerine yaz';
+  String get import_subtitle => 'Oynatma listelerini geri yükle ve eşleşen ayarların üzerine yaz';
 
   @override
   String get backup_section => 'Yedekleme';
@@ -1424,8 +1370,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get backup_passphrase_title => 'Bu yedeği koru';
 
   @override
-  String get backup_passphrase_subtitle =>
-      'Yedeği şifrelemek için bir parola seçin. Şifrelenmemiş bir JSON dışa aktarımı için boş bırakın (kimlik bilgileri okunabilir olacaktır).';
+  String get backup_passphrase_subtitle => 'Yedeği şifrelemek için bir parola seçin. Şifrelenmemiş bir JSON dışa aktarımı için boş bırakın (kimlik bilgileri okunabilir olacaktır).';
 
   @override
   String get backup_passphrase_field => 'Parola';
@@ -1437,8 +1382,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get backup_passphrase_mismatch => 'Parolalar eşleşmiyor';
 
   @override
-  String get backup_passphrase_required =>
-      'Bu yedek şifrelenmiş. Oluştururken kullanılan parolayı girin.';
+  String get backup_passphrase_required => 'Bu yedek şifrelenmiş. Oluştururken kullanılan parolayı girin.';
 
   @override
   String get backup_passphrase_invalid => 'Yanlış parola veya bozuk yedek';
@@ -1452,12 +1396,10 @@ class AppLocalizationsTr extends AppLocalizations {
   }
 
   @override
-  String get backup_plain_warning =>
-      'Şifrelenmemiş bir dışa aktarım URL\'leri, kullanıcı adlarını ve şifreleri dosyada okunabilir bırakır.';
+  String get backup_plain_warning => 'Şifrelenmemiş bir dışa aktarım URL\'leri, kullanıcı adlarını ve şifreleri dosyada okunabilir bırakır.';
 
   @override
-  String get backup_strategy_title =>
-      'İçe aktarma, aynı kimliğe sahip oynatma listelerini değiştirecek.';
+  String get backup_strategy_title => 'İçe aktarma, aynı kimliğe sahip oynatma listelerini değiştirecek.';
 
   @override
   String get backup_strategy_overwrite => 'Mevcut olanların üzerine yaz';
@@ -1512,8 +1454,7 @@ class AppLocalizationsTr extends AppLocalizations {
   }
 
   @override
-  String get m3u_url_invalid_scheme =>
-      'URL http:// veya https:// ile başlamalıdır';
+  String get m3u_url_invalid_scheme => 'URL http:// veya https:// ile başlamalıdır';
 
   @override
   String m3u_url_http_status(String status) {
@@ -1521,8 +1462,7 @@ class AppLocalizationsTr extends AppLocalizations {
   }
 
   @override
-  String get m3u_url_response_too_large =>
-      'M3U oynatma listesi 50 MB\'tan büyük';
+  String get m3u_url_response_too_large => 'M3U oynatma listesi 50 MB\'tan büyük';
 
   @override
   String m3u_url_fetch_failed(String error) {
@@ -1545,8 +1485,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get search_filter_people => 'Oyuncular';
 
   @override
-  String get search_person_hint =>
-      'Filmografisini görmek için bir oyuncu arayın';
+  String get search_person_hint => 'Filmografisini görmek için bir oyuncu arayın';
 
   @override
   String get search_person_no_results => 'Bu oyuncu için sonuç yok';
@@ -1591,8 +1530,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get search_remove_from_wishlist => 'İstek listesinden kaldır';
 
   @override
-  String get search_wishlist_empty =>
-      'İstek listeniz boş. Buraya kaydetmek için herhangi bir TMDb sonucundaki yer iminize dokunun.';
+  String get search_wishlist_empty => 'İstek listeniz boş. Buraya kaydetmek için herhangi bir TMDb sonucundaki yer iminize dokunun.';
 
   @override
   String get search_detail_overview => 'Özet';
@@ -1650,8 +1588,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get import_from_url => 'URL\'den içe aktar';
 
   @override
-  String get import_url_subtitle =>
-      'Yedek dosyasını HTTP üzerinden indir — dosya seçici olmayan TV kutuları için faydalı';
+  String get import_url_subtitle => 'Yedek dosyasını HTTP üzerinden indir — dosya seçici olmayan TV kutuları için faydalı';
 
   @override
   String get import_url_hint => 'https://ornek.com/yedek.aipbak';
@@ -1666,8 +1603,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get import_from_device => 'Cihazda ara';
 
   @override
-  String get import_from_device_subtitle =>
-      'Uygulama içi dosya gezgini — sistem seçicisi olmayan TV kutularında çalışır';
+  String get import_from_device_subtitle => 'Uygulama içi dosya gezgini — sistem seçicisi olmayan TV kutularında çalışır';
 
   @override
   String get file_browser_root_picker => 'Başlangıç klasörünü değiştir';
@@ -1676,15 +1612,13 @@ class AppLocalizationsTr extends AppLocalizations {
   String get file_browser_parent_directory => 'Üst klasör';
 
   @override
-  String get file_browser_permission_denied =>
-      'Depolama izni reddedildi. Dosyalara göz atmak için sistem ayarlarından izin verin.';
+  String get file_browser_permission_denied => 'Depolama izni reddedildi. Dosyalara göz atmak için sistem ayarlarından izin verin.';
 
   @override
   String get file_browser_unreadable => 'Bu klasör okunamıyor.';
 
   @override
-  String get file_browser_no_roots =>
-      'Bu cihazda erişilebilir depolama bulunamadı.';
+  String get file_browser_no_roots => 'Bu cihazda erişilebilir depolama bulunamadı.';
 
   @override
   String get file_browser_empty => 'Bu klasörde uyumlu dosya yok.';
@@ -1711,8 +1645,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get nav_my_list => 'Listem';
 
   @override
-  String get onboarding_requirements_hint =>
-      'IPTV sağlayıcınızın URL\'sine veya giriş bilgilerine ihtiyacınız olacak';
+  String get onboarding_requirements_hint => 'IPTV sağlayıcınızın URL\'sine veya giriş bilgilerine ihtiyacınız olacak';
 
   @override
   String get nav_settings => 'Ayarlar';
@@ -1730,8 +1663,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get video_decoding_label => 'Video kod çözme';
 
   @override
-  String get video_decoding_description =>
-      'Otomatik neredeyse tüm cihazlarda çalışır. Yalnızca bir kanal açılmıyorsa değiştirin.';
+  String get video_decoding_description => 'Otomatik neredeyse tüm cihazlarda çalışır. Yalnızca bir kanal açılmıyorsa değiştirin.';
 
   @override
   String get video_decoding_auto => 'Otomatik';
@@ -1794,22 +1726,19 @@ class AppLocalizationsTr extends AppLocalizations {
   String get importing => 'Importing…';
 
   @override
-  String get download_failed_retry =>
-      'İndirme başarısız — yeniden denemek için dokunun';
+  String get download_failed_retry => 'İndirme başarısız — yeniden denemek için dokunun';
 
   @override
   String get download_on_cellular_title => 'Download on mobile data?';
 
   @override
-  String get download_on_cellular_body =>
-      'You\'re on mobile data and this download may use a lot of it. Continue?';
+  String get download_on_cellular_body => 'You\'re on mobile data and this download may use a lot of it. Continue?';
 
   @override
   String get download_anyway => 'Download';
 
   @override
-  String get reminder_needs_notifications =>
-      'Turn on notifications to get reminders.';
+  String get reminder_needs_notifications => 'Turn on notifications to get reminders.';
 
   @override
   String get tv_ready_subtitle => 'Telefonunuzdan içerik almaya hazır';
@@ -1821,8 +1750,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get tv_replay_failed => 'Bu içerik oynatmak için alınamadı.';
 
   @override
-  String get cast_need_wifi =>
-      'Yayınlamak için TV\'nizle aynı Wi‑Fi ağına bağlanın.';
+  String get cast_need_wifi => 'Yayınlamak için TV\'nizle aynı Wi‑Fi ağına bağlanın.';
 
   @override
   String get download_err_http => 'HTTP hatası';
@@ -1837,8 +1765,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get download_err_canceled => 'İndirme iptal edildi veya bulunamadı';
 
   @override
-  String get download_err_server_page =>
-      'Sunucu bir hata sayfası döndürdü (oturum süresi doldu veya geçersiz id)';
+  String get download_err_server_page => 'Sunucu bir hata sayfası döndürdü (oturum süresi doldu veya geçersiz id)';
 
   @override
   String get download_err_generic => 'İndirme başarısız oldu';
@@ -1847,8 +1774,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get download_retry => 'Yeniden dene';
 
   @override
-  String get tv_cast_replay_hint =>
-      'Telefonunuzdan yayınlanarak izlendi. Burada oynatmak için telefonunuzdan tekrar gönderin.';
+  String get tv_cast_replay_hint => 'Telefonunuzdan yayınlanarak izlendi. Burada oynatmak için telefonunuzdan tekrar gönderin.';
 
   @override
   String tv_status_discoverable(String deviceName) {
@@ -1964,8 +1890,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get tv_home_section => 'Google TV ana ekranı';
 
   @override
-  String get tv_home_section_subtitle =>
-      'Rensi\'nin TV ana ekranında ne yayınlayacağını seçin';
+  String get tv_home_section_subtitle => 'Rensi\'nin TV ana ekranında ne yayınlayacağını seçin';
 
   @override
   String get tv_home_movies => 'Film satırı';
@@ -1980,8 +1905,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get tv_home_watch_next => 'İzlemeye devam et';
 
   @override
-  String get tv_home_watch_next_subtitle =>
-      'Yarım bıraktıklarınız TV\'nin «İzlemeye devam et» satırında görünür';
+  String get tv_home_watch_next_subtitle => 'Yarım bıraktıklarınız TV\'nin «İzlemeye devam et» satırında görünür';
 
   @override
   String get tv_home_row_movies => 'Rensi · Filmler';
