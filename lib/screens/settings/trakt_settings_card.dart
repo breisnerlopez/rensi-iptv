@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/design/rensi_icons.dart';
 import 'package:rensi_iptv/redesign/rensi_settings.dart';
 import 'package:rensi_iptv/redesign/rensi_widgets.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
@@ -90,14 +91,28 @@ class _TraktSettingsCardState extends State<TraktSettingsCard> {
     final loc = context.loc;
     if (_service.syncing) return loc.trk_syncing;
     final error = _service.lastError;
-    if (error != null) return traktErrorText(context, error);
     final at = _service.lastSyncAt;
-    if (at == null) return loc.trk_never_synced;
-    final d = DateTime.now().difference(at);
-    if (d.inMinutes < 1) return loc.trk_synced_now;
-    if (d.inHours < 1) return loc.trk_synced_min(d.inMinutes);
-    if (d.inDays < 1) return loc.trk_synced_hours(d.inHours);
-    return loc.trk_synced_days(d.inDays);
+    if (at == null) {
+      return error == null
+          ? loc.trk_never_synced
+          : traktErrorText(context, error);
+    }
+    final m = MaterialLocalizations.of(context);
+    final hour = m.formatTimeOfDay(
+      TimeOfDay.fromDateTime(at),
+      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+    );
+    final when = DateUtils.isSameDay(at, DateTime.now())
+        ? hour
+        : '${m.formatShortDate(at)}, $hour';
+    final n = _service.received ?? 0;
+    final here = _service.matched ?? 0;
+    return [
+      if (error != null) traktErrorText(context, error),
+      loc.trk_last_sync(when, n),
+      // Recibir sin que nada case con las listas es justo lo que hay que ver.
+      if (n > 0) loc.trk_last_sync_in_lists(here),
+    ].join(' · ');
   }
 
   Widget _tile(
@@ -173,8 +188,12 @@ class _TraktSettingsCardState extends State<TraktSettingsCard> {
         final on = s.enabled;
         final undoable = _service.undoable;
         return [
+          if (_service.heldCount > 0)
+            _tile('pendientes', RensiIcons.outbox,
+                loc.trk_held_q(_service.heldCount),
+                onTap: () => askTraktHeld(context, _service)),
           if (!_service.plan.isEmpty)
-            _tile('vista_previa', Icons.cloud_upload_outlined,
+            _tile('vista_previa', RensiIcons.send,
                 loc.trk_review_tile,
                 onTap: () => _push(TraktReviewScreen(service: _service))),
           _tile(
@@ -196,10 +215,13 @@ class _TraktSettingsCardState extends State<TraktSettingsCard> {
           _switch('activo', Icons.power_settings_new, loc.trk_opt_enabled,
               s.enabled, UserPreferences.setTraktEnabled,
               subtitle: loc.trk_opt_enabled_sub),
+          _switch('enviar_lo_visto', RensiIcons.send,
+              loc.trk_opt_send, s.send, UserPreferences.setTraktSend,
+              subtitle: loc.trk_opt_send_sub, enabled: on),
           _switch('registrar', Icons.play_circle_outline,
               loc.trk_opt_scrobble, s.scrobble,
               UserPreferences.setTraktSyncScrobble,
-              subtitle: loc.trk_opt_scrobble_sub, enabled: on),
+              subtitle: loc.trk_opt_scrobble_sub, enabled: s.sends),
           _switch('vistos', Icons.check_circle_outline, loc.trk_opt_history,
               s.history, UserPreferences.setTraktSyncHistory,
               enabled: on),

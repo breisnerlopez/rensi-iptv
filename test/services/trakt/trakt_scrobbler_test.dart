@@ -42,6 +42,9 @@ class _Sink implements TraktScrobbleSink {
   @override
   Future<void> scrobbleWatched(TraktRef r, double p, DateTime at) async =>
       log.add('watched ${p.round()}');
+  @override
+  Future<void> scrobbleLeave(TraktRef r, double p) async =>
+      log.add('leave ${p.round()}');
 }
 
 /// Guion de reproducción de un título de 100 minutos, con reloj falso.
@@ -204,6 +207,24 @@ void main() {
       p
         ..open()
         ..play(15);
+    });
+
+    script('incógnito a mitad: se retira el aviso y no se cuenta más',
+        ['start 50', 'leave 50'], (p) {
+      p
+        ..open(.5)
+        ..play(15);
+      p.item = const PlaybackItem(
+          playlistId: 'p',
+          streamId: '1',
+          type: ContentType.vod,
+          private: true);
+      p
+        ..emit(PlaybackEventType.progress)
+        ..play(20)
+        ..seek(.99)
+        ..play(20)
+        ..emit(PlaybackEventType.stopped);
     });
 
     script('ni directo, ni privado, ni sin identificar', [], (p) {

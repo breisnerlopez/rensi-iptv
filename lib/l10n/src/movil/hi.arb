@@ -7,5 +7,16 @@
   "mov_open_play": "“{name}” चलाया जाएगा।",
   "mov_open_add": "“{name}” के साथ नई प्लेलिस्ट जोड़ने की स्क्रीन खुलेगी।",
   "mov_open_either": "“{name}” अपनी सामग्री के अनुसार वीडियो या नई प्लेलिस्ट के रूप में खुलेगा।",
-  "mov_open_confirm": "खोलें"
+  "mov_open_confirm": "खोलें",
+  "mov_player_lock": "स्क्रीन लॉक करें",
+  "mov_player_unlock": "अनलॉक करें",
+  "mov_player_locked": "स्क्रीन लॉक है",
+  "mov_player_pip": "पिक्चर इन पिक्चर",
+  "mov_player_rotate": "स्क्रीन घुमाएँ",
+  "mov_player_show_controls": "नियंत्रण दिखाएँ",
+  "mov_player_hide_controls": "नियंत्रण छिपाएँ",
+  "mov_player_rewind": "{seconds} से पीछे",
+  "mov_player_forward": "{seconds} से आगे",
+  "mov_player_hint": "दो बार टैप: छोड़ें · खींचें: स्थिति, चमक और आवाज़ · पिंच: पूरी स्क्रीन",
+  "mov_player_hint_live": "खींचें: चमक और आवाज़ · पिंच: पूरी स्क्रीन"
 }

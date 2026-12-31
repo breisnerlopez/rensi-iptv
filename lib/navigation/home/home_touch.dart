@@ -40,7 +40,7 @@ class HomeTouch extends StatelessWidget {
     required this.onCustomize,
     required this.onOpenMine,
     required this.onResume,
-    required this.onRemove,
+    required this.onMenu,
     required this.onOpen,
     required this.onPlay,
     this.onSearch,
@@ -59,7 +59,10 @@ class HomeTouch extends StatelessWidget {
   final HomeLayout layout;
   final VoidCallback onCustomize;
   final void Function(MyListCard) onOpenMine;
-  final void Function(WatchHistory) onResume, onRemove;
+  final void Function(WatchHistory) onResume;
+
+  /// «Más opciones» de «Seguir viendo».
+  final void Function(BuildContext tile, WatchHistory) onMenu;
   final void Function(ContentItem) onOpen, onPlay;
   final VoidCallback? onSearch;
   final void Function(CategoryViewModel)? onSeeAll;
@@ -241,7 +244,7 @@ class HomeTouch extends StatelessWidget {
               child: RensiFocusable(
                 kind: RensiFocusKind.ring,
                 onPressed: () => onResume(h),
-                onLongPress: () => onRemove(h),
+                onLongPress: () => onMenu(context, h),
                 semanticLabel: '$title, $caption',
                 footer: ExcludeSemantics(
                   child: WatchLabel(

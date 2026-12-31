@@ -229,6 +229,10 @@ class PlayerSnapshot {
     this.audioDelay = Duration.zero,
     this.subtitleDelay = Duration.zero,
     this.subtitleSize = 32,
+    this.subtitlePosition = 0,
+    this.subtitleOutline = 0,
+    this.nightMode,
+    this.dialogueBoost,
     this.queueLength = 0,
     this.queueIndex = 0,
     this.queueRevision = 0,
@@ -282,6 +286,16 @@ class PlayerSnapshot {
   final Duration audioDelay;
   final Duration subtitleDelay;
   final double subtitleSize;
+
+  /// Cuánto suben los subtítulos, en % del alto.
+  final int subtitlePosition;
+
+  /// Borde de las letras: 0 ninguno, 1 fino, 2 grueso.
+  final int subtitleOutline;
+
+  /// Modo noche y refuerzo de diálogos (0–2). Null si aquí no se puede cambiar.
+  final bool? nightMode;
+  final int? dialogueBoost;
 
   final int queueLength;
   final int queueIndex;
@@ -491,6 +505,14 @@ abstract class PlayerControlsDelegate {
   void setAudioDelay(Duration delay);
   void setSubtitleDelay(Duration delay);
   void setSubtitleSize(double size);
+  void setSubtitlePosition(int percent);
+  void setSubtitleOutline(int level);
+
+  /// Falso si el motor no trae con qué leer esa pista (PGS en Android): se
+  /// enseña, pero elegirla no haría nada.
+  bool canShowSubtitle(PlayerTrack track);
+  void setNightMode(bool on);
+  void setDialogueBoost(int level);
   void toggleFavorite();
   void toggleRecording();
   void setIncognito(bool value);

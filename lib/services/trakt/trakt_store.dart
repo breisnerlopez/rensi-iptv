@@ -259,7 +259,49 @@ enum TraktUploadDecision { pending, send, downloadOnly }
 /// Lo que Trakt tiene, tal como se bajó la última vez.
 class TraktRemoteCache {
   final Map<String, DateTime> watched = {};
+
+  /// Cuántas veces consta cada visto. Null = copia de una versión que no las
+  /// contaba: se vuelve a bajar.
+  Map<String, int>? plays;
+
+  int playsOf(String key) =>
+      watched.containsKey(key) ? (plays?[key] ?? 1) : 0;
+
+  /// Trakt acaba de registrar una reproducción más.
+  void played(String key, DateTime at) {
+    plays?.update(key, (n) => n + 1, ifAbsent: () => 1);
+    final had = watched[key];
+    if (had == null || had.isBefore(at)) watched[key] = at;
+  }
+
+  /// Fecha que tenía, o null si no constaba.
+  DateTime? forget(String key) {
+    plays?.remove(key);
+    return watched.remove(key);
+  }
+
   final Map<String, TraktPlayback> playback = {};
+
+  /// Lista de seguimiento de Trakt (`603|movie`). Null = aún sin bajar.
+  Set<String>? wishes;
+
+  /// Títulos distintos que se tienen de Trakt, como claves de deseo.
+  Set<String> received({
+    bool history = true,
+    bool progress = true,
+    bool watchlist = true,
+  }) {
+    String of(String key) {
+      final p = key.split(':'); // m:603, e:1399:1:2
+      return '${p[1]}|${p[0] == 'm' ? 'movie' : 'tv'}';
+    }
+
+    return {
+      if (history) ...watched.keys.map(of),
+      if (progress) ...playback.keys.map(of),
+      if (watchlist) ...?wishes,
+    };
+  }
 
   /// `m:603` / `s:1399` → título, año y duración (para emparejar y mostrar).
   final Map<String, (String, int?, int?)> titles = {};
@@ -281,6 +323,7 @@ class TraktRemoteCache {
         'watched': {
           for (final e in watched.entries) e.key: e.value.millisecondsSinceEpoch,
         },
+        if (plays case final n?) 'plays': n,
         'playback': {
           for (final e in playback.entries)
             e.key: [
@@ -293,13 +336,25 @@ class TraktRemoteCache {
           for (final e in titles.entries)
             e.key: [e.value.$1, e.value.$2, e.value.$3],
         },
+        if (wishes case final w?) 'wishes': w.toList(),
       };
 
   void loadJson(Map<String, dynamic>? j) {
     watched.clear();
     playback.clear();
     titles.clear();
+    wishes = null;
+    plays = null;
     if (j == null) return;
+    if (j['plays'] case final Map<dynamic, dynamic> m) {
+      plays = {
+        for (final e in m.entries)
+          if (e.value is int) '${e.key}': e.value as int,
+      };
+    }
+    if (j['wishes'] case final List<dynamic> l) {
+      wishes = l.whereType<String>().toSet();
+    }
     final w = j['watched'], p = j['playback'], t = j['titles'];
     if (t is Map) {
       for (final e in t.entries) {
@@ -315,7 +370,7 @@ class TraktRemoteCache {
     }
     if (w is Map) {
       for (final e in w.entries) {
-        if (e.value is int) {
+        if (e.value is int && TraktRef.fromKey('${e.key}') != null) {
           watched['${e.key}'] =
               DateTime.fromMillisecondsSinceEpoch(e.value as int);
         }
@@ -377,6 +432,27 @@ class TraktStore {
   int firstDayUploads = 0;
   int session = 0;
 
+  /// ¿Se enviaba la última vez que se miró? Null = estado de una versión que
+  /// aún no tenía «Enviar a Trakt lo que veo».
+  bool? sending;
+
+  /// Cuándo se volvió a encender el envío (hora de este aparato): lo visto
+  /// antes no sube, porque se vio con el envío apagado.
+  DateTime? sendFrom;
+
+  /// Deseos añadidos o quitados aquí con el envío apagado: se quedan aquí.
+  final Set<String> mutedAdds = {};
+  final Set<String> mutedRemovals = {};
+
+  /// Cola heredada de una versión anterior, apartada hasta que el usuario diga
+  /// si se envía o se descarta.
+  final List<TraktOp> held = [];
+
+  /// Títulos recibidos en la última sincronización, y cuántos de ellos están en
+  /// alguna lista de este aparato. Null = no se ha contado.
+  int? received;
+  int? matched;
+
   final List<TraktOp> outbox = [];
   final List<TraktSent> sent = [];
   final List<TraktUnmatched> unmatched = [];
@@ -385,6 +461,61 @@ class TraktStore {
 
   /// Títulos que el usuario desmarcó en la vista previa: nunca se envían.
   final Set<String> excluded = {};
+
+  /// `lista|segundo`: de cuándo son las filas que llegaron de otro aparato o de
+  /// una copia. Sin el vídeo, porque el id de una lista M3U cambia al recargarla.
+  /// Si aquí se vuelve a ver, la fecha cambia y ya es propia. No depende de la
+  /// cuenta: sobrevive a desvincular.
+  final Set<String> _foreign = {};
+  static const _maxForeign = 50000;
+
+  static String _foreignKey(String playlistId, DateTime at) =>
+      '$playlistId|${at.millisecondsSinceEpoch ~/ 1000}';
+
+  bool isForeign(String playlistId, DateTime at) =>
+      _foreign.contains(_foreignKey(playlistId, at));
+
+  /// Un favorito, con la fecha en que se guardó: si aquí se quita y se vuelve a
+  /// añadir, ya es propio.
+  static String _favoriteKey(String row, DateTime at) =>
+      'f|$row|${at.millisecondsSinceEpoch ~/ 1000}';
+
+  bool isForeignFavorite(String row, DateTime createdAt) =>
+      _foreign.contains(_favoriteKey(row, createdAt));
+  bool isForeignWish(String key) => _foreign.contains('w|$key');
+
+  Future<void> noteForeignSaved({
+    Iterable<(String, DateTime)> favorites = const [],
+    Iterable<String> wishes = const [],
+  }) =>
+      _addForeign([
+        for (final (row, at) in favorites) _favoriteKey(row, at),
+        for (final w in wishes) 'w|$w',
+      ]);
+
+  /// Los deseos no llevan fecha: el que ya no está aquí deja de ser ajeno.
+  Future<void> keepForeignWishes(Set<String> here) async {
+    bool gone(String k) => k.startsWith('w|') && !here.contains(k.substring(2));
+    if (!_foreign.any(gone)) return;
+    _foreign.removeWhere(gone);
+    await _writeForeign();
+  }
+
+  Future<void> noteForeign(
+          Iterable<({String playlistId, DateTime at})> rows) =>
+      _addForeign([for (final r in rows) _foreignKey(r.playlistId, r.at)]);
+
+  Future<void> _addForeign(List<String> keys) {
+    _foreign.addAll(keys);
+    final extra = _foreign.length - _maxForeign;
+    if (extra > 0) _foreign.removeAll(_foreign.take(extra).toList());
+    return _writeForeign();
+  }
+
+  // Aparte: puede ser grande y casi nunca cambia.
+  Future<void> _writeForeign() =>
+      _write('foreign', () => {'rows': _foreign.toList()});
+
   /// Clave → cuándo se marcó «no visto» (hora de Trakt): lo que se vio antes no
   /// se vuelve a subir aunque siga entero en el historial de aquí.
   final Map<String, int> unwatched = {};
@@ -393,6 +524,12 @@ class TraktStore {
   /// anterior a conectar no sube sin preguntar.
   final Set<String> approved = {};
   final Set<String> wishBase = {};
+
+  /// Clave de deseo → favoritos (`lista|tipo|id`) que la tenían en «Mi lista»
+  /// la última vez. Un favorito también desaparece al borrar su lista o deja de
+  /// reconocerse mientras el catálogo no está: nada de eso es quitarlo.
+  /// Null = versión que aún no contaba los favoritos.
+  Map<String, List<String>>? wishFavorites;
 
   /// Deseos que ya estaban aquí al conectar (o al restaurar una copia): suben
   /// solo con permiso. Null = aún no se ha mirado.
@@ -435,12 +572,24 @@ class TraktStore {
     }
   }
 
+  /// Lo volcado cuya fila ya no está, con su lista en pie: la borró el usuario.
+  /// Deja de depender de esa lista, para que quitarla después no lo devuelva.
+  /// [present]: clave → listas en las que tiene fila. [unsure]: listas con filas
+  /// sin identificar; ahí la ausencia no prueba nada.
+  void forgetRemovedRows(Map<String, Set<String>> present, Set<String> unsure) =>
+      appliedTo.removeWhere((key, p) =>
+          !unsure.contains(p) && !(present[key]?.contains(p) ?? false));
+
   /// Títulos de Trakt ya buscados por nombre en el catálogo actual.
   final Set<String> scannedTitles = {};
 
   Future<void> load() async {
     final s = await _storage.read('state') ?? const <String, dynamic>{};
     final c = await _storage.read('cache');
+    final f = (await _storage.read('foreign'))?['rows'];
+    _foreign
+      ..clear()
+      ..addAll([if (f is List) ...f.whereType<String>()]);
     DateTime? date(String k) => s[k] is int
         ? DateTime.fromMillisecondsSinceEpoch(s[k] as int)
         : null;
@@ -466,6 +615,19 @@ class TraktStore {
     firstDayUploads =
         s['firstDayUploads'] is int ? s['firstDayUploads'] as int : 0;
     session = s['session'] is int ? s['session'] as int : 0;
+    sending = s['sending'] is bool ? s['sending'] as bool : null;
+    sendFrom = date('sendFrom');
+    mutedAdds
+      ..clear()
+      ..addAll(list('mutedAdds').whereType<String>());
+    mutedRemovals
+      ..clear()
+      ..addAll(list('mutedRemovals').whereType<String>());
+    held
+      ..clear()
+      ..addAll(list('held').map(TraktOp.fromJson).nonNulls);
+    received = s['received'] is int ? s['received'] as int : null;
+    matched = s['matched'] is int ? s['matched'] as int : null;
     outbox
       ..clear()
       ..addAll(list('outbox').map(TraktOp.fromJson).nonNulls);
@@ -492,6 +654,14 @@ class TraktStore {
     wishBefore = s['wishBefore'] is List
         ? list('wishBefore').whereType<String>().toSet()
         : null;
+    final favorites = s['wishFavorites'];
+    wishFavorites = favorites is! Map
+        ? null
+        : {
+            for (final e in favorites.entries)
+              if (e.value is List)
+                '${e.key}': [...(e.value as List).whereType<String>()],
+          };
     agreed.clear();
     for (final e in map(s['agreed']).entries) {
       if (e.value is int) agreed[e.key] = e.value as int;
@@ -508,7 +678,9 @@ class TraktStore {
     scannedTitles
       ..clear()
       ..addAll([
-        if (c?['scanned'] case final List<dynamic> l) ...l.whereType<String>(),
+        // Otra clave que antes: las versiones anteriores daban por buscados
+        // títulos que miraron en un catálogo todavía vacío.
+        if (c?['scanned2'] case final List<dynamic> l) ...l.whereType<String>(),
       ]);
     applied.clear();
     for (final e in map(c?['applied']).entries) {
@@ -524,7 +696,8 @@ class TraktStore {
     }
   }
 
-  Future<void> _saving = Future.value();
+  // Se crea al usarla: así cuelga de quien guarda y no de quien construye.
+  late Future<void> _saving = Future.value();
 
   Future<void> _write(String name, Map<String, dynamic>? Function() value) =>
       _saving = _saving.then((_) => _storage.write(name, value())).catchError(
@@ -551,6 +724,13 @@ class TraktStore {
           'firstUploadAt': firstUploadAt?.millisecondsSinceEpoch,
           'firstDayUploads': firstDayUploads,
           'session': session,
+          'sending': sending,
+          'sendFrom': sendFrom?.millisecondsSinceEpoch,
+          'mutedAdds': mutedAdds.toList(),
+          'mutedRemovals': mutedRemovals.toList(),
+          'held': [for (final o in held) o.toJson()],
+          'received': received,
+          'matched': matched,
           'outbox': [for (final o in outbox) o.toJson()],
           'sent': [for (final o in sent) o.toJson()],
           'unmatched': [for (final o in unmatched) o.toJson()],
@@ -559,6 +739,7 @@ class TraktStore {
           'excluded': excluded.toList(),
           'wishBase': wishBase.toList(),
           'wishBefore': wishBefore?.toList(),
+          'wishFavorites': wishFavorites,
           'agreed': agreed,
           'unwatched': unwatched,
           'approved': approved.toList(),
@@ -577,7 +758,7 @@ class TraktStore {
                 for (final e in appliedTo.entries) if (e.value == p) e.key,
               ],
           },
-          'scanned': scannedTitles.toList(),
+          'scanned2': scannedTitles.toList(),
         },
       );
 
@@ -596,6 +777,13 @@ class TraktStore {
     decision = TraktUploadDecision.pending;
     firstUploadAt = null;
     firstDayUploads = 0;
+    // Con otra cuenta se vuelve a preguntar por todo lo de este aparato.
+    sendFrom = null;
+    mutedAdds.clear();
+    mutedRemovals.clear();
+    held.clear();
+    received = null;
+    matched = null;
     outbox.clear();
     sent.clear();
     unmatched.clear();
@@ -603,6 +791,7 @@ class TraktStore {
     excluded.clear();
     wishBase.clear();
     wishBefore = null;
+    wishFavorites = null;
     agreed.clear();
     unwatched.clear();
     approved.clear();

@@ -4,6 +4,7 @@ import 'package:rensi_iptv/controllers/locale_provider.dart';
 import 'package:rensi_iptv/controllers/theme_provider.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/supported_languages.dart';
+import 'package:rensi_iptv/navigation/home/home_customize_screen.dart';
 import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
 
@@ -146,6 +147,20 @@ final appearanceEntries = <SettingsEntry>[
     onChanged: (_, store, v) async {
       await RensiDisplay.instance.setReduceMotion(v as bool);
       store.refresh();
+    },
+  ),
+  // En el Inicio está al final de todas las filas, que pueden ser cientos.
+  ActionEntry(
+    id: 'home_customize',
+    category: SettingsCategory.appearance,
+    order: 25,
+    title: (loc) => loc.nav_home_customize,
+    help: (loc) => loc.nav_home_customize_help,
+    opens: true,
+    onPressed: (context, store) async {
+      await pushSettingsPage<void>(context, const HomeCustomizeScreen());
+      // La franja y la sección de arranque también se cambian allí.
+      await store.load();
     },
   ),
   ActionEntry(

@@ -38,6 +38,13 @@ class CatalogSync {
 
   bool isRunning(String playlistId) => _running == playlistId;
 
+  /// Lista cuyo catálogo está llegando, hasta que el Inicio ya lo ha leído.
+  final ValueNotifier<String?> pending = ValueNotifier(null);
+
+  /// La última que no se pudo completar. Se fija antes de avisar [pending].
+  String? _failed;
+  bool hasFailed(String playlistId) => _failed == playlistId;
+
   /// Un Inicio que sabe recargarse solo cuando llega el catálogo completo.
   void addListener(Future<void> Function(String playlistId) onReady) =>
       _homes.add(onReady);
@@ -54,6 +61,8 @@ class CatalogSync {
     Future<bool> result,
   ) async {
     _running = playlist.id;
+    _failed = null;
+    pending.value = playlist.id;
     await UserPreferences.setFirstSyncPending(playlist.id);
     await UserPreferences.setLastPlaylist(playlist.id);
     // Cuenta como fresca desde ya: el refresco automático del Inicio bajaría lo
@@ -67,6 +76,20 @@ class CatalogSync {
     CatalogLoad load,
     Future<bool> result,
   ) async {
+    try {
+      await _settle(playlist, load, result);
+    } finally {
+      if (pending.value == playlist.id && _running != playlist.id) {
+        pending.value = null;
+      }
+    }
+  }
+
+  Future<void> _settle(
+    Playlist playlist,
+    CatalogLoad load,
+    Future<bool> result,
+  ) async {
     var complete = false;
     try {
       complete = await result;
@@ -75,6 +98,7 @@ class CatalogSync {
     }
     load.dispose();
     if (_running == playlist.id) _running = null;
+    if (!complete) _failed = playlist.id;
     await UserPreferences.setLastSync(
       playlist.id,
       complete ? DateTime.now() : DateTime.fromMillisecondsSinceEpoch(0),

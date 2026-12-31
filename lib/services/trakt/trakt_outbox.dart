@@ -56,8 +56,28 @@ class TraktOutbox {
     return max(0, firstDayCap - store.firstDayUploads);
   }
 
-  /// Añade [op] fusionándola con lo que ya espera para el mismo título.
-  void add(TraktOp op) {
+  /// ¿Puede [op] llegar a enviarse? Con el envío apagado, nada. Encendido, solo
+  /// lo ocurrido desde que se encendió, salvo que el usuario lo aprobara
+  /// expresamente en una vista previa ([TraktOp.session]).
+  bool admits(TraktOp op) {
+    if (!client.mayWrite()) return false;
+    if (op.session != 0) return true;
+    final from = store.sendFrom;
+    return switch (op.type) {
+      TraktOpType.history ||
+      TraktOpType.pause =>
+        from == null || op.at.isAfter(store.toServer(from)),
+      TraktOpType.wishAdd => !store.mutedAdds.contains(op.target),
+      TraktOpType.wishRemove => !store.mutedRemovals.contains(op.target),
+      TraktOpType.historyRemove => true,
+    };
+  }
+
+  /// Añade [op] fusionándola con lo que ya espera para el mismo título. Lo que
+  /// no se admite (ver [admits]) no entra: ni ahora ni al volver a encender.
+  /// [asked]: el usuario lo pide ahora, aunque la fecha del visto sea anterior.
+  void add(TraktOp op, {bool asked = false}) {
+    if (asked ? !client.mayWrite() : !admits(op)) return;
     final q = store.outbox;
     bool same(TraktOp o, TraktOpType t) => o.type == t && o.target == op.target;
     switch (op.type) {
@@ -110,6 +130,7 @@ class TraktOutbox {
   }
 
   Future<void> _flush(bool fresh) async {
+    if (!client.mayWrite()) return;
     final wait = _notBefore;
     if (wait != null && elapsed() < wait) return;
     // Una fecha futura es que el reloj se atrasó: no alargar el primer día.
@@ -197,6 +218,9 @@ class TraktOutbox {
           add
               ? store.wishBase.addAll(keys)
               : store.wishBase.removeAll(keys);
+          add
+              ? (store.remote.wishes ??= {}).addAll(keys)
+              : store.remote.wishes?.removeAll(keys);
           if (add) store.excluded.addAll(bad.map((o) => o.target));
       }
     } on TraktException catch (e) {
@@ -308,10 +332,7 @@ class TraktOutbox {
       watchedAt: o.at,
       session: o.session,
     ));
-    final had = store.remote.watched[o.target];
-    if (had == null || had.isBefore(o.at)) {
-      store.remote.watched[o.target] = o.at;
-    }
+    store.remote.played(o.target, o.at);
   }
 
   /// Busca en el historial de Trakt cada visto dudoso. Un `stop` que sí llegó

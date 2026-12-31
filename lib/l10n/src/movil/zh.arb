@@ -7,5 +7,16 @@
   "mov_open_play": "将播放“{name}”。",
   "mov_open_add": "将打开添加新列表的页面，并填入“{name}”。",
   "mov_open_either": "“{name}”将根据内容作为视频或新列表打开。",
-  "mov_open_confirm": "打开"
+  "mov_open_confirm": "打开",
+  "mov_player_lock": "锁定屏幕",
+  "mov_player_unlock": "解锁",
+  "mov_player_locked": "屏幕已锁定",
+  "mov_player_pip": "画中画",
+  "mov_player_rotate": "旋转屏幕",
+  "mov_player_show_controls": "显示控件",
+  "mov_player_hide_controls": "隐藏控件",
+  "mov_player_rewind": "后退 {seconds} 秒",
+  "mov_player_forward": "前进 {seconds} 秒",
+  "mov_player_hint": "双击：快进快退 · 拖动：进度、亮度和音量 · 双指张开：填充",
+  "mov_player_hint_live": "拖动：亮度和音量 · 双指张开：填充"
 }

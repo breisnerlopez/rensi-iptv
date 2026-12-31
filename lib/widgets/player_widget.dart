@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:rensi_iptv/services/playlist_problem.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
@@ -21,6 +22,9 @@ import 'package:rensi_iptv/widgets/player/controls/media_kit_controls_delegate.d
 import 'package:rensi_iptv/widgets/player/controls/player_controls_delegate.dart' show PlayerPhase;
 import 'package:rensi_iptv/widgets/player/controls/player_links.dart';
 import 'package:rensi_iptv/widgets/player/controls/subtitle_lift.dart';
+import 'package:rensi_iptv/services/cinema/cinema_session.dart';
+import 'package:rensi_iptv/services/cinema/engine_features.dart';
+import 'package:rensi_iptv/services/subtitles/subtitle_choice.dart';
 import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
 import 'package:rensi_iptv/playback/plane_fallback.dart';
 import 'package:rensi_iptv/playback/plane_hookup.dart';
@@ -42,6 +46,7 @@ import 'package:rensi_iptv/widgets/player/player_focus_guard.dart';
 import 'package:rensi_iptv/widgets/player/player_result.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_info_widget.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_next_episode_widget.dart';
+import 'package:rensi_iptv/widgets/player/mobile/touch_chrome.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_settings_widget.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -591,7 +596,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
         _retryPlayback();
       },
       onSubtitleStyleChanged: () {
-        if (mounted) setState(() {});
+        if (!mounted) return;
+        setState(() {});
+        // `SubtitleView` guarda el margen inicial: el nuevo hay que dárselo.
+        liftSubtitles(context, PlayerState.subtitleConfiguration.padding,
+            _tvSubtitlesUp ? 245 : 0);
       },
       canRecord: () => _dvrEnabled,
       isRecording: () => _recording,
@@ -1724,6 +1733,17 @@ class _PlayerWidgetState extends State<PlayerWidget>
       ),
     );
     if (widget.castReceiver) CastPlayerBridge.attach(_player);
+    _cinema = CinemaSession(
+      _player,
+      isLive: isLiveStream,
+      titleKey: () => _decoderTitleKey,
+      onSurroundFailed: () {
+        if (mounted) _showNotice(context.loc.cin_surround_failed);
+      },
+      onDialogueFailed: () {
+        if (mounted) _showNotice(context.loc.cin_dialogue_failed);
+      },
+    );
     _tuning = _tuneForPerformance();
     unawaited(planeIsDefaultHere().then((v) => _softwareBroken = v));
     watchHistoryService = WatchHistoryService();
@@ -1753,9 +1773,16 @@ class _PlayerWidgetState extends State<PlayerWidget>
     subtitleTrackSubscription = EventBus()
         .on<SubtitleTrack>('subtitle_track_changed')
         .listen((SubtitleTrack data) async {
+          if (!EngineFeatures.current.canShowSubtitle(data.codec)) {
+            _showNotice(context.loc.cin_subs_unsupported);
+            return;
+          }
           _externalSubtitle = false;
+          // «off» y no «null»: si no, los forzados vuelven con el siguiente
+          // `track-list`, que mpv manda en cada cambio de pista.
+          await UserPreferences.setSubtitleTrack(
+              data.id == 'no' ? 'off' : data.language ?? 'null');
           _player.setSubtitleTrack(data);
-          await UserPreferences.setSubtitleTrack(data.language ?? 'null');
         });
 
     // Cast: cuando este player es el receptor en la TV, el móvil envía
@@ -1918,6 +1945,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _tvControls?.dispose();
     _tvDelegate?.dispose();
     _failedChannelTimer?.cancel();
+    _glitchTimer?.cancel();
     // Cancel timer and save watch history one last time before disposing
     WidgetsBinding.instance.removeObserver(this);
     _watchHistoryTimer?.cancel();
@@ -2019,6 +2047,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   Future<void> _disposePlayer() async {
     if (_playerDisposed) return;
     _playerDisposed = true;
+    _cinema.dispose();
     _softwareTrial?.cancel();
     _decoder?.dispose();
     // Cubre el camino AppLifecycleState.detached (no pasa por State.dispose):
@@ -2299,6 +2328,61 @@ class _PlayerWidgetState extends State<PlayerWidget>
     );
   }
 
+  /// Vigilancia tras un error suelto de descodificación.
+  Timer? _glitchTimer;
+  int _glitchStill = 0;
+
+  /// Un trozo que no se descodifica no detiene nada: solo si la posición se para
+  /// [_glitchLimit] segundos se reabre, con la espera y el tope de «Failed to
+  /// open». Un minuto avanzando lo da por superado.
+  void _watchGlitch(String error) {
+    if (!mounted || _playerDisposed || hasError) return;
+    if (_glitchTimer?.isActive ?? false) return;
+    final key = PlayerLinks.recallKey(contentItem);
+    final isLive = contentItem.contentType == ContentType.liveStream;
+    var last = _player.state.position;
+    var advanced = 0;
+    _glitchStill = 0;
+    _glitchTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted ||
+          _playerDisposed ||
+          hasError ||
+          _held ||
+          PlayerLinks.recallKey(contentItem) != key ||
+          (!isLive && _player.state.completed)) {
+        timer.cancel();
+        return;
+      }
+      final pos = _player.state.position;
+      final moved = pos > last;
+      last = pos;
+      if (moved) {
+        _glitchStill = 0;
+        if (++advanced < 60) return;
+        timer.cancel();
+        if (!_errorHandler.hasPending) _errorHandler.reset();
+        return;
+      }
+      // Parada a propósito, o ya hay quien la reabra.
+      if ((!_player.state.playing && !_player.state.completed) ||
+          _tvHidden ||
+          _seekInProgress ||
+          _pendingSeekTarget != null ||
+          _castCommitted ||
+          _reopenInProgress ||
+          _errorHandler.hasPending) {
+        _glitchStill = 0;
+        return;
+      }
+      if (++_glitchStill < _glitchLimit) return;
+      _glitchStill = advanced = 0;
+      _errorHandler.handleError(error, _reopenWhenFree, _showPlaybackError,
+          isLive: isLive, retry: true);
+    });
+  }
+
+  static const _glitchLimit = 10;
+
   /// Como [_reopenCurrent], sin perderse si hay otra apertura en marcha.
   Future<void> _reopenWhenFree() async {
     while (_reopenInProgress) {
@@ -2480,6 +2564,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   void _resetLiveWatchdogBaseline() {
     _lastLiveAdvanceAt = DateTime.now();
     _lastLivePosMs = _player.state.position.inMilliseconds;
+    _glitchStill = 0;
   }
 
   /// If a VOD failed because its cached container extension is stale, reopen
@@ -2665,6 +2750,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     await UserPreferences.setVideoSurface('auto');
     await _restartApp();
   }
+
+  late final CinemaSession _cinema;
 
   String get _decoderTitleKey => '${AppState.currentPlaylist?.id}/'
       '${contentItem.contentType.name}/${contentItem.id}';
@@ -3100,6 +3187,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
       unawaited(_restartApp(auto: true));
       return;
     }
+    // Hay ajustes de sonido y subtítulos que mpv solo lee al abrir.
+    await _cinema.prepare();
+    if (!mounted || _playerDisposed) return;
 
     // Picture-in-Picture: arm auto-enter on user-leave-hint and keep the
     // native side in sync with the video aspect ratio.
@@ -3244,7 +3334,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
         Playlist([
           Media(
             contentItem.url,
-            start: Duration(milliseconds: _resumeMsFor(watchHistory)),
+            start: contentItem.contentType == ContentType.liveStream
+                ? null
+                : Duration(milliseconds: _resumeMsFor(watchHistory)),
           ),
         ]),
         play: true,
@@ -3353,9 +3445,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
       await _player.setAudioTrack(possibleAudioTrack);
 
       // Subtítulos APAGADOS por defecto: solo se enciende una pista si el usuario
-      // eligió una explícitamente (ver chooseInitialSubtitle). Antes, sin
+      // eligió una explícitamente (ver chooseSubtitle). Antes, sin
       // preferencia caía a SubtitleTrack.auto → subtítulos encendidos.
-      final selectedSubtitleLanguage = await UserPreferences.getSubtitleTrack();
       if (!_externalSubtitle) {
         final keep = _keepSubtitle;
         final kept = keep != null && keep.content == contentItem.id
@@ -3365,25 +3456,25 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // En el plano, una pista de imagen pasaría la película a software: solo
         // si la pide el usuario, nunca por el idioma guardado.
         final plane = _plane;
-        final initial = chooseInitialSubtitle(
-            plane == null && !_refusesImageSubs
-                ? event.subtitle
-                : [
-                    for (final s in event.subtitle)
-                      if (!isImageSubtitleCodec(s.codec)) s
-                  ],
-            selectedSubtitleLanguage);
+        final initial = await _cinema.initialSubtitle(event.subtitle,
+            canShow: plane == null && !_refusesImageSubs
+                ? null
+                : (s) => !isImageSubtitleCodec(s.codec));
         if (kept == null &&
-            (plane != null || _refusesImageSubs) &&
             initial == SubtitleTrack.no() &&
-            _imageSubsNoticeFor != contentItem.id &&
-            chooseInitialSubtitle(event.subtitle, selectedSubtitleLanguage) !=
-                SubtitleTrack.no() &&
-            mounted) {
-          _imageSubsNoticeFor = contentItem.id;
-          _showNotice(plane?.canShowImageSubtitles ?? false
-              ? context.loc.son_image_subs_skipped
-              : _imageSubsRefusal(context));
+            _imageSubsNoticeFor != contentItem.id) {
+          // La que habría tocado de poder mostrarse: hay que decir por qué no.
+          final wanted = await _cinema.initialSubtitle(event.subtitle,
+              evenUnreadable: true);
+          if (!mounted) return;
+          if (wanted != SubtitleTrack.no()) {
+            _imageSubsNoticeFor = contentItem.id;
+            _showNotice(!EngineFeatures.current.canShowSubtitle(wanted.codec)
+                ? context.loc.cin_subs_unsupported
+                : plane?.canShowImageSubtitles ?? false
+                    ? context.loc.son_image_subs_skipped
+                    : _imageSubsRefusal(context));
+          }
         }
         await _player.setSubtitleTrack(kept ?? initial);
       }
@@ -3491,7 +3582,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // Keep the resume position fresh, but never index past the current
         // playlist length (guards against RangeError during open/reset).
         final medias = _player.state.playlist.medias;
-        if (currentItemIndex >= 0 && currentItemIndex < medias.length) {
+        // En directo no: mpv usa esta misma lista al cargar, y el canal recién
+        // pedido se abriría con un salto que no admite («Cannot seek»).
+        if (contentItem.contentType != ContentType.liveStream &&
+            currentItemIndex >= 0 &&
+            currentItemIndex < medias.length) {
           medias[currentItemIndex] = Media(contentItem.url, start: position);
         }
         // Debounce: guarda el historial ~5s tras la última actualización.
@@ -3652,10 +3747,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
         _openFailed = true;
       }
       debugPrint('PLAYER ERROR -> ${scrubCredentials(error)}');
+      if (_cinema.audio.absorbs(error)) return; // quita el filtro y sigue
       if (_decoder?.absorbs(error) ?? false) return; // ya cambia de modo
       if (_plane?.absorbs(error) ?? false) return; // va a pasar a textura
       // Try to self-heal a stale container extension before surfacing anything.
       if (await _tryHealExtension(error)) return;
+      if (PlayerErrorHandler.isDecodeGlitch(error)) {
+        _watchGlitch(error);
+        return;
+      }
       _handlePlaybackError(error);
     });
 
@@ -4532,6 +4632,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
     final tv = _tvControls;
     if (tv != null) return tv.handleKey(event);
+
+    if (TouchChrome.blocks(key)) return KeyEventResult.handled;
 
     // TV pause panel: while the focus ring sits on the "Siguiente episodio"
     // button, OK skips to the next episode instead of resuming. Consume every
@@ -5463,20 +5565,31 @@ class _PlayerWidgetState extends State<PlayerWidget>
           // Experimental DVR: record-while-watching a live channel (opt-in flag).
           if (_dvrEnabled &&
               contentItem.contentType == ContentType.liveStream)
-            Positioned(
-              top: 8,
-              left: 8,
-              child: IconButton(
-                onPressed: _toggleRecording,
-                tooltip: _recording ? context.loc.dvr_stop : context.loc.dvr_record,
-                icon: Icon(
-                  _recording
-                      ? Icons.stop_circle
-                      : Icons.fiber_manual_record,
-                  color: _recording ? Colors.red : Colors.white,
-                  size: 24,
+            ValueListenableBuilder<bool>(
+              valueListenable: TouchChrome.locked,
+              builder: (context, locked, button) =>
+                  locked ? const SizedBox.shrink() : button!,
+              child: Positioned(
+                // En táctil, debajo de la flecha de volver y fuera de la muesca.
+                top: ResponsiveHelper.isTenFoot(context)
+                    ? 8
+                    : MediaQuery.paddingOf(context).top + 72,
+                left: 8 +
+                    (ResponsiveHelper.isTenFoot(context)
+                        ? 0
+                        : MediaQuery.paddingOf(context).left),
+                child: IconButton(
+                  onPressed: _toggleRecording,
+                  tooltip: _recording ? context.loc.dvr_stop : context.loc.dvr_record,
+                  icon: Icon(
+                    _recording
+                        ? Icons.stop_circle
+                        : Icons.fiber_manual_record,
+                    color: _recording ? Colors.red : Colors.white,
+                    size: 24,
+                  ),
+                  style: IconButton.styleFrom(backgroundColor: Colors.black54),
                 ),
-                style: IconButton.styleFrom(backgroundColor: Colors.black54),
               ),
             ),
 
@@ -5574,7 +5687,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
           // episodio de serie con un siguiente en la cola. NO auto-reproduce
           // (media_kit ya lo hace al EOF): es un salto anticipado manual, o —
           // si se está casteando— el envío del siguiente episodio a la TV.
-          if (_showNextEpisodePrompt) _buildNextEpisodePrompt(context),
+          // Con la pantalla bloqueada no está, y sube con las barras táctiles.
+          if (_showNextEpisodePrompt)
+            ListenableBuilder(
+              listenable: TouchChrome.changes,
+              builder: (context, _) => TouchChrome.locked.value
+                  ? const SizedBox.shrink()
+                  : _buildNextEpisodePrompt(context),
+            ),
 
         ],
       ),
@@ -5584,7 +5704,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   Widget _buildNextEpisodePrompt(BuildContext context) {
     return Positioned(
       right: 16,
-      bottom: 28,
+      bottom: math.max(28, TouchChrome.bottom.value + 8),
       child: Material(
         color: Colors.black.withValues(alpha: 0.78),
         borderRadius: BorderRadius.circular(10),
@@ -5686,38 +5806,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
 // real Player). Extracted from the state for Fix #6 (seek ramp) and Fix #8
 // (subtitles-off default). ---
 
-// Tolerant language match so a saved preference like "spa" picks up tracks
-// labelled spa / es / spanish / castellano / latino, etc.
-const Map<String, List<String>> _kLangSynonyms = {
-  'spa': ['spa', 'es', 'esp', 'spanish', 'castellano', 'español', 'lat', 'latino'],
-  'eng': ['eng', 'en', 'english', 'ingles', 'inglés'],
-  'por': ['por', 'pt', 'portugu'],
-  'fra': ['fra', 'fre', 'fr', 'french', 'franc'],
-  'ita': ['ita', 'it', 'italian'],
-  'deu': ['deu', 'ger', 'de', 'german', 'aleman'],
-};
-
 @visibleForTesting
 bool langMatchesPref(String? lang, String? title, String pref) {
-  if (pref == 'auto' || pref.isEmpty) return false;
-  final hay = '${lang ?? ''} ${title ?? ''}'.toLowerCase();
-  final syns = _kLangSynonyms[pref] ?? [pref.toLowerCase()];
-  return syns.any((s) => hay.contains(s));
-}
-
-/// Initial subtitle track for a saved preference. Default OFF: only enable a
-/// track when the user chose one EXPLICITLY (a real language preference). No
-/// preference ('auto'/'null'/empty) or an explicit 'off' → off; and an explicit
-/// preference that matches no available track also stays off (never auto-on).
-@visibleForTesting
-SubtitleTrack chooseInitialSubtitle(List<SubtitleTrack> subtitles, String pref) {
-  if (pref == 'off' || pref == 'auto' || pref == 'null' || pref.isEmpty) {
-    return SubtitleTrack.no();
-  }
-  return subtitles.firstWhere(
-    (x) => langMatchesPref(x.language, x.title, pref),
-    orElse: SubtitleTrack.no,
-  );
+  return languageMatches(lang, title, pref);
 }
 
 /// Resume anchor for reopening a stream (reconnect / stall watchdog / error

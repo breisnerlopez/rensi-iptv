@@ -354,6 +354,11 @@ Future<bool> confirmBackupAction(
     ) ??
     false;
 
+/// Si lo guardado ahí sigue al desinstalar (`BackupLocation.public`). Android
+/// borra las carpetas de la app, también la que tiene en un USB o una tarjeta.
+String backupPlaceFate(AppLocalizations loc, {required bool kept}) =>
+    kept ? loc.bak_place_kept : loc.bak_place_lost;
+
 /// Elige dónde guardar entre [locations]. Null si se cancela.
 Future<BackupLocation?> askBackupLocation(
   BuildContext context,
@@ -378,10 +383,11 @@ Future<BackupLocation?> askBackupLocation(
                 BackupPlace.usb => CopiaIcons.usb,
               },
               title: backupPlaceName(context.loc, location.place),
-              subtitle: location.freeBytes == null
-                  ? null
-                  : context.loc
-                      .bak_place_free(backupSize(location.freeBytes!)),
+              subtitle: [
+                backupPlaceFate(context.loc, kept: location.public),
+                if (location.freeBytes case final free?)
+                  context.loc.bak_place_free(backupSize(free)),
+              ].join(' · '),
               onPressed: () => Navigator.pop(context, location),
             ),
         ],
@@ -389,16 +395,18 @@ Future<BackupLocation?> askBackupLocation(
     );
 
 /// Pide la contraseña de una copia nueva. Cadena vacía = sin contraseña; null
-/// = cancelado.
+/// = cancelado. [local]: la copia se queda en este aparato y sin contraseña lo
+/// lleva todo sin cifrar; las que salen de él, no llevan claves.
 Future<String?> askNewBackupPassword(
   BuildContext context, {
   required bool recommended,
+  bool local = false,
 }) async {
   final loc = context.loc;
   final protect = await showRensiDialog<bool>(
     context,
     title: loc.bak_protect_title,
-    message: loc.bak_protect_body,
+    message: local ? loc.bak_protect_body_local : loc.bak_protect_body,
     actions: [
       RensiDialogAction(
         label: loc.bak_protect_no,

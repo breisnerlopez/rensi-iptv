@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:rensi_iptv/widgets/player/mobile/touch_panel.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/player_state.dart';
@@ -104,7 +105,8 @@ class _VideoInfoWidgetState extends State<VideoInfoWidget> {
     }
 
     final screenWidth = MediaQuery.of(overlayContext).size.width;
-    final panelWidth = (screenWidth / 3).clamp(200.0, 400.0);
+    final panelWidth = playerPanelWidth(overlayContext,
+        tv: (screenWidth / 3).clamp(200.0, 400.0));
 
     _globalOverlayEntry = OverlayEntry(
       opaque: false,
@@ -152,7 +154,9 @@ class _VideoInfoWidgetState extends State<VideoInfoWidget> {
           },
           child: Container(
             color: Colors.black.withOpacity(0.3),
-            child: Align(
+            child: TouchPanelDismiss(
+              onClose: _hideVideoInfo,
+              child: Align(
               alignment: Alignment.centerRight,
               child: Material(
                 color: Colors.black.withOpacity(0.95),
@@ -170,7 +174,7 @@ class _VideoInfoWidgetState extends State<VideoInfoWidget> {
                   ),
                 ],
               ),
-              child: Column(
+              child: TouchPanelSafeArea(child: Column(
                 children: [
                   Container(
                     padding: const EdgeInsets.all(16),
@@ -472,9 +476,10 @@ class _VideoInfoWidgetState extends State<VideoInfoWidget> {
                     ),
                   ),
                 ],
-              ),
+              )),
             ),
           ),
+        ),
         ),
       ),
         ),
