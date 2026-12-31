@@ -14,8 +14,8 @@ import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 import '../../widgets/confirm_exit_scope.dart';
 import '../../widgets/playlist_card.dart';
 import '../../widgets/playlist_states.dart';
-import 'playlist_form_support.dart';
 import 'playlist_access_gate.dart';
+import 'playlist_form_support.dart';
 import 'playlist_type_screen.dart';
 
 class PlaylistScreen extends StatefulWidget {

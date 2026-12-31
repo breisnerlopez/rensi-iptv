@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/global_search_result.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
@@ -286,6 +288,32 @@ void main() {
         await finish(tester);
       });
 
+      testWidgets('copia: sin conectar se lee entero lo que no lleva',
+          (tester) async {
+        for (final locale in AppLocalizations.supportedLocales) {
+          await pumpDesign(tester, DriveBackupScreen(service: service),
+              surface: surface, raw: true, locale: locale);
+          await settle(tester);
+          final l = AppLocalizations.of(
+              tester.element(find.byType(DriveBackupScreen)))!;
+          final text = find.textContaining(l.aju_drive_no_password);
+          expect(text, findsOneWidget);
+          final paragraph = find.descendant(
+              of: text, matching: find.byType(RichText));
+          expect(
+              tester
+                  .renderObject<RenderParagraph>(paragraph)
+                  .didExceedMaxLines,
+              isFalse,
+              reason: '$locale');
+          expect(tester.getRect(text).top, greaterThan(0));
+          expect(tester.getRect(find.byType(RensiButton)).bottom,
+              lessThanOrEqualTo(surface.height),
+              reason: '$locale');
+        }
+        await finish(tester);
+      });
+
       testWidgets('copia: sin conectar, sin espacio y permiso retirado',
           (tester) async {
         await seedPlaylist();
@@ -316,7 +344,7 @@ void main() {
         await seedPlaylist();
         await grantBackup();
         await show(tester, DriveBackupScreen(service: service), surface);
-        final warning = find.textContaining('Sin contraseña, la copia lleva ajustes, favoritos');
+        final warning = find.textContaining('Sin contraseña, la copia no incluye');
         expect(warning, findsOneWidget);
         expect(await UserPreferences.getDriveBackupAuto(), isFalse);
         await tester
