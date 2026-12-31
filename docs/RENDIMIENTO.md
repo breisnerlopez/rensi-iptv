@@ -58,5 +58,7 @@ pasadas por motor y carátulas ya vistas en ambos.
 
 ## Letras que faltan en negrita
 
-Vistas una vez, durante la primera carga de una lista. No se repitió en 20 arranques
-sin carga (10 por motor). `perf_tv.py SERIE siembra` lo busca con la carga en marcha.
+Fallo intermitente en la TV de 55": 1 de 6 siembras desde cero con Impeller sobre Vulkan;
+0 de 2 con Skia, que con esa frecuencia no demuestra nada. Reabrir la app lo curó. Sin
+confirmar la causa. El motor de fábrica no se cambia hasta comparar unas 20 siembras por
+motor.
