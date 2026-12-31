@@ -39,6 +39,17 @@ enum TraktStatus {
   needsReconnect,
 }
 
+enum TraktListMode {
+  /// «Mi lista» no tiene nada que ver con Trakt.
+  none,
+
+  /// Se recibe la lista de Trakt; lo de aquí no sale.
+  receive,
+
+  /// Lo que se añade o se quita en un sitio cambia en el otro.
+  both,
+}
+
 /// Ajustes de Trakt; todos viajan en la copia de seguridad.
 class TraktSettings {
   const TraktSettings({
@@ -189,6 +200,19 @@ class TraktService extends ChangeNotifier
   /// Títulos recibidos de Trakt y cuántos están en las listas de aquí.
   int? get received => store.received;
   int? get matched => store.matched;
+
+  /// Cómo se lleva «Mi lista» con la lista de seguimiento de Trakt.
+  TraktListMode get listMode =>
+      !isConnected || !_settings.enabled || !_settings.watchlist
+          ? TraktListMode.none
+          : _settings.send
+              ? TraktListMode.both
+              : TraktListMode.receive;
+
+  /// ¿Está [wishKey] (`603|movie`) en la lista de seguimiento de Trakt?
+  bool onTraktList(String? wishKey) =>
+      listMode != TraktListMode.none &&
+      (store.remote.wishes?.contains(wishKey) ?? false);
 
   /// Pendientes de una versión anterior que esperan un «Enviar» o «Descartar».
   int get heldCount => _settings.sends ? store.held.length : 0;
@@ -364,10 +388,10 @@ class TraktService extends ChangeNotifier
     _scrobbler = TraktScrobbler(events: playback, sink: this);
     WidgetsBinding.instance.addObserver(this);
     _subs.add(library.episodesChanged.listen((_) => _onEpisodes()));
-    // Un deseo nuevo o quitado debe llegar sin esperar seis horas.
-    _subs.add(EventBus()
-        .on<dynamic>('tmdb_wishlist_changed')
-        .listen((_) => _syncSoon()));
+    // Lo añadido o quitado de «Mi lista» debe llegar sin esperar seis horas.
+    for (final e in const ['tmdb_wishlist_changed', 'favorites_changed']) {
+      _subs.add(EventBus().on<dynamic>(e).listen((_) => _syncSoon()));
+    }
     // Catálogo nuevo: los títulos sin identificar se vuelven a buscar en él.
     _subs.add(EventBus()
         .on<dynamic>('catalogue_changed')
@@ -978,6 +1002,7 @@ class TraktService extends ChangeNotifier
     store
       ..wishBase.clear()
       ..wishBefore = null
+      ..wishFavorites = null
       ..approved.clear()
       ..decision = TraktUploadDecision.pending
       ..outbox.removeWhere((o) =>

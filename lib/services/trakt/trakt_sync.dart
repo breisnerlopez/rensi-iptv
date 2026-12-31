@@ -1,6 +1,7 @@
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:rensi_iptv/utils/adult_content.dart';
@@ -570,6 +571,7 @@ class TraktSync {
     final local = {
       for (final i in await TmdbWishlistService.getItems())
         '${i.id}|${i.mediaType.name}',
+      ...(await library.favorites()).byKey.keys,
     };
     store.mutedAdds.addAll(local.difference(store.wishBase));
     store.mutedRemovals.addAll(store.wishBase.difference(local));
@@ -591,6 +593,10 @@ class TraktSync {
 
   // ── Deseos ────────────────────────────────────────────────────────────────
 
+  /// «Mi lista» es una sola: los títulos guardados sin estar en ninguna lista
+  /// (los deseos) y los favoritos de película y serie. Con el envío encendido,
+  /// añadir o quitar en un sitio lo hace en el otro. Apagado, los favoritos no
+  /// se mueven por lo que pase en Trakt: solo entran y salen deseos.
   Future<void> _syncWatchlist(
     _Uploads up, {
     required bool changed,
@@ -598,13 +604,44 @@ class TraktSync {
     final items = await TmdbWishlistService.getItems();
     String keyOf(TmdbSearchResult i) => '${i.id}|${i.mediaType.name}';
     final byKey = {for (final i in items) keyOf(i): i};
-    final local = byKey.keys.toSet();
+    final favs = await library.favorites();
+    final known = store.wishFavorites;
+    final local = {
+      ...byKey.keys,
+      ...favs.byKey.keys,
+      // Su favorito sigue ahí, pero hoy no se reconoce (catálogo sin cargar,
+      // categoría recién ocultada): no se ha quitado.
+      for (final e in (known ?? const {}).entries)
+        if (e.value.any(favs.rows.contains)) e.key,
+    };
+    var lost = false;
+    for (final e in (known ?? const <String, List<String>>{}).entries) {
+      // Se fue con su lista: si está en Trakt, vuelve como deseo.
+      if (!local.contains(e.key) &&
+          !e.value.any((r) => favs.playlists.contains(r.split('|').first))) {
+        if (store.wishBase.remove(e.key)) lost = true;
+      }
+    }
+    store.wishFavorites = {
+      for (final e in (known ?? const <String, List<String>>{}).entries)
+        if (local.contains(e.key) && e.value.any(favs.rows.contains))
+          e.key: e.value,
+      for (final e in favs.byKey.entries)
+        e.key: [for (final f in e.value) TraktFavorites.rowKey(f)],
+    };
     final before = store.wishBefore ??= {...local};
+    // Los favoritos de antes de que contaran no suben sin permiso.
+    if (known == null) before.addAll(favs.byKey.keys);
     // Callados mientras sigan como estaban: si después se quita y se vuelve a
     // añadir con el envío encendido, eso ya es algo nuevo.
     store.mutedAdds.retainAll(local);
     store.mutedRemovals.removeAll(local);
-    if (!changed && store.remote.wishes != null && local.length == store.wishBase.length &&
+    before.retainAll(local);
+    store.excluded.removeWhere((k) => k.contains('|') && !local.contains(k));
+    if (!changed &&
+        !lost &&
+        store.remote.wishes != null &&
+        local.length == store.wishBase.length &&
         local.containsAll(store.wishBase)) {
       return;
     }
@@ -628,7 +665,17 @@ class TraktSync {
     );
 
     for (final k in m.removeLocal) {
-      await TmdbWishlistService.remove(byKey[k]!);
+      if (byKey[k] case final item?) await TmdbWishlistService.remove(item);
+      final rows = favs.byKey[k];
+      // Solo recibiendo, un favorito es de este aparato: no se toca.
+      if (rows == null || !client.mayWrite()) {
+        // Tampoco se devuelve allí lo que el usuario quitó allí.
+        if (byKey[k] == null) store.mutedAdds.add(k);
+        continue;
+      }
+      await FavoritesRepository()
+          .removeFavorites([for (final f in rows) f.id], forgetWish: false);
+      store.wishFavorites!.remove(k);
     }
     // Se insertan al principio: del más antiguo al más reciente.
     for (final t in remoteItems.reversed) {
@@ -656,13 +703,15 @@ class TraktSync {
     final now = _now();
     final private = await library.privateTitles(m.addRemote.toSet());
     for (final k in m.addRemote) {
-      if (private.contains(k) || isAdultTitle(byKey[k]!.title)) continue;
+      final title = byKey[k]?.title ?? favs.byKey[k]?.first.name;
+      // Sin título: un favorito que hoy no se reconoce.
+      if (title == null || private.contains(k) || isAdultTitle(title)) continue;
       // Con la lista de Trakt llena, insistir en cada vuelta no la vacía.
       if (store.excluded.contains(k) || store.accountLimitHit) continue;
       (before.contains(k) ? up.old : up.recent).add(TraktOp(
         type: TraktOpType.wishAdd,
         target: k,
-        title: byKey[k]!.title,
+        title: title,
         at: now,
         bulk: true,
       ));

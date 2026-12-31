@@ -19,8 +19,8 @@
   "trk_opt_scrobble_sub": "الأفلام والمسلسلات فقط، وليس البث المباشر",
   "trk_opt_history": "مزامنة المشاهَد",
   "trk_opt_progress": "مزامنة موضع التوقف",
-  "trk_opt_watchlist": "مزامنة قائمة رغباتي",
-  "trk_opt_watchlist_sub": "مع قائمة المتابعة في Trakt. تبقى المفضلة على هذا الجهاز",
+  "trk_opt_watchlist": "مزامنة قائمتي",
+  "trk_opt_watchlist_sub": "مع قائمة المتابعة في Trakt: ما تضيفه أو تزيله في مكان يتغير في الآخر. عند إيقاف الإرسال، يتم الاستقبال فقط",
   "trk_disconnect": "قطع الاتصال",
   "trk_disconnect_q": "قطع الاتصال بـ Trakt؟",
   "trk_disconnect_body": "سيتم الاحتفاظ بالسجل والقوائم على هذا الجهاز.",
@@ -35,7 +35,7 @@
   "trk_review_body": "يحتوي هذا الجهاز على عناوين غير موجودة في حساب Trakt. اختر ما يُرسل؛ يمكنك تغييره من الإعدادات ← Trakt.",
   "trk_review_watched": "مشاهَد: {n}",
   "trk_review_positions": "قيد المشاهدة: {n}",
-  "trk_review_wishes": "الرغبات: {n}",
+  "trk_review_wishes": "قائمتي: {n}",
   "trk_review_cap": "لحماية حسابك، يُرسل {n} كحد أقصى في اليوم الأول والباقي في اليوم التالي.",
   "trk_review_send": "إرسال",
   "trk_review_list": "مراجعة",
@@ -74,7 +74,7 @@
   "trk_err_busy": "يطلب Trakt الانتظار قليلًا، ستُعاد المحاولة",
   "trk_err_client": "لا يقبل Trakt معرّف هذا التطبيق",
   "trk_err_locked": "حساب Trakt مقفل؛ تواصل مع الدعم",
-  "trk_limit": "قائمة Trakt ممتلئة؛ تبقى الرغبات الجديدة هنا",
+  "trk_limit": "قائمة Trakt ممتلئة؛ يبقى الجديد في قائمتي هنا",
   "trk_attribution": "يستخدم Rensi IPTV خدمة Trakt لكنه غير معتمد أو مصدّق منها.",
   "trk_last_sync": "آخر مزامنة: {time} · تم استلام {count}",
   "trk_last_sync_in_lists": "{count} في قوائمك",
@@ -88,5 +88,7 @@
   "trk_review_receive_sub": "لا شيء: لا يرسل Rensi هذه ولا ما تشاهده",
   "trk_held_q": "{count, plural, =1{هناك عنصر واحد تمت مشاهدته ولم يُرسل} two{هناك عنصران تمت مشاهدتهما ولم يُرسلا} few{هناك {count} عناصر تمت مشاهدتها ولم تُرسل} many{هناك {count} عنصرًا تمت مشاهدته ولم يُرسل} other{هناك {count} عنصر تمت مشاهدته ولم يُرسل}}",
   "trk_held_body": "كانت بانتظار الإرسال إلى Trakt في إصدار سابق. إذا تجاهلتها فستبقى على هذا الجهاز.",
-  "trk_held_discard": "تجاهل"
+  "trk_held_discard": "تجاهل",
+  "trk_list_both": "تتم مزامنتها مع قائمتك في Trakt",
+  "trk_list_receive": "على هذا الجهاز فقط. ما يحمل علامة «Trakt» موجود في قائمتك على Trakt"
 }

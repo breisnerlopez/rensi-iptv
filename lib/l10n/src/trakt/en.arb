@@ -33,8 +33,8 @@
   "trk_opt_scrobble_sub": "Movies and series only; never live TV",
   "trk_opt_history": "Sync watched titles",
   "trk_opt_progress": "Sync where I left off",
-  "trk_opt_watchlist": "Sync my wishlist",
-  "trk_opt_watchlist_sub": "With your Trakt watchlist. Favourites stay on this device",
+  "trk_opt_watchlist": "Sync My List",
+  "trk_opt_watchlist_sub": "With your Trakt watchlist: what you add or remove in one place changes in the other. With sending off, it only receives",
   "trk_disconnect": "Disconnect",
   "trk_disconnect_q": "Disconnect Trakt?",
   "trk_disconnect_body": "Your history and lists on this device are kept.",
@@ -63,7 +63,7 @@
       }
     }
   },
-  "trk_review_wishes": "Wishlist: {n}",
+  "trk_review_wishes": "My List: {n}",
   "@trk_review_wishes": {
     "placeholders": {
       "n": {
@@ -144,7 +144,7 @@
   "trk_err_busy": "Trakt asks to wait a little; it will be retried",
   "trk_err_client": "Trakt does not accept this app’s identifier",
   "trk_err_locked": "Your Trakt account is locked; contact Trakt support",
-  "trk_limit": "Your Trakt watchlist is full; new wishes stay on this device",
+  "trk_limit": "Your Trakt watchlist is full; new items in My List stay on this device",
   "trk_attribution": "Rensi IPTV uses Trakt but is not endorsed or certified by Trakt.",
   "trk_last_sync": "Last sync: {time} · {count} received",
   "@trk_last_sync": {
@@ -182,5 +182,7 @@
     }
   },
   "trk_held_body": "They were waiting to be sent to Trakt in an earlier version. If you discard them, they stay on this device.",
-  "trk_held_discard": "Discard"
+  "trk_held_discard": "Discard",
+  "trk_list_both": "Synced with your Trakt watchlist",
+  "trk_list_receive": "Only on this device. Items marked “Trakt” are in your Trakt watchlist"
 }

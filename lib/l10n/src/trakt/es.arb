@@ -19,8 +19,8 @@
   "trk_opt_scrobble_sub": "Solo películas y series; nunca la TV en vivo",
   "trk_opt_history": "Sincronizar lo visto",
   "trk_opt_progress": "Sincronizar por dónde voy",
-  "trk_opt_watchlist": "Sincronizar mis deseos",
-  "trk_opt_watchlist_sub": "Con tu lista de seguimiento de Trakt. Los favoritos se quedan aquí",
+  "trk_opt_watchlist": "Sincronizar Mi lista",
+  "trk_opt_watchlist_sub": "Con tu lista de seguimiento de Trakt: lo que añadas o quites en un sitio cambia en el otro. Con el envío apagado, solo se recibe",
   "trk_disconnect": "Desconectar",
   "trk_disconnect_q": "¿Desconectar Trakt?",
   "trk_disconnect_body": "El historial y las listas de este aparato se conservan.",
@@ -35,7 +35,7 @@
   "trk_review_body": "Este aparato tiene títulos que no están en tu cuenta de Trakt. Elige qué se envía; puedes cambiarlo en Ajustes → Trakt.",
   "trk_review_watched": "Vistos: {n}",
   "trk_review_positions": "A medias: {n}",
-  "trk_review_wishes": "Deseos: {n}",
+  "trk_review_wishes": "Mi lista: {n}",
   "trk_review_cap": "Para proteger tu cuenta, el primer día se envían como mucho {n}; el resto, al día siguiente.",
   "trk_review_send": "Enviar",
   "trk_review_list": "Revisar",
@@ -74,7 +74,7 @@
   "trk_err_busy": "Trakt pide esperar un poco; se volverá a intentar",
   "trk_err_client": "Trakt no acepta el identificador de esta app",
   "trk_err_locked": "Tu cuenta de Trakt está bloqueada; escribe a su soporte",
-  "trk_limit": "Tu lista de Trakt está llena; los deseos nuevos se quedan aquí",
+  "trk_limit": "Tu lista de Trakt está llena; lo nuevo de Mi lista se queda aquí",
   "trk_attribution": "Rensi IPTV usa Trakt, pero no está avalada ni certificada por Trakt.",
   "trk_last_sync": "Última sincronización: {time} · {count} recibidos",
   "trk_last_sync_in_lists": "{count} en tus listas",
@@ -88,5 +88,7 @@
   "trk_review_receive_sub": "Nada: Rensi no envía ni esto ni lo que veas",
   "trk_held_q": "{count, plural, =1{Hay 1 elemento visto sin enviar} other{Hay {count} elementos vistos sin enviar}}",
   "trk_held_body": "Quedaron pendientes de enviar a Trakt en una versión anterior. Si los descartas, siguen en este aparato.",
-  "trk_held_discard": "Descartar"
+  "trk_held_discard": "Descartar",
+  "trk_list_both": "Se sincroniza con tu lista de Trakt",
+  "trk_list_receive": "Solo en este aparato. Lo marcado «Trakt» está en tu lista de Trakt"
 }

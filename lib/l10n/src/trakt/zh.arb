@@ -19,8 +19,8 @@
   "trk_opt_scrobble_sub": "仅电影和剧集，不含直播",
   "trk_opt_history": "同步已看内容",
   "trk_opt_progress": "同步播放进度",
-  "trk_opt_watchlist": "同步愿望单",
-  "trk_opt_watchlist_sub": "与 Trakt 待看列表同步，收藏保留在本设备",
+  "trk_opt_watchlist": "同步“我的列表”",
+  "trk_opt_watchlist_sub": "与 Trakt 待看列表同步：一处添加或移除，另一处随之更改。关闭发送时仅接收",
   "trk_disconnect": "断开连接",
   "trk_disconnect_q": "断开 Trakt？",
   "trk_disconnect_body": "本设备上的历史记录和列表会保留。",
@@ -35,7 +35,7 @@
   "trk_review_body": "本设备上有您的 Trakt 账户中没有的内容。请选择要发送的内容；可在“设置 → Trakt”中更改。",
   "trk_review_watched": "已看：{n}",
   "trk_review_positions": "观看中：{n}",
-  "trk_review_wishes": "愿望单：{n}",
+  "trk_review_wishes": "我的列表：{n}",
   "trk_review_cap": "为保护您的账户，首日最多发送 {n} 个，其余次日发送。",
   "trk_review_send": "发送",
   "trk_review_list": "查看",
@@ -74,7 +74,7 @@
   "trk_err_busy": "Trakt 要求稍候，将自动重试",
   "trk_err_client": "Trakt 不接受此应用的标识符",
   "trk_err_locked": "您的 Trakt 账户已锁定，请联系支持",
-  "trk_limit": "您的 Trakt 列表已满，新愿望保留在本设备",
+  "trk_limit": "您的 Trakt 列表已满，“我的列表”中的新内容保留在本设备",
   "trk_attribution": "Rensi IPTV 使用 Trakt，但未获 Trakt 认可或认证。",
   "trk_last_sync": "上次同步：{time} · 已接收 {count} 项",
   "trk_last_sync_in_lists": "{count} 项在您的列表中",
@@ -88,5 +88,7 @@
   "trk_review_receive_sub": "都不发送：既不发送这些，也不发送您观看的内容",
   "trk_held_q": "{count, plural, =1{有 1 项已观看内容未发送} other{有 {count} 项已观看内容未发送}}",
   "trk_held_body": "它们在旧版本中等待发送到 Trakt。放弃后仍会保留在本设备上。",
-  "trk_held_discard": "放弃"
+  "trk_held_discard": "放弃",
+  "trk_list_both": "与您的 Trakt 待看列表同步",
+  "trk_list_receive": "仅在本设备上。标有“Trakt”的内容在您的 Trakt 列表中"
 }

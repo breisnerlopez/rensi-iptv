@@ -217,6 +217,9 @@ class TraktOutbox {
           add
               ? store.wishBase.addAll(keys)
               : store.wishBase.removeAll(keys);
+          add
+              ? (store.remote.wishes ??= {}).addAll(keys)
+              : store.remote.wishes?.removeAll(keys);
           if (add) store.excluded.addAll(bad.map((o) => o.target));
       }
     } on TraktException catch (e) {

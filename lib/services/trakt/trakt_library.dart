@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:drift/drift.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/favorite.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/utils/adult_content.dart';
@@ -93,6 +94,22 @@ class TraktLocalEntry {
         total: row.totalDuration ?? Duration.zero,
         at: row.lastWatched.add(clockOffset),
       );
+}
+
+/// Lo que «Mi lista» guarda como favoritos de película y serie.
+class TraktFavorites {
+  const TraktFavorites(this.byKey, this.rows, this.playlists);
+
+  /// Clave de deseo → sus filas. Solo lo que se identifica con seguridad y no
+  /// es de una categoría privada.
+  final Map<String, List<Favorite>> byKey;
+
+  /// Todas las filas, identificadas o no: ver [rowKey].
+  final Set<String> rows;
+  final Set<String> playlists;
+
+  static String rowKey(Favorite f) =>
+      '${f.playlistId}|${f.contentType.name}|${f.streamId}';
 }
 
 /// Sitio del catálogo local donde se puede guardar un visto.
@@ -326,6 +343,73 @@ class TraktLibrary {
           r.read(s.categoryId),
         ),
     };
+  }
+
+  /// Los favoritos de todas las listas, con el título de TMDb que son.
+  Future<TraktFavorites> favorites() async {
+    final all = [
+      for (final f in await _db.getAllFavoritesAcrossPlaylists())
+        if (f.contentType != ContentType.liveStream) f,
+    ];
+    final byKey = <String, List<Favorite>>{};
+    void offer(Favorite f, TraktIdentity? id) {
+      final ref = id?.ref;
+      if (ref == null || !id!.confident || id.private) return;
+      (byKey['${ref.tmdb}|${id.isShow ? 'tv' : 'movie'}'] ??= []).add(f);
+    }
+
+    final privacy = all.isEmpty ? null : await TraktPrivacy.load(_db);
+    final series = <String, Set<String>>{};
+    for (final f in all) {
+      if (f.contentType == ContentType.series) {
+        (series[f.playlistId] ??= {}).add(f.streamId);
+      }
+    }
+    final shows = {
+      for (final e in series.entries) e.key: await _seriesById(e.key, e.value),
+    };
+    // Una película se resuelve como una fila de historial. En M3U el favorito
+    // lleva aparte el id de su entrada.
+    final movies = {
+      for (final f in all)
+        if (f.contentType == ContentType.vod)
+          (f.playlistId, f.m3uItemId ?? f.streamId): f,
+    };
+    for (final e in await resolve([
+      for (final (pid, id) in movies.keys)
+        WatchHistory(
+          playlistId: pid,
+          contentType: ContentType.vod,
+          streamId: id,
+          lastWatched: DateTime(2000),
+          title: '',
+        ),
+    ])) {
+      offer(movies[(e.row.playlistId, e.row.streamId)]!, e.id);
+    }
+    for (final f in all) {
+      if (f.contentType != ContentType.series) continue;
+      final s = shows[f.playlistId]?[f.streamId];
+      if (s == null) continue;
+      offer(
+        f,
+        _identity(
+          link: traktLinkKey(
+              isShow: true, playlistId: f.playlistId, id: f.streamId),
+          isShow: true,
+          title: s.$1,
+          tmdb: s.$2,
+          year: s.$3,
+          private:
+              privacy!.hides(f.playlistId, s.$4, isShow: true, title: s.$1),
+        ),
+      );
+    }
+    return TraktFavorites(
+      byKey,
+      {for (final f in all) TraktFavorites.rowKey(f)},
+      {for (final p in await _db.select(_db.playlists).get()) p.id},
+    );
   }
 
   static int? _yearFrom(String? date) {

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -10,7 +9,6 @@ import 'package:rensi_iptv/repositories/catalog_repository.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
-import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
 
 enum _Pick { list, watched }
@@ -71,10 +69,7 @@ abstract final class TitleMenu {
         try {
           switch (pick) {
             case _Pick.list when favoriteIds != null:
-              for (final id in favoriteIds) {
-                await getIt<AppDatabase>().deleteFavorite(id);
-              }
-              EventBus().emit('favorites_changed', null);
+              await favorites.removeFavorites(favoriteIds);
             case _Pick.list:
               await _as(playlist, () => favorites.toggleFavorite(item));
             case _Pick.watched:

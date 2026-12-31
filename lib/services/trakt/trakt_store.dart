@@ -441,6 +441,12 @@ class TraktStore {
   final Set<String> approved = {};
   final Set<String> wishBase = {};
 
+  /// Clave de deseo → favoritos (`lista|tipo|id`) que la tenían en «Mi lista»
+  /// la última vez. Un favorito también desaparece al borrar su lista o deja de
+  /// reconocerse mientras el catálogo no está: nada de eso es quitarlo.
+  /// Null = versión que aún no contaba los favoritos.
+  Map<String, List<String>>? wishFavorites;
+
   /// Deseos que ya estaban aquí al conectar (o al restaurar una copia): suben
   /// solo con permiso. Null = aún no se ha mirado.
   Set<String>? wishBefore;
@@ -552,6 +558,14 @@ class TraktStore {
     wishBefore = s['wishBefore'] is List
         ? list('wishBefore').whereType<String>().toSet()
         : null;
+    final favorites = s['wishFavorites'];
+    wishFavorites = favorites is! Map
+        ? null
+        : {
+            for (final e in favorites.entries)
+              if (e.value is List)
+                '${e.key}': [...(e.value as List).whereType<String>()],
+          };
     agreed.clear();
     for (final e in map(s['agreed']).entries) {
       if (e.value is int) agreed[e.key] = e.value as int;
@@ -629,6 +643,7 @@ class TraktStore {
           'excluded': excluded.toList(),
           'wishBase': wishBase.toList(),
           'wishBefore': wishBefore?.toList(),
+          'wishFavorites': wishFavorites,
           'agreed': agreed,
           'unwatched': unwatched,
           'approved': approved.toList(),
@@ -680,6 +695,7 @@ class TraktStore {
     excluded.clear();
     wishBase.clear();
     wishBefore = null;
+    wishFavorites = null;
     agreed.clear();
     unwatched.clear();
     approved.clear();
