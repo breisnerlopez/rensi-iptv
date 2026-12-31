@@ -1,0 +1,20 @@
+{
+  "tv_home_include_movies": "تضمين الأفلام",
+  "tv_home_include_series": "تضمين المسلسلات",
+  "tv_home_include_live": "تضمين البث المباشر",
+  "tv_home_in_row": "{count} بطاقة في صف Rensi",
+  "tv_home_sent_unknown": "تم إرسال {count} بطاقة · هذه الشاشة لا توضح ما إذا كانت تعرضها",
+  "tv_home_diagnostics": "تشخيص الشاشة الرئيسية",
+  "tv_home_diagnostics_subtitle": "ما أُرسل إلى التلفزيون وما قبله",
+  "gtv_row_title": "Rensi · لك",
+  "gtv_card_resume": "متابعة",
+  "gtv_card_next": "الحلقة التالية",
+  "gtv_card_movie": "فيلم",
+  "gtv_card_series": "مسلسل",
+  "gtv_card_live": "مباشر",
+  "gtv_card_episode": "م{season} ح{episode}",
+  "gtv_card_unavailable": "لم يعد هذا العنوان في قائمتك",
+  "gtv_single_row_subtitle": "يعرض Google TV صفًا واحدًا لكل تطبيق. يبدأ صف Rensi بما لم تُكمله؛ اختر ما يليه",
+  "gtv_resume_in_row": "البدء بما لم تُكمله",
+  "gtv_resume_in_row_subtitle": "{count} في صف Rensi مع مقدار التقدم. يخصص Google TV صف «متابعة المشاهدة» للتطبيقات التي توافق عليها Google"
+}

@@ -1,0 +1,20 @@
+{
+  "tv_home_include_movies": "Inclure les films",
+  "tv_home_include_series": "Inclure les séries",
+  "tv_home_include_live": "Inclure la TV en direct",
+  "tv_home_in_row": "{count} cartes dans la rangée de Rensi",
+  "tv_home_sent_unknown": "{count} cartes envoyées · cet écran d'accueil n'indique pas s'il les affiche",
+  "tv_home_diagnostics": "Diagnostic de l'écran d'accueil",
+  "tv_home_diagnostics_subtitle": "Ce qui a été envoyé à la TV et ce qu'elle a accepté",
+  "gtv_row_title": "Rensi · Pour vous",
+  "gtv_card_resume": "Reprendre",
+  "gtv_card_next": "Épisode suivant",
+  "gtv_card_movie": "Film",
+  "gtv_card_series": "Série",
+  "gtv_card_live": "En direct",
+  "gtv_card_episode": "S{season} É{episode}",
+  "gtv_card_unavailable": "Ce titre n’est plus dans votre liste",
+  "gtv_single_row_subtitle": "Google TV affiche une seule rangée par application. Celle de Rensi commence par ce que vous n’avez pas terminé ; choisissez la suite",
+  "gtv_resume_in_row": "Commencer par ce qui n’est pas terminé",
+  "gtv_resume_in_row_subtitle": "{count} dans la rangée de Rensi, avec leur progression. Google TV réserve sa propre rangée « Continuer à regarder » aux applications approuvées par Google"
+}

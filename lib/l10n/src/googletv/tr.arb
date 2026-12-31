@@ -1,0 +1,20 @@
+{
+  "tv_home_include_movies": "Filmleri dahil et",
+  "tv_home_include_series": "Dizileri dahil et",
+  "tv_home_include_live": "Canlı TV'yi dahil et",
+  "tv_home_in_row": "Rensi satırında {count} kart",
+  "tv_home_sent_unknown": "{count} kart gönderildi · bu ana ekran gösterip göstermediğini bildirmiyor",
+  "tv_home_diagnostics": "Ana ekran tanılaması",
+  "tv_home_diagnostics_subtitle": "TV'ye ne gönderildiği ve neyi kabul ettiği",
+  "gtv_row_title": "Rensi · Sizin için",
+  "gtv_card_resume": "Devam et",
+  "gtv_card_next": "Sonraki bölüm",
+  "gtv_card_movie": "Film",
+  "gtv_card_series": "Dizi",
+  "gtv_card_live": "Canlı",
+  "gtv_card_episode": "S{season} B{episode}",
+  "gtv_card_unavailable": "Bu içerik artık listenizde yok",
+  "gtv_single_row_subtitle": "Google TV her uygulama için tek satır gösterir. Rensi'nin satırı yarım bıraktıklarınızla başlar; ardından ne geleceğini seçin",
+  "gtv_resume_in_row": "Yarım bıraktıklarınızla başla",
+  "gtv_resume_in_row_subtitle": "Rensi satırında {count} içerik, ilerlemesiyle. Google TV kendi “İzlemeye devam et” satırını Google'ın onayladığı uygulamalara ayırır"
+}

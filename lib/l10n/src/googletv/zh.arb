@@ -1,0 +1,20 @@
+{
+  "tv_home_include_movies": "包含电影",
+  "tv_home_include_series": "包含剧集",
+  "tv_home_include_live": "包含电视直播",
+  "tv_home_in_row": "Rensi 行中有 {count} 张卡片",
+  "tv_home_sent_unknown": "已发送 {count} 张卡片 · 此主屏幕不会告知是否显示",
+  "tv_home_diagnostics": "主屏幕诊断",
+  "tv_home_diagnostics_subtitle": "发送到电视的内容以及电视接受的内容",
+  "gtv_row_title": "Rensi · 为你推荐",
+  "gtv_card_resume": "继续观看",
+  "gtv_card_next": "下一集",
+  "gtv_card_movie": "电影",
+  "gtv_card_series": "剧集",
+  "gtv_card_live": "直播",
+  "gtv_card_episode": "第{season}季 第{episode}集",
+  "gtv_card_unavailable": "该内容已不在你的列表中",
+  "gtv_single_row_subtitle": "Google TV 每个应用只显示一行。Rensi 的这一行以你未看完的内容开头；请选择后面显示什么",
+  "gtv_resume_in_row": "以未看完的内容开头",
+  "gtv_resume_in_row_subtitle": "Rensi 行中有 {count} 个，并显示进度。Google TV 自己的“继续观看”行仅供 Google 批准的应用使用"
+}
