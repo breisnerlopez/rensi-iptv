@@ -28,7 +28,7 @@ import 'package:rensi_iptv/widgets/player_widget.dart';
 import 'package:wakelock_plus/wakelock_plus.dart' as wl;
 
 import '../helpers/player/fake_player.dart';
-import '../helpers/player/player_bench.dart' show canales, pelicula;
+import '../helpers/player/player_bench.dart' show canales, episodios, pelicula;
 import '../integration/harness.dart';
 import '../integration/player_e2e_support.dart' show FakeWakelock;
 
@@ -725,4 +725,35 @@ void main() {
         reason: 'el enganche se hace antes de reabrir');
     await close(t);
   });
+
+  for (final reopened in [false, true]) {
+    testPlane(
+        'tras un episodio que falló, el siguiente vuelve al plano'
+        '${reopened ? ' también si se reabrió el reproductor' : ''}', (t) async {
+      final eps = episodios();
+      await open(t, surface: '', facts: mediaTek, item: eps[0], queue: eps);
+      await announce(t, film(1920, 1080, const []));
+      props.addAll(healthy);
+      await play(t, 6);
+      await play(t, 14, picture: false);
+      await play(t, 3);
+      await play(t, 14, picture: false);
+      expect(find.byType(Video), findsOneWidget);
+      if (reopened) {
+        await close(t);
+        await open(t, surface: '', facts: mediaTek, item: eps[0], queue: eps);
+        expect(lastVideoOutput?.reason, 'titulo');
+        await announce(t, film(1920, 1080, const []));
+        expect(find.byType(Video), findsOneWidget, reason: 'el mismo título');
+      }
+      native.clear();
+      EventBus().emit('player_content_item_index_changed', 1);
+      await settle(t, 1500);
+      await announce(t, film(1920, 1080, const []));
+      await settle(t, 4000);
+      expect(names(), contains('abrir'));
+      expect(find.byType(PlaneVideoView), findsOneWidget);
+      await close(t);
+    });
+  }
 }

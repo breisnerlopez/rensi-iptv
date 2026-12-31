@@ -209,9 +209,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// Título por el que se dejó el plano. Con el siguiente se vuelve a él.
   ({
     String content,
-    PlaneFallbackReason reason,
-    String codec,
-    String profile
+    PlaneLoss loss,
   })? _planeLost;
   String? _imageSubsNoticeFor; // título del que ya se avisó
   late WatchHistoryService watchHistoryService;
@@ -2553,6 +2551,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
     );
     // Si se cerró entre medias, `_player.dispose()` ya suelta el plano.
     if (!mounted || _playerDisposed || onPlane.closed) return true;
+    // Reabrir un título que falló no debe dejar en textura a los siguientes.
+    if (onPlane.lost case final lost?) {
+      _planeLost = (content: contentItem.id, loss: lost);
+    }
     _plane = onPlane.controller
       ?..fallback.addListener(_onPlaneFallback)
       ..blocked.addListener(_onPlaneBlocked)
@@ -2616,9 +2618,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// Título nuevo tras uno que obligó a dejar el plano: se vuelve a él, salvo que
   /// el motivo siga en pie (otro episodio con el mismo códec).
   Future<void> _returnToPlane() async {
-    final lost = _planeLost;
-    if (lost == null ||
-        lost.content == contentItem.id ||
+    final was = _planeLost;
+    final lost = was?.loss;
+    if (was == null ||
+        lost == null ||
+        was.content == contentItem.id ||
         lost.reason == PlaneFallbackReason.surfaceUnavailable) {
       return;
     }
@@ -2634,7 +2638,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
                         onTimeout: () => lost.profile))) {
       return;
     }
-    if (_planeLost != lost || !mounted || _playerDisposed) return;
+    if (_planeLost != was || !mounted || _playerDisposed) return;
     _planeLost = null;
     final list = _player.state.playlist;
     final start =
@@ -2668,14 +2672,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
         (content: contentItem.id, track: _player.state.track.subtitle);
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         SnackBar(content: Text(planeFallbackMessage(context, reason))));
-    unawaited(planeFailed(reason, titleKey: _decoderTitleKey));
     final codec = _videoCodec;
-    _planeLost = (
-      content: contentItem.id,
-      reason: reason,
-      codec: codec,
-      profile: plane.codecProfile
-    );
+    final loss = (reason: reason, codec: codec, profile: plane.codecProfile);
+    _planeLost = (content: contentItem.id, loss: loss);
+    unawaited(planeFailed(loss, titleKey: _decoderTitleKey));
     if (reason == PlaneFallbackReason.codecUnsupported &&
         contentItem.contentType != ContentType.liveStream) {
       unawaited(rememberPlaneFailure(
