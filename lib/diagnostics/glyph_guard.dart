@@ -5,19 +5,28 @@ import 'package:flutter/widgets.dart';
 import 'package:rensi_iptv/diagnostics/drawing_surface.dart';
 import 'package:rensi_iptv/diagnostics/glyph_probe.dart';
 import 'package:rensi_iptv/qa/qa_mode.dart';
+import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Letras que el motor dejó en blanco: las detecta y las hace dibujar otra vez.
 ///
-/// Mira una vez por superficie de dibujo, tras la primera carga y al volver a la app:
-/// la propia prueba deja guardadas las letras más usadas, y las sanas ya no se
-/// estropean. Espera a que no haya vídeo ni teclas, porque recrear parpadea.
-class GlyphGuard {
+/// En Flutter 3.35 (y en `master` a finales de 2026) Impeller sube las letras nuevas sin
+/// esperar a que la GPU acabe con las del cuadro anterior (`blit_pass_vk.cc`, barrera
+/// con origen `TopOfPipe`; el mismo patrón que flutter/flutter#195695). Encaja con lo
+/// visto, que falte entera la tanda de un cuadro y sin ningún error, pero no está
+/// confirmado.
+///
+/// Por eso mira dos veces por superficie de dibujo (al abrir y al volver a la app). La
+/// primera, enseguida, pide de una vez las letras más usadas: menos cuadros seguidos
+/// subiendo letras. La segunda comprueba con todo ya quieto. Recrear parpadea:
+/// nunca con vídeo, ni la segunda vez mientras se usa el mando.
+class GlyphGuard with WidgetsBindingObserver {
   GlyphGuard({
     required this.busy,
     Future<List<String>> Function()? probe,
     Future<bool> Function()? heal,
+    @visibleForTesting this.onProbe,
   })  : _probe = probe ?? _measure,
         _heal = heal ?? refreshDrawingSurface;
 
@@ -25,7 +34,8 @@ class GlyphGuard {
   /// `SKIA_ON_MEDIATEK` en DrawEngine.kt; al elegir una, se borra la otra.
   static const bool enabled = false;
 
-  static const Duration settle = Duration(seconds: 8),
+  static const Duration first = Duration(milliseconds: 700),
+      settle = Duration(seconds: 4),
       quiet = Duration(seconds: 3),
       retry = Duration(seconds: 5);
   static const int maxHeals = 2;
@@ -34,6 +44,7 @@ class GlyphGuard {
   final bool Function() busy;
   final Future<List<String>> Function() _probe;
   final Future<bool> Function() _heal;
+  final VoidCallback? onProbe;
 
   Timer? _timer;
   Timer? _sinceKey;
@@ -48,13 +59,29 @@ class GlyphGuard {
     return prefs.get('qa_letras') as bool? ?? enabled;
   }
 
-  void start() {
-    HardwareKeyboard.instance.addHandler(_onKey);
-    schedule();
+  /// Al arrancar la app, antes del primer cuadro.
+  static Future<void> install() async {
+    if (!await wanted()) return;
+    GlyphGuard(busy: () => PlayerState.isPlayerActive).start();
   }
 
-  /// La superficie es nueva: hay que volver a mirar.
-  void schedule() => _again(settle);
+  void start() {
+    HardwareKeyboard.instance.addHandler(_onKey);
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _surfaceIsNew());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _surfaceIsNew();
+  }
+
+  bool _early = false;
+
+  void _surfaceIsNew() {
+    _early = true;
+    _again(first);
+  }
 
   void _again(Duration wait) {
     if (_closed) return;
@@ -68,12 +95,13 @@ class GlyphGuard {
     return false;
   }
 
-  bool get _wait => busy() || (_sinceKey?.isActive ?? false);
+  bool get _wait => busy() || (!_early && (_sinceKey?.isActive ?? false));
 
   Future<void> _check() async {
     if (_closed || _running) return;
     if (_wait) return _again(retry);
     _running = true;
+    onProbe?.call();
     try {
       final clock = Stopwatch()..start();
       final broken = await _probe();
@@ -96,6 +124,10 @@ class GlyphGuard {
       debugPrint('RENSI_LETRAS sin comprobar: ${e.runtimeType}');
     } finally {
       _running = false;
+      if (_early) {
+        _early = false;
+        _again(settle);
+      }
     }
   }
 
@@ -104,6 +136,7 @@ class GlyphGuard {
     _timer?.cancel();
     _sinceKey?.cancel();
     HardwareKeyboard.instance.removeHandler(_onKey);
+    WidgetsBinding.instance.removeObserver(this);
   }
 
   static Future<List<String>> _measure() {
