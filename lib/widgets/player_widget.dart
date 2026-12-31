@@ -1773,8 +1773,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
             return;
           }
           _externalSubtitle = false;
+          // «off» y no «null»: si no, los forzados vuelven con el siguiente
+          // `track-list`, que mpv manda en cada cambio de pista.
+          await UserPreferences.setSubtitleTrack(
+              data.id == 'no' ? 'off' : data.language ?? 'null');
           _player.setSubtitleTrack(data);
-          await UserPreferences.setSubtitleTrack(data.language ?? 'null');
         });
 
     // Cast: cuando este player es el receptor en la TV, el móvil envía
