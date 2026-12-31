@@ -98,6 +98,37 @@ void main() {
     expect(total, lessThanOrEqualTo(row * 9 + 9));
   });
 
+  testWidgets('con cuadros lentos se ven bloques de color, no huecos',
+      (t) async {
+    await pumpAt(t, home(), tv960);
+    await t.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
+    var blocks = 0;
+    for (var i = 0; i < 30; i++) {
+      await t.sendKeyRepeatEvent(LogicalKeyboardKey.arrowDown);
+      // 35 ms por cuadro: lo que tardaba la TV.
+      for (var f = 0; f < 3; f++) {
+        await t.pump(const Duration(milliseconds: 35));
+        final waiting = find.byWidgetPredicate((w) =>
+            w is DecoratedBox &&
+            w.decoration ==
+                BoxDecoration(
+                    color: RensiColors.dark().surface2,
+                    borderRadius: RensiRadius.imageAll) &&
+            w.child == null);
+        for (final e in waiting.evaluate()) {
+          final r = t.getRect(find.byElementPredicate((x) => x == e));
+          if (r.top < 540) blocks++;
+          expect(r.size, const Size(110, 165));
+        }
+      }
+    }
+    await t.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+    await t.pump(const Duration(milliseconds: 400));
+    // ignore: avoid_print
+    print('[medida] bloques a la vista, suma de 90 cuadros: $blocks');
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('DERECHA: mover el foco no rehace carátulas', (t) async {
     await pumpAt(t, home(), tv960);
     var cards = 0, built = 0;

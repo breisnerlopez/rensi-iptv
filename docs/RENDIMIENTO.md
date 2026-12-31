@@ -21,8 +21,8 @@ estar inflada por las carátulas ya guardadas.
 
 ## Los tres mayores costes
 
-1. **Construir el catálogo con la tecla mantenida** (`build` p90 72–100 ms). Se corrige
-   en `fix/catalogo-tv`.
+1. **Construir el catálogo con la tecla mantenida** (`build` p90 72–100 ms). Corregido
+   y ya está integrado: 0 cuadros tardíos con la tecla mantenida (018).
 2. **Construir Inicio** (`build` p90 35–52 ms con la tecla mantenida). Cada fila que
    entraba montaba sus 13 tarjetas en un solo cuadro, aunque caben unas siete.
 3. **Dibujar con Impeller** (`raster` p50 19–21 ms, ya por encima de un cuadro).
@@ -31,7 +31,8 @@ estar inflada por las carátulas ya guardadas.
 
 **Inicio.** El carril construye una tarjeta de más por lado y no una pantalla entera
 (`RemoteList.ahead`), y las tarjetas de una fila que entra se montan de dos en dos por
-cuadro (`StagedCard`); la que va a recibir el foco no espera.
+cuadro (`StagedCard`), o de cuatro en cuatro si la cola crece; la que va a recibir el foco no
+espera y, mientras, las demás son un bloque de color.
 
 | ABAJO mantenida, 20 filas (test) | Antes | Después |
 |---|---|---|
@@ -43,7 +44,7 @@ Lo vigila `test/navigation/home_performance_test.dart`. Mover el foco dentro de 
 fila ya costaba poco (30 widgets, ninguna carátula) y no se ha tocado.
 
 **Carátulas.** En TV la imagen se pinta como relleno de un rectángulo redondeado, con
-el filo debajo: sin recorte, sin trazo y sin la capa del fundido de entrada. Que eso
+el filo como malla: sin recorte, sin trazo y sin la capa del fundido de entrada. Que eso
 baje el `raster` es una hipótesis hasta medirlo en la TV.
 
 ## Después, en la TV

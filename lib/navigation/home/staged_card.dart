@@ -7,18 +7,23 @@ import 'package:flutter/widgets.dart';
 ///
 /// Una fila del Inicio que entra trae ocho tarjetas; montadas en un solo cuadro,
 /// en la TV son 35–50 ms. Las que nacen aquí se reparten: [perFrame] por cuadro,
-/// en orden de llegada. La fila se monta antes de verse, así que el hueco casi
-/// nunca llega a la pantalla.
+/// en orden de llegada. La fila suele montarse antes de verse; si no da tiempo,
+/// se ve [waiting].
 class StagedCard extends StatefulWidget {
-  const StagedCard({super.key, required this.now, required this.builder});
+  const StagedCard({super.key, required this.now, required this.waiting, required this.builder});
 
   /// Sin esperar: la que tiene o va a recibir el foco, y la primera pantalla.
   final bool now;
   final WidgetBuilder builder;
 
+  /// Lo que se ve mientras espera: un bloque de color, nunca un hueco.
+  final Widget waiting;
+
   /// Con la tecla mantenida entran 12 filas por segundo: 96 tarjetas, que a dos
-  /// por cuadro caben.
+  /// por cuadro caben si se dibujan 60 cuadros. Si no, la cola crece más que una
+  /// fila y se va al doble.
   static const int perFrame = 2;
+  static const int _row = 9;
 
   @override
   State<StagedCard> createState() => _StagedCardState();
@@ -59,7 +64,10 @@ class _StagedCardState extends State<StagedCard> {
     SchedulerBinding.instance
       ..addPostFrameCallback((_) {
         _scheduled = false;
-        for (var i = 0; i < StagedCard.perFrame && _waiting.isNotEmpty; i++) {
+        final turn = _waiting.length > StagedCard._row
+            ? 2 * StagedCard.perFrame
+            : StagedCard.perFrame;
+        for (var i = 0; i < turn && _waiting.isNotEmpty; i++) {
           _waiting.removeFirst()._show();
         }
         if (_waiting.isNotEmpty) _schedule();
@@ -71,5 +79,5 @@ class _StagedCardState extends State<StagedCard> {
 
   @override
   Widget build(BuildContext context) =>
-      _ready ? widget.builder(context) : const SizedBox.shrink();
+      _ready ? widget.builder(context) : widget.waiting;
 }

@@ -813,6 +813,21 @@ class _HomeTvState extends State<HomeTv> {
     );
   }
 
+  /// El sitio de una carátula que aún no se ha montado.
+  static Widget _block(_HomeRow r, RensiColors c) => Padding(
+        padding: const EdgeInsets.all(_ring),
+        child: SizedBox(
+          width: _extent(r) - RensiMetrics.tv.cardGap,
+          height: _extent(r) > 150
+              ? RensiMetrics.tv.landscapeHeight
+              : RensiMetrics.tv.posterHeight,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+                color: c.surface2, borderRadius: RensiRadius.imageAll),
+          ),
+        ),
+      );
+
   Widget _rowWidget(BuildContext context, int i) {
     final r = _rows[i];
     if (r.id.startsWith('c:')) RedesignHome.debugRailBuilds++;
@@ -858,8 +873,10 @@ class _HomeTvState extends State<HomeTv> {
               itemBuilder: (context, index, node) => Align(
                 alignment: AlignmentDirectional.topStart,
                 child: StagedCard(
+                  waiting: _block(r, c),
                   // Hasta que se pulsa algo no hay fila que entre: todo de una.
                   now: !_touched ||
+                      r.cards < 100 || // chips: no cuestan nada
                       r.id == _focusedRow ||
                       r.keys[index] == (_remembered[r.id] ?? r.keys.first),
                   builder: (context) => r.build(context, node, index),

@@ -2,11 +2,11 @@
 """Mide la interfaz de la app QA en una TV, con teclas del mando y por adb.
 
     python3 -I perf_tv.py SERIE ETIQUETA [frio,inicio,catalogo,fichas,busqueda,letras]
-    python3 -I perf_tv.py SERIE comparar IMPELLER.apk SKIA.apk
+    python3 -I perf_tv.py SERIE comparar NOMBRE=A.apk OTRO=B.apk [PASADAS]
     python3 -I perf_tv.py SERIE siembra fake_panel.py [VECES]
 
-`comparar` alterna los dos motores (I S S I I S) con las carátulas ya vistas y da
-la mediana de las tres pasadas de cada uno. `siembra` busca letras que falten
+`comparar` alterna los dos APK (A B B A A B) con las carátulas ya vistas y da la
+mediana de las pasadas de cada uno (tres por defecto). `siembra` busca letras que falten
 sembrando de cero un panel falso local, con capturas durante la carga; deja la
 lista que estaba activa, pero borra los ajustes de la app QA.
 
@@ -386,10 +386,12 @@ class Run:
                  % (len(seen), seen.count(None), odd or "ninguna"))
 
 
-def compare(tv, say, apks):
-    """I S S I I S: ninguno sale siempre con la ventaja de ir después."""
-    runs = {"impeller": [], "skia": []}
-    for n, engine in enumerate(("impeller", "skia", "skia", "impeller", "impeller", "skia")):
+def compare(tv, say, apks, passes=3):
+    """A B B A A B: ninguno sale siempre con la ventaja de ir después."""
+    runs = {name: [] for name in apks}
+    one, two = apks
+    order = [x for i in range(passes) for x in ((one, two) if i % 2 == 0 else (two, one))]
+    for n, engine in enumerate(order):
         got = tv.adb("install", "-r", "-d", apks[engine])
         if "Success" not in got:
             sys.exit("No se instaló %s: %s" % (engine, got.strip()[-200:]))
@@ -435,7 +437,8 @@ def main():
     ready = tv.beacons("READY")
     say("%s · compilación %s" % (label, ready[-1].get("build") if ready else "?"))
     if label == "comparar":
-        run.data = compare(tv, say, {"impeller": sys.argv[3], "skia": sys.argv[4]})
+        run.data = compare(tv, say, dict(a.split("=", 1) for a in sys.argv[3:5]),
+                           int(sys.argv[5]) if len(sys.argv) > 5 else 3)
         steps = []
     elif label == "siembra":
         run.siembra(sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else 4)

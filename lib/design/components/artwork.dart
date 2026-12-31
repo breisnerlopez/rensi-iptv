@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -89,7 +90,7 @@ class RensiArtwork extends StatelessWidget {
   }
 
   /// En TV la imagen se dibuja ya redondeada: sin recorte, sin capa de fundido y
-  /// sin trazo. Con treinta carátulas a la vista, eso son treinta máscaras y
+  /// sin trazo (el filo es una malla). Con treinta carátulas a la vista, eso son treinta máscaras y
   /// treinta trazos menos en cada cuadro.
   Widget _flat(BuildContext context, RensiColors c, Widget fallback,
           ImageProvider? provider, String address) =>
@@ -114,8 +115,7 @@ class RensiArtwork extends StatelessWidget {
                   c, RensiTitleArt(title: title, showTitle: false));
             }
             return _RoundedImage(child,
-                radius: radius,
-                edge: Color.alphaBlend(c.hairline, c.surface2));
+                radius: radius, ground: c.surface2, edge: c.hairline);
           },
         );
       });
@@ -243,9 +243,11 @@ class RensiTitleArt extends StatelessWidget {
   }
 }
 
-/// La imagen de [source] pintada como relleno de un rectángulo redondeado.
+/// La imagen de [source] pintada como relleno de un rectángulo redondeado. Se ve
+/// igual que recortada y con su filo ([RensiArtwork] fuera de la TV).
 class _RoundedImage extends RawImage {
-  _RoundedImage(RawImage source, {required this.radius, required this.edge})
+  _RoundedImage(RawImage source,
+      {required this.radius, required this.ground, required this.edge})
       : super(
           image: source.image,
           fit: source.fit,
@@ -255,7 +257,10 @@ class _RoundedImage extends RawImage {
 
   final double radius;
 
-  /// Filo de 1 dp: un relleno debajo, no un trazo encima.
+  /// Lo que se ve tras una imagen con transparencia.
+  final Color ground;
+
+  /// Filo translúcido de 1 dp, encima de la imagen.
   final Color edge;
 
   @override
@@ -264,54 +269,76 @@ class _RoundedImage extends RawImage {
         fit: fit,
         alignment: alignment,
         filterQuality: filterQuality,
-        radius: radius,
-        edge: edge,
-      );
+      )..style = (radius, ground, edge);
 
   @override
   void updateRenderObject(BuildContext context, RenderImage renderObject) {
     super.updateRenderObject(context, renderObject);
-    (renderObject as _RenderRoundedImage)
-      ..radius = radius
-      ..edge = edge;
+    (renderObject as _RenderRoundedImage).style = (radius, ground, edge);
   }
 }
 
 class _RenderRoundedImage extends RenderImage {
-  _RenderRoundedImage({
-    super.image,
-    super.fit,
-    super.alignment,
-    super.filterQuality,
-    required double radius,
-    required Color edge,
-  })  : _radius = radius,
-        _edge = edge;
+  _RenderRoundedImage(
+      {super.image, super.fit, super.alignment, super.filterQuality});
 
-  double _radius;
-  set radius(double v) {
-    if (v == _radius) return;
-    _radius = v;
+  (double, Color, Color) _style =
+      (0, const Color(0x00000000), const Color(0x00000000));
+  set style((double, Color, Color) v) {
+    if (v == _style) return;
+    _style = v;
+    _ring = null;
     markNeedsPaint();
   }
 
-  Color _edge;
-  set edge(Color v) {
-    if (v == _edge) return;
-    _edge = v;
-    markNeedsPaint();
-  }
+  ui.Vertices? _ring;
+  Size? _ringSize;
 
   @override
   void performLayout() => size = constraints.biggest;
 
   @override
+  void dispose() {
+    _ring?.dispose();
+    super.dispose();
+  }
+
+  /// El filo como malla: un trazo o la resta de dos formas obligan a Impeller a
+  /// pasar por la plantilla (stencil) en cada carátula.
+  ui.Vertices _ringFor(double radius) {
+    if (_ring != null && _ringSize == size) return _ring!;
+    _ring?.dispose();
+    _ringSize = size;
+    final r = math.min(radius, size.shortestSide / 2);
+    final inner = math.max(0.0, r - 1);
+    final steps = r == 0 ? 0 : 6;
+    final points = <Offset>[];
+    for (var corner = 0; corner < 4; corner++) {
+      final right = corner == 1 || corner == 2;
+      final low = corner >= 2;
+      Offset at(double inset, double r, double a) => Offset(
+            (right ? size.width - inset - r : inset + r) + r * math.cos(a),
+            (low ? size.height - inset - r : inset + r) + r * math.sin(a),
+          );
+      for (var i = 0; i <= steps; i++) {
+        final a =
+            math.pi * (1 + corner / 2 + (steps == 0 ? 0 : i / steps / 2));
+        points
+          ..add(at(0, r, a))
+          ..add(at(1, inner, a));
+      }
+    }
+    points.addAll([points[0], points[1]]);
+    return _ring = ui.Vertices(ui.VertexMode.triangleStrip, points);
+  }
+
+  @override
   void paint(PaintingContext context, Offset offset) {
     final picture = image;
     if (picture == null || size.isEmpty) return;
+    final (radius, ground, edge) = _style;
     final all = offset & size;
-    final pixels =
-        Size(picture.width.toDouble(), picture.height.toDouble());
+    final pixels = Size(picture.width.toDouble(), picture.height.toDouble());
     final cut = applyBoxFit(BoxFit.cover, pixels, size).source;
     final from = alignment.resolve(null).inscribe(cut, Offset.zero & pixels);
     final scale = size.width / from.width;
@@ -326,13 +353,16 @@ class _RenderRoundedImage extends RenderImage {
           .storage,
       filterQuality: filterQuality,
     );
-    context.canvas
-      ..drawRRect(RRect.fromRectAndRadius(all, Radius.circular(_radius)),
-          Paint()..color = _edge)
-      ..drawRRect(
-          RRect.fromRectAndRadius(
-              all.deflate(1), Radius.circular(_radius - 1)),
-          Paint()..shader = shader);
+    final shape = RRect.fromRectAndRadius(all, Radius.circular(radius));
+    final canvas = context.canvas
+      ..drawRRect(shape, Paint()..color = ground)
+      ..drawRRect(shape, Paint()..shader = shader);
     shader.dispose();
+    canvas
+      ..save()
+      ..translate(offset.dx, offset.dy)
+      ..drawVertices(
+          _ringFor(radius), BlendMode.srcOver, Paint()..color = edge)
+      ..restore();
   }
 }
