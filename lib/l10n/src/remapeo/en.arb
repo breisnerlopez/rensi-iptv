@@ -67,9 +67,29 @@
   "map_cancel": "Cancel",
   "map_conflict_title": "That button is already in use",
   "map_conflict_body": "{key} is currently used for “{action}”.",
+  "@map_conflict_body": {
+    "placeholders": {
+      "key": {
+        "type": "String"
+      },
+      "action": {
+        "type": "String"
+      }
+    }
+  },
   "map_conflict_replace": "Replace",
   "map_conflict_swap": "Swap with {key}",
   "map_assigned": "{key}: {action}",
+  "@map_assigned": {
+    "placeholders": {
+      "key": {
+        "type": "String"
+      },
+      "action": {
+        "type": "String"
+      }
+    }
+  },
   "map_already": "{key} already does that",
   "map_which_button": "Which button is it?",
   "map_which_other": "Another button",
@@ -80,6 +100,16 @@
   "map_test_short": "Short press",
   "map_test_long": "Long press",
   "map_test_codes": "Code {code} · Scan {scan}",
+  "@map_test_codes": {
+    "placeholders": {
+      "code": {
+        "type": "Object"
+      },
+      "scan": {
+        "type": "Object"
+      }
+    }
+  },
   "map_test_duration": "{ms} ms",
   "map_test_detected": "Detected: {count}",
   "map_test_missing": "Not received yet",
