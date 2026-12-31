@@ -158,6 +158,29 @@ void main() {
       expect(focusedLabel(), isNot('Reproducción'), reason: 'ya está dentro');
     });
 
+    testWidgets('las filas que aparecen después del montaje también salen',
+        (tester) async {
+      Future<int> show(int n) async {
+        await tester.pumpWidget(Directionality(
+          textDirection: TextDirection.ltr,
+          child: SingleChildScrollView(
+            child: GradualColumn(children: [
+              for (var i = 0; i < n; i++) SizedBox(key: ValueKey(i), height: 9),
+            ]),
+          ),
+        ));
+        return find.byType(SizedBox).evaluate().length;
+      }
+
+      expect(await show(6), GradualColumn.first);
+      await show(8); // crece a medio montar
+      await tester.pumpAndSettle();
+      expect(find.byType(SizedBox), findsNWidgets(8));
+      expect(await show(12), 12, reason: 'ya estaban todas');
+      expect(await show(3), 3);
+      expect(await show(7), 7);
+    });
+
     testWidgets('DERECHA antes de que se monte entra en la sección enfocada, '
         'no en la anterior', (tester) async {
       await seedSource(tester);

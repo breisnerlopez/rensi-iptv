@@ -126,6 +126,13 @@ class GradualColumnState extends State<GradualColumn> {
     _next();
   }
 
+  @override
+  void didUpdateWidget(GradualColumn old) {
+    super.didUpdateWidget(old);
+    // Con todas puestas ya no quedan tandas: las que aparezcan después entran ya.
+    if (_shown >= old.children.length) _shown = widget.children.length;
+  }
+
   void _next() {
     if (!growing) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
