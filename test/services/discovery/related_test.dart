@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:rensi_iptv/models/category_type.dart';
+import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/discovery/discovery_service.dart';
@@ -45,13 +46,8 @@ void main() {
         client: http_(server, () => offline),
       );
 
-  setUp(() {
-    FlutterSecureStorage.setMockInitialValues({});
-    server = FakeTmdb();
-    offline = false;
-    key = 'clave';
-    d = Discovery(
-      playlists: [xtream('p1'), xtream('p2')],
+  Discovery make(List<Playlist> playlists) => Discovery(
+      playlists: playlists,
       tmdb: client,
       // La de verdad, contra el simulado.
       matchTitle: (title, {year, required series, required locale}) async =>
@@ -64,6 +60,13 @@ void main() {
           ))
               ?.id,
     );
+
+  setUp(() {
+    FlutterSecureStorage.setMockInitialValues({});
+    server = FakeTmdb();
+    offline = false;
+    key = 'clave';
+    d = make([xtream('p1'), xtream('p2')]);
     TmdbCredentialsService.debugDefaultOverride = 'clave';
   });
   tearDown(() {
@@ -278,19 +281,51 @@ void main() {
       expect(server.log, hasLength(n), reason: 'todo estaba guardado');
     });
 
-    test('sin id no busca el título; abrir la ficha lo da a conocer', () async {
+    test('sin id, busca el título una vez y lo recuerda', () async {
       for (var n = 10; n < 24; n++) {
         await d.movie('m$n', '${FakeTmdb.title(n)} (${1980 + n}) 1080p');
       }
       await d.watchMovie('m10');
-      expect(await rows(), isEmpty);
-      expect(server.log, isEmpty);
-      await related(10);
-      expect(server.log.where((p) => p.startsWith('/search')), hasLength(1));
+      Iterable<String> searches() =>
+          server.log.where((p) => p.contains('/search'));
+      expect((await rows()).single.seed, FakeTmdb.title(10));
+      expect(searches(), hasLength(1));
       d.service.dispose();
       d.service = d.create(); // también tras reabrir la app
+      expect(await rows(), hasLength(1));
+      expect(searches(), hasLength(1));
+    });
+
+    test('M3U, sin abrir ninguna ficha', () async {
+      await d.close();
+      d = make([m3u('m')]);
+      await d.loadM3uMovies('m', [
+        for (var n = 10; n < 24; n++) '${FakeTmdb.title(n)} (${1980 + n})',
+      ]);
+      await d.watchMovie('v0', p: 'm');
       expect((await rows()).single.seed, FakeTmdb.title(10));
-      expect(server.log.where((p) => p.startsWith('/search')), hasLength(1));
+    });
+
+    test('lo que no se encuentra: seis por tanda y no se repite', () async {
+      for (var n = 0; n < 12; n++) {
+        await d.movie('x$n', 'Inventada numero$n (2001)');
+        await d.watchMovie('x$n', ago: n + 1);
+      }
+      var asked = 0;
+      final s = d.create(
+          matchTitle: (_, {year, required series, required locale}) async {
+        asked++;
+        return null;
+      });
+      addTearDown(s.dispose);
+      await s.loadBecause(es);
+      expect(asked, 6);
+      d.now = d.now.add(const Duration(hours: 1));
+      await s.loadBecause(es);
+      expect(asked, 10, reason: 'solo las cuatro que faltaban de las diez');
+      d.now = d.now.add(const Duration(hours: 1));
+      await s.loadBecause(es);
+      expect(asked, 10);
     });
 
     test('a partir de una serie', () async {

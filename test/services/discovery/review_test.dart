@@ -33,6 +33,13 @@ void main() {
       sent.clear();
       server = FakeTmdb();
       d = Discovery(
+        matchTitle: (title, {year, required series, required locale}) async {
+          final u = Uri.https('tmdb.test', '/search/${series ? 'tv' : 'movie'}',
+              {'api_key': 'clave', 'query': title, if (year != null) 'year': '$year'});
+          sent.add(u);
+          final found = (server.handle('GET', u).body! as Map)['results'] as List;
+          return (found.firstOrNull as Map?)?['id'] as int?;
+        },
         tmdb: (d) => DiscoveryTmdb(
           storage: d.disk,
           credential: () async => 'clave',
@@ -51,8 +58,7 @@ void main() {
     tearDown(() => d.close());
     Future<void> movie(int n, {String category = 'v1'}) => d.movie(
         'm$n', '${FakeTmdb.title(n)} (${1980 + n % 45}) 1080p',
-        // «Porque viste…» ya no busca títulos: la semilla trae su id.
-        tmdb: n == 10 ? FakeTmdb.movie0 + n : null, category: category);
+        category: category);
 
     test('R1 al bloquear la categoría, «Porque viste» deja de enseñarla',
         () async {
@@ -93,11 +99,12 @@ void main() {
       expect(sent, isEmpty);
     });
 
-    test('R3 a TMDb solo se mandan ids', () async {
-      await d.movie('m', 'Nombre Del Proveedor (2001) 1080p');
+    test('R3 a TMDb va el título limpio, no el nombre del proveedor', () async {
+      await d.movie('m', 'ES | Nombre Del Proveedor (2001) 1080p');
       await d.watchMovie('m');
       await d.service.loadBecause(es);
-      expect(sent.map((u) => u.queryParameters['query']).nonNulls, isEmpty);
+      expect(sent.single.queryParameters,
+          {'api_key': 'clave', 'query': 'Nombre Del Proveedor', 'year': '2001'});
     });
   });
 

@@ -93,7 +93,7 @@ class Discovery {
   DateTime now = DateTime(2026, 6, 15, 20);
 
   /// Otro servicio sobre los mismos datos: cerrar y abrir la app.
-  DiscoveryService create() => DiscoveryService(
+  DiscoveryService create({TitleMatcher? matchTitle}) => DiscoveryService(
         database: db,
         storage: disk,
         notifier: notifier,
@@ -101,7 +101,7 @@ class Discovery {
             DiscoveryTmdb(storage: disk, credential: () async => null),
         playlists: () async => playlists,
         trakt: () async => trakt,
-        matchTitle: matchTitle,
+        matchTitle: matchTitle ?? this.matchTitle,
         now: () => now,
         isTelevision: () => television,
       );
@@ -254,6 +254,18 @@ class Discovery {
             lastWatched: now.subtract(Duration(hours: ago)),
             title: id,
           ).toDriftCompanion());
+
+  Future<void> loadM3uMovies(String p, List<String> names) => db.insertM3uItems([
+        for (final (i, n) in names.indexed)
+          M3uItem(
+            id: 'v$i',
+            playlistId: p,
+            url: 'http://m3u/v$i.mp4',
+            name: n,
+            contentType: ContentType.vod,
+            categoryId: 'c1',
+          ),
+      ]);
 
   int _m3uRound = 0;
 

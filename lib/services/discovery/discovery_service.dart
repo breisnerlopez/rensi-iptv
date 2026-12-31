@@ -799,17 +799,11 @@ class DiscoveryService extends ChangeNotifier {
       final self = await library.titleOf(s, trakt,
           playlistId: playlistId, id: id, series: series);
       if (self == null) return RelatedTitles.none;
-      await _loadLearned();
-      final learnt = '${series ? 's' : 'm'}|${self.key}';
       final known = tmdbId ??
           self.tmdb ??
-          _learned[learnt] ??
-          (self.title.isEmpty
-              ? null
-              : await _matchTitle(self.title,
-                  year: self.year, series: series, locale: locale));
+          await _identify(self.title,
+              year: self.year, series: series, locale: locale);
       if (known == null || known <= 0) return RelatedTitles.none;
-      if (self.tmdb == null) await _learn(learnt, known);
       final r = await tmdb.related(known, series: series, locale: locale);
       if (r == null) return RelatedTitles.none;
 
@@ -855,8 +849,8 @@ class DiscoveryService extends ChangeNotifier {
   String? _becauseKey, _becauseScope;
   Future<void>? _becauseRun;
 
-  /// Id de TMDb de lo que se abrió, para «Porque viste…»: esa fila se prepara
-  /// sola y no busca títulos; sin id conocido, el título no da fila.
+  /// Título limpio → id de TMDb, o fecha (negativa) hasta la que no se busca. Por
+  /// título y no por ficha: en M3U los ids cambian en cada actualización.
   Map<String, int> _learned = {};
   bool _learnedLoaded = false;
 
@@ -871,11 +865,44 @@ class DiscoveryService extends ChangeNotifier {
     };
   }
 
-  Future<void> _learn(String key, int id) async {
-    if (_learned[key] == id) return;
+  /// Id de TMDb de un título YA LIMPIO, por la vía de las fichas. Lo encontrado
+  /// se guarda; lo que no, tampoco se vuelve a buscar en [_missFor]. [budget]:
+  /// búsquedas nuevas que quedan en una tanda; espaciadas, y sin tope si lo pide
+  /// el usuario al abrir una ficha.
+  Future<int?> _identify(
+    String title, {
+    int? year,
+    required bool series,
+    required Locale locale,
+    List<int>? budget,
+  }) async {
+    if (title.isEmpty) return null;
+    await _loadLearned();
+    final key = '${series ? 's' : 'm'}|${title.toLowerCase()}|${year ?? ''}';
+    final now = _now().millisecondsSinceEpoch;
+    final hit = _learned[key];
+    if (hit != null && (hit > 0 || -hit > now)) return hit > 0 ? hit : null;
+    if (budget != null) {
+      if (budget.first <= 0) return null;
+      budget.first--;
+      await Future<void>.delayed(_searchGap);
+    }
+    final id = await _matchTitle(title,
+        year: year, series: series, locale: locale);
+    // Sin red también llega null: por eso no se da por perdido mucho tiempo.
+    await _learn(key, id ?? -(now + _missFor.inMilliseconds));
+    return id;
+  }
+
+  static const _missFor = Duration(hours: 12);
+  static const _searchGap = Duration(milliseconds: 250);
+  static const _searchesPerRound = 6;
+
+  Future<void> _learn(String key, int value) async {
+    if (_learned[key] == value) return;
     _learned
       ..remove(key)
-      ..[key] = id;
+      ..[key] = value;
     while (_learned.length > 500) {
       _learned.remove(_learned.keys.first);
     }
@@ -933,7 +960,7 @@ class DiscoveryService extends ChangeNotifier {
       _becauseAt = _now();
       _becauseKey = key;
       _becauseScope = scopeKey;
-      await _loadLearned();
+      final searches = [_searchesPerRound];
       final s = await scope();
       final trakt = await _trakt(s);
       final seeds = <(WatchedMovie, bool)>[
@@ -968,8 +995,12 @@ class DiscoveryService extends ChangeNotifier {
         if (rows.length >= _becauseRows || _disposed) break;
         final [pid, own] = _splitKey(seed.key);
         if (s.matches['$pid|${series ? 'tv' : 'movie'}|$own'] == 0) continue;
-        final id =
-            seed.tmdb ?? _learned['${series ? 's' : 'm'}|${seed.key}'];
+        final id = seed.tmdb ??
+            await _identify(seed.title,
+                year: seed.year,
+                series: series,
+                locale: locale,
+                budget: searches);
         if (id == null || !used.add(series ? -id : id)) continue;
         final r = await tmdb.related(id, series: series, locale: locale);
         if (r == null || r.recommended.isEmpty) continue;
