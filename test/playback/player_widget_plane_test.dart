@@ -1098,6 +1098,7 @@ void main() {
       for (var i = 0; i < 6 && error.evaluate().isEmpty; i++) {
         await play(t, 14);
         await play(t, 24, picture: false);
+        await settle(t, 4000); // lo que tarda en volver a montar
         neverBlind();
       }
       expect(error, findsOneWidget);
