@@ -9,7 +9,7 @@
       }
     }
   },
-  "bak_local_warning": "If you uninstall Rensi, backups in the app folder and on the USB drive are deleted. Those in Downloads are kept.",
+  "bak_local_warning": "If you uninstall Rensi, backups in the app folder are deleted. Those in Downloads are kept.",
   "bak_create_section": "Create",
   "bak_create": "Back up now",
   "bak_create_subtitle": "Lists with their logins, accounts, settings, favorites and history",

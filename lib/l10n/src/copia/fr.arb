@@ -2,7 +2,7 @@
   "bak_title": "Sauvegarde",
   "bak_status_none": "Aucune sauvegarde sur cet appareil pour le moment.",
   "bak_status_latest": "Dernière sauvegarde : {backup}",
-  "bak_local_warning": "Si vous désinstallez Rensi, les sauvegardes du dossier de l’application et de la clé USB sont supprimées. Celles de Téléchargements sont conservées.",
+  "bak_local_warning": "Si vous désinstallez Rensi, les sauvegardes du dossier de l’application sont supprimées. Celles de Téléchargements sont conservées.",
   "bak_create_section": "Créer",
   "bak_create": "Sauvegarder maintenant",
   "bak_create_subtitle": "Listes avec leurs identifiants, comptes, réglages, favoris et historique",
