@@ -78,13 +78,15 @@ class TraktHistoryResult {
   final Set<String> notFound;
 }
 
-/// API de Trakt. Reglas de la casa: una escritura por segundo como mucho,
+/// API de Trakt. Reglas de la casa: nada se escribe si [mayWrite] dice que no,
+/// una escritura por segundo como mucho,
 /// 401 → renovar una vez, 429 → [TraktException] con su `Retry-After`, y toda
 /// lectura se pagina hasta recibir una página vacía.
 class TraktClient {
   TraktClient({
     required this.auth,
     required http.Client httpClient,
+    required this.mayWrite,
     Future<void> Function(Duration)? delay,
     DateTime Function()? now,
     this.writeInterval = const Duration(seconds: 1),
@@ -96,6 +98,11 @@ class TraktClient {
 
   final TraktAuth auth;
   final http.Client _http;
+
+  /// LA compuerta de escritura: [_send] la consulta justo antes de cada
+  /// petición que no sea de lectura. Con ella cerrada nada llega a Trakt, lo
+  /// pida quien lo pida.
+  final bool Function() mayWrite;
   final Future<void> Function(Duration) _delay;
   final DateTime Function() _now;
   final Duration writeInterval;
@@ -141,6 +148,11 @@ class TraktClient {
     var tokens = authed ? await auth.validTokens() : null;
     for (var attempt = 0;; attempt++) {
       final release = method == 'GET' ? null : await _awaitWriteSlot();
+      // Después de esperar turno: pudo apagarse mientras tanto.
+      if (release != null && !mayWrite()) {
+        release();
+        throw const TraktException(TraktErrorKind.receiveOnly);
+      }
       final req = http.Request(
         method,
         Uri.parse('${auth.config.apiBase}$path').replace(
@@ -291,6 +303,7 @@ class TraktClient {
       out.add(TraktWatchedMovie(
         TraktRef.movie(id, title: _title(j['movie']), year: _year(j['movie'])),
         at,
+        plays: _int(j['plays']) ?? 1,
         runtimeMinutes: _int((j['movie'] as Map)['runtime']),
       ));
     });
@@ -304,7 +317,7 @@ class TraktClient {
       final id = _tmdb(show);
       final seasons = j['seasons'];
       if (id == null || seasons is! List) return;
-      final eps = <(int, int), DateTime>{};
+      final eps = <(int, int), DateTime>{}, plays = <(int, int), int>{};
       for (final s in seasons.whereType<Map>()) {
         final number = _int(s['number']);
         final list = s['episodes'];
@@ -312,7 +325,9 @@ class TraktClient {
         for (final e in list.whereType<Map>()) {
           final n = _int(e['number']);
           final at = _date(e['last_watched_at']);
-          if (n != null && at != null) eps[(number, n)] = at;
+          if (n == null || at == null) continue;
+          eps[(number, n)] = at;
+          plays[(number, n)] = _int(e['plays']) ?? 1;
         }
       }
       if (eps.isEmpty) return;
@@ -322,6 +337,7 @@ class TraktClient {
         year: _year(show),
         runtimeMinutes: _int((show as Map)['runtime']),
         episodes: eps,
+        plays: plays,
       ));
     });
     return out;

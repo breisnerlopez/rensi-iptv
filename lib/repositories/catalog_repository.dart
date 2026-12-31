@@ -12,6 +12,7 @@ import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/sync/sync_journal.dart';
 import 'package:rensi_iptv/utils/resume_position.dart';
+import 'package:rensi_iptv/services/trakt/watched_mark.dart';
 
 /// Qué parte del catálogo se está viendo: las entradas fijas del panel o una
 /// categoría del proveedor.
@@ -901,9 +902,12 @@ class CatalogRepository implements CatalogReader {
 
   /// Marca o desmarca una película. «Vista» es una fila de historial al 100 %,
   /// que es lo que ya entienden Continuar viendo, la copia y el casting.
-  Future<void> setMovieWatched(ContentItem item, bool watched) async {
+  /// Desmarcar solo toca Trakt con [inTrakt]: allí se borran todas las
+  /// reproducciones, y eso lo decide el usuario.
+  Future<void> setMovieWatched(ContentItem item, bool watched,
+      {bool inTrakt = false}) async {
     final id = item.m3uItem?.id ?? item.id;
-    if (!watched) return _forget('stream_id', id);
+    if (!watched) return _forget('stream_id', id, inTrakt: inTrakt);
     await _markWatched([
       (id: id, title: item.name, image: item.imagePath, seriesId: null, secs: 0),
     ]);
@@ -911,9 +915,10 @@ class CatalogRepository implements CatalogReader {
 
   /// Marca todos los episodios guardados de una serie. Devuelve false si aún no
   /// se conocen sus episodios (el panel los da al abrir la ficha).
-  Future<bool> setSeriesWatched(String seriesId, bool watched) async {
+  Future<bool> setSeriesWatched(String seriesId, bool watched,
+      {bool inTrakt = false}) async {
     if (!watched) {
-      await _forget('series_id', seriesId);
+      await _forget('series_id', seriesId, inTrakt: inTrakt);
       return true;
     }
     final m3u = playlist.type == PlaylistType.m3u;
@@ -943,8 +948,37 @@ class CatalogRepository implements CatalogReader {
     return true;
   }
 
-  Future<void> _forget(String column, String id) =>
-      _deleteHistory(column, Variable.withString(id));
+  /// Las filas que quitaría desmarcar esta película o esta serie.
+  Future<List<WatchHistory>> movieRows(ContentItem item) =>
+      _rowsOf('stream_id', item.m3uItem?.id ?? item.id);
+  Future<List<WatchHistory>> seriesRows(String seriesId) =>
+      _rowsOf('series_id', seriesId);
+
+  Future<List<WatchHistory>> _rowsOf(String column, String id) async {
+    final rows = await _db.customSelect(
+      'SELECT stream_id FROM watch_histories WHERE playlist_id = ? '
+      'AND $column = ?',
+      variables: [Variable.withString(_pid), Variable.withString(id)],
+    ).get();
+    return [
+      for (final r in rows) _row(r.read<String>('stream_id'), DateTime.now()),
+    ];
+  }
+
+  Future<void> _forget(String column, String id,
+      {required bool inTrakt}) async {
+    final rows = await _rowsOf(column, id);
+    await _deleteHistory(column, Variable.withString(id));
+    WatchedMark(unwatched: rows, inTrakt: inTrakt).emit();
+  }
+
+  WatchHistory _row(String id, DateTime at) => WatchHistory(
+        playlistId: _pid,
+        contentType: _type,
+        streamId: id,
+        lastWatched: at,
+        title: '',
+      );
 
   Future<void> _markWatched(
       List<
@@ -992,6 +1026,7 @@ class CatalogRepository implements CatalogReader {
           }(),
       ]);
     });
+    WatchedMark(watched: [for (final e in items) _row(e.id, now)]).emit();
   }
 
   /// Duración simbólica cuando no se conoce la real: el reproductor la corrige

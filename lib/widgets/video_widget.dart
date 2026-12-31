@@ -1,4 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:rensi_iptv/utils/app_themes.dart';
+import 'package:rensi_iptv/utils/responsive_helper.dart';
+import 'package:rensi_iptv/widgets/player/mobile/touch_gestures.dart';
+import 'package:rensi_iptv/widgets/player/mobile/touch_player_layer.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/player_state.dart';
@@ -39,6 +44,7 @@ class _VideoWidgetState extends State<VideoWidget> {
   bool _seekGesture = false;
   bool _speedUpOnLongPress = true;
   bool _seekOnDoubleTap = true;
+  TouchGestureSettings _gestures = const TouchGestureSettings();
   bool _isLoading = true;
   // Screen-fit, kept in sync with the reactive PlayerState.videoFit notifier so
   // the video rebuilds when the user changes it from the "screen fit" control.
@@ -67,6 +73,7 @@ class _VideoWidgetState extends State<VideoWidget> {
     final seekGesture = await UserPreferences.getSeekGesture();
     final speedUpOnLongPress = await UserPreferences.getSpeedUpOnLongPress();
     final seekOnDoubleTap = await UserPreferences.getSeekOnDoubleTap();
+    final step = await UserPreferences.getSeekStepSeconds();
     final fit = await UserPreferences.getVideoFit();
     // Publish to the shared notifier so the settings control and the video agree.
     PlayerState.videoFit.value = PlayerState.videoFitFromString(fit);
@@ -77,10 +84,28 @@ class _VideoWidgetState extends State<VideoWidget> {
         _seekGesture = seekGesture;
         _speedUpOnLongPress = speedUpOnLongPress;
         _seekOnDoubleTap = seekOnDoubleTap;
+        _gestures = TouchGestureSettings(
+          brightness: brightnessGesture,
+          volume: volumeGesture,
+          seek: seekGesture,
+          doubleTap: seekOnDoubleTap,
+          speedOnHold: speedUpOnLongPress,
+          step: Duration(seconds: step),
+        );
         _fit = PlayerState.videoFit.value;
         _isLoading = false;
       });
     }
+  }
+
+  /// Con las barras a la vista, el subtítulo sube por encima de ellas.
+  void _liftSubtitles(VideoState state, bool shown) {
+    final base = widget.subtitleViewConfiguration.padding;
+    state.setSubtitleViewPadding(shown
+        ? base.copyWith(
+            bottom: math.max(
+                base.bottom, 112 + MediaQuery.paddingOf(context).bottom))
+        : base);
   }
 
   @override
@@ -98,7 +123,29 @@ class _VideoWidgetState extends State<VideoWidget> {
     final isLive =
         PlayerState.currentContent?.contentType == ContentType.liveStream;
 
-    switch (Theme.of(context).platform) {
+    // Teléfono y tableta: capa táctil propia. La TV sigue con lo de siempre.
+    final platform = Theme.of(context).platform;
+    if ((platform == TargetPlatform.android ||
+            platform == TargetPlatform.iOS) &&
+        !ResponsiveHelper.isTenFoot(context)) {
+      return ColoredBox(
+        color: RensiColors.dark(amoled: true).bg,
+        child: Video(
+          controller: widget.controller,
+          fit: _fit,
+          controls: (state) => TouchPlayerLayer(
+            player: widget.controller.player,
+            settings: _gestures,
+            onChromeChanged: (shown) => _liftSubtitles(state, shown),
+          ),
+          resumeUponEnteringForegroundMode: widget.resumeOnReturn,
+          pauseUponEnteringBackgroundMode: !PlayerState.backgroundPlay,
+          subtitleViewConfiguration: widget.subtitleViewConfiguration,
+        ),
+      );
+    }
+
+    switch (platform) {
       case TargetPlatform.android:
       case TargetPlatform.iOS:
         return MaterialVideoControlsTheme(

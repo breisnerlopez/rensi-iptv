@@ -14,8 +14,10 @@ void main() {
   late MemoryTraktTokenStore tokens;
   late TraktAuth auth;
   late TraktClient client;
+  var mayWrite = true;
 
   setUp(() {
+    mayWrite = true;
     clock = FakeClock();
     server = FakeTrakt(now: clock.call);
     http = FakeTraktHttp(server);
@@ -29,6 +31,7 @@ void main() {
     client = TraktClient(
       auth: auth,
       httpClient: http.client,
+      mayWrite: () => mayWrite,
       delay: (d) async => clock.advance(d),
       elapsed: clock.elapsed,
       now: clock.call,

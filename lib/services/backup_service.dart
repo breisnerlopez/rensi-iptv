@@ -72,8 +72,19 @@ class BackupService {
             automatic: automatic,
           ));
 
-  /// Una copia que sale de Rensi: a una carpeta que otros ven, a Drive, a otro
-  /// aparato. Sin [passphrase] no lleva claves, cuentas, PIN ni una sola
+  /// La copia que se queda en este aparato o en la carpeta que elija el usuario,
+  /// a mano o automática. Lo lleva todo
+  /// (claves de las listas, cuentas y PIN) también sin [passphrase], para poder
+  /// recuperarlo tras reinstalar: lo decidió el dueño, y las pantallas avisan de
+  /// que entonces va sin cifrar.
+  static Future<Uint8List> exportLocal({
+    String? passphrase,
+    bool automatic = false,
+  }) =>
+      exportBackupBytes(passphrase: passphrase, automatic: automatic);
+
+  /// Una copia que sale del aparato: a Drive, a otro aparato, a otra app. Sin
+  /// [passphrase] no lleva claves, cuentas, PIN ni una sola
   /// dirección de las fuentes; sí ajustes, favoritos e historial.
   static Future<Uint8List> exportOutside({
     String? passphrase,
@@ -163,8 +174,9 @@ class BackupService {
   static Future<BackupReport> _run(
     ParsedBackup backup,
     BackupMergeStrategy strategy,
-    File? undo,
-  ) async {
+    File? undo, {
+    bool fromHere = false,
+  }) async {
     final marker = undo == null ? null : File('${undo.parent.path}/$_marker');
     if (marker != null) {
       // Entera o nada también aquí: una marca vacía dejaría a medias la
@@ -173,7 +185,7 @@ class BackupService {
       await draft.writeAsString(undo!.uri.pathSegments.last, flush: true);
       await draft.rename(marker.path);
     }
-    final restorer = BackupRestorer(backup, strategy);
+    final restorer = BackupRestorer(backup, strategy, fromHere: fromHere);
     var settled = true;
     final BackupReport report;
     try {
@@ -262,7 +274,8 @@ class BackupService {
       await ParentalService.instance.checkRestoreAllowed();
       final backup = await ParsedBackup.parse(
           await BackupCodec.decode(await file.readAsBytes()));
-      final report = await _run(backup, BackupMergeStrategy.replace, file);
+      final report = await _run(backup, BackupMergeStrategy.replace, file,
+          fromHere: true);
       await file.delete();
       return report.withUndo(false);
     });
@@ -290,7 +303,8 @@ class BackupService {
         }
         final backup = await ParsedBackup.parse(
             await BackupCodec.decode(await file.readAsBytes()));
-        await _run(backup, BackupMergeStrategy.replace, file);
+        await _run(backup, BackupMergeStrategy.replace, file,
+          fromHere: true);
         return true;
       });
 
@@ -349,7 +363,7 @@ class BackupService {
   static Future<bool> exportToFile({
     String? passphrase,
   }) async {
-    final bytes = await exportOutside(passphrase: passphrase);
+    final bytes = await exportLocal(passphrase: passphrase);
     // Same FileType.any rationale as the import picker — the SAF picker on
     // some Android TV firmwares (Mi Box, certain Realtek boxes) rejects
     // the MIME-constrained intent and would otherwise throw here.

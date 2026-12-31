@@ -4,6 +4,7 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/services/live/live_recents.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol.dart';
+import 'package:rensi_iptv/services/history_received.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/sync/sync_journal.dart';
 
@@ -216,6 +217,12 @@ class WatchHistoryService {
         title = resolved.title;
         image = resolved.image;
       }
+      final at = DateTime.fromMillisecondsSinceEpoch(it.lastWatchedMs);
+      // Antes de guardarla: quien la vea ya sabe que se vio en el otro aparato.
+      if (existing == null ||
+          existing.lastWatched.difference(at).inSeconds != 0) {
+        HistoryReceived([(playlistId: playlistId, at: at)]).emit();
+      }
       await saveWatchHistory(WatchHistory(
         playlistId: playlistId,
         contentType: contentType,
@@ -223,7 +230,7 @@ class WatchHistoryService {
         seriesId: existing?.seriesId,
         watchDuration: Duration(milliseconds: it.posMs),
         totalDuration: Duration(milliseconds: it.durMs),
-        lastWatched: DateTime.fromMillisecondsSinceEpoch(it.lastWatchedMs),
+        lastWatched: at,
         imagePath: image,
         title: title,
         containerExtension: existing?.containerExtension,

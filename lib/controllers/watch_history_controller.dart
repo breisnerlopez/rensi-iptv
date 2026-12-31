@@ -8,6 +8,7 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/home_filter.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
 import '../screens/m3u/m3u_player_screen.dart';
@@ -84,7 +85,10 @@ class WatchHistoryController extends ChangeNotifier {
       // the deletion of the history screen removed their last would-be reader.
       // Left in place they would now run on every home start and every resume,
       // on a TV box, for nobody.
-      _continueWatching = await _historyService.getContinueWatching(playlistId);
+      final rows = await _historyService.getContinueWatching(playlistId);
+      // Lo oculto, bloqueado o de adultos no asoma sin el PIN.
+      _continueWatching =
+          await (await HomeFilter.load()).watched(playlistId, rows);
 
       _setLoading(false);
     } catch (e) {

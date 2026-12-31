@@ -55,6 +55,8 @@ montado.
 |---|---|---|---|---|---|
 | Decodificación de vídeo | `video_decoder_mode` | sí | sí | `video_decoder_mode` | `auto` |
 | Salida de vídeo | `video_surface` | sí | no | `video_surface` | `auto` |
+| Igualar la frecuencia de la pantalla | `afr_mode` | sí | sí | `afr_mode` | `off` |
+| Igualar la frecuencia en | `afr_scope` | sí | sí | `afr_scope` | `all` |
 | Velocidad | `playback_speed` | sí | sí | `playback_speed` | `1.0` |
 | Tamaño de la imagen | `video_fit` | sí | sí | `video_fit` | `contain` |
 | Seguir en segundo plano | `background_play` | no | sí | `background_play` | `true` |
@@ -74,11 +76,20 @@ montado.
 | Ajuste | Id | TV | Teléfono | Clave | Por defecto |
 |---|---|---|---|---|---|
 | Audio preferido | `audio_track` | sí | sí | `audio_track` | `auto` |
+| Sonido envolvente | `audio_passthrough` | sí | sí | `audio_passthrough` | `stereo` |
+| Modo noche | `audio_night_mode` | sí | sí | `audio_night_mode` | `false` |
+| Realzar diálogos | `audio_dialogue_boost` | sí | sí | `audio_dialogue_boost` | `0` |
+| Retraso del sonido | `audio_delay_ms` | sí | sí | — | — |
 | Subtítulos preferidos | `subtitle_track` | sí | sí | `subtitle_track` | `auto` |
+| Segundo idioma de subtítulos | `subtitle_track_second` | sí | sí | `subtitle_track_second` | `none` |
+| Subtítulos forzados | `subtitle_forced` | sí | sí | `subtitle_forced` | `false` |
 | Vista previa | `subtitle_preview` | sí | sí | — | — |
+| Estilo de los subtítulos | `subtitle_preset` | sí | sí | — | — |
 | Tamaño de la letra | `subtitle_font_size` | sí | sí | `subtitle_font_size` | `32.0` |
 | Color del texto | `subtitle_text_color` | sí | sí | `subtitle_text_color` | `4294967295` |
 | Color de fondo | `subtitle_background_color` | sí | sí | `subtitle_background_color` | `2852126720` |
+| Borde de las letras | `subtitle_outline` | sí | sí | `subtitle_outline` | `0` |
+| Altura en la pantalla | `subtitle_position` | sí | sí | `subtitle_position` | `0` |
 | Grosor de la letra | `subtitle_font_weight` | sí | sí | `subtitle_font_weight` | `3` |
 | Alineación del texto | `subtitle_text_align` | sí | sí | `subtitle_text_align` | `2` |
 | Margen alrededor del texto | `subtitle_padding` | sí | sí | `subtitle_padding` | `24.0` |
@@ -105,6 +116,7 @@ montado.
 | Tema | `theme_mode` | no | sí | `theme_mode` | `dark` |
 | AMOLED (negro puro) | `amoled_enabled` | sí | sí | `amoled_enabled` | `false` |
 | Color de acento | `accent_id` | sí | sí | `accent_id` | — |
+| Personalizar Inicio | `home_customize` | sí | sí | — | — |
 | Tamaño del texto | `tv_text_scale` | sí | no | `tv_text_scale` | `1.0` |
 | Reducir animaciones | `tv_reduce_motion` | sí | sí | `tv_reduce_motion` | `false` |
 | Márgenes de pantalla | `tv_overscan` | sí | no | `tv_overscan` | `0.0` |
@@ -222,7 +234,7 @@ montado.
 | `catalog_*` | en el propio catálogo | catálogo |
 | `home_rows` | en el propio Inicio | navegación |
 | `remote_bindings_v1` | Mando | remapeo del mando |
-| `trakt_*` | Cuentas | Trakt |
+| `trakt_*` (con `trakt_send`, «Enviar a Trakt lo que veo») | Cuentas | Trakt |
 | `drive_*` | Cuentas | Google Drive |
 | `cast_*` | Enviar a la TV | casting |
 | `dl_*` | Descargas | descargas |

@@ -102,6 +102,7 @@ class MainActivity : AudioServiceActivity() {
     // vez, porque la transparencia queda fijada al crear la vista de Flutter.
     private val usesVideoPlane by lazy { VideoPlaneHost.activoPara(this, isTelevision()) }
     private var videoPlane: VideoPlaneHost? = null
+    private var cine: info.breisner.rensi.iptv.cine.CineChannel? = null
 
     override fun getTransparencyMode(): TransparencyMode =
         if (usesVideoPlane) TransparencyMode.transparent else super.getTransparencyMode()
@@ -109,6 +110,8 @@ class MainActivity : AudioServiceActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         videoPlane?.cierra()
         videoPlane = null
+        cine?.cierra()
+        cine = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -119,10 +122,15 @@ class MainActivity : AudioServiceActivity() {
                 it.conecta(flutterEngine.dartExecutor.binaryMessenger)
             }
         }
+        cine = info.breisner.rensi.iptv.cine.CineChannel(
+            this, flutterEngine.dartExecutor.binaryMessenger,
+        )
         // Diagnostics and self-update channel (no-op if the cached engine has it).
         flutterEngine.plugins.add(info.breisner.rensi.iptv.update.RensiSystemPlugin())
         // Cast receiver: reachable from the background (no-op if already added).
         flutterEngine.plugins.add(info.breisner.rensi.iptv.cast.CastReceiverPlugin())
+        // Touch player: window brightness, media volume and floating-window buttons.
+        flutterEngine.plugins.add(info.breisner.rensi.iptv.player.TouchPlayerPlugin())
         remoteKeys = info.breisner.rensi.iptv.input.RemoteKeyChannel(
             flutterEngine.dartExecutor.binaryMessenger,
         )
