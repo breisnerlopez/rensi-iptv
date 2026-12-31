@@ -79,6 +79,44 @@ void main() {
       expect(focusedLabel(), 'Fuentes');
     });
 
+    testWidgets('con ABAJO mantenida el panel espera a que se pare', (tester) async {
+      await seedSource(tester);
+      await pumpTv(tester, const SettingsScreen());
+      const key = LogicalKeyboardKey.arrowDown;
+      Finder title(String s) => find.text(s);
+      await tester.sendKeyDownEvent(key);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(title('Cuentas'), findsNWidgets(2), reason: 'la primera, enseguida');
+      for (var i = 0; i < 6; i++) {
+        await tester.sendKeyRepeatEvent(key);
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(focusedLabel(), 'Mando', reason: 'el índice no espera');
+      expect(title('Mando'), findsOneWidget, reason: 'su panel no está montado');
+      await tester.sendKeyUpEvent(key);
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(title('Mando'), findsNWidgets(2));
+    });
+
+    testWidgets('DERECHA antes de que se monte entra en la sección enfocada, '
+        'no en la anterior', (tester) async {
+      await seedSource(tester);
+      await pumpTv(tester, const SettingsScreen());
+      const key = LogicalKeyboardKey.arrowDown;
+      await tester.sendKeyDownEvent(key);
+      for (var i = 0; i < 2; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.sendKeyRepeatEvent(key);
+      }
+      await tester.sendKeyUpEvent(key);
+      await tester.pump();
+      expect(focusedLabel(), 'Audio y subtítulos');
+      await right(tester);
+      expect(focusedLabel(), 'Audio preferido');
+      await left(tester);
+      expect(focusedLabel(), 'Audio y subtítulos');
+    });
+
     testWidgets('DERECHA u OK entran; IZQUIERDA o ATRÁS vuelven a la sección',
         (tester) async {
       await seedSource(tester);
