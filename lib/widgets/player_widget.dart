@@ -242,7 +242,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// su frase queda en el registro.
   String _errorDetail(BuildContext context) {
     final loc = context.loc;
-    if (errorMessage.isEmpty || errorMessage == loc.dec_blocked) {
+    if (errorMessage.isEmpty ||
+        errorMessage == loc.dec_blocked ||
+        errorMessage == loc.son_playback_stopped) {
       return errorMessage;
     }
     if (_offline) return loc.dat_offline;
