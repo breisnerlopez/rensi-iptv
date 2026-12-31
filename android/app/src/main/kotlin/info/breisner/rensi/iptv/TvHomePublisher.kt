@@ -81,7 +81,9 @@ class TvHomePublisher(private val context: Context) {
         if (!isSupported()) return 0
         val resolver = context.contentResolver
         val rows = ownChannels()
-        val replaced = rows.filter { it.key in replaces }
+        // Besides those it replaces: rows left by older versions, which nobody
+        // would ever update again, and accidental copies of this one.
+        val replaced = rows.filter { it.key != key && (it.key in replaces || it.key !in ROW_KEYS) }
         // The visible one if any, else the oldest (= the app's default row).
         val adopted = if (rows.any { it.key == key }) {
             null
@@ -120,53 +122,122 @@ class TvHomePublisher(private val context: Context) {
         } else {
             resolver.update(TvContractCompat.buildChannelUri(channelId), values, null, null)
         }
-        for (row in replaced) {
+        for (row in replaced + rows.filter { it.key == key }) {
             if (row.id != channelId) {
                 resolver.delete(TvContractCompat.buildChannelUri(row.id), null, null)
             }
         }
 
-        // Replace the cards wholesale: the lists are small (≤ ~20) and a full
-        // replace cannot leave stale cards of titles that left the catalogue.
-        resolver.delete(
-            TvContractCompat.buildPreviewProgramsUriForChannel(channelId), null, null,
+        return syncPrograms(channelId, programs)
+    }
+
+    /**
+     * Brings the cards of a row in line with [programs], touching only what
+     * changed: the launcher redraws the row at every write.
+     *
+     * A card the user removed on the launcher stays in the provider with
+     * `browsable = 0`. It is kept as a marker and not published again, unless
+     * its title was watched after that (`lastEngagementMs`).
+     */
+    private fun syncPrograms(channelId: Long, programs: List<Map<String, Any?>>): Int {
+        val resolver = context.contentResolver
+
+        class Existing(
+            val rowId: Long,
+            val browsable: Boolean,
+            val engaged: Long,
+            val signature: Long,
         )
+        val existing = HashMap<String, Existing>()
+        val stale = ArrayList<Long>()
+        resolver.query(
+            TvContractCompat.buildPreviewProgramsUriForChannel(channelId),
+            arrayOf(
+                TvContractCompat.PreviewPrograms._ID,
+                TvContractCompat.PreviewPrograms.COLUMN_INTERNAL_PROVIDER_ID,
+                TvContractCompat.PreviewPrograms.COLUMN_BROWSABLE,
+                TvContractCompat.PreviewPrograms.COLUMN_INTERNAL_PROVIDER_FLAG1,
+                TvContractCompat.PreviewPrograms.COLUMN_INTERNAL_PROVIDER_FLAG2,
+            ),
+            null, null, null,
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val id = c.getString(1)
+                if (id == null || existing.containsKey(id)) {
+                    stale.add(c.getLong(0))
+                } else {
+                    existing[id] =
+                        Existing(c.getLong(0), c.getInt(2) != 0, c.getLong(3), c.getLong(4))
+                }
+            }
+        }
+
         var published = 0
         for ((index, p) in programs.withIndex()) {
             val title = p["title"] as? String ?: continue
             val link = p["link"] as? String ?: continue
             val id = p["id"] as? String ?: continue
             val type = p["type"] as? String
+            val poster = posterOf(p)
+            val engaged = (p["lastEngagementMs"] as? Number)?.toLong() ?: 0L
+            // Higher weight sorts first: keep the order Dart sent.
+            val weight = programs.size - index
+            val signature = listOf(
+                CARD_FORMAT, title, link, type, poster, weight, engaged, p["description"],
+                p["episodeTitle"], p["season"], p["episode"], p["positionMs"], p["durationMs"],
+            ).hashCode().toLong()
+            var current = existing.remove(id)
+            if (current != null && !current.browsable) {
+                if (engaged <= current.engaged) continue
+                resolver.delete(previewUri(current.rowId), null, null)
+                current = null
+            }
+            if (current != null && current.signature == signature) {
+                published++
+                continue
+            }
             val builder = PreviewProgram.Builder()
                 .setChannelId(channelId)
                 .setType(previewType(type))
                 .setTitle(title)
+                .setDescription((p["description"] as? String).orEmpty())
                 .setIntentUri(explicitUri(link))
                 .setInternalProviderId(id)
-                // Higher weight sorts first: keep the order Dart sent.
-                .setWeight(programs.size - index)
-            (p["description"] as? String)?.takeIf { it.isNotBlank() }
-                ?.let { builder.setDescription(it) }
-            posterOf(p)?.let {
+                .setContentId(id)
+                .setWeight(weight)
+                .setLive(type == "live")
+                .setInternalProviderFlag1(engaged)
+                .setInternalProviderFlag2(signature)
+            (p["episodeTitle"] as? String)?.takeIf { it.isNotBlank() }
+                ?.let { builder.setEpisodeTitle(it) }
+            (p["season"] as? Number)?.let { builder.setSeasonNumber(it.toInt()) }
+            (p["episode"] as? Number)?.let { builder.setEpisodeNumber(it.toInt()) }
+            val duration = (p["durationMs"] as? Number)?.toInt() ?: 0
+            if (duration > 0) {
+                builder.setDurationMillis(duration)
+                builder.setLastPlaybackPositionMillis(
+                    ((p["positionMs"] as? Number)?.toInt() ?: 0).coerceIn(0, duration),
+                )
+            }
+            poster?.let {
                 builder.setPosterArtUri(it)
                 builder.setPosterArtAspectRatio(aspectRatioOf(it, type))
             }
-            if (type == "live") builder.setLive(true)
             // One rejected card must not take the rest of the row with it.
             try {
-                if (resolver.insert(
-                        TvContractCompat.PreviewPrograms.CONTENT_URI,
-                        builder.build().toContentValues(),
-                    ) != null
-                ) {
-                    published++
+                val values = builder.build().toContentValues()
+                val written = if (current != null) {
+                    resolver.update(previewUri(current.rowId), values, null, null) > 0
                 } else {
-                    recordError("insertPreviewProgram", null)
+                    resolver.insert(TvContractCompat.PreviewPrograms.CONTENT_URI, values) != null
                 }
+                if (written) published++ else recordError("writePreviewProgram", null)
             } catch (e: Exception) {
-                recordError("insertPreviewProgram", e)
+                recordError("writePreviewProgram", e)
             }
         }
+        for (gone in existing.values) if (gone.browsable) stale.add(gone.rowId)
+        for (rowId in stale) resolver.delete(previewUri(rowId), null, null)
         return published
     }
 
@@ -316,7 +387,13 @@ class TvHomePublisher(private val context: Context) {
             }
             val builder = WatchNextProgram.Builder()
                 .setType(previewType(type))
-                .setWatchNextType(TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE)
+                .setWatchNextType(
+                    if (p["next"] == true) {
+                        TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT
+                    } else {
+                        TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE
+                    },
+                )
                 .setLastEngagementTimeUtcMillis(engaged)
                 .setTitle(title)
                 .setIntentUri(explicitUri(link))
@@ -392,10 +469,13 @@ class TvHomePublisher(private val context: Context) {
                 arrayOf(
                     TvContractCompat.PreviewPrograms.COLUMN_INTERNAL_PROVIDER_ID,
                     TvContractCompat.PreviewPrograms.COLUMN_POSTER_ART_URI,
+                    TvContractCompat.PreviewPrograms.COLUMN_BROWSABLE,
                 ),
                 null, null, null,
             )?.use { c ->
                 while (c.moveToNext()) {
+                    // Removed by the user on the launcher: only a marker.
+                    if (c.getInt(2) == 0) continue
                     count++
                     // Ids are "<type>:<stream id>".
                     val type = c.getString(0)?.substringBefore(':') ?: "?"
@@ -481,7 +561,7 @@ class TvHomePublisher(private val context: Context) {
         if (uri.isNullOrEmpty()) "none" else Uri.parse(uri).scheme ?: "none"
 
     private fun posterOf(p: Map<String, Any?>): Uri? = (p["poster"] as? String)
-        ?.takeIf { it.startsWith("http") || it.startsWith("content://") }
+        ?.takeIf { it.startsWith("https://") || it.startsWith("content://") }
         ?.let { Uri.parse(it) }
 
     /** Measured on the cached file; by content type when it isn't ours. */
@@ -492,6 +572,9 @@ class TvHomePublisher(private val context: Context) {
             } else {
                 TvContractCompat.PreviewPrograms.ASPECT_RATIO_MOVIE_POSTER
             }
+
+    private fun previewUri(rowId: Long): Uri =
+        ContentUris.withAppendedId(TvContractCompat.PreviewPrograms.CONTENT_URI, rowId)
 
     private fun watchNextUri(rowId: Long): Uri =
         ContentUris.withAppendedId(TvContractCompat.WatchNextPrograms.CONTENT_URI, rowId)
@@ -566,6 +649,12 @@ class TvHomePublisher(private val context: Context) {
     companion object {
         const val GOOGLE_TV_LAUNCHER = "com.google.android.apps.tv.launcherx"
         const val ANDROID_TV_LAUNCHER = "com.google.android.tvlauncher"
+
+        /** The rows this version publishes (see TvHomeRow in Dart). */
+        private val ROW_KEYS = setOf("rensi.home", "rensi.movies", "rensi.series", "rensi.live")
+
+        /** Raise to have every card rewritten when what is stored changes. */
+        private const val CARD_FORMAT = 1
 
         // Process-wide: the publisher is re-created with the activity.
         private val lastErrors = java.util.concurrent.ConcurrentHashMap<String, String>()

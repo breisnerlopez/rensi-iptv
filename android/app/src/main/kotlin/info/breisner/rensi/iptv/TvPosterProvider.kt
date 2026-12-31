@@ -31,7 +31,8 @@ import java.util.concurrent.TimeUnit
  * The launcher loads card images in its own process, where the app's cleartext
  * permission does not apply: the `http://` artwork of most IPTV panels never
  * loads there. The app downloads it instead ([TvPosterCache]) and publishes
- * `content://` URIs that end here.
+ * `content://` URIs that end here, usually of a card composed from it
+ * ([TvCardRenderer]).
  *
  * Exported because there is no way to know which process draws the cards, and a
  * per-URI grant is lost on reboot while the cards are not. It is read-only,
@@ -82,19 +83,19 @@ class TvPosterProvider : ContentProvider() {
 class TvPosterCache(private val context: Context) {
 
     /**
-     * Downloads (or finds) each of [urls] and returns url → `content://` URI for
-     * those available within [timeoutMs]. Slower downloads go on in the
+     * Downloads (or finds) each of [urls] and returns url → image file for those
+     * available within [timeoutMs]. Slower downloads go on in the
      * background and are found by the next call. Blocking.
      */
-    fun resolve(urls: List<String>, timeoutMs: Long): Map<String, String> {
-        val found = LinkedHashMap<String, String>()
+    fun resolve(urls: List<String>, timeoutMs: Long): Map<String, File> {
+        val found = LinkedHashMap<String, File>()
         val waiting = LinkedHashMap<String, Future<File?>>()
         for (url in urls.distinct()) {
             val cached = cachedFile(url)
             if (cached != null) {
                 // Keeps what is on the home screen out of reach of prune().
                 cached.setLastModified(System.currentTimeMillis())
-                found[url] = uriOf(cached)
+                found[url] = cached
             } else if (!recentlyFailed(url)) {
                 waiting[url] = enqueue(url)
             }
@@ -103,13 +104,25 @@ class TvPosterCache(private val context: Context) {
         for ((url, future) in waiting) {
             val left = (deadline - System.currentTimeMillis()).coerceAtLeast(1)
             try {
-                future.get(left, TimeUnit.MILLISECONDS)?.let { found[url] = uriOf(it) }
+                future.get(left, TimeUnit.MILLISECONDS)?.let { found[url] = it }
             } catch (_: Exception) {
                 // Still downloading, or failed: this card goes without it.
             }
         }
-        prune()
         return found
+    }
+
+    /**
+     * The image called [name], drawn by [draw] unless it is already there.
+     * Cards carry no transparency, hence always JPEG.
+     */
+    fun store(name: String, draw: () -> Bitmap): File {
+        val target = File(directory(context), "$name.jpg")
+        if (target.isFile) {
+            target.setLastModified(System.currentTimeMillis())
+            return target
+        }
+        return write(name, draw(), png = false)
     }
 
     /** File count, size and recent failures, for the diagnostics screen. */
@@ -123,7 +136,7 @@ class TvPosterCache(private val context: Context) {
         )
     }
 
-    private fun uriOf(file: File): String =
+    fun uriOf(file: File): String =
         "content://${authority(context)}/${file.name}"
 
     private fun cachedFile(url: String): File? {
@@ -182,10 +195,12 @@ class TvPosterCache(private val context: Context) {
             decoded
         }
         // Channel logos are usually transparent; JPEG would turn that black.
-        val png = bitmap.hasAlpha()
+        return write(nameOf(url), bitmap, png = bitmap.hasAlpha())
+    }
+
+    private fun write(name: String, bitmap: Bitmap, png: Boolean): File {
         val dir = directory(context)
         dir.mkdirs()
-        val name = nameOf(url)
         val temp = File(dir, "$name.${UUID.randomUUID()}.tmp")
         try {
             FileOutputStream(temp).use { out ->
@@ -245,7 +260,7 @@ class TvPosterCache(private val context: Context) {
      * oldest first. Files touched in the last hour are never dropped: they are
      * what is being published.
      */
-    private fun prune() {
+    fun prune() {
         val now = System.currentTimeMillis()
         val files = (directory(context).listFiles() ?: return)
             .map { it to it.lastModified() }
@@ -260,9 +275,10 @@ class TvPosterCache(private val context: Context) {
         }
     }
 
-    private fun nameOf(url: String): String {
+    /** A name nobody outside the app can guess for the image of [key]. */
+    fun nameOf(key: String): String {
         val digest = MessageDigest.getInstance("SHA-256")
-            .digest("${salt()}\n$url".toByteArray(Charsets.UTF_8))
+            .digest("${salt()}\n$key".toByteArray(Charsets.UTF_8))
         return digest.take(20).joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 
@@ -282,7 +298,7 @@ class TvPosterCache(private val context: Context) {
         private const val MAX_HEIGHT = 600
         private const val MAX_DOWNLOAD = 6 * 1024 * 1024
         private const val MAX_REDIRECTS = 4
-        private const val MAX_BYTES = 16L * 1024 * 1024
+        private const val MAX_BYTES = 24L * 1024 * 1024
         private const val KEEP_MS = 60L * 60 * 1000
         private const val MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
         private const val RETRY_AFTER_MS = 10L * 60 * 1000

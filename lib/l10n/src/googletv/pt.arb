@@ -1,11 +1,20 @@
 {
-  "tv_home_single_row_subtitle": "Os cartões do Rensi aparecem em uma única fileira; escolha o que ela inclui",
   "tv_home_include_movies": "Incluir filmes",
   "tv_home_include_series": "Incluir séries",
   "tv_home_include_live": "Incluir TV ao vivo",
   "tv_home_in_row": "{count} cartões na fileira do Rensi",
   "tv_home_sent_unknown": "{count} cartões enviados · esta tela inicial não informa se os mostra",
-  "tv_home_watch_next_google": "O Rensi envia o que você deixou pela metade, mas o Google TV decide se mostra e pode omitir apps não aprovados pelo Google",
   "tv_home_diagnostics": "Diagnóstico da tela inicial",
-  "tv_home_diagnostics_subtitle": "O que foi enviado à TV e o que ela aceitou"
+  "tv_home_diagnostics_subtitle": "O que foi enviado à TV e o que ela aceitou",
+  "gtv_row_title": "Rensi · Para você",
+  "gtv_card_resume": "Continuar",
+  "gtv_card_next": "Próximo episódio",
+  "gtv_card_movie": "Filme",
+  "gtv_card_series": "Série",
+  "gtv_card_live": "Ao vivo",
+  "gtv_card_episode": "T{season} E{episode}",
+  "gtv_card_unavailable": "Este título não está mais na sua lista",
+  "gtv_single_row_subtitle": "O Google TV mostra uma única fileira por aplicativo. A do Rensi começa pelo que você deixou pela metade; escolha o que vem depois",
+  "gtv_resume_in_row": "Começar pelo que você deixou pela metade",
+  "gtv_resume_in_row_subtitle": "{count} na fileira do Rensi, com o progresso. O Google TV reserva sua própria fileira “Continuar assistindo” aos aplicativos aprovados pelo Google"
 }

@@ -1,11 +1,20 @@
 {
-  "tv_home_single_row_subtitle": "Карточки Rensi отображаются в одном ряду; выберите, что в него входит",
   "tv_home_include_movies": "Включить фильмы",
   "tv_home_include_series": "Включить сериалы",
   "tv_home_include_live": "Включить прямой эфир",
   "tv_home_in_row": "Карточек в ряду Rensi: {count}",
   "tv_home_sent_unknown": "Отправлено карточек: {count} · этот экран не сообщает, показывает ли их",
-  "tv_home_watch_next_google": "Rensi отправляет недосмотренное, но Google TV сам решает, показывать ли это, и может пропускать приложения, не одобренные Google",
   "tv_home_diagnostics": "Диагностика главного экрана",
-  "tv_home_diagnostics_subtitle": "Что отправлено на ТВ и что он принял"
+  "tv_home_diagnostics_subtitle": "Что отправлено на ТВ и что он принял",
+  "gtv_row_title": "Rensi · Для вас",
+  "gtv_card_resume": "Продолжить",
+  "gtv_card_next": "Следующая серия",
+  "gtv_card_movie": "Фильм",
+  "gtv_card_series": "Сериал",
+  "gtv_card_live": "Прямой эфир",
+  "gtv_card_episode": "С{season} С{episode}",
+  "gtv_card_unavailable": "Этого названия больше нет в вашем списке",
+  "gtv_single_row_subtitle": "Google TV показывает одну строку на приложение. Строка Rensi начинается с того, что вы не досмотрели; выберите, что идёт дальше",
+  "gtv_resume_in_row": "Начинать с недосмотренного",
+  "gtv_resume_in_row_subtitle": "{count} в строке Rensi, с отметкой просмотра. Свою строку «Продолжить просмотр» Google TV оставляет для приложений, одобренных Google"
 }

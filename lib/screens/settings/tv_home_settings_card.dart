@@ -18,7 +18,9 @@ import 'package:rensi_iptv/widgets/section_title_widget.dart';
 /// What the switches mean depends on the home app ([TvHomeLauncher]):
 ///
 ///  - Google TV shows a single row per app: the switches choose what goes in
-///    it, and nothing is said about visibility, which it does not report;
+///    it, what was left unfinished first (its own "Seguir viendo" does not take
+///    sideloaded apps), and nothing is said about visibility, which it does not
+///    report;
 ///  - the Android TV launcher shows a row per switch, but only the first one on
 ///    its own: turning another on asks the user through a system dialog, and a
 ///    row still not shown says so and offers to ask again;
@@ -35,6 +37,7 @@ class _TvHomeSettingsCardState extends State<TvHomeSettingsCard> {
   bool _supported = false;
   bool _movies = true, _series = true, _live = true, _watchNext = true;
   Map<String, int> _published = const {};
+  int _resumeCards = 0;
   Map<String, bool> _visible = const {};
   TvHomeLauncher _launcher = TvHomeLauncher.other;
 
@@ -78,6 +81,8 @@ class _TvHomeSettingsCardState extends State<TvHomeSettingsCard> {
         for (final row in TvHomeRow.values)
           row.key: (cards?[row.cardType] as num?)?.toInt() ?? 0,
       };
+      _resumeCards =
+          (cards?[TvHomePayloads.resumeIdPrefix] as num?)?.toInt() ?? 0;
     } else {
       _published = {
         for (final e in channels.entries) '${e.key}': (e.value as num).toInt(),
@@ -192,7 +197,7 @@ class _TvHomeSettingsCardState extends State<TvHomeSettingsCard> {
                 leading: const Icon(Icons.tv),
                 title: Text(
                   single
-                      ? loc.tv_home_single_row_subtitle
+                      ? loc.gtv_single_row_subtitle
                       : loc.tv_home_section_subtitle,
                 ),
               ),
@@ -227,10 +232,12 @@ class _TvHomeSettingsCardState extends State<TvHomeSettingsCard> {
               SwitchListTile(
                 key: const ValueKey('tvHomeWatchNext'),
                 secondary: const Icon(Icons.history),
-                title: Text(loc.tv_home_watch_next),
+                title: Text(
+                  single ? loc.gtv_resume_in_row : loc.tv_home_watch_next,
+                ),
                 subtitle: Text(
                   single
-                      ? loc.tv_home_watch_next_google
+                      ? loc.gtv_resume_in_row_subtitle(_resumeCards)
                       : loc.tv_home_watch_next_subtitle,
                 ),
                 value: _watchNext,

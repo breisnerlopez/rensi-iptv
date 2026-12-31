@@ -195,10 +195,12 @@ class MainActivity : AudioServiceActivity() {
                                     else -> tvHome.status()
                                 }
                             }
-                        "cachePosters" ->
+                        "prepareCards" ->
                             runTvHome(call.method, result, tvPosterExecutor) {
-                                TvPosterCache(applicationContext).resolve(
-                                    call.argument<List<String>>("urls") ?: emptyList(),
+                                TvCardRenderer(applicationContext).prepare(
+                                    call.argument<List<Map<String, Any?>>>("cards")
+                                        ?: emptyList(),
+                                    call.argument<Boolean>("wide") ?: false,
                                     call.argument<Number>("timeoutMs")?.toLong() ?: 5_000L,
                                 )
                             }

@@ -1,11 +1,20 @@
 {
-  "tv_home_single_row_subtitle": "Rensi के कार्ड एक ही पंक्ति में दिखते हैं; चुनें कि उसमें क्या हो",
   "tv_home_include_movies": "फ़िल्में शामिल करें",
   "tv_home_include_series": "सीरीज़ शामिल करें",
   "tv_home_include_live": "लाइव टीवी शामिल करें",
   "tv_home_in_row": "Rensi की पंक्ति में {count} कार्ड",
   "tv_home_sent_unknown": "{count} कार्ड भेजे गए · यह होम स्क्रीन नहीं बताती कि वे दिख रहे हैं या नहीं",
-  "tv_home_watch_next_google": "Rensi अधूरे छोड़े शीर्षक भेजता है, लेकिन उन्हें दिखाना Google TV तय करता है और वह उन ऐप्स को छोड़ सकता है जिन्हें Google ने मंज़ूरी नहीं दी",
   "tv_home_diagnostics": "होम स्क्रीन डायग्नोस्टिक्स",
-  "tv_home_diagnostics_subtitle": "टीवी को क्या भेजा गया और उसने क्या स्वीकार किया"
+  "tv_home_diagnostics_subtitle": "टीवी को क्या भेजा गया और उसने क्या स्वीकार किया",
+  "gtv_row_title": "Rensi · आपके लिए",
+  "gtv_card_resume": "फिर से शुरू करें",
+  "gtv_card_next": "अगला एपिसोड",
+  "gtv_card_movie": "फ़िल्म",
+  "gtv_card_series": "सीरीज़",
+  "gtv_card_live": "लाइव",
+  "gtv_card_episode": "S{season} E{episode}",
+  "gtv_card_unavailable": "यह शीर्षक अब आपकी सूची में नहीं है",
+  "gtv_single_row_subtitle": "Google TV हर ऐप की सिर्फ़ एक पंक्ति दिखाता है। Rensi की पंक्ति अधूरे छोड़े गए शीर्षकों से शुरू होती है; चुनें कि उसके बाद क्या आए",
+  "gtv_resume_in_row": "अधूरे छोड़े गए शीर्षकों से शुरू करें",
+  "gtv_resume_in_row_subtitle": "Rensi की पंक्ति में {count}, प्रगति के साथ। Google TV अपनी “देखना जारी रखें” पंक्ति Google से स्वीकृत ऐप्स के लिए रखता है"
 }

@@ -1,5 +1,4 @@
 {
-  "tv_home_single_row_subtitle": "Rensi's cards appear in a single row; choose what it includes",
   "tv_home_include_movies": "Include movies",
   "tv_home_include_series": "Include series",
   "tv_home_include_live": "Include live TV",
@@ -19,7 +18,34 @@
       }
     }
   },
-  "tv_home_watch_next_google": "Rensi sends the titles you left unfinished, but Google TV decides whether to show them and may leave out apps Google hasn't approved",
   "tv_home_diagnostics": "Home screen diagnostics",
-  "tv_home_diagnostics_subtitle": "What was sent to the TV and what it accepted"
+  "tv_home_diagnostics_subtitle": "What was sent to the TV and what it accepted",
+  "gtv_row_title": "Rensi · For you",
+  "gtv_card_resume": "Resume",
+  "gtv_card_next": "Next episode",
+  "gtv_card_movie": "Movie",
+  "gtv_card_series": "Series",
+  "gtv_card_live": "Live",
+  "gtv_card_episode": "S{season} E{episode}",
+  "@gtv_card_episode": {
+    "placeholders": {
+      "season": {
+        "type": "int"
+      },
+      "episode": {
+        "type": "int"
+      }
+    }
+  },
+  "gtv_card_unavailable": "This title is no longer in your list",
+  "gtv_single_row_subtitle": "Google TV shows a single row per app. Rensi's starts with what you left unfinished; choose what follows",
+  "gtv_resume_in_row": "Start with what you left unfinished",
+  "gtv_resume_in_row_subtitle": "{count} in Rensi's row, with their progress. Google TV keeps its own “Continue watching” row for apps approved by Google",
+  "@gtv_resume_in_row_subtitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }
