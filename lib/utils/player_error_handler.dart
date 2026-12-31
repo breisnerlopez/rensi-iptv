@@ -26,8 +26,19 @@ class PlayerErrorHandler {
     return _nonFatalSubstrings.any(lower.contains);
   }
 
+  /// mpv no pudo descodificar un trozo de audio o de vídeo. Suelto no es un
+  /// fallo: sigue con el siguiente.
+  static bool isDecodeGlitch(String error) {
+    final lower = error.toLowerCase();
+    return lower.contains('error decoding audio') ||
+        lower.contains('error decoding video') ||
+        lower.contains('error while decoding frame');
+  }
+
+  /// [retry]: se reintenta aunque no sea «Failed to open», con la misma espera y
+  /// el mismo tope.
   void handleError(String error, Function() onRetry, Function(String) showSnackBar,
-      {bool isLive = false}) {
+      {bool isLive = false, bool retry = false}) {
     // Advisory hint (e.g. force-seekable) on a LIVE stream: clean no-op. Return
     // BEFORE cancelling any pending retry so a genuine in-flight "Failed to
     // open" backoff is preserved, and without reopening or setting hasError.
@@ -40,7 +51,8 @@ class PlayerErrorHandler {
     // Exponential backoff (1s, 2s, 4s, 8s, 16s)
     int delayMs = (_baseDelayMs * (1 << _retryCount)).clamp(1000, 30000);
 
-    if (error.contains('Failed to open') && _retryCount < _maxRetryCount) {
+    if ((retry || error.contains('Failed to open')) &&
+        _retryCount < _maxRetryCount) {
       _errorTimer = Timer(Duration(milliseconds: delayMs), () {
         _retryCount++;
         onRetry();
