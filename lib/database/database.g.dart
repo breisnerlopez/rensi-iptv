@@ -3926,6 +3926,83 @@ class $VodStreamsTable extends VodStreams
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _sortNameMeta = const VerificationMeta(
+    'sortName',
+  );
+  @override
+  late final GeneratedColumn<String> sortName = GeneratedColumn<String>(
+    'sort_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _cleanTitleMeta = const VerificationMeta(
+    'cleanTitle',
+  );
+  @override
+  late final GeneratedColumn<String> cleanTitle = GeneratedColumn<String>(
+    'clean_title',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _releaseYearMeta = const VerificationMeta(
+    'releaseYear',
+  );
+  @override
+  late final GeneratedColumn<int> releaseYear = GeneratedColumn<int>(
+    'release_year',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _qualityTagMeta = const VerificationMeta(
+    'qualityTag',
+  );
+  @override
+  late final GeneratedColumn<String> qualityTag = GeneratedColumn<String>(
+    'quality_tag',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _langTagMeta = const VerificationMeta(
+    'langTag',
+  );
+  @override
+  late final GeneratedColumn<String> langTag = GeneratedColumn<String>(
+    'lang_tag',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _ratingValueMeta = const VerificationMeta(
+    'ratingValue',
+  );
+  @override
+  late final GeneratedColumn<double> ratingValue = GeneratedColumn<double>(
+    'rating_value',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _genreKeyMeta = const VerificationMeta(
+    'genreKey',
+  );
+  @override
+  late final GeneratedColumn<String> genreKey = GeneratedColumn<String>(
+    'genre_key',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     streamId,
@@ -3940,6 +4017,13 @@ class $VodStreamsTable extends VodStreams
     genre,
     youtubeTrailer,
     tmdbId,
+    sortName,
+    cleanTitle,
+    releaseYear,
+    qualityTag,
+    langTag,
+    ratingValue,
+    genreKey,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -4050,6 +4134,54 @@ class $VodStreamsTable extends VodStreams
         tmdbId.isAcceptableOrUnknown(data['tmdb_id']!, _tmdbIdMeta),
       );
     }
+    if (data.containsKey('sort_name')) {
+      context.handle(
+        _sortNameMeta,
+        sortName.isAcceptableOrUnknown(data['sort_name']!, _sortNameMeta),
+      );
+    }
+    if (data.containsKey('clean_title')) {
+      context.handle(
+        _cleanTitleMeta,
+        cleanTitle.isAcceptableOrUnknown(data['clean_title']!, _cleanTitleMeta),
+      );
+    }
+    if (data.containsKey('release_year')) {
+      context.handle(
+        _releaseYearMeta,
+        releaseYear.isAcceptableOrUnknown(
+          data['release_year']!,
+          _releaseYearMeta,
+        ),
+      );
+    }
+    if (data.containsKey('quality_tag')) {
+      context.handle(
+        _qualityTagMeta,
+        qualityTag.isAcceptableOrUnknown(data['quality_tag']!, _qualityTagMeta),
+      );
+    }
+    if (data.containsKey('lang_tag')) {
+      context.handle(
+        _langTagMeta,
+        langTag.isAcceptableOrUnknown(data['lang_tag']!, _langTagMeta),
+      );
+    }
+    if (data.containsKey('rating_value')) {
+      context.handle(
+        _ratingValueMeta,
+        ratingValue.isAcceptableOrUnknown(
+          data['rating_value']!,
+          _ratingValueMeta,
+        ),
+      );
+    }
+    if (data.containsKey('genre_key')) {
+      context.handle(
+        _genreKeyMeta,
+        genreKey.isAcceptableOrUnknown(data['genre_key']!, _genreKeyMeta),
+      );
+    }
     return context;
   }
 
@@ -4107,6 +4239,34 @@ class $VodStreamsTable extends VodStreams
         DriftSqlType.int,
         data['${effectivePrefix}tmdb_id'],
       ),
+      sortName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sort_name'],
+      ),
+      cleanTitle: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}clean_title'],
+      ),
+      releaseYear: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}release_year'],
+      ),
+      qualityTag: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}quality_tag'],
+      ),
+      langTag: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}lang_tag'],
+      ),
+      ratingValue: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}rating_value'],
+      ),
+      genreKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}genre_key'],
+      ),
     );
   }
 
@@ -4129,6 +4289,13 @@ class VodStreamsData extends DataClass implements Insertable<VodStreamsData> {
   final String? genre;
   final String? youtubeTrailer;
   final int? tmdbId;
+  final String? sortName;
+  final String? cleanTitle;
+  final int? releaseYear;
+  final String? qualityTag;
+  final String? langTag;
+  final double? ratingValue;
+  final String? genreKey;
   const VodStreamsData({
     required this.streamId,
     required this.name,
@@ -4142,6 +4309,13 @@ class VodStreamsData extends DataClass implements Insertable<VodStreamsData> {
     this.genre,
     this.youtubeTrailer,
     this.tmdbId,
+    this.sortName,
+    this.cleanTitle,
+    this.releaseYear,
+    this.qualityTag,
+    this.langTag,
+    this.ratingValue,
+    this.genreKey,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -4163,6 +4337,27 @@ class VodStreamsData extends DataClass implements Insertable<VodStreamsData> {
     }
     if (!nullToAbsent || tmdbId != null) {
       map['tmdb_id'] = Variable<int>(tmdbId);
+    }
+    if (!nullToAbsent || sortName != null) {
+      map['sort_name'] = Variable<String>(sortName);
+    }
+    if (!nullToAbsent || cleanTitle != null) {
+      map['clean_title'] = Variable<String>(cleanTitle);
+    }
+    if (!nullToAbsent || releaseYear != null) {
+      map['release_year'] = Variable<int>(releaseYear);
+    }
+    if (!nullToAbsent || qualityTag != null) {
+      map['quality_tag'] = Variable<String>(qualityTag);
+    }
+    if (!nullToAbsent || langTag != null) {
+      map['lang_tag'] = Variable<String>(langTag);
+    }
+    if (!nullToAbsent || ratingValue != null) {
+      map['rating_value'] = Variable<double>(ratingValue);
+    }
+    if (!nullToAbsent || genreKey != null) {
+      map['genre_key'] = Variable<String>(genreKey);
     }
     return map;
   }
@@ -4187,6 +4382,27 @@ class VodStreamsData extends DataClass implements Insertable<VodStreamsData> {
       tmdbId: tmdbId == null && nullToAbsent
           ? const Value.absent()
           : Value(tmdbId),
+      sortName: sortName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sortName),
+      cleanTitle: cleanTitle == null && nullToAbsent
+          ? const Value.absent()
+          : Value(cleanTitle),
+      releaseYear: releaseYear == null && nullToAbsent
+          ? const Value.absent()
+          : Value(releaseYear),
+      qualityTag: qualityTag == null && nullToAbsent
+          ? const Value.absent()
+          : Value(qualityTag),
+      langTag: langTag == null && nullToAbsent
+          ? const Value.absent()
+          : Value(langTag),
+      ratingValue: ratingValue == null && nullToAbsent
+          ? const Value.absent()
+          : Value(ratingValue),
+      genreKey: genreKey == null && nullToAbsent
+          ? const Value.absent()
+          : Value(genreKey),
     );
   }
 
@@ -4210,6 +4426,13 @@ class VodStreamsData extends DataClass implements Insertable<VodStreamsData> {
       genre: serializer.fromJson<String?>(json['genre']),
       youtubeTrailer: serializer.fromJson<String?>(json['youtubeTrailer']),
       tmdbId: serializer.fromJson<int?>(json['tmdbId']),
+      sortName: serializer.fromJson<String?>(json['sortName']),
+      cleanTitle: serializer.fromJson<String?>(json['cleanTitle']),
+      releaseYear: serializer.fromJson<int?>(json['releaseYear']),
+      qualityTag: serializer.fromJson<String?>(json['qualityTag']),
+      langTag: serializer.fromJson<String?>(json['langTag']),
+      ratingValue: serializer.fromJson<double?>(json['ratingValue']),
+      genreKey: serializer.fromJson<String?>(json['genreKey']),
     );
   }
   @override
@@ -4228,6 +4451,13 @@ class VodStreamsData extends DataClass implements Insertable<VodStreamsData> {
       'genre': serializer.toJson<String?>(genre),
       'youtubeTrailer': serializer.toJson<String?>(youtubeTrailer),
       'tmdbId': serializer.toJson<int?>(tmdbId),
+      'sortName': serializer.toJson<String?>(sortName),
+      'cleanTitle': serializer.toJson<String?>(cleanTitle),
+      'releaseYear': serializer.toJson<int?>(releaseYear),
+      'qualityTag': serializer.toJson<String?>(qualityTag),
+      'langTag': serializer.toJson<String?>(langTag),
+      'ratingValue': serializer.toJson<double?>(ratingValue),
+      'genreKey': serializer.toJson<String?>(genreKey),
     };
   }
 
@@ -4244,6 +4474,13 @@ class VodStreamsData extends DataClass implements Insertable<VodStreamsData> {
     Value<String?> genre = const Value.absent(),
     Value<String?> youtubeTrailer = const Value.absent(),
     Value<int?> tmdbId = const Value.absent(),
+    Value<String?> sortName = const Value.absent(),
+    Value<String?> cleanTitle = const Value.absent(),
+    Value<int?> releaseYear = const Value.absent(),
+    Value<String?> qualityTag = const Value.absent(),
+    Value<String?> langTag = const Value.absent(),
+    Value<double?> ratingValue = const Value.absent(),
+    Value<String?> genreKey = const Value.absent(),
   }) => VodStreamsData(
     streamId: streamId ?? this.streamId,
     name: name ?? this.name,
@@ -4259,6 +4496,13 @@ class VodStreamsData extends DataClass implements Insertable<VodStreamsData> {
         ? youtubeTrailer.value
         : this.youtubeTrailer,
     tmdbId: tmdbId.present ? tmdbId.value : this.tmdbId,
+    sortName: sortName.present ? sortName.value : this.sortName,
+    cleanTitle: cleanTitle.present ? cleanTitle.value : this.cleanTitle,
+    releaseYear: releaseYear.present ? releaseYear.value : this.releaseYear,
+    qualityTag: qualityTag.present ? qualityTag.value : this.qualityTag,
+    langTag: langTag.present ? langTag.value : this.langTag,
+    ratingValue: ratingValue.present ? ratingValue.value : this.ratingValue,
+    genreKey: genreKey.present ? genreKey.value : this.genreKey,
   );
   VodStreamsData copyWithCompanion(VodStreamsCompanion data) {
     return VodStreamsData(
@@ -4286,6 +4530,21 @@ class VodStreamsData extends DataClass implements Insertable<VodStreamsData> {
           ? data.youtubeTrailer.value
           : this.youtubeTrailer,
       tmdbId: data.tmdbId.present ? data.tmdbId.value : this.tmdbId,
+      sortName: data.sortName.present ? data.sortName.value : this.sortName,
+      cleanTitle: data.cleanTitle.present
+          ? data.cleanTitle.value
+          : this.cleanTitle,
+      releaseYear: data.releaseYear.present
+          ? data.releaseYear.value
+          : this.releaseYear,
+      qualityTag: data.qualityTag.present
+          ? data.qualityTag.value
+          : this.qualityTag,
+      langTag: data.langTag.present ? data.langTag.value : this.langTag,
+      ratingValue: data.ratingValue.present
+          ? data.ratingValue.value
+          : this.ratingValue,
+      genreKey: data.genreKey.present ? data.genreKey.value : this.genreKey,
     );
   }
 
@@ -4303,7 +4562,14 @@ class VodStreamsData extends DataClass implements Insertable<VodStreamsData> {
           ..write('createdAt: $createdAt, ')
           ..write('genre: $genre, ')
           ..write('youtubeTrailer: $youtubeTrailer, ')
-          ..write('tmdbId: $tmdbId')
+          ..write('tmdbId: $tmdbId, ')
+          ..write('sortName: $sortName, ')
+          ..write('cleanTitle: $cleanTitle, ')
+          ..write('releaseYear: $releaseYear, ')
+          ..write('qualityTag: $qualityTag, ')
+          ..write('langTag: $langTag, ')
+          ..write('ratingValue: $ratingValue, ')
+          ..write('genreKey: $genreKey')
           ..write(')'))
         .toString();
   }
@@ -4322,6 +4588,13 @@ class VodStreamsData extends DataClass implements Insertable<VodStreamsData> {
     genre,
     youtubeTrailer,
     tmdbId,
+    sortName,
+    cleanTitle,
+    releaseYear,
+    qualityTag,
+    langTag,
+    ratingValue,
+    genreKey,
   );
   @override
   bool operator ==(Object other) =>
@@ -4338,7 +4611,14 @@ class VodStreamsData extends DataClass implements Insertable<VodStreamsData> {
           other.createdAt == this.createdAt &&
           other.genre == this.genre &&
           other.youtubeTrailer == this.youtubeTrailer &&
-          other.tmdbId == this.tmdbId);
+          other.tmdbId == this.tmdbId &&
+          other.sortName == this.sortName &&
+          other.cleanTitle == this.cleanTitle &&
+          other.releaseYear == this.releaseYear &&
+          other.qualityTag == this.qualityTag &&
+          other.langTag == this.langTag &&
+          other.ratingValue == this.ratingValue &&
+          other.genreKey == this.genreKey);
 }
 
 class VodStreamsCompanion extends UpdateCompanion<VodStreamsData> {
@@ -4354,6 +4634,13 @@ class VodStreamsCompanion extends UpdateCompanion<VodStreamsData> {
   final Value<String?> genre;
   final Value<String?> youtubeTrailer;
   final Value<int?> tmdbId;
+  final Value<String?> sortName;
+  final Value<String?> cleanTitle;
+  final Value<int?> releaseYear;
+  final Value<String?> qualityTag;
+  final Value<String?> langTag;
+  final Value<double?> ratingValue;
+  final Value<String?> genreKey;
   final Value<int> rowid;
   const VodStreamsCompanion({
     this.streamId = const Value.absent(),
@@ -4368,6 +4655,13 @@ class VodStreamsCompanion extends UpdateCompanion<VodStreamsData> {
     this.genre = const Value.absent(),
     this.youtubeTrailer = const Value.absent(),
     this.tmdbId = const Value.absent(),
+    this.sortName = const Value.absent(),
+    this.cleanTitle = const Value.absent(),
+    this.releaseYear = const Value.absent(),
+    this.qualityTag = const Value.absent(),
+    this.langTag = const Value.absent(),
+    this.ratingValue = const Value.absent(),
+    this.genreKey = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   VodStreamsCompanion.insert({
@@ -4383,6 +4677,13 @@ class VodStreamsCompanion extends UpdateCompanion<VodStreamsData> {
     this.genre = const Value.absent(),
     this.youtubeTrailer = const Value.absent(),
     this.tmdbId = const Value.absent(),
+    this.sortName = const Value.absent(),
+    this.cleanTitle = const Value.absent(),
+    this.releaseYear = const Value.absent(),
+    this.qualityTag = const Value.absent(),
+    this.langTag = const Value.absent(),
+    this.ratingValue = const Value.absent(),
+    this.genreKey = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : streamId = Value(streamId),
        name = Value(name),
@@ -4405,6 +4706,13 @@ class VodStreamsCompanion extends UpdateCompanion<VodStreamsData> {
     Expression<String>? genre,
     Expression<String>? youtubeTrailer,
     Expression<int>? tmdbId,
+    Expression<String>? sortName,
+    Expression<String>? cleanTitle,
+    Expression<int>? releaseYear,
+    Expression<String>? qualityTag,
+    Expression<String>? langTag,
+    Expression<double>? ratingValue,
+    Expression<String>? genreKey,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -4420,6 +4728,13 @@ class VodStreamsCompanion extends UpdateCompanion<VodStreamsData> {
       if (genre != null) 'genre': genre,
       if (youtubeTrailer != null) 'youtube_trailer': youtubeTrailer,
       if (tmdbId != null) 'tmdb_id': tmdbId,
+      if (sortName != null) 'sort_name': sortName,
+      if (cleanTitle != null) 'clean_title': cleanTitle,
+      if (releaseYear != null) 'release_year': releaseYear,
+      if (qualityTag != null) 'quality_tag': qualityTag,
+      if (langTag != null) 'lang_tag': langTag,
+      if (ratingValue != null) 'rating_value': ratingValue,
+      if (genreKey != null) 'genre_key': genreKey,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -4437,6 +4752,13 @@ class VodStreamsCompanion extends UpdateCompanion<VodStreamsData> {
     Value<String?>? genre,
     Value<String?>? youtubeTrailer,
     Value<int?>? tmdbId,
+    Value<String?>? sortName,
+    Value<String?>? cleanTitle,
+    Value<int?>? releaseYear,
+    Value<String?>? qualityTag,
+    Value<String?>? langTag,
+    Value<double?>? ratingValue,
+    Value<String?>? genreKey,
     Value<int>? rowid,
   }) {
     return VodStreamsCompanion(
@@ -4452,6 +4774,13 @@ class VodStreamsCompanion extends UpdateCompanion<VodStreamsData> {
       genre: genre ?? this.genre,
       youtubeTrailer: youtubeTrailer ?? this.youtubeTrailer,
       tmdbId: tmdbId ?? this.tmdbId,
+      sortName: sortName ?? this.sortName,
+      cleanTitle: cleanTitle ?? this.cleanTitle,
+      releaseYear: releaseYear ?? this.releaseYear,
+      qualityTag: qualityTag ?? this.qualityTag,
+      langTag: langTag ?? this.langTag,
+      ratingValue: ratingValue ?? this.ratingValue,
+      genreKey: genreKey ?? this.genreKey,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -4495,6 +4824,27 @@ class VodStreamsCompanion extends UpdateCompanion<VodStreamsData> {
     if (tmdbId.present) {
       map['tmdb_id'] = Variable<int>(tmdbId.value);
     }
+    if (sortName.present) {
+      map['sort_name'] = Variable<String>(sortName.value);
+    }
+    if (cleanTitle.present) {
+      map['clean_title'] = Variable<String>(cleanTitle.value);
+    }
+    if (releaseYear.present) {
+      map['release_year'] = Variable<int>(releaseYear.value);
+    }
+    if (qualityTag.present) {
+      map['quality_tag'] = Variable<String>(qualityTag.value);
+    }
+    if (langTag.present) {
+      map['lang_tag'] = Variable<String>(langTag.value);
+    }
+    if (ratingValue.present) {
+      map['rating_value'] = Variable<double>(ratingValue.value);
+    }
+    if (genreKey.present) {
+      map['genre_key'] = Variable<String>(genreKey.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -4516,6 +4866,13 @@ class VodStreamsCompanion extends UpdateCompanion<VodStreamsData> {
           ..write('genre: $genre, ')
           ..write('youtubeTrailer: $youtubeTrailer, ')
           ..write('tmdbId: $tmdbId, ')
+          ..write('sortName: $sortName, ')
+          ..write('cleanTitle: $cleanTitle, ')
+          ..write('releaseYear: $releaseYear, ')
+          ..write('qualityTag: $qualityTag, ')
+          ..write('langTag: $langTag, ')
+          ..write('ratingValue: $ratingValue, ')
+          ..write('genreKey: $genreKey, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -4713,6 +5070,94 @@ class $SeriesStreamsTable extends SeriesStreams
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _sortNameMeta = const VerificationMeta(
+    'sortName',
+  );
+  @override
+  late final GeneratedColumn<String> sortName = GeneratedColumn<String>(
+    'sort_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _cleanTitleMeta = const VerificationMeta(
+    'cleanTitle',
+  );
+  @override
+  late final GeneratedColumn<String> cleanTitle = GeneratedColumn<String>(
+    'clean_title',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _releaseYearMeta = const VerificationMeta(
+    'releaseYear',
+  );
+  @override
+  late final GeneratedColumn<int> releaseYear = GeneratedColumn<int>(
+    'release_year',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _qualityTagMeta = const VerificationMeta(
+    'qualityTag',
+  );
+  @override
+  late final GeneratedColumn<String> qualityTag = GeneratedColumn<String>(
+    'quality_tag',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _langTagMeta = const VerificationMeta(
+    'langTag',
+  );
+  @override
+  late final GeneratedColumn<String> langTag = GeneratedColumn<String>(
+    'lang_tag',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _ratingValueMeta = const VerificationMeta(
+    'ratingValue',
+  );
+  @override
+  late final GeneratedColumn<double> ratingValue = GeneratedColumn<double>(
+    'rating_value',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _genreKeyMeta = const VerificationMeta(
+    'genreKey',
+  );
+  @override
+  late final GeneratedColumn<String> genreKey = GeneratedColumn<String>(
+    'genre_key',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _addedAtMeta = const VerificationMeta(
+    'addedAt',
+  );
+  @override
+  late final GeneratedColumn<int> addedAt = GeneratedColumn<int>(
+    'added_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     seriesId,
@@ -4733,6 +5178,14 @@ class $SeriesStreamsTable extends SeriesStreams
     lastModified,
     backdropPath,
     tmdbId,
+    sortName,
+    cleanTitle,
+    releaseYear,
+    qualityTag,
+    langTag,
+    ratingValue,
+    genreKey,
+    addedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -4878,6 +5331,60 @@ class $SeriesStreamsTable extends SeriesStreams
         tmdbId.isAcceptableOrUnknown(data['tmdb_id']!, _tmdbIdMeta),
       );
     }
+    if (data.containsKey('sort_name')) {
+      context.handle(
+        _sortNameMeta,
+        sortName.isAcceptableOrUnknown(data['sort_name']!, _sortNameMeta),
+      );
+    }
+    if (data.containsKey('clean_title')) {
+      context.handle(
+        _cleanTitleMeta,
+        cleanTitle.isAcceptableOrUnknown(data['clean_title']!, _cleanTitleMeta),
+      );
+    }
+    if (data.containsKey('release_year')) {
+      context.handle(
+        _releaseYearMeta,
+        releaseYear.isAcceptableOrUnknown(
+          data['release_year']!,
+          _releaseYearMeta,
+        ),
+      );
+    }
+    if (data.containsKey('quality_tag')) {
+      context.handle(
+        _qualityTagMeta,
+        qualityTag.isAcceptableOrUnknown(data['quality_tag']!, _qualityTagMeta),
+      );
+    }
+    if (data.containsKey('lang_tag')) {
+      context.handle(
+        _langTagMeta,
+        langTag.isAcceptableOrUnknown(data['lang_tag']!, _langTagMeta),
+      );
+    }
+    if (data.containsKey('rating_value')) {
+      context.handle(
+        _ratingValueMeta,
+        ratingValue.isAcceptableOrUnknown(
+          data['rating_value']!,
+          _ratingValueMeta,
+        ),
+      );
+    }
+    if (data.containsKey('genre_key')) {
+      context.handle(
+        _genreKeyMeta,
+        genreKey.isAcceptableOrUnknown(data['genre_key']!, _genreKeyMeta),
+      );
+    }
+    if (data.containsKey('added_at')) {
+      context.handle(
+        _addedAtMeta,
+        addedAt.isAcceptableOrUnknown(data['added_at']!, _addedAtMeta),
+      );
+    }
     return context;
   }
 
@@ -4959,6 +5466,38 @@ class $SeriesStreamsTable extends SeriesStreams
         DriftSqlType.int,
         data['${effectivePrefix}tmdb_id'],
       ),
+      sortName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sort_name'],
+      ),
+      cleanTitle: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}clean_title'],
+      ),
+      releaseYear: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}release_year'],
+      ),
+      qualityTag: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}quality_tag'],
+      ),
+      langTag: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}lang_tag'],
+      ),
+      ratingValue: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}rating_value'],
+      ),
+      genreKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}genre_key'],
+      ),
+      addedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}added_at'],
+      ),
     );
   }
 
@@ -4988,6 +5527,14 @@ class SeriesStreamsData extends DataClass
   final String? lastModified;
   final String? backdropPath;
   final int? tmdbId;
+  final String? sortName;
+  final String? cleanTitle;
+  final int? releaseYear;
+  final String? qualityTag;
+  final String? langTag;
+  final double? ratingValue;
+  final String? genreKey;
+  final int? addedAt;
   const SeriesStreamsData({
     required this.seriesId,
     required this.name,
@@ -5007,6 +5554,14 @@ class SeriesStreamsData extends DataClass
     this.lastModified,
     this.backdropPath,
     this.tmdbId,
+    this.sortName,
+    this.cleanTitle,
+    this.releaseYear,
+    this.qualityTag,
+    this.langTag,
+    this.ratingValue,
+    this.genreKey,
+    this.addedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -5057,6 +5612,30 @@ class SeriesStreamsData extends DataClass
     if (!nullToAbsent || tmdbId != null) {
       map['tmdb_id'] = Variable<int>(tmdbId);
     }
+    if (!nullToAbsent || sortName != null) {
+      map['sort_name'] = Variable<String>(sortName);
+    }
+    if (!nullToAbsent || cleanTitle != null) {
+      map['clean_title'] = Variable<String>(cleanTitle);
+    }
+    if (!nullToAbsent || releaseYear != null) {
+      map['release_year'] = Variable<int>(releaseYear);
+    }
+    if (!nullToAbsent || qualityTag != null) {
+      map['quality_tag'] = Variable<String>(qualityTag);
+    }
+    if (!nullToAbsent || langTag != null) {
+      map['lang_tag'] = Variable<String>(langTag);
+    }
+    if (!nullToAbsent || ratingValue != null) {
+      map['rating_value'] = Variable<double>(ratingValue);
+    }
+    if (!nullToAbsent || genreKey != null) {
+      map['genre_key'] = Variable<String>(genreKey);
+    }
+    if (!nullToAbsent || addedAt != null) {
+      map['added_at'] = Variable<int>(addedAt);
+    }
     return map;
   }
 
@@ -5104,6 +5683,30 @@ class SeriesStreamsData extends DataClass
       tmdbId: tmdbId == null && nullToAbsent
           ? const Value.absent()
           : Value(tmdbId),
+      sortName: sortName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sortName),
+      cleanTitle: cleanTitle == null && nullToAbsent
+          ? const Value.absent()
+          : Value(cleanTitle),
+      releaseYear: releaseYear == null && nullToAbsent
+          ? const Value.absent()
+          : Value(releaseYear),
+      qualityTag: qualityTag == null && nullToAbsent
+          ? const Value.absent()
+          : Value(qualityTag),
+      langTag: langTag == null && nullToAbsent
+          ? const Value.absent()
+          : Value(langTag),
+      ratingValue: ratingValue == null && nullToAbsent
+          ? const Value.absent()
+          : Value(ratingValue),
+      genreKey: genreKey == null && nullToAbsent
+          ? const Value.absent()
+          : Value(genreKey),
+      addedAt: addedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(addedAt),
     );
   }
 
@@ -5131,6 +5734,14 @@ class SeriesStreamsData extends DataClass
       lastModified: serializer.fromJson<String?>(json['lastModified']),
       backdropPath: serializer.fromJson<String?>(json['backdropPath']),
       tmdbId: serializer.fromJson<int?>(json['tmdbId']),
+      sortName: serializer.fromJson<String?>(json['sortName']),
+      cleanTitle: serializer.fromJson<String?>(json['cleanTitle']),
+      releaseYear: serializer.fromJson<int?>(json['releaseYear']),
+      qualityTag: serializer.fromJson<String?>(json['qualityTag']),
+      langTag: serializer.fromJson<String?>(json['langTag']),
+      ratingValue: serializer.fromJson<double?>(json['ratingValue']),
+      genreKey: serializer.fromJson<String?>(json['genreKey']),
+      addedAt: serializer.fromJson<int?>(json['addedAt']),
     );
   }
   @override
@@ -5155,6 +5766,14 @@ class SeriesStreamsData extends DataClass
       'lastModified': serializer.toJson<String?>(lastModified),
       'backdropPath': serializer.toJson<String?>(backdropPath),
       'tmdbId': serializer.toJson<int?>(tmdbId),
+      'sortName': serializer.toJson<String?>(sortName),
+      'cleanTitle': serializer.toJson<String?>(cleanTitle),
+      'releaseYear': serializer.toJson<int?>(releaseYear),
+      'qualityTag': serializer.toJson<String?>(qualityTag),
+      'langTag': serializer.toJson<String?>(langTag),
+      'ratingValue': serializer.toJson<double?>(ratingValue),
+      'genreKey': serializer.toJson<String?>(genreKey),
+      'addedAt': serializer.toJson<int?>(addedAt),
     };
   }
 
@@ -5177,6 +5796,14 @@ class SeriesStreamsData extends DataClass
     Value<String?> lastModified = const Value.absent(),
     Value<String?> backdropPath = const Value.absent(),
     Value<int?> tmdbId = const Value.absent(),
+    Value<String?> sortName = const Value.absent(),
+    Value<String?> cleanTitle = const Value.absent(),
+    Value<int?> releaseYear = const Value.absent(),
+    Value<String?> qualityTag = const Value.absent(),
+    Value<String?> langTag = const Value.absent(),
+    Value<double?> ratingValue = const Value.absent(),
+    Value<String?> genreKey = const Value.absent(),
+    Value<int?> addedAt = const Value.absent(),
   }) => SeriesStreamsData(
     seriesId: seriesId ?? this.seriesId,
     name: name ?? this.name,
@@ -5200,6 +5827,14 @@ class SeriesStreamsData extends DataClass
     lastModified: lastModified.present ? lastModified.value : this.lastModified,
     backdropPath: backdropPath.present ? backdropPath.value : this.backdropPath,
     tmdbId: tmdbId.present ? tmdbId.value : this.tmdbId,
+    sortName: sortName.present ? sortName.value : this.sortName,
+    cleanTitle: cleanTitle.present ? cleanTitle.value : this.cleanTitle,
+    releaseYear: releaseYear.present ? releaseYear.value : this.releaseYear,
+    qualityTag: qualityTag.present ? qualityTag.value : this.qualityTag,
+    langTag: langTag.present ? langTag.value : this.langTag,
+    ratingValue: ratingValue.present ? ratingValue.value : this.ratingValue,
+    genreKey: genreKey.present ? genreKey.value : this.genreKey,
+    addedAt: addedAt.present ? addedAt.value : this.addedAt,
   );
   SeriesStreamsData copyWithCompanion(SeriesStreamsCompanion data) {
     return SeriesStreamsData(
@@ -5237,6 +5872,22 @@ class SeriesStreamsData extends DataClass
           ? data.backdropPath.value
           : this.backdropPath,
       tmdbId: data.tmdbId.present ? data.tmdbId.value : this.tmdbId,
+      sortName: data.sortName.present ? data.sortName.value : this.sortName,
+      cleanTitle: data.cleanTitle.present
+          ? data.cleanTitle.value
+          : this.cleanTitle,
+      releaseYear: data.releaseYear.present
+          ? data.releaseYear.value
+          : this.releaseYear,
+      qualityTag: data.qualityTag.present
+          ? data.qualityTag.value
+          : this.qualityTag,
+      langTag: data.langTag.present ? data.langTag.value : this.langTag,
+      ratingValue: data.ratingValue.present
+          ? data.ratingValue.value
+          : this.ratingValue,
+      genreKey: data.genreKey.present ? data.genreKey.value : this.genreKey,
+      addedAt: data.addedAt.present ? data.addedAt.value : this.addedAt,
     );
   }
 
@@ -5260,13 +5911,21 @@ class SeriesStreamsData extends DataClass
           ..write('createdAt: $createdAt, ')
           ..write('lastModified: $lastModified, ')
           ..write('backdropPath: $backdropPath, ')
-          ..write('tmdbId: $tmdbId')
+          ..write('tmdbId: $tmdbId, ')
+          ..write('sortName: $sortName, ')
+          ..write('cleanTitle: $cleanTitle, ')
+          ..write('releaseYear: $releaseYear, ')
+          ..write('qualityTag: $qualityTag, ')
+          ..write('langTag: $langTag, ')
+          ..write('ratingValue: $ratingValue, ')
+          ..write('genreKey: $genreKey, ')
+          ..write('addedAt: $addedAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     seriesId,
     name,
     cover,
@@ -5285,7 +5944,15 @@ class SeriesStreamsData extends DataClass
     lastModified,
     backdropPath,
     tmdbId,
-  );
+    sortName,
+    cleanTitle,
+    releaseYear,
+    qualityTag,
+    langTag,
+    ratingValue,
+    genreKey,
+    addedAt,
+  ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -5307,7 +5974,15 @@ class SeriesStreamsData extends DataClass
           other.createdAt == this.createdAt &&
           other.lastModified == this.lastModified &&
           other.backdropPath == this.backdropPath &&
-          other.tmdbId == this.tmdbId);
+          other.tmdbId == this.tmdbId &&
+          other.sortName == this.sortName &&
+          other.cleanTitle == this.cleanTitle &&
+          other.releaseYear == this.releaseYear &&
+          other.qualityTag == this.qualityTag &&
+          other.langTag == this.langTag &&
+          other.ratingValue == this.ratingValue &&
+          other.genreKey == this.genreKey &&
+          other.addedAt == this.addedAt);
 }
 
 class SeriesStreamsCompanion extends UpdateCompanion<SeriesStreamsData> {
@@ -5329,6 +6004,14 @@ class SeriesStreamsCompanion extends UpdateCompanion<SeriesStreamsData> {
   final Value<String?> lastModified;
   final Value<String?> backdropPath;
   final Value<int?> tmdbId;
+  final Value<String?> sortName;
+  final Value<String?> cleanTitle;
+  final Value<int?> releaseYear;
+  final Value<String?> qualityTag;
+  final Value<String?> langTag;
+  final Value<double?> ratingValue;
+  final Value<String?> genreKey;
+  final Value<int?> addedAt;
   final Value<int> rowid;
   const SeriesStreamsCompanion({
     this.seriesId = const Value.absent(),
@@ -5349,6 +6032,14 @@ class SeriesStreamsCompanion extends UpdateCompanion<SeriesStreamsData> {
     this.lastModified = const Value.absent(),
     this.backdropPath = const Value.absent(),
     this.tmdbId = const Value.absent(),
+    this.sortName = const Value.absent(),
+    this.cleanTitle = const Value.absent(),
+    this.releaseYear = const Value.absent(),
+    this.qualityTag = const Value.absent(),
+    this.langTag = const Value.absent(),
+    this.ratingValue = const Value.absent(),
+    this.genreKey = const Value.absent(),
+    this.addedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   SeriesStreamsCompanion.insert({
@@ -5370,6 +6061,14 @@ class SeriesStreamsCompanion extends UpdateCompanion<SeriesStreamsData> {
     this.lastModified = const Value.absent(),
     this.backdropPath = const Value.absent(),
     this.tmdbId = const Value.absent(),
+    this.sortName = const Value.absent(),
+    this.cleanTitle = const Value.absent(),
+    this.releaseYear = const Value.absent(),
+    this.qualityTag = const Value.absent(),
+    this.langTag = const Value.absent(),
+    this.ratingValue = const Value.absent(),
+    this.genreKey = const Value.absent(),
+    this.addedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : seriesId = Value(seriesId),
        name = Value(name),
@@ -5393,6 +6092,14 @@ class SeriesStreamsCompanion extends UpdateCompanion<SeriesStreamsData> {
     Expression<String>? lastModified,
     Expression<String>? backdropPath,
     Expression<int>? tmdbId,
+    Expression<String>? sortName,
+    Expression<String>? cleanTitle,
+    Expression<int>? releaseYear,
+    Expression<String>? qualityTag,
+    Expression<String>? langTag,
+    Expression<double>? ratingValue,
+    Expression<String>? genreKey,
+    Expression<int>? addedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -5414,6 +6121,14 @@ class SeriesStreamsCompanion extends UpdateCompanion<SeriesStreamsData> {
       if (lastModified != null) 'last_modified': lastModified,
       if (backdropPath != null) 'backdrop_path': backdropPath,
       if (tmdbId != null) 'tmdb_id': tmdbId,
+      if (sortName != null) 'sort_name': sortName,
+      if (cleanTitle != null) 'clean_title': cleanTitle,
+      if (releaseYear != null) 'release_year': releaseYear,
+      if (qualityTag != null) 'quality_tag': qualityTag,
+      if (langTag != null) 'lang_tag': langTag,
+      if (ratingValue != null) 'rating_value': ratingValue,
+      if (genreKey != null) 'genre_key': genreKey,
+      if (addedAt != null) 'added_at': addedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -5437,6 +6152,14 @@ class SeriesStreamsCompanion extends UpdateCompanion<SeriesStreamsData> {
     Value<String?>? lastModified,
     Value<String?>? backdropPath,
     Value<int?>? tmdbId,
+    Value<String?>? sortName,
+    Value<String?>? cleanTitle,
+    Value<int?>? releaseYear,
+    Value<String?>? qualityTag,
+    Value<String?>? langTag,
+    Value<double?>? ratingValue,
+    Value<String?>? genreKey,
+    Value<int?>? addedAt,
     Value<int>? rowid,
   }) {
     return SeriesStreamsCompanion(
@@ -5458,6 +6181,14 @@ class SeriesStreamsCompanion extends UpdateCompanion<SeriesStreamsData> {
       lastModified: lastModified ?? this.lastModified,
       backdropPath: backdropPath ?? this.backdropPath,
       tmdbId: tmdbId ?? this.tmdbId,
+      sortName: sortName ?? this.sortName,
+      cleanTitle: cleanTitle ?? this.cleanTitle,
+      releaseYear: releaseYear ?? this.releaseYear,
+      qualityTag: qualityTag ?? this.qualityTag,
+      langTag: langTag ?? this.langTag,
+      ratingValue: ratingValue ?? this.ratingValue,
+      genreKey: genreKey ?? this.genreKey,
+      addedAt: addedAt ?? this.addedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -5519,6 +6250,30 @@ class SeriesStreamsCompanion extends UpdateCompanion<SeriesStreamsData> {
     if (tmdbId.present) {
       map['tmdb_id'] = Variable<int>(tmdbId.value);
     }
+    if (sortName.present) {
+      map['sort_name'] = Variable<String>(sortName.value);
+    }
+    if (cleanTitle.present) {
+      map['clean_title'] = Variable<String>(cleanTitle.value);
+    }
+    if (releaseYear.present) {
+      map['release_year'] = Variable<int>(releaseYear.value);
+    }
+    if (qualityTag.present) {
+      map['quality_tag'] = Variable<String>(qualityTag.value);
+    }
+    if (langTag.present) {
+      map['lang_tag'] = Variable<String>(langTag.value);
+    }
+    if (ratingValue.present) {
+      map['rating_value'] = Variable<double>(ratingValue.value);
+    }
+    if (genreKey.present) {
+      map['genre_key'] = Variable<String>(genreKey.value);
+    }
+    if (addedAt.present) {
+      map['added_at'] = Variable<int>(addedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -5546,6 +6301,14 @@ class SeriesStreamsCompanion extends UpdateCompanion<SeriesStreamsData> {
           ..write('lastModified: $lastModified, ')
           ..write('backdropPath: $backdropPath, ')
           ..write('tmdbId: $tmdbId, ')
+          ..write('sortName: $sortName, ')
+          ..write('cleanTitle: $cleanTitle, ')
+          ..write('releaseYear: $releaseYear, ')
+          ..write('qualityTag: $qualityTag, ')
+          ..write('langTag: $langTag, ')
+          ..write('ratingValue: $ratingValue, ')
+          ..write('genreKey: $genreKey, ')
+          ..write('addedAt: $addedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -9198,6 +9961,61 @@ class $M3uItemsTable extends M3uItems
     requiredDuringInsert: false,
     defaultValue: currentDateAndTime,
   );
+  static const VerificationMeta _sortNameMeta = const VerificationMeta(
+    'sortName',
+  );
+  @override
+  late final GeneratedColumn<String> sortName = GeneratedColumn<String>(
+    'sort_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _cleanTitleMeta = const VerificationMeta(
+    'cleanTitle',
+  );
+  @override
+  late final GeneratedColumn<String> cleanTitle = GeneratedColumn<String>(
+    'clean_title',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _releaseYearMeta = const VerificationMeta(
+    'releaseYear',
+  );
+  @override
+  late final GeneratedColumn<int> releaseYear = GeneratedColumn<int>(
+    'release_year',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _qualityTagMeta = const VerificationMeta(
+    'qualityTag',
+  );
+  @override
+  late final GeneratedColumn<String> qualityTag = GeneratedColumn<String>(
+    'quality_tag',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _langTagMeta = const VerificationMeta(
+    'langTag',
+  );
+  @override
+  late final GeneratedColumn<String> langTag = GeneratedColumn<String>(
+    'lang_tag',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -9218,6 +10036,11 @@ class $M3uItemsTable extends M3uItems
     contentType,
     createdAt,
     updatedAt,
+    sortName,
+    cleanTitle,
+    releaseYear,
+    qualityTag,
+    langTag,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -9347,6 +10170,39 @@ class $M3uItemsTable extends M3uItems
         updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
       );
     }
+    if (data.containsKey('sort_name')) {
+      context.handle(
+        _sortNameMeta,
+        sortName.isAcceptableOrUnknown(data['sort_name']!, _sortNameMeta),
+      );
+    }
+    if (data.containsKey('clean_title')) {
+      context.handle(
+        _cleanTitleMeta,
+        cleanTitle.isAcceptableOrUnknown(data['clean_title']!, _cleanTitleMeta),
+      );
+    }
+    if (data.containsKey('release_year')) {
+      context.handle(
+        _releaseYearMeta,
+        releaseYear.isAcceptableOrUnknown(
+          data['release_year']!,
+          _releaseYearMeta,
+        ),
+      );
+    }
+    if (data.containsKey('quality_tag')) {
+      context.handle(
+        _qualityTagMeta,
+        qualityTag.isAcceptableOrUnknown(data['quality_tag']!, _qualityTagMeta),
+      );
+    }
+    if (data.containsKey('lang_tag')) {
+      context.handle(
+        _langTagMeta,
+        langTag.isAcceptableOrUnknown(data['lang_tag']!, _langTagMeta),
+      );
+    }
     return context;
   }
 
@@ -9428,6 +10284,26 @@ class $M3uItemsTable extends M3uItems
         DriftSqlType.dateTime,
         data['${effectivePrefix}updated_at'],
       )!,
+      sortName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sort_name'],
+      ),
+      cleanTitle: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}clean_title'],
+      ),
+      releaseYear: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}release_year'],
+      ),
+      qualityTag: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}quality_tag'],
+      ),
+      langTag: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}lang_tag'],
+      ),
     );
   }
 
@@ -9456,6 +10332,11 @@ class M3uItemData extends DataClass implements Insertable<M3uItemData> {
   final int contentType;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final String? sortName;
+  final String? cleanTitle;
+  final int? releaseYear;
+  final String? qualityTag;
+  final String? langTag;
   const M3uItemData({
     required this.id,
     required this.playlistId,
@@ -9475,6 +10356,11 @@ class M3uItemData extends DataClass implements Insertable<M3uItemData> {
     required this.contentType,
     required this.createdAt,
     required this.updatedAt,
+    this.sortName,
+    this.cleanTitle,
+    this.releaseYear,
+    this.qualityTag,
+    this.langTag,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -9521,6 +10407,21 @@ class M3uItemData extends DataClass implements Insertable<M3uItemData> {
     map['content_type'] = Variable<int>(contentType);
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
+    if (!nullToAbsent || sortName != null) {
+      map['sort_name'] = Variable<String>(sortName);
+    }
+    if (!nullToAbsent || cleanTitle != null) {
+      map['clean_title'] = Variable<String>(cleanTitle);
+    }
+    if (!nullToAbsent || releaseYear != null) {
+      map['release_year'] = Variable<int>(releaseYear);
+    }
+    if (!nullToAbsent || qualityTag != null) {
+      map['quality_tag'] = Variable<String>(qualityTag);
+    }
+    if (!nullToAbsent || langTag != null) {
+      map['lang_tag'] = Variable<String>(langTag);
+    }
     return map;
   }
 
@@ -9566,6 +10467,21 @@ class M3uItemData extends DataClass implements Insertable<M3uItemData> {
       contentType: Value(contentType),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
+      sortName: sortName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sortName),
+      cleanTitle: cleanTitle == null && nullToAbsent
+          ? const Value.absent()
+          : Value(cleanTitle),
+      releaseYear: releaseYear == null && nullToAbsent
+          ? const Value.absent()
+          : Value(releaseYear),
+      qualityTag: qualityTag == null && nullToAbsent
+          ? const Value.absent()
+          : Value(qualityTag),
+      langTag: langTag == null && nullToAbsent
+          ? const Value.absent()
+          : Value(langTag),
     );
   }
 
@@ -9593,6 +10509,11 @@ class M3uItemData extends DataClass implements Insertable<M3uItemData> {
       contentType: serializer.fromJson<int>(json['contentType']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      sortName: serializer.fromJson<String?>(json['sortName']),
+      cleanTitle: serializer.fromJson<String?>(json['cleanTitle']),
+      releaseYear: serializer.fromJson<int?>(json['releaseYear']),
+      qualityTag: serializer.fromJson<String?>(json['qualityTag']),
+      langTag: serializer.fromJson<String?>(json['langTag']),
     );
   }
   @override
@@ -9617,6 +10538,11 @@ class M3uItemData extends DataClass implements Insertable<M3uItemData> {
       'contentType': serializer.toJson<int>(contentType),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'sortName': serializer.toJson<String?>(sortName),
+      'cleanTitle': serializer.toJson<String?>(cleanTitle),
+      'releaseYear': serializer.toJson<int?>(releaseYear),
+      'qualityTag': serializer.toJson<String?>(qualityTag),
+      'langTag': serializer.toJson<String?>(langTag),
     };
   }
 
@@ -9639,6 +10565,11 @@ class M3uItemData extends DataClass implements Insertable<M3uItemData> {
     int? contentType,
     DateTime? createdAt,
     DateTime? updatedAt,
+    Value<String?> sortName = const Value.absent(),
+    Value<String?> cleanTitle = const Value.absent(),
+    Value<int?> releaseYear = const Value.absent(),
+    Value<String?> qualityTag = const Value.absent(),
+    Value<String?> langTag = const Value.absent(),
   }) => M3uItemData(
     id: id ?? this.id,
     playlistId: playlistId ?? this.playlistId,
@@ -9658,6 +10589,11 @@ class M3uItemData extends DataClass implements Insertable<M3uItemData> {
     contentType: contentType ?? this.contentType,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
+    sortName: sortName.present ? sortName.value : this.sortName,
+    cleanTitle: cleanTitle.present ? cleanTitle.value : this.cleanTitle,
+    releaseYear: releaseYear.present ? releaseYear.value : this.releaseYear,
+    qualityTag: qualityTag.present ? qualityTag.value : this.qualityTag,
+    langTag: langTag.present ? langTag.value : this.langTag,
   );
   M3uItemData copyWithCompanion(M3uItemsCompanion data) {
     return M3uItemData(
@@ -9687,6 +10623,17 @@ class M3uItemData extends DataClass implements Insertable<M3uItemData> {
           : this.contentType,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      sortName: data.sortName.present ? data.sortName.value : this.sortName,
+      cleanTitle: data.cleanTitle.present
+          ? data.cleanTitle.value
+          : this.cleanTitle,
+      releaseYear: data.releaseYear.present
+          ? data.releaseYear.value
+          : this.releaseYear,
+      qualityTag: data.qualityTag.present
+          ? data.qualityTag.value
+          : this.qualityTag,
+      langTag: data.langTag.present ? data.langTag.value : this.langTag,
     );
   }
 
@@ -9710,13 +10657,18 @@ class M3uItemData extends DataClass implements Insertable<M3uItemData> {
           ..write('categoryId: $categoryId, ')
           ..write('contentType: $contentType, ')
           ..write('createdAt: $createdAt, ')
-          ..write('updatedAt: $updatedAt')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('sortName: $sortName, ')
+          ..write('cleanTitle: $cleanTitle, ')
+          ..write('releaseYear: $releaseYear, ')
+          ..write('qualityTag: $qualityTag, ')
+          ..write('langTag: $langTag')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     id,
     playlistId,
     url,
@@ -9735,7 +10687,12 @@ class M3uItemData extends DataClass implements Insertable<M3uItemData> {
     contentType,
     createdAt,
     updatedAt,
-  );
+    sortName,
+    cleanTitle,
+    releaseYear,
+    qualityTag,
+    langTag,
+  ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -9757,7 +10714,12 @@ class M3uItemData extends DataClass implements Insertable<M3uItemData> {
           other.categoryId == this.categoryId &&
           other.contentType == this.contentType &&
           other.createdAt == this.createdAt &&
-          other.updatedAt == this.updatedAt);
+          other.updatedAt == this.updatedAt &&
+          other.sortName == this.sortName &&
+          other.cleanTitle == this.cleanTitle &&
+          other.releaseYear == this.releaseYear &&
+          other.qualityTag == this.qualityTag &&
+          other.langTag == this.langTag);
 }
 
 class M3uItemsCompanion extends UpdateCompanion<M3uItemData> {
@@ -9779,6 +10741,11 @@ class M3uItemsCompanion extends UpdateCompanion<M3uItemData> {
   final Value<int> contentType;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
+  final Value<String?> sortName;
+  final Value<String?> cleanTitle;
+  final Value<int?> releaseYear;
+  final Value<String?> qualityTag;
+  final Value<String?> langTag;
   final Value<int> rowid;
   const M3uItemsCompanion({
     this.id = const Value.absent(),
@@ -9799,6 +10766,11 @@ class M3uItemsCompanion extends UpdateCompanion<M3uItemData> {
     this.contentType = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
+    this.sortName = const Value.absent(),
+    this.cleanTitle = const Value.absent(),
+    this.releaseYear = const Value.absent(),
+    this.qualityTag = const Value.absent(),
+    this.langTag = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   M3uItemsCompanion.insert({
@@ -9820,6 +10792,11 @@ class M3uItemsCompanion extends UpdateCompanion<M3uItemData> {
     required int contentType,
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
+    this.sortName = const Value.absent(),
+    this.cleanTitle = const Value.absent(),
+    this.releaseYear = const Value.absent(),
+    this.qualityTag = const Value.absent(),
+    this.langTag = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        playlistId = Value(playlistId),
@@ -9844,6 +10821,11 @@ class M3uItemsCompanion extends UpdateCompanion<M3uItemData> {
     Expression<int>? contentType,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
+    Expression<String>? sortName,
+    Expression<String>? cleanTitle,
+    Expression<int>? releaseYear,
+    Expression<String>? qualityTag,
+    Expression<String>? langTag,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -9865,6 +10847,11 @@ class M3uItemsCompanion extends UpdateCompanion<M3uItemData> {
       if (contentType != null) 'content_type': contentType,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
+      if (sortName != null) 'sort_name': sortName,
+      if (cleanTitle != null) 'clean_title': cleanTitle,
+      if (releaseYear != null) 'release_year': releaseYear,
+      if (qualityTag != null) 'quality_tag': qualityTag,
+      if (langTag != null) 'lang_tag': langTag,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -9888,6 +10875,11 @@ class M3uItemsCompanion extends UpdateCompanion<M3uItemData> {
     Value<int>? contentType,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
+    Value<String?>? sortName,
+    Value<String?>? cleanTitle,
+    Value<int?>? releaseYear,
+    Value<String?>? qualityTag,
+    Value<String?>? langTag,
     Value<int>? rowid,
   }) {
     return M3uItemsCompanion(
@@ -9909,6 +10901,11 @@ class M3uItemsCompanion extends UpdateCompanion<M3uItemData> {
       contentType: contentType ?? this.contentType,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      sortName: sortName ?? this.sortName,
+      cleanTitle: cleanTitle ?? this.cleanTitle,
+      releaseYear: releaseYear ?? this.releaseYear,
+      qualityTag: qualityTag ?? this.qualityTag,
+      langTag: langTag ?? this.langTag,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -9970,6 +10967,21 @@ class M3uItemsCompanion extends UpdateCompanion<M3uItemData> {
     if (updatedAt.present) {
       map['updated_at'] = Variable<DateTime>(updatedAt.value);
     }
+    if (sortName.present) {
+      map['sort_name'] = Variable<String>(sortName.value);
+    }
+    if (cleanTitle.present) {
+      map['clean_title'] = Variable<String>(cleanTitle.value);
+    }
+    if (releaseYear.present) {
+      map['release_year'] = Variable<int>(releaseYear.value);
+    }
+    if (qualityTag.present) {
+      map['quality_tag'] = Variable<String>(qualityTag.value);
+    }
+    if (langTag.present) {
+      map['lang_tag'] = Variable<String>(langTag.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -9997,6 +11009,11 @@ class M3uItemsCompanion extends UpdateCompanion<M3uItemData> {
           ..write('contentType: $contentType, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
+          ..write('sortName: $sortName, ')
+          ..write('cleanTitle: $cleanTitle, ')
+          ..write('releaseYear: $releaseYear, ')
+          ..write('qualityTag: $qualityTag, ')
+          ..write('langTag: $langTag, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -10060,6 +11077,61 @@ class $M3uSeriesTable extends M3uSeries
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _sortNameMeta = const VerificationMeta(
+    'sortName',
+  );
+  @override
+  late final GeneratedColumn<String> sortName = GeneratedColumn<String>(
+    'sort_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _cleanTitleMeta = const VerificationMeta(
+    'cleanTitle',
+  );
+  @override
+  late final GeneratedColumn<String> cleanTitle = GeneratedColumn<String>(
+    'clean_title',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _releaseYearMeta = const VerificationMeta(
+    'releaseYear',
+  );
+  @override
+  late final GeneratedColumn<int> releaseYear = GeneratedColumn<int>(
+    'release_year',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _qualityTagMeta = const VerificationMeta(
+    'qualityTag',
+  );
+  @override
+  late final GeneratedColumn<String> qualityTag = GeneratedColumn<String>(
+    'quality_tag',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _langTagMeta = const VerificationMeta(
+    'langTag',
+  );
+  @override
+  late final GeneratedColumn<String> langTag = GeneratedColumn<String>(
+    'lang_tag',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     playlistId,
@@ -10067,6 +11139,11 @@ class $M3uSeriesTable extends M3uSeries
     name,
     categoryId,
     cover,
+    sortName,
+    cleanTitle,
+    releaseYear,
+    qualityTag,
+    langTag,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -10116,6 +11193,39 @@ class $M3uSeriesTable extends M3uSeries
         cover.isAcceptableOrUnknown(data['cover']!, _coverMeta),
       );
     }
+    if (data.containsKey('sort_name')) {
+      context.handle(
+        _sortNameMeta,
+        sortName.isAcceptableOrUnknown(data['sort_name']!, _sortNameMeta),
+      );
+    }
+    if (data.containsKey('clean_title')) {
+      context.handle(
+        _cleanTitleMeta,
+        cleanTitle.isAcceptableOrUnknown(data['clean_title']!, _cleanTitleMeta),
+      );
+    }
+    if (data.containsKey('release_year')) {
+      context.handle(
+        _releaseYearMeta,
+        releaseYear.isAcceptableOrUnknown(
+          data['release_year']!,
+          _releaseYearMeta,
+        ),
+      );
+    }
+    if (data.containsKey('quality_tag')) {
+      context.handle(
+        _qualityTagMeta,
+        qualityTag.isAcceptableOrUnknown(data['quality_tag']!, _qualityTagMeta),
+      );
+    }
+    if (data.containsKey('lang_tag')) {
+      context.handle(
+        _langTagMeta,
+        langTag.isAcceptableOrUnknown(data['lang_tag']!, _langTagMeta),
+      );
+    }
     return context;
   }
 
@@ -10145,6 +11255,26 @@ class $M3uSeriesTable extends M3uSeries
         DriftSqlType.string,
         data['${effectivePrefix}cover'],
       ),
+      sortName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sort_name'],
+      ),
+      cleanTitle: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}clean_title'],
+      ),
+      releaseYear: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}release_year'],
+      ),
+      qualityTag: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}quality_tag'],
+      ),
+      langTag: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}lang_tag'],
+      ),
     );
   }
 
@@ -10160,12 +11290,22 @@ class M3uSeriesData extends DataClass implements Insertable<M3uSeriesData> {
   final String name;
   final String? categoryId;
   final String? cover;
+  final String? sortName;
+  final String? cleanTitle;
+  final int? releaseYear;
+  final String? qualityTag;
+  final String? langTag;
   const M3uSeriesData({
     required this.playlistId,
     required this.seriesId,
     required this.name,
     this.categoryId,
     this.cover,
+    this.sortName,
+    this.cleanTitle,
+    this.releaseYear,
+    this.qualityTag,
+    this.langTag,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -10178,6 +11318,21 @@ class M3uSeriesData extends DataClass implements Insertable<M3uSeriesData> {
     }
     if (!nullToAbsent || cover != null) {
       map['cover'] = Variable<String>(cover);
+    }
+    if (!nullToAbsent || sortName != null) {
+      map['sort_name'] = Variable<String>(sortName);
+    }
+    if (!nullToAbsent || cleanTitle != null) {
+      map['clean_title'] = Variable<String>(cleanTitle);
+    }
+    if (!nullToAbsent || releaseYear != null) {
+      map['release_year'] = Variable<int>(releaseYear);
+    }
+    if (!nullToAbsent || qualityTag != null) {
+      map['quality_tag'] = Variable<String>(qualityTag);
+    }
+    if (!nullToAbsent || langTag != null) {
+      map['lang_tag'] = Variable<String>(langTag);
     }
     return map;
   }
@@ -10193,6 +11348,21 @@ class M3uSeriesData extends DataClass implements Insertable<M3uSeriesData> {
       cover: cover == null && nullToAbsent
           ? const Value.absent()
           : Value(cover),
+      sortName: sortName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sortName),
+      cleanTitle: cleanTitle == null && nullToAbsent
+          ? const Value.absent()
+          : Value(cleanTitle),
+      releaseYear: releaseYear == null && nullToAbsent
+          ? const Value.absent()
+          : Value(releaseYear),
+      qualityTag: qualityTag == null && nullToAbsent
+          ? const Value.absent()
+          : Value(qualityTag),
+      langTag: langTag == null && nullToAbsent
+          ? const Value.absent()
+          : Value(langTag),
     );
   }
 
@@ -10207,6 +11377,11 @@ class M3uSeriesData extends DataClass implements Insertable<M3uSeriesData> {
       name: serializer.fromJson<String>(json['name']),
       categoryId: serializer.fromJson<String?>(json['categoryId']),
       cover: serializer.fromJson<String?>(json['cover']),
+      sortName: serializer.fromJson<String?>(json['sortName']),
+      cleanTitle: serializer.fromJson<String?>(json['cleanTitle']),
+      releaseYear: serializer.fromJson<int?>(json['releaseYear']),
+      qualityTag: serializer.fromJson<String?>(json['qualityTag']),
+      langTag: serializer.fromJson<String?>(json['langTag']),
     );
   }
   @override
@@ -10218,6 +11393,11 @@ class M3uSeriesData extends DataClass implements Insertable<M3uSeriesData> {
       'name': serializer.toJson<String>(name),
       'categoryId': serializer.toJson<String?>(categoryId),
       'cover': serializer.toJson<String?>(cover),
+      'sortName': serializer.toJson<String?>(sortName),
+      'cleanTitle': serializer.toJson<String?>(cleanTitle),
+      'releaseYear': serializer.toJson<int?>(releaseYear),
+      'qualityTag': serializer.toJson<String?>(qualityTag),
+      'langTag': serializer.toJson<String?>(langTag),
     };
   }
 
@@ -10227,12 +11407,22 @@ class M3uSeriesData extends DataClass implements Insertable<M3uSeriesData> {
     String? name,
     Value<String?> categoryId = const Value.absent(),
     Value<String?> cover = const Value.absent(),
+    Value<String?> sortName = const Value.absent(),
+    Value<String?> cleanTitle = const Value.absent(),
+    Value<int?> releaseYear = const Value.absent(),
+    Value<String?> qualityTag = const Value.absent(),
+    Value<String?> langTag = const Value.absent(),
   }) => M3uSeriesData(
     playlistId: playlistId ?? this.playlistId,
     seriesId: seriesId ?? this.seriesId,
     name: name ?? this.name,
     categoryId: categoryId.present ? categoryId.value : this.categoryId,
     cover: cover.present ? cover.value : this.cover,
+    sortName: sortName.present ? sortName.value : this.sortName,
+    cleanTitle: cleanTitle.present ? cleanTitle.value : this.cleanTitle,
+    releaseYear: releaseYear.present ? releaseYear.value : this.releaseYear,
+    qualityTag: qualityTag.present ? qualityTag.value : this.qualityTag,
+    langTag: langTag.present ? langTag.value : this.langTag,
   );
   M3uSeriesData copyWithCompanion(M3uSeriesCompanion data) {
     return M3uSeriesData(
@@ -10245,6 +11435,17 @@ class M3uSeriesData extends DataClass implements Insertable<M3uSeriesData> {
           ? data.categoryId.value
           : this.categoryId,
       cover: data.cover.present ? data.cover.value : this.cover,
+      sortName: data.sortName.present ? data.sortName.value : this.sortName,
+      cleanTitle: data.cleanTitle.present
+          ? data.cleanTitle.value
+          : this.cleanTitle,
+      releaseYear: data.releaseYear.present
+          ? data.releaseYear.value
+          : this.releaseYear,
+      qualityTag: data.qualityTag.present
+          ? data.qualityTag.value
+          : this.qualityTag,
+      langTag: data.langTag.present ? data.langTag.value : this.langTag,
     );
   }
 
@@ -10255,14 +11456,29 @@ class M3uSeriesData extends DataClass implements Insertable<M3uSeriesData> {
           ..write('seriesId: $seriesId, ')
           ..write('name: $name, ')
           ..write('categoryId: $categoryId, ')
-          ..write('cover: $cover')
+          ..write('cover: $cover, ')
+          ..write('sortName: $sortName, ')
+          ..write('cleanTitle: $cleanTitle, ')
+          ..write('releaseYear: $releaseYear, ')
+          ..write('qualityTag: $qualityTag, ')
+          ..write('langTag: $langTag')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(playlistId, seriesId, name, categoryId, cover);
+  int get hashCode => Object.hash(
+    playlistId,
+    seriesId,
+    name,
+    categoryId,
+    cover,
+    sortName,
+    cleanTitle,
+    releaseYear,
+    qualityTag,
+    langTag,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -10271,7 +11487,12 @@ class M3uSeriesData extends DataClass implements Insertable<M3uSeriesData> {
           other.seriesId == this.seriesId &&
           other.name == this.name &&
           other.categoryId == this.categoryId &&
-          other.cover == this.cover);
+          other.cover == this.cover &&
+          other.sortName == this.sortName &&
+          other.cleanTitle == this.cleanTitle &&
+          other.releaseYear == this.releaseYear &&
+          other.qualityTag == this.qualityTag &&
+          other.langTag == this.langTag);
 }
 
 class M3uSeriesCompanion extends UpdateCompanion<M3uSeriesData> {
@@ -10280,6 +11501,11 @@ class M3uSeriesCompanion extends UpdateCompanion<M3uSeriesData> {
   final Value<String> name;
   final Value<String?> categoryId;
   final Value<String?> cover;
+  final Value<String?> sortName;
+  final Value<String?> cleanTitle;
+  final Value<int?> releaseYear;
+  final Value<String?> qualityTag;
+  final Value<String?> langTag;
   final Value<int> rowid;
   const M3uSeriesCompanion({
     this.playlistId = const Value.absent(),
@@ -10287,6 +11513,11 @@ class M3uSeriesCompanion extends UpdateCompanion<M3uSeriesData> {
     this.name = const Value.absent(),
     this.categoryId = const Value.absent(),
     this.cover = const Value.absent(),
+    this.sortName = const Value.absent(),
+    this.cleanTitle = const Value.absent(),
+    this.releaseYear = const Value.absent(),
+    this.qualityTag = const Value.absent(),
+    this.langTag = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   M3uSeriesCompanion.insert({
@@ -10295,6 +11526,11 @@ class M3uSeriesCompanion extends UpdateCompanion<M3uSeriesData> {
     required String name,
     this.categoryId = const Value.absent(),
     this.cover = const Value.absent(),
+    this.sortName = const Value.absent(),
+    this.cleanTitle = const Value.absent(),
+    this.releaseYear = const Value.absent(),
+    this.qualityTag = const Value.absent(),
+    this.langTag = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : playlistId = Value(playlistId),
        seriesId = Value(seriesId),
@@ -10305,6 +11541,11 @@ class M3uSeriesCompanion extends UpdateCompanion<M3uSeriesData> {
     Expression<String>? name,
     Expression<String>? categoryId,
     Expression<String>? cover,
+    Expression<String>? sortName,
+    Expression<String>? cleanTitle,
+    Expression<int>? releaseYear,
+    Expression<String>? qualityTag,
+    Expression<String>? langTag,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -10313,6 +11554,11 @@ class M3uSeriesCompanion extends UpdateCompanion<M3uSeriesData> {
       if (name != null) 'name': name,
       if (categoryId != null) 'category_id': categoryId,
       if (cover != null) 'cover': cover,
+      if (sortName != null) 'sort_name': sortName,
+      if (cleanTitle != null) 'clean_title': cleanTitle,
+      if (releaseYear != null) 'release_year': releaseYear,
+      if (qualityTag != null) 'quality_tag': qualityTag,
+      if (langTag != null) 'lang_tag': langTag,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -10323,6 +11569,11 @@ class M3uSeriesCompanion extends UpdateCompanion<M3uSeriesData> {
     Value<String>? name,
     Value<String?>? categoryId,
     Value<String?>? cover,
+    Value<String?>? sortName,
+    Value<String?>? cleanTitle,
+    Value<int?>? releaseYear,
+    Value<String?>? qualityTag,
+    Value<String?>? langTag,
     Value<int>? rowid,
   }) {
     return M3uSeriesCompanion(
@@ -10331,6 +11582,11 @@ class M3uSeriesCompanion extends UpdateCompanion<M3uSeriesData> {
       name: name ?? this.name,
       categoryId: categoryId ?? this.categoryId,
       cover: cover ?? this.cover,
+      sortName: sortName ?? this.sortName,
+      cleanTitle: cleanTitle ?? this.cleanTitle,
+      releaseYear: releaseYear ?? this.releaseYear,
+      qualityTag: qualityTag ?? this.qualityTag,
+      langTag: langTag ?? this.langTag,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -10353,6 +11609,21 @@ class M3uSeriesCompanion extends UpdateCompanion<M3uSeriesData> {
     if (cover.present) {
       map['cover'] = Variable<String>(cover.value);
     }
+    if (sortName.present) {
+      map['sort_name'] = Variable<String>(sortName.value);
+    }
+    if (cleanTitle.present) {
+      map['clean_title'] = Variable<String>(cleanTitle.value);
+    }
+    if (releaseYear.present) {
+      map['release_year'] = Variable<int>(releaseYear.value);
+    }
+    if (qualityTag.present) {
+      map['quality_tag'] = Variable<String>(qualityTag.value);
+    }
+    if (langTag.present) {
+      map['lang_tag'] = Variable<String>(langTag.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -10367,6 +11638,11 @@ class M3uSeriesCompanion extends UpdateCompanion<M3uSeriesData> {
           ..write('name: $name, ')
           ..write('categoryId: $categoryId, ')
           ..write('cover: $cover, ')
+          ..write('sortName: $sortName, ')
+          ..write('cleanTitle: $cleanTitle, ')
+          ..write('releaseYear: $releaseYear, ')
+          ..write('qualityTag: $qualityTag, ')
+          ..write('langTag: $langTag, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -14302,6 +15578,13 @@ typedef $$VodStreamsTableCreateCompanionBuilder =
       Value<String?> genre,
       Value<String?> youtubeTrailer,
       Value<int?> tmdbId,
+      Value<String?> sortName,
+      Value<String?> cleanTitle,
+      Value<int?> releaseYear,
+      Value<String?> qualityTag,
+      Value<String?> langTag,
+      Value<double?> ratingValue,
+      Value<String?> genreKey,
       Value<int> rowid,
     });
 typedef $$VodStreamsTableUpdateCompanionBuilder =
@@ -14318,6 +15601,13 @@ typedef $$VodStreamsTableUpdateCompanionBuilder =
       Value<String?> genre,
       Value<String?> youtubeTrailer,
       Value<int?> tmdbId,
+      Value<String?> sortName,
+      Value<String?> cleanTitle,
+      Value<int?> releaseYear,
+      Value<String?> qualityTag,
+      Value<String?> langTag,
+      Value<double?> ratingValue,
+      Value<String?> genreKey,
       Value<int> rowid,
     });
 
@@ -14387,6 +15677,41 @@ class $$VodStreamsTableFilterComposer
 
   ColumnFilters<int> get tmdbId => $composableBuilder(
     column: $table.tmdbId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sortName => $composableBuilder(
+    column: $table.sortName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get cleanTitle => $composableBuilder(
+    column: $table.cleanTitle,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get releaseYear => $composableBuilder(
+    column: $table.releaseYear,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get qualityTag => $composableBuilder(
+    column: $table.qualityTag,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get langTag => $composableBuilder(
+    column: $table.langTag,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get ratingValue => $composableBuilder(
+    column: $table.ratingValue,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get genreKey => $composableBuilder(
+    column: $table.genreKey,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -14459,6 +15784,41 @@ class $$VodStreamsTableOrderingComposer
     column: $table.tmdbId,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get sortName => $composableBuilder(
+    column: $table.sortName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get cleanTitle => $composableBuilder(
+    column: $table.cleanTitle,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get releaseYear => $composableBuilder(
+    column: $table.releaseYear,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get qualityTag => $composableBuilder(
+    column: $table.qualityTag,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get langTag => $composableBuilder(
+    column: $table.langTag,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get ratingValue => $composableBuilder(
+    column: $table.ratingValue,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get genreKey => $composableBuilder(
+    column: $table.genreKey,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$VodStreamsTableAnnotationComposer
@@ -14517,6 +15877,35 @@ class $$VodStreamsTableAnnotationComposer
 
   GeneratedColumn<int> get tmdbId =>
       $composableBuilder(column: $table.tmdbId, builder: (column) => column);
+
+  GeneratedColumn<String> get sortName =>
+      $composableBuilder(column: $table.sortName, builder: (column) => column);
+
+  GeneratedColumn<String> get cleanTitle => $composableBuilder(
+    column: $table.cleanTitle,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get releaseYear => $composableBuilder(
+    column: $table.releaseYear,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get qualityTag => $composableBuilder(
+    column: $table.qualityTag,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get langTag =>
+      $composableBuilder(column: $table.langTag, builder: (column) => column);
+
+  GeneratedColumn<double> get ratingValue => $composableBuilder(
+    column: $table.ratingValue,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get genreKey =>
+      $composableBuilder(column: $table.genreKey, builder: (column) => column);
 }
 
 class $$VodStreamsTableTableManager
@@ -14562,6 +15951,13 @@ class $$VodStreamsTableTableManager
                 Value<String?> genre = const Value.absent(),
                 Value<String?> youtubeTrailer = const Value.absent(),
                 Value<int?> tmdbId = const Value.absent(),
+                Value<String?> sortName = const Value.absent(),
+                Value<String?> cleanTitle = const Value.absent(),
+                Value<int?> releaseYear = const Value.absent(),
+                Value<String?> qualityTag = const Value.absent(),
+                Value<String?> langTag = const Value.absent(),
+                Value<double?> ratingValue = const Value.absent(),
+                Value<String?> genreKey = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => VodStreamsCompanion(
                 streamId: streamId,
@@ -14576,6 +15972,13 @@ class $$VodStreamsTableTableManager
                 genre: genre,
                 youtubeTrailer: youtubeTrailer,
                 tmdbId: tmdbId,
+                sortName: sortName,
+                cleanTitle: cleanTitle,
+                releaseYear: releaseYear,
+                qualityTag: qualityTag,
+                langTag: langTag,
+                ratingValue: ratingValue,
+                genreKey: genreKey,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -14592,6 +15995,13 @@ class $$VodStreamsTableTableManager
                 Value<String?> genre = const Value.absent(),
                 Value<String?> youtubeTrailer = const Value.absent(),
                 Value<int?> tmdbId = const Value.absent(),
+                Value<String?> sortName = const Value.absent(),
+                Value<String?> cleanTitle = const Value.absent(),
+                Value<int?> releaseYear = const Value.absent(),
+                Value<String?> qualityTag = const Value.absent(),
+                Value<String?> langTag = const Value.absent(),
+                Value<double?> ratingValue = const Value.absent(),
+                Value<String?> genreKey = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => VodStreamsCompanion.insert(
                 streamId: streamId,
@@ -14606,6 +16016,13 @@ class $$VodStreamsTableTableManager
                 genre: genre,
                 youtubeTrailer: youtubeTrailer,
                 tmdbId: tmdbId,
+                sortName: sortName,
+                cleanTitle: cleanTitle,
+                releaseYear: releaseYear,
+                qualityTag: qualityTag,
+                langTag: langTag,
+                ratingValue: ratingValue,
+                genreKey: genreKey,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -14653,6 +16070,14 @@ typedef $$SeriesStreamsTableCreateCompanionBuilder =
       Value<String?> lastModified,
       Value<String?> backdropPath,
       Value<int?> tmdbId,
+      Value<String?> sortName,
+      Value<String?> cleanTitle,
+      Value<int?> releaseYear,
+      Value<String?> qualityTag,
+      Value<String?> langTag,
+      Value<double?> ratingValue,
+      Value<String?> genreKey,
+      Value<int?> addedAt,
       Value<int> rowid,
     });
 typedef $$SeriesStreamsTableUpdateCompanionBuilder =
@@ -14675,6 +16100,14 @@ typedef $$SeriesStreamsTableUpdateCompanionBuilder =
       Value<String?> lastModified,
       Value<String?> backdropPath,
       Value<int?> tmdbId,
+      Value<String?> sortName,
+      Value<String?> cleanTitle,
+      Value<int?> releaseYear,
+      Value<String?> qualityTag,
+      Value<String?> langTag,
+      Value<double?> ratingValue,
+      Value<String?> genreKey,
+      Value<int?> addedAt,
       Value<int> rowid,
     });
 
@@ -14774,6 +16207,46 @@ class $$SeriesStreamsTableFilterComposer
 
   ColumnFilters<int> get tmdbId => $composableBuilder(
     column: $table.tmdbId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sortName => $composableBuilder(
+    column: $table.sortName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get cleanTitle => $composableBuilder(
+    column: $table.cleanTitle,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get releaseYear => $composableBuilder(
+    column: $table.releaseYear,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get qualityTag => $composableBuilder(
+    column: $table.qualityTag,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get langTag => $composableBuilder(
+    column: $table.langTag,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get ratingValue => $composableBuilder(
+    column: $table.ratingValue,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get genreKey => $composableBuilder(
+    column: $table.genreKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get addedAt => $composableBuilder(
+    column: $table.addedAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -14876,6 +16349,46 @@ class $$SeriesStreamsTableOrderingComposer
     column: $table.tmdbId,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get sortName => $composableBuilder(
+    column: $table.sortName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get cleanTitle => $composableBuilder(
+    column: $table.cleanTitle,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get releaseYear => $composableBuilder(
+    column: $table.releaseYear,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get qualityTag => $composableBuilder(
+    column: $table.qualityTag,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get langTag => $composableBuilder(
+    column: $table.langTag,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get ratingValue => $composableBuilder(
+    column: $table.ratingValue,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get genreKey => $composableBuilder(
+    column: $table.genreKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get addedAt => $composableBuilder(
+    column: $table.addedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$SeriesStreamsTableAnnotationComposer
@@ -14956,6 +16469,38 @@ class $$SeriesStreamsTableAnnotationComposer
 
   GeneratedColumn<int> get tmdbId =>
       $composableBuilder(column: $table.tmdbId, builder: (column) => column);
+
+  GeneratedColumn<String> get sortName =>
+      $composableBuilder(column: $table.sortName, builder: (column) => column);
+
+  GeneratedColumn<String> get cleanTitle => $composableBuilder(
+    column: $table.cleanTitle,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get releaseYear => $composableBuilder(
+    column: $table.releaseYear,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get qualityTag => $composableBuilder(
+    column: $table.qualityTag,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get langTag =>
+      $composableBuilder(column: $table.langTag, builder: (column) => column);
+
+  GeneratedColumn<double> get ratingValue => $composableBuilder(
+    column: $table.ratingValue,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get genreKey =>
+      $composableBuilder(column: $table.genreKey, builder: (column) => column);
+
+  GeneratedColumn<int> get addedAt =>
+      $composableBuilder(column: $table.addedAt, builder: (column) => column);
 }
 
 class $$SeriesStreamsTableTableManager
@@ -15011,6 +16556,14 @@ class $$SeriesStreamsTableTableManager
                 Value<String?> lastModified = const Value.absent(),
                 Value<String?> backdropPath = const Value.absent(),
                 Value<int?> tmdbId = const Value.absent(),
+                Value<String?> sortName = const Value.absent(),
+                Value<String?> cleanTitle = const Value.absent(),
+                Value<int?> releaseYear = const Value.absent(),
+                Value<String?> qualityTag = const Value.absent(),
+                Value<String?> langTag = const Value.absent(),
+                Value<double?> ratingValue = const Value.absent(),
+                Value<String?> genreKey = const Value.absent(),
+                Value<int?> addedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SeriesStreamsCompanion(
                 seriesId: seriesId,
@@ -15031,6 +16584,14 @@ class $$SeriesStreamsTableTableManager
                 lastModified: lastModified,
                 backdropPath: backdropPath,
                 tmdbId: tmdbId,
+                sortName: sortName,
+                cleanTitle: cleanTitle,
+                releaseYear: releaseYear,
+                qualityTag: qualityTag,
+                langTag: langTag,
+                ratingValue: ratingValue,
+                genreKey: genreKey,
+                addedAt: addedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -15053,6 +16614,14 @@ class $$SeriesStreamsTableTableManager
                 Value<String?> lastModified = const Value.absent(),
                 Value<String?> backdropPath = const Value.absent(),
                 Value<int?> tmdbId = const Value.absent(),
+                Value<String?> sortName = const Value.absent(),
+                Value<String?> cleanTitle = const Value.absent(),
+                Value<int?> releaseYear = const Value.absent(),
+                Value<String?> qualityTag = const Value.absent(),
+                Value<String?> langTag = const Value.absent(),
+                Value<double?> ratingValue = const Value.absent(),
+                Value<String?> genreKey = const Value.absent(),
+                Value<int?> addedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SeriesStreamsCompanion.insert(
                 seriesId: seriesId,
@@ -15073,6 +16642,14 @@ class $$SeriesStreamsTableTableManager
                 lastModified: lastModified,
                 backdropPath: backdropPath,
                 tmdbId: tmdbId,
+                sortName: sortName,
+                cleanTitle: cleanTitle,
+                releaseYear: releaseYear,
+                qualityTag: qualityTag,
+                langTag: langTag,
+                ratingValue: ratingValue,
+                genreKey: genreKey,
+                addedAt: addedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -16700,6 +18277,11 @@ typedef $$M3uItemsTableCreateCompanionBuilder =
       required int contentType,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
+      Value<String?> sortName,
+      Value<String?> cleanTitle,
+      Value<int?> releaseYear,
+      Value<String?> qualityTag,
+      Value<String?> langTag,
       Value<int> rowid,
     });
 typedef $$M3uItemsTableUpdateCompanionBuilder =
@@ -16722,6 +18304,11 @@ typedef $$M3uItemsTableUpdateCompanionBuilder =
       Value<int> contentType,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
+      Value<String?> sortName,
+      Value<String?> cleanTitle,
+      Value<int?> releaseYear,
+      Value<String?> qualityTag,
+      Value<String?> langTag,
       Value<int> rowid,
     });
 
@@ -16821,6 +18408,31 @@ class $$M3uItemsTableFilterComposer
 
   ColumnFilters<DateTime> get updatedAt => $composableBuilder(
     column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sortName => $composableBuilder(
+    column: $table.sortName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get cleanTitle => $composableBuilder(
+    column: $table.cleanTitle,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get releaseYear => $composableBuilder(
+    column: $table.releaseYear,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get qualityTag => $composableBuilder(
+    column: $table.qualityTag,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get langTag => $composableBuilder(
+    column: $table.langTag,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -16923,6 +18535,31 @@ class $$M3uItemsTableOrderingComposer
     column: $table.updatedAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get sortName => $composableBuilder(
+    column: $table.sortName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get cleanTitle => $composableBuilder(
+    column: $table.cleanTitle,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get releaseYear => $composableBuilder(
+    column: $table.releaseYear,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get qualityTag => $composableBuilder(
+    column: $table.qualityTag,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get langTag => $composableBuilder(
+    column: $table.langTag,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$M3uItemsTableAnnotationComposer
@@ -16995,6 +18632,27 @@ class $$M3uItemsTableAnnotationComposer
 
   GeneratedColumn<DateTime> get updatedAt =>
       $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get sortName =>
+      $composableBuilder(column: $table.sortName, builder: (column) => column);
+
+  GeneratedColumn<String> get cleanTitle => $composableBuilder(
+    column: $table.cleanTitle,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get releaseYear => $composableBuilder(
+    column: $table.releaseYear,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get qualityTag => $composableBuilder(
+    column: $table.qualityTag,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get langTag =>
+      $composableBuilder(column: $table.langTag, builder: (column) => column);
 }
 
 class $$M3uItemsTableTableManager
@@ -17046,6 +18704,11 @@ class $$M3uItemsTableTableManager
                 Value<int> contentType = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
+                Value<String?> sortName = const Value.absent(),
+                Value<String?> cleanTitle = const Value.absent(),
+                Value<int?> releaseYear = const Value.absent(),
+                Value<String?> qualityTag = const Value.absent(),
+                Value<String?> langTag = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => M3uItemsCompanion(
                 id: id,
@@ -17066,6 +18729,11 @@ class $$M3uItemsTableTableManager
                 contentType: contentType,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
+                sortName: sortName,
+                cleanTitle: cleanTitle,
+                releaseYear: releaseYear,
+                qualityTag: qualityTag,
+                langTag: langTag,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -17088,6 +18756,11 @@ class $$M3uItemsTableTableManager
                 required int contentType,
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
+                Value<String?> sortName = const Value.absent(),
+                Value<String?> cleanTitle = const Value.absent(),
+                Value<int?> releaseYear = const Value.absent(),
+                Value<String?> qualityTag = const Value.absent(),
+                Value<String?> langTag = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => M3uItemsCompanion.insert(
                 id: id,
@@ -17108,6 +18781,11 @@ class $$M3uItemsTableTableManager
                 contentType: contentType,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
+                sortName: sortName,
+                cleanTitle: cleanTitle,
+                releaseYear: releaseYear,
+                qualityTag: qualityTag,
+                langTag: langTag,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -17139,6 +18817,11 @@ typedef $$M3uSeriesTableCreateCompanionBuilder =
       required String name,
       Value<String?> categoryId,
       Value<String?> cover,
+      Value<String?> sortName,
+      Value<String?> cleanTitle,
+      Value<int?> releaseYear,
+      Value<String?> qualityTag,
+      Value<String?> langTag,
       Value<int> rowid,
     });
 typedef $$M3uSeriesTableUpdateCompanionBuilder =
@@ -17148,6 +18831,11 @@ typedef $$M3uSeriesTableUpdateCompanionBuilder =
       Value<String> name,
       Value<String?> categoryId,
       Value<String?> cover,
+      Value<String?> sortName,
+      Value<String?> cleanTitle,
+      Value<int?> releaseYear,
+      Value<String?> qualityTag,
+      Value<String?> langTag,
       Value<int> rowid,
     });
 
@@ -17182,6 +18870,31 @@ class $$M3uSeriesTableFilterComposer
 
   ColumnFilters<String> get cover => $composableBuilder(
     column: $table.cover,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sortName => $composableBuilder(
+    column: $table.sortName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get cleanTitle => $composableBuilder(
+    column: $table.cleanTitle,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get releaseYear => $composableBuilder(
+    column: $table.releaseYear,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get qualityTag => $composableBuilder(
+    column: $table.qualityTag,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get langTag => $composableBuilder(
+    column: $table.langTag,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -17219,6 +18932,31 @@ class $$M3uSeriesTableOrderingComposer
     column: $table.cover,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get sortName => $composableBuilder(
+    column: $table.sortName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get cleanTitle => $composableBuilder(
+    column: $table.cleanTitle,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get releaseYear => $composableBuilder(
+    column: $table.releaseYear,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get qualityTag => $composableBuilder(
+    column: $table.qualityTag,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get langTag => $composableBuilder(
+    column: $table.langTag,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$M3uSeriesTableAnnotationComposer
@@ -17248,6 +18986,27 @@ class $$M3uSeriesTableAnnotationComposer
 
   GeneratedColumn<String> get cover =>
       $composableBuilder(column: $table.cover, builder: (column) => column);
+
+  GeneratedColumn<String> get sortName =>
+      $composableBuilder(column: $table.sortName, builder: (column) => column);
+
+  GeneratedColumn<String> get cleanTitle => $composableBuilder(
+    column: $table.cleanTitle,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get releaseYear => $composableBuilder(
+    column: $table.releaseYear,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get qualityTag => $composableBuilder(
+    column: $table.qualityTag,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get langTag =>
+      $composableBuilder(column: $table.langTag, builder: (column) => column);
 }
 
 class $$M3uSeriesTableTableManager
@@ -17286,6 +19045,11 @@ class $$M3uSeriesTableTableManager
                 Value<String> name = const Value.absent(),
                 Value<String?> categoryId = const Value.absent(),
                 Value<String?> cover = const Value.absent(),
+                Value<String?> sortName = const Value.absent(),
+                Value<String?> cleanTitle = const Value.absent(),
+                Value<int?> releaseYear = const Value.absent(),
+                Value<String?> qualityTag = const Value.absent(),
+                Value<String?> langTag = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => M3uSeriesCompanion(
                 playlistId: playlistId,
@@ -17293,6 +19057,11 @@ class $$M3uSeriesTableTableManager
                 name: name,
                 categoryId: categoryId,
                 cover: cover,
+                sortName: sortName,
+                cleanTitle: cleanTitle,
+                releaseYear: releaseYear,
+                qualityTag: qualityTag,
+                langTag: langTag,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -17302,6 +19071,11 @@ class $$M3uSeriesTableTableManager
                 required String name,
                 Value<String?> categoryId = const Value.absent(),
                 Value<String?> cover = const Value.absent(),
+                Value<String?> sortName = const Value.absent(),
+                Value<String?> cleanTitle = const Value.absent(),
+                Value<int?> releaseYear = const Value.absent(),
+                Value<String?> qualityTag = const Value.absent(),
+                Value<String?> langTag = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => M3uSeriesCompanion.insert(
                 playlistId: playlistId,
@@ -17309,6 +19083,11 @@ class $$M3uSeriesTableTableManager
                 name: name,
                 categoryId: categoryId,
                 cover: cover,
+                sortName: sortName,
+                cleanTitle: cleanTitle,
+                releaseYear: releaseYear,
+                qualityTag: qualityTag,
+                langTag: langTag,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

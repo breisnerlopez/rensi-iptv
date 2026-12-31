@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' hide Category;
+import 'package:rensi_iptv/database/title_cleaner.dart';
 import 'package:rensi_iptv/database/drift_flutter.dart';
 import 'package:rensi_iptv/models/category.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -177,6 +178,24 @@ class VodStreams extends Table {
   // matching for them.
   IntColumn get tmdbId => integer().nullable()();
 
+  // --- Claves de catálogo (esquema 19) ---
+  // Derivadas de las columnas del proveedor al insertar (ver title_cleaner.dart)
+  // para ordenar, filtrar y saltar por letra con índice. NULL = fila anterior a
+  // la migración, aún sin rellenar.
+  TextColumn get sortName => text().nullable()();
+
+  TextColumn get cleanTitle => text().nullable()();
+
+  IntColumn get releaseYear => integer().nullable()();
+
+  TextColumn get qualityTag => text().nullable()();
+
+  TextColumn get langTag => text().nullable()();
+
+  RealColumn get ratingValue => real().nullable()();
+
+  TextColumn get genreKey => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {streamId, playlistId};
 
@@ -227,6 +246,27 @@ class SeriesStreams extends Table {
   // the bulk list or backfilled lazily from get_series_info). Nullable for the
   // same reasons as VodStreams.tmdbId.
   IntColumn get tmdbId => integer().nullable()();
+
+  // --- Claves de catálogo (esquema 19) ---
+  // Derivadas de las columnas del proveedor al insertar (ver title_cleaner.dart)
+  // para ordenar, filtrar y saltar por letra con índice. NULL = fila anterior a
+  // la migración, aún sin rellenar.
+  TextColumn get sortName => text().nullable()();
+
+  TextColumn get cleanTitle => text().nullable()();
+
+  IntColumn get releaseYear => integer().nullable()();
+
+  TextColumn get qualityTag => text().nullable()();
+
+  TextColumn get langTag => text().nullable()();
+
+  RealColumn get ratingValue => real().nullable()();
+
+  TextColumn get genreKey => text().nullable()();
+
+  // Segundos Unix de `last_modified`, que llega como texto en dos formatos.
+  IntColumn get addedAt => integer().nullable()();
 
   @override
   Set<Column> get primaryKey => {seriesId, playlistId};
@@ -421,6 +461,20 @@ class M3uItems extends Table {
 
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
 
+  // --- Claves de catálogo (esquema 19) ---
+  // Derivadas de las columnas del proveedor al insertar (ver title_cleaner.dart)
+  // para ordenar, filtrar y saltar por letra con índice. NULL = fila anterior a
+  // la migración, aún sin rellenar.
+  TextColumn get sortName => text().nullable()();
+
+  TextColumn get cleanTitle => text().nullable()();
+
+  IntColumn get releaseYear => integer().nullable()();
+
+  TextColumn get qualityTag => text().nullable()();
+
+  TextColumn get langTag => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 
@@ -450,6 +504,20 @@ class M3uSeries extends Table {
   TextColumn get categoryId => text().nullable()();
 
   TextColumn get cover => text().nullable()();
+
+  // --- Claves de catálogo (esquema 19) ---
+  // Derivadas de las columnas del proveedor al insertar (ver title_cleaner.dart)
+  // para ordenar, filtrar y saltar por letra con índice. NULL = fila anterior a
+  // la migración, aún sin rellenar.
+  TextColumn get sortName => text().nullable()();
+
+  TextColumn get cleanTitle => text().nullable()();
+
+  IntColumn get releaseYear => integer().nullable()();
+
+  TextColumn get qualityTag => text().nullable()();
+
+  TextColumn get langTag => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {playlistId, seriesId};
@@ -631,7 +699,7 @@ class AppDatabase extends _$AppDatabase {
       );
 
   @override
-  int get schemaVersion => 18;
+  int get schemaVersion => 19;
 
   // === PLAYLIST İŞLEMLERİ ===
 
@@ -1290,9 +1358,27 @@ class AppDatabase extends _$AppDatabase {
 
   // Vod Streams
   Future<void> insertVodStreams(List<VodStream> vodStreams) async {
-    final vodStreamsCompanions = vodStreams
-        .map((vodStream) => vodStream.toDriftCompanion())
-        .toList();
+    final keys = await deriveCatalogKeys([
+      for (final v in vodStreams)
+        CatalogRaw(
+          name: v.name,
+          genre: v.genre,
+          rating: v.rating,
+          rating5: v.rating5based,
+        ),
+    ]);
+    final vodStreamsCompanions = [
+      for (final (i, v) in vodStreams.indexed)
+        v.toDriftCompanion().copyWith(
+              sortName: Value(keys[i].sortName),
+              cleanTitle: Value(keys[i].title),
+              releaseYear: Value(keys[i].year),
+              qualityTag: Value(keys[i].quality),
+              langTag: Value(keys[i].lang),
+              ratingValue: Value(keys[i].rating),
+              genreKey: Value(keys[i].genreKey),
+            ),
+    ];
 
     await batch((batch) {
       batch.insertAllOnConflictUpdate(this.vodStreams, vodStreamsCompanions);
@@ -1478,9 +1564,30 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<void> insertSeriesStreams(List<SeriesStream> seriesStreams) async {
-    final seriesStreamsCompanions = seriesStreams
-        .map((seriesStream) => seriesStream.toDriftCompanion())
-        .toList();
+    final keys = await deriveCatalogKeys([
+      for (final s in seriesStreams)
+        CatalogRaw(
+          name: s.name,
+          genre: s.genre,
+          rating: s.rating,
+          rating5: s.rating5based,
+          releaseDate: s.releaseDate,
+          added: s.lastModified,
+        ),
+    ]);
+    final seriesStreamsCompanions = [
+      for (final (i, s) in seriesStreams.indexed)
+        s.toDriftCompanion().copyWith(
+              sortName: Value(keys[i].sortName),
+              cleanTitle: Value(keys[i].title),
+              releaseYear: Value(keys[i].year),
+              qualityTag: Value(keys[i].quality),
+              langTag: Value(keys[i].lang),
+              ratingValue: Value(keys[i].rating),
+              genreKey: Value(keys[i].genreKey),
+              addedAt: Value(keys[i].addedAt),
+            ),
+    ];
 
     await batch((batch) {
       batch.insertAllOnConflictUpdate(
@@ -1828,9 +1935,21 @@ class AppDatabase extends _$AppDatabase {
     return into(m3uItems).insert(item.toCompanion());
   }
 
-  Future<void> insertM3uItems(List<M3uItem> items) {
-    return batch((batch) {
-      batch.insertAll(m3uItems, items.map((item) => item.toCompanion()));
+  Future<void> insertM3uItems(List<M3uItem> items) async {
+    final keys = await deriveCatalogKeys([
+      for (final item in items) CatalogRaw(name: item.name ?? ''),
+    ]);
+    await batch((batch) {
+      batch.insertAll(m3uItems, [
+        for (final (i, item) in items.indexed)
+          item.toCompanion().copyWith(
+                sortName: Value(keys[i].sortName),
+                cleanTitle: Value(keys[i].title),
+                releaseYear: Value(keys[i].year),
+                qualityTag: Value(keys[i].quality),
+                langTag: Value(keys[i].lang),
+              ),
+      ]);
     });
   }
 
@@ -1955,8 +2074,24 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<void> insertM3uSeries(List<M3uSeriesCompanion> seriesList) async {
+    final keys = await deriveCatalogKeys([
+      for (final s in seriesList) CatalogRaw(name: s.name.value),
+    ]);
     await batch((batch) {
-      batch.insertAll(m3uSeries, seriesList, mode: InsertMode.insertOrReplace);
+      batch.insertAll(
+        m3uSeries,
+        [
+          for (final (i, s) in seriesList.indexed)
+            s.copyWith(
+              sortName: Value(keys[i].sortName),
+              cleanTitle: Value(keys[i].title),
+              releaseYear: Value(keys[i].year),
+              qualityTag: Value(keys[i].quality),
+              langTag: Value(keys[i].lang),
+            ),
+        ],
+        mode: InsertMode.insertOrReplace,
+      );
     });
   }
 
@@ -2293,10 +2428,59 @@ class AppDatabase extends _$AppDatabase {
           // → filas existentes quedan como NO-import. Idempotente.
           await _addColumnIfMissing(m, downloads, downloads.imported);
         }
+        if (from <= 18) {
+          // Claves de catálogo (título de orden, título limpio, año, nota,
+          // géneros, calidad, idioma). Todas nullable y derivadas: aquí solo se
+          // crean, y [CatalogRepository.backfill] rellena las filas antiguas por
+          // lotes en segundo plano, para que actualizar no bloquee el arranque
+          // con 45 000 títulos. Cada sincronización las escribe ya calculadas.
+          for (final c in [
+            vodStreams.sortName,
+            vodStreams.cleanTitle,
+            vodStreams.releaseYear,
+            vodStreams.qualityTag,
+            vodStreams.langTag,
+            vodStreams.ratingValue,
+            vodStreams.genreKey,
+          ]) {
+            await _addColumnIfMissing(m, vodStreams, c);
+          }
+          for (final c in [
+            seriesStreams.sortName,
+            seriesStreams.cleanTitle,
+            seriesStreams.releaseYear,
+            seriesStreams.qualityTag,
+            seriesStreams.langTag,
+            seriesStreams.ratingValue,
+            seriesStreams.genreKey,
+            seriesStreams.addedAt,
+          ]) {
+            await _addColumnIfMissing(m, seriesStreams, c);
+          }
+          for (final c in [
+            m3uItems.sortName,
+            m3uItems.cleanTitle,
+            m3uItems.releaseYear,
+            m3uItems.qualityTag,
+            m3uItems.langTag,
+          ]) {
+            await _addColumnIfMissing(m, m3uItems, c);
+          }
+          for (final c in [
+            m3uSeries.sortName,
+            m3uSeries.cleanTitle,
+            m3uSeries.releaseYear,
+            m3uSeries.qualityTag,
+            m3uSeries.langTag,
+          ]) {
+            await _addColumnIfMissing(m, m3uSeries, c);
+          }
+        }
       });
     },
     beforeOpen: (_) async {
       await _createPerformanceIndexes();
+      await _createCatalogIndexes();
     },
   );
 
@@ -2376,6 +2560,54 @@ class AppDatabase extends _$AppDatabase {
     await customStatement(
       'CREATE INDEX IF NOT EXISTS idx_favorites_lookup '
       'ON favorites (playlist_id, stream_id, content_type)',
+    );
+  }
+
+  /// Aparte de [_createPerformanceIndexes], que también corre a mitad de la
+  /// migración desde esquemas <= 8, antes de que existan estas columnas.
+  Future<void> _createCatalogIndexes() async {
+    // Catálogo (esquema 19). Cada orden de «Todas» tiene su índice, con
+    // category_id al final para descartar categorías ocultas sin leer la fila.
+    for (final (table, added) in const [
+      ('vod_streams', 'created_at'),
+      ('series_streams', 'added_at'),
+    ]) {
+      await customStatement(
+        'CREATE INDEX IF NOT EXISTS idx_${table}_cat_sort '
+        'ON $table (playlist_id, category_id, sort_name)',
+      );
+      await customStatement(
+        'CREATE INDEX IF NOT EXISTS idx_${table}_sort '
+        'ON $table (playlist_id, sort_name, category_id)',
+      );
+      await customStatement(
+        'CREATE INDEX IF NOT EXISTS idx_${table}_added '
+        'ON $table (playlist_id, $added DESC, sort_name, category_id)',
+      );
+      await customStatement(
+        'CREATE INDEX IF NOT EXISTS idx_${table}_year '
+        'ON $table (playlist_id, release_year DESC, sort_name, category_id)',
+      );
+      await customStatement(
+        'CREATE INDEX IF NOT EXISTS idx_${table}_rating '
+        'ON $table (playlist_id, rating_value DESC, sort_name, category_id)',
+      );
+    }
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_m3u_items_sort '
+      'ON m3u_items (playlist_id, content_type, sort_name, category_id)',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_m3u_series_sort '
+      'ON m3u_series (playlist_id, sort_name, category_id)',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_watch_histories_series '
+      'ON watch_histories (playlist_id, series_id)',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_episodes_series '
+      'ON episodes (playlist_id, series_id)',
     );
   }
 
