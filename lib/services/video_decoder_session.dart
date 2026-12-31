@@ -292,7 +292,7 @@ class VideoDecoderSession {
     final uri = _uri;
     final softwareInDirect = mode == VideoDecoderMode.direct &&
         await _property('hwdec-current') == 'no';
-    final painted = (await _property('video-out-params/w')).isNotEmpty;
+    final painted = await _property('vo-configured') == 'yes';
     if (_disposed || uri != _uri) return;
     if (softwareInDirect || !painted) {
       if (++_noOutput < 2) {

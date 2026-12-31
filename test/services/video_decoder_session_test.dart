@@ -24,7 +24,7 @@ class _FakePlayer implements DecoderPort {
   final _errors = StreamController<String>.broadcast(sync: true);
   VideoDecoderMode mode = VideoDecoderMode.direct;
   Map<String, String> props = {
-    'video-out-params/w': '1920',
+    'vo-configured': 'yes',
     'video-params/pixelformat': 'yuv420p',
   };
   String nextCodec = 'h264';
@@ -243,6 +243,14 @@ void main() {
     async.elapse(const Duration(seconds: 15));
     expect(r.events('respaldo').single, contains('sin_hardware'));
     expect(r.session.mode, VideoDecoderMode.software);
+  });
+
+  _run('avanza pero la salida de video no se montó: respaldo', (async) {
+    final r = _Rig(async, good: VideoDecoderMode.values.toSet());
+    r.player.props['vo-configured'] = 'no';
+    r.open('1');
+    async.elapse(const Duration(seconds: 7));
+    expect(r.events('respaldo').single, contains('no_pinta'));
   });
 
   _run('segundo plano: no culpa al decodificador', (async) {
