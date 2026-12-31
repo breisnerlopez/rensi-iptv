@@ -219,6 +219,7 @@ class CatalogPanelState extends State<CatalogPanel> {
                         : labels.number(item.count!),
                     selected: item.scope == widget.current,
                     reveal: const RensiReveal.none(),
+                    oneLine: true,
                     onFocusChange: (f) {
                       if (!f || widget.touch) return;
                       _index = i;

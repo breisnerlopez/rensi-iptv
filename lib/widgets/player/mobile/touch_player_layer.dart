@@ -116,6 +116,7 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
           _clearPending();
         }
       }),
+      _p.stream.width.listen((_) => unawaited(_syncPip())),
       _device.pipActions.listen(_onPipAction),
       EventBus().on<ContentItem>('player_content_item').listen((_) {
         _clearPending();
@@ -423,6 +424,11 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
     final loc = context.loc;
     final seconds = widget.settings.step.inSeconds;
     await PipService.instance.setAutoEnter(_autoPip && playing);
+    // El reproductor solo la manda en teléfonos; las tabletas también flotan.
+    final (w, h) = (_p.state.width ?? 0, _p.state.height ?? 0);
+    if (w > 0 && h > 0) {
+      await PipService.instance.updateAspectRatio(width: w, height: h);
+    }
     if (!mounted) return;
     await _device.setPipControls(
       playing: playing,
