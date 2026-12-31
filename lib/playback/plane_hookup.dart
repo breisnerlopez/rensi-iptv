@@ -27,6 +27,7 @@ Future<PlaneAttempt> openOnPlane(
   required String decoderMode,
   required BoxFit fit,
   required bool isLive,
+  required Future<void> tuned,
 }) async {
   if (!ResponsiveHelper.isTelevisionDevice) return PlaneAttempt.texture;
   final wanted = resolveVideoSurface(
@@ -40,6 +41,9 @@ Future<PlaneAttempt> openOnPlane(
       !await MpvPlaneController.isAvailable()) {
     return PlaneAttempt.texture;
   }
+  // Los ajustes de arranque del reproductor ponen `deinterlace=yes` y el plano
+  // exige `no`: que no lleguen después.
+  await tuned.timeout(const Duration(seconds: 4), onTimeout: () {});
   try {
     final plane = await MpvPlaneController.create(player, fit: fit);
     final platform = player.platform;
