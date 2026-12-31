@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:rensi_iptv/services/playlist_problem.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
@@ -46,6 +47,7 @@ import 'package:rensi_iptv/widgets/player/player_focus_guard.dart';
 import 'package:rensi_iptv/widgets/player/player_result.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_info_widget.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_next_episode_widget.dart';
+import 'package:rensi_iptv/widgets/player/mobile/touch_chrome.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_settings_widget.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -4640,6 +4642,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     final tv = _tvControls;
     if (tv != null) return tv.handleKey(event);
 
+    if (TouchChrome.blocks(key)) return KeyEventResult.handled;
+
     // TV pause panel: while the focus ring sits on the "Siguiente episodio"
     // button, OK skips to the next episode instead of resuming. Consume every
     // phase (down/repeat/up) so the generic OK handler below never also fires,
@@ -5570,26 +5574,31 @@ class _PlayerWidgetState extends State<PlayerWidget>
           // Experimental DVR: record-while-watching a live channel (opt-in flag).
           if (_dvrEnabled &&
               contentItem.contentType == ContentType.liveStream)
-            Positioned(
-              // En táctil, debajo de la flecha de volver y fuera de la muesca.
-              top: ResponsiveHelper.isTenFoot(context)
-                  ? 8
-                  : MediaQuery.paddingOf(context).top + 72,
-              left: 8 +
-                  (ResponsiveHelper.isTenFoot(context)
-                      ? 0
-                      : MediaQuery.paddingOf(context).left),
-              child: IconButton(
-                onPressed: _toggleRecording,
-                tooltip: _recording ? context.loc.dvr_stop : context.loc.dvr_record,
-                icon: Icon(
-                  _recording
-                      ? Icons.stop_circle
-                      : Icons.fiber_manual_record,
-                  color: _recording ? Colors.red : Colors.white,
-                  size: 24,
+            ValueListenableBuilder<bool>(
+              valueListenable: TouchChrome.locked,
+              builder: (context, locked, button) =>
+                  locked ? const SizedBox.shrink() : button!,
+              child: Positioned(
+                // En táctil, debajo de la flecha de volver y fuera de la muesca.
+                top: ResponsiveHelper.isTenFoot(context)
+                    ? 8
+                    : MediaQuery.paddingOf(context).top + 72,
+                left: 8 +
+                    (ResponsiveHelper.isTenFoot(context)
+                        ? 0
+                        : MediaQuery.paddingOf(context).left),
+                child: IconButton(
+                  onPressed: _toggleRecording,
+                  tooltip: _recording ? context.loc.dvr_stop : context.loc.dvr_record,
+                  icon: Icon(
+                    _recording
+                        ? Icons.stop_circle
+                        : Icons.fiber_manual_record,
+                    color: _recording ? Colors.red : Colors.white,
+                    size: 24,
+                  ),
+                  style: IconButton.styleFrom(backgroundColor: Colors.black54),
                 ),
-                style: IconButton.styleFrom(backgroundColor: Colors.black54),
               ),
             ),
 
@@ -5687,7 +5696,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
           // episodio de serie con un siguiente en la cola. NO auto-reproduce
           // (media_kit ya lo hace al EOF): es un salto anticipado manual, o —
           // si se está casteando— el envío del siguiente episodio a la TV.
-          if (_showNextEpisodePrompt) _buildNextEpisodePrompt(context),
+          // Con la pantalla bloqueada no está, y sube con las barras táctiles.
+          if (_showNextEpisodePrompt)
+            ListenableBuilder(
+              listenable: TouchChrome.changes,
+              builder: (context, _) => TouchChrome.locked.value
+                  ? const SizedBox.shrink()
+                  : _buildNextEpisodePrompt(context),
+            ),
 
         ],
       ),
@@ -5697,7 +5713,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   Widget _buildNextEpisodePrompt(BuildContext context) {
     return Positioned(
       right: 16,
-      bottom: 28,
+      bottom: math.max(28, TouchChrome.bottom.value + 8),
       child: Material(
         color: Colors.black.withValues(alpha: 0.78),
         borderRadius: BorderRadius.circular(10),

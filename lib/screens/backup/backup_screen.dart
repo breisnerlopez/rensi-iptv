@@ -13,7 +13,6 @@ import 'package:rensi_iptv/services/backup/upgrade_guard.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/shared_files.dart';
-import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -52,6 +51,7 @@ class _BackupScreenState extends State<BackupScreen> {
   bool _auto = true;
   bool _autoFailed = false;
   BackupPlace _autoPlace = BackupPlace.app;
+  bool _autoKept = false;
 
   @override
   void initState() {
@@ -61,14 +61,18 @@ class _BackupScreenState extends State<BackupScreen> {
 
   Future<void> _load() async {
     LocalBackup? latest;
+    BackupLocation? target;
     try {
       latest = (await LocalBackupStore.instance.list()).firstOrNull;
+      // El sitio de verdad: el elegido puede no estar o necesitar permiso.
+      target = await LocalBackupStore.instance
+          .locationFor((await AutoBackup.target()).name);
     } catch (_) {/* sin almacenamiento: se dirá al intentar guardar */}
     final undo = await BackupService.undoPoint();
     final before = await UpgradeGuard.available();
     final auto = await backupAuto.read();
     final failed = await backupLastFailed.read();
-    final place = await AutoBackup.target();
+    final place = target?.place ?? await AutoBackup.target();
     if (!mounted) return;
     setState(() {
       _latest = latest;
@@ -77,6 +81,7 @@ class _BackupScreenState extends State<BackupScreen> {
       _auto = auto;
       _autoFailed = failed;
       _autoPlace = place;
+      _autoKept = target?.public ?? false;
       _loading = false;
     });
   }
@@ -139,9 +144,7 @@ class _BackupScreenState extends State<BackupScreen> {
         final location = locations.length == 1
             ? locations.single
             : await askBackupLocation(context, locations,
-                selected: ResponsiveHelper.isTelevisionDevice
-                    ? BackupPlace.downloads
-                    : null);
+                selected: BackupPlace.downloads);
         if (location == null || !mounted) return;
         final bytes = await _build(settingsOnly: settingsOnly, local: true);
         if (bytes == null) return;
@@ -255,7 +258,11 @@ class _BackupScreenState extends State<BackupScreen> {
         await askBackupLocation(context, locations, selected: _autoPlace);
     if (chosen == null) return;
     await backupAutoTarget.write(chosen.place.name);
-    if (mounted) setState(() => _autoPlace = chosen.place);
+    if (!mounted) return;
+    setState(() {
+      _autoPlace = chosen.place;
+      _autoKept = chosen.public;
+    });
   }
 
   @override
@@ -365,7 +372,7 @@ class _BackupScreenState extends State<BackupScreen> {
                 icon: CopiaIcons.folder,
                 title: loc.bak_auto_target,
                 subtitle: '${backupPlaceName(loc, _autoPlace)} · '
-                    '${backupPlaceFate(loc, _autoPlace)}',
+                    '${backupPlaceFate(loc, kept: _autoKept)}',
                 chevron: true,
                 onPressed: _chooseAutoPlace,
               ),

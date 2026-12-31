@@ -243,8 +243,8 @@ void main() {
       await start(tv: tv);
       await show(tester, const BackupScreen(), tv: tv);
       expect(find.textContaining(es.bak_local_warning), findsOneWidget);
-      final loss = tv ? es.bak_place_kept : es.bak_place_lost;
-      final row = find.textContaining(loss);
+      // Aquí no hay Descargas: la automática acaba en la carpeta de la app.
+      final row = find.textContaining(es.bak_place_lost);
       await tester.scrollUntilVisible(row, 200,
           scrollable: find.byType(Scrollable).first);
       expect(row, findsOneWidget);
@@ -735,6 +735,8 @@ void main() {
       addTearDown(tester.view.reset);
       await pumpScreen(tester, const BackupScreen(),
           size: null, locale: locale);
+      await until(tester, () => find.byType(BackupRow).evaluate().isNotEmpty);
+      // Lo que cambie al acabar de cargar tampoco puede desbordar.
       await io(tester);
       expect(tester.takeException(), isNull);
       expect(find.byType(BackupRow), findsWidgets);

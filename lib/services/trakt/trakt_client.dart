@@ -78,13 +78,15 @@ class TraktHistoryResult {
   final Set<String> notFound;
 }
 
-/// API de Trakt. Reglas de la casa: una escritura por segundo como mucho,
+/// API de Trakt. Reglas de la casa: nada se escribe si [mayWrite] dice que no,
+/// una escritura por segundo como mucho,
 /// 401 → renovar una vez, 429 → [TraktException] con su `Retry-After`, y toda
 /// lectura se pagina hasta recibir una página vacía.
 class TraktClient {
   TraktClient({
     required this.auth,
     required http.Client httpClient,
+    required this.mayWrite,
     Future<void> Function(Duration)? delay,
     DateTime Function()? now,
     this.writeInterval = const Duration(seconds: 1),
@@ -96,6 +98,11 @@ class TraktClient {
 
   final TraktAuth auth;
   final http.Client _http;
+
+  /// LA compuerta de escritura: [_send] la consulta justo antes de cada
+  /// petición que no sea de lectura. Con ella cerrada nada llega a Trakt, lo
+  /// pida quien lo pida.
+  final bool Function() mayWrite;
   final Future<void> Function(Duration) _delay;
   final DateTime Function() _now;
   final Duration writeInterval;
@@ -141,6 +148,11 @@ class TraktClient {
     var tokens = authed ? await auth.validTokens() : null;
     for (var attempt = 0;; attempt++) {
       final release = method == 'GET' ? null : await _awaitWriteSlot();
+      // Después de esperar turno: pudo apagarse mientras tanto.
+      if (release != null && !mayWrite()) {
+        release();
+        throw const TraktException(TraktErrorKind.receiveOnly);
+      }
       final req = http.Request(
         method,
         Uri.parse('${auth.config.apiBase}$path').replace(
