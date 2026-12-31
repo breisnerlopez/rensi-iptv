@@ -60,6 +60,9 @@ class FakeProvider {
         .firstMatch(r.headers.value('range') ?? 'bytes=0-')![1]!);
     asked.add(from);
     agents.add(r.headers.value('user-agent'));
+    // Con la máquina cargada, el cierre de la anterior puede estar aún sin leer en
+    // este mismo hilo. Un solape de verdad dura lo que tarda en abrir la nueva.
+    await Future<void>.delayed(const Duration(milliseconds: 20));
     if (++open > most) most = open;
     if (open > 1) _over.start();
     final counted = ++_counted;
