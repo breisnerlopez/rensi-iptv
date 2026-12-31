@@ -64,6 +64,8 @@ class UserPreferences {
     // One-shot onboarding/hint counters: per-install UX state.
     _keyOkHintCount,
     _keyTmdbOnboardingSeen,
+    // Dónde se quedó el foco en cada categoría: posición, no preferencia.
+    _keyCatalogFocus,
   ];
 
   /// Every key a backup carries (read-only view of the allowlist, for tests).
@@ -117,6 +119,8 @@ class UserPreferences {
     _keyTraktSyncWatchlist,
     _keyTraktClientIdCustom,
     _keyTraktMatches,
+    _keyCatalogMovies,
+    _keyCatalogSeries,
     _keyTvTextScale,
     _keyTvReduceMotion,
   ];
@@ -216,6 +220,8 @@ class UserPreferences {
     _hiddenCategoriesKey: _stringListOrNull,
     _lockedCategoriesKey: _stringListOrNull,
     _keyRecentSearches: _stringListOrNull,
+    _keyCatalogMovies: (v) => v is String ? v : null,
+    _keyCatalogSeries: (v) => v is String ? v : null,
     _keyTmdbWishlist: (v) {
       if (v is! String) return null;
       try {
@@ -825,4 +831,27 @@ class UserPreferences {
 
   static Future<void> setTvReduceMotion(bool value) async =>
       (await SharedPreferences.getInstance()).setBool(_keyTvReduceMotion, value);
+
+  // ── Catálogo (Películas / Series) ──────────────────────────────────────────
+  // JSON con orden, filtros y última categoría de cada sección. Quien lo lee
+  // tolera cualquier cosa (CatalogSettings.decode): una copia vieja no rompe.
+  static const String _keyCatalogMovies = 'catalog_view_movies';
+  static const String _keyCatalogSeries = 'catalog_view_series';
+  static const String _keyCatalogFocus = 'catalog_focus_memory';
+
+  static Future<String?> getCatalogView({required bool series}) async =>
+      (await SharedPreferences.getInstance())
+          .getString(series ? _keyCatalogSeries : _keyCatalogMovies);
+
+  static Future<void> setCatalogView(String json,
+          {required bool series}) async =>
+      (await SharedPreferences.getInstance())
+          .setString(series ? _keyCatalogSeries : _keyCatalogMovies, json);
+
+  static Future<String?> getCatalogFocus() async =>
+      (await SharedPreferences.getInstance()).getString(_keyCatalogFocus);
+
+  static Future<void> setCatalogFocus(String json) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keyCatalogFocus, json);
 }
