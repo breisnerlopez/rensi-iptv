@@ -13,6 +13,7 @@ import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/cast/standalone_consent_store.dart';
+import 'package:rensi_iptv/services/cinema/cinema_device.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/pip_service.dart';
 import 'package:rensi_iptv/services/playlist_problem.dart';
@@ -84,6 +85,7 @@ class SettingsStore extends ChangeNotifier {
         isQa = info.packageName.endsWith('.qa');
       }),
       reloadSecurity(),
+      _fact(CinemaDevice.load),
       _fact(() async =>
           hasTmdbKey = await TmdbCredentialsService.hasStoredCredential()),
       _fact(() async =>

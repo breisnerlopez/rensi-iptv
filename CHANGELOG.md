@@ -1,7 +1,8 @@
-# [2.24.0](https://github.com/breisnerlopez/rensi-iptv/compare/v2.23.0...v2.24.0) (sin publicar)
+# [2.24.0](https://github.com/breisnerlopez/rensi-iptv/compare/v2.23.0...v2.24.0) (2026-12-31)
 
 Se instala encima de la 2.23.0 y conserva listas, favoritos, historial, ajustes y PIN. No se puede volver a
-la 2.23.0 sin desinstalar, y desinstalar borra los datos: antes de actualizar, haz una copia desde Ajustes.
+la 2.23.0 sin desinstalar, y desinstalar borra los datos. En el móvil, haz antes una copia desde Ajustes; en la TV,
+la 2.23.0 no permite hacerla.
 
 
 ### Features
@@ -11,10 +12,13 @@ la 2.23.0 sin desinstalar, y desinstalar borra los datos: antes de actualizar, h
 * **Catálogos grandes sin esperas:** películas y series se cargan por páginas, con filtros, orden y salto de la A a la Z. La búsqueda ignora tildes y agrupa las versiones de una misma obra
 * **Fichas de película y serie:** el episodio que toca, versiones disponibles, títulos limpios y recomendaciones
 * **Reproductor para el mando de la TV:** barra, listas de audio, subtítulos y episodios, y salida con una sola pulsación de Atrás
+* **Inicio más completo:** franja con sinopsis y fondo de cada título, menú al mantener OK en «Seguir viendo» y Mi lista que se ordena y se vacía
+* **Sonido y subtítulos:** sonido envolvente si tu equipo lo admite, modo noche, realce de diálogos, frecuencia de la pantalla, segundo idioma y estilos de subtítulos. De fábrica todo sigue como estaba
+* **Reproductor táctil en el móvil:** gestos para buscar, brillo y volumen, bloqueo de pantalla, giro e imagen en imagen
 * **TV en vivo y guía:** canales por grupo con número, favoritos, recientes, ocultos y bloqueados; vista previa, y guía en rejilla
 * **Inicio de Google TV:** «Seguir viendo» y una fila de Rensi con lo que elijas en Ajustes. Lo bloqueado y lo de adultos no aparece ahí
 * **Enviar a la TV renovado:** la cola vive en la TV, el móvil reconecta solo y puedes seguir viendo en el otro aparato
-* **Copia de seguridad ampliada:** incluye todos los ajustes elegidos, el PIN y los bloqueos, con vista previa antes de restaurar. Las copias de la 2.23.0 siguen sirviendo
+* **Copia de seguridad ampliada:** incluye los ajustes, el PIN y los bloqueos, con vista previa antes de restaurar. Las copias de la 2.23.0 siguen sirviendo
 * **Trakt y Google Drive (opcionales):** registro de lo visto en Trakt y copias en tu Drive. Vienen apagados hasta que los conectes
 * **Descargas con cola:** respeta el límite de conexiones de tu lista, comprueba el espacio, reanuda y admite USB y SD
 * **Actualizaciones desde la app:** a partir de esta versión, Ajustes avisa cuando hay una nueva. Nunca se instala sola
@@ -31,12 +35,16 @@ la 2.23.0 sin desinstalar, y desinstalar borra los datos: antes de actualizar, h
 
 ### Privacidad
 
-* **Una copia sin contraseña ya no lleva credenciales:** ni claves de listas, ni sesiones, ni PIN; al restaurarla hay que volver a escribirlas. Con contraseña se recupera todo. Las copias hechas con versiones anteriores sí pueden llevarlas: bórralas cuando no las necesites
+* **Una copia guardada en el aparato sin contraseña lo lleva todo y no va cifrada:** también las claves de tus listas, las cuentas y el PIN. La app lo avisa. Ponle una contraseña si otras personas o aplicaciones pueden leerla
+* **Lo que se sube a Google Drive sin contraseña no lleva claves**, y tampoco la sincronización entre aparatos
 
 
 ### Problemas conocidos
 
-* En algunas TV MediaTek el decodificador «Software» no muestra imagen: deja «Automático»
+* Los subtítulos PGS (los de imagen de los Blu-ray) y el paso directo de audio no están disponibles: en desarrollo
+* En TV MediaTek, los decodificadores «Software» y «Hardware con copia» pueden dejar la pantalla en negro: deja «Automático»
+* En algunas TV pueden faltar letras en los textos en negrita: sal de Rensi y vuelve a entrar
+* Trakt solo admite a personas invitadas y Google Drive a cuentas probadoras, que deben volver a conectar cada 7 días
 
 
 ## [2.23.0](https://github.com/breisnerlopez/rensi-iptv/compare/v2.22.0...v2.23.0) (2026-08-24)
