@@ -145,6 +145,10 @@ Rensi IPTV is a **media player**, in the same spirit as VLC. It does **not** pro
 
 Movie and series metadata (posters, cast, synopses) is provided by **[The Movie Database (TMDb)](https://www.themoviedb.org/)**. This product uses the TMDb API but is **not endorsed or certified by TMDb**.
 
+The Trakt integration is optional and off until you connect your account. **Rensi IPTV uses Trakt but is not endorsed or certified by Trakt.**
+
+What leaves the device, to whom and when: [Privacy policy](PRIVACY_POLICY.md) · [Política de privacidad](docs/PRIVACIDAD.md).
+
 ---
 
 ## 🛠️ Tech & architecture
