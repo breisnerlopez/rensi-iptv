@@ -96,7 +96,11 @@ class _LanLinkDialogState extends State<LanLinkDialog> {
             dimension: 200,
             child: Center(child: CircularProgressIndicator()),
           )
+        // Medida fija: el diálogo pregunta por el tamaño intrínseco y el código
+        // no lo sabe calcular.
         : Container(
+            width: 200,
+            height: 200,
             color: Colors.white,
             padding: const EdgeInsets.all(12),
             child: QrImageView(

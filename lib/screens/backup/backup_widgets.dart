@@ -224,9 +224,11 @@ Future<String?> askNewBackupPassword(
   );
 }
 
-Future<String?> askBackupPassword(BuildContext context) => showDialog<String>(
+/// Contraseña de una copia que ya existe. [error] es lo que falló antes.
+Future<String?> askBackupPassword(BuildContext context, {String? error}) =>
+    showDialog<String>(
       context: context,
-      builder: (_) => const _TextDialog.password(),
+      builder: (_) => _TextDialog.password(error: error),
     );
 
 Future<String?> askBackupUrl(BuildContext context) => showDialog<String>(
@@ -237,11 +239,16 @@ Future<String?> askBackupUrl(BuildContext context) => showDialog<String>(
 enum _TextKind { newPassword, password, url }
 
 class _TextDialog extends StatefulWidget {
-  const _TextDialog.newPassword() : kind = _TextKind.newPassword;
-  const _TextDialog.password() : kind = _TextKind.password;
-  const _TextDialog.url() : kind = _TextKind.url;
+  const _TextDialog.newPassword()
+      : kind = _TextKind.newPassword,
+        error = null;
+  const _TextDialog.password({this.error}) : kind = _TextKind.password;
+  const _TextDialog.url()
+      : kind = _TextKind.url,
+        error = null;
 
   final _TextKind kind;
+  final String? error;
 
   @override
   State<_TextDialog> createState() => _TextDialogState();
@@ -251,7 +258,7 @@ class _TextDialogState extends State<_TextDialog> {
   final _first = TextEditingController();
   final _second = TextEditingController();
   final _secondNode = FocusNode();
-  String? _error;
+  late String? _error = widget.error;
 
   bool get _repeat => widget.kind == _TextKind.newPassword;
   bool get _isUrl => widget.kind == _TextKind.url;

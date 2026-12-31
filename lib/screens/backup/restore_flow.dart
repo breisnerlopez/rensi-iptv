@@ -54,9 +54,10 @@ Future<bool> reviewBackup(
   Future<void> Function()? onDelete,
 }) async {
   String? password;
+  String? error;
   while (true) {
     if (BackupService.looksEncrypted(bytes)) {
-      password = await askBackupPassword(context);
+      password = await askBackupPassword(context, error: error);
       if (password == null || !context.mounted) return false;
     }
     try {
@@ -79,10 +80,12 @@ Future<bool> reviewBackup(
           false;
     } catch (e) {
       if (!context.mounted) return false;
-      showBackupMessage(context, backupErrorText(context.loc, e));
-      final retry =
-          e is BackupFormatException && e.code == 'backup_passphrase_invalid';
-      if (!retry) return false;
+      error = backupErrorText(context.loc, e);
+      if (e is! BackupFormatException ||
+          e.code != 'backup_passphrase_invalid') {
+        showBackupMessage(context, error);
+        return false;
+      }
     }
   }
 }
