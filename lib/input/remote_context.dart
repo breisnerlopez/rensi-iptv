@@ -63,7 +63,14 @@ class RemoteContextInfo {
           PlayerState.currentContent?.contentType == ContentType.liveStream
               ? RemoteContext.livePlayer
               : RemoteContext.vodPlayer,
-          onControls: _insideFocusable(focus, e),
+          // Un botón (Reintentar, en la pantalla de error) no escucha teclas por
+          // su cuenta; la superficie de vídeo, sí.
+          // Con un panel abierto la cruceta es suya, tenga ya el foco o no.
+          onControls: PlayerState.showVideoSettings ||
+              PlayerState.showVideoInfo ||
+              PlayerState.showChannelList ||
+              focus.onKeyEvent == null ||
+              _insideFocusable(focus, e),
           owner: e,
         );
       }
