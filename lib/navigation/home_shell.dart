@@ -127,6 +127,8 @@ class HomeShellState extends State<HomeShell>
     AppNavigation.attach(this);
     WidgetsBinding.instance.addObserver(this);
     HardwareKeyboard.instance.addHandler(_onAnyKey);
+    // Perder el foco no siempre trae otro fotograma en el que mirarlo.
+    FocusManager.instance.addListener(_watchFocus);
     ResumePoint.rememberSection(widget.playlist.id, _current);
     // La primera sección toma el foco con su `autofocus`; se vigila igual.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -170,6 +172,7 @@ class HomeShellState extends State<HomeShell>
     ResumePoint.flush();
     WidgetsBinding.instance.removeObserver(this);
     HardwareKeyboard.instance.removeHandler(_onAnyKey);
+    FocusManager.instance.removeListener(_watchFocus);
     _exitTimer?.cancel();
     _settleTimer?.cancel();
     for (final n in _railNodes.values) {
@@ -262,26 +265,31 @@ class HomeShellState extends State<HomeShell>
   /// en el aire (la sección quitó el elemento que lo tenía).
   void _settle() {
     final token = ++_settleToken;
-    final section = _current;
-    _settleTimer?.cancel();
     if (!_remote) return;
-
-    bool over() =>
-        !mounted || token != _settleToken || section != _current;
-
     void check(_) {
-      if (over()) return;
+      if (!mounted || token != _settleToken) return;
       // Sin pedir fotogramas: solo mira los que haya por otros motivos.
       SchedulerBinding.instance.addPostFrameCallback(check);
-      if (_settleTimer?.isActive ?? false) return;
-      if (!_lostIn(section)) return;
-      // Puede ser un desplazamiento a medias.
-      _settleTimer = Timer(const Duration(milliseconds: 300), () {
-        if (!over() && _lostIn(section)) _focusFirst(_scope(section));
-      });
+      _watchFocus();
     }
 
     SchedulerBinding.instance.addPostFrameCallback(check);
+  }
+
+  void _watchFocus() {
+    final section = _current;
+    if (!mounted ||
+        !_remote ||
+        (_settleTimer?.isActive ?? false) ||
+        !_lostIn(section)) {
+      return;
+    }
+    // Puede ser un desplazamiento a medias.
+    _settleTimer = Timer(const Duration(milliseconds: 300), () {
+      if (mounted && section == _current && _lostIn(section)) {
+        _focusFirst(_scope(section));
+      }
+    });
   }
 
   /// El foco es de [section] pero no se ve dónde está.
