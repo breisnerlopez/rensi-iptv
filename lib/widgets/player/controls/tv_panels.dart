@@ -1,6 +1,7 @@
 // Contenido de los selectores laterales: qué filas tiene cada uno, cuál está
 // activa y qué orden da al pulsar OK. Sin pintar nada (eso es `tv_side_panel`).
 import 'player_controls_delegate.dart';
+import 'player_links.dart';
 import 'track_labels.dart';
 import 'tv_player_controller.dart';
 
@@ -463,6 +464,12 @@ TvPanelData buildTvPanel(TvPanelKind kind, TvPlayerController c) {
             label: loc.rep_record,
             selected: s.recording,
             onOk: d.toggleRecording,
+          ),
+        if (s.isLive && PlayerLinks.startOver != null)
+          TvPanelRow(
+            id: 'more_start_over',
+            label: loc.epg_from_start,
+            onOk: () => PlayerLinks.startOver?.call(),
           ),
         TvPanelRow(
           id: 'more_incognito',

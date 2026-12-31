@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/widgets/player/controls/player_controls_delegate.dart';
+import 'package:rensi_iptv/widgets/player/controls/player_links.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_panels.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
 
@@ -741,6 +742,57 @@ void main() {
       expect(d.log, contains('index 2'));
       h.c.goToNumber(3);
       expect(h.c.toast!.text, 'No existe el canal 3');
+    });
+
+    run('si la cola se corre mientras se elige canal, se abre el elegido',
+        FakeControlsDelegate.live, (t, h, d) async {
+      await send(t, [LogicalKeyboardKey.channelUp]);
+      final chosen = h.c.bannerIndex;
+      final step = chosen - 5;
+      d.log.clear();
+      d.slide(25);
+      expect(h.c.bannerIndex, 25 + step);
+      await t.pump(s(0.5));
+      expect(d.log.where((l) => l.startsWith('index')), ['index ${25 + step}']);
+    });
+
+    run('en el borde de un trozo de la lista no se da la vuelta',
+        FakeControlsDelegate.live, (t, h, d) async {
+      var whole = false;
+      PlayerLinks.zapWraps = () => whole;
+      addTearDown(() => PlayerLinks.zapWraps = null);
+      final last = d.snapshot.value.queueLength - 1;
+      for (final (all, at) in [(false, last), (true, 0)]) {
+        whole = all;
+        h.c.goToChannel(last);
+        await t.pump(s(1));
+        // El sentido que avanza en la cola.
+        final forward = h.c.bannerIndex;
+        await send(t, [LogicalKeyboardKey.channelUp]);
+        final up = h.c.bannerIndex;
+        await t.pump(s(1));
+        if (up == forward - 1) {
+          h.c.goToChannel(last);
+          await t.pump(s(1));
+          await send(t, [LogicalKeyboardKey.channelDown]);
+        }
+        expect(h.c.bannerIndex, at, reason: 'entera: $all');
+        await t.pump(s(1));
+      }
+    });
+
+    run('un número fuera de la cola se trae antes de decir que no existe',
+        FakeControlsDelegate.live, (t, h, d) async {
+      final asked = <int>[];
+      PlayerLinks.loadNumber = (n) async {
+        asked.add(n);
+        return false;
+      };
+      addTearDown(() => PlayerLinks.loadNumber = null);
+      h.c.goToNumber(900);
+      await t.pump();
+      expect(asked, [900]);
+      expect(h.c.toast!.text, 'No existe el canal 900');
     });
 
     run('el temporizador de apagado no rehace la lista cada segundo',

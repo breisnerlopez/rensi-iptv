@@ -37,7 +37,7 @@ class EpgPreviewController {
     this.settle = const Duration(milliseconds: 1200),
     this.giveUp = const Duration(seconds: 12),
   })  : _create = player ?? MediaKitPreviewPlayer.new,
-        _isBusy = isBusy ?? (() => PlayerState.isPlayerActive);
+        _isBusy = isBusy ?? (() => PlayerState.isPlayerActive || PlayerState.replacing);
 
   /// Dirección del canal, o null si ya no existe.
   final Future<String?> Function(String channelId) resolve;

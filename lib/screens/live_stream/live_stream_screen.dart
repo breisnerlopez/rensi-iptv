@@ -3,12 +3,22 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/screens/epg/epg_actions.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/epg/epg_models.dart';
+import 'package:rensi_iptv/services/epg/epg_panel.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/global_search_service.dart';
+import 'package:rensi_iptv/services/live/live_archive.dart';
+import 'package:rensi_iptv/services/live/live_favorites.dart';
+import 'package:rensi_iptv/services/live/live_handover.dart';
 import 'package:rensi_iptv/services/live/live_recents.dart';
+import 'package:rensi_iptv/services/live/live_rules.dart';
 import 'package:rensi_iptv/services/live/live_zap_queue.dart';
 import 'package:rensi_iptv/services/player_state.dart';
+import 'package:rensi_iptv/widgets/live/live_guide.dart';
 import 'package:rensi_iptv/widgets/loading_widget.dart';
 import 'package:rensi_iptv/widgets/player/controls/player_links.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
@@ -61,7 +71,11 @@ class _LiveStreamScreenState extends State<LiveStreamScreen> {
     }
     if (!mounted) return;
     LiveZapQueue.current = _zap = zap;
-    if (zap != null) PlayerLinks.channelNumber = zap.numberOf;
+    if (zap != null) {
+      PlayerLinks.channelNumber = zap.numberOf;
+      PlayerLinks.loadNumber = _loadNumber;
+      PlayerLinks.zapWraps = () => zap!.isWhole;
+    }
     setState(() => _queue = zap?.items ?? [widget.content]);
     _onChannel(widget.content);
   }
@@ -77,6 +91,8 @@ class _LiveStreamScreenState extends State<LiveStreamScreen> {
         _playlistIdOf(item) == _playlistIdOf(_playing);
     _playing = item;
     if (same) return;
+    PlayerLinks.startOver =
+        LiveArchive.daysOf(item) > 0 && _zap != null ? _startOver : null;
     // Con todas las fuentes juntas, el canal siguiente puede ser de otra lista:
     // el historial y la guía van con la suya. Al cerrar la repone quien abrió.
     final own = _zap?.playlistOf(item);
@@ -91,6 +107,54 @@ class _LiveStreamScreenState extends State<LiveStreamScreen> {
     });
     _follow?.cancel();
     _follow = Timer(LiveStreamScreen.followDelay, _followChannel);
+  }
+
+  Future<bool> _loadNumber(int number) async {
+    final zap = _zap;
+    if (zap == null || await zap.reach(number) == null || !mounted) return false;
+    if (!identical(PlayerState.queue, zap.items)) {
+      PlayerState.queue = zap.items;
+      EventBus().emit('player_content_item', _playing);
+    }
+    return true;
+  }
+
+  bool _leaving = false;
+
+  /// Cierra este reproductor y abre el programa en emisión desde su comienzo.
+  Future<void> _startOver() async {
+    final item = _playing, zap = _zap;
+    if (zap == null || _leaving) return;
+    final playlist = zap.playlistOf(item);
+    final now = (await LiveGuide(
+                playlistId: playlist.id,
+                service: EpgPanel.of(playlist)?.service)
+            .upcoming(item))
+        .where((e) => e.isLiveAt(DateTime.now()))
+        .firstOrNull;
+    if (!mounted || _leaving) return;
+    if (now == null) {
+      RensiToast.show(context, context.loc.epg_catchup_unavailable,
+          isError: true);
+      return;
+    }
+    _leaving = true;
+    final navigator = Navigator.of(context);
+    // Primero se cierra este del todo: nunca dos conexiones a la vez.
+    final opened = await replacePlayer(navigator, () async {
+      final below = navigator.overlay?.context;
+      if (below == null) return;
+      await epgPlayArchive(below,
+          streamId: LiveFavorites.idOf(item),
+          programme: EpgProgramme.fromEntry(now),
+          categoryId: item.liveStream?.categoryId ?? item.m3uItem?.categoryId,
+          playlist: playlist,
+          channelKey: LiveRules.keyOf(item));
+    });
+    final below = navigator.mounted ? navigator.overlay?.context : null;
+    if (!opened && below != null && below.mounted) {
+      RensiToast.show(below, below.loc.epg_catchup_unavailable, isError: true);
+    }
   }
 
   Future<void> _followChannel() async {
@@ -118,6 +182,9 @@ class _LiveStreamScreenState extends State<LiveStreamScreen> {
     if (LiveZapQueue.current == _zap) {
       LiveZapQueue.current = null;
       PlayerLinks.channelNumber = _defaultNumber;
+      PlayerLinks.loadNumber = null;
+      PlayerLinks.zapWraps = null;
+      PlayerLinks.startOver = null;
     }
     _showSystemUI();
     super.dispose();
