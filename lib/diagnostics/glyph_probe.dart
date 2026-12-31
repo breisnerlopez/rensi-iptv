@@ -65,7 +65,7 @@ class GlyphSheet {
     'badge': RensiType.tv.badge,
   };
 
-  static const int width = 1920, _lettersPerPart = 25;
+  static const int width = 1920, _lettersPerPart = 12;
   static const Duration _breath = Duration(milliseconds: 16);
 
   int get glyphs => styles.length * letters.length;

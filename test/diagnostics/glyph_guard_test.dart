@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +10,7 @@ import 'package:rensi_iptv/utils/video_decoder_policy.dart';
 
 void main() {
   late int probes, heals;
+  late List<String> steps;
   late bool busy;
   late List<List<String>> answers;
   const sick = ['bodyStrong:c'];
@@ -15,9 +18,14 @@ void main() {
   Future<GlyphGuard> guard(WidgetTester t, {bool onlyWarn = false}) async {
     final g = GlyphGuard(
       busy: () => busy,
-      probe: (_) async => GlyphLook(
-          answers.length > 1 ? answers.removeAt(0) : answers.single, 'ms=1'),
+      probe: (_) async {
+        steps.add('mira');
+        return GlyphLook(
+            answers.length > 1 ? answers.removeAt(0) : answers.single, 'ms=1');
+      },
+      calm: () async => steps.add('quieta'),
       heal: () async {
+        steps.add('recrea');
         heals++;
         return true;
       },
@@ -30,6 +38,7 @@ void main() {
 
   setUp(() {
     probes = heals = 0;
+    steps = [];
     busy = false;
     answers = [const []];
   });
@@ -77,29 +86,81 @@ void main() {
     g.dispose();
   });
 
-  testWidgets('si no se curan, parpadea dos veces como mucho y separadas', (t) async {
+  testWidgets('si no se curan, parpadea dos veces como mucho', (t) async {
     answers = [sick];
     final g = await guard(t);
-    Future<void> comeBack() async {
+    await t.pump(GlyphGuard.first);
+    await t.pump();
+    expect(heals, 1);
+    for (var i = 0; i < 6; i++) {
+      await t.pump(GlyphGuard.healEvery);
       g.didChangeAppLifecycleState(AppLifecycleState.resumed);
       await t.pump(GlyphGuard.first);
       await t.pump(GlyphGuard.settle);
       await t.pump();
     }
-
-    for (var i = 0; i < 6; i++) {
-      await comeBack();
-    }
-    expect(heals, 1);
-    await t.pump(GlyphGuard.healEvery);
-    for (var i = 0; i < 6; i++) {
-      await comeBack();
-    }
-    expect(heals, 2);
-    await t.pump(GlyphGuard.healEvery);
-    await comeBack();
     expect(heals, GlyphGuard.maxHeals);
     g.dispose();
+  });
+
+  testWidgets('curadas y rotas otra vez: el segundo parpadeo espera', (t) async {
+    answers = [sick, const [], sick];
+    final g = await guard(t);
+    await t.pump(GlyphGuard.first);
+    await t.pump(GlyphGuard.settle);
+    await t.pump();
+    expect(heals, 1);
+    await t.pump(GlyphGuard.healEvery);
+    g.lookSoon();
+    await t.pump(GlyphGuard.settle);
+    await t.pump();
+    expect(heals, 2);
+    g.dispose();
+  });
+
+  testWidgets('si la superficie nueva también pierde letras, lo intenta otra vez '
+      'enseguida; y siempre mira con la pantalla quieta', (t) async {
+    answers = [sick, sick, sick, const []];
+    final g = await guard(t);
+    await t.pump(GlyphGuard.first);
+    await t.pump();
+    expect(steps, ['quieta', 'mira', 'recrea', 'quieta', 'mira']);
+    await t.pump(GlyphGuard.retry);
+    await t.pump();
+    expect(steps.skip(5), ['quieta', 'mira', 'recrea', 'quieta', 'mira']);
+    await t.pump(const Duration(minutes: 5));
+    expect(heals, 2);
+    g.dispose();
+  });
+
+  testWidgets('la pantalla quieta: espera a que deje de pintar, con un límite',
+      (t) async {
+    final spin = AnimationController(vsync: t, duration: const Duration(seconds: 1));
+    var done = false;
+    Future<void> wait() async {
+      done = false;
+      unawaited(GlyphGuard.stillScreen().then((_) => done = true));
+    }
+
+    await wait();
+    await t.pump(const Duration(milliseconds: 50));
+    await t.pump(const Duration(milliseconds: 50));
+    expect(done, isFalse);
+    await t.pump(const Duration(milliseconds: 50));
+    expect(done, isTrue);
+
+    spin.repeat();
+    await wait();
+    for (var i = 0; i < 20; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    expect(done, isFalse, reason: 'sigue pintando');
+    spin.stop();
+    for (var i = 0; i < 4; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    expect(done, isTrue);
+    spin.dispose();
   });
 
   testWidgets('se rompen más tarde: mira al cargar una lista, al volver a Inicio '

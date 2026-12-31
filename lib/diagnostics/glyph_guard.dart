@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:rensi_iptv/design/rensi_display.dart';
@@ -27,16 +28,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///  - al abrir y al volver a la app, enseguida y otra vez con todo ya quieto;
 ///  - con todo quieto, al terminar de cargar una lista, al volver a Inicio (como mucho
 ///    una vez por minuto) y al cambiar el idioma o el tamaño del texto.
-/// Nunca con vídeo. Recrear parpadea: dos veces por arranque como mucho, separadas.
+/// Nunca con vídeo. Recrear parpadea: dos veces por arranque como mucho.
 class GlyphGuard with WidgetsBindingObserver {
   GlyphGuard({
     required this.busy,
     Future<GlyphLook?> Function(bool Function() stop)? probe,
     Future<bool> Function()? heal,
+    Future<void> Function()? calm,
     this.onlyWarn = false,
     @visibleForTesting this.onProbe,
   })  : _probe = probe ?? _measure,
-        _heal = heal ?? refreshDrawingSurface;
+        _heal = heal ?? refreshDrawingSurface,
+        _calm = calm ?? stillScreen;
 
   static const Duration first = Duration(milliseconds: 700),
       settle = Duration(seconds: 4),
@@ -53,6 +56,7 @@ class GlyphGuard with WidgetsBindingObserver {
   final bool onlyWarn;
   final Future<GlyphLook?> Function(bool Function() stop) _probe;
   final Future<bool> Function() _heal;
+  final Future<void> Function() _calm;
   final VoidCallback? onProbe;
 
   Timer? _timer, _sinceKey, _sinceHome, _sinceHeal;
@@ -172,6 +176,7 @@ class GlyphGuard with WidgetsBindingObserver {
     onProbe?.call();
     var unfinished = false;
     try {
+      await _calm();
       final seen = await _probe(() => _closed || busy());
       if (_closed) return;
       if (seen == null) {
@@ -209,14 +214,34 @@ class GlyphGuard with WidgetsBindingObserver {
     final clock = Stopwatch()..start();
     final done = await _heal();
     final took = clock.elapsedMilliseconds;
+    await _calm();
     final left = await _probe(() => _closed || busy());
     debugPrint(switch (left?.broken.length) {
       null => 'RENSI_LETRAS recreada=$done sin comprobar: hay vídeo',
       0 when done => 'RENSI_LETRAS curado ms=$took',
       final n => 'RENSI_LETRAS sin-curar recreada=$done quedan=$n',
     });
-    return true;
+    if ((left?.broken.length ?? 0) == 0 || _heals >= maxHeals) return true;
+    // La superficie nueva también puede perder letras: queda un intento, y vale más
+    // otro parpadeo que diez minutos sin ellas.
+    _sinceHeal?.cancel();
+    return false;
   }
+
+  /// Vuelve cuando la pantalla lleva un momento sin pintar, o al cabo de [stillLimit].
+  /// Mirar sube letras, y si la GPU sigue con el cuadro anterior las puede perder ella
+  /// misma: lo que faltaba tras recrear en la TV era justo el primer trozo.
+  @visibleForTesting
+  static Future<void> stillScreen() async {
+    const step = Duration(milliseconds: 50);
+    var still = 0;
+    for (var waited = Duration.zero; still < 3 && waited < stillLimit; waited += step) {
+      await Future<void>.delayed(step);
+      still = SchedulerBinding.instance.hasScheduledFrame ? 0 : still + 1;
+    }
+  }
+
+  static const Duration stillLimit = Duration(milliseconds: 1500);
 
   void dispose() {
     _closed = true;
