@@ -111,18 +111,32 @@ class DeviceVideoFacts {
 
 final RegExp _mediaTekChip = RegExp(r'^mt\d');
 
-bool _isMediaTek(DeviceVideoFacts f) {
+bool _isMediaTek(DeviceVideoFacts f) =>
+    _hasMediaTekChip(f) ||
+    f.decoders.any((d) {
+      final n = d.name.toLowerCase();
+      return n.startsWith('c2.mtk.') || n.startsWith('omx.mtk.');
+    });
+
+bool _hasMediaTekChip(DeviceVideoFacts f) {
   if (f.socManufacturer.trim().toLowerCase() == 'mediatek') return true;
   for (final raw in [f.hardware, f.board, f.platform, f.socModel]) {
     final v = raw.trim().toLowerCase();
     // "merak" es la plataforma de los MT9689/MT5896 y no lleva el prefijo "mt".
     if (_mediaTekChip.hasMatch(v) || v == 'merak') return true;
   }
-  return f.decoders.any((d) {
-    final n = d.name.toLowerCase();
-    return n.startsWith('c2.mtk.') || n.startsWith('omx.mtk.');
-  });
+  return false;
 }
+
+/// ¿Es una TV MediaTek reconocida? De fábrica el vídeo va por el plano de hardware
+/// solo en ellas. Al revés que en [isCopyBackBroken], ante la duda es que no: en
+/// otros chips el plano no se ha probado.
+///
+/// `MediaTekTv.kt` aplica la misma regla al nacer la ventana. No mira los códecs
+/// porque allí listarlos retrasaría el arranque, y si una dijera que sí y la otra
+/// que no, la ventana saldría opaca con el plano pedido.
+bool isMediaTekTv(DeviceVideoFacts? facts) =>
+    facts != null && facts.isTelevision && _hasMediaTekChip(facts);
 
 bool _isEmulator(DeviceVideoFacts f) =>
     const {'ranchu', 'goldfish', 'cutf_cvm'}.contains(f.hardware.toLowerCase());

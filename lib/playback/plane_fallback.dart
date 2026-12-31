@@ -10,6 +10,9 @@ enum PlaneFallbackReason {
   /// Suena, pero la imagen no llega o se perdió dos veces sin que mpv dé error.
   noPicture,
 
+  /// Se paró dos veces con datos por delante.
+  stalled,
+
   /// El vídeo viene girado: `mediacodec_embed` no gira.
   rotated,
 
