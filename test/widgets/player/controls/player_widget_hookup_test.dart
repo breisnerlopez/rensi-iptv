@@ -399,6 +399,40 @@ void main() {
     expect(b.motor.state.playing, isTrue);
   });
 
+  testReproductor('en pausa, la red que vuelve bajo el PIN no reabre', (
+    b,
+  ) async {
+    addTearDown(() {
+      AppLock.detach();
+      b.t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    });
+    await b.reproduce(pelicula());
+    b.motor.emitePlaying(false);
+    await b.asienta();
+    AppLock.attach(() async => AppLock.set(true));
+    for (final s in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      if (s == AppLifecycleState.resumed) unawaited(AppLock.check());
+      b.t.binding.handleAppLifecycleStateChanged(s);
+      await b.asienta();
+    }
+    b.motor.ordenes.clear();
+    for (final red in ['wifi', 'none', 'wifi']) {
+      await b.cambiaRed(red);
+      await b.avanza(const Duration(seconds: 3));
+    }
+    expect(b.motor.ordenes, isEmpty);
+    AppLock.set(false);
+    await b.asienta();
+    expect(b.motor.ordenes.where((o) => o.startsWith('open')), hasLength(1));
+  });
+
   testReproductor('un ATRÁS sale también mientras se prepara', (b) async {
     await b.abre(pelicula(), esperaCarga: false);
     await b.pulsa(Tecla.atras);

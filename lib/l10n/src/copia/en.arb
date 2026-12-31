@@ -12,7 +12,7 @@
   "bak_local_warning": "Backups kept in the app folder are deleted when you uninstall Rensi. Send one to your phone to have it off this device too.",
   "bak_create_section": "Create",
   "bak_create": "Back up now",
-  "bak_create_subtitle": "Playlists with their logins, settings, favorites, history and accounts",
+  "bak_create_subtitle": "Lists, settings, favorites and history. With a password, also logins and accounts",
   "bak_to_phone": "Send a backup to your phone",
   "bak_to_device": "Send a backup to another device",
   "bak_to_phone_subtitle": "With a QR code, over your home network",
@@ -34,7 +34,7 @@
   "bak_undo_action": "Undo",
   "bak_auto_section": "Automatic backup",
   "bak_auto_title": "Weekly automatic backup",
-  "bak_auto_subtitle": "Keeps the latest 5 on this device",
+  "bak_auto_subtitle": "Keeps the last 5 on this device, without your list logins or accounts",
   "bak_auto_failed": "The last automatic backup failed. It will try again when you open the app.",
   "bak_auto_target": "Save the automatic backup to",
   "bak_place_app": "App folder",
@@ -51,7 +51,7 @@
   "bak_where": "Where should it be saved?",
   "bak_no_place": "There is nowhere to save the backup on this device.",
   "bak_protect_title": "Protect the backup with a password?",
-  "bak_protect_body": "It contains the usernames and passwords of your playlists. If you forget the password, the backup cannot be restored.",
+  "bak_protect_body": "Only a password-protected backup includes your list logins, accounts and PIN; without one, you will have to enter them again after restoring. If you forget the password, the backup cannot be restored.",
   "bak_protect_yes": "With a password",
   "bak_protect_no": "Without a password",
   "bak_password": "Password",
@@ -114,6 +114,7 @@
     }
   },
   "bak_other_model_note": "It comes from another device model. Settings that depend on the screen or the video hardware are kept but not applied here.",
+  "bak_old_format_note": "It comes from an older version, which did not save the PIN, locked categories or the order of favorites. Check them after restoring.",
   "bak_mode_title": "What to do with what is already here",
   "bak_mode_merge": "Combine",
   "bak_mode_merge_sub": "The backup wins, but whatever is only here and what you watched later stays",
@@ -121,6 +122,8 @@
   "bak_mode_keep_sub": "What you already have here does not change",
   "bak_mode_replace": "Replace everything",
   "bak_mode_replace_sub": "Ends up like the backup. Other playlists are removed, with their downloads",
+  "bak_no_access_note": "This backup does not include your list logins; we will ask for them when you open each list.",
+  "bak_mode_replace_open": "Everything matches the backup. It has no logins, so your other lists are kept",
   "bak_restore_now": "Restore",
   "bak_delete": "Delete this backup",
   "bak_delete_confirm": "The file is deleted from this device and cannot be recovered.",
@@ -163,5 +166,21 @@
     }
   },
   "bak_lost_file_lists": "contents of playlists loaded from a file",
-  "bak_rollback_failed": "Rensi could not go back to the state before the update. Everything is still as it was. Free up space and try again."
+  "bak_rollback_failed": "Rensi could not go back to the state before the update. Everything is still as it was. Free up space and try again.",
+  "bak_find_old": "Look for backups from before reinstalling",
+  "bak_find_old_sub": "Android will ask for a permission so Rensi can read them",
+  "bak_access_denied": "Without that permission Android does not let Rensi read them. Choose this option again to grant it, or send the backup from your phone.",
+  "bak_files_grant": "Give permission",
+  "bak_files_no_access": "Android does not show Rensi the files on this device without your permission.",
+  "bak_files_none_title": "Nothing to choose here",
+  "bak_files_none": "Rensi is looking for files of this type: {types}. Android may hide the ones other apps saved.",
+  "@bak_files_none": {
+    "placeholders": {
+      "types": {
+        "type": "String"
+      }
+    }
+  },
+  "bak_files_system": "Use the Android file picker",
+  "bak_files_storage": "This device"
 }

@@ -13,6 +13,9 @@ import 'package:rensi_iptv/services/epg/epg_channels.dart';
 import 'package:rensi_iptv/services/epg/epg_models.dart';
 import 'package:rensi_iptv/services/epg/epg_panel.dart';
 import 'package:rensi_iptv/services/epg/epg_repository.dart';
+import 'package:rensi_iptv/services/live/live_favorites.dart';
+import 'package:rensi_iptv/services/live/live_recents.dart';
+import 'package:rensi_iptv/services/live/live_rules.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
 
 enum EpgGroupKind { favorites, recents, all, category }
@@ -160,15 +163,22 @@ class EpgGuideController extends ChangeNotifier {
 
   Future<void> load({String? channelId, String? groupId}) async {
     try {
-      final all = await EpgChannels(_db).load(playlist.id, playlist.type);
+      final rules = await LiveRules.load(playlist.id);
+      final all = [
+        for (final c
+            in await EpgChannels(_db).load(playlist.id, playlist.type))
+          if (!rules.hidden.contains(c.key)) c,
+      ];
       final hidden = (await UserPreferences.getHiddenCategories()).toSet();
       final locked = ParentalService.instance.isUnlocked
           ? const <String>{}
           : (await UserPreferences.getLockedCategories()).toSet();
       final categories = await _db.getCategoriesByTypeAndPlaylist(
           playlist.id, CategoryType.live);
-      final favoriteIds = await _favoriteIds();
-      final recentIds = await _recentIds();
+      final favoriteIds = await LiveFavorites(_db, playlist).ids();
+      final recentKeys = await LiveRecents.read(playlist.id);
+      final recentIds =
+          recentKeys == null ? await _recentIds() : const <String>[];
       await loadReminders();
       if (_disposed) return;
 
@@ -187,7 +197,16 @@ class EpgGuideController extends ChangeNotifier {
           ];
       final favoriteChannels = pick(favoriteIds);
       favorites = {for (final c in favoriteChannels) c.id};
-      final recents = pick(recentIds);
+      final byKey = {
+        if (recentKeys != null)
+          for (final c in open) c.key: c,
+      };
+      final recents = recentKeys == null
+          ? pick(recentIds)
+          : [
+              for (final k in recentKeys)
+                if (byKey[k] case final c?) c,
+            ];
       groups = [
         EpgGroup(EpgGroupKind.favorites, 'favorites', '', favoriteChannels),
         if (recents.isNotEmpty)
@@ -217,17 +236,6 @@ class EpgGuideController extends ChangeNotifier {
     notifyListeners();
     _onFocus();
     _schedule();
-  }
-
-  Future<List<String>> _favoriteIds() async {
-    final rows = await _db.getFavoritesByContentType(
-        playlist.id, ContentType.liveStream);
-    return [
-      for (final f in rows)
-        playlist.type == PlaylistType.xtream
-            ? f.streamId
-            : f.m3uItemId ?? f.streamId,
-    ];
   }
 
   Future<List<String>> _recentIds() async {

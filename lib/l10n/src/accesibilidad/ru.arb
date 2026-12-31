@@ -1,0 +1,14 @@
+{
+  "acc_progress": "просмотрено {percent} %",
+  "acc_rating": "оценка {rating}",
+  "acc_machine_translated": "Машинный перевод",
+  "acc_machine_translated_help": "Его ещё никто не проверял. Исправления можно предложить на GitHub.",
+  "acc_no_name": "Без названия",
+  "acc_reminders_channel": "Напоминания о передачах",
+  "acc_reminders_channel_help": "Предупреждает перед началом отмеченной передачи",
+  "acc_slow_open": "Это занимает больше времени, чем обычно. Возможно, открыть не получится.",
+  "acc_slow_open_tv": "Это занимает больше времени, чем обычно. Возможно, ТВ не сможет это открыть.",
+  "acc_cast_channel": "Отправка на ТВ",
+  "acc_cast_channel_help": "Отображается, пока вы отправляете что-то на ТВ",
+  "acc_receiver_port": "Виден в сети · порт {port}"
+}

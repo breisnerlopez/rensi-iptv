@@ -97,7 +97,7 @@ class MainActivity : AudioServiceActivity() {
         return super.provideFlutterEngine(context)
     }
 
-    // Plano de vídeo de la TV: apagado salvo que el ajuste lo pida. Se decide una
+    // Plano de vídeo de la TV: en automático solo en MediaTek. Se decide una
     // vez, porque la transparencia queda fijada al crear la vista de Flutter.
     private val usesVideoPlane by lazy { VideoPlaneHost.activoPara(this, isTelevision()) }
     private var videoPlane: VideoPlaneHost? = null
@@ -300,6 +300,7 @@ class MainActivity : AudioServiceActivity() {
             ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
         if (!replayed) tvLinkOf(intent)?.let { pendingTvLink = it }
         assistantSearch.attach(flutterEngine, if (replayed) null else intent)
+        VisibleFiles.attach(applicationContext, flutterEngine)
         openWith.attach(applicationContext, flutterEngine, if (replayed) null else intent)
 
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, callStateChannel)

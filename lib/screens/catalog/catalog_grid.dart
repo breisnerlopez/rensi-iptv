@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/repositories/catalog_repository.dart';
 import 'package:rensi_iptv/screens/catalog/catalog_controller.dart';
+import 'package:rensi_iptv/screens/catalog/catalog_fast_layer.dart';
 import 'package:rensi_iptv/screens/catalog/catalog_focus_pool.dart';
 import 'package:rensi_iptv/screens/catalog/catalog_labels.dart';
 import 'package:rensi_iptv/screens/catalog/catalog_letters.dart';
@@ -68,8 +70,26 @@ class CatalogGridState extends State<CatalogGrid> {
   int _revision = -1;
   int _repeats = 0;
 
-  /// Tecla mantenida: sin pedir carátulas y con la burbuja de posición.
-  bool _fast = false;
+  /// Cruceta mantenida: la rejilla de widgets se queda quieta y oculta y
+  /// [CatalogFastLayer] pinta lo que se recorre. El foco espera en el hueco
+  /// ([CatalogGrid.holder]): en el póster de origen, un OK sin soltar la cruceta
+  /// abriría ese y no el que se ve. Al soltar, la rejilla se coloca en el
+  /// destino y su póster recibe el foco.
+  bool _held = false;
+  final ValueNotifier<double> _heldOffset = ValueNotifier(0);
+  Widget? _shown;
+
+  /// Por si la tecla se suelta sin avisar: sin repeticiones, se acabó.
+  static const Duration _heldLimit = Duration(milliseconds: 700);
+  Timer? _heldTimeout;
+
+  static final Set<LogicalKeyboardKey> _okKeys = {
+    LogicalKeyboardKey.select,
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+    LogicalKeyboardKey.gameButtonA,
+    LogicalKeyboardKey.space,
+  };
 
   CatalogController get _c => widget.controller;
 
@@ -92,6 +112,14 @@ class CatalogGridState extends State<CatalogGrid> {
 
   @override
   void dispose() {
+    _heldTimeout?.cancel();
+    if (_held) {
+      // La rejilla se va con la tecla mantenida (categoría protegida, error…).
+      // Avisar ahora reharía widgets en pleno desmontaje: justo después.
+      final c = _c;
+      scheduleMicrotask(() => c.moving = false);
+    }
+    _heldOffset.dispose();
     _c.removeListener(_onController);
     _scroll?.dispose();
     _pool.dispose();
@@ -102,6 +130,7 @@ class CatalogGridState extends State<CatalogGrid> {
     if (!mounted) return;
     setState(() {});
     if (_revision == _c.revision) return;
+    settle();
     _revision = _c.revision;
     final focused = _holds;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -117,6 +146,7 @@ class CatalogGridState extends State<CatalogGrid> {
 
   /// Pone el foco en el título seleccionado, exista ya su póster o no.
   void focusSelected() {
+    if (_held) return;
     final i = _c.selected.value;
     if (_pool.request(i)) return;
     widget.holder.requestFocus();
@@ -140,21 +170,70 @@ class CatalogGridState extends State<CatalogGrid> {
     if (focused && index != _c.selected.value) focusSelected();
   }
 
+  /// Desplazamiento que enseña [index] viniendo de [now].
+  double _offsetFor(int index, double now) {
+    final top = index ~/ widget.columns * _pitch;
+    final to = _tv
+        ? top // la fila enfocada, siempre la primera
+        : top < now
+        ? top
+        : math.max(now, top + _pitch - _viewport);
+    return to.clamp(0, _scroll!.position.maxScrollExtent).toDouble();
+  }
+
+  /// Un paso con la tecla mantenida: solo cambian dos números que escucha un
+  /// pintor. Ni se construye ni se mide ningún widget.
+  void _holdAt(int index) {
+    final s = _scroll;
+    if (s == null || !s.hasClients) return;
+    if (!_held) {
+      _c.moving = true;
+      s.jumpTo(s.offset); // corta la animación de la primera pulsación
+      _heldOffset.value = s.offset;
+      setState(() => _held = true);
+      widget.holder.requestFocus();
+    }
+    _armTimeout();
+    _heldOffset.value = _offsetFor(index, _heldOffset.value);
+    _c.select(index);
+    final row = index - index % widget.columns;
+    _c.showRange(row, math.min(row + widget.columns, _c.total) - 1);
+  }
+
+  void _armTimeout() {
+    _heldTimeout?.cancel();
+    _heldTimeout = Timer(_heldLimit, settle);
+  }
+
+  /// OK o MENU sin haber soltado la cruceta: valen para el título que se ve.
+  void _actOnSelected(CatalogEntryCallback action) {
+    settle();
+    // Su póster existe a partir del próximo cuadro; el menú se ancla a él.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final i = _c.selected.value;
+      final entry = _c.entryAt(i);
+      if (entry != null) action(_pool.nodeAt(i).context ?? context, entry);
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  /// Fin de la tecla mantenida: la rejilla se pone donde se ha llegado.
+  void settle() {
+    _heldTimeout?.cancel();
+    if (!_held || !mounted) return;
+    setState(() => _held = false);
+    _c.moving = false;
+    _scrollTo(_c.selected.value, animate: false);
+    _reportRange();
+    if (_holds) focusSelected();
+    _pool.trim();
+  }
+
   void _scrollTo(int index, {required bool animate}) {
     final s = _scroll;
     if (s == null || !s.hasClients) return;
-    final row = index ~/ widget.columns;
-    final top = row * _pitch;
-    double to;
-    if (_tv) {
-      to = top; // la fila enfocada, siempre la primera
-    } else {
-      final now = s.offset;
-      to = top < now
-          ? top
-          : (top + _pitch > now + _viewport ? top + _pitch - _viewport : now);
-    }
-    to = to.clamp(0, s.position.maxScrollExtent);
+    final to = _offsetFor(index, s.offset);
     if ((to - s.offset).abs() < 0.5) return;
     final d = animate
         ? RensiMotion.resolve(context, RensiMotion.scroll)
@@ -172,7 +251,7 @@ class CatalogGridState extends State<CatalogGrid> {
     final key = event.logicalKey;
     if (event is KeyUpEvent) {
       _repeats = 0;
-      if (_fast) setState(() => _fast = false);
+      settle();
       return KeyEventResult.ignored;
     }
     final rtl = Directionality.of(context) == TextDirection.rtl;
@@ -193,12 +272,26 @@ class CatalogGridState extends State<CatalogGrid> {
       _ when key == endKey => (0, 1),
       _ => (0, 0),
     };
-    if (rows == 0 && cols == 0) return KeyEventResult.ignored;
+    if (rows == 0 && cols == 0) {
+      if (!_held || event is! KeyDownEvent) return KeyEventResult.ignored;
+      if (_okKeys.contains(key)) {
+        _actOnSelected(widget.onOpen);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.contextMenu) {
+        _actOnSelected(widget.onMenu);
+        return KeyEventResult.handled;
+      }
+      settle();
+      return KeyEventResult.ignored;
+    }
     final total = _c.total;
     if (total == 0) return KeyEventResult.ignored;
 
     final repeat = event is KeyRepeatEvent;
+    if (_held) _armTimeout();
     if (RensiKeyPace.tooSoon(event)) return KeyEventResult.handled;
+    if (!repeat || cols != 0) settle();
     _repeats = repeat ? _repeats + 1 : 0;
 
     final i = _c.selected.value;
@@ -224,14 +317,15 @@ class CatalogGridState extends State<CatalogGrid> {
     var step = rows;
     if (_repeats >= _fastAfter && rows.abs() == 1) {
       step = rows * _fastRows;
-      if (!_fast) setState(() => _fast = true);
     }
     final target = (row + step).clamp(0, lastRow);
     if (target != row) {
-      _moveTo(
-        math.min(target * n + i % n, total - 1),
-        animate: !repeat && step.abs() == 1,
-      );
+      final to = math.min(target * n + i % n, total - 1);
+      if (repeat) {
+        _holdAt(to);
+      } else {
+        _moveTo(to, animate: step.abs() == 1);
+      }
     }
     return KeyEventResult.handled;
   }
@@ -256,7 +350,8 @@ class CatalogGridState extends State<CatalogGrid> {
     // En táctil no hay foco: la posición que se recuerda es la fila de arriba.
     // El hueco tiene foco aunque nadie lo use (`autofocus`): solo cuenta el de
     // un teclado, que mueve la selección por su cuenta.
-    final byKeyboard = _holds &&
+    final byKeyboard =
+        _holds &&
         FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
     if (n is ScrollEndNotification && !_tv && !byKeyboard) {
       _c.select((n.metrics.pixels / _pitch).round() * widget.columns);
@@ -287,11 +382,11 @@ class CatalogGridState extends State<CatalogGrid> {
             if (mounted) _reportRange();
           });
         }
-        return NotificationListener<ScrollNotification>(
-          onNotification: _onScroll,
-          child: Stack(
-            children: [
-              GridView.builder(
+        // Al empezar a mantener se conserva el mismo widget: ocultar la rejilla
+        // no debe rehacer sus pósteres.
+        final grid = _held && _shown != null
+            ? _shown!
+            : _shown = GridView.builder(
                 controller: _scroll,
                 physics: const AlwaysScrollableScrollPhysics(),
                 addAutomaticKeepAlives: false,
@@ -311,9 +406,38 @@ class CatalogGridState extends State<CatalogGrid> {
                   mainAxisExtent: cell.height,
                 ),
                 itemCount: _c.total,
-                itemBuilder: (context, i) => _tile(context, i, width, labels),
-              ),
-              if (_fast)
+                itemBuilder: (context, i) => _CatalogTile(
+                  key: ValueKey(i),
+                  grid: this,
+                  index: i,
+                  width: width,
+                  labels: labels,
+                ),
+              );
+        return NotificationListener<ScrollNotification>(
+          onNotification: _onScroll,
+          child: Stack(
+            children: [
+              Offstage(offstage: _held, child: grid),
+              if (_held)
+                Positioned.fill(
+                  child: CatalogFastLayer(
+                    geometry: CatalogGridGeometry(
+                      columns: n,
+                      width: width,
+                      gap: m.cardGap,
+                      start: widget.startMargin,
+                      pitch: _pitch,
+                      reserve: reserve,
+                    ),
+                    offset: _heldOffset,
+                    selected: _c.selected,
+                    pages: _c.pages,
+                    total: _c.total,
+                    entryAt: _c.entryAt,
+                  ),
+                ),
+              if (_held)
                 Center(
                   child: ValueListenableBuilder(
                     valueListenable: _c.selected,
@@ -330,45 +454,80 @@ class CatalogGridState extends State<CatalogGrid> {
       },
     );
   }
+}
 
-  Widget _tile(
-    BuildContext context,
-    int i,
-    double width,
-    CatalogLabels labels,
-  ) {
-    final e = _c.entryAt(i);
-    // El menú se ancla al póster: hace falta SU contexto.
-    return Builder(
-      builder: (tile) => RensiPosterCard(
-        key: ValueKey('f:catalogo:$i'),
-        focusNode: _pool.nodeAt(i),
-        width: width,
-        title: e?.title ?? '',
-        imageUrl: _fast ? null : e?.image,
-        // Sobre la carátula tipográfica taparía el título.
-        rating: e == null || e.rating == null || e.image.isEmpty
-            ? null
-            : labels.rating(e.rating!),
-        badge: labels.badge(e, unified: _c.isUnified),
-        favorite: e?.favorite ?? false,
-        watched: e?.watched ?? false,
-        progress: e?.progress,
-        reveal: const RensiReveal.none(),
-        onFocusChange: (f) => _onTileFocus(i, f),
-        onPressed: () {
-          final now = _c.entryAt(i);
-          if (now == null) return;
-          _c.select(i);
-          widget.onOpen(tile, now);
-        },
-        onLongPress: () {
-          final now = _c.entryAt(i);
-          if (now == null) return;
-          _c.select(i);
-          widget.onMenu(tile, now);
-        },
-      ),
+/// Un póster. Escucha por su cuenta la llegada de títulos: cuando entra una
+/// página solo se rehacen los que la esperaban.
+class _CatalogTile extends StatefulWidget {
+  const _CatalogTile({
+    super.key,
+    required this.grid,
+    required this.index,
+    required this.width,
+    required this.labels,
+  });
+
+  final CatalogGridState grid;
+  final int index;
+  final double width;
+  final CatalogLabels labels;
+
+  @override
+  State<_CatalogTile> createState() => _CatalogTileState();
+}
+
+class _CatalogTileState extends State<_CatalogTile> {
+  late final CatalogController _c = widget.grid._c;
+  CatalogEntry? _entry;
+
+  @override
+  void initState() {
+    super.initState();
+    _c.pages.addListener(_onPages);
+  }
+
+  @override
+  void dispose() {
+    _c.pages.removeListener(_onPages);
+    super.dispose();
+  }
+
+  void _onPages() {
+    // Con la cruceta mantenida nadie lo ve; al soltar se rehace todo.
+    if (widget.grid._held) return;
+    if (!identical(_c.entryAt(widget.index), _entry)) setState(() {});
+  }
+
+  void _act(CatalogEntryCallback action) {
+    final now = _c.entryAt(widget.index);
+    if (now == null) return;
+    _c.select(widget.index);
+    action(context, now);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final i = widget.index;
+    final e = _entry = _c.entryAt(i);
+    final labels = widget.labels;
+    return RensiPosterCard(
+      key: ValueKey('f:catalogo:$i'),
+      focusNode: widget.grid._pool.nodeAt(i),
+      width: widget.width,
+      title: e?.title ?? '',
+      imageUrl: e?.image,
+      // Sobre la carátula tipográfica taparía el título.
+      rating: e == null || e.rating == null || e.image.isEmpty
+          ? null
+          : labels.rating(e.rating!),
+      badge: labels.badge(e, unified: _c.isUnified),
+      favorite: e?.favorite ?? false,
+      watched: e?.watched ?? false,
+      progress: e?.progress,
+      reveal: const RensiReveal.none(),
+      onFocusChange: (f) => widget.grid._onTileFocus(i, f),
+      onPressed: () => _act(widget.grid.widget.onOpen),
+      onLongPress: () => _act(widget.grid.widget.onMenu),
     );
   }
 }

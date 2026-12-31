@@ -1,14 +1,17 @@
 {
   "son_surface_label": "Video çıkışı",
-  "son_surface_description": "TV video katmanı: görüntü televizyonunuzun kendi görüntü motorundan geçer. Rensi yeniden açıldığında uygulanır.",
+  "son_surface_description": "TV katmanı: daha akıcı, TV'nin görüntü motorunu kullanır. Doku: görüntü bozulursa kullan. Sonraki videodan itibaren geçerli.",
   "son_surface_auto": "Otomatik",
-  "son_surface_plane": "TV video katmanı",
-  "son_surface_texture": "Uyumlu",
+  "son_surface_plane": "TV katmanı",
+  "son_surface_texture": "Doku",
   "son_fallback_format": "Bu biçim uyumluluk modunu kullanıyor",
   "son_fallback_image_subs": "Görüntü altyazıları: video kalitesi düşürüldü",
   "son_fallback_software": "TV'de bu biçim için kod çözücü yok: oynatma daha az akıcı olabilir",
   "son_dolby_vision_colors": "Uyumlu katmanı olmayan Dolby Vision: renkler yanlış görünebilir",
   "son_image_subs_skipped": "Bu içeriğin altyazıları resim biçiminde. Altyazılar bölümünden açabilirsin; video kalitesi düşer",
   "son_image_subs_too_big": "Bu TV, bu çözünürlükte resim altyazıları gösteremiyor",
-  "son_playback_stopped": "Oynatma durdu. Yeniden denersen kaldığı yerden tekrar açılır."
+  "son_surface_restart": "TV katmanı için Rensi yeniden başlatılmalı.",
+  "son_surface_restart_now": "Şimdi yeniden başlat",
+  "son_surface_restart_later": "Daha sonra",
+  "son_output_used": "Kullanılan video çıkışı"
 }

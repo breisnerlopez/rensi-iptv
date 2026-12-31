@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/services/cast/cast_playback_port.dart';
+import 'package:rensi_iptv/services/cast/cast_protocol.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol_v2.dart';
 import 'package:rensi_iptv/services/cast/cast_receiver_server.dart';
 import 'package:rensi_iptv/services/cast/cast_receiver_session.dart';
@@ -86,4 +87,49 @@ void main() {
       await c.close();
     });
   }
+
+  test('lo que envió un móvil 2.23.0 no lo hereda otro cuando se va', () async {
+    Future<(CastSenderChannel, List<String>)> join(
+        Future<bool> Function(CastSenderChannel) enter) async {
+      final c = CastSenderChannel(), got = <String>[];
+      c.onState.listen((m) => got.add('$m'));
+      c.onEnded = () => got.add('ended');
+      await c.connect('127.0.0.1', server.port);
+      expect(await enter(c), isTrue);
+      return (c, got);
+    }
+
+    final (a, gotA) = await join((c) => c.pair('123456'));
+    await a.sendLoad(
+        channelId: 'e1',
+        contentType: 'series',
+        url: 'http://h',
+        username: 'u',
+        password: 'p',
+        deviceId: 'A');
+    await _wait(200);
+    expect(gotA.join(), contains('e1'));
+
+    final (b, gotB) = await join((c) => c.pair(server.pin));
+    await _wait(200);
+    await a.close();
+    await _wait(200);
+    final (c, gotC) = await join((c) => c.pair(server.pin));
+    await _wait(200);
+    expect([...gotB, ...gotC], isEmpty);
+    // Ni preguntando: para ellos no hay nada en marcha.
+    b.sendCommand(CmdType.getState);
+    c.sendCommand(CmdType.getState);
+    await _wait(200);
+    expect([...gotB, ...gotC], ['ended', 'ended']);
+    expect(session.isActive, isTrue);
+
+    // El mismo aparato, que vuelve con su token, sí recupera su sesión.
+    final (again, gotAgain) = await join((c) => c.resume(a.issuedToken!));
+    await _wait(200);
+    expect(gotAgain.join(), contains('e1'));
+    for (final ch in [again, b, c]) {
+      await ch.close();
+    }
+  });
 }

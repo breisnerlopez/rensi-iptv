@@ -23,6 +23,8 @@ import 'backup_format.dart';
 import 'backup_report.dart';
 import 'backup_tables.dart';
 import 'device_model.dart';
+import 'same_account.dart';
+import 'source_references.dart';
 
 /// Contenido de una copia ya validado: todo lo que se escribe pasó por aquí.
 class ParsedBackup {
@@ -90,8 +92,11 @@ class ParsedBackup {
       invalid += ownParsed.invalid.length;
     }
     if (header.formatVersion == 1) {
-      ownParsed = _untaggedDecoder(map(payload['settings']));
-      if (ownParsed != null) ignored.remove(_decoderMode);
+      final untagged = _untaggedSettings(map(payload['settings']));
+      ignored.removeWhere((name) =>
+          untagged.values.containsKey(name) || untagged.invalid.contains(name));
+      invalid += untagged.invalid.length;
+      if (untagged.values.isNotEmpty) ownParsed = untagged;
     }
     models.removeWhere((_, v) => v is! Map<String, dynamic>);
 
@@ -192,21 +197,25 @@ class ParsedBackup {
 
   static const _decoderMode = 'video_decoder_mode';
 
-  /// El formato 1 llevaba el decodificador entre los demás ajustes, sin decir de
-  /// qué aparato era: se da por elegido en este. Salvo `hw_copy`: ninguna versión
-  /// publicada con ese formato lo ofrecía, y en algunas TV deja la imagen
-  /// corrupta sin que la app pueda notarlo.
-  static ImportedPrefs? _untaggedDecoder(Map<String, dynamic> settings) {
-    final mode = settings[_decoderMode];
-    if (mode == null ||
-        mode == 'hw_copy' ||
-        // Versión de pruebas que anotaba el aparato: no se sabe si es este.
-        settings.containsKey('video_decoder_mode_device')) {
-      return null;
-    }
-    return PrefsRegistry.parse({_decoderMode: mode},
-        scope: PrefScope.backupPerModel);
-  }
+  /// Ajustes que hoy son de cada modelo de aparato y que el formato 1 llevaba
+  /// entre los demás, sin decir de cuál eran: se dan por elegidos en este.
+  /// El resto de claves de 2.23.0 se llama igual y no necesita equivalencia.
+  static const _untagged = ['volume', _decoderMode];
+
+  static ImportedPrefs _untaggedSettings(Map<String, dynamic> settings) =>
+      PrefsRegistry.parse({
+        for (final name in _untagged)
+          if (settings.containsKey(name) &&
+              (name != _decoderMode || _decoderTravels(settings)))
+            name: settings[name],
+      }, scope: PrefScope.backupPerModel);
+
+  /// `hw_copy` no: ninguna versión publicada con ese formato lo ofrecía, y en
+  /// algunas TV deja la imagen corrupta sin que la app pueda notarlo.
+  static bool _decoderTravels(Map<String, dynamic> settings) =>
+      settings[_decoderMode] != 'hw_copy' &&
+      // Versión de pruebas que anotaba el aparato: no se sabe si es este.
+      !settings.containsKey('video_decoder_mode_device');
 
   static Iterable<({String table, Object? rows})> _pages(
     DecodedBackup backup,
@@ -308,6 +317,11 @@ class BackupRestorer {
 
   List<Download> _orphans = const [];
 
+  /// Listas de la copia que aquí ya están dadas de alta con otro id (se
+  /// volvieron a añadir a mano). Se queda el de aquí y todo lo que la copia
+  /// dice de ellas pasa a él: si no, la lista saldría dos veces.
+  IdRemap _ids = const IdRemap({});
+
   Future<BackupReport> run() async {
     final prefs = await SharedPreferences.getInstance();
     PlaylistService.invalidateCache();
@@ -315,10 +329,16 @@ class BackupRestorer {
       for (final p in await PlaylistService.getPlaylists()) p.id: p,
     };
 
+    _ids = IdRemap.between(backup.playlists, local.values,
+        open: !backup.header.includesSecrets);
+    final playlists = [
+      for (final p in backup.playlists) p.copyWith(id: _ids.id(p.id)),
+    ];
+
     final create = <Playlist>[];
     final update = <Playlist>[];
     var skipped = 0;
-    for (final playlist in backup.playlists) {
+    for (final playlist in playlists) {
       final existing = local[playlist.id];
       if (existing == null) {
         create.add(playlist);
@@ -335,7 +355,7 @@ class BackupRestorer {
               ));
       }
     }
-    final incoming = {for (final p in backup.playlists) p.id};
+    final incoming = {for (final p in playlists) p.id};
     final remove = _replace && backup.header.includesSecrets
         ? local.keys.where((id) => !incoming.contains(id)).toList()
         : const <String>[];
@@ -373,10 +393,14 @@ class BackupRestorer {
         debugStep?.call('playlists');
 
         for (final entry in backup.tables.entries) {
-          rows[entry.key] = await _applyTable(entry.key, entry.value);
+          rows[entry.key] = await _applyTable(
+              entry.key, [for (final row in entry.value) _ids.row(row)]);
           debugStep?.call(entry.key);
         }
         await _applyCatalogues([...create, ...update]);
+        if (!backup.header.includesSecrets) {
+          await SourceReferences(_db).relink();
+        }
         debugStep?.call('done');
       });
     } catch (e) {
@@ -417,7 +441,11 @@ class BackupRestorer {
   Future<void> finish() => _deleteFiles(_orphans);
 
   Future<int> _applyPrefs(SharedPreferences prefs) async {
-    final values = {...backup.settings, ...?backup.ownModelSettings};
+    final values = {
+      for (final e in backup.settings.entries)
+        _ids.settingName(e.key): _ids.settingValue(e.value),
+      ...?backup.ownModelSettings,
+    };
     if (_keepLocal) values.removeWhere((name, _) => prefs.containsKey(name));
 
     final drop = <String>[];
@@ -492,7 +520,9 @@ class BackupRestorer {
       return incoming.length;
     }
     return _tables.merge(name, incoming,
-        keepLocal: _keepLocal, newerHistoryWins: !_keepLocal);
+        keepLocal: _keepLocal,
+        newerHistoryWins: !_keepLocal,
+        open: !backup.header.includesSecrets);
   }
 
   Future<void> _applyCatalogues(List<Playlist> written) async {
@@ -575,7 +605,8 @@ class BackupRestorer {
   /// Null si la copia no traía recordatorios.
   Future<int?> _scheduleReminders() async {
     final incoming = {
-      for (final r in backup.tables['reminders'] ?? const <SqlRow>[]) r['id'],
+      for (final r in backup.tables['reminders'] ?? const <SqlRow>[])
+        _ids.row(r)['id'],
     };
     if (incoming.isEmpty) return null;
     var active = 0;

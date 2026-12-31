@@ -14,6 +14,8 @@ import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 import '../../widgets/confirm_exit_scope.dart';
 import '../../widgets/playlist_card.dart';
 import '../../widgets/playlist_states.dart';
+import 'playlist_access_gate.dart';
+import 'playlist_form_support.dart';
 import 'playlist_type_screen.dart';
 
 class PlaylistScreen extends StatefulWidget {
@@ -116,7 +118,8 @@ class _PlaylistScreenBody extends StatelessWidget {
 
     if (controller.error != null) {
       return PlaylistErrorState(
-        error: controller.error!,
+        error: playlistErrorMessage(
+            context.loc, controller.errorKey, controller.errorDetail),
         onRetry: () => controller.loadPlaylists(context),
       );
     }
@@ -155,6 +158,7 @@ class _PlaylistScreenBody extends StatelessWidget {
                 await controller.openPlaylist(context, playlist);
               }
             },
+            onEdit: () => _edit(context, controller, playlist),
             onDelete: () => _confirmDelete(context, controller, playlist),
           );
         },
@@ -249,6 +253,20 @@ class _PlaylistScreenBody extends StatelessWidget {
     if (result != null && result.total > 0 && context.mounted) {
       await controller.loadPlaylists(context);
     }
+  }
+
+  Future<void> _edit(
+    BuildContext context,
+    PlaylistController controller,
+    Playlist playlist,
+  ) async {
+    if (!await parentalAllows(context, ParentalScope.sources)) return;
+    if (!context.mounted) return;
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => playlistEditor(playlist)),
+    );
+    if (context.mounted) await controller.loadPlaylists(context);
   }
 
   Future<void> _confirmDelete(

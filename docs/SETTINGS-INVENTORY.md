@@ -53,11 +53,12 @@ montado.
 
 | Ajuste | Id | TV | Teléfono | Clave | Por defecto |
 |---|---|---|---|---|---|
-| Decodificación de video | `video_decoder_mode` | sí | sí | `video_decoder_mode` | `auto` |
+| Decodificación de vídeo | `video_decoder_mode` | sí | sí | `video_decoder_mode` | `auto` |
+| Salida de vídeo | `video_surface` | sí | no | `video_surface` | `auto` |
 | Velocidad | `playback_speed` | sí | sí | `playback_speed` | `1.0` |
 | Tamaño de la imagen | `video_fit` | sí | sí | `video_fit` | `contain` |
 | Seguir en segundo plano | `background_play` | no | sí | `background_play` | `true` |
-| Picture-in-Picture al salir | `auto_pip_on_home` | no | sí | `auto_pip_on_home` | `true` |
+| Imagen dentro de imagen al salir | `auto_pip_on_home` | no | sí | `auto_pip_on_home` | `true` |
 | Controles en pantalla | `player_menu_duration` | sí | sí | `player_menu_duration` | `normal` |
 | Reproducir el siguiente episodio | `autoplay_next` | sí | sí | `autoplay_next` | `true` |
 | Ofrecer el siguiente | `next_episode_card_s` | sí | sí | `next_episode_card_s` | `30` |
@@ -65,7 +66,7 @@ montado.
 | Gesto de brillo | `brightness_gesture` | no | sí | `brightness_gesture` | `true` |
 | Gesto de volumen | `volume_gesture` | no | sí | `volume_gesture` | `true` |
 | Gesto de avance y retroceso | `seek_gesture` | no | sí | `seek_gesture` | `true` |
-| Acelerar con presión larga | `speed_up_on_long_press` | no | sí | `speed_up_on_long_press` | `true` |
+| Acelerar al mantener pulsado | `speed_up_on_long_press` | no | sí | `speed_up_on_long_press` | `true` |
 | Doble toque para avanzar | `seek_on_double_tap` | no | sí | `seek_on_double_tap` | `true` |
 
 ### Audio y subtítulos
@@ -75,15 +76,15 @@ montado.
 | Audio preferido | `audio_track` | sí | sí | `audio_track` | `auto` |
 | Subtítulos preferidos | `subtitle_track` | sí | sí | `subtitle_track` | `auto` |
 | Vista previa | `subtitle_preview` | sí | sí | — | — |
-| Tamaño de fuente | `subtitle_font_size` | sí | sí | `subtitle_font_size` | `32.0` |
+| Tamaño de la letra | `subtitle_font_size` | sí | sí | `subtitle_font_size` | `32.0` |
 | Color del texto | `subtitle_text_color` | sí | sí | `subtitle_text_color` | `4294967295` |
 | Color de fondo | `subtitle_background_color` | sí | sí | `subtitle_background_color` | `2852126720` |
-| Grosor de fuente | `subtitle_font_weight` | sí | sí | `subtitle_font_weight` | `3` |
+| Grosor de la letra | `subtitle_font_weight` | sí | sí | `subtitle_font_weight` | `3` |
 | Alineación del texto | `subtitle_text_align` | sí | sí | `subtitle_text_align` | `2` |
 | Margen alrededor del texto | `subtitle_padding` | sí | sí | `subtitle_padding` | `24.0` |
 | Altura de línea | `subtitle_height` | sí | sí | `subtitle_height` | `1.4` |
-| Espaciado de letras | `subtitle_letter_spacing` | sí | sí | `subtitle_letter_spacing` | `0.0` |
-| Espaciado de palabras | `subtitle_word_spacing` | sí | sí | `subtitle_word_spacing` | `0.0` |
+| Espacio entre letras | `subtitle_letter_spacing` | sí | sí | `subtitle_letter_spacing` | `0.0` |
+| Espacio entre palabras | `subtitle_word_spacing` | sí | sí | `subtitle_word_spacing` | `0.0` |
 | Volver al aspecto original | `subtitle_reset` | sí | sí | — | — |
 
 ### TV en vivo y guía
@@ -93,6 +94,8 @@ montado.
 | URL de guía XMLTV | `xmltv_url` | sí | sí | `xmltv_url` | — |
 | Actualizar la guía ahora | `epg_refresh` | sí | sí | — | — |
 | Invertir el cambio de canal | `zap_invert` | sí | no | `zap_invert` | `false` |
+| Canales en Recientes | `live_recents_count` | sí | sí | `live_recents_count` | `20` |
+| Canales de todas las fuentes | `live_all_sources` | sí | sí | `live_all_sources` | `false` |
 
 ### Apariencia
 
@@ -161,7 +164,7 @@ montado.
 |---|---|---|---|---|---|
 | Crear una copia | `backup_open` | sí | sí | — | — |
 | Restaurar una copia | `backup_restore` | sí | sí | — | — |
-| Importar desde URL | `backup_from_url` | sí | sí | — | — |
+| Importar desde una URL | `backup_from_url` | sí | sí | — | — |
 | Copia automática semanal | `backup_auto` | sí | sí | `backup_auto` | `true` |
 
 ### Ayuda y acerca de
@@ -169,15 +172,15 @@ montado.
 | Ajuste | Id | TV | Teléfono | Clave | Por defecto |
 |---|---|---|---|---|---|
 | Ayuda | `help` | sí | sí | — | — |
-| Limpiar todo el historial | `clear_history` | sí | sí | — | — |
+| Borrar todo el historial | `clear_history` | sí | sí | — | — |
 | Desarrollador | `developer` | sí | sí | — | — |
 | Actualizaciones | `updates` | sí | sí | — | — |
 | Buscar versiones nuevas | `update_check` | sí | sí | `update_check` | `daily` |
 | Recibir versiones de prueba | `update_channel` | sí | sí | `update_channel` | `stable` |
 | Diagnóstico | `diagnostics` | sí | sí | — | — |
-| Versión de la aplicación | `app_version` | sí | sí | — | — |
+| Versión de la app | `app_version` | sí | sí | — | — |
 | Acerca de Rensi y licencias | `licences` | sí | sí | — | — |
-| Apoyar en GitHub | `github` | no | sí | — | — |
+| Colaborar en GitHub | `github` | no | sí | — | — |
 | Descargas en la TV | `dl_tv_preview` | sí | no | `dl_tv_preview` | `false` |
 
 ### Declarados y ocultos hasta que alguien los lea
@@ -187,7 +190,6 @@ montado.
 | `show_remote_hints` | Apariencia | `true` |
 | `external_player_default` | Reproducción | `false` |
 | `user_agent_global` | Fuentes | `` |
-| `video_surface` | fila de otro flujo | `auto` |
 | `launch_on_boot` | Ayuda y acerca de | `false` |
 
 <!-- tabla generada: fin -->

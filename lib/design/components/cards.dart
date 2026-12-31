@@ -15,6 +15,12 @@ double _line(BuildContext context, TextStyle style) =>
 
 const double _labelGap = 6;
 
+/// «visto al 40 %», para lectores de pantalla.
+String _progressLabel(AppLocalizations? l10n, double progress) {
+  final percent = (progress.clamp(0.0, 1.0) * 100).round();
+  return l10n?.acc_progress(percent) ?? '$percent %';
+}
+
 /// Póster 2:3 con rótulo debajo. El anillo va SOLO alrededor de la imagen.
 ///
 /// En una rejilla o carril reserva [sizeOf]; el widget mide 10 dp más que la
@@ -96,11 +102,12 @@ class RensiPosterCard extends StatelessWidget {
       reveal: reveal,
       semanticLabel: [
         title,
-        if (isNew) l10n?.dis_new,
-        rating,
+        if (isNew) l10n?.dis_new else badge,
+        if (rating != null) l10n?.acc_rating(rating!) ?? rating,
         if (watched) l10n?.dis_watched,
         if (favorite) l10n?.dis_in_my_list,
-        if (progress != null) '${(progress! * 100).round()} %',
+        if (progress != null && !watched)
+          _progressLabel(l10n, progress!),
       ].whereType<String>().join(', '),
       footer: showTitle
           ? _Footer(
@@ -210,9 +217,11 @@ class RensiLandscapeCard extends StatelessWidget {
         subtitle,
         if (isLive) l10n?.dis_live,
         if (isNew) l10n?.dis_new,
+        if (!isLive && !isNew) badge,
         if (watched) l10n?.dis_watched,
         if (favorite) l10n?.dis_in_my_list,
-        if (progress != null) '${(progress! * 100).round()} %',
+        if (progress != null && !watched)
+          _progressLabel(l10n, progress!),
       ].whereType<String>().join(', '),
       footer: _Footer(
         width: w,

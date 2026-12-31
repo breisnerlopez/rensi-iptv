@@ -9,6 +9,7 @@ import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/services/live/live_rules.dart';
 import 'package:rensi_iptv/services/parental_categories.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
@@ -29,7 +30,9 @@ Future<bool> parentalAllowsContent(
     BuildContext context, ContentItem content) async {
   final catId = categoryIdOf(content) ?? await _m3uSeriesCategory(content);
   if (!context.mounted) return false;
-  return parentalAllowsCategory(context, catId);
+  if (!await parentalAllowsCategory(context, catId)) return false;
+  if (!context.mounted) return false;
+  return parentalAllowsChannel(context, AppState.currentPlaylist?.id, content);
 }
 
 /// Una serie M3U es una agrupación, no un archivo: no trae `m3uItem` y su
@@ -60,6 +63,14 @@ Future<bool> parentalAllowsCategory(
   if (ParentalService.instance.isUnlocked) return true;
   final locked = await UserPreferences.getLockedCategories();
   if (!locked.contains(categoryId)) return true;
+  if (!context.mounted) return false;
+  return showParentalPinDialog(context);
+}
+
+/// Lo mismo para UN canal bloqueado a mano, esté en la categoría que esté.
+Future<bool> parentalAllowsChannel(
+    BuildContext context, String? playlistId, ContentItem content) async {
+  if (!await LiveRules.asksPinFor(playlistId, content)) return true;
   if (!context.mounted) return false;
   return showParentalPinDialog(context);
 }
@@ -97,6 +108,7 @@ Future<void> navigateByContentType(
   // abre su lista de episodios más abajo.
   if (isM3u &&
       content.m3uItem != null &&
+      content.contentType != ContentType.liveStream && // con su zapping, abajo
       (content.m3uItem!.groupTitle == null ||
           content.contentType == ContentType.series)) {
     return Navigator.push<void>(

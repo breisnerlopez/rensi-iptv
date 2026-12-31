@@ -142,6 +142,10 @@ abstract final class RemoteKeys {
   static const channelDown =
       RemoteKey('channelDown', code: 167, group: KeyGroup.shortcuts);
   static const menu = RemoteKey('menu', code: 82, group: KeyGroup.shortcuts);
+  /// Las que muchas TV usan para su propia TV en vivo y no entregan a la app
+  /// (visto en una Hisense con Android 12, con teclas inyectadas).
+  static const tvOwned = [guide, liveTv];
+
   static const liveTv =
       RemoteKey('liveTv', code: 170, group: KeyGroup.shortcuts);
   static const star = RemoteKey('star', code: 174, group: KeyGroup.shortcuts);

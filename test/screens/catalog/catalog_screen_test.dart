@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/input/input.dart';
 import 'package:rensi_iptv/models/category.dart';
 import 'package:rensi_iptv/models/category_type.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
@@ -160,12 +161,126 @@ void main() {
         await t.sendKeyRepeatEvent(LogicalKeyboardKey.arrowDown);
       }
       expect(find.byType(CatalogLetterBubble), findsOneWidget);
+      await shot(t, 'catalogo-tv-mantenida.png');
       await t.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
       await settle(t);
       expect(find.byType(CatalogLetterBubble), findsNothing);
       final i = controller(t).selected.value;
       expect(i, greaterThan(25 * 7));
       expect(_key(), 'f:catalogo:$i');
+    });
+
+    /// Mantiene ABAJO [repeats] repeticiones y NO la suelta.
+    Future<void> hold(WidgetTester t, int repeats) async {
+      await t.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
+      for (var i = 0; i < repeats; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+        await t.sendKeyRepeatEvent(LogicalKeyboardKey.arrowDown);
+      }
+      await t.pump();
+    }
+
+    testWidgets('OK sin soltar ABAJO abre el título que se ve', (t) async {
+      await open(t);
+      await hold(t, 10);
+      final c = controller(t);
+      expect(c.held.value, isTrue);
+      final id = c.entryAt(c.selected.value)!.id;
+      await ok(t);
+      expect(t.widget<MovieScreen>(find.byType(MovieScreen)).contentItem.id, id);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+      expect(c.held.value, isFalse);
+      Navigator.of(t.element(find.byType(MovieScreen))).pop();
+      await settle(t);
+      expect(_key(), 'f:catalogo:${c.selected.value}');
+      expect(c.entryAt(c.selected.value)!.id, id);
+    });
+
+    testWidgets('MENU sin soltar ABAJO: el menú del título que se ve',
+        (t) async {
+      await open(t);
+      await hold(t, 10);
+      final c = controller(t);
+      final i = c.selected.value;
+      final title = c.entryAt(i)!.title;
+      await dpad(t, LogicalKeyboardKey.contextMenu);
+      expect(_key(), 'f:menu:0');
+      await ok(t);
+      RensiToast.hide();
+      await t.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+      await settle(t);
+      expect(c.entryAt(i)!.title, title);
+      expect(c.entryAt(i)!.favorite, isTrue);
+      expect(_key(), 'f:catalogo:$i');
+    });
+
+    testWidgets('la rejilla se va con la tecla mantenida: nada queda a medias',
+        (t) async {
+      await open(t);
+      final c = controller(t);
+      final locked = c.categories.first.id;
+      await UserPreferences.setLockedCategories([locked]);
+      await t.runAsync(() => ParentalService.instance.setPin('1234'));
+      ParentalService.instance.relock();
+      await c.reload();
+      await settle(t);
+      await hold(t, 5);
+      expect(c.held.value, isTrue);
+      await c.setScope(CatalogScope.category(locked));
+      await settle(t);
+      expect(find.byType(CatalogGrid), findsNothing);
+      expect(c.held.value, isFalse);
+      expect(t.takeException(), isNull);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+      await c.setScope(const CatalogScope(CatalogScopeType.all));
+      await settle(t);
+      t.state<CatalogGridState>(find.byType(CatalogGrid)).focusSelected();
+      await settle(t);
+      await right(t);
+      expect(c.settled.value, c.selected.value);
+    });
+
+    testWidgets('si se pierde el «soltar» tras una sola repetición, se cierra '
+        'solo', (t) async {
+      await open(t);
+      await hold(t, 1);
+      final c = controller(t);
+      expect(c.held.value, isTrue);
+      await t.pump(const Duration(milliseconds: 800));
+      await settle(t);
+      expect(c.held.value, isFalse);
+      expect(find.byType(CatalogLetterBubble), findsNothing);
+      expect(_key(), 'f:catalogo:${c.selected.value}');
+      await t.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+    });
+
+    testWidgets('mantener ABAJO con el interceptor de teclas de la app',
+        (t) async {
+      RemoteKeyInterceptor.instance.install();
+      addTearDown(RemoteKeyInterceptor.instance.uninstall);
+      await open(t);
+      await hold(t, 20);
+      final c = controller(t);
+      expect(c.held.value, isTrue);
+      expect(c.selected.value, greaterThan(20 * 7));
+      await t.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+      await settle(t);
+      expect(c.held.value, isFalse);
+      expect(_key(), 'f:catalogo:${c.selected.value}');
+      // Y ATRÁS desde la tira, con su tecla y su ATRÁS de ruta.
+      final from = c.selected.value;
+      await right(t, times: 7 - from % 7);
+      expect(find.byType(CatalogLetterStrip), findsOneWidget);
+      final origin = c.selected.value;
+      await down(t, times: 2);
+      await t.sendKeyDownEvent(LogicalKeyboardKey.goBack,
+          physicalKey: PhysicalKeyboardKey.escape);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.goBack,
+          physicalKey: PhysicalKeyboardKey.escape);
+      await t.binding.handlePopRoute();
+      await settle(t);
+      expect(find.byType(CatalogLetterStrip), findsNothing);
+      expect(_key(), 'f:catalogo:$origin');
     });
 
     testWidgets('IZQ abre categorías; IZQ de nuevo cede el foco al raíl',
@@ -207,6 +322,54 @@ void main() {
       final i = c.selected.value;
       expect(_key(), 'f:catalogo:$i');
       expect(c.letters.any((l) => l.count > 0 && l.offset == i), isTrue);
+    });
+
+    testWidgets('A–Z: legible, solo el alfabeto de la app, y el ATRÁS del mando '
+        'vuelve al póster', (t) async {
+      await t.runAsync(() => harnessDb.insertVodStreams([
+            for (final (i, name) in const [
+              'Мастер', 'أفلام', 'हिन्दी', 'தமிழ்', 'かぐや', '中国', //
+            ].indexed)
+              VodStream(
+                  streamId: 'x$i',
+                  name: name,
+                  streamIcon: '',
+                  categoryId: 'v1',
+                  rating: '',
+                  rating5based: 0,
+                  containerExtension: 'mkv',
+                  playlistId: catalogPlaylist.id,
+                  createdAt: DateTime(2026)),
+          ]));
+      await open(t);
+      final c = controller(t);
+      expect(c.letters.map((l) => l.label).join(),
+          '#ABCDEFGHIJKLMNÑOPQRSTUVWXYZ');
+      await right(t, times: 7);
+      final strip = find.byType(CatalogLetterStrip);
+      for (final l in t.widgetList<Text>(find.descendant(
+          of: find.descendant(of: strip, matching: find.byType(Column)),
+          matching: find.byType(Text)))) {
+        expect(l.style!.fontSize, greaterThanOrEqualTo(14));
+      }
+      // Nada se ha encogido para caber.
+      final m = find.descendant(
+          of: find.descendant(of: strip, matching: find.byType(Column)),
+          matching: find.text('M'));
+      expect(t.getRect(m).height, greaterThanOrEqualTo(14));
+      await down(t, times: 12);
+      expect(c.selected.value, greaterThan(200));
+      // Android: primero la tecla, que nadie consume, y luego el ATRÁS de ruta.
+      await t.sendKeyDownEvent(LogicalKeyboardKey.goBack,
+          physicalKey: PhysicalKeyboardKey.escape);
+      expect(strip, findsOneWidget);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.goBack,
+          physicalKey: PhysicalKeyboardKey.escape);
+      await t.binding.handlePopRoute();
+      await settle(t);
+      expect(strip, findsNothing);
+      expect(_key(), 'f:catalogo:6');
+      expect(c.selected.value, 6);
     });
 
     testWidgets('OK largo → Ir a letra → letra', (t) async {

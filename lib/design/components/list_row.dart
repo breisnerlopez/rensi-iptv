@@ -278,25 +278,34 @@ class _Stepper extends StatelessWidget {
             onPressed: () => onStep(step),
             icon: Icon(icon, color: tone.primary),
           );
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        arrow(RensiIcons.chevronStart, -1),
-        Flexible(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 48),
-            child: ExcludeSemantics(
-              child: Text(value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: (m.isTv ? t.label : t.body)
-                      .copyWith(color: tone.secondary)),
+    // Para el lector de pantalla es un solo control que sube y baja (el valor va
+    // en la etiqueta de la fila), no dos flechas sin nombre.
+    return Semantics(
+      slider: true,
+      onIncrease: () => onStep(1),
+      onDecrease: () => onStep(-1),
+      child: ExcludeSemantics(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            arrow(RensiIcons.chevronStart, -1),
+            Flexible(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 48),
+                child: ExcludeSemantics(
+                  child: Text(value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: (m.isTv ? t.label : t.body)
+                          .copyWith(color: tone.secondary)),
+                ),
+              ),
             ),
-          ),
+            arrow(RensiIcons.chevronEnd, 1),
+          ],
         ),
-        arrow(RensiIcons.chevronEnd, 1),
-      ],
+      ),
     );
   }
 }
@@ -323,6 +332,7 @@ class RensiRowGroup extends StatelessWidget {
             child: Semantics(
               header: true,
               child: Text(title!.toUpperCase(),
+                  semanticsLabel: title,
                   style: t.caption.weight(700).copyWith(color: c.accentText)),
             ),
           ),
@@ -401,21 +411,25 @@ class RensiRadioMark extends StatelessWidget {
     final color = on
         ? (tone.onPlate ? tone.accent : c.accent)
         : tone.secondary;
-    return Container(
-      width: s,
-      height: s,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: Border.all(color: color, width: 2),
+    return Semantics(
+      inMutuallyExclusiveGroup: true,
+      checked: on,
+      child: Container(
+        width: s,
+        height: s,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(color: color, width: 2),
+        ),
+        child: on
+            ? Container(
+                width: s / 2,
+                height: s / 2,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+              )
+            : null,
       ),
-      child: on
-          ? Container(
-              width: s / 2,
-              height: s / 2,
-              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-            )
-          : null,
     );
   }
 }

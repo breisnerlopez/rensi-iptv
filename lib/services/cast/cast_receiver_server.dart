@@ -377,17 +377,30 @@ class CastReceiverServer {
   /// usar para responder a un historySync: esa respuesta debe atarse al socket
   /// ORIGEN (ver [sendMessageTo]), porque un LOAD concurrente de otro móvil pudo
   /// mover `_activeWs` mientras se procesaba el sync → fuga cruzada.
+  ///
+  /// Solo le llega al aparato que hizo el último envío: si se fue, a nadie. Un
+  /// móvil v1 no dice quién es, así que se le reconoce por su token.
   void sendMessage(String type, Map<String, dynamic> body) {
+    final ws = _peers[_activeWs]?.token == _loadToken
+        ? _activeWs
+        : _peers.values.where((p) => p.token == _loadToken).lastOrNull?.socket;
     // Tolerante: entre que el socket empieza a cerrarse y el aviso de cierre,
     // `add` lanza, y esa excepción cortaba el avance de la TV a mitad.
-    final ws = _activeWs;
     if (ws != null) sendMessageTo(ws, type, body);
   }
+
+  /// Token del aparato que hizo el último envío.
+  String? _loadToken;
 
   /// [peer] es quien envió lo que suena, o quien lo controla ahora.
   bool owns(CastPeer peer, String deviceId) =>
       identical(peer.socket, _controllingWs) ||
+      peer.token == _loadToken ||
       deviceId.isNotEmpty && peer.hello?.deviceId == deviceId;
+
+  /// Sigue conectado quien envió lo que suena.
+  bool ownerConnected(String deviceId) =>
+      _peers.values.any((p) => owns(p, deviceId));
 
   /// Envía un mensaje al móvil [deviceId] y a ningún otro. Sin él conectado, el
   /// mensaje se pierde (lo recupera al reconectar).
@@ -808,6 +821,7 @@ class CastReceiverServer {
                 prev.close().catchError((_) {});
               });
             }
+            _loadToken = peerInfo.token;
             _controllingWs = ws;
             _activeWs = ws; // el control (state/tracks) va al dueño actual
             // Metadatos TMDb opcionales (público, sin cifrar). Se parsea en su

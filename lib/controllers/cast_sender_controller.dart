@@ -1936,7 +1936,8 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
       return;
     }
     _lastHistoryWrite = now;
-    _writeHistory(pos, dur);
+    // Del historial pasaría a Trakt en la siguiente sincronización.
+    if (!_tvPrivate) _writeHistory(pos, dur);
     _emitEvent(CastEventType.progress);
   }
 
@@ -2035,7 +2036,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     // Escritura final: si tenemos una última posición conocida, persistirla
     // (así un título casi terminado se registra con su progreso real).
     if (_lastPos > 0 && _lastDur > 0) {
-      await _writeHistory(_lastPos, _lastDur);
+      if (!_tvPrivate) await _writeHistory(_lastPos, _lastDur);
       if (!_v2 && _media != null) _emitEvent(CastEventType.stopped);
     }
     DrivePlayback.endCast();
@@ -2130,6 +2131,9 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
   String _playId = '';
   bool _tvReports = false;
 
+  /// La TV pide que lo que suena no se registre.
+  bool _tvPrivate = false;
+
   bool _asking = false;
 
   /// La TV está en pausa preguntando «¿Sigues ahí?».
@@ -2213,6 +2217,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     _connectionLost = false;
     _playId = '';
     _tvReports = false;
+    _tvPrivate = false;
     _asking = false;
     _otherVersion = null;
     _buffering = false;
@@ -2618,6 +2623,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     _tvError = s.errorCode;
     _playId = s.playId;
     _tvReports = s.tvReports;
+    _tvPrivate = s.private;
     _asking = s.asking;
     if (failed) {
       _otherVersion = null;
@@ -2743,7 +2749,9 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     media ??= CastMedia.fromQueueItem(e.item,
         contentType: e.contentType,
         seriesId: e.seriesId.isEmpty ? null : e.seriesId);
-    unawaited(_writeHistory(e.posMs, e.durMs, of: media, at: at));
+    if (!e.private) {
+      unawaited(_writeHistory(e.posMs, e.durMs, of: media, at: at));
+    }
     CastEvents.emit(CastPlaybackEvent(
       type: e.partial
           ? CastEventType.paused
@@ -2753,6 +2761,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
       playId: e.playId,
       role: CastRole.phone,
       reportsToTrakt: !e.tvReports,
+      private: e.private,
       item: e.item,
       contentType: e.contentType,
       seriesId: e.seriesId,
@@ -2774,6 +2783,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
       playId: _playId,
       role: CastRole.phone,
       reportsToTrakt: !_tvReports,
+      private: _tvPrivate,
       item: CastQueueItem(
         id: m.channelId,
         historyId: m.historyId,

@@ -36,12 +36,8 @@
  "lib/screens/developer_screen.dart": {
   "icono": 29
  },
- "lib/screens/file_browser_screen.dart": {
-  "icono": 9
- },
  "lib/screens/live_stream/live_stream_screen.dart": {
-  "color": 4,
-  "icono": 1
+  "color": 1
  },
  "lib/screens/m3u/m3u_player_screen.dart": {
   "color": 1

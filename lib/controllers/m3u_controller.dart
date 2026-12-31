@@ -1,4 +1,5 @@
 import 'package:rensi_iptv/controllers/catalog_load.dart';
+import 'package:rensi_iptv/services/backup/source_references.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/database/database.dart'
     hide M3uEpisodes, M3uSeries;
@@ -392,6 +393,7 @@ class M3uController extends ChangeNotifier implements CatalogLoad {
     }
 
     success &= await loadSeries();
+    if (success) await SourceReferences.onCatalogue(playlistId);
 
     _setLoading(false);
     // Como en Xtream: catálogo, filas de la TV e índice de búsqueda se ponen al

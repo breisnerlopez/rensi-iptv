@@ -43,7 +43,7 @@ class FavoritesController extends ChangeNotifier {
       debugPrint('FavoritesController: ${_favorites.length} favoritos');
       notifyListeners();
     } catch (e) {
-      debugPrint('FavoritesController: Hata: ${scrubCredentials(e)}');
+      debugPrint('FavoritesController: error: ${scrubCredentials(e)}');
       _setError('Cargar favoritos: ${scrubCredentials(e)}');
     } finally {
       _setLoading(false);

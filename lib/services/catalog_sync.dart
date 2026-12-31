@@ -134,13 +134,14 @@ class CatalogSync {
   }
 
   Future<CatalogLoad?> _loadFor(Playlist playlist) async {
+    if (playlist.lacksAccess) return null;
     if (playlist.type == PlaylistType.xtream) {
       return IptvController(
         IptvRepository(
           ApiConfig(
-            baseUrl: playlist.url!,
-            username: playlist.username!,
-            password: playlist.password!,
+            baseUrl: playlist.url ?? '',
+            username: playlist.username ?? '',
+            password: playlist.password ?? '',
           ),
           playlist.id,
         ),
@@ -151,7 +152,7 @@ class CatalogSync {
     try {
       final items = await compute(M3uParser.parseM3uUrl, {
         'id': playlist.id,
-        'url': playlist.url!,
+        'url': playlist.url ?? '',
       });
       if (items.isEmpty) return null;
       // Lo guardado a medias se sustituye, ya con lo nuevo en la mano. De las

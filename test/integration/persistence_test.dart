@@ -60,7 +60,7 @@ void main() {
         reason: 'el home de una playlist vacía no debe crashear');
     expect(find.byType(XtreamCodeHomeScreen), findsOneWidget);
     // Estado vacío decente (no un "—" en blanco) + foco garantizado.
-    expect(find.textContaining('No hay películas'), findsOneWidget,
+    expect(find.textContaining('no hay películas'), findsOneWidget,
         reason: 'debe mostrar un estado vacío útil, no un placeholder en blanco');
     expect(focusedInfo(), contains('Buscar'),
         reason: 'el mando debe tener un objetivo de foco en el home vacío');
