@@ -12,6 +12,7 @@ import '../models/favorite.dart';
 import '../models/playlist_model.dart';
 import '../models/watch_history.dart';
 import '../repositories/user_preferences.dart';
+import 'event_bus.dart';
 import 'playlist_service.dart';
 import 'service_locator.dart';
 import 'tmdb_credentials_service.dart';
@@ -258,6 +259,7 @@ class BackupService {
     final settings = decoded['settings'];
     if (settings is Map<String, dynamic>) {
       await UserPreferences.importSettings(settings);
+      EventBus().emit('backup_restored', null);
     }
 
     final credentials = decoded['credentials'];
