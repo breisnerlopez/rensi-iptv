@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit_video/media_kit_video.dart'
@@ -34,33 +35,44 @@ Widget _settings({required bool tv}) => MaterialApp(
     );
 
 void main() {
-  group('PlaneBackdrop', () {
-    tearDown(() => planeHoles.value = 0);
-
-    Color colorOf(WidgetTester t) => t
-        .widget<ColoredBox>(find
-            .descendant(
-                of: find.byType(PlaneBackdrop), matching: find.byType(ColoredBox))
-            .first)
-        .color;
-
-    testWidgets('opaco salvo mientras alguien enseña el plano', (tester) async {
-      var builds = 0;
-      await tester.pumpWidget(Directionality(
-        textDirection: TextDirection.ltr,
-        child: PlaneBackdrop(child: Builder(builder: (_) {
-          builds++;
-          return const SizedBox.expand();
-        })),
+  group('PlaneHole', () {
+    // El alfa real de los píxeles, no el árbol: lo que importa es que la vista
+    // de Flutter quede transparente aunque debajo haya una pantalla opaca.
+    testWidgets('perfora el fondo opaco y respeta lo que va encima',
+        (tester) async {
+      _surface(tester, const Size(960, 540), 1);
+      final key = GlobalKey();
+      await tester.pumpWidget(RepaintBoundary(
+        key: key,
+        child: const MaterialApp(
+          debugShowCheckedModeBanner: false,
+          home: Scaffold(
+            backgroundColor: Colors.black,
+            body: Stack(children: [
+              Positioned(
+                  left: 0, top: 0, width: 800, height: 540, child: PlaneHole()),
+              Positioned(
+                left: 0,
+                top: 440,
+                width: 800,
+                height: 100,
+                child: ColoredBox(color: Color(0xFFB34F33)),
+              ),
+            ]),
+          ),
+        ),
       ));
-      expect(colorOf(tester).a, 1);
-      planeHoles.value++;
-      await tester.pump();
-      expect(colorOf(tester).a, 0);
-      planeHoles.value--;
-      await tester.pump();
-      expect(colorOf(tester).a, 1);
-      expect(builds, 1, reason: 'la app no se reconstruye al abrir el hueco');
+      await tester.pumpAndSettle();
+      final boundary =
+          key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final bytes = await tester.runAsync(() async {
+        final image = await boundary.toImage();
+        return image.toByteData();
+      });
+      int alpha(int x, int y) => bytes!.getUint8((y * 960 + x) * 4 + 3);
+      expect(alpha(400, 200), 0, reason: 'el hueco');
+      expect(alpha(900, 200), 255, reason: 'la pantalla fuera del hueco');
+      expect(alpha(400, 500), 255, reason: 'los controles sobre el vídeo');
     });
   });
 

@@ -35,6 +35,7 @@ class MpvPlaneController {
   static MpvPlaneController? _current;
 
   final Player player;
+  String _hwdec = 'mediacodec';
 
   /// Motivo por el que este título debe reabrirse con textura. Se fija una vez.
   final ValueNotifier<PlaneFallbackReason?> fallback = ValueNotifier(null);
@@ -80,7 +81,8 @@ class MpvPlaneController {
     await _current?.dispose();
     final c = MpvPlaneController._(player)
       .._fit = fit
-      .._overscan = overscan;
+      .._overscan = overscan
+      .._hwdec = hwdec;
     _current = c;
     channel.setMethodCallHandler(_onNativeCall);
     try {
@@ -99,11 +101,7 @@ class MpvPlaneController {
       }
       c._listen();
       player.platform?.release.add(c.dispose);
-      final size = await channel.invokeMapMethod<String, dynamic>(
-        'abrir',
-        {'handle': c._handle, 'hwdec': hwdec},
-      );
-      c._setWindow(size);
+      await c._open();
       await c._attachedOnce.future.timeout(timeout);
       return c;
     } catch (e) {
@@ -113,6 +111,10 @@ class MpvPlaneController {
           : e.runtimeType.toString());
     }
   }
+
+  Future<void> _open() async => _setWindow(
+      await channel.invokeMapMethod<String, dynamic>(
+          'abrir', {'handle': _handle, 'hwdec': _hwdec}));
 
   NativePlayer get _native => player.platform as NativePlayer;
 
@@ -132,17 +134,19 @@ class MpvPlaneController {
     final args = (call.arguments as Map?)?.cast<String, dynamic>();
     switch (call.method) {
       case 'enganchado':
-        await c._onAttached(first: args?['vez'] == 1, ok: args?['ok'] == true);
+        await c._onAttached(ok: args?['ok'] == true);
       case 'soltado':
         c._attached = false;
         c.hasFrame.value = false;
+      case 'plano_nuevo':
+        await c._open();
       case 'contenedor':
         c._setWindow(args);
         await c._applyGeometry();
     }
   }
 
-  Future<void> _onAttached({required bool first, required bool ok}) async {
+  Future<void> _onAttached({required bool ok}) async {
     if (!ok) {
       _requestFallback(PlaneFallbackReason.surfaceUnavailable);
       if (!_attachedOnce.isCompleted) {
@@ -152,7 +156,8 @@ class MpvPlaneController {
     }
     _attached = true;
     _suspicious = 0;
-    if (!_attachedOnce.isCompleted) _attachedOnce.complete();
+    final first = !_attachedOnce.isCompleted;
+    if (first) _attachedOnce.complete();
     // Al volver, el decodificador nace a mitad de un grupo de imágenes: un salto
     // al punto actual lo coloca en un fotograma clave y pinta aunque esté en
     // pausa. En directo no hay a dónde saltar.

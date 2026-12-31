@@ -6,35 +6,35 @@ import 'package:media_kit_video/media_kit_video.dart'
     show SubtitleViewConfiguration;
 import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
 
-/// Cuántas pantallas piden ahora mismo ver el plano a través de Flutter.
-final ValueNotifier<int> planeHoles = ValueNotifier(0);
-
-/// Fondo opaco de toda la app mientras nadie muestre el plano.
+/// Abre el hueco por el que se ve el plano: borra (pone transparente) lo que
+/// las pantallas de debajo hayan pintado en este rectángulo.
 ///
-/// Con la vista de Flutter transparente, cualquier pantalla que deje un píxel
-/// sin pintar enseñaría lo que hay detrás. Puesto una vez alrededor del
-/// navegador (`MaterialApp.builder`), lo garantiza para todas las rutas, las
-/// de hoy y las futuras.
-class PlaneBackdrop extends StatelessWidget {
-  const PlaneBackdrop({super.key, required this.child, this.color = Colors.black});
-
-  final Widget child;
-  final Color color;
+/// Se borra en vez de exigir fondos transparentes porque el reproductor se abre
+/// desde una decena de pantallas, cada una con su `Scaffold` negro: así ninguna
+/// tiene que saber del plano, y toda la app sigue siendo opaca fuera de aquí.
+/// Dentro de una capa con opacidad (la transición de entrada) no llega al fondo:
+/// se ve negro hasta que termina, que es lo deseado.
+class PlaneHole extends LeafRenderObjectWidget {
+  const PlaneHole({super.key});
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<int>(
-        valueListenable: planeHoles,
-        // Mismo árbol en los dos casos: solo cambia el color, la app no se rehace.
-        builder: (_, holes, child) => ColoredBox(
-          color: holes > 0 ? Colors.transparent : color,
-          child: child,
-        ),
-        child: child,
-      );
+  RenderBox createRenderObject(BuildContext context) => _RenderPlaneHole();
 }
 
-/// Ocupa el sitio del widget `Video` cuando el vídeo va en el plano: no pinta
-/// nada (es el hueco) salvo los subtítulos de texto.
+class _RenderPlaneHole extends RenderBox {
+  @override
+  bool get sizedByParent => true;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.biggest;
+
+  @override
+  void paint(PaintingContext context, Offset offset) => context.canvas
+      .drawRect(offset & size, Paint()..blendMode = BlendMode.clear);
+}
+
+/// Ocupa el sitio del widget `Video` cuando el vídeo va en el plano: el hueco y,
+/// encima, los subtítulos de texto.
 class PlaneVideoView extends StatefulWidget {
   const PlaneVideoView({
     super.key,
@@ -56,8 +56,6 @@ class _PlaneVideoViewState extends State<PlaneVideoView> {
   void initState() {
     super.initState();
     unawaited(widget.controller.setFit(widget.fit));
-    // Fuera de la fase de construcción: el fondo que escucha está más arriba.
-    WidgetsBinding.instance.addPostFrameCallback((_) => planeHoles.value++);
   }
 
   @override
@@ -69,18 +67,16 @@ class _PlaneVideoViewState extends State<PlaneVideoView> {
   }
 
   @override
-  void dispose() {
-    WidgetsBinding.instance.addPostFrameCallback((_) => planeHoles.value--);
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => SizedBox.expand(
-        child: PlaneSubtitles(
-          lines: widget.controller.player.stream.subtitle,
-          initial: widget.controller.player.state.subtitle,
-          configuration: widget.subtitles,
-        ),
+  Widget build(BuildContext context) => Stack(
+        fit: StackFit.expand,
+        children: [
+          const PlaneHole(),
+          PlaneSubtitles(
+            lines: widget.controller.player.stream.subtitle,
+            initial: widget.controller.player.state.subtitle,
+            configuration: widget.subtitles,
+          ),
+        ],
       );
 }
 
