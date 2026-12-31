@@ -135,6 +135,18 @@ class _RemoteListState extends State<RemoteList> {
       widget.controller?._state = this;
     }
     if (widget.itemCount == 0) return;
+    if (old.itemExtent != widget.itemExtent) {
+      // Girar o plegar: otra altura de fila, pero la misma fila arriba.
+      final row = (_scroll?.hasClients ?? false)
+          ? _scroll!.offset / old.itemExtent
+          : null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || row == null || !_scroll!.hasClients) return;
+        final p = _scroll!.position;
+        p.jumpTo((row * widget.itemExtent)
+            .clamp(p.minScrollExtent, p.maxScrollExtent));
+      });
+    }
     final key = _currentKey;
     var at = _current.clamp(0, widget.itemCount - 1);
     if (widget.itemKey != null && _keyAt(at) != key) {

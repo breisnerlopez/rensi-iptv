@@ -154,7 +154,8 @@ Future<void> _runDownload(WidgetTester tester,
           url: url,
           playlistId: 'p1',
         )
-        .catchError((e) => debugPrint('UAEXP: enqueue threw: $e')));
+        .then<void>((_) {},
+            onError: (Object e) => debugPrint('UAEXP: enqueue threw: $e')));
   });
 
   Download? row;
