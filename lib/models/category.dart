@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/utils/type_convertions.dart';
+import 'package:rensi_iptv/utils/xtream_json.dart';
 import 'category_type.dart';
 
 class Category {
@@ -28,7 +29,7 @@ class Category {
       CategoryType type,
       ) {
     return Category(
-      categoryId: safeString(json['category_id']),
+      categoryId: xtreamId(json['category_id']),
       categoryName: safeString(json['category_name']),
       parentId: safeInt(json['parent_id']),
       playlistId: safeString(playlistId),

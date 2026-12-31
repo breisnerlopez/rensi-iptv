@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/utils/type_convertions.dart';
+import 'package:rensi_iptv/utils/xtream_json.dart';
 
 class VodStream {
   final String streamId;
@@ -37,13 +38,13 @@ class VodStream {
 
   factory VodStream.fromJson(Map<String, dynamic> json, String playlistId) {
     return VodStream(
-      streamId: safeString(json['stream_id']),
+      streamId: xtreamId(json['stream_id']),
       name: safeString(json['name']),
       streamIcon: safeString(json['stream_icon']),
-      categoryId: safeString(json['category_id']),
+      categoryId: xtreamCategoryId(json),
       rating: safeString(json['rating']),
       rating5based: safeDouble(json['rating_5based']) ?? 0.0,
-      containerExtension: safeString(json['container_extension']),
+      containerExtension: xtreamExtension(json['container_extension']),
       playlistId: safeString(playlistId),
       // The canonical Xtream Codes field for "when this entry hit the
       // provider's catalogue" is `added` — a Unix epoch in seconds
