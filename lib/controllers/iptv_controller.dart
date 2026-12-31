@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/controllers/catalog_load.dart';
 import 'package:flutter/foundation.dart' hide Category;
 import 'package:rensi_iptv/models/api_response.dart';
 import 'package:rensi_iptv/models/category.dart';
@@ -10,7 +11,7 @@ import 'package:rensi_iptv/repositories/iptv_repository.dart';
 import '../models/category_type.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
 
-class IptvController extends ChangeNotifier {
+class IptvController extends ChangeNotifier implements CatalogLoad {
   final IptvRepository _repository;
   bool refreshAll = false;
 
@@ -39,9 +40,36 @@ class IptvController extends ChangeNotifier {
   List<VodStream>? get movies => _movies;
   List<SeriesStream>? get series => _series;
   bool get isLoading => _isLoading;
+  @override
   String? get errorMessage => _errorMessage;
+  @override
   String? get errorKey => _errorKey;
+  @override
   ProgressStep get currentStep => _currentStep;
+
+  @override
+  int? countOf(ProgressStep step) => switch (step) {
+        ProgressStep.liveChannels => _stored.contains(step) ? _liveChannels?.length : null,
+        ProgressStep.movies => _stored.contains(step) ? _movies?.length : null,
+        ProgressStep.series => _stored.contains(step) ? _series?.length : null,
+        _ => null,
+      };
+
+  /// Pasos cuyos títulos ya están en la base de datos.
+  final Set<ProgressStep> _stored = {};
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  // La descarga puede terminar después de cerrarse su pantalla.
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
 
   void _setLoading(bool loading) {
     _isLoading = loading;
@@ -141,6 +169,8 @@ class IptvController extends ChangeNotifier {
         throw Exception('preparing_live_streams_exception_1');
       }
 
+      _stored.add(ProgressStep.liveChannels);
+      notifyListeners();
       return true;
     } catch (e) {
       if (scrubCredentials(e).contains('preparing_live_streams_exception_1')) {
@@ -163,6 +193,8 @@ class IptvController extends ChangeNotifier {
         throw Exception('preparing_movies_exception_1');
       }
 
+      _stored.add(ProgressStep.movies);
+      notifyListeners();
       return true;
     } catch (e) {
       if (scrubCredentials(e).contains('preparing_movies_exception_1')) {
@@ -185,6 +217,8 @@ class IptvController extends ChangeNotifier {
         throw Exception('preparing_series_exception_1');
       }
 
+      _stored.add(ProgressStep.series);
+      notifyListeners();
       return true;
     } catch (e) {
       if (scrubCredentials(e).contains('preparing_series_exception_1')) {
@@ -196,6 +230,7 @@ class IptvController extends ChangeNotifier {
     }
   }
 
+  @override
   Future<bool> loadAllData() async {
     _setLoading(true);
 
