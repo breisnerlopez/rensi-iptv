@@ -188,5 +188,7 @@
   "aju_access_data_help": "Etkin listenin sunucusu, kullanıcı adı ve parolası. PIN varsa önce sorulur.",
   "aju_start_last": "Kaldığım yer",
   "aju_start_channel": "Son kanal",
-  "aju_double_tap": "Çift dokunarak atla"
+  "aju_double_tap": "Çift dokunarak atla",
+  "aju_drive_preview_help": "Deneme aşamasındaki özellikler: hata verebilir veya diğer cihazlarında değişiklik yapabilir. Önce yedek al",
+  "aju_drive_no_password": "Parola olmadan yedekte yalnızca ayarlar ve kaynaklarınızın adları bulunur. Giriş bilgileri, hesaplar, PIN, favoriler ve geçmiş yalnızca parolayla korursanız yedeklenir."
 }

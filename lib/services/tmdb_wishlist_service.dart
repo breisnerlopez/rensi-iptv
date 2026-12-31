@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/tmdb_search_result.dart';
 import 'event_bus.dart';
+import 'package:rensi_iptv/services/sync/sync_journal.dart';
 
 class TmdbWishlistService {
   static const _key = 'tmdb.wishlist';
@@ -41,6 +42,7 @@ class TmdbWishlistService {
       (saved) => saved.id == item.id && saved.mediaType == item.mediaType,
     );
     if (index >= 0) {
+      await SyncJournal.wishlistRemoved(item);
       items.removeAt(index);
       await _save(items);
       return false;
@@ -51,6 +53,7 @@ class TmdbWishlistService {
   }
 
   static Future<void> remove(TmdbSearchResult item) async {
+    await SyncJournal.wishlistRemoved(item);
     final items = await getItems();
     items.removeWhere(
       (saved) => saved.id == item.id && saved.mediaType == item.mediaType,

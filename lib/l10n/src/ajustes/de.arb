@@ -188,5 +188,7 @@
   "aju_access_data_help": "Server, Benutzername und Passwort der aktiven Liste. Fragt zuerst nach der PIN, falls gesetzt.",
   "aju_start_last": "Wo ich aufgehört habe",
   "aju_start_channel": "Der letzte Sender",
-  "aju_double_tap": "Doppeltippen zum Springen"
+  "aju_double_tap": "Doppeltippen zum Springen",
+  "aju_drive_preview_help": "Funktionen im Test: Sie können fehlschlagen oder auf deinen anderen Geräten etwas ändern. Sichere vorher",
+  "aju_drive_no_password": "Ohne Passwort enthält die Sicherung nur Einstellungen und die Namen deiner Quellen. Zugangsdaten, Konten, PIN, Favoriten und Verlauf werden nur mit Passwortschutz gesichert."
 }

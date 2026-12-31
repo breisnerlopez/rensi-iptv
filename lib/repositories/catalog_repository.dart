@@ -10,6 +10,7 @@ import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
+import 'package:rensi_iptv/services/sync/sync_journal.dart';
 
 /// Qué parte del catálogo se está viendo: las entradas fijas del panel o una
 /// categoría del proveedor.
@@ -873,11 +874,22 @@ class CatalogRepository implements CatalogReader {
   }
 
   /// Borra el historial de esta sección (películas o series) en esta fuente.
-  Future<void> clearHistory() => _db.customUpdate(
-        'DELETE FROM watch_histories WHERE playlist_id = ? AND content_type = ?',
-        variables: [Variable.withString(_pid), Variable.withInt(_type.index)],
-        updates: {_db.watchHistories},
-      );
+  Future<void> clearHistory() =>
+      _deleteHistory('content_type', Variable.withInt(_type.index));
+
+  /// Borra historial y lo anota, para que también se quite en los demás
+  /// aparatos si se sincronizan por Drive.
+  Future<void> _deleteHistory(String column, Variable<Object> value) async {
+    final where = 'FROM watch_histories WHERE playlist_id = ? AND $column = ?';
+    final variables = [Variable.withString(_pid), value];
+    final rows = await _db
+        .customSelect('SELECT stream_id $where', variables: variables)
+        .get();
+    await SyncJournal.historyRemovedAll(
+        _pid, [for (final r in rows) r.read<String>('stream_id')]);
+    await _db.customUpdate('DELETE $where',
+        variables: variables, updates: {_db.watchHistories});
+  }
 
   // ------------------------------------------------------------------ Visto
 
@@ -925,11 +937,8 @@ class CatalogRepository implements CatalogReader {
     return true;
   }
 
-  Future<void> _forget(String column, String id) => _db.customUpdate(
-        'DELETE FROM watch_histories WHERE playlist_id = ? AND $column = ?',
-        variables: [Variable.withString(_pid), Variable.withString(id)],
-        updates: {_db.watchHistories},
-      );
+  Future<void> _forget(String column, String id) =>
+      _deleteHistory(column, Variable.withString(id));
 
   Future<void> _markWatched(
       List<

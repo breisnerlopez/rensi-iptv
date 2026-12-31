@@ -188,5 +188,7 @@
   "aju_access_data_help": "Servidor, usuario y contraseña de la lista activa. Con PIN, lo pide antes.",
   "aju_start_last": "Donde lo dejé",
   "aju_start_channel": "El último canal",
-  "aju_double_tap": "Doble toque para avanzar"
+  "aju_double_tap": "Doble toque para avanzar",
+  "aju_drive_preview_help": "Funciones a prueba: pueden fallar o cambiar cosas en tus otros aparatos. Haz antes una copia",
+  "aju_drive_no_password": "Sin contraseña, la copia solo lleva los ajustes y los nombres de tus fuentes. Claves, cuentas, PIN, favoritos e historial solo se copian si la proteges con contraseña."
 }

@@ -98,6 +98,14 @@ void main() {
 
     // El elemento que la cola del reproductor tiene en marcha.
     expect(audio.mediaItem.value?.extras?['url'], _url(3));
+
+    // Al salir del reproductor se vuelve a la ficha, no al catálogo. En
+    // táctil el primer ATRÁS solo avisa.
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.binding.handlePopRoute();
+    await pumpUntil(tester, () => find.byType(PlayerWidget).evaluate().isEmpty);
+    expect(find.byType(M3uSeriesScreen), findsOneWidget);
     await disposePlayerCleanly(tester);
   });
 }

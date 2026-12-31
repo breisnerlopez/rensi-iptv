@@ -268,7 +268,7 @@ void main() {
       tester.testTextInput.enterText('hola');
       await _systemBack(tester);
       expect(_keyboardOpen, isFalse);
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byKey(const ValueKey('f:dialogo:0')), findsNothing);
       expect(_primary, same(row));
       expect(find.text('hola'), findsOneWidget);
 
@@ -281,7 +281,7 @@ void main() {
       expect(_primary, same(row));
 
       await _systemBack(tester);
-      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.byKey(const ValueKey('f:dialogo:0')), findsOneWidget);
     });
 
     testWidgets('ATRÁS mantenido cierra el teclado y nada más', (tester) async {

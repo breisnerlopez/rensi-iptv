@@ -7,6 +7,9 @@ enum PlaneFallbackReason {
   /// búfer de hardware no hay nada que dar al plano.
   codecUnsupported,
 
+  /// Suena, pero la imagen no llega o se perdió dos veces sin que mpv dé error.
+  noPicture,
+
   /// El vídeo viene girado: `mediacodec_embed` no gira.
   rotated,
 

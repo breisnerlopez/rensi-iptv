@@ -45,8 +45,19 @@ el compositor de hardware la escala y la procesa. Flutter pinta los controles en
 
 10. Dolby Vision perfil 5: se detecta en MP4 y TS (no en MKV) y solo se avisa; ninguna salida de esta mpv da sus colores.
 11. **Vigilancia durante todo el título** (`MpvPlaneController.blocked`), un latido cada 2 s: tres sin respuesta =
-    `mute` (solo reiniciar el proceso libera el códec); 10 s diciendo que reproduce sin avanzar = `frozen` (basta
-    reabrir; en directo ya lo mira el reproductor). Deja `RENSI_DEC bloqueado salida=plano motivo=…`.
+    `mute` (solo reiniciar el proceso libera el códec; `RENSI_DEC bloqueado salida=plano motivo=mpv_mudo`).
+    Con mpv contestando se mira qué avanza:
+
+    | Posición | `audio-pts` | `demuxer-cache-duration` | Es | Qué hace |
+    |---|---|---|---|---|
+    | quieta | quieto | menos de 1 s | corte de red | aviso «Sin datos»; vuelve solo |
+    | quieta | quieto | 1 s o más | parado con datos | a los 10 s reabre; si se repite, `frozen` y aviso |
+    | quieta, o avanza con `avsync` en 0 exacto | avanza | da igual | imagen perdida | a los 10 s reabre; si se repite, textura |
+    | avanza, sin primera imagen | avanza | da igual | no llega la imagen | a los 8 s, textura |
+
+    Con `cache-pause=no`, `paused-for-cache` no se activa nunca. `estimated-frame-number` y los contadores de
+    fotogramas tirados no sirven: el primero sale de la posición y los otros no cambian. Límite: mpv solo sabe lo que
+    entrega al códec; si el compositor de la TV deja de pintar, nada de esto lo ve.
 12. **Quien cierra usa `close()`, no `dispose()`:** espera 4 s como mucho y, si vence, marca
     `VideoDecoderSession.processStuck`, compartido con la textura: el título siguiente no abre otro códec encima.
     No hay liberación forzada: quitar la `Surface` no rescata a mpv (visto en la TV), y el plano no retiene imágenes.

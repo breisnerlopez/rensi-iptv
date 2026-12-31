@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
@@ -8,7 +9,7 @@ import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 ///
 /// On large screens (TV / desktop / landscape tablet) the system Back
 /// button no longer drops the app straight to the launcher — instead
-/// we surface an AlertDialog asking the user whether they really want
+/// we surface a dialog asking the user whether they really want
 /// to leave. On phones the wrapper is a no-op so touch users keep the
 /// stock pop behaviour.
 ///
@@ -63,25 +64,14 @@ class ConfirmExitScope extends StatelessWidget {
 
   Future<bool?> _askConfirmation(BuildContext context) {
     final loc = context.loc;
-    return showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: Text(loc.exit_confirm_title),
-          content: Text(loc.exit_confirm_message),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              autofocus: true,
-              child: Text(loc.cancel),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: Text(loc.exit_confirm_action),
-            ),
-          ],
-        );
-      },
+    return showRensiDialog<bool>(
+      context,
+      title: loc.exit_confirm_title,
+      message: loc.exit_confirm_message,
+      actions: [
+        RensiDialogAction(label: loc.cancel, value: false, autofocus: true),
+        RensiDialogAction(label: loc.exit_confirm_action, value: true),
+      ],
     );
   }
 }
