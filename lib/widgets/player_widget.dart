@@ -1970,23 +1970,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// envió el móvil. En reproducción normal el override es null → se usa el
   /// historial local (comportamiento de siempre). Un cast sin posición llega con
   /// override 0 (no null) → arranca desde el principio, como debe.
-  int _resumeMsFor(WatchHistory? history) {
-    final override = widget.startPositionMs;
-    if (override != null) return override;
-    return history?.watchDuration?.inMilliseconds ?? 0;
-  }
+  int _resumeMsFor(WatchHistory? history) =>
+      widget.startPositionMs ?? _historyStartMs(history);
 
-  /// Posición de inicio (ms) para un episodio NO-actual de la cola. Si ya se vio
-  /// prácticamente entero (≥95% del total), arranca en 0. Si no, al auto-avanzar
-  /// media_kit haría seek cerca del final del episodio ya visto → `completed` al
-  /// instante → lo salta y cascada al episodio equivocado. El ítem seleccionado
-  /// NO usa esto (reanuda vía _resumeMsFor); el reopen ya pasa 0 a los no-actuales.
-  int _queueStartMsFor(WatchHistory? history) {
-    return queuedItemStartMs(
-      history?.watchDuration?.inMilliseconds ?? 0,
-      history?.totalDuration?.inMilliseconds ?? 0,
-    );
-  }
+  /// Donde se quedó según el historial; lo ya visto, desde cero (ver
+  /// [resumeStartMs]).
+  int _historyStartMs(WatchHistory? history) => resumeStartMs(
+        history?.watchDuration?.inMilliseconds ?? 0,
+        history?.totalDuration?.inMilliseconds ?? 0,
+      );
 
   /// Al saltar de episodio, guarda por dónde iba el que se deja. No pasa por
   /// [_saveWatchHistory]: tras su espera borraría lo pendiente del nuevo, y un
@@ -2509,7 +2501,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
               // si no el historial local. Para el resto de la cola, solo historial.
               'startPosition': item.id == contentItem.id
                   ? _resumeMsFor(itemWatchHistory)
-                  : _queueStartMsFor(itemWatchHistory),
+                  : _historyStartMs(itemWatchHistory),
             },
           ),
         );
@@ -3036,6 +3028,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
     _player.stream.completed.listen((completed) async {
       if (contentItem.contentType == ContentType.liveStream) {
+        if (_tvInBackground) return; // parado a propósito
         await _player.open(Media(contentItem.url));
         return;
       }
@@ -3307,8 +3300,17 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // background, so "Continuar viendo" silently kept whatever was saved
         // at the LAST pause/quiescence, or nothing at all for a movie played
         // start-to-interrupt without ever pausing.
-        await _flushWatchHistoryOnLifecycle();
-        if (pauses && _tvInBackground && !_playerDisposed) await _player.pause();
+        final saved = _flushWatchHistoryOnLifecycle();
+        if (pauses && !_playerDisposed) {
+          // El directo se para: en pausa seguiría ocupando la conexión de la
+          // cuenta. Si se está grabando, solo se pausa.
+          contentItem.contentType == ContentType.liveStream &&
+                  _player.state.playing &&
+                  !_recording
+              ? await _player.stop()
+              : await _player.pause();
+        }
+        await saved;
         break;
       case AppLifecycleState.detached:
         // Flush BEFORE tearing the player down. Previously this branch only

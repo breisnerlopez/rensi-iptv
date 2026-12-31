@@ -233,11 +233,15 @@ void main() {
       (b) async {
     final cola = canales();
     await b.reproduce(cola[1], cola: cola);
-    await estados(b, fuera);
-    expect(b.motor.state.playing, isFalse);
     b.motor.ordenes.clear();
+    await estados(b, fuera);
+    expect(b.motor.ordenes, ['stop'], reason: 'suelta la conexión');
+    expect(b.motor.state.playing, isFalse);
+    await b.avanza(const Duration(minutes: 2));
+    expect(b.motor.ordenes, ['stop'], reason: 'nadie lo reabre detrás');
     await estados(b, vuelta);
     expect(b.motor.ordenes.join(' '), contains('open canal2.ts'));
+    expect(b.motor.state.playing, isTrue);
   });
 
   testReproductor('si la app tarda en saber que está en una TV, los controles aparecen',
@@ -250,6 +254,13 @@ void main() {
     expect(shows(b, transport), isTrue);
     await marcaTelevision(false);
   }, tv: false);
+
+  testReproductor('el receptor de casting sigue sonando con INICIO', (b) async {
+    b.receptor = true;
+    await b.reproduce(pelicula());
+    await estados(b, fuera);
+    expect(b.motor.state.playing, isTrue);
+  });
 
   testReproductor('un «atrás» de ruta sin tecla también cierra la capa', (b) async {
     await b.reproduce(pelicula());

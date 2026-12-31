@@ -1,12 +1,13 @@
-/// Posición de inicio (ms) para un episodio NO-actual de la cola de reproducción.
+/// Posición de inicio (ms) de un título con [watchedMs] vistos de [totalMs].
 ///
-/// Si el episodio ya se vio prácticamente entero (≥95% del total) devuelve 0; si
-/// no, la posición guardada. Sin este tope, al auto-avanzar media_kit haría seek
-/// cerca del final de un episodio ya visto → emite `completed` al instante → lo
-/// salta y cascada al episodio equivocado (el usuario percibe "no continúa" o
-/// "salta al episodio equivocado"). El ítem SELECCIONADO no usa esto (reanuda
-/// donde quedó); solo los de más adelante en la cola.
-int queuedItemStartMs(int watchedMs, int totalMs) {
-  if (totalMs > 0 && watchedMs >= totalMs * 0.95) return 0;
+/// Lo ya visto empieza de cero: a partir del 95 %, o a menos de un minuto del
+/// final (en lo corto llega antes). Sin este tope, reanudar cerca del final
+/// termina al instante y salta al episodio siguiente, o se queda en el último
+/// fotograma. Sin duración conocida, se reanuda donde estaba.
+int resumeStartMs(int watchedMs, int totalMs) {
+  if (totalMs > 0 &&
+      (watchedMs >= totalMs * 0.95 || totalMs - watchedMs < 60000)) {
+    return 0;
+  }
   return watchedMs;
 }

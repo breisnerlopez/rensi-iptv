@@ -1,22 +1,28 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/utils/resume_position.dart';
 
-/// Fix 4-extra: el episodio ya visto de la cola debe arrancar en 0, no cerca del
-/// final (si no, el auto-avance lo "completa" al instante y lo salta).
+int _s(int s) => s * 1000;
+
 void main() {
-  test('episodio terminado (≥95%) arranca en 0', () {
-    expect(queuedItemStartMs(95000, 100000), 0); // 95%
-    expect(queuedItemStartMs(100000, 100000), 0); // 100%
-    expect(queuedItemStartMs(99000, 100000), 0); // 99%
+  test('visto (≥95 %) empieza de cero', () {
+    expect(resumeStartMs(_s(5700), _s(6000)), 0);
+    expect(resumeStartMs(_s(6000), _s(6000)), 0);
+    expect(resumeStartMs(_s(5699), _s(6000)), _s(5699));
   });
 
-  test('episodio a medias conserva su posición', () {
-    expect(queuedItemStartMs(30000, 100000), 30000); // 30%
-    expect(queuedItemStartMs(0, 100000), 0); // recién empezado
-    expect(queuedItemStartMs(94000, 100000), 94000); // 94% < umbral
+  test('en lo corto manda el último minuto', () {
+    // 10 min: el 95 % llegaría a los 9:30.
+    expect(resumeStartMs(_s(540), _s(600)), _s(540));
+    expect(resumeStartMs(_s(541), _s(600)), 0);
+    expect(resumeStartMs(179833, 180021), 0);
   });
 
-  test('sin duración total conocida no se toca la posición', () {
-    expect(queuedItemStartMs(50000, 0), 50000);
+  test('a medias o recién empezado conserva la posición', () {
+    expect(resumeStartMs(_s(1800), _s(6000)), _s(1800));
+    expect(resumeStartMs(0, _s(6000)), 0);
+  });
+
+  test('sin duración conocida no se toca la posición', () {
+    expect(resumeStartMs(50000, 0), 50000);
   });
 }

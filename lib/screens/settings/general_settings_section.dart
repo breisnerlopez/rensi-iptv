@@ -816,9 +816,9 @@ String _videoDecoder = 'auto';
                         value: _backgroundPlayEnabled,
                         onChanged: _saveBackgroundPlaySetting,
                       ),
-                    if (_pipSupported) ...[
-                      if (!ResponsiveHelper.isTelevisionDevice)
-                        const Divider(height: 1),
+                    if (_pipSupported &&
+                        !ResponsiveHelper.isTelevisionDevice) ...[
+                      const Divider(height: 1),
                       SwitchListTile(
                         secondary: const Icon(Icons.picture_in_picture_alt),
                         title: Text(context.loc.auto_pip_on_home),
@@ -827,7 +827,7 @@ String _videoDecoder = 'auto';
                         onChanged: _saveAutoPipSetting,
                       ),
                     ],
-                    if (!ResponsiveHelper.isTelevisionDevice || _pipSupported)
+                    if (!ResponsiveHelper.isTelevisionDevice)
                       const Divider(height: 1),
                     // The option labels are values, not advice. They used to
                     // carry their own parentheticals — "Automático
