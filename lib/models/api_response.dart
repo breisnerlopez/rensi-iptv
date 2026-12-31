@@ -1,5 +1,6 @@
 import 'package:rensi_iptv/models/server_info.dart';
 import 'package:rensi_iptv/models/user_info.dart';
+import 'package:rensi_iptv/utils/xtream_json.dart';
 
 class ApiResponse {
   final UserInfo userInfo;
@@ -12,11 +13,16 @@ class ApiResponse {
     required this.playlistId,
   });
 
-  factory ApiResponse.fromJson(Map<String, dynamic> json, String playlistId) {
+  /// Throws when [decoded] is not about an account.
+  factory ApiResponse.fromJson(Object? decoded, String playlistId) {
+    final json = xtreamMap(decoded);
+    if (json['user_info'] is! Map) {
+      throw const FormatException('No user_info');
+    }
     return ApiResponse(
       playlistId: playlistId,
-      userInfo: UserInfo.fromJson(json['user_info'] ?? {}, playlistId),
-      serverInfo: ServerInfo.fromJson(json['server_info'] ?? {}, playlistId),
+      userInfo: UserInfo.fromJson(xtreamMap(json['user_info']), playlistId),
+      serverInfo: ServerInfo.fromJson(xtreamMap(json['server_info']), playlistId),
     );
   }
 }

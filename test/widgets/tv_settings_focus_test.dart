@@ -98,7 +98,7 @@ void main() {
         (tester) async {
       await openSettings(tester);
       if (onRail()) await right(tester);
-      expect(focusedLabel(), 'Lista de Reproducción');
+      expect(focusedLabel(), 'Listas de reproducción');
 
       await down(tester, times: 7);
       final visited = _primary;
@@ -133,7 +133,7 @@ void main() {
 
       await up(tester, times: seen.length + 5);
       expect(onRail(), isFalse);
-      expect(focusedLabel(), 'Lista de Reproducción');
+      expect(focusedLabel(), 'Listas de reproducción');
       expect(find.text('Configuración General').hitTestable(), findsOneWidget,
           reason: 'arriba del todo se ve también el título');
     });
@@ -232,7 +232,7 @@ void main() {
       );
       expect(focusedLabel(), 'riel', reason: 'cargar no roba el foco');
       await ok(tester);
-      expect(focusedLabel(), 'Lista de Reproducción');
+      expect(focusedLabel(), 'Listas de reproducción');
       await down(tester);
       rail.requestFocus();
       await settle(tester);
