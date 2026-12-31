@@ -7,5 +7,16 @@
   "mov_open_play": "“{name}” oynatılacak.",
   "mov_open_add": "Yeni liste ekleme ekranı “{name}” ile açılacak.",
   "mov_open_either": "“{name}”, içeriğine göre video veya yeni liste olarak açılacak.",
-  "mov_open_confirm": "Aç"
+  "mov_open_confirm": "Aç",
+  "mov_player_lock": "Ekranı kilitle",
+  "mov_player_unlock": "Kilidi aç",
+  "mov_player_locked": "Ekran kilitli",
+  "mov_player_pip": "Resim içinde resim",
+  "mov_player_rotate": "Ekranı döndür",
+  "mov_player_show_controls": "Denetimleri göster",
+  "mov_player_hide_controls": "Denetimleri gizle",
+  "mov_player_rewind": "{seconds} sn geri",
+  "mov_player_forward": "{seconds} sn ileri",
+  "mov_player_hint": "Çift dokun: atla · Sürükle: konum, parlaklık ve ses · İki parmakla aç: doldur",
+  "mov_player_hint_live": "Sürükle: parlaklık ve ses · İki parmakla aç: doldur"
 }
