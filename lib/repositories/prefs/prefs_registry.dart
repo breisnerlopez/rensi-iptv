@@ -14,11 +14,13 @@ import 'copia_prefs.dart';
 import 'core_prefs.dart';
 import 'decoder_prefs.dart';
 import 'descargas_prefs.dart';
+import 'diagnostico_prefs.dart';
 import 'diseno_prefs.dart';
 import 'drive_prefs.dart';
 import 'fichas_prefs.dart';
 import 'filas_prefs.dart';
 import 'foco_prefs.dart';
+import 'guia_prefs.dart';
 import 'nav_prefs.dart';
 import 'pref_key.dart';
 import 'qa_prefs.dart';
@@ -32,7 +34,9 @@ import 'setting_descriptor.dart';
 ///
 /// Incluye también las claves declaradas con el método antiguo
 /// (`UserPreferences._backupKeys` / `deviceLocalKeys`): si una clave está en
-/// los dos sitios, manda la declaración del registro.
+/// los dos sitios, manda la declaración del registro. Una clave de
+/// `deviceLocalKeys` que no esté aquí no dice por qué no viaja, y la guarda de
+/// cobertura falla hasta que alguien lo escriba.
 abstract final class PrefsRegistry {
   /// Un fragmento por flujo de trabajo.
   static final List<PrefsFragment> _fragments = [
@@ -45,11 +49,13 @@ abstract final class PrefsRegistry {
     copiaPrefs,
     decoderPrefs,
     descargasPrefs,
+    diagnosticoPrefs,
     disenoPrefs,
     drivePrefs,
     fichasPrefs,
     filasPrefs,
     focoPrefs,
+    guiaPrefs,
     navPrefs,
     qaPrefs,
     remapeoPrefs,
@@ -106,7 +112,7 @@ abstract final class PrefsRegistry {
         name,
         defaultValue: '',
         scope: PrefScope.device,
-        reason: 'declarada local en UserPreferences.deviceLocalKeys',
+        reason: '', // sin explicar: lo exige la guarda de cobertura
       );
     }
   }
@@ -186,6 +192,16 @@ abstract final class PrefsRegistry {
       }
     });
     return ImportedPrefs(values: values, unknown: unknown, invalid: invalid);
+  }
+
+  /// Guarda de [raw] lo que se puede guardar; lo demás se salta.
+  static Future<void> importValues(
+    SharedPreferences prefs,
+    Map<String, dynamic> raw,
+  ) async {
+    for (final e in parse(raw).values.entries) {
+      await PrefKey.writeRaw(prefs, e.key, e.value);
+    }
   }
 
   /// Huella de los ajustes que viajan en la copia: igual antes de exportar y

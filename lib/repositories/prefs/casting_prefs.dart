@@ -1,5 +1,31 @@
 import 'pref_key.dart';
 
-/// Claves, secretos y tablas del flujo «casting».
+/// Claves, secretos y tablas del flujo «casting». La identidad, el certificado
+/// y los emparejamientos (`cast.` en el almacén seguro) están en `core_prefs`.
 /// Cómo se añade uno: lib/repositories/prefs/README.md
-final castingPrefs = PrefsFragment('casting');
+const castingPrefs = PrefsFragment(
+  'casting',
+  keys: [
+    PrefKey<bool>('cast_volume_keys', defaultValue: true),
+    PrefKey<bool>('cast_auto_next', defaultValue: true),
+    // Lo elige el usuario, así que viaja; pero solo vuelve al mismo modelo:
+    // dos aparatos con el mismo nombre no se distinguirían en la red.
+    PrefKey<String>(
+      'cast_tv_name',
+      defaultValue: '',
+      scope: PrefScope.backupPerModel,
+    ),
+    PrefKey<String>(
+      'cast_last_tv',
+      defaultValue: '',
+      scope: PrefScope.device,
+      reason: 'última TV a la que envió este teléfono',
+    ),
+    PrefKey<int>(
+      'cast_active_session',
+      defaultValue: 0,
+      scope: PrefScope.device,
+      reason: 'envío en curso desde este teléfono',
+    ),
+  ],
+);
