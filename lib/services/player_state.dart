@@ -64,10 +64,6 @@ abstract class PlayerState {
   // pop. A flag (not a timestamp) is timing-independent and single-use.
   static bool overlayClosedByBack = false;
 
-  /// Espacio extra (dp) bajo los subtítulos mientras hay barras de TV encima
-  /// del vídeo. 0 = su sitio de siempre.
-  static final ValueNotifier<double> subtitleLift = ValueNotifier<double>(0);
-
   static String title = '';
   static bool backgroundPlay = true;
   static SubtitleViewConfiguration subtitleConfiguration =

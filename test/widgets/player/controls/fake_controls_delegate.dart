@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
@@ -349,9 +348,10 @@ class ControlsHarness {
     double textScale = 1,
     bool pauseInfo = false,
     Color video = const Color(0xFF5A6B70),
+    Size size = const Size(960, 540),
   }) async {
     tester.view
-      ..physicalSize = const Size(1920, 1080)
+      ..physicalSize = size * 2
       ..devicePixelRatio = 2;
     addTearDown(tester.view.reset);
     final h = ControlsHarness(tester, player);

@@ -480,8 +480,8 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
     final video = await _prop('video-format');
     final audio = await _prop('audio-codec-name');
     return PlayerStreamInfo(
-      width: s.width,
-      height: s.height,
+      width: s.width ?? await integer('width'),
+      height: s.height ?? await integer('height'),
       fps: await number('estimated-vf-fps') ?? await number('container-fps'),
       videoCodec: video,
       videoBitrate: await integer('video-bitrate'),
@@ -511,6 +511,7 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   @override
   void pause() {
     _pauseTimer?.cancel();
+    _everPlayed = true; // a propósito: es una pausa aunque aún no arrancara
     _paused = true;
     unawaited(player.pause());
     _refresh();

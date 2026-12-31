@@ -3,6 +3,7 @@
 // la ruta y en el teléfono no aparece nada de esto.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:media_kit_video/media_kit_video.dart' show SubtitleView;
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
 
 import '../../../helpers/player/player_bench.dart';
@@ -100,6 +101,23 @@ void main() {
     await b.pulsa(Tecla.abajo);
     await b.pulsa(Tecla.ok);
     expect(b.motor.ordenes.join(' '), contains('canal3.ts'));
+  });
+
+  testReproductor('los subtítulos suben con la barra y vuelven a su sitio',
+      (b) async {
+    await b.reproduce(pelicula());
+    double bottom() => b.t
+        .widget<AnimatedContainer>(find.descendant(
+            of: find.byType(SubtitleView),
+            matching: find.byType(AnimatedContainer)))
+        .padding!
+        .resolve(TextDirection.ltr)
+        .bottom;
+    final base = bottom();
+    await b.pulsa(Tecla.arriba);
+    expect(bottom(), base + 130);
+    await b.pulsa(Tecla.atras);
+    expect(bottom(), base);
   });
 
   testReproductor('teléfono: ni la capa ni sus teclas', (b) async {

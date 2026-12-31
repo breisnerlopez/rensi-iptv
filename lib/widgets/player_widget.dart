@@ -16,6 +16,7 @@ import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:rensi_iptv/utils/resume_position.dart';
 import 'package:rensi_iptv/widgets/channel_number_overlay.dart';
 import 'package:rensi_iptv/widgets/player/controls/media_kit_controls_delegate.dart';
+import 'package:rensi_iptv/widgets/player/controls/subtitle_lift.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_info_widget.dart';
@@ -286,6 +287,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   MediaKitControlsDelegate? _tvDelegate;
   TvPlayerController? _tvControls;
   bool _tvWantsBack = false;
+  bool _tvSubtitlesUp = false;
 
   // --- Casting (segunda pantalla) ---
   CastSenderController? _cast;
@@ -364,7 +366,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
   void _onTvControlsChanged() {
     final tv = _tvControls;
     if (tv == null || !mounted) return;
-    PlayerState.subtitleLift.value = tv.raiseSubtitles ? 130 : 0;
+    if (tv.raiseSubtitles != _tvSubtitlesUp) {
+      _tvSubtitlesUp = tv.raiseSubtitles;
+      liftSubtitles(context, PlayerState.subtitleConfiguration.padding,
+          _tvSubtitlesUp ? 130 : 0);
+    }
     // Solo `canPop` depende de esto: reconstruir únicamente cuando cambia.
     if (tv.wantsBack != _tvWantsBack) {
       setState(() => _tvWantsBack = tv.wantsBack);
@@ -1642,7 +1648,6 @@ class _PlayerWidgetState extends State<PlayerWidget>
   @override
   void dispose() {
     PlayerState.isPlayerActive = false;
-    PlayerState.subtitleLift.value = 0;
     _tvControls?.dispose();
     _tvDelegate?.dispose();
     // Cancel timer and save watch history one last time before disposing
@@ -4487,7 +4492,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
                   const Icon(Icons.radio_button_checked,
                       color: Colors.white, size: 18),
                   const SizedBox(width: 10),
-                  Text(
+                  Flexible(
+                      child: Text(
                     _tvControls == null
                         ? context.loc.hold_ok_for_options
                         : contentItem.contentType == ContentType.liveStream
@@ -4501,7 +4507,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
                         // smaller than the body it belongs to.
                         fontSize: AppThemes.tenFoot(context, AppThemes.labelSize),
                         fontWeight: FontWeight.w600),
-                  ),
+                  )),
                 ],
               ),
             ),

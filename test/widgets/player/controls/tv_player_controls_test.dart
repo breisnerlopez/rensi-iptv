@@ -408,8 +408,13 @@ void main() {
   group('nada desborda', () {
     const long = 'Un título larguísimo que no cabe ni de lejos en la cabecera del reproductor de una tele';
     for (final lang in ['es', 'de', 'ar', 'ru', 'hi', 'fr']) {
-      for (final scale in [1.0, 1.3]) {
-        testWidgets('$lang × $scale', (t) async {
+      // Algunas cajas informan de menos dp que los 960 de referencia.
+      for (final (scale, size) in const [
+        (1.0, Size(960, 540)),
+        (1.3, Size(960, 540)),
+        (1.3, Size(800, 450)),
+      ]) {
+        testWidgets('$lang × $scale en ${size.width.round()} dp', (t) async {
           for (final d in [
             FakeControlsDelegate.series(),
             FakeControlsDelegate.live(count: 1200, index: 1100),
@@ -425,7 +430,7 @@ void main() {
             ];
             d.push();
             final h = await ControlsHarness.pump(t, d,
-                locale: Locale(lang), textScale: scale);
+                locale: Locale(lang), textScale: scale, size: size);
             Future<void> check(String what) async {
               await t.pump(s(0.2));
               expect(t.takeException(), isNull, reason: '$lang $scale $what');
