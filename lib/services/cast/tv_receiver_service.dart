@@ -3,6 +3,8 @@
 //
 // No usa Cast Connect: por eso funciona con la app instalada por sideload (sin
 // depender de Google Play). Ver CASTING_ARCHITECTURE.md (opción D).
+import 'dart:io';
+
 import 'package:bonsoir/bonsoir.dart';
 
 import 'cast_protocol.dart';
@@ -25,14 +27,20 @@ class TvReceiverService extends CastReceiverServer {
     super.pinLockoutMax,
     super.helloBuilder,
     super.onPeerIdentified,
+    super.onPinChanged,
   });
 
   BonsoirBroadcast? _broadcast;
 
   /// Arranca el servidor y el anuncio mDNS. Devuelve el puerto ligado.
   /// [advertise] false = solo servidor (útil en pruebas por loopback).
-  Future<int> start({bool advertise = true, int preferredPort = 0}) async {
-    final bound = port != 0 ? port : await startServer(preferredPort: preferredPort);
+  Future<int> start(
+      {bool advertise = true,
+      int preferredPort = 0,
+      InternetAddress? address}) async {
+    final bound = port != 0
+        ? port
+        : await startServer(preferredPort: preferredPort, address: address);
     if (advertise) {
       final broadcast = BonsoirBroadcast(
         service: BonsoirService(

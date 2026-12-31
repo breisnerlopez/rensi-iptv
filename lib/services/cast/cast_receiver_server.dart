@@ -208,6 +208,7 @@ class CastReceiverServer {
     this.pinLockoutMax = const Duration(minutes: 15),
     this.helloBuilder,
     this.onPeerIdentified,
+    this.onPinChanged,
     this.silentPairing = const Duration(seconds: 18),
     this.maxPairing = const Duration(seconds: 90),
   })  : _fixedPin = pin != null,
@@ -228,8 +229,13 @@ class CastReceiverServer {
   final bool _fixedPin; // dado por quien construye (pruebas): no rota
 
   void renewPin() {
-    if (!_fixedPin) _pin = _genPin();
+    if (_fixedPin) return;
+    _pin = _genPin();
+    onPinChanged?.call();
   }
+
+  /// El código cambió: si está a la vista hay que repintarlo.
+  final void Function()? onPinChanged;
 
   /// Un socket sin emparejar que no da señales deja de contar (y de enseñar el
   /// código) pasado este tiempo. El teléfono las da mientras pide el código.
@@ -410,31 +416,47 @@ class CastReceiverServer {
 
   /// Arranca el servidor en [preferredPort] (0 = efímero; si está ocupado cae
   /// también a uno efímero). Devuelve el puerto ligado.
-  Future<int> startServer({int preferredPort = 0}) async {
+  ///
+  /// [address] es la única dirección en la que escucha; sin ella, solo este
+  /// aparato puede conectar.
+  Future<int> startServer(
+      {int preferredPort = 0, InternetAddress? address}) async {
+    final at = address ?? InternetAddress.loopbackIPv4;
     try {
-      _server = await _bind(preferredPort);
+      _server = await _bind(at, preferredPort);
     } on SocketException {
       if (preferredPort == 0) rethrow;
-      _server = await _bind(0);
+      _server = await _bind(at, 0);
     }
     _server!.listen(_handleHttpRequest);
+    // La granja llega por `adb forward`, que entra por la propia TV.
+    if (const bool.fromEnvironment('RENSI_QA') && !at.isLoopback) {
+      try {
+        _qaServer = await _bind(InternetAddress.loopbackIPv4, _server!.port)
+          ..listen(_handleHttpRequest);
+      } on SocketException {/* solo para pruebas */}
+    }
     return _server!.port;
   }
 
-  Future<HttpServer> _bind(int port) {
+  HttpServer? _qaServer;
+
+  Future<HttpServer> _bind(InternetAddress address, int port) {
     final cert = tls;
     if (cert == null) {
-      return HttpServer.bind(InternetAddress.anyIPv4, port);
+      return HttpServer.bind(address, port);
     }
     final ctx = SecurityContext(withTrustedRoots: false)
       ..useCertificateChainBytes(cert.certPem.codeUnits)
       ..usePrivateKeyBytes(cert.keyPem.codeUnits);
-    return HttpServer.bindSecure(InternetAddress.anyIPv4, port, ctx);
+    return HttpServer.bindSecure(address, port, ctx);
   }
 
   Future<void> stop() async {
     final server = _server;
     _server = null;
+    await _qaServer?.close(force: true);
+    _qaServer = null;
     await server?.close(force: true);
     for (final ws in _peers.keys.toList()) {
       unawaited(ws.close().catchError((_) {}));
@@ -556,6 +578,13 @@ class CastReceiverServer {
         ..maxMessage = _maxPairedMessage
         ..maxTotal = null;
       // Emparejarse no quita el estado a quien controla la reproducción.
+      // Un móvil que reconecta antes de que caiga su conexión vieja la releva:
+      // uno v1 no se identifica de otro modo.
+      final old = _peers[_controllingWs];
+      if (old != null && old.token == token) {
+        _controllingWs = ws;
+        unawaited(old.socket.close().catchError((_) {}));
+      }
       _activeWs = _controllingWs ?? ws;
       _peers[ws] = peerInfo..token = token;
       _setPending(ws, false);

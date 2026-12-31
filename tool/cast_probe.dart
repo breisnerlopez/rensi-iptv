@@ -15,6 +15,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:rensi_iptv/services/cast/cast_lan_address.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol_v2.dart';
 import 'package:rensi_iptv/services/cast/cast_receiver_server.dart';
@@ -183,7 +184,8 @@ Future<bool> _selftest() async {
 
 Future<void> _receive(int port) async {
   final tv = _Tv(durationMs: 60000, pin: null); // código al azar
-  await tv.server.startServer(preferredPort: port);
+  await tv.server
+      .startServer(preferredPort: port, address: await castLanAddress());
   stdout.writeln('Puerto ${tv.server.port} · código ${tv.server.pin}');
   tv.session.notices
       .listen((n) => stdout.writeln('${n.kind.name} ${n.detail}'));

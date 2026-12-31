@@ -387,6 +387,100 @@ void main() {
     await shutdown(t, a);
   });
 
+  testWidgets('olvidar con el código a la vista enseña el nuevo', (t) async {
+    await boot(t);
+    final a = await phone(t);
+    await live(t, () => tv.trustedPhones.any((p) => p.name == 'Pixel'), 'A');
+    final b = await phone(t, pair: false);
+    final code = tv.pin;
+    await live(t, () => find.text(code).evaluate().isNotEmpty, 'código');
+    await t.runAsync(tv.forgetAll);
+    await t.pump();
+    expect(tv.pin, isNot(code));
+    expect(find.text(code), findsNothing);
+    expect(find.text(tv.pin), findsOneWidget);
+    expect(await t.runAsync(() => b.pair(tv.pin)), isTrue);
+    await t.runAsync(a.close);
+    await shutdown(t, b);
+  });
+
+  testWidgets('escucha solo en la red local y la sigue si cambia, sin cortar lo '
+      'que se ve', (t) async {
+    InternetAddress? lan = InternetAddress('127.0.0.2');
+    final changes = StreamController<Object?>.broadcast();
+    tv = CastReceiverRuntime(
+      navigator: () => nav.currentState,
+      playerBuilder: (_, r) => _Player(r),
+      advertise: false,
+      useTls: false,
+      preferredPort: 0,
+      lanAddress: () async => lan,
+      networkChanges: changes.stream,
+    );
+    await boot(t);
+    Future<bool?> reach(String host, int port) => t.runAsync(() async {
+          try {
+            (await Socket.connect(host, port)).destroy();
+            return true;
+          } on SocketException {
+            return false;
+          }
+        });
+    expect(await reach('127.0.0.2', tv.port), isTrue);
+    expect(await reach('127.0.0.1', tv.port), isFalse, reason: 'ni otra');
+    final ch = (await t.runAsync(() async {
+      final ch = CastSenderChannel()
+        ..localHello = const CastHello(name: 'Pixel', deviceId: 'movil');
+      await ch.connect('127.0.0.2', tv.port);
+      expect(await ch.pair(tv.pin), isTrue);
+      await ch.sendQueueLoad(spec());
+      return ch;
+    }))!;
+    await live(t, () => find.text('VIDEO').evaluate().isNotEmpty, 'abre');
+
+    lan = null; // se va la wifi
+    await t.runAsync(tv.checkNetwork);
+    expect(tv.address, isEmpty);
+    expect(tv.port, 0);
+    lan = InternetAddress('127.0.0.3'); // vuelve con otra dirección
+    changes.add(null);
+    await t.runAsync(() => Future<void>.delayed(const Duration(seconds: 2)));
+    await live(t, () => tv.address.startsWith('127.0.0.3'), 'reenlaza');
+    expect(find.text('VIDEO'), findsOneWidget);
+    expect(_Player.opened, hasLength(1));
+    final again = await t.runAsync(() async {
+      final back = CastSenderChannel()
+        ..localHello = const CastHello(name: 'Pixel', deviceId: 'movil');
+      await back.connect('127.0.0.3', tv.port);
+      final ok = await back.resume(ch.issuedToken!);
+      await back.close();
+      return ok;
+    });
+    expect(again, isTrue);
+    unawaited(changes.close());
+    await shutdown(t, ch);
+  });
+
+  testWidgets('sin red al arrancar, empieza en cuanto la hay', (t) async {
+    InternetAddress? lan;
+    final changes = StreamController<Object?>.broadcast();
+    tv = CastReceiverRuntime(
+      navigator: () => nav.currentState,
+      advertise: false,
+      useTls: false,
+      preferredPort: 0,
+      lanAddress: () async => lan,
+      networkChanges: changes.stream,
+    );
+    await t.runAsync(tv.start);
+    expect(tv.port, 0);
+    lan = InternetAddress.loopbackIPv4;
+    await t.runAsync(tv.checkNetwork);
+    expect(tv.port, greaterThan(0));
+    unawaited(changes.close());
+    await shutdown(t);
+  });
+
   testWidgets('volver a emparejarse anula el token anterior', (t) async {
     await boot(t);
     final first = await phone(t);
@@ -457,7 +551,8 @@ void main() {
     await watchThree();
     await live(t, () => find.text('¿Sigues ahí?').evaluate().isNotEmpty, '1');
     expect(t.takeException(), isNull);
-    EventBus().emit('cast_player_playing', true);
+    // Al encadenar el motor no repite «reproduciendo»: solo hay posición.
+    EventBus().emit('cast_player_position', {'pos': 300, 'dur': 60000});
     await live(t, () => paused == 1, 'pausa');
     EventBus().emit('cast_player_playing', false);
     await live(t, () => !tv.session!.state.playing, 'en pausa');

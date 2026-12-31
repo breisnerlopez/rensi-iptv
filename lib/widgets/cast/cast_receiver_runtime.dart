@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -26,6 +27,7 @@ import '../../services/backup_service.dart';
 import '../../services/cast/cast_device_name.dart';
 import '../../services/cast/cast_events.dart';
 import '../../services/cast/cast_history_link.dart';
+import '../../services/cast/cast_lan_address.dart';
 import '../../services/cast/cast_protocol.dart';
 import '../../services/cast/cast_protocol_v2.dart';
 import '../../services/cast/cast_receiver_session.dart';
@@ -123,13 +125,28 @@ class CastReceiverRuntime extends ChangeNotifier {
     this.advertise = true,
     this.useTls = true,
     this.preferredPort = kCastDefaultPort,
-  })  : _navigator = navigator ?? (() => appNavigatorKey.currentState),
+    Future<InternetAddress?> Function()? lanAddress,
+    Stream<Object?>? networkChanges,
+  })  : _lanAddress = lanAddress ??
+            (advertise
+                ? castLanAddress
+                : () async => InternetAddress.loopbackIPv4),
+        _networkChanges = networkChanges, _navigator = navigator ?? (() => appNavigatorKey.currentState),
         _playerBuilder = playerBuilder;
 
   static final CastReceiverRuntime instance = CastReceiverRuntime();
 
   final NavigatorState? Function() _navigator;
   final CastPlayerBuilder? _playerBuilder;
+  /// Dirección de la red local en la que escuchar; null = no hay red. Sin
+  /// anuncio (pruebas), la del propio aparato.
+  final Future<InternetAddress?> Function() _lanAddress;
+  final Stream<Object?>? _networkChanges;
+  InternetAddress? _boundTo;
+  StreamSubscription<Object?>? _networkSub;
+  AppLifecycleListener? _lifecycle;
+  Timer? _networkTimer;
+
   final bool advertise;
   final bool useTls;
   final int preferredPort;
@@ -191,6 +208,7 @@ class CastReceiverRuntime extends ChangeNotifier {
     if (_starting) return;
     _starting = true;
     _setStatus(ReceiverStatus.error);
+    _watchNetwork();
     try {
       await _tearDown();
       _name = await _resolveName(fallbackName);
@@ -224,6 +242,7 @@ class CastReceiverRuntime extends ChangeNotifier {
           _saveTrusted();
         },
         onPeerIdentified: _onIdentified,
+        onPinChanged: () => _pin?.update(pin),
         helloBuilder: () => CastHello(
           name: _name,
           deviceId: tvId,
@@ -247,23 +266,11 @@ class CastReceiverRuntime extends ChangeNotifier {
       _port = port;
       _session = session;
 
-      // Sin anuncio mDNS el servidor sigue valiendo por dirección, pero un
-      // teléfono no la encuentra solo: se cuenta como error a la vista.
-      var advertised = advertise;
-      try {
-        await service.start(advertise: advertise, preferredPort: preferredPort);
-      } catch (_) {
-        advertised = false;
-        try {
-          await service.start(advertise: false, preferredPort: preferredPort);
-        } catch (_) {
-          await _tearDown();
-          return; // sin red utilizable: la app sigue con normalidad
-        }
+      if (!await _listenOn(service, await _lanAddress())) {
+        await _tearDown();
+        return; // sin red utilizable: arranca cuando la haya
       }
       _service = service;
-      _advertised = advertised;
-      _address = await _lanAddress(service.port);
       _listen(service, session);
       if (const bool.fromEnvironment('RENSI_QA') ||
           const String.fromEnvironment('RENSI_QA') == '1') {
@@ -289,6 +296,75 @@ class CastReceiverRuntime extends ChangeNotifier {
   bool _onKey(KeyEvent _) {
     _session?.userPresent();
     return false;
+  }
+
+  /// Escucha en [address] y se anuncia. false = no se pudo.
+  ///
+  /// Sin anuncio mDNS el servidor sigue valiendo por dirección, pero un teléfono
+  /// no la encuentra solo: se cuenta como error a la vista.
+  Future<bool> _listenOn(
+      TvReceiverService service, InternetAddress? address) async {
+    _boundTo = null;
+    _advertised = false;
+    _address = '';
+    if (address == null) return false;
+    try {
+      await service.start(
+          advertise: advertise, preferredPort: preferredPort, address: address);
+      _advertised = advertise;
+    } catch (_) {
+      try {
+        await service.start(
+            advertise: false, preferredPort: preferredPort, address: address);
+      } catch (_) {
+        return false;
+      }
+    }
+    _boundTo = address;
+    _address = service.port == kCastDefaultPort
+        ? address.address
+        : '${address.address}:${service.port}';
+    return true;
+  }
+
+  void _watchNetwork() {
+    if (_networkSub != null) return;
+    final changes = _networkChanges ??
+        (advertise ? Connectivity().onConnectivityChanged : null);
+    if (changes == null) return;
+    // Agrupa la ráfaga de avisos y da tiempo a que la red asigne dirección.
+    void soon([Object? _]) {
+      _networkTimer?.cancel();
+      _networkTimer =
+          Timer(const Duration(seconds: 2), () => unawaited(checkNetwork()));
+    }
+
+    _networkSub = changes.listen(soon, onError: (_) {});
+    _lifecycle = AppLifecycleListener(onResume: soon);
+  }
+
+  bool _rebinding = false;
+
+  /// Si la dirección local cambió, pasa a escuchar en la nueva. Lo que se esté
+  /// reproduciendo sigue; el teléfono se reengancha.
+  Future<void> checkNetwork() async {
+    if (_starting || _rebinding) return;
+    _rebinding = true;
+    try {
+      final service = _service;
+      final now = await _lanAddress();
+      if (service == null) {
+        if (now != null) await start();
+        return;
+      }
+      if (now == _boundTo) return;
+      await service.stop();
+      if (!identical(service, _service)) return;
+      await _listenOn(service, now);
+      _setStatus(_idleStatus);
+    } finally {
+      _rebinding = false;
+    }
   }
 
   void _listen(TvReceiverService service, CastReceiverSession session) {
@@ -343,6 +419,11 @@ class CastReceiverRuntime extends ChangeNotifier {
 
   /// Para el receptor (tests y cierre explícito).
   Future<void> stop() async {
+    _networkTimer?.cancel();
+    unawaited(_networkSub?.cancel());
+    _networkSub = null;
+    _lifecycle?.dispose();
+    _lifecycle = null;
     await _tearDown();
     _setStatus(ReceiverStatus.error);
   }
@@ -469,21 +550,6 @@ class CastReceiverRuntime extends ChangeNotifier {
         await TvStandaloneCredsService.delete(pid);
       }
     } catch (_) {/* mejor esfuerzo: no impide arrancar el receptor */}
-  }
-
-  static Future<String> _lanAddress(int port) async {
-    try {
-      final all = await NetworkInterface.list(
-          type: InternetAddressType.IPv4, includeLinkLocal: false);
-      for (final i in all) {
-        for (final a in i.addresses) {
-          if (!a.isLoopback) {
-            return port == kCastDefaultPort ? a.address : '${a.address}:$port';
-          }
-        }
-      }
-    } catch (_) {/* sin permiso o sin red */}
-    return '';
   }
 
   // ── Emparejamiento ────────────────────────────────────────────────────────
@@ -690,6 +756,9 @@ class CastReceiverRuntime extends ChangeNotifier {
 
   @override
   void dispose() {
+    _networkTimer?.cancel();
+    unawaited(_networkSub?.cancel());
+    _lifecycle?.dispose();
     unawaited(_tearDown());
     super.dispose();
   }
