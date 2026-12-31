@@ -6,6 +6,7 @@ import 'package:intl/intl.dart' show DateFormat;
 import 'package:rensi_iptv/database/database.dart' show Download;
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/fichas_icons.dart';
+import 'package:rensi_iptv/input/input.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/category_type.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -539,11 +540,24 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
   );
 
   @override
-  Widget build(BuildContext context) => RensiScreen(
-    child: Builder(
-      builder: (context) => RensiFormFactor.of(context).isTv
-          ? _buildTv(context)
-          : _buildTouch(context),
+  Widget build(BuildContext context) => RemoteActionScope(
+    onlyWithFocus: true,
+    actions: {
+      RensiAction.markWatched: (_) {
+        unawaited(_toggleWatched());
+        return true;
+      },
+      RensiAction.toggleMyList: (_) {
+        unawaited(toggleFavorite());
+        return true;
+      },
+    },
+    child: RensiScreen(
+      child: Builder(
+        builder: (context) => RensiFormFactor.of(context).isTv
+            ? _buildTv(context)
+            : _buildTouch(context),
+      ),
     ),
   );
 

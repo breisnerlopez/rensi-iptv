@@ -15,6 +15,7 @@ import 'package:rensi_iptv/utils/channel_order.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:rensi_iptv/utils/resume_position.dart';
 import 'package:rensi_iptv/widgets/channel_number_overlay.dart';
+import 'package:rensi_iptv/input/player_remote_actions.dart';
 import 'package:rensi_iptv/widgets/player/controls/media_kit_controls_delegate.dart';
 import 'package:rensi_iptv/widgets/player/controls/player_controls_delegate.dart' show PlayerPhase;
 import 'package:rensi_iptv/widgets/player/controls/player_links.dart';
@@ -322,6 +323,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   // teclas y las barras son de esa capa. Null en móvil → controles táctiles.
   MediaKitControlsDelegate? _tvDelegate;
   TvPlayerController? _tvControls;
+  VoidCallback? _detachRemote;
   bool _tvWantsBack = false;
   bool _tvSubtitlesUp = false;
   bool _tvEngineReady = false; // el motor ya admite que se creen los controles
@@ -458,6 +460,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     );
     _tvControls = TvPlayerController(delegate: delegate)
       ..addListener(_onTvControlsChanged);
+    _detachRemote = PlayerRemoteActions.attach(_tvControls!);
   }
 
   void _onTvControlsChanged() {
@@ -1735,6 +1738,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   @override
   void dispose() {
     PlayerState.isPlayerActive = false;
+    _detachRemote?.call();
     _tvControls?.dispose();
     _tvDelegate?.dispose();
     // Cancel timer and save watch history one last time before disposing
