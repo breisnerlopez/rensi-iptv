@@ -39,7 +39,13 @@ void main() {
   tearDown(() async {
     await repo.dispose();
     AppState.currentPlaylist = null;
-    dir.deleteSync(recursive: true);
+    try {
+      dir.deleteSync(recursive: true);
+    } on FileSystemException {
+      // El isolate aún estaba borrando sus `-wal`: a la segunda ya no hay
+      // carrera.
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    }
   });
 
   ContentItem item(String id) => ContentItem(

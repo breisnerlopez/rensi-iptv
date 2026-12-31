@@ -4,6 +4,7 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/global_search_result.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
+import 'package:rensi_iptv/navigation/title_menu.dart';
 import 'package:rensi_iptv/redesign/search_detail_sheet.dart';
 import 'package:rensi_iptv/redesign/search_redesign.dart';
 import 'package:rensi_iptv/services/global_search_service.dart';
@@ -112,6 +113,14 @@ class PopularController extends ChangeNotifier {
         ),
       ),
     );
+  }
+
+  /// «Más opciones»: si el título está en alguna lista, es el de esa lista.
+  Future<void> menu(BuildContext tile, GlobalSearchResult r) {
+    final local = r.localMatches.firstOrNull;
+    return local == null
+        ? TitleMenu.showWish(tile, r.tmdb, toggle: () => _toggleWishlist(r))
+        : TitleMenu.show(tile, local.content, origin: local.playlist);
   }
 
   Future<bool> _toggleWishlist(GlobalSearchResult r) async {
