@@ -21,6 +21,13 @@ void main() {
       expect(isMediaTekTv(facts()), c[0] == 'si', reason: row);
       expect(isMediaTekTv(facts(tv: false)), isFalse, reason: 'teléfono: $row');
     }
+    // Ni solo por los códecs, que Kotlin no mira, ni sin datos.
+    expect(
+        isMediaTekTv(const DeviceVideoFacts(isTelevision: true, decoders: [
+          VideoCodecInfo('c2.mtk.avc.decoder', 'video/avc', hardware: true)
+        ])),
+        isFalse);
+    expect(isMediaTekTv(const DeviceVideoFacts(isTelevision: true)), isFalse);
     expect(isMediaTekTv(null), isFalse, reason: 'sin datos no se arriesga');
   });
 }

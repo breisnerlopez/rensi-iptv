@@ -8,8 +8,8 @@ import info.breisner.rensi.iptv.VideoDeviceInfo
  * (`isMediaTekTv`), repetida porque la transparencia de la ventana se decide antes de
  * que arranque Dart. Las dos pasan la misma tabla: `test/fixtures/mediatek_tv.txt`.
  *
- * No enumera los códecs, que en una TV lenta tarda y esto corre en el hilo principal:
- * una TV reconocible solo por ellos se queda en textura.
+ * No enumera los códecs, que en una TV lenta tarda y esto corre en el hilo principal;
+ * Dart tampoco los mira para esto. Una TV reconocible solo por ellos queda en textura.
  */
 internal object MediaTekTv {
     private val chip = Regex("""^mt\d""")
