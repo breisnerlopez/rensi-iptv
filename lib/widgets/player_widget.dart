@@ -34,6 +34,7 @@ import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:provider/provider.dart';
 import 'package:rensi_iptv/controllers/cast_sender_controller.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
+import 'package:rensi_iptv/services/cast/cast_player_bridge.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol.dart';
 import 'package:rensi_iptv/services/tmdb_cast_resolver.dart';
 import 'package:rensi_iptv/utils/pre_buffer_monitor.dart';
@@ -104,6 +105,9 @@ class PlayerWidget extends StatefulWidget {
   /// y, en casting v2, `defaultCastPlayer` de player_widget_cast_port).
   final bool castReceiver;
 
+  /// No preguntar si se envía a la TV: se acaba de decidir verlo aquí.
+  final bool skipCastGate;
+
   /// Una vez por final: terminó el último de la cola, se cortó o falló, o el
   /// usuario salió. Tras un corte el reproductor sigue abierto; si la
   /// reproducción se recupera, puede volver a llamarse.
@@ -121,6 +125,7 @@ class PlayerWidget extends StatefulWidget {
     this.startPositionMs,
     this.standaloneProviderId,
     this.castReceiver = false,
+    this.skipCastGate = false,
     this.onFinished,
   });
 
@@ -1283,6 +1288,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   bool _needsCastGate() {
     if (ResponsiveHelper.isTelevisionDevice || !mounted) return false;
+    if (widget.skipCastGate) return false;
     // Catch-up/timeshift NO es casteable: su URL de archivo (overrideUrl) no
     // viaja por CastMedia, así que la TV reconstruiría una URL VOD desde el id
     // del canal live → contenido equivocado/404; y el historial de cast lo
@@ -1557,6 +1563,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         bufferSize: (isLiveStream ? 64 : 32) * 1024 * 1024,
       ),
     );
+    if (widget.castReceiver) CastPlayerBridge.attach(_player);
     _tuneForPerformance();
     watchHistoryService = WatchHistoryService();
 
@@ -1755,6 +1762,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
 
     unawaited(WakelockPlus.disable());
+    CastPlayerBridge.detach(_player);
     _disposePlayer();
     _audioHandler.setPlayer(null);
     _audioHandler.stop();
