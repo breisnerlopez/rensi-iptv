@@ -4,6 +4,7 @@ import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/app_initializer_screen.dart';
 import 'package:rensi_iptv/screens/playlist_screen.dart';
+import 'package:rensi_iptv/screens/onboarding/welcome_screen.dart';
 import 'package:rensi_iptv/screens/playlist_type_screen.dart';
 import 'package:rensi_iptv/screens/xtream-codes/xtream_code_home_screen.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
@@ -55,20 +56,24 @@ void main() {
     (tester) async {
       // --- 1) INSTALACIÓN LIMPIA → ONBOARDING -------------------------------
       // AppInitializerScreen es el punto de entrada real. Sin last_playlist debe
-      // enrutar al onboarding (PlaylistScreen) y, en TV, autoenfocar "Crear".
+      // enrutar a la bienvenida, con el idioma en uso ya enfocado en TV.
       await _bootInitializer(tester);
       await shot(tester, 'journey_1_clean_onboarding.png');
-      expect(find.byType(PlaylistScreen), findsOneWidget,
-          reason: 'instalación limpia debe abrir el onboarding');
-      expect(focusedLabel(), contains('Crear'),
-          reason: 'la pantalla vacía debe autoenfocar "Crear" en TV');
+      expect(find.byType(WelcomeScreen), findsOneWidget,
+          reason: 'instalación limpia debe abrir la bienvenida');
+      expect(focusedLabel(), 'Español',
+          reason: 'la bienvenida debe autoenfocar el idioma en uso');
 
       // --- 2) CONFIGURACIÓN INICIAL (elegir tipo de lista) por mando --------
-      await ok(tester); // OK sobre "Crear"
+      await ok(tester); // Idioma.
+      await ok(tester); // Tamaño del texto.
+      await ok(tester); // Botones del mando.
+      await down(tester, times: 2); // «Escribir con el mando».
+      await ok(tester);
       await settle(tester);
       await shot(tester, 'journey_2_type.png');
       expect(find.byType(PlaylistTypeScreen), findsOneWidget,
-          reason: 'OK en Crear debe navegar a la elección de tipo de lista');
+          reason: 'OK en «Escribir con el mando» debe navegar a la elección de tipo de lista');
       // Explorar la pantalla de tipo con el mando (no debe perder foco).
       await down(tester);
       await right(tester);
@@ -97,6 +102,8 @@ void main() {
       await shot(tester, 'journey_3_restored_home.png');
       expect(find.byType(XtreamCodeHomeScreen), findsOneWidget,
           reason: 'al reiniciar con lista cargada debe restaurar su home');
+      expect(find.byType(WelcomeScreen), findsNothing,
+          reason: 'no debe volver a la bienvenida tras cargar una lista');
       expect(find.byType(PlaylistScreen), findsNothing,
           reason: 'no debe volver al onboarding tras cargar una lista');
 
