@@ -10,7 +10,7 @@ void main() {
 
   testWidgets('la salida se rompe a mitad: respaldo y sigue donde iba',
       (tester) async {
-    await playInWidget(tester, [clipItem('1')], deviceInfo: hisense);
+    await playInWidget(tester, [clipItem('1')], deviceInfo: amlogic);
     await until(tester, () => position.inSeconds >= 6);
     expect(applied, isEmpty, reason: 'el directo iba bien');
 

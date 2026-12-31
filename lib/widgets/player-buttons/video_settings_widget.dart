@@ -11,6 +11,8 @@ import 'package:rensi_iptv/utils/build_media_url.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState;
 import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/playback/unreadable_subtitles.dart';
+import 'package:rensi_iptv/services/cinema/engine_features.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
 
 import 'cinema_touch_section.dart';
@@ -369,6 +371,11 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
                   tracks: subtitleTracks,
                   labelBuilder: _formatSubtitleTrack,
                   isSelected: (track) => track.id == selectedSubtitleTrack,
+                  isEnabled: (track) =>
+                      EngineFeatures.current.canShowSubtitle(track.codec),
+                  note: hasOnlyUnreadableSubtitles(subtitleTracks)
+                      ? context.loc.son_subs_only_unsupported
+                      : null,
                   onTrackSelected: (track) {
                     EventBus().emit('subtitle_track_changed', track);
                     if (mounted) {
@@ -607,6 +614,8 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
     required String Function(T) labelBuilder,
     required Function(T) onTrackSelected,
     required bool Function(T) isSelected,
+    bool Function(T)? isEnabled,
+    String? note,
   }) {
     const textColor = Colors.white;
     const secondaryTextColor = Colors.grey;
@@ -650,11 +659,21 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
                   padding: const EdgeInsets.only(bottom: 8),
                   child: _buildTrackItem(
                     context,
-                    title: labelBuilder(track),
+                    title: isEnabled?.call(track) ?? true
+                        ? labelBuilder(track)
+                        : '${labelBuilder(track)} • '
+                            '${context.loc.son_subs_unsupported}',
                     isSelected: isSelected(track),
-                    onTap: () => onTrackSelected(track),
+                    onTap: isEnabled?.call(track) ?? true
+                        ? () => onTrackSelected(track)
+                        : null,
                   ),
                 )),
+            if (note != null)
+              Text(note,
+                  style: TextStyle(
+                      fontSize: AppThemes.tenFoot(context, 12),
+                      color: secondaryTextColor)),
           ] else
             Padding(
               padding: const EdgeInsetsDirectional.only(start: 32, top: 8),
@@ -675,7 +694,7 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
     BuildContext context, {
     required String title,
     required bool isSelected,
-    required VoidCallback onTap,
+    required VoidCallback? onTap,
   }) {
     return _TrackItem(title: title, isSelected: isSelected, onTap: onTap);
   }
@@ -781,7 +800,7 @@ class _TrackItem extends StatefulWidget {
 
   final String title;
   final bool isSelected;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   State<_TrackItem> createState() => _TrackItemState();
@@ -848,7 +867,9 @@ class _TrackItemState extends State<_TrackItem> {
                   fontWeight: (widget.isSelected || _focused)
                       ? FontWeight.w600
                       : FontWeight.normal,
-                  color: textColor,
+                  color: widget.onTap == null
+                      ? textColor.withOpacity(0.6)
+                      : textColor,
                 ),
               ),
             ),

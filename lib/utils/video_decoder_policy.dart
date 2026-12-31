@@ -154,6 +154,16 @@ bool isCopyBackBroken(DeviceVideoFacts? facts) =>
     facts.isTelevision &&
     (!facts.isKnown || _isMediaTek(facts));
 
+/// ¿Se ve lo que mpv pinta (`vo=gpu`) en una textura de Flutter? En TV MediaTek no:
+/// sale negro o azul, con cualquier decodificador y sin que mpv dé error (medido en
+/// la TV de 65). Ahí la textura solo sirve con el hardware directo.
+bool mpvPaintsOnTexture(DeviceVideoFacts? facts) => !isMediaTekTv(facts);
+
+/// TV que quizá sea MediaTek sin estar reconocida (solo lo dicen sus códecs, o no se
+/// sabe nada de ella): va por textura y el software podría salir en negro.
+bool softwareMayBeBlack(DeviceVideoFacts? facts) =>
+    isCopyBackBroken(facts) && !isMediaTekTv(facts);
+
 /// Códecs que mpv entrega a MediaCodec (`hwdec-codecs` de media_kit) y su MIME
 /// de Android. Para cualquier otro no existe camino de hardware.
 const Map<String, String> _hardwareCodecs = {
@@ -204,7 +214,8 @@ const List<String> videoDecoderPreferences = [
   'software',
 ];
 
-/// Qué modo usar. Determinista: solo depende de sus argumentos.
+/// Qué modo usar. Determinista: solo depende de sus argumentos. [forTexture]: se va
+/// a pintar en una textura.
 ///
 /// [preference] es el ajuste del usuario, siempre elegido en este aparato: la
 /// copia de seguridad lo lleva por modelo y en otro queda inactivo.
@@ -214,7 +225,11 @@ DecoderChoice chooseDecoder({
   String codec = '',
   String profile = '',
   VideoDecoderMode? learned,
+  bool forTexture = false,
 }) {
+  if (forTexture && !mpvPaintsOnTexture(facts)) {
+    return const DecoderChoice(VideoDecoderMode.direct, 'tv_mediatek');
+  }
   final copyBroken = isCopyBackBroken(facts);
   final manual = VideoDecoderMode.fromId(preference);
 
@@ -342,7 +357,8 @@ class DecoderMemory {
 /// Con [skipCopy] (cualquier TV) no pasa por `copy`: si pinta basura, todas las
 /// señales que ve la app dirían que funciona (hay dimensiones y avanza).
 class DecoderFallbackPlan {
-  DecoderFallbackPlan(VideoDecoderMode start, {this.skipCopy = false})
+  DecoderFallbackPlan(VideoDecoderMode start,
+      {this.skipCopy = false, this.skipSoftware = false})
       : _current = start {
     _tried.add(start);
   }
@@ -354,6 +370,10 @@ class DecoderFallbackPlan {
   ];
 
   final bool skipCopy;
+
+  /// Donde lo que pinta mpv no se ve ([mpvPaintsOnTexture]): mejor un error que
+  /// sonido sin imagen.
+  final bool skipSoftware;
   final Set<VideoDecoderMode> _tried = {};
   VideoDecoderMode _current;
 
@@ -367,6 +387,7 @@ class DecoderFallbackPlan {
     for (final m in _order) {
       if (_tried.contains(m)) continue;
       if (skipCopy && m == VideoDecoderMode.copy) continue;
+      if (skipSoftware && m == VideoDecoderMode.software) continue;
       _tried.add(m);
       return _current = m;
     }

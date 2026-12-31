@@ -29,6 +29,8 @@ class VideoPlaneView(context: Context) : FrameLayout(context), SurfaceHolder.Cal
         /** Al volver de aquí la Surface deja de existir. */
         fun superficieMuere()
 
+        fun superficieCambia(ancho: Int, alto: Int) {}
+
         fun contenedorCambia(ancho: Int, alto: Int) {}
     }
 
@@ -91,6 +93,7 @@ class VideoPlaneView(context: Context) : FrameLayout(context), SurfaceHolder.Cal
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         Baliza.emite("SUPERFICIE_CAMBIA", "tamano" to "${width}x$height", "formato" to format)
+        oyente?.superficieCambia(width, height)
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {

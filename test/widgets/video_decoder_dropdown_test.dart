@@ -16,9 +16,10 @@ const _channel = MethodChannel('info.breisner.rensi.iptv/pip');
 void main() {
   setUpAll(loadDesignFonts);
   setUp(VideoDecoderService.resetForTests);
+  setUp(() => SharedPreferences.setMockInitialValues({}));
 
   Future<void> pump(WidgetTester tester, Map<String, Object>? info,
-      {Locale locale = const Locale('es'), Size size = const Size(960, 540), ValueChanged<String?>? onChanged}) async {
+      {String value = 'auto', Locale locale = const Locale('es'), Size size = const Size(960, 540), ValueChanged<String?>? onChanged}) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -43,7 +44,7 @@ void main() {
           alignment: Alignment.topLeft,
           child: SizedBox(
             width: size.width > 900 ? 560 : null,
-            child: VideoDecoderDropdown(value: 'auto', onChanged: onChanged ?? (_) {}),
+            child: VideoDecoderDropdown(value: value, onChanged: onChanged ?? (_) {}),
           ),
         ),
       ),
@@ -62,12 +63,44 @@ void main() {
     expect(find.text('Automático (hardware directo)'), findsOneWidget);
   });
 
-  testWidgets('MediaTek: «Software» no se recomienda y pide confirmación',
+  testWidgets('MediaTek con la salida de fábrica: «Software» sin avisos',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final chosen = <String?>[];
+    await pump(tester, mtkTv, onChanged: chosen.add);
+    await tester.tap(find.byType(RensiListRow).first);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('no recomendado'), findsNothing);
+    await tester.tap(find.text('Software').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(chosen, ['software']);
+  });
+
+  testWidgets('MediaTek con «Textura»: no ofrece lo que sale en negro',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({'video_surface': 'textura'});
+    await pump(tester, mtkTv, value: 'software');
+    expect(find.text('Automático (hardware directo)'), findsOneWidget,
+        reason: 'lo guardado no vale aquí');
+    expect(find.textContaining('solo da imagen con el hardware directo'),
+        findsOneWidget);
+    await tester.tap(find.byType(RensiListRow).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Software'), findsNothing);
+    expect(find.textContaining('copia'), findsNothing);
+  });
+
+  testWidgets('TV que solo lo parece: «Software» pide confirmación',
       (tester) async {
     SharedPreferences.setMockInitialValues(
         {'video_decoder_software_ok': true});
     final chosen = <String?>[];
-    await pump(tester, mtkTv, onChanged: chosen.add);
+    await pump(tester, const {
+      'isTelevision': true,
+      'hardware': 'otro',
+      'decoders': ['c2.mtk.avc.decoder|video/avc|1'],
+    }, onChanged: chosen.add);
     Future<void> pick() async {
       await tester.tap(find.byType(RensiListRow).first);
       await tester.pumpAndSettle();
