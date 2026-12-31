@@ -148,6 +148,7 @@ class MainActivity : AudioServiceActivity() {
                         startActivity(again)
                         Runtime.getRuntime().exit(0)
                     }
+                    "refreshSurface" -> DrawEngine.refreshSurface(this) { result.success(it) }
                     "videoImages" -> try {
                         result.success(
                             VideoImages.inspect(

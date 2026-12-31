@@ -90,6 +90,14 @@ class QaHold extends QaCommand {
   const QaHold(this.key, this.ms);
 }
 
+/// Letras que el motor dejó en blanco; deja la hoja en pantalla [ms]. Con [heal],
+/// antes recrea la superficie.
+class QaGlyphs extends QaCommand {
+  final int ms;
+  final bool heal;
+  const QaGlyphs(this.ms, {this.heal = false});
+}
+
 /// Pausa en un fotograma concreto.
 class QaFrame extends QaCommand {
   final int number;
@@ -347,6 +355,8 @@ QaCommand _control(String raw, String? ms, [String? arg]) {
       return arg == null || arg.isEmpty || at == null || at <= 0 || at > 60000
           ? const QaInvalid('hold: faltan tecla y ms (1-60000)')
           : QaHold(arg, at);
+    case 'glyphs' || 'glyphs-heal':
+      return QaGlyphs((at ?? 0).clamp(0, 20000), heal: raw == 'glyphs-heal');
     case 'frame':
       final n = int.tryParse(arg ?? '');
       return n == null || n < 0 ? const QaInvalid('frame: falta n') : QaFrame(n);

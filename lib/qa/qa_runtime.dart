@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart' show Player;
 import 'package:provider/provider.dart';
+import 'package:rensi_iptv/diagnostics/drawing_surface.dart';
+import 'package:rensi_iptv/diagnostics/glyph_probe.dart';
 import 'package:rensi_iptv/controllers/active_playlist_controller.dart';
 import 'package:rensi_iptv/controllers/iptv_controller.dart';
 import 'package:rensi_iptv/controllers/locale_provider.dart';
@@ -151,12 +153,46 @@ class QaRuntime {
           },
         QaHold(:final key, :final ms) => _hold(key, ms),
         QaFrame(:final number) => _showFrame(number),
+        QaGlyphs() => _glyphs(command),
         QaLocale(:final code) =>
           _context().read<LocaleProvider>().setLocale(Locale(code)),
         QaTvRows(:final on) => _tvRows(on),
         QaVoice(:final text) => _voice(text),
         QaSeedDb() => _seedDb(command),
       };
+
+  // ----------------------------------------------------------------- letras
+
+  Future<void> _glyphs(QaGlyphs c) async {
+    if (c.heal) await refreshDrawingSurface();
+    final context = _context();
+    if (!context.mounted) throw const _QaError('sin interfaz');
+    final sheet = GlyphSheet(
+      scale: MediaQuery.devicePixelRatioOf(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    );
+    final clock = Stopwatch()..start();
+    final broken = await sheet.broken();
+    _bridge.beacon('GLYPHS', {
+      'broken': broken.length,
+      'which': broken.join(' '),
+      'ms': clock.elapsedMilliseconds,
+      'columns': GlyphSheet.columns,
+      'cell': [GlyphSheet.cellWidth, GlyphSheet.cellHeight],
+      'cells': GlyphSheet.cells,
+      'healed': c.heal,
+    });
+    if (c.ms == 0) return;
+    final entry = OverlayEntry(
+        builder: (_) => Positioned.fill(
+            child: CustomPaint(painter: GlyphSheetPainter(sheet))));
+    _navigator().overlay!.insert(entry);
+    WidgetsBinding.instance.scheduleFrame();
+    await WidgetsBinding.instance.endOfFrame;
+    _bridge.beacon('GLYPHS_SHOWN', const {});
+    await Future<void>.delayed(Duration(milliseconds: c.ms));
+    entry.remove();
+  }
 
   // ---------------------------------------------------------------- siembra
 
