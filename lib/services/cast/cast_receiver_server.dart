@@ -277,6 +277,21 @@ class CastReceiverServer {
   /// Sockets emparejados, con lo que se sabe de cada uno.
   final Map<WebSocket, CastPeer> _peers = {};
 
+  CastPeer? peerFor(WebSocket socket) => _peers[socket];
+
+  /// Sockets abiertos que aún no se han emparejado. La interfaz muestra el PIN
+  /// mientras haya alguno.
+  final Set<WebSocket> _pending = {};
+  final _pendingController = StreamController<int>.broadcast();
+  Stream<int> get onPendingPairing => _pendingController.stream;
+
+  void _setPending(WebSocket ws, bool pending) {
+    final changed = pending ? _pending.add(ws) : _pending.remove(ws);
+    if (changed && !_pendingController.isClosed) {
+      _pendingController.add(_pending.length);
+    }
+  }
+
   /// El móvil al que van los mensajes de estado, o null si no hay ninguno.
   CastPeer? get activePeer => _peers[_activeWs];
 
@@ -384,6 +399,7 @@ class CastReceiverServer {
     _connectController.close();
     _historyController.close();
     _peerController.close();
+    _pendingController.close();
     _configController.close();
   }
 
@@ -412,6 +428,7 @@ class CastReceiverServer {
     // no manda nada por el canal) y detecta el medio-abierto (ver arriba).
     ws.pingInterval = _kPingInterval;
     if (!_connectController.isClosed) _connectController.add(null);
+    _setPending(ws, true);
     // Estado de emparejamiento POR conexión.
     final salt = randomBytes(16);
     final nonce = randomBytes(16);
@@ -468,6 +485,7 @@ class CastReceiverServer {
               _liveTokens.add(token);
               _activeWs = ws;
               _peers[ws] = peerInfo..token = token;
+              _setPending(ws, false);
               ws.add(encodeMsg(MsgType.pairResult,
                   {'ok': true, 'token': token, ..._versionField}));
             } else {
@@ -483,6 +501,7 @@ class CastReceiverServer {
                   sessionKey = tk;
                   _activeWs = ws;
                   _peers[ws] = peerInfo..token = t;
+                  _setPending(ws, false);
                   break;
                 }
               }
@@ -696,6 +715,7 @@ class CastReceiverServer {
   /// dueño.
   void _releaseSocket(WebSocket ws) {
     _peers.remove(ws);
+    _setPending(ws, false);
     if (identical(_controllingWs, ws)) _controllingWs = null;
     if (identical(_activeWs, ws)) _activeWs = null;
   }

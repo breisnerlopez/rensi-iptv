@@ -163,7 +163,7 @@ void main() {
     tv.player.advance(60000);
     // Al agotar la cola la TV cierra el reproductor y vuelve a donde estaba.
     await _until(() => !tv.player.isOpen);
-    expect(tv.session.isActive, isFalse);
+    await _until(() => !tv.session.isActive);
   });
 
   test('avance: el móvil recibe `item` y el cierre del anterior como visto',

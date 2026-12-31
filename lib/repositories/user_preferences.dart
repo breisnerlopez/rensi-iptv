@@ -64,6 +64,11 @@ class UserPreferences {
     // One-shot onboarding/hint counters: per-install UX state.
     _keyOkHintCount,
     _keyTmdbOnboardingSeen,
+    // Casting: el nombre de ESTA TV, la última TV usada desde este móvil y la
+    // sesión que retomar. Clonarlos confundiría a los dos aparatos.
+    _keyCastTvName,
+    _keyCastLastTv,
+    _keyCastActive,
   ];
 
   /// Every key a backup carries (read-only view of the allowlist, for tests).
@@ -110,6 +115,8 @@ class UserPreferences {
     _keyTvHomeSeries,
     _keyTvHomeLive,
     _keyTvHomeWatchNext,
+    _keyCastVolumeKeys,
+    _keyCastAutoNext,
   ];
 
   static Future<Map<String, Object>> exportSettings() async {
@@ -735,4 +742,64 @@ class UserPreferences {
 
   static Future<void> setTvHomeWatchNext(bool value) async =>
       (await SharedPreferences.getInstance()).setBool(_keyTvHomeWatchNext, value);
+
+  // ── Casting por LAN v2 ─────────────────────────────────────────────────────
+
+  static const String _keyCastTvName = 'cast_tv_name';
+  static const String _keyCastLastTv = 'cast_last_tv';
+  static const String _keyCastActive = 'cast_active_session';
+  static const String _keyCastVolumeKeys = 'cast_volume_keys';
+  static const String _keyCastAutoNext = 'cast_auto_next';
+
+  /// Nombre con el que esta TV se anuncia ('' = el del modelo).
+  static Future<String> getCastTvName() async =>
+      (await SharedPreferences.getInstance()).getString(_keyCastTvName) ?? '';
+
+  static Future<void> setCastTvName(String value) async =>
+      (await SharedPreferences.getInstance()).setString(_keyCastTvName, value);
+
+  /// Última TV a la que envió este móvil (JSON), para conectar sin buscar.
+  static Future<String?> getCastLastTv() async =>
+      (await SharedPreferences.getInstance()).getString(_keyCastLastTv);
+
+  static Future<void> setCastLastTv(String? json) =>
+      _setOrRemove(_keyCastLastTv, json);
+
+  /// Marca (hora en ms) de una sesión sin cerrar, para retomarla si el sistema
+  /// mató la app mientras la TV reproducía.
+  static Future<int?> getCastActiveSince() async =>
+      (await SharedPreferences.getInstance()).getInt(_keyCastActive);
+
+  static Future<void> setCastActiveSince(int? ms) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (ms == null) {
+      await prefs.remove(_keyCastActive);
+    } else {
+      await prefs.setInt(_keyCastActive, ms);
+    }
+  }
+
+  /// Las teclas de volumen del teléfono mueven el de la TV mientras se envía.
+  static Future<bool> getCastVolumeKeys() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyCastVolumeKeys) ??
+      true;
+
+  static Future<void> setCastVolumeKeys(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyCastVolumeKeys, value);
+
+  /// La TV encadena sola el siguiente episodio de la cola.
+  static Future<bool> getCastAutoNext() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyCastAutoNext) ?? true;
+
+  static Future<void> setCastAutoNext(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyCastAutoNext, value);
+
+  static Future<void> _setOrRemove(String key, String? value) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (value == null) {
+      await prefs.remove(key);
+    } else {
+      await prefs.setString(key, value);
+    }
+  }
 }

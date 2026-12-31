@@ -1,0 +1,245 @@
+{
+  "cst_sent_from": "Sent from {device}",
+  "@cst_sent_from": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "cst_notice_item": "Now: {title}",
+  "@cst_notice_item": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "cst_notice_audio": "Audio: {track}",
+  "@cst_notice_audio": {
+    "placeholders": {
+      "track": {
+        "type": "String"
+      }
+    }
+  },
+  "cst_notice_subtitle": "Subtitles: {track}",
+  "@cst_notice_subtitle": {
+    "placeholders": {
+      "track": {
+        "type": "String"
+      }
+    }
+  },
+  "cst_notice_rate": "Speed: {rate}×",
+  "@cst_notice_rate": {
+    "placeholders": {
+      "rate": {
+        "type": "String"
+      }
+    }
+  },
+  "cst_notice_sub_delay": "Subtitle delay: {ms} ms",
+  "@cst_notice_sub_delay": {
+    "placeholders": {
+      "ms": {
+        "type": "String"
+      }
+    }
+  },
+  "cst_notice_audio_delay": "Audio delay: {ms} ms",
+  "@cst_notice_audio_delay": {
+    "placeholders": {
+      "ms": {
+        "type": "String"
+      }
+    }
+  },
+  "cst_notice_stopped": "{device} stopped playback",
+  "@cst_notice_stopped": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "cst_unknown_phone": "a phone",
+  "cst_pair_title": "Pair a phone",
+  "cst_pair_body": "Type this code on the phone",
+  "cst_pair_close": "Close",
+  "cst_config_title": "Receive settings?",
+  "cst_config_body": "{device} wants to send its playlists, settings, favorites and history to this TV. Matching playlists on the TV will be replaced.",
+  "@cst_config_body": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "cst_config_accept": "Receive",
+  "cst_config_reject": "No, thanks",
+  "cst_config_done": "Settings received",
+  "cst_config_failed": "The settings could not be received",
+  "cst_send_title": "Send to…",
+  "cst_tv_trusted": "Ready",
+  "cst_tv_needs_code": "Will ask for a code",
+  "cst_not_listed": "I don’t see my TV",
+  "cst_help_open": "Open Rensi on the TV and leave it open.",
+  "cst_help_wifi": "Connect the phone and the TV to the same network.",
+  "cst_help_guest": "Guest networks often keep devices apart: use the main one.",
+  "cst_help_address": "If it still doesn’t appear, enter the address shown on the TV in Settings.",
+  "cst_enter_address": "Enter address",
+  "cst_address_invalid": "That address is not valid",
+  "cst_connect": "Connect",
+  "cst_on_device": "On {device}",
+  "@cst_on_device": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "cst_sending_to": "Sending to {device}",
+  "@cst_sending_to": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "cst_episode_code": "S{season} E{episode}",
+  "@cst_episode_code": {
+    "placeholders": {
+      "season": {
+        "type": "int"
+      },
+      "episode": {
+        "type": "int"
+      }
+    }
+  },
+  "cst_previous": "Previous",
+  "cst_next": "Next",
+  "cst_back_10": "Back 10 seconds",
+  "cst_forward_10": "Forward 10 seconds",
+  "cst_volume": "TV volume",
+  "cst_queue": "Queue",
+  "cst_queue_position": "{index} of {count}",
+  "@cst_queue_position": {
+    "placeholders": {
+      "index": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cst_queue_remove": "Remove from queue",
+  "cst_playing_here": "Playing on {device}",
+  "@cst_playing_here": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "cst_auto_next": "Play the next one automatically",
+  "cst_season": "Season {number}",
+  "@cst_season": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "cst_track_forced": "Forced",
+  "cst_more": "More",
+  "cst_speed": "Speed",
+  "cst_sub_delay": "Subtitle delay",
+  "cst_audio_delay": "Audio delay",
+  "cst_earlier": "Earlier",
+  "cst_later": "Later",
+  "cst_load_subtitle": "Load subtitle file…",
+  "cst_load_subtitle_failed": "That subtitle could not be sent",
+  "cst_continue_here": "Keep watching here",
+  "cst_remote_mode": "Remote control",
+  "cst_send_config": "Send my settings to the TV",
+  "cst_send_config_body": "Your playlists (with their usernames and passwords), settings, favorites and history will be sent, encrypted.",
+  "cst_send": "Send",
+  "cst_cancel": "Cancel",
+  "cst_config_sent": "Accept it on the TV to finish",
+  "cst_config_ok": "The TV has your settings",
+  "cst_config_rejected": "The TV did not receive the settings",
+  "cst_change_tv": "Change TV",
+  "cst_stop": "Stop sending",
+  "cst_reconnecting": "Reconnecting…",
+  "cst_lost": "{device} is still playing",
+  "@cst_lost": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "cst_lost_body": "The connection with the TV was lost.",
+  "cst_disconnect": "Disconnect",
+  "cst_error_title": "{device} couldn’t play this video",
+  "@cst_error_title": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "cst_err_forbidden": "The provider refused it: the account may have expired or be in use on another device.",
+  "cst_err_not_found": "The provider no longer has this video.",
+  "cst_err_unsupported": "The TV can’t decode this format.",
+  "cst_err_network": "The TV can’t reach the server.",
+  "cst_err_timeout": "It took too long to start.",
+  "cst_err_unknown": "Something failed during playback.",
+  "cst_play_here": "Play here",
+  "cst_superseded": "{name} took control of {device}",
+  "@cst_superseded": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "cst_other_phone": "Another phone",
+  "cst_next_up": "Next up",
+  "cst_play_now": "Play now",
+  "cst_keep_awake": "Keep the phone on and on the same network: the file is served from here.",
+  "cst_remote_text": "Type on the TV",
+  "cst_remote_ok": "OK",
+  "cst_remote_back": "Back",
+  "cst_remote_menu": "Menu",
+  "cst_remote_up": "Up",
+  "cst_remote_down": "Down",
+  "cst_remote_left": "Left",
+  "cst_remote_right": "Right",
+  "cst_added_to_queue": "Added to the TV queue",
+  "cst_buffering": "Loading…",
+  "cst_settings_title": "Send to the TV",
+  "cst_tv_name": "Name of this TV",
+  "cst_receiver_on": "Ready to receive · {address}",
+  "@cst_receiver_on": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "cst_receiver_off": "Phones can’t find this TV right now",
+  "cst_trusted_phones": "Paired phones",
+  "cst_trusted_tvs": "Paired TVs",
+  "cst_none_trusted": "None yet",
+  "cst_forget": "Forget",
+  "cst_volume_keys": "Phone volume keys",
+  "cst_volume_keys_sub": "While sending, they change the TV volume",
+  "cst_save": "Save"
+}

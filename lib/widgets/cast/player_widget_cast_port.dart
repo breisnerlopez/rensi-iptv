@@ -1,0 +1,410 @@
+// CastPlaybackPort sobre el reproductor real de la app: abre la ruta del
+// PlayerWidget y habla con él por los eventos que ya publica (EventBus) y, si se
+// registró, por CastPlayerBridge.
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:media_kit/media_kit.dart' hide PlayerState, Playlist;
+
+import '../../models/content_type.dart';
+import '../../models/m3u_item.dart';
+import '../../models/playlist_content_model.dart';
+import '../../models/playlist_model.dart';
+import '../../models/series.dart';
+import '../../repositories/user_preferences.dart';
+import '../../services/app_state.dart';
+import '../../services/cast/cast_history_link.dart';
+import '../../services/cast/cast_playback_port.dart';
+import '../../services/cast/cast_player_bridge.dart';
+import '../../services/cast/cast_protocol_v2.dart';
+import '../../services/cast/cast_receiver_server.dart';
+import '../../services/event_bus.dart';
+import '../../services/player_state.dart';
+import '../player_widget.dart';
+
+/// Lo que la ruta del reproductor necesita para montarse.
+class CastPlayerRequest {
+  final int seq;
+  final CastLoadRequest load;
+  final List<ContentItem> queue;
+  final int index;
+  final int? startMs;
+  const CastPlayerRequest(
+      this.seq, this.load, this.queue, this.index, this.startMs);
+}
+
+typedef CastPlayerBuilder = Widget Function(
+    BuildContext context, CastPlayerRequest request);
+
+class PlayerWidgetCastPort implements CastPlaybackPort {
+  PlayerWidgetCastPort({
+    required this.navigator,
+    this.resolveSource,
+    this.playerBuilder = defaultCastPlayer,
+  }) {
+    final bus = EventBus();
+    _subs.addAll([
+      bus.on<Map<String, dynamic>>('cast_player_position').listen((e) {
+        if (!isOpen) return;
+        _add(CastPortPosition(wireInt(e['pos']), wireInt(e['dur']),
+            bufferedMs: CastPlayerBridge
+                    .current.value?.player.state.buffer.inMilliseconds ??
+                0));
+      }),
+      bus.on<bool>('cast_player_playing').listen(
+          (playing) => isOpen ? _add(CastPortPlaying(playing)) : null),
+      bus.on<double>('cast_player_volume').listen(
+          (v) => isOpen ? _add(CastPortVolume(v)) : null),
+      bus.on<double>('playback_speed_changed').listen(
+          (x) => isOpen ? _add(CastPortRate(x)) : null),
+      bus.on<Object?>('cast_player_completed').listen(
+          (_) => isOpen ? _add(const CastPortCompleted()) : null),
+      bus.on<Object?>('player_tracks').listen(
+          (_) => isOpen ? _add(const CastPortTracksChanged()) : null),
+      bus.on<Object?>('player_track_changed').listen(
+          (_) => isOpen ? _add(const CastPortTracksChanged()) : null),
+      bus.on<int>('player_content_item_index').listen(_onIndex),
+    ]);
+    CastPlayerBridge.current.addListener(_onBridge);
+  }
+
+  final NavigatorState? Function() navigator;
+
+  /// La lista real de la TV para un LOAD, o null si no tiene esa fuente.
+  final Playlist? Function(CastLoadRequest load)? resolveSource;
+  final CastPlayerBuilder playerBuilder;
+
+  final _events = StreamController<CastPortEvent>.broadcast();
+  final List<StreamSubscription<Object?>> _subs = [];
+  final List<StreamSubscription<Object?>> _bridgeSubs = [];
+
+  ValueNotifier<CastPlayerRequest>? _request;
+  Route<void>? _route;
+  int _seq = 0;
+  List<String> _ids = const [];
+
+  /// Tras abrir, el motor puede anunciar un índice de paso antes del bueno.
+  String? _opening;
+
+  Playlist? _savedPlaylist;
+  ({String audio, String sub})? _savedLangs;
+  ({String audio, String sub})? _appliedLangs;
+
+  bool get isOpen => _request != null;
+
+  void _add(CastPortEvent e) {
+    if (!_events.isClosed) _events.add(e);
+  }
+
+  void _onIndex(int index) {
+    if (!isOpen || index < 0 || index >= _ids.length) return;
+    final id = _ids[index];
+    if (_opening != null) {
+      if (id != _opening) return;
+      _opening = null;
+    }
+    _add(CastPortItemChanged(id));
+  }
+
+  void _onBridge() {
+    for (final s in _bridgeSubs) {
+      unawaited(s.cancel());
+    }
+    _bridgeSubs.clear();
+    final player = CastPlayerBridge.current.value?.player;
+    if (player == null) return;
+    _bridgeSubs.addAll([
+      player.stream.buffering.listen(
+          (b) => isOpen ? _add(CastPortBuffering(b)) : null),
+      player.stream.error.listen((e) {
+        // Un aviso del motor con el vídeo en marcha no es un fallo.
+        if (isOpen && !player.state.playing) {
+          _add(CastPortError(CastErrorCode.classify(e)));
+        }
+      }),
+    ]);
+  }
+
+  @override
+  Set<String> get caps {
+    final bridge = CastPlayerBridge.current.value;
+    return {
+      CastCap.queue,
+      CastCap.queueEdit,
+      CastCap.tracks,
+      CastCap.rate,
+      CastCap.subExt,
+      CastCap.remote,
+      CastCap.config,
+      if (bridge != null) ...{CastCap.subDelay, CastCap.audioDelay},
+    };
+  }
+
+  @override
+  Stream<CastPortEvent> get events => _events.stream;
+
+  @override
+  List<CastTrackInfo> get audioTracks => [
+        for (final t in PlayerState.audios)
+          if (t.id != 'auto' && t.id != 'no')
+            CastTrackInfo(
+              id: t.id,
+              label: t.title ?? '',
+              lang: t.language ?? '',
+              codec: t.codec ?? '',
+              channels: t.audiochannels ?? t.channelscount ?? 0,
+              selected: t.id == PlayerState.selectedAudio.id,
+            ),
+      ];
+
+  static final _forced = RegExp('forced|forzad|forc[ée]', caseSensitive: false);
+
+  @override
+  List<CastTrackInfo> get subtitleTracks {
+    final selected = PlayerState.selectedSubtitle;
+    return [
+      for (final t in PlayerState.subtitles)
+        if (t.id != 'auto' && t.id != 'no')
+          CastTrackInfo(
+            id: t.id,
+            label: t.title ?? '',
+            lang: t.language ?? '',
+            codec: t.codec ?? '',
+            forced: _forced.hasMatch(t.title ?? ''),
+            selected: t.id == selected.id,
+          ),
+    ];
+  }
+
+  @override
+  Future<void> open(CastLoadRequest load, List<CastQueueItem> queue, int index,
+      {int? startMs}) async {
+    await _applyLanguages(load);
+    final nav = navigator();
+    if (nav == null || !nav.mounted) {
+      _add(const CastPortClosed());
+      return;
+    }
+    if (!isOpen) _savedPlaylist = AppState.currentPlaylist;
+    AppState.currentPlaylist = playlistFor(load);
+    final request = CastPlayerRequest(
+        ++_seq, load, _itemsFor(load, queue), index, startMs);
+    _ids = [for (final it in queue) it.id];
+    _opening = queue[index].id;
+
+    // Con el reproductor ya montado se cambia su contenido en el mismo sitio:
+    // apilar rutas dejaba reproductores viejos detrás al pulsar ATRÁS.
+    final current = _request;
+    if (current != null) {
+      current.value = request;
+      return;
+    }
+    final notifier = _request = ValueNotifier(request);
+    final route = MaterialPageRoute<void>(
+      settings: const RouteSettings(name: '/cast'),
+      builder: (_) => ValueListenableBuilder<CastPlayerRequest>(
+        valueListenable: notifier,
+        builder: playerBuilderFrame,
+      ),
+    );
+    _route = route;
+    unawaited(nav.push(route).whenComplete(() => _onRouteClosed(notifier)));
+  }
+
+  Widget playerBuilderFrame(
+          BuildContext context, CastPlayerRequest request, Widget? _) =>
+      Scaffold(
+        backgroundColor: Colors.black,
+        body: KeyedSubtree(
+          // Una key por LOAD: el reproductor se reinicia entero.
+          key: ValueKey('cast-${request.seq}'),
+          child: playerBuilder(context, request),
+        ),
+      );
+
+  void _onRouteClosed(ValueNotifier<CastPlayerRequest> notifier) {
+    if (!identical(_request, notifier)) return;
+    _request = null;
+    _route = null;
+    _ids = const [];
+    AppState.currentPlaylist = _savedPlaylist;
+    _savedPlaylist = null;
+    unawaited(_restoreLanguages());
+    // La ruta aún se está animando y escucha al notifier.
+    Timer(const Duration(seconds: 1), notifier.dispose);
+    _add(const CastPortClosed());
+    EventBus().emit('tv_history_changed', null);
+  }
+
+  /// Lista activa mientras se reproduce [load]. Con la fuente real, el
+  /// reproductor guarda el progreso en ella como si se hubiera abierto aquí.
+  Playlist playlistFor(CastLoadRequest load) =>
+      resolveSource?.call(load) ??
+      Playlist(
+        id: castHistoryPlaylistId(load.deviceId),
+        name: 'Cast',
+        type: PlaylistType.m3u,
+        createdAt: DateTime(2026, 1, 1),
+      );
+
+  List<ContentItem> _itemsFor(CastLoadRequest load, List<CastQueueItem> queue) {
+    final playlistId = AppState.currentPlaylist!.id;
+    final type = switch (load.contentType) {
+      'vod' || 'file' => ContentType.vod,
+      'series' => ContentType.series,
+      _ => ContentType.liveStream,
+    };
+    return [
+      for (final it in queue)
+        ContentItem(
+          it.id,
+          it.title.isEmpty ? 'Cast' : it.title,
+          it.image.isNotEmpty ? it.image : (load.meta?.posterUrl ?? ''),
+          type,
+          containerExtension: it.ext.isNotEmpty ? it.ext : null,
+          season: it.season,
+          seriesId: load.seriesId.isNotEmpty ? load.seriesId : null,
+          // Con el seriesId la fila de historial conserva el vínculo a la serie
+          // (agrupar, y seguir sola en modo autónomo).
+          seriesStream: load.seriesId.isNotEmpty
+              ? SeriesStream(
+                  playlistId: playlistId,
+                  seriesId: load.seriesId,
+                  name: it.seriesTitle.isNotEmpty ? it.seriesTitle : it.title,
+                )
+              : null,
+          // La URL EXACTA del móvil, sea cual sea el tipo de la lista activa.
+          overrideUrl: load.urlFor(it),
+          m3uItem: M3uItem(
+            id: it.historyKey,
+            playlistId: playlistId,
+            url: load.urlFor(it),
+            contentType: type,
+            name: it.title,
+          ),
+        ),
+    ];
+  }
+
+  // ── Idiomas ───────────────────────────────────────────────────────────────
+  // El reproductor elige pistas por la preferencia guardada, así que para que
+  // acierte desde el primer fotograma se le presta la del móvil y al terminar se
+  // devuelve la de la TV, salvo que alguien la cambiara durante la sesión.
+
+  Future<void> _applyLanguages(CastLoadRequest load) async {
+    if (load.audioLang.isEmpty && load.subtitleLang.isEmpty) return;
+    if (_savedLangs != null) return; // ya prestadas en esta sesión
+    try {
+      final now = (
+        audio: await UserPreferences.getAudioTrack(),
+        sub: await UserPreferences.getSubtitleTrack(),
+      );
+      final want = (
+        audio: load.audioLang.isNotEmpty ? load.audioLang : now.audio,
+        sub: load.subtitleLang.isNotEmpty ? load.subtitleLang : now.sub,
+      );
+      _savedLangs = now;
+      _appliedLangs = want;
+      await UserPreferences.setAudioTrack(want.audio);
+      await UserPreferences.setSubtitleTrack(want.sub);
+    } catch (_) {/* sin preferencias: la TV usa las suyas */}
+  }
+
+  Future<void> _restoreLanguages() async {
+    final saved = _savedLangs, applied = _appliedLangs;
+    _savedLangs = _appliedLangs = null;
+    if (saved == null || applied == null) return;
+    try {
+      if (await UserPreferences.getAudioTrack() == applied.audio) {
+        await UserPreferences.setAudioTrack(saved.audio);
+      }
+      if (await UserPreferences.getSubtitleTrack() == applied.sub) {
+        await UserPreferences.setSubtitleTrack(saved.sub);
+      }
+    } catch (_) {/* mejor esfuerzo */}
+  }
+
+  // ── Órdenes ───────────────────────────────────────────────────────────────
+
+  @override
+  void jump(int index) =>
+      EventBus().emit('player_content_item_index_changed', index);
+
+  @override
+  bool replaceQueue(CastLoadRequest load, List<CastQueueItem> queue, int index) {
+    final replace = CastPlayerBridge.current.value?.replaceQueue;
+    if (replace == null || !isOpen) return false;
+    if (!replace(_itemsFor(load, queue), index)) return false;
+    _ids = [for (final it in queue) it.id];
+    return true;
+  }
+
+  @override
+  void togglePlay() => EventBus().emit('cast_play_pause', true);
+
+  @override
+  void seek(int ms) => EventBus().emit('cast_seek', ms);
+
+  @override
+  void setVolume(double v) => EventBus().emit('cast_set_volume', v);
+
+  @override
+  void selectAudio(String id) => EventBus().emit(
+      'audio_track_changed',
+      PlayerState.audios
+          .firstWhere((t) => t.id == id, orElse: AudioTrack.auto));
+
+  @override
+  void selectSubtitle(String id) => EventBus().emit(
+      'subtitle_track_changed',
+      id.isEmpty
+          ? SubtitleTrack.no()
+          : PlayerState.subtitles
+              .firstWhere((t) => t.id == id, orElse: SubtitleTrack.no));
+
+  @override
+  void setRate(double x) => EventBus().emit('playback_speed_changed', x);
+
+  @override
+  void setSubtitleDelay(int ms) => unawaited(CastPlayerBridge.current.value
+      ?.setProperty('sub-delay', '${ms / 1000}'));
+
+  @override
+  void setAudioDelay(int ms) => unawaited(CastPlayerBridge.current.value
+      ?.setProperty('audio-delay', '${ms / 1000}'));
+
+  @override
+  void loadSubtitle(String url, String title) =>
+      EventBus().emit('load_external_subtitle_uri', url);
+
+  @override
+  void close() {
+    final route = _route;
+    final nav = route?.navigator;
+    if (route == null || nav == null) return;
+    // `pop` imperativo: `maybePop` pasaba por la confirmación de doble ATRÁS del
+    // reproductor y la orden solo armaba el aviso.
+    nav.popUntil((r) => identical(r, route) || r.isFirst);
+    if (route.isCurrent) nav.pop();
+  }
+
+  void dispose() {
+    for (final s in [..._subs, ..._bridgeSubs]) {
+      unawaited(s.cancel());
+    }
+    CastPlayerBridge.current.removeListener(_onBridge);
+    _events.close();
+  }
+}
+
+Widget defaultCastPlayer(BuildContext context, CastPlayerRequest r) => PlayerWidget(
+      contentItem: r.queue[r.index],
+      queue: r.queue,
+      // Ficha TMDb que envió el móvil: el panel de pausa la pinta sin que la TV
+      // necesite clave.
+      castMeta: r.load.meta,
+      startPositionMs: r.startMs,
+      standaloneProviderId: r.load.standalone && r.load.providerId.isNotEmpty
+          ? r.load.providerId
+          : null,
+    );
