@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
+import 'prefs/pref_key.dart';
+import 'prefs/prefs_registry.dart';
+
 class UserPreferences {
   static const String _keyLastPlaylist = 'last_playlist';
   static const String _keyVolume = 'volume';
@@ -54,7 +57,11 @@ class UserPreferences {
   /// would be wrong or harmful. `test/repositories/backup_coverage_test.dart`
   /// fails if a key constant in this file is in neither this list nor
   /// [_backupKeys], so a new setting can't silently skip the backup.
-  @visibleForTesting
+  ///
+  /// New keys are better declared in `lib/repositories/prefs/<flow>_prefs.dart`;
+  /// both ways feed [PrefsRegistry], and its declaration wins when a key is in
+  /// both (that is how [_keyVideoDecoder] travels, tagged with the device
+  /// model, while staying out of [exportSettings]).
   static const List<String> deviceLocalKeys = [
     // Cast pairing identity of this device; cloning it would make two devices
     // impersonate each other on the LAN.
@@ -68,8 +75,7 @@ class UserPreferences {
     _keyDriveBackupState,
   ];
 
-  /// Every key a backup carries (read-only view of the allowlist, for tests).
-  @visibleForTesting
+  /// Every key declared here that a backup carries (read-only view).
   static List<String> get backupKeys => List.unmodifiable(_backupKeys);
 
   static const List<String> _backupKeys = [
@@ -120,17 +126,10 @@ class UserPreferences {
     _keyTvReduceMotion,
   ];
 
-  static Future<Map<String, Object>> exportSettings() async {
-    final prefs = await SharedPreferences.getInstance();
-    final values = <String, Object>{};
-    for (final key in _backupKeys) {
-      final value = prefs.get(key);
-      if (value is Object) {
-        values[key] = value;
-      }
-    }
-    return values;
-  }
+  /// Every setting that travels to any device, from this file and from the
+  /// registry fragments.
+  static Future<Map<String, Object>> exportSettings() async =>
+      PrefsRegistry.exportValues(await SharedPreferences.getInstance());
 
   /// Per-key validators applied before persisting an imported value. A
   /// validator may coerce the value to a safe one, or return null to skip
@@ -229,34 +228,19 @@ class UserPreferences {
     _keyDriveFolders: (v) => v is String ? v : null,
   };
 
+  /// Read by [PrefsRegistry]; a key declared there may add its own check.
+  static Map<String, Object? Function(Object?)> get importValidators =>
+      _importValidators;
+
   static Object? _stringListOrNull(Object? v) =>
       v is List && v.every((item) => item is String) ? v : null;
 
+  /// Stores the settings in [values]; unknown keys and values of the wrong
+  /// type are skipped. Restoring a whole backup goes through `BackupService`.
   static Future<void> importSettings(Map<String, dynamic> values) async {
     final prefs = await SharedPreferences.getInstance();
-    for (final key in _backupKeys) {
-      if (!values.containsKey(key)) continue;
-      var value = values[key];
-
-      final validator = _importValidators[key];
-      if (validator != null) {
-        value = validator(value);
-        if (value == null) continue;
-      }
-
-      if (value is bool) {
-        await prefs.setBool(key, value);
-      } else if (value is int) {
-        await prefs.setInt(key, value);
-      } else if (value is double) {
-        await prefs.setDouble(key, value);
-      } else if (value is num) {
-        await prefs.setDouble(key, value.toDouble());
-      } else if (value is String) {
-        await prefs.setString(key, value);
-      } else if (value is List) {
-        await prefs.setStringList(key, value.map((item) => '$item').toList());
-      }
+    for (final e in PrefsRegistry.parse(values).values.entries) {
+      await PrefKey.writeRaw(prefs, e.key, e.value);
     }
   }
 

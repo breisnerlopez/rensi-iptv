@@ -1,147 +1,279 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io' show HttpClient;
-import 'dart:math';
+import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:cryptography/cryptography.dart';
 import 'package:file_picker/file_picker.dart';
-
-import '../database/database.dart';
-import '../models/favorite.dart';
-import '../models/playlist_model.dart';
-import '../models/watch_history.dart';
-import '../repositories/user_preferences.dart';
-import 'playlist_service.dart';
-import 'service_locator.dart';
-import 'tmdb_credentials_service.dart';
-import 'watch_history_service.dart';
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
 
-/// Public stats returned by the backup service so the UI can localize the
-/// outcome message without having to inspect internal state.
-class BackupImportResult {
-  final int created;
-  final int updated;
-  final int skipped;
+import '../repositories/prefs/pref_key.dart';
+import '../repositories/prefs/prefs_registry.dart';
+import 'backup/backup_collector.dart';
+import 'backup/backup_format.dart';
+import 'backup/backup_report.dart';
+import 'backup/backup_restorer.dart';
+import 'backup/device_model.dart';
 
-  const BackupImportResult({
-    this.created = 0,
-    this.updated = 0,
-    this.skipped = 0,
-  });
+export '../repositories/prefs/pref_key.dart' show BackupDestination;
+export 'backup/backup_format.dart' show BackupFormatException, BackupHeader;
+export 'backup/backup_report.dart';
 
-  int get total => created + updated;
-
-  BackupImportResult copyWith({int? created, int? updated, int? skipped}) {
-    return BackupImportResult(
-      created: created ?? this.created,
-      updated: updated ?? this.updated,
-      skipped: skipped ?? this.skipped,
-    );
-  }
-}
-
-/// Strategy for handling playlists that already exist in the local database
-/// during a restore.
-enum BackupMergeStrategy {
-  /// Overwrite existing playlists with the imported version.
-  overwrite,
-
-  /// Keep the local version when the same id already exists. Imported
-  /// playlists that do not exist locally are still added.
-  keepLocal,
-}
-
-class BackupFormatException implements Exception {
-  final String code;
-  final String? detail;
-  BackupFormatException(this.code, [this.detail]);
-
-  @override
-  String toString() =>
-      detail == null ? 'BackupFormatException($code)' : 'BackupFormatException($code): $detail';
-}
-
+/// Copia de seguridad: crear, mirar y restaurar.
+///
+/// Qué viaja lo decide `PrefsRegistry`; el formato del archivo está en
+/// `BackupCodec`. Dónde se guarda la copia (archivo, teléfono, Drive) es cosa
+/// de quien llama: aquí solo hay bytes.
 class BackupService {
-  static const int _schemaVersion = 1;
+  // Una operación cada vez: la copia automática no debe leer un estado a medio
+  // restaurar.
+  static Future<void>? _last;
 
-  /// Magic header (8 bytes) used to identify encrypted backups produced by
-  /// this app. Encrypted layout (big-endian):
-  ///   magic(8) | version(1) | iterations(uint32) | salt(16) | nonce(12) | ciphertext(...) | mac(16)
-  static const _encMagic = [0x41, 0x49, 0x50, 0x42, 0x41, 0x4b, 0x76, 0x31]; // "AIPBAKv1"
-  static const _encVersion = 1;
-  static const _pbkdf2Iterations = 200000;
-  static const _saltLen = 16;
-  static const _nonceLen = 12;
+  static Future<T> _exclusive<T>(Future<T> Function() work) async {
+    final previous = _last;
+    final done = Completer<void>();
+    final mine = _last = done.future;
+    try {
+      if (previous != null) await previous;
+      return await work();
+    } finally {
+      if (identical(_last, mine)) _last = null;
+      done.complete();
+    }
+  }
 
-  static final _algo = AesGcm.with256bits();
+  /// Crea la copia completa. Con [passphrase] sale cifrada. [destination]
+  /// deja fuera los secretos que no deben ir a ese destino.
+  static Future<Uint8List> exportBackupBytes({
+    String? passphrase,
+    BackupDestination destination = BackupDestination.file,
+    bool includeSecrets = true,
+    bool automatic = false,
+  }) =>
+      _exclusive(() => _export(
+            passphrase: passphrase,
+            destination: destination,
+            includeSecrets: includeSecrets,
+            automatic: automatic,
+          ));
+
+  static Future<Uint8List> _export({
+    String? passphrase,
+    BackupDestination destination = BackupDestination.file,
+    bool includeSecrets = true,
+    bool automatic = false,
+  }) async =>
+      BackupCodec.encode(
+        await BackupCollector.header(
+          includeSecrets: includeSecrets,
+          automatic: automatic,
+        ),
+        await BackupCollector.payload(
+          includeSecrets: includeSecrets,
+          destination: destination,
+        ),
+        passphrase: passphrase,
+      );
+
+  /// Lo que contiene una copia, comprobada entera y sin tocar nada. Lanza
+  /// [BackupFormatException] si no se puede restaurar.
+  static Future<BackupPreview> previewBackupBytes(
+    Uint8List bytes, {
+    String? passphrase,
+  }) async {
+    final backup = await ParsedBackup.parse(
+        await BackupCodec.decode(bytes, passphrase: passphrase));
+    return backup.preview(encrypted: looksEncrypted(bytes));
+  }
+
+  /// Restaura una copia (formato 1 o 2), entera o nada: si algo falla se
+  /// lanza el error y el aparato queda como estaba. Antes guarda una
+  /// instantánea a la que se vuelve con [undoLastRestore].
+  ///
+  /// Después hay que reabrir la app desde cero (`restartAfterRestore`).
+  static Future<BackupReport> importBackupBytes(
+    Uint8List bytes, {
+    String? passphrase,
+    BackupMergeStrategy strategy = BackupMergeStrategy.overwrite,
+  }) =>
+      _exclusive(() async {
+        final backup = await ParsedBackup.parse(
+            await BackupCodec.decode(bytes, passphrase: passphrase));
+        return _run(backup, strategy, await _saveRestorePoint());
+      });
+
+  static Future<BackupReport> _run(
+    ParsedBackup backup,
+    BackupMergeStrategy strategy,
+    File? undo,
+  ) async {
+    final marker = undo == null ? null : File('${undo.parent.path}/$_marker');
+    if (marker != null) {
+      await marker.writeAsString(undo!.uri.pathSegments.last, flush: true);
+    }
+    var settled = true;
+    try {
+      return (await BackupRestorer(backup, strategy).run())
+          .withUndo(undo != null);
+    } on RollbackFailedException {
+      settled = false; // la marca se queda: se repondrá al arrancar
+      rethrow;
+    } finally {
+      if (settled) await marker?.delete();
+    }
+  }
+
+  // ── Instantánea previa ───────────────────────────────────────────────────
+
+  static const _marker = 'pending';
+  static const _restorePointsKept = 2;
+
+  static Future<Directory> _restorePoints() async => Directory(
+      '${(await getApplicationSupportDirectory()).path}/restore-points');
+
+  /// Null si no se pudo escribir (sin espacio): se restaura igual, porque un
+  /// fallo se deshace en memoria; lo que se pierde es poder volver después.
+  static Future<File?> _saveRestorePoint() async {
+    try {
+      final dir = await (await _restorePoints()).create(recursive: true);
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+      final file = File('${dir.path}/restore-$stamp.json');
+      await file.writeAsBytes(await _export(), flush: true);
+      final all = await _listRestorePoints(dir);
+      for (final old in all.skip(_restorePointsKept)) {
+        await old.delete();
+      }
+      return file;
+    } catch (e) {
+      debugPrint('BackupService: sin instantánea previa (${e.runtimeType})');
+      return null;
+    }
+  }
+
+  /// De la más reciente a la más antigua.
+  static Future<List<File>> _listRestorePoints(Directory dir) async {
+    if (!await dir.exists()) return const [];
+    final files = await dir
+        .list()
+        .where((e) => e is File && e.path.endsWith('.json'))
+        .cast<File>()
+        .toList();
+    return files..sort((a, b) => b.path.compareTo(a.path));
+  }
+
+  static Future<File?> _latestRestorePoint() async {
+    try {
+      return (await _listRestorePoints(await _restorePoints())).firstOrNull;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Fecha del estado al que volvería [undoLastRestore], o null si no hay.
+  static Future<DateTime?> undoPoint() async {
+    final file = await _latestRestorePoint();
+    if (file == null) return null;
+    final stamp =
+        RegExp(r'restore-(\d+)').firstMatch(file.path)?.group(1) ?? '';
+    final ms = int.tryParse(stamp);
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+
+  /// Vuelve al estado anterior a la última restauración. Null si no hay
+  /// ninguno guardado.
+  static Future<BackupReport?> undoLastRestore() => _exclusive(() async {
+        final file = await _latestRestorePoint();
+        if (file == null) return null;
+        final backup = await ParsedBackup.parse(
+            await BackupCodec.decode(await file.readAsBytes()));
+        final report = await _run(backup, BackupMergeStrategy.replace, file);
+        await file.delete();
+        return report.withUndo(false);
+      });
+
+  /// Al arrancar: si la app murió a mitad de una restauración, vuelve al
+  /// estado anterior. Devuelve true si hubo que hacerlo.
+  static Future<bool> recoverInterruptedRestore() => _exclusive(() async {
+        final dir = await _restorePoints();
+        final marker = File('${dir.path}/$_marker');
+        if (!await marker.exists()) return false;
+        final file = File('${dir.path}/${await marker.readAsString()}');
+        if (!await file.exists()) {
+          await marker.delete();
+          return false;
+        }
+        final backup = await ParsedBackup.parse(
+            await BackupCodec.decode(await file.readAsBytes()));
+        await _run(backup, BackupMergeStrategy.replace, file);
+        return true;
+      });
+
+  // ── Nombres anteriores ───────────────────────────────────────────────────
 
   static Future<Uint8List> exportBytes({
     String? passphrase,
     bool includeSecrets = true,
-  }) async {
-    final playlists = await PlaylistService.getPlaylists();
-    final settings = await UserPreferences.exportSettings();
-    final credentials = <String, dynamic>{};
-    if (includeSecrets) {
-      // Stored (user's own) key ONLY — never the embedded shared default, which
-      // must not leak into exported backup files.
-      final tmdb = await TmdbCredentialsService.getStoredCredential();
-      if (tmdb != null && tmdb.isNotEmpty) {
-        credentials['tmdb'] = tmdb;
-      }
-    }
-    // Historial de reproducción y favoritos viven en la BD (drift) y no se
-    // exportaban → transferir entre dispositivos perdía "continuar viendo" y lo
-    // marcado. Se incluyen solo con includeSecrets (transferir MI dispositivo);
-    // al compartir sin secretos no se filtran hábitos de uso.
-    List<Map<String, dynamic>> watchHistoryJson = const [];
-    List<Map<String, dynamic>> favoritesJson = const [];
-    if (includeSecrets) {
-      final watchHistory = await WatchHistoryService().getAllWatchHistory();
-      final favorites = await getIt<AppDatabase>().getAllFavorites();
-      watchHistoryJson = watchHistory.map((w) => w.toJson()).toList();
-      favoritesJson = favorites.map((f) => f.toJson()).toList();
-    }
-    final payload = {
-      'schemaVersion': _schemaVersion,
-      'exportedAt': DateTime.now().toUtc().toIso8601String(),
-      'includesSecrets': includeSecrets,
-      'playlists': playlists
-          .map((playlist) => playlist.toJson(includeSecrets: includeSecrets))
-          .toList(),
-      'settings': settings,
-      if (credentials.isNotEmpty) 'credentials': credentials,
-      if (watchHistoryJson.isNotEmpty) 'watchHistory': watchHistoryJson,
-      if (favoritesJson.isNotEmpty) 'favorites': favoritesJson,
-    };
-    final plain = Uint8List.fromList(utf8.encode(jsonEncode(payload)));
-    if (passphrase == null || passphrase.isEmpty) {
-      return plain;
-    }
-    return _encrypt(plain, passphrase);
+  }) =>
+      exportBackupBytes(
+        passphrase: passphrase,
+        includeSecrets: includeSecrets,
+      );
+
+  static Future<BackupReport> importBytes(
+    Uint8List bytes, {
+    String? passphrase,
+    BackupMergeStrategy strategy = BackupMergeStrategy.overwrite,
+  }) =>
+      importBackupBytes(bytes, passphrase: passphrase, strategy: strategy);
+
+  static bool looksEncrypted(Uint8List bytes) =>
+      BackupCodec.looksEncrypted(bytes);
+
+  // ── Archivos ─────────────────────────────────────────────────────────────
+
+  /// La copia llevaría la sesión de alguna cuenta (Trakt, Drive…).
+  static Future<bool> hasAccounts() async {
+    final stored = await SecretPref.storage.readAll();
+    return stored.keys.any((k) {
+      final secret = PrefsRegistry.findSecret(k);
+      return secret != null && secret.isAccount && secret.scope.travels;
+    });
   }
 
+  /// `rensi-backup-<aparato>-<fecha>.json`, o `.aipbak` si va cifrada.
+  static Future<String> suggestedFileName({
+    bool encrypted = false,
+    bool automatic = false,
+    DateTime? now,
+  }) async {
+    final device = (await DeviceModel.current())
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    final t = now ?? DateTime.now();
+    String two(int n) => n.toString().padLeft(2, '0');
+    final stamp = '${t.year}${two(t.month)}${two(t.day)}'
+        '-${two(t.hour)}${two(t.minute)}${two(t.second)}';
+    return 'rensi-backup-$device-$stamp'
+        '${automatic ? '-auto' : ''}${encrypted ? '.aipbak' : '.json'}';
+  }
+
+  /// Guarda con el selector de documentos del sistema (móvil). False si el
+  /// usuario lo cierra.
   static Future<bool> exportToFile({
     String? passphrase,
     bool includeSecrets = true,
   }) async {
-    final bytes = await exportBytes(
+    final bytes = await exportBackupBytes(
       passphrase: passphrase,
       includeSecrets: includeSecrets,
     );
-    final date = DateTime.now().toIso8601String().split('T').first;
-    final isEncrypted = passphrase != null && passphrase.isNotEmpty;
-    final fileName = isEncrypted
-        ? 'rensi-iptv-backup-$date.aipbak'
-        : 'rensi-iptv-backup-$date.json';
-    // Same FileType.any rationale as pickBackupFile — the SAF picker on
+    // Same FileType.any rationale as the import picker — the SAF picker on
     // some Android TV firmwares (Mi Box, certain Realtek boxes) rejects
     // the MIME-constrained intent and would otherwise throw here.
     final path = await FilePicker.platform.saveFile(
-      dialogTitle: 'Export playlists and settings',
-      fileName: fileName,
+      fileName:
+          await suggestedFileName(encrypted: passphrase?.isNotEmpty ?? false),
       type: FileType.any,
       bytes: bytes,
     );
@@ -204,248 +336,5 @@ class BackupService {
     } finally {
       client.close(force: true);
     }
-  }
-
-  static bool looksEncrypted(Uint8List bytes) {
-    if (bytes.length < _encMagic.length) return false;
-    for (var i = 0; i < _encMagic.length; i++) {
-      if (bytes[i] != _encMagic[i]) return false;
-    }
-    return true;
-  }
-
-  static Future<BackupImportResult> importBytes(
-    Uint8List bytes, {
-    String? passphrase,
-    BackupMergeStrategy strategy = BackupMergeStrategy.overwrite,
-  }) async {
-    Uint8List plain;
-    if (looksEncrypted(bytes)) {
-      if (passphrase == null || passphrase.isEmpty) {
-        throw BackupFormatException('backup_passphrase_required');
-      }
-      try {
-        plain = await _decrypt(bytes, passphrase);
-      } on SecretBoxAuthenticationError {
-        throw BackupFormatException('backup_passphrase_invalid');
-      }
-    } else {
-      plain = bytes;
-    }
-
-    Map<String, dynamic> decoded;
-    try {
-      final raw = jsonDecode(utf8.decode(plain));
-      if (raw is! Map<String, dynamic>) {
-        throw BackupFormatException('backup_invalid_format');
-      }
-      decoded = raw;
-    } on FormatException catch (e) {
-      throw BackupFormatException('backup_invalid_format', e.message);
-    }
-
-    final schemaVersion = decoded['schemaVersion'];
-    if (schemaVersion is! int) {
-      throw BackupFormatException('backup_invalid_format', 'schemaVersion');
-    }
-    if (schemaVersion > _schemaVersion) {
-      throw BackupFormatException(
-        'backup_schema_unsupported',
-        schemaVersion.toString(),
-      );
-    }
-
-    final settings = decoded['settings'];
-    if (settings is Map<String, dynamic>) {
-      await UserPreferences.importSettings(settings);
-    }
-
-    final credentials = decoded['credentials'];
-    if (credentials is Map<String, dynamic>) {
-      final tmdb = credentials['tmdb'];
-      if (tmdb is String && tmdb.isNotEmpty) {
-        // Honour the same conflict policy as playlists: when the user picked
-        // "keep local", we don't clobber an existing credential. Check the STORED
-        // (user's own) key — not the effective one — so a real key from the
-        // backup isn't silently dropped on a fresh install where only the shared
-        // default exists.
-        final existing = await TmdbCredentialsService.getStoredCredential();
-        if (existing == null || strategy == BackupMergeStrategy.overwrite) {
-          await TmdbCredentialsService.saveCredential(tmdb);
-        }
-      }
-    }
-
-    // Restaurar historial de reproducción (upsert por PK {playlistId,streamId}).
-    // Cada ítem va en su try/catch: uno corrupto (backup manipulado) se salta
-    // sin abortar el resto del restore ni las playlists.
-    final watchHistoryRaw = decoded['watchHistory'];
-    if (watchHistoryRaw is List) {
-      final whService = WatchHistoryService();
-      final existingKeys = strategy == BackupMergeStrategy.keepLocal
-          ? (await whService.getAllWatchHistory())
-                .map((w) => '${w.playlistId} ${w.streamId}')
-                .toSet()
-          : const <String>{};
-      for (final item in watchHistoryRaw) {
-        if (item is! Map<String, dynamic>) continue;
-        try {
-          final wh = WatchHistory.fromJson(item);
-          if (strategy == BackupMergeStrategy.keepLocal &&
-              existingKeys.contains('${wh.playlistId} ${wh.streamId}')) {
-            continue;
-          }
-          await whService.saveWatchHistory(wh);
-        } catch (_) {
-          continue;
-        }
-      }
-    }
-
-    // Restaurar favoritos (upsert fiel por PK {id}).
-    final favoritesRaw = decoded['favorites'];
-    if (favoritesRaw is List) {
-      final db = getIt<AppDatabase>();
-      final existingIds = strategy == BackupMergeStrategy.keepLocal
-          ? (await db.getAllFavorites()).map((f) => f.id).toSet()
-          : const <String>{};
-      for (final item in favoritesRaw) {
-        if (item is! Map<String, dynamic>) continue;
-        try {
-          final fav = Favorite.fromJson(item);
-          if (strategy == BackupMergeStrategy.keepLocal &&
-              existingIds.contains(fav.id)) {
-            continue;
-          }
-          await db.restoreFavorite(fav);
-        } catch (_) {
-          continue;
-        }
-      }
-    }
-
-    final playlists = decoded['playlists'];
-    if (playlists is! List) {
-      return const BackupImportResult();
-    }
-
-    var created = 0;
-    var updated = 0;
-    var skipped = 0;
-    for (final item in playlists) {
-      if (item is! Map<String, dynamic>) {
-        skipped++;
-        continue;
-      }
-      final playlist = Playlist.fromJson(item);
-      final existing = await PlaylistService.getPlaylistById(playlist.id);
-      if (existing == null) {
-        await PlaylistService.savePlaylist(playlist);
-        created++;
-      } else {
-        if (strategy == BackupMergeStrategy.keepLocal) {
-          skipped++;
-          continue;
-        }
-        await PlaylistService.updatePlaylist(playlist);
-        updated++;
-      }
-    }
-    return BackupImportResult(
-      created: created,
-      updated: updated,
-      skipped: skipped,
-    );
-  }
-
-  // --- Encryption helpers ---
-
-  static Uint8List _randomBytes(int length) {
-    final rng = Random.secure();
-    final out = Uint8List(length);
-    for (var i = 0; i < length; i++) {
-      out[i] = rng.nextInt(256);
-    }
-    return out;
-  }
-
-  static Future<SecretKey> _deriveKey(
-    String passphrase,
-    Uint8List salt,
-    int iterations,
-  ) async {
-    final pbkdf2 = Pbkdf2(
-      macAlgorithm: Hmac.sha256(),
-      iterations: iterations,
-      bits: 256,
-    );
-    return pbkdf2.deriveKey(
-      secretKey: SecretKey(utf8.encode(passphrase)),
-      nonce: salt,
-    );
-  }
-
-  static Future<Uint8List> _encrypt(
-    Uint8List plain,
-    String passphrase,
-  ) async {
-    final salt = _randomBytes(_saltLen);
-    final nonce = _randomBytes(_nonceLen);
-    final key = await _deriveKey(passphrase, salt, _pbkdf2Iterations);
-    final box = await _algo.encrypt(plain, secretKey: key, nonce: nonce);
-    final mac = box.mac.bytes;
-
-    final out = BytesBuilder(copy: false);
-    out.add(_encMagic);
-    out.addByte(_encVersion);
-    final iterBytes = ByteData(4)..setUint32(0, _pbkdf2Iterations, Endian.big);
-    out.add(iterBytes.buffer.asUint8List());
-    out.add(salt);
-    out.add(nonce);
-    out.add(box.cipherText);
-    out.add(mac);
-    return out.toBytes();
-  }
-
-  static Future<Uint8List> _decrypt(
-    Uint8List bytes,
-    String passphrase,
-  ) async {
-    var offset = _encMagic.length;
-    if (bytes.length < offset + 1 + 4 + _saltLen + _nonceLen + 16) {
-      throw BackupFormatException('backup_invalid_format', 'truncated');
-    }
-    final version = bytes[offset];
-    offset += 1;
-    if (version != _encVersion) {
-      throw BackupFormatException(
-        'backup_schema_unsupported',
-        'encv$version',
-      );
-    }
-    final iterations = ByteData.sublistView(bytes, offset, offset + 4)
-        .getUint32(0, Endian.big);
-    offset += 4;
-    // The iteration count comes from the (untrusted) file header. Bound it so
-    // a crafted backup can't pin the CPU with a huge PBKDF2 work factor (DoS).
-    // Legitimate backups use 200k, well within this range.
-    if (iterations < 1000 || iterations > 1000000) {
-      throw BackupFormatException('backup_invalid_format', 'iterations');
-    }
-    final salt = Uint8List.sublistView(bytes, offset, offset + _saltLen);
-    offset += _saltLen;
-    final nonce = Uint8List.sublistView(bytes, offset, offset + _nonceLen);
-    offset += _nonceLen;
-    final macLen = 16;
-    final cipherEnd = bytes.length - macLen;
-    final cipherText = Uint8List.sublistView(bytes, offset, cipherEnd);
-    final mac = Mac(Uint8List.sublistView(bytes, cipherEnd, bytes.length));
-
-    final key = await _deriveKey(passphrase, salt, iterations);
-    final clear = await _algo.decrypt(
-      SecretBox(cipherText, nonce: nonce, mac: mac),
-      secretKey: key,
-    );
-    return Uint8List.fromList(clear);
   }
 }
