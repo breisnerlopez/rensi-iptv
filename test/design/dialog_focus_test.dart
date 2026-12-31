@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/redesign/rensi_settings.dart';
@@ -16,16 +17,14 @@ void main() {
 
   final focus = RensiColors.dark().focus;
 
-  /// Color de la placa de un botón del sistema de diseño.
-  Color plate(WidgetTester tester, String key) {
-    final button = find.byKey(ValueKey(key));
-    final boxes = find.descendant(of: button, matching: find.byType(DecoratedBox));
-    return [
-      for (final e in boxes.evaluate())
-        if ((e.widget as DecoratedBox).decoration case BoxDecoration(:final color?))
-          color,
-    ].last;
-  }
+  /// El botón va sobre la placa crema: su texto pasa a tinta oscura.
+  bool plate(WidgetTester tester, String label) =>
+      tester
+          .renderObject<RenderParagraph>(find.text(label))
+          .text
+          .style!
+          .color ==
+      RensiColors.dark().onFocus;
 
   testWidgets('«¿Salir de la app?»: la placa va con el foco, no con el color',
       (tester) async {
@@ -33,12 +32,12 @@ void main() {
     await systemBack(tester);
     await shot(tester, 'dialogo_salir_tv.png');
     expect(focusedLabel(), 'Cancelar');
-    expect(plate(tester, 'f:dialogo:0'), focus);
-    expect(plate(tester, 'f:dialogo:1'), isNot(focus));
+    expect(plate(tester, 'Cancelar'), isTrue);
+    expect(plate(tester, 'Salir'), isFalse);
     await right(tester);
     expect(focusedLabel(), 'Salir');
-    expect(plate(tester, 'f:dialogo:0'), isNot(focus));
-    expect(plate(tester, 'f:dialogo:1'), focus);
+    expect(plate(tester, 'Cancelar'), isFalse);
+    expect(plate(tester, 'Salir'), isTrue);
   });
 
   testWidgets('diálogos de Material: el anillo sigue al foco', (tester) async {

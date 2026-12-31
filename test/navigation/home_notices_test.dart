@@ -59,8 +59,9 @@ Widget _home() => HomeShell(
 void main() {
   setUpAll(loadFonts);
   setUp(resetNavigation);
+  var tv = true;
   setUp(() async {
-    await setUpHarness();
+    await setUpHarness(tv: tv);
     AppState.currentPlaylist = fakePlaylist;
   });
   tearDown(() async {
@@ -158,14 +159,21 @@ void main() {
     drive.dispose();
   });
 
-  testWidgets('teléfono: lo primero del Inicio, sin desbordes', (tester) async {
-    await setUpHarness(tv: false);
-    AppState.currentPlaylist = fakePlaylist;
-    crashed();
-    await pumpAt(tester, _home(), phone390);
-    await letDataIn(tester);
-    await shot(tester, 'nav_home_aviso_movil.png');
-    expect(find.text(_crash).hitTestable(), findsOneWidget);
-    expect(tester.takeException(), isNull);
+  group('en el teléfono', () {
+    // Antes que el `setUp` de arriba, que ya lo lee.
+    setUpAll(() => tv = false);
+    tearDownAll(() => tv = true);
+
+    testWidgets('lo primero del Inicio, sin desbordes', (tester) async {
+      crashed();
+      await pumpAt(tester, _home(), phone390);
+      await letDataIn(tester);
+      await shot(tester, 'nav_home_aviso_movil.png');
+      expect(find.text(_crash).hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      // Lo que Descubrir dejó a medias termina antes de cerrar la base.
+      await tester.pumpWidget(const SizedBox());
+      await letDataIn(tester);
+    });
   });
 }
