@@ -598,7 +598,8 @@ void main() {
       ),
       phoneSurface,
     );
-    expect(find.text('Continuar con Google'), findsOneWidget);
+    expect(find.text('Elegir vídeos en Google'), findsOneWidget);
+    expect(find.text('Dar lectura de todo mi Drive'), findsOneWidget);
     await finish(tester);
   });
 
@@ -676,6 +677,28 @@ void main() {
       expect(service.library.folders.map((f) => f.id), ['cine', 'series']);
       expect(focused(), startsWith('f:drive'));
       expect(service.library.videos, hasLength(49));
+      await finish(tester);
+    });
+
+    testWidgets('TV · una carpeta que ya no existe se dice y se puede quitar',
+        (tester) async {
+      await indexed(tester);
+      drive.files.remove('series');
+      await service.library.reindex();
+      await show(tester, library(), tvSurface);
+      expect(find.text('Carpetas no disponibles: Series'), findsOneWidget);
+      expect(service.library.movies, hasLength(24));
+
+      await tester.tap(find.byKey(const ValueKey('f:drive:carpetas')));
+      for (var i = 0; i < 4 && focused() != 'f:drive-explorar:series'; i++) {
+        await key(tester, _down);
+      }
+      expect(focused(), 'f:drive-explorar:series');
+      expect(find.textContaining('No disponible'), findsWidgets);
+      await key(tester, _right);
+      expect(focused(), 'f:drive-explorar:series', reason: 'no se entra');
+      await key(tester, _ok);
+      expect(find.text('Usar las elegidas (1)'), findsOneWidget);
       await finish(tester);
     });
 

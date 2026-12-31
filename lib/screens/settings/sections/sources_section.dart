@@ -13,6 +13,7 @@ import '../registry/settings_entry.dart';
 import '../settings_actions.dart';
 import '../settings_dialogs.dart';
 import '../settings_store.dart';
+import 'package:rensi_iptv/services/drive/drive_link.dart';
 
 bool _hasSource(SettingsStore s) => s.activeSource != null;
 
@@ -104,7 +105,8 @@ final sourcesEntries = <SettingsEntry>[
     title: (loc) => loc.aju_access_data,
     help: (loc) => loc.aju_access_data_help,
     opens: true,
-    visibleWhen: _hasSource,
+    // La de Drive no tiene dirección ni clave: su permiso está en Google.
+    visibleWhen: (s) => _hasSource(s) && !DriveLink.isSource(s.activeSource),
     onPressed: _showAccess,
   ),
 ];

@@ -15,6 +15,7 @@ import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/cast/tv_receiver_host.dart';
 import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
+import 'package:rensi_iptv/utils/playlist_utils.dart';
 
 /// Panel de fuentes: las listas guardadas, «Añadir» y «Gestionar».
 ///
@@ -148,7 +149,7 @@ class _SortScreen extends StatelessWidget {
           idOf: (p) => p.id,
           titleOf: (_, p) => p.name,
           subtitleOf: (p) =>
-              p.type == PlaylistType.xtream ? 'Xtream Codes' : 'M3U',
+              PlaylistUtils.typeName(p),
           onChanged: (all) =>
               UserPreferences.setSourceOrder([for (final p in all) p.id]),
         ),
@@ -234,7 +235,7 @@ class _SourceList extends StatelessWidget {
               ? RensiIcons.backup
               : RensiIcons.source,
           title: p.name,
-          detail: p.type == PlaylistType.xtream ? 'Xtream Codes' : 'M3U',
+          detail: PlaylistUtils.typeName(p),
           active: p.id == activeId,
           autofocus: p.id == activeId,
           choice: _UseSource(p),

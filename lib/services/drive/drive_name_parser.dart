@@ -101,6 +101,23 @@ DriveVideoName parseDriveVideoName(
   return DriveVideoName(title: title.isEmpty ? raw.trim() : title, year: year);
 }
 
+/// La carpeta que mejor agrupa a [n] en el catálogo: la más cercana que no sea
+/// la suya propia («Dune (2021)/Dune.mkv», «Serie/Temporada 1/01.mkv»). Vacía si
+/// no hay ninguna.
+String driveFolderLabel(DriveVideoName n, List<String> folders) {
+  final own = driveTitleKey(n.title);
+  for (final folder in folders) {
+    final name = _normalize(folder);
+    if (name.isEmpty || (n.isEpisode && _seasonFolder.hasMatch(name))) continue;
+    if (driveTitleKey(parseDriveVideoName(folder).title) == own ||
+        driveTitleKey(name) == own) {
+      continue;
+    }
+    return folder.trim();
+  }
+  return '';
+}
+
 (String, int?) _showFromFolders(List<String> folders) {
   for (final folder in folders) {
     final name = _normalize(folder);

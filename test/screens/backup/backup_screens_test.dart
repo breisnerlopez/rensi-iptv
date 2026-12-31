@@ -337,8 +337,11 @@ void main() {
           (await LocalBackupStore.instance.locations()).first,
         ));
     await show(tester, const RestoreScreen(), tv: true);
+    // Leer la lista tarda lo que tarde el disco; antes, OK caería en otra fila.
+    await until(tester, () => focusedLabel()?.contains('Hisense') ?? false);
+    expect(focusedLabel(), contains('Hisense'));
     await press(tester, ok);
-    await io(tester);
+    await waitFor(tester, find.text(es.bak_delete));
     await downTo(tester, es.bak_delete);
     await press(tester, ok);
     await waitFocus(tester, es.cancel, reason: 'el foco no cae en borrar');

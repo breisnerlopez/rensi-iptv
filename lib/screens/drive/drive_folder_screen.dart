@@ -90,6 +90,10 @@ class _DriveFolderScreenState extends State<DriveFolderScreen> {
         const DriveFile(
             id: _sharedId, name: '', mimeType: DriveFile.folderMime),
         ...drives,
+        // Las que ya no existen no salen en ninguna carpeta: aquí se quitan.
+        if (widget.pick)
+          for (final f in widget.service.library.missingFolders)
+            DriveFile(id: f.id, name: f.name, mimeType: DriveFile.folderMime),
       ];
     }
     final id = _path.last.id;
@@ -117,11 +121,15 @@ class _DriveFolderScreenState extends State<DriveFolderScreen> {
     unawaited(_load());
   }
 
+  DriveFolderRef? _missing(DriveFile f) => widget.service.library.missingFolders
+      .where((m) => m.id == f.id)
+      .firstOrNull;
+
   bool _canPick(DriveFile f) => widget.pick && f.id != _sharedId;
 
   void _toggle(DriveFile f) {
     if (!_canPick(f)) return _enter(f);
-    final ref = DriveFolderRef(f.id, _name(f));
+    final ref = _missing(f) ?? DriveFolderRef(f.id, _name(f));
     setState(() => _chosen.remove(ref) || _chosen.add(ref));
   }
 
@@ -232,21 +240,23 @@ class _DriveFolderScreenState extends State<DriveFolderScreen> {
       );
     }
     final pickable = _canPick(f);
+    final gone = _missing(f) != null;
     final row = RensiListRow(
       key: ValueKey('f:drive-explorar:${f.id}'),
       autofocus: autofocus,
       icon: chosen ? RensiIcons.watchedOn : DriveIcons.folder,
       title: _name(f),
+      subtitle: gone ? l.drv_src_gone : null,
       selected: chosen,
       semanticValue: chosen ? l.drv_chosen : null,
-      chevron: tv || !pickable,
-      onPressed: () => pickable && tv ? _toggle(f) : _enter(f),
+      chevron: !gone && (tv || !pickable),
+      onPressed: () => gone || (pickable && tv) ? _toggle(f) : _enter(f),
       onKeyEvent: (_, event) {
         final forward = Directionality.of(context) == TextDirection.rtl
             ? LogicalKeyboardKey.arrowLeft
             : LogicalKeyboardKey.arrowRight;
         if (event.logicalKey != forward) return KeyEventResult.ignored;
-        if (event is KeyDownEvent) _enter(f);
+        if (event is KeyDownEvent && !gone) _enter(f);
         return KeyEventResult.handled;
       },
     );

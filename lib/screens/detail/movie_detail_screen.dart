@@ -26,6 +26,7 @@ import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/discovery/discovery_service.dart';
 import 'package:rensi_iptv/widgets/discovery/discovery_rails.dart';
+import 'package:rensi_iptv/services/drive/drive_link.dart';
 
 /// Ficha de película para TV, teléfono y tableta.
 ///
@@ -865,13 +866,14 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
           selected: _watch.isWatched,
           onPressed: _toggleWatched,
         ),
-        RensiButton(
-          key: const ValueKey('f:ficha:descargar'),
-          icon: download.icon,
-          label: _downloadStatus() ?? download.label,
-          selected: download.active,
-          onPressed: download.run,
-        ),
+        if (!DriveLink.isDrive(widget.contentItem.url))
+          RensiButton(
+            key: const ValueKey('f:ficha:descargar'),
+            icon: download.icon,
+            label: _downloadStatus() ?? download.label,
+            selected: download.active,
+            onPressed: download.run,
+          ),
         RensiButton(
           key: const ValueKey('f:ficha:mas'),
           icon: RensiIcons.more,
@@ -983,13 +985,14 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
                       selected: _watch.isWatched,
                       onPressed: _toggleWatched,
                     ),
-                    DetailTouchAction(
-                      key: const ValueKey('f:ficha:descargar'),
-                      icon: download.icon,
-                      label: _downloadStatus() ?? download.label,
-                      selected: download.active,
-                      onPressed: download.run,
-                    ),
+                    if (!DriveLink.isDrive(widget.contentItem.url))
+                      DetailTouchAction(
+                        key: const ValueKey('f:ficha:descargar'),
+                        icon: download.icon,
+                        label: _downloadStatus() ?? download.label,
+                        selected: download.active,
+                        onPressed: download.run,
+                      ),
                     DetailTouchAction(
                       key: const ValueKey('f:ficha:mas'),
                       icon: RensiIcons.more,

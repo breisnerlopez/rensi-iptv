@@ -40,6 +40,7 @@ import '../services/cast/phone_sender_service.dart';
 import '../services/cast/standalone_consent_store.dart';
 import '../services/drive/drive_playback.dart';
 import '../services/watch_history_service.dart';
+import 'package:rensi_iptv/services/drive/drive_link.dart';
 
 /// Datos para pedir consentimiento contextual de persistencia standalone
 /// (feature H): la UI (cast_flow) los usa para armar el diálogo la primera vez
@@ -173,7 +174,21 @@ class CastMedia {
 }
 
 /// Mensajes puntuales para el usuario del móvil.
-enum CastMessageKind { superseded, configAccepted, configRejected }
+enum CastMessageKind {
+  superseded,
+  configAccepted,
+  configRejected,
+
+  /// No hay red local con la que servirle el vídeo a la TV.
+  needsWifi,
+  notSent,
+}
+
+/// Un vídeo de Drive para el que no hay dirección que la TV pueda abrir.
+class _NoTvAddress implements Exception {
+  const _NoTvAddress({required this.noNetwork});
+  final bool noNetwork;
+}
 
 class CastMessage {
   final CastMessageKind kind;
@@ -703,7 +718,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     // del LOAD. Best-effort y no bloqueante: nunca debe impedir castear.
     unawaited(_flushPendingStandaloneWipes());
     if (!await _sendLoad()) {
-      _set(CastPhase.error, error: 'no_context');
+      _set(CastPhase.error, error: _loadError);
       return;
     }
     _set(CastPhase.casting);
@@ -717,7 +732,26 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
   /// CastMedia y el historial). Lo usa la recuperación del reconnect para
   /// reanudar EXACTAMENTE donde la TV estaba (su última posición viva), en vez
   /// de una posición vieja del CastMedia. 0/null → resolución normal.
+  ///
+  /// Devuelve false, sin mandar nada, si no hay qué o con qué dirección enviarlo.
   Future<bool> _sendLoad({int? resumeOverrideMs}) async {
+    _loadError = 'no_context';
+    try {
+      return await _buildAndSendLoad(resumeOverrideMs: resumeOverrideMs);
+    } on _NoTvAddress catch (e) {
+      _loadError = e.noNetwork ? 'no_wifi' : 'no_address';
+      // Al empezar lo cuenta la hoja de envío; con la TV en marcha, un aviso.
+      if (_phase == CastPhase.casting) _sayNoAddress(e);
+      return false;
+    }
+  }
+
+  String _loadError = 'no_context';
+
+  void _sayNoAddress(_NoTvAddress e) =>
+      _say(e.noNetwork ? CastMessageKind.needsWifi : CastMessageKind.notSent);
+
+  Future<bool> _buildAndSendLoad({int? resumeOverrideMs}) async {
     final media = _media;
     if (_sender == null || media == null) return false;
     // Cualquier LOAD intencionado (inicial, zap, castNext, auto-avance o la
@@ -747,7 +781,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
         user = pass = '';
         contentType = 'file';
       } else {
-        url = playlist.url ?? '';
+        url = DriveLink.isSource(playlist) ? '' : playlist.url ?? '';
         user = playlist.username ?? '';
         pass = playlist.password ?? '';
       }
@@ -997,6 +1031,17 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
         _reconnecting ||
         _connectionLost) {
       return false;
+    }
+    // Antes de tocar nada: si no se puede enviar, la TV sigue con lo suyo y
+    // aquí se sigue viendo lo que de verdad suena.
+    final playlist = AppState.currentPlaylist;
+    if (DriveLink.isSource(playlist) || DrivePlayback.isPrivate(media.url)) {
+      try {
+        await _directUrl(media, playlist?.id ?? '');
+      } on _NoTvAddress catch (e) {
+        _sayNoAddress(e);
+        return false;
+      }
     }
     // Un re-LOAD de stream normal suelta cualquier archivo local previo: el
     // nuevo título arma su URL con las credenciales de la playlist activa, no
@@ -2496,13 +2541,25 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
   /// URL de un elemento M3U: la que traiga, su id si ya es una URL, o la de la
   /// base de datos.
   Future<String> _directUrl(CastMedia m, String playlistId) async {
+    final url = await _catalogueUrl(m, playlistId);
+    // Un vídeo de Drive suena aquí en 127.0.0.1, o es solo su nombre en el
+    // catálogo: la TV necesita otra dirección.
+    final shared = await DrivePlayback.castUrlFor(url);
+    if (shared != null) return shared;
+    // Vacía o de 127.0.0.1 no le sirve a la TV: mejor decirlo que enviarla.
+    if (DrivePlayback.isPrivate(url) ||
+        (playlistId == DriveLink.playlistId &&
+            (url.isEmpty || Uri.tryParse(url)?.host == '127.0.0.1'))) {
+      throw _NoTvAddress(noNetwork: await DrivePlayback.lanIp() == null);
+    }
+    return url;
+  }
+
+  Future<String> _catalogueUrl(CastMedia m, String playlistId) async {
     final own = m.url.isNotEmpty
         ? m.url
         : (m.channelId.startsWith('http') ? m.channelId : '');
-    if (own.isNotEmpty) {
-      // Un vídeo de Drive suena aquí en 127.0.0.1: la TV necesita otra dirección.
-      return await DrivePlayback.castUrlFor(own) ?? own;
-    }
+    if (own.isNotEmpty) return own;
     for (final it in AppState.m3uItems ?? const <M3uItem>[]) {
       if (it.id == m.channelId) return it.url;
     }
@@ -3007,6 +3064,12 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
           await _queueItems(add, AppState.currentPlaylist),
           at: at - _winStart);
       return true;
+    } on _NoTvAddress catch (e) {
+      _queue = q;
+      _winLength -= add.length;
+      notifyListeners();
+      _sayNoAddress(e);
+      return false;
     } catch (_) {
       return false;
     }

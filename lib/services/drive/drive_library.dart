@@ -9,20 +9,40 @@ import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
 import 'package:rensi_iptv/services/drive/drive_client.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
+import 'package:rensi_iptv/services/drive/drive_link.dart';
 import 'package:rensi_iptv/services/drive/drive_name_parser.dart';
 import 'package:rensi_iptv/services/drive/drive_tokens.dart';
 import 'package:rensi_iptv/services/tmdb_service.dart';
 
 class DriveFolderRef {
-  const DriveFolderRef(this.id, this.name, {this.byLink = false});
+  const DriveFolderRef(this.id, this.name,
+      {this.byLink = false, this.missing = false});
   final String id;
   final String name;
 
   /// Añadida con un enlace compartido: se lee sin cuenta.
   final bool byLink;
 
+  /// La última vez Google dijo que ya no existe (o que ya no se comparte). Se
+  /// recuerda para poder decirlo y dejar quitarla.
+  final bool missing;
+
+  DriveFolderRef withMissing(bool missing) =>
+      DriveFolderRef(id, name, byLink: byLink, missing: missing);
+
+  /// No es una carpeta: «todo lo que la persona eligió en Google», cuando el
+  /// permiso alcanza solo a eso.
+  static const pickedId = '__picked__';
+  static const picked = DriveFolderRef(pickedId, '');
+  bool get isPicked => id == pickedId;
+
   Map<String, dynamic> toJson() =>
-      {'id': id, 'name': name, if (byLink) 'link': true};
+      {
+        'id': id,
+        'name': name,
+        if (byLink) 'link': true,
+        if (missing) 'gone': true,
+      };
 
   /// El identificador de carpeta de un enlace de Drive, o null.
   static String? idFromLink(String text) {
@@ -45,6 +65,7 @@ class DriveFolderRef {
               f['id'] as String,
               '${f['name'] ?? ''}',
               byLink: f['link'] == true,
+              missing: f['gone'] == true,
             ),
       ];
     } catch (_) {
@@ -86,6 +107,8 @@ class DriveVideo {
     this.overview = '',
     this.matched = false,
     this.byLink = false,
+    this.folder = '',
+    this.nameKey = '',
   });
 
   /// Construye el vídeo a partir de su archivo, sus carpetas (la más cercana
@@ -109,6 +132,8 @@ class DriveVideo {
       duration: file.duration,
       subtitles: subtitlesFor(file.name, siblings),
       byLink: byLink,
+      folder: driveFolderLabel(n, folders),
+      nameKey: driveTitleKey(n.title),
     );
   }
 
@@ -131,6 +156,15 @@ class DriveVideo {
 
   /// Se lee con la clave de la app, sin cuenta.
   final bool byLink;
+
+  /// La carpeta con la que se agrupa en el catálogo; vacía si no se sabe.
+  final String folder;
+
+  /// Lo que decía el nombre del archivo. A diferencia de [seriesKey] no cambia
+  /// cuando TMDb corrige el título.
+  final String nameKey;
+
+  DriveLink get link => DriveLink(id, fileName, byLink: byLink);
 
   DriveVideoKind get kind => episode != null
       ? DriveVideoKind.episode
@@ -192,6 +226,8 @@ class DriveVideo {
         overview: r?.overview ?? '',
         matched: true,
         byLink: byLink,
+        folder: folder,
+        nameKey: nameKey,
       );
 
   /// Conserva lo que TMDb ya dijo de este archivo en el índice anterior.
@@ -214,6 +250,8 @@ class DriveVideo {
               overview: old.overview,
               matched: true,
               byLink: byLink,
+              folder: folder,
+              nameKey: nameKey,
             );
 
   Map<String, dynamic> toJson() => {
@@ -232,6 +270,8 @@ class DriveVideo {
         if (overview.isNotEmpty) 'o': overview,
         if (matched) 'k': true,
         if (byLink) 'l': true,
+        if (folder.isNotEmpty) 'f': folder,
+        if (nameKey.isNotEmpty) 'g': nameKey,
       };
 
   factory DriveVideo.fromJson(Map<String, dynamic> j) => DriveVideo(
@@ -255,6 +295,8 @@ class DriveVideo {
         overview: j['o'] as String? ?? '',
         matched: j['k'] == true,
         byLink: j['l'] == true,
+        folder: j['f'] as String? ?? '',
+        nameKey: j['g'] as String? ?? '',
       );
 }
 
@@ -356,6 +398,10 @@ class DriveLibrary extends ChangeNotifier {
   final DriveAuth auth;
   final DriveIndexStore store;
   final DriveTmdbLookup _tmdb;
+
+  /// El índice acaba de cambiar (leído, recorrido, con fichas o vaciado). Si
+  /// falla se cuenta en [error]; el índice sigue valiendo.
+  Future<void> Function(DriveLibrary library)? onIndexed;
   final Duration retryDelay;
   final Duration tmdbDelay;
 
@@ -375,6 +421,10 @@ class DriveLibrary extends ChangeNotifier {
 
   List<DriveVideo> get videos => _videos;
   List<DriveFolderRef> get folders => _folders;
+
+  /// Las elegidas que ya no existen.
+  List<DriveFolderRef> get missingFolders =>
+      [for (final f in _folders) if (f.missing) f];
   DateTime? get indexedAt => _indexedAt;
   DriveIndexProgress? get progress => _progress;
   bool get isIndexing => _progress != null;
@@ -470,15 +520,27 @@ class DriveLibrary extends ChangeNotifier {
   Future<void> reload() async {
     _loaded = false;
     await load();
+    await _publish();
   }
 
   Future<void> setFolders(List<DriveFolderRef> folders) async {
+    await _saveFolders(folders);
+    await reindex();
+  }
+
+  Future<void> _saveFolders(List<DriveFolderRef> folders) async {
     _folders = List.unmodifiable(folders);
     await UserPreferences.setDriveFolders(
       folders.isEmpty ? '' : jsonEncode([for (final f in folders) f.toJson()]),
     );
     _notify();
-    await reindex();
+  }
+
+  /// La persona quitó la lista: se olvidan las carpetas y el índice, no el
+  /// permiso. Sin carpetas la lista no vuelve a aparecer sola.
+  Future<void> removeSource() async {
+    await _saveFolders(const []);
+    await forget();
   }
 
   /// Añade una carpeta compartida por enlace.
@@ -506,20 +568,34 @@ class DriveLibrary extends ChangeNotifier {
     _progress = const DriveIndexProgress();
     _notify();
     try {
-      final found = [
-        for (final byLink in [false, true])
-          if (_folders.any((f) => f.byLink == byLink))
-            ...await _crawl(stale, byLink: byLink),
-      ];
-      if (stale()) return;
+      // Un mismo vídeo puede llegar por la cuenta y por un enlace: gana la
+      // cuenta, que va primero.
+      final found = <String, DriveVideo>{};
+      final missing = <String>{};
+      for (final byLink in [false, true]) {
+        if (!_folders.any((f) => f.byLink == byLink)) continue;
+        for (final v in await _crawl(stale, missing, byLink: byLink)) {
+          found.putIfAbsent(v.id, () => v);
+        }
+        if (stale()) return;
+      }
+      if (_folders.any((f) => f.missing != missing.contains(f.id))) {
+        await _saveFolders([
+          for (final f in _folders) f.withMissing(missing.contains(f.id)),
+        ]);
+        if (stale()) return;
+      }
       final old = {for (final v in _videos) v.id: v};
-      _videos = [for (final v in found) v.keepingMatch(old[v.id])];
+      _videos = [for (final v in found.values) v.keepingMatch(old[v.id])];
       _indexedAt = auth.now();
-      await store.write(_indexedAt!, _videos);
+      try {
+        await store.write(_indexedAt!, _videos);
+      } on FileSystemException {
+        // Sin espacio para el índice: se queda en memoria hasta cerrar.
+      }
+      if (!stale()) await _publish();
     } on DriveException catch (e) {
       if (!stale()) _error = e;
-    } on FileSystemException {
-      // Sin espacio para el índice: se queda en memoria hasta cerrar.
     } finally {
       if (!stale()) {
         _progress = null;
@@ -529,35 +605,99 @@ class DriveLibrary extends ChangeNotifier {
     if (!stale() && _error == null) await _match(stale);
   }
 
+  /// Avisa de que el índice cambió. Que no se pueda guardar el catálogo no
+  /// detiene nada, pero se cuenta.
+  Future<void> _publish() async {
+    try {
+      await onIndexed?.call(this);
+    } catch (e) {
+      debugPrint('Drive: catálogo sin guardar (${e.runtimeType})');
+      _error = const DriveException(DriveError.catalogue);
+      _notify();
+    }
+  }
+
+  /// Apunta en [missing] las carpetas elegidas que ya no existen.
   Future<List<DriveVideo>> _crawl(
-    bool Function() stale, {
+    bool Function() stale,
+    Set<String> missing, {
     required bool byLink,
   }) async {
     final client = byLink ? linkClient : this.client;
     final roots = _folders.where((f) => f.byLink == byLink);
     final names = {for (final f in roots) f.id: f.name};
     final parentOf = <String, String>{};
-    var pending = [for (final f in roots) f.id];
+    var pending = [
+      for (final f in roots)
+        if (!f.isPicked) f.id,
+    ];
     final visited = {...pending};
     final out = <String, DriveVideo>{};
     var folderCount = 0;
 
     List<String> chain(String? id) {
       final path = <String>[];
-      while (id != null && path.length < 20) {
-        path.add(names[id] ?? '');
+      final seen = <String>{};
+      while (id != null && seen.add(id) && path.length < 20) {
+        final name = names[id] ?? '';
+        if (name.isNotEmpty) path.add(name);
         id = parentOf[id];
       }
       return path;
     }
 
+    void addFiles(Map<String, List<DriveFile>> files) {
+      for (final MapEntry(key: parent, value: list) in files.entries) {
+        final folders = chain(parent);
+        final subs = list.where((f) => f.isSubtitle).toList();
+        for (final f in list.where((f) => f.isVideo)) {
+          out[f.id] = DriveVideo.fromFile(f,
+              folders: folders, siblings: subs, byLink: byLink);
+        }
+      }
+    }
+
+    // Lo elegido en Google puede estar en cualquier sitio, sin que se vea su
+    // carpeta: Drive solo devuelve lo concedido. De una carpeta elegida se
+    // recorre además su contenido, abajo.
+    if (roots.any((f) => f.isPicked)) {
+      final all = await client.listAll('trashed = false');
+      if (stale()) return const [];
+      for (final f in all.where((f) => f.isFolder)) {
+        names[f.id] = f.name;
+        if (f.parents.isNotEmpty) parentOf[f.id] = f.parents.first;
+        if (visited.add(f.id)) pending.add(f.id);
+      }
+      final files = <String, List<DriveFile>>{};
+      for (final f in all.where((f) => !f.isFolder)) {
+        (files[f.parents.firstOrNull ?? ''] ??= []).add(f);
+      }
+      addFiles(files);
+    }
+
     while (pending.isNotEmpty && out.length < maxVideos) {
       final batch = pending.take(_batch).toList();
       pending = pending.skip(_batch).toList();
-      final children = await client.listAll(
-        '(${batch.map((id) => '${DriveClient.quote(id)} in parents').join(' or ')})'
-        ' and trashed = false',
-      );
+      final children = <DriveFile>[];
+      try {
+        children.addAll(await client.listAll(
+          '(${batch.map((id) => '${DriveClient.quote(id)} in parents').join(' or ')})'
+          ' and trashed = false',
+        ));
+      } on DriveException catch (e) {
+        if (e.error != DriveError.notFound) rethrow;
+        // Google rechaza la consulta entera por una sola carpeta que ya no
+        // existe: se preguntan una a una y se sigue con las demás.
+        for (final id in batch) {
+          if (stale()) return const [];
+          try {
+            children.addAll(await client.listChildren(id));
+          } on DriveException catch (e) {
+            if (e.error != DriveError.notFound) rethrow;
+            if (roots.any((f) => f.id == id)) missing.add(id);
+          }
+        }
+      }
       if (stale()) return const [];
       final files = <String, List<DriveFile>>{};
       for (final f in children) {
@@ -574,15 +714,7 @@ class DriveLibrary extends ChangeNotifier {
           (files[parent] ??= []).add(f);
         }
       }
-      for (final MapEntry(key: parent, value: list) in files.entries) {
-        final folders = chain(parent);
-        final subs = list.where((f) => f.isSubtitle).toList();
-        for (final f in list.where((f) => f.isVideo)) {
-          out[f.id] =
-              DriveVideo.fromFile(f,
-                  folders: folders, siblings: subs, byLink: byLink);
-        }
-      }
+      addFiles(files);
       folderCount += batch.length;
       _progress = DriveIndexProgress(folders: folderCount, videos: out.length);
       _notify();
@@ -629,6 +761,7 @@ class DriveLibrary extends ChangeNotifier {
     } on FileSystemException {
       // Igual que arriba.
     }
+    if (!stale()) await _publish();
   }
 
   /// Precisión antes que cobertura: mismo título (localizado u original) y,
@@ -661,6 +794,7 @@ class DriveLibrary extends ChangeNotifier {
     _error = null;
     await store.clear();
     _notify();
+    await _publish();
   }
 
   void _notify() {
