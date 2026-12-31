@@ -4,6 +4,7 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/global_search_result.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
+import 'package:rensi_iptv/navigation/home/home_rows.dart';
 import 'package:rensi_iptv/navigation/title_menu.dart';
 import 'package:rensi_iptv/redesign/search_detail_sheet.dart';
 import 'package:rensi_iptv/redesign/search_redesign.dart';
@@ -112,6 +113,16 @@ class PopularController extends ChangeNotifier {
           ),
         ),
       ),
+    );
+  }
+
+  /// Lo que falte en la lista (sinopsis, id de la ficha) lo pone TMDb.
+  static HomeSpotlight spotlightOf(GlobalSearchResult r) {
+    final base = HomeSpotlight.item(itemOf(r));
+    final overview = r.tmdb.overview?.trim() ?? '';
+    return base.withDetail(
+      synopsis: overview.isEmpty ? null : overview,
+      tmdbId: r.tmdb.mediaType == TmdbMediaType.movie ? r.tmdb.id : null,
     );
   }
 
