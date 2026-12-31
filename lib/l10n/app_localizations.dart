@@ -3803,6 +3803,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Your TV will ask you to confirm'**
   String get tv_home_add_row_subtitle;
+
+  /// No description provided for @tv_home_single_row_subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Rensi\'s cards appear in a single row; choose what it includes'**
+  String get tv_home_single_row_subtitle;
+
+  /// No description provided for @tv_home_include_movies.
+  ///
+  /// In en, this message translates to:
+  /// **'Include movies'**
+  String get tv_home_include_movies;
+
+  /// No description provided for @tv_home_include_series.
+  ///
+  /// In en, this message translates to:
+  /// **'Include series'**
+  String get tv_home_include_series;
+
+  /// No description provided for @tv_home_include_live.
+  ///
+  /// In en, this message translates to:
+  /// **'Include live TV'**
+  String get tv_home_include_live;
+
+  /// No description provided for @tv_home_in_row.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} cards in Rensi\'s row'**
+  String tv_home_in_row(int count);
+
+  /// No description provided for @tv_home_sent_unknown.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} cards sent · this home screen doesn\'t say whether it shows them'**
+  String tv_home_sent_unknown(int count);
+
+  /// No description provided for @tv_home_watch_next_google.
+  ///
+  /// In en, this message translates to:
+  /// **'Rensi sends the titles you left unfinished, but Google TV decides whether to show them and may leave out apps Google hasn\'t approved'**
+  String get tv_home_watch_next_google;
+
+  /// No description provided for @tv_home_diagnostics.
+  ///
+  /// In en, this message translates to:
+  /// **'Home screen diagnostics'**
+  String get tv_home_diagnostics;
+
+  /// No description provided for @tv_home_diagnostics_subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'What was sent to the TV and what it accepted'**
+  String get tv_home_diagnostics_subtitle;
 }
 
 class _AppLocalizationsDelegate

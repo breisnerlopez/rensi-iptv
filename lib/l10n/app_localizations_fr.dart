@@ -2034,4 +2034,38 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get tv_home_add_row_subtitle => 'Votre TV vous demandera de confirmer';
+
+  @override
+  String get tv_home_single_row_subtitle =>
+      'Les cartes de Rensi apparaissent dans une seule rangée ; choisissez ce qu\'elle contient';
+
+  @override
+  String get tv_home_include_movies => 'Inclure les films';
+
+  @override
+  String get tv_home_include_series => 'Inclure les séries';
+
+  @override
+  String get tv_home_include_live => 'Inclure la TV en direct';
+
+  @override
+  String tv_home_in_row(int count) {
+    return '$count cartes dans la rangée de Rensi';
+  }
+
+  @override
+  String tv_home_sent_unknown(int count) {
+    return '$count cartes envoyées · cet écran d\'accueil n\'indique pas s\'il les affiche';
+  }
+
+  @override
+  String get tv_home_watch_next_google =>
+      'Rensi envoie les titres non terminés, mais Google TV décide de les afficher et peut ignorer les applis non approuvées par Google';
+
+  @override
+  String get tv_home_diagnostics => 'Diagnostic de l\'écran d\'accueil';
+
+  @override
+  String get tv_home_diagnostics_subtitle =>
+      'Ce qui a été envoyé à la TV et ce qu\'elle a accepté';
 }

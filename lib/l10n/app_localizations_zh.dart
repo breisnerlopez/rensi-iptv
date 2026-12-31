@@ -1941,4 +1941,36 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get tv_home_add_row_subtitle => '电视会请您确认';
+
+  @override
+  String get tv_home_single_row_subtitle => 'Rensi 的卡片显示在同一行中；请选择其中包含的内容';
+
+  @override
+  String get tv_home_include_movies => '包含电影';
+
+  @override
+  String get tv_home_include_series => '包含剧集';
+
+  @override
+  String get tv_home_include_live => '包含电视直播';
+
+  @override
+  String tv_home_in_row(int count) {
+    return 'Rensi 行中有 $count 张卡片';
+  }
+
+  @override
+  String tv_home_sent_unknown(int count) {
+    return '已发送 $count 张卡片 · 此主屏幕不会告知是否显示';
+  }
+
+  @override
+  String get tv_home_watch_next_google =>
+      'Rensi 会发送您未看完的内容，但是否显示由 Google TV 决定，未经 Google 批准的应用可能不会显示';
+
+  @override
+  String get tv_home_diagnostics => '主屏幕诊断';
+
+  @override
+  String get tv_home_diagnostics_subtitle => '发送到电视的内容以及电视接受的内容';
 }

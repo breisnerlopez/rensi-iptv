@@ -2002,4 +2002,37 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get tv_home_add_row_subtitle => 'سيطلب منك التلفزيون التأكيد';
+
+  @override
+  String get tv_home_single_row_subtitle =>
+      'تظهر بطاقات Rensi في صف واحد؛ اختر ما يتضمنه';
+
+  @override
+  String get tv_home_include_movies => 'تضمين الأفلام';
+
+  @override
+  String get tv_home_include_series => 'تضمين المسلسلات';
+
+  @override
+  String get tv_home_include_live => 'تضمين البث المباشر';
+
+  @override
+  String tv_home_in_row(int count) {
+    return '$count بطاقة في صف Rensi';
+  }
+
+  @override
+  String tv_home_sent_unknown(int count) {
+    return 'تم إرسال $count بطاقة · هذه الشاشة لا توضح ما إذا كانت تعرضها';
+  }
+
+  @override
+  String get tv_home_watch_next_google =>
+      'يرسل Rensi ما لم تكمل مشاهدته، لكن Google TV يقرر عرضه وقد يستبعد التطبيقات التي لم تعتمدها Google';
+
+  @override
+  String get tv_home_diagnostics => 'تشخيص الشاشة الرئيسية';
+
+  @override
+  String get tv_home_diagnostics_subtitle => 'ما أُرسل إلى التلفزيون وما قبله';
 }

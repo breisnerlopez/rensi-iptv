@@ -2014,4 +2014,38 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get tv_home_add_row_subtitle => 'Телевизор попросит подтверждение';
+
+  @override
+  String get tv_home_single_row_subtitle =>
+      'Карточки Rensi отображаются в одном ряду; выберите, что в него входит';
+
+  @override
+  String get tv_home_include_movies => 'Включить фильмы';
+
+  @override
+  String get tv_home_include_series => 'Включить сериалы';
+
+  @override
+  String get tv_home_include_live => 'Включить прямой эфир';
+
+  @override
+  String tv_home_in_row(int count) {
+    return 'Карточек в ряду Rensi: $count';
+  }
+
+  @override
+  String tv_home_sent_unknown(int count) {
+    return 'Отправлено карточек: $count · этот экран не сообщает, показывает ли их';
+  }
+
+  @override
+  String get tv_home_watch_next_google =>
+      'Rensi отправляет недосмотренное, но Google TV сам решает, показывать ли это, и может пропускать приложения, не одобренные Google';
+
+  @override
+  String get tv_home_diagnostics => 'Диагностика главного экрана';
+
+  @override
+  String get tv_home_diagnostics_subtitle =>
+      'Что отправлено на ТВ и что он принял';
 }

@@ -778,5 +778,16 @@
   "tv_home_published_hidden": "{count} cards · not on the home screen yet",
   "@tv_home_published_hidden": {"placeholders": {"count": {"type": "int"}}},
   "tv_home_add_row": "Show this row on the home screen",
-  "tv_home_add_row_subtitle": "Your TV will ask you to confirm"
+  "tv_home_add_row_subtitle": "Your TV will ask you to confirm",
+  "tv_home_single_row_subtitle": "Rensi's cards appear in a single row; choose what it includes",
+  "tv_home_include_movies": "Include movies",
+  "tv_home_include_series": "Include series",
+  "tv_home_include_live": "Include live TV",
+  "tv_home_in_row": "{count} cards in Rensi's row",
+  "@tv_home_in_row": {"placeholders": {"count": {"type": "int"}}},
+  "tv_home_sent_unknown": "{count} cards sent · this home screen doesn't say whether it shows them",
+  "@tv_home_sent_unknown": {"placeholders": {"count": {"type": "int"}}},
+  "tv_home_watch_next_google": "Rensi sends the titles you left unfinished, but Google TV decides whether to show them and may leave out apps Google hasn't approved",
+  "tv_home_diagnostics": "Home screen diagnostics",
+  "tv_home_diagnostics_subtitle": "What was sent to the TV and what it accepted"
 }

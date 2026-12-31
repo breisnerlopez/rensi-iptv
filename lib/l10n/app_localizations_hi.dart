@@ -2011,4 +2011,38 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get tv_home_add_row_subtitle => 'आपका टीवी पुष्टि करने के लिए कहेगा';
+
+  @override
+  String get tv_home_single_row_subtitle =>
+      'Rensi के कार्ड एक ही पंक्ति में दिखते हैं; चुनें कि उसमें क्या हो';
+
+  @override
+  String get tv_home_include_movies => 'फ़िल्में शामिल करें';
+
+  @override
+  String get tv_home_include_series => 'सीरीज़ शामिल करें';
+
+  @override
+  String get tv_home_include_live => 'लाइव टीवी शामिल करें';
+
+  @override
+  String tv_home_in_row(int count) {
+    return 'Rensi की पंक्ति में $count कार्ड';
+  }
+
+  @override
+  String tv_home_sent_unknown(int count) {
+    return '$count कार्ड भेजे गए · यह होम स्क्रीन नहीं बताती कि वे दिख रहे हैं या नहीं';
+  }
+
+  @override
+  String get tv_home_watch_next_google =>
+      'Rensi अधूरे छोड़े शीर्षक भेजता है, लेकिन उन्हें दिखाना Google TV तय करता है और वह उन ऐप्स को छोड़ सकता है जिन्हें Google ने मंज़ूरी नहीं दी';
+
+  @override
+  String get tv_home_diagnostics => 'होम स्क्रीन डायग्नोस्टिक्स';
+
+  @override
+  String get tv_home_diagnostics_subtitle =>
+      'टीवी को क्या भेजा गया और उसने क्या स्वीकार किया';
 }

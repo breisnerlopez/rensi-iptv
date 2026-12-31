@@ -2005,4 +2005,38 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tv_home_add_row_subtitle => 'Your TV will ask you to confirm';
+
+  @override
+  String get tv_home_single_row_subtitle =>
+      'Rensi\'s cards appear in a single row; choose what it includes';
+
+  @override
+  String get tv_home_include_movies => 'Include movies';
+
+  @override
+  String get tv_home_include_series => 'Include series';
+
+  @override
+  String get tv_home_include_live => 'Include live TV';
+
+  @override
+  String tv_home_in_row(int count) {
+    return '$count cards in Rensi\'s row';
+  }
+
+  @override
+  String tv_home_sent_unknown(int count) {
+    return '$count cards sent · this home screen doesn\'t say whether it shows them';
+  }
+
+  @override
+  String get tv_home_watch_next_google =>
+      'Rensi sends the titles you left unfinished, but Google TV decides whether to show them and may leave out apps Google hasn\'t approved';
+
+  @override
+  String get tv_home_diagnostics => 'Home screen diagnostics';
+
+  @override
+  String get tv_home_diagnostics_subtitle =>
+      'What was sent to the TV and what it accepted';
 }

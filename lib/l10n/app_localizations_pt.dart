@@ -2018,4 +2018,38 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get tv_home_add_row_subtitle => 'A TV vai pedir que você confirme';
+
+  @override
+  String get tv_home_single_row_subtitle =>
+      'Os cartões do Rensi aparecem em uma única fileira; escolha o que ela inclui';
+
+  @override
+  String get tv_home_include_movies => 'Incluir filmes';
+
+  @override
+  String get tv_home_include_series => 'Incluir séries';
+
+  @override
+  String get tv_home_include_live => 'Incluir TV ao vivo';
+
+  @override
+  String tv_home_in_row(int count) {
+    return '$count cartões na fileira do Rensi';
+  }
+
+  @override
+  String tv_home_sent_unknown(int count) {
+    return '$count cartões enviados · esta tela inicial não informa se os mostra';
+  }
+
+  @override
+  String get tv_home_watch_next_google =>
+      'O Rensi envia o que você deixou pela metade, mas o Google TV decide se mostra e pode omitir apps não aprovados pelo Google';
+
+  @override
+  String get tv_home_diagnostics => 'Diagnóstico da tela inicial';
+
+  @override
+  String get tv_home_diagnostics_subtitle =>
+      'O que foi enviado à TV e o que ela aceitou';
 }

@@ -760,5 +760,14 @@
   "tv_home_not_published": "Nicht veröffentlicht",
   "tv_home_published_hidden": "{count} Karten · noch nicht auf dem Startbildschirm",
   "tv_home_add_row": "Diese Reihe auf dem Startbildschirm anzeigen",
-  "tv_home_add_row_subtitle": "Dein Fernseher bittet dich um Bestätigung"
+  "tv_home_add_row_subtitle": "Dein Fernseher bittet dich um Bestätigung",
+  "tv_home_single_row_subtitle": "Die Karten von Rensi erscheinen in einer einzigen Zeile; wähle, was sie enthält",
+  "tv_home_include_movies": "Filme einschließen",
+  "tv_home_include_series": "Serien einschließen",
+  "tv_home_include_live": "Live-TV einschließen",
+  "tv_home_in_row": "{count} Karten in der Rensi-Zeile",
+  "tv_home_sent_unknown": "{count} Karten gesendet · dieser Startbildschirm meldet nicht, ob er sie anzeigt",
+  "tv_home_watch_next_google": "Rensi sendet angefangene Titel, aber Google TV entscheidet über die Anzeige und kann von Google nicht freigegebene Apps auslassen",
+  "tv_home_diagnostics": "Startbildschirm-Diagnose",
+  "tv_home_diagnostics_subtitle": "Was an den Fernseher gesendet und was angenommen wurde"
 }

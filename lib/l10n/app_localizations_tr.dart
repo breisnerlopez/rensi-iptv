@@ -2010,4 +2010,38 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get tv_home_add_row_subtitle => 'TV\'niz onaylamanızı isteyecek';
+
+  @override
+  String get tv_home_single_row_subtitle =>
+      'Rensi kartları tek bir satırda görünür; neleri içereceğini seçin';
+
+  @override
+  String get tv_home_include_movies => 'Filmleri dahil et';
+
+  @override
+  String get tv_home_include_series => 'Dizileri dahil et';
+
+  @override
+  String get tv_home_include_live => 'Canlı TV\'yi dahil et';
+
+  @override
+  String tv_home_in_row(int count) {
+    return 'Rensi satırında $count kart';
+  }
+
+  @override
+  String tv_home_sent_unknown(int count) {
+    return '$count kart gönderildi · bu ana ekran gösterip göstermediğini bildirmiyor';
+  }
+
+  @override
+  String get tv_home_watch_next_google =>
+      'Rensi yarım bıraktıklarınızı gönderir, ancak gösterip göstermemeye Google TV karar verir ve Google\'ın onaylamadığı uygulamaları atlayabilir';
+
+  @override
+  String get tv_home_diagnostics => 'Ana ekran tanılaması';
+
+  @override
+  String get tv_home_diagnostics_subtitle =>
+      'TV\'ye ne gönderildiği ve neyi kabul ettiği';
 }

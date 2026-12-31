@@ -213,6 +213,30 @@ void main() {
       expect(items[1]['durationMs'], 6000000);
     });
 
+    test('the mixed row is capped and fills the gaps', () {
+      List<Map<String, Object?>> cards(String type, int n) => [
+            for (var i = 0; i < n; i++) {'id': '$type$i'},
+          ];
+      final full = TvHomePayloads.combined(
+        movies: cards('m', 20),
+        series: cards('s', 20),
+        live: cards('l', 20),
+      ).map((c) => c['id']).toList();
+      expect(full.length, TvHomePayloads.maxCards);
+      expect(full.take(6), ['m0', 's0', 'm1', 's1', 'l0', 'm2']);
+      final short = TvHomePayloads.combined(
+        movies: const [],
+        series: cards('s', 1),
+        live: cards('l', 30),
+      ).map((c) => c['id']).toList();
+      expect(short.length, TvHomePayloads.maxCards);
+      expect(short.take(3), ['s0', 'l0', 'l1']);
+      expect(
+        TvHomePayloads.combined(movies: const [], series: const [], live: const []),
+        isEmpty,
+      );
+    });
+
     test('watchNext is capped', () {
       final many = [
         for (var i = 0; i < 30; i++) _wh('m$i', minute: 59 - i, title: 'M$i'),
@@ -252,6 +276,12 @@ void main() {
           }.contains(m),
         );
 
+    // The home app in use, and the artwork that can't be downloaded.
+    String? launcher;
+    final broken = <String>{};
+    String cachedUri(String url) =>
+        'content://app.tvhome.posters/${Uri.parse(url).pathSegments.last}';
+
     Future<Object?> answer(MethodCall call) async {
       calls.add(call);
       switch (call.method) {
@@ -262,9 +292,21 @@ void main() {
         case 'removeChannel':
         case 'clearChannel':
           return true;
+        case 'launcher':
+          return launcher;
+        case 'cachePosters':
+          return {
+            for (final url in (call.arguments as Map)['urls'] as List)
+              if (!broken.contains(url)) url: cachedUri(url as String),
+          };
       }
       return null;
     }
+
+    List<Map<Object?, Object?>> programsOf(String key) => [
+          for (final p in argsOf('syncChannel', key)['programs'] as List)
+            p as Map<Object?, Object?>,
+        ];
 
     setUp(() async {
       SharedPreferences.setMockInitialValues({});
@@ -272,6 +314,8 @@ void main() {
       db = createTestDatabase();
       getIt.registerSingleton<AppDatabase>(db);
       calls.clear();
+      launcher = 'com.google.android.tvlauncher';
+      broken.clear();
       messenger.setMockMethodCallHandler(TvHomeService.channel, answer);
       TvHomeService.instance.resetForTest();
       TvHomeService.instance.supportedForTest = true;
@@ -356,7 +400,7 @@ void main() {
       expect(ids('rensi.live'), ['live:c1']);
       expect(
         [for (final i in argsOf('syncWatchNext')['items'] as List) i['title']],
-        ['Open series', 'Film'],
+        ['Series s1', 'Film'],
       );
     });
 
@@ -441,7 +485,8 @@ void main() {
         calls
             .where((c) => c.method == 'clearChannel')
             .map((c) => (c.arguments as Map)['key']),
-        ['rensi.movies', 'rensi.series'],
+        // The last one: what another launcher may have left behind.
+        ['rensi.movies', 'rensi.series', 'rensi.home'],
       );
       // Deleting is reserved for the row the user switched off.
       expect(argsOf('removeChannel')['key'], 'rensi.live');
@@ -586,6 +631,172 @@ void main() {
       },
     );
 
+    group('on Google TV', () {
+      setUp(() => launcher = 'com.google.android.apps.tv.launcherx');
+
+      List<String> ids() => [
+            for (final p in programsOf('rensi.home')) p['id']! as String,
+          ];
+
+      test('everything goes in one row that takes over the old ones', () async {
+        final result = await TvHomeService.instance.sync();
+        expect(ids(), [
+          'movie:adult',
+          'series:s1',
+          'movie:hidden',
+          'series:s2',
+          'live:c1',
+          'movie:new',
+          'movie:old',
+          'live:c2',
+        ]);
+        final sent = argsOf('syncChannel');
+        expect(sent['name'], 'Rensi IPTV');
+        expect(sent['replaces'], ['rensi.movies', 'rensi.series', 'rensi.live']);
+        // Deleting the app's default row would lose its place for good.
+        expect(writes(), ['syncChannel', 'syncWatchNext']);
+        expect(result['rensi.home'], 8);
+        expect(result['rensi.movies'], 4);
+        expect(result['rensi.series'], 2);
+        expect(result['rensi.live'], 2);
+      });
+
+      test('the switches choose what the row includes', () async {
+        await UserPreferences.setTvHomePublishMovies(false);
+        await TvHomeService.instance.sync(watchNext: false);
+        expect(ids(), ['series:s1', 'series:s2', 'live:c1', 'live:c2']);
+
+        calls.clear();
+        await UserPreferences.setTvHomePublishSeries(false);
+        await UserPreferences.setTvHomePublishLive(false);
+        await TvHomeService.instance.sync(watchNext: false);
+        // Emptied, never deleted.
+        expect(writes(), ['clearChannel']);
+        expect(argsOf('clearChannel')['key'], 'rensi.home');
+        expect(argsOf('clearChannel')['replaces'], TvHomeRow.keys);
+      });
+
+      test('hidden and locked categories stay out of the mixed row', () async {
+        await UserPreferences.setHiddenCategories(['H']);
+        await UserPreferences.setLockedCategories(['X']);
+        await TvHomeService.instance.sync(watchNext: false);
+        expect(ids(), ['movie:new', 'series:s1', 'movie:old', 'live:c1']);
+      });
+    });
+
+    test('another launcher gets the row per type back', () async {
+      launcher = 'com.example.launcher';
+      await TvHomeService.instance.sync(watchNext: false);
+      expect(writes(), ['syncChannel', 'syncChannel', 'syncChannel']);
+      expect(argsOf('syncChannel', 'rensi.movies')['replaces'], ['rensi.home']);
+    });
+
+    test('posters are published as the cached copy, when there is one',
+        () async {
+      broken.add('http://img/new.jpg');
+      await db.insertVodStreams([
+        _vod('own', day: 30, icon: 'http://img/user1/pass1/own.jpg'),
+        _vod('none', day: 29, icon: 'not a url'),
+      ]);
+      AppState.currentPlaylist =
+          _playlist(username: 'user1', password: 'pass1');
+      await TvHomeService.instance.sync(watchNext: false);
+      final posters = {
+        for (final p in programsOf('rensi.movies')) p['id']: p['poster'],
+      };
+      expect(posters['movie:old'], 'content://app.tvhome.posters/old.jpg');
+      // Not downloaded: the original, for what it is worth.
+      expect(posters['movie:new'], 'http://img/new.jpg');
+      // Artwork behind the subscription can now be shown without leaking it.
+      expect(posters['movie:own'], 'content://app.tvhome.posters/own.jpg');
+      expect(posters['movie:none'], '');
+      for (final call in calls.where((c) => c.method == 'syncChannel')) {
+        expect('${call.arguments}', isNot(contains('pass1')));
+        for (final p in (call.arguments as Map)['programs'] as List) {
+          expect((p as Map).keys, isNot(contains(TvHomePayloads.artKey)));
+        }
+      }
+
+      // Downloaded in no time or not at all, the address never leaks.
+      calls.clear();
+      broken.add('http://img/user1/pass1/own.jpg');
+      await TvHomeService.instance.sync(watchNext: false);
+      expect(
+        programsOf('rensi.movies').first,
+        containsPair('poster', ''),
+      );
+    });
+
+    test('a failing poster cache does not stop the rows', () async {
+      messenger.setMockMethodCallHandler(TvHomeService.channel, (call) async {
+        if (call.method == 'cachePosters') {
+          throw PlatformException(code: 'tvhome', message: 'IOException');
+        }
+        return answer(call);
+      });
+      final result = await TvHomeService.instance.sync();
+      expect(result['rensi.movies'], 4);
+      final app = (await TvHomeService.instance.diagnostics())['app']! as Map;
+      expect(app['lastError'], contains('cachePosters'));
+      expect(app['lastError'], contains('IOException'));
+    });
+
+    test('five minutes of a film reach Watch Next, end to end', () async {
+      launcher = 'com.google.android.apps.tv.launcherx';
+      await TvHomeService.instance.start();
+      calls.clear();
+      // What the player does every 20 s: save, then announce.
+      final history = WatchHistoryService();
+      await history.saveWatchHistory(
+        _wh('new', title: 'Film', watchedMs: 300000, totalMs: 5400000),
+      );
+      await history.saveWatchHistory(
+        _wh('old', title: 'Opened', watchedMs: 5000, totalMs: 5400000),
+      );
+      EventBus().emit('history_changed', null);
+      await Future<void>.delayed(const Duration(seconds: 3));
+
+      expect(writes(), ['syncWatchNext']);
+      final card = (argsOf('syncWatchNext')['items'] as List).single as Map;
+      expect(card['title'], 'Film');
+      expect(card['type'], 'movie');
+      expect(card['positionMs'], 300000);
+      expect(card['durationMs'], 5400000);
+      expect(card['poster'], 'content://app.tvhome.posters/new.jpg');
+      expect(TvHomeLink.tryParse(card['link'] as String)!.play, isTrue);
+
+      final report = await TvHomeService.instance.diagnostics();
+      expect((report['app']! as Map)['historyEvents'], 1);
+      final last = report['lastWatchNextSync']! as Map;
+      expect(last['history'], 2);
+      expect(last['resumable'], 1);
+      expect(last['sent'], ['wn:$_pl:new']);
+      expect(last['written'], 1);
+    });
+
+    test('an episode goes to Watch Next under the name of its show', () async {
+      await db.into(db.episodes).insert(
+            EpisodesCompanion.insert(
+              seriesId: 's1',
+              episodeId: 'ep3',
+              episodeNum: 3,
+              title: 'The one',
+              season: 2,
+              playlistId: _pl,
+            ),
+          );
+      await WatchHistoryService().saveWatchHistory(
+        _wh('ep3', type: ContentType.series, seriesId: 's1', title: 'The one'),
+      );
+      await TvHomeService.instance.sync(rows: false);
+      final card = (argsOf('syncWatchNext')['items'] as List).single as Map;
+      expect(card['title'], 'Series s1');
+      expect(card['episodeTitle'], 'The one');
+      expect(card['season'], 2);
+      expect(card['episode'], 3);
+      expect(card['poster'], 'content://app.tvhome.posters/ss1.jpg');
+    });
+
     test('a native failure does not throw', () async {
       messenger.setMockMethodCallHandler(TvHomeService.channel, (call) async {
         throw PlatformException(code: 'tvhome');
@@ -674,6 +885,7 @@ void main() {
     // What the TV does with the "add this row?" dialog.
     var accept = false;
     late Map<String, bool> browsable;
+    String? launcher, requestHandler;
 
     setUp(() async {
       SharedPreferences.setMockInitialValues({});
@@ -684,6 +896,8 @@ void main() {
         'rensi.series': false,
         'rensi.live': false,
       };
+      launcher = 'com.google.android.tvlauncher';
+      requestHandler = 'com.google.android.tvrecommendations';
       messenger.setMockMethodCallHandler(TvHomeService.channel, (call) async {
         calls.add(call);
         switch (call.method) {
@@ -695,6 +909,11 @@ void main() {
                 'rensi.series': 7,
                 'rensi.live': 0,
               },
+              'cards': {
+                'rensi.home': {'movie': 8, 'series': 8, 'live': 4},
+              },
+              'launcher': launcher,
+              'requestHandler': requestHandler,
               'browsable': browsable,
               'watchNext': 0,
             };
@@ -788,6 +1007,72 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('tvHomeMovies')));
       await tester.pumpAndSettle();
       expect(requested(), isEmpty);
+    });
+
+    testWidgets('on Google TV the switches choose what the one row includes', (
+      tester,
+    ) async {
+      launcher = 'com.google.android.apps.tv.launcherx';
+      await pumpCard(tester);
+      expect(
+        find.text(
+          "Rensi's cards appear in a single row; choose what it includes",
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Include movies'), findsOneWidget);
+      expect(find.text("8 cards in Rensi's row"), findsNWidgets(2));
+      expect(find.text("4 cards in Rensi's row"), findsOneWidget);
+      // Its "shown" mark means nothing and there is no dialog to offer.
+      expect(find.textContaining('not on the home screen'), findsNothing);
+      expect(find.byIcon(Icons.add_to_home_screen), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('tvHomeSeries')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tvHomeSeries')));
+      await tester.pumpAndSettle();
+      expect(requested(), isEmpty);
+    });
+
+    testWidgets('an unknown launcher is not made to say more than it does', (
+      tester,
+    ) async {
+      launcher = 'com.example.launcher';
+      await pumpCard(tester);
+      expect(find.text('Published: 20 cards'), findsOneWidget);
+      expect(find.textContaining('7 cards sent'), findsOneWidget);
+      expect(find.byIcon(Icons.add_to_home_screen), findsNothing);
+    });
+
+    testWidgets('no offer to show a row when nothing answers it', (
+      tester,
+    ) async {
+      requestHandler = null;
+      await pumpCard(tester);
+      expect(find.text('7 cards · not on the home screen yet'), findsOneWidget);
+      expect(find.byKey(const ValueKey('tvHomeShowSeries')), findsNothing);
+    });
+
+    testWidgets('the diagnostics can be read and copied', (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        },
+      );
+      await pumpCard(tester);
+      final tile = find.byKey(const ValueKey('tvHomeDiagnostics'));
+      await tester.ensureVisible(tile);
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(find.text('lastWatchNextSync'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('tvHomeDiagnosticsCopy')));
+      await tester.pumpAndSettle();
+      expect(copied, contains('com.google.android.tvlauncher'));
+      expect(copied, contains('historyEvents'));
     });
   });
 }

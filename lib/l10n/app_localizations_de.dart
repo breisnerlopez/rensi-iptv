@@ -2036,4 +2036,38 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get tv_home_add_row_subtitle =>
       'Dein Fernseher bittet dich um Bestätigung';
+
+  @override
+  String get tv_home_single_row_subtitle =>
+      'Die Karten von Rensi erscheinen in einer einzigen Zeile; wähle, was sie enthält';
+
+  @override
+  String get tv_home_include_movies => 'Filme einschließen';
+
+  @override
+  String get tv_home_include_series => 'Serien einschließen';
+
+  @override
+  String get tv_home_include_live => 'Live-TV einschließen';
+
+  @override
+  String tv_home_in_row(int count) {
+    return '$count Karten in der Rensi-Zeile';
+  }
+
+  @override
+  String tv_home_sent_unknown(int count) {
+    return '$count Karten gesendet · dieser Startbildschirm meldet nicht, ob er sie anzeigt';
+  }
+
+  @override
+  String get tv_home_watch_next_google =>
+      'Rensi sendet angefangene Titel, aber Google TV entscheidet über die Anzeige und kann von Google nicht freigegebene Apps auslassen';
+
+  @override
+  String get tv_home_diagnostics => 'Startbildschirm-Diagnose';
+
+  @override
+  String get tv_home_diagnostics_subtitle =>
+      'Was an den Fernseher gesendet und was angenommen wurde';
 }

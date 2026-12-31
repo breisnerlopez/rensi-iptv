@@ -760,5 +760,14 @@
   "tv_home_not_published": "Yayınlanmadı",
   "tv_home_published_hidden": "{count} kart · henüz ana ekranda değil",
   "tv_home_add_row": "Bu satırı ana ekranda göster",
-  "tv_home_add_row_subtitle": "TV'niz onaylamanızı isteyecek"
+  "tv_home_add_row_subtitle": "TV'niz onaylamanızı isteyecek",
+  "tv_home_single_row_subtitle": "Rensi kartları tek bir satırda görünür; neleri içereceğini seçin",
+  "tv_home_include_movies": "Filmleri dahil et",
+  "tv_home_include_series": "Dizileri dahil et",
+  "tv_home_include_live": "Canlı TV'yi dahil et",
+  "tv_home_in_row": "Rensi satırında {count} kart",
+  "tv_home_sent_unknown": "{count} kart gönderildi · bu ana ekran gösterip göstermediğini bildirmiyor",
+  "tv_home_watch_next_google": "Rensi yarım bıraktıklarınızı gönderir, ancak gösterip göstermemeye Google TV karar verir ve Google'ın onaylamadığı uygulamaları atlayabilir",
+  "tv_home_diagnostics": "Ana ekran tanılaması",
+  "tv_home_diagnostics_subtitle": "TV'ye ne gönderildiği ve neyi kabul ettiği"
 }

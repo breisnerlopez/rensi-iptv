@@ -760,5 +760,14 @@
   "tv_home_not_published": "प्रकाशित नहीं",
   "tv_home_published_hidden": "{count} कार्ड · अभी होम स्क्रीन पर नहीं",
   "tv_home_add_row": "इस पंक्ति को होम स्क्रीन पर दिखाएँ",
-  "tv_home_add_row_subtitle": "आपका टीवी पुष्टि करने के लिए कहेगा"
+  "tv_home_add_row_subtitle": "आपका टीवी पुष्टि करने के लिए कहेगा",
+  "tv_home_single_row_subtitle": "Rensi के कार्ड एक ही पंक्ति में दिखते हैं; चुनें कि उसमें क्या हो",
+  "tv_home_include_movies": "फ़िल्में शामिल करें",
+  "tv_home_include_series": "सीरीज़ शामिल करें",
+  "tv_home_include_live": "लाइव टीवी शामिल करें",
+  "tv_home_in_row": "Rensi की पंक्ति में {count} कार्ड",
+  "tv_home_sent_unknown": "{count} कार्ड भेजे गए · यह होम स्क्रीन नहीं बताती कि वे दिख रहे हैं या नहीं",
+  "tv_home_watch_next_google": "Rensi अधूरे छोड़े शीर्षक भेजता है, लेकिन उन्हें दिखाना Google TV तय करता है और वह उन ऐप्स को छोड़ सकता है जिन्हें Google ने मंज़ूरी नहीं दी",
+  "tv_home_diagnostics": "होम स्क्रीन डायग्नोस्टिक्स",
+  "tv_home_diagnostics_subtitle": "टीवी को क्या भेजा गया और उसने क्या स्वीकार किया"
 }

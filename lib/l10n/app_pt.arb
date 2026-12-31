@@ -760,5 +760,14 @@
   "tv_home_not_published": "Não publicado",
   "tv_home_published_hidden": "{count} cartões · ainda não aparece no início",
   "tv_home_add_row": "Mostrar esta fila no início",
-  "tv_home_add_row_subtitle": "A TV vai pedir que você confirme"
+  "tv_home_add_row_subtitle": "A TV vai pedir que você confirme",
+  "tv_home_single_row_subtitle": "Os cartões do Rensi aparecem em uma única fileira; escolha o que ela inclui",
+  "tv_home_include_movies": "Incluir filmes",
+  "tv_home_include_series": "Incluir séries",
+  "tv_home_include_live": "Incluir TV ao vivo",
+  "tv_home_in_row": "{count} cartões na fileira do Rensi",
+  "tv_home_sent_unknown": "{count} cartões enviados · esta tela inicial não informa se os mostra",
+  "tv_home_watch_next_google": "O Rensi envia o que você deixou pela metade, mas o Google TV decide se mostra e pode omitir apps não aprovados pelo Google",
+  "tv_home_diagnostics": "Diagnóstico da tela inicial",
+  "tv_home_diagnostics_subtitle": "O que foi enviado à TV e o que ela aceitou"
 }
