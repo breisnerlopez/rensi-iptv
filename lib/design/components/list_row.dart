@@ -32,6 +32,7 @@ class RensiListRow extends StatelessWidget {
     this.semanticValue,
     this.subtitleLines = 1,
     this.largeSubtitle = false,
+    this.touchTitleLines = 2,
   });
 
   /// Interruptor: OK lo cambia.
@@ -50,6 +51,7 @@ class RensiListRow extends StatelessWidget {
     this.semanticValue,
     this.subtitleLines = 1,
   })  : largeSubtitle = false,
+        touchTitleLines = 2,
         onPressed = onChanged == null ? null : (() => onChanged(!on)),
         enabled = onChanged != null,
         leading = null,
@@ -77,6 +79,7 @@ class RensiListRow extends StatelessWidget {
     this.semanticValue,
   })  : subtitleLines = 1,
         largeSubtitle = false,
+        touchTitleLines = 2,
         enabled = onPressed != null,
         icon = null,
         leading = RensiRadioMark(on: on),
@@ -104,6 +107,7 @@ class RensiListRow extends StatelessWidget {
     this.reveal = const RensiReveal.minimal(),
   })  : subtitleLines = 1,
         largeSubtitle = false,
+        touchTitleLines = 2,
         enabled = true,
         semanticValue = value,
         leading = null,
@@ -136,6 +140,10 @@ class RensiListRow extends StatelessWidget {
 
   /// El texto de ayuda decide la elección (alta de una fuente): un escalón más.
   final bool largeSubtitle;
+
+  /// Con el dedo no hay foco que haga correr el nombre: ocupa dos líneas, salvo
+  /// en una lista de alto fijo.
+  final int touchTitleLines;
   final IconData? icon;
 
   /// En lugar de [icon]: logo, radio…
@@ -212,7 +220,6 @@ class RensiListRow extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Con el dedo no hay foco que lo haga correr: dos líneas.
                         if (m.isTv)
                           RensiMarquee(
                             title,
@@ -221,7 +228,7 @@ class RensiListRow extends StatelessWidget {
                           )
                         else
                           Text(title,
-                              maxLines: 2,
+                              maxLines: touchTitleLines,
                               overflow: TextOverflow.ellipsis,
                               style: style),
                         if (subtitle != null)
