@@ -27,11 +27,12 @@ class UserPreferences {
   static const String _keyVolumeGesture = 'volume_gesture';
   static const String _keySeekGesture = 'seek_gesture';
   static const String _keyOkHintCount = 'ok_hint_shown_count';
-  // Video decoder mode: 'auto' (default, picked per device: see
-  // video_decoder_policy.dart), 'hw_direct'
-  // (zero-copy mediacodec_embed — smoother on weak TV boxes but can green/black
-  // screen on some decoders), or 'software'.
+  // Video decoder mode: 'auto' (default), 'hw_direct', 'hw_copy' or 'software'.
+  // What each one means and how 'auto' decides: video_decoder_policy.dart.
   static const String _keyVideoDecoder = 'video_decoder_mode';
+  // Device where that mode was picked. It travels with it in the backup so a
+  // phone's 'hw_copy' is not imposed on a TV known to corrupt it.
+  static const String _keyVideoDecoderDevice = 'video_decoder_mode_device';
   // What 'auto' learnt on this device: the mode that worked for a codec when
   // the resolved one gave no picture.
   static const String _keyVideoDecoderMemory = 'video_decoder_auto_memory';
@@ -63,9 +64,7 @@ class UserPreferences {
     // Cast pairing identity of this device; cloning it would make two devices
     // impersonate each other on the LAN.
     _keyCastDeviceId,
-    // Hardware-specific: the right decoder on a phone can green-screen a TV box.
-    _keyVideoDecoder,
-    // Same reason: learnt from this device's own decoder failures.
+    // Learnt from this device's own decoder failures.
     _keyVideoDecoderMemory,
     // One-shot onboarding/hint counters: per-install UX state.
     _keyOkHintCount,
@@ -116,6 +115,8 @@ class UserPreferences {
     _keyTvHomeSeries,
     _keyTvHomeLive,
     _keyTvHomeWatchNext,
+    _keyVideoDecoder,
+    _keyVideoDecoderDevice,
   ];
 
   static Future<Map<String, Object>> exportSettings() async {
@@ -135,6 +136,11 @@ class UserPreferences {
   /// the key entirely. Only keys with sane bounds are listed; keys without
   /// a validator are imported as-is (typed).
   static final Map<String, Object? Function(Object?)> _importValidators = {
+    _keyVideoDecoder: (v) =>
+        const {'auto', 'hw_direct', 'hw_copy', 'software'}.contains(v)
+            ? v
+            : null,
+    _keyVideoDecoderDevice: (v) => v is String ? v : null,
     _keyVolume: (v) {
       if (v is num) return v.toDouble().clamp(0.0, 100.0);
       return null;
@@ -557,41 +563,6 @@ class UserPreferences {
     await prefs.setBool(_keySeekGesture, value);
   }
 
-  /// 'auto' (default) | 'hw_direct' | 'software'.
-  static Future<String> getVideoDecoder() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_keyVideoDecoder) ?? 'auto';
-  }
-
-  static Future<void> setVideoDecoder(String value) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyVideoDecoder, value);
-    // Touching the setting forgets what 'auto' had learnt, so picking it again
-    // is a way back to the device default.
-    await prefs.remove(_keyVideoDecoderMemory);
-  }
-
-  /// Codec → decoder mode learnt by 'auto' on the device identified by
-  /// [device]. Empty when it was learnt elsewhere or is unreadable.
-  static Future<Map<String, String>> getVideoDecoderMemory(
-      String device) async {
-    final prefs = await SharedPreferences.getInstance();
-    try {
-      final data = jsonDecode(prefs.getString(_keyVideoDecoderMemory) ?? '{}');
-      if (data is! Map || data['device'] != device) return {};
-      return Map<String, String>.from(data['codecs'] as Map);
-    } catch (_) {
-      return {};
-    }
-  }
-
-  static Future<void> setVideoDecoderMemory(
-      String device, Map<String, String> codecs) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyVideoDecoderMemory,
-        jsonEncode({'device': device, 'codecs': codecs}));
-  }
-
   // Optional external XMLTV guide URL (full EPG source). Empty → use the panel's
   // per-channel short EPG only.
   static const String _keyXmltvUrl = 'xmltv_url';
@@ -765,4 +736,46 @@ class UserPreferences {
 
   static Future<void> setTvHomeWatchNext(bool value) async =>
       (await SharedPreferences.getInstance()).setBool(_keyTvHomeWatchNext, value);
+
+  /// 'auto' (default) | 'hw_direct' | 'hw_copy' | 'software'.
+  static Future<String> getVideoDecoder() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_keyVideoDecoder) ?? 'auto';
+  }
+
+  /// Fingerprint of the device where the mode was picked ('' if unknown).
+  static Future<String> getVideoDecoderDevice() async =>
+      (await SharedPreferences.getInstance())
+          .getString(_keyVideoDecoderDevice) ??
+      '';
+
+  static Future<void> setVideoDecoder(String value, {String device = ''}) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyVideoDecoder, value);
+    await prefs.setString(_keyVideoDecoderDevice, device);
+    // Touching the setting forgets what 'auto' had learnt, so picking it again
+    // is a way back to the device default.
+    await prefs.remove(_keyVideoDecoderMemory);
+  }
+
+  /// What 'auto' learnt (see DecoderMemory) on the device identified by
+  /// [device]. Empty when it was learnt elsewhere or is unreadable.
+  static Future<Map<String, String>> getVideoDecoderMemory(
+      String device) async {
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final data = jsonDecode(prefs.getString(_keyVideoDecoderMemory) ?? '{}');
+      if (data is! Map || data['device'] != device) return {};
+      return Map<String, String>.from(data['codecs'] as Map);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> setVideoDecoderMemory(
+      String device, Map<String, String> codecs) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyVideoDecoderMemory,
+        jsonEncode({'device': device, 'codecs': codecs}));
+  }
 }

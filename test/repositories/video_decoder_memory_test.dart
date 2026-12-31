@@ -28,4 +28,21 @@ void main() {
         {'video_decoder_auto_memory': 'no es json'});
     expect(await UserPreferences.getVideoDecoderMemory('tv'), isEmpty);
   });
+
+  test('el modo elegido viaja en la copia, con el equipo donde se eligió',
+      () async {
+    await UserPreferences.setVideoDecoder('hw_copy', device: 'tele');
+    final exported = await UserPreferences.exportSettings();
+    SharedPreferences.setMockInitialValues({});
+    await UserPreferences.importSettings(Map<String, dynamic>.from(exported));
+    expect(await UserPreferences.getVideoDecoder(), 'hw_copy');
+    expect(await UserPreferences.getVideoDecoderDevice(), 'tele');
+  });
+
+  test('importar ignora un modo desconocido', () async {
+    await UserPreferences.importSettings(
+        {'video_decoder_mode': 'rm -rf', 'video_decoder_mode_device': 3});
+    expect(await UserPreferences.getVideoDecoder(), 'auto');
+    expect(await UserPreferences.getVideoDecoderDevice(), '');
+  });
 }

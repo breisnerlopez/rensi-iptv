@@ -50,14 +50,45 @@ void main() {
     expect(t, inInclusiveRange(9, 11));
   });
 
+  test('0.00 MB/s (sin medición) nunca es "conexión lenta"', () {
+    for (var t = 0.5; t < 24; t += 0.5) {
+      expect(tick(t, buf: 0, speed: 0), PreBufferOutcome.wait, reason: '$t s');
+    }
+    expect(tick(26, buf: 0, speed: 0), PreBufferOutcome.noResponse);
+  });
+
+  test('caché legible pero velocidad ilegible: tampoco', () {
+    for (var t = 0.5; t < 24; t += 0.5) {
+      expect(tick(t, buf: 0), PreBufferOutcome.wait, reason: '$t s');
+    }
+  });
+
+  test('los ceros no rebajan la media de lo medido', () {
+    for (var t = 0.5; t <= 7; t += 0.5) {
+      tick(t, buf: 0, speed: t % 1 == 0 ? 0 : 900000);
+    }
+    expect(tick(9, buf: 0, speed: 0), PreBufferOutcome.proceed);
+  });
+
+  test('una o dos lecturas con dato no bastan para acusar', () {
+    tick(1, buf: 0, speed: 0);
+    tick(8, buf: 0, speed: 5000);
+    expect(tick(9.5, buf: 0, speed: 5000), PreBufferOutcome.wait);
+    expect(tick(10, buf: 0, speed: 0), PreBufferOutcome.wait);
+  });
+
   test('entra dato de sobra pero no arranca: no es la conexión', () {
-    expect(tick(1, buf: 0, speed: 2e6), PreBufferOutcome.wait);
+    for (var t = 1.0; t < 9; t += 0.5) {
+      expect(tick(t, buf: 0, speed: 2e6), PreBufferOutcome.wait);
+    }
     expect(tick(9, buf: 0, speed: 2e6), PreBufferOutcome.proceed);
   });
 
   test('el bitrate del título fija el umbral', () {
     // 1 MB/s sobra en general, pero no para un título de 3 MB/s.
-    tick(1, buf: 0, speed: 1e6, required: 3e6);
+    for (var t = 1.0; t < 9; t += 0.5) {
+      tick(t, buf: 0, speed: 1e6, required: 3e6);
+    }
     tick(9, buf: 0, speed: 1e6, required: 3e6);
     expect(tick(9.5, buf: 0, speed: 1e6, required: 3e6),
         PreBufferOutcome.slowConnection);

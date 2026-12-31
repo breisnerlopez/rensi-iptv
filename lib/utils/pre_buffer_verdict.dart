@@ -3,7 +3,9 @@
 // Mientras mpv ABRE el stream (DNS, conexión, espera del servidor, sondeo del
 // contenedor, salto a la posición de reanudación) no existe demuxer y sus
 // propiedades de caché no se pueden leer. Eso no dice nada de la velocidad: la
-// conexión solo se puede juzgar desde que el demuxer entrega métricas.
+// conexión solo se puede juzgar desde que el demuxer entrega métricas. Tampoco
+// una velocidad de 0 es una medida: o aún no ha llegado nada, o el demuxer no lee
+// porque no le hace falta. "Conexión lenta" exige haber visto entrar datos.
 
 enum PreBufferOutcome {
   wait, // seguir mostrando "Preparando…"
@@ -22,7 +24,7 @@ class PreBufferJudge {
   /// culpar a la conexión.
   final Duration maxWait;
 
-  /// Tope sin que el stream llegue a abrirse.
+  /// Tope sin que el stream llegue a abrirse o a entregar un solo byte.
   final Duration openTimeout;
 
   /// Caudal mínimo si no se conoce el bitrate del título (4 Mbit/s).
@@ -33,7 +35,10 @@ class PreBufferJudge {
   Duration? _openSince; // primera lectura válida
   Duration _lastReadable = Duration.zero;
   double _speedSum = 0;
-  int _speedCount = 0;
+  int _speedCount = 0; // solo lecturas > 0
+
+  /// Lecturas con dato necesarias para fiarse de la media (2 s de ticks).
+  static const int _minSpeedSamples = 4;
   int _slowStreak = 0;
 
   /// [bufferedSecs]/[speedBps] null = mpv no pudo dar la métrica.
@@ -61,7 +66,7 @@ class PreBufferJudge {
 
     _lastReadable = elapsed;
     _openSince ??= elapsed;
-    if (speedBps != null) {
+    if (speedBps != null && speedBps > 0) {
       _speedSum += speedBps;
       _speedCount++;
     }
@@ -75,7 +80,13 @@ class PreBufferJudge {
     }
     if (elapsed - _openSince! < maxWait) return PreBufferOutcome.wait;
 
-    final speed = _speedCount == 0 ? 0.0 : _speedSum / _speedCount;
+    if (_speedCount < _minSpeedSamples) {
+      _slowStreak = 0;
+      return elapsed - _openSince! >= openTimeout
+          ? PreBufferOutcome.noResponse
+          : PreBufferOutcome.wait;
+    }
+    final speed = _speedSum / _speedCount;
     if (speed >= (requiredBps ?? defaultRequiredBps)) {
       // Entra dato de sobra: lo que retrasa el arranque no es la conexión.
       return PreBufferOutcome.proceed;

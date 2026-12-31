@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/tv/focus_highlight.dart';
 
@@ -14,12 +15,31 @@ class TvOverlayActions extends StatefulWidget {
     required this.primary,
     this.secondary,
     this.returnFocusTo,
+    this.onOtherKey,
   });
 
   /// Recibe el nodo que debe usar el botón principal.
   final Widget Function(FocusNode focusNode) primary;
   final Widget? secondary;
   final FocusNode? returnFocusTo;
+
+  /// Las teclas que no son de estos botones (canal, multimedia, menú…) siguen
+  /// yendo al reproductor aunque el foco esté aquí.
+  final KeyEventResult Function(FocusNode node, KeyEvent event)? onOtherKey;
+
+  static final Set<LogicalKeyboardKey> _ownKeys = {
+    LogicalKeyboardKey.arrowUp,
+    LogicalKeyboardKey.arrowDown,
+    LogicalKeyboardKey.arrowLeft,
+    LogicalKeyboardKey.arrowRight,
+    LogicalKeyboardKey.select,
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+    LogicalKeyboardKey.space,
+    LogicalKeyboardKey.gameButtonA,
+    LogicalKeyboardKey.goBack,
+    LogicalKeyboardKey.escape,
+  };
 
   @override
   State<TvOverlayActions> createState() => _TvOverlayActionsState();
@@ -42,11 +62,20 @@ class _TvOverlayActionsState extends State<TvOverlayActions> {
     });
   }
 
+  bool _hadFocus = false;
+
+  // Aquí y no en dispose(): para entonces los botones ya soltaron el foco.
+  @override
+  void deactivate() {
+    _hadFocus = _scope.hasFocus;
+    super.deactivate();
+  }
+
   @override
   void dispose() {
     _mounted--;
     final target = widget.returnFocusTo;
-    if (target != null && _scope.hasFocus) {
+    if (target != null && _hadFocus) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         // `parent` null = el reproductor ya no está; otro aviso montado = el
         // foco es suyo.
@@ -64,6 +93,11 @@ class _TvOverlayActionsState extends State<TvOverlayActions> {
   @override
   Widget build(BuildContext context) => FocusScope(
         node: _scope,
+        onKeyEvent: (node, event) =>
+            TvOverlayActions._ownKeys.contains(event.logicalKey)
+                ? KeyEventResult.ignored
+                : widget.onOtherKey?.call(node, event) ??
+                    KeyEventResult.ignored,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

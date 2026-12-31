@@ -17,7 +17,7 @@ class VideoDecoderService {
     try {
       final map = await _channel
           .invokeMapMethod<Object?, Object?>('deviceInfo')
-          .timeout(const Duration(seconds: 2));
+          .timeout(const Duration(seconds: 3));
       if (map != null) _facts = DeviceVideoFacts.fromMap(map);
     } catch (e) {
       debugPrint('deviceInfo failed: $e');

@@ -29,6 +29,22 @@ enum VideoDecoderMode {
   }
 }
 
+/// Un decodificador de video de `MediaCodecList`.
+class VideoCodecInfo {
+  const VideoCodecInfo(this.name, this.mime, {required this.hardware});
+
+  final String name;
+  final String mime;
+  final bool hardware;
+
+  /// `nombre|mime|1` (1 = hardware), como lo manda VideoDeviceInfo.kt.
+  static VideoCodecInfo? parse(String raw) {
+    final p = raw.split('|');
+    if (p.length != 3) return null;
+    return VideoCodecInfo(p[0], p[1], hardware: p[2] == '1');
+  }
+}
+
 /// Datos del equipo que expone `deviceInfo` en MainActivity.kt.
 class DeviceVideoFacts {
   const DeviceVideoFacts({
@@ -39,6 +55,8 @@ class DeviceVideoFacts {
     this.socManufacturer = '',
     this.socModel = '',
     this.abis = const [],
+    this.sdk = 0,
+    this.decoders = const [],
   });
 
   final bool isTelevision;
@@ -48,10 +66,14 @@ class DeviceVideoFacts {
   final String socManufacturer; // API 31+
   final String socModel; // API 31+
   final List<String> abis;
+  final int sdk;
+  final List<VideoCodecInfo> decoders; // MediaCodecList; vacía = no se sabe
 
   factory DeviceVideoFacts.fromMap(Map<Object?, Object?> map) {
     String s(String key) => (map[key] ?? '').toString();
     final abis = map['abis'];
+    final sdk = map['sdk'];
+    final decoders = map['decoders'];
     return DeviceVideoFacts(
       isTelevision: map['isTelevision'] == true,
       hardware: s('hardware'),
@@ -60,13 +82,22 @@ class DeviceVideoFacts {
       socManufacturer: s('socManufacturer'),
       socModel: s('socModel'),
       abis: abis is List ? [for (final a in abis) '$a'] : const [],
+      sdk: sdk is int ? sdk : 0,
+      decoders: decoders is List
+          ? [for (final d in decoders) ?VideoCodecInfo.parse('$d')]
+          : const [],
     );
   }
 
+  /// Etiqueta corta para el registro.
+  String get label => platform.isNotEmpty ? platform : hardware;
+
   /// Identifica el equipo para la memoria del modo automático: si las
   /// preferencias aparecen en otro aparato (copia de seguridad de Android), lo
-  /// aprendido allí no aplica aquí.
-  String get fingerprint => [hardware, board, platform, socModel].join('|');
+  /// aprendido allí no aplica aquí. Incluye la versión de Android: un firmware
+  /// nuevo puede traer decodificadores distintos.
+  String get fingerprint =>
+      [hardware, board, platform, socModel, sdk].join('|');
 }
 
 final RegExp _mediaTekChip = RegExp(r'^mt\d');
@@ -78,21 +109,180 @@ bool _isMediaTek(DeviceVideoFacts f) {
     // "merak" es la plataforma de los MT9689/MT5896 y no lleva el prefijo "mt".
     if (_mediaTekChip.hasMatch(v) || v == 'merak') return true;
   }
-  return false;
+  return f.decoders.any((d) {
+    final n = d.name.toLowerCase();
+    return n.startsWith('c2.mtk.') || n.startsWith('omx.mtk.');
+  });
 }
+
+bool _isEmulator(DeviceVideoFacts f) =>
+    const {'ranchu', 'goldfish', 'cutf_cvm'}.contains(f.hardware.toLowerCase());
 
 /// Equipos donde la copia a memoria entrega basura SIN dar error: el
 /// decodificador de MediaTek para TV solo escribe cuadros válidos en una
 /// Surface. Verificado en Hisense U7ESG (MT9689, `c2.mtk.avc.decoder`).
 ///
-/// Solo TV: en teléfonos MediaTek no hay evidencia del fallo, y la copia es el
-/// camino que mejor convive allí con PiP y la superposición de controles.
+/// Solo TV: en teléfonos MediaTek no hay evidencia del fallo.
 bool isCopyBackBroken(DeviceVideoFacts? facts) =>
     facts != null && facts.isTelevision && _isMediaTek(facts);
 
-/// Modo al que equivale "Automático" en este equipo. Sin datos → el de siempre.
-VideoDecoderMode resolveAutoDecoder(DeviceVideoFacts? facts) =>
-    isCopyBackBroken(facts) ? VideoDecoderMode.direct : VideoDecoderMode.copy;
+/// Códecs que mpv entrega a MediaCodec (`hwdec-codecs` de media_kit) y su MIME
+/// de Android. Para cualquier otro no existe camino de hardware.
+const Map<String, String> _hardwareCodecs = {
+  'h264': 'video/avc',
+  'hevc': 'video/hevc',
+  'mpeg2video': 'video/mpeg2',
+  'mpeg4': 'video/mp4v-es',
+  'vp8': 'video/x-vnd.on2.vp8',
+  'vp9': 'video/x-vnd.on2.vp9',
+  'av1': 'video/av01',
+};
+
+/// ¿Puede el hardware de este equipo con el códec? La salida directa no admite
+/// fotogramas de software, así que un "no" obliga a otro modo de antemano.
+/// Códec o lista desconocidos → se supone que sí (el respaldo cubre el error).
+bool canDecodeInHardware(DeviceVideoFacts? facts, String codec, String profile) {
+  if (codec.isEmpty) return true;
+  final mime = _hardwareCodecs[codec.toLowerCase()];
+  if (mime == null) return false;
+  final p = profile.toLowerCase();
+  final unsupported = switch (codec.toLowerCase()) {
+    'h264' => p.contains('10') || p.contains('4:2:2') || p.contains('4:4:4'),
+    'hevc' => p.contains('rext'),
+    'mpeg4' => p.contains('advanced simple'),
+    _ => false,
+  };
+  if (unsupported) return false;
+  final known = facts?.decoders ?? const <VideoCodecInfo>[];
+  return known.isEmpty ||
+      known.any((d) => d.hardware && d.mime.toLowerCase() == mime);
+}
+
+/// Modo elegido y por qué (el motivo va al registro `RENSI_DEC`).
+class DecoderChoice {
+  const DecoderChoice(this.mode, this.reason);
+  final VideoDecoderMode mode;
+  final String reason;
+
+  @override
+  String toString() => '${mode.id} ($reason)';
+}
+
+/// Valores válidos de la preferencia `video_decoder_mode`.
+const List<String> videoDecoderPreferences = [
+  'auto',
+  'hw_direct',
+  'hw_copy',
+  'software',
+];
+
+/// Qué modo usar. Determinista: solo depende de sus argumentos.
+///
+/// [preference] es el ajuste del usuario; [preferenceDevice], el equipo donde lo
+/// eligió ('' = no se sabe). La preferencia viaja en la copia de seguridad, y la
+/// copia a memoria elegida en un teléfono daría imagen corrupta en una TV
+/// MediaTek: solo se respeta ahí si se eligió en ese mismo equipo.
+DecoderChoice chooseDecoder({
+  required DeviceVideoFacts? facts,
+  String preference = 'auto',
+  String preferenceDevice = '',
+  String codec = '',
+  String profile = '',
+  VideoDecoderMode? learned,
+}) {
+  final copyBroken = isCopyBackBroken(facts);
+  final manual = VideoDecoderMode.fromId(preference);
+  final foreignCopy = manual == VideoDecoderMode.copy &&
+      copyBroken &&
+      preferenceDevice != facts!.fingerprint;
+
+  final DecoderChoice base;
+  if (manual != null && !foreignCopy) {
+    base = DecoderChoice(manual, 'usuario');
+  } else if (facts != null && _isEmulator(facts)) {
+    return const DecoderChoice(VideoDecoderMode.software, 'emulador');
+  } else if (learned != null &&
+      !(learned == VideoDecoderMode.copy && copyBroken)) {
+    return DecoderChoice(learned, 'aprendido');
+  } else if (facts == null || !facts.isTelevision) {
+    base = const DecoderChoice(VideoDecoderMode.copy, 'movil');
+  } else {
+    base = DecoderChoice(
+        VideoDecoderMode.direct,
+        foreignCopy
+            ? 'copia_de_otro_equipo'
+            : copyBroken
+                ? 'tv_mediatek'
+                : 'tv');
+  }
+  if (base.mode == VideoDecoderMode.direct &&
+      !canDecodeInHardware(facts, codec, profile)) {
+    return const DecoderChoice(VideoDecoderMode.software, 'codec_sin_hardware');
+  }
+  return base;
+}
+
+/// ¿Es [pixelFormat] el habitual del códec? Un H.264 de 10 bits que obliga a
+/// usar software no dice nada del resto de los H.264.
+bool isCommonPixelFormat(String codec, String pixelFormat) {
+  const eightBit = {'yuv420p', 'yuvj420p', 'nv12'};
+  const tenBit = {'yuv420p10', 'yuv420p10le', 'p010', 'p010le'};
+  if (eightBit.contains(pixelFormat)) return true;
+  return const {'hevc', 'vp9', 'av1'}.contains(codec) &&
+      tenBit.contains(pixelFormat);
+}
+
+/// Lo aprendido por "Automático" en este equipo: qué modo dio imagen cuando el
+/// que tocaba falló. Por título (basta una vez) y por códec (hacen falta dos
+/// títulos distintos: un fallo suelto no debe condenar a todos al software).
+class DecoderMemory {
+  DecoderMemory([Map<String, String>? entries]) : entries = {...?entries};
+
+  final Map<String, String> entries;
+  static const int _maxTitles = 100;
+
+  static String _title(String key) => 't:$key';
+  static String _codec(String codec) => 'c:$codec';
+
+  VideoDecoderMode? modeFor({required String title, required String codec}) =>
+      (title.isEmpty ? null : VideoDecoderMode.fromId(entries[_title(title)])) ??
+      (codec.isEmpty ? null : VideoDecoderMode.fromId(entries[_codec(codec)]));
+
+  /// [mode] dio imagen en [title] después de que fallara el que tocaba.
+  void learn(VideoDecoderMode mode,
+      {required String title,
+      required String codec,
+      required bool codecWide,
+      bool certain = false}) {
+    if (title.isNotEmpty) {
+      entries.remove(_title(title));
+      entries[_title(title)] = mode.id;
+      final titles = entries.keys.where((k) => k.startsWith('t:')).toList();
+      if (titles.length > _maxTitles) {
+        titles.take(titles.length - _maxTitles).forEach(entries.remove);
+      }
+    }
+    if (codec.isEmpty || !codecWide) return;
+    final suspicion = '${mode.id}?$title';
+    final previous = entries[_codec(codec)];
+    final confirmed = certain ||
+        previous == mode.id ||
+        (title.isNotEmpty &&
+            previous != null &&
+            previous.startsWith('${mode.id}?') &&
+            previous != suspicion);
+    entries[_codec(codec)] = confirmed ? mode.id : suspicion;
+  }
+
+  /// El modo que tocaba funcionó con este códec: se retira la sospecha.
+  /// Devuelve true si cambió algo.
+  bool absolve(String codec) {
+    final v = entries[_codec(codec)];
+    if (v == null || !v.contains('?')) return false;
+    entries.remove(_codec(codec));
+    return true;
+  }
+}
 
 /// Una pasada por los modos para un título, empezando por [start]. Nunca repite
 /// un modo, así que no puede entrar en bucle.
@@ -161,7 +351,7 @@ enum DecoderVerdict { pending, working, failed }
 /// correcta (nada en la app lo ve): de eso se ocupa [isCopyBackBroken].
 class DecoderHealthMonitor {
   DecoderHealthMonitor({
-    this.audioOnlyLimit = const Duration(seconds: 5),
+    this.audioOnlyLimit = const Duration(seconds: 8),
     this.starvedLimit = const Duration(seconds: 10),
     this.errorGrace = const Duration(seconds: 3),
     this.confirm = const Duration(seconds: 2),

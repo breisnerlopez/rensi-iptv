@@ -28,7 +28,7 @@ class _VideoDecoderDropdownState extends State<VideoDecoderDropdown> {
     super.initState();
     VideoDecoderService.deviceFacts().then((facts) {
       if (mounted && facts != null) {
-        setState(() => _resolved = resolveAutoDecoder(facts));
+        setState(() => _resolved = chooseDecoder(facts: facts).mode);
       }
     });
   }
@@ -49,11 +49,15 @@ class _VideoDecoderDropdownState extends State<VideoDecoderDropdown> {
       icon: Icons.memory,
       label: loc.video_decoding_label,
       description: loc.video_decoding_description,
-      value: widget.value,
+      // Un valor que esta versión no conoce no debe romper el desplegable.
+      value: videoDecoderPreferences.contains(widget.value)
+          ? widget.value
+          : 'auto',
       items: [
         DropdownMenuItem(value: 'auto', child: Text(auto)),
         DropdownMenuItem(
             value: 'hw_direct', child: Text(loc.video_decoding_hw)),
+        DropdownMenuItem(value: 'hw_copy', child: Text(loc.dec_hw_copy)),
         DropdownMenuItem(
             value: 'software', child: Text(loc.video_decoding_software)),
       ],
