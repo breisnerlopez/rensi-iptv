@@ -103,8 +103,10 @@ class RensiArtwork extends StatelessWidget {
       image = LayoutBuilder(builder: (context, box) {
         final dpr = MediaQuery.devicePixelRatioOf(context);
         final w = box.maxWidth.isFinite ? box.maxWidth * dpr : 0.0;
+        // La misma dirección para la imagen y su fondo: una sola descarga.
+        final source = upgradeSecureService(url!.trim());
         return CachedNetworkImage(
-          imageUrl: upgradeSecureService(url!.trim()),
+          imageUrl: source,
           fit: logo ? BoxFit.contain : fit,
           alignment: alignment,
           imageBuilder: !framed && logoInset == 0
@@ -114,7 +116,7 @@ class RensiArtwork extends StatelessWidget {
                     // Decodificada a unos pocos píxeles y ampliada, ya es un
                     // desenfoque: no cuesta ningún filtro.
                     framed
-                        ? ResizeImage(CachedNetworkImageProvider(url!.trim()),
+                        ? ResizeImage(CachedNetworkImageProvider(source),
                             width: _blurWidth)
                         : provider,
                   ),
