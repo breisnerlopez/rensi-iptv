@@ -94,6 +94,7 @@ class MainActivity : AudioServiceActivity() {
     // Before the engine exists: creating it already runs Dart (see TvDevice).
     override fun provideFlutterEngine(context: android.content.Context): FlutterEngine? {
         TvDevice.publish(context)
+        DrawEngine.prepare(context)
         return super.provideFlutterEngine(context)
     }
 
