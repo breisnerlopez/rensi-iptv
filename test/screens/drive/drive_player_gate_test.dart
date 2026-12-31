@@ -235,7 +235,9 @@ void main() {
       ..addFolder('cine', 'Cine')
       ..add(FakeFile(
           id: 'm', name: 'Faro (2020).mkv', parents: const ['cine']));
-    await service.library.setFolders(const [DriveFolderRef('cine', 'Cine')]);
+    // Sin esperarla: las pausas entre títulos necesitan que avance el reloj.
+    unawaited(service.library
+        .setFolders(const [DriveFolderRef('cine', 'Cine')]));
     await settle(tester);
     expect(find.text('INICIO'), findsOneWidget);
     await finish(tester);
