@@ -287,7 +287,7 @@ void main() {
 
       await androidBack(tester);
       expect(find.byKey(const ValueKey('exit_notice')), findsOneWidget);
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byKey(const ValueKey('f:dialogo:0')), findsNothing);
       expect(exits, isEmpty);
 
       await androidBack(tester);
@@ -460,16 +460,16 @@ void main() {
     });
   });
 
-  testWidgets('tableta 800×1280: raíl con rótulos, sin desplegarse',
+  testWidgets('tableta 800×1280: raíl de 72 con rótulos, sin desplegarse',
       (tester) async {
     await setUpHarness(tv: false);
     await pumpAt(tester, _app(), const Size(800, 1280));
-    expect(tester.getSize(find.byType(TvNavRail)).width, 80);
+    expect(tester.getSize(find.byType(TvNavRail)).width, 72);
     expect(find.text('Películas'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('f:rail:movies')));
     await tester.pumpAndSettle();
     expect(shell(tester).current, AppSection.movies);
-    expect(tester.getSize(find.byType(TvNavRail)).width, 80);
+    expect(tester.getSize(find.byType(TvNavRail)).width, 72);
     expect(tester.takeException(), isNull);
   });
 }

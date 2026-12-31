@@ -49,6 +49,22 @@ void main() {
     expect(b.motor.state.playing, isTrue);
   });
 
+  testReproductor('incógnito: se sabe fuera del reproductor hasta cerrarlo',
+      (b) async {
+    await b.reproduce(pelicula());
+    b.t
+        .widget<TvPlayerControls>(find.byType(TvPlayerControls))
+        .controller
+        .delegate
+        .setIncognito(true);
+    await b.asienta();
+    expect(PlayerState.incognito.value, isTrue);
+    await b.pulsa(Tecla.atras);
+    expect(b.fuera, isTrue);
+    await b.asienta();
+    expect(PlayerState.incognito.value, isFalse);
+  });
+
   testReproductor('película: tres DERECHA son un solo salto de 30 s', (b) async {
     await b.reproduce(pelicula());
     for (var i = 0; i < 3; i++) {

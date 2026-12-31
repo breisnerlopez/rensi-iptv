@@ -7,5 +7,7 @@
   "son_fallback_format": "Este formato usa el modo compatible",
   "son_fallback_image_subs": "Subtítulos de imagen: calidad de vídeo reducida",
   "son_fallback_software": "Formato sin decodificador en la TV: puede ir menos fluido",
-  "son_dolby_vision_colors": "Dolby Vision sin modo compatible: los colores pueden verse mal"
+  "son_dolby_vision_colors": "Dolby Vision sin modo compatible: los colores pueden verse mal",
+  "son_image_subs_skipped": "Los subtítulos de este título son de imagen. Puedes activarlos en Subtítulos, con peor calidad de vídeo",
+  "son_image_subs_too_big": "Esta TV no puede mostrar subtítulos de imagen a esta resolución"
 }

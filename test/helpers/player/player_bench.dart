@@ -458,10 +458,10 @@ class PlayerBench {
     if (controlesTv == null && t.any(cuenta)) {
       out.add('lista ${t.widget<Text>(cuenta.first).data}');
     }
-    if (PlayerState.showVideoSettings && texto('Pista de Audio')) {
+    if (PlayerState.showVideoSettings && texto('Pista de audio')) {
       out.add('ajustes');
     }
-    if (texto('Información del Video')) out.add('info');
+    if (texto('Información del video')) out.add('info');
     final tv = controlesTv;
     if (tv != null) {
       // Capa de controles de TV: su nombre y, entre paréntesis, el foco lógico

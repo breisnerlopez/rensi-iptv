@@ -1,12 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/painting.dart' show BoxFit;
 import 'package:media_kit/media_kit.dart';
 import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
 import 'package:rensi_iptv/playback/video_surface_strategy.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/services/player_state.dart' as rensi;
+import 'package:rensi_iptv/services/video_decoder_service.dart';
 import 'package:rensi_iptv/services/video_decoder_session.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
+import 'package:rensi_iptv/utils/video_decoder_policy.dart';
 
 /// Resultado de intentar llevar un reproductor al plano de vídeo.
 class PlaneAttempt {
@@ -27,7 +30,7 @@ class PlaneAttempt {
 Future<PlaneAttempt> openOnPlane(
   Player player, {
   required String decoderMode,
-  required BoxFit fit,
+  required String titleKey,
   required bool isLive,
   required Future<void> tuned,
 }) async {
@@ -38,7 +41,9 @@ Future<PlaneAttempt> openOnPlane(
     isTelevision: true,
     fullscreen: true,
     planeAvailable: true,
-    decoderMode: decoderMode,
+    decoderMode: mode == VideoSurfaceMode.textura
+        ? decoderMode
+        : await _decoderFor(decoderMode, isLive ? '' : titleKey),
   );
   if (wanted == VideoSurfaceStrategy.texture) {
     logVideoOutput(mode, plane: false, reason: 'ajuste');
@@ -54,8 +59,13 @@ Future<PlaneAttempt> openOnPlane(
   await tuned.timeout(const Duration(seconds: 4), onTimeout: () {});
   // El título anterior pudo ir por textura: un solo decodificador a la vez.
   await VideoDecoderSession.previousReleased();
+  // Con textura lo carga `VideoWidget`, que con el plano no existe.
+  final fit = rensi.PlayerState.videoFitFromString(
+      await UserPreferences.getVideoFit());
+  rensi.PlayerState.videoFit.value = fit;
   try {
-    final plane = await MpvPlaneController.create(player, fit: fit);
+    final plane =
+        await MpvPlaneController.create(player, fit: fit, isLive: isLive);
     final platform = player.platform;
     if (isLive && platform is NativePlayer && !platform.disposed) {
       // En directo la app reserva 128 MiB; con el plano, en una TV de 32 bits,
@@ -69,6 +79,42 @@ Future<PlaneAttempt> openOnPlane(
     logVideoOutput(mode, plane: false, reason: e.message);
     return PlaneAttempt.texture;
   }
+}
+
+/// Modo de decodificación que tocaría en textura, con lo ya aprendido: si no es el
+/// directo, el plano fallaría.
+Future<String> _decoderFor(String preference, String titleKey) async {
+  final facts = await VideoDecoderService.deviceFacts() ??
+      const DeviceVideoFacts(isTelevision: true);
+  final memory = DecoderMemory(facts.isKnown
+      ? await UserPreferences.getVideoDecoderMemory(facts.fingerprint)
+      : null);
+  final choice = chooseDecoder(
+    facts: facts,
+    preference: preference,
+    learned: memory.modeFor(title: titleKey, codec: ''),
+  );
+  // El emulador va por software en textura, pero su MediaCodec sirve al plano:
+  // es donde se prueba.
+  return choice.reason == 'emulador' ? 'auto' : choice.mode.id;
+}
+
+/// Recuerda que [titleKey] no puede ir por hardware, para no fallar en cada
+/// apertura. Solo si la tabla de códecs lo confirma: un fallo pasajero no debe
+/// condenar el título a software.
+Future<void> rememberPlaneFailure(
+    {required String titleKey,
+    required String codec,
+    required String profile}) async {
+  final facts = await VideoDecoderService.deviceFacts();
+  if (facts == null || !facts.isKnown) return;
+  if (canDecodeInHardware(facts, codec, profile)) return;
+  final memory = DecoderMemory(
+      await UserPreferences.getVideoDecoderMemory(facts.fingerprint))
+    ..learn(VideoDecoderMode.software,
+        title: titleKey, codec: codec, codecWide: false);
+  await UserPreferences.setVideoDecoderMemory(
+      facts.fingerprint, memory.entries);
 }
 
 /// Línea `RENSI_SALIDA` de logcat, también en release: qué se pidió y por dónde

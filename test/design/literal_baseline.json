@@ -36,11 +36,6 @@
  "lib/screens/developer_screen.dart": {
   "icono": 29
  },
- "lib/screens/downloads_screen.dart": {
-  "color": 3,
-  "radio": 1,
-  "icono": 12
- },
  "lib/screens/file_browser_screen.dart": {
   "icono": 9
  },
@@ -52,8 +47,8 @@
   "color": 1
  },
  "lib/screens/m3u/new_m3u_playlist_screen.dart": {
-  "radio": 18,
-  "icono": 10
+  "radio": 17,
+  "icono": 9
  },
  "lib/screens/m3u/series/m3u_episode_screen.dart": {
   "color": 1
@@ -101,14 +96,12 @@
   "icono": 5
  },
  "lib/screens/xtream-codes/new_xtream_code_playlist_screen.dart": {
-  "fontSize": 1,
-  "radio": 8,
-  "icono": 12
+  "radio": 7,
+  "icono": 6
  },
  "lib/utils/app_themes.dart": {
   "color": 4,
   "fontSize": 2,
-  "radio": 1,
   "peso": 1
  },
  "lib/utils/contrast.dart": {
@@ -151,10 +144,6 @@
   "color": 3,
   "fontSize": 1,
   "radio": 1
- },
- "lib/widgets/download_button.dart": {
-  "color": 2,
-  "icono": 5
  },
  "lib/widgets/dropdown_tile_widget.dart": {
   "radio": 4,
@@ -217,9 +206,6 @@
  },
  "lib/widgets/tv/tv_field_traversal.dart": {
   "radio": 1
- },
- "lib/widgets/tv/tv_keyboard.dart": {
-  "radio": 4
  },
  "lib/widgets/tv/tv_page_focus.dart": {
   "radio": 1

@@ -62,6 +62,10 @@ abstract final class RensiIcons {
   static const IconData sort = Icons.sort_rounded;
   static const IconData filter = Icons.filter_list_rounded;
   static const IconData letter = Icons.sort_by_alpha_rounded;
+  static const IconData paste = Icons.content_paste_rounded;
+
+  /// La cruceta del mando.
+  static const IconData dpad = Icons.gamepad_outlined;
   static const IconData viewGrid = Icons.grid_view_rounded;
   static const IconData viewDetail = Icons.view_agenda_outlined;
   static const IconData mic = Icons.mic_none_rounded;

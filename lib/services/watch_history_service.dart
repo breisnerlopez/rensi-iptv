@@ -4,6 +4,7 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
+import 'package:rensi_iptv/services/sync/sync_journal.dart';
 
 class WatchHistoryService {
   final _database = getIt<AppDatabase>();
@@ -90,6 +91,7 @@ class WatchHistoryService {
   }
 
   Future<void> deleteWatchHistory(String playlistId, String streamId) async {
+    await SyncJournal.historyRemoved(playlistId, streamId);
     await (_database.delete(_database.watchHistories)..where(
           (tbl) =>
               tbl.playlistId.equals(playlistId) & tbl.streamId.equals(streamId),
@@ -112,6 +114,7 @@ class WatchHistoryService {
   }
 
   Future<void> clearAllHistory() async {
+    await SyncJournal.historyCleared();
     await _database.delete(_database.watchHistories).go();
   }
 

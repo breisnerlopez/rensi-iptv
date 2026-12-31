@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:rensi_iptv/repositories/prefs/drive_prefs.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
 import 'package:rensi_iptv/services/drive/drive_backup.dart';
@@ -142,6 +143,16 @@ class DriveService extends ChangeNotifier {
     }
     await refresh();
     scheduler.start();
+  }
+
+  /// Sin la vista previa no hay sincronización.
+  Future<void> setPreview(bool on) async {
+    await drivePreview.write(on);
+    if (on) {
+      notifyListeners();
+    } else {
+      await setSyncEnabled(false);
+    }
   }
 
   Future<void> setSyncEnabled(bool on) async {

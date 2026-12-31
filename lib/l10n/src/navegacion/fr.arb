@@ -49,6 +49,5 @@
   "nav_list_none": "Rien de ce type dans votre liste",
   "nav_show": "Afficher",
   "nav_hide": "Masquer",
-  "nav_order_done": "Terminé",
-  "nav_refresh_offline": "Impossible de se connecter à ton fournisseur. Ton catalogue enregistré reste disponible."
+  "nav_order_done": "Terminé"
 }

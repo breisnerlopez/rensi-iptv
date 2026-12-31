@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/rensi_focus.dart';
 import 'package:rensi_iptv/design/rensi_tokens.dart';
 import 'package:rensi_iptv/design/rensi_typography.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
@@ -367,21 +368,29 @@ class AppThemes {
           ? base.textSelectionTheme
               .copyWith(selectionHandleColor: Colors.transparent)
           : base.textSelectionTheme,
-      // Botones de Material (pantallas antiguas): velo crema + el anillo de
-      // [FocusHighlight]. No llevan la PLACA porque muchos hijos fijan su color
+      // Botones de Material (pantallas y diálogos antiguos): velo y anillo
+      // crema, tengan el color que tengan. No llevan la PLACA porque muchos hijos fijan su color
       // de texto y quedarían claros sobre crema; para eso está `RensiButton`.
       // Se MEZCLA con el estilo base: sustituirlo tiraba el relleno accesible.
       filledButtonTheme: FilledButtonThemeData(
-        style: _tvButtonStyle(focusOverlay).merge(base.filledButtonTheme.style),
+        style: _tvButtonStyle(focusOverlay, ring).merge(base.filledButtonTheme.style),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
-        style: _tvButtonStyle(focusOverlay).merge(base.elevatedButtonTheme.style),
+        style: _tvButtonStyle(focusOverlay, ring).merge(base.elevatedButtonTheme.style),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
-        style: _tvButtonStyle(focusOverlay).merge(base.outlinedButtonTheme.style),
+        style: _tvButtonStyle(focusOverlay, ring)
+            .merge(base.outlinedButtonTheme.style)
+            .copyWith(
+              side: WidgetStateProperty.resolveWith((states) =>
+                  states.contains(WidgetState.focused)
+                      ? BorderSide(
+                          color: ring, width: RensiFocusSpec.ringWidth)
+                      : base.outlinedButtonTheme.style?.side?.resolve(states)),
+            ),
       ),
       textButtonTheme: TextButtonThemeData(
-        style: _tvButtonStyle(focusOverlay).merge(base.textButtonTheme.style),
+        style: _tvButtonStyle(focusOverlay, ring).merge(base.textButtonTheme.style),
       ),
       iconButtonTheme: IconButtonThemeData(
         style: ButtonStyle(
@@ -409,14 +418,81 @@ class AppThemes {
       inputDecorationTheme: base.inputDecorationTheme.copyWith(
         focusedBorder: OutlineInputBorder(
           borderSide: BorderSide(color: ring, width: 3),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: RensiRadius.controlAll,
+        ),
+        // Con error, el anillo de siempre Y el rojo por dentro: solo en rojo, el
+        // campo enfocado no se distinguía de los demás que también fallan.
+        focusedErrorBorder: _FocusedErrorBorder(
+          ring: ring,
+          borderSide: BorderSide(color: scheme.error, width: 5),
+          borderRadius: RensiRadius.controlAll,
         ),
       ),
     );
   }
 
-  static ButtonStyle _tvButtonStyle(Color overlay) => ButtonStyle(
+  /// Sin el anillo, en un diálogo parecía enfocado el botón relleno.
+  static ButtonStyle _tvButtonStyle(Color overlay, Color ring) => ButtonStyle(
+        side: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.focused)
+                ? BorderSide(color: ring, width: RensiFocusSpec.ringWidth)
+                : null),
         overlayColor: WidgetStateProperty.resolveWith((states) =>
             states.contains(WidgetState.focused) ? overlay : null),
       );
+}
+
+/// Borde de un campo con error que además tiene el foco: rojo por dentro y el
+/// anillo de foco (3 dp) encima, en el sitio del borde normal.
+class _FocusedErrorBorder extends OutlineInputBorder {
+  const _FocusedErrorBorder({
+    required this.ring,
+    super.borderSide,
+    super.borderRadius,
+    super.gapPadding,
+  });
+
+  final Color ring;
+
+  @override
+  _FocusedErrorBorder copyWith({
+    BorderSide? borderSide,
+    BorderRadius? borderRadius,
+    double? gapPadding,
+  }) =>
+      _FocusedErrorBorder(
+        ring: ring,
+        borderSide: borderSide ?? this.borderSide,
+        borderRadius: borderRadius ?? this.borderRadius,
+        gapPadding: gapPadding ?? this.gapPadding,
+      );
+
+  @override
+  void paint(
+    Canvas canvas,
+    Rect rect, {
+    double? gapStart,
+    double gapExtent = 0.0,
+    double gapPercentage = 0.0,
+    TextDirection? textDirection,
+  }) {
+    void draw(BorderSide side) => OutlineInputBorder(
+          borderSide: side,
+          borderRadius: borderRadius,
+          gapPadding: gapPadding,
+        ).paint(canvas, rect,
+            gapStart: gapStart,
+            gapExtent: gapExtent,
+            gapPercentage: gapPercentage,
+            textDirection: textDirection);
+    draw(borderSide);
+    draw(BorderSide(color: ring, width: 3));
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is _FocusedErrorBorder && other.ring == ring && super == other;
+
+  @override
+  int get hashCode => Object.hash(super.hashCode, ring);
 }

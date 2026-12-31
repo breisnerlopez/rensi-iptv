@@ -29,6 +29,7 @@ import 'package:rensi_iptv/widgets/save_to_list_button.dart';
 class HomeTouch extends StatelessWidget {
   const HomeTouch({
     super.key,
+    this.notices = const SizedBox.shrink(),
     required this.continueWatching,
     required this.episodes,
     required this.categories,
@@ -47,6 +48,8 @@ class HomeTouch extends StatelessWidget {
     this.onSeeAllContinue,
   });
 
+  /// Avisos de la app, antes que nada. Vacío no ocupa sitio.
+  final Widget notices;
   final List<WatchHistory> continueWatching;
   final Map<String, EpisodeLabel> episodes;
   final List<CategoryViewModel> categories;
@@ -83,6 +86,7 @@ class HomeTouch extends StatelessWidget {
     final loc = context.loc;
     final featured = _featured;
     final rows = <(String, Widget Function(BuildContext))>[
+      ('notices', (_) => notices),
       if (continueWatching.isNotEmpty || featured.isNotEmpty)
         (
           'hero',

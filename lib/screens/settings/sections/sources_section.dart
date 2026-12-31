@@ -85,12 +85,16 @@ final sourcesEntries = <SettingsEntry>[
     order: 210,
     title: (loc) => loc.aju_account_status,
     subtitle: (loc, s) => switch (s.account?.userInfo) {
+      _ when s.sourceProblem != null => s.sourceProblem!.text(loc),
       final user? => '${loc.active_connection}: ${user.activeCons} · '
           '${loc.maximum_connection}: ${user.maxConnections}',
       null => null,
     },
-    value: (loc, s) => s.account == null ? loc.no_connection : loc.connected,
-    visibleWhen: (s) => _isXtream(s) && s.accountKnown,
+    value: (loc, s) => switch (s.sourceProblem) {
+      null => loc.connected,
+      final p => p.unreachable ? loc.no_connection : loc.dat_needs_attention,
+    },
+    visibleWhen: (s) => _isXtream(s) && s.sourceChecked,
   ),
   ActionEntry(
     id: 'source_access',

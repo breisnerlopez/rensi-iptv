@@ -47,7 +47,7 @@ void main() {
         reason: 'tap en «Añadir una lista» debe abrir el selector de tipo');
 
     // Tap the M3U card (wait for the type screen to settle in first).
-    final m3uCard = find.text('M3U Playlist');
+    final m3uCard = find.text('Lista M3U');
     expect(await waitFor(m3uCard), isTrue,
         reason: 'la tarjeta M3U debe renderizarse');
     await tester.tap(m3uCard.first);

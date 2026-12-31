@@ -21,6 +21,7 @@ import 'package:rensi_iptv/widgets/player/controls/player_controls_delegate.dart
 import 'package:rensi_iptv/widgets/player/controls/player_links.dart';
 import 'package:rensi_iptv/widgets/player/controls/subtitle_lift.dart';
 import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
+import 'package:rensi_iptv/playback/plane_fallback.dart';
 import 'package:rensi_iptv/playback/plane_hookup.dart';
 import 'package:rensi_iptv/playback/plane_view.dart';
 import 'package:rensi_iptv/playback/video_surface_setting_tile.dart'
@@ -202,6 +203,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
   // Al reabrir por subtítulos de imagen, la pista EXACTA que se acababa de
   // elegir: la preferencia guardada solo distingue idiomas.
   ({String content, SubtitleTrack track})? _keepSubtitle;
+
+  /// Título por el que se dejó el plano. Con el siguiente se vuelve a él.
+  ({
+    String content,
+    PlaneFallbackReason reason,
+    String codec,
+    String profile
+  })? _planeLost;
+  String? _imageSubsNoticeFor; // título del que ya se avisó
   late WatchHistoryService watchHistoryService;
   final MyAudioHandler _audioHandler = getIt<MyAudioHandler>();
   final AppDatabase _database = getIt<AppDatabase>();
@@ -1882,6 +1892,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // Grabando, antes hay que terminar el archivo: lo hace _disposePlayer.
       if (!_playerDisposed && !DvrService.instance.isRecording) {
         unawaited(_decoder?.close());
+        unawaited(_plane?.close());
       }
     }));
   }
@@ -1913,7 +1924,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
       } catch (_) {}
     }
     // Primero el decodificador y la Surface; luego el reproductor.
+    // El `stop()` de media_kit espera a mpv sin límite: con él bloqueado, esta
+    // línea es lo único que llega a soltar algo.
     await _decoder?.close();
+    await _plane?.close();
     await _player.dispose();
   }
 
@@ -2361,7 +2375,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   /// User-triggered retry from the error screen.
   void _retryPlayback() {
-    if ((_decoder?.isDead ?? false) || VideoDecoderSession.processStuck) {
+    if ((_decoder?.isDead ?? false) ||
+        _plane?.blocked.value == PlaneBlock.mute ||
+        VideoDecoderSession.processStuck) {
       unawaited(_restartApp());
       return;
     }
@@ -2454,16 +2470,17 @@ class _PlayerWidgetState extends State<PlayerWidget>
     });
   }
 
+  String get _decoderTitleKey => '${AppState.currentPlaylist?.id}/'
+      '${contentItem.contentType.name}/${contentItem.id}';
+
   /// Crea el controlador de vídeo según la preferencia del usuario. En Android
   /// decide [VideoDecoderSession] (reglas en video_decoder_policy.dart).
   Future<VideoController> _createVideoController(String mode) async {
-    await MpvPlaneController.previousReleased(); // nada, si no hubo plano
     final started = await startVideoDecoderSession(
       player: _player,
       preference: mode,
       isTelevision: ResponsiveHelper.isTelevisionDevice,
-      titleKey: () => '${AppState.currentPlaylist?.id}/'
-          '${contentItem.contentType.name}/${contentItem.id}',
+      titleKey: () => _decoderTitleKey,
       isLive: () => contentItem.contentType == ContentType.liveStream,
       reopen: (start) => _reopenCurrent(startAt: start),
       onFallback: () {
@@ -2500,6 +2517,113 @@ class _PlayerWidgetState extends State<PlayerWidget>
         SnackBar(content: Text(context.loc.son_dolby_vision_colors)));
   }
 
+  /// Monta la salida de vídeo: el plano si toca, y si no, textura. True si el
+  /// reproductor se cerró entre medias y no hay que seguir.
+  Future<bool> _mountOutput(String decoderMode) async {
+    final onPlane = await openOnPlane(
+      _player,
+      decoderMode: decoderMode,
+      titleKey: _decoderTitleKey,
+      isLive: widget.contentItem.contentType == ContentType.liveStream,
+      tuned: _tuning,
+    );
+    // Si se cerró entre medias, `_player.dispose()` ya suelta el plano.
+    if (!mounted || _playerDisposed || onPlane.closed) return true;
+    _plane = onPlane.controller
+      ?..fallback.addListener(_onPlaneFallback)
+      ..blocked.addListener(_onPlaneBlocked)
+      ..refusedSubtitles.addListener(_onImageSubtitlesRefused)
+      ..dolbyVisionProfile.addListener(_onDolbyVision);
+    if (_plane != null || VideoDecoderSession.processStuck) return false;
+    return _mountTexture(decoderMode);
+  }
+
+  Future<bool> _mountTexture(String decoderMode) async {
+    // media_kit guarda un controlador por reproductor: si este ya pasó por
+    // textura y volvió al plano, no repite `vid` ni `hwdec`.
+    final again = _hadTexture;
+    _hadTexture = true;
+    final controller = await _createVideoController(decoderMode);
+    if (!mounted || _playerDisposed) {
+      unawaited(_decoder?.close());
+      return true;
+    }
+    if (again) await _decoder?.port.applyMode(_decoder!.mode);
+    _videoController = controller;
+    return !mounted || _playerDisposed;
+  }
+
+  bool _hadTexture = false;
+
+  void _onPlaneBlocked() {
+    if (!mounted || _playerDisposed) return;
+    final block = _plane?.blocked.value;
+    if (block != null) {
+      _onDecoderDead();
+      if (block == PlaneBlock.mute && _isCastReceiver) {
+        unawaited(_restartApp(auto: true)); // quizá no haya nadie con el mando
+      }
+    } else if (hasError && errorMessage == context.loc.dec_blocked) {
+      setState(() => hasError = false); // se recuperó solo
+      _focusTvRemote();
+    }
+  }
+
+  void _onImageSubtitlesRefused() =>
+      _showNotice(context.loc.son_image_subs_too_big);
+
+  void _showNotice(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  /// Título nuevo tras uno que obligó a dejar el plano: se vuelve a él, salvo que
+  /// el motivo siga en pie (otro episodio con el mismo códec).
+  Future<void> _returnToPlane() async {
+    final lost = _planeLost;
+    if (lost == null ||
+        lost.content == contentItem.id ||
+        lost.reason == PlaneFallbackReason.surfaceUnavailable) {
+      return;
+    }
+    final codec = _videoCodec;
+    if (codec.isEmpty) return;
+    if (lost.reason == PlaneFallbackReason.codecUnsupported &&
+        codec == lost.codec &&
+        (lost.profile.isEmpty ||
+            lost.profile ==
+                await MpvProperties.read(
+                        _player, 'current-tracks/video/codec-profile')
+                    .timeout(const Duration(seconds: 2),
+                        onTimeout: () => lost.profile))) {
+      return;
+    }
+    if (_planeLost != lost || !mounted || _playerDisposed) return;
+    _planeLost = null;
+    final list = _player.state.playlist;
+    final start =
+        list.medias.isEmpty ? null : list.medias[list.index].start;
+    final decoder = _decoder;
+    _decoder = null;
+    setState(() => _videoController = null);
+    await decoder?.close();
+    if (!mounted || _playerDisposed) return;
+    if (VideoDecoderSession.processStuck) return _onDecoderDead();
+    if (await _mountOutput(await UserPreferences.getVideoDecoder())) return;
+    if (VideoDecoderSession.processStuck) return _onDecoderDead();
+    setState(() {});
+    await _reopenCurrent(startAt: start ?? Duration.zero);
+  }
+
+  String get _videoCodec =>
+      _player.state.tracks.video
+          .where((t) => t.id != 'auto' && t.id != 'no')
+          .firstOrNull
+          ?.codec
+          ?.toLowerCase() ??
+      '';
+
   /// El plano no puede con este título: seguir donde iba, con textura.
   Future<void> _onPlaneFallback() async {
     final plane = _plane;
@@ -2510,20 +2634,31 @@ class _PlayerWidgetState extends State<PlayerWidget>
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         SnackBar(content: Text(planeFallbackMessage(context, reason))));
     logVideoOutput(VideoSurfaceMode.plano, plane: false, reason: reason.name);
+    final codec = _videoCodec;
+    _planeLost = (
+      content: contentItem.id,
+      reason: reason,
+      codec: codec,
+      profile: plane.codecProfile
+    );
+    if (reason == PlaneFallbackReason.codecUnsupported &&
+        contentItem.contentType != ContentType.liveStream) {
+      unawaited(rememberPlaneFailure(
+          titleKey: _decoderTitleKey,
+          codec: codec,
+          profile: plane.codecProfile));
+    }
     setState(() => _plane = null);
     // Primero suelta la superficie; la textura escribe lo mismo.
-    await plane.dispose();
+    await plane.close();
     if (!mounted || _playerDisposed) return;
+    if (VideoDecoderSession.processStuck) return _onDecoderDead();
     final mode = reason.needsSoftware
         ? 'software'
         : await UserPreferences.getVideoDecoder();
     if (!mounted || _playerDisposed) return;
-    final controller = await _createVideoController(mode);
-    if (!mounted || _playerDisposed) {
-      unawaited(_decoder?.close());
-      return;
-    }
-    setState(() => _videoController = controller);
+    if (await _mountTexture(mode)) return;
+    setState(() {});
     await MpvProperties.write(_player, 'deinterlace', 'yes');
     await _reopenCurrent(); // reanuda en la posición actual
   }
@@ -2578,30 +2713,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
         .timeout(const Duration(seconds: 4), onTimeout: () => 'auto');
     if (!mounted || _playerDisposed) return;
     await VideoDecoderSession.previousReleased();
+    await MpvPlaneController.previousReleased(); // nada, si no hubo plano
     if (!mounted || _playerDisposed) return;
     // Atascado no se abre otro encima, pero aún se puede enviar a otra pantalla.
-    final stuck = VideoDecoderSession.processStuck;
-    if (!stuck) {
-      final onPlane = await openOnPlane(
-        _player,
-        decoderMode: decoderMode,
-        fit: PlayerState.videoFit.value,
-        isLive: widget.contentItem.contentType == ContentType.liveStream,
-        tuned: _tuning,
-      );
-      // Si se cerró entre medias, `_player.dispose()` ya suelta el plano.
-      if (!mounted || _playerDisposed || onPlane.closed) return;
-      _plane = onPlane.controller
-        ?..fallback.addListener(_onPlaneFallback)
-        ..dolbyVisionProfile.addListener(_onDolbyVision);
-      if (_plane == null) {
-        _videoController = await _createVideoController(decoderMode);
-        if (!mounted) {
-          unawaited(_decoder?.close());
-          return;
-        }
-      }
+    if (!VideoDecoderSession.processStuck && await _mountOutput(decoderMode)) {
+      return;
     }
+    // El intento de enganchar el plano también pudo dejarlo atascado.
+    final stuck = VideoDecoderSession.processStuck;
 
     // Coexistencia móvil↔TV — política "el casting manda": si YA se está
     // casteando, NO reproducir aquí (evita doble reproducción y controles
@@ -2877,6 +2996,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       PlayerState.subtitles = event.subtitle;
 
       EventBus().emit('player_tracks', event);
+      unawaited(_returnToPlane());
 
       await _player.setVideoTrack(
         VideoTrack(await UserPreferences.getVideoTrack(), null, null),
@@ -2900,8 +3020,30 @@ class _PlayerWidgetState extends State<PlayerWidget>
             ? event.subtitle.where((s) => s.id == keep.track.id).firstOrNull
             : null;
         if (kept != null) _keepSubtitle = null;
-        await _player.setSubtitleTrack(kept ??
-            chooseInitialSubtitle(event.subtitle, selectedSubtitleLanguage));
+        // En el plano, una pista de imagen pasaría la película a software: solo
+        // si la pide el usuario, nunca por el idioma guardado.
+        final plane = _plane;
+        final initial = chooseInitialSubtitle(
+            plane == null
+                ? event.subtitle
+                : [
+                    for (final s in event.subtitle)
+                      if (!isImageSubtitleCodec(s.codec)) s
+                  ],
+            selectedSubtitleLanguage);
+        if (kept == null &&
+            plane != null &&
+            initial == SubtitleTrack.no() &&
+            _imageSubsNoticeFor != contentItem.id &&
+            chooseInitialSubtitle(event.subtitle, selectedSubtitleLanguage) !=
+                SubtitleTrack.no() &&
+            mounted) {
+          _imageSubsNoticeFor = contentItem.id;
+          _showNotice(plane.canShowImageSubtitles
+              ? context.loc.son_image_subs_skipped
+              : context.loc.son_image_subs_too_big);
+        }
+        await _player.setSubtitleTrack(kept ?? initial);
       }
 
       // Apply the remembered playback speed.
