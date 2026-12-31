@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:ui' show PlatformDispatcher;
+import 'package:rensi_iptv/services/backup/auto_backup.dart';
 import 'package:rensi_iptv/controllers/playlist_controller.dart';
 import 'package:rensi_iptv/screens/app_initializer_screen.dart';
 import 'package:flutter/material.dart';
@@ -37,6 +38,8 @@ Future<void> main() async {
   // real platform signal instead of relying on screen width alone.
   await ResponsiveHelper.initTelevisionFlag();
   await setupServiceLocator();
+  // Copia automática y recuperación de una restauración interrumpida.
+  await AutoBackup.onAppStart();
   // Tamaño de texto en TV y reducción de animaciones, antes del primer frame.
   await RensiDisplay.instance.load();
   // Rastrear descargas de background desde el arranque (capta las que
