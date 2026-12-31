@@ -76,15 +76,15 @@ class GlyphGuard with WidgetsBindingObserver {
   /// `qa_letras`: `true`, `false` o `aviso`.
   static Future<void> install() async {
     final television = ResponsiveHelper.isTelevisionDevice;
-    Object? forced;
+    String? forced;
     if (kRensiQa) {
       final prefs = await SharedPreferences.getInstance();
-      forced = prefs.get('qa_letras');
+      forced = prefs.get('qa_letras')?.toString();
       GlyphSheet.sabotaged = prefs.get('qa_letras_rotas') == true;
     }
     final on = switch (forced) {
-      final bool b => b,
-      'aviso' => true,
+      'true' || 'aviso' => true,
+      'false' => false,
       _ => television &&
           affects(await VideoDecoderService.deviceFacts(),
               television: television),
