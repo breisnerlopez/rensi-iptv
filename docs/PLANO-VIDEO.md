@@ -42,6 +42,8 @@ el compositor de hardware la escala y la procesa. Flutter pinta los controles en
 9. El hilo principal espera a mpv solo en `surfaceDestroyed` y al destruir la actividad, 2,5 s como mucho; si
    vence, las esperas siguientes no se hacen hasta que la cola avance.
 
+10. Dolby Vision perfil 5: se detecta en MP4 y TS (no en MKV) y solo se avisa; ninguna salida de esta mpv da sus colores.
+
 ## Pruebas
 
 - `flutter test test/playback` (controlador contra libmpv real y lado nativo simulado).
@@ -67,7 +69,9 @@ Compilar: `rensi-qa-build <árbol> sonda -- -Ptarget=lib/qa/sondas/main_sondas.d
 `--ez lecturas_sync true`. Balizas `APERTURA`, `APERTURA_RESULTADO`, `CERRADO`, `CIERRE_COLGADO`,
 `HILO_PRINCIPAL_BLOQUEADO`, `SERIE_FIN`.
 
-Comunes: `--el inicio_ms N`, `--ei latido_ms N` (5000; 0 lo apaga), `--ez muestra false`,
+Van **mudas** salvo `--ez sonido true`. Opciones de mpv: `--es mpv 'opcion=valor;opcion=valor'`.
+
+Comunes: `--ei muestra_ms N`, `--el inicio_ms N`, `--ei latido_ms N` (5000; 0 lo apaga), `--ez muestra false`,
 `--ez capas false` (Flutter sin nada encima), `--es hwdec …`.
 
 Balizas: `adb logcat -s RENSI_SONDA`. Nunca contienen la URL.
