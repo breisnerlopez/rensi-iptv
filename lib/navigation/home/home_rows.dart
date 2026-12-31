@@ -6,8 +6,13 @@ import 'package:rensi_iptv/models/category_type.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/models/tmdb_search_result.dart';
+import 'package:rensi_iptv/models/vod_streams.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/navigation/home/home_layout.dart';
+import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
+import 'package:rensi_iptv/services/tmdb_service.dart';
 
 /// Los carriles de categorías del Inicio, sin vacíos y en su orden: «Todas las
 /// películas», «Todas las series» y luego las categorías del proveedor. Sin
@@ -25,6 +30,41 @@ List<CategoryViewModel> homeCategories(
     cats.insert(afterAllMovies ? 1 : 0, allSeries);
   }
   return cats;
+}
+
+/// Las filas de categorías que se enseñan. «Todas las películas» muestra lo
+/// último añadido, igual que «Añadido recientemente»: con las dos a la vista
+/// sobra una, y su «Ver todo» pasa a la de lo reciente.
+class HomeCategoryRows {
+  const HomeCategoryRows._(this.shown, this.allMovies, this.allSeries);
+
+  factory HomeCategoryRows.of(
+    List<CategoryViewModel> categories,
+    HomeLayout layout, {
+    required List<ContentItem> movies,
+    required List<ContentItem> series,
+  }) {
+    CategoryViewModel? repeated(
+            HomeBlock block, CategoryType type, List<ContentItem> recent) =>
+        recent.isEmpty || !layout.visible.contains(block)
+            ? null
+            : categories
+                .where((c) =>
+                    c.category.type == type &&
+                    isAllCategorySentinel(c.category.categoryId))
+                .firstOrNull;
+    final m = repeated(HomeBlock.recentMovies, CategoryType.vod, movies);
+    final s = repeated(HomeBlock.recentSeries, CategoryType.series, series);
+    return HomeCategoryRows._([
+      for (final c in categories)
+        if (c != m && c != s) c,
+    ], m, s);
+  }
+
+  final List<CategoryViewModel> shown;
+
+  /// Adónde lleva el «Ver todo» de lo reciente; null si no sustituye a nadie.
+  final CategoryViewModel? allMovies, allSeries;
 }
 
 String homeRowTitle(BuildContext context, CategoryViewModel c) {
@@ -116,6 +156,7 @@ class HomeSpotlight {
     this.synopsis,
     this.backdrop,
     this.tmdbId,
+    this.movie,
   });
 
   factory HomeSpotlight.item(ContentItem item) {
@@ -144,6 +185,7 @@ class HomeSpotlight {
       backdrop:
           art != null && art.isNotEmpty && art.first.isNotEmpty ? art.first : null,
       tmdbId: item.contentType == ContentType.vod ? item.tmdbId : null,
+      movie: item.vodStream,
     );
   }
 
@@ -154,7 +196,11 @@ class HomeSpotlight {
   /// Película con ficha de TMDb: de ahí salen sinopsis y fondo si faltan.
   final int? tmdbId;
 
-  HomeSpotlight withDetail({String? synopsis, String? backdrop}) =>
+  /// Película de un panel Xtream, que también da la ficha.
+  final VodStream? movie;
+
+  HomeSpotlight withDetail(
+          {String? synopsis, String? backdrop, int? tmdbId}) =>
       HomeSpotlight(
         id: id,
         title: title,
@@ -162,6 +208,70 @@ class HomeSpotlight {
         meta: meta,
         synopsis: this.synopsis ?? synopsis,
         backdrop: this.backdrop ?? backdrop,
-        tmdbId: tmdbId,
+        tmdbId: this.tmdbId ?? tmdbId,
+        movie: movie,
       );
+}
+
+/// Sinopsis y fondo de una película: las listas no los traen. Primero TMDb (en
+/// el idioma del usuario) y, sin clave o si no la conoce, el panel. Se pide una
+/// vez por título y solo tras quedarse quieto en él.
+class MovieDetail {
+  const MovieDetail(this.synopsis, this.backdrop);
+  final String? synopsis, backdrop;
+
+  static final Map<String, Future<MovieDetail?>> _known = {};
+
+  @visibleForTesting
+  static void forget() => _known.clear();
+
+  static Future<MovieDetail?> of(HomeSpotlight s, Locale locale) {
+    final tmdb = s.tmdbId ?? 0;
+    final movie = s.movie;
+    if (tmdb <= 0 && movie == null) return Future.value();
+    final key = '${movie?.playlistId}|${movie?.streamId}|$tmdb|$locale';
+    if (_known.length > 200) _known.clear();
+    return _known[key] ??= _load(tmdb, movie, locale).then((d) {
+      // Un fallo de red no es «no tiene»: se podrá volver a pedir.
+      if (d == null) _known.remove(key);
+      return d;
+    });
+  }
+
+  static Future<MovieDetail?> _load(
+      int tmdb, VodStream? movie, Locale locale) async {
+    String? synopsis, backdrop;
+    if (tmdb > 0) {
+      try {
+        final d = await TmdbService()
+            .detail(tmdb, TmdbMediaType.movie, locale: locale);
+        synopsis = _text(d.overview);
+        if (_text(d.backdropPath) != null) backdrop = d.backdropUrl;
+      } catch (_) {
+        // Sin clave o sin red: queda el panel.
+      }
+    }
+    final panel = AppState.xtreamCodeRepository;
+    if ((synopsis == null || backdrop == null) &&
+        panel != null &&
+        movie != null &&
+        movie.playlistId == AppState.currentPlaylist?.id) {
+      try {
+        final info = (await panel.getVodInfo(movie.streamId))?['info'];
+        if (info is Map) {
+          final art = info['backdrop_path'];
+          synopsis ??= _text(info['plot']);
+          backdrop ??= _text(art is List ? art.firstOrNull : art);
+        }
+      } catch (_) {
+        // Opcional: no es un error que enseñar.
+      }
+    }
+    return synopsis == null && backdrop == null
+        ? null
+        : MovieDetail(synopsis, backdrop);
+  }
+
+  static String? _text(Object? v) =>
+      v is String && v.trim().isNotEmpty ? v.trim() : null;
 }
