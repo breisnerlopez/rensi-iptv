@@ -46,6 +46,12 @@ abstract final class QuickOpen {
 
   static bool get running => _server != null;
 
+  /// El proveedor acaba de rechazar o cortar. Si un título no se abre y esto es
+  /// falso, quien falla es el intermediario.
+  static bool get providerFailed =>
+      DateTime.now().difference(_refusedAt) < const Duration(minutes: 1);
+  static DateTime _refusedAt = DateTime(0);
+
   /// Arranca el intermediario si hace falta. No falla nunca.
   static Future<void> ready() async {
     if (_off) return;
@@ -78,7 +84,9 @@ abstract final class QuickOpen {
             // Una línea por petición al proveedor, sin direcciones.
             debugPrint('RENSI_ARRANQUE pide desde=$from estado=$status ms=$ms'
                 ' abiertas=$open');
+            if (status >= 300) _refusedAt = DateTime.now();
           case ('failed', final String url):
+            _refusedAt = DateTime.now();
             _failures.add(QuickOpenFailure(url));
           default: // el isolate no pudo abrir el puerto o terminó
             if (!started.isCompleted) started.completeError(StateError('$message'));
@@ -135,6 +143,7 @@ abstract final class QuickOpen {
     _server?.send(null);
     _server = null;
     _starting = null;
+    _refusedAt = DateTime(0);
     _ids.clear();
     _urls.clear();
   }

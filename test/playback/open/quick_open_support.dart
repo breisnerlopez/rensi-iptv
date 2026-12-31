@@ -27,6 +27,14 @@ class FakeProvider {
 
   /// Lo que tarda en dejar de contar una conexión cerrada.
   Duration grace = Duration.zero;
+  /// Espera entre trozos de 64 KB.
+  Duration pace = Duration.zero;
+  /// Como un canal: sin tamaño ni saltos.
+  bool endless = false;
+  final _over = Stopwatch();
+
+  /// Cuánto han llegado a coincidir dos, en total.
+  int get overlap => _over.elapsedMilliseconds;
   int maxOpen = 0; // 0 = sin límite
   bool refuse = false;
 
@@ -36,6 +44,15 @@ class FakeProvider {
   /// Corta la conexión tras estos bytes, una vez.
   int? cutAfter;
 
+  final _sockets = <Socket>{};
+
+  /// Echa a quien esté conectado.
+  Future<void> kick() async {
+    for (final s in _sockets.toList()) {
+      s.destroy();
+    }
+  }
+
   String url(String name) => 'http://127.0.0.1:${_server.port}/movie/u/p/$name';
 
   Future<void> _serve(HttpRequest r) async {
@@ -44,14 +61,17 @@ class FakeProvider {
     asked.add(from);
     agents.add(r.headers.value('user-agent'));
     if (++open > most) most = open;
+    if (open > 1) _over.start();
     final counted = ++_counted;
     final bytes = files[r.uri.pathSegments.last]!;
     final socket = await r.response.detachSocket(writeHeaders: false);
+    _sockets.add(socket);
     var gone = false;
     void leave([_]) {
       if (gone) return;
       gone = true;
-      open--;
+      _sockets.remove(socket);
+      if (--open < 2) _over.stop();
       Timer(grace, () => _counted--);
     }
 
@@ -68,7 +88,10 @@ class FakeProvider {
         await socket.flush();
         return;
       }
-      socket.write('HTTP/1.1 206 OK\r\nContent-Type: video/mp4\r\n'
+      socket.write(endless
+          ? 'HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\n'
+              'Connection: close\r\n\r\n'
+          : 'HTTP/1.1 206 OK\r\nContent-Type: video/mp4\r\n'
           'Content-Length: ${bytes.length - from}\r\n'
           'Content-Range: bytes $from-${bytes.length - 1}/${bytes.length}\r\n'
           'Connection: close\r\n\r\n');
@@ -80,6 +103,7 @@ class FakeProvider {
         final end = at + step < bytes.length ? at + step : bytes.length;
         socket.add(Uint8List.sublistView(bytes, at, end));
         await socket.flush();
+        if (pace > Duration.zero) await Future<void>.delayed(pace);
       }
     } catch (_) {
       // El cliente cortó.

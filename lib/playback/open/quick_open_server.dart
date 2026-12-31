@@ -200,6 +200,7 @@ class _Proxy {
   void _sweep(_Title t) {
     if (t.clients.isNotEmpty) return;
     for (final s in t.sources.toList()) {
+      if (s.live) _lastClosed = DateTime.now();
       s.cancel();
     }
     t.sources.clear();
@@ -229,17 +230,17 @@ class _Proxy {
         record.finish();
       }
     }
-    var closed = false;
     for (final other in _titles.values) {
       for (final s in other.sources) {
-        closed = s.retire() || closed;
+        if (s.retire()) _lastClosed = DateTime.now();
       }
     }
-    if (!closed) return;
-    _lastClosed = DateTime.now();
     // Que el cierre salga antes que la petición siguiente.
-    await Future<void>.delayed(const Duration(milliseconds: 40));
+    final left = _closing - DateTime.now().difference(_lastClosed);
+    if (left > Duration.zero) await Future<void>.delayed(left);
   }
+
+  static const _closing = Duration(milliseconds: 40);
 
   Future<void> _serve(
       _Title t, _Client client, int from, Map<String, String> headers) async {
@@ -304,6 +305,12 @@ class _Proxy {
       _Title t, _Client client, int from, Map<String, String> headers,
       {bool answer = false}) async {
     await _alone(t);
+    while (!client.isGone && _clients.last != client) {
+      // Llegó otra petición mientras tanto: la conexión es suya.
+      await Future.any([client.gone, _clients.last.gone]);
+      await Future<void>.delayed(Duration.zero); // que salga de la lista
+      await _alone(t);
+    }
     if (client.isGone) return null;
     var source = _source(t, from, headers);
     unawaited(client.gone.then((_) {

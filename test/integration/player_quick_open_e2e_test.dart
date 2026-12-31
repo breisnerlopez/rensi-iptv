@@ -16,7 +16,7 @@ void main() {
 
   testWidgets(
       'TV: abre con una sola conexión a la vez y, si el proveedor falla a medio abrir, '
-      'reabre directo', (tester) async {
+      'reabre también con una sola', (tester) async {
     late FakeProvider provider;
     late Directory cache;
     await tester.runAsync(() async {
@@ -44,16 +44,22 @@ void main() {
         f.deleteSync();
       }
     });
-    provider.asked.clear();
-    provider.refuseFrom = 1024 * 1024;
+    provider
+      ..asked.clear()
+      ..most = 0
+      ..maxOpen = 1 // y además es de los que solo admiten una
+      ..refuseFrom = 1024 * 1024;
     await playInWidget(tester, [clipItem('b', url)],
         deviceInfo: hisense, waitForPicture: false);
-    await until(tester, () => provider.asked.length >= 3);
+    // Hasta que la app lo reabre: vuelve a pedir el principio.
+    await until(
+        tester, () => provider.asked.where((from) => from == 0).length >= 2);
+    expect(provider.asked.where((from) => from == 0), hasLength(2));
     provider.refuseFrom = null; // el proveedor se recupera
     await until(tester, () => position > Duration.zero, seconds: 40);
     expect(position, greaterThan(Duration.zero));
-    expect(port.player.state.playlist.medias.single.uri, url,
-        reason: 'el reintento va directo');
+    expect(QuickOpen.original(media().uri), url);
+    expect(provider.most, 1, reason: 'la reapertura tampoco solapa conexiones');
     expect(screenHasError(tester), isFalse);
 
     await finish(tester);

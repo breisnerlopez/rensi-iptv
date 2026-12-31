@@ -2203,8 +2203,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
   }
 
-  /// En la TV las películas y los episodios se abren por [QuickOpen], que ahorra
-  /// conexiones al proveedor. Las reaperturas van siempre directas.
+  /// En la TV las películas y los episodios se abren por [QuickOpen], también al
+  /// reabrir: nunca hay dos conexiones con el proveedor.
   Future<void> _prepareQuickOpen() async {
     if (!ResponsiveHelper.isTelevisionDevice ||
         contentItem.contentType == ContentType.liveStream) {
@@ -2212,14 +2212,16 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
     await QuickOpen.ready();
     if (!QuickOpen.running) return;
-    // El intermediario tiene sus propios plazos con el proveedor.
-    await MpvProperties.write(_player, 'network-timeout', '20');
-    _quickTimeout = true;
+    await _setQuickTimeout(true);
     _quickOpenSubscription ??= QuickOpen.failures.listen((failure) {
       if (!mounted || _playerDisposed) return;
       final media =
           _player.state.playlist.medias.elementAtOrNull(_currentItemIndex);
-      if (QuickOpen.original(media?.uri ?? '') != failure.url) return;
+      if (QuickOpen.original(media?.uri ?? '') != failure.url) {
+        // El siguiente, que mpv abre por adelantado: se reabrirá al llegar a él.
+        _failedAhead.add(failure.url);
+        return;
+      }
       _heldStart ??= _lastGoodPosition ?? media?.start;
       _handlePlaybackError('Failed to open ${failure.url}');
     });
@@ -2227,7 +2229,17 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   StreamSubscription<QuickOpenFailure>? _quickOpenSubscription;
 
+  final Set<String> _failedAhead = {};
+
   bool _quickTimeout = false;
+
+  /// El intermediario tiene sus propios plazos con el proveedor; directo vale el de
+  /// fábrica de media_kit.
+  Future<void> _setQuickTimeout(bool quick) async {
+    if (_quickTimeout == quick) return;
+    _quickTimeout = quick;
+    await MpvProperties.write(_player, 'network-timeout', quick ? '20' : '5');
+  }
 
   /// Otro título: el reintento que esperaba era del anterior, y reabriría el nuevo
   /// en la posición de aquel.
@@ -2236,10 +2248,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _heldStart = null;
   }
 
-  Media _quickMedia(String url, Duration at) {
+  Media _quickMedia(String url, Duration? at, {bool direct = false}) {
     final start = mediaStart(at);
     return Media(
-        ResponsiveHelper.isTelevisionDevice
+        ResponsiveHelper.isTelevisionDevice && !direct
             ? QuickOpen.urlFor(url, resume: start != null)
             : url,
         start: start);
@@ -2361,12 +2373,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
         _tvResumeOnReturn = _tvReopenOnReturn = true;
         return;
       }
-      if (_quickTimeout) {
-        // Directo otra vez: el plazo de fábrica de media_kit.
-        _quickTimeout = false;
-        await MpvProperties.write(_player, 'network-timeout', '5');
-        if (_playerDisposed) return;
-      }
+      // Directo solo si el intermediario no está o falla él y no el proveedor: así
+      // FFmpeg abre cada conexión antes de cerrar la anterior.
+      final direct = contentItem.contentType == ContentType.liveStream ||
+          !QuickOpen.running ||
+          (_openFailed && !QuickOpen.providerFailed);
+      _failedAhead.remove(contentItem.url);
+      await _setQuickTimeout(!direct);
+      if (_playerDisposed) return;
       startAt ??= _heldStart;
       _heldStart = null;
       _held = false;
@@ -2400,8 +2414,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
           contentItem.contentType != ContentType.liveStream) {
         final medias = [
           for (var i = 0; i < _queue!.length; i++)
-            Media(i == _currentItemIndex ? contentItem.url : _queue![i].url,
-                start: i == _currentItemIndex ? mediaStart(start) : null),
+            _quickMedia(i == _currentItemIndex ? contentItem.url : _queue![i].url,
+                i == _currentItemIndex ? start : null,
+                direct: direct),
         ];
         await _player
             .open(Playlist(medias, index: _currentItemIndex), play: true)
@@ -2411,7 +2426,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
             .timeout(const Duration(seconds: 12), onTimeout: () => late = true);
       } else {
         await _player
-            .open(Media(contentItem.url, start: mediaStart(start)), play: true)
+            .open(_quickMedia(contentItem.url, start, direct: direct),
+                play: true)
             .timeout(const Duration(seconds: 12), onTimeout: () => late = true);
       }
       // Puede que nadie más avise de una apertura que no vuelve.
@@ -3502,6 +3518,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // Fresh item → fresh extension-heal budget (no-op on a heal reopen, which
       // keeps the same id).
       _resetHealStateIfContentChanged();
+      if (_failedAhead.remove(contentItem.url)) {
+        _handlePlaybackError('Failed to open ${contentItem.url}');
+      }
 
       // --- INSERTION 2: QUEUE CHANGE SETTER ---
       PlayerState.currentContent = contentItem;
