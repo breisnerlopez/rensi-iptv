@@ -32,11 +32,19 @@ void main() {
   test('claves reconocibles por su forma', () {
     // Partidas: el escáner de secretos también lee este archivo.
     for (final key in [
-      'AI' 'za' '${'x' * 35}',
-      'GOC' 'SPX-' '${'x' * 24}',
-      'ya' '29.' '${'x' * 20}',
-      'ey' 'J${'x' * 20}.${'y' * 20}.${'z' * 20}',
-      'gh' 'p_${'x' * 36}',
+      'AI'
+          'za'
+          '${'x' * 35}',
+      'GOC'
+          'SPX-'
+          '${'x' * 24}',
+      'ya'
+          '29.'
+          '${'x' * 20}',
+      'ey'
+          'J${'x' * 20}.${'y' * 20}.${'z' * 20}',
+      'gh'
+          'p_${'x' * 36}',
     ]) {
       expect(redactLooseSecrets('falló con $key.'), isNot(contains('xxxx')));
     }
@@ -61,7 +69,8 @@ void main() {
 
   test('es idempotente', () {
     final once = scrubCredentials(
-        'http://panel.invalid:80/live/$user/$pass/1.ts {password: $pass}');
+      'http://panel.invalid:80/live/$user/$pass/1.ts {password: $pass}',
+    );
     expect(scrubCredentials(once), once);
   });
 
