@@ -30,11 +30,6 @@
   "radio": 8,
   "icono": 1
  },
- "lib/redesign/search_detail_sheet.dart": {
-  "color": 1,
-  "radio": 5,
-  "icono": 6
- },
  "lib/screens/category_detail_screen.dart": {
   "icono": 3
  },
@@ -69,25 +64,23 @@
   "icono": 3,
   "peso": 2
  },
- "lib/screens/movies/movie_screen.dart": {
-  "color": 24,
-  "radio": 8,
-  "icono": 11,
-  "peso": 4,
-  "animación": 4
- },
  "lib/screens/playlist_form_support.dart": {
   "radio": 1,
   "icono": 1
  },
- "lib/screens/series/episode_screen.dart": {
-  "color": 1
+ "lib/screens/settings/category_settings_section.dart": {
+  "icono": 3
  },
- "lib/screens/series/series_screen.dart": {
-  "color": 55,
-  "radio": 22,
-  "icono": 18,
-  "peso": 2
+ "lib/screens/settings/general_settings_section.dart": {
+  "color": 1,
+  "fontSize": 1,
+  "icono": 52
+ },
+ "lib/screens/settings/subtitle_settings_section.dart": {
+  "color": 5,
+  "radio": 1,
+  "icono": 15,
+  "peso": 4
  },
  "lib/screens/settings/trakt_settings_card.dart": {
   "fontSize": 1,
@@ -173,6 +166,10 @@
   "fontSize": 1,
   "radio": 1
  },
+ "lib/widgets/color_picker_tile_widget.dart": {
+  "color": 12,
+  "radio": 6
+ },
  "lib/widgets/download_button.dart": {
   "color": 2,
   "icono": 5
@@ -183,6 +180,9 @@
  },
  "lib/widgets/info_tile_widget.dart": {
   "color": 1
+ },
+ "lib/widgets/parental_pin_dialog.dart": {
+  "icono": 1
  },
  "lib/widgets/player-buttons/back_button_widget.dart": {
   "color": 1,
@@ -222,6 +222,10 @@
   "radio": 14,
   "icono": 27
  },
+ "lib/widgets/playlist_info_widget.dart": {
+  "color": 2,
+  "icono": 8
+ },
  "lib/widgets/playlist_switcher_button.dart": {
   "icono": 4
  },
@@ -232,9 +236,19 @@
  "lib/widgets/section_title_widget.dart": {
   "fontSize": 1
  },
- "lib/widgets/tmdb_cast_rail.dart": {
-  "radio": 2,
-  "icono": 1
+ "lib/widgets/server_info_widget.dart": {
+  "icono": 3
+ },
+ "lib/widgets/slider_tile_widget.dart": {
+  "radio": 1,
+  "peso": 2
+ },
+ "lib/widgets/status_card_widget.dart": {
+  "color": 2,
+  "icono": 3
+ },
+ "lib/widgets/subscription_info_widget.dart": {
+  "icono": 3
  },
  "lib/widgets/tmdb_enrichment.dart": {
   "color": 5,

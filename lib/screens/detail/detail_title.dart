@@ -1,0 +1,230 @@
+/// Títulos de proveedor → título presentable.
+///
+/// Los catálogos IPTV mezclan en el nombre el título con la calidad, el idioma,
+/// el año y hasta la extensión del archivo («TOP 1 - Duna LATINO HDTS (2024).mp4»).
+/// La ficha muestra el título limpio y convierte lo demás en insignias.
+/// Funciones puras: sin Flutter, sin estado.
+library;
+
+class DetailTitle {
+  const DetailTitle({required this.title, this.year, this.badges = const []});
+
+  /// Título limpio; nunca vacío si la entrada no lo era.
+  final String title;
+  final int? year;
+
+  /// Calidad e idioma hallados en el nombre, ya en mayúsculas y sin repetir.
+  final List<String> badges;
+}
+
+final _extension = RegExp(
+  r'\.(mp4|mkv|avi|ts|m3u8|mov|flv|wmv|webm|mpg|mpeg|m4v)$',
+  caseSensitive: false,
+);
+final _bracket = RegExp(r'[\(\[\{]([^\(\)\[\]\{\}]*)[\)\]\}]');
+final _yearOnly = RegExp(r'^(19|20)\d{2}$');
+final _topPrefix = RegExp(r'^top\s*\d{0,3}\s*[-–:|]\s*', caseSensitive: false);
+
+/// «ES| », «LAT ┃ », «EN - »: país o idioma del catálogo. Con guion, solo los
+/// códigos de idioma habituales: «IT - Capítulo 2» es un título.
+final _langPrefix = RegExp(
+  r'^(?:[A-Z]{2,4}\s*[|┃│]\s*|(?:ES|EN|LAT|MX|FR|DE|PT|BR|TR|AR)\s+[-–]\s+)(?=\S)',
+);
+
+/// Etiqueta del proveedor → insignia. Las claves van en mayúsculas.
+const _tags = <String, String>{
+  '4K': '4K',
+  'UHD': '4K',
+  '2160P': '4K',
+  'FHD': 'FHD',
+  '1080P': 'FHD',
+  'HD': 'HD',
+  '720P': 'HD',
+  'SD': 'SD',
+  '480P': 'SD',
+  'HDTS': 'HDTS',
+  'HDCAM': 'CAM',
+  'CAM': 'CAM',
+  'TS': 'TS',
+  'HDRIP': 'HD',
+  'BDRIP': 'HD',
+  'BRRIP': 'HD',
+  'WEBDL': 'HD',
+  'WEB-DL': 'HD',
+  'WEBRIP': 'HD',
+  'BLURAY': 'HD',
+  'HDR': 'HDR',
+  'HEVC': 'HEVC',
+  'X265': 'HEVC',
+  'H265': 'HEVC',
+  'X264': '',
+  'H264': '',
+  '60FPS': '60 FPS',
+  'DUAL': 'DUAL',
+  'LATINO': 'LATINO',
+  'LAT': 'LATINO',
+  'CASTELLANO': 'CASTELLANO',
+  'SUB': 'SUB',
+  'SUBS': 'SUB',
+  'SUBTITULADO': 'SUB',
+  'SUBTITULADA': 'SUB',
+  'VOSE': 'VOSE',
+  'VOS': 'VOSE',
+  'MULTI': 'MULTI',
+};
+
+/// Cada palabra de [text] es una etiqueta conocida.
+List<String>? _allTags(String text) {
+  final words = text
+      .toUpperCase()
+      .replaceAll(RegExp(r'60\s+FPS'), '60FPS')
+      .split(RegExp(r'[\s,/|+.]+'))
+      .where((w) => w.isNotEmpty)
+      .toList();
+  if (words.isEmpty) return const [];
+  final out = <String>[];
+  for (final w in words) {
+    final tag = _tags[w];
+    if (tag == null) return null;
+    if (tag.isNotEmpty) out.add(tag);
+  }
+  return out;
+}
+
+DetailTitle parseProviderTitle(String raw) {
+  final original = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
+  var t = original.replaceAll(_extension, '').trim();
+  int? year;
+  final badges = <String>[];
+  void addAll(List<String> tags) {
+    for (final b in tags) {
+      if (!badges.contains(b)) badges.add(b);
+    }
+  }
+
+  t = t.replaceFirst(_langPrefix, '').replaceFirst(_topPrefix, '');
+
+  // Corchetes y paréntesis: solo se quitan si dentro hay un año o etiquetas
+  // conocidas. «(500) días juntos» conserva los suyos.
+  t = t.replaceAllMapped(_bracket, (m) {
+    final inner = m.group(1)!.trim();
+    if (inner.isEmpty) return ' ';
+    if (_yearOnly.hasMatch(inner)) {
+      year ??= int.parse(inner);
+      return ' ';
+    }
+    final tags = _allTags(inner);
+    if (tags == null) return m.group(0)!;
+    addAll(tags);
+    return ' ';
+  });
+  t = t.replaceAll(RegExp(r'\s+'), ' ').trim();
+
+  // Etiquetas sueltas al final. Solo en MAYÚSCULAS (o con cifras): así «Cam»
+  // como nombre propio al final de un título sobrevive.
+  while (true) {
+    final words = t.split(' ');
+    if (words.length < 2) break;
+    final last = words.last;
+    final previous = words[words.length - 2];
+    if (last.toUpperCase() == 'FPS' && previous == '60') {
+      addAll(const ['60 FPS']);
+      t = words.sublist(0, words.length - 2).join(' ');
+      continue;
+    }
+    final tag = _tags[last.toUpperCase()];
+    if (tag != null && last == last.toUpperCase()) {
+      if (tag.isNotEmpty) addAll([tag]);
+      t = words.sublist(0, words.length - 1).join(' ');
+      continue;
+    }
+    break;
+  }
+  t = t.replaceAll(RegExp(r'[\s\-–|:]+$'), '').trim();
+
+  // Un año final solo se separa tras un guion («Duna - 2024»): «Verano 1993» y
+  // «Blade Runner 2049» se llaman así.
+  final trailing = RegExp(r'^(.+?)\s*[\-–|]\s*((19|20)\d{2})$').firstMatch(t);
+  if (trailing != null && year == null) {
+    year = int.parse(trailing.group(2)!);
+    t = trailing.group(1)!.trim();
+  }
+
+  return DetailTitle(
+    title: t.isEmpty ? original : t,
+    year: year,
+    badges: List.unmodifiable(badges),
+  );
+}
+
+const _plain = {
+  'á': 'a', 'à': 'a', 'ä': 'a', 'â': 'a', 'ã': 'a', 'å': 'a', //
+  'é': 'e', 'è': 'e', 'ë': 'e', 'ê': 'e', 'í': 'i', 'ì': 'i', 'ï': 'i',
+  'î': 'i', 'ó': 'o', 'ò': 'o', 'ö': 'o', 'ô': 'o', 'õ': 'o', 'ú': 'u',
+  'ù': 'u', 'ü': 'u', 'û': 'u', 'ñ': 'n', 'ç': 'c',
+};
+
+/// Título en minúsculas, sin tildes ni signos, para comparar dos nombres.
+String titleKey(String title) => title
+    .toLowerCase()
+    .split('')
+    .map((c) => _plain[c] ?? c)
+    .join()
+    .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
+    .trim();
+
+/// Rótulo de una versión: lo que la distingue («4K · LATINO»), o el nombre
+/// original si no trae etiquetas.
+String versionLabel(String raw) {
+  final p = parseProviderTitle(raw);
+  return p.badges.isEmpty ? raw.trim() : p.badges.join(' · ');
+}
+
+final _episodeCode = RegExp(
+  r'(s\d{1,3}\s*[ex]\s*\d{1,4}|\bt\d{1,3}\s*[ex]\s*\d{1,4}|\b\d{1,2}x\d{1,4}\b)',
+  caseSensitive: false,
+);
+final _genericEpisode = RegExp(
+  r'^(episodio|episode|epis[oó]dio|[eé]pisode|folge|b[oö]l[uü]m|cap[ií]tulo|cap|ep|e|серия|эпизод)?\.?\s*#?\d+$',
+  caseSensitive: false,
+);
+
+/// Título propio de un episodio, o null si el proveedor solo da un número
+/// («Serie - S01E03 - Episodio 3»): entonces la ficha escribe «Episodio 3» en
+/// el idioma de la app o usa el nombre de TMDb.
+String? cleanEpisodeTitle(String raw, {String? seriesName}) {
+  var t = raw.replaceAll(_extension, '').replaceAll(RegExp(r'\s+'), ' ').trim();
+  final code = _episodeCode.firstMatch(t);
+  if (code != null) {
+    final after = t.substring(code.end);
+    final before = t.substring(0, code.start);
+    final cleanAfter = _trimSeparators(after);
+    // Lo que va detrás del código es el título; si no hay nada, lo de delante
+    // suele ser el nombre de la serie.
+    t = cleanAfter.isNotEmpty ? cleanAfter : _trimSeparators(before);
+  }
+  if (seriesName != null && seriesName.trim().isNotEmpty) {
+    final names = {
+      seriesName.trim().toLowerCase(),
+      parseProviderTitle(seriesName).title.toLowerCase(),
+    };
+    for (final s in names) {
+      if (t.toLowerCase() == s) return null;
+      if (t.toLowerCase().startsWith(s)) {
+        final rest = t.substring(s.length);
+        // Solo si sigue un separador: «Lost» no se come «Lost in Space».
+        if (RegExp(r'^\s*[-–:|(]').hasMatch(rest)) {
+          t = parseProviderTitle(_trimSeparators(rest)).title;
+        }
+      }
+    }
+  }
+  t = _trimSeparators(t);
+  if (t.isEmpty || _genericEpisode.hasMatch(t)) return null;
+  return t;
+}
+
+String _trimSeparators(String s) => s
+    .replaceAll(RegExp(r'^[\s\-–:|.]+'), '')
+    .replaceAll(RegExp(r'[\s\-–:|]+$'), '')
+    .trim();
