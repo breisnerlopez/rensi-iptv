@@ -169,5 +169,9 @@
   "aju_clear_history_help": "Borra lo que has visto, Seguir viendo y las búsquedas recientes.",
   "aju_developer_help": "Datos técnicos de la cuenta y del servidor, y funciones en prueba.",
   "aju_licences": "Licencias",
-  "aju_licences_help": "Programas de código abierto que usa Rensi."
+  "aju_licences_help": "Programas de código abierto que usa Rensi.",
+  "aju_background": "Seguir en segundo plano",
+  "aju_standalone": "Ver en la TV sin el móvil",
+  "aju_pause_call": "Pausar la TV en llamadas",
+  "aju_no_trusted": "Ningún televisor guardado"
 }

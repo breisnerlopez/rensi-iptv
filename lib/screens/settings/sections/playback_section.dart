@@ -62,7 +62,7 @@ final playbackEntries = <SettingsEntry>[
     'background_play',
     SettingDescriptor.toggle(
       section: _playback,
-      title: (loc) => loc.continue_on_background,
+      title: (loc) => loc.aju_background,
       subtitle: (loc) => loc.continue_on_background_description,
       order: 40,
       audience: _touch,

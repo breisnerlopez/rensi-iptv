@@ -22,16 +22,21 @@ class _SettingsGateState extends State<SettingsGate>
     with WidgetsBindingObserver {
   bool? _locked;
   bool _hasFocus = false;
+  final _node = FocusNode(
+      debugLabel: 'ajustes:puerta', canRequestFocus: false, skipTraversal: true);
 
   @override
   void initState() {
     super.initState();
+    FocusManager.instance.addListener(_claimFocus);
     WidgetsBinding.instance.addObserver(this);
     _check();
   }
 
   @override
   void dispose() {
+    FocusManager.instance.removeListener(_claimFocus);
+    _node.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -48,7 +53,17 @@ class _SettingsGateState extends State<SettingsGate>
     } catch (_) {
       // Sin almacenamiento seguro no hay PIN con el que comparar.
     }
-    if (mounted && locked != _locked) setState(() => _locked = locked);
+    if (!mounted || locked == _locked) return;
+    setState(() => _locked = locked);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _claimFocus());
+  }
+
+  /// El botón del PIN no lleva `autofocus`: al bloquearse Ajustes mientras se
+  /// está en el raíl, le quitaría el foco. Se enfoca cuando se lo dan al ámbito.
+  void _claimFocus() {
+    if (!mounted || _locked != true || _node.context == null) return;
+    if (_node.nearestScope?.hasPrimaryFocus != true) return;
+    _node.traversalDescendants.firstOrNull?.requestFocus();
   }
 
   void _onFocus(bool focused) {
@@ -71,6 +86,7 @@ class _SettingsGateState extends State<SettingsGate>
   Widget build(BuildContext context) {
     final loc = context.loc;
     return Focus(
+      focusNode: _node,
       canRequestFocus: false,
       skipTraversal: true,
       onFocusChange: ResponsiveHelper.isTenFoot(context) ? _onFocus : null,
@@ -85,6 +101,7 @@ class _SettingsGateState extends State<SettingsGate>
                 message: loc.aju_settings_locked_body,
                 actionLabel: loc.aju_enter_pin,
                 onAction: _ask,
+                autofocus: false,
               ),
             ),
           ),

@@ -74,7 +74,7 @@ final sharingEntries = <SettingsEntry>[
     'tv_standalone_allowed',
     SettingDescriptor.toggle(
       section: SettingSection.casting,
-      title: (loc) => loc.tv_standalone_master_title,
+      title: (loc) => loc.aju_standalone,
       subtitle: (loc) => loc.tv_standalone_master_subtitle,
       order: 200,
       audience: SettingAudience.touchOnly,
@@ -84,7 +84,7 @@ final sharingEntries = <SettingsEntry>[
     'pause_cast_on_call',
     SettingDescriptor.toggle(
       section: SettingSection.casting,
-      title: (loc) => loc.pause_cast_on_call_title,
+      title: (loc) => loc.aju_pause_call,
       subtitle: (loc) => loc.pause_cast_on_call_subtitle,
       order: 201,
       audience: SettingAudience.touchOnly,
@@ -150,7 +150,7 @@ Widget _grants(BuildContext context, SettingsStore store) {
     title: loc.aju_trusted_tvs,
     children: [
       if (store.grants.isEmpty)
-        RensiListRow(title: loc.tv_standalone_revoke_empty, onPressed: null),
+        RensiListRow(title: loc.aju_no_trusted, onPressed: null),
       for (final g in store.grants)
         RensiListRow(
           key: ValueKey('f:ajustes:tv:${g.tvId}:${g.providerId}'),

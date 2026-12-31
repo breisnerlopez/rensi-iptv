@@ -56,13 +56,20 @@ void main() {
 
     await _openClear(tester);
     await tester.tap(find.widgetWithText(RensiButton, 'Borrar'));
-    await _letDataIn(tester);
+    // Sin `settle`: el aviso caduca y hay que verlo antes.
+    final notice = find.text('Historial de reproducción borrado');
+    for (var i = 0; i < 40 && notice.evaluate().isEmpty; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
 
     expect(await _rowCount(), 0,
         reason: 'confirmar el borrado debe vaciar watch_histories');
-    expect(find.text('Historial de reproducción borrado'), findsOneWidget,
+    expect(notice, findsOneWidget,
         reason: 'el usuario tiene que ver confirmado lo que realmente pasó, no '
             'el título de la propia acción');
+    await tester.pump(const Duration(seconds: 7));
   });
 
   testWidgets('Ajustes: cancelar no borra nada', (tester) async {

@@ -169,5 +169,9 @@
   "aju_clear_history_help": "İzlediklerinizi, İzlemeye devam et'i ve son aramaları temizler.",
   "aju_developer_help": "Hesabın ve sunucunun teknik detayları ile deneysel özellikler.",
   "aju_licences": "Lisanslar",
-  "aju_licences_help": "Rensi tarafından kullanılan açık kaynaklı yazılımlar."
+  "aju_licences_help": "Rensi tarafından kullanılan açık kaynaklı yazılımlar.",
+  "aju_background": "Arka planda oynat",
+  "aju_standalone": "Telefonsuz izle",
+  "aju_pause_call": "Aramada TV’yi duraklat",
+  "aju_no_trusted": "Kayıtlı TV yok"
 }

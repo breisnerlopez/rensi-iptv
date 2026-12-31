@@ -169,5 +169,9 @@
   "aju_clear_history_help": "清除您的观看历史、继续观看和最近搜索。",
   "aju_developer_help": "账户和服务器的技术详情以及实验性功能。",
   "aju_licences": "许可协议",
-  "aju_licences_help": "Rensi 使用的开源软件。"
+  "aju_licences_help": "Rensi 使用的开源软件。",
+  "aju_background": "后台播放",
+  "aju_standalone": "脱离手机继续观看",
+  "aju_pause_call": "来电时暂停电视",
+  "aju_no_trusted": "没有已保存的电视"
 }

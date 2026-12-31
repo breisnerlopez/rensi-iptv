@@ -169,5 +169,9 @@
   "aju_clear_history_help": "Löscht Gesehenes, Weiterschauen und den Suchverlauf.",
   "aju_developer_help": "Technische Details zu Konto und Server sowie experimentelle Funktionen.",
   "aju_licences": "Lizenzen",
-  "aju_licences_help": "Von Rensi verwendete Open-Source-Software."
+  "aju_licences_help": "Von Rensi verwendete Open-Source-Software.",
+  "aju_background": "Im Hintergrund abspielen",
+  "aju_standalone": "Ohne Handy weiterschauen",
+  "aju_pause_call": "TV bei Anrufen anhalten",
+  "aju_no_trusted": "Keine TVs gespeichert"
 }

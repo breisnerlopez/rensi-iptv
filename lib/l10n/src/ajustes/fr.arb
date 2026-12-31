@@ -169,5 +169,9 @@
   "aju_clear_history_help": "Efface l'historique, Continuer la lecture et les recherches récentes.",
   "aju_developer_help": "Détails techniques du compte et du serveur, et fonctionnalités expérimentales.",
   "aju_licences": "Licences",
-  "aju_licences_help": "Logiciels open source utilisés par Rensi."
+  "aju_licences_help": "Logiciels open source utilisés par Rensi.",
+  "aju_background": "Lire en arrière-plan",
+  "aju_standalone": "Regarder sans le téléphone",
+  "aju_pause_call": "Pause lors des appels",
+  "aju_no_trusted": "Aucun téléviseur enregistré"
 }

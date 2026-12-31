@@ -245,7 +245,7 @@ class StepperEntry extends SettingsEntry {
     Widget arrow(IconData icon, int dir) => Semantics(
           label: name,
           child: IconButton(
-              onPressed: () => move(dir), icon: Icon(icon, color: c.text1)),
+              onPressed: () => move(dir), icon: Icon(icon, color: c.text)),
         );
     return ConstrainedBox(
       constraints: BoxConstraints(minHeight: m.rowHeight),

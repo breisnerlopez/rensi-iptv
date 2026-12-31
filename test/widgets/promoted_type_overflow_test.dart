@@ -94,6 +94,10 @@ void main() {
       (tester) => _expectNothingClipped(tester,
           size: const Size(960, 540), tv: true, locale: const Locale('de')));
 
+  testWidgets('settings in English on a phone',
+      (tester) => _expectNothingClipped(tester,
+          size: const Size(390, 844), tv: false, locale: const Locale('en')));
+
   // A handset, a small tablet, and the narrowest two-pane layout.
   for (final w in [360.0, 640.0, 840.0]) {
     testWidgets('settings at ${w.toInt()}dp by touch',
