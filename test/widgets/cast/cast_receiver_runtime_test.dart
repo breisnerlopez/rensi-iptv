@@ -1,5 +1,6 @@
 // El receptor en la TV (960×540 @2x), con un emisor REAL por 127.0.0.1 y el
 // reproductor sustituido por una pantalla que habla por el mismo EventBus.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -422,6 +423,59 @@ void main() {
     await t.runAsync(tv.start);
     expect(tv.trustedPhones.map((p) => p.token), ['vale']);
     await shutdown(t);
+  });
+
+  testWidgets('«¿Sigues ahí?»: tras tres episodios sin tocar nada pregunta en la '
+      'TV; contesta el mando o el móvil', (t) async {
+    await boot(t);
+    final ch = await phone(t);
+    await t.runAsync(() => ch.sendQueueLoad(CastLoadSpec(
+          contentType: 'series',
+          url: 'http://h:80',
+          username: 'u',
+          password: 'p',
+          deviceId: 'movil',
+          queue: [
+            for (var i = 0; i < 9; i++) CastQueueItem(id: 'e$i', title: 'E$i')
+          ],
+        )));
+    await live(t, () => find.text('VIDEO').evaluate().isNotEmpty, 'abre');
+    var paused = 0;
+    final sub = EventBus().on<bool>('cast_play_pause').listen((_) => paused++);
+    var at = 0;
+    Future<void> watchThree() async {
+      for (var i = 0; i < 3; i++) {
+        await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 1100)));
+        EventBus().emit('cast_player_position', {'pos': 60000, 'dur': 60000});
+        await live(t, () => tv.session!.state.posMs == 60000, 'final');
+        EventBus().emit('player_content_item_index', ++at);
+        await live(t, () => tv.session!.index == at, 'avanza');
+      }
+    }
+
+    await watchThree();
+    await live(t, () => find.text('¿Sigues ahí?').evaluate().isNotEmpty, '1');
+    expect(t.takeException(), isNull);
+    EventBus().emit('cast_player_playing', true);
+    await live(t, () => paused == 1, 'pausa');
+    EventBus().emit('cast_player_playing', false);
+    await live(t, () => !tv.session!.state.playing, 'en pausa');
+    await ok(t);
+    await live(t, () => paused == 2, 'reanuda');
+    EventBus().emit('cast_player_playing', true);
+    await live(t, () => tv.session!.state.playing, 'suena');
+    expect(find.text('¿Sigues ahí?'), findsNothing);
+
+    await watchThree();
+    await live(t, () => find.text('¿Sigues ahí?').evaluate().isNotEmpty, '2');
+    ch.sendCommand(CmdType.stillThere, {'on': false});
+    await live(t, () => find.text('VIDEO').evaluate().isEmpty, 'cierra');
+    await settle(t);
+    expect(find.text('¿Sigues ahí?'), findsNothing);
+    expect(find.text('INICIO'), findsOneWidget);
+    unawaited(sub.cancel());
+    await shutdown(t, ch);
   });
 
   testWidgets('modo Mando: la cruceta y OK del móvil mueven el foco de la TV',

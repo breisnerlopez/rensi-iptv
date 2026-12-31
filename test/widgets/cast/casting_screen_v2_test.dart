@@ -66,6 +66,15 @@ class _FakeV2 extends PhoneSenderService {
   Future<void> close() async {}
 }
 
+class _WithVersion extends CastSenderController {
+  _WithVersion(PhoneSenderService Function() f) : super(senderFactory: f);
+  bool tried = false;
+  @override
+  CastMedia? get otherVersion => tvError == null ? null : _ep(9);
+  @override
+  Future<void> tryOtherVersion() async => tried = true;
+}
+
 const _long = 'Un episodio con un título verdaderamente largo para el mando';
 
 CastMedia _ep(int i) => CastMedia(
@@ -238,6 +247,33 @@ void main() {
     await t.ensureVisible(find.text('Reintentar'));
     await t.tap(find.text('Reintentar'));
     expect(fake.commands.last.$1, CmdType.play);
+  });
+
+  testWidgets('«¿Sigues ahí?» y «Otra versión» en el tamaño más estrecho',
+      (t) async {
+    size(t, const Size(320, 568), text: 1.3);
+    c = _WithVersion(() => fake);
+    await cast(t);
+    await t.pumpWidget(app(const CastingScreen()));
+    fake.state.add(const CastReceiverState(
+            itemId: 'e1', count: 3, posMs: 1000, durMs: 2700000, asking: true)
+        .toJson());
+    await t.pump();
+    expect(t.takeException(), isNull);
+    expect(find.text('¿Sigues ahí?'), findsOneWidget);
+    await t.ensureVisible(find.text('Seguir viendo'));
+    await t.tap(find.text('Seguir viendo'));
+    await t.pump();
+    expect(fake.commands.last.$1, CmdType.stillThere);
+    expect(fake.commands.last.$2, {'on': true});
+    expect(find.text('¿Sigues ahí?'), findsNothing);
+    emit(1, error: CastErrorCode.unsupported);
+    await t.pump();
+    expect(t.takeException(), isNull);
+    await t.ensureVisible(find.text('Otra versión'));
+    await t.tap(find.text('Otra versión'));
+    expect((c as _WithVersion).tried, isTrue);
+    await t.pump(const Duration(seconds: 1));
   });
 
   testWidgets('selector: varias TV, ayuda y dirección no válida', (t) async {
