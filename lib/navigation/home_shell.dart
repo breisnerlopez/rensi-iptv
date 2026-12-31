@@ -282,6 +282,10 @@ class HomeShellState extends State<HomeShell>
     _disarmExit();
     if (section != _current) {
       _reselected = false;
+      // Al tacto, enfocar un campo abre el teclado: al volver a esta sección no
+      // se querrá escribir.
+      final last = _scope(_current).focusedChild;
+      if (!_remote && last != null && _isField(last)) last.unfocus();
       setState(() => _current = section);
       ResumePoint.rememberSection(widget.playlist.id, section);
       widget.onSectionChanged?.call(section);
@@ -368,7 +372,7 @@ class HomeShellState extends State<HomeShell>
         // Un fotograma más, por si la sección acaba de construirse.
         SchedulerBinding.instance.addPostFrameCallback((_) {
           if (!mounted || section != _current || _railOwned || _covered) return;
-          if (scope.focusedChild == null) _focusFirst(scope);
+          if (scope.focusedChild == null) _focusFirst(scope, fields: _remote);
         });
         SchedulerBinding.instance.ensureVisualUpdate();
       }
@@ -380,15 +384,22 @@ class HomeShellState extends State<HomeShell>
   /// Ocupa sitio en la pantalla.
   static bool _hasBox(FocusNode n) => n.rect.isFinite && !n.rect.isEmpty;
 
-  static void _focusFirst(FocusScopeNode scope) {
+  static bool _isField(FocusNode n) =>
+      n.context?.findAncestorStateOfType<EditableTextState>() != null;
+
+  /// [fields]: también vale un campo de texto (con el mando no abre el teclado
+  /// hasta el OK).
+  static void _focusFirst(FocusScopeNode scope, {bool fields = true}) {
     final context = scope.context;
     if (context == null) return;
     final policy = FocusTraversalGroup.maybeOf(context);
     var first = policy?.findFirstFocus(scope, ignoreCurrentFocus: true);
     if (first == null || first == scope) return;
-    if (!_hasBox(first)) {
+    if (!_hasBox(first) || (!fields && _isField(first))) {
       // Encogido a cero por una animación: enfocarlo no resaltaría nada.
-      final seen = scope.traversalDescendants.where(_hasBox).toList()
+      final seen = scope.traversalDescendants
+          .where((n) => _hasBox(n) && (fields || !_isField(n)))
+          .toList()
         ..sort((a, b) => a.rect.top != b.rect.top
             ? a.rect.top.compareTo(b.rect.top)
             : a.rect.left.compareTo(b.rect.left));
