@@ -149,6 +149,7 @@ class DownloadHarness {
     }
     GetIt.instance.registerSingleton<AppDatabase>(db);
     AppState.currentPlaylist = null;
+    DownloadService.providerRelease = Duration.zero;
     DownloadService.instance = service;
   }
 

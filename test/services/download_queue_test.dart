@@ -214,6 +214,28 @@ void main() {
       expect(h.engine.running, hasLength(1));
     });
 
+    test('yieldTo espera a que el servidor suelte, aunque la cola se adelante',
+        () async {
+      DownloadService.providerRelease = const Duration(milliseconds: 300);
+      await h.account('p', 1);
+      await h.service.enqueueAll([h.movie('1')]);
+      await h.settle();
+      h.watching = [
+        const ActivePlayback(contentId: '5', url: 'http://panel/movie/u/p/5.mkv'),
+      ];
+      await h.service.tick();
+      await h.settle();
+      expect(h.engine.running, isEmpty);
+      final clock = Stopwatch()..start();
+      await h.service.yieldTo('http://panel/movie/u/p/5.mkv');
+      expect(clock.elapsedMilliseconds, greaterThan(150));
+      clock.reset();
+      await h.service.yieldTo('http://panel/movie/u/p/5.mkv');
+      await h.service.yieldTo('http://otro/movie/u/p/5.mkv');
+      await h.service.yieldTo('/data/x.mkv');
+      expect(clock.elapsedMilliseconds, lessThan(100), reason: 'solo una vez');
+    });
+
     test('la cuenta sale de la dirección, sin la contraseña', () {
       expect(accountKeyOf('http://H.com:80/movie/ana/secreta/1.mkv'), 'h.com|ana');
       expect(accountKeyOf('http://h.com/ana/secreta/9.ts'), 'h.com|ana');

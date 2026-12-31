@@ -180,6 +180,9 @@ class DownloadService {
 
   /// Cuentas que el reproductor está a punto de usar (ver [yieldTo]).
   final _reserved = <String, DateTime>{};
+
+  /// Cuándo se cortó la última descarga de cada cuenta (ver [providerRelease]).
+  final _freed = <String, DateTime>{};
   int _ticks = 0;
 
   /// Cambia cada vez que lo hace alguna descarga.
@@ -846,7 +849,7 @@ class DownloadService {
       debugPrint('Descargas: ${scrubCredentials(e)}');
     }
     if (!ok && identical(_runs[row.id], run)) {
-      _runs.remove(row.id);
+      _endRun(row.id);
       await _write(row.id, status: 'failed', error: const Value('start_failed'));
     }
   }
@@ -950,7 +953,7 @@ class DownloadService {
       // Borrada mientras bajaba.
       if (event is DownloadFinished) await _deleteFile(event.path);
       if (event is! DownloadProgressed && event is! DownloadRunning) {
-        _runs.remove(id);
+        _endRun(id);
         _kick();
       }
       return;
@@ -978,20 +981,20 @@ class DownloadService {
         // Sin haberlo pedido, es el sistema dando un respiro a una tarea larga:
         // la reanuda él.
         if (run == null || run.stop == null) return;
-        _runs.remove(id);
+        _endRun(id);
         _kick();
       case DownloadCanceled():
-        _runs.remove(id);
+        _endRun(id);
         if (run != null && run.stop == null) {
           await _retryLater(row, null);
         }
         _kick();
       case DownloadFinished():
-        _runs.remove(id);
+        _endRun(id);
         await _finish(row, event);
         _kick();
       case DownloadFailed():
-        _runs.remove(id);
+        _endRun(id);
         await _fail(row, event, run);
         _kick();
     }
@@ -1278,8 +1281,28 @@ class DownloadService {
     _reserved
       ..removeWhere((_, until) => !until.isAfter(_now()))
       ..[account] = _now().add(const Duration(seconds: 15));
-    if (_runs.isEmpty) return;
-    final limits = await AccountLimits.load(_db);
+    if (_runs.isNotEmpty) await _yieldRuns(account);
+    // También si la cola se adelantó y la descarga ya estaba parando.
+    final deadline = DateTime.now().add(const Duration(seconds: 2));
+    while (_runs.values
+            .any((r) => r.stop != null && sameAccount(r.account, account)) &&
+        DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    for (final MapEntry(key: freed, value: at) in _freed.entries.toList()) {
+      if (!sameAccount(freed, account)) continue;
+      final left = providerRelease - DateTime.now().difference(at);
+      if (left > Duration.zero) await Future<void>.delayed(left);
+    }
+  }
+
+  Future<void> _yieldRuns(String account) async {
+    final AccountLimits limits;
+    try {
+      limits = await AccountLimits.load(_db);
+    } catch (_) {
+      return; // el vídeo se abre igual
+    }
     for (final MapEntry(key: id, value: run) in _runs.entries.toList().reversed) {
       if (!sameAccount(run.account, account)) continue;
       final max = downloadSlots(
@@ -1293,11 +1316,17 @@ class DownloadService {
         await _halt(id, run, _Stop.hold, DownloadWait.playing);
       }
     }
-    final deadline = DateTime.now().add(const Duration(seconds: 2));
-    while (_runs.values
-            .any((r) => r.stop != null && sameAccount(r.account, account)) &&
-        DateTime.now().isBefore(deadline)) {
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+
+  /// Lo que tarda el servidor en dar por cerrada una conexión. Abrir antes se
+  /// contesta con un rechazo, y el reproductor saltaría de título.
+  @visibleForTesting
+  static Duration providerRelease = const Duration(seconds: 2);
+
+  void _endRun(int id) {
+    final run = _runs.remove(id);
+    if (run?.stop != null && run?.account != null) {
+      _freed[run!.account!] = DateTime.now();
     }
   }
 
@@ -1322,7 +1351,7 @@ class DownloadService {
     for (final MapEntry(key: id, value: run) in _runs.entries.toList()) {
       final at = run.stopAt;
       if (at == null || _now().difference(at) < _stopGrace) continue;
-      _runs.remove(id);
+      _endRun(id);
       try {
         await run.engine.cancel(id);
       } catch (_) {/* ya no existe */}
