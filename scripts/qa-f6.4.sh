@@ -113,7 +113,7 @@ until [ "$(grep -c 'EMPIEZA /movie/qa/qa/1001' "$WIRE")" -gt "$n" ]; do
 done
 ok "tras matar la app, sigue sola"
 
-end=$((SECONDS + size / RATE * 3 + 60))
+end=$((SECONDS + size / RATE * 3 + 300))   # el túnel de adb va a unos 3 MB/s
 until wire 1 "EMPIEZA /movie/qa/qa/1001.* desde=[0-9]+" && \
       [ "$(grep -c 'EMPIEZA /movie/qa/qa/1001' "$WIRE")" = "$(grep -c 'ACABA /movie/qa/qa/1001' "$WIRE")" ]; do
   [ $SECONDS -lt $end ] || die "la descarga no termina"; sleep 2
@@ -129,7 +129,7 @@ ok "panel apagado"
 
 # Mi lista → Descargas; si esta versión aún no tiene ahí la entrada, por Ajustes.
 rail() { # rail <regex>: abre una sección del riel desde el contenido
-  seek '"rect":\[3,' 21 21 21 21 21 21 21 21 || return 1
+  seek '"rect":\[-?([0-9]|[1-3][0-9]),' 21 21 21 21 21 21 21 21 || return 1
   seek "$1" 19 19 19 19 19 19 20 20 20 20 20 20 20 && key 23 3
 }
 many() { local i; for i in $(seq "$2"); do printf '%s ' "$1"; done; }
