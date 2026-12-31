@@ -1,0 +1,17 @@
+{
+  "foc_signin_bad_credentials": "Sağlayıcı bu kullanıcı adını veya şifreyi reddetti. İkisini de kontrol edin.",
+  "foc_signin_unreachable": "Bu sunucuya ulaşılamıyor. Adresi ve bağlantı noktasını kontrol edin.",
+  "foc_signin_timeout": "Sunucu çok geç yanıt verdi. Adresi kontrol edin veya yeniden deneyin.",
+  "foc_signin_expired": "Bu hesabın süresi dolmuş. Sağlayıcınızdan yenileyin.",
+  "foc_signin_disabled": "Sağlayıcınız bu hesabı devre dışı bırakmış.",
+  "foc_signin_not_panel": "Sunucu yanıt verdi ancak bir Xtream Codes paneli değil. Adresi kontrol edin.",
+  "foc_signin_http_error": "Sunucu {code} hatasıyla yanıt verdi. Daha sonra yeniden deneyin.",
+  "foc_checking_server": "Sunucu kontrol ediliyor…",
+  "foc_pin_new": "En az {min} haneli bir PIN seçin",
+  "foc_pin_repeat": "PIN'i tekrarlayın",
+  "foc_pin_too_short": "PIN en az {min} haneli olmalı",
+  "foc_pin_mismatch": "PIN'ler eşleşmiyor. Baştan başlayın.",
+  "foc_pin_wait": "Çok fazla deneme. {seconds} sn bekleyin.",
+  "foc_xtream_title": "Xtream Codes listesi",
+  "foc_form_remote_hint": "Yazmak için bir alanda OK'a, klavyeyi kapatmak için GERİ'ye basın."
+}

@@ -1,0 +1,143 @@
+import 'package:flutter/material.dart';
+import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/utils/app_themes.dart';
+import 'package:rensi_iptv/utils/responsive_helper.dart';
+import 'package:rensi_iptv/widgets/tv/tv_page_focus.dart';
+
+// Shared by the two "add playlist" forms (Xtream and M3U).
+
+/// Prepends `http://` to a bare host (`example.com:8080`): nobody should have to
+/// type a scheme with a remote.
+String withHttpScheme(String raw) {
+  final s = raw.trim();
+  if (s.isEmpty || s.contains('://')) return s;
+  return 'http://$s';
+}
+
+/// `<prefix>1`, or the next number no playlist is using. A fixed suggestion made
+/// the second playlist fail as a duplicate unless it was renamed by hand.
+String suggestPlaylistName(String prefix, Iterable<Playlist> existing) {
+  final taken = {for (final p in existing) p.name.toLowerCase()};
+  var n = 1;
+  while (taken.contains('$prefix$n'.toLowerCase())) {
+    n++;
+  }
+  return '$prefix$n';
+}
+
+/// Message for an error key set by `PlaylistController`.
+String playlistErrorMessage(AppLocalizations loc, String? key) => switch (key) {
+      'playlist_name_already_exists' => loc.playlist_name_already_exists,
+      'playlist_name_min_2' => loc.playlist_name_min_2,
+      'url_format_validate_error' => loc.url_format_validate_error,
+      _ => loc.error_occurred,
+    };
+
+/// Validates the form and, with a remote, takes the focus to the first field
+/// that is wrong: its message may be scrolled off the top of the panel.
+bool validateAndFocusError(BuildContext context, GlobalKey<FormState> formKey) {
+  final invalid = formKey.currentState!.validateGranularly();
+  if (invalid.isEmpty) return true;
+  if (ResponsiveHelper.isTenFoot(context)) {
+    void visit(Element element) {
+      final widget = element.widget;
+      if (widget is EditableText) {
+        focusAfresh(widget.focusNode);
+      } else {
+        element.visitChildren(visit);
+      }
+    }
+
+    (invalid.first.context as Element).visitChildren(visit);
+  }
+  return false;
+}
+
+/// The failure that belongs to no field. Scrolls itself into view when it
+/// appears, and can be focused with a remote.
+class PlaylistFormErrorCard extends StatefulWidget {
+  const PlaylistFormErrorCard({
+    super.key,
+    required this.title,
+    required this.message,
+  });
+
+  final String title;
+  final String message;
+
+  @override
+  State<PlaylistFormErrorCard> createState() => _PlaylistFormErrorCardState();
+}
+
+class _PlaylistFormErrorCardState extends State<PlaylistFormErrorCard> {
+  @override
+  void initState() {
+    super.initState();
+    _reveal();
+  }
+
+  @override
+  void didUpdateWidget(PlaylistFormErrorCard old) {
+    super.didUpdateWidget(old);
+    if (old.message != widget.message) _reveal();
+  }
+
+  void _reveal() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      // Low in the viewport: the button that was just pressed stays visible.
+      Scrollable.ensureVisible(
+        context,
+        alignment: 0.9,
+        duration: const Duration(milliseconds: 200),
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return TvReadable(
+      child: Semantics(
+        liveRegion: true,
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: scheme.errorContainer,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: scheme.error),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.error_outline, color: scheme.error),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.title,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: scheme.onErrorContainer,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      widget.message,
+                      style: TextStyle(
+                        color: scheme.onErrorContainer,
+                        fontSize: AppThemes.labelSize,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
