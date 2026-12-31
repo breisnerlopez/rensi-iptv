@@ -145,10 +145,11 @@ class BackgroundDownloadEngine implements DownloadEngine {
   Future<void> restore() async {
     await FileDownloader().configure(globalConfig: [
       (Config.checkAvailableSpace, 512),
-      // Sin servicio en primer plano Android corta cada tarea a los 9 minutos:
-      // se pausa y sigue sola, pero un servidor sin Range empieza de cero. Su
-      // tipo, obligatorio desde Android 14, está en el manifiesto.
-      (Config.runInForeground, Config.always),
+      // Nunca en primer plano: con la app en segundo plano Android 12+ puede
+      // rechazar el servicio, el complemento no captura el rechazo y la app se
+      // cae. A cambio, el sistema corta cada tarea a los 9 minutos: se pausa y
+      // sigue sola (de cero si el servidor no admite Range).
+      (Config.runInForeground, Config.never),
     ]);
     await FileDownloader().trackTasks();
     await FileDownloader().resumeFromBackground();
