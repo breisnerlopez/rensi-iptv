@@ -13,5 +13,14 @@
   "son_surface_restart": "Чтобы использовать слой ТВ, нужно перезапустить Rensi.",
   "son_surface_restart_now": "Перезапустить",
   "son_surface_restart_later": "Позже",
-  "son_output_used": "Используемый вывод видео"
+  "son_output_used": "Используемый вывод видео",
+  "son_image_subs_unsupported": "Эти субтитры нельзя показать на этом ТВ",
+  "son_software_discouraged": "Программный (не рекомендуется на этом ТВ)",
+  "son_software_warning": "На этом ТВ экран может стать синим или чёрным. Во время следующего видео мы спросим, всё ли видно; без ответа вернётся «Автоматически».",
+  "son_software_use_anyway": "Всё равно использовать",
+  "son_software_check": "Изображение нормальное?",
+  "son_software_check_help": "Без ответа через {seconds} с вернётся «Автоматически».",
+  "son_software_check_yes": "Да, всё видно",
+  "son_software_check_no": "Нет, вернуть «Автоматически»",
+  "son_software_reverted": "Декодер: «Автоматически»"
 }
