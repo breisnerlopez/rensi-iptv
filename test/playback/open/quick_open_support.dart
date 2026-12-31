@@ -60,26 +60,29 @@ class FakeProvider {
         .firstMatch(r.headers.value('range') ?? 'bytes=0-')![1]!);
     asked.add(from);
     agents.add(r.headers.value('user-agent'));
-    // Con la máquina cargada, el cierre de la anterior puede estar aún sin leer en
-    // este mismo hilo. Un solape de verdad dura lo que tarda en abrir la nueva.
-    await Future<void>.delayed(const Duration(milliseconds: 20));
-    if (++open > most) most = open;
-    if (open > 1) _over.start();
-    final counted = ++_counted;
     final bytes = files[r.uri.pathSegments.last]!;
     final socket = await r.response.detachSocket(writeHeaders: false);
     _sockets.add(socket);
-    var gone = false;
+    var gone = false, counting = false;
     void leave([_]) {
       if (gone) return;
       gone = true;
       _sockets.remove(socket);
+      if (!counting) return;
       if (--open < 2) _over.stop();
       Timer(grace, () => _counted--);
     }
 
     socket.listen((_) {}, onDone: leave, onError: leave, cancelOnError: true);
     unawaited(socket.done.then(leave, onError: leave));
+    // Con la máquina cargada, el cierre de la anterior puede estar aún sin leer en
+    // este mismo hilo. Un solape de verdad dura lo que tarda en abrir la nueva.
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    if (gone) return;
+    counting = true;
+    if (++open > most) most = open;
+    if (open > 1) _over.start();
+    final counted = ++_counted;
     try {
       if (latency > Duration.zero) await Future<void>.delayed(latency);
       if (refuse ||
