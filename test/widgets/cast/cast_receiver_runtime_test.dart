@@ -194,6 +194,8 @@ void main() {
 
     ch.sendCommand(CmdType.stop);
     await live(t, () => find.text('VIDEO').evaluate().isEmpty, 'cierra');
+    await t.pump(const Duration(seconds: 1));
+    await t.pump();
     expect(AppState.currentPlaylist, same(before));
     expect(find.text('INICIO'), findsOneWidget);
     await shutdown(t, ch);

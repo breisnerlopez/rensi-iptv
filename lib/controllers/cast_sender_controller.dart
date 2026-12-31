@@ -2059,6 +2059,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     _caps = const {};
     _winStart = 0;
     _winLength = 0;
+    _resumeAtMs = 0;
     _loadingId = null;
     _connectionLost = false;
     _buffering = false;

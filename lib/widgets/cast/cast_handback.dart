@@ -28,7 +28,8 @@ Future<void> continueCastHere(
       body: PlayerWidget(
         contentItem: items[back.index],
         queue: items,
-        startPositionMs: back.positionMs,
+        // Sin posición (falló al abrir) decide el historial del teléfono.
+        startPositionMs: back.positionMs > 0 ? back.positionMs : null,
       ),
     ),
   ));

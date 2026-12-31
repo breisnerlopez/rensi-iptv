@@ -78,7 +78,7 @@ class PlayerWidgetCastPort implements CastPlaybackPort {
   final List<StreamSubscription<Object?>> _subs = [];
   final List<StreamSubscription<Object?>> _bridgeSubs = [];
 
-  ValueNotifier<CastPlayerRequest>? _request;
+  ValueNotifier<CastPlayerRequest?>? _request;
   Route<void>? _route;
   int _seq = 0;
   List<String> _ids = const [];
@@ -86,7 +86,9 @@ class PlayerWidgetCastPort implements CastPlaybackPort {
   /// Tras abrir, el motor puede anunciar un índice de paso antes del bueno.
   String? _opening;
 
-  Playlist? _savedPlaylist;
+  /// Lista activa antes de reproducir; se repone cuando el reproductor ya se ha
+  /// destruido, porque su último guardado de historial usa la lista activa.
+  ({Playlist? playlist})? _saved;
   ({String audio, String sub})? _savedLangs;
   ({String audio, String sub})? _appliedLangs;
 
@@ -185,54 +187,61 @@ class PlayerWidgetCastPort implements CastPlaybackPort {
       _add(const CastPortClosed());
       return;
     }
-    if (!isOpen) _savedPlaylist = AppState.currentPlaylist;
-    AppState.currentPlaylist = playlistFor(load);
-    final request = CastPlayerRequest(
-        ++_seq, load, _itemsFor(load, queue), index, startMs);
+    _saved ??= (playlist: AppState.currentPlaylist);
+    final seq = ++_seq;
     _ids = [for (final it in queue) it.id];
     _opening = queue[index].id;
 
+    CastPlayerRequest prepare() {
+      final list = AppState.currentPlaylist = playlistFor(load);
+      return CastPlayerRequest(
+          seq, load, _itemsFor(load, queue, list.id), index, startMs);
+    }
+
     // Con el reproductor ya montado se cambia su contenido en el mismo sitio:
-    // apilar rutas dejaba reproductores viejos detrás al pulsar ATRÁS.
+    // apilar rutas dejaba reproductores viejos detrás al pulsar ATRÁS. Primero se
+    // desmonta el anterior, que aún guarda su progreso en su propia lista.
     final current = _request;
     if (current != null) {
-      current.value = request;
+      current.value = null;
+      WidgetsBinding.instance.scheduleFrame();
+      await WidgetsBinding.instance.endOfFrame;
+      if (seq == _seq && identical(current, _request)) {
+        current.value = prepare();
+      }
       return;
     }
-    final notifier = _request = ValueNotifier(request);
+    final notifier =
+        _request = ValueNotifier<CastPlayerRequest?>(prepare());
     final route = MaterialPageRoute<void>(
       settings: const RouteSettings(name: '/cast'),
-      builder: (_) => ValueListenableBuilder<CastPlayerRequest>(
-        valueListenable: notifier,
-        builder: playerBuilderFrame,
+      builder: (_) => _CastRoute(
+        request: notifier,
+        builder: playerBuilder,
+        onDisposed: () => _onPlayerGone(notifier),
       ),
     );
     _route = route;
     unawaited(nav.push(route).whenComplete(() => _onRouteClosed(notifier)));
   }
 
-  Widget playerBuilderFrame(
-          BuildContext context, CastPlayerRequest request, Widget? _) =>
-      Scaffold(
-        backgroundColor: Colors.black,
-        body: KeyedSubtree(
-          // Una key por LOAD: el reproductor se reinicia entero.
-          key: ValueKey('cast-${request.seq}'),
-          child: playerBuilder(context, request),
-        ),
-      );
-
-  void _onRouteClosed(ValueNotifier<CastPlayerRequest> notifier) {
+  void _onRouteClosed(ValueNotifier<CastPlayerRequest?> notifier) {
     if (!identical(_request, notifier)) return;
     _request = null;
     _route = null;
     _ids = const [];
-    AppState.currentPlaylist = _savedPlaylist;
-    _savedPlaylist = null;
     unawaited(_restoreLanguages());
-    // La ruta aún se está animando y escucha al notifier.
-    Timer(const Duration(seconds: 1), notifier.dispose);
     _add(const CastPortClosed());
+  }
+
+  void _onPlayerGone(ValueNotifier<CastPlayerRequest?> notifier) {
+    // La ruta también puede desaparecer sin `pop` (se reemplazó la raíz).
+    _onRouteClosed(notifier);
+    notifier.dispose();
+    if (isOpen) return; // ya hay otro envío usando la lista prestada
+    final saved = _saved;
+    _saved = null;
+    if (saved != null) AppState.currentPlaylist = saved.playlist;
     EventBus().emit('tv_history_changed', null);
   }
 
@@ -247,8 +256,8 @@ class PlayerWidgetCastPort implements CastPlaybackPort {
         createdAt: DateTime(2026, 1, 1),
       );
 
-  List<ContentItem> _itemsFor(CastLoadRequest load, List<CastQueueItem> queue) {
-    final playlistId = AppState.currentPlaylist!.id;
+  List<ContentItem> _itemsFor(
+      CastLoadRequest load, List<CastQueueItem> queue, String playlistId) {
     final type = switch (load.contentType) {
       'vod' || 'file' => ContentType.vod,
       'series' => ContentType.series,
@@ -336,7 +345,10 @@ class PlayerWidgetCastPort implements CastPlaybackPort {
   bool replaceQueue(CastLoadRequest load, List<CastQueueItem> queue, int index) {
     final replace = CastPlayerBridge.current.value?.replaceQueue;
     if (replace == null || !isOpen) return false;
-    if (!replace(_itemsFor(load, queue), index)) return false;
+    final list = AppState.currentPlaylist;
+    if (list == null || !replace(_itemsFor(load, queue, list.id), index)) {
+      return false;
+    }
     _ids = [for (final it in queue) it.id];
     return true;
   }
@@ -410,3 +422,40 @@ Widget defaultCastPlayer(BuildContext context, CastPlayerRequest r) => PlayerWid
           ? r.load.providerId
           : null,
     );
+
+class _CastRoute extends StatefulWidget {
+  const _CastRoute(
+      {required this.request, required this.builder, required this.onDisposed});
+  final ValueNotifier<CastPlayerRequest?> request;
+  final CastPlayerBuilder builder;
+
+  /// Se llama con el reproductor ya destruido: los hijos se desmontan antes.
+  final VoidCallback onDisposed;
+
+  @override
+  State<_CastRoute> createState() => _CastRouteState();
+}
+
+class _CastRouteState extends State<_CastRoute> {
+  @override
+  void dispose() {
+    super.dispose();
+    // Fuera de la fase de destrucción, donde no se puede avisar a otros widgets.
+    scheduleMicrotask(widget.onDisposed);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: Colors.black,
+        body: ValueListenableBuilder<CastPlayerRequest?>(
+          valueListenable: widget.request,
+          builder: (context, request, _) => request == null
+              ? const SizedBox.expand()
+              : KeyedSubtree(
+                  // Una key por envío: el reproductor se reinicia entero.
+                  key: ValueKey('cast-${request.seq}'),
+                  child: widget.builder(context, request),
+                ),
+        ),
+      );
+}
