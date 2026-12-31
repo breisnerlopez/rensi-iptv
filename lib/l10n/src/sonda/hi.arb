@@ -13,5 +13,14 @@
   "son_surface_restart": "TV परत के लिए Rensi को फिर से शुरू करना होगा।",
   "son_surface_restart_now": "अभी फिर से शुरू करें",
   "son_surface_restart_later": "बाद में",
-  "son_output_used": "इस्तेमाल हो रहा वीडियो आउटपुट"
+  "son_output_used": "इस्तेमाल हो रहा वीडियो आउटपुट",
+  "son_image_subs_unsupported": "यह सबटाइटल इस TV पर नहीं दिखाया जा सकता",
+  "son_software_discouraged": "सॉफ़्टवेयर (इस TV पर अनुशंसित नहीं)",
+  "son_software_warning": "इस TV पर स्क्रीन नीली या काली हो सकती है। अगले वीडियो में हम पूछेंगे कि चित्र ठीक है या नहीं; जवाब न मिलने पर यह ऑटोमैटिक पर लौट जाएगा।",
+  "son_software_use_anyway": "फिर भी इस्तेमाल करें",
+  "son_software_check": "क्या वीडियो ठीक दिख रहा है?",
+  "son_software_check_help": "{seconds} सेकंड में जवाब न मिलने पर यह ऑटोमैटिक पर लौट जाएगा।",
+  "son_software_check_yes": "हाँ, ठीक है",
+  "son_software_check_no": "नहीं, ऑटोमैटिक पर लौटें",
+  "son_software_reverted": "डिकोडर ऑटोमैटिक पर सेट"
 }

@@ -13,5 +13,14 @@
   "son_surface_restart": "يجب إعادة تشغيل Rensi لاستخدام طبقة التلفاز.",
   "son_surface_restart_now": "إعادة التشغيل الآن",
   "son_surface_restart_later": "لاحقًا",
-  "son_output_used": "إخراج الفيديو المستخدم"
+  "son_output_used": "إخراج الفيديو المستخدم",
+  "son_image_subs_unsupported": "لا يمكن عرض هذه الترجمة على هذا التلفاز",
+  "son_software_discouraged": "برمجي (غير موصى به على هذا التلفاز)",
+  "son_software_warning": "قد تصبح الشاشة زرقاء أو سوداء على هذا التلفاز. أثناء الفيديو التالي سنسألك إن كانت الصورة سليمة؛ وإن لم تُجب فسيعود إلى «تلقائي».",
+  "son_software_use_anyway": "استخدامه على أي حال",
+  "son_software_check": "هل الصورة سليمة؟",
+  "son_software_check_help": "إن لم تُجب خلال {seconds} ث فسيعود إلى «تلقائي».",
+  "son_software_check_yes": "نعم، سليمة",
+  "son_software_check_no": "لا، العودة إلى تلقائي",
+  "son_software_reverted": "تم ضبط وحدة فك الترميز على «تلقائي»"
 }

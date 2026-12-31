@@ -13,5 +13,14 @@
   "son_surface_restart": "Para usar el plano hay que reiniciar Rensi.",
   "son_surface_restart_now": "Reiniciar ahora",
   "son_surface_restart_later": "Más tarde",
-  "son_output_used": "Salida de vídeo usada"
+  "son_output_used": "Salida de vídeo usada",
+  "son_image_subs_unsupported": "Este subtítulo no se puede mostrar en esta TV",
+  "son_software_discouraged": "Software (no recomendado en esta TV)",
+  "son_software_warning": "En esta TV la pantalla puede quedarse azul o negra. En el próximo vídeo te preguntaremos si se ve bien; si no contestas, volverá a «Automático».",
+  "son_software_use_anyway": "Usar de todos modos",
+  "son_software_check": "¿Se ve bien el vídeo?",
+  "son_software_check_help": "Si no contestas en {seconds} s, volverá a «Automático».",
+  "son_software_check_yes": "Sí, se ve bien",
+  "son_software_check_no": "No, volver a Automático",
+  "son_software_reverted": "Decodificador en «Automático»"
 }

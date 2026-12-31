@@ -13,5 +13,14 @@
   "son_surface_restart": "Rensi doit redémarrer pour utiliser le plan TV.",
   "son_surface_restart_now": "Redémarrer",
   "son_surface_restart_later": "Plus tard",
-  "son_output_used": "Sortie vidéo utilisée"
+  "son_output_used": "Sortie vidéo utilisée",
+  "son_image_subs_unsupported": "Ce sous-titre ne peut pas s'afficher sur cette TV",
+  "son_software_discouraged": "Logiciel (déconseillé sur cette TV)",
+  "son_software_warning": "Sur cette TV, l'écran peut devenir bleu ou noir. Pendant la prochaine vidéo, nous vous demanderons si l'image est correcte ; sans réponse, retour à Automatique.",
+  "son_software_use_anyway": "Utiliser quand même",
+  "son_software_check": "L'image est-elle correcte ?",
+  "son_software_check_help": "Sans réponse dans {seconds} s, retour à Automatique.",
+  "son_software_check_yes": "Oui, tout va bien",
+  "son_software_check_no": "Non, revenir à Automatique",
+  "son_software_reverted": "Décodeur réglé sur Automatique"
 }
