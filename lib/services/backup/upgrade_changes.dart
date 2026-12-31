@@ -401,8 +401,9 @@ abstract final class UpgradeChanges {
   // ── Solo lectura ─────────────────────────────────────────────────────────
 
   /// Órdenes que dejan ver una base de un esquema anterior con la forma de
-  /// [schema] sin escribir un byte en ella: lo del usuario se copia a memoria y
-  /// el catálogo se lee donde está. Lo que se escriba dura hasta cerrar la app.
+  /// [schema] sin escribir un byte en ella: el catálogo, que puede ocupar mucho,
+  /// se lee donde está y no cambia; lo demás se copia a memoria, y lo que se
+  /// escriba ahí dura hasta cerrar la app.
   static List<String> readOnlyView(File file, Map<String, NewTable> schema) {
     final db = sql.sqlite3.open(_readOnlyUri(file),
         mode: sql.OpenMode.readOnly, uri: true);
@@ -417,10 +418,22 @@ abstract final class UpgradeChanges {
     }
   }
 
+  /// Las demás van a memoria: abrir una serie guarda su ficha y la vuelve a leer.
+  static const _readInPlace = {
+    'categories',
+    'live_streams',
+    'vod_streams',
+    'series_streams',
+    'm3u_items',
+    'm3u_series',
+    'm3u_episodes',
+    'epg_programs',
+  };
+
   static Iterable<String> _viewOf(
       String name, NewTable table, Set<String> has) sync* {
     final select = 'SELECT ${table.columns.map((c) => has.contains(c.name) ? _q(c.name) : '${c.blank} AS ${_q(c.name)}').join(', ')}';
-    if (has.isEmpty || userTables.contains(name)) {
+    if (has.isEmpty || !_readInPlace.contains(name)) {
       yield table.ddl
           .replaceFirst(RegExp('^CREATE TABLE ', caseSensitive: false),
               'CREATE TEMP TABLE ');
