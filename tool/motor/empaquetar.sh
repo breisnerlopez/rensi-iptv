@@ -3,14 +3,14 @@
 set -euo pipefail
 abi=$1; dir=$(cd "$2" && pwd)
 case $abi in
-  armeabi-v7a) md5=22e21526fefc0a2b8f17adbec9f57590 ;;
-  arm64-v8a) md5=83df25b61193af8fa815e373143ac9af ;;
-  x86_64) md5=6fa26bf0459b11f1c0b0dbc29e5b940d ;;
+  armeabi-v7a) suma=8ead114fc5a43348d89dc0eb8f41823e549b15115c29f73ee26973f973620995 ;;
+  arm64-v8a) suma=4363dfa5d3d415b91c1f16f6fb90c3fe59a77dfd3f9b824d2b24b492d6b09df9 ;;
+  x86_64) suma=90268cd15f0766e07fb8e427388c621161177c9eb343c544f327bd63232bb236 ;;
   *) exit 2 ;;
 esac
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 curl -fsSL "https://github.com/media-kit/libmpv-android-video-build/releases/download/v1.1.7/default-$abi.jar" -o "$tmp/original.jar"
-echo "$md5  $tmp/original.jar" | md5sum -c --quiet
+echo "$suma  $tmp/original.jar" | sha256sum -c --quiet
 mkdir -p "$tmp/lib/$abi"
 unzip -qj "$tmp/original.jar" "lib/$abi/libmediakitandroidhelper.so" -d "$tmp/lib/$abi"
 cp "$dir/libmpv.so" "$tmp/lib/$abi/"
