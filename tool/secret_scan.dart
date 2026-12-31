@@ -46,6 +46,8 @@ final _keys = <String, RegExp>{
 final _hexKey = RegExp(
   r'(?<![0-9a-fA-F])(?:[0-9a-f]{64}|[0-9a-f]{32})(?![0-9a-fA-F])',
 );
+/// `0123…ef` repetido: la clave de los ejemplos y de las copias de prueba.
+bool _isSequence(String hex) => hex.replaceAll('0123456789abcdef', '').isEmpty;
 final _aboutKeys = RegExp(
   r'tmdb|themoviedb|trakt|opensubtitles|api[_\-]?key|client[_\-]?(?:id|secret)|token|secret',
   caseSensitive: false,
@@ -159,7 +161,7 @@ Iterable<String> rulesIn(
     if (pattern.hasMatch(line)) yield name;
   }
   if (!_lockFile.hasMatch(path)) {
-    if (_hexKey.hasMatch(line) &&
+    if (_hexKey.allMatches(line).any((m) => !_isSequence(m[0]!)) &&
         (_aboutKeys.hasMatch(line) || _aboutKeys.hasMatch(path))) {
       yield 'clave hexadecimal (TMDb v3 / Trakt)';
     }

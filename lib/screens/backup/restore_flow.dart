@@ -178,7 +178,7 @@ Future<List<M3uItem>?> _missingM3uCatalogue(
       context.loc.loading_m3u,
       () => compute(M3uParser.parseM3uUrl, {
         'id': playlist.id,
-        'url': playlist.url!,
+        'url': playlist.url ?? '',
       }).timeout(const Duration(seconds: 45)),
     );
     return items.isEmpty ? null : items;

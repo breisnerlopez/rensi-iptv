@@ -316,7 +316,7 @@ void main() {
         await seedPlaylist();
         await grantBackup();
         await show(tester, DriveBackupScreen(service: service), surface);
-        final warning = find.textContaining('Sin contraseña, la copia solo lleva');
+        final warning = find.textContaining('Sin contraseña, la copia lleva ajustes, favoritos');
         expect(warning, findsOneWidget);
         expect(await UserPreferences.getDriveBackupAuto(), isFalse);
         await tester
@@ -477,6 +477,18 @@ void main() {
           scrollable: find.byType(Scrollable).first);
       expect(await UserPreferences.getDriveSyncEnabled(), isFalse);
       expect(find.text('Sincronizar ahora'), findsNothing);
+      await tester.tap(toggle);
+      await settle(tester);
+      expect(await UserPreferences.getDriveSyncEnabled(), isFalse,
+          reason: 'sin contraseña no se puede');
+      expect(find.textContaining('protege antes las copias'), findsWidgets);
+      await service.setSyncEnabled(true);
+      expect(await UserPreferences.getDriveSyncEnabled(), isFalse,
+          reason: 'tampoco sin pasar por el interruptor');
+      await service.setPassphrase('abcd');
+      await settle(tester);
+      await tester.scrollUntilVisible(toggle, 100,
+          scrollable: find.byType(Scrollable).first);
       await tester.tap(toggle);
       await settle(tester);
       expect(await UserPreferences.getDriveSyncEnabled(), isTrue);

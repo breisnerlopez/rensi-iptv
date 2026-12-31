@@ -190,5 +190,9 @@
   "aju_start_channel": "O último canal",
   "aju_double_tap": "Toque duplo para avançar",
   "aju_drive_preview_help": "Funções em teste: podem falhar ou alterar coisas nos seus outros aparelhos. Faça antes uma cópia",
-  "aju_drive_no_password": "Sem senha, a cópia leva apenas os ajustes e os nomes das suas fontes. Credenciais, contas, PIN, favoritos e histórico só são copiados se você a proteger com senha."
+  "aju_drive_no_password": "Sem senha, a cópia leva ajustes, favoritos, histórico e os nomes das suas fontes. As credenciais das fontes, as contas e o PIN só são copiados se você a proteger com senha.",
+  "aju_drive_sync_locked": "Para sincronizar, proteja antes as cópias com uma senha",
+  "aju_list_edit": "Editar lista",
+  "aju_list_no_access": "Faltam os dados de acesso",
+  "aju_list_no_access_help": "Esta lista foi restaurada sem os dados de acesso. Preencha-os para voltar a vê-la: seus favoritos e seu histórico continuam salvos."
 }

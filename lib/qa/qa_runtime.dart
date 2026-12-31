@@ -389,9 +389,9 @@ class QaRuntime {
   Future<void> _openEpisode(QaOpen c, Playlist playlist) async {
     final repository = IptvRepository(
       ApiConfig(
-        baseUrl: playlist.url!,
-        username: playlist.username!,
-        password: playlist.password!,
+        baseUrl: playlist.url ?? '',
+        username: playlist.username ?? '',
+        password: playlist.password ?? '',
       ),
       playlist.id,
     );

@@ -56,6 +56,13 @@ class SensitiveMask {
     caseSensitive: false,
   );
 
+  /// Cabeceras que algunos proveedores usan como clave: se tapan enteras.
+  static final _header = RegExp(
+    r'''\b(user-?agent|referr?er|x-[\w\-]+)(["']?\s*[:=]\s*["']?)'''
+    r'''([^,"'}\]\r\n]+)''',
+    caseSensitive: false,
+  );
+
   /// `code=` solo cuando parece de OAuth: «code: 404» sirve para diagnosticar.
   static final _oauthCode = RegExp(
     r'''\b(code)(["']?\s*[:=]\s*["']?)(?=[^\s"',;&}\]]*[A-Za-z/])'''
@@ -83,6 +90,29 @@ class SensitiveMask {
   /// Ruta de Xtream sin servidor delante.
   static final _streamPath = RegExp(
     r'(?<![\w])/(live|movie|series|timeshift)/[^/\s?]+/[^/\s?]+/',
+  );
+  /// La misma ruta sin esquema: `servidor.com/usuario/clave/1.ts`.
+  static final _bareStream = RegExp(
+    r'(?<![\w/:.@\-])((?:[\w\-]+\.)+[a-zA-Z]{2,})((?::\d+)?)(?:/[^/\s]+){2,}/'
+    '(?:\\d+|[^/\\s]+\\.(?:$_media))(?![\\w/])',
+    caseSensitive: false,
+  );
+
+  /// Archivos del usuario: también las carpetas las nombra él.
+  static final _userFile = RegExp(
+    r'''(/(?:storage|sdcard|mnt)/)(?:[^\n"']*/)?[^\s"']*?(\.\w{2,5})?(?=[\s"',;:)\]]|$)''',
+  );
+
+  /// Direcciones que la pasada estructural no reconoce como tales: sin esquema
+  /// (`//servidor/…`), codificadas, con una barra de menos o de un solo tramo.
+  static final _oddUrl = RegExp(
+    r'(?<![\w:/])//[^/\s]+\.[^/\s]+/\S+'
+    r'|\b[a-z][\w+.\-]*%3a(?:%2f|/){1,2}\S+'
+    r'|\b(?:https?|rtmps?|rtsp|udp|rtp):/(?!/)\S+'
+    r'|(?<![\w/:.@\-])(?:[\w\-]+\.)+[a-z]{2,}:\d{2,5}/\S+'
+    r'|(?<![\w/:.@\-])(?:[\w\-]+\.)+[a-z]{2,}/\S*\?\S+'
+    '|(?<![\\w/:.@\\-])(?:[\\w\\-]+\\.)+[a-z]{2,}/[^/\\s]+\\.(?:$_media)\\b',
+    caseSensitive: false,
   );
   static final _bearer = RegExp(
     r'\b(bearer|basic)\s+[A-Za-z0-9._~+/=\-]{8,}',
@@ -143,6 +173,12 @@ class SensitiveMask {
     });
     s = s.replaceAllMapped(_lookup, (m) => '${m[1]}${alias(m[2]!)}');
     s = s.replaceAllMapped(
+      _bareStream,
+      (m) => '${alias(m[1]!)}${m[2]}/***',
+    );
+    s = s.replaceAllMapped(_userFile, (m) => '${m[1]}***${m[2] ?? ''}');
+    s = s.replaceAll(_oddUrl, '***');
+    s = s.replaceAllMapped(
       _hostPort,
       (m) => _codeFiles.contains(m[2]!.toLowerCase())
           ? m[0]!
@@ -157,6 +193,7 @@ class SensitiveMask {
       s = _literal(s, secret, '***');
     }
     return s
+        .replaceAllMapped(_header, (m) => '${m[1]}${m[2]}***')
         .replaceAllMapped(_assignment, (m) {
           final quote = RegExp('^["\']').stringMatch(m[3]!) ?? '';
           return '${m[1]}${m[2]}$quote***$quote';

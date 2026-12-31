@@ -252,5 +252,9 @@
   "aju_start_channel": "The last channel",
   "aju_double_tap": "Double-tap to skip",
   "aju_drive_preview_help": "Features under test: they may fail or change things on your other devices. Make a backup first",
-  "aju_drive_no_password": "Without a password, the backup only has your settings and the names of your sources. Passwords, accounts, PIN, favorites and history are only backed up if you protect it with a password."
+  "aju_drive_no_password": "Without a password, the backup has your settings, favorites, history and the names of your sources. Source logins, accounts and the PIN are only backed up if you protect it with a password.",
+  "aju_drive_sync_locked": "To sync, first protect your backups with a password",
+  "aju_list_edit": "Edit list",
+  "aju_list_no_access": "Login details missing",
+  "aju_list_no_access_help": "This list was restored without its login details. Fill them in to watch it again: your favorites and history are still saved."
 }
