@@ -24,6 +24,7 @@ class PlaneSnapshot {
     required this.hwdecCurrent,
     this.rotate = 0,
     this.subtitleCodec,
+    this.codecErrorWithoutFrame = false,
   });
 
   /// mpv tiene la superficie puesta en este momento.
@@ -37,6 +38,11 @@ class PlaneSnapshot {
   final String hwdecCurrent;
   final int rotate;
   final String? subtitleCodec;
+
+  /// mpv no pudo abrir un códec y sigue sin haber imagen. Hace falta aparte: en
+  /// un título sin audio mpv cierra el archivo entero y ya no quedan pistas que
+  /// mirar. (Si el que falló es el de audio, la imagen llega y esto es falso.)
+  final bool codecErrorWithoutFrame;
 }
 
 const Set<String> _imageSubtitleCodecs = {
@@ -60,7 +66,9 @@ PlaneFallbackReason? planeFallbackFor(PlaneSnapshot s) {
   if (isImageSubtitleCodec(s.subtitleCodec)) {
     return PlaneFallbackReason.imageSubtitles;
   }
-  if (!s.attached || s.videoTracks == 0) return null;
+  if (!s.attached) return null;
+  if (s.codecErrorWithoutFrame) return PlaneFallbackReason.codecUnsupported;
+  if (s.videoTracks == 0) return null;
   if (s.rotate % 360 != 0) return PlaneFallbackReason.rotated;
   // mpv quita la pista cuando ni el decodificador ni la salida se entienden.
   if (s.vid == 'no') return PlaneFallbackReason.codecUnsupported;
