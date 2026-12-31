@@ -87,6 +87,7 @@ class HomeTv extends StatefulWidget {
     required this.sent,
     required this.discovery,
     this.layout = const HomeLayout(),
+    this.filling = false,
     this.playlistId = '',
     required this.onCustomize,
     required this.onOpenMine,
@@ -106,6 +107,9 @@ class HomeTv extends StatefulWidget {
   final CastHistoryStore sent;
   final DiscoveryService discovery;
   final HomeLayout layout;
+
+  /// Siguen llegando filas de categorías: lo que va debajo espera a la última.
+  final bool filling;
   final String playlistId;
   final VoidCallback onCustomize;
   final void Function(MyListCard) onOpenMine;
@@ -323,8 +327,14 @@ class _HomeTvState extends State<HomeTv> {
     _posterRow =
         RensiPosterCard.sizeOf(context, width: RensiMetrics.tv.posterWidth)
             .height;
-    return [
-        for (final block in widget.layout.visible)
+    // Una fila que entra por encima de la enfocada se la lleva de lo construido,
+    // y el foco con ella.
+    final blocks = widget.layout.visible.toList();
+    final last = blocks.indexOf(HomeBlock.categories);
+    final shown = [
+        for (final block in widget.filling && last >= 0
+            ? blocks.take(last + 1)
+            : blocks)
           ...switch (block) {
             HomeBlock.continueWatching => _continueRow(),
             HomeBlock.fromPhone => _sentRow(),
@@ -349,7 +359,10 @@ class _HomeTvState extends State<HomeTv> {
                   ),
               ],
           },
-        _HomeRow(
+    ];
+    return [
+        ...shown,
+        if (!widget.filling || shown.isEmpty) _HomeRow(
           id: 'customize',
           cards: 56,
           keys: const ['customize'],

@@ -366,6 +366,18 @@ class IptvRepository {
     }
   }
 
+  /// Lo último añadido, sin traer la tabla entera de series a memoria.
+  Future<List<SeriesStream>?> getRecentSeries({int limit = 10}) async {
+    try {
+      final series = await _database
+          .getRecentSeriesStreamsByPlaylistId(_playlistId, limit: limit);
+      return series.isNotEmpty ? series : null;
+    } catch (e) {
+      _logError('Series', e);
+      return null;
+    }
+  }
+
   Future<List<SeriesStream>?> getSeriesFromApi({
     String? categoryId,
     bool forceRefresh = false,
