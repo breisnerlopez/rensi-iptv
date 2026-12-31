@@ -188,5 +188,6 @@
   "aju_access_data": "Dados de acesso",
   "aju_access_data_help": "Servidor, usuário e senha da lista ativa. Se houver PIN, ele é pedido antes.",
   "aju_start_last": "Onde parei",
-  "aju_start_channel": "O último canal"
+  "aju_start_channel": "O último canal",
+  "aju_double_tap": "Toque duplo para avançar"
 }

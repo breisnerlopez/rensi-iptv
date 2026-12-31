@@ -106,7 +106,7 @@ final playbackEntries = <SettingsEntry>[
     ),
     (
       'seek_on_double_tap',
-      (loc) => loc.seek_on_double_tap,
+      (loc) => loc.aju_double_tap, // el de base no cabe a 360 dp
       (loc) => loc.seek_on_double_tap_description,
     ),
   ].indexed)

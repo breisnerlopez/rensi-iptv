@@ -188,5 +188,6 @@
   "aju_access_data": "एक्सेस विवरण",
   "aju_access_data_help": "सक्रिय सूची का सर्वर, यूज़रनेम और पासवर्ड। PIN होने पर पहले वही माँगेगा।",
   "aju_start_last": "जहाँ छोड़ा था",
-  "aju_start_channel": "पिछला चैनल"
+  "aju_start_channel": "पिछला चैनल",
+  "aju_double_tap": "डबल-टैप से आगे बढ़ें"
 }

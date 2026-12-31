@@ -188,5 +188,6 @@
   "aju_access_data": "Erişim bilgileri",
   "aju_access_data_help": "Etkin listenin sunucusu, kullanıcı adı ve parolası. PIN varsa önce sorulur.",
   "aju_start_last": "Kaldığım yer",
-  "aju_start_channel": "Son kanal"
+  "aju_start_channel": "Son kanal",
+  "aju_double_tap": "Çift dokunarak atla"
 }

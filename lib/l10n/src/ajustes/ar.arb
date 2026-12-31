@@ -188,5 +188,6 @@
   "aju_access_data": "بيانات الدخول",
   "aju_access_data_help": "الخادم واسم المستخدم وكلمة المرور للقائمة النشطة. يطلب الرمز أولاً إن وُجد.",
   "aju_start_last": "حيث توقفت",
-  "aju_start_channel": "آخر قناة"
+  "aju_start_channel": "آخر قناة",
+  "aju_double_tap": "نقر مزدوج للتقديم"
 }
