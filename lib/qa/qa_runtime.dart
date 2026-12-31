@@ -613,6 +613,8 @@ class QaRuntime {
         ...await _counts(playlist),
       'screen': QaNavObserver.current,
       'prefsHash': await _prefsHash(),
+      // Lo que se reproduzca, ¿llegaría al historial de Trakt?
+      'trakt': await UserPreferences.getTraktEnabled(),
       'focus': QaInputProbe.describe(FocusManager.instance.primaryFocus),
       if (_player.player != null) 'player': await _player.snapshot(),
     });
