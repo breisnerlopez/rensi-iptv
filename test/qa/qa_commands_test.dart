@@ -168,6 +168,8 @@ void main() {
       cmd<QaInvalid>('locale', arg: 'español');
       expect(cmd<QaVoice>('voice-result', arg: 'dune').text, 'dune');
       cmd<QaInvalid>('voice-result');
+      expect(cmd<QaSearchProbe>('search-probe', arg: 'dune').text, 'dune');
+      cmd<QaInvalid>('search-probe');
       expect(cmd<QaControl>('dump-state').action, QaAction.state);
       expect(cmd<QaControl>('keep-real-playlist').action, QaAction.keep);
       expect(cmd<QaControl>('reset').action, QaAction.reset);
