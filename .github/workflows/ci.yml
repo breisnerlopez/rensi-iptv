@@ -52,6 +52,11 @@ jobs:
       fail-fast: false
       matrix:
         fragmento: [1, 2, 3, 4]
+    env:
+      # Sin sonido por PipeWire. Aquí no hay servicio, y al cerrarse nada más
+      # nacer su hilo a veces no termina: mpv se queda esperándolo, y con él el
+      # test, que ni siquiera agota su tiempo (docs/CI.md).
+      SPA_PLUGIN_DIR: /no-hay
     steps:
       - uses: actions/checkout@v4
 

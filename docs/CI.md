@@ -27,6 +27,10 @@ instalado, no de la velocidad. Trampas conocidas:
 - **yt-dlp**: si está instalado (el paquete `mpv` lo recomienda), libmpv lo lanza
   contra cada dirección que no abre: el servidor de prueba ve peticiones ajenas y
   el error tarda. Para los tests basta `libmpv2`, sin recomendados.
+- **PipeWire**: sin su servicio, mpv lo prueba y lo cierra al momento, y a veces
+  se bloquea ahí para siempre: el test no falla ni agota su tiempo, y la
+  ejecución se queda parada. `SPA_PLUGIN_DIR=/no-hay` evita que llegue a
+  arrancarlo; también sirve en local.
 - **Isolates y sockets con `testWidgets`**: el reloj es simulado y su respuesta
   solo llega dentro de `tester.runAsync`. Se espera a una condición
   (`pumpUntil`), nunca un número fijo de vueltas, o se sustituye la fuente.
