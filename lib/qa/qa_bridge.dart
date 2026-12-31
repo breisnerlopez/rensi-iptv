@@ -50,13 +50,28 @@ class QaBridge {
     ];
   }
 
+  /// Mantiene pulsada una tecla; false si [key] no existe.
+  Future<bool> hold(String key, int ms) async =>
+      await channel.invokeMethod<bool>('hold', {'key': key, 'ms': ms}) ?? false;
+
+  static Object? _scrub(Object? value) => switch (value) {
+        final String s => scrubCredentials(s),
+        final Map<Object?, Object?> m => {
+            for (final MapEntry(:key, :value) in m.entries) '$key': _scrub(value),
+          },
+        final Iterable<Object?> l => [for (final v in l) _scrub(v)],
+        // JSON no admite NaN ni infinito, y mpv devuelve ambos.
+        final double d when !d.isFinite => null,
+        _ => value,
+      };
+
   /// Una línea JSON por evento en logcat, con etiqueta `RENSI_QA`.
   void beacon(String event, [Map<String, Object?> data = const {}]) {
     if (!_connected) return;
     final line = jsonEncode({
       'e': event,
       for (final MapEntry(:key, :value) in data.entries)
-        if (value != null) key: value is String ? scrubCredentials(value) : value,
+        if (value != null) key: _scrub(value),
     });
     unawaited(channel.invokeMethod<void>('log', line).catchError((_) {}));
   }

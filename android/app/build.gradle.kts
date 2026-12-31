@@ -105,7 +105,9 @@ android {
 
 // Flutter copia los build types de la app a cada plugin tal cual, y ahí `qa`
 // rompería (sufijo de paquete) o los minificaría sueltos. Se adelanta un `qa`
-// propio en cada biblioteca, igual a su release; el de Flutter ya no lo pisa.
+// propio en cada biblioteca; el de Flutter ya no lo pisa. Copia el release tal
+// como está al aplicar el plugin: si algún plugin ajustara después el suyo
+// (hoy ninguno lo hace), ese ajuste no llegaría a `qa`.
 rootProject.subprojects {
     plugins.withId("com.android.library") {
         extensions.configure<com.android.build.api.dsl.LibraryExtension> {
