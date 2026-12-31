@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:rensi_iptv/utils/app_themes.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/tv/focus_highlight.dart';
+import 'package:rensi_iptv/widgets/tv/tv_page_focus.dart';
 
 /// What a [TvFieldTraversal.editOnOk] builder must hand to its text field.
 class TvFieldHandle {
@@ -42,8 +44,12 @@ class TvFieldHandle {
 /// [TvFieldTraversal.editOnOk] solves all three with an explicit edit mode: the
 /// field is a plain focusable row until OK, and closing the keyboard — by BACK,
 /// by the keyboard's own action key, or by the system — always returns to that
-/// same row. The default constructor only adds D-pad escape to a field that
-/// keeps opening the keyboard on focus.
+/// same row.
+///
+/// The default constructor gives a stock `TextField` the same behaviour without
+/// any wiring: on a television the field itself is kept out of the focus tree
+/// and a row around it takes the focus (and draws the ring) until OK. Prefer
+/// [TvFieldTraversal.editOnOk] in forms, where the screen drives the nodes.
 class TvFieldTraversal extends StatefulWidget {
   const TvFieldTraversal({super.key, required Widget this.child})
       : builder = null,
@@ -62,6 +68,7 @@ class TvFieldTraversal extends StatefulWidget {
     this.trailingNodes = const [],
   }) : child = null;
 
+  /// A text field, used as is. Its own `autofocus` is honoured by the row.
   final Widget? child;
   final Widget Function(BuildContext context, TvFieldHandle field)? builder;
 
@@ -97,6 +104,9 @@ class TvFieldTraversal extends StatefulWidget {
 class _TvFieldTraversalState extends State<TvFieldTraversal>
     with WidgetsBindingObserver {
   FocusNode? _ownNode;
+
+  /// What the remote focuses: the field itself with [TvFieldTraversal.editOnOk],
+  /// the row around it with the default constructor on a television.
   FocusNode get _node =>
       widget.focusNode ??
       (_ownNode ??= FocusNode(debugLabel: 'tv-field'));
@@ -112,6 +122,10 @@ class _TvFieldTraversalState extends State<TvFieldTraversal>
   /// The keyboard was opened with OK and has not been closed.
   bool _editing = false;
 
+  /// BACK was consumed here and has not been released. A held key must not
+  /// close the keyboard AND leave the screen with its auto-repeat.
+  bool _backHeld = false;
+
   /// The keyboard reported a height during this edit.
   bool _sawKeyboard = false;
 
@@ -122,14 +136,14 @@ class _TvFieldTraversalState extends State<TvFieldTraversal>
 
   bool get _interceptsBack =>
       _tv &&
-      (_justClosed || (_remote && _editOnOk ? _editing : _hasFocus));
+      (_justClosed || (_remote ? _editing : _hasFocus));
 
   @override
   void initState() {
     super.initState();
     TvFieldTraversal._mounted.add(this);
     WidgetsBinding.instance.addObserver(this);
-    if (_editOnOk) _node.addListener(_onNodeChange);
+    _node.addListener(_onNodeChange);
   }
 
   @override
@@ -147,7 +161,7 @@ class _TvFieldTraversalState extends State<TvFieldTraversal>
     super.didUpdateWidget(old);
     if (old.focusNode != widget.focusNode) {
       (old.focusNode ?? _ownNode)?.removeListener(_onNodeChange);
-      if (_editOnOk) _node.addListener(_onNodeChange);
+      _node.addListener(_onNodeChange);
     }
     _syncTrailing();
   }
@@ -163,12 +177,31 @@ class _TvFieldTraversalState extends State<TvFieldTraversal>
     TvFieldTraversal._mounted.remove(this);
     WidgetsBinding.instance.removeObserver(this);
     _justClosedTimer?.cancel();
-    if (_editOnOk) _node.removeListener(_onNodeChange);
+    _node.removeListener(_onNodeChange);
     _ownNode?.dispose();
     super.dispose();
   }
 
   // --- Edit mode -----------------------------------------------------------
+
+  /// The text input being driven, wherever it sits below this widget.
+  EditableTextState? _findEditable() {
+    if (_editOnOk) {
+      return _node.context?.findAncestorStateOfType<EditableTextState>();
+    }
+    EditableTextState? found;
+    void visit(Element e) {
+      if (found != null) return;
+      if (e is StatefulElement && e.state is EditableTextState) {
+        found = e.state as EditableTextState;
+      } else {
+        e.visitChildren(visit);
+      }
+    }
+
+    context.visitChildElements(visit);
+    return found;
+  }
 
   void _startEditing() {
     if (!_node.hasFocus) _node.requestFocus();
@@ -181,15 +214,16 @@ class _TvFieldTraversalState extends State<TvFieldTraversal>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_editing) return;
       // Also re-shows a keyboard the system hid without telling us.
-      _node.context
-          ?.findAncestorStateOfType<EditableTextState>()
-          ?.requestKeyboard();
+      _findEditable()?.requestKeyboard();
       _reveal();
     });
   }
 
   void _stopEditing({bool closedBySystem = false}) {
     if (!_editing) return;
+    // The field is about to leave the focus tree; claim the focus for its row
+    // first or it would fall back to whatever was focused before.
+    if (!_editOnOk && _node.hasFocus) _node.requestFocus();
     setState(() {
       _editing = false;
       if (closedBySystem) _justClosed = true;
@@ -269,7 +303,9 @@ class _TvFieldTraversalState extends State<TvFieldTraversal>
     if (from == null) return;
     // From a trailing button, travel as if from its field; otherwise the
     // nearest thing "below" the button is the very field that contains it.
-    if (!from.hasPrimaryFocus) from.requestFocus();
+    // Always from here: the focus often reaches a field by code (keyboard
+    // "next", a rejected value), and a stale arrow history would send it back.
+    focusAfresh(from);
     from.focusInDirection(direction);
   }
 
@@ -282,9 +318,7 @@ class _TvFieldTraversalState extends State<TvFieldTraversal>
     if (at == -1) return KeyEventResult.ignored;
     if (at == 0 && _editing) {
       // The arrows move the caret; only leave the field past the end of it.
-      final value = _node.context
-          ?.findAncestorStateOfType<EditableTextState>()
-          ?.textEditingValue;
+      final value = _findEditable()?.textEditingValue;
       final atEnd = value != null &&
           value.selection.isCollapsed &&
           value.selection.end >= value.text.length;
@@ -314,13 +348,18 @@ class _TvFieldTraversalState extends State<TvFieldTraversal>
   };
 
   KeyEventResult _onKey(FocusNode _, KeyEvent event) {
-    if (event is KeyUpEvent || !_hasFocus) return KeyEventResult.ignored;
     final key = event.logicalKey;
+    if (_backHeld && _backKeys.contains(key) && event is! KeyDownEvent) {
+      if (event is KeyUpEvent) _backHeld = false;
+      return KeyEventResult.handled;
+    }
+    if (event is KeyUpEvent || !_hasFocus) return KeyEventResult.ignored;
 
     if (_backKeys.contains(key)) {
       if (event is! KeyDownEvent || !_interceptsBack) {
         return KeyEventResult.ignored;
       }
+      _backHeld = true;
       _handleBack();
       return KeyEventResult.handled;
     }
@@ -332,7 +371,7 @@ class _TvFieldTraversalState extends State<TvFieldTraversal>
       _move(TraversalDirection.up);
       return KeyEventResult.handled;
     }
-    if (!_remote || !_editOnOk) return KeyEventResult.ignored;
+    if (!_remote) return KeyEventResult.ignored;
 
     if (key == LogicalKeyboardKey.arrowRight) {
       return _moveSideways(TraversalDirection.right);
@@ -340,7 +379,8 @@ class _TvFieldTraversalState extends State<TvFieldTraversal>
     if (key == LogicalKeyboardKey.arrowLeft) {
       return _moveSideways(TraversalDirection.left);
     }
-    if (_okKeys.contains(key) && _node.hasPrimaryFocus) {
+    if (_okKeys.contains(key) &&
+        (_node.hasPrimaryFocus || (!_editOnOk && _editing))) {
       // While editing, Enter belongs to the keyboard ("next" / "done").
       if (_editing && key != LogicalKeyboardKey.select) {
         return KeyEventResult.ignored;
@@ -356,7 +396,7 @@ class _TvFieldTraversalState extends State<TvFieldTraversal>
     TvFieldTraversal._backJustHandled = true;
     scheduleMicrotask(() => TvFieldTraversal._backJustHandled = false);
     if (_justClosed) return; // same press that closed the keyboard
-    if (_remote && _editOnOk) {
+    if (_remote) {
       _stopEditing();
       return;
     }
@@ -373,16 +413,17 @@ class _TvFieldTraversalState extends State<TvFieldTraversal>
   @override
   Widget build(BuildContext context) {
     final locked = _remote && !_editing;
-    final field = widget.child ??
-        widget.builder!(
-          context,
-          TvFieldHandle(
-            focusNode: _node,
-            readOnly: locked,
-            onTap: _remote ? _startEditing : null,
-            onEditingComplete: _remote ? _stopEditing : null,
-          ),
-        );
+    final field = _editOnOk
+        ? widget.builder!(
+            context,
+            TvFieldHandle(
+              focusNode: _node,
+              readOnly: locked,
+              onTap: _remote ? _startEditing : null,
+              onEditingComplete: _remote ? _stopEditing : null,
+            ),
+          )
+        : (_remote ? _buildRow(context, widget.child!) : widget.child!);
 
     // Phones keep stock behaviour: there the caret keys matter and there is no
     // D-pad to rescue.
@@ -399,10 +440,47 @@ class _TvFieldTraversalState extends State<TvFieldTraversal>
         canRequestFocus: false,
         skipTraversal: true,
         onFocusChange: (focused) {
+          if (!focused) _backHeld = false;
           if (focused != _hasFocus) setState(() => _hasFocus = focused);
         },
         onKeyEvent: _onKey,
         child: field,
+      ),
+    );
+  }
+
+  /// A stock field that waits for OK: the row holds the focus, the field is
+  /// unfocusable (and deaf to taps) until editing starts.
+  Widget _buildRow(BuildContext context, Widget child) {
+    final theme = Theme.of(context);
+    final ring =
+        AppThemes.focusRing(theme.brightness, theme.colorScheme.primary);
+    return Focus(
+      focusNode: _node,
+      autofocus: child is TextField && child.autofocus,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _editing ? null : _startEditing,
+        child: ListenableBuilder(
+          listenable: _node,
+          builder: (context, inner) => DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: ShapeDecoration(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(
+                  width: 3,
+                  color: _node.hasPrimaryFocus ? ring : Colors.transparent,
+                ),
+              ),
+            ),
+            child: inner,
+          ),
+          child: ExcludeFocus(
+            excluding: !_editing,
+            child: AbsorbPointer(absorbing: !_editing, child: child),
+          ),
+        ),
       ),
     );
   }
