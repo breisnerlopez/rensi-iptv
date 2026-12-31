@@ -192,13 +192,20 @@ class _SeriesTouchViewState extends State<_SeriesTouchView> {
               onActor: host.openActor,
             ),
           ),
-        if (host.similar.isNotEmpty)
+        if (host.similar.isNotEmpty || !host.related.isEmpty)
           SliverToBoxAdapter(
-            child: DetailSimilarSection(
-              ownerId: host.widget.contentItem.id,
-              title: loc.fic_similar,
-              items: host.similar,
-              onOpen: host.openSimilar,
+            child: RelatedRails(
+              id: host.widget.contentItem.id,
+              series: true,
+              initial: host.related,
+              fallback: host.similar.isEmpty
+                  ? null
+                  : DetailSimilarSection(
+                      ownerId: host.widget.contentItem.id,
+                      title: loc.fic_similar,
+                      items: host.similar,
+                      onOpen: host.openSimilar,
+                    ),
             ),
           ),
       ],

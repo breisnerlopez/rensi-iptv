@@ -33,7 +33,23 @@ class VideoDecoderService {
   }
 
   /// Reinicia la app: es lo único que libera un decodificador bloqueado del todo.
-  static Future<void> restartApp() => _channel.invokeMethod('restartApp');
+  /// Con [link] (`rensi://open…`), al arrancar vuelve a ese título.
+  static Future<void> restartApp({String? link}) =>
+      _channel.invokeMethod('restartApp', link);
+
+  /// Imágenes de vídeo retenidas por Flutter y, con [free], las devuelve al
+  /// decodificador (ver VideoImages.kt). Texto para el registro.
+  static Future<String> videoImages({bool free = false}) async {
+    try {
+      final m = await _channel
+          .invokeMapMethod<String, int>('videoImages', free)
+          .timeout(const Duration(seconds: 1));
+      return 'cola=${m?['queued']} dibujadas=${m?['drawn']}'
+          ' soltadas=${m?['freed']}';
+    } catch (e) {
+      return 'error=${e.runtimeType}';
+    }
+  }
 
   @visibleForTesting
   static void resetForTests() {

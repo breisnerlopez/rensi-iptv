@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:rensi_iptv/navigation/app_section.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:flutter/material.dart';
@@ -103,8 +106,15 @@ class XtreamCodeDataLoaderScreenState extends State<XtreamCodeDataLoaderScreen> 
     if (navigator.mounted) _openHome(navigator, widget.playlist);
   }
 
+  /// Actualizar solo se pide desde Ajustes: si falla, se vuelve allí, con el
+  /// catálogo que ya estaba guardado. En una lista nueva no hay adónde volver.
   void _close() => Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute<void>(builder: (_) => const PlaylistScreen()),
+        MaterialPageRoute<void>(
+            builder: (_) => widget.refreshAll
+                ? XtreamCodeHomeScreen(
+                    playlist: widget.playlist,
+                    initialIndex: AppSection.settings.index)
+                : const PlaylistScreen()),
         (route) => false,
       );
 
@@ -113,6 +123,17 @@ class XtreamCodeDataLoaderScreenState extends State<XtreamCodeDataLoaderScreen> 
   @override
   Widget build(BuildContext context) {
     final screen = _screen(context);
+    if (widget.refreshAll) {
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          // Aún bajando: se entra ya y el resto llega en segundo plano.
+          _controller.errorMessage == null ? unawaited(_explore()) : _close();
+        },
+        child: screen,
+      );
+    }
     return ModalRoute.of(context)?.isFirst ?? true
         ? ConfirmExitScope(always: true, child: screen)
         : screen;
@@ -133,8 +154,12 @@ class XtreamCodeDataLoaderScreenState extends State<XtreamCodeDataLoaderScreen> 
             ],
             errorText: controller.errorMessage == null
                 ? null
-                : _getLocalizedError(
-                    controller.errorKey, controller.errorMessage!),
+                : widget.refreshAll &&
+                        (controller.errorKey ?? '')
+                            .startsWith('preparing_user_info')
+                    ? context.loc.nav_refresh_offline
+                    : _getLocalizedError(
+                        controller.errorKey, controller.errorMessage!),
             onRetry: _startLoading,
             onClose: _close,
             onExplore:

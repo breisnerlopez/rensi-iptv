@@ -129,7 +129,7 @@ void main() {
     'descargas-con-filas': ['Una descarga'],
     'explorar': ['Mad Max'],
     'en-vivo': ['ESPN'],
-    'ajustes': ['TMDb'],
+    'ajustes': ['Test Xtream'],
     'pelicula': ['La última función'],
   };
 

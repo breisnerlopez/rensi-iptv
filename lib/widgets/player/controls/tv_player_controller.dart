@@ -576,6 +576,12 @@ class TvPlayerController extends ChangeNotifier {
 
   // --- Acciones ---------------------------------------------------------------
 
+  /// Ejecuta una acción pedida sin tecla (mapa del mando, lib/input).
+  void run(PlayerAction action) => _run(action);
+
+  /// Cambia al canal de esa posición de la cola (elegido en la guía).
+  void goToChannel(int queueIndex) => _goToChannel(queueIndex);
+
   void _run(PlayerAction action, {bool repeat = false}) {
     // Lo único que tiene sentido repetir al mantener.
     const repeatable = {

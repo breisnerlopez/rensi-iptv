@@ -30,41 +30,14 @@ abstract final class RemoteActions {
     };
   }
 
-  /// Acciones que hoy no ejecuta nadie mientras una pantalla no las registre.
-  /// El selector no las ofrece. **Quien implemente una la quita de aquí** (las de
-  /// una pantalla siempre montada, como el raíl, aparecen solas al registrarse).
-  static const Set<RensiAction> awaitingConsumer = {
-    RensiAction.goMovies,
-    RensiAction.goSeries,
-    RensiAction.goLive,
-    RensiAction.goGuide,
-    RensiAction.goMyList,
-    RensiAction.goSettings,
-    RensiAction.voiceSearch,
-    RensiAction.markWatched,
-    RensiAction.listStart,
-    RensiAction.listEnd,
-    RensiAction.jumpToLetter,
-    RensiAction.sortFilter,
-    RensiAction.toggleView,
-    RensiAction.showTransport,
-    RensiAction.statistics,
-    RensiAction.videoLooksWrong,
-    RensiAction.audioDelay,
-    RensiAction.lastChannel,
-    RensiAction.showBanner,
-    RensiAction.goToLiveEdge,
-    RensiAction.enterChannelNumber,
-    RensiAction.guideOverlay,
-    RensiAction.channelGroups,
-    RensiAction.guideNow,
-    RensiAction.guideNextDay,
-    RensiAction.guidePreviousDay,
-  };
+  /// Acciones que hoy no ejecuta nadie, con el motivo. El selector no las
+  /// ofrece mientras una pantalla no las registre. **Quien implemente una la
+  /// quita de aquí.** Está vacío: todas tienen quien las ejecute.
+  static const Map<RensiAction, String> awaitingConsumer = {};
 
   /// ¿Se puede ofrecer? («Ignorar» siempre.)
   static bool isAvailable(RensiAction action) =>
-      !awaitingConsumer.contains(action) || _handlers.containsKey(action);
+      !awaitingConsumer.containsKey(action) || _handlers.containsKey(action);
 
   /// ¿La puede ejecutar ahora alguien sin pasar por una tecla?
   static bool canRunDirectly(RensiAction action, RemoteContextInfo info) =>
@@ -127,10 +100,16 @@ class RemoteActionScope extends StatefulWidget {
   const RemoteActionScope({
     super.key,
     required this.actions,
+    this.onlyWithFocus = false,
     required this.child,
   });
 
   final Map<RensiAction, RemoteActionHandler> actions;
+
+  /// Solo atiende si el foco está dentro de [child]. Para pantallas que siguen
+  /// montadas ocultas (las secciones del armazón) o debajo de otra.
+  final bool onlyWithFocus;
+
   final Widget child;
 
   @override
@@ -144,8 +123,22 @@ class _RemoteActionScopeState extends State<RemoteActionScope> {
     for (final a in widget.actions.keys) {
       // A través de `widget`: siempre el cierre de la última reconstrucción.
       _undo.add(RemoteActions.register(
-          a, (info) => widget.actions[a]?.call(info) ?? false));
+          a,
+          (info) =>
+              (!widget.onlyWithFocus || _hasFocus) &&
+              (widget.actions[a]?.call(info) ?? false)));
     }
+  }
+
+  bool get _hasFocus {
+    final at = FocusManager.instance.primaryFocus?.context;
+    if (at == null || !at.mounted) return false;
+    var inside = false;
+    at.visitAncestorElements((e) {
+      inside = e == context;
+      return !inside;
+    });
+    return inside;
   }
 
   void _unregister() {

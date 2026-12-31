@@ -236,6 +236,8 @@ class TraktSync {
         .where((r) => r.contentType != ContentType.liveStream)
         .toList();
     final entries = await library.resolve(rows);
+    store.forgetLostSources(
+        await library.existingSources(store.appliedTo.values.toSet()));
 
     // Un título puede tener varias filas (dos copias, dos listas): la más
     // reciente representa la posición; con que una esté entera, está visto.
@@ -479,6 +481,7 @@ class TraktSync {
       providerId: row?.providerId,
     ));
     store.applied[key] = _remoteStamp(key);
+    store.appliedTo[key] = row?.playlistId ?? target!.playlistId;
     if (position) store.agree(key, at);
     return true;
   }

@@ -31,10 +31,23 @@ class _Port extends MediaKitDecoderPort {
   final sent = <String>[];
   Future<DecoderRelease>? released;
 
+  /// mpv espera un búfer que solo llega si Flutter suelta imágenes.
+  Completer<void>? stuck;
+  int held = 3;
+  int rescues = 0;
+
+  @override
+  Future<String> freeImages() async {
+    rescues++;
+    if (held > 0 && !(stuck?.isCompleted ?? true)) stuck!.complete();
+    return 'cola=0 dibujadas=$held soltadas=${held > 0 ? held - 1 : 0}';
+  }
+
   @override
   Future<void> write(String name, String value) async {
     sent.add('$name=$value');
     if (sent.length == leaveAt) released = release();
+    await stuck?.future;
     await Future<void>.delayed(const Duration(milliseconds: 2));
   }
 }
@@ -72,4 +85,27 @@ void main() {
       }
     });
   }
+
+  test('sin búferes: se rescata devolviendo las imágenes retenidas', () async {
+    final port = _Port(player, 0)
+      ..attachSurface(_Android())
+      ..stuck = Completer();
+    expect(await port.release(), DecoderRelease.forced);
+    expect(port.rescues, 1);
+    expect(port.sent, _closing);
+  });
+
+  test('si ni así responde: atascado, y avisa si acaba soltando', () async {
+    final port = _Port(player, 0)
+      ..attachSurface(_Android())
+      ..stuck = Completer()
+      ..held = 0;
+    var freed = false;
+    unawaited(port.freed.then((_) => freed = true));
+    expect(await port.release(), DecoderRelease.stuck);
+    expect(freed, isFalse);
+    port.stuck!.complete();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(freed, isTrue);
+  });
 }

@@ -40,7 +40,8 @@ class TraktRemoteState {
     final p = progress, at = pausedAt, w = watchedAt;
     return p != null &&
         at != null &&
-        p > 0 &&
+        // Como en el historial: menos es haberlo abierto sin querer.
+        p > 0.02 &&
         p < kTraktWatchedFraction &&
         (w == null || at.isAfter(w));
   }

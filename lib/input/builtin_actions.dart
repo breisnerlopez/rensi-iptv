@@ -55,6 +55,8 @@ final Map<RensiAction, BuiltinAction> builtinActions = {
   RensiAction.goHome: BuiltinAction(_always, RouteGuard.popToHome),
   RensiAction.exitApp: BuiltinAction(_always, (_) => SystemNavigator.pop()),
   RensiAction.goSearch: BuiltinAction(_playlist, _openSearch),
+  RensiAction.voiceSearch:
+      BuiltinAction(_playlist, (i) => _openSearch(i, voice: true)),
   RensiAction.resumeLast: BuiltinAction(_playlist, (i) => _playFromHistory(i)),
   RensiAction.lastLiveChannel: BuiltinAction(
       _playlist, (i) => _playFromHistory(i, only: ContentType.liveStream)),
@@ -167,11 +169,12 @@ void _closePlayer(RemoteContextInfo info) {
   navigator.pop();
 }
 
-void _openSearch(RemoteContextInfo info) {
+void _openSearch(RemoteContextInfo info, {bool voice = false}) {
   _closePlayer(info);
   appNavigatorKey.currentState?.push(
     MaterialPageRoute<void>(
       builder: (context) => SearchRedesign(
+        startWithVoice: voice,
         onOpen: (item) => navigateByContentType(context, item),
       ),
     ),
