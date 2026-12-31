@@ -49,8 +49,11 @@ class OpenWithRequest {
   /// real (enlaces simbólicos) la comprueba OpenWith.kt.
   static bool _isShared(Uri uri) {
     try {
-      final path = Uri.decodeComponent(uri.path);
+      final path =
+          Uri.decodeComponent(uri.path).replaceAll(RegExp('/+'), '/');
       return uri.host.isEmpty &&
+          // Almacenamiento adoptado: lleva dentro datos privados de las apps.
+          !path.toLowerCase().startsWith('/mnt/expand/') &&
           !path.split('/').contains('..') &&
           const ['/storage/', '/sdcard/', '/mnt/'].any(path.startsWith);
     } catch (_) {

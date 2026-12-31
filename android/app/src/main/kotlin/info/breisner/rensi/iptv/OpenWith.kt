@@ -109,10 +109,24 @@ class OpenWith {
         }
         "file" -> uri.path?.let { File(it).canonicalFile }
             ?.takeIf {
-                OpenWithRules.sharedFile(it.path, context.packageName) && it.isFile
+                OpenWithRules.sharedFile(it.path, context.packageName, ownDirs(context)) &&
+                    it.isFile
             }
             ?.let { Uri.fromFile(it) }
         else -> null
+    }
+
+    /** Todas las carpetas de Rensi, con su ruta real: interna, cifrada de
+     * arranque, y las de cada volumen externo. */
+    private fun ownDirs(context: Context): List<String> {
+        val info = context.applicationInfo
+        val external = context.getExternalFilesDirs(null).toList() +
+            context.externalCacheDirs + context.obbDirs + context.externalMediaDirs
+        return (listOf(File(info.dataDir), File(info.deviceProtectedDataDir),
+            context.filesDir, context.cacheDir, context.codeCacheDir, context.noBackupFilesDir) +
+            external)
+            .filterNotNull() // un volumen sin montar viene como null
+            .map { it.canonicalPath }
     }
 
     private fun nameOf(context: Context, uri: Uri): String? {
@@ -164,11 +178,17 @@ internal object OpenWithRules {
     /** Los `file://` útiles viven en el almacenamiento compartido o en un USB. */
     private val SHARED = listOf("/storage/", "/mnt/")
 
-    /** [path] es canónica: sin `..` ni enlaces simbólicos. */
-    fun sharedFile(path: String, app: String): Boolean {
-        if (SHARED.none { path.startsWith(it) }) return false
+    /** Almacenamiento adoptado: ahí Android guarda datos privados de las apps.
+     * Su parte compartida se ve en `/storage/emulated`. */
+    private const val ADOPTED = "/mnt/expand/"
+
+    /** [path] y [own], las carpetas de la app, son canónicas: sin `..` ni
+     * enlaces simbólicos. */
+    fun sharedFile(path: String, app: String, own: List<String>): Boolean {
         // El almacenamiento compartido no distingue mayúsculas.
         val lower = path.lowercase() + "/"
+        if (SHARED.none { path.startsWith(it) } || lower.startsWith(ADOPTED)) return false
+        if (own.any { lower.startsWith(it.lowercase().trimEnd('/') + "/") }) return false
         return listOf("data", "obb", "media").none { "/android/$it/${app.lowercase()}/" in lower }
     }
 

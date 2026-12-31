@@ -60,6 +60,8 @@ void main() {
         {'uri': 'file:///storage/..%2fdata/data/x.m3u'},
         {'uri': 'file://equipo/storage/x.m3u'},
         {'uri': 'file:///proc/self/environ'},
+        {'uri': 'file:///mnt/expand/uuid/user/0/info.breisner.rensi.iptv/x.m3u'},
+        {'uri': 'file:///mnt//expand/uuid/user/0/info.breisner.rensi.iptv/x.m3u'},
       ]) {
         expect(OpenWithRequest.tryParse(raw), isNull);
       }
