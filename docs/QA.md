@@ -130,6 +130,7 @@ app; `qa_play_url` empieza siempre en `qa_ms` (0 por defecto) y no toca el histo
 | `hold` | tecla (`20` o `DPAD_DOWN`) y `--ei qa_ms 3000` | tecla mantenida: repite a los 500 ms y después cada 50. `CMD` llega al soltarla |
 | `frame` | `240` | pausa en ese fotograma |
 | `audio-probe` | — | baliza `AUDIO`: formato del audio al entrar y al salir de mpv |
+| `sound-…` | ver «Sonido» | medidas del sonido; responden con `SOUND` |
 | `texts`, `focusables` | — | lo que hay en pantalla, con rectángulos en dp (en una TV a 1080p, la mitad de los píxeles de la captura) |
 | `seed-db` | `películas\|series\|canales\|panel` (todo opcional) | catálogo sintético sin red; por defecto 40000, 5000 y 2900 |
 | `tv-rows` | `1` / `0` | publica o retira las filas de Google TV y «Seguir viendo»; responde `ROWS` |
@@ -163,7 +164,8 @@ sin usuario ni clave.
 | `FOCUS` | nuevo foco: `text`, `rect` [x, y, ancho, alto] en dp, `ms` desde la última tecla |
 | `NAV` | pantalla abierta o cerrada: `op`, `route`, `current` |
 | `SUB` | subtítulo de texto: `startMs`, `shownMs`, `diffMs`, `text` (los de mapa de bits no pasan por aquí) |
-| `AUDIO` | respuesta a `audio-probe`: códec, canales, frecuencia y formato de entrada y salida. No mide volumen por canal: el libmpv de la app no trae filtros para ello |
+| `AUDIO` | respuesta a `audio-probe`: códec, canales, frecuencia y formato de entrada y salida. No mide volumen por canal: para eso, `sound-tones` |
+| `SOUND` | respuesta a `sound-…`: `que` dice cuál |
 | `FRAME` | cada 5 s si se pintó algo: cuadros `n`, `late` (>16,7 ms) y p50/p90/p99 de `build` y `raster` en ms |
 | `MEM` | cada 30 s: memoria residente, en MB |
 | `ERROR` | excepción de Flutter |
@@ -179,6 +181,30 @@ sin usuario ni clave.
 `null`) ha presentado un fotograma nuevo; se mide cada 100 ms. `stalled`: mpv
 lleva 2 s sin contestar (la sonda lee desde otro isolate, así que no congela la
 app). `no_video` significa que el sonido avanza y no hay imagen.
+
+## Sonido
+
+Mide sin que nadie escuche. Los clips se hacen con `scripts/make_sound_clips.sh`
+(un tono distinto por canal y por pista) y se copian con `adb push`. Las
+grabaciones están solo en memoria: por la baliza salen números, nunca un archivo.
+
+| Orden | Argumento | Baliza `SOUND` |
+|---|---|---|
+| `sound-permission` | — | `permiso`: si Android deja grabar lo que toca la propia app |
+| `sound-tones` | — | `tonos`: pista que suena y nivel (dB) de cada canal de origen en la izquierda y la derecha |
+| `sound-sync` | — | `sincronia`: `desfaseMs` entre pitido y destello (positivo: el sonido va detrás) |
+| `sound-track` | `2` | cambia de pista de audio; `pista` |
+| `sound-mix` | `ruta\|pista` | `mezcla`: la mezcla a estéreo de mpv sola, sin Android ni permisos (`ao=pcm`) |
+| `sound-inputs` | — | `entradas`: micrófonos que ve Android |
+| `sound-listen` | `id\|fuente\|1` | `micro`: nivel antes y durante un tono de 1 kHz, y retardo |
+
+`sound-tones`, `sound-sync`, `sound-inputs` y `sound-listen` necesitan
+`pm grant … android.permission.RECORD_AUDIO`. La captura interna pide además el
+consentimiento de Android; en un aparato de pruebas se evita con
+`appops set info.breisner.rensi.iptv.qa PROJECT_MEDIA allow` (al acabar, `default`).
+La captura se toma antes del volumen y del silencio de la TV, así que se puede
+medir en silencio; no incluye el retardo de los altavoces ni de una barra. El
+permiso y el código solo existen en la variante QA.
 
 ## Panel falso y clips
 

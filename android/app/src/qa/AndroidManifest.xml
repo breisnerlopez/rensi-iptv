@@ -1,7 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Solo en la variante QA (info.breisner.rensi.iptv.qa). Ver docs/QA.md. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Medida del sonido (QaSonido.kt). Nunca en la app real. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
     <application>
+        <activity
+            android:name=".QaCapturaActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <service
+            android:name=".QaCapturaService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
         <!-- Órdenes por enlace: rensi://qa/<orden>?… Lanzarlas siempre con
              `-p info.breisner.rensi.iptv.qa`. -->
         <activity android:name="info.breisner.rensi.iptv.MainActivity">

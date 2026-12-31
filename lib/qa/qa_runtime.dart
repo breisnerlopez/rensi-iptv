@@ -49,6 +49,7 @@ import 'qa_mode.dart';
 import 'qa_nav_probe.dart';
 import 'qa_player_probe.dart';
 import 'qa_screen_dump.dart';
+import 'qa_sound.dart';
 import 'qa_tree.dart';
 
 class _QaError implements Exception {
@@ -70,6 +71,7 @@ class QaRuntime {
   final QaBridge _bridge = QaBridge.instance;
   late final QaPlayerProbe _player = QaPlayerProbe(_bridge);
   late final QaInputProbe _input = QaInputProbe(_bridge);
+  late final QaSound _sound = QaSound(_bridge, () => _player.player);
   late final QaFrameProbe _frames = QaFrameProbe(_bridge);
   String? _externalDir;
   bool _started = false;
@@ -156,6 +158,7 @@ class QaRuntime {
         QaTvRows(:final on) => _tvRows(on),
         QaVoice(:final text) => _voice(text),
         QaSeedDb() => _seedDb(command),
+        QaSoundOrder(:final order, :final arg) => _sound.run(order, arg),
       };
 
   // ---------------------------------------------------------------- siembra

@@ -139,6 +139,8 @@ object QaBridge : Application.ActivityLifecycleCallbacks {
                             "uptimeMs" to SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime(),
                         ),
                     )
+                    "sonido_permiso", "sonido_graba", "sonido_entradas", "sonido_escucha" ->
+                        QaSonido.atiende(call, result, current.get())
                     else -> result.notImplemented()
                 }
             }

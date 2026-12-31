@@ -113,6 +113,17 @@ class QaVoice extends QaCommand {
   const QaVoice(this.text);
 }
 
+/// Medida del sonido: `sound-<order>` (qa_sound.dart).
+class QaSoundOrder extends QaCommand {
+  final String order;
+  final String arg;
+  const QaSoundOrder(this.order, this.arg);
+}
+
+const _soundOrders = {
+  'permission', 'tones', 'sync', 'track', 'mix', 'inputs', 'listen', //
+};
+
 /// Catálogo sintético escrito directamente en la base de datos, sin red.
 class QaSeedDb extends QaCommand {
   final int movies, series, live;
@@ -376,6 +387,14 @@ QaCommand _control(String raw, String? ms, [String? arg]) {
         live: count(2, base.live),
         url: url.isEmpty ? base.url : url,
       );
+  }
+  if (raw.startsWith('sound-')) {
+    final order = raw.substring(6);
+    if (!_soundOrders.contains(order)) return const QaInvalid('orden desconocida');
+    if (const {'track', 'mix'}.contains(order) && (arg ?? '').isEmpty) {
+      return QaInvalid('$raw: falta qa_arg');
+    }
+    return QaSoundOrder(order, arg ?? '');
   }
   // `dump-state` y `keep-real-playlist` son los nombres del plan.
   final name = switch (raw) {
