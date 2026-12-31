@@ -55,7 +55,7 @@ void main() {
         ),
       );
       await b.abre(p, desdeMs: 0);
-      expect(b.motor.ordenes.first, 'open pelicula.mkv @0s');
+      expect(b.motor.ordenes.first, 'open pelicula.mkv');
       final s = b.controlesTv!.controller.snap;
       expect(s.canFavorite, isTrue);
       expect(s.canExitAtEnd, isTrue);
