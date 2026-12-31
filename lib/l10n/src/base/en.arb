@@ -778,17 +778,5 @@
   "tv_home_published_hidden": "{count} cards · not on the home screen yet",
   "@tv_home_published_hidden": {"placeholders": {"count": {"type": "int"}}},
   "tv_home_add_row": "Show this row on the home screen",
-  "tv_home_add_row_subtitle": "Your TV will ask you to confirm",
-  "video_decoding_auto_resolved": "Automatic ({mode})",
-  "@video_decoding_auto_resolved": {
-    "placeholders": {
-      "mode": {
-        "type": "String"
-      }
-    }
-  },
-  "video_decoding_mode_direct": "direct hardware",
-  "video_decoding_mode_copy": "hardware",
-  "video_decoding_mode_software": "software",
-  "prebuffer_no_response": "The server is taking too long to respond"
+  "tv_home_add_row_subtitle": "Your TV will ask you to confirm"
 }

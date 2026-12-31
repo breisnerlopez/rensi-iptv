@@ -63,9 +63,9 @@ void main() {
             locale: locale, size: size);
         final loc = lookupAppLocalizations(locale);
         final p = tester.renderObject<RenderParagraph>(find.text(
-            loc.video_decoding_auto_resolved(tv
-                ? loc.video_decoding_mode_direct
-                : loc.video_decoding_mode_copy)));
+            loc.dec_auto_resolved(tv
+                ? loc.dec_mode_direct
+                : loc.dec_mode_copy)));
         expect(p.getMaxIntrinsicWidth(double.infinity),
             lessThanOrEqualTo(p.constraints.maxWidth),
             reason: '$locale $size');

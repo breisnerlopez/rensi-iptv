@@ -1,0 +1,9 @@
+{
+  "dec_auto_resolved": "स्वचालित ({mode})",
+  "dec_mode_direct": "डायरेक्ट हार्डवेयर",
+  "dec_mode_copy": "हार्डवेयर",
+  "dec_mode_software": "सॉफ़्टवेयर",
+  "dec_no_response": "सर्वर जवाब देने में बहुत समय ले रहा है",
+  "dec_hw_copy": "कॉपी सहित हार्डवेयर",
+  "dec_switching": "वीडियो डिकोडर बदला जा रहा है…"
+}

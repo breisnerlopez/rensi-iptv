@@ -1,0 +1,9 @@
+{
+  "dec_auto_resolved": "自动（{mode}）",
+  "dec_mode_direct": "硬件直连",
+  "dec_mode_copy": "硬件",
+  "dec_mode_software": "软件",
+  "dec_no_response": "服务器响应时间过长",
+  "dec_hw_copy": "硬件（复制）",
+  "dec_switching": "正在切换视频解码器…"
+}

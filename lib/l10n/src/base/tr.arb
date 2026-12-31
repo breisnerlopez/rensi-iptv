@@ -760,17 +760,5 @@
   "tv_home_not_published": "Yayınlanmadı",
   "tv_home_published_hidden": "{count} kart · henüz ana ekranda değil",
   "tv_home_add_row": "Bu satırı ana ekranda göster",
-  "tv_home_add_row_subtitle": "TV'niz onaylamanızı isteyecek",
-  "video_decoding_auto_resolved": "Otomatik ({mode})",
-  "@video_decoding_auto_resolved": {
-    "placeholders": {
-      "mode": {
-        "type": "String"
-      }
-    }
-  },
-  "video_decoding_mode_direct": "doğrudan donanım",
-  "video_decoding_mode_copy": "donanım",
-  "video_decoding_mode_software": "yazılım",
-  "prebuffer_no_response": "Sunucunun yanıt vermesi uzun sürüyor"
+  "tv_home_add_row_subtitle": "TV'niz onaylamanızı isteyecek"
 }

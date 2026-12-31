@@ -770,17 +770,5 @@
   "tv_home_not_published": "Sin publicar",
   "tv_home_published_hidden": "{count} tarjetas · aún no aparece en el inicio",
   "tv_home_add_row": "Mostrar esta fila en el inicio",
-  "tv_home_add_row_subtitle": "La TV te pedirá que lo confirmes",
-  "video_decoding_auto_resolved": "Automático ({mode})",
-  "@video_decoding_auto_resolved": {
-    "placeholders": {
-      "mode": {
-        "type": "String"
-      }
-    }
-  },
-  "video_decoding_mode_direct": "hardware directo",
-  "video_decoding_mode_copy": "hardware",
-  "video_decoding_mode_software": "software",
-  "prebuffer_no_response": "El servidor está tardando en responder"
+  "tv_home_add_row_subtitle": "La TV te pedirá que lo confirmes"
 }

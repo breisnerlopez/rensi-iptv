@@ -760,17 +760,5 @@
   "tv_home_not_published": "未发布",
   "tv_home_published_hidden": "{count} 张卡片 · 尚未显示在主屏幕上",
   "tv_home_add_row": "在主屏幕上显示此行",
-  "tv_home_add_row_subtitle": "电视会请您确认",
-  "video_decoding_auto_resolved": "自动（{mode}）",
-  "@video_decoding_auto_resolved": {
-    "placeholders": {
-      "mode": {
-        "type": "String"
-      }
-    }
-  },
-  "video_decoding_mode_direct": "硬件直连",
-  "video_decoding_mode_copy": "硬件",
-  "video_decoding_mode_software": "软件",
-  "prebuffer_no_response": "服务器响应时间过长"
+  "tv_home_add_row_subtitle": "电视会请您确认"
 }

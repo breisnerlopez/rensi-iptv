@@ -1,0 +1,9 @@
+{
+  "dec_auto_resolved": "Automático ({mode})",
+  "dec_mode_direct": "hardware direto",
+  "dec_mode_copy": "hardware",
+  "dec_mode_software": "software",
+  "dec_no_response": "O servidor está demorando para responder",
+  "dec_hw_copy": "Hardware com cópia",
+  "dec_switching": "Trocando o decodificador de vídeo…"
+}

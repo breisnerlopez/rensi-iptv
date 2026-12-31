@@ -39,7 +39,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libmpv-dev libmpv2 mpv
 
       - name: Install dependencies
-        run: flutter pub get
+        run: dart tool/l10n_merge.dart && flutter pub get
 
       # Gate on real problems (errors) + the test suite. The repo carries
       # pre-existing lint debt (deprecations, unused imports, etc.) that is not

@@ -39,11 +39,11 @@ class _VideoDecoderDropdownState extends State<VideoDecoderDropdown> {
     final auto = switch (_resolved) {
       null => loc.video_decoding_auto,
       VideoDecoderMode.direct =>
-        loc.video_decoding_auto_resolved(loc.video_decoding_mode_direct),
+        loc.dec_auto_resolved(loc.dec_mode_direct),
       VideoDecoderMode.copy =>
-        loc.video_decoding_auto_resolved(loc.video_decoding_mode_copy),
+        loc.dec_auto_resolved(loc.dec_mode_copy),
       VideoDecoderMode.software =>
-        loc.video_decoding_auto_resolved(loc.video_decoding_mode_software),
+        loc.dec_auto_resolved(loc.dec_mode_software),
     };
     return DropdownTileWidget<String>(
       icon: Icons.memory,

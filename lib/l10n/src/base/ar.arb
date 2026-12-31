@@ -760,17 +760,5 @@
   "tv_home_not_published": "غير منشور",
   "tv_home_published_hidden": "{count} بطاقة · لم تظهر بعد على الشاشة الرئيسية",
   "tv_home_add_row": "إظهار هذا الصف على الشاشة الرئيسية",
-  "tv_home_add_row_subtitle": "سيطلب منك التلفزيون التأكيد",
-  "video_decoding_auto_resolved": "تلقائي ({mode})",
-  "@video_decoding_auto_resolved": {
-    "placeholders": {
-      "mode": {
-        "type": "String"
-      }
-    }
-  },
-  "video_decoding_mode_direct": "عتاد مباشر",
-  "video_decoding_mode_copy": "عتاد",
-  "video_decoding_mode_software": "برمجي",
-  "prebuffer_no_response": "يستغرق الخادم وقتًا طويلاً للرد"
+  "tv_home_add_row_subtitle": "سيطلب منك التلفزيون التأكيد"
 }

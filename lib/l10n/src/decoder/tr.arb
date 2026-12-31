@@ -1,0 +1,9 @@
+{
+  "dec_auto_resolved": "Otomatik ({mode})",
+  "dec_mode_direct": "doğrudan donanım",
+  "dec_mode_copy": "donanım",
+  "dec_mode_software": "yazılım",
+  "dec_no_response": "Sunucunun yanıt vermesi uzun sürüyor",
+  "dec_hw_copy": "Kopyalamalı donanım",
+  "dec_switching": "Video kod çözücü değiştiriliyor…"
+}

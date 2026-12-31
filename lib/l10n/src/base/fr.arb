@@ -760,17 +760,5 @@
   "tv_home_not_published": "Non publié",
   "tv_home_published_hidden": "{count} cartes · pas encore sur l'écran d'accueil",
   "tv_home_add_row": "Afficher cette rangée sur l'écran d'accueil",
-  "tv_home_add_row_subtitle": "Votre TV vous demandera de confirmer",
-  "video_decoding_auto_resolved": "Automatique ({mode})",
-  "@video_decoding_auto_resolved": {
-    "placeholders": {
-      "mode": {
-        "type": "String"
-      }
-    }
-  },
-  "video_decoding_mode_direct": "matériel direct",
-  "video_decoding_mode_copy": "matériel",
-  "video_decoding_mode_software": "logiciel",
-  "prebuffer_no_response": "Le serveur met trop de temps à répondre"
+  "tv_home_add_row_subtitle": "Votre TV vous demandera de confirmer"
 }

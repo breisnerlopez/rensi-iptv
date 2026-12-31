@@ -760,17 +760,5 @@
   "tv_home_not_published": "प्रकाशित नहीं",
   "tv_home_published_hidden": "{count} कार्ड · अभी होम स्क्रीन पर नहीं",
   "tv_home_add_row": "इस पंक्ति को होम स्क्रीन पर दिखाएँ",
-  "tv_home_add_row_subtitle": "आपका टीवी पुष्टि करने के लिए कहेगा",
-  "video_decoding_auto_resolved": "स्वचालित ({mode})",
-  "@video_decoding_auto_resolved": {
-    "placeholders": {
-      "mode": {
-        "type": "String"
-      }
-    }
-  },
-  "video_decoding_mode_direct": "डायरेक्ट हार्डवेयर",
-  "video_decoding_mode_copy": "हार्डवेयर",
-  "video_decoding_mode_software": "सॉफ़्टवेयर",
-  "prebuffer_no_response": "सर्वर जवाब देने में बहुत समय ले रहा है"
+  "tv_home_add_row_subtitle": "आपका टीवी पुष्टि करने के लिए कहेगा"
 }
