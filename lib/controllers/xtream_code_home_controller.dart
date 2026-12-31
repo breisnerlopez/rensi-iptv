@@ -38,10 +38,25 @@ class XtreamCodeHomeController extends ChangeNotifier {
       _movieCategories.isEmpty &&
       _seriesCategories.isEmpty;
 
+  /// Leído lo guardado, no había nada.
+  bool get isStoredEmpty => _viewState == ViewState.success && _nothing;
+
+  /// Ya se decidió si, sin nada guardado, había que preguntar al servidor.
+  bool _asked = false;
+  void settleEmpty() {
+    if (_asked) return;
+    _asked = true;
+    notifyListeners();
+  }
+
+  /// Lo que haya guardado ya está leído.
+  Future<void> get storedRead => _storedRead;
+  Future<void> _storedRead = Future.value();
+
   /// Aún no se sabe si la lista tiene algo: no se ha leído lo guardado, o no
-  /// había nada y se está descargando.
+  /// había nada y falta preguntar al servidor o que conteste.
   bool get isPending =>
-      _viewState == ViewState.idle || (_isRefreshing && _nothing);
+      _viewState == ViewState.idle || (_nothing && (_isRefreshing || !_asked));
 
   /// No hay nada guardado y la descarga ha fallado.
   bool get hasFailed => _refreshFailed && !_isRefreshing && _nothing;
@@ -129,7 +144,7 @@ class XtreamCodeHomeController extends ChangeNotifier {
     _all = all;
     _currentIndex = initialIndex.clamp(0, 4);
     if (autoLoad) {
-      _loadCategories(all);
+      _storedRead = _loadCategories(all);
       reloadHiddenCategoriesFromPrefs();
     }
   }
