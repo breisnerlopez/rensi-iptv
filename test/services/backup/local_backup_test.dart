@@ -129,14 +129,14 @@ void main() {
       expect(manual.existsSync(), isTrue, reason: 'las manuales no se tocan');
     });
 
-    test('nace encendida y sin claves; una copia restaurada no lo cambia',
+    test('nace encendida y con todo; una copia restaurada no lo cambia',
         () async {
       Future<String> last() async {
         final all = await autos()
           ..sort((a, b) => b.date.compareTo(a.date));
         final bytes = await all.first.file.readAsBytes();
         final header = jsonDecode(utf8.decode(bytes)) as Map;
-        expect(header['includesSecrets'], isFalse);
+        expect(header['includesSecrets'], isTrue);
         return utf8.decode(gzip.decode(base64Decode(header['payload'])));
       }
 
@@ -155,10 +155,9 @@ void main() {
       var text = await last();
       expect(text, contains('Lista'));
       for (final s in account) {
-        expect(text, isNot(contains(s)));
+        expect(text, contains(s));
       }
 
-      // Las copias de antes llevaban las claves sin cifrar.
       final open = await BackupService.exportBackupBytes();
       await env.wipe();
       await BackupService.importBackupBytes(open);
@@ -168,7 +167,7 @@ void main() {
       text = await last();
       expect(text, contains('Lista'));
       for (final s in account) {
-        expect(text, isNot(contains(s)));
+        expect(text, contains(s));
       }
     });
 

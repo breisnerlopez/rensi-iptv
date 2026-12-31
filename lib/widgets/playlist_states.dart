@@ -52,15 +52,19 @@ class PlaylistErrorState extends StatelessWidget {
       );
 }
 
-/// Primera vez: sin listas. Dos caminos igual de visibles, crear o restaurar.
+/// Sin listas: crear, restaurar o, como aquí no hay raíl, entrar en Ajustes.
 class PlaylistEmptyState extends StatelessWidget {
   final VoidCallback onCreatePlaylist;
   final VoidCallback? onImportBackup;
+
+  /// Nulo si ya se viene de Ajustes.
+  final VoidCallback? onSettings;
 
   const PlaylistEmptyState({
     super.key,
     required this.onCreatePlaylist,
     this.onImportBackup,
+    this.onSettings,
   });
 
   @override
@@ -126,10 +130,20 @@ class PlaylistEmptyState extends StatelessWidget {
                       const SizedBox(height: RensiSpace.s2),
                       RensiButton(
                         key: const ValueKey('f:listas:restaurar'),
-                        label: context.loc.import_playlists_and_settings,
-                        icon: RensiIcons.download,
+                        label: context.loc.dia_restore,
+                        icon: RensiIcons.backup,
                         expand: true,
                         onPressed: onImportBackup,
+                      ),
+                    ],
+                    if (onSettings != null) ...[
+                      const SizedBox(height: RensiSpace.s2),
+                      RensiButton(
+                        key: const ValueKey('f:listas:ajustes'),
+                        label: context.loc.nav_settings,
+                        icon: RensiIcons.settings,
+                        expand: true,
+                        onPressed: onSettings,
                       ),
                     ],
                   ],

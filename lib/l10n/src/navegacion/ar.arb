@@ -49,5 +49,6 @@
   "nav_list_none": "لا يوجد شيء من هذا النوع في قائمتك",
   "nav_show": "إظهار",
   "nav_hide": "إخفاء",
-  "nav_order_done": "تم"
+  "nav_order_done": "تم",
+  "nav_settings_no_list_help": "اللغة وحجم النص والإرسال إلى التلفاز وDrive والتشخيص"
 }

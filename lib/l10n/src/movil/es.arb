@@ -7,5 +7,16 @@
   "mov_open_play": "Se reproducirá «{name}».",
   "mov_open_add": "Se abrirá el alta de una lista nueva con «{name}».",
   "mov_open_either": "Se abrirá «{name}»: como vídeo o como lista nueva, según su contenido.",
-  "mov_open_confirm": "Abrir"
+  "mov_open_confirm": "Abrir",
+  "mov_player_lock": "Bloquear pantalla",
+  "mov_player_unlock": "Desbloquear",
+  "mov_player_locked": "Pantalla bloqueada",
+  "mov_player_pip": "Imagen en imagen",
+  "mov_player_rotate": "Girar pantalla",
+  "mov_player_show_controls": "Mostrar controles",
+  "mov_player_hide_controls": "Ocultar controles",
+  "mov_player_rewind": "Retroceder {seconds} s",
+  "mov_player_forward": "Avanzar {seconds} s",
+  "mov_player_hint": "Doble toque: saltar · Arrastra: buscar, brillo y volumen · Pellizca: llenar",
+  "mov_player_hint_live": "Arrastra: brillo y volumen · Pellizca: llenar"
 }

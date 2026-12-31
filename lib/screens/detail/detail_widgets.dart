@@ -350,8 +350,10 @@ class DetailTouchAction extends StatelessWidget {
           return ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 64),
             child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
               children: [
+                // Desde arriba: con un rótulo de dos líneas, los iconos de la
+                // fila siguen a la misma altura.
+                const SizedBox(height: RensiSpace.s2),
                 Icon(
                   icon,
                   size: 24,
@@ -360,7 +362,7 @@ class DetailTouchAction extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text(
                   label,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
                   style: RensiType.of(

@@ -17,6 +17,7 @@ import 'package:rensi_iptv/playback/plane_hookup.dart';
 import 'package:rensi_iptv/playback/plane_view.dart';
 import 'package:rensi_iptv/qa/qa_bridge.dart';
 import 'package:rensi_iptv/qa/qa_player_probe.dart';
+import 'package:rensi_iptv/services/cinema/engine_features.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
@@ -1132,6 +1133,72 @@ void main() {
       await play(t, 6);
       await stallTwice(t);
       expect(find.byType(Video), findsOneWidget);
+      await close(t);
+    });
+  });
+
+  group('motor sin decodificador de PGS (el de la app)', () {
+    setUp(() => EngineFeatures.debugOverride = const EngineFeatures(
+        passthrough: false, missing: {'hdmv_pgs_subtitle'}));
+    tearDown(() => EngineFeatures.debugOverride = null);
+
+    for (final (name, facts, surface) in [
+      ('MediaTek', mediaTek, 'plano'),
+      ('Amlogic', amlogic, 'plano'),
+      ('textura', amlogic, 'textura'),
+    ]) {
+      testPlane('$name: con idioma elegido y solo PGS, lo dice una vez',
+          (t) async {
+        await open(t,
+            surface: surface, facts: facts, extra: {'subtitle_track': 'spa'});
+        await announce(t, film(1920, 1080, const [pgs]));
+        expect(find.textContaining('no puede mostrar este tipo'), findsOneWidget);
+        expect(engine.ajustes.where((a) => a.contains('sub') && a.contains('3')),
+            isEmpty);
+        await close(t);
+      });
+    }
+
+    testPlane('elegirla a mano avisa y no saca la película del plano',
+        (t) async {
+      await open(t, facts: amlogic);
+      await announce(t, film(1920, 1080, const [pgs]));
+      EventBus().emit('subtitle_track_changed', pgs);
+      await settle(t, 1500);
+      expect(find.byType(PlaneVideoView), findsOneWidget);
+      expect(find.textContaining('no puede mostrar este tipo'), findsOneWidget);
+      expect(engine.ajustes.where((a) => a.contains('sub') && a.contains('3')),
+          isEmpty);
+      await close(t);
+    });
+  });
+
+  group('forzados', () {
+    const forced = SubtitleTrack('4', 'Forzados', 'spa', codec: 'subrip');
+    final tracks = Tracks(
+        video: film(1920, 1080, const []).video,
+        audio: const [AudioTrack('1', null, 'spa')],
+        subtitle: const [forced]);
+    String last() => engine.ajustes.where((a) => a.contains('sub')).last;
+
+    testPlane('de fábrica no se encienden', (t) async {
+      await open(t);
+      await announce(t, tracks);
+      expect(last(), contains('no'));
+      await close(t);
+    });
+
+    testPlane('encendidos en Ajustes, apagarlos en el reproductor dura',
+        (t) async {
+      await open(t, extra: {'subtitle_forced': true});
+      await announce(t, tracks);
+      expect(last(), contains('4'));
+      EventBus().emit('subtitle_track_changed', SubtitleTrack.no());
+      await settle(t, 500);
+      expect(last(), contains('no'));
+      // mpv repite `track-list` con cada cambio de pista.
+      await announce(t, tracks);
+      expect(last(), contains('no'));
       await close(t);
     });
   });
