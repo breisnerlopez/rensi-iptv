@@ -1,0 +1,183 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/playback/open/quick_open.dart';
+import 'package:rensi_iptv/playback/open/quick_open_server.dart';
+
+import 'quick_open_support.dart';
+
+const _mega = 1024 * 1024;
+
+void main() {
+  late FakeProvider provider;
+  late Directory cache;
+  late Uint8List film;
+  late int index; // dónde empieza el índice
+
+  setUp(() async {
+    film = clipWithFarIndex(12 * _mega);
+    index = film.length - 7953;
+    provider = await FakeProvider.start({'1.mp4': film, '2.ts': film});
+    cache = await Directory.systemTemp.createTemp('arranque');
+    QuickOpen.allowLoopback = true;
+    QuickOpen.cacheDirectory = cache;
+    await QuickOpen.ready();
+  });
+  tearDown(() async {
+    await QuickOpen.stop();
+    await provider.stop();
+    await cache.delete(recursive: true);
+    QuickOpen.allowLoopback = false;
+    QuickOpen.cacheDirectory = null;
+  });
+
+  /// Lo que hace FFmpeg con un MP4 de índice al final. Abre la nueva antes de
+  /// cerrar la anterior.
+  Future<Reader> openLikeMpv(String url, int position) async {
+    final first = await Reader.open(url, 0);
+    expect((await first.read(40)), film.sublist(0, 40));
+    final second = await Reader.open(url, index);
+    first.close();
+    expect(await second.read(film.length - index), film.sublist(index));
+    final third = await Reader.open(url, position);
+    second.close();
+    return third;
+  }
+
+  Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 400));
+
+  test('empezar por el principio: dos peticiones en vez de tres', () async {
+    final play = await openLikeMpv(
+        QuickOpen.urlFor(provider.url('1.mp4'), resume: false), 48);
+    expect(play.status, 206);
+    // Entero y sin un byte cambiado, también al pasar del tope conservado.
+    expect(await play.read(film.length - 48), film.sublist(48));
+    expect(provider.asked, [0, index]);
+    expect(provider.agents.toSet(), {'libmpv'}, reason: 'el proveedor ve a mpv');
+    play.close();
+  });
+
+  test('reanudar lo ya abierto una vez: una sola petición', () async {
+    final url = provider.url('1.mp4');
+    (await openLikeMpv(QuickOpen.urlFor(url, resume: false), 48)).close();
+    await settle();
+    provider.asked.clear();
+
+    final play =
+        await openLikeMpv(QuickOpen.urlFor(url, resume: true), 5 * _mega);
+    expect(await play.read(100), film.sublist(5 * _mega, 5 * _mega + 100));
+    expect(provider.asked, [5 * _mega]);
+    play.close();
+  });
+
+  test('si el archivo cambió, no se mezcla con lo guardado: avisa y lo olvida',
+      () async {
+    final url = provider.url('1.mp4');
+    (await openLikeMpv(QuickOpen.urlFor(url, resume: false), 48)).close();
+    await settle();
+    expect(cache.listSync(), hasLength(2));
+    provider.files['1.mp4'] = clipWithFarIndex(11 * _mega);
+
+    final failure = QuickOpen.failures.first;
+    final local = QuickOpen.urlFor(url, resume: true);
+    final first = await Reader.open(local, 0);
+    final play = Reader.open(local, 5 * _mega);
+    expect((await failure).url, url);
+    await settle();
+    expect(cache.listSync(), isEmpty);
+    first.close();
+    await QuickOpen.stop();
+    await play.then((r) => r.close());
+  });
+
+  test('cuenta de una sola conexión: suelta la primera y repite', () async {
+    provider.maxOpen = 1;
+    final play = await openLikeMpv(
+        QuickOpen.urlFor(provider.url('1.mp4'), resume: false), 48);
+    expect(await play.read(100), film.sublist(48, 148));
+    play.close();
+  });
+
+  test('un rechazo al abrir llega tal cual al reproductor', () async {
+    provider.refuse = true;
+    final r = await Reader.open(
+        QuickOpen.urlFor(provider.url('1.mp4'), resume: false), 0);
+    expect(r.status, 403);
+    r.close();
+  });
+
+  test('un corte del proveedor a mitad se continúa sin que se note', () async {
+    provider.cutAfter = 3 * _mega;
+    final r = await Reader.open(
+        QuickOpen.urlFor(provider.url('1.mp4'), resume: false), 0);
+    expect(await r.read(film.length), film);
+    expect(provider.asked, hasLength(2));
+    r.close();
+  });
+
+  test('al salir no queda nada abierto con el proveedor', () async {
+    final play = await openLikeMpv(
+        QuickOpen.urlFor(provider.url('1.mp4'), resume: false), 48);
+    await play.read(100);
+    play.close();
+    await settle();
+    expect(provider.open, 0);
+  });
+
+  test('saltos: ninguna conexión de más y una sola abierta', () async {
+    var play = await openLikeMpv(
+        QuickOpen.urlFor(provider.url('1.mp4'), resume: false), 48);
+    await play.read(100);
+    provider.asked.clear();
+    for (final at in [11 * _mega, 2 * _mega, 10 * _mega]) {
+      final next = await Reader.open(QuickOpen.urlFor(provider.url('1.mp4'), resume: false), at);
+      play.close();
+      play = next;
+      expect(await play.read(100), film.sublist(at, at + 100));
+      await settle();
+    }
+    expect(provider.asked, [11 * _mega, 2 * _mega, 10 * _mega]);
+    expect(provider.open, lessThanOrEqualTo(1));
+    play.close();
+  });
+
+  test('solo películas y episodios con índice; el resto, dirección de siempre', () {
+    for (final url in [
+      'http://h/live/u/p/1.ts',
+      'http://h/x/index.m3u8',
+      '/data/clip.mp4',
+      'rtmp://h/v.mp4',
+    ]) {
+      expect(QuickOpen.urlFor(url, resume: false), url);
+    }
+    final local = QuickOpen.urlFor(provider.url('1.mp4'), resume: false);
+    expect(local, isNot(contains('/u/p/')), reason: 'sin la clave de la cuenta');
+    expect(local, endsWith('.mp4'));
+    expect(QuickOpen.original(local), provider.url('1.mp4'));
+    expect(QuickOpen.original('http://otra'), 'http://otra');
+  });
+
+  test('qué se guarda: índice de MP4 y de Matroska, nada más', () {
+    Uint8List box(int size, String kind) =>
+        Uint8List(64)..setRange(0, 8, [0, 0, size >> 8, size & 255, ...kind.codeUnits]);
+    expect(neededBytes(box(500, 'moov'), 1000, 9000), 500);
+    expect(neededBytes(box(500, 'mdat'), 1000, 9000), 0);
+    expect(
+        neededBytes(Uint8List(64)..setRange(0, 4, [0x1C, 0x53, 0xBB, 0x6B]),
+            1000, 9000),
+        8000);
+    expect(neededBytes(Uint8List(64), 0, 9000), 0);
+  });
+
+  test('la carpeta de índices no crece sin límite', () async {
+    final c = IndexCache(cache, maxBytes: 3000);
+    for (var i = 0; i < 5; i++) {
+      await c.write('u$i', IndexPiece(0, 5000, 't', Uint8List(1000)), tail: true);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(cache.listSync().length, lessThanOrEqualTo(2));
+    expect(await c.read('u0', tail: true), isNull);
+    expect((await c.read('u4', tail: true))!.bytes, hasLength(1000));
+  });
+}

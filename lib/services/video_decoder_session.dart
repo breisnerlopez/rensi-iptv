@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:rensi_iptv/playback/open/quick_open.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/mpv_properties.dart';
 import 'package:rensi_iptv/services/video_decoder_service.dart';
@@ -654,7 +655,8 @@ class MediaKitDecoderPort implements DecoderPort {
   @override
   Stream<OpenedMedia> get opened => player.stream.playlist
       .where((p) => p.index >= 0 && p.index < p.medias.length)
-      .map((p) => OpenedMedia(p.medias[p.index].uri, p.medias[p.index].start));
+      .map((p) => OpenedMedia(QuickOpen.original(p.medias[p.index].uri),
+          p.medias[p.index].start));
 
   @override
   Stream<void> get tracksChanged => player.stream.tracks;

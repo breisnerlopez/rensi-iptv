@@ -21,6 +21,7 @@ import 'package:rensi_iptv/widgets/player/controls/player_controls_delegate.dart
 import 'package:rensi_iptv/widgets/player/controls/player_links.dart';
 import 'package:rensi_iptv/widgets/player/controls/subtitle_lift.dart';
 import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
+import 'package:rensi_iptv/playback/open/quick_open.dart';
 import 'package:rensi_iptv/playback/plane_hookup.dart';
 import 'package:rensi_iptv/playback/plane_view.dart';
 import 'package:rensi_iptv/playback/video_surface_setting_tile.dart'
@@ -1777,6 +1778,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _channelDebounceTimer?.cancel();
     _okHoldTimer?.cancel();
     _okHintTimer?.cancel();
+    unawaited(_quickOpenSubscription?.cancel());
     if (_pendingWatchDuration != null) {
       // Use unawaited to save without blocking dispose. ignoreMounted lets the
       // final position flush even though the State is already unmounted here.
@@ -2139,6 +2141,37 @@ class _PlayerWidgetState extends State<PlayerWidget>
     } catch (e) {
       debugPrint('ceder conexión: ${scrubCredentials(e)}');
     }
+  }
+
+  /// En la TV las películas y los episodios se abren por [QuickOpen], que ahorra
+  /// conexiones al proveedor. Las reaperturas van siempre directas.
+  Future<void> _prepareQuickOpen() async {
+    if (!ResponsiveHelper.isTelevisionDevice ||
+        contentItem.contentType == ContentType.liveStream) {
+      return;
+    }
+    await QuickOpen.ready();
+    // El intermediario tiene sus propios plazos con el proveedor.
+    await MpvProperties.write(_player, 'network-timeout', '20');
+    _quickOpenSubscription ??= QuickOpen.failures.listen((failure) {
+      if (!mounted || _playerDisposed) return;
+      final media =
+          _player.state.playlist.medias.elementAtOrNull(_currentItemIndex);
+      if (QuickOpen.original(media?.uri ?? '') != failure.url) return;
+      _heldStart ??= _lastGoodPosition ?? media?.start;
+      _handlePlaybackError('Failed to open ${failure.url}');
+    });
+  }
+
+  StreamSubscription<QuickOpenFailure>? _quickOpenSubscription;
+
+  Media _quickMedia(String url, Duration at) {
+    final start = mediaStart(at);
+    return Media(
+        ResponsiveHelper.isTelevisionDevice
+            ? QuickOpen.urlFor(url, resume: start != null)
+            : url,
+        start: start);
   }
 
   void _handlePlaybackError(String error) {
@@ -2710,13 +2743,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
           .timeout(const Duration(seconds: 8), onTimeout: () {});
 
       _loadStage = 'open';
+      await _prepareQuickOpen();
       await _freeConnection();
       if (_playerDisposed) return;
       if (contentItem.contentType != ContentType.liveStream) {
         var playlist = mediaItems.map((mediaItem) {
           final url = mediaItem.extras!['url'] as String;
           final startMs = mediaItem.extras!['startPosition'] as int;
-          return Media(url, start: mediaStart(Duration(milliseconds: startMs)));
+          return _quickMedia(url, Duration(milliseconds: startMs));
         }).toList();
 
         await _player.open(
@@ -2751,15 +2785,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
               onTimeout: () {});
 
       _loadStage = 'open';
+      await _prepareQuickOpen();
       await _freeConnection();
       if (_playerDisposed) return;
       await _player.open(
         Playlist([
-          Media(
-            contentItem.url,
-            start: mediaStart(
-                Duration(milliseconds: _resumeMsFor(watchHistory))),
-          ),
+          _quickMedia(contentItem.url,
+              Duration(milliseconds: _resumeMsFor(watchHistory))),
         ]),
         play: true,
       );

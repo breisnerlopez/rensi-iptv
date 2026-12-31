@@ -1,0 +1,122 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:isolate';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:rensi_iptv/playback/open/quick_open_server.dart';
+
+/// Un título que se estaba reproduciendo por el intermediario y que el
+/// proveedor dejó de servir. [url] es la dirección original.
+class QuickOpenFailure {
+  const QuickOpenFailure(this.url);
+  final String url;
+}
+
+/// Abre películas y episodios con menos conexiones al proveedor.
+///
+/// Cada conexión cuesta uno o dos segundos. Un MP4 con el índice al final
+/// necesita tres (principio, índice y vuelta al principio) y reanudar, otras
+/// tres. Un intermediario local, en su propio isolate, conserva lo ya recibido
+/// —la vuelta al principio no se vuelve a pedir— y guarda en disco el índice de
+/// lo último que se abrió, para que reanudar sea una sola conexión.
+///
+/// Es una ayuda: si no arranca, [urlFor] devuelve la dirección de siempre.
+abstract final class QuickOpen {
+  static Future<void>? _starting;
+  static SendPort? _server;
+  static String _base = '';
+  static final _ids = <String, int>{};
+  static final _urls = <String, String>{};
+  static final _failures = StreamController<QuickOpenFailure>.broadcast();
+
+  /// En pruebas el proveedor es un servidor de esta misma máquina.
+  @visibleForTesting
+  static bool allowLoopback = false;
+  @visibleForTesting
+  static Directory? cacheDirectory;
+
+  static Stream<QuickOpenFailure> get failures => _failures.stream;
+
+  /// Arranca el intermediario si hace falta. No falla nunca.
+  static Future<void> ready() =>
+      (_starting ??= _start()).timeout(const Duration(seconds: 2),
+          onTimeout: () {});
+
+  static Future<void> _start() async {
+    try {
+      final cache = cacheDirectory ??
+          Directory('${(await getTemporaryDirectory()).path}/arranque');
+      final random = Random.secure();
+      final secret = [
+        for (var i = 0; i < 16; i++)
+          random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+      ].join();
+      final started = Completer<(SendPort, int)>();
+      final port = ReceivePort();
+      port.listen((message) {
+        switch (message) {
+          case (final SendPort commands, final int number):
+            started.complete((commands, number));
+          case ('asked', final int from, final int status, final int ms):
+            // Una línea por petición al proveedor, sin direcciones.
+            debugPrint('RENSI_ARRANQUE pide desde=$from estado=$status ms=$ms');
+          case ('failed', final String url):
+            _failures.add(QuickOpenFailure(url));
+          default: // el isolate no pudo abrir el puerto o terminó
+            if (!started.isCompleted) started.completeError(StateError('$message'));
+            _server = null;
+            port.close();
+        }
+      });
+      await Isolate.spawn(quickOpenMain, (port.sendPort, secret, cache.path),
+          debugName: 'arranque', onExit: port.sendPort);
+      final (commands, number) = await started.future;
+      _base = 'http://127.0.0.1:$number/$secret';
+      _server = commands;
+    } catch (e) {
+      debugPrint('intermediario de arranque: ${e.runtimeType}');
+    }
+  }
+
+  /// Dirección con la que abrir [url]. [resume]: no se empieza por el principio.
+  static String urlFor(String url, {required bool resume}) {
+    final server = _server;
+    final extension = _extension(url);
+    if (server == null || extension == null) return url;
+    final id = _ids[url] ??= _ids.length + 1;
+    server.send((id, url, resume));
+    final local = '$_base/$id/v.$extension';
+    _urls[local] = url;
+    return local;
+  }
+
+  /// La dirección del proveedor a partir de la que tiene el reproductor.
+  static String original(String url) => _urls[url] ?? url;
+
+  /// Contenedores con índice. El resto (TS, HLS, directo) no gana nada.
+  static String? _extension(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || !(uri.isScheme('http') || uri.isScheme('https'))) {
+      return null;
+    }
+    if (!allowLoopback && (uri.host == '127.0.0.1' || uri.host == 'localhost')) {
+      return null; // ya es un servidor nuestro (Drive)
+    }
+    final name = uri.path.toLowerCase();
+    for (final e in const ['mp4', 'm4v', 'mov', 'mkv']) {
+      if (name.endsWith('.$e')) return e;
+    }
+    return null;
+  }
+
+  @visibleForTesting
+  static Future<void> stop() async {
+    _server?.send(null);
+    _server = null;
+    _starting = null;
+    _ids.clear();
+    _urls.clear();
+  }
+}
