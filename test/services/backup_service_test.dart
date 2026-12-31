@@ -14,11 +14,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/test_database.dart';
+import 'backup/backup_env.dart';
 
 void main() {
   late AppDatabase database;
 
   setUp(() async {
+    // Sin carpeta de datos no hay instantánea, y sin ella no se restaura.
+    mockSupportDirectory();
     await getIt.reset();
     PlaylistService.invalidateCache();
     SharedPreferences.setMockInitialValues({});

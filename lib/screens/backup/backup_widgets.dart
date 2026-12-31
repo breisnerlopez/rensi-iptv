@@ -1,45 +1,57 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:rensi_iptv/design/copia_parts.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
-import 'package:rensi_iptv/redesign/rensi_settings.dart';
 import 'package:rensi_iptv/services/backup/backup_local_store.dart';
-import 'package:rensi_iptv/utils/responsive_helper.dart';
-import 'package:rensi_iptv/widgets/section_title_widget.dart';
-import 'package:rensi_iptv/widgets/tv/focus_highlight.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 
-/// Columna de tarjetas de las pantallas de copia: centrada, con el margen de
-/// seguridad de la TV y el ancho de lectura del móvil.
+/// Columna de grupos de las pantallas de copia: centrada, con el margen de
+/// seguridad de la TV y el ancho de lectura del móvil. Sin [children], espera.
 class BackupPage extends StatelessWidget {
-  const BackupPage({super.key, required this.title, required this.children});
+  const BackupPage({super.key, required this.title, this.children});
 
   final String title;
-  final List<Widget> children;
+  final List<Widget>? children;
 
   @override
   Widget build(BuildContext context) {
-    final tv = ResponsiveHelper.isDesktopOrTV(context);
-    final gutter = tv ? ResponsiveHelper.safeInset(context) : 16.0;
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: SafeArea(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1000),
-            child: ListView(
-              padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 32),
-              children: children,
+    final m = RensiMetrics.of(context);
+    final children = this.children;
+    return RensiScreen(
+      appBar: m.isTv ? null : AppBar(title: Text(title)),
+      child: children == null
+          ? const Center(child: CircularProgressIndicator())
+          : SafeArea(
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1000),
+                  child: ListView(
+                    padding: m.screenPadding,
+                    children: [
+                      if (m.isTv)
+                        Padding(
+                          padding:
+                              const EdgeInsets.only(bottom: RensiSpace.s3),
+                          child: Semantics(
+                            header: true,
+                            child: Text(title,
+                                style: RensiType.of(context).title),
+                          ),
+                        ),
+                      ...children,
+                    ],
+                  ),
+                ),
+              ),
             ),
-          ),
-        ),
-      ),
     );
   }
 }
 
-/// Grupo de filas con título.
+/// Grupo de filas con el aire de estas pantallas.
 class BackupGroup extends StatelessWidget {
   const BackupGroup({super.key, this.title, required this.rows});
 
@@ -48,33 +60,110 @@ class BackupGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (title != null) SectionTitleWidget(title: title!),
-            RensiSettingsCard(
-              child: Column(
+        padding: const EdgeInsets.only(bottom: RensiSpace.s4),
+        child: RensiRowGroup(title: title, children: rows),
+      );
+}
+
+/// Como `RensiListRow`, pero la explicación ocupa las líneas que necesite: aquí
+/// dice qué se pierde y qué se conserva, y no puede quedar cortada.
+class BackupRow extends StatelessWidget {
+  const BackupRow({
+    super.key,
+    required this.title,
+    required this.onPressed,
+    this.subtitle,
+    this.icon,
+    this.chosen,
+    this.on,
+    this.chevron = false,
+    this.autofocus = false,
+    this.destructive = false,
+  });
+
+  final String title;
+  final String? subtitle;
+  final IconData? icon;
+
+  /// Opción excluyente: marcada o no.
+  final bool? chosen;
+
+  /// Interruptor: encendido o no.
+  final bool? on;
+  final bool chevron, autofocus, destructive;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = RensiMetrics.of(context);
+    final t = RensiType.of(context);
+    final c = RensiColors.of(context);
+    return Semantics(
+      inMutuallyExclusiveGroup: chosen != null,
+      checked: chosen,
+      child: RensiFocusable(
+        autofocus: autofocus,
+        onPressed: onPressed,
+        semanticLabel: [title, subtitle].whereType<String>().join(', '),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+              minHeight: subtitle == null ? m.rowHeight : m.rowHeightTall),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+                horizontal: m.rowPadding, vertical: RensiSpace.s2),
+            child: Builder(builder: (context) {
+              final tone = RensiTone.of(context);
+              final color = destructive
+                  ? (tone.onPlate ? c.errorInk : c.errorText)
+                  : tone.primary;
+              final base = m.isTv ? t.body : t.bodyLarge;
+              return Row(
                 children: [
-                  for (var i = 0; i < rows.length; i++) ...[
-                    if (i > 0) const Divider(height: 1),
-                    FocusHighlight(
-                      scale: 1,
-                      borderRadius: BorderRadius.circular(16),
-                      child: ListTileTheme.merge(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: rows[i],
+                  if (chosen != null || icon != null)
+                    Padding(
+                      padding:
+                          const EdgeInsetsDirectional.only(end: RensiSpace.s3),
+                      child: chosen == null
+                          ? Icon(icon, size: m.iconSize, color: color)
+                          : RensiRadioMark(on: chosen!),
+                    ),
+                  Expanded(
+                    child: ExcludeSemantics(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: (tone.onPlate ? base.weight(700) : base)
+                                .copyWith(color: color),
+                          ),
+                          if (subtitle != null)
+                            Text(
+                              subtitle!,
+                              style: t.caption.copyWith(color: tone.secondary),
+                            ),
+                        ],
                       ),
                     ),
-                  ],
+                  ),
+                  if (on != null)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                          start: RensiSpace.s3),
+                      child: RensiSwitchMark(on: on!),
+                    ),
+                  if (chevron)
+                    Icon(RensiIcons.chevronEnd,
+                        size: m.iconSize, color: tone.secondary),
                 ],
-              ),
-            ),
-          ],
+              );
+            }),
+          ),
         ),
-      );
+      ),
+    );
+  }
 }
 
 String backupPlaceName(AppLocalizations loc, BackupPlace place) =>
@@ -117,16 +206,22 @@ Future<T> withBackupProgress<T>(
     barrierDismissible: false,
     builder: (_) => PopScope(
       canPop: false,
-      child: AlertDialog(
-        content: Row(
-          children: [
-            const SizedBox.square(
-              dimension: 28,
-              child: CircularProgressIndicator(strokeWidth: 3),
+      child: RensiTextScale(
+        child: Builder(
+          builder: (context) => AlertDialog(
+            content: Row(
+              children: [
+                const SizedBox.square(
+                  dimension: 28,
+                  child: CircularProgressIndicator(strokeWidth: 3),
+                ),
+                const SizedBox(width: RensiSpace.s4),
+                Flexible(
+                  child: Text(message, style: RensiType.of(context).bodyLarge),
+                ),
+              ],
             ),
-            const SizedBox(width: 20),
-            Flexible(child: Text(message)),
-          ],
+          ),
         ),
       ),
     ),
@@ -144,24 +239,26 @@ Future<bool> confirmBackupAction(
   required String title,
   required String body,
   required String action,
+  bool destructive = false,
 }) async =>
-    await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(body),
-        actions: [
-          TextButton(
-            autofocus: true,
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.loc.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(action),
-          ),
-        ],
-      ),
+    await showRensiDialog<bool>(
+      context,
+      title: title,
+      message: body,
+      actions: [
+        RensiDialogAction(
+          label: context.loc.cancel,
+          value: false,
+          autofocus: true,
+        ),
+        RensiDialogAction(
+          label: action,
+          value: true,
+          style: destructive
+              ? RensiButtonStyle.destructive
+              : RensiButtonStyle.primary,
+        ),
+      ],
     ) ??
     false;
 
@@ -171,25 +268,26 @@ Future<BackupLocation?> askBackupLocation(
   List<BackupLocation> locations, {
   BackupPlace? selected,
 }) =>
-    showDialog<BackupLocation>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: Text(context.loc.bak_where),
+    showRensiPanel<BackupLocation>(
+      context,
+      title: context.loc.bak_where,
+      builder: (context) => ListView(
+        shrinkWrap: true,
         children: [
           for (final location in locations)
-            ListTile(
+            BackupRow(
               autofocus: location.place == (selected ?? locations.first.place),
-              leading: Icon(switch (location.place) {
-                BackupPlace.app => Icons.folder_special_outlined,
-                BackupPlace.downloads => Icons.download_outlined,
-                BackupPlace.usb => Icons.usb,
-              }),
-              title: Text(backupPlaceName(context.loc, location.place)),
+              icon: switch (location.place) {
+                BackupPlace.app => CopiaIcons.folder,
+                BackupPlace.downloads => RensiIcons.download,
+                BackupPlace.usb => CopiaIcons.usb,
+              },
+              title: backupPlaceName(context.loc, location.place),
               subtitle: location.freeBytes == null
                   ? null
-                  : Text(context.loc
-                      .bak_place_free(backupSize(location.freeBytes!))),
-              onTap: () => Navigator.pop(context, location),
+                  : context.loc
+                      .bak_place_free(backupSize(location.freeBytes!)),
+              onPressed: () => Navigator.pop(context, location),
             ),
         ],
       ),
@@ -201,50 +299,42 @@ Future<String?> askNewBackupPassword(
   BuildContext context, {
   required bool recommended,
 }) async {
-  final protect = await showDialog<bool>(
-    context: context,
-    builder: (context) => SimpleDialog(
-      title: Text(context.loc.bak_protect_title),
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-          child: Text(context.loc.bak_protect_body),
-        ),
-        ListTile(
-          autofocus: !recommended,
-          leading: const Icon(Icons.lock_open_outlined),
-          title: Text(context.loc.bak_protect_no),
-          onTap: () => Navigator.pop(context, false),
-        ),
-        ListTile(
-          autofocus: recommended,
-          leading: const Icon(Icons.lock_outline),
-          title: Text(context.loc.bak_protect_yes),
-          onTap: () => Navigator.pop(context, true),
-        ),
-      ],
-    ),
+  final loc = context.loc;
+  final protect = await showRensiDialog<bool>(
+    context,
+    title: loc.bak_protect_title,
+    message: loc.bak_protect_body,
+    actions: [
+      RensiDialogAction(
+        label: loc.bak_protect_no,
+        value: false,
+        autofocus: !recommended,
+      ),
+      RensiDialogAction(
+        label: loc.bak_protect_yes,
+        value: true,
+        autofocus: recommended,
+      ),
+    ],
   );
   if (protect == null) return null;
   if (!protect) return '';
   if (!context.mounted) return null;
-  return showDialog<String>(
-    context: context,
-    builder: (_) => const _TextDialog.newPassword(),
-  );
+  return _askText(context, const _TextDialog.newPassword());
 }
+
+Future<String?> _askText(BuildContext context, _TextDialog dialog) =>
+    showDialog<String>(
+      context: context,
+      builder: (_) => RensiTextScale(child: dialog),
+    );
 
 /// Contraseña de una copia que ya existe. [error] es lo que falló antes.
 Future<String?> askBackupPassword(BuildContext context, {String? error}) =>
-    showDialog<String>(
-      context: context,
-      builder: (_) => _TextDialog.password(error: error),
-    );
+    _askText(context, _TextDialog.password(error: error));
 
-Future<String?> askBackupUrl(BuildContext context) => showDialog<String>(
-      context: context,
-      builder: (_) => const _TextDialog.url(),
-    );
+Future<String?> askBackupUrl(BuildContext context) =>
+    _askText(context, const _TextDialog.url());
 
 enum _TextKind { newPassword, password, url }
 
@@ -341,7 +431,7 @@ class _TextDialogState extends State<_TextDialog> {
             last: !_repeat,
           ),
           if (_repeat) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: RensiSpace.s3),
             _field(
               _second,
               node: _secondNode,
@@ -352,11 +442,11 @@ class _TextDialogState extends State<_TextDialog> {
         ],
       ),
       actions: [
-        TextButton(
+        RensiButton(
+          label: loc.cancel,
           onPressed: () => Navigator.pop(context),
-          child: Text(loc.cancel),
         ),
-        FilledButton(onPressed: _submit, child: Text(loc.bak_continue)),
+        RensiButton.primary(label: loc.bak_continue, onPressed: _submit),
       ],
     );
   }

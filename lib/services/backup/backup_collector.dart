@@ -27,6 +27,7 @@ abstract final class BackupCollector {
   static Future<BackupHeader> header({
     bool includeSecrets = true,
     bool automatic = false,
+    bool settingsOnly = false,
   }) async {
     PackageInfo? info;
     try {
@@ -40,42 +41,52 @@ abstract final class BackupCollector {
       schemaVersion: getIt<AppDatabase>().schemaVersion,
       deviceModel: await DeviceModel.current(),
       createdAt: DateTime.now(),
-      includesSecrets: includeSecrets,
+      includesSecrets: includeSecrets && !settingsOnly,
       automatic: automatic,
+      settingsOnly: settingsOnly,
     );
   }
 
+  /// Todo menos las tablas, que salen de [pages].
   static Future<Map<String, dynamic>> payload({
     bool includeSecrets = true,
+    bool settingsOnly = false,
     BackupDestination destination = BackupDestination.file,
   }) async {
     final prefs = await SharedPreferences.getInstance();
+    if (settingsOnly) {
+      return {
+        'settings': PrefsRegistry.exportValues(prefs),
+        'deviceSettings': await _deviceSettings(prefs),
+      };
+    }
     final playlists = await PlaylistService.getPlaylists();
-    final payload = <String, dynamic>{
+    return {
       'settings': PrefsRegistry.exportValues(prefs),
       'deviceSettings': await _deviceSettings(prefs),
       'playlists': [
         for (final p in playlists) p.toJson(includeSecrets: includeSecrets),
       ],
+      // Sin secretos la copia es para dársela a otra persona: tampoco lleva
+      // los hábitos de uso (historial, favoritos) ni las cuentas.
+      if (includeSecrets) 'credentials': await _credentials(destination),
     };
-    // Sin secretos la copia es para dársela a otra persona: tampoco lleva los
-    // hábitos de uso (historial, favoritos) ni las cuentas.
-    if (!includeSecrets) return payload;
+  }
 
-    payload['credentials'] = await _credentials(destination);
+  /// Las tablas que viajan, por trozos.
+  static Stream<RowPage> pages() async* {
     final tables = BackupTables(getIt<AppDatabase>());
-    final rows = <String, List<SqlRow>>{
-      for (final name in tables.travelling) name: await tables.read(name),
-    };
-    final fromFile =
-        playlists.where(isFilePlaylist).map((p) => p.id).toList();
-    if (fromFile.isNotEmpty) {
-      for (final name in tables.filePlaylistTables) {
-        rows[name] = await tables.read(name, playlists: fromFile);
-      }
+    for (final name in tables.travelling) {
+      yield* tables.pages(name);
     }
-    payload['tables'] = rows;
-    return payload;
+    final fromFile = [
+      for (final p in await PlaylistService.getPlaylists())
+        if (isFilePlaylist(p)) p.id,
+    ];
+    if (fromFile.isEmpty) return;
+    for (final name in tables.filePlaylistTables) {
+      yield* tables.pages(name, playlists: fromFile);
+    }
   }
 
   static Future<Map<String, String>> _credentials(

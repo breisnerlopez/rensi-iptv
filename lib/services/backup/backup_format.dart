@@ -29,6 +29,7 @@ class BackupHeader {
     this.createdAt,
     this.includesSecrets = true,
     this.automatic = false,
+    this.settingsOnly = false,
   });
 
   final int formatVersion;
@@ -42,6 +43,9 @@ class BackupHeader {
   final bool includesSecrets;
   final bool automatic;
 
+  /// Solo lleva ajustes: ni listas, ni secretos, ni historial.
+  final bool settingsOnly;
+
   Map<String, dynamic> toJson() => {
         'formatVersion': formatVersion,
         'appVersion': appVersion,
@@ -51,6 +55,7 @@ class BackupHeader {
         'createdAt': createdAt?.toUtc().toIso8601String(),
         'includesSecrets': includesSecrets,
         'automatic': automatic,
+        if (settingsOnly) 'settingsOnly': true,
       };
 
   factory BackupHeader.fromJson(Map<String, dynamic> json) {
@@ -64,15 +69,35 @@ class BackupHeader {
       createdAt: DateTime.tryParse(get<String>('createdAt') ?? ''),
       includesSecrets: get<bool>('includesSecrets') ?? true,
       automatic: get<bool>('automatic') ?? false,
+      settingsOnly: get<bool>('settingsOnly') ?? false,
     );
   }
 }
 
+/// Un trozo de tabla: así ninguna lista grande está entera en memoria.
+typedef RowPage = ({String table, List<Map<String, Object?>> rows});
+
 /// Contenido de una copia ya leída y comprobada.
 class DecodedBackup {
-  const DecodedBackup(this.header, this.payload);
+  const DecodedBackup(this.header, this.payload, [this._packed]);
   final BackupHeader header;
+
+  /// Todo menos las tablas (que en el formato 1 sí van aquí).
   final Map<String, dynamic> payload;
+  final Uint8List? _packed;
+
+  /// Las filas de las tablas, por trozos y en orden. Se puede recorrer más de
+  /// una vez: cada pasada vuelve a descomprimir. Lanza `backup_corrupt`.
+  Iterable<({String table, Object? rows})> pages() sync* {
+    final packed = _packed;
+    if (packed == null) return;
+    for (final line in BackupCodec._lines(packed).skip(1)) {
+      final page = BackupCodec._json(line, 'backup_corrupt');
+      final table = page['t'];
+      if (table is! String) throw BackupFormatException('backup_corrupt', 't');
+      yield (table: table, rows: page['r']);
+    }
+  }
 }
 
 /// Lectura y escritura del archivo.
@@ -80,7 +105,12 @@ class DecodedBackup {
 /// Formato 2, un JSON con la cabecera legible y el contenido comprimido:
 ///
 ///     {"formatVersion":2,"appVersion":…,"deviceModel":…,
-///      "sha256":"…","payload":"<base64 de gzip de JSON>"}
+///      "sha256":"…","payload":"<base64 de gzip>"}
+///
+/// Dentro del gzip hay un JSON por línea: la primera, ajustes, listas y
+/// secretos; las demás, trozos de tabla `{"t":"watch_histories","r":[…]}`. Se
+/// escribe y se lee línea a línea: el catálogo de una lista cargada desde un
+/// archivo puede tener decenas de miles de filas y una TV, poca memoria.
 ///
 /// La suma cubre la cabecera y el contenido comprimido. `schemaVersion` es el
 /// de la base de datos (≥18), así que una app antigua, que solo admite 1,
@@ -108,9 +138,6 @@ abstract final class BackupCodec {
   /// memoria de una TV.
   static const int maxPlainBytes = 200 * 1024 * 1024;
 
-  /// A partir de este tamaño se trabaja fuera del hilo de la interfaz.
-  static const int _isolateThreshold = 256 * 1024;
-
   static bool looksEncrypted(Uint8List bytes) {
     if (bytes.length < _encMagic.length) return false;
     for (var i = 0; i < _encMagic.length; i++) {
@@ -119,31 +146,38 @@ abstract final class BackupCodec {
     return true;
   }
 
+  /// [payload] es todo menos las tablas, que llegan en [pages].
   static Future<Uint8List> encode(
     BackupHeader header,
     Map<String, dynamic> payload, {
+    Stream<RowPage> pages = const Stream.empty(),
     String? passphrase,
   }) async {
-    final head = header.toJson();
-    var rows = 0;
-    for (final table in (payload['tables'] as Map? ?? const {}).values) {
-      if (table is List) rows += table.length;
+    final packed = BytesBuilder(copy: false);
+    final sink =
+        gzip.encoder.startChunkedConversion(_CappedSink(maxPlainBytes, packed));
+    var plain = 0;
+    void line(Object? value) {
+      final bytes = utf8.encode('${jsonEncode(value)}\n');
+      plain += bytes.length;
+      // Lo que no se podría volver a leer no se da por guardado.
+      if (plain > maxPlainBytes) {
+        throw BackupFormatException('backup_too_large');
+      }
+      sink.add(bytes);
     }
-    // ~200 bytes por fila: por debajo no compensa arrancar un isolate.
-    final plain = rows * 200 < _isolateThreshold
-        ? _pack(head, payload)
-        : await _packApart(head, payload);
-    if (passphrase == null || passphrase.isEmpty) return plain;
-    return _encryptApart(plain, passphrase);
+
+    line(payload);
+    await for (final page in pages) {
+      line({'t': page.table, 'r': page.rows});
+    }
+    sink.close();
+    final file = _wrap(header.toJson(), packed.takeBytes());
+    if (passphrase == null || passphrase.isEmpty) return file;
+    return _encryptApart(file, passphrase);
   }
 
-  // Funciones aparte: un isolate copia todo lo que captura su clausura.
-  static Future<Uint8List> _packApart(
-    Map<String, dynamic> header,
-    Map<String, dynamic> payload,
-  ) =>
-      Isolate.run(() => _pack(header, payload));
-
+  // Función aparte: un isolate copia todo lo que captura su clausura.
   // PBKDF2 en Dart puro son segundos en una TV: siempre fuera del hilo.
   static Future<Uint8List> _encryptApart(Uint8List plain, String passphrase) =>
       Isolate.run(() => _encrypt(plain, passphrase));
@@ -160,12 +194,13 @@ abstract final class BackupCodec {
       if (passphrase == null || passphrase.isEmpty) {
         throw BackupFormatException('backup_passphrase_required');
       }
-      plain = await Isolate.run(() => _decrypt(bytes, passphrase));
+      plain = await _decryptApart(bytes, passphrase);
     }
-    return plain.length < _isolateThreshold
-        ? _unpack(plain)
-        : Isolate.run(() => _unpack(plain));
+    return _unpack(plain);
   }
+
+  static Future<Uint8List> _decryptApart(Uint8List bytes, String passphrase) =>
+      Isolate.run(() => _decrypt(bytes, passphrase));
 
   /// Cabecera a partir del principio del archivo ([prefix] puede estar
   /// cortado). Null si está cifrado o no es una copia de Rensi.
@@ -194,17 +229,12 @@ abstract final class BackupCodec {
 
   // ── Empaquetado ──────────────────────────────────────────────────────────
 
-  static Uint8List _pack(
-    Map<String, dynamic> header,
-    Map<String, dynamic> payload,
-  ) {
-    final packed = gzip.encode(utf8.encode(jsonEncode(payload)));
-    return Uint8List.fromList(utf8.encode(jsonEncode({
-      ...header,
-      'sha256': _sum(header, packed),
-      'payload': base64Encode(packed),
-    })));
-  }
+  static Uint8List _wrap(Map<String, dynamic> header, List<int> packed) =>
+      utf8.encode(jsonEncode({
+        ...header,
+        'sha256': _sum(header, packed),
+        'payload': base64Encode(packed),
+      }));
 
   static String _sum(Map<String, dynamic> header, List<int> packed) {
     final bytes = BytesBuilder(copy: false)
@@ -237,9 +267,12 @@ abstract final class BackupCodec {
     if (_sum(outer, packed) != sum) {
       throw BackupFormatException('backup_corrupt', 'sha256');
     }
+    final first = _lines(packed).firstOrNull;
+    if (first == null) throw BackupFormatException('backup_corrupt', 'vacío');
     return DecodedBackup(
       BackupHeader.fromJson(outer),
-      _json(_inflate(packed), 'backup_corrupt'),
+      _json(first, 'backup_corrupt'),
+      packed,
     );
   }
 
@@ -273,23 +306,49 @@ abstract final class BackupCodec {
     throw BackupFormatException(code);
   }
 
-  static Uint8List _inflate(Uint8List packed) {
-    final out = _CappedSink(maxPlainBytes);
-    try {
-      final input = gzip.decoder.startChunkedConversion(out);
-      const step = 64 * 1024;
-      for (var i = 0; i < packed.length; i += step) {
-        input.add(Uint8List.sublistView(
-            packed, i, min(i + step, packed.length)));
+  /// Las líneas de [packed], descomprimiendo solo lo necesario para cada una.
+  static Iterable<Uint8List> _lines(Uint8List packed) sync* {
+    final pending = BytesBuilder(copy: false);
+    final out = _CappedSink(maxPlainBytes, pending);
+    final input = gzip.decoder.startChunkedConversion(out);
+    const step = 16 * 1024;
+    for (var i = 0; i <= packed.length; i += step) {
+      try {
+        if (i + step < packed.length) {
+          input.add(Uint8List.sublistView(packed, i, i + step));
+        } else {
+          input
+            ..add(Uint8List.sublistView(packed, i))
+            ..close();
+        }
+      } on BackupFormatException {
+        rethrow;
+      } catch (_) {
+        throw BackupFormatException('backup_corrupt', 'gzip');
       }
-      input.close();
-    } on BackupFormatException {
-      rethrow;
-    } catch (_) {
-      throw BackupFormatException('backup_corrupt', 'gzip');
+      if (!out.sawNewline && i + step < packed.length) continue;
+      out.sawNewline = false;
+      final bytes = pending.takeBytes();
+      var from = 0;
+      for (var at = bytes.indexOf(_newline);
+          at >= 0;
+          at = bytes.indexOf(_newline, from)) {
+        if (at > from) yield Uint8List.sublistView(bytes, from, at);
+        from = at + 1;
+      }
+      if (from < bytes.length) {
+        final rest = Uint8List.sublistView(bytes, from);
+        if (i + step >= packed.length) {
+          yield rest;
+        } else {
+          pending.add(Uint8List.fromList(rest));
+        }
+      }
+      if (i + step >= packed.length) return;
     }
-    return out.bytes.takeBytes();
   }
+
+  static const _newline = 0x0A;
 
   // ── Cifrado ──────────────────────────────────────────────────────────────
 
@@ -370,16 +429,20 @@ abstract final class BackupCodec {
 }
 
 class _CappedSink implements Sink<List<int>> {
-  _CappedSink(this.limit);
+  _CappedSink(this.limit, this.bytes);
   final int limit;
-  final bytes = BytesBuilder(copy: false);
+  final BytesBuilder bytes;
+  int _total = 0;
+  bool sawNewline = false;
 
   @override
   void add(List<int> data) {
-    bytes.add(data);
-    if (bytes.length > limit) {
+    _total += data.length;
+    if (_total > limit) {
       throw BackupFormatException('backup_corrupt', 'too_large');
     }
+    sawNewline = sawNewline || data.contains(BackupCodec._newline);
+    bytes.add(data);
   }
 
   @override

@@ -202,6 +202,25 @@ void main() {
         expect(await ok.expand((c) => c).toList(), bytes);
       });
       await link.downloaded.timeout(const Duration(seconds: 5));
+      await online((client) => expectLater(
+            client.getUrl(link.uri).then((r) => r.close()),
+            throwsA(isA<SocketException>()),
+            reason: 'tras la primera descarga completa ya no se ofrece',
+          ));
+    });
+
+    test('caduca aunque nadie la use', () async {
+      final link = await BackupLanLink.send(
+        Uint8List(1),
+        'copia.json',
+        address: InternetAddress.loopbackIPv4,
+        lifetime: const Duration(milliseconds: 50),
+      );
+      await link.expired.timeout(const Duration(seconds: 5));
+      await online((client) => expectLater(
+            client.getUrl(link.uri).then((r) => r.close()),
+            throwsA(isA<SocketException>()),
+          ));
     });
 
     test('el teléfono envía la copia', () async {

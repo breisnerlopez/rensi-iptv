@@ -5,20 +5,26 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/repositories/prefs/copia_prefs.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/backup/backup_screen.dart';
+import 'package:rensi_iptv/screens/backup/backup_widgets.dart';
 import 'package:rensi_iptv/screens/backup/lan_link_dialog.dart';
 import 'package:rensi_iptv/screens/backup/restore_screen.dart';
+import 'package:rensi_iptv/screens/backup/upgrade_notice.dart';
 import 'package:rensi_iptv/screens/playlist_screen.dart';
 import 'package:rensi_iptv/services/backup/backup_lan_link.dart';
 import 'package:rensi_iptv/services/backup/backup_local_store.dart';
 import 'package:rensi_iptv/services/backup/device_model.dart';
+import 'package:rensi_iptv/services/backup/upgrade_guard.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
+import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/utils/backup_import_flow.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -108,6 +114,10 @@ void main() {
     expect(focusedLabel(), label);
   }
 
+  /// Los avisos se quitan solos a los pocos segundos.
+  Future<void> toastGone(WidgetTester tester) =>
+      tester.pump(const Duration(seconds: 7));
+
   Future<void> addPlaylist([String id = 'a']) =>
       PlaylistService.savePlaylist(Playlist(
         id: id,
@@ -147,6 +157,7 @@ void main() {
       expect(saved.single.path, endsWith('.json'));
       expect(find.text(es.bak_saved(es.bak_place_usb)), findsOneWidget);
       expect(find.textContaining(es.bak_status_none), findsNothing);
+      await toastGone(tester);
     });
 
     testWidgets('$where: se llega a todas las filas y ATRÁS sale',
@@ -287,6 +298,7 @@ void main() {
     await io(tester);
     expect(find.text(es.bak_err_corrupt), findsOneWidget);
     expect(find.byType(RestoreScreen), findsOneWidget);
+    await toastGone(tester);
   });
 
   testWidgets('borrar una copia pide confirmación y la quita de la lista',
@@ -329,6 +341,155 @@ void main() {
     await io(tester, 60);
     expect(restarted, 1);
     expect(await tester.runAsync(PlaylistService.getPlaylists), hasLength(1));
+  });
+
+  testWidgets('exportar solo los ajustes no pide contraseña', (tester) async {
+    await start(tv: true);
+    await tester.runAsync(addPlaylist);
+    await show(tester, const BackupScreen(), tv: true);
+    await downTo(tester, es.bak_settings_only);
+    await press(tester, ok);
+    await io(tester, 40);
+    final saved = Directory('${root.path}/app/backups').listSync().single;
+    final preview = await tester.runAsync(() async =>
+        BackupService.previewBackupBytes(
+            await File(saved.path).readAsBytes()));
+    expect(preview!.header.settingsOnly, isTrue);
+    expect(preview.playlists, isEmpty);
+    await toastGone(tester);
+
+    await show(tester, const RestoreScreen(), tv: true);
+    await press(tester, ok);
+    await io(tester);
+    expect(find.text(es.bak_settings_only_note), findsOneWidget);
+    expect(find.text(es.bak_mode_replace), findsNothing);
+    expect(find.text(es.bak_history), findsNothing);
+  });
+
+  testWidgets('sin espacio: avisa de que no se podrá deshacer', (tester) async {
+    await start(tv: true);
+    BackupService.debugNoSpace = true;
+    addTearDown(() => BackupService.debugNoSpace = false);
+    await tester.runAsync(() async {
+      await addPlaylist();
+      await LocalBackupStore.instance.save(
+        await BackupService.exportBackupBytes(),
+        (await LocalBackupStore.instance.locations()).first,
+      );
+      await PlaylistService.deletePlaylist('a');
+    });
+    await show(tester, const RestoreScreen(), tv: true);
+    await press(tester, ok);
+    await io(tester);
+
+    // Reemplazar todo: no se ofrece seguir.
+    await downTo(tester, es.bak_mode_replace);
+    await press(tester, ok);
+    for (var i = 0; i < 8 && focusedLabel() != es.bak_restore_now; i++) {
+      await press(tester, LogicalKeyboardKey.arrowUp);
+    }
+    await press(tester, ok);
+    await io(tester);
+    expect(find.text(es.bak_no_undo_replace), findsOneWidget);
+    expect(find.text(es.bak_no_undo_action), findsNothing);
+    await press(tester, ok);
+
+    // Combinar: el foco no empieza en seguir.
+    await downTo(tester, es.bak_mode_merge);
+    await press(tester, ok);
+    for (var i = 0; i < 8 && focusedLabel() != es.bak_restore_now; i++) {
+      await press(tester, LogicalKeyboardKey.arrowUp);
+    }
+    await press(tester, ok);
+    await io(tester);
+    expect(find.text(es.bak_no_undo_body), findsOneWidget);
+    expect(focusedLabel(), es.cancel);
+    expect(await tester.runAsync(PlaylistService.getPlaylists), isEmpty);
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    expect(focusedLabel(), es.bak_no_undo_action);
+    await press(tester, ok);
+    await io(tester, 80);
+    expect(find.text(es.bak_done_title), findsOneWidget);
+    expect(find.textContaining(es.bak_done_undo), findsNothing);
+    expect(await tester.runAsync(PlaylistService.getPlaylists), hasLength(1));
+  });
+
+  testWidgets('volver al estado anterior a la actualización', (tester) async {
+    await start(tv: true);
+    var closed = 0;
+    late Directory support;
+    await tester.runAsync(() async {
+      support = await getApplicationSupportDirectory();
+      final schema = getIt<AppDatabase>().schemaVersion - 1;
+      File('${support.path}/pre-upgrade/$schema/rensi-iptv.sqlite')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('x');
+    });
+    addTearDown(() {
+      for (final n in ['pre-upgrade', 'upgrade']) {
+        final dir = Directory('${support.path}/$n');
+        if (dir.existsSync()) dir.deleteSync(recursive: true);
+      }
+    });
+    await show(tester, BackupScreen(closeApp: () => closed++), tv: true);
+    await downTo(tester, es.bak_rollback);
+    await shot(tester, 'backup_retroceso.png');
+    await press(tester, ok);
+    expect(find.text(es.bak_rollback_confirm), findsOneWidget);
+    expect(focusedLabel(), es.cancel);
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    await press(tester, ok);
+    await io(tester);
+    expect(closed, 1);
+    expect(File('${support.path}/upgrade/request').existsSync(), isTrue);
+  });
+
+  testWidgets('actualización fallida: lo dice y enseña el informe',
+      (tester) async {
+    await start(tv: true);
+    UpgradeGuard.failure.value =
+        const UpgradeFailure(from: 18, to: 19, error: 'no such column: x');
+    addTearDown(() => UpgradeGuard.failure.value = null);
+    await show(
+      tester,
+      Builder(
+        builder: (context) => TextButton(
+          autofocus: true,
+          onPressed: () => UpgradeNotice.show(context),
+          child: const Text('abrir'),
+        ),
+      ),
+      tv: true,
+    );
+    await press(tester, ok);
+    expect(find.text(es.bak_upgrade_failed_title), findsOneWidget);
+    expect(focusedLabel(), es.bak_continue);
+    await shot(tester, 'backup_actualizacion_fallida.png');
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    expect(focusedLabel(), es.bak_upgrade_report);
+    await press(tester, ok);
+    await io(tester);
+    expect(find.textContaining('DB 18 → 19'), findsOneWidget);
+    expect(focusedLabel(), es.bak_close);
+  });
+
+  testWidgets('el código QR caducado lo dice', (tester) async {
+    await start(tv: true);
+    late BackupLanLink link;
+    await tester.runAsync(() async => link = await BackupLanLink.send(
+          Uint8List(1),
+          'x.json',
+          address: InternetAddress.loopbackIPv4,
+          lifetime: const Duration(milliseconds: 100),
+        ));
+    await show(
+      tester,
+      Scaffold(body: LanLinkDialog(receive: false, open: (_) async => link)),
+      tv: true,
+    );
+    await io(tester);
+    expect(find.text(es.bak_qr_expired), findsOneWidget);
+    expect(find.byType(QrImageView), findsNothing);
   });
 
   for (final tv in [true, false]) {
@@ -406,7 +567,7 @@ void main() {
           size: null, locale: locale);
       await io(tester);
       expect(tester.takeException(), isNull);
-      expect(find.byType(ListTile), findsWidgets);
+      expect(find.byType(BackupRow), findsWidgets);
     });
   }
 }

@@ -14,10 +14,17 @@ import 'backup/backup_format.dart';
 import 'backup/backup_report.dart';
 import 'backup/backup_restorer.dart';
 import 'backup/device_model.dart';
+import 'backup/restore_hooks.dart';
+import 'backup/upgrade_guard.dart';
 
 export '../repositories/prefs/pref_key.dart' show BackupDestination;
 export 'backup/backup_format.dart' show BackupFormatException, BackupHeader;
 export 'backup/backup_report.dart';
+
+/// No se pudo guardar el estado actual: restaurar no tendría vuelta atrás.
+class NoUndoException implements Exception {
+  const NoUndoException();
+}
 
 /// Copia de seguridad: crear, mirar y restaurar.
 ///
@@ -43,17 +50,20 @@ class BackupService {
   }
 
   /// Crea la copia completa. Con [passphrase] sale cifrada. [destination]
-  /// deja fuera los secretos que no deben ir a ese destino.
+  /// deja fuera los secretos que no deben ir a ese destino. Con [settingsOnly]
+  /// lleva solo los ajustes: ni listas, ni cuentas, ni historial.
   static Future<Uint8List> exportBackupBytes({
     String? passphrase,
     BackupDestination destination = BackupDestination.file,
     bool includeSecrets = true,
+    bool settingsOnly = false,
     bool automatic = false,
   }) =>
       _exclusive(() => _export(
             passphrase: passphrase,
             destination: destination,
             includeSecrets: includeSecrets,
+            settingsOnly: settingsOnly,
             automatic: automatic,
           ));
 
@@ -61,17 +71,23 @@ class BackupService {
     String? passphrase,
     BackupDestination destination = BackupDestination.file,
     bool includeSecrets = true,
+    bool settingsOnly = false,
     bool automatic = false,
   }) async =>
       BackupCodec.encode(
         await BackupCollector.header(
           includeSecrets: includeSecrets,
+          settingsOnly: settingsOnly,
           automatic: automatic,
         ),
         await BackupCollector.payload(
           includeSecrets: includeSecrets,
+          settingsOnly: settingsOnly,
           destination: destination,
         ),
+        pages: includeSecrets && !settingsOnly
+            ? BackupCollector.pages()
+            : const Stream.empty(),
         passphrase: passphrase,
       );
 
@@ -90,17 +106,33 @@ class BackupService {
   /// lanza el error y el aparato queda como estaba. Antes guarda una
   /// instantánea a la que se vuelve con [undoLastRestore].
   ///
+  /// Si no cabe, lanza [NoUndoException] sin tocar nada; tras avisar al
+  /// usuario se puede repetir con [withoutUndo], salvo al reemplazarlo todo.
+  ///
   /// Después hay que reabrir la app desde cero (`restartAfterRestore`).
   static Future<BackupReport> importBackupBytes(
     Uint8List bytes, {
     String? passphrase,
     BackupMergeStrategy strategy = BackupMergeStrategy.overwrite,
-  }) =>
-      _exclusive(() async {
-        final backup = await ParsedBackup.parse(
-            await BackupCodec.decode(bytes, passphrase: passphrase));
-        return _run(backup, strategy, await _saveRestorePoint());
-      });
+    bool withoutUndo = false,
+  }) async {
+    final report = await _exclusive(() async {
+      // Lo que se escribiera ahora se perdería al terminar la actualización.
+      if (UpgradeGuard.failure.value != null) {
+        throw BackupFormatException('backup_read_only');
+      }
+      final backup = await ParsedBackup.parse(
+          await BackupCodec.decode(bytes, passphrase: passphrase));
+      final undo = await _saveRestorePoint();
+      if (undo == null &&
+          (!withoutUndo || strategy == BackupMergeStrategy.replace)) {
+        throw const NoUndoException();
+      }
+      return _run(backup, strategy, undo);
+    });
+    await RestoreHooks.notify();
+    return report;
+  }
 
   static Future<BackupReport> _run(
     ParsedBackup backup,
@@ -109,18 +141,26 @@ class BackupService {
   ) async {
     final marker = undo == null ? null : File('${undo.parent.path}/$_marker');
     if (marker != null) {
-      await marker.writeAsString(undo!.uri.pathSegments.last, flush: true);
+      // Entera o nada también aquí: una marca vacía dejaría a medias la
+      // recuperación.
+      final draft = File('${marker.path}.tmp');
+      await draft.writeAsString(undo!.uri.pathSegments.last, flush: true);
+      await draft.rename(marker.path);
     }
+    final restorer = BackupRestorer(backup, strategy);
     var settled = true;
+    final BackupReport report;
     try {
-      return (await BackupRestorer(backup, strategy).run())
-          .withUndo(undo != null);
+      report = (await restorer.run()).withUndo(undo != null);
+      await RestoreHooks.markRestored();
     } on RollbackFailedException {
       settled = false; // la marca se queda: se repondrá al arrancar
       rethrow;
     } finally {
       if (settled) await marker?.delete();
     }
+    await restorer.finish();
+    return report;
   }
 
   // ── Instantánea previa ───────────────────────────────────────────────────
@@ -131,13 +171,18 @@ class BackupService {
   static Future<Directory> _restorePoints() async => Directory(
       '${(await getApplicationSupportDirectory()).path}/restore-points');
 
-  /// Null si no se pudo escribir (sin espacio): se restaura igual, porque un
-  /// fallo se deshace en memoria; lo que se pierde es poder volver después.
+  /// Hace fallar la instantánea, como en una TV sin espacio.
+  @visibleForTesting
+  static bool debugNoSpace = false;
+
+  /// Null si no se pudo escribir (sin espacio).
   static Future<File?> _saveRestorePoint() async {
+    File? file;
     try {
+      if (debugNoSpace) throw const FileSystemException('sin espacio');
       final dir = await (await _restorePoints()).create(recursive: true);
       final stamp = DateTime.now().millisecondsSinceEpoch;
-      final file = File('${dir.path}/restore-$stamp.json');
+      file = File('${dir.path}/restore-$stamp.json');
       await file.writeAsBytes(await _export(), flush: true);
       final all = await _listRestorePoints(dir);
       for (final old in all.skip(_restorePointsKept)) {
@@ -146,6 +191,9 @@ class BackupService {
       return file;
     } catch (e) {
       debugPrint('BackupService: sin instantánea previa (${e.runtimeType})');
+      try {
+        await file?.delete(); // a medias no sirve para volver
+      } catch (_) {}
       return null;
     }
   }
@@ -181,15 +229,19 @@ class BackupService {
 
   /// Vuelve al estado anterior a la última restauración. Null si no hay
   /// ninguno guardado.
-  static Future<BackupReport?> undoLastRestore() => _exclusive(() async {
-        final file = await _latestRestorePoint();
-        if (file == null) return null;
-        final backup = await ParsedBackup.parse(
-            await BackupCodec.decode(await file.readAsBytes()));
-        final report = await _run(backup, BackupMergeStrategy.replace, file);
-        await file.delete();
-        return report.withUndo(false);
-      });
+  static Future<BackupReport?> undoLastRestore() async {
+    final report = await _exclusive(() async {
+      final file = await _latestRestorePoint();
+      if (file == null) return null;
+      final backup = await ParsedBackup.parse(
+          await BackupCodec.decode(await file.readAsBytes()));
+      final report = await _run(backup, BackupMergeStrategy.replace, file);
+      await file.delete();
+      return report.withUndo(false);
+    });
+    if (report != null) await RestoreHooks.notify();
+    return report;
+  }
 
   /// Al arrancar: si la app murió a mitad de una restauración, vuelve al
   /// estado anterior. Devuelve true si hubo que hacerlo.
@@ -197,10 +249,17 @@ class BackupService {
         final dir = await _restorePoints();
         final marker = File('${dir.path}/$_marker');
         if (!await marker.exists()) return false;
-        final file = File('${dir.path}/${await marker.readAsString()}');
-        if (!await file.exists()) {
-          await marker.delete();
-          return false;
+        final name = (await marker.readAsBytes()).map(String.fromCharCode).join();
+        var file = File('${dir.path}/$name');
+        // Marca ilegible: la restauración a medias es siempre la última.
+        if (!RegExp(r'^restore-\d+\.json$').hasMatch(name) ||
+            !await file.exists()) {
+          final latest = await _latestRestorePoint();
+          if (latest == null) {
+            await marker.delete();
+            return false;
+          }
+          file = latest;
         }
         final backup = await ParsedBackup.parse(
             await BackupCodec.decode(await file.readAsBytes()));

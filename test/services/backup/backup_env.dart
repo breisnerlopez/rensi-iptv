@@ -14,6 +14,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/test_database.dart';
 
+/// Carpeta de datos temporal para `path_provider`.
+Directory mockSupportDirectory({bool autoDelete = true}) {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final dir = Directory.systemTemp.createTempSync('rensi_backup');
+  if (autoDelete) addTearDown(() => dir.deleteSync(recursive: true));
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(
+    const MethodChannel('plugins.flutter.io/path_provider'),
+    (_) async => dir.path,
+  );
+  return dir;
+}
+
 /// Un aparato simulado: base de datos en memoria, ajustes, almacenamiento
 /// seguro y carpeta de datos propia.
 class BackupEnv {
@@ -22,12 +35,7 @@ class BackupEnv {
 
   Future<void> setUp() async {
     TestWidgetsFlutterBinding.ensureInitialized();
-    support = Directory.systemTemp.createTempSync('rensi_backup');
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-      const MethodChannel('plugins.flutter.io/path_provider'),
-      (_) async => support.path,
-    );
+    support = mockSupportDirectory(autoDelete: false);
     DeviceModel.override = 'Hisense 65';
     BackupRestorer.debugScheduleReminder = (_) async => true;
     await getIt.reset();
@@ -65,7 +73,9 @@ class BackupEnv {
     final secrets = await SecretPref.storage.readAll();
     return {
       for (final k in prefs.getKeys().toList()..sort())
-        if (!backupOnly || (PrefsRegistry.find(k)?.scope.travels ?? false))
+        // Cuándo se restauró no es parte del estado que se compara.
+        if (!k.startsWith('backup_restore'))
+          if (!backupOnly || (PrefsRegistry.find(k)?.scope.travels ?? false))
           'pref $k': prefs.get(k),
       for (final k in secrets.keys.toList()..sort()) 'secret $k': secrets[k],
       for (final table in db.allTables)

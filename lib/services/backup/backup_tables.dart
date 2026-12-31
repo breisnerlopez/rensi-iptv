@@ -6,6 +6,7 @@ import '../../models/favorite.dart';
 import '../../models/watch_history.dart';
 import '../../repositories/prefs/pref_key.dart';
 import '../../repositories/prefs/prefs_registry.dart';
+import 'backup_format.dart';
 
 typedef SqlRow = Map<String, Object?>;
 
@@ -32,28 +33,66 @@ class BackupTables {
       .where((t) => t.keepForFilePlaylists && _byName.containsKey(t.name))
       .map((t) => t.name);
 
-  Future<List<SqlRow>> read(String table, {Iterable<String>? playlists}) async {
-    final ids = playlists?.toList();
-    if (ids != null && ids.isEmpty) return const [];
-    final where = ids == null
+  /// Filas por trozo: ~200 kB de JSON con el catálogo más ancho.
+  static const pageSize = 500;
+
+  Future<List<SqlRow>> read(String table) async =>
+      [await for (final page in pages(table)) ...page.rows];
+
+  /// La tabla entera, o solo las filas de [playlists], por trozos. Avanza por
+  /// `rowid`, así que lo que otra parte de la app escriba entre dos trozos no
+  /// repite ni salta filas.
+  Stream<RowPage> pages(String table, {List<String>? playlists}) async* {
+    if (playlists != null && playlists.isEmpty) return;
+    final only = playlists == null
         ? ''
-        : ' WHERE playlist_id IN (${List.filled(ids.length, '?').join(',')})';
-    final rows = await db.customSelect(
-      'SELECT * FROM "$table"$where',
-      variables: [for (final id in ids ?? const <String>[]) Variable(id)],
-    ).get();
-    return [for (final r in rows) Map.of(r.data)];
+        : ' AND playlist_id IN (${_marks(playlists.length)})';
+    var last = -1;
+    while (true) {
+      final rows = await db.customSelect(
+        'SELECT rowid AS _rowid_, * FROM "$table" WHERE rowid > ?$only '
+        'ORDER BY rowid LIMIT $pageSize',
+        variables: [Variable(last), for (final id in playlists ?? const []) Variable<String>(id)],
+      ).get();
+      // Vacía también se dice: al reemplazar, hay que vaciarla.
+      if (rows.isEmpty) {
+        if (last < 0) yield (table: table, rows: const []);
+        return;
+      }
+      last = rows.last.data['_rowid_'] as int;
+      yield (
+        table: table,
+        rows: [for (final r in rows) Map.of(r.data)..remove('_rowid_')],
+      );
+      if (rows.length < pageSize) return;
+    }
   }
 
-  /// Solo las columnas que existen, o null si a la fila le falta un dato
-  /// obligatorio, trae un tipo que no toca o la app no podría leerla después.
-  SqlRow? validate(String tableName, Object? raw) {
+  static String _marks(int count) => List.filled(count, '?').join(',');
+
+  /// Solo las columnas que existen, o null si a la fila le falta parte de su
+  /// clave, trae un tipo que no toca o la app no podría leerla después.
+  ///
+  /// Una columna obligatoria que la copia no conocía (la añadió una versión
+  /// posterior) se rellena con el vacío de su tipo: mejor un dato vacío que
+  /// tirar el historial entero de una copia antigua. [known] son las columnas
+  /// que traen las filas de esa tabla en la copia: si otras filas sí la tienen,
+  /// la que no la trae está dañada.
+  SqlRow? validate(String tableName, Object? raw, {Set<String>? known}) {
     final table = _byName[tableName];
     if (table == null || raw is! Map) return null;
     final row = <String, Object?>{};
     for (final column in table.$columns) {
       if (!raw.containsKey(column.name)) {
-        if (column.requiredDuringInsert) return null;
+        if (!column.requiredDuringInsert) continue;
+        final blank = _blankFor(column);
+        if (known == null ||
+            known.contains(column.name) ||
+            table.$primaryKey.contains(column) ||
+            blank == null) {
+          return null;
+        }
+        row[column.name] = blank;
         continue;
       }
       final value = raw[column.name];
@@ -85,6 +124,14 @@ class BackupTables {
     return row;
   }
 
+  static Object? _blankFor(GeneratedColumn<Object> column) =>
+      switch (column.type) {
+        DriftSqlType.string => '',
+        DriftSqlType.int || DriftSqlType.dateTime || DriftSqlType.bool => 0,
+        DriftSqlType.double => 0.0,
+        _ => null,
+      };
+
   /// Filas de una copia de formato 1, que iban con la forma de los modelos.
   SqlRow? fromV1(String tableName, Object? raw) {
     if (raw is! Map<String, dynamic>) return null;
@@ -113,7 +160,7 @@ class BackupTables {
     final ids = playlists?.toList();
     final where = ids == null
         ? ''
-        : ' WHERE playlist_id IN (${List.filled(ids.length, '?').join(',')})';
+        : ' WHERE playlist_id IN (${_marks(ids.length)})';
     await db.customUpdate(
       'DELETE FROM "$table"$where',
       variables: [for (final id in ids ?? const <String>[]) Variable(id)],
@@ -128,7 +175,7 @@ class BackupTables {
     await db.batch((batch) {
       for (final row in rows) {
         final names = row.keys.map((k) => '"$k"').join(',');
-        final marks = List.filled(row.length, '?').join(',');
+        final marks = _marks(row.length);
         batch.customStatement(
           'INSERT OR REPLACE INTO "$tableName" ($names) VALUES ($marks)',
           row.values.toList(),
@@ -137,4 +184,50 @@ class BackupTables {
       }
     });
   }
+
+  /// Combina [incoming] con lo que ya hay y devuelve cuántas filas entraron.
+  /// Si una fila existe en los dos sitios queda la de aquí con [keepLocal] y la
+  /// que llega sin él. En el historial, [newerHistoryWins] deja la vista más
+  /// tarde: lo visto después de hacer la copia no retrocede.
+  Future<int> merge(
+    String name,
+    List<SqlRow> incoming, {
+    required bool keepLocal,
+    required bool newerHistoryWins,
+  }) async {
+    final byDate = newerHistoryWins && name == 'watch_histories';
+    int date(SqlRow row) => row['last_watched'] as int? ?? 0;
+
+    final keys = <String, int>{};
+    final favorites = <String>{};
+    for (final row in await read(name)) {
+      keys[keyOf(name, row)] = byDate ? date(row) : 0;
+      if (name == 'favorites') favorites.add(_favoriteTarget(row));
+    }
+    final rows = <SqlRow>[];
+    for (final row in incoming) {
+      final local = keys[keyOf(name, row)];
+      final enters = local == null
+          // El mismo título marcado aquí y en el otro aparato tiene dos ids
+          // distintos: no se repite en «Mi lista».
+          ? name != 'favorites' || !favorites.contains(_favoriteTarget(row))
+          : byDate
+              ? (keepLocal ? date(row) > local : date(row) >= local)
+              : !keepLocal;
+      if (enters) rows.add(row);
+    }
+    await insert(name, rows);
+    return rows.length;
+  }
+
+  static String _favoriteTarget(SqlRow row) => [
+        for (final c in const [
+          'playlist_id',
+          'content_type',
+          'stream_id',
+          'episode_id',
+          'm3u_item_id',
+        ])
+          '${row[c]}',
+      ].join('\u0000');
 }
