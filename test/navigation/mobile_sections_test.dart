@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/database/database.dart';
+import 'package:flutter/services.dart';
+import 'package:rensi_iptv/input/remote_key_interceptor.dart';
 import 'package:rensi_iptv/models/category.dart';
 import 'package:rensi_iptv/models/category_type.dart';
 import 'package:rensi_iptv/models/live_stream.dart';
@@ -191,5 +193,54 @@ void main() {
       expect(first(), closeTo(at, 2), reason: '$size');
       expect(tester.takeException(), isNull, reason: '$size');
     }
+  });
+
+  /// ATRÁS con todo lo que manda Android: la tecla y, si nadie la quiso, la ruta.
+  Future<void> backKey(WidgetTester tester) async {
+    Future<bool> send(Future<bool> Function(LogicalKeyboardKey,
+                {String? platform, PhysicalKeyboardKey? physicalKey})
+            f) =>
+        f(LogicalKeyboardKey.goBack,
+            platform: 'android', physicalKey: PhysicalKeyboardKey.escape);
+    final down = await send(tester.sendKeyDownEvent);
+    final up = await send(tester.sendKeyUpEvent);
+    if (!down && !up) await tester.binding.handlePopRoute();
+    await settle(tester);
+  }
+
+  for (final size in const [Size(800, 1280), Size(1280, 800)]) {
+    for (final from in [AppSection.settings, AppSection.movies]) {
+      testWidgets('tableta $size: tras pasar por ${from.name}, ATRÁS sale',
+          (tester) async {
+        RemoteKeyInterceptor.instance.install();
+        addTearDown(RemoteKeyInterceptor.instance.uninstall);
+        await pump(tester, size);
+        final exits = recordExits(tester);
+        await _open(tester, from);
+        // El teclado se abría solo al entrar en Ajustes: el primer campo tomaba
+        // el foco y el primer ATRÁS se gastaba en cerrarlo.
+        expect(tester.testTextInput.isVisible, isFalse);
+        await backKey(tester);
+        expect(shell(tester).current, AppSection.home);
+        expect(exits, isEmpty);
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 500)));
+        await backKey(tester);
+        expect(exits, hasLength(1));
+      });
+    }
+  }
+
+  testWidgets('tableta: volver a Ajustes tras buscar no reabre el teclado',
+      (tester) async {
+    await pump(tester, const Size(800, 1280));
+    await _open(tester, AppSection.settings);
+    await tester.showKeyboard(find.byKey(const ValueKey('f:ajustes:buscar')));
+    await settle(tester);
+    expect(tester.testTextInput.isVisible, isTrue);
+    await _open(tester, AppSection.movies);
+    expect(tester.testTextInput.isVisible, isFalse);
+    await _open(tester, AppSection.settings);
+    expect(tester.testTextInput.isVisible, isFalse);
   });
 }

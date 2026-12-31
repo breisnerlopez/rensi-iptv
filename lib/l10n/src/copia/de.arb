@@ -138,5 +138,15 @@
   "bak_encrypting": "Sicherung wird erstellt und verschlüsselt…",
   "bak_access_title": "Android fragt gleich nach einer Berechtigung",
   "bak_access_why": "Wurde Rensi neu installiert oder wurden seine Daten gelöscht, behandelt Android deine Sicherungen wie die einer anderen App. Um sie zu sehen, fragt es nach Zugriff auf Fotos, Musik oder Mediendateien. Rensi nutzt ihn nur, um deine Sicherungen zu suchen und von dir gewählte Dateien zu öffnen.",
-  "bak_from_file_sub": "Auch für Sicherungen von vor der Neuinstallation, ohne Berechtigung. Die in Downloads gespeicherten liegen im Ordner Rensi"
+  "bak_from_file_sub": "Auch für Sicherungen von vor der Neuinstallation, ohne Berechtigung. Die in Downloads gespeicherten liegen im Ordner Rensi",
+  "bak_exposed_title": "{count, plural, =1{1 alte Sicherung enthält die Zugangsdaten deiner Listen} other{{count} alte Sicherungen enthalten die Zugangsdaten deiner Listen}}",
+  "bak_exposed_drive": "{count, plural, =1{1 alte Sicherung in deinem Drive enthält die Zugangsdaten deiner Listen} other{{count} alte Sicherungen in deinem Drive enthalten die Zugangsdaten deiner Listen}}",
+  "bak_exposed_clean": "Bereinigen",
+  "bak_exposed_clean_sub": "Entfernt Zugangsdaten und Konten und behält den Rest. Zum Wiederherstellen musst du sie erneut eingeben",
+  "bak_exposed_keep": "So lassen",
+  "bak_exposed_keep_sub": "Wer diese Dateien öffnet, kann die Zugangsdaten sehen",
+  "bak_exposed_done": "Fertig: Diese Sicherungen enthalten keine Zugangsdaten mehr",
+  "bak_exposed_failed": "Mindestens eine Sicherung konnte nicht geändert werden und ist wie zuvor",
+  "bak_exposed_foreign": "{count, plural, =1{1 stammt von einer anderen App: Rensi ändert sie nicht} other{{count} stammen von einer anderen App: Rensi ändert sie nicht}}",
+  "bak_exposed_unreadable": "{count, plural, =1{1 Sicherung ist nicht lesbar und könnte Zugangsdaten enthalten} other{{count} Sicherungen sind nicht lesbar und könnten Zugangsdaten enthalten}}"
 }

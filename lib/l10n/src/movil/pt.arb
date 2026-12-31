@@ -7,5 +7,16 @@
   "mov_open_play": "“{name}” será reproduzido.",
   "mov_open_add": "O cadastro de uma nova lista será aberto com “{name}”.",
   "mov_open_either": "“{name}” será aberto como vídeo ou como nova lista, conforme o conteúdo.",
-  "mov_open_confirm": "Abrir"
+  "mov_open_confirm": "Abrir",
+  "mov_player_lock": "Bloquear tela",
+  "mov_player_unlock": "Desbloquear",
+  "mov_player_locked": "Tela bloqueada",
+  "mov_player_pip": "Picture-in-picture",
+  "mov_player_rotate": "Girar tela",
+  "mov_player_show_controls": "Mostrar controles",
+  "mov_player_hide_controls": "Ocultar controles",
+  "mov_player_rewind": "Voltar {seconds} s",
+  "mov_player_forward": "Avançar {seconds} s",
+  "mov_player_hint": "Toque duplo: pular · Arraste: posição, brilho e volume · Pinça: preencher",
+  "mov_player_hint_live": "Arraste: brilho e volume · Pinça: preencher"
 }

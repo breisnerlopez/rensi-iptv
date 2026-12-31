@@ -22,6 +22,7 @@ import 'fichas_prefs.dart';
 import 'filas_prefs.dart';
 import 'foco_prefs.dart';
 import 'guia_prefs.dart';
+import 'movil_prefs.dart';
 import 'nav_prefs.dart';
 import 'pref_key.dart';
 import 'qa_prefs.dart';
@@ -60,6 +61,7 @@ abstract final class PrefsRegistry {
     filasPrefs,
     focoPrefs,
     guiaPrefs,
+    movilPrefs,
     navPrefs,
     qaPrefs,
     remapeoPrefs,
