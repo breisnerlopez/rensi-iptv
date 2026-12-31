@@ -22,5 +22,9 @@
   "son_software_check_help": "{seconds} 秒内无回应将恢复为“自动”。",
   "son_software_check_yes": "是，正常",
   "son_software_check_no": "否，恢复自动",
-  "son_software_reverted": "解码器已设为“自动”"
+  "son_software_reverted": "解码器已设为“自动”",
+  "son_surface_texture_risk": "在此电视上，“纹理”播放部分 HEVC 视频时可能卡死。",
+  "son_plane_failed": "此电视无法显示该视频。重试将从原处重新打开。",
+  "son_texture_blocked": "播放器停止响应。使用“纹理”视频输出时此电视可能卡死；“自动”可避免。应用将重新启动。",
+  "son_texture_leave": "切换为“自动”"
 }

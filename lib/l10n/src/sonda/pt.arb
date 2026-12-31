@@ -22,5 +22,9 @@
   "son_software_check_help": "Sem resposta em {seconds} s, volta para Automático.",
   "son_software_check_yes": "Sim, está boa",
   "son_software_check_no": "Não, voltar para Automático",
-  "son_software_reverted": "Decodificador em Automático"
+  "son_software_reverted": "Decodificador em Automático",
+  "son_surface_texture_risk": "Nesta TV, Textura pode travar com alguns vídeos HEVC.",
+  "son_plane_failed": "Esta TV não conseguiu mostrar o vídeo. Ao tentar de novo, ele reabre de onde parou.",
+  "son_texture_blocked": "O reprodutor parou de responder. Com a saída de vídeo Textura esta TV pode travar; Automática evita isso. O app será reiniciado.",
+  "son_texture_leave": "Mudar para Automática"
 }

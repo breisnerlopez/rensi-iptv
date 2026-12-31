@@ -96,7 +96,7 @@ class _BackupScreenState extends State<BackupScreen> {
     if (password == null || !mounted) return null;
     return withBackupProgress(
       context,
-      context.loc.bak_working,
+      password.isEmpty ? context.loc.bak_working : context.loc.bak_encrypting,
       () => BackupService.exportOutside(
         passphrase: password,
         settingsOnly: settingsOnly,
@@ -171,7 +171,14 @@ class _BackupScreenState extends State<BackupScreen> {
   Future<void> _saveAs() => _guard(() async {
         final password = await _askPassword();
         if (password == null) return;
-        await BackupService.exportToFile(passphrase: password);
+        if (!mounted) return;
+        await withBackupProgress(
+          context,
+          password.isEmpty
+              ? context.loc.bak_working
+              : context.loc.bak_encrypting,
+          () => BackupService.exportToFile(passphrase: password),
+        );
       });
 
   Future<void> _openRestore() async {

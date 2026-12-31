@@ -6,6 +6,7 @@
 import '../../models/playlist_model.dart';
 import '../../models/watch_history.dart';
 import '../watch_history_service.dart';
+import 'cast_privacy.dart';
 import 'cast_protocol.dart';
 import 'cast_protocol_v2.dart';
 import 'cast_receiver_server.dart';
@@ -38,7 +39,8 @@ Playlist? matchCastSource(
 
 /// Mezcla en la TV los deltas de «continuar viendo» de un móvil y devuelve los
 /// de la misma lista para responderle. Sin [playlistId] usa la partición del
-/// móvil, así que una respuesta nunca incluye filas de otro.
+/// móvil, así que una respuesta nunca incluye filas de otro, ni nada de lo que
+/// calla [CastPrivacy].
 Future<({int written, List<HistorySyncItem> reply})> mergeAndReplyHistorySync(
   WatchHistoryService svc,
   String deviceId,
@@ -47,7 +49,8 @@ Future<({int written, List<HistorySyncItem> reply})> mergeAndReplyHistorySync(
 }) async {
   final pid = playlistId ?? castHistoryPlaylistId(deviceId);
   final written = items.isEmpty ? 0 : await svc.mergeHistorySync(pid, items);
-  final reply = await svc.historySyncDeltas(pid);
+  final reply =
+      await svc.historySyncDeltas(pid, only: CastPrivacy.shareable);
   return (written: written, reply: reply);
 }
 
