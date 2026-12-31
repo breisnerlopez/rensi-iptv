@@ -184,11 +184,12 @@ mixin ParentalPinEntry<T extends StatefulWidget> on State<T> {
     final route = ModalRoute.of(context);
     final locks = service.locks;
     // Closed while it was checking (the closing animation still has it
-    // mounted), or left and locked again: the answer no longer matters.
+    // mounted), covered by another screen (closing would take that one), or
+    // left and locked again: the answer no longer matters.
     bool cancelled() =>
         !mounted ||
         service.locks != locks ||
-        (route != null && !route.isActive);
+        (route != null && !route.isCurrent);
     var ok = false;
     try {
       ok = await service.verifyPin(pin, cancelled: cancelled);

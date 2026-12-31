@@ -282,6 +282,24 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('con otra pantalla encima, el acierto no la cierra',
+        (tester) async {
+      final (nav, results) = await checking(tester);
+      unawaited(nav.push(MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('encima')))));
+      for (var i = 0; i < 40; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(find.text('encima'), findsOneWidget);
+      expect(results, isEmpty);
+      expect(ParentalService.instance.isUnlocked, isFalse);
+      nav.pop();
+      await settle(tester);
+      expect(find.byType(AlertDialog), findsOneWidget, reason: 'sigue pidiendo');
+    });
+
     testWidgets('bloquear mientras tanto manda sobre el acierto',
         (tester) async {
       final (_, results) = await checking(tester);
