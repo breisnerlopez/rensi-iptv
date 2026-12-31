@@ -39,6 +39,23 @@ void main() {
       expect(b.foco(), 'Intentar de Nuevo');
     });
 
+    testReproductor('error mientras se prepara: el botón nace enfocado',
+        (b) async {
+      await b.abre(pelicula());
+      expect(b.capas(), contains('prebufer'));
+      b.motor.cargaSolo = false;
+      for (final espera in [1, 2, 4, 8, 16, 0]) {
+        b.motor.emiteError('Failed to open http://panel.invalid/pelicula.mkv.');
+        await b.avanza(_s * espera + const Duration(milliseconds: 100));
+      }
+      await b.asienta();
+      expect(b.capas(), ['error']);
+      expect(b.foco(), 'Intentar de Nuevo');
+      b.motor.ordenes.clear();
+      await b.pulsa(Tecla.ok);
+      expect(b.motor.ordenes, isNotEmpty, reason: 'OK reintenta');
+    });
+
     // Reabrir pone la posición del motor a 0; ese 0 no es avance y no debe borrar
     // «Continuar viendo».
     testReproductor('un reintento fallido conserva la posición guardada',

@@ -1128,17 +1128,21 @@ class _PlayerWidgetState extends State<PlayerWidget>
                 ),
               ),
               const SizedBox(height: 16),
-              FilledButton.icon(
-                autofocus: ResponsiveHelper.isTelevisionDevice,
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFFD2603A),
-                  padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
-                ),
-                onPressed: _retryPlayback,
-                icon: const Icon(Icons.refresh),
-                label: Text(
-                  loc?.cast_retry ?? 'Reintentar',
-                  style: TextStyle(fontSize: AppThemes.tenFoot(context, 14)),
+              TvOverlayActions(
+                returnFocusTo: _remoteFocusNode,
+                primary: (node) => FilledButton.icon(
+                  focusNode: node,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFD2603A),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 22, vertical: 12),
+                  ),
+                  onPressed: _retryPlayback,
+                  icon: const Icon(Icons.refresh),
+                  label: Text(
+                    loc?.cast_retry ?? 'Reintentar',
+                    style: TextStyle(fontSize: AppThemes.tenFoot(context, 14)),
+                  ),
                 ),
               ),
             ],
@@ -2169,8 +2173,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // a Retry button instead of a transient SnackBar over a black frame.
         if (!mounted) return;
         _tvControls?.reset();
+        // Que «Preparando…» no siga delante, con el foco puesto.
+        _preBufferTimer?.cancel();
+        _preBufferClock.stop();
         setState(() {
           hasError = true;
+          _preBuffering = _preBufferTooSlow = _stuckBuffering = false;
           // Belt-and-braces: PlayerErrorHandler already scrubs, but this
           // string goes straight to a full-screen Text().
           errorMessage = scrubCredentials(message);
@@ -4864,12 +4872,23 @@ class _PlayerWidgetState extends State<PlayerWidget>
               ),
             ],
             const SizedBox(height: 16),
-            // Focusable so the D-pad can reach it on Android TV.
-            ElevatedButton.icon(
-              autofocus: true,
-              onPressed: _retryPlayback,
-              icon: const Icon(Icons.refresh),
-              label: Text(context.loc.try_again),
+            // `autofocus` no basta: no se lo quita a quien lo tuviera antes.
+            TvOverlayActions(
+              key: const ValueKey('player_error'),
+              returnFocusTo: _remoteFocusNode,
+              primary: (node) => ElevatedButton.icon(
+                focusNode: node,
+                autofocus: true,
+                style: ResponsiveHelper.isTenFoot(context)
+                    ? ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFD2603A),
+                        foregroundColor: Colors.white,
+                      )
+                    : null,
+                onPressed: _retryPlayback,
+                icon: const Icon(Icons.refresh),
+                label: Text(context.loc.try_again),
+              ),
             ),
             const SizedBox(height: 8),
           ],
