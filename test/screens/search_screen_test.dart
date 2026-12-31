@@ -235,6 +235,7 @@ void main() {
       await ok(tester);
       presses++;
       expect(find.text('FICHA 4K - Dune (2021)'), findsOneWidget);
+      printOnFailure('teclas: $presses');
       expect(presses, lessThanOrEqualTo(8 + 5 * 3),
           reason: 'presupuesto J2: 8 + 5 por letra');
 

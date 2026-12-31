@@ -10,6 +10,7 @@ import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/redesign/search_detail_sheet.dart';
 import 'package:rensi_iptv/repositories/search_repository.dart';
+import 'package:rensi_iptv/screens/search/search_cards.dart';
 import 'package:rensi_iptv/screens/search/search_focus.dart';
 import 'package:rensi_iptv/screens/search/search_keyboard.dart';
 import 'package:rensi_iptv/screens/search/search_model.dart';
@@ -575,6 +576,11 @@ class _SearchScreenState extends State<SearchScreen>
     );
   }
 
+  bool get _isGrid =>
+      _model.drill != null ||
+      _model.filter == SearchFilter.wishlist ||
+      (_model.onlyType != null && _model.query.trim().isNotEmpty);
+
   Widget _results(double width) => SearchResultsView(
         model: _model,
         actions: this,
@@ -649,6 +655,21 @@ class _SearchScreenState extends State<SearchScreen>
                       builder: (_, box) => _results(box.maxWidth),
                     ),
                   ),
+                  // Los carriles llevan su línea de datos debajo; una rejilla,
+                  // una sola y fija, para no moverla con cada fila.
+                  if (_isGrid)
+                    Padding(
+                      padding: EdgeInsetsDirectional.fromSTEB(
+                          8, RensiSpace.s1, m.marginH, m.marginV),
+                      child: ListenableBuilder(
+                        listenable:
+                            Listenable.merge([_focused, _focusedDuration]),
+                        builder: (_, __) => SearchDataLine(
+                          focused: _focused.value,
+                          duration: _focusedDuration.value,
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
