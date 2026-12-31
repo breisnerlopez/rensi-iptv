@@ -8,7 +8,8 @@ import 'package:rensi_iptv/services/trakt/trakt_store.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 
 /// Vista previa de la primera subida: nada de lo que había en este aparato
-/// llega a Trakt sin que el usuario lo diga. Salir con ATRÁS no decide nada y
+/// llega a Trakt sin que el usuario lo diga, y aquí decide también qué pasa con
+/// lo que vea después («Solo recibir» apaga «Enviar a Trakt lo que veo»). Salir con ATRÁS no decide nada y
 /// la pregunta queda en Ajustes.
 class TraktReviewScreen extends StatefulWidget {
   const TraktReviewScreen({super.key, this.service});
@@ -25,9 +26,10 @@ class _TraktReviewScreenState extends State<TraktReviewScreen> {
   final Set<String> _skip = {};
   bool _listing = false;
 
-  void _decide(bool send) {
+  void _decide({bool send = false, bool receiveOnly = false}) {
     // El envío (una petición por segundo) sigue en segundo plano.
-    _service.decideUpload(send: send, shown: _plan, skip: _skip);
+    _service.decideUpload(
+        send: send, receiveOnly: receiveOnly, shown: _plan, skip: _skip);
     Navigator.of(context).pop(true);
   }
 
@@ -46,32 +48,34 @@ class _TraktReviewScreenState extends State<TraktReviewScreen> {
       if (_plan.wishes > 0) loc.trk_review_wishes(_plan.wishes),
     ].join(' · ');
 
-    final actions = [
-      if (!_listing)
-        TraktButton(
-          key: const ValueKey('f:trakt:revisar'),
-          label: loc.trk_review_list,
-          autofocus: tv,
-          onPressed: () => setState(() => _listing = true),
-        ),
-      TraktButton(
-        key: const ValueKey('f:trakt:enviar'),
-        label: loc.trk_review_send,
-        primary: true,
-        onPressed: _skip.length < ops.length ? () => _decide(true) : null,
+    // (clave, texto, qué supone, acción)
+    final choices = <(String, String, String, VoidCallback?)>[
+      (
+        'enviar',
+        _skip.isEmpty ? loc.trk_review_all : loc.trk_review_send,
+        loc.trk_review_all_sub,
+        _skip.length < ops.length ? () => _decide(send: true) : null,
       ),
-      TraktButton(
-        key: const ValueKey('f:trakt:solo_descargar'),
-        label: loc.trk_review_download,
-        onPressed: () => _decide(false),
+      ('solo_nuevo', loc.trk_review_new, loc.trk_review_new_sub, _decide),
+      (
+        'solo_recibir',
+        loc.trk_review_receive,
+        loc.trk_review_receive_sub,
+        () => _decide(receiveOnly: true),
       ),
     ];
-    final buttons = Wrap(
-      key: ValueKey(_listing),
-      spacing: 12,
-      runSpacing: 10,
-      children: actions,
-    );
+    // Con la lista delante, solo botones; en el resumen, cada opción dice lo
+    // que supone.
+    final actions = [
+      for (final (id, label, _, onPressed) in choices)
+        TraktButton(
+          key: ValueKey('f:trakt:$id'),
+          label: label,
+          primary: id == 'enviar',
+          onPressed: onPressed,
+        ),
+    ];
+    final buttons = Wrap(spacing: 12, runSpacing: 10, children: actions);
     final header = [
       Text(loc.trk_review_title, style: Theme.of(context).textTheme.titleLarge),
       const SizedBox(height: 8),
@@ -179,8 +183,21 @@ class _TraktReviewScreenState extends State<TraktReviewScreen> {
                                 ),
                               ),
                             ],
-                            const SizedBox(height: 24),
-                            buttons,
+                            const SizedBox(height: 16),
+                            TraktButton(
+                              key: const ValueKey('f:trakt:revisar'),
+                              label: loc.trk_review_list,
+                              autofocus: tv,
+                              onPressed: () => setState(() => _listing = true),
+                            ),
+                            const SizedBox(height: 8),
+                            for (final (id, label, sub, onTap) in choices)
+                              TraktRow(
+                                key: ValueKey('f:trakt:$id'),
+                                title: label,
+                                subtitle: sub,
+                                onTap: onTap,
+                              ),
                           ],
                         ),
                       ),

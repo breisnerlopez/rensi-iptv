@@ -77,7 +77,7 @@ abstract final class TitleMenu {
         try {
           switch (pick) {
             case _Pick.list when favoriteIds != null:
-              await favorites.removeByIds(favoriteIds);
+              await favorites.removeFavorites(favoriteIds);
             case _Pick.list:
               await _as(playlist, () => favorites.toggleFavorite(item));
             case _Pick.watched:

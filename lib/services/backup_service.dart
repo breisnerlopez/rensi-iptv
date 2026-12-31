@@ -174,8 +174,9 @@ class BackupService {
   static Future<BackupReport> _run(
     ParsedBackup backup,
     BackupMergeStrategy strategy,
-    File? undo,
-  ) async {
+    File? undo, {
+    bool fromHere = false,
+  }) async {
     final marker = undo == null ? null : File('${undo.parent.path}/$_marker');
     if (marker != null) {
       // Entera o nada también aquí: una marca vacía dejaría a medias la
@@ -184,7 +185,7 @@ class BackupService {
       await draft.writeAsString(undo!.uri.pathSegments.last, flush: true);
       await draft.rename(marker.path);
     }
-    final restorer = BackupRestorer(backup, strategy);
+    final restorer = BackupRestorer(backup, strategy, fromHere: fromHere);
     var settled = true;
     final BackupReport report;
     try {
@@ -273,7 +274,8 @@ class BackupService {
       await ParentalService.instance.checkRestoreAllowed();
       final backup = await ParsedBackup.parse(
           await BackupCodec.decode(await file.readAsBytes()));
-      final report = await _run(backup, BackupMergeStrategy.replace, file);
+      final report = await _run(backup, BackupMergeStrategy.replace, file,
+          fromHere: true);
       await file.delete();
       return report.withUndo(false);
     });
@@ -301,7 +303,8 @@ class BackupService {
         }
         final backup = await ParsedBackup.parse(
             await BackupCodec.decode(await file.readAsBytes()));
-        await _run(backup, BackupMergeStrategy.replace, file);
+        await _run(backup, BackupMergeStrategy.replace, file,
+          fromHere: true);
         return true;
       });
 

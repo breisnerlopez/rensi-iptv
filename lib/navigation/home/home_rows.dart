@@ -22,6 +22,7 @@ import 'package:rensi_iptv/services/home_filter.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/tmdb_service.dart';
+import 'package:rensi_iptv/services/trakt/watched_mark.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:rensi_iptv/screens/detail/detail_player_page.dart'
     show openDetailPlayer;
@@ -169,7 +170,7 @@ Future<void> showWatchMenu(
     case _WatchPick.watched:
       var ok = true;
       try {
-        await WatchHistoryService().saveWatchHistory(WatchHistory(
+        final row = WatchHistory(
           playlistId: h.playlistId,
           contentType: h.contentType,
           streamId: h.streamId,
@@ -181,7 +182,10 @@ Future<void> showWatchMenu(
           title: h.title,
           containerExtension: h.containerExtension,
           providerId: h.providerId,
-        ));
+        );
+        await WatchHistoryService().saveWatchHistory(row);
+        // A Trakt, por su única puerta: ella decide si se envía.
+        WatchedMark(watched: [row]).emit();
         EventBus().emit('history_changed', null);
       } catch (_) {
         ok = false;

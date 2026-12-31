@@ -12,6 +12,7 @@ import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/sync/sync_journal.dart';
 import 'package:rensi_iptv/utils/resume_position.dart';
+import 'package:rensi_iptv/services/trakt/watched_mark.dart';
 
 /// Qué parte del catálogo se está viendo: las entradas fijas del panel o una
 /// categoría del proveedor.
@@ -943,8 +944,25 @@ class CatalogRepository implements CatalogReader {
     return true;
   }
 
-  Future<void> _forget(String column, String id) =>
-      _deleteHistory(column, Variable.withString(id));
+  Future<void> _forget(String column, String id) async {
+    final rows = await _db.customSelect(
+      'SELECT stream_id FROM watch_histories WHERE playlist_id = ? '
+      'AND $column = ?',
+      variables: [Variable.withString(_pid), Variable.withString(id)],
+    ).get();
+    await _deleteHistory(column, Variable.withString(id));
+    WatchedMark(unwatched: [
+      for (final r in rows) _row(r.read<String>('stream_id'), DateTime.now()),
+    ]).emit();
+  }
+
+  WatchHistory _row(String id, DateTime at) => WatchHistory(
+        playlistId: _pid,
+        contentType: _type,
+        streamId: id,
+        lastWatched: at,
+        title: '',
+      );
 
   Future<void> _markWatched(
       List<
@@ -992,6 +1010,7 @@ class CatalogRepository implements CatalogReader {
           }(),
       ]);
     });
+    WatchedMark(watched: [for (final e in items) _row(e.id, now)]).emit();
   }
 
   /// Duración simbólica cuando no se conoce la real: el reproductor la corrige

@@ -5,11 +5,14 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/favorite.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/global_search_service.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/sync/sync_journal.dart';
+import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
 import 'package:rensi_iptv/repositories/iptv_repository.dart';
 import 'package:rensi_iptv/repositories/m3u_repository.dart';
 import 'package:uuid/uuid.dart';
@@ -79,21 +82,55 @@ class FavoritesRepository {
       orElse: () => throw Exception('No estaba en favoritos'),
     );
 
-    await SyncJournal.favoriteRemoved(favorite);
-    await _database.deleteFavorite(favorite.id);
-    EventBus().emit('favorites_changed', null);
+    await removeFavorites([favorite.id]);
   }
 
-  /// Quita filas de favoritos de cualquier lista, y lo anota para que Drive no
-  /// las devuelva desde otro aparato.
-  Future<void> removeByIds(Iterable<String> ids) async {
-    final gone = ids.toSet();
-    for (final f in await _database.getAllFavoritesAcrossPlaylists()) {
-      if (!gone.contains(f.id)) continue;
+  /// Quita estas filas, sean de la lista que sean: un mismo título puede estar
+  /// guardado desde varias.
+  ///
+  /// «Mi lista» enseña una tarjeta por título: si además estaba como deseo
+  /// (llegado de Trakt, o guardado antes de tenerlo), se va también, o
+  /// reaparecería al quitarlo. [forgetWish] a false: ya lo hizo quien llama.
+  Future<void> removeFavorites(
+    List<String> ids, {
+    bool forgetWish = true,
+  }) async {
+    final all = await _database.getAllFavoritesAcrossPlaylists();
+    final gone = [for (final f in all) if (ids.contains(f.id)) f];
+    if (gone.isEmpty) return;
+    for (final f in gone) {
       await SyncJournal.favoriteRemoved(f);
       await _database.deleteFavorite(f.id);
     }
+    if (forgetWish) {
+      await _forgetWishes(gone, [for (final f in all) if (!gone.contains(f)) f]);
+    }
     EventBus().emit('favorites_changed', null);
+  }
+
+  Future<void> _forgetWishes(List<Favorite> gone, List<Favorite> left) async {
+    final wishes = await TmdbWishlistService.getItems();
+    if (wishes.isEmpty) return;
+    String titleOf(Favorite f) =>
+        GlobalSearchService.titleDedupKey(f.name, f.contentType);
+    final kept = {for (final f in left) titleOf(f)};
+    for (final f in gone) {
+      if (f.contentType == ContentType.liveStream) continue;
+      final series = f.contentType == ContentType.series;
+      final title = titleOf(f);
+      if (kept.contains(title)) continue;
+      final tmdb = series
+          ? (await _database.findSeriesById(f.streamId, f.playlistId))?.tmdbId
+          : (await _database.findMovieById(f.streamId, f.playlistId))?.tmdbId;
+      for (final w in wishes) {
+        if ((w.mediaType == TmdbMediaType.tv) != series) continue;
+        if (w.id == tmdb ||
+            GlobalSearchService.titleDedupKey(w.title, f.contentType) ==
+                title) {
+          await TmdbWishlistService.remove(w);
+        }
+      }
+    }
   }
 
   Future<bool> isFavorite(
@@ -190,11 +227,7 @@ class FavoritesRepository {
     final playlistId = AppState.currentPlaylist!.id;
     final favorites = await _database.getFavoritesByPlaylist(playlistId);
 
-    for (final favorite in favorites) {
-      await SyncJournal.favoriteRemoved(favorite);
-      await _database.deleteFavorite(favorite.id);
-    }
-    if (favorites.isNotEmpty) EventBus().emit('favorites_changed', null);
+    await removeFavorites([for (final f in favorites) f.id]);
   }
 
   /// Resolves [favorite] against ITS OWN playlist ([Favorite.playlistId]) — the
