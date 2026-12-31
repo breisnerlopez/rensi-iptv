@@ -101,7 +101,7 @@ Rama `refactor/partir-reproductor-ensayo` (no se fusiona; es una referencia): pi
 | Subir el paso en cada pulsación | 4 |
 | Quitar la espera tras el salto | 2 |
 | Mismo margen de lectura en directo y película | 1 |
-| No descartar el salto al avanzar solo de episodio | 0 al principio; se añadió el test |
+| No descartar el salto al avanzar solo de episodio | 1 (el test se añadió al ver que no fallaba ninguno) |
 | No avisar al vigilante del directo tras un salto | 0: el salto solo existe en películas y series |
 
 ## 4. Cómo se usan los tests de caracterización
