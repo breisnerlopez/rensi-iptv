@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/repositories/prefs/ajustes_prefs.dart';
+import 'package:rensi_iptv/screens/playlist_screen.dart';
 import 'package:rensi_iptv/screens/settings/registry/settings_registry.dart';
 import 'package:rensi_iptv/screens/settings/settings_app_frame.dart';
 import 'package:rensi_iptv/screens/settings/settings_screen.dart';
@@ -176,6 +177,25 @@ void main() {
     await ok(tester);
     await letDataIn(tester);
     expect(await service.hasPin(), isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('la pantalla de listas pide el PIN para cambiar algo',
+      (tester) async {
+    await seedSource(tester);
+    await setPin(tester, '1234');
+    await tester.runAsync(() => parentalScopePref.write(['sources']));
+    await pumpTv(tester, const PlaylistScreen());
+    for (final key in ['f:listas:nueva', 'f:listas:pl-1']) {
+      final target = find.byKey(ValueKey(key));
+      if (target.evaluate().isEmpty) continue;
+      await tester.tap(target);
+      await letDataIn(tester);
+      expect(find.byType(TvPinPad), findsOneWidget, reason: key);
+      await systemBack(tester);
+      expect(find.byType(PlaylistScreen), findsOneWidget, reason: key);
+    }
+    expect(find.byKey(const ValueKey('f:listas:nueva')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

@@ -10,10 +10,10 @@ import 'settings_harness.dart';
 /// En su propio archivo: `TraktService.instance` se carga una vez por proceso.
 void main() {
   setUpAll(loadFonts);
-  setUp(() => setUpHarness());
   tearDown(tearDownHarness);
 
-  testWidgets('sale en Cuentas: TV con el mando, y teléfono', (tester) async {
+  testWidgets('TV: sale en Cuentas y se recorre con el mando', (tester) async {
+    await setUpHarness();
     await tester.runAsync(TraktService.instance.load);
     expect(TraktService.instance.status, isNot(TraktStatus.loading));
 
@@ -34,8 +34,11 @@ void main() {
     expect(focusedLabel(), 'Cuentas');
     expect(tester.takeException(), isNull);
 
-    await tester.pumpWidget(const SizedBox());
-    tester.view.reset();
+  });
+
+  testWidgets('teléfono: sale en Cuentas, sin desbordes', (tester) async {
+    await setUpHarness(tv: false);
+    await tester.runAsync(TraktService.instance.load);
     await pumpScreen(tester, const SettingsScreen(), size: phoneSize);
     await letDataIn(tester);
     await tester.tap(find.text('Cuentas'));

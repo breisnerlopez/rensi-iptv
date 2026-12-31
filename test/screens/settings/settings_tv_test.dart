@@ -401,6 +401,7 @@ void main() {
     final at = tester.getRect(find.byType(SubtitlePreview));
     await downTo(tester, 'Volver al aspecto original');
     expect(tester.getRect(find.byType(SubtitlePreview)), at);
+    await shot(tester, 'ajustes_subtitulos_tv.png');
     await ok(tester);
     expect(focusedLabel(), 'Cancelar');
     await systemBack(tester);
@@ -424,7 +425,9 @@ void main() {
       expectFocused();
       await ok(tester);
       expect(find.text(p.password!), findsOneWidget);
+      await shot(tester, 'ajustes_acceso_tv.png');
       await systemBack(tester);
+      await shot(tester, 'ajustes_fuentes_tv.png');
       expect(focusedLabel(), 'Datos de acceso');
       expect(tester.takeException(), isNull);
     });
