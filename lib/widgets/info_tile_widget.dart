@@ -2,6 +2,7 @@ import 'package:rensi_iptv/utils/app_themes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/widgets/tv/tv_page_focus.dart';
 
 class InfoTileWidget extends StatelessWidget {
   final IconData icon;
@@ -28,7 +29,7 @@ class InfoTileWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
+    final tile = ListTile(
       leading: Icon(icon, color: Colors.grey[700]),
       title: Text(label, style: TextStyle(fontSize: AppThemes.tenFoot(context, 13))),
       subtitle: Text(
@@ -50,5 +51,8 @@ class InfoTileWidget extends StatelessWidget {
             }
           : null,
     );
+    // Without an action it still has to be a stop, or a remote could never
+    // scroll the page down to it.
+    return copyOnTap ? tile : TvReadable.row(child: tile);
   }
 }
