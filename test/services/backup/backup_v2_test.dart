@@ -37,8 +37,18 @@ Object _sample(PrefKey<Object> key) {
     'subtitle_font_weight': 6,
     'subtitle_text_align': 0,
     'volume': 41.5,
+    'tv_text_scale': 1.15,
+    'tv_reduce_motion': true,
+    'parental_grace_min': 15,
+    'parental_scope': <String>['settings'],
   };
+  // Con lista cerrada, otra de sus opciones.
+  final other = key.setting?.options
+      ?.map((o) => o.value)
+      .where((v) => v != key.defaultValue)
+      .firstOrNull;
   return special[key.name] ??
+      other ??
       switch (key.defaultValue) {
         final bool v => !v,
         final int v => v + 1,
