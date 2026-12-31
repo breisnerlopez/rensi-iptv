@@ -14,10 +14,57 @@ class DownloadEntry {
   });
 }
 
+/// Espacio que las descargas nunca ocupan: el sistema y la base de datos de la
+/// app dejan de funcionar bien con el disco lleno.
+const int kDownloadReserveBytes = 1024 * 1024 * 1024;
+
+/// Por debajo de esto, la ficha no ofrece descargar en la TV.
+const int kDownloadPromoteBytes = 2 * 1024 * 1024 * 1024;
+
+/// Por qué no cabe una descarga.
+enum DownloadFit {
+  ok,
+
+  /// Pasaría del tope elegido.
+  quota,
+
+  /// No queda sitio de verdad en la unidad.
+  space,
+}
+
+/// ¿Caben [needBytes] más? [quotaBytes] 0 = sin tope propio. [reservedBytes] es
+/// lo que aún les falta por escribir a las que ya están bajando. Con
+/// [freeBytes] null (no se pudo saber) solo cuenta el tope.
+DownloadFit downloadFits({
+  required int needBytes,
+  required int usedBytes,
+  required int quotaBytes,
+  required int? freeBytes,
+  int reservedBytes = 0,
+}) {
+  if (quotaBytes > 0 && usedBytes + reservedBytes + needBytes > quotaBytes) {
+    return DownloadFit.quota;
+  }
+  if (freeBytes != null &&
+      freeBytes - reservedBytes - needBytes < kDownloadReserveBytes) {
+    return DownloadFit.space;
+  }
+  return DownloadFit.ok;
+}
+
+/// Cuántas descargas puede haber a la vez en una cuenta que admite [limit]
+/// conexiones, con o sin algo reproduciéndose de esa cuenta.
+///
+/// Se deja siempre una libre para ver: pasarse un instante del límite es lo que
+/// lleva a muchos proveedores a cortar o bloquear. Con una sola conexión se
+/// descarga mientras no se ve nada.
+int downloadSlots({required int limit, required bool playing}) =>
+    limit <= 1 ? (playing ? 0 : 1) : limit - 1;
+
 class DownloadPolicy {
   const DownloadPolicy({
-    this.capBytes = 10 * 1024 * 1024 * 1024, // 10 GB por defecto
-    this.deleteWatched = true, // borrar-al-ver (opt-in; ver §2.3)
+    this.capBytes = 10 * 1024 * 1024 * 1024,
+    this.deleteWatched = false,
     this.watchedThreshold = 0.95,
   });
 
