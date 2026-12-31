@@ -51,6 +51,17 @@ void main() {
         expect(find.text('Empezar T1 E1'), findsOneWidget);
         expectFocusVisible();
 
+        final plot = find.descendant(
+          of: find.byKey(ValueKey(_ep(1, 1))),
+          matching: find.textContaining('La familia vuelve'),
+        );
+        expect(plot, findsOneWidget);
+        expect(
+          tester.widget<Text>(plot).style!.fontSize,
+          greaterThanOrEqualTo(13),
+          reason: 'la sinopsis se lee a tres metros',
+        );
+
         await key(tester, arriba);
         expect(focusKey(), _ep(1, 1), reason: 'el borde no pierde el foco');
         await key(tester, abajo, times: 3);

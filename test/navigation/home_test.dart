@@ -1,5 +1,7 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/category.dart';
 import 'package:rensi_iptv/models/category_type.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
@@ -9,6 +11,8 @@ import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/navigation/app_section.dart';
+import 'package:rensi_iptv/navigation/home/home_rows.dart'
+    show loadEpisodeLabels;
 import 'package:rensi_iptv/navigation/home_shell.dart';
 import 'package:rensi_iptv/redesign/continue_watching_all_screen.dart';
 import 'package:rensi_iptv/redesign/home_redesign.dart';
@@ -101,6 +105,42 @@ void main() {
     AppState.currentPlaylist = fakePlaylist;
   });
   tearDown(tearDownHarness);
+
+  testWidgets('«Seguir viendo»: fondo de la serie si solo hay carátula',
+      (tester) async {
+    WatchHistory episode(String id, String image) => WatchHistory(
+          playlistId: 'p1',
+          contentType: ContentType.series,
+          streamId: id,
+          seriesId: 's1',
+          title: 'Episodio',
+          imagePath: image,
+          lastWatched: DateTime(2026),
+        );
+    final labels = await tester.runAsync(() async {
+      await harnessDb.into(harnessDb.seriesStreams).insert(
+          SeriesStreamsCompanion.insert(
+              seriesId: 's1',
+              name: 'Serie de muestra',
+              playlistId: 'p1',
+              cover: const Value('caratula'),
+              backdropPath: const Value('["", "fondo"]')));
+      for (final id in ['e1', 'e2']) {
+        await harnessDb.into(harnessDb.episodes).insert(
+            EpisodesCompanion.insert(
+                seriesId: 's1',
+                playlistId: 'p1',
+                episodeId: id,
+                episodeNum: 1,
+                title: 'Episodio',
+                season: 1));
+      }
+      return loadEpisodeLabels(
+          [episode('e1', 'caratula'), episode('e2', 'fotograma')]);
+    });
+    expect(labels!['e1']!.art, 'fondo');
+    expect(labels['e2']!.art, isNull, reason: 'el fotograma ya es apaisado');
+  });
 
   group('Inicio en TV 960×540', () {
     for (final (name, size) in [('TV', tv960), ('móvil', phone390)]) {
