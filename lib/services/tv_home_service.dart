@@ -35,6 +35,7 @@ import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:rensi_iptv/utils/adult_content.dart';
 import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
+import 'package:rensi_iptv/widgets/loading_widget.dart';
 
 /// What a home-screen card points at. Travels as `rensi://open?p=…&t=…&id=…`.
 ///
@@ -587,6 +588,21 @@ class TvHomeService {
   Timer? _playbackSync;
   DateTime? _lastPlaybackSync;
 
+  /// Whether the app may be used right now; completes when it is unlocked, with
+  /// false if the user gave up. For a PIN asked for on opening the app: whoever
+  /// has one sets this (`appUnlocked = AppLock.opened`), and nothing that took a
+  /// while to load is played underneath.
+  Future<bool> Function() appUnlocked = _alwaysUnlocked;
+  static Future<bool> _alwaysUnlocked() async => true;
+
+  /// How many times the app has been left.
+  int _exits = 0;
+
+  /// Shows whose episodes the panel was asked for lately, to no avail. Any app
+  /// can send us a link: it must not turn into a request each time.
+  final Map<String, DateTime> _asked = {};
+  static const _askAgain = Duration(minutes: 5);
+
   /// HOME was pressed or the TV is going to sleep: the process, or the engine
   /// (after BACK), may not be there in two seconds.
   bool _away = false;
@@ -737,8 +753,9 @@ class TvHomeService {
 
   /// The position the player saves right now must not wait, nor anything that
   /// was already waiting.
-  void _onAppLeft() {
+  void _onAppLeft(AppLifecycleState state) {
     _away = true;
+    if (state == AppLifecycleState.paused) _exits++;
     _lastPlaybackSync = null;
     if (_playbackSync != null) _syncPlayback();
     if (_debounce?.isActive ?? false) scheduleSync(rows: false, watchNext: false);
@@ -794,9 +811,23 @@ class TvHomeService {
   /// A playlist was deleted, whether or not it is the one published. No sync:
   /// the home of the next playlist does it.
   Future<void> playlistDeleted(String playlistId) async {
+    // Stops right now whoever is publishing them.
+    _withdrawals++;
     if (!await isSupported()) return;
     if (_pendingLink?.playlistId == playlistId) _pendingLink = null;
     await _withdraw({'playlist': playlistId});
+  }
+
+  /// From now on the native side takes cards of this playlist again. After a
+  /// withdrawal it refuses them, however late they arrive.
+  Future<void> _playlistOpened() async {
+    final playlist = AppState.currentPlaylist;
+    if (playlist == null || isTemporaryPlaylist(playlist)) return;
+    try {
+      await channel.invokeMethod('playlistOpened', {'playlist': playlist.id});
+    } catch (e) {
+      _lastError = '${_now()} playlistOpened ${_describe(e)}';
+    }
   }
 
   Future<void> _withdraw(Map<String, Object?> what) async {
@@ -841,7 +872,9 @@ class TvHomeService {
     // pending timer would also fail every widget test that mounts the home).
     unawaited(
       isSupported().then((ok) {
-        if (ok && identical(_homeOwner, owner)) scheduleSync();
+        if (!ok || !identical(_homeOwner, owner)) return;
+        unawaited(_playlistOpened());
+        scheduleSync();
       }),
     );
     final link = _pendingLink;
@@ -1010,7 +1043,9 @@ class TvHomeService {
             return result;
           }
           rowImages = art.images;
-          result.addAll(await _writeRows(plan, launcher, art.images));
+          result.addAll(
+            await _writeRows(plan, launcher, art.images, withdrawals),
+          );
           _lastRows = {
             'at': _now(),
             'launcher': launcher.name,
@@ -1098,8 +1133,11 @@ class TvHomeService {
     _RowsPlan plan,
     TvHomeLauncher launcher,
     Map<String, String> images,
+    int withdrawals,
   ) async {
     final result = <String, int>{};
+    // Something was taken off since these cards were read.
+    bool stale() => withdrawals != _withdrawals;
     final mixed = plan.mixed;
     if (mixed != null) {
       // Never deleted, not even with every switch off: it is the app's default
@@ -1129,7 +1167,9 @@ class TvHomeService {
     if (plan.resume case final resume?) {
       const key = TvHomeRow.resumeKey;
       result[key] = 0;
-      if (!await UserPreferences.getTvHomeWatchNext()) {
+      final on = await UserPreferences.getTvHomeWatchNext();
+      if (stale()) return result;
+      if (!on) {
         await channel.invokeMethod('removeChannel', {'key': key});
       } else if (resume.isEmpty) {
         await channel.invokeMethod('clearChannel', {'key': key});
@@ -1148,6 +1188,7 @@ class TvHomeService {
       if (!launcher.resumeRow) TvHomeRow.resumeKey,
     ];
     for (final row in TvHomeRow.values) {
+      if (stale()) return result;
       final cards = plan.cards[row]!;
       result[row.key] = 0;
       // The launcher row itself is only deleted when the user switched it off.
@@ -1503,13 +1544,14 @@ class TvHomeService {
     var episodes = await db.getEpisodesBySeriesId(seriesId, playlist.id);
     bool isIt(EpisodesData e) => e.episodeId == link.id;
     if (!episodes.any(isIt)) {
-      try {
-        final info = await AppState.xtreamCodeRepository
-            ?.getSeriesInfo(seriesId, forceRefresh: true)
-            .timeout(const Duration(seconds: 15));
-        episodes = info?.episodes ?? episodes;
-      } catch (e) {
-        _lastError = '${_now()} episodes ${_describe(e)}';
+      final show = '${playlist.id}:$seriesId';
+      final last = _asked[show];
+      if (last == null || DateTime.now().difference(last) > _askAgain) {
+        _asked[show] = DateTime.now();
+        final asked = await _askForEpisodes(seriesId);
+        if (asked == null) return true;
+        episodes = asked.isEmpty ? episodes : asked;
+        if (episodes.any(isIt)) _asked.remove(show);
       }
     }
     final i = episodes.indexWhere(isIt);
@@ -1548,6 +1590,38 @@ class TvHomeService {
       ),
     );
     return true;
+  }
+
+  /// The episodes of a show according to the panel; none if it does not answer.
+  /// Null when there is nothing to open any more: the user went back, pressed
+  /// another card, left, or did not unlock the app.
+  Future<List<EpisodesData>?> _askForEpisodes(String seriesId) async {
+    final navigator = appNavigatorKey.currentState;
+    if (navigator == null) return null;
+    // Says that something is coming, and tells whether the user is still there.
+    final waiting = PageRouteBuilder<void>(
+      transitionDuration: Duration.zero,
+      reverseTransitionDuration: Duration.zero,
+      pageBuilder: (context, _, _) =>
+          Scaffold(body: buildFullScreenLoadingWidget(context)),
+    );
+    unawaited(navigator.push(waiting));
+    final exits = _exits;
+    var episodes = const <EpisodesData>[];
+    try {
+      final info = await AppState.xtreamCodeRepository
+          ?.getSeriesInfo(seriesId, forceRefresh: true)
+          .timeout(const Duration(seconds: 15));
+      episodes = info?.episodes ?? episodes;
+    } catch (e) {
+      _lastError = '${_now()} episodes ${_describe(e)}';
+    }
+    // It was unlocked before the wait, which is long enough to leave and come
+    // back. The other checks go after: the PIN may take minutes.
+    final open = !(_away && _exits != exits) && await appUnlocked();
+    final still = open && !(_away && _exits != exits) && waiting.isCurrent;
+    if (waiting.isActive) navigator.removeRoute(waiting);
+    return still ? episodes : null;
   }
 
   Future<bool> _openM3u(
@@ -1680,6 +1754,9 @@ class TvHomeService {
     _playbackSync = null;
     _lastPlaybackSync = null;
     _away = _failed = false;
+    _exits = 0;
+    _asked.clear();
+    appUnlocked = _alwaysUnlocked;
     _linkTurn = 0;
     _opening = Future.value();
     _historyEvents = 0;
@@ -1713,14 +1790,14 @@ class TvHomeService {
 class _ResumeObserver with WidgetsBindingObserver {
   _ResumeObserver({required this.onResumed, required this.onLeft});
   final Future<void> Function() onResumed;
-  final void Function() onLeft;
+  final void Function(AppLifecycleState) onLeft;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(onResumed());
     } else {
-      onLeft();
+      onLeft(state);
     }
   }
 }
@@ -1867,15 +1944,14 @@ class _M3uCatalogue extends _Catalogue {
   Future<List<Map<String, Object?>>> cards(TvHomeRow row, int limit) async {
     if (row == TvHomeRow.series) {
       return [
-        for (final s in await db.getTvHomeM3uSeries(
+        for (final (s, group) in await db.getTvHomeM3uSeries(
           playlist.id,
           limit: limit,
           excludedCategoryIds: excluded,
         ))
           {
             ...TvHomePayloads.m3uSeries(s, playlist),
-            if (s.categoryId == null)
-              TvHomePayloads.groupKey: await _groupOfShow(s.seriesId),
+            if (s.categoryId == null) TvHomePayloads.groupKey: group,
           },
       ];
     }

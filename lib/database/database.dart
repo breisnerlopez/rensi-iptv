@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' hide Category;
 import 'package:rensi_iptv/database/pre_upgrade_snapshot.dart';
@@ -1607,8 +1608,9 @@ class AppDatabase extends _$AppDatabase {
 
   /// The series of an M3U playlist, with the cover of one of their episodes:
   /// the series themselves have none. A refresh of the playlist adds them again
-  /// under a new id, so of each name only the last one counts.
-  Future<List<M3uSerie>> getTvHomeM3uSeries(String playlistId,
+  /// under a new id, so of each name only the last one counts. Next to each, the
+  /// group its episodes are in, for those without a category.
+  Future<List<(M3uSerie, String)>> getTvHomeM3uSeries(String playlistId,
       {int limit = 20, Set<String> excludedCategoryIds = const {}}) async {
     final last = selectOnly(m3uSeries)
       ..addColumns([m3uSeries.rowId.max()])
@@ -1622,7 +1624,45 @@ class AppDatabase extends _$AppDatabase {
           ..orderBy([(s) => OrderingTerm.asc(s.rowId)])
           ..limit(limit))
         .get();
-    return [for (final row in rows) await _withCover(M3uSerie.fromData(row))];
+    final cover = m3uEpisodes.cover.max(
+      filter: m3uEpisodes.cover.equals('').not(),
+    );
+    final title = m3uItems.groupTitle.max(), name = m3uItems.groupName.max();
+    final extras = <String, (String?, String)>{};
+    // SQLite may not take more than 999 variables.
+    for (final some in rows.slices(500)) {
+      final query = selectOnly(m3uEpisodes).join([
+        leftOuterJoin(
+          m3uItems,
+          m3uItems.playlistId.equalsExp(m3uEpisodes.playlistId) &
+              m3uItems.url.equalsExp(m3uEpisodes.url),
+          useColumns: false,
+        ),
+      ])
+        ..addColumns([m3uEpisodes.seriesId, cover, title, name])
+        ..where(m3uEpisodes.playlistId.equals(playlistId) &
+            m3uEpisodes.seriesId.isIn([for (final s in some) s.seriesId]))
+        ..groupBy([m3uEpisodes.seriesId]);
+      for (final row in await query.get()) {
+        extras[row.read(m3uEpisodes.seriesId)!] = (
+          row.read(cover),
+          [row.read(title), row.read(name)].nonNulls.join(' | '),
+        );
+      }
+    }
+    return [
+      for (final s in rows.map(M3uSerie.fromData))
+        (
+          M3uSerie(
+            playlistId: s.playlistId,
+            seriesId: s.seriesId,
+            name: s.name,
+            categoryId: s.categoryId,
+            cover: (s.cover ?? '').isNotEmpty ? s.cover : extras[s.seriesId]?.$1,
+          ),
+          extras[s.seriesId]?.$2 ?? '',
+        ),
+    ];
   }
 
   Future<M3uSerie?> findM3uSeries(String playlistId, String seriesId) async {

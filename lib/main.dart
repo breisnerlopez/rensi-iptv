@@ -19,6 +19,7 @@ import 'services/app_navigator.dart';
 import 'services/epg/epg_startup.dart';
 import 'services/tv_home_service.dart';
 import 'package:rensi_iptv/repositories/search_repository.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/assistant_search_service.dart';
 import 'widgets/cast/cast_mini_controller.dart';
 import 'widgets/cast/tv_receiver_host.dart';
@@ -53,6 +54,8 @@ Future<void> main() async {
   DownloadService.instance.ensureListening();
   // Android TV home screen (rows + "Seguir viendo"): wire the native channel
   // and pick up a card that launched the app. No-op off Android TV.
+  // Un episodio que tardó en cargar no suena bajo el PIN de la app.
+  TvHomeService.instance.appUnlocked = AppLock.opened;
   unawaited(TvHomeService.instance.start());
   RemoteKeyInterceptor.instance.install(); // botones del mando (lib/input)
   // Búsquedas del Asistente y Google TV, e índice de búsqueda en reposo.

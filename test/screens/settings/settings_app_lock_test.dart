@@ -23,9 +23,13 @@ import 'package:rensi_iptv/controllers/playlist_controller.dart';
 import 'package:rensi_iptv/controllers/theme_provider.dart';
 import 'package:rensi_iptv/input/remote_key_interceptor.dart';
 import 'package:rensi_iptv/main.dart';
-import 'package:rensi_iptv/models/content_type.dart';
-import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/models/series.dart';
+import 'package:rensi_iptv/models/series_response.dart';
+import 'package:rensi_iptv/repositories/iptv_repository.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/screens/series/episode_screen.dart';
+import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/screens/playlist_screen.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol.dart';
 import 'package:rensi_iptv/services/cast/tv_receiver_service.dart';
@@ -45,6 +49,38 @@ class _Phone extends Fake implements TvReceiverService {
   @override
   Stream<Map<String, dynamic>> get onCommand => commands.stream;
 }
+
+/// El panel tarda en decir qué episodios hay.
+class _Panel extends Fake implements IptvRepository {
+  final answer = Completer<List<EpisodesData>>();
+  bool asked = false;
+  @override
+  Future<SeriesDetailResponse?> getSeriesInfo(String seriesId,
+      {bool forceRefresh = false}) async {
+    asked = true;
+    final episodes = await answer.future;
+    return SeriesDetailResponse(
+      seriesInfo: SeriesInfosData(
+          id: 1,
+          seriesId: seriesId,
+          name: 'Serie',
+          playlistId: episodes.first.playlistId),
+      seasons: const [],
+      episodes: episodes,
+      playlistId: episodes.first.playlistId,
+    );
+  }
+}
+
+EpisodesData _episode(String playlistId) => EpisodesData(
+      id: 1,
+      seriesId: 's9',
+      playlistId: playlistId,
+      episodeId: 'e9',
+      episodeNum: 1,
+      title: 'Episodio',
+      season: 1,
+    );
 
 const _locked = 'Rensi está bloqueado';
 
@@ -103,12 +139,17 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   var exits = 0;
 
-  Future<void> press(WidgetTester tester, String playlistId) async {
+  Future<void> press(WidgetTester tester, String playlistId,
+      [TvHomeLink? link]) async {
     await tester.runAsync(() => messenger.handlePlatformMessage(
           TvHomeService.channel.name,
           TvHomeService.channel.codec.encodeMethodCall(MethodCall(
             'onLink',
-            TvHomeLink(playlistId: playlistId, type: 'movie', id: 'no-existe')
+            (link ??
+                    TvHomeLink(
+                        playlistId: playlistId,
+                        type: 'movie',
+                        id: 'no-existe'))
                 .toUri(),
           )),
           (_) {},
@@ -169,6 +210,52 @@ void main() {
     expect(find.text(opened), findsOneWidget);
     await tester.pump(const Duration(seconds: 7));
   });
+
+  for (final late in [false, true]) {
+    testWidgets(
+        'un episodio no suena hasta dar el PIN'
+        '${late ? ', aunque se bloquee mientras carga' : ''}', (tester) async {
+      installPlayerPluginFakes(tester);
+      GetIt.instance.registerSingleton<MyAudioHandler>(MyAudioHandler());
+      final id = await protectedApp(tester);
+      TvHomeService.instance.appUnlocked = AppLock.opened; // como `main()`
+      final panel = _Panel();
+      AppState.xtreamCodeRepository = panel;
+      addTearDown(() => AppState.xtreamCodeRepository = null);
+      await tester.runAsync(() => harnessDb.insertSeriesStreams(
+          [SeriesStream(playlistId: id, seriesId: 's9', name: 'Serie')]));
+      Finder episode() => find.byType(EpisodeScreen, skipOffstage: false);
+      final link = TvHomeLink(
+          playlistId: id,
+          type: 'episode',
+          id: 'e9',
+          seriesId: 's9',
+          play: true);
+
+      if (!late) {
+        service.relock();
+        panel.answer.complete([_episode(id)]);
+      }
+      await press(tester, id, link);
+      if (late) {
+        expect(panel.asked, isTrue, reason: 'cargando');
+        expect(AppLock.locked.value, isFalse);
+        service.relock();
+        await _background(tester);
+        panel.answer.complete([_episode(id)]);
+        await letDataIn(tester);
+      }
+      expect(find.text(_locked), findsOneWidget);
+      expect(episode(), findsNothing);
+
+      await typePin(tester, '1234');
+      for (var i = 0; i < 20 && episode().evaluate().isEmpty; i++) {
+        await letDataIn(tester);
+      }
+      expect(episode(), findsOneWidget);
+      await disposePlayerCleanly(tester);
+    });
+  }
 
   testWidgets('dentro del plazo se abre sin preguntar', (tester) async {
     final id = await protectedApp(tester);
