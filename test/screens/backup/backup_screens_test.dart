@@ -18,6 +18,7 @@ import 'package:rensi_iptv/screens/backup/lan_link_dialog.dart';
 import 'package:rensi_iptv/screens/backup/restore_screen.dart';
 import 'package:rensi_iptv/screens/backup/upgrade_notice.dart';
 import 'package:rensi_iptv/screens/playlist_screen.dart';
+import 'package:rensi_iptv/services/backup/backup_format.dart' show BackupCodec;
 import 'package:rensi_iptv/services/backup/backup_lan_link.dart';
 import 'package:rensi_iptv/services/backup/backup_local_store.dart';
 import 'package:rensi_iptv/services/backup/device_model.dart';
@@ -178,6 +179,44 @@ void main() {
       await toastGone(tester);
     });
 
+    for (final clean in [true, false]) {
+      testWidgets(
+          '$where: copias antiguas con claves, '
+          '«${clean ? 'Limpiar' : 'Dejar'}»', (tester) async {
+        await start(tv: tv);
+        late final File old;
+        late final Uint8List before;
+        await tester.runAsync(() async {
+          await addPlaylist();
+          before = await BackupService.exportBackupBytes();
+          final dir = Directory('${root.path}/app/backups')
+            ..createSync(recursive: true);
+          old = File('${dir.path}/vieja.json')..writeAsBytesSync(before);
+        });
+        await show(tester, const BackupScreen(), tv: tv);
+        final notice = find.text(es.bak_exposed_title(1));
+        await waitFor(tester, notice);
+        await waitFocus(tester, es.bak_create, reason: 'no roba el foco');
+        await shot(tester, 'backup_antiguas_$where.png');
+        await press(tester, LogicalKeyboardKey.arrowUp);
+        expect(focusedLabel(), startsWith(es.bak_exposed_keep));
+        if (clean) {
+          await press(tester, LogicalKeyboardKey.arrowUp);
+          expect(focusedLabel(), startsWith(es.bak_exposed_clean));
+        }
+        expect(old.readAsBytesSync(), before, reason: 'nada sin pulsar');
+        await press(tester, ok);
+        await until(tester, () => notice.evaluate().isEmpty);
+        expect(notice, findsNothing);
+        final now = BackupCodec.peekHeader(old.readAsBytesSync())!;
+        expect(now.includesSecrets, !clean);
+        await io(tester);
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        expect(focusedLabel(), isNotNull);
+        await toastGone(tester);
+      });
+    }
+
     testWidgets('$where: se llega a todas las filas y ATRÁS sale',
         (tester) async {
       await start(tv: tv);
@@ -337,8 +376,11 @@ void main() {
           (await LocalBackupStore.instance.locations()).first,
         ));
     await show(tester, const RestoreScreen(), tv: true);
+    // Leer la lista tarda lo que tarde el disco; antes, OK caería en otra fila.
+    await until(tester, () => focusedLabel()?.contains('Hisense') ?? false);
+    expect(focusedLabel(), contains('Hisense'));
     await press(tester, ok);
-    await io(tester);
+    await waitFor(tester, find.text(es.bak_delete));
     await downTo(tester, es.bak_delete);
     await press(tester, ok);
     await waitFocus(tester, es.cancel, reason: 'el foco no cae en borrar');

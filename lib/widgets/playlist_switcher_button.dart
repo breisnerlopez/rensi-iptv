@@ -5,6 +5,7 @@ import '../controllers/active_playlist_controller.dart';
 import '../models/playlist_model.dart';
 import '../screens/m3u/m3u_home_screen.dart';
 import '../screens/xtream-codes/xtream_code_home_screen.dart';
+import 'package:rensi_iptv/utils/playlist_utils.dart';
 
 class PlaylistSwitcherButton extends StatelessWidget {
   final Playlist currentPlaylist;
@@ -53,7 +54,7 @@ class PlaylistSwitcherButton extends StatelessWidget {
                 ),
                 title: Text(playlist.name),
                 subtitle: Text(
-                  playlist.type == PlaylistType.xtream ? 'Xtream Codes' : 'M3U',
+                  PlaylistUtils.typeName(playlist),
                 ),
                 trailing: selected ? const Icon(Icons.check) : null,
                 onTap: selected

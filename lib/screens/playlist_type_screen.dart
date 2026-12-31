@@ -1,13 +1,36 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/design/drive_connect.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/screens/drive/drive_library_screen.dart';
 import 'package:rensi_iptv/screens/m3u/new_m3u_playlist_screen.dart';
 import 'package:rensi_iptv/screens/xtream-codes/new_xtream_code_playlist_screen.dart';
+import 'package:rensi_iptv/services/drive/drive_service.dart';
 
 /// Primer paso del alta: ¿Xtream Codes o M3U? Lado a lado donde cabe, apiladas
 /// en el teléfono.
-class PlaylistTypeScreen extends StatelessWidget {
+class PlaylistTypeScreen extends StatefulWidget {
   const PlaylistTypeScreen({super.key});
+
+  @override
+  State<PlaylistTypeScreen> createState() => _PlaylistTypeScreenState();
+}
+
+class _PlaylistTypeScreenState extends State<PlaylistTypeScreen> {
+  /// Compilada sin acceso a Google, no se ofrece lo que no se puede usar.
+  bool _drive = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(DriveService.instance().then((s) {
+      if (mounted && (s.config.libraryAvailable || s.config.linksAvailable)) {
+        setState(() => _drive = true);
+      }
+    }, onError: (_) {}));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -47,6 +70,14 @@ class PlaylistTypeScreen extends StatelessWidget {
         icon: RensiIcons.source,
         onPressed: () => open(const NewM3uPlaylistScreen()),
       ),
+      if (_drive)
+        _TypeChoice(
+          key: const ValueKey('f:tipo:drive'),
+          title: 'Google Drive',
+          support: context.loc.drv_src_type_help,
+          icon: DriveIcons.folder,
+          onPressed: () => open(const DriveSourceScreen()),
+        ),
     ];
 
     return SingleChildScrollView(
@@ -75,9 +106,10 @@ class PlaylistTypeScreen extends StatelessWidget {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(child: choices[0]),
-                      SizedBox(width: m.cardGap),
-                      Expanded(child: choices[1]),
+                      for (final (i, choice) in choices.indexed) ...[
+                        if (i > 0) SizedBox(width: m.cardGap),
+                        Expanded(child: choice),
+                      ],
                     ],
                   ),
                 ),

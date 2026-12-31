@@ -146,6 +146,19 @@ jobs:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
     steps:
       - uses: actions/checkout@v4
+      # Los valores van del entorno a un archivo temporal; el registro solo dice qué
+      # nombres hay. No añadas aquí `set -x`, `env` ni `flutter build -v`.
+      - name: Claves de servicios
+        env:
+          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
+          TMDB_DEFAULT_KEY: ${{ secrets.TMDB_DEFAULT_KEY }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          GOOGLE_OAUTH_TV_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_TV_CLIENT_ID }}
+          GOOGLE_OAUTH_TV_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_TV_CLIENT_SECRET }}
+          GOOGLE_OAUTH_DESKTOP_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_DESKTOP_CLIENT_ID }}
+          GOOGLE_OAUTH_DESKTOP_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_DESKTOP_CLIENT_SECRET }}
+          OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
+        run: python3 scripts/ci/opciones_entrega.py
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
@@ -174,7 +187,7 @@ jobs:
           storeFile=../keystore.jks
           EOF
       - name: Build Android APKs (split per ABI)
-        run: flutter build apk --release --split-per-abi
+        run: flutter build apk --release --split-per-abi $OPCIONES_ENTREGA
       - name: Rename APKs
         run: |
           for abi in arm64-v8a armeabi-v7a x86_64; do
@@ -183,7 +196,7 @@ jobs:
           done
       - name: Remove signing material
         if: always()
-        run: rm -f android/keystore.jks android/key.properties
+        run: rm -f android/keystore.jks android/key.properties "$RUNNER_TEMP/servicios.json"
       - name: Upload APK Release Assets
         uses: ncipollo/release-action@v1
         with:

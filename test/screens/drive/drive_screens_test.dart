@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
@@ -23,6 +25,7 @@ import 'package:rensi_iptv/screens/drive/drive_library_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_title_screen.dart';
 import 'package:rensi_iptv/screens/settings/drive_settings_card.dart';
 import 'package:rensi_iptv/services/backup/device_model.dart';
+import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
 import 'package:rensi_iptv/services/drive/drive_backup.dart';
 import 'package:rensi_iptv/services/drive/drive_endpoints.dart';
@@ -285,6 +288,48 @@ void main() {
         expect(restarted, 0);
         await back(tester);
         expect(focused(), startsWith('f:drive-restaurar:'));
+        await finish(tester);
+      });
+
+      testWidgets('copia: avisa de las antiguas con claves y solo limpia al '
+          'pulsar', (tester) async {
+        PackageInfo.setMockInitialValues(
+          appName: 'Rensi',
+          packageName: 'info.breisner.rensi.iptv',
+          version: '1.0.0',
+          buildNumber: '1',
+          buildSignature: '',
+        );
+        await seedPlaylist();
+        await grantBackup();
+        late final String id;
+        await tester.runAsync(() async {
+          final client = await service.backup.debugClient();
+          id = (await client.upload(
+            name: 'rensi-backup-vieja.json',
+            bytes: await BackupService.exportBackupBytes(),
+            mimeType: 'application/json',
+            properties: const {'rensi_kind': 'backup'},
+          ))
+              .id;
+        });
+        await show(tester, DriveBackupScreen(service: service), surface);
+        final notice = find.text(
+            '1 copia antigua de tu Drive contiene las claves de tus listas');
+        await settleReal(tester, () => notice.evaluate().isNotEmpty);
+        expect(notice, findsOneWidget);
+        expect(focused(), 'f:drive-copia:ahora', reason: 'no roba el foco');
+        expect(drive.files.containsKey(id), isTrue);
+        await key(tester, _up);
+        await key(tester, _up);
+        expect(focused(), 'f:copia:limpiar');
+        await key(tester, _ok);
+        await settleReal(tester, () => notice.evaluate().isEmpty);
+        expect(notice, findsNothing);
+        expect(drive.files.containsKey(id), isFalse);
+        final left = drive.files.values
+            .singleWhere((f) => f.name == 'rensi-backup-vieja.json');
+        expect(utf8.decode(left.bytes), contains('"includesSecrets":false'));
         await finish(tester);
       });
 
@@ -598,7 +643,8 @@ void main() {
       ),
       phoneSurface,
     );
-    expect(find.text('Continuar con Google'), findsOneWidget);
+    expect(find.text('Elegir vídeos en Google'), findsOneWidget);
+    expect(find.text('Dar lectura de todo mi Drive'), findsOneWidget);
     await finish(tester);
   });
 
@@ -676,6 +722,28 @@ void main() {
       expect(service.library.folders.map((f) => f.id), ['cine', 'series']);
       expect(focused(), startsWith('f:drive'));
       expect(service.library.videos, hasLength(49));
+      await finish(tester);
+    });
+
+    testWidgets('TV · una carpeta que ya no existe se dice y se puede quitar',
+        (tester) async {
+      await indexed(tester);
+      drive.files.remove('series');
+      await service.library.reindex();
+      await show(tester, library(), tvSurface);
+      expect(find.text('Carpetas no disponibles: Series'), findsOneWidget);
+      expect(service.library.movies, hasLength(24));
+
+      await tester.tap(find.byKey(const ValueKey('f:drive:carpetas')));
+      for (var i = 0; i < 4 && focused() != 'f:drive-explorar:series'; i++) {
+        await key(tester, _down);
+      }
+      expect(focused(), 'f:drive-explorar:series');
+      expect(find.textContaining('No disponible'), findsWidgets);
+      await key(tester, _right);
+      expect(focused(), 'f:drive-explorar:series', reason: 'no se entra');
+      await key(tester, _ok);
+      expect(find.text('Usar las elegidas (1)'), findsOneWidget);
       await finish(tester);
     });
 

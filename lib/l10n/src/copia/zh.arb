@@ -138,5 +138,15 @@
   "bak_encrypting": "正在创建并加密备份…",
   "bak_access_title": "Android 将请求权限",
   "bak_access_why": "如果 Rensi 被重新安装或数据被清除，Android 会把你的备份当作其他应用的文件。要查看它们，Android 会请求访问照片、音乐或媒体文件。Rensi 仅用它来查找你的备份并打开你选择的文件。",
-  "bak_from_file_sub": "也适用于重新安装前的备份，无需任何权限。保存在“下载”中的备份位于 Rensi 文件夹"
+  "bak_from_file_sub": "也适用于重新安装前的备份，无需任何权限。保存在“下载”中的备份位于 Rensi 文件夹",
+  "bak_exposed_title": "{count, plural, =1{有 1 份旧备份包含您列表的登录信息} other{有 {count} 份旧备份包含您列表的登录信息}}",
+  "bak_exposed_drive": "{count, plural, =1{您的 Drive 中有 1 份旧备份包含您列表的登录信息} other{您的 Drive 中有 {count} 份旧备份包含您列表的登录信息}}",
+  "bak_exposed_clean": "清理",
+  "bak_exposed_clean_sub": "移除登录信息和账户，保留其余内容。恢复时需要重新输入",
+  "bak_exposed_keep": "保持不变",
+  "bak_exposed_keep_sub": "任何打开这些文件的人都能看到登录信息",
+  "bak_exposed_done": "完成：这些备份不再包含登录信息",
+  "bak_exposed_failed": "部分备份无法更改，仍保持原样",
+  "bak_exposed_foreign": "{count, plural, =1{其中 1 份来自其他应用：Rensi 不会更改} other{其中 {count} 份来自其他应用：Rensi 不会更改}}",
+  "bak_exposed_unreadable": "{count, plural, =1{有 1 份备份无法读取，可能包含登录信息} other{有 {count} 份备份无法读取，可能包含登录信息}}"
 }

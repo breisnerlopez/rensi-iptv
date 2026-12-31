@@ -1,9 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/services/drive/drive_link.dart';
 import '../../../../models/playlist_model.dart';
 
 class PlaylistUtils {
+  /// Nombres propios: iguales en todos los idiomas.
+  static String typeName(Playlist p) => DriveLink.isSource(p)
+      ? 'Google Drive'
+      : switch (p.type) {
+          PlaylistType.xtream => 'Xtream Codes',
+          PlaylistType.m3u => 'M3U',
+        };
+
   static Color getPlaylistColor(PlaylistType type) {
     return switch (type) {
       PlaylistType.xtream => Colors.blue,

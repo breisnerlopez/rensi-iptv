@@ -22,6 +22,13 @@ abstract final class SourcePrivacy {
   static final _public = RegExp(
       r'^https?://image\.tmdb\.org/t/p/\w+/[\w-]+\.(?:jpe?g|png|svg|webp)$');
 
+  static final _email = RegExp(r'[^\s@"/<>:]+@[^\s@"/<>:]+\.[a-z]{2,}',
+      caseSensitive: false);
+
+  /// Un correo dice de quién es la cuenta.
+  static bool hasEmail(String text) =>
+      _email.hasMatch(text.replaceAll('%40', '@'));
+
   static bool hasAddress(String text) => _address.hasMatch(text);
 
   /// [text], o null si lleva una dirección.
@@ -29,7 +36,34 @@ abstract final class SourcePrivacy {
       text == null || hasAddress(text) ? null : text;
 
   /// El nombre de una lista: sin ponérselo, algunas se llaman como su dirección.
-  static String openName(String name) => text(name) ?? 'IPTV';
+  /// O llevan dentro la cuenta: [secrets] son su usuario y su clave, y se tachan
+  /// del nombre junto con lo que se presente como tal (`password=…`).
+  static String openName(String name, {Iterable<String?> secrets = const []}) {
+    final open = text(name);
+    if (open == null || hasEmail(open)) return 'IPTV';
+    var out = open.replaceAllMapped(
+        _labelled, (m) => '${m[1]}${m[0]!.contains('=') ? '=' : ':'}$_struck');
+    // El más largo primero: uno puede contener al otro.
+    final known = {
+      for (final s in secrets)
+        // Con menos letras tacharía partes de nombres normales.
+        if (s != null && s.trim().length > 3) ...[
+          s.trim(),
+          Uri.encodeComponent(s.trim()),
+        ],
+    }.toList()
+      ..sort((a, b) => b.length.compareTo(a.length));
+    for (final s in known) {
+      out = out.replaceAll(s, _struck);
+    }
+    return out.replaceAll(_struck, '').trim().isEmpty ? 'IPTV' : out;
+  }
+
+  static const _struck = '•••';
+  static final _labelled = RegExp(
+      r'\b(user(?:name)?|usuario|pass(?:word)?|pwd|clave|contraseña|token)'
+      r'\s*[=:]\s*[^\s&;,]+',
+      caseSensitive: false);
 
   /// [image], o null si no es una carátula pública.
   static String? image(String? image) =>
@@ -72,5 +106,5 @@ abstract final class SourcePrivacy {
       r'https?://image\.tmdb\.org/t/p/\w+/[\w-]+\.(?:jpe?g|png|svg|webp)(?![^"\\\s])');
 
   static bool _onlyPublic(String text) =>
-      !hasAddress(text.replaceAll(_publicInside, ''));
+      !hasEmail(text) && !hasAddress(text.replaceAll(_publicInside, ''));
 }

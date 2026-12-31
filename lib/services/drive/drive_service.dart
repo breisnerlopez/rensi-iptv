@@ -12,6 +12,7 @@ import 'package:rensi_iptv/services/drive/drive_endpoints.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_library.dart';
 import 'package:rensi_iptv/services/drive/drive_playback.dart';
+import 'package:rensi_iptv/services/drive/drive_source.dart';
 import 'package:rensi_iptv/services/drive/drive_sync.dart';
 import 'package:rensi_iptv/services/drive/drive_tokens.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
@@ -73,6 +74,7 @@ class DriveService extends ChangeNotifier {
       final s = DriveService(
         auth: DriveAuth(config: config, client: http.Client()),
       );
+      s.library.onIndexed = DriveSource.publish;
       await s.auth.loadDesktopClient();
       await s.refresh();
       return _instance ??= s;
@@ -92,6 +94,7 @@ class DriveService extends ChangeNotifier {
       final s = await instance();
       if (!s.config.isConfigured) return;
       s.scheduler.start();
+      unawaited(s.refreshSource());
       if (!await UserPreferences.getDriveSyncEnabled()) return;
       // Una versión anterior dejaba encenderla sin contraseña.
       await s.setSyncEnabled(true);
@@ -100,7 +103,25 @@ class DriveService extends ChangeNotifier {
     }
   }
 
+  /// Al abrir la app: la lista existe si hay carpetas elegidas, y se pone al día
+  /// si lleva más de un día sin mirar. Sin permiso o sin red se queda como está.
+  Future<void> refreshSource() async {
+    try {
+      await library.load();
+      if (library.folders.isEmpty) return;
+      if (await DriveSource.current() == null) {
+        await DriveSource.publish(library);
+      }
+      if (libraryReady && library.isStale && !library.isIndexing) {
+        await library.reindex();
+      }
+    } catch (_) {
+      // Nunca puede impedir el arranque.
+    }
+  }
+
   bool _backupConnected = false;
+  bool _picksFiles = false;
   bool _libraryConnected = false;
   String _account = '';
   String _rememberedAccount = '';
@@ -108,6 +129,9 @@ class DriveService extends ChangeNotifier {
   bool get isConfigured => config.isConfigured;
   bool get backupConnected => _backupConnected;
   bool get libraryConnected => _libraryConnected;
+
+  /// El permiso alcanza solo a lo que la persona eligió en Google.
+  bool get picksFiles => _picksFiles;
 
   /// Hay vídeos que enseñar: con cuenta o solo por enlaces.
   bool get libraryReady => _libraryConnected || library.hasLinks;
@@ -125,6 +149,7 @@ class DriveService extends ChangeNotifier {
     final l = await auth.tokens(DriveGrant.library);
     _backupConnected = await auth.backupGrant() != null;
     _libraryConnected = l?.canReadLibrary ?? false;
+    _picksFiles = _libraryConnected && !l!.canReadAll;
     _rememberedAccount = await UserPreferences.getDriveAccountLabel();
     _account = [l?.account, b?.account, _rememberedAccount]
         .firstWhere((a) => a != null && a.isNotEmpty, orElse: () => '')!;
@@ -133,6 +158,8 @@ class DriveService extends ChangeNotifier {
 
   /// Tras conceder un permiso: averigua la cuenta y avisa a las pantallas.
   Future<void> onConnected(DriveGrant grant) async {
+    // El servidor local recuerda el testigo anterior, que puede alcanzar menos.
+    if (grant == DriveGrant.library) await DrivePlayback.stopProxy();
     try {
       final about = await DriveClient(auth: auth, grant: grant).about();
       final t = await auth.tokens(grant);

@@ -10,6 +10,7 @@ import '../backup_service.dart';
 import '../player_state.dart';
 import '../playlist_service.dart';
 import 'backup_local_store.dart';
+import 'old_backups.dart';
 import 'upgrade_guard.dart';
 
 /// Copia semanal en el propio aparato. Las copias de las que cuida se rotan
@@ -53,9 +54,15 @@ abstract final class AutoBackup {
       if (PlayerState.isPlayerActive) {
         _schedule(const Duration(minutes: 5));
       } else {
-        unawaited(runIfDue());
+        unawaited(_whenIdle());
       }
     });
+  }
+
+  static Future<void> _whenIdle() async {
+    // Con los datos a medio actualizar no se puede saber qué quitar.
+    if (UpgradeGuard.failure.value == null) await OldBackups.cleanAutomatic();
+    await runIfDue();
   }
 
   @visibleForTesting
