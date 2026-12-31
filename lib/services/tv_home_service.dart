@@ -20,6 +20,7 @@ import 'package:rensi_iptv/models/series.dart';
 import 'package:rensi_iptv/models/vod_streams.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/security/network_policy.dart';
 import 'package:rensi_iptv/screens/m3u/m3u_home_screen.dart';
 import 'package:rensi_iptv/screens/m3u/series/m3u_episode_screen.dart';
 import 'package:rensi_iptv/screens/m3u/series/m3u_series_screen.dart';
@@ -34,6 +35,7 @@ import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:rensi_iptv/utils/adult_content.dart';
+import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
 import 'package:rensi_iptv/widgets/loading_widget.dart';
 
@@ -245,7 +247,7 @@ class TvHomePayloads {
   static String? _art(String? url) {
     final uri = Uri.tryParse(url ?? '');
     return uri != null && (uri.isScheme('http') || uri.isScheme('https'))
-        ? url
+        ? upgradeSecureService(url!)
         : null;
   }
 
@@ -1410,7 +1412,7 @@ class TvHomeService {
   Future<Map<String, Object?>> diagnostics() async {
     final native = await status();
     final playlist = AppState.currentPlaylist;
-    return {
+    return _scrubbed({
       'app': {
         'homeOnScreen': _homeOwner != null,
         'playlist': playlist?.type.name,
@@ -1421,8 +1423,22 @@ class TvHomeService {
       'lastRowsSync': _lastRows,
       'lastWatchNextSync': _lastWatchNext,
       ...native,
-    };
+    });
   }
+
+  /// It can be copied to the clipboard: whatever a card or an error carries,
+  /// no address leaves with it.
+  static Map<String, Object?> _scrubbed(Map<Object?, Object?> report) => {
+        for (final e in report.entries)
+          scrubCredentials(e.key): _scrubbedValue(e.value),
+      };
+
+  static Object? _scrubbedValue(Object? value) => switch (value) {
+        final String s => scrubCredentials(s),
+        final Map<Object?, Object?> m => _scrubbed(m),
+        final List<Object?> l => [for (final v in l) _scrubbedValue(v)],
+        _ => value,
+      };
 
   /// One at a time, or two quick presses would stack two screens. The last one
   /// wins: those before it are dropped, or closed if already open.

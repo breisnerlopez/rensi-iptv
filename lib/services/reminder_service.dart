@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
@@ -142,7 +143,7 @@ class ReminderService {
       try {
         await doSchedule(AndroidScheduleMode.inexactAllowWhileIdle);
       } catch (e) {
-        if (kDebugMode) debugPrint('ReminderService schedule failed: $e');
+        if (kDebugMode) debugPrint('ReminderService schedule failed: ${scrubCredentials(e)}');
         return false;
       }
     }

@@ -15,6 +15,7 @@
 // traer la app al frente.
 import 'package:flutter/foundation.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
+import 'package:rensi_iptv/utils/credential_scrubber.dart';
 
 /// Entry point del ISOLATE del FGS (top-level + vm:entry-point). Se limita a
 /// reenviar al isolate principal (donde vive el CastSenderController) los taps de
@@ -145,10 +146,10 @@ class CastForegroundService {
         callback: castForegroundTaskEntry,
       );
       if (result is ServiceRequestFailure && kDebugMode) {
-        debugPrint('CastForegroundService.startService falló: ${result.error}');
+        debugPrint('CastForegroundService.startService falló: ${scrubCredentials(result.error)}');
       }
     } catch (e) {
-      if (kDebugMode) debugPrint('CastForegroundService.startOrUpdate: $e');
+      if (kDebugMode) debugPrint('CastForegroundService.startOrUpdate: ${scrubCredentials(e)}');
     }
   }
 
@@ -159,7 +160,7 @@ class CastForegroundService {
         await FlutterForegroundTask.stopService();
       }
     } catch (e) {
-      if (kDebugMode) debugPrint('CastForegroundService.stop: $e');
+      if (kDebugMode) debugPrint('CastForegroundService.stop: ${scrubCredentials(e)}');
     }
   }
 }

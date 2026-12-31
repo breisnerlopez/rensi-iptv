@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import '../../../models/content_type.dart';
 import '../../../services/event_bus.dart';
 import '../../../utils/get_playlist_type.dart';
@@ -96,7 +97,7 @@ class _LiveStreamScreenState extends State<LiveStreamScreen> {
       // Panel down / expired subscription / no network: surface an error with a
       // retry instead of hanging on the loading widget forever.
       if (!mounted) return;
-      setState(() => _loadError = e.toString());
+      setState(() => _loadError = scrubCredentials(e));
       return;
     }
 
