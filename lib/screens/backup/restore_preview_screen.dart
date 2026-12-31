@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/copia_parts.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/services/backup/same_account.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
@@ -48,11 +49,14 @@ class _RestorePreviewScreenState extends State<RestorePreviewScreen> {
     super.initState();
     if (!_open) return;
     unawaited(() async {
+      final local = await PlaylistService.getPlaylists();
       final here = {
-        for (final p in await PlaylistService.getPlaylists())
+        for (final p in local)
           if (!p.lacksAccess) p.id,
       };
-      if (mounted && widget.preview.playlists.any((p) => !here.contains(p.id))) {
+      final lists = widget.preview.playlists;
+      final ids = IdRemap.between(lists, local, open: true);
+      if (mounted && lists.any((p) => !here.contains(ids.id(p.id)))) {
         setState(() => _asksAccess = true);
       }
     }());

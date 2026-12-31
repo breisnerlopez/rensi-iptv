@@ -63,7 +63,11 @@ void main() {
         name: stream,
       ));
 
-  Future<Uint8List> copyThenAddAgain({Playlist? before, Playlist? after}) async {
+  Future<Uint8List> copyThenAddAgain({
+    Playlist? before,
+    Playlist? after,
+    bool open = false,
+  }) async {
     await PlaylistService.savePlaylist(before ?? list(old));
     await watch(old, '10', 1000);
     await favorite('f1', old, '20');
@@ -79,7 +83,9 @@ void main() {
     await userAgentBySource.of(old).write('Agente/1');
     await EpgSettings.setManual(old, 'canal', 'guia');
     await UserPreferences.setLastPlaylist(old);
-    final bytes = await BackupService.exportBackupBytes();
+    final bytes = open
+        ? await BackupService.exportOutside()
+        : await BackupService.exportBackupBytes();
     await env.wipe();
     await PlaylistService.savePlaylist(
         after ?? list(here, url: 'http://TV.example:8080/', name: 'A mano'));
@@ -122,6 +128,63 @@ void main() {
       expect(await UserPreferences.getLastPlaylist(), here);
     });
   }
+
+  group('copia sin contraseña, que no dice de qué cuenta es', () {
+    for (final strategy in BackupMergeStrategy.values) {
+      test('${strategy.name}: mismo nombre, una sola lista y con acceso',
+          () async {
+        await BackupService.importBackupBytes(
+          await copyThenAddAgain(
+              open: true, after: list(here, name: ' salón', url: 'http://n.example')),
+          strategy: strategy,
+        );
+        final p = (await PlaylistService.getPlaylists()).single;
+        expect((p.id, p.url, p.username, p.password),
+            (here, 'http://n.example', 'ana', 'secreta'));
+        final favorites = await env.db.getAllFavorites();
+        expect({for (final f in favorites) f.playlistId}, {here});
+        expect([for (final f in favorites) f.streamId]..sort(), ['20', '21']);
+        final history = await env.db.select(env.db.watchHistories).get();
+        expect({for (final h in history) h.playlistId}, {here});
+        expect(await UserPreferences.getLastPlaylist(), here);
+      });
+    }
+
+    test('una lista que se llama como su dirección también se reconoce',
+        () async {
+      const url = 'http://tv.example/get.php?username=ana&password=secreta';
+      Playlist m3u(String id) =>
+          list(id, type: PlaylistType.m3u, url: url, user: null, name: url);
+      await BackupService.importBackupBytes(await copyThenAddAgain(
+          open: true, before: m3u(old), after: m3u(here)));
+      expect((await PlaylistService.getPlaylists()).single.url, url);
+    });
+
+    test('con otro nombre, otro tipo o dos que se llaman igual no se adivina',
+        () async {
+      Future<int> lists(List<Playlist> copy, List<Playlist> local) async {
+        await env.wipe();
+        for (final p in copy) {
+          await PlaylistService.savePlaylist(p);
+        }
+        final bytes = await BackupService.exportOutside();
+        await env.wipe();
+        for (final p in local) {
+          await PlaylistService.savePlaylist(p);
+        }
+        await BackupService.importBackupBytes(bytes);
+        return (await PlaylistService.getPlaylists()).length;
+      }
+
+      expect(await lists([list(old)], [list(here, name: 'Cocina')]), 2);
+      expect(
+          await lists([list(old)],
+              [list(here, type: PlaylistType.m3u, user: null)]),
+          2);
+      expect(await lists([list(old)], [list(here), list('${here}1')]), 3);
+      expect(await lists([list(old), list('${old}1')], [list(here)]), 3);
+    });
+  });
 
   test('deshacer devuelve la lista como estaba', () async {
     final bytes = await copyThenAddAgain();

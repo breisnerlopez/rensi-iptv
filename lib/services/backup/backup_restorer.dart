@@ -329,7 +329,8 @@ class BackupRestorer {
       for (final p in await PlaylistService.getPlaylists()) p.id: p,
     };
 
-    _ids = IdRemap.between(backup.playlists, local.values);
+    _ids = IdRemap.between(backup.playlists, local.values,
+        open: !backup.header.includesSecrets);
     final playlists = [
       for (final p in backup.playlists) p.copyWith(id: _ids.id(p.id)),
     ];

@@ -1,5 +1,6 @@
 import '../../models/playlist_model.dart';
 import '../../repositories/prefs/prefs_registry.dart';
+import '../../utils/source_privacy.dart';
 import 'backup_collector.dart';
 
 /// Lo que identifica a una lista aunque se haya dado de alta dos veces: el
@@ -26,25 +27,41 @@ class IdRemap {
 
   /// Empareja las listas de [incoming] que no están en [local] por su id con
   /// la que tenga la misma cuenta. Cada una de [local] se usa una sola vez.
+  ///
+  /// Una copia sin contraseña ([open]) no dice de qué cuenta es cada lista: vale
+  /// el nombre, si a cada lado solo hay una de ese tipo que se llame así.
   factory IdRemap.between(
     Iterable<Playlist> incoming,
-    Iterable<Playlist> local,
-  ) {
-    final ids = {for (final p in incoming) p.id};
-    final free = <String, String>{};
-    for (final p in local) {
-      final account = ids.contains(p.id) ? null : accountOf(p);
-      if (account != null) free.putIfAbsent(account, () => p.id);
-    }
+    Iterable<Playlist> local, {
+    required bool open,
+  }) {
     final here = {for (final p in local) p.id};
-    final to = <String, String>{};
-    for (final p in incoming) {
-      if (here.contains(p.id)) continue;
-      final match = free.remove(accountOf(p));
-      if (match != null) to[p.id] = match;
-    }
-    return IdRemap(to);
+    final there = {for (final p in incoming) p.id};
+    final key = open ? _nameOf : accountOf;
+    final mine = _by(key, local.where((p) => !there.contains(p.id)));
+    final theirs = _by(key, incoming.where((p) => !here.contains(p.id)));
+    return IdRemap({
+      for (final MapEntry(key: name, value: lists) in theirs.entries)
+        if (mine[name] case final same?)
+          if (!open || (same.length == 1 && lists.length == 1))
+            lists.first.id: same.first.id,
+    });
   }
+
+  static Map<String, List<Playlist>> _by(
+    String? Function(Playlist) key,
+    Iterable<Playlist> lists,
+  ) {
+    final out = <String, List<Playlist>>{};
+    for (final p in lists) {
+      if (key(p) case final k?) (out[k] ??= []).add(p);
+    }
+    return out;
+  }
+
+  /// El nombre tal como sale en una copia sin contraseña.
+  static String _nameOf(Playlist p) =>
+      '${p.type.name} ${SourcePrivacy.openName(p.name).trim().toLowerCase()}';
 
   String id(String id) => _to[id] ?? id;
 

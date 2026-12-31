@@ -28,6 +28,9 @@ abstract final class SourcePrivacy {
   static String? text(String? text) =>
       text == null || hasAddress(text) ? null : text;
 
+  /// El nombre de una lista: sin ponérselo, algunas se llaman como su dirección.
+  static String openName(String name) => text(name) ?? 'IPTV';
+
   /// [image], o null si no es una carátula pública.
   static String? image(String? image) =>
       image != null && _public.hasMatch(image) ? image : null;
