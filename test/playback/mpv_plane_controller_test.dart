@@ -124,11 +124,15 @@ void main() {
     final closing = player.dispose().then((_) => done = true);
     var again = false;
     final second = c.dispose().then((_) => again = true);
+    var free = false;
+    final waiting =
+        MpvPlaneController.previousReleased().then((_) => free = true);
     await wait(300);
     expect(done, isFalse);
+    expect(free, isFalse);
     expect(again, isFalse, reason: 'dispose repetido espera al mismo cierre');
     closeGate!.complete();
-    await Future.wait([closing, second]);
+    await Future.wait([closing, second, waiting]);
     expect(count('cerrar'), 1);
   });
 
@@ -199,10 +203,9 @@ void main() {
     final player = Player();
     final c = await MpvPlaneController.create(player);
     // Un vídeo mínimo: con `videoTracks == 0` no hay nada que juzgar.
-    (player.platform as NativePlayer)
-      ..tracksController.add(player.state.tracks)
-      ..state = player.state.copyWith(
-          tracks: const Tracks(video: [VideoTrack('1', null, null)]));
+    final platform = player.platform as NativePlayer;
+    platform.state = player.state
+        .copyWith(tracks: const Tracks(video: [VideoTrack('1', null, null)]));
     await wait(2000);
     expect(c.fallback.value, PlaneFallbackReason.codecUnsupported);
     expect(c.fallback.value!.needsSoftware, isTrue);

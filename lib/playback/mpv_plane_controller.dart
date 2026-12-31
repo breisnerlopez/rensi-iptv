@@ -70,6 +70,11 @@ class MpvPlaneController {
   int _suspicious = 0;
   bool _codecError = false;
 
+  /// Espera a que el plano anterior suelte el decodificador, con límite. Para
+  /// quien va a abrir por textura; [create] ya lo hace.
+  static Future<void> previousReleased() async => _current?._closing
+      ?.timeout(const Duration(seconds: 3), onTimeout: () {});
+
   /// `false` fuera de Android o si falta la biblioteca nativa.
   static Future<bool> isAvailable() async {
     try {
