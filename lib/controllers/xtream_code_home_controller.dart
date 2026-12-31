@@ -178,6 +178,12 @@ class XtreamCodeHomeController extends ChangeNotifier {
   @visibleForTesting
   Future<void> debugReloadCategories() => _loadCategories(_all);
 
+  /// Rehace las filas con lo que haya en la base de datos, sin pantalla de
+  /// carga ni red: el Inicio no se mueve de donde está.
+  Future<void> reloadCatalogue() async {
+    if (!_disposed) await _loadCategories(_all);
+  }
+
   /// Retry after a load failure: shows the loading screen (isLoading was dead
   /// before — _viewState was never set to loading), then re-runs the catalogue
   /// load, which ends in success or error.

@@ -198,6 +198,8 @@ void main() {
       final kotlin = <String>[];
       for (final f in Directory('android/app/src').listSync(recursive: true)) {
         if (f is! File || !RegExp(r'\.(?:kt|java)$').hasMatch(f.path)) continue;
+        // La variante QA no se publica ni hace copias que importen.
+        if (f.path.contains('/src/qa/')) continue;
         final code = f.readAsStringSync();
         for (final m in native.allMatches(code)) {
           final name = m[1]!.trim().replaceAll('"', '');
@@ -482,6 +484,7 @@ const _files = {
   'lib/diagnostics/diagnostic_log.dart': 'registro de este aparato',
   'lib/diagnostics/playback_recorder.dart': 'registro de este aparato',
   'lib/update/apk_downloader.dart': 'instalador descargado',
+  'lib/update/release_feed.dart': 'última respuesta de GitHub',
   'lib/services/drive/drive_library.dart':
       'índice de vídeos de Drive: se vuelve a crear',
   'lib/services/drive/drive_sync.dart':
@@ -497,6 +500,8 @@ const _files = {
 /// Archivos de SharedPreferences que escribe el código nativo.
 const _nativePrefs = {
   'tvhome_posters': 'carteles ya preparados para el Inicio de Google TV',
+  'FlutterSharedPreferences':
+      'las de Dart: el buscador del sistema solo lee las categorías ocultas',
   'tvhome_retry': 'reintentos pendientes de publicar en el Inicio de este '
       'aparato; se ponen a cero al abrir la app',
 };

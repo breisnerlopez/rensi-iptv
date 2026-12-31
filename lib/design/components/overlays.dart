@@ -609,7 +609,11 @@ abstract final class RensiToast {
     VoidCallback? onAction,
   }) {
     hide();
-    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    // Sin pantalla a mano se pasa el contexto del propio Overlay, y `maybeOf`
+    // solo mira hacia arriba: no se encontraría a sí mismo.
+    final own = context is StatefulElement ? context.state : null;
+    final overlay =
+        own is OverlayState ? own : Overlay.maybeOf(context, rootOverlay: true);
     if (overlay == null) return;
     final themes = InheritedTheme.capture(from: context, to: overlay.context);
     final entry = OverlayEntry(

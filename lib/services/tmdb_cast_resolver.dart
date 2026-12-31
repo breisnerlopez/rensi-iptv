@@ -101,6 +101,7 @@ class TmdbCastResolver {
         title: d.title,
         year: int.tryParse(d.releaseYear ?? ''),
         posterPath: d.posterPath,
+        tmdbId: d.id,
       );
 
   // --- Matching (espejo de TmdbEnrichment; ver nota de clase) ---------------
