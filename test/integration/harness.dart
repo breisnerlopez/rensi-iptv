@@ -29,6 +29,7 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/supported_languages.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/discovery/discovery_service.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
@@ -67,6 +68,7 @@ Future<void> setUpHarness(
 
   // Clear static/singleton state that leaks between tests.
   PlaylistService.invalidateCache();
+  DiscoveryService.instance = null;
   AppState.currentPlaylist = null;
   AppState.m3uRepository = null;
   AppState.xtreamCodeRepository = null;
@@ -77,6 +79,8 @@ Future<void> setUpHarness(
 }
 
 Future<void> tearDownHarness() async {
+  // Antes de cerrar la base: sus suscripciones no la dejarían cerrar.
+  DiscoveryService.instance = null;
   PlaylistService.invalidateCache();
   AppState.currentPlaylist = null;
   AppState.m3uRepository = null;

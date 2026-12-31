@@ -136,7 +136,7 @@ class H(BaseHTTPRequestHandler):
             "stream_id": MOVIE0 + i, "stream_icon": "%s/img/m%d.png" % (self.base(), i),
             "rating": str(5 + i % 5), "rating_5based": 2.5 + (i % 5) / 2,
             "added": str(now - i * 3600), "category_id": str(100 + i % len(MOVIE_CATS)),
-            "container_extension": self.ext(i),
+            "container_extension": self.ext(i), "tmdb": 100000 + i,
         } for i in range(self.movies)]
 
     def series_row(self, i):
@@ -147,7 +147,7 @@ class H(BaseHTTPRequestHandler):
             "genre": SERIES_CATS[i % len(SERIES_CATS)], "releaseDate": "%d-01-15" % (1990 + i % 35),
             "last_modified": str(now - i * 7200), "rating": str(5 + i % 5),
             "rating_5based": 2.5 + (i % 5) / 2, "backdrop_path": [], "youtube_trailer": "",
-            "episode_run_time": "45", "category_id": str(200 + i % len(SERIES_CATS)),
+            "episode_run_time": "45", "category_id": str(200 + i % len(SERIES_CATS)), "tmdb": 200000 + i,
         }
 
     def live_list(self):

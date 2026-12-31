@@ -6,6 +6,7 @@ import 'package:intl/intl.dart' show DateFormat;
 import 'package:rensi_iptv/database/database.dart' show Download;
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/fichas_icons.dart';
+import 'package:rensi_iptv/input/input.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/category_type.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -21,6 +22,8 @@ import 'package:rensi_iptv/screens/detail/detail_widgets.dart';
 import 'package:rensi_iptv/screens/detail/movie_detail_model.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/discovery/discovery_service.dart';
+import 'package:rensi_iptv/widgets/discovery/discovery_rails.dart';
 
 /// Ficha de película para TV, teléfono y tableta.
 ///
@@ -76,6 +79,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
   WatchHistory? _history;
   Download? _download;
   List<ContentItem> _similar = const [];
+  RelatedTitles _related = RelatedTitles.none;
   String? _category;
   bool _loading = true;
   bool _started = false;
@@ -241,6 +245,17 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
         _category = category;
       });
     }
+    // «Ninguna es correcta»: no hay de quién sacar parecidos.
+    final playlist = AppState.currentPlaylist?.id;
+    if (!mounted || playlist == null || _match == 0) return;
+    final related = await DiscoveryService.instance.relatedTo(
+      playlistId: playlist,
+      id: item.id,
+      series: false,
+      locale: Localizations.localeOf(context),
+      tmdbId: _movie.tmdbId,
+    );
+    if (mounted) setState(() => _related = related);
   }
 
   Future<void> _loadDownload() async {
@@ -529,21 +544,47 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
   Widget _castSection() =>
       DetailCastSection(credits: _movie.credits, onActor: openActor);
 
-  Widget _similarSection() => DetailSimilarSection(
-    ownerId: widget.contentItem.id,
-    title: _category == null
-        ? context.loc.fic_similar
-        : '${context.loc.fic_similar} · $_category',
-    items: _similar,
-    onOpen: openSimilar,
+  bool get _hasSimilar => _similar.isNotEmpty || !_related.isEmpty;
+
+  /// Saga y similares según TMDb; sin ellos, los de la misma categoría.
+  Widget _similarSection() => DetailKeys(
+    trapVertical: false,
+    child: RelatedRails(
+      id: widget.contentItem.id,
+      series: false,
+      initial: _related,
+      fallback: _similar.isEmpty
+          ? null
+          : DetailSimilarSection(
+              ownerId: widget.contentItem.id,
+              title: _category == null
+                  ? context.loc.fic_similar
+                  : '${context.loc.fic_similar} · $_category',
+              items: _similar,
+              onOpen: openSimilar,
+            ),
+    ),
   );
 
   @override
-  Widget build(BuildContext context) => RensiScreen(
-    child: Builder(
-      builder: (context) => RensiFormFactor.of(context).isTv
-          ? _buildTv(context)
-          : _buildTouch(context),
+  Widget build(BuildContext context) => RemoteActionScope(
+    onlyWithFocus: true,
+    actions: {
+      RensiAction.markWatched: (_) {
+        unawaited(_toggleWatched());
+        return true;
+      },
+      RensiAction.toggleMyList: (_) {
+        unawaited(toggleFavorite());
+        return true;
+      },
+    },
+    child: RensiScreen(
+      child: Builder(
+        builder: (context) => RensiFormFactor.of(context).isTv
+            ? _buildTv(context)
+            : _buildTouch(context),
+      ),
     ),
   );
 
@@ -683,7 +724,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
                 hero,
                 if (_versions.isNotEmpty) _versionsSection(),
                 if (_movie.credits.isNotEmpty) _castSection(),
-                if (_similar.isNotEmpty) _similarSection(),
+                if (_hasSimilar) _similarSection(),
               ],
             ),
           ),
@@ -945,7 +986,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
           SliverToBoxAdapter(child: _versionsSection()),
         if (_movie.credits.isNotEmpty)
           SliverToBoxAdapter(child: _castSection()),
-        if (_similar.isNotEmpty) SliverToBoxAdapter(child: _similarSection()),
+        if (_hasSimilar) SliverToBoxAdapter(child: _similarSection()),
       ],
     );
   }

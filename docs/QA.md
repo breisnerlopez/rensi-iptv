@@ -198,6 +198,8 @@ Acepta cualquier usuario y clave. Películas desde el id 1001, series desde el
 - Los desbordes de diseño no se pueden detectar aquí: Flutter solo los comprueba
   en compilaciones debug (los cubren los tests de widget).
 
+- `qa_play` y `qa_play_url` no esperan al PIN de la app: con «Rensi está
+  bloqueado» abren el reproductor detrás (en pausa). Es solo de la variante QA.
 - Lo abierto con `qa_play_url` puede aparecer como «QA» en «Seguir viendo» hasta
   que Inicio se recargue; para capturas de Inicio, usa `qa_play`.
 - Con dos apps QA instaladas a la vez, filtra las balizas por aplicación:

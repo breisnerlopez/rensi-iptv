@@ -17,6 +17,7 @@ import 'package:rensi_iptv/navigation/home/popular_controller.dart';
 import 'package:rensi_iptv/navigation/my_list.dart';
 import 'package:rensi_iptv/redesign/rensi_widgets.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/discovery/discovery_service.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 
 /// «Inicio»: lo que dejaste a medias y el catálogo en carriles. Elige la
@@ -75,6 +76,7 @@ class RedesignHome extends StatefulWidget {
 class _RedesignHomeState extends State<RedesignHome> {
   final PopularController _popular = PopularController();
   final HomeShelves _shelves = HomeShelves();
+  final DiscoveryService _discovery = DiscoveryService.instance;
   HomeLayout _layout = const HomeLayout();
   bool? _visible;
   Map<String, EpisodeLabel> _episodes = const {};
@@ -85,6 +87,8 @@ class _RedesignHomeState extends State<RedesignHome> {
     _popular.addListener(_onPopular);
     _shelves.addListener(_onPopular);
     unawaited(_shelves.load());
+    _discovery.addListener(_onDiscovery);
+    unawaited(_discovery.start());
     _loadEpisodes();
   }
 
@@ -96,6 +100,7 @@ class _RedesignHomeState extends State<RedesignHome> {
     final visible = TickerMode.of(context);
     if (visible && visible != _visible) {
       unawaited(_loadLayout());
+      if (_visible != null) unawaited(_discovery.refreshIfStale());
       unawaited(_shelves.refreshIfFiltered());
     }
     _visible = visible;
@@ -136,7 +141,18 @@ class _RedesignHomeState extends State<RedesignHome> {
     _shelves
       ..removeListener(_onPopular)
       ..dispose();
+    // El servicio es de la app: sigue vivo al cambiar de lista.
+    _discovery.removeListener(_onDiscovery);
     super.dispose();
+  }
+
+  void _onDiscovery() {
+    if (!mounted) return;
+    setState(() {});
+    // Va detrás de lo local y se frena solo: no repite antes de 15 minutos.
+    if (_discovery.ready && !_layout.hidden.contains(HomeBlock.because)) {
+      unawaited(_discovery.loadBecause(Localizations.localeOf(context)));
+    }
   }
 
   void _onPopular() {
@@ -182,6 +198,7 @@ class _RedesignHomeState extends State<RedesignHome> {
     if (categories.isEmpty &&
         widget.continueWatching.isEmpty &&
         _shelves.myList.isEmpty &&
+        _discovery.upNext.isEmpty &&
         _popular.results.isEmpty) {
       return Material(
         color: Theme.of(context).scaffoldBackgroundColor,
@@ -204,6 +221,7 @@ class _RedesignHomeState extends State<RedesignHome> {
         categories: categories,
         popular: _popular,
         shelves: _shelves,
+        discovery: _discovery,
         layout: _layout,
         playlistId: AppState.currentPlaylist?.id ?? '',
         onCustomize: _customize,
@@ -221,6 +239,7 @@ class _RedesignHomeState extends State<RedesignHome> {
       categories: categories,
       popular: _popular,
       shelves: _shelves,
+      discovery: _discovery,
       layout: _layout,
       onCustomize: _customize,
       onOpenMine: _openMine,
