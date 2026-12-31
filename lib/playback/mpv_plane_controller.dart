@@ -6,6 +6,7 @@ import 'package:flutter/painting.dart' show BoxFit;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:media_kit/media_kit.dart';
+import 'package:rensi_iptv/playback/open/quick_open.dart';
 import 'package:rensi_iptv/playback/plane_fallback.dart';
 import 'package:rensi_iptv/playback/plane_geometry.dart';
 import 'package:rensi_iptv/services/video_decoder_session.dart';
@@ -295,7 +296,7 @@ class MpvPlaneController {
       ..add(player.stream.playing.listen(_keepScreenOn))
       ..add(player.stream.playlist.listen((list) {
         final uri = list.index >= 0 && list.index < list.medias.length
-            ? list.medias[list.index].uri
+            ? QuickOpen.original(list.medias[list.index].uri)
             : null;
         if (uri != _uri) _reopened = false;
         _uri = uri;
