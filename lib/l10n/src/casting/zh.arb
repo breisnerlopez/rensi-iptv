@@ -114,5 +114,6 @@
   "cst_ready_note": "可接收手机投送",
   "cst_channel_receive": "接收手机投送",
   "cst_channel_receive_desc": "让手机随时能找到电视",
-  "cst_sent_row": "从手机投送"
+  "cst_sent_row": "从手机投送",
+  "cst_receive_help": "有已配对的手机时，即使使用其他应用，电视也保持可用。关闭后不接收任何内容。"
 }
