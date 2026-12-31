@@ -4,6 +4,8 @@ import 'package:drift/drift.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/utils/adult_content.dart';
 
 import 'trakt_match.dart';
 import 'trakt_merge.dart';
@@ -19,6 +21,7 @@ class TraktIdentity {
     this.year,
     this.ref,
     this.confident = false,
+    this.private = false,
   });
 
   /// Clave para emparejar a mano; vacía si no hay de dónde agarrarla.
@@ -32,6 +35,50 @@ class TraktIdentity {
 
   /// Sale de un id de TMDb o de una elección del usuario: se puede subir.
   final bool confident;
+
+  /// De una categoría oculta, bloqueada o de adultos: no sale hacia Trakt.
+  final bool private;
+}
+
+/// Lo que nunca se cuenta fuera, se haya dado o no el PIN: categorías ocultas,
+/// bloqueadas y de adultos (por su nombre; las listas no traen otra marca).
+class TraktPrivacy {
+  const TraktPrivacy(this._categories, this._adult);
+
+  /// Las preferencias no distinguen de qué lista ni tipo es cada categoría.
+  final Set<String> _categories;
+
+  /// `lista|tipo|categoría`.
+  final Set<String> _adult;
+
+  static Future<TraktPrivacy> load(AppDatabase db) async => TraktPrivacy(
+        {
+          ...await UserPreferences.getHiddenCategories(),
+          ...await UserPreferences.getLockedCategories(),
+        },
+        {
+          for (final r in await db
+              .customSelect('SELECT playlist_id AS p, type AS t, '
+                  'category_id AS c, category_name AS n FROM categories')
+              .get())
+            if (isAdultCategory(r.read<String>('n')))
+              '${r.read<String>('p')}|${r.read<String>('t')}|'
+                  '${r.read<String>('c')}',
+        },
+      );
+
+  bool hides(
+    String playlistId,
+    String? categoryId, {
+    required bool isShow,
+    String? title,
+    String? group,
+  }) =>
+      _categories.contains(categoryId) ||
+      _adult.contains(
+          '$playlistId|${isShow ? 'series' : 'vod'}|$categoryId') ||
+      isAdultCategory(group) ||
+      isAdultTitle(title);
 }
 
 class TraktLocalEntry {
@@ -113,6 +160,7 @@ class TraktLibrary {
     required bool isShow,
     required String title,
     required int? tmdb,
+    required bool private,
     int? year,
     int season = 0,
     int number = 0,
@@ -132,6 +180,7 @@ class TraktLibrary {
         year: y,
         ref: make(fixed.tmdb, fixed.title, fixed.year),
         confident: !fixed.auto,
+        private: private,
       );
     }
     return TraktIdentity(
@@ -141,6 +190,7 @@ class TraktLibrary {
       year: y,
       ref: tmdb == null || tmdb <= 0 ? null : make(tmdb, clean, y),
       confident: tmdb != null && tmdb > 0,
+      private: private,
     );
   }
 
@@ -158,9 +208,11 @@ class TraktLibrary {
       (byPlaylist[pid] ??= []).add(r);
     }
     final out = <TraktLocalEntry>[];
+    if (byPlaylist.isEmpty) return out;
+    final privacy = await TraktPrivacy.load(_db);
     for (final e in byPlaylist.entries) {
       for (final part in _chunks(e.value)) {
-        out.addAll(await _resolveChunk(e.key, part));
+        out.addAll(await _resolveChunk(e.key, part, privacy));
       }
     }
     return out;
@@ -186,17 +238,18 @@ class TraktLibrary {
   Future<List<TraktLocalEntry>> _resolveChunk(
     String pid,
     List<WatchHistory> rows,
+    TraktPrivacy privacy,
   ) async {
     final ids = {for (final r in rows) r.streamId};
     final found = <String, TraktIdentity>{};
 
     final v = _db.vodStreams;
     final vod = _db.selectOnly(v)
-      ..addColumns([v.streamId, v.name, v.tmdbId])
+      ..addColumns([v.streamId, v.name, v.tmdbId, v.categoryId])
       ..where(v.playlistId.equals(pid) & v.streamId.isIn(ids));
     final movies = {
       for (final r in await vod.get())
-        r.read(v.streamId)!: (r.read(v.name)!, r.read(v.tmdbId)),
+        r.read(v.streamId)!: (r.read(v.name)!, r.read(v.tmdbId), r.read(v.categoryId)),
     };
 
     final ep = _db.episodes;
@@ -220,6 +273,7 @@ class TraktLibrary {
           isShow: false,
           title: m.$1,
           tmdb: m.$2,
+          private: privacy.hides(pid, m.$3, isShow: false, title: m.$1),
         );
       } else {
         final e = episodes[r.streamId];
@@ -230,6 +284,7 @@ class TraktLibrary {
           isShow: true,
           title: s.$1,
           tmdb: s.$2,
+          private: privacy.hides(pid, s.$4, isShow: true, title: s.$1),
           year: s.$3,
           season: e.season,
           number: e.episodeNum,
@@ -240,6 +295,7 @@ class TraktLibrary {
       pid,
       [for (final r in rows) if (!found.containsKey(_rowKey(r))) r],
       found,
+      privacy,
     );
     return [
       for (final r in rows)
@@ -251,14 +307,15 @@ class TraktLibrary {
   static String _rowKey(WatchHistory r) =>
       '${r.contentType.index}|${r.streamId}';
 
-  Future<Map<String, (String, int?, int?)>> _seriesById(
+  Future<Map<String, (String, int?, int?, String?)>> _seriesById(
     String pid,
     Set<String> ids,
   ) async {
     if (ids.isEmpty) return const {};
     final s = _db.seriesStreams;
     final q = _db.selectOnly(s)
-      ..addColumns([s.seriesId, s.name, s.tmdbId, s.releaseDate])
+      ..addColumns(
+          [s.seriesId, s.name, s.tmdbId, s.releaseDate, s.categoryId])
       ..where(s.playlistId.equals(pid) & s.seriesId.isIn(ids));
     return {
       for (final r in await q.get())
@@ -266,6 +323,7 @@ class TraktLibrary {
           r.read(s.name)!,
           r.read(s.tmdbId),
           _yearFrom(r.read(s.releaseDate)),
+          r.read(s.categoryId),
         ),
     };
   }
@@ -279,17 +337,31 @@ class TraktLibrary {
     String pid,
     List<WatchHistory> rows,
     Map<String, TraktIdentity> found,
+    TraktPrivacy privacy,
   ) async {
     if (rows.isEmpty) return;
     final i = _db.m3uItems;
     final q = _db.selectOnly(i)
-      ..addColumns([i.id, i.name, i.url])
+      ..addColumns(
+          [i.id, i.name, i.url, i.categoryId, i.groupTitle, i.groupName])
       ..where(
         i.playlistId.equals(pid) & i.id.isIn({for (final r in rows) r.streamId}),
       );
     final items = {
       for (final r in await q.get())
-        r.read(i.id)!: (r.read(i.name) ?? '', r.read(i.url)!),
+        r.read(i.id)!: (
+          r.read(i.name) ?? '',
+          r.read(i.url)!,
+          // El grupo se mira también suelto: puede no tener categoría propia.
+          [false, true].any((isShow) => privacy.hides(
+                pid,
+                r.read(i.categoryId),
+                isShow: isShow,
+                title: r.read(i.name),
+                group: '${r.read(i.groupTitle) ?? ''} '
+                    '${r.read(i.groupName) ?? ''}',
+              )),
+        ),
     };
     if (items.isEmpty) return;
     final eps = await (_db.select(_db.m3uEpisodes)
@@ -299,14 +371,14 @@ class TraktLibrary {
         .get();
     final byUrl = {for (final e in eps) e.url: e};
     final names = eps.isEmpty
-        ? const <String, String>{}
+        ? const <String, (String, String?)>{}
         : {
             for (final s in await (_db.select(_db.m3uSeries)
                   ..where((t) =>
                       t.playlistId.equals(pid) &
                       t.seriesId.isIn({for (final e in eps) e.seriesId})))
                 .get())
-              s.seriesId: s.name,
+              s.seriesId: (s.name, s.categoryId),
           };
     for (final r in rows) {
       final item = items[r.streamId];
@@ -317,20 +389,104 @@ class TraktLibrary {
           isShow: false,
           title: item.$1,
           tmdb: null,
+          private: item.$3,
         );
         continue;
       }
       final e = byUrl[item.$2];
       if (e == null) continue;
+      final series = names[e.seriesId];
       found[_rowKey(r)] = _identity(
         link: traktLinkKey(isShow: true, playlistId: pid, id: e.seriesId),
         isShow: true,
-        title: names[e.seriesId] ?? item.$1,
+        title: series?.$1 ?? item.$1,
         tmdb: null,
+        private: item.$3 ||
+            [e.categoryId, series?.$2].any((c) =>
+                privacy.hides(pid, c, isShow: true, title: series?.$1)),
         season: e.seasonNumber,
         number: e.episodeNumber,
       );
     }
+  }
+
+  /// Cuáles de estos títulos (`603|movie`, `1399|tv`) solo están aquí en sitios
+  /// privados. Con otra copia a la vista, el título no delata nada.
+  Future<Set<String>> privateTitles(Set<String> wishKeys) async {
+    if (wishKeys.isEmpty) return const {};
+    final privacy = await TraktPrivacy.load(_db);
+    final hidden = <String>{}, shown = <String>{};
+    Future<void> look(String sql, List<Object> args,
+        String Function(QueryRow) keyOf, bool isShow) async {
+      final rows = await _db.customSelect(sql, variables: [
+        for (final a in args)
+          a is int ? Variable.withInt(a) : Variable.withString('$a'),
+      ]).get();
+      for (final r in rows) {
+        final p = r.read<String>('p'), c = r.readNullable<String>('c');
+        (privacy.hides(p, c,
+                    isShow: isShow,
+                    title: r.readNullable<String>('n'),
+                    group: r.readNullable<String>('g'))
+                ? hidden
+                : shown)
+            .add(keyOf(r));
+      }
+    }
+
+    for (final isShow in const [false, true]) {
+      final suffix = isShow ? '|tv' : '|movie';
+      final ids = {
+        for (final k in wishKeys)
+          if (k.endsWith(suffix))
+            if (int.tryParse(k.substring(0, k.indexOf('|'))) case final int id)
+              id,
+      };
+      final (table, idColumn) = isShow
+          ? ('series_streams', 'series_id')
+          : ('vod_streams', 'stream_id');
+      for (final part in _chunks(ids)) {
+        await look(
+          'SELECT playlist_id AS p, category_id AS c, name AS n, NULL AS g, '
+          'tmdb_id AS t FROM $table '
+          'WHERE tmdb_id IN (${List.filled(part.length, '?').join(',')})',
+          part,
+          (r) => '${r.read<int>('t')}$suffix',
+          isShow,
+        );
+      }
+      // Lo emparejado (a mano o por título), que no trae id propio.
+      for (final e in _store.links.entries) {
+        final cut = e.key.lastIndexOf('|');
+        if (!ids.contains(e.value.tmdb) ||
+            cut < 2 ||
+            !e.key.startsWith(isShow ? 's|' : 'm|')) {
+          continue;
+        }
+        final args = [e.key.substring(2, cut), e.key.substring(cut + 1)];
+        String key(QueryRow _) => '${e.value.tmdb}$suffix';
+        await look(
+          'SELECT playlist_id AS p, category_id AS c, name AS n, NULL AS g '
+          'FROM $table WHERE playlist_id = ? AND $idColumn = ?',
+          args,
+          key,
+          isShow,
+        );
+        await look(
+          isShow
+              ? 'SELECT playlist_id AS p, category_id AS c, name AS n, '
+                  'NULL AS g FROM m3u_series '
+                  'WHERE playlist_id = ? AND series_id = ?'
+              : 'SELECT playlist_id AS p, category_id AS c, name AS n, '
+                  'group_title AS g FROM m3u_items '
+                  'WHERE playlist_id = ? AND id = ?',
+          args,
+          key,
+          isShow,
+        );
+      }
+    }
+    return hidden.difference(shown);
   }
 
   // ── De Trakt a local ──────────────────────────────────────────────────────

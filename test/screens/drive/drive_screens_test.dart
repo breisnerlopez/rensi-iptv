@@ -316,6 +316,9 @@ void main() {
         await seedPlaylist();
         await grantBackup();
         await show(tester, DriveBackupScreen(service: service), surface);
+        final warning = find.textContaining('Sin contraseña, la copia solo lleva');
+        expect(warning, findsOneWidget);
+        expect(await UserPreferences.getDriveBackupAuto(), isFalse);
         await tester
             .ensureVisible(find.byKey(const ValueKey('f:drive-copia:cifrar')));
         await tester
@@ -335,6 +338,7 @@ void main() {
         await tester.tap(accept);
         await settle(tester);
         expect(await auth.store.readPassphrase(), 'secreta');
+        expect(warning, findsNothing);
         await finish(tester);
       });
 

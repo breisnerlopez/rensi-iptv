@@ -31,7 +31,7 @@ class DriveBackupScreen extends StatefulWidget {
 
 class _DriveBackupScreenState extends State<DriveBackupScreen> {
   DriveBackupState _state = const DriveBackupState();
-  bool _auto = true;
+  bool _auto = false;
   bool _encrypted = false;
   bool _working = false;
   bool _sync = false;
@@ -162,7 +162,9 @@ class _DriveBackupScreenState extends State<DriveBackupScreen> {
       body = RensiStateView.empty(
         icon: RensiIcons.backup,
         title: lost.isEmpty ? l.drv_backup_title : l.drv_reconnect,
-        message: lost.isEmpty ? l.drv_backup_intro : l.drv_lost_account(lost),
+        message: lost.isEmpty
+            ? '${l.drv_backup_intro}\n${l.aju_drive_no_password}'
+            : l.drv_lost_account(lost),
         actionLabel: lost.isEmpty ? l.drv_connect_action : l.drv_reconnect,
         onAction: _connect,
       );
@@ -177,6 +179,11 @@ class _DriveBackupScreenState extends State<DriveBackupScreen> {
               if (_service.account.isNotEmpty)
                 Text(l.drv_account(_service.account),
                     style: t.label.copyWith(color: c.text2)),
+              if (!_encrypted)
+                Padding(
+                  padding: const EdgeInsets.only(top: RensiSpace.s2),
+                  child: Text(l.aju_drive_no_password, style: t.label),
+                ),
               if (error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: RensiSpace.s2),

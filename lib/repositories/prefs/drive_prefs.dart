@@ -3,9 +3,9 @@ import 'pref_key.dart';
 /// Claves, secretos y tablas del flujo «drive».
 /// Cómo se añade uno: lib/repositories/prefs/README.md
 
-/// Copia automática en Drive. Encendida por defecto: solo actúa cuando el
-/// usuario ya conectó su cuenta.
-const driveBackupAuto = PrefKey<bool>('drive_backup_auto', defaultValue: true);
+/// Copia automática en Drive. Apagada hasta que el usuario la enciende: saca
+/// datos del aparato sin que nadie lo pida en ese momento.
+const driveBackupAuto = PrefKey<bool>('drive_backup_auto', defaultValue: false);
 
 /// Cuenta conectada la última vez, para ofrecer «Reconectar ‹cuenta›».
 const driveAccountLabel =

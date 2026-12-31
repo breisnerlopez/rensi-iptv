@@ -462,6 +462,7 @@ class TraktService extends ChangeNotifier
       return;
     }
     try {
+      await _sync.dropPrivate();
       await outbox.flush();
     } on TraktException catch (e) {
       await _fail(e);
@@ -688,7 +689,7 @@ class TraktService extends ChangeNotifier
       streamId: item.streamId,
       type: item.type,
     );
-    return id != null && id.confident ? id.ref : null;
+    return id != null && id.confident && !id.private ? id.ref : null;
   }
 
   @override

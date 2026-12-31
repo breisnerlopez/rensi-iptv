@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/screens/settings/settings_gate.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/diagnostics/diagnostics_boot.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -74,7 +75,11 @@ class _HomeNoticesState extends State<HomeNotices> {
         title: context.loc.dia_task_tmdb,
         isDone: TmdbCredentialsService.hasStoredCredential,
         open: (context) =>
-            TmdbOnboardingScreen(onDone: () => Navigator.of(context).pop()),
+            // Es un ajuste: si Ajustes pide el PIN, aquí también.
+            SettingsGate(
+          child:
+              TmdbOnboardingScreen(onDone: () => Navigator.of(context).pop()),
+        ),
       ),
       ...widget.tasks,
     ];

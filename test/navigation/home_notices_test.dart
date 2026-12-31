@@ -10,11 +10,14 @@ import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/navigation/app_section.dart';
 import 'package:rensi_iptv/navigation/home_shell.dart';
 import 'package:rensi_iptv/redesign/home_redesign.dart';
+import 'package:rensi_iptv/repositories/prefs/ajustes_prefs.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/diagnostics/diagnostics_screen.dart';
 import 'package:rensi_iptv/screens/settings/settings_screen.dart';
+import 'package:rensi_iptv/screens/tmdb_onboarding_screen.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/drive/drive_service.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/trakt/trakt_service.dart';
 
 import '../screens/settings/settings_harness.dart' show letDataIn;
@@ -157,6 +160,27 @@ void main() {
     expect(focusedKey(), startsWith('f:home:vod:0-'), reason: 'foco perdido');
     await tester.pumpWidget(const SizedBox());
     drive.dispose();
+  });
+
+  testWidgets('con Ajustes protegido, la clave de TMDb también pide el PIN',
+      (tester) async {
+    TraktService.instance = null;
+    await tester.runAsync(TraktService.instance.load);
+    final parental = ParentalService.instance;
+    await tester.runAsync(() async {
+      await parental.setPin('1234');
+      await parentalScopePref.write([ParentalScope.settings.name]);
+      parental.relock();
+    });
+    addTearDown(() => parental.relock());
+    await pumpAt(tester, _home(), tv960);
+    await letDataIn(tester);
+    await key(tester, kUp);
+    expect(focusedKey(), 'f:aviso:configurar:0');
+    await key(tester, kOk);
+    await letDataIn(tester);
+    expect(find.text('Ajustes está protegido'), findsOneWidget);
+    expect(find.byType(TmdbOnboardingScreen), findsNothing);
   });
 
   group('en el teléfono', () {
