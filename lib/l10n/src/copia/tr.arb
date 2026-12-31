@@ -79,6 +79,7 @@
   "bak_included": "Var",
   "bak_damaged": "Atlanan bozuk veriler: {count}",
   "bak_other_model_note": "Başka bir cihaz modelinden geliyor. Ekrana veya video donanımına bağlı ayarlar saklanır ama burada uygulanmaz.",
+  "bak_old_format_note": "PIN'i, kilitli kategorileri ve favorilerin sırasını kaydetmeyen eski bir sürümden geliyor. Geri yükledikten sonra bunları kontrol et.",
   "bak_mode_title": "Mevcut verilere ne olsun",
   "bak_mode_merge": "Birleştir",
   "bak_mode_merge_sub": "Yedek geçerli olur; yalnızca burada olanlar ve sonradan izlediklerin kalır",
