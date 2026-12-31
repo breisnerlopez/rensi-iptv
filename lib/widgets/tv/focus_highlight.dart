@@ -3,35 +3,32 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:rensi_iptv/design/rensi_focus.dart';
+import 'package:rensi_iptv/design/rensi_tokens.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 
-/// Wraps [child] with a TV-grade focus ring + slight zoom and pulls the
-/// child into view whenever any descendant takes focus.
+/// Anillo de foco para pantallas ANTERIORES al sistema de diseño: observa a un
+/// hijo que ya es enfocable (botón, InkWell), le pinta el anillo crema de Rensi
+/// y lo lleva a la vista. Las pantallas nuevas usan `RensiFocusable`
+/// (lib/design/), que además pone la placa en los elementos de texto.
 ///
-/// The wrapper observes its subtree with a non-focusable [Focus] node
-/// (`canRequestFocus: false`), so the real focus target stays the child's
-/// own button / InkWell — this keeps ripple, semantics and the theme focus
-/// overlay intact while adding the loud border the framework defaults lack
-/// on [Card] / [InkWell]. On phones the visual is a no-op so the heavier
-/// stroke never bleeds into a touch UI.
+/// No escala ni anima: un salto de foco solo repinta este anillo. En móvil no
+/// ocupa sitio ni pinta nada.
 class FocusHighlight extends StatefulWidget {
   const FocusHighlight({
     super.key,
     required this.child,
     this.borderRadius,
     this.shape,
-    this.scale = ResponsiveHelper.focusZoom,
   });
 
   final Widget child;
   final BorderRadius? borderRadius;
 
-  /// Overrides [borderRadius] when the child is not a plain rounded rect —
-  /// a FilledButton defaults to a StadiumBorder, and ringing a pill with a
-  /// 20dp rounded rectangle leaves visibly non-concentric corners.
+  /// Sustituye a [borderRadius] cuando el hijo no es un rectángulo redondeado
+  /// (un FilledButton es un StadiumBorder).
   final OutlinedBorder? shape;
-  final double scale;
 
   @override
   State<FocusHighlight> createState() => _FocusHighlightState();
@@ -42,90 +39,49 @@ class _FocusHighlightState extends State<FocusHighlight> {
 
   void _onFocusChange(bool focused) {
     if (focused) {
-      // Pull the freshly focused tile into view across every enclosing
-      // scrollable (the vertical category list *and* the horizontal
-      // carousel), so D-pad travel never leaves the highlight off-screen.
-      //
-      // Only when it is actually off-screen. Centring unconditionally meant
-      // that simply *landing* on an already-visible control yanked the page —
-      // on Home, autofocusing the hero's Play button scrolled the whole header
-      // (logo, search, avatar) out of the list's build range, so it stopped
-      // existing. Netflix and Google TV anchor the focused row instead of
-      // recentring on every focus change.
-      final box = context.findRenderObject();
-      final size = box is RenderBox && box.hasSize ? box.size : Size.zero;
-      final big = ResponsiveHelper.isDesktopOrTV(context);
-      // The ring is painted on the element once GROWN, so that is the box that
-      // has to fit, not the one the layout knows about.
-      final growth = big ? (widget.scale - 1) / 2 : 0.0;
+      // Solo se desplaza si no se ve entero: centrar siempre movía la página al
+      // aterrizar en un control ya visible.
       FocusReveal.reveal(
         context,
-        margin: EdgeInsets.symmetric(
-          horizontal: size.width * growth,
-          vertical: size.height * growth,
-        ),
         alignment: 0.5,
-        // Inside a [FocusRevealRow] the row owns the vertical position.
+        // Dentro de un [FocusRevealRow], la vertical es de la fila.
         horizontalOnly:
             context.findAncestorWidgetOfExactType<FocusRevealRow>() != null,
       );
     }
-    if (focused != _focused) {
-      setState(() => _focused = focused);
-    }
+    if (focused != _focused) setState(() => _focused = focused);
   }
 
   @override
   Widget build(BuildContext context) {
-    final radius = widget.borderRadius ?? BorderRadius.circular(12);
-
     final observer = Focus(
       canRequestFocus: false,
       skipTraversal: true,
       onFocusChange: _onFocusChange,
       child: widget.child,
     );
-
     if (!ResponsiveHelper.isDesktopOrTV(context)) return observer;
 
-    // Single, commercial-grade focus language (Netflix / Google TV): a clean
-    // ring + a neutral "lift" shadow, no saturated colour glow (the old amber
-    // clashed with the warm brand). White reads at 3 m on the dark theme; on the
-    // light theme (white surfaces) fall back to the brand accent so the ring
-    // never vanishes into a white card.
-    // Same token the theme uses, so the ring cannot drift per widget.
     final ring = AppThemes.focusRing(Theme.of(context).brightness,
         Theme.of(context).colorScheme.primary);
-
-    // RepaintBoundary is load-bearing here, not decoration. The scale is a
-    // compositing transform: with the child isolated in its own layer, a focus
-    // hop re-composites a cached raster instead of re-painting the poster (and
-    // its image) every one of the 160ms animation's frames. The whole tile is
-    // also boundaried so its animation never repaints its rail neighbours —
-    // nav-rail items and hero buttons live in plain Columns, which (unlike
-    // ListView.builder) add no implicit boundary of their own.
+    final shape = widget.shape ??
+        RoundedRectangleBorder(
+            borderRadius: widget.borderRadius ??
+                BorderRadius.circular(RensiRadius.control));
     return RepaintBoundary(
-      child: AnimatedScale(
-        scale: _focused ? widget.scale : 1.0,
-        duration: const Duration(milliseconds: 160),
-        curve: Curves.easeOutCubic,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.all(3),
-          decoration: ShapeDecoration(
-            shape: (widget.shape ?? RoundedRectangleBorder(borderRadius: radius))
-                .copyWith(
-              side: BorderSide(
-                color: _focused ? ring : Colors.transparent,
-                width: 3,
-              ),
+      child: DecoratedBox(
+        decoration: ShapeDecoration(
+          shape: shape.copyWith(
+            side: BorderSide(
+              color: _focused ? ring : Colors.transparent,
+              width: RensiFocusSpec.ringWidth,
             ),
-            // No shadow. An animated blurRadius:18 drop-shadow repainted on
-            // every focus frame was the single biggest source of D-pad lag on
-            // a weak TV GPU; the ring + scale carry the focus affordance on
-            // their own (Netflix / Google TV do essentially this).
           ),
+        ),
+        child: Padding(
+          // El sitio del anillo está siempre reservado: nada se mueve.
+          padding: const EdgeInsets.all(RensiFocusSpec.ringWidth),
+          // La carátula no se repinta cuando cambia el anillo.
           child: RepaintBoundary(child: observer),
         ),
       ),

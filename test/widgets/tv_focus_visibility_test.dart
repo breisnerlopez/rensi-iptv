@@ -7,13 +7,13 @@ import '../integration/harness.dart';
 // El elemento enfocado —ya crecido un 6% y con su anillo— tiene que verse
 // ENTERO: ni recortado por su carrusel ni pegado al borde de la tele.
 
-/// The focused FocusHighlight as painted (scale included).
+/// The focused FocusHighlight as painted.
 Rect _focusedTile() {
   final ctx = FocusManager.instance.primaryFocus!.context!;
   RenderBox? box;
   ctx.visitAncestorElements((e) {
-    if (e.widget is AnimatedContainer) {
-      box = e.renderObject as RenderBox;
+    if (e.widget is FocusHighlight) {
+      box = e.findRenderObject() as RenderBox;
       return false;
     }
     return true;
