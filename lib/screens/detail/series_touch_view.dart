@@ -110,6 +110,7 @@ class _SeriesTouchViewState extends State<_SeriesTouchView> {
             children: [
               const SizedBox(height: 12),
               Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   DetailTouchAction(
                     key: const ValueKey('f:ficha:mi-lista'),

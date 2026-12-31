@@ -35,5 +35,30 @@
       }
     }
   },
-  "mov_open_confirm": "Open"
+  "mov_open_confirm": "Open",
+  "mov_player_lock": "Lock screen",
+  "mov_player_unlock": "Unlock",
+  "mov_player_locked": "Screen locked",
+  "mov_player_pip": "Picture in picture",
+  "mov_player_rotate": "Rotate screen",
+  "mov_player_show_controls": "Show controls",
+  "mov_player_hide_controls": "Hide controls",
+  "mov_player_rewind": "Back {seconds} s",
+  "mov_player_forward": "Forward {seconds} s",
+  "mov_player_hint": "Double tap: skip · Drag: seek, brightness and volume · Pinch: fill",
+  "mov_player_hint_live": "Drag: brightness and volume · Pinch: fill",
+  "@mov_player_rewind": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "@mov_player_forward": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  }
 }

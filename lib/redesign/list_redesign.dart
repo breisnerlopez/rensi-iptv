@@ -20,6 +20,7 @@ import 'package:rensi_iptv/screens/downloads_screen.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/global_search_service.dart';
 import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
+import 'package:rensi_iptv/services/trakt/trakt_service.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/playlist_states.dart';
 
@@ -41,6 +42,7 @@ class ListRedesign extends StatefulWidget {
 
 class _ListRedesignState extends State<ListRedesign> {
   final _service = GlobalSearchService();
+  final _trakt = TraktService.instance;
   late Future<MyListData> _future = MyList.load();
   late final List<StreamSubscription<dynamic>> _subs;
 
@@ -56,6 +58,13 @@ class _ListRedesignState extends State<ListRedesign> {
   /// Lo que se enseña; null = todo.
   ContentType? _filter;
 
+  /// Los chips de filtro. Siempre están: en el puesto queda el foco cuando
+  /// «Vaciar esta lista» desaparece con lo que ha vaciado.
+  final Map<ContentType?, FocusNode> _filterNodes = {
+    for (final type in [null, ...ContentType.values])
+      type: FocusNode(debugLabel: 'mi lista:${type?.name}'),
+  };
+
   @override
   void initState() {
     super.initState();
@@ -69,6 +78,9 @@ class _ListRedesignState extends State<ListRedesign> {
 
   @override
   void dispose() {
+    for (final n in _filterNodes.values) {
+      n.dispose();
+    }
     HardwareKeyboard.instance.removeHandler(_onKey);
     for (final s in _subs) {
       s.cancel();
@@ -108,6 +120,63 @@ class _ListRedesignState extends State<ListRedesign> {
           for (final id in c.favIds) id: i,
       });
 
+  Future<void> _moveFirst(List<MyListCard> cards, MyListCard card) async {
+    await _saveOrder([
+      card,
+      for (final c in cards)
+        if (c.key != card.key) c,
+    ]);
+    EventBus().emit('favorites_changed', null);
+  }
+
+  /// Lo que el filtro deja a la vista.
+  (List<MyListCard>, List<TmdbSearchResult>) _visible(MyListData data) {
+    final type = _filter;
+    return (
+      [
+        for (final f in data.favorites)
+          if (type == null || f.content.contentType == type) f,
+      ],
+      [
+        for (final w in data.wishlist)
+          if (type == null || MyList.typeOf(w) == type) w,
+      ],
+    );
+  }
+
+  /// Vacía lo que se está viendo, y solo eso.
+  Future<void> _clear(MyListData data) async {
+    final loc = context.loc;
+    final (mine, wishes) = _visible(data);
+    final ok = await showRensiDialog<bool>(
+      context,
+      title: loc.nav_list_clear,
+      message: loc.nav_list_clear_confirm(mine.length + wishes.length),
+      actions: [
+        RensiDialogAction(label: loc.cancel, value: false, autofocus: true),
+        RensiDialogAction(
+          label: loc.remove,
+          value: true,
+          style: RensiButtonStyle.destructive,
+        ),
+      ],
+    );
+    if (ok != true || !mounted) return;
+    _filterNodes[_filter]!.requestFocus();
+    try {
+      await FavoritesRepository().removeFavorites([
+        for (final f in mine) ...f.favIds,
+      ]);
+      for (final w in wishes) {
+        await TmdbWishlistService.remove(w);
+      }
+    } catch (_) {
+      if (mounted) {
+        RensiToast.show(context, loc.cat_toast_failed, isError: true);
+      }
+    }
+  }
+
   void _openTmdb(TmdbSearchResult t) => SearchDetailSheet.show(
     context,
     result: GlobalSearchResult(
@@ -131,33 +200,37 @@ class _ListRedesignState extends State<ListRedesign> {
       onFocusChange: (f) => _hasFocus = f,
       child: SafeArea(
         bottom: false,
-        child: FutureBuilder<MyListData>(
-          future: _future,
-          builder: (context, snap) {
-            final data = snap.data ?? const MyListData([], []);
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _header(context, data),
-                _chips(context, data),
-                Expanded(
-                  // Al releer, la rejilla se queda: cambiarla por un círculo
-                  // perdía el foco.
-                  child: !snap.hasData && !snap.hasError
-                      ? const Center(child: CircularProgressIndicator())
-                      : snap.hasError
-                      // Un fallo no es una lista vacía.
-                      ? PlaylistErrorState(
-                          error: snap.error.toString(),
-                          onRetry: _reload,
-                        )
-                      : data.isEmpty
-                      ? _empty(context)
-                      : _grid(context, data),
-                ),
-              ],
-            );
-          },
+        child: ListenableBuilder(
+          // Encender o apagar Trakt y cada sincronización cambian las marcas.
+          listenable: _trakt,
+          builder: (context, _) => FutureBuilder<MyListData>(
+            future: _future,
+            builder: (context, snap) {
+              final data = snap.data ?? const MyListData([], []);
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _header(context, data),
+                  _chips(context, data),
+                  Expanded(
+                    // Al releer, la rejilla se queda: cambiarla por un círculo
+                    // perdía el foco.
+                    child: !snap.hasData && !snap.hasError
+                        ? const Center(child: CircularProgressIndicator())
+                        : snap.hasError
+                        // Un fallo no es una lista vacía.
+                        ? PlaylistErrorState(
+                            error: snap.error.toString(),
+                            onRetry: _reload,
+                          )
+                        : data.isEmpty
+                        ? _empty(context)
+                        : _grid(context, data),
+                  ),
+                ],
+              );
+            },
+          ),
         ),
       ),
     ),
@@ -196,15 +269,48 @@ class _ListRedesignState extends State<ListRedesign> {
                   ),
                 ),
                 Text(
-                  context.loc.dp5_saved_titles(data.length),
+                  context.loc.nav_saved_titles(
+                    _visible(data).$1.length + _visible(data).$2.length,
+                  ),
                   style: t.label.copyWith(color: c.text2),
                 ),
+                if (_traktNote(context) case final note?)
+                  Text(
+                    note,
+                    key: const ValueKey('mi_lista:trakt'),
+                    style: t.label.copyWith(color: c.text2),
+                  ),
               ],
             ),
           ),
         ],
       ),
     );
+  }
+
+  String? _traktNote(BuildContext context) => switch (_trakt.listMode) {
+    TraktListMode.none => null,
+    TraktListMode.receive => context.loc.trk_list_receive,
+    TraktListMode.both => context.loc.trk_list_both,
+  };
+
+  /// La marca de una tarjeta: de qué lista es, si no es de la activa, y si está
+  /// en la lista de seguimiento de Trakt.
+  String? _badge(
+    BuildContext context,
+    MyListCard? own,
+    TmdbSearchResult? wish,
+  ) {
+    final onTrakt = _trakt.onTraktList(
+      own?.wishKey ??
+          (wish == null ? null : '${wish.id}|${wish.mediaType.name}'),
+    );
+    if (own == null) return onTrakt ? 'Trakt' : context.loc.search_saved;
+    final parts = [
+      if (!own.fromActivePlaylist) own.origin.name,
+      if (onTrakt) 'Trakt',
+    ];
+    return parts.isEmpty ? null : parts.join(' · ');
   }
 
   Widget _chips(BuildContext context, MyListData data) {
@@ -215,6 +321,7 @@ class _ListRedesignState extends State<ListRedesign> {
       label,
       () => setState(() => _filter = type),
       selected: _filter == type,
+      focusNode: _filterNodes[type],
     );
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -242,12 +349,21 @@ class _ListRedesignState extends State<ListRedesign> {
           _chip(
             context,
             'downloads',
-            loc.downloads_title,
+            downloadsEntryTitle(context),
             () => Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => const DownloadsScreen()),
             ),
             icon: RensiIcons.download,
           ),
+          if (_visible(data) case (final mine, final wishes)
+              when mine.isNotEmpty || wishes.isNotEmpty)
+            _chip(
+              context,
+              'clear',
+              loc.nav_list_clear,
+              () => unawaited(_clear(data)),
+              icon: RensiIcons.delete,
+            ),
         ],
       ),
     );
@@ -260,12 +376,14 @@ class _ListRedesignState extends State<ListRedesign> {
     VoidCallback onTap, {
     IconData? icon,
     bool selected = false,
+    FocusNode? focusNode,
   }) {
     final m = RensiMetrics.of(context);
     return Padding(
       padding: const EdgeInsetsDirectional.only(end: RensiSpace.s2),
       child: RensiFocusable(
         key: ValueKey('f:list:chip:$id'),
+        focusNode: focusNode,
         selected: selected,
         fill: RensiColors.of(context).surface2,
         onPressed: onTap,
@@ -289,15 +407,7 @@ class _ListRedesignState extends State<ListRedesign> {
   }
 
   Widget _grid(BuildContext context, MyListData data) {
-    final type = _filter;
-    final mine = [
-      for (final f in data.favorites)
-        if (type == null || f.content.contentType == type) f,
-    ];
-    final wishes = [
-      for (final w in data.wishlist)
-        if (type == null || MyList.typeOf(w) == type) w,
-    ];
+    final (mine, wishes) = _visible(data);
     final m = RensiMetrics.of(context);
     if (mine.isEmpty && wishes.isEmpty) {
       return Center(
@@ -346,11 +456,7 @@ class _ListRedesignState extends State<ListRedesign> {
                 title: own == null ? wish!.title : displayName(own.content),
                 logo: own?.content.contentType == ContentType.liveStream,
                 imageUrl: image.isEmpty ? null : image,
-                badge: own == null
-                    ? context.loc.search_saved
-                    : own.fromActivePlaylist
-                    ? null
-                    : own.origin.name,
+                badge: _badge(context, own, wish),
                 onPressed: () => own == null
                     ? _openTmdb(wish!)
                     : unawaited(MyList.open(own, widget.onOpen)),
@@ -362,6 +468,9 @@ class _ListRedesignState extends State<ListRedesign> {
                           own.content,
                           origin: own.origin,
                           favoriteIds: own.favIds,
+                          onMoveFirst: i == 0
+                              ? null
+                              : () => _moveFirst(data.favorites, own),
                         ),
                 ),
               ),

@@ -1,11 +1,3 @@
 {
-  "dp5_filter_wishlist": "Wishlist",
-  "dp5_saved_titles": "{count, plural, =1{1 saved title} other{{count} saved titles}}",
-  "@dp5_saved_titles": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  }
+  "dp5_filter_wishlist": "Wishlist"
 }

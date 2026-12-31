@@ -7,5 +7,16 @@
   "mov_open_play": "« {name} » sera lu.",
   "mov_open_add": "L’ajout d’une nouvelle liste s’ouvrira avec « {name} ».",
   "mov_open_either": "« {name} » s’ouvrira comme vidéo ou comme nouvelle liste, selon son contenu.",
-  "mov_open_confirm": "Ouvrir"
+  "mov_open_confirm": "Ouvrir",
+  "mov_player_lock": "Verrouiller l’écran",
+  "mov_player_unlock": "Déverrouiller",
+  "mov_player_locked": "Écran verrouillé",
+  "mov_player_pip": "Image dans l’image",
+  "mov_player_rotate": "Pivoter l’écran",
+  "mov_player_show_controls": "Afficher les commandes",
+  "mov_player_hide_controls": "Masquer les commandes",
+  "mov_player_rewind": "Reculer de {seconds} s",
+  "mov_player_forward": "Avancer de {seconds} s",
+  "mov_player_hint": "Double appui : sauter · Glisser : position, luminosité et volume · Pincer : remplir",
+  "mov_player_hint_live": "Glisser : luminosité et volume · Pincer : remplir"
 }

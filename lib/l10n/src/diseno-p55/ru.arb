@@ -1,4 +1,3 @@
 {
-  "dp5_filter_wishlist": "Желания",
-  "dp5_saved_titles": "{count, plural, one{{count} сохранённое название} few{{count} сохранённых названия} many{{count} сохранённых названий} other{{count} сохранённого названия}}"
+  "dp5_filter_wishlist": "Желания"
 }

@@ -1,4 +1,3 @@
 {
-  "dp5_filter_wishlist": "Deseos",
-  "dp5_saved_titles": "{count, plural, =1{1 título guardado} other{{count} títulos guardados}}"
+  "dp5_filter_wishlist": "Deseos"
 }

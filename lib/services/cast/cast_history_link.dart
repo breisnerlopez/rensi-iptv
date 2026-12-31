@@ -5,6 +5,7 @@
 // queda en las dos.
 import '../../models/playlist_model.dart';
 import '../../models/watch_history.dart';
+import '../history_received.dart';
 import '../watch_history_service.dart';
 import 'cast_privacy.dart';
 import 'cast_protocol.dart';
@@ -67,6 +68,8 @@ Future<int> migrateCastPartition(
         (h.watchDuration ?? Duration.zero) >
             (existing.watchDuration ?? Duration.zero);
     if (better) {
+      HistoryReceived([(playlistId: to, at: h.lastWatched)], movedFrom: from)
+          .emit();
       await svc.saveWatchHistory(WatchHistory(
         playlistId: to,
         contentType: h.contentType,

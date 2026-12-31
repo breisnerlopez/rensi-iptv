@@ -7,5 +7,16 @@
   "mov_open_play": "سيتم تشغيل «{name}».",
   "mov_open_add": "ستُفتح شاشة إضافة قائمة جديدة مع «{name}».",
   "mov_open_either": "سيُفتح «{name}» كفيديو أو كقائمة جديدة حسب محتواه.",
-  "mov_open_confirm": "فتح"
+  "mov_open_confirm": "فتح",
+  "mov_player_lock": "قفل الشاشة",
+  "mov_player_unlock": "إلغاء القفل",
+  "mov_player_locked": "الشاشة مقفلة",
+  "mov_player_pip": "صورة داخل صورة",
+  "mov_player_rotate": "تدوير الشاشة",
+  "mov_player_show_controls": "إظهار عناصر التحكم",
+  "mov_player_hide_controls": "إخفاء عناصر التحكم",
+  "mov_player_rewind": "رجوع {seconds} ث",
+  "mov_player_forward": "تقديم {seconds} ث",
+  "mov_player_hint": "نقر مزدوج: تخطٍّ · اسحب: الموضع والسطوع والصوت · باعد إصبعيك: ملء الشاشة",
+  "mov_player_hint_live": "اسحب: السطوع والصوت · باعد إصبعيك: ملء الشاشة"
 }

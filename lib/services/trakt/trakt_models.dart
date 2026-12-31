@@ -103,6 +103,9 @@ enum TraktErrorKind {
 
   /// 423: cuenta bloqueada o desactivada.
   locked,
+
+  /// El usuario eligió solo recibir: la petición ni siquiera salió.
+  receiveOnly,
 }
 
 class TraktException implements Exception {

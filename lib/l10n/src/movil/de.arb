@@ -7,5 +7,16 @@
   "mov_open_play": "„{name}“ wird abgespielt.",
   "mov_open_add": "Das Formular für eine neue Playlist wird mit „{name}“ geöffnet.",
   "mov_open_either": "„{name}“ wird je nach Inhalt als Video oder als neue Playlist geöffnet.",
-  "mov_open_confirm": "Öffnen"
+  "mov_open_confirm": "Öffnen",
+  "mov_player_lock": "Bildschirm sperren",
+  "mov_player_unlock": "Entsperren",
+  "mov_player_locked": "Bildschirm gesperrt",
+  "mov_player_pip": "Bild im Bild",
+  "mov_player_rotate": "Bildschirm drehen",
+  "mov_player_show_controls": "Bedienelemente anzeigen",
+  "mov_player_hide_controls": "Bedienelemente ausblenden",
+  "mov_player_rewind": "{seconds} s zurück",
+  "mov_player_forward": "{seconds} s vor",
+  "mov_player_hint": "Doppeltippen: springen · Ziehen: Position, Helligkeit und Lautstärke · Aufziehen: füllen",
+  "mov_player_hint_live": "Ziehen: Helligkeit und Lautstärke · Aufziehen: füllen"
 }

@@ -213,13 +213,13 @@ class CatalogPanelState extends State<CatalogPanel> {
                     key: ValueKey('f:categorias:${item.id}'),
                     focusNode: _pool.nodeAt(i),
                     title: item.label,
-                    touchTitleLines: 1,
                     icon: item.locked ? RensiIcons.lock : item.icon,
                     value: item.locked || item.count == null
                         ? null
                         : labels.number(item.count!),
                     selected: item.scope == widget.current,
                     reveal: const RensiReveal.none(),
+                    oneLine: true,
                     onFocusChange: (f) {
                       if (!f || widget.touch) return;
                       _index = i;

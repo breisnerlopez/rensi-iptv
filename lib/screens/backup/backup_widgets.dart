@@ -5,6 +5,7 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/services/backup/backup_local_store.dart';
+import 'package:rensi_iptv/services/backup/old_backups.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 
 /// Columna de grupos de las pantallas de copia: centrada, con el margen de
@@ -66,6 +67,83 @@ class BackupGroup extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: RensiSpace.s4),
         child: RensiRowGroup(title: title, children: rows),
       );
+}
+
+/// «N copias antiguas contienen las claves de tus listas», con lo que se puede
+/// hacer. Nada se cambia sin pulsar.
+class ExposedBackupsNotice extends StatelessWidget {
+  const ExposedBackupsNotice({
+    super.key,
+    required this.exposed,
+    required this.title,
+    required this.onClean,
+    required this.onKeep,
+  });
+
+  final ExposedBackups<Object?> exposed;
+
+  /// El recuento de las que llevan claves, de esta app o de otra.
+  final String Function(int count) title;
+  final VoidCallback onClean, onKeep;
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = context.loc;
+    final c = RensiColors.of(context);
+    final foreign = exposed.foreign.length;
+    final unreadable = exposed.unreadable.length;
+    final known = exposed.own.length + foreign;
+    final lines = [
+      if (known > 0) title(known),
+      if (foreign > 0) loc.bak_exposed_foreign(foreign),
+      if (unreadable > 0) loc.bak_exposed_unreadable(unreadable),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.only(
+              start: RensiSpace.s3, end: RensiSpace.s3, bottom: RensiSpace.s2),
+          child: Row(
+            children: [
+              Icon(RensiIcons.warning,
+                  size: RensiMetrics.of(context).iconSize, color: c.accentText),
+              const SizedBox(width: RensiSpace.s3),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final line in lines)
+                      Text(line,
+                          style: RensiType.of(context)
+                              .bodyLarge
+                              .copyWith(color: c.text)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        BackupGroup(rows: [
+          if (exposed.own.isNotEmpty)
+            BackupRow(
+              key: const ValueKey('f:copia:limpiar'),
+              icon: RensiIcons.check,
+              title: loc.bak_exposed_clean,
+              subtitle: loc.bak_exposed_clean_sub,
+              onPressed: onClean,
+            ),
+          BackupRow(
+            key: const ValueKey('f:copia:dejar'),
+            icon: RensiIcons.close,
+            title: loc.bak_exposed_keep,
+            subtitle: loc.bak_exposed_keep_sub,
+            onPressed: onKeep,
+          ),
+        ]),
+      ],
+    );
+  }
 }
 
 /// Como `RensiListRow`, pero la explicación ocupa las líneas que necesite: aquí
@@ -276,6 +354,11 @@ Future<bool> confirmBackupAction(
     ) ??
     false;
 
+/// Si lo guardado ahí sigue al desinstalar (`BackupLocation.public`). Android
+/// borra las carpetas de la app, también la que tiene en un USB o una tarjeta.
+String backupPlaceFate(AppLocalizations loc, {required bool kept}) =>
+    kept ? loc.bak_place_kept : loc.bak_place_lost;
+
 /// Elige dónde guardar entre [locations]. Null si se cancela.
 Future<BackupLocation?> askBackupLocation(
   BuildContext context,
@@ -300,10 +383,11 @@ Future<BackupLocation?> askBackupLocation(
                 BackupPlace.usb => CopiaIcons.usb,
               },
               title: backupPlaceName(context.loc, location.place),
-              subtitle: location.freeBytes == null
-                  ? null
-                  : context.loc
-                      .bak_place_free(backupSize(location.freeBytes!)),
+              subtitle: [
+                backupPlaceFate(context.loc, kept: location.public),
+                if (location.freeBytes case final free?)
+                  context.loc.bak_place_free(backupSize(free)),
+              ].join(' · '),
               onPressed: () => Navigator.pop(context, location),
             ),
         ],
@@ -311,16 +395,18 @@ Future<BackupLocation?> askBackupLocation(
     );
 
 /// Pide la contraseña de una copia nueva. Cadena vacía = sin contraseña; null
-/// = cancelado.
+/// = cancelado. [local]: la copia se queda en este aparato y sin contraseña lo
+/// lleva todo sin cifrar; las que salen de él, no llevan claves.
 Future<String?> askNewBackupPassword(
   BuildContext context, {
   required bool recommended,
+  bool local = false,
 }) async {
   final loc = context.loc;
   final protect = await showRensiDialog<bool>(
     context,
     title: loc.bak_protect_title,
-    message: loc.bak_protect_body,
+    message: local ? loc.bak_protect_body_local : loc.bak_protect_body,
     actions: [
       RensiDialogAction(
         label: loc.bak_protect_no,

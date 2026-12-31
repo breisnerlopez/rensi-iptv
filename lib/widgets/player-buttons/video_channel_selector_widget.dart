@@ -1,5 +1,6 @@
 import 'package:rensi_iptv/models/category.dart';
 import 'package:rensi_iptv/utils/provider_title.dart' show groupLabels;
+import 'package:rensi_iptv/widgets/player/mobile/touch_panel.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'dart:async';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
@@ -195,8 +196,9 @@ class _VideoChannelSelectorWidgetState
     // Android TV reports 960dp, so screenWidth/3 gave 320dp of box for roughly
     // 23% more text. The panel has to grow with what goes in it.
     final tenFoot = ResponsiveHelper.isTenFoot(overlayContext);
-    final panelWidth = (screenWidth / (tenFoot ? 2.4 : 3))
-        .clamp(tenFoot ? 380.0 : 200.0, tenFoot ? 620.0 : 400.0);
+    final panelWidth = playerPanelWidth(overlayContext,
+        tv: (screenWidth / (tenFoot ? 2.4 : 3))
+        .clamp(tenFoot ? 380.0 : 200.0, tenFoot ? 620.0 : 400.0));
 
     _globalOverlayEntry = OverlayEntry(
       opaque: false,
@@ -291,7 +293,9 @@ class _VideoChannelSelectorWidgetState
     }
 
     return Positioned.fill(
-      child: Align(
+      child: TouchPanelDismiss(
+        onClose: _hideChannelSelector,
+        child: Align(
         alignment: Alignment.centerRight,
         child: Material(
           color: backgroundColor,
@@ -309,7 +313,7 @@ class _VideoChannelSelectorWidgetState
                 ),
               ],
             ),
-            child: Column(
+            child: TouchPanelSafeArea(child: Column(
               children: [
                 Container(
                   padding: const EdgeInsets.all(16),
@@ -411,9 +415,10 @@ class _VideoChannelSelectorWidgetState
                             ),
                 ),
               ],
-            ),
+            )),
           ),
         ),
+      ),
       ),
     );
   }
