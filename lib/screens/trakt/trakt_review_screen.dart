@@ -113,7 +113,7 @@ class _TraktReviewScreenState extends State<TraktReviewScreen> {
                                   '${op.progress.round()} %',
                                 TraktOpType.history =>
                                   MaterialLocalizations.of(context)
-                                      .formatMediumDate(op.at),
+                                      .formatShortDate(op.at),
                                 _ => null,
                               },
                               onTap: () => _toggle(op.target),
