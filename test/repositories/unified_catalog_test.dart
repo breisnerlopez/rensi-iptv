@@ -53,17 +53,17 @@ void main() {
           CatalogRepository(playlist: p, series: false, database: db),
       ], database: db);
 
-  test('mezcla Xtream y M3U, cada obra una vez y la primera fuente manda',
+  test('mezcla Xtream y M3U: un duplicado exacto sale una vez, de la primera',
       () async {
     final a = catalogPlaylist;
     await db.insertVodStreams([
-      _movie(a, '1', 'ES | Coco (2017)'),
+      _movie(a, '1', 'Coco (2017) 4K'),
       _movie(a, '2', 'Dune', tmdb: 438631),
       _movie(a, '3', 'El Zorro'),
     ]);
     await db.insertVodStreams([
       _movie(_b, '1', 'Coco (2017) 4K'),
-      _movie(_b, '9', 'Duna', tmdb: 438631),
+      _movie(_b, '9', 'DUNE'),
       _movie(_b, '8', 'Coco (1999)'),
     ]);
     await db.insertM3uItems([
@@ -90,6 +90,49 @@ void main() {
     expect(item!.url, contains('b.test'));
     expect(AppState.currentPlaylist, a);
     await u.dispose();
+  });
+
+  test('las versiones de una obra se ven todas, con su etiqueta', () async {
+    final a = catalogPlaylist;
+    await db.insertVodStreams([
+      _movie(a, '1', 'Dune (2021) 4K'),
+      _movie(a, '2', 'Dune (2021) LATINO'),
+      _movie(a, '3', 'Dune (2021) VOSE'),
+      _movie(a, '4', 'Dune (2021)'),
+      _movie(a, '5', 'Dune (2021)'),
+      _movie(a, '6', 'El Rey León', tmdb: 8587),
+    ]);
+    await db.insertVodStreams([
+      _movie(_b, '1', 'Dune (2021) 4K HDR'),
+      _movie(_b, '2', '4K | Dune (2021)'),
+      _movie(_b, '3', 'Dune (2021) CASTELLANO'),
+      _movie(_b, '4', 'Dune (2021)'),
+      _movie(_b, '5', 'El Rey León', tmdb: 420818),
+    ]);
+    final u = unified([a, _b]);
+    final page = await u.page(all, offset: 0, limit: 20);
+    expect([
+      for (final e in page) '${e.playlist.id == 'b' ? 'b' : 'a'}${e.id} ${e.version}',
+    ], [
+      'a1 4K', 'a2 LAT', 'a3 VOSE', 'a4 null', 'a5 null', //
+      'b1 4K HDR', 'b3 ES',
+      // Mismo nombre y distinta obra según TMDb.
+      'a6 null', 'b5 null',
+    ]);
+    expect(await u.count(all), page.length);
+  });
+
+  test('una página pedida al cerrar no deja la tabla temporal', () async {
+    await db.insertVodStreams([_movie(catalogPlaylist, '1', 'Uno')]);
+    final u = unified([catalogPlaylist, _b]);
+    await Future.wait([
+      u.page(all, offset: 0, limit: 5),
+      u.dispose(),
+      u.page(all, offset: 0, limit: 5).then((p) => expect(p, isEmpty)),
+    ]);
+    expect(await u.indexOf(all, 'cat-pl|1'), isNull);
+    expect(await db.customSelect('SELECT name FROM sqlite_temp_master').get(),
+        isEmpty);
   });
 
   test('Mi lista e Historial juntan las fuentes, lo último delante', () async {

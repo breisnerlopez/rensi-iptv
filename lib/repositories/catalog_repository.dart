@@ -197,6 +197,25 @@ class CatalogEntry {
   final String? quality;
   final String? lang;
 
+  static final RegExp _extras = RegExp(
+      r'\b(?:(HDR)(?:10)?|(60FPS)|(3D)|(DUAL)|(LAT)(?:INO)?|(CAST)(?:ELLANO)?|'
+      r'(SUB)(?:TITULAD[OA]|S)?|(VOS)E?)\b');
+  static const _extraLabels = [
+    'HDR', '60FPS', '3D', 'DUAL', 'LAT', 'ES', 'VOSE', 'VOSE', //
+  ];
+
+  /// «4K HDR LAT»: lo que distingue esta copia de otras de la misma obra.
+  late final String? version = () {
+    final marks = <String>{if (quality != null) quality!};
+    for (final m in _extras.allMatches(rawName)) {
+      for (final (i, label) in _extraLabels.indexed) {
+        if (m[i + 1] != null) marks.add(label);
+      }
+    }
+    if (lang != null) marks.add(lang!);
+    return marks.isEmpty ? null : marks.join(' ');
+  }();
+
   bool favorite = false;
   bool watched = false;
 
@@ -514,14 +533,21 @@ class CatalogRepository implements CatalogReader {
       ]).get();
 
   /// Las filas de [q] con lo justo para mezclarlas con las de otras fuentes.
-  /// `k` identifica la obra: el id de TMDb o, sin él, título limpio y año.
+  /// `k` identifica una versión de una obra: título limpio, año, calidad, idioma
+  /// y las marcas que el título limpio se come sin dejar etiqueta.
   (String, List<Object>) unifiedRows(CatalogQuery q, int source) {
     final from = _from(q);
-    final byName = "'n:' || COALESCE(t.sort_name, t.name) || ':' || "
-        "COALESCE(t.release_year, '')";
-    final key = playlist.type == PlaylistType.m3u
-        ? byName
-        : "CASE WHEN t.tmdb_id > 0 THEN 't:' || t.tmdb_id ELSE $byName END";
+    const extras = ['HDR', '60FPS', '3D', 'DUAL', 'LAT', 'CAST', 'SUB', 'VOS'];
+    final key = [
+      'COALESCE(t.sort_name, t.name)',
+      "COALESCE(t.release_year, '')",
+      "COALESCE(t.quality_tag, '')",
+      "COALESCE(t.lang_tag, '')",
+      for (final x in extras) "(instr(t.name, '$x') > 0)",
+    ].join(" || ':' || ");
+    final tmdb = playlist.type == PlaylistType.m3u
+        ? 'NULL'
+        : 'NULLIF(MAX(COALESCE(t.tmdb_id, 0), 0), 0)';
     final personal = q.scope.isPersonal;
     return (
       'SELECT $source AS src, t.${_src.id} AS id, t.rowid AS rid, '
@@ -529,7 +555,8 @@ class CatalogRepository implements CatalogReader {
           '${_src.added == null ? 'NULL' : 't.${_src.added}'} AS added, '
           '${_src.rating == null ? 'NULL' : 't.${_src.rating}'} AS rating, '
           '${q.scope.type == CatalogScopeType.myList ? 'p.so' : 'NULL'} AS so, '
-          '${personal ? 'p.at' : 'NULL'} AS at, $key AS k FROM ${from.text}',
+          '${personal ? 'p.at' : 'NULL'} AS at, $tmdb AS tmdb, $key AS k '
+          'FROM ${from.text}',
       from.args,
     );
   }

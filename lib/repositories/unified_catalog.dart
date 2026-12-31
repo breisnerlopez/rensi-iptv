@@ -4,14 +4,16 @@ import 'package:rensi_iptv/repositories/catalog_repository.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 
 /// «Todas las fuentes»: las películas (o series) de varias listas en una sola
-/// rejilla, con cada obra una vez.
+/// rejilla. Solo se funden los duplicados exactos ENTRE listas (misma obra, misma
+/// calidad e idioma): «Dune 4K», «Dune LATINO» y «Dune VOSE» son tres tarjetas,
+/// y lo que una lista repite dentro de sí misma se ve como en esa lista.
 ///
-/// Agrupar 45 000 filas por obra no sale de ningún índice, así que al abrir una
-/// consulta se deja resuelta en una tabla TEMPORAL ya ordenada (posición →
-/// fuente e id) y desde ahí cada página, letra o posición es una lectura por
-/// clave. Se tira al cambiar de consulta o al cerrar; no toca el esquema.
+/// Buscar duplicados entre 45 000 filas no sale de ningún índice, así que al
+/// abrir una consulta se deja resuelta en una tabla TEMPORAL ya ordenada
+/// (posición → fuente e id) y desde ahí cada página, letra o posición es una
+/// lectura por clave. Se tira al cambiar de consulta o al cerrar; no toca el esquema.
 class UnifiedCatalog implements CatalogReader {
-  /// [sources]: la primera manda cuando una obra está en varias.
+  /// [sources]: la primera manda cuando un título está en varias.
   UnifiedCatalog(this.sources, {AppDatabase? database})
       : assert(sources.isNotEmpty),
         _db = database ?? getIt<AppDatabase>();
@@ -22,6 +24,7 @@ class UnifiedCatalog implements CatalogReader {
   static int _instances = 0;
   final String _table = 'catalogo_unificado_${_instances++}';
   String? _built;
+  bool _closed = false;
 
   /// La tabla es una sola: preparar y leer van de uno en uno.
   Future<void> _queue = Future.value();
@@ -37,9 +40,9 @@ class UnifiedCatalog implements CatalogReader {
   @override
   bool get canSortByRating => sources.any((s) => s.canSortByRating);
 
-  /// Una fila por obra. Con un único MIN/MAX, SQLite toma el resto de columnas
-  /// de esa misma fila: la de la primera fuente o, en las colecciones del
-  /// usuario, la más reciente.
+  /// Lo que se ve: de cada título repetido entre listas, las filas de una sola
+  /// (la primera o, en las colecciones del usuario, la más reciente). Si dos
+  /// ids de TMDb distintos comparten nombre no son la misma obra: se ven todas.
   (String, List<Variable>) _works(CatalogQuery q) {
     final parts = <String>[];
     final args = <Variable>[];
@@ -51,12 +54,28 @@ class UnifiedCatalog implements CatalogReader {
           v is int ? Variable.withInt(v) : Variable.withString(v as String),
       ]);
     }
-    final pick = q.scope.isPersonal
-        ? 'src, MAX(at) AS at'
-        : 'MIN(src) AS src, at';
+    final all = parts.join(' UNION ALL ');
+    const columns = 'r.src, r.id, r.rid, r.name, r.year, r.added, r.rating, '
+        'r.so, r.at';
+    if (q.scope.isPersonal) {
+      return (
+        'SELECT $columns FROM (SELECT *, '
+            'FIRST_VALUE(src) OVER (PARTITION BY k ORDER BY at DESC, src) AS owner, '
+            'MIN(tmdb) OVER (PARTITION BY k) AS t0, '
+            'MAX(tmdb) OVER (PARTITION BY k) AS t1 FROM ($all)) r '
+            'WHERE r.src = r.owner OR r.t0 <> r.t1',
+        args,
+      );
+    }
+    // Lo mismo sin ventanas, que con el catálogo entero cuestan diez veces más:
+    // `d` son solo los repetidos, normalmente pocos.
     return (
-      'SELECT $pick, id, rid, name, year, added, rating, so, k '
-          'FROM (${parts.join(' UNION ALL ')}) GROUP BY k',
+      'WITH r AS MATERIALIZED ($all), d AS MATERIALIZED ('
+          'SELECT k, MIN(src) AS owner FROM r GROUP BY k '
+          'HAVING MIN(src) <> MAX(src) '
+          'AND COALESCE(MIN(tmdb) <> MAX(tmdb), 0) = 0) '
+          'SELECT $columns FROM r LEFT JOIN d ON d.k = r.k '
+          'WHERE d.k IS NULL OR r.src = d.owner',
       args,
     );
   }
@@ -77,7 +96,7 @@ class UnifiedCatalog implements CatalogReader {
   }
 
   Future<void> _ensure(CatalogQuery q) async {
-    if (_built == q.key) return;
+    if (_closed || _built == q.key) return;
     _built = null;
     final (works, args) = _works(q);
     await _db.transaction(() async {
@@ -102,6 +121,8 @@ class UnifiedCatalog implements CatalogReader {
   @override
   Future<void> dispose() => _alone(() async {
         _built = null;
+        // Una página pedida antes de cerrar no debe volver a crear la tabla.
+        _closed = true;
         await _db.customStatement('DROP TABLE IF EXISTS temp.$_table');
       });
 
@@ -119,6 +140,7 @@ class UnifiedCatalog implements CatalogReader {
       {required int offset, required int limit}) async {
     final rows = await _alone(() async {
       await _ensure(q);
+      if (_closed) return const <QueryRow>[];
       return _db.customSelect(
         'SELECT src, id, name FROM temp.$_table '
         'WHERE pos > ? AND pos <= ? ORDER BY pos',
@@ -163,6 +185,7 @@ class UnifiedCatalog implements CatalogReader {
   @override
   Future<int?> indexOf(CatalogQuery q, String key) => _alone(() async {
         await _ensure(q);
+        if (_closed) return null;
         for (final (i, s) in sources.indexed) {
           final prefix = '${s.playlist.id}|';
           if (!key.startsWith(prefix)) continue;

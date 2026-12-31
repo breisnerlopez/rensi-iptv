@@ -65,8 +65,17 @@ class CatalogLabels {
   String minRating(int r) => '$r+';
 
   /// Lo que falta de una serie empezada importa más que su calidad.
-  String? badge(CatalogEntry? e) {
+  /// Con varias listas mezcladas va siempre la versión: es lo único que separa
+  /// una tarjeta de otra con el mismo título.
+  String? badge(CatalogEntry? e, {bool unified = false}) {
     if (e == null) return null;
+    if (unified) {
+      final parts = [
+        ?e.version,
+        if (e.pending != null) loc.cat_pending(e.pending!),
+      ];
+      return parts.isEmpty ? null : parts.join(' · ');
+    }
     if (e.pending != null) return loc.cat_pending(e.pending!);
     return e.quality == '4K' || e.quality == 'CAM' ? e.quality : null;
   }

@@ -43,6 +43,11 @@ void main() {
       '4K-ES - Coco': ('Coco', '4K', 'ES'),
       'XYZ | Coco': ('Coco', null, null),
       'Up | Down': ('Up Down', null, null),
+      '300 | El origen de un imperio':
+          ('300 El origen de un imperio', null, null),
+      '1917 • Edición especial': ('1917 Edición especial', null, null),
+      'WALL★E': ('WALL★E', null, null),
+      'M•A•S•H': ('M•A•S•H', null, null),
       'Max - El perro': ('Max - El perro', null, null),
       'La La Land': ('La La Land', null, null),
       'Prime | Coco': ('Coco', null, null),

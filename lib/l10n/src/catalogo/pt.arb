@@ -59,6 +59,7 @@
   "cat_view_grid": "Exibição compacta",
   "cat_clear_history": "Limpar histórico",
   "cat_clear_history_body": "O progresso e as marcas de visto desta seção serão apagados. Não é possível desfazer.",
+  "cat_clear_history_body_all": "O progresso e as marcas de visto desta seção serão apagados em TODAS as suas listas. Não é possível desfazer.",
   "cat_toast_history_cleared": "Histórico limpo",
   "cat_pending": "{count} por ver"
 }
