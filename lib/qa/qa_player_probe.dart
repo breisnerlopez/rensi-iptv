@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:media_kit/media_kit.dart' hide PlayerState;
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:flutter/widgets.dart';
+import 'package:rensi_iptv/playback/plane_view.dart';
 import 'package:rensi_iptv/services/player_state.dart' as app;
 import 'package:rensi_iptv/widgets/video_widget.dart';
 
@@ -52,7 +53,7 @@ class QaPlayerProbe {
       }
     }
     if (!active) return;
-    if (_view == null || !_view!.mounted || _controller(_view!)?.player != _player) {
+    if (_view == null || !_view!.mounted || _playerOf(_view!) != _player) {
       _detach();
       _attach();
     }
@@ -64,16 +65,19 @@ class QaPlayerProbe {
     }
   }
 
-  static VideoController? _controller(Element e) => switch (e.widget) {
-        VideoWidget(:final controller) => controller,
-        Video(:final controller) => controller,
+  /// El reproductor de la vista de vídeo, sea textura o plano nativo.
+  static Player? _playerOf(Element e) => switch (e.widget) {
+        VideoWidget(:final controller) => controller.player,
+        Video(:final controller) => controller.player,
+        PlaneVideoView(:final controller) => controller.player,
         _ => null,
       };
 
   void _attach() {
-    final view = findInTree((w) => w is VideoWidget || w is Video);
+    final view = findInTree(
+        (w) => w is VideoWidget || w is Video || w is PlaneVideoView);
     if (view == null) return;
-    final player = _controller(view)!.player;
+    final player = _playerOf(view)!;
     _view = view;
     _player = player;
     _firstFrame = _warned = false;

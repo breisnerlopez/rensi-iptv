@@ -14,6 +14,9 @@ import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
 import 'package:rensi_iptv/playback/plane_view.dart';
+import 'package:rensi_iptv/qa/qa_bridge.dart';
+import 'package:rensi_iptv/qa/qa_player_probe.dart';
+import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/utils/audio_handler.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
@@ -157,6 +160,7 @@ void main() {
       return null;
     });
     await t.pumpWidget(MaterialApp(
+      navigatorKey: appNavigatorKey,
       locale: const Locale('es'),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
@@ -293,6 +297,31 @@ void main() {
     expect(first.where((m) => m == 'abrir' || m == 'cerrar'),
         ['abrir', 'cerrar']);
     expect(find.byType(PlaneVideoView), findsOneWidget);
+    await close(t);
+  });
+
+  testPlane('las balizas QA ven el reproductor también en el plano', (t) async {
+    final m = t.binding.defaultBinaryMessenger;
+    final lines = <String>[];
+    m.setMockMethodCallHandler(QaBridge.channel, (c) async {
+      if (c.method == 'info') return {'pkg': 'info.breisner.rensi.iptv.qa'};
+      lines.add('${c.arguments}');
+      return null;
+    });
+    addTearDown(() => m.setMockMethodCallHandler(QaBridge.channel, null));
+    addTearDown(QaBridge.instance.resetForTest);
+    await QaBridge.instance.connect();
+    await open(t);
+    expect(find.byType(PlaneVideoView), findsOneWidget);
+    final probe = QaPlayerProbe(QaBridge.instance)..start();
+    engine.propiedades.addAll(
+        {'vo-configured': 'yes', 'estimated-frame-number': '30'});
+    await settle(t, 6500);
+    for (final state in ['attached', 'first_frame', 'stats']) {
+      expect(lines.where((l) => l.contains('"state":"$state"')), isNotEmpty,
+          reason: state);
+    }
+    probe.dispose();
     await close(t);
   });
 }
