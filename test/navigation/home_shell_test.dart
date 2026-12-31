@@ -237,13 +237,15 @@ void main() {
       expect(focusedKey(), 'f:home:00');
     });
 
-    testWidgets('la tecla TV del mando abre TV en vivo', (tester) async {
+    testWidgets('la tecla TV del mando no es del raíl: último canal',
+        (tester) async {
       await pumpAt(tester, _app(), tv960);
-      await tester.sendKeyEvent(LogicalKeyboardKey.tv,
-          physicalKey: PhysicalKeyboardKey.f1);
+      expect(
+          await tester.sendKeyEvent(LogicalKeyboardKey.tv,
+              physicalKey: PhysicalKeyboardKey.f1),
+          isFalse);
       await tester.pump(const Duration(milliseconds: 300));
-      expect(shell(tester).current, AppSection.live);
-      expect(focusedKey(), 'f:live:00');
+      expect(shell(tester).current, AppSection.home);
     });
 
     testWidgets('sin películas no hay entrada de Películas (M3U)',

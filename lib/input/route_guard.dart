@@ -29,17 +29,21 @@ abstract final class RouteGuard {
   static bool blocks(RensiAction action, RemoteContextInfo info) {
     if (!_leaving.contains(action)) return false;
     final top = _top();
-    return top is PopupRoute && _holds(top, info);
+    return top is PopupRoute && _holds(top, const {});
   }
 
   /// Vuelve a la primera pantalla o hasta la primera que no deje salir.
-  static void popToHome(RemoteContextInfo info) => appNavigatorKey.currentState
-      ?.popUntil((r) => r.isFirst || _holds(r, info));
+  static void popToHome(RemoteContextInfo info) {
+    final open = RemoteContextInfo.openRoutes(guide: true);
+    appNavigatorKey.currentState
+        ?.popUntil((r) => r.isFirst || _holds(r, open));
+  }
 
   /// Cierra lo que haya encima de [target]. False si algo intermedio no dejó.
   static bool popTo(Route<dynamic> target, RemoteContextInfo info) {
+    final open = RemoteContextInfo.openRoutes(guide: true);
     appNavigatorKey.currentState
-        ?.popUntil((r) => r == target || r.isFirst || _holds(r, info));
+        ?.popUntil((r) => r == target || r.isFirst || _holds(r, open));
     return target.isCurrent;
   }
 
@@ -52,11 +56,11 @@ abstract final class RouteGuard {
     return top;
   }
 
-  static bool _holds(Route<dynamic>? route, RemoteContextInfo info) {
+  static bool _holds(Route<dynamic>? route, Set<Route<dynamic>> open) {
     if (route == null || route.isFirst) return false;
-    // El reproductor pide confirmación para salir con ATRÁS corto, pero una
-    // orden explícita sí lo cierra.
-    if (route == info.playerRoute) return false;
+    // El reproductor y la guía dan otro uso al ATRÁS corto, pero una orden
+    // explícita sí los cierra.
+    if (open.contains(route)) return false;
     return route.popDisposition == RoutePopDisposition.doNotPop ||
         (route is PopupRoute && !route.barrierDismissible);
   }

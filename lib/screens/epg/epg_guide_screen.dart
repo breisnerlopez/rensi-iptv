@@ -490,6 +490,7 @@ class _EpgGuideScreenState extends State<EpgGuideScreen> {
         store: widget.store,
         panel: _c.panel,
         clock: widget.clock,
+        beforeArchive: widget.beforeArchive,
         onWatch: () {
           Navigator.of(sheet).pop();
           _tuneTo(channel);

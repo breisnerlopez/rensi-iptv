@@ -408,14 +408,7 @@ class HomeShellState extends State<HomeShell>
       unawaited(GuideBridge.open(context));
       return KeyEventResult.handled;
     }
-    // Tecla «Live TV» del mando.
-    if (key == LogicalKeyboardKey.tv) {
-      if (!widget.sections.contains(AppSection.live)) {
-        return KeyEventResult.ignored;
-      }
-      goTo(AppSection.live);
-      return KeyEventResult.handled;
-    }
+    // «Live TV» no se toca: el mapa del mando la lleva al último canal.
     return KeyEventResult.ignored;
   }
 

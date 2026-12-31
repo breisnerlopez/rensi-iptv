@@ -33,6 +33,7 @@ class EpgGuideSheet extends StatefulWidget {
     this.categoryId,
     this.channelKey,
     this.onWatch,
+    this.beforeArchive,
     this.store,
     this.panel,
     this.clock,
@@ -60,6 +61,9 @@ class EpgGuideSheet extends StatefulWidget {
 
   /// OK sobre lo que se emite, si no hay archivo. Null = solo informa.
   final VoidCallback? onWatch;
+
+  /// Se espera antes de abrir algo del archivo (cerrar el vídeo en marcha).
+  final Future<void> Function()? beforeArchive;
 
   final EpgStore? store;
   final EpgPanel? panel;
@@ -197,7 +201,10 @@ class _EpgGuideSheetState extends State<EpgGuideSheet> {
     if (epgInArchive(p.start, _archive, now)) {
       final navigator = Navigator.of(context);
       final context_ = navigator.context;
+      final before = widget.beforeArchive;
       navigator.pop(); // primero se cierra la hoja
+      await before?.call();
+      if (!context_.mounted) return;
       await epgPlayArchive(context_,
           streamId: widget.streamId!,
           programme: p,

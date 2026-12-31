@@ -69,7 +69,9 @@ abstract final class PlayerRemoteActions {
           c.reveal();
         }),
       }.entries)
-        RemoteActions.register(e.key, e.value),
+        // Con la guía o un diálogo suyo delante, el mando no es del reproductor.
+        RemoteActions.register(
+            e.key, (info) => info.context.isPlayer && e.value(info)),
     ];
     bool open() => switch (c.layer) {
           // El banner sale con cada cambio de canal y no tiene nada que recorrer.

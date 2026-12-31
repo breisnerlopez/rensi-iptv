@@ -11,6 +11,7 @@ import 'package:rensi_iptv/input/route_guard.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/navigation/app_section.dart';
 import 'package:rensi_iptv/redesign/search_redesign.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
@@ -61,7 +62,7 @@ final Map<RensiAction, BuiltinAction> builtinActions = {
   RensiAction.lastLiveChannel: BuiltinAction(
       _playlist, (i) => _playFromHistory(i, only: ContentType.liveStream)),
   RensiAction.switchPlaylist: BuiltinAction(_always, (info) {
-    _closePlayer(info);
+    unawaited(_closePlayer(info));
     appNavigatorKey.currentState?.push(
       MaterialPageRoute<void>(builder: (_) => const PlaylistScreen()),
     );
@@ -157,9 +158,11 @@ String? _lastSubtitle;
 
 void _say(String Function(BuildContext) text) => RemoteToast.show(text);
 
-/// Cierra el reproductor y todo lo que tenga encima, sin pedir confirmación.
-void _closePlayer(RemoteContextInfo info) {
-  final route = info.playerRoute;
+/// Cierra el reproductor y todo lo que tenga encima (la guía, un diálogo), sin
+/// pedir confirmación. Termina cuando ha soltado el vídeo.
+Future<void> _closePlayer(RemoteContextInfo info) async {
+  final route =
+      info.playerRoute ?? RemoteContextInfo.openRoutes().firstOrNull;
   final navigator = route?.navigator;
   // Con la ruta ya saliendo, `popUntil` no la encontraría y se cerraría Inicio.
   if (route == null || navigator == null || !route.isActive || route.isFirst) {
@@ -167,10 +170,12 @@ void _closePlayer(RemoteContextInfo info) {
   }
   navigator.popUntil((r) => r == route || r.isFirst);
   navigator.pop();
+  await route.completed;
+  await WidgetsBinding.instance.endOfFrame;
 }
 
 void _openSearch(RemoteContextInfo info, {bool voice = false}) {
-  _closePlayer(info);
+  unawaited(_closePlayer(info));
   appNavigatorKey.currentState?.push(
     MaterialPageRoute<void>(
       builder: (context) => SearchRedesign(
@@ -181,30 +186,61 @@ void _openSearch(RemoteContextInfo info, {bool voice = false}) {
   );
 }
 
+/// Lo último que se pidió reanudar, y si aún está cerrando lo anterior.
+Object? _resuming;
+bool _closing = false;
+
 Future<void> _playFromHistory(
   RemoteContextInfo info, {
   ContentType? only,
 }) async {
   final playlist = AppState.currentPlaylist;
   if (playlist == null) return;
+  // Otra pulsación antes de que aparezca el reproductor abriría un segundo.
+  if (_resuming != null &&
+      (_closing || RemoteContextInfo.openRoutes().isEmpty)) {
+    return;
+  }
+  final token = _resuming = Object();
+  _closing = true;
+  try {
+    await _resume(info, playlist.id, only);
+  } finally {
+    if (identical(_resuming, token)) {
+      _resuming = null;
+      _closing = false;
+    }
+  }
+}
+
+Future<void> _resume(
+    RemoteContextInfo info, String playlistId, ContentType? only) async {
   final service = WatchHistoryService();
   final List<WatchHistory> items = only == null
-      ? resumableFrom(await service.getContinueWatching(playlist.id))
-      : await service.getWatchHistoryByContentType(only, playlist.id);
+      ? resumableFrom(await service.getContinueWatching(playlistId))
+      : await service.getWatchHistoryByContentType(only, playlistId);
   if (items.isEmpty) {
+    // Sin último canal todavía: la sección, para elegir uno.
+    if (only == ContentType.liveStream &&
+        AppNavigation.openSection(AppSection.live)) {
+      return;
+    }
     _say((c) => c.loc.map_toast_nothing_to_resume);
     return;
   }
   final last =
       items.reduce((a, b) => b.lastWatched.isAfter(a.lastWatched) ? b : a);
-  // Ya se está viendo: reabrirlo solo cortaría la imagen.
-  if (info.context.isPlayer && PlayerState.currentContent?.id == last.streamId) {
+  // Ya se está viendo: reabrirlo solo cortaría la imagen. Se quita lo de encima.
+  final player = RemoteContextInfo.openRoutes().firstOrNull;
+  if (player != null && PlayerState.currentContent?.id == last.streamId) {
+    player.navigator?.popUntil((r) => r == player || r.isFirst);
     return;
   }
-  _closePlayer(info);
+  await _closePlayer(info);
   final context = appNavigatorKey.currentContext;
   if (context == null || !context.mounted) return;
   final controller = WatchHistoryController();
+  _closing = false;
   try {
     await controller.playContent(context, last);
   } finally {

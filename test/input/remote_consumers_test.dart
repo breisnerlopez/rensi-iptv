@@ -1,9 +1,17 @@
 // Cada acción del mando que el selector ofrece llega a una pantalla REAL y hace
 // algo. Las del armazón y del reproductor están en remote_bridges_test.dart.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/input/input.dart';
+import 'package:rensi_iptv/input/player_remote_actions.dart';
+import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/navigation/app_section.dart';
+import 'package:rensi_iptv/navigation/home_shell.dart';
 import 'package:rensi_iptv/repositories/catalog_repository.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/catalog/catalog_controller.dart';
@@ -15,12 +23,19 @@ import 'package:rensi_iptv/screens/epg/epg_guide_screen.dart';
 import 'package:rensi_iptv/screens/movies/movie_screen.dart';
 import 'package:rensi_iptv/screens/series/series_screen.dart';
 import 'package:rensi_iptv/redesign/search_redesign.dart';
+import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/player_state.dart';
+import 'package:rensi_iptv/services/watch_history_service.dart';
+import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
+import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
 
 import '../design/design_harness.dart' show pumpDesign, tvSurface;
 import '../helpers/catalog_seed.dart';
 import '../screens/detail/detail_harness.dart';
 import '../screens/epg/guide_support.dart';
+import '../widgets/player/controls/fake_controls_delegate.dart';
+import 'support.dart';
 
 bool run(RensiAction a) =>
     RemoteActions.runDirectly(a, RemoteContextInfo.current());
@@ -158,6 +173,204 @@ void main() {
       expect(run(RensiAction.listStart), isTrue);
       await settle(tester);
       expect(focusKey(), 'f:ficha:episodio:s1e1');
+    });
+  });
+
+  group('guía real', () {
+    Future<void> pumpGuide(WidgetTester tester) async {
+      for (var i = 0; i < 8; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)));
+        await tester.pump(const Duration(milliseconds: 120));
+      }
+    }
+
+    Future<HomeShellState> openShell(WidgetTester tester) async {
+      await tester.runAsync(() => setUpGuide(channels: 40));
+      addTearDown(() => tester.runAsync(tearDownGuide));
+      tester.useTv();
+      await tester.pumpWidget(remoteApp(HomeShell(
+        playlist: guidePlaylist,
+        sections: AppSection.values,
+        onSearch: () {},
+        onDownloads: () {},
+        pageBuilder: (_, s) => Center(
+            child: TextButton(
+                autofocus: true, onPressed: () {}, child: Text(s.name))),
+      )));
+      await pumpGuide(tester);
+      return tester.state<HomeShellState>(find.byType(HomeShell));
+    }
+
+    testWidgets('los botones de sección e Inicio la cierran', (tester) async {
+      final shell = await openShell(tester);
+      for (final (action, section) in [
+        (RensiAction.goMovies, AppSection.movies),
+        (RensiAction.goSettings, AppSection.settings),
+        (RensiAction.goLive, AppSection.live),
+        (RensiAction.goHome, AppSection.home),
+      ]) {
+        unawaited(appNavigatorKey.currentState!.push(MaterialPageRoute<void>(
+            builder: (_) => EpgGuideScreen(
+                store: FakeEpgStore(), clock: () => guideNow))));
+        await pumpGuide(tester);
+        expect(RemoteContextInfo.current().context, RemoteContext.guide);
+        expect(run(action), isTrue);
+        await pumpGuide(tester);
+        expect(find.byType(EpgGuideScreen), findsNothing, reason: '$action');
+        expect(shell.current, section);
+      }
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('Live TV sin último canal abre En vivo', (tester) async {
+      final shell = await openShell(tester);
+      RemoteKeyInterceptor.instance.install();
+      addTearDown(RemoteKeyInterceptor.instance.uninstall);
+      await tester.tapKey(RemoteKeys.liveTv);
+      await pumpGuide(tester);
+      expect(shell.current, AppSection.live);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    group('sobre el vídeo', () {
+      late FakeControlsDelegate d;
+      late TvPlayerController c;
+      final video = find.byType(TvPlayerControls, skipOffstage: false);
+      final guide = find.byType(EpgGuideScreen);
+
+      Future<void> openGuide(WidgetTester tester) async {
+        await openShell(tester);
+        RemoteKeyInterceptor.instance.install();
+        addTearDown(RemoteKeyInterceptor.instance.uninstall);
+        d = FakeControlsDelegate.live();
+        c = TvPlayerController(delegate: d);
+        final detach = PlayerRemoteActions.attach(c);
+        addTearDown(() {
+          detach();
+          c.dispose();
+        });
+        ContentItem channel(int i) =>
+            ContentItem('$i', 'Canal $i', '', ContentType.liveStream);
+        PlayerState.queue = [for (var i = 1; i <= 12; i++) channel(i)];
+        PlayerState.currentContent = channel(1);
+        addTearDown(() {
+          PlayerState.queue = null;
+          PlayerState.currentContent = null;
+        });
+        unawaited(appNavigatorKey.currentState!.push(MaterialPageRoute<void>(
+          builder: (_) => PopScope(
+            canPop: false,
+            child: Scaffold(
+              body: RemoteContextScope(
+                remoteContext: RemoteContext.livePlayer,
+                child: Focus(
+                  autofocus: true,
+                  onKeyEvent: (_, e) => c.handleKey(e),
+                  child: TvPlayerControls(controller: c),
+                ),
+              ),
+            ),
+          ),
+        )));
+        await pumpGuide(tester);
+        expect(run(RensiAction.guideOverlay), isTrue);
+        await pumpGuide(tester);
+        expect(guide, findsOneWidget);
+        expect(video, findsOneWidget);
+        d.log.clear();
+      }
+
+      Future<void> close(WidgetTester tester) async {
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 5));
+        expect(tester.takeException(), isNull);
+      }
+
+      testWidgets('ABAJO y OK ponen ese canal en el mismo reproductor',
+          (tester) async {
+        await openGuide(tester);
+        await tester.tapKey(RemoteKeys.down);
+        await tester.tapKey(RemoteKeys.down);
+        final grid = tester.widget<EpgGrid>(find.byType(EpgGrid)).controller;
+        final id = grid.focusedChannel!.id;
+        expect(id, isNot('1'));
+        await tester.tapKey(RemoteKeys.ok);
+        await pumpGuide(tester);
+        expect(guide, findsNothing);
+        expect(video, findsOneWidget);
+        expect(
+            d.log,
+            contains('index '
+                '${PlayerState.queue!.indexWhere((q) => q.id == id)}'));
+        await close(tester);
+      });
+
+      testWidgets('BUSCAR cierra el vídeo de debajo', (tester) async {
+        await openGuide(tester);
+        await tester.tapKey(RemoteKeys.search);
+        await pumpGuide(tester);
+        expect(find.byType(SearchRedesign), findsOneWidget);
+        expect(video, findsNothing);
+        await close(tester);
+      });
+
+      testWidgets('Live TV con otro último canal cierra antes el que hay',
+          (tester) async {
+        await openGuide(tester);
+        await tester.runAsync(() => WatchHistoryService().saveWatchHistory(
+              WatchHistory(
+                playlistId: guidePlaylist.id,
+                contentType: ContentType.liveStream,
+                streamId: 'ya-no-existe',
+                title: 'Otro',
+                lastWatched: DateTime(2026),
+              ),
+            ));
+        await tester.tapKey(RemoteKeys.liveTv);
+        await tester.tapKey(RemoteKeys.liveTv);
+        await pumpGuide(tester);
+        expect(guide, findsNothing);
+        expect(video, findsNothing);
+        await close(tester);
+      });
+
+      testWidgets('Live TV con el que ya suena vuelve a él', (tester) async {
+        await openGuide(tester);
+        await tester.runAsync(() => WatchHistoryService().saveWatchHistory(
+              WatchHistory(
+                playlistId: guidePlaylist.id,
+                contentType: ContentType.liveStream,
+                streamId: '1',
+                title: 'Canal 1',
+                lastWatched: DateTime(2026),
+              ),
+            ));
+        await tester.tapKey(RemoteKeys.liveTv);
+        await pumpGuide(tester);
+        expect(guide, findsNothing);
+        expect(video, findsOneWidget);
+        await close(tester);
+      });
+
+      testWidgets('con un diálogo encima, nada llega al canal que suena',
+          (tester) async {
+        await openGuide(tester);
+        unawaited(showDialog<void>(
+          context: tester.element(guide),
+          builder: (_) => AlertDialog(
+              content: TextButton(
+                  autofocus: true, onPressed: () {}, child: const Text('X'))),
+        ));
+        await pumpGuide(tester);
+        for (final k in [RemoteKeys.yellow, RemoteKeys.star, RemoteKeys.blue]) {
+          await tester.tapKey(k);
+        }
+        expect(d.log, isEmpty);
+        await close(tester);
+      });
     });
   });
 

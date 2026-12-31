@@ -17,7 +17,7 @@ final Map<RemoteKey, KeyBinding> livePlayerBindings = {
     RensiAction.showOptions,
     long: RensiAction.guideOverlay,
   ),
-  RemoteKeys.liveTv: const KeyBinding(RensiAction.goToLiveEdge),
+  RemoteKeys.liveTv: const KeyBinding(RensiAction.lastChannel),
   RemoteKeys.star: KeyBinding.inherit,
   RemoteKeys.keypad: const KeyBinding(RensiAction.enterChannelNumber),
   RemoteKeys.netflix: KeyBinding.inherit,

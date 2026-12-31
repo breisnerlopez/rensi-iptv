@@ -131,6 +131,27 @@ class RemoteContextInfo {
     return found;
   }
 
+  /// Pantallas abiertas de reproductor (o, con [guide], también de guía), estén
+  /// o no tapadas por otra.
+  static Set<ModalRoute<Object?>> openRoutes({bool guide = false}) {
+    final found = <ModalRoute<Object?>>{};
+    void visit(Element e) {
+      final w = e.widget;
+      if (w is PlayerWidget ||
+          (w is RemoteContextScope &&
+              (w.remoteContext.isPlayer ||
+                  (guide && w.remoteContext == RemoteContext.guide)))) {
+        final route = ModalRoute.of(e);
+        if (route != null && route.isActive) found.add(route);
+        return;
+      }
+      e.visitChildren(visit);
+    }
+
+    (appNavigatorKey.currentContext as Element?)?.visitChildren(visit);
+    return found;
+  }
+
   /// El reproductor escucha en un nodo propio que envuelve a sus controles: si
   /// el foco tiene por encima otro nodo enfocable del mismo reproductor, está en
   /// un control.
