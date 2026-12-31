@@ -20,6 +20,10 @@ abstract final class PlayerLinks {
   static (String?, String) keyOf(ContentItem item) =>
       (item.liveStream?.playlistId ?? item.m3uItem?.playlistId, item.id);
 
+  /// [keyOf] en una cadena: para recordar «último canal».
+  static String recallKey(ContentItem item) =>
+      '${keyOf(item).$1 ?? ''}\u0001${item.id}';
+
   /// ¿Son el mismo? Si uno no dice de qué lista es, basta el id.
   static bool same(ContentItem a, ContentItem b) {
     final (la, ia) = keyOf(a);
