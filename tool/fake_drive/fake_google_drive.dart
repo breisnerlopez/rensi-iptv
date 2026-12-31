@@ -82,6 +82,10 @@ class FakeGoogleDrive {
   /// Compartidos con «cualquiera que tenga el enlace».
   final byLink = <String>{};
 
+  /// Elegidos en el selector de Google: visibles con `drive.file`. Elegir una
+  /// carpeta no enseña su contenido, que es el caso peor.
+  final picked = <String>{};
+
   /// Identificadores compartidos por otras personas.
   final sharedWithMe = <String>{};
   String account = 'persona@example.org';
@@ -148,18 +152,32 @@ class FakeGoogleDrive {
 
   /// Lo que haría la persona al aceptar en el navegador: devuelve la dirección
   /// a la que Google la manda.
-  Uri consent(Uri url, {bool grantRead = true}) {
+  Uri consent(
+    Uri url, {
+    bool grantRead = true,
+    Iterable<String> picks = const [],
+  }) {
     final q = url.queryParameters;
     final code = '4/code${++_seq}';
     final scopes = q['scope']!.split(' ').toSet();
-    if (!grantRead) scopes.remove(_readonly);
+    if (!grantRead) scopes.clear();
+    final onePick = q['trigger_onepick'] == 'true';
+    if (onePick) {
+      // Google no lo admite con ningún otro alcance.
+      if (q['scope'] != _file) throw StateError('invalid_scope');
+      picked.addAll(picks);
+    }
     _codes[code] = (
       scopes: scopes,
       challenge: q['code_challenge']!,
       redirect: q['redirect_uri']!,
     );
     return Uri.parse(q['redirect_uri']!)
-        .replace(queryParameters: {'state': q['state'], 'code': code});
+        .replace(queryParameters: {
+      'state': q['state'],
+      'code': code,
+      if (onePick) 'picked_file_ids': picks.join(','),
+    });
   }
 
   Map<String, dynamic> _issue(Set<String> scopes, {bool refresh = true}) {
@@ -356,7 +374,9 @@ class FakeGoogleDrive {
     final path = uri.path, q = uri.queryParameters;
     bool visible(FakeFile f) => scopes.isEmpty
         ? byLink.contains(f.id) || f.parents.any(byLink.contains)
-        : scopes.contains(_readonly) || f.appCreated;
+        : scopes.contains(_readonly) ||
+            f.appCreated ||
+            (scopes.contains(_file) && picked.contains(f.id));
     if (path == '/drive/v3/about') {
       return FakeResponse.json(200, {
         'user': {'emailAddress': account},
@@ -394,6 +414,13 @@ class FakeGoogleDrive {
           .allMatches(query)
           .map((m) => m.group(1))
           .toSet();
+      // Una sola carpeta que no existe, o que no se ve, tumba la consulta.
+      if (parents.any((id) =>
+          id != 'root' &&
+          !sharedDrives.containsKey(id) &&
+          !(files[id] != null && visible(files[id]!)))) {
+        return apiError(404, 'notFound');
+      }
       final prop = RegExp("key='([^']*)' and value='([^']*)'").firstMatch(query);
       final found = files.values.where((f) {
         if (!visible(f)) return false;

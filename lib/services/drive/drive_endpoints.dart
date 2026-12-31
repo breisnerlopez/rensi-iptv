@@ -8,6 +8,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// `drive.readonly`, comprobado contra el servicio real). Por eso la copia vive
 /// en una carpeta visible «Rensi IPTV» y no en `appDataFolder`.
 ///
+/// `drive.file` alcanza también a los archivos que la persona elige en el
+/// selector de Google (`trigger_onepick`), que solo se abre desde el cliente de
+/// escritorio: es la forma de menor permiso de ver sus vídeos.
+///
 /// `drive.readonly` = leer los vídeos que el usuario ya tenía. Alcance
 /// restringido: exige el cliente «App de escritorio» (PKCE + bucle local).
 abstract final class DriveScopes {

@@ -4,6 +4,7 @@ import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:rensi_iptv/utils/playlist_utils.dart';
+import 'package:rensi_iptv/services/drive/drive_link.dart';
 
 /// Una lista guardada: OK la abre; el botón «⋮», OK largo o MENU ofrecen
 /// editarla o borrarla.
@@ -65,7 +66,8 @@ class PlaylistCard extends StatelessWidget {
                     final tone = RensiTone.of(context);
                     // La URL de una M3U lleva usuario y contraseña: nunca se
                     // pinta entera.
-                    final url = playlist.url == null
+                    final drive = DriveLink.isSource(playlist);
+                    final url = playlist.url == null || drive
                         ? null
                         : scrubUrlForDisplay(playlist.url);
                     return Row(
@@ -85,7 +87,9 @@ class PlaylistCard extends StatelessWidget {
                               const SizedBox(height: RensiSpace.s0),
                               Text(
                                 [
-                                  playlist.type.name.toUpperCase(),
+                                  drive
+                                      ? PlaylistUtils.typeName(playlist)
+                                      : playlist.type.name.toUpperCase(),
                                   if (playlist.lacksAccess)
                                     context.loc.aju_list_no_access
                                   else ...[

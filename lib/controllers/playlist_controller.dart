@@ -11,6 +11,8 @@ import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/screens/xtream-codes/xtream_code_data_loader_screen.dart';
+import 'package:rensi_iptv/services/drive/drive_link.dart';
+import 'package:rensi_iptv/services/drive/drive_service.dart';
 
 class PlaylistController extends ChangeNotifier {
   List<Playlist> _playlists = [];
@@ -141,7 +143,7 @@ class PlaylistController extends ChangeNotifier {
 
   Future<bool> deletePlaylist(String id) async {
     try {
-      await PlaylistService.deletePlaylist(id);
+      await _delete(id);
       _playlists.removeWhere((playlist) => playlist.id == id);
       notifyListeners();
       return true;
@@ -151,13 +153,21 @@ class PlaylistController extends ChangeNotifier {
     }
   }
 
+  /// Sin sus carpetas, la de Drive no se vuelve a crear sola al indexar.
+  Future<void> _delete(String id) async {
+    if (id == DriveLink.playlistId) {
+      await (await DriveService.instance()).library.removeSource();
+    }
+    await PlaylistService.deletePlaylist(id);
+  }
+
   Future<bool> deleteMultiplePlaylists(List<String> ids) async {
     _setLoading(true);
     _clearError();
 
     try {
       for (final id in ids) {
-        await PlaylistService.deletePlaylist(id);
+        await _delete(id);
         _playlists.removeWhere((playlist) => playlist.id == id);
       }
       notifyListeners();
