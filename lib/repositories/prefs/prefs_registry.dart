@@ -9,6 +9,7 @@ import 'ajustes_prefs.dart';
 import 'busqueda_prefs.dart';
 import 'casting_prefs.dart';
 import 'catalogo_prefs.dart';
+import 'cine_prefs.dart';
 import 'controles_prefs.dart';
 import 'copia_prefs.dart';
 import 'core_prefs.dart';
@@ -47,6 +48,7 @@ abstract final class PrefsRegistry {
     busquedaPrefs,
     castingPrefs,
     catalogoPrefs,
+    cinePrefs,
     controlesPrefs,
     copiaPrefs,
     decoderPrefs,

@@ -1,0 +1,61 @@
+{
+  "cin_surround": "Surround sound",
+  "cin_surround_help": "Automatic uses 5.1 or 7.1 if your equipment supports it. If something is silent, choose Stereo.",
+  "cin_passthrough": "Passthrough",
+  "cin_output_now": "Now: {output} · {channels}",
+  "@cin_output_now": {
+    "placeholders": {
+      "output": {
+        "type": "String"
+      },
+      "channels": {
+        "type": "String"
+      }
+    }
+  },
+  "cin_out_arc": "sound system (HDMI ARC)",
+  "cin_out_hdmi": "HDMI",
+  "cin_out_optical": "optical output",
+  "cin_out_headphones": "headphones",
+  "cin_out_speakers": "built-in speakers",
+  "cin_surround_failed": "Your equipment can't play surround sound. Playing in stereo",
+  "cin_night": "Night mode",
+  "cin_night_short": "Evens out loud and quiet",
+  "cin_night_help": "Lowers explosions and raises whispers, so nobody wakes up.",
+  "cin_dialogue": "Boost dialogue",
+  "cin_dialogue_help": "Raises voices over music and effects.",
+  "cin_medium": "Medium",
+  "cin_high": "High",
+  "cin_delay": "Sound delay",
+  "cin_delay_help": "Increase it if you hear voices before the lips move. Remembered for each sound device.",
+  "cin_afr": "Match screen refresh rate",
+  "cin_afr_help": "Adapts the screen to the video's frame rate so motion isn't jerky.",
+  "cin_afr_seamless": "Only without flicker",
+  "cin_afr_always": "Always (the picture may cut out briefly)",
+  "cin_afr_scope": "Match refresh rate for",
+  "cin_scope_all": "Everything",
+  "cin_scope_vod": "Movies and series",
+  "cin_scope_live": "Live TV",
+  "cin_none": "None",
+  "cin_second_language": "Second subtitle language",
+  "cin_second_language_help": "Used when there are no subtitles in your preferred language.",
+  "cin_forced": "Forced subtitles",
+  "cin_forced_help": "Translate only what is spoken in another language, even with subtitles off.",
+  "cin_subs_unsupported": "Rensi can't show this kind of subtitle yet. Try another track or search online",
+  "cin_subs_unsupported_short": "can't be shown",
+  "cin_subs_position": "Height on screen",
+  "cin_subs_outline": "Letter outline",
+  "cin_subs_outline_help": "Easier to read over bright scenes, with no background needed.",
+  "cin_outline_none": "No outline",
+  "cin_outline_thin": "Thin",
+  "cin_outline_thick": "Thick",
+  "cin_preset": "Subtitle style",
+  "cin_preset_help": "Ready-made looks you can read from the sofa. You can change every detail afterwards.",
+  "cin_preset_classic": "Classic",
+  "cin_preset_cinema": "Cinema: large with outline",
+  "cin_preset_boxed": "With background",
+  "cin_preset_yellow": "Yellow with outline",
+  "cin_preset_custom": "Custom",
+  "cin_preset_done": "Style applied",
+  "cin_subs_delay": "Subtitle delay"
+}

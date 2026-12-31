@@ -17,8 +17,11 @@ import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/series.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/repositories/iptv_repository.dart';
+import 'package:rensi_iptv/repositories/prefs/cine_prefs.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/cinema/cinema_session.dart';
+import 'package:rensi_iptv/services/cinema/engine_features.dart';
 import 'package:rensi_iptv/services/epg_service.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/external_player_service.dart';
@@ -85,6 +88,7 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
     ]);
     SleepTimerService.instance.remaining.addListener(_refresh);
     PlayerState.videoFit.addListener(_refresh);
+    _cinemaValues.addListener(_refresh);
     OpenSubtitlesCredentials.revision.addListener(_loadOnline);
     unawaited(_loadOnline());
     unawaited(_loadSettings());
@@ -114,6 +118,16 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   final VoidCallback? onToggleRecording;
   final bool isCastReceiver;
 
+  /// Retrasos, modo noche y diálogos: los guarda y aplica esta sesión. Null si el
+  /// reproductor no la creó (pruebas): entonces los retrasos no se recuerdan.
+  final CinemaSession? _cinema = CinemaSession.current;
+  late final Listenable _cinemaValues = Listenable.merge([
+    _cinema?.audio.delayMs,
+    _cinema?.audio.night,
+    _cinema?.audio.dialogue,
+    _cinema?.subtitleDelayMs,
+  ]);
+
   late final ValueNotifier<PlayerSnapshot> _snapshot;
   final ValueNotifier<PlayerProgress> _progress =
       ValueNotifier(const PlayerProgress());
@@ -130,6 +144,8 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   Duration _audioDelay = Duration.zero;
   Duration _subtitleDelay = Duration.zero;
   double _subtitleSize = 32;
+  int _subtitlePosition = 0;
+  int _subtitleOutline = 0;
   String? _resolvedAudioId;
   double? _fps;
   OpenSubtitlesClient? _subtitlesClient;
@@ -172,6 +188,7 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
     }
     SleepTimerService.instance.remaining.removeListener(_refresh);
     PlayerState.videoFit.removeListener(_refresh);
+    _cinemaValues.removeListener(_refresh);
     OpenSubtitlesCredentials.revision.removeListener(_loadOnline);
     _subtitlesClient?.close();
     _snapshot.dispose();
@@ -293,9 +310,19 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
         BoxFit.fill => PlayerFit.fill,
         _ => PlayerFit.contain,
       },
-      audioDelay: _audioDelay,
-      subtitleDelay: _subtitleDelay,
+      audioDelay: switch (_cinema) {
+        final c? => Duration(milliseconds: c.audio.delayMs.value),
+        null => _audioDelay,
+      },
+      subtitleDelay: switch (_cinema) {
+        final c? => Duration(milliseconds: c.subtitleDelayMs.value),
+        null => _subtitleDelay,
+      },
       subtitleSize: _subtitleSize,
+      subtitlePosition: _subtitlePosition,
+      subtitleOutline: _subtitleOutline,
+      nightMode: _cinema?.audio.night.value,
+      dialogueBoost: _cinema?.audio.dialogue.value,
       queueLength: q?.length ?? 0,
       queueIndex: index < 0 ? 0 : index,
       queueRevision: _queueRevision,
@@ -684,6 +711,10 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
 
   @override
   void setAudioDelay(Duration delay) {
+    if (_cinema case final c?) {
+      unawaited(c.audio.setDelay(delay.inMilliseconds));
+      return;
+    }
     _audioDelay = delay;
     unawaited(_set('audio-delay', _seconds(delay)));
     _refresh();
@@ -691,6 +722,10 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
 
   @override
   void setSubtitleDelay(Duration delay) {
+    if (_cinema case final c?) {
+      unawaited(c.setSubtitleDelay(delay.inMilliseconds));
+      return;
+    }
     _subtitleDelay = delay;
     unawaited(_set('sub-delay', _seconds(delay)));
     _refresh();
@@ -699,13 +734,40 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   @override
   void setSubtitleSize(double size) {
     _subtitleSize = size;
+    _saveStyle(UserPreferences.setSubtitleFontSize(size));
+  }
+
+  @override
+  void setSubtitlePosition(int percent) {
+    _subtitlePosition = percent;
+    _saveStyle(subtitlePositionPref.write(percent));
+  }
+
+  @override
+  void setSubtitleOutline(int level) {
+    _subtitleOutline = level;
+    _saveStyle(subtitleOutlinePref.write(level));
+  }
+
+  void _saveStyle(Future<void> saved) {
     _refresh();
     unawaited(() async {
-      await UserPreferences.setSubtitleFontSize(size);
+      await saved;
       PlayerState.subtitleConfiguration = await getSubtitleConfiguration();
       if (!_disposed) onSubtitleStyleChanged();
     }());
   }
+
+  @override
+  bool canShowSubtitle(PlayerTrack track) =>
+      EngineFeatures.current.canShowSubtitle(track.codec);
+
+  @override
+  void setNightMode(bool on) => unawaited(_cinema?.audio.setNight(on));
+
+  @override
+  void setDialogueBoost(int level) =>
+      unawaited(_cinema?.audio.setDialogue(level));
 
   @override
   void toggleFavorite() {
@@ -819,6 +881,7 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   /// Primero el idioma de subtítulos elegido, luego el de la app y el inglés.
   Future<List<String>> _subtitleLanguages() async => {
         ...openSubtitlesLanguages(await UserPreferences.getSubtitleTrack()),
+        ...openSubtitlesLanguages(await subtitleSecondPref.read()),
         ...openSubtitlesLanguages(await UserPreferences.getLocale() ??
             PlatformDispatcher.instance.locale.toLanguageTag()),
         'en',
@@ -831,6 +894,8 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
 
   Future<void> _loadSettings() async {
     final size = await UserPreferences.getSubtitleFontSize();
+    final position = await subtitlePositionPref.read();
+    final outline = await subtitleOutlinePref.read();
     final value = PlayerControlsSettings(
       menuDuration: PlayerMenuDuration.values.asNameMap()[
               await UserPreferences.getPlayerMenuDuration()] ??
@@ -848,6 +913,8 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
     );
     if (_disposed) return;
     _subtitleSize = size;
+    _subtitlePosition = position;
+    _subtitleOutline = outline;
     _settings.value = value;
     _refresh();
   }

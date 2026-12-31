@@ -101,6 +101,10 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
   Duration audioDelay = Duration.zero;
   Duration subtitleDelay = Duration.zero;
   double subtitleSize = 32;
+  int subtitlePosition = 0;
+  int subtitleOutline = 0;
+  bool? nightMode;
+  int? dialogueBoost;
   Duration? sleep;
   List<PlayerProgramme> programmes = [];
   List<PlayerTrack> audio = const [
@@ -157,6 +161,10 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
       audioDelay: audioDelay,
       subtitleDelay: subtitleDelay,
       subtitleSize: subtitleSize,
+      subtitlePosition: subtitlePosition,
+      subtitleOutline: subtitleOutline,
+      nightMode: nightMode,
+      dialogueBoost: dialogueBoost,
       queueLength: queue.length,
       queueIndex: _index,
       queueRevision: revision,
@@ -342,6 +350,37 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
   void setSubtitleDelay(Duration d) {
     log.add('sdelay ${d.inMilliseconds}');
     subtitleDelay = d;
+    push();
+  }
+
+  @override
+  void setSubtitlePosition(int v) {
+    log.add('subpos $v');
+    subtitlePosition = v;
+    push();
+  }
+
+  @override
+  void setSubtitleOutline(int v) {
+    log.add('suboutline $v');
+    subtitleOutline = v;
+    push();
+  }
+
+  @override
+  bool canShowSubtitle(PlayerTrack t) => t.codec != 'hdmv_pgs_subtitle';
+
+  @override
+  void setNightMode(bool v) {
+    log.add('night $v');
+    nightMode = v;
+    push();
+  }
+
+  @override
+  void setDialogueBoost(int v) {
+    log.add('dialogue $v');
+    dialogueBoost = v;
     push();
   }
 
