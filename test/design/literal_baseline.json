@@ -132,6 +132,10 @@
   "icono": 15,
   "peso": 4
  },
+ "lib/screens/settings/trakt_settings_card.dart": {
+  "fontSize": 1,
+  "icono": 16
+ },
  "lib/screens/settings/tv_home_settings_card.dart": {
   "fontSize": 1,
   "icono": 7
@@ -139,6 +143,21 @@
  "lib/screens/tmdb_onboarding_screen.dart": {
   "radio": 3,
   "icono": 2
+ },
+ "lib/screens/trakt/trakt_connect_screen.dart": {
+  "fontSize": 7,
+  "icono": 1
+ },
+ "lib/screens/trakt/trakt_review_screen.dart": {
+  "fontSize": 3,
+  "icono": 2
+ },
+ "lib/screens/trakt/trakt_unmatched_screen.dart": {
+  "icono": 5
+ },
+ "lib/screens/trakt/trakt_widgets.dart": {
+  "color": 2,
+  "radio": 4
  },
  "lib/screens/tv/tv_receiver_home.dart": {
   "color": 10,

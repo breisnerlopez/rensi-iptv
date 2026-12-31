@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
+import 'package:rensi_iptv/screens/backup/backup_widgets.dart';
 import 'package:rensi_iptv/controllers/playlist_controller.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/screens/playlist_form_support.dart';
@@ -510,23 +511,22 @@ void main() {
     testWidgets('con un diálogo abierto ATRÁS cierra teclado y luego diálogo',
         (tester) async {
       await openSettings(tester);
-      final tiles = find.text('Configurar PIN');
-      await tester.ensureVisible(tiles.first);
+      // El del PIN ya no usa el teclado del sistema; el de la copia, sí.
+      unawaited(askBackupUrl(tester.element(find.byType(Scaffold).first)));
       await settle(tester);
-      await tester.tap(tiles.first);
-      await settle(tester);
-      expect(find.byType(AlertDialog), findsOneWidget);
+      final label = find.text('Dirección web de la copia');
+      expect(label, findsWidgets);
       expect(_keyboardOpen, isFalse);
-      expect(onField(), isTrue);
 
       await ok(tester);
       expect(_keyboardOpen, isTrue);
       await _systemBack(tester);
       expect(_keyboardOpen, isFalse);
-      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(label, findsWidgets);
       await _systemBack(tester);
+      expect(label, findsNothing);
       expect(find.byType(AlertDialog), findsNothing,
-          reason: 'ni el diálogo ni la confirmación de salida');
+          reason: 'tampoco la confirmación de salida');
     });
   });
 
