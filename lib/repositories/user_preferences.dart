@@ -33,6 +33,7 @@ class UserPreferences {
   // (zero-copy mediacodec_embed — smoother on weak TV boxes but can green/black
   // screen on some decoders), or 'software'.
   static const String _keyVideoDecoder = 'video_decoder_mode';
+  static const String _keyVideoSurface = 'video_surface';
   static const String _keySpeedUpOnLongPress = 'speed_up_on_long_press';
   static const String _keySeekOnDoubleTap = 'seek_on_double_tap';
   static const String _keyAutoPipOnHome = 'auto_pip_on_home';
@@ -128,6 +129,7 @@ class UserPreferences {
     _keyCatalogSeries,
     _keyTvTextScale,
     _keyTvReduceMotion,
+    _keyVideoSurface,
   ];
 
   /// Every setting that travels to any device, from this file and from the
@@ -793,6 +795,7 @@ class UserPreferences {
 
   static Future<void> setTraktMatches(String json) async =>
       (await SharedPreferences.getInstance()).setString(_keyTraktMatches, json);
+
   // ── Presentación en TV (ver RensiDisplay, lib/design/rensi_display.dart) ───
 
   static const String _keyTvTextScale = 'tv_text_scale';
@@ -834,4 +837,15 @@ class UserPreferences {
   static Future<void> setCatalogFocus(String json) async =>
       (await SharedPreferences.getInstance())
           .setString(_keyCatalogFocus, json);
+  // Cómo llega el vídeo a la pantalla en TV: 'auto' | 'plano' | 'textura' (ver
+  // VideoSurfaceMode). `VideoPlaneHost.activoPara` lee esta misma clave desde
+  // Kotlin antes de que arranque Dart. Viaja en la copia: en un aparato que no
+  // sea TV no tiene efecto.
+  static Future<String> getVideoSurface() async =>
+      (await SharedPreferences.getInstance()).getString(_keyVideoSurface) ??
+      'auto';
+
+  static Future<void> setVideoSurface(String value) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keyVideoSurface, value);
 }

@@ -1,0 +1,77 @@
+# Vídeo en el plano de hardware de la TV
+
+Estado: construido y **desactivado de fábrica** (`video_surface = auto`, que hoy equivale a `textura`).
+Se activa cuando las sondas pasen en una TV real; el emulador no sirve para juzgarlo.
+
+## Qué es
+
+Hoy el fotograma decodificado entra en una textura de Flutter y la GPU lo escala. Con el plano, el
+decodificador entrega el fotograma a una `SurfaceView` nativa que va **debajo** de la vista de Flutter, y
+el compositor de hardware la escala y la procesa. Flutter pinta los controles encima y deja un hueco.
+
+| Pieza | Dónde |
+|---|---|
+| Vista, geometría en píxeles, cadencia y huella del fotograma | `videoplane/VideoPlaneView.kt` |
+| Enganchar y soltar mpv en el ciclo de vida de la `Surface` | `videoplane/MpvPlaneBinding.kt`, `ColaMpv.kt` |
+| Montaje en la actividad y canal con Dart | `videoplane/VideoPlaneHost.kt` |
+| Puente con libmpv sin pasar por Dart | `src/main/cpp/rensi_mpv.c`, `videoplane/MpvNativo.kt` |
+| Controlador (sustituye a `VideoController`) | `lib/playback/mpv_plane_controller.dart` |
+| Hueco y subtítulos de texto | `lib/playback/plane_view.dart` |
+| Decisión textura/plano, geometría y respaldo (Dart puro) | `lib/playback/video_surface_strategy.dart`, `plane_geometry.dart`, `plane_fallback.dart` |
+| Fila de Ajustes | `lib/playback/video_surface_setting_tile.dart` |
+
+## Reglas que no hay que romper
+
+1. **Nunca un `VideoController` y un `MpvPlaneController` sobre el mismo `Player`**: el primero reescribe
+   `wid`, `vo` y `vid`.
+2. **Orden de propiedades al enganchar:** `vo=null` → `wid` → `hwdec` → `vo=mediacodec_embed` → `vid=auto`.
+   Al soltar: `vid=no` → `vo=null` → `wid=0`, y solo después se borra la referencia a la `Surface`. Si el
+   título no tiene audio: `vo=null` → `hwdec=no` → `wid=0` (sin ninguna pista mpv lo daría por terminado).
+3. **mpv suelta la superficie antes de que `surfaceDestroyed` vuelva**, y lo hace Kotlin en un hilo propio.
+   Dart no puede: su hilo de interfaz es el hilo principal, el mismo que está esperando.
+4. `deinterlace` va en `no` con el plano: el filtro de mpv no lee búferes de MediaCodec.
+5. El modo de transparencia de la vista de Flutter se fija al crear la actividad: cambiar el ajuste exige
+   volver a abrir la app.
+6. Lo que el plano no sabe reproducir (`plane_fallback.dart`) se reabre en la misma posición. Si
+   `motivo.needsSoftware`, con `vo=gpu` y `hwdec=no`: la textura directa tiene los mismos límites.
+7. **El reproductor no se destruye hasta que `MpvPlaneController.dispose` termina.** «cerrar» contesta cuando
+   mpv soltó de verdad, aunque tarde; media_kit lo espera por `platform.release`. Con mpv atascado se
+   queda sin destruir (fuga) en vez de liberarse mientras se usa (SIGSEGV).
+8. **Nada de `getProperty`/`setProperty` desde Dart con el vídeo abierto:** son síncronas y paran el hilo
+   principal. Se lee con `leer`, por la misma cola que el cierre.
+9. El hilo principal espera a mpv solo en `surfaceDestroyed` y al destruir la actividad, 2,5 s como mucho; si
+   vence, las esperas siguientes no se hacen hasta que la cola avance.
+
+10. Dolby Vision perfil 5: se detecta en MP4 y TS (no en MKV) y solo se avisa; ninguna salida de esta mpv da sus colores.
+
+## Pruebas
+
+- `flutter test test/playback` (controlador contra libmpv real y lado nativo simulado).
+- `cd android && ./gradlew :app:testQaUnitTest --tests '*videoplane*'` (orden, límites, cierre atascado).
+- `android/app/src/test/puente/probar.sh`: el puente C contra una libmpv de mentira, en el equipo.
+
+## Sondas QA
+
+Compilar: `rensi-qa-build <árbol> sonda -- -Ptarget=lib/qa/sondas/main_sondas.dart`
+
+`adb shell "am start -n info.breisner.rensi.iptv.qa/info.breisner.rensi.iptv.sondas.<Actividad> --es url '<URL>' <extras>"`
+
+| Sonda | Actividad | Extras |
+|---|---|---|
+| S0 textura (lo de hoy) | `SondaFlutterActivity` | `--es ruta textura` |
+| S3 ExoPlayer, referencia | `SondaExoActivity` | |
+| S3b ExoPlayer bajo Flutter | `SondaFlutterActivity` | `--es motor exo --es modo <modo>` |
+| S4a mpv sin Flutter | `SondaMpvActivity` | |
+| S4b mpv bajo Flutter | `SondaFlutterActivity` | `--es modo superficie\|intermedia\|textura\|hibrida`, `--ez impeller false` |
+
+**S4d, varias aperturas en el mismo proceso** (S0, S3, S3b, S4a, S4b): `--ei aperturas N`, `--es url2 '<URL>'`,
+`--el inicio2_ms N`, `--ei apertura_ms N`, `--ei entre_ms N`. En S0, `--es cierre directo|ordenado` y
+`--ez lecturas_sync true`. Balizas `APERTURA`, `APERTURA_RESULTADO`, `CERRADO`, `CIERRE_COLGADO`,
+`HILO_PRINCIPAL_BLOQUEADO`, `SERIE_FIN`.
+
+Van **mudas** salvo `--ez sonido true`. Opciones de mpv: `--es mpv 'opcion=valor;opcion=valor'`.
+
+Comunes: `--ei muestra_ms N`, `--el inicio_ms N`, `--ei latido_ms N` (5000; 0 lo apaga), `--ez muestra false`,
+`--ez capas false` (Flutter sin nada encima), `--es hwdec …`.
+
+Balizas: `adb logcat -s RENSI_SONDA`. Nunca contienen la URL.
