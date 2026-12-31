@@ -222,7 +222,10 @@ class _SheetBodyState extends State<_SheetBody> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _header(context),
+                  FutureBuilder<TmdbDetailResult?>(
+                    future: _detail,
+                    builder: (context, snap) => _header(context, snap.data),
+                  ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
                     child: FutureBuilder<TmdbDetailResult?>(
@@ -258,11 +261,16 @@ class _SheetBodyState extends State<_SheetBody> {
 
   /// Art faded into the sheet. On TV a strip, not 16:9: at 720 dp wide that
   /// would be 405 of the 540 dp available and push the actions off screen.
-  Widget _header(BuildContext context) {
+  Widget _header(BuildContext context, TmdbDetailResult? detail) {
     final t = widget.result.tmdb;
     final c = RensiColors.of(context);
     final tv = RensiFormFactor.of(context).isTv;
-    final art = t.backdropPosterUrl.isNotEmpty ? t.backdropPosterUrl : null;
+    // The search result only carries the vertical poster; the landscape backdrop
+    // arrives with the detail.
+    final hasBackdrop = detail?.backdropPath?.isNotEmpty ?? false;
+    final art = hasBackdrop
+        ? detail!.backdropUrl
+        : (t.backdropPosterUrl.isNotEmpty ? t.backdropPosterUrl : null);
     final body = Stack(
       fit: StackFit.expand,
       children: [
@@ -273,7 +281,7 @@ class _SheetBodyState extends State<_SheetBody> {
             url: art,
             title: '',
             radius: 0,
-            alignment: Alignment.topCenter,
+            alignment: const Alignment(0, -0.5),
           ),
         DecoratedBox(
           decoration: BoxDecoration(
