@@ -28,10 +28,10 @@ plays the playlists you add; it does not include any content.
   of up to 2 MB.
 
 User names, passwords, account sessions, keys and the parental PIN are kept in the
-system's secure storage. The address of an M3U playlist, and the addresses of the
-videos in it, may contain your credentials: those are also in the app's private
-database, which other apps cannot read but which Rensi does not encrypt. Rensi is
-excluded from Android's own cloud backup and device transfer.
+system's secure storage, and so is the address of each playlist. The addresses of TV
+guides, and those of the videos in an M3U playlist, may also contain your credentials:
+those are in the app's private storage, which other apps cannot read but which Rensi
+does not encrypt. Rensi is excluded from Android's own cloud backup and device transfer.
 
 ## What leaves your device, to whom and when
 
@@ -74,7 +74,11 @@ Only if you connect your account:
 - **Never sent**: live TV, anything played in incognito mode, and titles in hidden,
   locked or adult categories.
 
-Each kind of sync can be turned off in Settings → Trakt. "Disconnect" removes the
+If you turn off "Send what I watch to Trakt" in Settings → Trakt, Rensi only receives:
+it sends no activity to your account, and what you watch meanwhile is not sent later. If
+your account was already connected in 2.24.0 with the option to record what you watch
+turned off, updating to 2.24.1 or later leaves Rensi in this receive-only mode. Each kind
+of sync can also be turned off separately. "Disconnect" removes the
 session from the device and asks Trakt to revoke it. What was already sent stays in
 your Trakt account, where you can delete it. See
 [Trakt's privacy policy](https://trakt.tv/privacy).
@@ -128,6 +132,10 @@ title or identifier, season, episode and subtitle languages.
   what to play, including the video address, which may contain your credentials.
   The control connection is encrypted; a video file sent from the phone itself is
   not.
+- **History between your devices**: when a paired phone and TV connect, they exchange
+  over that encrypted connection which films and episodes you have started and how far
+  you got, so you can continue on either one. The TV leaves out titles in hidden, locked
+  or adult categories; the phone does not, and sends the progress of its active playlist.
 - **Keeping playback going without the phone**: off by default. If you turn it on and
   accept it for a TV, that TV stores your provider credentials in its secure storage.
   You can make it forget them; the TV deletes them the next time the phone connects
@@ -151,20 +159,22 @@ title or identifier, season, episode and subtitle languages.
 
 ## Backups
 
-<!-- revisar al integrar fix/copia-local-completa -->
-
 | Backup | What it contains |
 |---|---|
 | With a password (device or Drive) | Playlists with their credentials, settings, favourites, history, reminders, the Trakt session, your keys and a hash of the PIN. Encrypted with AES-256. Without the password it cannot be restored |
 | On the device, without a password | The same, **unencrypted**. The app warns you. Anyone who opens the file can read your credentials |
-| In Google Drive, without a password | Playlist names, settings, favourites, history and reminders, unencrypted. No credentials, account sessions or PIN |
+| Sent out of the device without a password (Google Drive, your phone, another app) | Playlist names, settings, favourites, history and reminders, unencrypted. No credentials, account sessions or PIN |
 
 The permission for Google Drive is not included in any backup.
 
 Rensi makes a weekly automatic backup on the device, without a password, and keeps the
-last five. It is on by default and can be turned off. On a TV it goes to the
+last five. It is on by default and can be turned off. On phones and TVs it goes to the
 Downloads folder unless you choose another place, so **it remains after uninstalling
-the app** and other apps with access to that folder may read it.
+the app** and other apps with access to that folder may read it. If Android does not
+allow writing there, it goes to the app's own folder, which is deleted on uninstall. On
+some devices, mainly TVs, each backup in Downloads has a second copy with the same
+content, ending in `.srt`, in the "Para reinstalar" subfolder, so that it can be found
+after reinstalling.
 
 ## Diagnostics
 
@@ -189,8 +199,8 @@ data from children, or from anyone else.
 - **Trakt and Google Drive**: disconnect them in Settings. Delete what is already in
   those services from the services themselves.
 - **Everything on the device**: clear the app's data in Android settings, or uninstall
-  Rensi. Then delete any backup or report you saved outside the app, including
-  those in Downloads.
+  Rensi. Then delete any backup or report you saved outside the app, including the
+  "Rensi" folder in Downloads.
 
 The developer holds no data about you, so there is nothing to request or delete
 on that side.
