@@ -1,0 +1,99 @@
+import 'dart:convert';
+
+import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/repositories/prefs/vivo_prefs.dart';
+import 'package:rensi_iptv/services/epg/epg_channels.dart';
+import 'package:rensi_iptv/services/event_bus.dart';
+
+/// Canales vistos de verdad: entra el que se ve [dwell] seguidos, no los que se
+/// cruzan haciendo zapping (el historial del reproductor sí apunta esos).
+///
+/// Se guardan por clave estable, no por id: en M3U el id cambia con cada
+/// recarga de la lista y «Recientes» se quedaba vacío.
+abstract final class LiveRecents {
+  static const Duration dwell = Duration(seconds: 10);
+  static const String changedEvent = 'live_recents_changed';
+  static const int _perPlaylist = 50, _total = 200;
+
+  /// El modo incógnito del reproductor lo pone a true: nada de esa sesión deja
+  /// rastro.
+  static bool paused = false;
+
+  static Future<void>? _tail;
+
+  /// Claves de canal, de la más reciente a la más antigua; null si aún no se ha
+  /// guardado ninguna (se usa entonces el historial).
+  static Future<List<String>?> read(String playlistId) async {
+    final mine = [
+      for (final (p, k) in await readAll())
+        if (p == playlistId) k,
+    ];
+    return mine.isEmpty
+        ? null
+        : mine.take(await liveRecentsCount.read()).toList();
+  }
+
+  /// `(lista, clave)` de todas las listas, por orden.
+  static Future<List<(String, String)>> readAll() async =>
+      _decode(await liveRecentChannels.read());
+
+  /// El canal anterior al que se está viendo ([current]), también de la sesión
+  /// pasada. Null si no hay otro.
+  static Future<String?> previous(String playlistId, {String? current}) async =>
+      (await read(playlistId))?.where((k) => k != current).firstOrNull;
+
+  static Future<void> add(String playlistId, ContentItem item) => paused
+      ? Future.value()
+      : _update((all) {
+          final entry = (playlistId, EpgChannels.keyOf(item));
+          var mine = 0;
+          return [
+            entry,
+            for (final e in all)
+              if (e != entry && (e.$1 != playlistId || ++mine < _perPlaylist))
+                e,
+          ].take(_total).toList();
+        });
+
+  static Future<void> remove(String playlistId, String key) =>
+      _update((all) => [
+            for (final e in all)
+              if (e != (playlistId, key)) e,
+          ]);
+
+  /// «Borrar historial» los borra también.
+  static Future<void> clear() => _update((_) => const []);
+
+  static Future<void> _update(
+      List<(String, String)> Function(List<(String, String)> all) change) {
+    final previous = _tail;
+    Future<void> run() async {
+      await previous;
+      final all = change(await readAll());
+      await liveRecentChannels.write(jsonEncode([
+        for (final (p, k) in all) [p, k],
+      ]));
+      EventBus().emit(changedEvent, null);
+    }
+
+    final done = run();
+    late final Future<void> tail;
+    tail = done.catchError((_) {}).whenComplete(() {
+      if (identical(_tail, tail)) _tail = null;
+    });
+    _tail = tail;
+    return done;
+  }
+
+  static List<(String, String)> _decode(String json) {
+    try {
+      return [
+        for (final e in jsonDecode(json) as List)
+          if (e is List && e.length == 2 && e[0] is String && e[1] is String)
+            (e[0] as String, e[1] as String),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+}

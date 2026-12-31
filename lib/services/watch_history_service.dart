@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/services/live/live_recents.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 
@@ -88,6 +89,7 @@ class WatchHistoryService {
 
   Future<void> clearAllHistory() async {
     await _database.delete(_database.watchHistories).go();
+    await LiveRecents.clear();
   }
 
   /// Feature H (fase 5) — TODAS las filas de historial de casting, de CUALQUIER

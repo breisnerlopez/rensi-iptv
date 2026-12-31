@@ -1,0 +1,62 @@
+{
+  "vivo_recents_count": "Channels in Recents",
+  "vivo_all_sources": "Channels from all sources",
+  "vivo_all_sources_hint": "Live TV shows the channels of all your playlists together",
+  "vivo_more": "More options",
+  "vivo_options": "Options",
+  "vivo_favorite": "Favorite",
+  "vivo_rewind": "Watch from earlier…",
+  "vivo_rewind_min": "{minutes} min ago",
+  "@vivo_rewind_min": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "vivo_rewind_h": "{hours} h ago",
+  "@vivo_rewind_h": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "vivo_archive": "Past programmes available",
+  "vivo_hide_channel": "Hide channel",
+  "vivo_channel_hidden": "Channel hidden. Bring it back from Options › Hidden.",
+  "vivo_lock_channel": "Lock with PIN",
+  "vivo_unlock_channel": "Remove PIN lock",
+  "vivo_locked_done": "Locked: it will ask for the PIN",
+  "vivo_unlocked_done": "No longer locked",
+  "vivo_locked": "Locked with PIN",
+  "vivo_hide_group": "Hide group",
+  "vivo_group_hidden": "Group hidden. Bring it back from Options › Hidden.",
+  "vivo_pin_group": "Pin to top",
+  "vivo_unpin_group": "Unpin",
+  "vivo_sort_channels": "Sort channels",
+  "vivo_sort_groups": "Sort groups",
+  "vivo_order_provider": "Provider’s order",
+  "vivo_order_name": "By name",
+  "vivo_order_number": "By number",
+  "vivo_order_favorites": "Reorder favorites",
+  "vivo_hidden": "Hidden",
+  "vivo_hidden_empty": "No hidden channels or groups",
+  "vivo_hidden_hint": "Press OK to show it again",
+  "vivo_group_label": "Group",
+  "vivo_channel_label": "Channel",
+  "vivo_remove_recent": "Remove from Recents",
+  "vivo_last_channel": "Last channel: {name}",
+  "@vivo_last_channel": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "vivo_preview_on": "Turn on preview",
+  "vivo_preview_off": "Turn off preview",
+  "vivo_preview_single": "Your account allows one connection: the preview stops before playing and during downloads",
+  "vivo_fav_empty": "No favorite channels yet. Hold OK on a channel and choose “Add to favorites”.",
+  "vivo_this_source": "This source only"
+}

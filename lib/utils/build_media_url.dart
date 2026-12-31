@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 
 import '../models/content_type.dart';
@@ -33,12 +34,17 @@ String? buildTimeshiftUrl({
   required String streamId,
   required DateTime start,
   required int durationMinutes,
+  Playlist? playlist,
+  Duration? serverOffset,
 }) {
-  final playlist = AppState.currentPlaylist;
+  playlist ??= AppState.currentPlaylist;
   if (playlist == null) return null;
-  // Xtream timeshift expects the START in the SERVER/local wall-clock the panel
-  // records against; use local time (the same basis the EPG is displayed in).
-  final t = start.toLocal();
+  // The panel records against ITS wall clock. [serverOffset] is that clock minus
+  // UTC (see LiveArchive.serverOffset); without it, the device's is the best
+  // guess.
+  final t = serverOffset == null
+      ? start.toLocal()
+      : start.toUtc().add(serverOffset);
   String two(int n) => n.toString().padLeft(2, '0');
   final stamp =
       '${t.year}-${two(t.month)}-${two(t.day)}:${two(t.hour)}-${two(t.minute)}';
