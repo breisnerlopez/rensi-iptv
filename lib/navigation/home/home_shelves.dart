@@ -39,9 +39,13 @@ class HomeShelves extends ChangeNotifier {
   /// Al volver al Inicio: bloquear u ocultar una categoría (o poner el PIN) no
   /// avisa a nadie, y sus títulos seguirían a la vista.
   Future<void> refreshIfFiltered() async {
-    final now = await _readExcluded();
-    if (!_disposed && _excluded != null && !setEquals(now, _excluded)) {
-      await load();
+    try {
+      final now = await _readExcluded();
+      if (!_disposed && _excluded != null && !setEquals(now, _excluded)) {
+        await load();
+      }
+    } catch (_) {
+      // Sin preferencias legibles se queda lo que había.
     }
   }
 
