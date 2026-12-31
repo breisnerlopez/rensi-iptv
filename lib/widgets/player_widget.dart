@@ -3069,6 +3069,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
   Future<void> _failPlane(String reason) async {
     debugPrint('RENSI_DEC agotado salida=plano motivo=$reason');
     forgetPlaneFailure(_decoderTitleKey);
+    // Un reintento en espera volvería a empezar toda la cadena contra el proveedor.
+    _errorHandler.reset();
+    _glitchTimer?.cancel();
     final plane = _plane;
     final decoder = _decoder;
     _decoder = null;

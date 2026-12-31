@@ -1047,6 +1047,58 @@ void main() {
     });
   });
 
+  group('TV MediaTek: aperturas contra el proveedor al agotarse todo', () {
+    const h264 = Tracks(
+        video: [VideoTrack('1', null, null, w: 1920, h: 1080, codec: 'h264')]);
+    int opens() => engine.ordenes.where((o) => o.startsWith('open')).length;
+    bool failed() => find.text('Intentar de nuevo').evaluate().isNotEmpty;
+    void fail(String error) =>
+        // ignore: invalid_use_of_protected_member
+        engine.errorController.add(error);
+
+    for (final gap in [5, 1]) {
+      testPlane('parada con errores de descodificación cada $gap s: una vuelta',
+          (t) async {
+        final eps = episodios();
+        await open(t, surface: '', facts: mediaTek, item: eps.first, queue: eps);
+        await announce(t, h264);
+        props.addAll(healthy);
+        await play(t, 5);
+        for (var i = 0; i < 200 && !failed(); i++) {
+          if (i % gap == 0) fail('Error decoding video.');
+          await play(t, 1, picture: false, sound: false);
+        }
+        expect(failed(), isTrue);
+        final spent = opens();
+        expect(spent, lessThanOrEqualTo(6));
+        // Y el aviso se queda: nada pendiente vuelve a empezar.
+        for (var i = 0; i < 100; i++) {
+          await settle(t, 1000);
+          expect(failed(), isTrue, reason: 'a los $i s');
+        }
+        expect(opens(), spent);
+        await close(t);
+      });
+    }
+
+    testPlane('rechazo (403) en cada apertura: los reintentos de siempre y para',
+        (t) async {
+      final eps = episodios();
+      await open(t, surface: '', facts: mediaTek, item: eps.first, queue: eps);
+      var seen = 0;
+      for (var i = 0; i < 100; i++) {
+        if (opens() > seen) {
+          seen = opens();
+          fail('Failed to open http://x/y.mkv.');
+        }
+        await settle(t, 1000);
+      }
+      expect(failed(), isTrue);
+      expect(opens(), 6, reason: 'la primera y cinco reintentos');
+      await close(t);
+    });
+  });
+
   group('TV MediaTek: la textura se bloquea con HEVC', () {
     Tracks video(String codec) =>
         Tracks(video: [VideoTrack('1', null, null, w: 1920, h: 1080, codec: codec)]);
