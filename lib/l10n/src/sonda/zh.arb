@@ -1,0 +1,9 @@
+{
+  "son_surface_label": "视频输出",
+  "son_surface_description": "电视视频平面：画面由电视自身的图像引擎处理。下次打开 Rensi 时生效。",
+  "son_surface_auto": "自动",
+  "son_surface_plane": "电视视频平面",
+  "son_surface_texture": "兼容",
+  "son_fallback_format": "此格式使用兼容模式",
+  "son_fallback_image_subs": "图形字幕：视频画质降低"
+}

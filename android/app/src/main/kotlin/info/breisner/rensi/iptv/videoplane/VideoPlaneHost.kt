@@ -28,12 +28,14 @@ class VideoPlaneHost(private val activity: Activity) :
     private var canal: MethodChannel? = null
     private val union = MpvPlaneBinding { evento, datos -> canal?.invokeMethod(evento, datos) }
     private var parada = false
+    private var propia = true
 
     /**
      * [insertar] = false cuando la vista la coloca otro (vista de plataforma de
      * la composición híbrida).
      */
     fun conecta(mensajero: BinaryMessenger, insertar: Boolean = true) {
+        propia = insertar
         vista.oyente = this
         canal = MethodChannel(mensajero, CANAL).also { it.setMethodCallHandler(this) }
         activity.application.registerActivityLifecycleCallbacks(this)
@@ -48,7 +50,7 @@ class VideoPlaneHost(private val activity: Activity) :
     }
 
     private fun inserta() {
-        if (vista.parent != null || activity.isDestroyed) return
+        if (!propia || vista.parent != null || activity.isDestroyed) return
         activity.findViewById<ViewGroup>(android.R.id.content)?.addView(
             vista, 0,
             FrameLayout.LayoutParams(

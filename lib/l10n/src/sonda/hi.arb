@@ -1,0 +1,9 @@
+{
+  "son_surface_label": "वीडियो आउटपुट",
+  "son_surface_description": "टीवी वीडियो प्लेन: तस्वीर आपके टीवी के अपने इमेज इंजन से होकर जाती है। Rensi दोबारा खोलने पर लागू होगा।",
+  "son_surface_auto": "स्वचालित",
+  "son_surface_plane": "टीवी वीडियो प्लेन",
+  "son_surface_texture": "संगत",
+  "son_fallback_format": "यह फ़ॉर्मैट संगतता मोड इस्तेमाल करता है",
+  "son_fallback_image_subs": "इमेज सबटाइटल: वीडियो की गुणवत्ता कम"
+}

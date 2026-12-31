@@ -1,0 +1,9 @@
+{
+  "son_surface_label": "Video çıkışı",
+  "son_surface_description": "TV video katmanı: görüntü televizyonunuzun kendi görüntü motorundan geçer. Rensi yeniden açıldığında uygulanır.",
+  "son_surface_auto": "Otomatik",
+  "son_surface_plane": "TV video katmanı",
+  "son_surface_texture": "Uyumlu",
+  "son_fallback_format": "Bu biçim uyumluluk modunu kullanıyor",
+  "son_fallback_image_subs": "Görüntü altyazıları: video kalitesi düşürüldü"
+}

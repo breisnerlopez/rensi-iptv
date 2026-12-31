@@ -1,0 +1,9 @@
+{
+  "son_surface_label": "Saída de vídeo",
+  "son_surface_description": "Plano de vídeo da TV: a imagem passa pelo processador de imagem da sua TV. Aplica-se ao reabrir o Rensi.",
+  "son_surface_auto": "Automática",
+  "son_surface_plane": "Plano de vídeo da TV",
+  "son_surface_texture": "Compatível",
+  "son_fallback_format": "Este formato usa o modo compatível",
+  "son_fallback_image_subs": "Legendas de imagem: qualidade de vídeo reduzida"
+}

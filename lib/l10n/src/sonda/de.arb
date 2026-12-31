@@ -1,0 +1,9 @@
+{
+  "son_surface_label": "Videoausgabe",
+  "son_surface_description": "Video-Ebene des Fernsehers: Das Bild läuft durch die Bildverarbeitung deines Fernsehers. Gilt ab dem nächsten Start von Rensi.",
+  "son_surface_auto": "Automatisch",
+  "son_surface_plane": "Video-Ebene des Fernsehers",
+  "son_surface_texture": "Kompatibel",
+  "son_fallback_format": "Dieses Format nutzt den Kompatibilitätsmodus",
+  "son_fallback_image_subs": "Bild-Untertitel: geringere Videoqualität"
+}

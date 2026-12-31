@@ -1,0 +1,9 @@
+{
+  "son_surface_label": "Video output",
+  "son_surface_description": "TV video plane: the picture goes through your TV's own image engine. Takes effect the next time you open Rensi.",
+  "son_surface_auto": "Automatic",
+  "son_surface_plane": "TV video plane",
+  "son_surface_texture": "Compatible",
+  "son_fallback_format": "This format uses compatibility mode",
+  "son_fallback_image_subs": "Image subtitles: reduced video quality"
+}
