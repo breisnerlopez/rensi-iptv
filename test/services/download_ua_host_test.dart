@@ -12,10 +12,4 @@ void main() {
     // VLC UA (what libmpv-style clients present) avoids the UA block.
     expect(kDownloadUserAgent, 'VLC/3.0.20 LibVLC/3.0.20');
   });
-
-  test('G1 — DownloadService exposes the 10GB space policy it enforces', () {
-    // Same policy object exercised by the Z-cases; confirms enqueue()'s purge
-    // uses the 10GB cap.
-    expect(DownloadService.instance.policy.capBytes, 10 * 1024 * 1024 * 1024);
-  });
 }

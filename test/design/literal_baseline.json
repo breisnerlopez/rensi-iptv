@@ -36,11 +36,6 @@
  "lib/screens/developer_screen.dart": {
   "icono": 29
  },
- "lib/screens/downloads_screen.dart": {
-  "color": 3,
-  "radio": 1,
-  "icono": 12
- },
  "lib/screens/file_browser_screen.dart": {
   "icono": 9
  },
@@ -151,10 +146,6 @@
   "color": 3,
   "fontSize": 1,
   "radio": 1
- },
- "lib/widgets/download_button.dart": {
-  "color": 2,
-  "icono": 5
  },
  "lib/widgets/dropdown_tile_widget.dart": {
   "radio": 4,
