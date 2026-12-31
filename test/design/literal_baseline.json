@@ -222,11 +222,6 @@
   "radio": 4,
   "icono": 1
  },
- "lib/widgets/epg_guide_sheet.dart": {
-  "color": 1,
-  "radio": 2,
-  "icono": 4
- },
  "lib/widgets/info_tile_widget.dart": {
   "color": 1
  },
