@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/player_state.dart';
+import 'package:rensi_iptv/widgets/player/player_category_gate.dart';
 import 'package:rensi_iptv/services/playlist_content_state.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:collection/collection.dart';
@@ -113,7 +114,7 @@ class _VideoChannelSelectorWidgetState
     );
   }
 
-  void _showChannelSelector(BuildContext context) async {
+  Future<void> _showChannelSelector(BuildContext context) async {
     if (_globalOverlayEntry != null) return;
 
     // Scroll controller'ları oluştur veya yenile
@@ -519,6 +520,21 @@ class _VideoChannelSelectorWidgetState
     );
   }
 
+  /// El PIN se pide sin el selector delante: este vive por encima de las rutas y
+  /// taparía el diálogo.
+  Future<bool> _enterCategory(String categoryId) async {
+    if (PlayerCategoryGate.access(categoryId) == CategoryAccess.open) {
+      PlayerCategoryGate.enter(categoryId);
+      return true;
+    }
+    final host = _globalContext;
+    if (host == null) return false;
+    _hideChannelSelector();
+    final allowed = await PlayerCategoryGate.request(host, categoryId);
+    if (host.mounted) await _showChannelSelector(host);
+    return allowed && _globalOverlayEntry != null;
+  }
+
   Widget _buildCategoriesList(BuildContext context) {
     const textColor = Colors.white;
     const secondaryTextColor = Colors.grey;
@@ -527,7 +543,10 @@ class _VideoChannelSelectorWidgetState
     const primaryColor = Colors.blue;
     final primaryContainer = Colors.blue.withOpacity(0.2);
 
-    final categories = PlaylistContentState.liveCategories;
+    final categories = [
+      for (final c in PlaylistContentState.liveCategories)
+        if (PlayerCategoryGate.access(c.categoryId) != CategoryAccess.hidden) c,
+    ];
     final currentContent = PlayerState.currentContent;
     
     String? currentCategoryId;
@@ -549,7 +568,8 @@ class _VideoChannelSelectorWidgetState
         return Material(
           color: Colors.transparent,
           child: InkWell(
-            onTap: () {
+            onTap: () async {
+              if (!await _enterCategory(category.categoryId)) return;
               _selectedCategoryId = category.categoryId;
               _showCategories = false;
               WidgetsBinding.instance.addPostFrameCallback((_) {
