@@ -266,8 +266,13 @@ void main() {
     await phoneWith(2, autoNext: false);
     tv.player.advance(60000);
     await _until(() => tv.session.current!.id == 'e2');
+    // El motor no repite «reproduciendo» al encadenar: se pausa al avanzar.
+    expect(tv.player.playing, isTrue);
+    tv.player.advance(200);
     await _until(() => !tv.player.playing);
-    expect(tv.player.pos, 0);
+    await _settle();
+    expect(tv.session.state.playing, isFalse);
+    expect(tv.player.pos, 200);
   });
 
   test('pistas: se listan con detalle y el cambio se confirma en < 1 s',

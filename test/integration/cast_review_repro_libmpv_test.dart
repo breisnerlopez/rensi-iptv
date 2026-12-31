@@ -36,6 +36,7 @@ const String _clip = String.fromEnvironment('RENSI_TESTCLIP');
 /// falta la salida nula de mpv, que respeta el reloj; y registra el puente del
 /// casting, como haría el reproductor con las líneas pedidas en el informe.
 final players = <Player>[];
+bool _bridge = true;
 
 class _Audio extends MyAudioHandler {
   @override
@@ -44,7 +45,7 @@ class _Audio extends MyAudioHandler {
     if (player == null) return;
     (player.platform! as NativePlayer).setProperty('ao', 'null');
     players.add(player);
-    CastPlayerBridge.attach(player);
+    if (_bridge) CastPlayerBridge.attach(player);
   }
 }
 
@@ -56,8 +57,10 @@ void main() {
   setUp(() => setUpHarness());
   tearDown(tearDownHarness);
 
-  Future<void> run(WidgetTester t, {required int count, bool local=false, double cut=1, required Future<void> Function(CastReceiverRuntime tv, CastSenderChannel phone, List<CastReceiverState> states, List<CastItemEnd> ends) body}) async {
+  Future<void> run(WidgetTester t, {required int count, bool local=false, bool autoNext=true, bool bridge=true, double cut=1, required Future<void> Function(CastReceiverRuntime tv, CastSenderChannel phone, List<CastReceiverState> states, List<CastItemEnd> ends) body}) async {
     players.clear();
+    _bridge = bridge;
+    CastPlayerBridge.current.value = null;
     if (_clip.isEmpty) {
       markTestSkipped('RENSI_TESTCLIP no definido');
       return;
@@ -140,7 +143,7 @@ void main() {
       phone.onItemEnd.listen((e) { ends.add(e); phone.ackItemEnd(e.key); });
       await phone.connect('127.0.0.1', tv.port);
       await phone.pair(tv.pin);
-      await phone.sendQueueLoad(CastLoadSpec(contentType: 'series', url: 'http://127.0.0.1:${web.port}', username: 'u', password: 'p', deviceId: 'movil', seriesId: 'S', index: 0,
+      await phone.sendQueueLoad(CastLoadSpec(contentType: 'series', url: 'http://127.0.0.1:${web.port}', username: 'u', password: 'p', deviceId: 'movil', seriesId: 'S', index: 0, autoNext: autoNext,
         queue: [for (var i = 1; i <= count; i++) CastQueueItem(id: 'e$i', title: 'E$i', ext: 'mp4')]));
     });
     await pumpUntil(t, () => states.isNotEmpty && states.last.posMs > 1500, cycles: 120);
@@ -181,5 +184,51 @@ void main() {
     phone.sendCommand(CmdType.pause);
     await pumpReal(t, cycles: 10);
     print('RESULTADO local tras pausa: ${[for (final p in players) p.state.playing]}');
+  }), timeout: const Timeout(Duration(seconds: 170)));
+
+  /// Lleva lo que suena a su final y espera al siguiente.
+  Future<void> toNext(WidgetTester t, CastReceiverRuntime tv, CastSenderChannel phone, String next) async {
+    phone.sendCommand(CmdType.seek, {'ms': 177000});
+    await pumpUntil(t, () => tv.session?.current?.id == next, cycles: 120);
+    expect(tv.session?.current?.id, next);
+  }
+
+  /// En pausa de verdad: el motor lo dice y la posición no se mueve.
+  Future<void> expectPaused(WidgetTester t, CastReceiverRuntime tv) async {
+    await pumpUntil(t, () => !players.last.state.playing, cycles: 60);
+    final at = players.last.state.position;
+    await pumpReal(t, cycles: 12);
+    expect(players.last.state.playing, isFalse);
+    expect(players.last.state.position, at);
+    expect(at, lessThan(const Duration(seconds: 5)));
+    expect(tv.session!.state.playing, isFalse);
+    expect(tv.session!.state.errorCode, isNull);
+  }
+
+  for (final bridge in [true, false]) {
+    testWidgets('REAL siguiente automático apagado (puente: $bridge)', (t) => run(t, count: 2, autoNext: false, bridge: bridge, body: (tv, phone, states, ends) async {
+      await toNext(t, tv, phone, 'e2');
+      await expectPaused(t, tv);
+      phone.sendCommand(CmdType.play);
+      await pumpUntil(t, () => players.last.state.playing, cycles: 40);
+      expect(players.last.state.playing, isTrue);
+    }), timeout: const Timeout(Duration(seconds: 170)));
+  }
+
+  testWidgets('REAL ¿Sigues ahí?', (t) => run(t, count: 5, body: (tv, phone, states, ends) async {
+    // Directo al motor: una orden del móvil contaría como alguien al mando.
+    for (final next in ['e2', 'e3', 'e4']) {
+      await players.last.seek(const Duration(milliseconds: 177000));
+      await pumpUntil(t, () => tv.session?.current?.id == next, cycles: 120);
+      expect(tv.session?.current?.id, next);
+      await pumpReal(t, cycles: 6);
+    }
+    expect(states.last.asking, isTrue);
+    await expectPaused(t, tv);
+    expect(find.text('¿Sigues ahí?'), findsOneWidget);
+    phone.sendCommand(CmdType.stillThere, {'on': true});
+    await pumpUntil(t, () => players.last.state.playing, cycles: 40);
+    expect(players.last.state.playing, isTrue);
+    expect(find.text('¿Sigues ahí?'), findsNothing);
   }), timeout: const Timeout(Duration(seconds: 170)));
 }

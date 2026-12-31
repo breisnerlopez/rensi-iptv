@@ -135,7 +135,7 @@ void main() {
   });
   tearDown(() async {
     c.dispose();
-    CastEvents.resetForTest();
+    CastEvents.sessionActive = false;
     await tv.close();
     AppState.currentPlaylist = null;
     ConnectivityHelper.debugIsCellularOnly = null;
@@ -454,6 +454,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 1100));
     }
     await _until(() => c.isAsking, 'pregunta');
+    tv.player.advance(200);
     await _until(() => !c.isTvPlaying, 'en pausa');
     c.answerStillThere(true);
     await _until(() => tv.player.playing, 'sigue');

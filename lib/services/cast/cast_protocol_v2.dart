@@ -470,6 +470,10 @@ class CastItemEnd {
 
   /// La TV ya lo registra en Trakt: el móvil no debe hacerlo.
   final bool tvReports;
+
+  /// Se cortó pero la TV va a reintentar: sirve para guardar la posición, no es
+  /// el final del visionado.
+  final bool partial;
   const CastItemEnd({
     required this.key,
     required this.item,
@@ -480,11 +484,16 @@ class CastItemEnd {
     required this.reason,
     this.agoMs = 0,
     this.tvReports = false,
+    this.partial = false,
   });
+
+  /// El visionado al que pertenece: varios cierres del mismo llevan `~n`.
+  String get playId => key.split('~').first;
 
   /// Un fallo cerca del final también cuenta: los créditos no cambian nada.
   bool get completed =>
-      reason == CastEndReason.eof || castIsCompleted(posMs, durMs);
+      !partial &&
+      (reason == CastEndReason.eof || castIsCompleted(posMs, durMs));
 
   Map<String, dynamic> toJson() => {
         'k': key,
@@ -496,6 +505,7 @@ class CastItemEnd {
         'why': reason,
         'ago': agoMs,
         'rep': tvReports,
+        if (partial) 'mid': true,
       };
 
   factory CastItemEnd.fromJson(Map<String, dynamic> j) => CastItemEnd(
@@ -509,6 +519,7 @@ class CastItemEnd {
         reason: wireString(j['why']),
         agoMs: wireInt(j['ago']),
         tvReports: wireBool(j['rep']),
+        partial: wireBool(j['mid']),
       );
 }
 

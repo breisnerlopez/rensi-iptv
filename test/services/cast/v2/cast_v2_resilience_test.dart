@@ -78,7 +78,7 @@ void main() {
     await server.stop();
     server.dispose();
     player.dispose();
-    CastEvents.resetForTest();
+    CastEvents.sessionActive = false;
   });
 
   Future<CastSenderChannel> phone(String did, {String? pin}) async {
@@ -176,6 +176,34 @@ void main() {
       await _until(() => player.log.last == 'open e1@20000', 'reintenta');
     });
 
+    test('directo: un canal caído se reintenta y se queda, con el error a la '
+        'vista', () async {
+      await boot();
+      final c = await phone('A');
+      player.broken.add('e1');
+      await load(c, 'A', 3, ct: 'live');
+      await _wait(1200);
+      expect(session.isActive, isTrue);
+      expect(session.state.errorCode, CastErrorCode.notFound);
+      expect(player.log.where((l) => l.startsWith('open')),
+          ['open e1@0', 'open e1@0']);
+      player.broken.clear();
+      c.sendCommand(CmdType.play);
+      await _until(() => session.state.errorCode == null && player.playing,
+          'reintentar a mano');
+    });
+
+    test('un corte que se repite sin avanzar nada sí pasa al siguiente',
+        () async {
+      await boot();
+      player.knowsBuffering = true;
+      await playing(2);
+      player.advance(20000);
+      // El reintento abre en el mismo punto y no vuelve a moverse.
+      await _until(() => session.current?.id == 'e2', 'siguiente');
+      expect(player.log.where((l) => l.startsWith('open e1')), hasLength(2));
+    });
+
     test('imagen quieta sin aviso: se detecta y se reintenta', () async {
       await boot();
       final c = await phone('A');
@@ -230,6 +258,7 @@ void main() {
       expect(session.isAsking, isFalse);
       player.advance(60000);
       await _until(() => states.isNotEmpty && states.last.asking, 'pregunta');
+      player.advance(200);
       await _until(() => !player.playing, 'en pausa');
       await _wait(500);
       expect(session.state.errorCode, isNull, reason: 'esperar no es un fallo');
@@ -307,7 +336,7 @@ void main() {
       await sub.cancel();
     });
 
-    test('Trakt: con la lista registra la TV, y su cola tardía no cuenta doble',
+    test('Trakt: con la lista registra la TV, durante toda la sesión',
         () async {
       CastTrakt.isConnected = () => true;
       await boot();
@@ -321,10 +350,10 @@ void main() {
       player.advance(60000);
       await _until(() => ends.isNotEmpty, 'fin');
       expect(ends.single.tvReports, isTrue);
+      expect(CastEvents.sessionActive, isTrue);
       c.sendCommand(CmdType.stop);
       await _until(() => !session.isActive, 'cierra');
-      expect(CastEvents.sessionActive, isTrue,
-          reason: 'el «parado» del reproductor llega hasta 5 s después');
+      expect(CastEvents.sessionActive, isFalse);
     });
   });
 

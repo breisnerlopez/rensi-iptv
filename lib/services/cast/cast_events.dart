@@ -16,6 +16,7 @@
 //     `watchedAt` como hora de visionado; y
 //  3. descartar los avisos genéricos (reproductor, historial) mientras
 //     [CastEvents.sessionActive] sea true: cuentan lo mismo.
+// Lo hace lib/services/trakt/trakt_cast_events.dart con trakt_cast.dart.
 import 'dart:async';
 
 import 'cast_protocol_v2.dart';
@@ -74,35 +75,10 @@ class CastEvents {
   static Stream<CastPlaybackEvent> get stream => _controller.stream;
   static void emit(CastPlaybackEvent e) => _controller.add(e);
 
-  /// Lo que la app cuenta tarde sobre un casting que ya acabó: el último
-  /// guardado del historial y el «parado» del reproductor (hasta 5 s después).
-  static const _tail = Duration(seconds: 10);
-
-  static final _clock = Stopwatch()..start();
-  static bool _receiving = false;
-  static Duration? _until;
-
-  /// true mientras los avisos genéricos de ESTE aparato describen un casting: en
-  /// la TV durante la sesión recibida, en el teléfono al apuntar lo que le cuenta
-  /// la TV, y en ambos unos segundos más.
-  static bool get sessionActive {
-    final until = _until;
-    return _receiving || (until != null && _clock.elapsed < until);
-  }
-
-  /// La TV empieza o termina una sesión recibida.
-  static void setReceiving(bool value) {
-    if (_receiving && !value) touch();
-    _receiving = value;
-  }
-
-  /// Se acaba de escribir en el historial algo visto por casting.
-  static void touch() => _until = _clock.elapsed + _tail;
-
-  static void resetForTest() {
-    _receiving = false;
-    _until = null;
-  }
+  /// true mientras la TV reproduce una sesión recibida. El cierre tardío del
+  /// reproductor lo descarta el adaptador de Trakt, por título; alargarlo aquí
+  /// taparía lo que se empiece a ver justo después.
+  static bool sessionActive = false;
 }
 
 class CastTrakt {

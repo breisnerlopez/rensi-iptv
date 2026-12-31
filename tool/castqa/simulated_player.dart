@@ -33,6 +33,21 @@ class SimulatedPlayer implements CastPlaybackPort {
   /// false = el tiempo solo avanza con [advance] (tests deterministas).
   final bool autoRun;
 
+  /// false = como el PlayerWidget sin CastPlayerBridge.
+  bool knowsBuffering = false;
+
+  @override
+  bool get reportsBuffering => knowsBuffering;
+
+  /// media_kit no repite un aviso con el mismo valor: al encadenar no vuelve a
+  /// decir que reproduce.
+  bool? _toldPlaying;
+  void _tellPlaying(bool value) {
+    if (_toldPlaying == value) return;
+    _toldPlaying = value;
+    _emit(CastPortPlaying(value));
+  }
+
   final _events = StreamController<CastPortEvent>.broadcast();
   Timer? _timer;
 
@@ -121,6 +136,7 @@ class SimulatedPlayer implements CastPlaybackPort {
     this.queue = [...queue];
     this.index = index;
     isOpen = true;
+    _toldPlaying = null; // un reproductor nuevo
     _begin(startMs ?? 0);
   }
 
@@ -146,7 +162,7 @@ class SimulatedPlayer implements CastPlaybackPort {
       if (!isOpen) return;
       _emit(CastPortItemChanged(current!.id));
       _emit(const CastPortBuffering(false));
-      _emit(const CastPortPlaying(true));
+      _tellPlaying(playing);
       _emit(const CastPortTracksChanged());
     });
   }
@@ -166,7 +182,7 @@ class SimulatedPlayer implements CastPlaybackPort {
       _begin(0);
     } else {
       playing = false;
-      _emit(const CastPortPlaying(false));
+      _tellPlaying(false);
       _emit(const CastPortCompleted());
     }
   }
@@ -196,7 +212,7 @@ class SimulatedPlayer implements CastPlaybackPort {
   void togglePlay() {
     playing = !playing;
     log.add(playing ? 'play' : 'pause');
-    _emit(CastPortPlaying(playing));
+    _tellPlaying(playing);
   }
 
   @override
@@ -263,7 +279,7 @@ class SimulatedPlayer implements CastPlaybackPort {
   /// El servidor corta: el motor cree que el archivo acabó aquí.
   void cutOff() {
     playing = false;
-    _emit(const CastPortPlaying(false));
+    _tellPlaying(false);
     _emit(const CastPortCompleted());
   }
 

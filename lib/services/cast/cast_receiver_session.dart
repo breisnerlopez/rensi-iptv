@@ -47,6 +47,7 @@ class CastReceiverSession {
     this.stillThereAfter = const Duration(hours: 4),
     this.retryDelay = const Duration(seconds: 3),
     this.stallTimeout = const Duration(seconds: 12),
+    this.now = DateTime.now,
     this.confirmTimeout = const Duration(seconds: 8),
     this.heartbeat = const Duration(seconds: 5),
     this.startTimeout = const Duration(seconds: 60),
@@ -86,6 +87,9 @@ class CastReceiverSession {
 
   /// Sin avanzar este tiempo mientras dice reproducir = se cortó.
   final Duration stallTimeout;
+
+  /// Hora que llevan los avisos de reproducción.
+  final DateTime Function() now;
 
   /// Margen para que el reproductor confirme un salto.
   final Duration confirmTimeout;
@@ -145,6 +149,7 @@ class CastReceiverSession {
   bool _started = false; // el elemento actual llegó a reproducir
   bool _finished = false; // la cola se agotó
   bool _accounted = false; // este visionado ya se cerró ([_endCurrent])
+  bool _engineRuns = false; // lo último que dijo el motor desde que se abrió
   bool _holdAtStart = false; // pausar en cuanto arranque
   int _playCounter = 0;
   int _loadGen = 0;
@@ -158,6 +163,7 @@ class CastReceiverSession {
   Timer? _confirmTimer;
   Timer? _retryTimer;
   DateTime? _lastState;
+  Duration? _lastProgress;
 
   /// Quién registra en Trakt: se decide al recibir el envío y no cambia.
   bool _reports = false;
@@ -167,6 +173,11 @@ class CastReceiverSession {
   Duration _lastAdvance = Duration.zero;
   int _failures = 0; // elementos fallidos seguidos
   bool _retried = false; // el actual ya se reintentó
+  int _cuts = 0; // cortes del actual sin un tramo bueno entre medias
+  int _openedAt = 0; // posición desde la que se abrió por última vez
+  int _endsOfPlay = 0; // cierres ya emitidos de este visionado
+  bool _seen = false; // este visionado ya se contó como visto
+  bool _startedEmitted = false;
   int? _healthyFrom;
 
   int _autoAdvances = 0; // episodios encadenados sin que nadie toque nada
@@ -191,6 +202,7 @@ class CastReceiverSession {
   int get index => _index;
   CastQueueItem? get current =>
       _index >= 0 && _index < _queue.length ? _queue[_index] : null;
+  bool get isLive => _load?.contentType == 'live';
   bool get _senderIsV2 => _load?.isV2 ?? false;
 
   bool get isAsking => _asking;
@@ -213,7 +225,7 @@ class CastReceiverSession {
     }
     _cancelTimers();
     _heartbeatTimer?.cancel();
-    if (isActive) CastEvents.setReceiving(false);
+    if (isActive) CastEvents.sessionActive = false;
     await _notices.close();
     await _askings.close();
   }
@@ -240,7 +252,7 @@ class CastReceiverSession {
     _queue = load.effectiveQueue;
     _index = load.queueIndex.clamp(0, _queue.length - 1);
     _autoNext = load.autoNext;
-    CastEvents.setReceiving(true);
+    CastEvents.sessionActive = true;
     _playlistId = playlistIdFor?.call(load) ?? '';
     _reports = CastTrakt.connected && _playlistId.isNotEmpty;
     _failures = 0;
@@ -279,6 +291,7 @@ class CastReceiverSession {
   Future<void> _openCurrent({int? startMs}) {
     _portIds = [for (final it in _queue) it.id];
     _requestedId = null;
+    _engineRuns = false;
     _confirmTimer?.cancel();
     _armStartTimer();
     return _port.open(_load!, _queue, _index, startMs: startMs);
@@ -293,8 +306,16 @@ class CastReceiverSession {
     });
   }
 
-  void _resetItem() {
-    _playCounter++;
+  /// [samePlay]: es un reintento, no otro visionado.
+  void _resetItem({bool samePlay = false}) {
+    if (!samePlay) {
+      _playCounter++;
+      _endsOfPlay = 0;
+      _seen = false;
+      _startedEmitted = false;
+      _cuts = 0;
+    }
+    _openedAt = 0;
     _previousPos = _pos;
     _changedAt = DateTime.now();
     _playing = true;
@@ -305,9 +326,10 @@ class CastReceiverSession {
     _error = null;
     _started = false;
     _finished = false;
-    _accounted = false;
+    _accounted = _seen;
     _setAsking(false);
     _healthyFrom = null;
+    _lastProgress = null;
     _lastAdvance = _clock.elapsed;
     _retryTimer?.cancel();
     _holdAtStart = false;
@@ -385,12 +407,8 @@ class CastReceiverSession {
       case CastPortPosition():
         _onPosition(e);
       case CastPortPlaying(:final playing):
-        if (playing && _holdAtStart) {
-          _holdAtStart = false;
-          _startTimer?.cancel(); // arrancó: queda en pausa a propósito
-          _port.togglePlay();
-          return;
-        }
+        _engineRuns = playing;
+        if (playing && _holdNow()) return;
         if (playing) _markStarted();
         if (playing == _playing) return;
         _playing = playing;
@@ -424,16 +442,29 @@ class CastReceiverSession {
     }
   }
 
+  /// Si el elemento debía quedarse en pausa al arrancar, la pone. Al encadenar,
+  /// el motor no vuelve a avisar de que reproduce: también vale que avance.
+  bool _holdNow() {
+    if (!_holdAtStart) return false;
+    _holdAtStart = false;
+    _startTimer?.cancel(); // arrancó: queda en pausa a propósito
+    _port.togglePlay();
+    return true;
+  }
+
   void _markStarted() {
     _startTimer?.cancel();
     if (_error != null) {
+      // El motor se recuperó solo.
       _error = null;
+      _accounted = _seen;
       _closeTimer?.cancel();
       _sendState();
     }
     if (_started) return;
     _started = true;
-    _emit(CastEventType.started);
+    _emit(_startedEmitted ? CastEventType.resumed : CastEventType.started);
+    _startedEmitted = true;
   }
 
   void _onPosition(CastPortPosition e) {
@@ -445,6 +476,7 @@ class CastReceiverSession {
         DateTime.now().difference(_changedAt!) < const Duration(seconds: 1)) {
       return;
     }
+    if (_engineRuns) _holdNow();
     // La posición avanza: el vídeo sale aunque nadie avisara del búfer.
     final advanced = e.posMs > _pos;
     if (e.posMs != _pos) _lastAdvance = _clock.elapsed;
@@ -458,11 +490,17 @@ class CastReceiverSession {
       if (e.posMs - from >= _healthyMs) {
         _failures = 0;
         _retried = false;
+        _cuts = 0;
       }
     }
-    final last = _lastState;
-    if (last == null || DateTime.now().difference(last) >= heartbeat) {
+    final sent = _lastState;
+    if (sent == null || DateTime.now().difference(sent) >= heartbeat) {
       _sendState();
+    }
+    // Cuenta aparte: el latido manda estados y dejaría sin avisos al registro.
+    final told = _lastProgress;
+    if (told == null || _clock.elapsed - told >= heartbeat) {
+      _lastProgress = _clock.elapsed;
       _emit(CastEventType.progress);
     }
   }
@@ -591,19 +629,31 @@ class CastReceiverSession {
     _playing = false;
     _buffering = false;
     _startTimer?.cancel();
+    if (repeated) return _sendState();
+    final again = _senderIsV2 && _worthRetrying(code);
     // Lo visto hasta aquí se apunta ya: quizá no haya otra ocasión.
-    if (!repeated) _endCurrent(CastEndReason.error);
+    _endCurrent(CastEndReason.error, partial: again);
     _sendState();
-    if (!repeated && _senderIsV2) _recover(code);
+    if (_senderIsV2) _recover(again);
   }
 
-  /// Un reintento donde se quedó; si vuelve a fallar, el siguiente de la cola, y
-  /// tras varios seguidos la TV vuelve a donde estaba.
-  void _recover(String code) {
+  /// Lo que falla al abrir se reintenta una vez. Un corte a mitad, mientras cada
+  /// intento avance algo: es la red, no el vídeo.
+  bool _worthRetrying(String code) {
+    if (!_retried) return isLive || code != CastErrorCode.timeout;
+    return !isLive && _pos - _openedAt > 1000 && ++_cuts < _maxCuts;
+  }
+
+  static const _maxCuts = 5;
+
+  /// Reintenta donde se quedó o pasa al siguiente de la cola; tras varios fallos
+  /// seguidos la TV vuelve a donde estaba. En directo nadie pidió otro canal: el
+  /// error se queda a la vista y el móvil decide.
+  void _recover(bool again) {
     _retryTimer?.cancel();
     final id = current?.id;
-    final again = !_retried && code != CastErrorCode.timeout;
     if (!again) {
+      if (isLive) return;
       _failures++;
       if (!_hasNext || !_autoNext || _failures >= _maxFailures) {
         _armClose(errorGrace);
@@ -623,9 +673,9 @@ class CastReceiverSession {
 
   void _reopen(int at) {
     _closeTimer?.cancel();
-    _resetItem();
+    _resetItem(samePlay: !_finished);
     // Hasta que el motor diga otra cosa: si vuelve a fallar no se pierde el sitio.
-    if (_load!.contentType != 'live') _pos = at;
+    if (_load!.contentType != 'live') _pos = _openedAt = at;
     unawaited(_openCurrent(startMs: at));
     _sendState();
   }
@@ -638,11 +688,13 @@ class CastReceiverSession {
         _asking ||
         _error != null ||
         _requestedId != null ||
-        _load!.contentType == 'live') {
+        isLive) {
       return;
     }
-    // Cargando se tolera más: la red lenta no es un corte.
-    final limit = _buffering ? stallTimeout * 3 : stallTimeout;
+    // Cargando, o sin saber si carga, se tolera más: red lenta no es un corte.
+    final limit = _buffering || !_port.reportsBuffering
+        ? stallTimeout * 3
+        : stallTimeout;
     if (_clock.elapsed - _lastAdvance < limit) return;
     _dur > 0 && _nearEnd(_pos, _dur)
         ? _complete()
@@ -738,18 +790,20 @@ class CastReceiverSession {
     _setAsking(false);
     _requestedId = null;
     _loadGen++;
-    CastEvents.setReceiving(false);
+    CastEvents.sessionActive = false;
     _sendTo(load, MsgType.ended, const {});
   }
 
   /// Cierra la contabilidad del elemento actual: un evento y un `item_end`.
-  void _endCurrent(String reason, {bool notify = true}) {
+  void _endCurrent(String reason, {bool notify = true, bool partial = false}) {
     final load = _load, item = current;
     if (load == null || item == null || _accounted) return;
     if (_pos <= 0 || _dur <= 0) return;
-    _accounted = true;
+    // Si se va a reintentar aún falta el cierre: puede que alguien salga antes.
+    _accounted = !partial;
     final end = CastItemEnd(
-      key: _playId,
+      // El móvil descarta claves repetidas: cada cierre lleva la suya.
+      key: _endsOfPlay == 0 ? _playId : '$_playId~$_endsOfPlay',
       item: item,
       contentType: load.contentType,
       seriesId: load.seriesId,
@@ -757,8 +811,15 @@ class CastReceiverSession {
       durMs: _dur,
       reason: reason,
       tvReports: _reports,
+      partial: partial,
     );
-    _emit(end.completed ? CastEventType.completed : CastEventType.stopped);
+    _endsOfPlay++;
+    _seen = _seen || end.completed;
+    _emit(partial
+        ? CastEventType.paused
+        : end.completed
+            ? CastEventType.completed
+            : CastEventType.stopped);
     if (!load.isV2 || load.contentType == 'live') return;
     if (_unackedOwner != load.deviceId) _unacked.clear();
     _unackedOwner = load.deviceId;
@@ -783,7 +844,7 @@ class CastReceiverSession {
       year: load.meta?.year,
       posMs: _pos,
       durMs: _dur,
-      watchedAt: DateTime.now(),
+      watchedAt: now(),
     ));
   }
 
@@ -943,7 +1004,8 @@ class CastReceiverSession {
     if (_finished) {
       // Volver atrás tras el final es otro visionado: cuenta aparte.
       _finished = false;
-      _accounted = false;
+      _accounted = _seen = _startedEmitted = false;
+      _endsOfPlay = 0;
       _playCounter++;
     }
     _lastAdvance = _clock.elapsed;

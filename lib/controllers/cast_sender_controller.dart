@@ -1938,7 +1938,6 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
         ),
       );
       // "Continuar viendo" del móvil se refresca con lo casteado a la TV.
-      CastEvents.touch();
       EventBus().emit('history_changed', null);
     } catch (_) {/* una escritura de historial nunca rompe el casting */}
   }
@@ -1979,7 +1978,6 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     if (playlistId.isEmpty) return;
     try {
       final n = await WatchHistoryService().mergeHistorySync(playlistId, items);
-      CastEvents.touch();
       if (n > 0) EventBus().emit('history_changed', null);
     } catch (_) {/* una escritura de historial nunca rompe el casting */}
   }
@@ -2689,8 +2687,12 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
         seriesId: e.seriesId.isEmpty ? null : e.seriesId);
     unawaited(_writeHistory(e.posMs, e.durMs, of: media, at: at));
     CastEvents.emit(CastPlaybackEvent(
-      type: e.completed ? CastEventType.completed : CastEventType.stopped,
-      playId: e.key,
+      type: e.partial
+          ? CastEventType.paused
+          : e.completed
+              ? CastEventType.completed
+              : CastEventType.stopped,
+      playId: e.playId,
       role: CastRole.phone,
       reportsToTrakt: !e.tvReports,
       item: e.item,

@@ -69,6 +69,10 @@ abstract class CastPlaybackPort {
 
   Stream<CastPortEvent> get events;
 
+  /// Avisa de cuándo carga ([CastPortBuffering]). Si no, una imagen quieta puede
+  /// ser solo una red lenta.
+  bool get reportsBuffering;
+
   List<CastTrackInfo> get audioTracks;
   List<CastTrackInfo> get subtitleTracks;
 

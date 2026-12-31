@@ -151,6 +151,9 @@ class PlayerWidgetCastPort implements CastPlaybackPort {
   Stream<CastPortEvent> get events => _events.stream;
 
   @override
+  bool get reportsBuffering => CastPlayerBridge.current.value != null;
+
+  @override
   List<CastTrackInfo> get audioTracks => [
         for (final t in PlayerState.audios)
           if (t.id != 'auto' && t.id != 'no')
