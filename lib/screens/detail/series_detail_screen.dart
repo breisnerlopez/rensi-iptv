@@ -9,6 +9,7 @@ import 'package:rensi_iptv/database/database.dart' show Download;
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/fichas_icons.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/input/input.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
@@ -979,13 +980,34 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
   // --- Pintado ------------------------------------------------------------
 
   @override
-  Widget build(BuildContext context) => RensiScreen(
-    child: Builder(
-      builder: (context) => RensiFormFactor.of(context).isTv
-          ? _SeriesTvView(key: _tvKey, host: this)
-          : _SeriesTouchView(key: _touchKey, host: this),
+  Widget build(BuildContext context) => RemoteActionScope(
+    onlyWithFocus: true,
+    actions: {
+      RensiAction.markWatched: _remoteMarkWatched,
+      RensiAction.toggleMyList: (_) {
+        unawaited(toggleFavorite());
+        return true;
+      },
+    },
+    child: RensiScreen(
+      child: Builder(
+        builder: (context) => RensiFormFactor.of(context).isTv
+            ? _SeriesTvView(key: _tvKey, host: this)
+            : _SeriesTouchView(key: _touchKey, host: this),
+      ),
     ),
   );
+
+  /// Botón del mando: el episodio enfocado; en otro sitio de la ficha, nada.
+  bool _remoteMarkWatched(RemoteContextInfo _) {
+    final tile = FocusManager.instance.primaryFocus?.context
+        ?.findAncestorWidgetOfExactType<_EpisodeTile>();
+    if (tile == null) return false;
+    unawaited(
+      mark([tile.episode], watched: !stateOf(tile.episode).isWatched),
+    );
+    return true;
+  }
 }
 
 /// Reparto y títulos parecidos. En TV la ficha de serie no tiene sitio para
