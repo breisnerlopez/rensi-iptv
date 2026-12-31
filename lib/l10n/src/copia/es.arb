@@ -2,7 +2,7 @@
   "bak_title": "Copia de seguridad",
   "bak_status_none": "Todavía no hay copias en este aparato.",
   "bak_status_latest": "Última copia: {backup}",
-  "bak_local_warning": "Las copias de la carpeta de la app se borran al desinstalar Rensi. Pasa una al teléfono para tenerla también fuera de este aparato.",
+  "bak_local_warning": "Si desinstalas Rensi, se borran las copias de la carpeta de la app y las del USB. Las de Descargas se conservan.",
   "bak_create_section": "Crear",
   "bak_create": "Crear copia ahora",
   "bak_create_subtitle": "Listas con sus claves, cuentas, ajustes, favoritos e historial",
@@ -148,5 +148,10 @@
   "bak_exposed_failed": "Alguna copia no se pudo cambiar y sigue como estaba",
   "bak_exposed_foreign": "{count, plural, =1{1 es de otra app: Rensi no la cambia} other{{count} son de otra app: Rensi no las cambia}}",
   "bak_exposed_unreadable": "{count, plural, =1{1 copia no se puede leer y podría llevar claves} other{{count} copias no se pueden leer y podrían llevar claves}}",
-  "bak_protect_body_local": "Sin contraseña, la copia se guarda SIN CIFRAR y lo lleva todo: las claves de tus listas, tus cuentas y el PIN. Cualquier app con acceso a tus archivos puede leerla. Con contraseña lleva lo mismo, cifrado; si la olvidas, la copia no se podrá restaurar."
+  "bak_protect_body_local": "Sin contraseña, la copia se guarda SIN CIFRAR y lo lleva todo: las claves de tus listas, tus cuentas y el PIN. Cualquier app con acceso a tus archivos puede leerla. Con contraseña lleva lo mismo, cifrado; si la olvidas, la copia no se podrá restaurar.",
+  "bak_place_lost": "Se borra al desinstalar Rensi",
+  "bak_place_kept": "Se conserva al desinstalar Rensi",
+  "bak_plain_title": "¿Guardar sin cifrar?",
+  "bak_plain_confirm": "El archivo llevará a la vista las claves de tus listas, tus cuentas y el PIN. Elige una carpeta de este aparato o de un USB, no de la nube.",
+  "bak_plain_action": "Guardar sin cifrar"
 }

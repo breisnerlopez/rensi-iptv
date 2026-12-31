@@ -175,9 +175,19 @@ class _BackupScreenState extends State<BackupScreen> {
       });
 
   Future<void> _saveAs() => _guard(() async {
-        final password = await _askPassword();
-        if (password == null) return;
-        if (!mounted) return;
+        final password = await _askPassword(local: true);
+        if (password == null || !mounted) return;
+        // El selector también enseña carpetas de la nube.
+        if (password.isEmpty) {
+          final loc = context.loc;
+          final ok = await confirmBackupAction(
+            context,
+            title: loc.bak_plain_title,
+            body: loc.bak_plain_confirm,
+            action: loc.bak_plain_action,
+          );
+          if (!ok || !mounted) return;
+        }
         await withBackupProgress(
           context,
           password.isEmpty
@@ -354,7 +364,8 @@ class _BackupScreenState extends State<BackupScreen> {
               BackupRow(
                 icon: CopiaIcons.folder,
                 title: loc.bak_auto_target,
-                subtitle: backupPlaceName(loc, _autoPlace),
+                subtitle: '${backupPlaceName(loc, _autoPlace)} · '
+                    '${backupPlaceFate(loc, _autoPlace)}',
                 chevron: true,
                 onPressed: _chooseAutoPlace,
               ),

@@ -2,7 +2,7 @@
   "bak_title": "Cópia de segurança",
   "bak_status_none": "Ainda não há cópias neste aparelho.",
   "bak_status_latest": "Última cópia: {backup}",
-  "bak_local_warning": "As cópias na pasta do app são apagadas ao desinstalar o Rensi. Envie uma para o celular para tê-la também fora deste aparelho.",
+  "bak_local_warning": "Se você desinstalar o Rensi, as cópias da pasta do app e do USB são apagadas. As de Downloads são mantidas.",
   "bak_create_section": "Criar",
   "bak_create": "Criar cópia agora",
   "bak_create_subtitle": "Listas com suas credenciais, contas, ajustes, favoritos e histórico",
@@ -148,5 +148,10 @@
   "bak_exposed_failed": "Alguma cópia não pôde ser alterada e continua como estava",
   "bak_exposed_foreign": "{count, plural, =1{1 é de outro app: o Rensi não a altera} other{{count} são de outro app: o Rensi não as altera}}",
   "bak_exposed_unreadable": "{count, plural, =1{1 cópia não pode ser lida e pode conter senhas} other{{count} cópias não podem ser lidas e podem conter senhas}}",
-  "bak_protect_body_local": "Sem senha, a cópia é salva SEM CRIPTOGRAFIA e leva tudo: as credenciais das suas listas, as contas e o PIN. Qualquer app com acesso aos seus arquivos pode lê-la. Com senha, leva o mesmo, criptografado; se você a esquecer, a cópia não poderá ser restaurada."
+  "bak_protect_body_local": "Sem senha, a cópia é salva SEM CRIPTOGRAFIA e leva tudo: as credenciais das suas listas, as contas e o PIN. Qualquer app com acesso aos seus arquivos pode lê-la. Com senha, leva o mesmo, criptografado; se você a esquecer, a cópia não poderá ser restaurada.",
+  "bak_place_lost": "É apagada ao desinstalar o Rensi",
+  "bak_place_kept": "É mantida ao desinstalar o Rensi",
+  "bak_plain_title": "Salvar sem criptografia?",
+  "bak_plain_confirm": "O arquivo levará à vista as credenciais das suas listas, as contas e o PIN. Escolha uma pasta deste aparelho ou de um USB, não da nuvem.",
+  "bak_plain_action": "Salvar sem criptografia"
 }
