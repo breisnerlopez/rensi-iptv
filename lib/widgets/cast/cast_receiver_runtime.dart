@@ -402,6 +402,10 @@ class CastReceiverRuntime extends ChangeNotifier {
   void _listen(TvReceiverService service, CastReceiverSession session) {
     HardwareKeyboard.instance.addHandler(_onKey);
     _subs.addAll([
+      // Lo que se envíe de una lista recién añadida es de esa lista.
+      EventBus()
+          .on<Object?>('playlists_changed')
+          .listen((_) => _reloadPlaylists()),
       service.onPendingPairing.listen(_onPendingPairing),
       service.onLoad.listen((load) {
         _hidePin();
@@ -749,7 +753,6 @@ class CastReceiverRuntime extends ChangeNotifier {
   }
 
   Future<void> _unifyHistory(CastLoadRequest load) async {
-    await _reloadPlaylists(); // pudo añadirse una lista desde el arranque
     final source = _sourceOf(load);
     if (source == null) return;
     try {

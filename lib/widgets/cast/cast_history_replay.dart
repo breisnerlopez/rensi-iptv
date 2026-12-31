@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../design/design.dart';
 import '../../l10n/localization_extension.dart';
 import '../../models/api_configuration_model.dart';
 import '../../models/content_type.dart';
@@ -193,7 +194,7 @@ abstract final class CastHistoryReplay {
         await Navigator.of(context, rootNavigator: true).push(
           MaterialPageRoute<void>(
             builder: (_) => Scaffold(
-              backgroundColor: Colors.black,
+              backgroundColor: RensiColors.dark(amoled: true).bg,
               body: PlayerWidget(
                 contentItem: current,
                 queue: queue,
@@ -255,7 +256,7 @@ abstract final class CastHistoryReplay {
       await Navigator.of(context, rootNavigator: true).push(
         MaterialPageRoute<void>(
           builder: (_) => Scaffold(
-            backgroundColor: Colors.black,
+            backgroundColor: RensiColors.dark(amoled: true).bg,
             body: PlayerWidget(contentItem: item, queue: [item]),
           ),
         ),

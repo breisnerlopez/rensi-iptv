@@ -172,7 +172,12 @@ class PlayerWidgetCastPort implements CastPlaybackPort {
               lang: t.language ?? '',
               codec: t.codec ?? '',
               channels: t.audiochannels ?? t.channelscount ?? 0,
-              selected: t.id == PlayerState.selectedAudio.id,
+              selected: t.id == PlayerState.selectedAudio.id ||
+                  PlayerState.selectedAudio.id == 'auto' &&
+                      PlayerState.audios
+                              .where((a) => a.id != 'auto' && a.id != 'no')
+                              .length ==
+                          1,
             ),
       ];
 

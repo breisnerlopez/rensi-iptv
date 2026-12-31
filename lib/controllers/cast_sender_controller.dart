@@ -614,7 +614,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
             ? limit
             : const Duration(seconds: 3));
     await sender.connect(host, tv.port, secure: tv.secure).timeout(limit);
-    return tv.reachedAt(host);
+    return tv.reachedAt(host).named(sender.peerHello?.name ?? '');
   }
 
   /// Busca en la red la TV [tvId], esté en la dirección que esté.
@@ -664,6 +664,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     _wrongPin = false;
     try {
       final ok = await _sender!.pair(pin);
+      _device = _device?.named(_sender!.peerHello?.name ?? '');
       if (!ok) {
         _wrongPin = true;
         notifyListeners();

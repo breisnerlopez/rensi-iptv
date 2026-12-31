@@ -683,4 +683,24 @@ void main() {
     unawaited(sub.cancel());
     await shutdown(t, ch);
   });
+
+  testWidgets('una lista añadida con el receptor ya en marcha es la que cuenta',
+      (t) async {
+    await boot(t);
+    await t.runAsync(() => PlaylistService.savePlaylist(Playlist(
+        id: 'nueva',
+        name: 'Nueva',
+        type: PlaylistType.xtream,
+        createdAt: DateTime(2026),
+        url: 'http://h:80',
+        username: 'u',
+        password: 'p')));
+    await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)));
+    final ch = await phone(t);
+    await t.runAsync(() => ch.sendQueueLoad(spec()));
+    await live(t, () => find.text('VIDEO').evaluate().isNotEmpty, 'abre');
+    expect(_Player.playlistId, 'nueva');
+    await shutdown(t, ch);
+  });
 }
