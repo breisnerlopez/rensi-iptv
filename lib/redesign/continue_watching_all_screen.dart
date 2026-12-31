@@ -15,15 +15,19 @@ class ContinueWatchingAllScreen extends StatefulWidget {
     required this.itemsBuilder,
     required this.onResume,
     this.title,
-    this.action,
+    this.actions = const [],
+    this.onSettings,
     required this.onRemove,
   });
 
   /// Por defecto, «Seguir viendo».
   final String? title;
 
-  /// A la derecha del título.
-  final Widget? action;
+  /// Botones bajo el título.
+  final List<Widget> actions;
+
+  /// Donde no hay raíl: MENU en una tarjeta ofrece también Ajustes.
+  final VoidCallback? onSettings;
 
   /// El controlador del historial: al reanudar o retirar algo, la rejilla se
   /// rehace sin salir de la pantalla.
@@ -63,6 +67,24 @@ class _ContinueWatchingAllScreenState extends State<ContinueWatchingAllScreen> {
     if (await confirmRemoveFromHistory(context) && mounted) widget.onRemove(h);
   }
 
+  Future<void> _menu(BuildContext card, WatchHistory h) async {
+    final settings = widget.onSettings;
+    if (settings == null) return _confirmRemove(h);
+    final open = await showRensiMenu<bool>(card, items: [
+      RensiMenuItem(
+          label: context.loc.nav_settings,
+          icon: RensiIcons.settings,
+          value: true),
+      RensiMenuItem(
+          label: context.loc.remove_from_history,
+          icon: RensiIcons.delete,
+          destructive: true,
+          value: false),
+    ]);
+    if (open == null || !mounted) return;
+    open ? settings() : await _confirmRemove(h);
+  }
+
   @override
   Widget build(BuildContext context) {
     return RensiScreen(
@@ -93,9 +115,18 @@ class _ContinueWatchingAllScreenState extends State<ContinueWatchingAllScreen> {
                           style: t.title.copyWith(color: c.text)),
                     ),
                   ),
-                  ?widget.action,
                 ]),
               ),
+              if (widget.actions.isNotEmpty)
+                Padding(
+                  padding:
+                      EdgeInsets.fromLTRB(m.marginH, 0, m.marginH, RensiSpace.s2),
+                  child: Wrap(
+                    spacing: RensiSpace.s2,
+                    runSpacing: RensiSpace.s2,
+                    children: widget.actions,
+                  ),
+                ),
               Expanded(
                 child: ListenableBuilder(
                   listenable: widget.listenable,
@@ -160,7 +191,7 @@ class _ContinueWatchingAllScreenState extends State<ContinueWatchingAllScreen> {
               focusNode: node,
               kind: RensiFocusKind.ring,
               onPressed: () => widget.onResume(h),
-              onLongPress: () => _confirmRemove(h),
+              onLongPress: () => _menu(context, h),
               semanticLabel: '$title, $caption',
               footer: ExcludeSemantics(
                 child: WatchLabel(
