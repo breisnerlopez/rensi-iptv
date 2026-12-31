@@ -316,6 +316,9 @@ void main() {
         await seedPlaylist();
         await grantBackup();
         await show(tester, DriveBackupScreen(service: service), surface);
+        final warning = find.textContaining('Sin contraseña, la copia solo lleva');
+        expect(warning, findsOneWidget);
+        expect(await UserPreferences.getDriveBackupAuto(), isFalse);
         await tester
             .ensureVisible(find.byKey(const ValueKey('f:drive-copia:cifrar')));
         await tester
@@ -335,6 +338,7 @@ void main() {
         await tester.tap(accept);
         await settle(tester);
         expect(await auth.store.readPassphrase(), 'secreta');
+        expect(warning, findsNothing);
         await finish(tester);
       });
 
@@ -460,7 +464,15 @@ void main() {
         (tester) async {
       await grantBackup();
       await show(tester, DriveBackupScreen(service: service), surface);
+      final preview =
+          find.byKey(const ValueKey('f:drive-copia:vista-previa'));
       final toggle = find.byKey(const ValueKey('f:drive-copia:sincronizar'));
+      await tester.scrollUntilVisible(preview, 100,
+          scrollable: find.byType(Scrollable).first);
+      expect(toggle, findsNothing, reason: 'solo con la vista previa');
+      expect(find.textContaining('Funciones a prueba'), findsOneWidget);
+      await tester.tap(preview);
+      await settle(tester);
       await tester.scrollUntilVisible(toggle, 100,
           scrollable: find.byType(Scrollable).first);
       expect(await UserPreferences.getDriveSyncEnabled(), isFalse);
@@ -473,9 +485,13 @@ void main() {
       await tester.scrollUntilVisible(now, 100,
           scrollable: find.byType(Scrollable).first);
       expect(now, findsOneWidget);
-      await tester.tap(toggle);
+      await tester.ensureVisible(preview);
       await settle(tester);
-      expect(await UserPreferences.getDriveSyncEnabled(), isFalse);
+      await tester.tap(preview);
+      await settle(tester);
+      expect(await UserPreferences.getDriveSyncEnabled(), isFalse,
+          reason: 'quitar la vista previa la apaga');
+      expect(toggle, findsNothing);
       await finish(tester);
     });
   }

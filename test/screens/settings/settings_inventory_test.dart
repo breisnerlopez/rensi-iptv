@@ -108,7 +108,7 @@ const _byFlow = {
   'long_press_ms': 'sin fila',
   'seek_step_': 'sin fila',
   'video_decoder_mode_device': 'la elige sola el reproductor',
-  'update_': 'aviso de versión nueva',
+  'update_skipped_tag': 'aviso de versión nueva → Omitir',
   'remote_': 'tarjeta del mando',
   'setup_card_dismissed': 'aviso del Inicio',
   'drive_': 'tarjeta de Google Drive',
@@ -194,7 +194,6 @@ void main() {
       'pause_cast_on_call',
       'tv_standalone_grants',
       'dl_wifi_only',
-      'licences',
       'github',
     });
     expect(tv.difference(phone), {

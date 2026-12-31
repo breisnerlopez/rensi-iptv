@@ -251,5 +251,7 @@
   "aju_access_data_help": "Server, username and password of the active playlist. Asks for the PIN first, if there is one.",
   "aju_start_last": "Where I left off",
   "aju_start_channel": "The last channel",
-  "aju_double_tap": "Double-tap to skip"
+  "aju_double_tap": "Double-tap to skip",
+  "aju_drive_preview_help": "Features under test: they may fail or change things on your other devices. Make a backup first",
+  "aju_drive_no_password": "Without a password, the backup only has your settings and the names of your sources. Passwords, accounts, PIN, favorites and history are only backed up if you protect it with a password."
 }

@@ -189,5 +189,7 @@
   "aju_access_data_help": "Serveur, utilisateur et mot de passe de la liste active. Demande d’abord le code, s’il y en a un.",
   "aju_start_last": "Là où j’en étais",
   "aju_start_channel": "La dernière chaîne",
-  "aju_double_tap": "Double appui pour avancer"
+  "aju_double_tap": "Double appui pour avancer",
+  "aju_drive_preview_help": "Fonctions à l’essai : elles peuvent échouer ou modifier vos autres appareils. Faites d’abord une sauvegarde",
+  "aju_drive_no_password": "Sans mot de passe, la sauvegarde ne contient que les réglages et les noms de vos sources. Identifiants, comptes, code PIN, favoris et historique ne sont inclus que si vous la protégez par un mot de passe."
 }

@@ -189,5 +189,7 @@
   "aju_access_data_help": "当前列表的服务器、用户名和密码。如已设置 PIN，将先要求输入。",
   "aju_start_last": "上次离开的位置",
   "aju_start_channel": "上一个频道",
-  "aju_double_tap": "双击快进或快退"
+  "aju_double_tap": "双击快进或快退",
+  "aju_drive_preview_help": "测试中的功能：可能出错，或更改你其他设备上的内容。请先备份",
+  "aju_drive_no_password": "没有密码时，备份仅包含设置和来源名称。只有使用密码保护后，才会备份登录信息、账户、PIN、收藏和历史记录。"
 }

@@ -170,10 +170,12 @@ montado.
 | Limpiar todo el historial | `clear_history` | sí | sí | — | — |
 | Desarrollador | `developer` | sí | sí | — | — |
 | Actualizaciones | `updates` | sí | sí | — | — |
+| Buscar versiones nuevas | `update_check` | sí | sí | `update_check` | `daily` |
+| Recibir versiones de prueba | `update_channel` | sí | sí | `update_channel` | `stable` |
 | Diagnóstico | `diagnostics` | sí | sí | — | — |
 | Ayuda | `help` | sí | sí | — | — |
 | Versión de la aplicación | `app_version` | sí | sí | — | — |
-| Licencias | `licences` | no | sí | — | — |
+| Acerca de Rensi y licencias | `licences` | sí | sí | — | — |
 | Apoyar en GitHub | `github` | no | sí | — | — |
 | Descargas en la TV | `dl_tv_preview` | sí | no | `dl_tv_preview` | `false` |
 

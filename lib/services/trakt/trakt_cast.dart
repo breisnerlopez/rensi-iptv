@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/services/player_state.dart';
 
 import 'playback_events.dart';
 import 'trakt_clock.dart';
@@ -136,6 +137,7 @@ class CastAwarePlaybackEvents implements PlaybackEvents {
         streamId: e.streamId,
         type: type,
         title: e.title,
+        private: e.onThisDevice && PlayerState.incognito.value,
       ),
       position: e.position,
       duration: e.duration,
