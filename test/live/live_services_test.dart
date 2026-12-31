@@ -621,6 +621,9 @@ void main() {
           startsWith('http://h/1?t=2&utc=$utc&lutc='));
       expect(await url(r'3;append;?from=${start}&len={duration}&to=${end}'),
           'http://h/ch/1?from=$utc&len=3600&to=${utc + 3600}');
+      expect(await url(r'3;append;?utc=${start}', 'http://h/1.ts?t=1'),
+          'http://h/1.ts?t=1&utc=$utc',
+          reason: 'la dirección ya traía parámetros');
       expect(await url('3;default;http://a/{Y}{m}{d}/{H}{M}{S}-{duration:60}.ts'),
           'http://a/20260504/213000-60.ts');
       expect(await url('3;flussonic;', 'http://h/151/mpegts?token=a'),
