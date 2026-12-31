@@ -61,8 +61,8 @@ class SondaMpvActivity : Activity(), VideoPlaneView.Oyente, Reproductor {
             "demuxer-max-bytes" to "64MiB", "demuxer-max-back-bytes" to "16MiB",
             "hwdec-codecs" to "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1",
             "sub-visibility" to "no", "loop-file" to "inf",
-            "start" to (inicioMs / 1000.0).toString(),
-        ).forEach { (n, v) ->
+            "start" to (inicioMs / 1000.0).toString(), "mute" to if (base.muda) "yes" else "no",
+        ).plus(base.opcionesMpv).forEach { (n, v) ->
             val r = MpvNativo.opcion(mpv, n, v)
             if (r < 0) Baliza.emite("AVISO", "opcion" to n, "codigo" to r)
         }

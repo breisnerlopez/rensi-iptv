@@ -81,7 +81,7 @@ class SondaFlutterActivity : FlutterActivity() {
             plano = VideoPlaneHost(this).also { p ->
                 p.conecta(mensajero, insertar = modo != "hibrida")
                 if (conExo) {
-                    if (!SerieAperturas.pedida(intent)) exo = ExoEnPlano(this, p.vista)
+                    if (!SerieAperturas.pedida(intent)) exo = ExoEnPlano(this, p.vista, !intent.getBooleanExtra("sonido", false))
                     p.vista.visibility = View.VISIBLE
                 }
                 if (modo == "hibrida") {
@@ -118,6 +118,7 @@ class SondaFlutterActivity : FlutterActivity() {
                             "hwdec" to (intent.getStringExtra("hwdec") ?: "mediacodec"),
                             "inicioMs" to intent.getLongExtra("inicio_ms", 0),
                             "capas" to intent.getBooleanExtra("capas", true),
+                            "opciones" to base.opcionesMpv + ("mute" to if (base.muda) "yes" else "no"),
                             "serie" to SerieAperturas.pedida(intent),
                             "ordenado" to (intent.getStringExtra("cierre") == "ordenado"),
                             "lecturasSync" to intent.getBooleanExtra("lecturas_sync", false),
@@ -176,7 +177,7 @@ class SondaFlutterActivity : FlutterActivity() {
                 intent, EnDart(), { vistaFlutter }, Rect(0, 0, m.widthPixels, m.heightPixels * 6 / 10),
             )
         } else {
-            SerieAperturas(intent, if (conExo) ExoRepetido(this, p) else EnDart(), { p.superficie })
+            SerieAperturas(intent, if (conExo) ExoRepetido(this, p, base.muda) else EnDart(), { p.superficie })
         }.also { it.empieza() }
     }
 
