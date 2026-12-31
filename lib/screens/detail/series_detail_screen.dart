@@ -34,6 +34,7 @@ import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:rensi_iptv/services/discovery/discovery_service.dart';
 import 'package:rensi_iptv/widgets/discovery/discovery_rails.dart';
 import 'package:rensi_iptv/services/drive/drive_link.dart';
+import 'package:rensi_iptv/services/trailer_service.dart';
 
 part 'series_tv_view.dart';
 part 'series_touch_view.dart';
@@ -245,7 +246,6 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
             upNext?.episode.season ?? (numbers.isEmpty ? null : numbers.first);
       }
     });
-    _refreshTrailer();
   }
 
   Future<Map<String, WatchHistory>> _readRows(SeriesDetail d) async {
@@ -326,19 +326,22 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
     }
     if (!mounted || result == null) return;
     setState(() => tmdb = result);
-    _refreshTrailer();
     final s = season;
     if (s != null) unawaited(_enrichSeason(s));
   }
 
-  void _refreshTrailer() {
-    final other = tmdb?.bestTrailer?.key;
-    unawaited(
-      updateTrailer(
-        _fixed ? other ?? detail?.trailerKey : detail?.trailerKey ?? other,
-      ),
-    );
-  }
+  @override
+  List<String> get trailerKeys => trailerCandidates(
+    videos: tmdb?.videos ?? const [],
+    language: Localizations.localeOf(context).languageCode,
+    panel: _fixed ? null : detail?.trailerKey,
+  );
+
+  @override
+  bool get trailersLoading => enriching;
+
+  @override
+  int? get trailerYear => _year;
 
   /// El usuario corrigió la coincidencia: los textos del panel son de otra serie.
   bool get _fixed => (_match ?? 0) > 0 && tmdb != null;
@@ -356,7 +359,6 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
     await _loadTmdb(detail);
     if (!mounted) return;
     setState(() => enriching = false);
-    _refreshTrailer();
   }
 
   /// Nombre, sinopsis y fotograma de TMDb para los episodios que no los traen.

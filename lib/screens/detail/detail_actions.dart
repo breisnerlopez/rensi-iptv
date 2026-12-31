@@ -30,8 +30,17 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
   String get detailTitle;
 
   bool favorite = false;
-  bool trailerAvailable = false;
-  String? _trailerKey;
+
+  /// Claves de YouTube por orden, con lo que se sepa hasta ahora.
+  List<String> get trailerKeys;
+  bool get trailersLoading;
+  int? get trailerYear;
+
+  static const _trailerTooShort = Duration(seconds: 30);
+  bool _trailerBusy = false;
+  final Set<String> _badTrailers = {};
+  ({String key, Stopwatch since})? _trailerOpened;
+
   StreamSubscription<dynamic>? _favoritesSub;
 
   /// Filas del historial tal como estaban antes del último cambio en bloque.
@@ -89,17 +98,6 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
     }
   }
 
-  /// El botón de tráiler existe solo si hay clave y algo que la abra.
-  Future<void> updateTrailer(String? key) async {
-    if (key == _trailerKey) return;
-    _trailerKey = key;
-    final can =
-        key != null && await DetailServices.instance.canOpenTrailer(key);
-    if (mounted && key == _trailerKey && can != trailerAvailable) {
-      setState(() => trailerAvailable = can);
-    }
-  }
-
   /// Corrige a mano con qué título de TMDb se rellena la ficha. Cierto si cambió.
   Future<bool> fixMatch(TmdbMediaType type, int? current) async {
     final services = DetailServices.instance;
@@ -123,11 +121,44 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
     return mounted;
   }
 
+  /// Prueba los vídeos por orden y, si ninguno sirve, busca el título en YouTube.
+  /// La app de YouTube no avisa de un vídeo bloqueado por región o edad: quien
+  /// vuelve enseguida y pulsa otra vez recibe el siguiente.
   Future<void> openTrailer() async {
-    final key = _trailerKey;
-    if (key == null) return;
-    final ok = await DetailServices.instance.openTrailer(key);
-    if (!ok && mounted) toast(context.loc.fic_trailer_failed, error: true);
+    if (_trailerBusy) return;
+    _trailerBusy = true;
+    try {
+      final services = DetailServices.instance;
+      final tv = RensiFormFactor.of(context).isTv;
+      final last = _trailerOpened;
+      _trailerOpened = null;
+      if (last != null && last.since.elapsed < _trailerTooShort) {
+        _badTrailers.add(last.key);
+      }
+      // Recién abierta la ficha, TMDb aún puede estar contestando.
+      for (var i = 0; i < 15 && trailerKeys.isEmpty && trailersLoading; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        if (!mounted) return;
+      }
+      for (final key in trailerKeys) {
+        if (_badTrailers.contains(key)) continue;
+        final gone = await services.trailerGone(key);
+        if (!mounted) return;
+        if (gone) {
+          _badTrailers.add(key);
+        } else if (await services.openTrailer(key)) {
+          _trailerOpened = (key: key, since: Stopwatch()..start());
+          return;
+        }
+        if (!mounted) return;
+      }
+      _badTrailers.clear();
+      final query = [detailTitle, ?trailerYear, context.loc.trailer].join(' ');
+      final ok = await services.searchTrailer(query, tv: tv);
+      if (!ok && mounted) toast(context.loc.fic_trailer_failed, error: true);
+    } finally {
+      _trailerBusy = false;
+    }
   }
 
   Future<void> openExternal(ContentItem item, String title) async {

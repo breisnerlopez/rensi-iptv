@@ -31,7 +31,6 @@ class TmdbEnrichment extends StatefulWidget {
     this.year,
     this.tmdbId,
     this.existingOverview,
-    this.onTrailerKey,
     this.onActorTap,
     this.onResolved,
   });
@@ -46,10 +45,6 @@ class TmdbEnrichment extends StatefulWidget {
   /// empty, this widget fills the gap with the TMDb overview; when the host
   /// already has one, the TMDb overview is not repeated.
   final String? existingOverview;
-
-  /// Invoked once with the best TMDb YouTube trailer key (or null) so the host's
-  /// existing trailer button can use it as a fallback source.
-  final ValueChanged<String?>? onTrailerKey;
 
   /// Forwarded to the [TmdbCastRail]: tapping a cast member opens their
   /// filmography. Null (the default) leaves the avatars inert/non-focusable.
@@ -77,8 +72,8 @@ class _TmdbEnrichmentState extends State<TmdbEnrichment> {
   @override
   void didUpdateWidget(covariant TmdbEnrichment old) {
     super.didUpdateWidget(old);
-    // Only re-resolve (and re-notify the trailer key) when the match inputs
-    // actually change. A parent setState triggered by our own onTrailerKey
+    // Only re-resolve when the match inputs
+    // actually change. A parent setState triggered by our own onResolved
     // callback keeps the inputs identical, so this must NOT restart the fetch.
     if (old.tmdbId != widget.tmdbId ||
         old.title != widget.title ||
@@ -99,7 +94,6 @@ class _TmdbEnrichmentState extends State<TmdbEnrichment> {
     );
     _future.then((detail) {
       if (!mounted) return;
-      widget.onTrailerKey?.call(detail?.bestTrailer?.key);
       final hasCast =
           detail != null && detail.cast.any((c) => c.name.isNotEmpty);
       widget.onResolved?.call(hasCast);

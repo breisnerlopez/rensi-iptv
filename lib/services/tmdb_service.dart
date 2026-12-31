@@ -39,6 +39,10 @@ class TmdbService {
   // TTL. The raw TMDb body is cached verbatim and re-parsed on read, so the
   // parse path (credits/videos too) has exactly one implementation.
   static const _detailsCachePrefix = 'tmdb.details.';
+  static const _videoLanguages = [
+    'en', 'null', 'es', 'fr', 'de', 'it', 'pt', 'ja', 'ko', 'zh', 'hi', 'ru', //
+    'tr', 'ar',
+  ];
   static const _detailsCacheTtl = Duration(days: 7);
   static const _detailsCacheMaxEntries = 100;
   static const _detailsCacheIndexKey = 'tmdb.details.index.v1';
@@ -171,6 +175,12 @@ class TmdbService {
       };
       if (withCredits) {
         params['append_to_response'] = 'credits,videos';
+        // Sin esto solo vienen los vídeos en el idioma pedido, y muchos títulos
+        // no tienen ninguno.
+        params['include_video_language'] = {
+          languageTag.split('-').first,
+          ..._videoLanguages,
+        }.join(',');
       }
       if (!_looksLikeBearerToken(credential)) {
         params['api_key'] = credential;
@@ -1062,7 +1072,7 @@ class TmdbService {
     String languageTag,
     bool withCredits,
   ) =>
-      '$_detailsCachePrefix$languageTag.$segment.$id.${withCredits ? 'c' : 'n'}';
+      '$_detailsCachePrefix$languageTag.$segment.$id.${withCredits ? 'c2' : 'n'}';
 
   Future<TmdbDetailResult?> _readCachedDetail(
     int id,

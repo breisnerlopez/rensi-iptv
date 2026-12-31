@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/screens/movies/movie_screen.dart';
 
@@ -15,6 +17,17 @@ FakeServices _full() => FakeServices(
   info: movieInfo,
   tmdbResult: movieTmdb,
   similar: similarMovies,
+);
+
+const _withVideos = TmdbDetailResult(
+  id: 7,
+  mediaType: TmdbMediaType.movie,
+  title: 'El faro',
+  voteAverage: 7,
+  videos: [
+    TmdbVideo(key: 'tmdbTeaser1', site: 'YouTube', type: 'Teaser'),
+    TmdbVideo(key: 'tmdbTrailer', site: 'YouTube', type: 'Trailer'),
+  ],
 );
 
 void main() {
@@ -193,16 +206,57 @@ void main() {
     testWidgets('sin datos ni tráiler ni red: todo sigue funcionando', (
       tester,
     ) async {
-      await setUpDetail(FakeServices(trailer: false), tv: true);
+      final s = FakeServices();
+      await setUpDetail(s, tv: true);
       await openDetail(tester, MovieScreen(contentItem: movieItem()));
       await shot(tester, 'fichas/pelicula_tv_minima.png');
       expect(focusKey(), _play);
-      expect(find.text('Tráiler'), findsNothing);
+      expect(find.text('Tráiler'), findsOneWidget, reason: 'está siempre');
       expect(find.text('Sin sinopsis disponible.'), findsOneWidget);
       await key(tester, arriba);
       expect(focusKey(), _play, reason: 'sin sinopsis no hay parada extra');
       await key(tester, abajo, times: 2);
       expect(focusKey(), 'f:ficha:mi-lista');
+      await key(tester, derecha);
+      await key(tester, okKey);
+      expect(s.trailers, isEmpty);
+      expect(s.trailerSearches, ['El faro 2021 Tráiler']);
+    });
+
+    testWidgets('tráiler retirado: pasa al siguiente sin enseñar error', (
+      tester,
+    ) async {
+      final s = _full()
+        ..goneTrailers.add('tmdbTrailer')
+        ..tmdbResult = _withVideos;
+      await setUpDetail(s, tv: true);
+      await openDetail(tester, MovieScreen(contentItem: movieItem()));
+      await key(tester, derecha, times: 2);
+      await key(tester, okKey);
+      expect(s.trailers, ['abcdefghijk'], reason: 'el del proveedor');
+      // Vuelve enseguida: YouTube no lo dejó ver.
+      await key(tester, okKey);
+      expect(s.trailers, ['abcdefghijk', 'tmdbTeaser1']);
+      await key(tester, okKey);
+      expect(s.trailers, hasLength(2));
+      expect(s.trailerSearches, hasLength(1));
+      expect(find.text('No se pudo abrir el tráiler'), findsNothing);
+      expect(focusKey(), 'f:ficha:trailer');
+    });
+
+    testWidgets('sin YouTube ni navegador: aviso y el botón sigue', (
+      tester,
+    ) async {
+      final s = _full()..youtube = false;
+      await setUpDetail(s, tv: true);
+      await openDetail(tester, MovieScreen(contentItem: movieItem()));
+      await key(tester, derecha, times: 2);
+      await key(tester, okKey);
+      expect(s.trailerSearches, hasLength(1));
+      expect(find.text('No se pudo abrir el tráiler'), findsOneWidget);
+      expect(find.text('Tráiler'), findsOneWidget);
+      RensiToast.hide();
+      await tester.pump();
     });
 
     testWidgets('mientras carga ya se puede reproducir', (tester) async {

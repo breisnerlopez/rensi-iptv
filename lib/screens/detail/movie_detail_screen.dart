@@ -30,6 +30,7 @@ import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/discovery/discovery_service.dart';
 import 'package:rensi_iptv/widgets/discovery/discovery_rails.dart';
 import 'package:rensi_iptv/services/drive/drive_link.dart';
+import 'package:rensi_iptv/services/trailer_service.dart';
 
 /// Ficha de película para TV, teléfono y tableta.
 ///
@@ -98,6 +99,20 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
   ContentItem get detailItem => widget.contentItem;
   @override
   String get detailTitle => _movie.title;
+
+  @override
+  List<String> get trailerKeys => trailerCandidates(
+    videos: _tmdb?.videos ?? const [],
+    language: Localizations.localeOf(context).languageCode,
+    // Con la coincidencia corregida, el del panel es de otra película.
+    panel: (_match ?? 0) > 0 ? null : _movie.trailerKey,
+  );
+
+  @override
+  bool get trailersLoading => _loading;
+
+  @override
+  int? get trailerYear => _movie.year;
 
   String get _historyKey => DetailPlayerPage.historyKeyOf(widget.contentItem);
   WatchState get _watch => WatchState.of(_history);
@@ -176,7 +191,6 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
   void _rebuildMovie() {
     if (!mounted) return;
     setState(() => _movie = _movieFrom(_tmdb));
-    unawaited(updateTrailer(_movie.trailerKey));
   }
 
   Future<void> _loadInfo() async {
@@ -865,8 +879,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
           selected: favorite,
           onPressed: toggleFavorite,
         ),
-        if (trailerAvailable)
-          RensiButton(
+        RensiButton(
             key: const ValueKey('f:ficha:trailer'),
             icon: RensiIcons.trailer,
             label: loc.trailer,
@@ -981,8 +994,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
                       selected: favorite,
                       onPressed: toggleFavorite,
                     ),
-                    if (trailerAvailable)
-                      DetailTouchAction(
+                    DetailTouchAction(
                         key: const ValueKey('f:ficha:trailer'),
                         icon: RensiIcons.trailer,
                         label: loc.trailer,

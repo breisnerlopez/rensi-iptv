@@ -35,7 +35,7 @@ void main() {
       // ignore: avoid_print
       print('SMOKE detail: title="${d.title}" overviewLen=${(d.overview ?? "").length} '
           'cast=${d.cast.length} videos=${d.videos.length} '
-          'trailer=${d.bestTrailer?.key != null}');
+          'trailer=${TmdbVideo.ranked(d.videos, 'es').isNotEmpty}');
 
       // 2) The user's failing case: a local title that TMDb lists differently.
       //    "Horizonte Profundo" (es) == "Deepwater Horizon" (en).

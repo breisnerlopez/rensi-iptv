@@ -369,30 +369,26 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
               onPressed: host.openMore,
             ),
           ),
-          if (host.trailerAvailable || host.showGoto) ...[
-            const SizedBox(height: 8),
-            _pair(
-              host.showGoto
-                  ? RensiButton(
-                      key: const ValueKey('f:ficha:ir'),
-                      label: loc.fic_goto_episode,
-                      expand: true,
-                      onPressed: host.openGoto,
-                    )
-                  : null,
-              host.trailerAvailable
-                  ? RensiButton(
-                      key: const ValueKey('f:ficha:trailer'),
-                      icon: RensiIcons.trailer,
-                      label: loc.trailer,
-                      expand: true,
-                      onPressed: host.openTrailer,
-                    )
-                  : null,
-              // «Ir al episodio…» necesita más sitio que «Tráiler».
-              flex: 3,
+          const SizedBox(height: 8),
+          _pair(
+            host.showGoto
+                ? RensiButton(
+                    key: const ValueKey('f:ficha:ir'),
+                    label: loc.fic_goto_episode,
+                    expand: true,
+                    onPressed: host.openGoto,
+                  )
+                : null,
+            RensiButton(
+              key: const ValueKey('f:ficha:trailer'),
+              icon: RensiIcons.trailer,
+              label: loc.trailer,
+              expand: true,
+              onPressed: host.openTrailer,
             ),
-          ],
+            // «Ir al episodio…» necesita más sitio que «Tráiler».
+            flex: 3,
+          ),
         ],
       ),
     );

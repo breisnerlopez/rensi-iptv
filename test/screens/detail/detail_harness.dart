@@ -41,14 +41,12 @@ class FakeServices extends DetailServices {
     this.cached,
     this.fetched,
     this.similar = const [],
-    this.trailer = true,
   });
 
   Map<String, dynamic>? info;
   TmdbDetailResult? tmdbResult;
   SeriesDetail? cached, fetched;
   List<ContentItem> similar;
-  bool trailer;
   List<ContentItem> versions = const [];
   List<TmdbSearchResult> matches = const [];
 
@@ -74,6 +72,11 @@ class FakeServices extends DetailServices {
 
   final Map<String, WatchHistory> rows = {};
   final List<String> trailers = [];
+
+  /// Vídeos que YouTube ya no tiene.
+  final Set<String> goneTrailers = {};
+  final List<String> trailerSearches = [];
+  bool youtube = true;
   final List<({ContentItem item, List<ContentItem> queue, Duration? start})>
   played = [];
 
@@ -198,11 +201,17 @@ class FakeServices extends DetailServices {
   }
 
   @override
-  Future<bool> canOpenTrailer(String key) async => trailer;
+  Future<bool> trailerGone(String key) async => goneTrailers.contains(key);
   @override
   Future<bool> openTrailer(String key) async {
     trailers.add(key);
-    return true;
+    return youtube;
+  }
+
+  @override
+  Future<bool> searchTrailer(String query, {required bool tv}) async {
+    trailerSearches.add(query);
+    return youtube;
   }
 
   @override
