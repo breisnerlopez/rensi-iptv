@@ -162,6 +162,7 @@ el título o el identificador, la temporada, el episodio y los idiomas de subtí
 | Con contraseña (en el aparato o en Drive) | Listas con sus credenciales, ajustes, favoritos, historial, recordatorios, la sesión de Trakt, tus claves y un resumen del PIN. Cifrada con AES-256. Sin la contraseña no se puede restaurar |
 | En el aparato, sin contraseña | Lo mismo, **sin cifrar**. La app te avisa. Quien abra el archivo puede leer tus credenciales |
 | La que sale del aparato sin contraseña (Google Drive, tu teléfono, otra app) | Nombres de las listas, ajustes, favoritos, historial y recordatorios, sin cifrar. No lleva credenciales, sesiones ni PIN |
+| «Enviar mi configuración a la TV», del teléfono a una TV emparejada | Lo mismo que una copia con contraseña: listas con sus credenciales, ajustes, favoritos, historial, recordatorios, la sesión de Trakt, tus claves de TMDB y de OpenSubtitles y un resumen del PIN. No pide contraseña: viaja por tu red local cifrada con AES-256, solo cuando tú lo pides, y se guarda en la TV cuando se acepta allí |
 
 El permiso de Google Drive no va en ninguna copia.
 
