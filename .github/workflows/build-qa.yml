@@ -1,0 +1,65 @@
+name: APK QA
+
+# App QA para instalar a mano, como artefacto de la ejecución. Sin secretos: no
+# lleva los identificadores de Trakt ni de Google. Detalle: docs/CI.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      abi:
+        description: 'Para qué aparatos'
+        type: choice
+        options: [ todas, armeabi-v7a, x86_64 ]
+        default: todas
+  # TEMPORAL: GitHub no deja lanzar a mano un flujo que nunca ha corrido.
+  push:
+    branches: [ 'feat/ci-emulador' ]
+    paths: [ '.github/workflows/build-qa.yml' ]
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: '3.35.7'
+          channel: 'stable'
+          cache: true
+          pub-cache: true
+
+      # La misma caché que emu-smoke.yml.
+      - name: Caché de Gradle
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-qa-${{ hashFiles('android/**/*.kts', 'android/gradle/wrapper/*.properties', 'pubspec.lock') }}
+          restore-keys: gradle-qa-
+
+      - name: Compilar
+        env:
+          ABI: ${{ inputs.abi || 'todas' }}
+        run: |
+          [ "$ABI" != todas ] || ABI='armeabi-v7a x86_64'
+          # shellcheck disable=SC2086
+          scripts/ci/compilar-qa.sh salida $ABI
+          (cd salida && sha256sum *.apk) | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rensi-qa-${{ github.sha }}
+          path: salida/*.apk
+          retention-days: 7
+          if-no-files-found: error
