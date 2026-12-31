@@ -89,6 +89,12 @@ class MainActivity : AudioServiceActivity() {
                     "deviceInfo" -> VideoDeviceInfo.read(isTelevision()) { info ->
                         runOnUiThread { result.success(info) }
                     }
+                    // Último recurso si el decodificador se queda bloqueado: solo
+                    // terminar el proceso lo libera.
+                    "restartApp" -> {
+                        startActivity(android.content.Intent.makeRestartActivityTask(componentName))
+                        Runtime.getRuntime().exit(0)
+                    }
                     "setAutoEnter" -> {
                         autoPipEnabled = (call.arguments as? Boolean) ?: false
                         result.success(null)

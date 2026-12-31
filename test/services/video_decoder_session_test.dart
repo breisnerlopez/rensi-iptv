@@ -264,13 +264,9 @@ void main() {
       ..unblocks = false;
     async.elapse(const Duration(seconds: 12));
     expect(r.exhausted, '');
-    // "Reintentar" vuelve a intentarlo.
-    r.exhausted = null;
-    r.player.unblocks = true;
-    r.session.restart();
-    async.elapse(const Duration(seconds: 20));
-    expect(r.exhausted, isNull);
-    expect(r.events('primer_fotograma'), hasLength(1));
+    expect(r.session.isDead, isTrue, reason: '"Reintentar" reinicia la app');
+    async.elapse(const Duration(minutes: 1));
+    expect(r.events('bloqueado'), hasLength(1), reason: 'no insiste');
   });
 
   _run('TV MediaTek: directo desde el principio, sin reabrir', (async) {

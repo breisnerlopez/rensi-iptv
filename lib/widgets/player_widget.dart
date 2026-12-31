@@ -30,6 +30,7 @@ import 'package:rensi_iptv/services/tmdb_cast_resolver.dart';
 import 'package:rensi_iptv/utils/pre_buffer_monitor.dart';
 import 'package:rensi_iptv/utils/pre_buffer_verdict.dart';
 import 'package:rensi_iptv/services/mpv_properties.dart';
+import 'package:rensi_iptv/services/video_decoder_service.dart';
 import 'package:rensi_iptv/services/video_decoder_session.dart';
 import 'package:rensi_iptv/widgets/pre_buffer_warning.dart';
 import 'package:rensi_iptv/widgets/tv/tv_overlay_actions.dart';
@@ -2013,6 +2014,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   /// User-triggered retry from the error screen.
   void _retryPlayback() {
+    if (_decoder?.isDead ?? false) {
+      unawaited(VideoDecoderService.restartApp());
+      return;
+    }
     _errorHandler.reset();
     _decoder?.restart();
     _preBufferTooSlow = false; // cualquier reintento limpia el estado terminal

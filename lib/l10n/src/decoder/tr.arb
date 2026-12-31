@@ -6,5 +6,5 @@
   "dec_no_response": "Sunucunun yanıt vermesi uzun sürüyor",
   "dec_hw_copy": "Kopyalamalı donanım",
   "dec_switching": "Video kod çözücü değiştiriliyor…",
-  "dec_blocked": "Oynatıcı yanıt vermiyor. Tekrar olursa uygulamayı kapatıp yeniden açın."
+  "dec_blocked": "Oynatıcı yanıt vermiyor. Yeniden denediğinizde uygulama baştan başlatılacak."
 }

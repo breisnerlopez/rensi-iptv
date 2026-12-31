@@ -6,5 +6,5 @@
   "dec_no_response": "Le serveur met trop de temps à répondre",
   "dec_hw_copy": "Matériel avec copie",
   "dec_switching": "Changement de décodeur vidéo…",
-  "dec_blocked": "Le lecteur ne répond plus. Si cela se reproduit, fermez l'application et rouvrez-la."
+  "dec_blocked": "Le lecteur ne répond plus. Réessayer redémarrera l'application."
 }

@@ -222,15 +222,21 @@ class VideoDecoderSession {
     if (_disposed) return;
     log('RENSI_DEC desbloqueo n=${port.number} ok=$ok'
         ' ms=${clock.elapsedMilliseconds}');
-    if (!ok) {
-      _exhausted = true;
-      _switching = false; // la orden en curso no va a terminar
-      onExhausted?.call('');
-      return;
-    }
+    if (!ok) return giveUp();
     // La primera vez, el mismo modo; si se repite, el siguiente.
     if (++_recoveries > 1) return _fallBack('bloqueado');
     await _switch();
+  }
+
+  /// mpv no responde ni quitándole la Surface: en este proceso no va a volver.
+  bool get isDead => _dead;
+  bool _dead = false;
+
+  void giveUp() {
+    _dead = true;
+    _exhausted = true;
+    _switching = false; // la orden en curso no va a terminar
+    onExhausted?.call('');
   }
 
   void dispose() {
@@ -674,13 +680,16 @@ class MediaKitDecoderPort implements DecoderPort {
 
   /// Se queda con el montaje de la Surface, que media_kit hace con llamadas
   /// síncronas a mpv (ver [MpvProperties]).
-  Future<void> takeOverSurface() async {
+  ///
+  /// False si mpv no llegó a arrancar: pasa cuando un reproductor anterior se quedó
+  /// bloqueado dentro del decodificador.
+  Future<bool> takeOverSurface() async {
     final dynamic android;
     try {
       android = await controller.platform.future.timeout(_timeout);
     } catch (e) {
       log('RENSI_DEC superficie_fallida n=$number ${e.runtimeType}');
-      return;
+      return e is! TimeoutException;
     }
     // ignore: avoid_dynamic_calls
     android.wid.removeListener(android.widListener);
@@ -689,6 +698,7 @@ class MediaKitDecoderPort implements DecoderPort {
     _android = android;
     // ignore: avoid_dynamic_calls
     if (android.wid.value != null) _onSurfaceChanged();
+    return true;
   }
 
   void _onSurfaceChanged() {
@@ -840,7 +850,8 @@ Future<(VideoDecoderSession, VideoController)?> startVideoDecoderSession({
   );
   port.configuration.mode = session.mode;
   await VideoDecoderSession.previousReleased();
-  if (debugPort == null) await port.takeOverSurface();
+  final alive = debugPort != null || await port.takeOverSurface();
   session.start();
+  if (!alive) session.giveUp();
   return (session, port.controller);
 }

@@ -6,5 +6,5 @@
   "dec_no_response": "服务器响应时间过长",
   "dec_hw_copy": "硬件（复制）",
   "dec_switching": "正在切换视频解码器…",
-  "dec_blocked": "播放器停止响应。如果再次发生，请关闭应用后重新打开。"
+  "dec_blocked": "播放器停止响应。重试将重新启动应用。"
 }

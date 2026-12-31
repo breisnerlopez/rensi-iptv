@@ -32,6 +32,9 @@ class VideoDecoderService {
     return _facts;
   }
 
+  /// Reinicia la app: es lo único que libera un decodificador bloqueado del todo.
+  static Future<void> restartApp() => _channel.invokeMethod('restartApp');
+
   @visibleForTesting
   static void resetForTests() {
     _facts = null;
