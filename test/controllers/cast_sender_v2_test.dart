@@ -47,6 +47,7 @@ class _Tv {
         server: server,
         port: player,
         askStillThere: () async => true,
+        isIncognito: () => incognito,
         retryDelay: const Duration(milliseconds: 100),
         errorGrace: const Duration(seconds: 3),
         heartbeat: const Duration(milliseconds: 100),
@@ -55,6 +56,7 @@ class _Tv {
   final bool v2;
   final Set<String> tokens;
   final SimulatedPlayer player;
+  bool incognito = false;
   late final CastReceiverServer server;
   late final CastReceiverSession session;
 
@@ -549,6 +551,25 @@ void main() {
     expect({...phone.map((e) => e.playId), ...tvSide.map((e) => e.playId)},
         hasLength(1));
     expect(phone.where((e) => e.type == CastEventType.completed), hasLength(1));
+  });
+
+  test('la TV en incógnito: el móvil no registra ni guarda historial',
+      () async {
+    final events = <CastPlaybackEvent>[];
+    final sub = CastEvents.stream.listen(events.add);
+    addTearDown(sub.cancel);
+    tv.incognito = true;
+    await cast(count: 1);
+    tv.player.advance(30000);
+    tv.player.advance(30000);
+    await _until(
+        () => events.any((e) =>
+            e.role == CastRole.phone && e.type == CastEventType.completed),
+        'fin');
+    await c.stopCasting();
+    final phone = events.where((e) => e.role == CastRole.phone);
+    expect(phone.every((e) => e.private && !e.reportsToTrakt), isTrue);
+    expect(await WatchHistoryService().getAllWatchHistory(), isEmpty);
   });
 }
 

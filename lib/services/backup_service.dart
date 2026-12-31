@@ -72,6 +72,24 @@ class BackupService {
             automatic: automatic,
           ));
 
+  /// Una copia que sale de Rensi: a una carpeta que otros ven, a Drive, a otro
+  /// aparato. Sin [passphrase] no lleva claves, cuentas, PIN ni una sola
+  /// dirección de las fuentes; sí ajustes, favoritos e historial.
+  static Future<Uint8List> exportOutside({
+    String? passphrase,
+    BackupDestination destination = BackupDestination.file,
+    bool settingsOnly = false,
+    bool automatic = false,
+  }) =>
+      exportBackupBytes(
+        passphrase: passphrase,
+        destination: destination,
+        includeSecrets: passphrase != null && passphrase.isNotEmpty,
+        includeActivity: true,
+        settingsOnly: settingsOnly,
+        automatic: automatic,
+      );
+
   static Future<Uint8List> _export({
     String? passphrase,
     BackupDestination destination = BackupDestination.file,
@@ -330,12 +348,8 @@ class BackupService {
   /// usuario lo cierra.
   static Future<bool> exportToFile({
     String? passphrase,
-    bool includeSecrets = true,
   }) async {
-    final bytes = await exportBackupBytes(
-      passphrase: passphrase,
-      includeSecrets: includeSecrets,
-    );
+    final bytes = await exportOutside(passphrase: passphrase);
     // Same FileType.any rationale as the import picker — the SAF picker on
     // some Android TV firmwares (Mi Box, certain Realtek boxes) rejects
     // the MIME-constrained intent and would otherwise throw here.

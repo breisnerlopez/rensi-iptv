@@ -26,6 +26,8 @@ class IptvRepository {
 
   IptvRepository(this._config, this._playlistId);
 
+  String get playlistId => _playlistId;
+
   // Single shared implementation — a second copy here would drift out of sync
   // with the structural masking in credential_scrubber.dart.
   String _scrub(Object error) => scrubCredentials(

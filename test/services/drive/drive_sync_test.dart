@@ -75,7 +75,10 @@ class _Device {
       retryDelay: Duration.zero,
       isBusy: () => busy,
     );
-    if (secrets.isEmpty) await connect(drive, auth, DriveGrant.backup);
+    if (secrets.isEmpty) {
+      await connect(drive, auth, DriveGrant.backup);
+      await auth.store.writePassphrase('clave de copia');
+    }
   }
 
   Future<void> run() async {

@@ -6,6 +6,7 @@ import '../../models/favorite.dart';
 import '../../models/watch_history.dart';
 import '../../repositories/prefs/pref_key.dart';
 import '../../repositories/prefs/prefs_registry.dart';
+import '../../utils/source_privacy.dart';
 import 'backup_format.dart';
 
 typedef SqlRow = Map<String, Object?>;
@@ -68,15 +69,30 @@ class BackupTables {
     }
   }
 
-  /// [row] sin los textos en los que [hides] encuentra algo, o null si alguno es
-  /// obligatorio.
-  SqlRow? without(String table, SqlRow row, bool Function(String) hides) {
+  /// Identificadores que en una lista M3U son la dirección del vídeo.
+  static const _ids = {'stream_id', 'episode_id'};
+  static const _titles = {'title', 'name'};
+
+  /// [row] tal como puede salir sin cifrar ([SourcePrivacy]), o null si no se
+  /// entiende sin una de sus direcciones.
+  SqlRow? withoutAddresses(String table, SqlRow row) {
     final out = Map.of(row);
     for (final column in _byName[table]!.$columns) {
-      final value = row[column.name];
-      if (value is! String || !hides(value)) continue;
-      if (!column.$nullable) return null;
-      out[column.name] = null;
+      final name = column.name, value = row[name];
+      if (value is! String) continue;
+      if (name == 'image_path') {
+        out[name] = SourcePrivacy.image(value);
+      } else if (table == 'favorites' && _ids.contains(name)) {
+        out[name] = SourcePrivacy.reference(value);
+      } else if (SourcePrivacy.hasAddress(value)) {
+        if (_titles.contains(name)) {
+          out[name] = '';
+        } else if (column.$nullable) {
+          out[name] = null;
+        } else {
+          return null;
+        }
+      }
     }
     return out;
   }
@@ -201,19 +217,23 @@ class BackupTables {
   /// Combina [incoming] con lo que ya hay y devuelve cuántas filas entraron.
   /// Si una fila existe en los dos sitios queda la de aquí con [keepLocal] y la
   /// que llega sin él. En el historial, [newerHistoryWins] deja la vista más
-  /// tarde: lo visto después de hacer la copia no retrocede.
+  /// tarde: lo visto después de hacer la copia no retrocede. Una copia sin
+  /// cifrar ([open]) no lleva direcciones: valen las que ya haya aquí.
   Future<int> merge(
     String name,
     List<SqlRow> incoming, {
     required bool keepLocal,
     required bool newerHistoryWins,
+    bool open = false,
   }) async {
     final byDate = newerHistoryWins && name == 'watch_histories';
     int date(SqlRow row) => row['last_watched'] as int? ?? 0;
 
     final keys = <String, int>{};
     final favorites = <String>{};
+    final here = <String, SqlRow>{};
     for (final row in await read(name)) {
+      if (open) here[keyOf(name, row)] = row;
       keys[keyOf(name, row)] = byDate ? date(row) : 0;
       if (name == 'favorites') favorites.add(_favoriteTarget(row));
     }
@@ -227,7 +247,18 @@ class BackupTables {
           : byDate
               ? (keepLocal ? date(row) > local : date(row) >= local)
               : !keepLocal;
-      if (enters) rows.add(row);
+      if (!enters) continue;
+      final mine = here[keyOf(name, row)];
+      rows.add(mine == null
+          ? row
+          : {
+              for (final e in row.entries)
+                e.key: e.value == null ||
+                        (e.value is String &&
+                            SourcePrivacy.isReference(e.value as String))
+                    ? mine[e.key] ?? e.value
+                    : e.value,
+            });
     }
     await insert(name, rows);
     return rows.length;

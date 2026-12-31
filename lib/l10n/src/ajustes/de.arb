@@ -190,5 +190,6 @@
   "aju_start_channel": "Der letzte Sender",
   "aju_double_tap": "Doppeltippen zum Springen",
   "aju_drive_preview_help": "Funktionen im Test: Sie können fehlschlagen oder auf deinen anderen Geräten etwas ändern. Sichere vorher",
-  "aju_drive_no_password": "Ohne Passwort enthält die Sicherung Einstellungen, Favoriten, Verlauf und die Namen deiner Quellen. Zugangsdaten der Quellen, Konten und die PIN werden nur mit Passwortschutz gesichert."
+  "aju_drive_no_password": "Ohne Passwort enthält die Sicherung Einstellungen, Favoriten, Verlauf und die Namen deiner Quellen. Zugangsdaten der Quellen, Konten und die PIN werden nur mit Passwortschutz gesichert.",
+  "aju_drive_sync_locked": "Schütze zum Synchronisieren zuerst deine Sicherungen mit einem Passwort"
 }

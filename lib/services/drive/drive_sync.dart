@@ -29,7 +29,7 @@ class DriveSyncMemory {
     this.skewMs = 0,
   });
 
-  static const version = 3;
+  static const version = 4;
 
   final Map<String, SyncMemory> collections;
 
@@ -140,8 +140,9 @@ class DriveSyncStore {
 /// siguiente. Solo se borra en los demás lo que el usuario borró a propósito
 /// ([SyncJournal]); que algo falte aquí no borra nada en ningún sitio.
 ///
-/// El archivo no va cifrado: nunca lleva fuentes, cuentas ni PIN. Las fuentes
-/// se añaden en cada aparato y se reconocen por la huella de su dirección.
+/// El archivo no va cifrado: nunca lleva fuentes, cuentas, PIN ni direcciones
+/// (`SourcePrivacy`). Las fuentes se añaden en cada aparato y se reconocen por
+/// la huella de su dirección. Aun así, sin contraseña de copia no funciona.
 class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
   DriveSync({
     required this.auth,
@@ -230,6 +231,7 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<bool> _guarded() async {
     if (_isBusy() || !await driveSyncEnabled.read()) return false;
+    if (await auth.store.readPassphrase() == null) return false;
     final grant = await auth.backupGrant();
     if (grant == null) return false;
     try {
@@ -401,7 +403,7 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     return {for (final k in keys..sort()) k: records[k]!};
   }
 
-  static const _format = 3;
+  static const _format = 4;
 
   static Map<String, SyncRecords> _parse(Uint8List bytes) {
     final Object? j = jsonDecode(utf8.decode(bytes));

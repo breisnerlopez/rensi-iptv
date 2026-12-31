@@ -25,6 +25,7 @@ class CastEventsTraktSource implements TraktCastSource {
             reports: e.reportsToTrakt,
             onThisDevice: e.role == CastRole.tv,
             title: e.item.title,
+            private: e.private,
           ));
 
   @override

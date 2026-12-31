@@ -190,5 +190,6 @@
   "aju_start_channel": "El último canal",
   "aju_double_tap": "Doble toque para avanzar",
   "aju_drive_preview_help": "Funciones a prueba: pueden fallar o cambiar cosas en tus otros aparatos. Haz antes una copia",
-  "aju_drive_no_password": "Sin contraseña, la copia lleva ajustes, favoritos, historial y los nombres de tus fuentes. Las claves de las fuentes, las cuentas y el PIN solo se copian si la proteges con contraseña."
+  "aju_drive_no_password": "Sin contraseña, la copia lleva ajustes, favoritos, historial y los nombres de tus fuentes. Las claves de las fuentes, las cuentas y el PIN solo se copian si la proteges con contraseña.",
+  "aju_drive_sync_locked": "Para sincronizar, protege antes las copias con una contraseña"
 }

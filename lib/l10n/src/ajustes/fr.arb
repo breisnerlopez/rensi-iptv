@@ -190,5 +190,6 @@
   "aju_start_channel": "La dernière chaîne",
   "aju_double_tap": "Double appui pour avancer",
   "aju_drive_preview_help": "Fonctions à l’essai : elles peuvent échouer ou modifier vos autres appareils. Faites d’abord une sauvegarde",
-  "aju_drive_no_password": "Sans mot de passe, la sauvegarde contient les réglages, les favoris, l’historique et les noms de vos sources. Les identifiants des sources, les comptes et le code PIN ne sont inclus que si vous la protégez par un mot de passe."
+  "aju_drive_no_password": "Sans mot de passe, la sauvegarde contient les réglages, les favoris, l’historique et les noms de vos sources. Les identifiants des sources, les comptes et le code PIN ne sont inclus que si vous la protégez par un mot de passe.",
+  "aju_drive_sync_locked": "Pour synchroniser, protégez d’abord vos sauvegardes par un mot de passe"
 }

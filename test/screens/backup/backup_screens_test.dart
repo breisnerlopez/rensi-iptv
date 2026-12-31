@@ -149,6 +149,15 @@ void main() {
       await press(tester, LogicalKeyboardKey.arrowDown);
       expect(focusedLabel(), es.bak_place_usb);
       await press(tester, ok);
+      // Sin contraseña no van las claves de las listas: se propone ponerla.
+      expect(focusedLabel(), es.bak_protect_yes);
+      for (final k in [
+        LogicalKeyboardKey.arrowLeft,
+        LogicalKeyboardKey.arrowUp,
+        LogicalKeyboardKey.arrowDown,
+      ]) {
+        if (focusedLabel() == es.bak_protect_yes) await press(tester, k);
+      }
       expect(focusedLabel(), es.bak_protect_no);
       await press(tester, ok);
       await io(tester, 60);

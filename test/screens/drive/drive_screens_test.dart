@@ -479,6 +479,18 @@ void main() {
       expect(find.text('Sincronizar ahora'), findsNothing);
       await tester.tap(toggle);
       await settle(tester);
+      expect(await UserPreferences.getDriveSyncEnabled(), isFalse,
+          reason: 'sin contraseña no se puede');
+      expect(find.textContaining('protege antes las copias'), findsWidgets);
+      await service.setSyncEnabled(true);
+      expect(await UserPreferences.getDriveSyncEnabled(), isFalse,
+          reason: 'tampoco sin pasar por el interruptor');
+      await service.setPassphrase('abcd');
+      await settle(tester);
+      await tester.scrollUntilVisible(toggle, 100,
+          scrollable: find.byType(Scrollable).first);
+      await tester.tap(toggle);
+      await settle(tester);
       expect(await UserPreferences.getDriveSyncEnabled(), isTrue);
       final now =
           find.byKey(const ValueKey('f:drive-copia:sincronizar-ahora'));
