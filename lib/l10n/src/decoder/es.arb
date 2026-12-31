@@ -1,0 +1,10 @@
+{
+  "dec_auto_resolved": "Automático ({mode})",
+  "dec_mode_direct": "hardware directo",
+  "dec_mode_copy": "hardware",
+  "dec_mode_software": "software",
+  "dec_no_response": "El servidor está tardando en responder",
+  "dec_hw_copy": "Hardware con copia",
+  "dec_switching": "Cambiando de decodificador…",
+  "dec_blocked": "El reproductor dejó de responder. Al reintentar se reiniciará la app."
+}

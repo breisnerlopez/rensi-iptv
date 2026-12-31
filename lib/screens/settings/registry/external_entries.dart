@@ -12,29 +12,26 @@ import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
 
 import 'package:rensi_iptv/screens/settings/trakt_settings_card.dart';
-// @drive import 'package:rensi_iptv/screens/settings/drive_settings_card.dart';
+import 'package:rensi_iptv/screens/settings/drive_settings_card.dart';
 import 'package:rensi_iptv/screens/settings/remote_settings_card.dart';
 // @casting import 'package:rensi_iptv/widgets/cast/cast_settings_section.dart';
 // @casting import 'package:rensi_iptv/redesign/rensi_settings.dart';
-// @decoder import 'package:rensi_iptv/redesign/rensi_settings.dart' as deco;
-// @decoder import 'package:rensi_iptv/widgets/video_decoder_dropdown.dart';
+import 'package:rensi_iptv/redesign/rensi_settings.dart' as deco;
+import 'package:rensi_iptv/widgets/video_decoder_dropdown.dart';
 
 import 'settings_category.dart' as trakt;
-// @drive import 'settings_category.dart' as drive;
+import 'settings_category.dart' as drive;
 import 'settings_category.dart' as mando;
 // @casting import 'settings_category.dart' as casting;
-// @decoder import 'settings_category.dart' as decoder;
+import 'settings_category.dart' as decoder;
 import 'settings_entry.dart';
 
 /// Preferencias ya declaradas (con su fila, sus textos y su sitio en la copia)
 /// que todavía nadie lee: enseñarlas sería ofrecer un interruptor que no hace
 /// nada. Quien conecte una borra su nombre de aquí y la fila aparece.
 const awaitingConsumer = <String>{
-  'start_section', // armazón: sección inicial de HomeShell
-  'home_context_strip', // Inicio de TV: franja del título enfocado
   'show_remote_hints', // línea de ayuda del mando
   'external_player_default', // al abrir un vídeo → ExternalPlayerService
-  'sources_refresh_h', // Duration de `_staleAfter` en la pantalla de inicio
   'user_agent_global', // resolveUserAgent() en reproductor y descargas
   'launch_on_boot', // parte nativa: receptor de BOOT_COMPLETED
   'player_menu_duration', // espera @controles
@@ -56,13 +53,13 @@ final externalEntries = <SettingsEntry>[
     title: (_) => 'Trakt',
     builder: (_, __) => const TraktSettingsCard(),
   ),
-  // @drive CardEntry(
-  // @drive   id: 'google_drive',
-  // @drive   category: drive.SettingsCategory.accounts,
-  // @drive   order: 20,
-  // @drive   title: (_) => 'Google Drive',
-  // @drive   builder: (_, __) => const DriveSettingsCard(),
-  // @drive ),
+  CardEntry(
+    id: 'google_drive',
+    category: drive.SettingsCategory.accounts,
+    order: 20,
+    title: (_) => 'Google Drive',
+    builder: (_, __) => const DriveSettingsCard(),
+  ),
   CardEntry(
     id: 'remote',
     category: mando.SettingsCategory.remote,
@@ -79,20 +76,20 @@ final externalEntries = <SettingsEntry>[
   // @casting       const RensiSettingsCard(child: CastSettingsSection()),
   // @casting ),
   // Sustituye a la fila propia: dice en qué modo resuelve «Automático» aquí.
-  // @decoder CardEntry(
-  // @decoder   id: 'video_decoder_mode',
-  // @decoder   category: decoder.SettingsCategory.playback,
-  // @decoder   order: 10,
-  // @decoder   title: (loc) => loc.video_decoding_label,
-  // @decoder   builder: (_, store) => deco.RensiSettingsCard(
-  // @decoder     child: VideoDecoderDropdown(
-  // @decoder       value: store.value('video_decoder_mode', 'auto') as String,
-  // @decoder       onChanged: (v) {
-  // @decoder         if (v != null) store.write('video_decoder_mode', v);
-  // @decoder       },
-  // @decoder     ),
-  // @decoder   ),
-  // @decoder ),
+  CardEntry(
+    id: 'video_decoder_mode',
+    category: decoder.SettingsCategory.playback,
+    order: 10,
+    title: (loc) => loc.video_decoding_label,
+    builder: (_, store) => deco.RensiSettingsCard(
+      child: VideoDecoderDropdown(
+        value: store.value('video_decoder_mode', 'auto') as String,
+        onChanged: (v) {
+          if (v != null) store.write('video_decoder_mode', v);
+        },
+      ),
+    ),
+  ),
 
   // Salida de vídeo (sonda/plano-video).
   if (_declared('video_surface'))

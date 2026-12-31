@@ -18,8 +18,8 @@ import 'package:rensi_iptv/widgets/section_title_widget.dart';
 /// What the switches mean depends on the home app ([TvHomeLauncher]):
 ///
 ///  - Google TV shows a single row per app: the switches choose what goes in
-///    it, what was left unfinished first (its own "Seguir viendo" does not take
-///    sideloaded apps), and nothing is said about visibility, which it does not
+///    it, what was left unfinished first (its own "Seguir viendo" did not show it
+///    where it was tried, with the app installed by hand), and nothing is said about visibility, which it does not
 ///    report;
 ///  - the Android TV launcher shows a row per switch, but only the first one on
 ///    its own: turning another on asks the user through a system dialog, and a

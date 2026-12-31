@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:ui' show PlatformDispatcher;
+import 'package:rensi_iptv/services/backup/auto_backup.dart';
 import 'package:rensi_iptv/controllers/playlist_controller.dart';
 import 'package:rensi_iptv/input/remote_key_interceptor.dart';
 import 'package:rensi_iptv/screens/app_initializer_screen.dart';
@@ -15,6 +16,7 @@ import 'controllers/theme_provider.dart';
 import 'controllers/active_playlist_controller.dart';
 import 'controllers/cast_sender_controller.dart';
 import 'services/app_navigator.dart';
+import 'services/epg/epg_startup.dart';
 import 'services/tv_home_service.dart';
 import 'package:rensi_iptv/repositories/search_repository.dart';
 import 'package:rensi_iptv/services/assistant_search_service.dart';
@@ -41,6 +43,8 @@ Future<void> main() async {
   // real platform signal instead of relying on screen width alone.
   await ResponsiveHelper.initTelevisionFlag();
   await setupServiceLocator();
+  // Copia automática y recuperación de una restauración interrumpida.
+  await AutoBackup.onAppStart();
   // Tamaño de texto en TV y reducción de animaciones, antes del primer frame.
   await RensiDisplay.instance.load();
   // Rastrear descargas de background desde el arranque (capta las que
@@ -54,6 +58,8 @@ Future<void> main() async {
   // Búsquedas del Asistente y Google TV, e índice de búsqueda en reposo.
   unawaited(AssistantSearchService.instance.start());
   SearchRepository.warmUpWhenIdle();
+  // Guía: refresco programado y avisos de recordatorios.
+  startEpgBackground();
   // Variante QA (docs/QA.md): constante falsa en la app real, se elimina.
   if (kRensiQa) unawaited(QaRuntime.instance.start());
   runApp(

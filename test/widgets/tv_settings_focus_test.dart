@@ -338,7 +338,7 @@ void main() {
             () => Future<void>.delayed(const Duration(milliseconds: 50)));
         await tester.pump(const Duration(milliseconds: 100));
       }
-      tester.takeException();
+      expect(tester.takeException(), isNull);
     }
 
     testWidgets('en TV con lista va directo al inicio', (tester) async {

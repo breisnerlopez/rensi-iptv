@@ -104,7 +104,7 @@
   "bak_settings_only_sub": "Sans listes, comptes ni historique",
   "bak_settings_only_note": "Cette sauvegarde ne contient que des réglages.",
   "bak_rollback": "Restaurer l'état d'avant la mise à jour",
-  "bak_rollback_confirm": "Tes données et réglages reviennent à leur état d'avant la mise à jour. Les listes, favoris et l'historique ajoutés depuis sont conservés. Rensi va se fermer : rouvre-le pour terminer.",
+  "bak_rollback_confirm": "Tes données et réglages reviennent à leur état d'avant la mise à jour. Ce que tu as fait depuis avec tes listes, favoris, historique et téléchargements est conservé. Rensi va se fermer : rouvre-le pour terminer.",
   "bak_rollback_action": "Restaurer et fermer",
   "bak_no_undo_title": "Tu ne pourras pas annuler",
   "bak_no_undo_body": "Il n'y a pas assez d'espace pour enregistrer d'abord l'état actuel. Si le résultat ne te convient pas, tu ne pourras pas revenir en arrière.",
@@ -115,5 +115,11 @@
   "bak_upgrade_failed_title": "Tes données n'ont pas pu être mises à jour",
   "bak_upgrade_failed_body": "Tes listes, favoris et historique sont en sécurité et tu peux tout regarder comme d'habitude. Rensi réessaiera à la prochaine ouverture.",
   "bak_upgrade_report": "Envoyer un rapport",
-  "bak_upgrade_report_photo": "Prends cet écran en photo pour signaler le problème."
+  "bak_upgrade_report_photo": "Prends cet écran en photo pour signaler le problème.",
+  "bak_upgrade_readonly": "Il manque sans doute de l'espace sur cet appareil. Tu peux regarder tes chaînes et tes titres, mais rien de ce que tu modifies, marques ou télécharges maintenant ne sera enregistré. Libère de l'espace et rouvre Rensi.",
+  "bak_upgrade_unavailable": "Rensi ne peut pas ouvrir tes listes pour le moment. Rien n'a été supprimé. Libère de l'espace sur cet appareil et rouvre Rensi ; inutile d'ajouter tes listes à nouveau.",
+  "bak_lost_title": "Certaines modifications n'ont pas été conservées",
+  "bak_lost_body": "Tes données sont à jour, mais les dernières modifications de ceci n'ont pas pu être reprises : {items}. Le reste est intact. Rensi réessaiera une fois avec la prochaine version.",
+  "bak_lost_file_lists": "contenu des listes chargées depuis un fichier",
+  "bak_rollback_failed": "Impossible de revenir à l'état d'avant la mise à jour. Rien n'a changé. Libère de l'espace et réessaie."
 }

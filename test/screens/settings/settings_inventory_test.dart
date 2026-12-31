@@ -188,7 +188,10 @@ void main() {
       'licences',
       'github',
     });
-    expect(tv.difference(phone), {'tv_home', 'tv_text_scale', 'remote'});
+    expect(tv.difference(phone), {
+      'tv_home', 'tv_text_scale', 'remote', 'video_surface', //
+      'home_context_strip',
+    });
     // Con tema claro no hay negro puro; en la TV el tema es siempre oscuro.
     await tester.runAsync(() => store.write('theme_mode', 'light'));
     final amoled = byId()['amoled_enabled']!;
@@ -210,7 +213,6 @@ void main() {
           _ => throw StateError(id),
         };
     expect(of('background_play'), await UserPreferences.getBackgroundPlay());
-    expect(of('video_decoder_mode'), await UserPreferences.getVideoDecoder());
     expect(of('playback_speed'), await UserPreferences.getPlaybackSpeed());
     expect(of('video_fit'), await UserPreferences.getVideoFit());
     expect(of('audio_track'), await UserPreferences.getAudioTrack());

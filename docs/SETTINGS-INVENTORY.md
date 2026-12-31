@@ -33,6 +33,7 @@ montado.
 | Listas | `sources_manage` | sí | sí | — | — |
 | Actualizar Contenido | `sources_refresh` | sí | sí | — | — |
 | Categorías | `sources_categories` | sí | sí | — | — |
+| Actualizar el catálogo | `sources_refresh_h` | sí | sí | `sources_refresh_h` | `4` |
 | User-Agent | `user_agent_by_source` | sí | sí | — | — |
 | Mis listas | `sources_summary` | sí | sí | — | — |
 | Estado de la cuenta | `source_status` | sí | sí | — | — |
@@ -43,6 +44,7 @@ montado.
 | Ajuste | Id | TV | Teléfono | Clave | Por defecto |
 |---|---|---|---|---|---|
 | Trakt | `trakt` | sí | sí | — | — |
+| Google Drive | `google_drive` | sí | sí | — | — |
 | Clave de TMDb | `tmdb_key` | sí | sí | — | — |
 | Quitar la clave de TMDb | `tmdb_key_remove` | sí | sí | — | — |
 
@@ -51,6 +53,7 @@ montado.
 | Ajuste | Id | TV | Teléfono | Clave | Por defecto |
 |---|---|---|---|---|---|
 | Decodificación de video | `video_decoder_mode` | sí | sí | `video_decoder_mode` | `auto` |
+| Salida de vídeo | `video_surface` | sí | no | `video_surface` | `auto` |
 | Velocidad | `playback_speed` | sí | sí | `playback_speed` | `1.0` |
 | Tamaño de la imagen | `video_fit` | sí | sí | `video_fit` | `contain` |
 | Seguir en segundo plano | `background_play` | no | sí | `background_play` | `true` |
@@ -97,6 +100,8 @@ montado.
 | Tamaño del texto | `tv_text_scale` | sí | no | `tv_text_scale` | `1.0` |
 | Reducir animaciones | `tv_reduce_motion` | sí | sí | `tv_reduce_motion` | `false` |
 | Márgenes de pantalla | `tv_overscan` | sí | no | `tv_overscan` | `0.0` |
+| Al abrir Rensi, ir a | `start_section` | sí | sí | `start_section` | `home` |
+| Datos del título enfocado | `home_context_strip` | sí | no | `home_context_strip` | `true` |
 
 ### Inicio de Google TV
 
@@ -160,11 +165,8 @@ montado.
 
 | Clave | Sección | Por defecto |
 |---|---|---|
-| `start_section` | Apariencia | `home` |
-| `home_context_strip` | Apariencia | `true` |
 | `show_remote_hints` | Apariencia | `true` |
 | `external_player_default` | Reproducción | `false` |
-| `sources_refresh_h` | Fuentes | `4` |
 | `user_agent_global` | Fuentes | `` |
 | `launch_on_boot` | Avanzado y acerca de | `false` |
 | `player_menu_duration` | fila de otro flujo | `normal` |

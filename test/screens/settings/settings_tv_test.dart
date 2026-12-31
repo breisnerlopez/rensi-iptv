@@ -81,8 +81,7 @@ void main() {
       await pumpTv(tester, const SettingsScreen());
       await downTo(tester, 'Reproducción');
       await right(tester);
-      expect(focusedLabel(), 'Decodificación de video');
-      await down(tester);
+      await downTo(tester, 'Velocidad');
       expect(focusedLabel(), 'Velocidad');
 
       await left(tester);
@@ -270,8 +269,7 @@ void main() {
       await pumpTv(tester, const SettingsScreen());
       expect(_helpText(tester), isEmpty);
       await enterSection(tester, 'Reproducción');
-      expect(_helpText(tester), startsWith('Automático funciona'));
-      await down(tester);
+      await downTo(tester, 'Velocidad');
       expect(_helpText(tester), startsWith('Velocidad con la que'));
       await left(tester);
       expect(_helpText(tester), isEmpty);
@@ -298,7 +296,7 @@ void main() {
         (tester) async {
       await pumpTv(tester, const SettingsScreen());
       await enterSection(tester, 'Reproducción');
-      await down(tester);
+      await downTo(tester, 'Velocidad');
       expect(find.text('1×'), findsOneWidget, reason: 'el valor está a la vista');
       await ok(tester);
       expect(focusedLabel(), '1×');

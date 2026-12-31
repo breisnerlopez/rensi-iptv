@@ -104,7 +104,7 @@
   "bak_settings_only_sub": "Listeler, hesaplar ve geçmiş olmadan",
   "bak_settings_only_note": "Bu yedekte yalnızca ayarlar var.",
   "bak_rollback": "Güncellemeden önceki durumu geri yükle",
-  "bak_rollback_confirm": "Verilerin ve ayarların güncellemeden önceki hâline döner. O zamandan beri eklenen listeler, favoriler ve geçmiş korunur. Rensi kapanacak: bitirmek için yeniden aç.",
+  "bak_rollback_confirm": "Verilerin ve ayarların güncellemeden önceki haline döner. O zamandan beri listelerin, favorilerin, geçmişin ve indirmelerinle yaptıkların korunur. Rensi kapanacak: bitirmek için yeniden aç.",
   "bak_rollback_action": "Geri yükle ve kapat",
   "bak_no_undo_title": "Bu geri alınamayacak",
   "bak_no_undo_body": "Önce mevcut durumu kaydetmek için yer yok. Sonuç beklediğin gibi olmazsa geri dönemezsin.",
@@ -115,5 +115,11 @@
   "bak_upgrade_failed_title": "Verilerin güncellenemedi",
   "bak_upgrade_failed_body": "Listelerin, favorilerin ve geçmişin güvende; her zamanki gibi izleyebilirsin. Rensi bir sonraki açılışta yeniden deneyecek.",
   "bak_upgrade_report": "Rapor gönder",
-  "bak_upgrade_report_photo": "Sorunu bildirmek için bu ekranın fotoğrafını çek."
+  "bak_upgrade_report_photo": "Sorunu bildirmek için bu ekranın fotoğrafını çek.",
+  "bak_upgrade_readonly": "Büyük olasılıkla bu cihazda yer kalmadı. Kanallarını ve içeriklerini izleyebilirsin, ama şimdi değiştirdiğin, işaretlediğin veya indirdiğin hiçbir şey kaydedilmez. Yer aç ve Rensi'yi yeniden aç.",
+  "bak_upgrade_unavailable": "Rensi şu anda listelerini açamıyor. Hiçbir şey silinmedi. Bu cihazda yer aç ve Rensi'yi yeniden aç; listelerini tekrar eklemene gerek yok.",
+  "bak_lost_title": "Bazı değişiklikler korunamadı",
+  "bak_lost_body": "Verilerin güncellendi, ama şunlardaki son değişiklikler aktarılamadı: {items}. Geri kalanında sorun yok. Rensi sonraki sürümde bir kez daha deneyecek.",
+  "bak_lost_file_lists": "dosyadan yüklenen listelerin içeriği",
+  "bak_rollback_failed": "Güncellemeden önceki duruma dönülemedi. Her şey olduğu gibi duruyor. Yer aç ve yeniden dene."
 }

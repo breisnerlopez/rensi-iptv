@@ -104,7 +104,7 @@
   "bak_settings_only_sub": "Ohne Listen, Konten und Verlauf",
   "bak_settings_only_note": "Diese Sicherung enthält nur Einstellungen.",
   "bak_rollback": "Zustand vor dem Update wiederherstellen",
-  "bak_rollback_confirm": "Deine Daten und Einstellungen werden auf den Stand vor dem Update zurückgesetzt. Seitdem hinzugefügte Listen, Favoriten und Verlauf bleiben erhalten. Rensi wird geschlossen: Öffne es erneut, um den Vorgang abzuschließen.",
+  "bak_rollback_confirm": "Deine Daten und Einstellungen werden auf den Stand vor dem Update zurückgesetzt. Was du seitdem mit Listen, Favoriten, Verlauf und Downloads gemacht hast, bleibt erhalten. Rensi wird geschlossen: Öffne es erneut, um fertigzustellen.",
   "bak_rollback_action": "Wiederherstellen und schließen",
   "bak_no_undo_title": "Das lässt sich nicht rückgängig machen",
   "bak_no_undo_body": "Es ist kein Platz, um vorher den aktuellen Stand zu sichern. Falls das Ergebnis nicht passt, kannst du nicht zurück.",
@@ -115,5 +115,11 @@
   "bak_upgrade_failed_title": "Deine Daten konnten nicht aktualisiert werden",
   "bak_upgrade_failed_body": "Deine Listen, Favoriten und dein Verlauf sind sicher, und du kannst wie gewohnt schauen. Rensi versucht es beim nächsten Öffnen erneut.",
   "bak_upgrade_report": "Bericht senden",
-  "bak_upgrade_report_photo": "Fotografiere diesen Bildschirm, um das Problem zu melden."
+  "bak_upgrade_report_photo": "Fotografiere diesen Bildschirm, um das Problem zu melden.",
+  "bak_upgrade_readonly": "Wahrscheinlich fehlt auf diesem Gerät Speicherplatz. Du kannst deine Sender und Titel ansehen, aber nichts, was du jetzt änderst, markierst oder herunterlädst, wird gespeichert. Gib Speicherplatz frei und öffne Rensi erneut.",
+  "bak_upgrade_unavailable": "Rensi kann deine Listen gerade nicht öffnen. Es wurde nichts gelöscht. Gib Speicherplatz auf diesem Gerät frei und öffne Rensi erneut; du musst deine Listen nicht neu hinzufügen.",
+  "bak_lost_title": "Einige Änderungen wurden nicht übernommen",
+  "bak_lost_body": "Deine Daten sind aktualisiert, aber die letzten Änderungen hieran konnten nicht übernommen werden: {items}. Alles andere ist in Ordnung. Rensi versucht es mit der nächsten Version noch einmal.",
+  "bak_lost_file_lists": "Inhalt der aus einer Datei geladenen Listen",
+  "bak_rollback_failed": "Der Zustand vor dem Update konnte nicht wiederhergestellt werden. Alles ist unverändert. Gib Speicherplatz frei und versuche es erneut."
 }

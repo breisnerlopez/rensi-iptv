@@ -27,8 +27,6 @@ import 'package:rensi_iptv/screens/xtream-codes/new_xtream_code_playlist_screen.
 import 'package:rensi_iptv/screens/xtream-codes/xtream_code_home_screen.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:drift/drift.dart' show Value;
-import 'package:provider/provider.dart';
-import 'package:rensi_iptv/controllers/xtream_code_home_controller.dart';
 import 'package:rensi_iptv/database/database.dart' show DownloadsCompanion;
 import 'package:rensi_iptv/models/api_configuration_model.dart';
 import 'package:rensi_iptv/models/favorite.dart';
@@ -47,13 +45,16 @@ Set<String> _tooSmall(WidgetTester tester) {
   final small = <String>{};
   for (final e in find.byType(RichText).evaluate()) {
     final p = e.renderObject! as RenderParagraph;
+    // Las insignias tienen su propio suelo, 11 (contrast_tokens_test).
+    final floor =
+        e.findAncestorWidgetOfExactType<RensiBadge>() == null ? 12 : 11;
     if (!p.hasSize || p.size.isEmpty) continue;
     p.text.visitChildren((span) {
       if (span is! TextSpan || (span.text ?? '').trim().isEmpty) return true;
       final s = span.style;
       if (s?.fontSize == null || s!.fontFamily == 'MaterialIcons') return true;
       final size = p.textScaler.scale(s.fontSize!);
-      if (size < 12) small.add('«${span.text}» ${size.toStringAsFixed(1)}');
+      if (size < floor) small.add('«${span.text}» ${size.toStringAsFixed(1)}');
       return true;
     });
   }
@@ -112,15 +113,12 @@ void main() {
         ),
     'receptor': (_) => const TvReceiverHome(),
     'inicio': (p) => XtreamCodeHomeScreen(playlist: p),
-    'explorar': (p) => XtreamCodeHomeScreen(playlist: p),
-    'en-vivo': (p) => XtreamCodeHomeScreen(playlist: p),
-    'ajustes': (p) => XtreamCodeHomeScreen(playlist: p),
+    'explorar': (p) => XtreamCodeHomeScreen(playlist: p, initialIndex: 1),
+    'en-vivo': (p) => XtreamCodeHomeScreen(playlist: p, initialIndex: 3),
+    'ajustes': (p) => XtreamCodeHomeScreen(playlist: p, initialIndex: 5),
     'descargas-con-filas': (_) => const DownloadsScreen(),
     'pelicula': (_) => MovieScreen(contentItem: item(ContentType.vod)),
   };
-
-  // Sección de Inicio que abre la prueba, por su icono en el raíl.
-  const tabs = {'explorar': 1, 'en-vivo': 2, 'ajustes': 4};
 
   // Lo que debe verse para que la prueba no mida una pantalla de error o vacía.
   const shows = {
@@ -194,13 +192,6 @@ void main() {
           await tester.runAsync(
               () => Future<void>.delayed(const Duration(milliseconds: 50)));
           await tester.pump(const Duration(milliseconds: 100));
-        }
-        if (tabs[name] case final tab?) {
-          Provider.of<XtreamCodeHomeController>(
-            tester.element(find.byType(IndexedStack).first),
-            listen: false,
-          ).onNavigationTap(tab);
-          await settle(tester);
         }
         final error = tester.takeException();
         if (_shots != null) {

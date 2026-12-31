@@ -16,13 +16,16 @@ import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 /// when the back stack is empty (PlaylistScreen, M3UHomeScreen,
 /// XtreamCodeHomeScreen).
 class ConfirmExitScope extends StatelessWidget {
-  const ConfirmExitScope({super.key, required this.child});
+  const ConfirmExitScope({super.key, required this.child, this.always = false});
+
+  /// También en el teléfono: para pantallas que no conviene cerrar a medias.
+  final bool always;
 
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    if (!ResponsiveHelper.isDesktopOrTV(context)) return child;
+    if (!always && !ResponsiveHelper.isDesktopOrTV(context)) return child;
     return PopScope<Object?>(
       // We always own the pop — flipping canPop to false guarantees
       // onPopInvokedWithResult fires for every Back press, including

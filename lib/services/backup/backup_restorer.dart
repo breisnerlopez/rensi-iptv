@@ -89,6 +89,10 @@ class ParsedBackup {
       ignored.addAll(ownParsed.unknown);
       invalid += ownParsed.invalid.length;
     }
+    if (header.formatVersion == 1) {
+      ownParsed = _untaggedDecoder(map(payload['settings']));
+      if (ownParsed != null) ignored.remove(_decoderMode);
+    }
     models.removeWhere((_, v) => v is! Map<String, dynamic>);
 
     final secrets = <String, String>{};
@@ -184,6 +188,24 @@ class ParsedBackup {
       invalidItems: invalid,
       source: backup,
     );
+  }
+
+  static const _decoderMode = 'video_decoder_mode';
+
+  /// El formato 1 llevaba el decodificador entre los demás ajustes, sin decir de
+  /// qué aparato era: se da por elegido en este. Salvo `hw_copy`: ninguna versión
+  /// publicada con ese formato lo ofrecía, y en algunas TV deja la imagen
+  /// corrupta sin que la app pueda notarlo.
+  static ImportedPrefs? _untaggedDecoder(Map<String, dynamic> settings) {
+    final mode = settings[_decoderMode];
+    if (mode == null ||
+        mode == 'hw_copy' ||
+        // Versión de pruebas que anotaba el aparato: no se sabe si es este.
+        settings.containsKey('video_decoder_mode_device')) {
+      return null;
+    }
+    return PrefsRegistry.parse({_decoderMode: mode},
+        scope: PrefScope.backupPerModel);
   }
 
   static Iterable<({String table, Object? rows})> _pages(

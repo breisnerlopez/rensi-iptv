@@ -37,6 +37,15 @@ object TvHomeRules {
         )
     }
 
+    /**
+     * How long to wait before trying again what has failed, after [failed]
+     * retries in a row that did too: 5, 10, 20, 40 and 60 minutes. Null: no
+     * more. A TV whose provider always fails would otherwise start the app
+     * every few minutes for ever.
+     */
+    fun retryDelayMinutes(failed: Int): Long? =
+        if (failed in 0..4) minOf(5L shl failed, 60L) else null
+
     enum class CardAction {
         INSERT,
         UPDATE,
@@ -90,9 +99,14 @@ class TvHomeWithdrawal(
     val allResume: Boolean = false,
     private val resumeKeys: Set<String> = emptySet(),
 ) {
-    /** Whether the marks of what the user removed by hand must go too: they
-     *  carry titles, and there is nothing left they could apply to. */
-    val forgetsRemoved: Boolean get() = allResume || playlist != null
+    /** The marks of what the user removed by hand that must go too, by the
+     *  start of their id: they carry titles, and there is nothing left they
+     *  could apply to. Null: none. */
+    val forgets: String? get() = when {
+        allResume -> RESUME_PREFIX
+        playlist != null -> "$RESUME_PREFIX$playlist:"
+        else -> null
+    }
 
     fun covers(card: Map<String, Any?>): Boolean {
         if (card["category"] in categories) return true
