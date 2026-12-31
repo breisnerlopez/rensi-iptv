@@ -124,7 +124,7 @@
   "bak_rollback_failed": "Impossible de revenir à l'état d'avant la mise à jour. Rien n'a changé. Libère de l'espace et réessaie.",
   "bak_find_old": "Chercher les sauvegardes d'avant la réinstallation",
   "bak_find_old_sub": "Android demandera une autorisation pour que Rensi puisse les lire",
-  "bak_access_denied": "Sans cette autorisation, Android empêche Rensi de les lire. Choisis à nouveau cette option pour l'accorder dans les paramètres Android, ou envoie la sauvegarde depuis le téléphone.",
+  "bak_access_denied": "Sans cette autorisation, Android empêche Rensi de les lire. Choisis à nouveau cette option pour l'accorder, ou envoie la sauvegarde depuis le téléphone.",
   "bak_files_grant": "Autoriser",
   "bak_files_no_access": "Sans ton autorisation, Android ne montre pas à Rensi les fichiers de cet appareil.",
   "bak_files_none_title": "Rien à choisir ici",

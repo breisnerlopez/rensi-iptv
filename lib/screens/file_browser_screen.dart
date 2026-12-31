@@ -152,8 +152,7 @@ class _FileBrowserScreenState extends State<FileBrowserScreen> {
       if (name.startsWith('.')) continue;
       if (entity is Directory) {
         out.add(_Entry(entity, name));
-      } else if (entity is File &&
-          widget.extensions.any((e) => name.toLowerCase().endsWith('.$e'))) {
+      } else if (entity is File && _wanted(name.toLowerCase())) {
         final stat = await entity.stat();
         out.add(_Entry(entity, name, stat));
       }
@@ -163,6 +162,11 @@ class _FileBrowserScreenState extends State<FileBrowserScreen> {
           ? (a.isFolder ? -1 : 1)
           : a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   }
+
+  /// Las copias de Rensi acaban en `.srt` y no son subtítulos.
+  bool _wanted(String name) => widget.extensions.any((e) =>
+      name.endsWith('.$e') &&
+      (e.contains('.') || !RegExp(r'\.(json|aipbak)\.srt$').hasMatch(name)));
 
   static String _nameOf(String path) => path.split(Platform.pathSeparator).last;
 

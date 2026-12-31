@@ -124,7 +124,7 @@
   "bak_rollback_failed": "Güncellemeden önceki duruma dönülemedi. Her şey olduğu gibi duruyor. Yer aç ve yeniden dene.",
   "bak_find_old": "Yeniden yüklemeden önceki yedekleri ara",
   "bak_find_old_sub": "Rensi'nin okuyabilmesi için Android izin isteyecek",
-  "bak_access_denied": "Bu izin olmadan Android, Rensi'nin onları okumasına izin vermez. İzni Android ayarlarından vermek için bu seçeneği yeniden seç ya da yedeği telefondan gönder.",
+  "bak_access_denied": "Bu izin olmadan Android, Rensi'nin onları okumasına izin vermez. İzni vermek için bu seçeneği yeniden seç ya da yedeği telefondan gönder.",
   "bak_files_grant": "İzin ver",
   "bak_files_no_access": "İznin olmadan Android, bu cihazdaki dosyaları Rensi'ye göstermez.",
   "bak_files_none_title": "Burada seçilecek bir şey yok",

@@ -215,6 +215,7 @@ void main() {
     Directory('${downloads.path}/pelis').createSync();
     File('${downloads.path}/pelis/a.srt').writeAsStringSync('hola');
     File('${downloads.path}/pelis/a.mkv').writeAsStringSync('');
+    File('${downloads.path}/pelis/copia.json.srt').writeAsStringSync('{}');
     PickedFileBytes? picked;
     final other = Directory('${root.path}/otro')..createSync();
     await show(
@@ -243,6 +244,8 @@ void main() {
     await press(tester, ok);
     expect(focusedLabel(), contains('a.srt'));
     expect(find.text('a.mkv'), findsNothing);
+    expect(find.text('copia.json.srt'), findsNothing,
+        reason: 'es una copia, no unos subtítulos');
     await shot(tester, 'selector_carpeta.png');
     await goBack(tester);
     expect(focusedLabel(), 'pelis');

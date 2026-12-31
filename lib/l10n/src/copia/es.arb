@@ -124,7 +124,7 @@
   "bak_rollback_failed": "No se pudo volver al estado anterior a la actualización. Todo sigue como estaba. Libera espacio e inténtalo de nuevo.",
   "bak_find_old": "Buscar copias de antes de reinstalar",
   "bak_find_old_sub": "Android pedirá un permiso para que Rensi pueda leerlas",
-  "bak_access_denied": "Sin ese permiso Android no deja que Rensi las lea. Vuelve a elegir esta opción para darlo en los ajustes de Android, o envía la copia desde el teléfono.",
+  "bak_access_denied": "Sin ese permiso Android no deja que Rensi las lea. Vuelve a elegir esta opción para darlo, o envía la copia desde el teléfono.",
   "bak_files_grant": "Dar permiso",
   "bak_files_no_access": "Android no enseña a Rensi los archivos de este aparato sin tu permiso.",
   "bak_files_none_title": "Aquí no hay nada que elegir",
