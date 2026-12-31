@@ -628,6 +628,22 @@ void main() {
     await close(t);
   });
 
+  for (final fps in [null, '0.000000']) {
+    testPlane('sin cadencia (${fps ?? 'vacía'}) y `avsync` en 0: sano no reabre, '
+        'parado sí', (t) async {
+      await openPlaying(t);
+      props.remove('container-fps');
+      if (fps != null) props['container-fps'] = fps;
+      props['estimated-frame-number'] = '0';
+      await play(t, 120, avsync: '-0.000000');
+      expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty);
+      frozen = true;
+      await play(t, 34);
+      expect(engine.ordenes.where((o) => o.startsWith('open')), hasLength(1));
+      await close(t);
+    });
+  }
+
   testPlane('sin poder leer la superficie, `avsync` en 0 no reabre', (t) async {
     await openPlaying(t);
     sampleCode = 3;

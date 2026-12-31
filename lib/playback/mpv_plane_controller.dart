@@ -548,7 +548,9 @@ class MpvPlaneController {
     final ending = s.duration > Duration.zero &&
         s.duration - s.position < const Duration(seconds: 30);
     // Un pase de diapositivas tarda más que esto en cambiar de fotograma.
-    final slow = (double.tryParse(p['container-fps'] ?? '') ?? 25) < 1;
+    // Solo si el archivo lo declara: muchos no dicen su cadencia (vacía o 0).
+    final fps = double.tryParse(p['container-fps'] ?? '') ?? 0;
+    final slow = fps > 0 && fps < 1;
     final suspect = heard && !ending && !slow;
     final unsynced =
         suspect && moved && double.tryParse(p['avsync'] ?? '') == 0;
