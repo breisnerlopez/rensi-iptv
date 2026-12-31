@@ -52,6 +52,7 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
   final _filePickNode = FocusNode(debugLabel: 'm3u-file');
   bool _isUrlSource = true;
   bool _isFormValid = false;
+  bool _named = false;
   String? _selectedFileName;
   Uint8List? _selectedFileBytes;
   bool _submitting = false;
@@ -69,16 +70,23 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
   @override
   void initState() {
     super.initState();
-    _nameController.text = suggestPlaylistName(
-        'M3U Playlist-', context.read<PlaylistController>().playlists);
     _urlController.text = widget.initialUrl ?? '';
     _selectedFileBytes = widget.initialFileBytes;
     _selectedFileName = widget.initialFileName;
     _isUrlSource = widget.initialFileBytes == null;
-    _isFormValid = _nameController.text.trim().isNotEmpty &&
-        (_selectedFileBytes != null || _urlController.text.trim().isNotEmpty);
+    revealBelowOnFocus(_submitNode);
     _nameController.addListener(_validateForm);
     _urlController.addListener(_validateForm);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_named) return;
+    _named = true;
+    _nameController.text = suggestPlaylistName(
+        '${context.loc.dat_list_name} ',
+        context.read<PlaylistController>().playlists);
   }
 
   @override
@@ -146,9 +154,11 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    // Con el mando, los cuatro campos y Guardar se ven casi a la vez.
+    final gap = ResponsiveHelper.isTenFoot(context) ? 12.0 : 20.0;
 
     return Scaffold(
-      appBar: AppBar(title: Text(context.loc.m3u_playlist)),
+      appBar: playlistFormAppBar(context, context.loc.dat_type_m3u),
       body: Consumer<PlaylistController>(
         builder: (context, controller, child) {
           return SingleChildScrollView(
@@ -182,26 +192,29 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _buildHeader(colorScheme),
-                  SizedBox(height: 32),
+                  PlaylistFormHeader(
+                    title: context.loc.dat_type_m3u,
+                    description: context.loc.m3u_playlist_load_description,
+                  ),
+                  SizedBox(height: gap + 4),
                   _buildPlaylistNameField(colorScheme),
-                  SizedBox(height: 20),
+                  SizedBox(height: gap),
                   _buildSourceTypeSelector(colorScheme),
-                  SizedBox(height: 20),
+                  SizedBox(height: gap),
                   _isUrlSource
                       ? _buildUrlField(colorScheme)
                       : _buildFilePickerField(colorScheme),
-                  SizedBox(height: 32),
+                  SizedBox(height: gap + 4),
                   _buildSaveButton(controller, colorScheme),
                   if (_formError != null) ...[
-                    SizedBox(height: 20),
+                    SizedBox(height: gap),
                     PlaylistFormErrorCard(
                       title: context.loc.error_occurred_title,
                       message: _formError!,
                     ),
                   ],
-                  SizedBox(height: 20),
-                  TvReadable(child: _buildInfoCard(colorScheme)),
+                  SizedBox(height: gap),
+                  _buildInfoCard(colorScheme),
                 ],
               ),
             ),
@@ -210,54 +223,6 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
           );
         },
       ),
-    );
-  }
-
-  Widget _buildHeader(ColorScheme colorScheme) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 60,
-          height: 60,
-          decoration: BoxDecoration(
-            color: colorScheme.tertiary,
-            borderRadius: BorderRadius.circular(30),
-          ),
-          child: Icon(
-            Icons.playlist_play,
-            size: 30,
-            color: colorScheme.onTertiary,
-          ),
-        ),
-        SizedBox(height: 16),
-        Text(
-          context.loc.m3u_playlist,
-          style: TextStyle(
-            fontFamily: 'Bricolage Grotesque',
-            letterSpacing: -0.7,
-            fontSize: AppThemes.h1Size,
-            fontWeight: FontWeight.bold,
-            color: colorScheme.onSurface,
-          ),
-        ),
-        SizedBox(height: 8),
-        Text(
-          context.loc.m3u_playlist_load_description,
-          style: TextStyle(
-            fontSize: AppThemes.bodySmallSize,
-            color: colorScheme.onSurface.withOpacity(0.7),
-          ),
-        ),
-        if (ResponsiveHelper.isTenFoot(context))
-          Text(
-            context.loc.foc_form_remote_hint,
-            style: TextStyle(
-              fontSize: AppThemes.bodySmallSize,
-              color: colorScheme.onSurface.withValues(alpha: 0.7),
-            ),
-          ),
-      ],
     );
   }
 

@@ -403,6 +403,7 @@ class InfoEntry extends SettingsEntry {
       RensiListRow(
         title: title(context.loc),
         subtitle: subtitle?.call(context.loc, store),
+        subtitleLines: 4,
         value: value?.call(context.loc, store),
         onPressed: null,
         focusNode: host.focusNode,

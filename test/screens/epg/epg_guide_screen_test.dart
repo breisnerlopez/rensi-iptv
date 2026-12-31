@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +17,23 @@ const _up = LogicalKeyboardKey.arrowUp, _down = LogicalKeyboardKey.arrowDown;
 const _left = LogicalKeyboardKey.arrowLeft;
 const _right = LogicalKeyboardKey.arrowRight;
 const _ok = LogicalKeyboardKey.select;
+
+/// Anota lo que pinta una fila: rayas de 2 dp y cajas de texto.
+class _Record implements Canvas {
+  final List<Rect> lines = [], titles = [];
+
+  @override
+  void drawRect(Rect rect, Paint paint) {
+    if (rect.width == 2) lines.add(rect);
+  }
+
+  @override
+  void drawParagraph(ui.Paragraph paragraph, Offset offset) => titles
+      .add(offset & Size(paragraph.longestLine, paragraph.height));
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
 
 void main() {
   late FakeEpgStore store;
@@ -100,6 +119,27 @@ void main() {
       expect(find.text('P1-20'), findsOneWidget, reason: 'cabecera');
       expect(find.text('Sinopsis de P1-20'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('la línea de «ahora» no pasa por encima de ningún título',
+        (tester) async {
+      await open(tester);
+      var cut = 0;
+      for (final e in find
+          .byWidgetPredicate(
+              (w) => w is CustomPaint && w.painter is EpgRowPainter)
+          .evaluate()) {
+        final canvas = _Record();
+        (e.widget as CustomPaint)
+            .painter!
+            .paint(canvas, (e.renderObject! as RenderBox).size);
+        expect(canvas.lines, isNotEmpty);
+        if (canvas.lines.length == 2) cut++;
+        for (final line in canvas.lines) {
+          expect(canvas.titles.any(line.overlaps), isFalse);
+        }
+      }
+      expect(cut, greaterThan(0), reason: 'a las 20:10 cae sobre «P1-20»');
     });
 
     testWidgets('la cruceta recorre programas y canales', (tester) async {

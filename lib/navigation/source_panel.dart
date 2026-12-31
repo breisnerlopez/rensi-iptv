@@ -79,8 +79,7 @@ Future<void> showSourcePanel(
       await navigator.push(MaterialPageRoute<void>(
           builder: (_) => const PlaylistTypeScreen()));
     case _ManageSources():
-      await UserPreferences.removeLastPlaylist();
-      await navigator.pushReplacement(MaterialPageRoute<void>(
+      await navigator.push(MaterialPageRoute<void>(
           builder: (_) => const PlaylistScreen()));
     case _SortSources():
       await navigator.push(MaterialPageRoute<void>(

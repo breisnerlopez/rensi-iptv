@@ -75,7 +75,7 @@ void main() {
       //   - el botón decía 'Retry' en inglés fijo con la app en español;
       //   - ElevatedButton.icon construye una subclase privada, y find.byType
       //     casa por runtimeType exacto, así que nunca la habría encontrado.
-      expect(find.text('Intentar de Nuevo'), findsOneWidget,
+      expect(find.text('Intentar de nuevo'), findsOneWidget,
           reason: 'la pantalla de error debe ofrecer Reintentar, traducido');
       final retryBtn = tester.widget<ElevatedButton>(
         find.byWidgetPredicate((w) => w is ElevatedButton),

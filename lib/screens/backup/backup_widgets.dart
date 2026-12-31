@@ -27,9 +27,12 @@ class BackupPage extends StatelessWidget {
               child: Align(
                 alignment: Alignment.topCenter,
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1000),
+                  // En la TV, los mismos 80 dp a cada lado que el resto de páginas.
+                  constraints: BoxConstraints(
+                      maxWidth: m.isTv ? 800 + 2 * m.marginH : 1000),
                   child: ListView(
-                    padding: m.screenPadding,
+                    padding: m.screenPadding +
+                        EdgeInsets.only(bottom: m.isTv ? RensiSpace.s6 : 0),
                     children: [
                       if (m.isTv)
                         Padding(
@@ -141,7 +144,8 @@ class BackupRow extends StatelessWidget {
                           if (subtitle != null)
                             Text(
                               subtitle!,
-                              style: t.caption.copyWith(color: tone.secondary),
+                              style: (m.isTv ? t.label : t.caption)
+                                  .copyWith(color: tone.secondary),
                             ),
                         ],
                       ),
@@ -175,8 +179,16 @@ String backupPlaceName(AppLocalizations loc, BackupPlace place) =>
 
 String backupDate(BuildContext context, DateTime date) =>
     DateFormat.yMMMd(Localizations.localeOf(context).toString())
-        .add_Hm()
+        .addPattern('HH:mm')
         .format(date.toLocal());
+
+/// «Google sdk_google_atv64_amati» → «Google»: el nombre interno que algunos
+/// fabricantes dejan como modelo no le dice nada a nadie.
+String backupDeviceName(String model) => model
+    .split(' ')
+    .where((w) => !w.contains('_'))
+    .join(' ')
+    .trim();
 
 String backupSize(int bytes) {
   if (bytes < 1000) return '$bytes B';
@@ -190,7 +202,9 @@ String backupSize(int bytes) {
 /// «31 dic 2026 21:14 · Hisense 65A6H · 48 kB»
 String describeBackup(BuildContext context, LocalBackup backup) => [
       backupDate(context, backup.date),
-      if (backup.header?.deviceModel case final model?) model,
+      if (backup.header?.deviceModel case final model?
+          when backupDeviceName(model).isNotEmpty)
+        backupDeviceName(model),
       backupSize(backup.size),
     ].join(' · ');
 

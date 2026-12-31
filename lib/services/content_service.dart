@@ -22,7 +22,7 @@ class ContentService {
           return await _fetchM3uContent(category.category.type, categoryId);
       }
     } catch (e) {
-      throw Exception('İçerik yüklenirken hata oluştu: ${scrubCredentials(e)}');
+      throw Exception('Cargar contenido: ${scrubCredentials(e)}');
     }
   }
 
@@ -69,7 +69,7 @@ class ContentService {
             ContentType.liveStream,
             liveStream: item,
           ),
-          'Canlı kanallar yüklenirken hata',
+          'Canales',
         );
       case CategoryType.vod:
         return await _fetchGenericContent(
@@ -83,7 +83,7 @@ class ContentService {
             containerExtension: item.containerExtension,
             vodStream: item,
           ),
-          'Filmler yüklenirken hata',
+          'Películas',
         );
       case CategoryType.series:
         return await _fetchGenericContent(
@@ -96,7 +96,7 @@ class ContentService {
             ContentType.series,
             seriesStream: item,
           ),
-          'Diziler yüklenirken hata',
+          'Series',
         );
     }
   }
@@ -121,7 +121,7 @@ class ContentService {
             ContentType.liveStream,
             m3uItem: item,
           ),
-          'M3U canlı kanallar yüklenirken hata',
+          'Canales M3U',
         );
       case CategoryType.vod:
         return await _fetchGenericContent(
@@ -137,7 +137,7 @@ class ContentService {
             ContentType.vod,
             m3uItem: item,
           ),
-          'M3U filmler yüklenirken hata',
+          'Películas M3U',
         );
       case CategoryType.series:
         return await _fetchGenericContent(
@@ -145,7 +145,7 @@ class ContentService {
           ContentType.series,
           (item) =>
               ContentItem(item.seriesId, item.name, '', ContentType.series),
-          'M3U diziler yüklenirken hata',
+          'Series M3U',
         );
     }
   }
