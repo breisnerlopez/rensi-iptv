@@ -435,6 +435,14 @@ class TraktStore {
     }
   }
 
+  /// Lo volcado cuya fila ya no está, con su lista en pie: la borró el usuario.
+  /// Deja de depender de esa lista, para que quitarla después no lo devuelva.
+  /// [present]: clave → listas en las que tiene fila. [unsure]: listas con filas
+  /// sin identificar; ahí la ausencia no prueba nada.
+  void forgetRemovedRows(Map<String, Set<String>> present, Set<String> unsure) =>
+      appliedTo.removeWhere((key, p) =>
+          !unsure.contains(p) && !(present[key]?.contains(p) ?? false));
+
   /// Títulos de Trakt ya buscados por nombre en el catálogo actual.
   final Set<String> scannedTitles = {};
 
