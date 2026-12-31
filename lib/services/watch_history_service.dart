@@ -10,13 +10,24 @@ class WatchHistoryService {
 
   WatchHistoryService();
 
+  /// Guarda la posición. Lo que ya se vio sigue visto aunque la nueva sea otra;
+  /// para quitar la marca, [deleteWatchHistory].
   Future<void> saveWatchHistory(WatchHistory history) async {
     var row = history.toDriftCompanion();
+    final saved = history.contentType == ContentType.liveStream
+        ? null
+        : await getWatchHistory(history.playlistId, history.streamId);
+    row = row.copyWith(
+      watchedAt: Value(history.isFinished
+          ? history.watchedAt ?? history.lastWatched
+          : history.watchedAt ??
+              saved?.watchedAt ??
+              ((saved?.isFinished ?? false) ? saved!.lastWatched : null)),
+    );
     // Position 0 is not progress: it is what the player reports while it opens,
     // or reopens after an error, and it used to erase where the user was. To
     // start over, the first second played already counts.
     if (_isZero(history.watchDuration) || _isZero(history.totalDuration)) {
-      final saved = await getWatchHistory(history.playlistId, history.streamId);
       if (_isZero(history.watchDuration) && !_isZero(saved?.watchDuration)) {
         row = row.copyWith(
           watchDuration: Value(saved!.watchDuration!.inMilliseconds),
@@ -84,6 +95,20 @@ class WatchHistoryService {
               tbl.playlistId.equals(playlistId) & tbl.streamId.equals(streamId),
         ))
         .go();
+  }
+
+  /// Quita [history] de «Continuar viendo». Si ya se había visto, solo se olvida
+  /// el nuevo avance.
+  Future<void> dropProgress(WatchHistory history) async {
+    final at = history.watchedAt;
+    await deleteWatchHistory(history.playlistId, history.streamId);
+    if (at == null) return;
+    await _database.into(_database.watchHistories).insertOnConflictUpdate(
+          history.toDriftCompanion().copyWith(
+                watchDuration: Value(history.totalDuration?.inMilliseconds),
+                lastWatched: Value(at),
+              ),
+        );
   }
 
   Future<void> clearAllHistory() async {

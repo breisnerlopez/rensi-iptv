@@ -22,7 +22,9 @@ import 'package:rensi_iptv/widgets/player/controls/subtitle_lift.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_panels.dart' show TvPanelKind;
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
+import 'package:rensi_iptv/widgets/player/controls/tv_player_parts.dart' show TvKeyText;
 import 'package:rensi_iptv/widgets/player/player_category_gate.dart';
+import 'package:rensi_iptv/widgets/player/player_focus_guard.dart';
 import 'package:rensi_iptv/widgets/player/player_result.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_info_widget.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_next_episode_widget.dart';
@@ -327,6 +329,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   bool _tvEngineReady = false; // el motor ya admite que se creen los controles
   bool _tvInBackground = false; // INICIO: en TV nada suena detrás del lanzador
   bool _tvResumeOnReturn = false;
+  bool _tvReopenOnReturn = false; // detrás quedó parado: no basta con `play`
 
   /// El usuario cargó un subtítulo propio (archivo, dirección o búsqueda): el
   /// aviso de pistas nuevas que provoca no debe volver a la preferencia.
@@ -414,7 +417,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // La apertura o el velo pueden arrancar cuando ya se pulsó INICIO.
       if (!playing || !_tvInBackground) return;
       _tvResumeOnReturn = true;
-      _player.pause();
+      unawaited(_suspendTv(opening: true));
     });
     final delegate = _tvDelegate = MediaKitControlsDelegate(
       player: _player,
@@ -1015,6 +1018,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _preBuffering = false;
     _player.play();
     if (mounted) setState(() {});
+    unawaited(_maybeShowOkHint());
   }
 
   /// Indicador de carga inicial (mientras se abre el stream, antes de que el
@@ -1203,7 +1207,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     };
     return Positioned.fill(
       child: Container(
-        color: Colors.black.withValues(alpha: 0.92),
+        // Opaco: detrás gira el aro de carga del vídeo, justo bajo el texto.
+        color: Colors.black,
         alignment: Alignment.center,
         child: Padding(
           padding: const EdgeInsets.all(28),
@@ -2088,6 +2093,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
       error,
       () async {
         // Retry: reopen current content (VOD/series resume from position).
+        // Con una apertura aún en marcha se descartaría, y era el último aviso.
+        while (_reopenInProgress && mounted && !_playerDisposed) {
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        }
         await _reopenCurrent();
       },
       (message) {
@@ -2140,6 +2149,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // Sin esto se solaparían dos `_player.open()` sobre el mismo player. Se pone
     // true SOLO tras pasar las guardas de arriba (si retornáramos antes, el flag
     // quedaría atascado en true y bloquearía todo reopen futuro).
+    // Detrás del lanzador no se ocupa la conexión: se reabrirá al volver.
+    if (_tvInBackground) {
+      _tvResumeOnReturn = _tvReopenOnReturn = true;
+      return;
+    }
     if (_reopenInProgress) return;
     _reopenInProgress = true;
     try {
@@ -3221,6 +3235,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// subtitles) the first few times the player is opened, then stop nagging.
   Future<void> _maybeShowOkHint() async {
     if (!mounted || !ResponsiveHelper.isDesktopOrTV(context)) return;
+    if (_preBuffering) return; // taparía la pista: sale al empezar el vídeo
     final shown = await UserPreferences.getOkHintShownCount();
     if (shown >= 4) return;
     await UserPreferences.setOkHintShownCount(shown + 1);
@@ -3266,6 +3281,19 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
   }
 
+  /// INICIO en TV: nada suena detrás. El directo se para, porque en pausa
+  /// seguiría ocupando la conexión de la cuenta; si se graba o ya lo había
+  /// pausado el usuario, solo se pausa.
+  Future<void> _suspendTv({required bool opening}) async {
+    final live = contentItem.contentType == ContentType.liveStream;
+    if (live && !_recording && (opening || _player.state.playing)) {
+      _tvResumeOnReturn = true;
+      await _player.stop();
+    } else {
+      await _player.pause();
+    }
+  }
+
   @override
   Future<void> didChangeAppLifecycleState(AppLifecycleState state) async {
     switch (state) {
@@ -3275,9 +3303,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
         _tvControls?.inBackground = false;
         if (!_tvResumeOnReturn || _playerDisposed) break;
         _tvResumeOnReturn = false;
+        final reopen = _tvReopenOnReturn;
+        _tvReopenOnReturn = false;
         // El directo vuelve a su borde. Un título sin audio puede darse por
         // terminado al perder la imagen: se reabre donde estaba.
-        contentItem.contentType == ContentType.liveStream ||
+        reopen ||
+                contentItem.contentType == ContentType.liveStream ||
                 _player.state.completed
             ? await _reopenCurrent()
             : await _player.play();
@@ -3292,7 +3323,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
           _tvInBackground = true;
           _tvControls?.inBackground = true;
           if (_player.state.playing) _tvResumeOnReturn = true;
+          if (_errorHandler.cancelPending()) {
+            _tvResumeOnReturn = _tvReopenOnReturn = true;
+          }
         }
+        final opening = isLoading || _preBuffering || _player.state.buffering;
         // Home button / task switcher / about to be backgrounded-then-killed:
         // persist the current resume point immediately. Root cause this
         // fixes — neither of the two normal save paths (see
@@ -3302,13 +3337,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // start-to-interrupt without ever pausing.
         final saved = _flushWatchHistoryOnLifecycle();
         if (pauses && !_playerDisposed) {
-          // El directo se para: en pausa seguiría ocupando la conexión de la
-          // cuenta. Si se está grabando, solo se pausa.
-          contentItem.contentType == ContentType.liveStream &&
-                  _player.state.playing &&
-                  !_recording
-              ? await _player.stop()
-              : await _player.pause();
+          await _suspendTv(opening: opening);
         }
         await saved;
         break;
@@ -4447,7 +4476,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
       }
     }
 
-    return PopScope(
+    return PlayerFocusGuard(
+        child: PopScope(
       // While any overlay is open, Back closes it instead of leaving the player
       // — otherwise a root Overlay panel could be orphaned over the next screen.
       // And leaving the player (no overlay open) needs a CONFIRMING second BACK
@@ -4492,7 +4522,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         color: Colors.black,
         child: isFullScreen ? playerWidget : Column(children: [playerWidget]),
       ),
-    );
+    ));
   }
 
   bool get _anyOverlayOpen =>
@@ -4837,7 +4867,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
               padding:
                   const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               decoration: BoxDecoration(
-                color: Colors.black.withOpacity(0.72),
+                color: Colors.black.withValues(alpha: 0.86),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: Colors.white24),
               ),
@@ -4848,7 +4878,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
                       color: Colors.white, size: 18),
                   const SizedBox(width: 10),
                   Flexible(
-                      child: Text(
+                      child: TvKeyText(
                     _tvControls == null
                         ? context.loc.hold_ok_for_options
                         : contentItem.contentType == ContentType.liveStream

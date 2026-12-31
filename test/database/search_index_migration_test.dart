@@ -59,7 +59,7 @@ void main() {
     await db.close();
 
     final after = sqlite3.open(path);
-    expect(after.userVersion, 19);
+    expect(after.userVersion, AppDatabase.currentSchema);
     expect(
       [
         for (final t in after.select(

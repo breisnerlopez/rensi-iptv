@@ -6,10 +6,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit_video/media_kit_video.dart' show SubtitleView;
 import 'package:rensi_iptv/design/player_tokens.dart';
+import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
+import 'package:rensi_iptv/widgets/player/controls/tv_player_parts.dart';
+import 'package:rensi_iptv/widgets/player_widget.dart';
 
 import '../../../helpers/player/player_bench.dart';
 
@@ -242,6 +245,120 @@ void main() {
     await estados(b, vuelta);
     expect(b.motor.ordenes.join(' '), contains('open canal2.ts'));
     expect(b.motor.state.playing, isTrue);
+  });
+
+  testReproductor('directo detrás: ni la red ni un reintento lo reabren', (
+    b,
+  ) async {
+    final cola = canales();
+    await b.reproduce(cola[1], cola: cola);
+    b.motor.emiteError('Failed to open http://panel.invalid/canal2.ts.');
+    await b.asienta(); // reintento a 1 s
+    b.motor.ordenes.clear();
+    await estados(b, fuera);
+    await b.avanza(const Duration(seconds: 40));
+    await b.cambiaRed('none');
+    await b.avanza(const Duration(seconds: 2));
+    await b.cambiaRed('wifi');
+    await b.avanza(const Duration(seconds: 40));
+    expect(b.motor.ordenes, ['stop']);
+    await estados(b, vuelta);
+    expect(b.motor.ordenes[1], startsWith('open canal2.ts'));
+    expect(b.motor.state.playing, isTrue);
+  });
+
+  testReproductor('película con un reintento pendiente: se reabre al volver', (
+    b,
+  ) async {
+    await b.reproduce(pelicula());
+    b.motor.emiteError('Failed to open http://panel.invalid/pelicula.mkv.');
+    await b.asienta();
+    b.motor.ordenes.clear();
+    await estados(b, fuera);
+    await b.avanza(const Duration(seconds: 40));
+    expect(b.motor.ordenes, ['pausa']);
+    await estados(b, vuelta);
+    expect(b.motor.ordenes.last, 'open pelicula.mkv @600s');
+  });
+
+  testReproductor('INICIO mientras carga el directo: para, no pausa', (b) async {
+    final cola = canales();
+    b.motor.cargaSolo = false;
+    await b.abre(cola[1], cola: cola);
+    b.motor.ordenes.clear();
+    await estados(b, fuera);
+    expect(b.motor.ordenes, ['stop']);
+    b.motor.cargaSolo = true;
+    await estados(b, vuelta);
+    expect(b.motor.ordenes[1], startsWith('open canal2.ts'));
+  });
+
+  testReproductor('directo pausado por el usuario: INICIO no lo para', (
+    b,
+  ) async {
+    final cola = canales();
+    await b.reproduce(cola[1], cola: cola);
+    await b.motor.pause();
+    await b.asienta();
+    b.motor.ordenes.clear();
+    await estados(b, fuera);
+    await estados(b, vuelta);
+    expect(b.motor.ordenes, ['pausa']);
+  });
+
+  for (final receptor in [false, true]) {
+    testReproductor(
+        'lo de debajo no se queda con el foco ni con las teclas'
+        '${receptor ? ' (receptor)' : ''}', (b) async {
+      b.receptor = receptor;
+      await b.abre(pelicula());
+      final inicio = find.text('INICIO', skipOffstage: false);
+      final nodo = Focus.of(b.t.element(inicio));
+      // Durante «Preparando…» y con el vídeo en marcha.
+      for (final prepara in [true, false]) {
+        if (!prepara) await b.quitaPrebufer();
+        final antes = FocusManager.instance.primaryFocus;
+        nodo.requestFocus();
+        await b.t.idle();
+        expect(FocusManager.instance.primaryFocus, same(antes),
+            reason: 'antes de que llegue ninguna tecla');
+        await b.asienta();
+        expect(nodo.hasFocus, isFalse);
+      }
+      b.motor.arranca();
+      await b.asienta();
+      nodo.requestFocus();
+      await b.pulsa(Tecla.ok);
+      expect(find.byType(PlayerWidget, skipOffstage: false), findsOneWidget);
+      expect(b.motor.state.playing, isFalse, reason: 'OK pausa el vídeo');
+    });
+  }
+
+  testReproductor('la pista de teclas espera al vídeo y no usa emoji', (
+    b,
+  ) async {
+    await UserPreferences.setOkHintShownCount(0);
+    await b.abre(pelicula());
+    expect(b.capas(), isNot(contains('pista-ok')));
+    await b.quitaPrebufer();
+    expect(b.capas(), contains('pista-ok'));
+    final pista = b.t.widget<Text>(find.descendant(
+        of: find.byType(TvKeyText), matching: find.byType(Text)));
+    expect(pista.textSpan!.toPlainText(includePlaceholders: false),
+        'OK pausa ·   saltar ·  audio y subtítulos');
+  });
+
+  testReproductor('volver a abrir algo visto no le quita el visto', (b) async {
+    final p = pelicula();
+    await b.reproduce(p, posicion: const Duration(minutes: 59));
+    await b.avanza(const Duration(seconds: 6));
+    expect((await b.historial(p))!.watchedAt, isNotNull);
+    b.motor.emitePosicion(const Duration(seconds: 40));
+    await b.avanza(const Duration(seconds: 25));
+    final h = (await b.historial(p))!;
+    expect(h.watchDuration, const Duration(seconds: 40));
+    expect(h.isWatched, isTrue);
+    expect(resumableFrom([h]), isEmpty);
   });
 
   testReproductor('si la app tarda en saber que está en una TV, los controles aparecen',

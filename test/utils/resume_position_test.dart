@@ -17,6 +17,11 @@ void main() {
     expect(resumeStartMs(179833, 180021), 0);
   });
 
+  test('un clip de un minuto no nace visto', () {
+    expect(resumeStartMs(_s(10), _s(50)), _s(10));
+    expect(resumeStartMs(_s(30), _s(50)), 0);
+  });
+
   test('a medias o recién empezado conserva la posición', () {
     expect(resumeStartMs(_s(1800), _s(6000)), _s(1800));
     expect(resumeStartMs(0, _s(6000)), 0);

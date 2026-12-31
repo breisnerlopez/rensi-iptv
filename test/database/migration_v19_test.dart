@@ -128,7 +128,7 @@ void main() {
     expect(await repo.pendingKeys(), 0);
     await db.close();
 
-    expect(read((d) => d.userVersion), 19);
+    expect(read((d) => d.userVersion), AppDatabase.currentSchema);
     expect(read((d) => data(d, old)), before);
 
     final fresh = File(p.join(dir.path, 'nueva.sqlite'));
@@ -153,7 +153,7 @@ void main() {
 
     read((d) => d.execute('ALTER TABLE m3u_series_x RENAME TO m3u_series'));
     await migrate();
-    expect(read((d) => d.userVersion), 19);
+    expect(read((d) => d.userVersion), AppDatabase.currentSchema);
     expect(read(schema)['m3u_series'], contains('sort_name TEXT 0'));
   });
 
@@ -250,7 +250,7 @@ void main() {
           isNull);
       expect(root().existsSync(), isFalse);
       await migrate();
-      expect(read((d) => d.userVersion), 19);
+      expect(read((d) => d.userVersion), AppDatabase.currentSchema);
     });
 
     test('mide el espacio libre de verdad', () {
@@ -356,7 +356,7 @@ void main() {
         final copy = File(p.join(root().path, '18', 'rensi-iptv.sqlite'));
         copy.writeAsBytesSync(copy.readAsBytesSync().sublist(0, 5000));
         await prepareDatabaseFile(File(path), 19);
-        expect(read((d) => d.userVersion), 19);
+        expect(read((d) => d.userVersion), AppDatabase.currentSchema);
         expect(await preMigrationSnapshot(directory: dir), isNull);
         expect(await restorePreMigrationSnapshot(directory: dir), isFalse);
       });
@@ -375,7 +375,7 @@ void main() {
       File(root().path).writeAsStringSync('');
       expect(await snapshotBeforeUpgrade(File(path), 19), isNull);
       await migrate();
-      expect(read((d) => d.userVersion), 19);
+      expect(read((d) => d.userVersion), AppDatabase.currentSchema);
     });
   });
 }

@@ -424,17 +424,11 @@ class TvHomePayloads {
       }
       final resume = resumable.contains(h);
       // Neither unfinished nor finished: opened by accident.
-      if (!resume && !(isSeries && _isFinished(h))) continue;
+      if (!resume && !(isSeries && h.isWatched)) continue;
       if (isSeries) seenSeries.add(seriesId);
       out.add(TvHomeResume(h, next: !resume));
     }
     return out;
-  }
-
-  /// The other side of the ceiling in [resumableFrom].
-  static bool _isFinished(WatchHistory h) {
-    final total = h.totalDuration?.inSeconds ?? 0;
-    return total > 0 && (h.watchDuration?.inSeconds ?? 0) / total >= 0.95;
   }
 
   /// The one after [episodeId]; [episodes] in the order they are watched.
@@ -2020,6 +2014,7 @@ class _M3uCatalogue extends _Catalogue {
         lastWatched: h.lastWatched,
         imagePath: h.imagePath,
         title: h.title,
+        watchedAt: h.watchedAt,
       );
       _episodes[linked] = episode;
       out.add(linked);

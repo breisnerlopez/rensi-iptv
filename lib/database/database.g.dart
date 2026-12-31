@@ -9233,6 +9233,17 @@ class $WatchHistoriesTable extends WatchHistories
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _watchedAtMeta = const VerificationMeta(
+    'watchedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> watchedAt = GeneratedColumn<DateTime>(
+    'watched_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     playlistId,
@@ -9246,6 +9257,7 @@ class $WatchHistoriesTable extends WatchHistories
     title,
     containerExtension,
     providerId,
+    watchedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -9339,6 +9351,12 @@ class $WatchHistoriesTable extends WatchHistories
         providerId.isAcceptableOrUnknown(data['provider_id']!, _providerIdMeta),
       );
     }
+    if (data.containsKey('watched_at')) {
+      context.handle(
+        _watchedAtMeta,
+        watchedAt.isAcceptableOrUnknown(data['watched_at']!, _watchedAtMeta),
+      );
+    }
     return context;
   }
 
@@ -9394,6 +9412,10 @@ class $WatchHistoriesTable extends WatchHistories
         DriftSqlType.string,
         data['${effectivePrefix}provider_id'],
       ),
+      watchedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}watched_at'],
+      ),
     );
   }
 
@@ -9427,6 +9449,11 @@ class WatchHistoriesData extends DataClass
   /// providerId (playlist Xtream de origen) al que pertenecen las credenciales
   /// necesarias para reconstruir la URL autónoma. Nullable por el mismo motivo.
   final String? providerId;
+
+  /// Cuándo se vio hasta el final. Independiente de la posición, que cambia al
+  /// volver a verlo. NULL en las filas anteriores al esquema 20: lo dice su
+  /// posición hasta que se guarden otra vez.
+  final DateTime? watchedAt;
   const WatchHistoriesData({
     required this.playlistId,
     required this.contentType,
@@ -9439,6 +9466,7 @@ class WatchHistoriesData extends DataClass
     required this.title,
     this.containerExtension,
     this.providerId,
+    this.watchedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -9470,6 +9498,9 @@ class WatchHistoriesData extends DataClass
     if (!nullToAbsent || providerId != null) {
       map['provider_id'] = Variable<String>(providerId);
     }
+    if (!nullToAbsent || watchedAt != null) {
+      map['watched_at'] = Variable<DateTime>(watchedAt);
+    }
     return map;
   }
 
@@ -9498,6 +9529,9 @@ class WatchHistoriesData extends DataClass
       providerId: providerId == null && nullToAbsent
           ? const Value.absent()
           : Value(providerId),
+      watchedAt: watchedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(watchedAt),
     );
   }
 
@@ -9522,6 +9556,7 @@ class WatchHistoriesData extends DataClass
         json['containerExtension'],
       ),
       providerId: serializer.fromJson<String?>(json['providerId']),
+      watchedAt: serializer.fromJson<DateTime?>(json['watchedAt']),
     );
   }
   @override
@@ -9541,6 +9576,7 @@ class WatchHistoriesData extends DataClass
       'title': serializer.toJson<String>(title),
       'containerExtension': serializer.toJson<String?>(containerExtension),
       'providerId': serializer.toJson<String?>(providerId),
+      'watchedAt': serializer.toJson<DateTime?>(watchedAt),
     };
   }
 
@@ -9556,6 +9592,7 @@ class WatchHistoriesData extends DataClass
     String? title,
     Value<String?> containerExtension = const Value.absent(),
     Value<String?> providerId = const Value.absent(),
+    Value<DateTime?> watchedAt = const Value.absent(),
   }) => WatchHistoriesData(
     playlistId: playlistId ?? this.playlistId,
     contentType: contentType ?? this.contentType,
@@ -9574,6 +9611,7 @@ class WatchHistoriesData extends DataClass
         ? containerExtension.value
         : this.containerExtension,
     providerId: providerId.present ? providerId.value : this.providerId,
+    watchedAt: watchedAt.present ? watchedAt.value : this.watchedAt,
   );
   WatchHistoriesData copyWithCompanion(WatchHistoriesCompanion data) {
     return WatchHistoriesData(
@@ -9602,6 +9640,7 @@ class WatchHistoriesData extends DataClass
       providerId: data.providerId.present
           ? data.providerId.value
           : this.providerId,
+      watchedAt: data.watchedAt.present ? data.watchedAt.value : this.watchedAt,
     );
   }
 
@@ -9618,7 +9657,8 @@ class WatchHistoriesData extends DataClass
           ..write('imagePath: $imagePath, ')
           ..write('title: $title, ')
           ..write('containerExtension: $containerExtension, ')
-          ..write('providerId: $providerId')
+          ..write('providerId: $providerId, ')
+          ..write('watchedAt: $watchedAt')
           ..write(')'))
         .toString();
   }
@@ -9636,6 +9676,7 @@ class WatchHistoriesData extends DataClass
     title,
     containerExtension,
     providerId,
+    watchedAt,
   );
   @override
   bool operator ==(Object other) =>
@@ -9651,7 +9692,8 @@ class WatchHistoriesData extends DataClass
           other.imagePath == this.imagePath &&
           other.title == this.title &&
           other.containerExtension == this.containerExtension &&
-          other.providerId == this.providerId);
+          other.providerId == this.providerId &&
+          other.watchedAt == this.watchedAt);
 }
 
 class WatchHistoriesCompanion extends UpdateCompanion<WatchHistoriesData> {
@@ -9666,6 +9708,7 @@ class WatchHistoriesCompanion extends UpdateCompanion<WatchHistoriesData> {
   final Value<String> title;
   final Value<String?> containerExtension;
   final Value<String?> providerId;
+  final Value<DateTime?> watchedAt;
   final Value<int> rowid;
   const WatchHistoriesCompanion({
     this.playlistId = const Value.absent(),
@@ -9679,6 +9722,7 @@ class WatchHistoriesCompanion extends UpdateCompanion<WatchHistoriesData> {
     this.title = const Value.absent(),
     this.containerExtension = const Value.absent(),
     this.providerId = const Value.absent(),
+    this.watchedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   WatchHistoriesCompanion.insert({
@@ -9693,6 +9737,7 @@ class WatchHistoriesCompanion extends UpdateCompanion<WatchHistoriesData> {
     required String title,
     this.containerExtension = const Value.absent(),
     this.providerId = const Value.absent(),
+    this.watchedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : playlistId = Value(playlistId),
        contentType = Value(contentType),
@@ -9711,6 +9756,7 @@ class WatchHistoriesCompanion extends UpdateCompanion<WatchHistoriesData> {
     Expression<String>? title,
     Expression<String>? containerExtension,
     Expression<String>? providerId,
+    Expression<DateTime>? watchedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -9725,6 +9771,7 @@ class WatchHistoriesCompanion extends UpdateCompanion<WatchHistoriesData> {
       if (title != null) 'title': title,
       if (containerExtension != null) 'container_extension': containerExtension,
       if (providerId != null) 'provider_id': providerId,
+      if (watchedAt != null) 'watched_at': watchedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -9741,6 +9788,7 @@ class WatchHistoriesCompanion extends UpdateCompanion<WatchHistoriesData> {
     Value<String>? title,
     Value<String?>? containerExtension,
     Value<String?>? providerId,
+    Value<DateTime?>? watchedAt,
     Value<int>? rowid,
   }) {
     return WatchHistoriesCompanion(
@@ -9755,6 +9803,7 @@ class WatchHistoriesCompanion extends UpdateCompanion<WatchHistoriesData> {
       title: title ?? this.title,
       containerExtension: containerExtension ?? this.containerExtension,
       providerId: providerId ?? this.providerId,
+      watchedAt: watchedAt ?? this.watchedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -9797,6 +9846,9 @@ class WatchHistoriesCompanion extends UpdateCompanion<WatchHistoriesData> {
     if (providerId.present) {
       map['provider_id'] = Variable<String>(providerId.value);
     }
+    if (watchedAt.present) {
+      map['watched_at'] = Variable<DateTime>(watchedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -9817,6 +9869,7 @@ class WatchHistoriesCompanion extends UpdateCompanion<WatchHistoriesData> {
           ..write('title: $title, ')
           ..write('containerExtension: $containerExtension, ')
           ..write('providerId: $providerId, ')
+          ..write('watchedAt: $watchedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -18011,6 +18064,7 @@ typedef $$WatchHistoriesTableCreateCompanionBuilder =
       required String title,
       Value<String?> containerExtension,
       Value<String?> providerId,
+      Value<DateTime?> watchedAt,
       Value<int> rowid,
     });
 typedef $$WatchHistoriesTableUpdateCompanionBuilder =
@@ -18026,6 +18080,7 @@ typedef $$WatchHistoriesTableUpdateCompanionBuilder =
       Value<String> title,
       Value<String?> containerExtension,
       Value<String?> providerId,
+      Value<DateTime?> watchedAt,
       Value<int> rowid,
     });
 
@@ -18093,6 +18148,11 @@ class $$WatchHistoriesTableFilterComposer
     column: $table.providerId,
     builder: (column) => ColumnFilters(column),
   );
+
+  ColumnFilters<DateTime> get watchedAt => $composableBuilder(
+    column: $table.watchedAt,
+    builder: (column) => ColumnFilters(column),
+  );
 }
 
 class $$WatchHistoriesTableOrderingComposer
@@ -18158,6 +18218,11 @@ class $$WatchHistoriesTableOrderingComposer
     column: $table.providerId,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<DateTime> get watchedAt => $composableBuilder(
+    column: $table.watchedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$WatchHistoriesTableAnnotationComposer
@@ -18216,6 +18281,9 @@ class $$WatchHistoriesTableAnnotationComposer
     column: $table.providerId,
     builder: (column) => column,
   );
+
+  GeneratedColumn<DateTime> get watchedAt =>
+      $composableBuilder(column: $table.watchedAt, builder: (column) => column);
 }
 
 class $$WatchHistoriesTableTableManager
@@ -18266,6 +18334,7 @@ class $$WatchHistoriesTableTableManager
                 Value<String> title = const Value.absent(),
                 Value<String?> containerExtension = const Value.absent(),
                 Value<String?> providerId = const Value.absent(),
+                Value<DateTime?> watchedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => WatchHistoriesCompanion(
                 playlistId: playlistId,
@@ -18279,6 +18348,7 @@ class $$WatchHistoriesTableTableManager
                 title: title,
                 containerExtension: containerExtension,
                 providerId: providerId,
+                watchedAt: watchedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -18294,6 +18364,7 @@ class $$WatchHistoriesTableTableManager
                 required String title,
                 Value<String?> containerExtension = const Value.absent(),
                 Value<String?> providerId = const Value.absent(),
+                Value<DateTime?> watchedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => WatchHistoriesCompanion.insert(
                 playlistId: playlistId,
@@ -18307,6 +18378,7 @@ class $$WatchHistoriesTableTableManager
                 title: title,
                 containerExtension: containerExtension,
                 providerId: providerId,
+                watchedAt: watchedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
