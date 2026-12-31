@@ -123,7 +123,18 @@ void main() {
     return out;
   }
 
+  /// ¿Está abierto el teclado del sistema?
+  bool keyboard(WidgetTester tester) =>
+      tester.testTextInput.isVisible && tester.testTextInput.hasAnyClients;
+
+  /// Escribe con el teclado del sistema, no metiendo el texto a la fuerza.
+  Future<void> type(WidgetTester tester, String text) async {
+    tester.testTextInput.enterText(text);
+    await tester.pump(const Duration(milliseconds: 200));
+  }
+
   const down = LogicalKeyboardKey.arrowDown;
+  const up = LogicalKeyboardKey.arrowUp;
   const ok = LogicalKeyboardKey.select;
 
   Widget connect({TraktRelayStarter? relay, Future<bool> Function(Uri)? open}) =>
@@ -229,17 +240,36 @@ void main() {
       expect(tester.takeException(), isNull);
 
       await key(tester, ok);
-      await tester.enterText(find.byType(TextField), 'mal');
-      await key(tester, down);
-      await tester.tap(find.byKey(const ValueKey('f:trakt:guardar')));
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      expect(find.text('Trakt no aceptó ese código'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(focused(), 'f:trakt:campo');
+      expect(keyboard(tester), isFalse, reason: 'enfocar no abre el teclado');
+      await key(tester, ok);
+      expect(keyboard(tester), isTrue);
+      await type(tester, 'mal');
 
-      await tester.tap(find.byKey(const ValueKey('f:trakt:escribir')));
+      // ATRÁS cierra solo el teclado; ABAJO y ARRIBA salen y vuelven.
+      await tester.binding.handlePopRoute();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(keyboard(tester), isFalse);
+      expect(focused(), 'f:trakt:campo');
+      expect(find.text('mal'), findsOneWidget);
+      await key(tester, down);
+      expect(focused(), 'f:trakt:guardar');
+      await key(tester, up);
+      expect(focused(), 'f:trakt:campo');
+      await key(tester, down);
+      await key(tester, ok);
       await tester.pump(const Duration(seconds: 1));
-      await tester.enterText(find.byType(TextField), 'PIN12345');
-      await tester.tap(find.byKey(const ValueKey('f:trakt:guardar')));
+      await settle(tester);
+      expect(find.text('Trakt no aceptó ese código'), findsOneWidget);
+      expect(focused(), 'f:trakt:escribir', reason: 'listo para reintentar');
+
+      // Y con «Listo» del teclado se envía sin pasar por Guardar.
+      await key(tester, ok);
+      await tester.pump(const Duration(milliseconds: 400));
+      await key(tester, ok);
+      await type(tester, 'PIN12345');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump(const Duration(seconds: 1));
       await settle(tester);
       await settle(tester);
@@ -458,10 +488,19 @@ void main() {
       TraktConfig.debugClientId = '';
       await show(tester, card(), tv: true);
       expect(find.text('No configurado'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('f:trakt:id_propio')));
-      await tester.pump(const Duration(seconds: 1));
-      await tester.enterText(find.byType(TextField), 'mio');
-      await tester.tap(find.byKey(const ValueKey('f:trakt:guardar')));
+      for (var i = 0; i < 6 && focused() != 'f:trakt:id_propio'; i++) {
+        await key(tester, down);
+      }
+      expect(focused(), 'f:trakt:id_propio');
+      await key(tester, ok);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(keyboard(tester), isFalse);
+      await key(tester, ok);
+      await type(tester, 'mio');
+      expect(keyboard(tester), isTrue);
+      await key(tester, down);
+      expect(focused(), 'f:trakt:guardar');
+      await key(tester, ok);
       await tester.pump(const Duration(seconds: 1));
       await real(tester);
       expect(h.service.status, TraktStatus.disconnected);
