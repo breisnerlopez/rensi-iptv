@@ -87,6 +87,8 @@
   "bak_mode_keep_sub": "Was du hier schon hast, bleibt unverändert",
   "bak_mode_replace": "Alles ersetzen",
   "bak_mode_replace_sub": "Danach wie in der Sicherung. Andere Listen werden samt Downloads entfernt",
+  "bak_no_access_note": "Diese Sicherung enthält keine Zugangsdaten deiner Listen; wir fragen beim Öffnen danach.",
+  "bak_mode_replace_open": "Alles wie in der Sicherung. Sie enthält keine Zugangsdaten, daher bleiben deine anderen Listen erhalten",
   "bak_restore_now": "Wiederherstellen",
   "bak_delete": "Diese Sicherung löschen",
   "bak_delete_confirm": "Die Datei wird von diesem Gerät gelöscht und lässt sich nicht wiederherstellen.",

@@ -87,6 +87,8 @@
   "bak_mode_keep_sub": "Ce que tu as déjà ici ne change pas",
   "bak_mode_replace": "Tout remplacer",
   "bak_mode_replace_sub": "Tout devient comme la sauvegarde. Les autres listes sont retirées, avec leurs téléchargements",
+  "bak_no_access_note": "Cette sauvegarde ne contient pas les identifiants de vos listes ; nous vous les demanderons à l’ouverture.",
+  "bak_mode_replace_open": "Tout redevient comme dans la sauvegarde. Elle n’a pas d’identifiants : vos autres listes sont conservées",
   "bak_restore_now": "Restaurer",
   "bak_delete": "Supprimer cette sauvegarde",
   "bak_delete_confirm": "Le fichier est supprimé de cet appareil et ne peut pas être récupéré.",

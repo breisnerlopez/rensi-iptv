@@ -87,6 +87,8 @@
   "bak_mode_keep_sub": "O que você já tem aqui não muda",
   "bak_mode_replace": "Substituir tudo",
   "bak_mode_replace_sub": "Fica como na cópia. As outras listas são removidas, com seus downloads",
+  "bak_no_access_note": "Esta cópia não inclui as credenciais das suas listas; vamos pedi-las ao abri-las.",
+  "bak_mode_replace_open": "Fica como na cópia. Ela não leva credenciais, então suas outras listas são mantidas",
   "bak_restore_now": "Restaurar",
   "bak_delete": "Apagar esta cópia",
   "bak_delete_confirm": "O arquivo é apagado deste aparelho e não pode ser recuperado.",

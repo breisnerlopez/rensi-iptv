@@ -122,6 +122,8 @@
   "bak_mode_keep_sub": "What you already have here does not change",
   "bak_mode_replace": "Replace everything",
   "bak_mode_replace_sub": "Ends up like the backup. Other playlists are removed, with their downloads",
+  "bak_no_access_note": "This backup does not include your list logins; we will ask for them when you open each list.",
+  "bak_mode_replace_open": "Everything matches the backup. It has no logins, so your other lists are kept",
   "bak_restore_now": "Restore",
   "bak_delete": "Delete this backup",
   "bak_delete_confirm": "The file is deleted from this device and cannot be recovered.",

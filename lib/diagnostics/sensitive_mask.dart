@@ -97,6 +97,23 @@ class SensitiveMask {
     '(?:\\d+|[^/\\s]+\\.(?:$_media))(?![\\w/])',
     caseSensitive: false,
   );
+
+  /// Archivos del usuario: también las carpetas las nombra él.
+  static final _userFile = RegExp(
+    r'''(/(?:storage|sdcard|mnt)/)(?:[^\n"']*/)?[^\s"']*?(\.\w{2,5})?(?=[\s"',;:)\]]|$)''',
+  );
+
+  /// Direcciones que la pasada estructural no reconoce como tales: sin esquema
+  /// (`//servidor/…`), codificadas, con una barra de menos o de un solo tramo.
+  static final _oddUrl = RegExp(
+    r'(?<![\w:/])//[^/\s]+\.[^/\s]+/\S+'
+    r'|\b[a-z][\w+.\-]*%3a(?:%2f|/){1,2}\S+'
+    r'|\b(?:https?|rtmps?|rtsp|udp|rtp):/(?!/)\S+'
+    r'|(?<![\w/:.@\-])(?:[\w\-]+\.)+[a-z]{2,}:\d{2,5}/\S+'
+    r'|(?<![\w/:.@\-])(?:[\w\-]+\.)+[a-z]{2,}/\S*\?\S+'
+    '|(?<![\\w/:.@\\-])(?:[\\w\\-]+\\.)+[a-z]{2,}/[^/\\s]+\\.(?:$_media)\\b',
+    caseSensitive: false,
+  );
   static final _bearer = RegExp(
     r'\b(bearer|basic)\s+[A-Za-z0-9._~+/=\-]{8,}',
     caseSensitive: false,
@@ -159,6 +176,8 @@ class SensitiveMask {
       _bareStream,
       (m) => '${alias(m[1]!)}${m[2]}/***',
     );
+    s = s.replaceAllMapped(_userFile, (m) => '${m[1]}***${m[2] ?? ''}');
+    s = s.replaceAll(_oddUrl, '***');
     s = s.replaceAllMapped(
       _hostPort,
       (m) => _codeFiles.contains(m[2]!.toLowerCase())

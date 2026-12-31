@@ -84,9 +84,13 @@ class DetailServices {
     if (!isXtreamCode || p == null) return null;
     final shared = AppState.xtreamCodeRepository;
     if (shared != null) return shared;
-    if (p.url == null || p.username == null || p.password == null) return null;
+    if (p.lacksAccess) return null;
     return IptvRepository(
-      ApiConfig(baseUrl: p.url!, username: p.username!, password: p.password!),
+      ApiConfig(
+        baseUrl: p.url ?? '',
+        username: p.username ?? '',
+        password: p.password ?? '',
+      ),
       p.id,
     );
   }

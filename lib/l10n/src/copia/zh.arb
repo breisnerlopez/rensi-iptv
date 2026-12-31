@@ -87,6 +87,8 @@
   "bak_mode_keep_sub": "此处已有的内容不变",
   "bak_mode_replace": "全部替换",
   "bak_mode_replace_sub": "与备份一致。其他播放列表及其下载内容将被移除",
+  "bak_no_access_note": "此备份不包含列表的登录信息；打开列表时会请你输入。",
+  "bak_mode_replace_open": "恢复为备份中的状态。备份不含登录信息，因此你的其他列表会保留",
   "bak_restore_now": "恢复",
   "bak_delete": "删除此备份",
   "bak_delete_confirm": "文件将从此设备删除，且无法找回。",

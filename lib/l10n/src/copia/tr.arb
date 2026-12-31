@@ -87,6 +87,8 @@
   "bak_mode_keep_sub": "Burada zaten olanlar değişmez",
   "bak_mode_replace": "Her şeyi değiştir",
   "bak_mode_replace_sub": "Yedekteki gibi olur. Diğer listeler indirmeleriyle birlikte kaldırılır",
+  "bak_no_access_note": "Bu yedek listelerinin giriş bilgilerini içermiyor; listeleri açtığında bunları soracağız.",
+  "bak_mode_replace_open": "Her şey yedekteki gibi olur. Giriş bilgisi içermediği için diğer listelerin korunur",
   "bak_restore_now": "Geri yükle",
   "bak_delete": "Bu yedeği sil",
   "bak_delete_confirm": "Dosya bu cihazdan silinir ve geri getirilemez.",

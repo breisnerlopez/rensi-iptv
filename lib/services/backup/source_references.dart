@@ -67,13 +67,16 @@ class SourceReferences {
                   ? const Constant(true)
                   : t.playlistId.equals(playlist))))
         .get();
+    var changed = 0;
     final found = await find(
       {for (final r in pending) SourcePrivacy.mark(r.streamId)},
       {for (final r in pending) r.playlistId},
     );
     for (final r in pending) {
-      final target = found[(r.playlistId, SourcePrivacy.mark(r.streamId))];
+      final target = found[(r.playlistId, SourcePrivacy.mark(r.streamId))] ??
+          await _byTitle(r);
       if (target == null) continue;
+      changed++;
       final twin = await (_db.select(f)
             ..where((t) =>
                 t.playlistId.equals(r.playlistId) &
@@ -93,11 +96,41 @@ class SourceReferences {
         );
       }
     }
-    final images = await _images(playlist);
-    if (found.isNotEmpty || images > 0) {
+    changed += await _addresses(playlist);
+    changed += await _images(playlist);
+    if (changed > 0) {
       EventBus().emit('favorites_changed', null);
     }
   }
+
+  /// Con otra clave la huella ya no coincide: vale el título, si solo hay uno.
+  Future<M3uTarget?> _byTitle(FavoritesData r) async {
+    final t = _db.m3uItems;
+    final rows = await (_db.select(t)
+          ..where((i) =>
+              i.playlistId.equals(r.playlistId) &
+              i.contentType.equals(r.contentType) &
+              i.name.equals(r.name))
+          ..limit(2))
+        .get();
+    return rows.length == 1 ? (id: rows.first.id, url: rows.first.url) : null;
+  }
+
+  /// Un favorito M3U guarda la dirección de su vídeo: si el elemento cambió de
+  /// dirección (otra clave), la suya también.
+  Future<int> _addresses(String? playlist) => _db.customUpdate(
+        'UPDATE favorites SET stream_id = '
+        '(SELECT i.url FROM m3u_items i WHERE i.id = favorites.m3u_item_id) '
+        'WHERE content_type <> ${ContentType.series.index} '
+        'AND EXISTS (SELECT 1 FROM m3u_items i '
+        'WHERE i.id = favorites.m3u_item_id '
+        'AND i.playlist_id = favorites.playlist_id '
+        'AND i.url <> favorites.stream_id)'
+        '${playlist == null ? '' : ' AND playlist_id = ?'}',
+        variables: [if (playlist != null) Variable<String>(playlist)],
+        updates: {_db.favorites},
+        updateKind: UpdateKind.update,
+      );
 
   /// La carátula de un título según el catálogo de aquí, o null.
   Future<String?> image(
