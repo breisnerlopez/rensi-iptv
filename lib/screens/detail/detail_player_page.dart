@@ -48,10 +48,12 @@ class _DetailPlayerPageState extends State<DetailPlayerPage> {
   void initState() {
     super.initState();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
-    ));
+    SystemChrome.setSystemUIOverlayStyle(
+      const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.light,
+      ),
+    );
     _completed = EventBus()
         .on<String>('cast_player_completed')
         .listen(_onCompleted);
@@ -67,8 +69,9 @@ class _DetailPlayerPageState extends State<DetailPlayerPage> {
     Duration? start;
     try {
       final h = await DetailServices.instance
-          .history(widget.historyKey ??
-              DetailPlayerPage.historyKeyOf(widget.item))
+          .history(
+            widget.historyKey ?? DetailPlayerPage.historyKeyOf(widget.item),
+          )
           .timeout(const Duration(seconds: 3), onTimeout: () => null);
       start = h == null ? null : WatchState.of(h).startOverride;
     } catch (_) {
@@ -102,16 +105,19 @@ class _DetailPlayerPageState extends State<DetailPlayerPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        backgroundColor: Colors.black,
-        body: SafeArea(
-          child: SizedBox.expand(
-            child: _ready
-                ? DetailServices.instance
-                    .buildPlayer(widget.item, widget.queue, start: _start)
-                : const SizedBox.shrink(),
-          ),
-        ),
-      );
+    backgroundColor: Colors.black,
+    body: SafeArea(
+      child: SizedBox.expand(
+        child: _ready
+            ? DetailServices.instance.buildPlayer(
+                widget.item,
+                widget.queue,
+                start: _start,
+              )
+            : const SizedBox.shrink(),
+      ),
+    ),
+  );
 }
 
 /// Abre el reproductor y devuelve el id de lo último que sonó, que tras un
@@ -132,12 +138,14 @@ Future<String> openDetailPlayer(
     }
   });
   try {
-    await Navigator.of(context).push<void>(MaterialPageRoute(
-      builder: (_) =>
-          DetailPlayerPage(item: item, queue: queue, fromStart: fromStart),
-    ));
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) =>
+            DetailPlayerPage(item: item, queue: queue, fromStart: fromStart),
+      ),
+    );
   } finally {
-    await sub.cancel();
+    unawaited(sub.cancel());
   }
   return last;
 }

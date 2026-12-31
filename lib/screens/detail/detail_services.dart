@@ -71,11 +71,7 @@ class DetailServices {
     if (shared != null) return shared;
     if (p.url == null || p.username == null || p.password == null) return null;
     return IptvRepository(
-      ApiConfig(
-        baseUrl: p.url!,
-        username: p.username!,
-        password: p.password!,
-      ),
+      ApiConfig(baseUrl: p.url!, username: p.username!, password: p.password!),
       p.id,
     );
   }
@@ -83,7 +79,7 @@ class DetailServices {
   // --- Película -----------------------------------------------------------
 
   static final Map<String, ({DateTime at, Map<String, dynamic> info})>
-      _vodInfoCache = {};
+  _vodInfoCache = {};
   static const _vodInfoTtl = Duration(minutes: 30);
   static const _vodInfoMax = 40;
 
@@ -114,33 +110,52 @@ class DetailServices {
   /// [_similarPool] filas: hay categorías de miles de películas.
   static const _similarPool = 80;
 
-  Future<List<ContentItem>> similarMovies(ContentItem item,
-      {String? genre, int limit = 20}) async {
+  Future<List<ContentItem>> similarMovies(
+    ContentItem item, {
+    String? genre,
+    int limit = 20,
+  }) async {
     try {
       final List<ContentItem> pool;
       if (isXtreamCode) {
         final categoryId = item.vodStream?.categoryId;
         if (categoryId == null || categoryId.isEmpty) return const [];
-        final rows = await _repository()
-                ?.getMovies(categoryId: categoryId, top: _similarPool) ??
+        final rows =
+            await _repository()?.getMovies(
+              categoryId: categoryId,
+              top: _similarPool,
+            ) ??
             const [];
         pool = [
           for (final x in rows)
-            ContentItem(x.streamId, x.name, x.streamIcon, ContentType.vod,
-                vodStream: x, containerExtension: x.containerExtension),
+            ContentItem(
+              x.streamId,
+              x.name,
+              x.streamIcon,
+              ContentType.vod,
+              vodStream: x,
+              containerExtension: x.containerExtension,
+            ),
         ];
       } else {
         final categoryId = item.m3uItem?.categoryId;
         if (categoryId == null || categoryId.isEmpty) return const [];
-        final rows = await AppState.m3uRepository?.getM3uItemsByCategoryId(
-                categoryId: categoryId,
-                contentType: ContentType.vod,
-                top: _similarPool) ??
+        final rows =
+            await AppState.m3uRepository?.getM3uItemsByCategoryId(
+              categoryId: categoryId,
+              contentType: ContentType.vod,
+              top: _similarPool,
+            ) ??
             const <M3uItem>[];
         pool = [
           for (final x in rows)
-            ContentItem(x.id, x.name ?? '', x.tvgLogo ?? '', ContentType.vod,
-                m3uItem: x),
+            ContentItem(
+              x.id,
+              x.name ?? '',
+              x.tvgLogo ?? '',
+              ContentType.vod,
+              m3uItem: x,
+            ),
         ];
       }
       return rankSimilar(item, pool, genre: genre, limit: limit);
@@ -150,20 +165,29 @@ class DetailServices {
     }
   }
 
-  Future<List<ContentItem>> similarSeries(ContentItem item,
-      {String? categoryId, String? genre, int limit = 20}) async {
+  Future<List<ContentItem>> similarSeries(
+    ContentItem item, {
+    String? categoryId,
+    String? genre,
+    int limit = 20,
+  }) async {
     try {
       final id = categoryId ?? item.seriesStream?.categoryId;
       if (id == null || id.isEmpty) return const [];
       final List<ContentItem> pool;
       if (isXtreamCode) {
-        final rows = await _repository()
-                ?.getSeries(categoryId: id, top: _similarPool) ??
+        final rows =
+            await _repository()?.getSeries(categoryId: id, top: _similarPool) ??
             const <SeriesStream>[];
         pool = [
           for (final x in rows)
-            ContentItem(x.seriesId, x.name, x.cover ?? '', ContentType.series,
-                seriesStream: x),
+            ContentItem(
+              x.seriesId,
+              x.name,
+              x.cover ?? '',
+              ContentType.series,
+              seriesStream: x,
+            ),
         ];
       } else {
         // Las series M3U no abren por `navigateByContentType` sin su M3uItem.
@@ -200,8 +224,12 @@ class DetailServices {
       final episodes = await _db.getEpisodesBySeriesId(item.id, p.id);
       if (episodes.isEmpty) return null;
       final info = await _db.getSeriesInfo(item.id, p.id);
-      return seriesFromParts(item, info, episodes,
-          tmdbId: item.seriesStream?.tmdbId);
+      return seriesFromParts(
+        item,
+        info,
+        episodes,
+        tmdbId: item.seriesStream?.tmdbId,
+      );
     } catch (e) {
       debugPrint('Serie en caché: ${scrubCredentials(e)}');
       return null;
@@ -215,8 +243,12 @@ class DetailServices {
     if (isM3u) return cachedSeries(item);
     final response = await _repository()?.getSeriesInfo(item.id);
     if (response == null) return null;
-    return seriesFromParts(item, response.seriesInfo, response.episodes,
-        tmdbId: response.tmdbId ?? item.seriesStream?.tmdbId);
+    return seriesFromParts(
+      item,
+      response.seriesInfo,
+      response.episodes,
+      tmdbId: response.tmdbId ?? item.seriesStream?.tmdbId,
+    );
   }
 
   /// Ficha a partir de lo que guarda la base de datos de una serie de Xtream.
@@ -236,10 +268,12 @@ class DetailServices {
       cast: cleanText(info?.cast) ?? cleanText(s?.cast),
       director: cleanText(info?.director) ?? cleanText(s?.director),
       genre: cleanText(info?.genre) ?? cleanText(s?.genre),
-      releaseDate: cleanText(info?.releaseDate) ??
+      releaseDate:
+          cleanText(info?.releaseDate) ??
           cleanText(s?.releaseDate) ??
           parsed.year?.toString(),
-      rating: parseRating(info?.rating) ??
+      rating:
+          parseRating(info?.rating) ??
           parseRating(s?.rating) ??
           ((s?.rating5based ?? 0) > 0 ? s!.rating5based! * 2 : null),
       poster: firstUrl([info?.cover, s?.cover, item.imagePath]),
@@ -259,8 +293,7 @@ class DetailServices {
             title: cleanEpisodeTitle(e.title, seriesName: rawName),
             plot: cleanText(e.plot),
             image: firstUrl([e.movieImage]),
-            duration:
-                parseDuration(secs: e.durationSecs, clock: e.duration),
+            duration: parseDuration(secs: e.durationSecs, clock: e.duration),
             airDate: parseProviderDate(e.releasedate),
             addedAt: parseProviderDate(e.added),
             rating: parseRating(e.rating),
@@ -286,9 +319,11 @@ class DetailServices {
     final urls = [for (final e in episodes) e.url];
     for (var i = 0; i < urls.length; i += 400) {
       final chunk = urls.sublist(i, (i + 400).clamp(0, urls.length));
-      final rows = await (_db.select(_db.m3uItems)
-            ..where((t) => t.playlistId.equals(playlistId) & t.url.isIn(chunk)))
-          .get();
+      final rows =
+          await (_db.select(_db.m3uItems)..where(
+                (t) => t.playlistId.equals(playlistId) & t.url.isIn(chunk),
+              ))
+              .get();
       for (final r in rows) {
         byUrl[r.url] = M3uItem.fromData(r);
       }
@@ -331,20 +366,22 @@ class DetailServices {
     required Locale locale,
     int? year,
     int? tmdbId,
-  }) =>
-      resolveTmdbDetail(
-        title: title,
-        mediaType: type,
-        locale: locale,
-        year: year,
-        tmdbId: tmdbId,
-      );
+  }) => resolveTmdbDetail(
+    title: title,
+    mediaType: type,
+    locale: locale,
+    year: year,
+    tmdbId: tmdbId,
+  );
 
   static final Map<String, List<TmdbEpisodeInfo>> _tmdbSeasonCache = {};
 
   /// Nombres, sinopsis y fotogramas de una temporada. Lista vacía si no hay.
   Future<List<TmdbEpisodeInfo>> tmdbSeason(
-      int tmdbId, int season, Locale locale) async {
+    int tmdbId,
+    int season,
+    Locale locale,
+  ) async {
     final key = '$tmdbId|$season|$locale';
     final hit = _tmdbSeasonCache[key];
     if (hit != null) return hit;
@@ -353,15 +390,19 @@ class DetailServices {
       if (credential == null) return const [];
       // Mismo criterio que TmdbService para distinguir token v4 de clave v3.
       final bearer = credential.startsWith('eyJ') || credential.length > 80;
-      final uri = Uri.https('api.themoviedb.org', '/3/tv/$tmdbId/season/$season', {
-        'language': locale.countryCode == null
-            ? locale.languageCode
-            : '${locale.languageCode}-${locale.countryCode}',
-        if (!bearer) 'api_key': credential,
-      });
-      final r = await http.get(uri, headers: {
-        if (bearer) 'Authorization': 'Bearer $credential',
-      }).timeout(const Duration(seconds: 8));
+      final uri =
+          Uri.https('api.themoviedb.org', '/3/tv/$tmdbId/season/$season', {
+            'language': locale.countryCode == null
+                ? locale.languageCode
+                : '${locale.languageCode}-${locale.countryCode}',
+            if (!bearer) 'api_key': credential,
+          });
+      final r = await http
+          .get(
+            uri,
+            headers: {if (bearer) 'Authorization': 'Bearer $credential'},
+          )
+          .timeout(const Duration(seconds: 8));
       if (r.statusCode != 200) return const [];
       final json = jsonDecode(utf8.decode(r.bodyBytes));
       final list = json is Map ? json['episodes'] : null;
@@ -388,8 +429,10 @@ class DetailServices {
 
   Future<List<WatchHistory>> seriesHistory() async {
     if (_playlistId.isEmpty) return const [];
-    return WatchHistoryService()
-        .getWatchHistoryByContentType(ContentType.series, _playlistId);
+    return WatchHistoryService().getWatchHistoryByContentType(
+      ContentType.series,
+      _playlistId,
+    );
   }
 
   /// Escribe y borra filas de una vez y avisa al resto de la app.
@@ -424,8 +467,10 @@ class DetailServices {
 
   Future<bool> openTrailer(String key) async {
     try {
-      return await launchUrl(_trailerUri(key),
-          mode: LaunchMode.externalApplication);
+      return await launchUrl(
+        _trailerUri(key),
+        mode: LaunchMode.externalApplication,
+      );
     } catch (_) {
       return false;
     }
@@ -440,26 +485,32 @@ class DetailServices {
       ExternalPlayerService.open(item.url, title: title);
 
   /// El reproductor de siempre. [start] null = reanudar con el historial.
-  Widget buildPlayer(ContentItem item, List<ContentItem> queue,
-          {Duration? start}) =>
-      PlayerWidget(
-        contentItem: item,
-        queue: queue,
-        startPositionMs: start?.inMilliseconds,
-      );
+  Widget buildPlayer(
+    ContentItem item,
+    List<ContentItem> queue, {
+    Duration? start,
+  }) => PlayerWidget(
+    contentItem: item,
+    queue: queue,
+    startPositionMs: start?.inMilliseconds,
+  );
 }
 
 /// Orden de afinidad: géneros en común, luego nota. Sin el propio título ni
 /// repetidos (el mismo nombre limpio en varias calidades).
-List<ContentItem> rankSimilar(ContentItem item, List<ContentItem> pool,
-    {String? genre, int limit = 20}) {
+List<ContentItem> rankSimilar(
+  ContentItem item,
+  List<ContentItem> pool, {
+  String? genre,
+  int limit = 20,
+}) {
   Set<String> genresOf(String? g) => {
-        for (final x in (g ?? '').split(RegExp(r'[,/|]')))
-          if (x.trim().isNotEmpty) x.trim().toLowerCase(),
-      };
-  final own = genresOf(genre ??
-      item.vodStream?.genre ??
-      item.seriesStream?.genre);
+    for (final x in (g ?? '').split(RegExp(r'[,/|]')))
+      if (x.trim().isNotEmpty) x.trim().toLowerCase(),
+  };
+  final own = genresOf(
+    genre ?? item.vodStream?.genre ?? item.seriesStream?.genre,
+  );
   final seen = {parseProviderTitle(item.name).title.toLowerCase()};
   final scored = <({ContentItem item, int common, double rating, int index})>[];
   for (var i = 0; i < pool.length; i++) {
@@ -468,9 +519,9 @@ List<ContentItem> rankSimilar(ContentItem item, List<ContentItem> pool,
     if (!seen.add(parseProviderTitle(c.name).title.toLowerCase())) continue;
     scored.add((
       item: c,
-      common: genresOf(c.vodStream?.genre ?? c.seriesStream?.genre)
-          .intersection(own)
-          .length,
+      common: genresOf(
+        c.vodStream?.genre ?? c.seriesStream?.genre,
+      ).intersection(own).length,
       rating: parseRating(c.vodStream?.rating ?? c.seriesStream?.rating) ?? 0,
       index: i,
     ));

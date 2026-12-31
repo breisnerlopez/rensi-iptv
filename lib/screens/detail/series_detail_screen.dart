@@ -36,10 +36,11 @@ String episodeCode(AppLocalizations loc, int season, int number) => season == 0
 /// Nombre con el que un episodio viaja al reproductor, al historial y a
 /// Descargas: «Faro · T1 E3 · La tormenta». El del proveedor suele ser
 /// «Episodio 3», que en «Seguir viendo» no dice de qué serie es.
-String episodeFullTitle(AppLocalizations loc, String series, EpisodeView e) =>
-    [series, episodeCode(loc, e.season, e.number), if (e.title != null) e.title!]
-        .where((s) => s.trim().isNotEmpty)
-        .join(' · ');
+String episodeFullTitle(AppLocalizations loc, String series, EpisodeView e) => [
+  series,
+  episodeCode(loc, e.season, e.number),
+  if (e.title != null) e.title!,
+].where((s) => s.trim().isNotEmpty).join(' · ');
 
 /// El ítem de [e] listo para reproducir o descargar, con su nombre completo.
 ContentItem episodeItem(AppLocalizations loc, String series, EpisodeView e) =>
@@ -96,9 +97,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
   @override
   String get detailTitle => name;
 
-  String get name =>
-      detail?.name ??
-      MovieDetail.from(widget.contentItem).title;
+  String get name => detail?.name ?? MovieDetail.from(widget.contentItem).title;
 
   @override
   void initState() {
@@ -109,8 +108,8 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
         // Con el vídeo delante, el historial se guarda cada 5 s: se relee al
         // volver, no en cada guardado.
         .listen((_) {
-      if (!_playing) loadHistory();
-    });
+          if (!_playing) loadHistory();
+        });
   }
 
   @override
@@ -133,6 +132,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
   Future<void> load() async {
     setState(() {
       loading = detail == null;
+      enriching = true;
       failed = false;
     });
     final services = DetailServices.instance;
@@ -145,13 +145,16 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
     SeriesDetail? fresh;
     try {
       fresh = await services.fetchSeries(item);
-    } catch (_) {/* se trata como «no disponible» */}
+    } catch (_) {
+      /* se trata como «no disponible» */
+    }
     if (!mounted) return;
     if (fresh != null && (fresh.episodes.isNotEmpty || detail == null)) {
       await _show(fresh);
     } else if (detail == null) {
       setState(() {
         loading = false;
+        enriching = false;
         failed = true;
       });
       return;
@@ -169,8 +172,8 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
       _applyRows(d, rows);
       final numbers = [for (final s in d.seasons) s.number];
       if (season == null || !numbers.contains(season)) {
-        season = upNext?.episode.season ??
-            (numbers.isEmpty ? null : numbers.first);
+        season =
+            upNext?.episode.season ?? (numbers.isEmpty ? null : numbers.first);
       }
     });
     unawaited(updateTrailer(d.trailerKey));
@@ -204,12 +207,17 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
   Future<void> _enrich() async {
     final d = detail!;
     final services = DetailServices.instance;
-    unawaited(services
-        .similarSeries(widget.contentItem,
-            categoryId: d.categoryId, genre: d.genre)
-        .then((list) {
-      if (mounted) setState(() => similar = list);
-    }));
+    unawaited(
+      services
+          .similarSeries(
+            widget.contentItem,
+            categoryId: d.categoryId,
+            genre: d.genre,
+          )
+          .then((list) {
+            if (mounted) setState(() => similar = list);
+          }),
+    );
     TmdbDetailResult? result;
     try {
       result = await services.tmdb(
@@ -219,7 +227,9 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
         year: yearIn(d.releaseDate),
         tmdbId: d.tmdbId,
       );
-    } catch (_) {/* sin TMDb */}
+    } catch (_) {
+      /* sin TMDb */
+    }
     if (!mounted) return;
     setState(() {
       tmdb = result;
@@ -237,12 +247,16 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
     final view = seasonView(number);
     if (view == null ||
         view.episodes.every(
-            (e) => e.title != null && e.plot != null && e.image != null)) {
+          (e) => e.title != null && e.plot != null && e.image != null,
+        )) {
       return;
     }
     _tmdbSeasons[number] = const {};
-    final list = await DetailServices.instance
-        .tmdbSeason(id, number, Localizations.localeOf(context));
+    final list = await DetailServices.instance.tmdbSeason(
+      id,
+      number,
+      Localizations.localeOf(context),
+    );
     if (!mounted || list.isEmpty) return;
     setState(() => _tmdbSeasons[number] = {for (final e in list) e.number: e});
   }
@@ -286,8 +300,8 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
       e.title ?? context.loc.fic_episode(e.number);
 
   String? get plot {
-    final own = detail?.plot ??
-        cleanText(widget.contentItem.seriesStream?.plot);
+    final own =
+        detail?.plot ?? cleanText(widget.contentItem.seriesStream?.plot);
     return own ?? cleanText(tmdb?.overview);
   }
 
@@ -296,8 +310,8 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
       firstUrl([widget.contentItem.seriesStream?.backdropPath]) ??
       (cleanText(tmdb?.backdropPath) == null ? null : tmdb!.backdropUrl);
 
-  String? get poster => firstUrl(
-      [detail?.poster, widget.contentItem.imagePath, tmdb?.posterUrl]);
+  String? get poster =>
+      firstUrl([detail?.poster, widget.contentItem.imagePath, tmdb?.posterUrl]);
 
   List<TmdbCredit> get credits => tmdb?.cast ?? const [];
 
@@ -308,11 +322,14 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
 
   List<String> metaTexts() {
     final d = detail;
-    final year = yearIn(d?.releaseDate ??
-        widget.contentItem.seriesStream?.releaseDate ??
-        tmdb?.releaseDate);
+    final year = yearIn(
+      d?.releaseDate ??
+          widget.contentItem.seriesStream?.releaseDate ??
+          tmdb?.releaseDate,
+    );
     final seasons = d?.seasons.where((s) => !s.isSpecials).length ?? 0;
-    final genre = d?.genre ??
+    final genre =
+        d?.genre ??
         cleanText(widget.contentItem.seriesStream?.genre) ??
         ((tmdb?.genres.isEmpty ?? true) ? null : tmdb!.genres.join(', '));
     return [
@@ -377,15 +394,21 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
     ];
     final item = queue.firstWhere((q) => q.id == episode.id);
     _playing = true;
-    final lastId = await openDetailPlayer(context,
-        item: item, queue: queue, fromStart: fromStart);
+    final lastId = await openDetailPlayer(
+      context,
+      item: item,
+      queue: queue,
+      fromStart: fromStart,
+    );
     _playing = false;
     if (!mounted) return;
     await loadHistory();
     if (!mounted) return;
     // Se vuelve al episodio que sonaba, que puede ser otro si encadenó.
-    final last = d.episodes.firstWhere((e) => e.id == lastId,
-        orElse: () => episode);
+    final last = d.episodes.firstWhere(
+      (e) => e.id == lastId,
+      orElse: () => episode,
+    );
     selectSeason(last.season);
     _tvKey.currentState?.focusEpisode(last);
   }
@@ -397,9 +420,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
     final loc = context.loc;
     final changed = [
       for (final e in targets)
-        if (watched
-            ? !stateOf(e).isWatched
-            : _rows.containsKey(e.historyKey))
+        if (watched ? !stateOf(e).isWatched : _rows.containsKey(e.historyKey))
           e,
     ];
     if (changed.isEmpty) return;
@@ -459,8 +480,9 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
           _watchedRow(
             d,
             view(changed[i]),
-            (order[changed[i].historyKey]! < lastIndex ? before : now)
-                .add(Duration(milliseconds: i)),
+            (order[changed[i].historyKey]! < lastIndex ? before : now).add(
+              Duration(milliseconds: i),
+            ),
           ),
       ],
       undoTo: undoTo,
@@ -474,9 +496,9 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
     final total = known > Duration.zero
         ? known
         : e.duration ??
-            (d.episodeRunTime != null
-                ? Duration(minutes: d.episodeRunTime!)
-                : const Duration(minutes: 45));
+              (d.episodeRunTime != null
+                  ? Duration(minutes: d.episodeRunTime!)
+                  : const Duration(minutes: 45));
     return WatchHistory(
       playlistId: AppState.currentPlaylist!.id,
       contentType: ContentType.series,
@@ -494,10 +516,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
 
   List<EpisodeView> _until(EpisodeView e) {
     final all = detail!.episodes.where((x) => x.isSpecial == e.isSpecial);
-    return [
-      ...all.takeWhile((x) => x.id != e.id),
-      e,
-    ];
+    return [...all.takeWhile((x) => x.id != e.id), e];
   }
 
   Future<void> openEpisodeMenu(EpisodeView raw) async {
@@ -557,7 +576,11 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
           onSelected: () => mark(seasonEpisodes, watched: !done),
         ),
         DetailMenuItem(
-            id: 'descargar', icon: d.icon, label: d.label, onSelected: d.run),
+          id: 'descargar',
+          icon: d.icon,
+          label: d.label,
+          onSelected: d.run,
+        ),
         if (DetailServices.instance.externalPlayerSupported)
           DetailMenuItem(
             id: 'externo',
@@ -583,22 +606,23 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
   }
 
   void _openEpisodeInfo(EpisodeView e) => showDetailInfo(
-        context,
-        title: episodeName(e),
-        subtitle: [
-          episodeCode(context.loc, e.season, e.number),
-          ...episodeFacts(e),
-        ].join('  ·  '),
-        text: e.plot,
-      );
+    context,
+    title: episodeName(e),
+    subtitle: [
+      episodeCode(context.loc, e.season, e.number),
+      ...episodeFacts(e),
+    ].join('  ·  '),
+    text: e.plot,
+  );
 
   /// Duración y fecha de emisión, ya con formato.
   List<String> episodeFacts(EpisodeView e) => [
-        if (e.duration != null) formatRuntime(context.loc, e.duration!),
-        if (e.airDate != null)
-          DateFormat.yMMMd(Localizations.localeOf(context).toLanguageTag())
-              .format(e.airDate!),
-      ];
+    if (e.duration != null) formatRuntime(context.loc, e.duration!),
+    if (e.airDate != null)
+      DateFormat.yMMMd(
+        Localizations.localeOf(context).toLanguageTag(),
+      ).format(e.airDate!),
+  ];
 
   void openSeasonMenu(SeasonView s) {
     final loc = context.loc;
@@ -670,7 +694,8 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
           DetailMenuItem(
             id: 'inicio',
             icon: Icons.replay_rounded,
-            label: '${episodeCode(loc, u.episode.season, u.episode.number)}'
+            label:
+                '${episodeCode(loc, u.episode.season, u.episode.number)}'
                 ' · ${loc.fic_from_start}',
             onSelected: () => play(u.episode, fromStart: true),
           ),
@@ -709,21 +734,23 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
         if (d != null && d.episodes.isNotEmpty)
           (
             label: loc.episodes,
-            value: loc.fic_episodes_count(d.episodes.length)
+            value: loc.fic_episodes_count(d.episodes.length),
           ),
       ],
     );
   }
 
-  void _openExtras() => Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => _SeriesExtrasPage(
-          title: name,
-          credits: credits,
-          similar: similar,
-          onActor: openActor,
-          onSimilar: openSimilar,
-        ),
-      ));
+  void _openExtras() => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => _SeriesExtrasPage(
+        title: name,
+        credits: credits,
+        similar: similar,
+        onActor: openActor,
+        onSimilar: openSimilar,
+      ),
+    ),
+  );
 
   Future<void> openGoto([int? firstDigit]) async {
     final list = episodes;
@@ -750,12 +777,12 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
 
   @override
   Widget build(BuildContext context) => RensiScreen(
-        child: Builder(
-          builder: (context) => RensiFormFactor.of(context).isTv
-              ? _SeriesTvView(key: _tvKey, host: this)
-              : _SeriesTouchView(key: _touchKey, host: this),
-        ),
-      );
+    child: Builder(
+      builder: (context) => RensiFormFactor.of(context).isTv
+          ? _SeriesTvView(key: _tvKey, host: this)
+          : _SeriesTouchView(key: _touchKey, host: this),
+    ),
+  );
 }
 
 /// Reparto y títulos parecidos. En TV la ficha de serie no tiene sitio para
@@ -777,38 +804,43 @@ class _SeriesExtrasPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => RensiScreen(
-        child: SafeArea(
-          child: Builder(builder: (context) {
-            final m = RensiMetrics.of(context);
-            return _AutofocusFirst(
-              child: SingleChildScrollView(
-                padding: EdgeInsets.symmetric(vertical: m.marginV),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.symmetric(horizontal: m.marginH),
-                      child: Text(title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: RensiType.of(context).display),
+    child: SafeArea(
+      child: Builder(
+        builder: (context) {
+          final m = RensiMetrics.of(context);
+          return _AutofocusFirst(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.symmetric(vertical: m.marginV),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: m.marginH),
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: RensiType.of(context).display,
                     ),
-                    SizedBox(height: m.sectionGap),
-                    if (credits.isNotEmpty)
-                      DetailCastSection(credits: credits, onActor: onActor),
-                    if (similar.isNotEmpty)
-                      DetailSimilarSection(
-                          ownerId: title,
-                          title: context.loc.fic_similar,
-                          items: similar,
-                          onOpen: onSimilar),
-                  ],
-                ),
+                  ),
+                  SizedBox(height: m.sectionGap),
+                  if (credits.isNotEmpty)
+                    DetailCastSection(credits: credits, onActor: onActor),
+                  if (similar.isNotEmpty)
+                    DetailSimilarSection(
+                      ownerId: title,
+                      title: context.loc.fic_similar,
+                      items: similar,
+                      onOpen: onSimilar,
+                    ),
+                ],
               ),
-            );
-          }),
-        ),
-      );
+            ),
+          );
+        },
+      ),
+    ),
+  );
 }
 
 /// En TV, enfoca lo primero enfocable al abrir la página.

@@ -1,14 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/global_search_result.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
-import 'package:rensi_iptv/redesign/rensi_widgets.dart';
 import 'package:rensi_iptv/services/global_search_service.dart';
-import 'package:rensi_iptv/utils/app_themes.dart';
-import 'package:rensi_iptv/utils/responsive_helper.dart';
+import 'package:rensi_iptv/screens/detail/detail_widgets.dart';
 import 'package:rensi_iptv/widgets/tmdb_cast_rail.dart';
-import 'package:rensi_iptv/widgets/tv/focus_highlight.dart';
 
 /// Bottom sheet shown when a search result is tapped.
 ///
@@ -85,13 +83,18 @@ class SearchDetailSheet extends StatelessWidget {
       useSafeArea: true,
       backgroundColor: Colors.transparent,
       // Dimmed scrim; the sheet paints its own rounded surface.
-      barrierColor: Colors.black.withValues(alpha: 0.62),
-      builder: (_) => SearchDetailSheet(
-        result: result,
-        service: service,
-        onPlayLocal: onPlayLocal,
-        onToggleWishlist: onToggleWishlist,
-        onActorTap: onActorTap,
+      barrierColor: RensiColors.of(context).scrim,
+      builder: (_) => RensiTextScale(
+        child: FocusTraversalGroup(
+          policy: RensiTraversalPolicy(),
+          child: SearchDetailSheet(
+            result: result,
+            service: service,
+            onPlayLocal: onPlayLocal,
+            onToggleWishlist: onToggleWishlist,
+            onActorTap: onActorTap,
+          ),
+        ),
       ),
     );
   }
@@ -191,79 +194,58 @@ class _SheetBodyState extends State<_SheetBody> {
 
   @override
   Widget build(BuildContext context) {
-    final r = rensi(context);
-    final tv = ResponsiveHelper.isDesktopOrTV(context);
-    final theme = Theme.of(context);
+    final c = RensiColors.of(context);
+    final m = RensiMetrics.of(context);
     final media = MediaQuery.of(context);
+    final tv = m.isTv;
 
-    // Cap the sheet so it never eats the whole screen; leave the scrim visible
-    // as an implicit "tap outside / BACK to dismiss" affordance.
-    final maxHeight = media.size.height * (tv ? 0.9 : 0.86);
-
-    final surface = theme.colorScheme.surface;
-
-    return PopScope(
-      // Default canPop:true — BACK (D-pad or system) pops the modal route. The
-      // PopScope makes that intent explicit and keeps the hook if it's ever
-      // needed to intercept an in-flight toggle.
-      canPop: true,
-      child: Align(
-        alignment: Alignment.bottomCenter,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: maxHeight,
-            maxWidth: tv ? 760 : double.infinity,
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: ConstrainedBox(
+        // Cap the sheet so it never eats the whole screen; the visible scrim is
+        // the implicit "tap outside / BACK to dismiss" affordance.
+        constraints: BoxConstraints(
+          maxHeight: media.size.height * (tv ? 0.9 : 0.86),
+          maxWidth: tv ? 720 : RensiPanelWidth.tabletSheet,
+        ),
+        child: Material(
+          color: c.surface,
+          clipBehavior: Clip.antiAlias,
+          shape: const RoundedRectangleBorder(
+            borderRadius: RensiRadius.sheetTopOnly,
           ),
-          child: Material(
-            color: surface,
-            clipBehavior: Clip.antiAlias,
-            shape: const RoundedRectangleBorder(
-              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-            ),
-            child: SafeArea(
-              top: false,
-              child: SingleChildScrollView(
-                padding: EdgeInsets.only(bottom: 20 + media.padding.bottom),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _grabHandle(r, tv),
-                    _Header(result: widget.result),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-                      child: Column(
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.only(bottom: RensiSpace.s5),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _header(context),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                    child: FutureBuilder<TmdbDetailResult?>(
+                      future: _detail,
+                      builder: (context, snap) => Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _titleBlock(context, r),
-                          const SizedBox(height: 14),
-                          // Synopsis/genres arrive from getDetail; header above
-                          // is already painted, so this only enriches.
-                          FutureBuilder<TmdbDetailResult?>(
-                            future: _detail,
-                            builder: (context, snap) {
-                              if (snap.connectionState !=
-                                  ConnectionState.done) {
-                                return _synopsisLoader(r);
-                              }
-                              return Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  _synopsisBlock(context, r, snap.data),
-                                  // Cast rail: only when the detail resolved
-                                  // with a non-empty cast; otherwise nothing.
-                                  _castSection(context, r, snap.data),
-                                ],
-                              );
-                            },
-                          ),
-                          const SizedBox(height: 22),
-                          _actionSection(context, r, tv),
+                          _titleBlock(context, snap.data),
+                          const SizedBox(height: 12),
+                          _synopsis(context, snap),
+                          const SizedBox(height: 18),
+                          // Actions before the cast: with a remote, the thing
+                          // you came for must not sit below a row of actors.
+                          if (_owned)
+                            _playFromSection(context)
+                          else
+                            _wishlistOnlySection(context),
+                          _castSection(context, snap.data),
                         ],
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -274,150 +256,102 @@ class _SheetBodyState extends State<_SheetBody> {
 
   // --- pieces --------------------------------------------------------------
 
-  Widget _grabHandle(RensiColors r, bool tv) {
-    // A drag handle reads as "swipe to dismiss" — a mobile affordance. On TV
-    // there is no drag; keep a slim spacer so the header isn't flush to the top.
-    if (tv) return const SizedBox(height: 10);
-    return Padding(
-      padding: const EdgeInsets.only(top: 10, bottom: 2),
-      child: Center(
-        child: Container(
-          width: 40,
-          height: 4,
-          decoration: BoxDecoration(
-            color: r.hairline2,
-            borderRadius: BorderRadius.circular(999),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _titleBlock(BuildContext context, RensiColors r) {
+  /// Art faded into the sheet. On TV a strip, not 16:9: at 720 dp wide that
+  /// would be 405 of the 540 dp available and push the actions off screen.
+  Widget _header(BuildContext context) {
     final t = widget.result.tmdb;
-    final loc = context.loc;
-    final chips = <Widget>[];
-
-    final year = t.releaseYear;
-    if (year != null && year.isNotEmpty) {
-      chips.add(_metaText(year, r));
-    }
-    chips.add(_metaText(
-      t.mediaType == TmdbMediaType.movie
-          ? loc.search_filter_movies
-          : loc.search_filter_tv,
-      r,
-    ));
-    if (t.voteAverage > 0) {
-      chips.add(Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.star_rounded, size: 17, color: r.gold),
-          const SizedBox(width: 3),
-          Text(
-            t.voteAverage.toStringAsFixed(1),
-            style: TextStyle(
-              fontSize: AppThemes.bodySmallSize,
-              fontWeight: FontWeight.w700,
-              color: Theme.of(context).colorScheme.onSurface,
+    final c = RensiColors.of(context);
+    final tv = RensiFormFactor.of(context).isTv;
+    final art = t.backdropPosterUrl.isNotEmpty ? t.backdropPosterUrl : null;
+    final body = Stack(
+      fit: StackFit.expand,
+      children: [
+        if (art == null)
+          ColoredBox(color: RensiTitleArt.tintOf(t.title))
+        else
+          RensiArtwork(
+            url: art,
+            title: '',
+            radius: 0,
+            alignment: Alignment.topCenter,
+          ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [c.surface.withValues(alpha: 0), c.surface],
+              stops: const [0.4, 1],
             ),
           ),
-        ],
-      ));
-    }
+        ),
+      ],
+    );
+    return tv || art == null
+        ? SizedBox(height: tv ? 150 : 96, child: body)
+        : AspectRatio(aspectRatio: 16 / 9, child: body);
+  }
 
+  Widget _titleBlock(BuildContext context, TmdbDetailResult? detail) {
+    final t = widget.result.tmdb;
+    final loc = context.loc;
+    final year = t.releaseYear;
+    final genres = detail?.genres ?? const <String>[];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          t.title,
-          style: const TextStyle(
-            fontFamily: 'Bricolage Grotesque',
-            fontSize: AppThemes.h2Size,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.4,
-            height: 1.1,
+        Semantics(
+          header: true,
+          child: Text(
+            t.title,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: RensiType.of(context)
+                .display
+                .copyWith(color: RensiColors.of(context).text),
           ),
         ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 14,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: chips,
+        const SizedBox(height: 8),
+        DetailMetaLine(
+          rating: t.voteAverage > 0 ? t.voteAverage : null,
+          texts: [
+            if (year != null && year.isNotEmpty) year,
+            t.mediaType == TmdbMediaType.movie
+                ? loc.search_filter_movies
+                : loc.search_filter_tv,
+            if (genres.isNotEmpty) genres.join(', '),
+          ],
         ),
       ],
     );
   }
 
-  Widget _metaText(String value, RensiColors r) => Text(
-        value,
-        style: TextStyle(
-          fontSize: AppThemes.bodySmallSize,
-          fontWeight: FontWeight.w600,
-          color: r.text3,
-        ),
-      );
-
-  Widget _synopsisLoader(RensiColors r) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: SizedBox(
-            width: 22,
-            height: 22,
-            child: CircularProgressIndicator(
-              strokeWidth: 2.4,
-              valueColor: AlwaysStoppedAnimation(r.accent),
-            ),
-          ),
-        ),
-      );
-
-  Widget _synopsisBlock(
+  Widget _synopsis(
     BuildContext context,
-    RensiColors r,
-    TmdbDetailResult? detail,
+    AsyncSnapshot<TmdbDetailResult?> snap,
   ) {
-    final overview = detail?.overview ?? widget.result.tmdb.overview;
-    final genres = detail?.genres ?? const <String>[];
-    final children = <Widget>[];
-
-    if (genres.isNotEmpty) {
-      children.add(Text(
-        genres.join('  •  '),
-        style: TextStyle(
-          fontSize: AppThemes.bodySmallSize,
-          fontWeight: FontWeight.w600,
-          // text2, not accent2: accent2 measured 2.7:1 on the light sheet —
-          // below the 4.5:1 AA floor. text2 passes both themes.
-          color: r.text2,
-          height: 1.3,
-        ),
-      ));
-    }
-    if (overview != null && overview.trim().isNotEmpty) {
-      if (children.isNotEmpty) children.add(const SizedBox(height: 10));
-      children.add(Text(
-        overview,
-        style: TextStyle(
-          fontSize: AppThemes.bodySize,
-          height: 1.45,
-          color: r.text2,
-        ),
-      ));
-    }
-    if (children.isEmpty) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: children,
+    final loading = snap.connectionState != ConnectionState.done;
+    final overview = snap.data?.overview ?? widget.result.tmdb.overview;
+    final text = overview == null || overview.trim().isEmpty ? null : overview;
+    // Nothing to say and nothing coming: no "no synopsis" line here, the sheet
+    // is about where to play it.
+    if (text == null && !loading) return const SizedBox.shrink();
+    return DetailSynopsis(
+      text: text,
+      loading: loading,
+      maxLines: 4,
+      style: RensiType.of(context).bodyLarge,
+      onOpen: () => showDetailInfo(
+        context,
+        title: widget.result.tmdb.title,
+        text: text,
+      ),
     );
   }
 
   /// "Reparto" section: the shared [TmdbCastRail], shown only when the resolved
-  /// detail carries a cast. Degrades to a zero-size shrink while loading, on a
-  /// failed/absent detail, or when the cast is empty.
-  Widget _castSection(BuildContext context, RensiColors r, TmdbDetailResult? detail) {
+  /// detail carries a cast.
+  Widget _castSection(BuildContext context, TmdbDetailResult? detail) {
     final cast = detail?.cast ?? const <TmdbCredit>[];
     if (cast.where((c) => c.name.isNotEmpty).isEmpty) {
       return const SizedBox.shrink();
@@ -427,19 +361,8 @@ class _SheetBodyState extends State<_SheetBody> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            context.loc.cast,
-            style: TextStyle(
-              fontFamily: 'Bricolage Grotesque',
-              fontSize: AppThemes.h3Size,
-              fontWeight: FontWeight.w700,
-              color: Theme.of(context).colorScheme.onSurface,
-            ),
-          ),
-          const SizedBox(height: 12),
-          // Theme-aware colours (widget defaults) so names read on the light
-          // or dark sheet surface; RensiRail + FocusHighlight keep D-pad focus
-          // and RTL behaviour identical to the detail-screen enrichment.
+          Text(context.loc.cast, style: RensiType.of(context).heading),
+          const SizedBox(height: 8),
           TmdbCastRail(
             cast: cast,
             onActorTap: widget.onActorTap == null
@@ -458,13 +381,7 @@ class _SheetBodyState extends State<_SheetBody> {
     );
   }
 
-  Widget _actionSection(BuildContext context, RensiColors r, bool tv) {
-    if (_owned) return _playFromSection(context, r, tv);
-    return _wishlistOnlySection(context, r, tv);
-  }
-
-  Widget _playFromSection(BuildContext context, RensiColors r, bool tv) {
-    final loc = context.loc;
+  Widget _playFromSection(BuildContext context) {
     // One row per DISTINCT owned copy — every season-pack variant within a
     // playlist AND every playlist that carries the title — so the user can pick
     // the exact copy (e.g. the 7-season one). Only a stream reconciled into the
@@ -475,35 +392,30 @@ class _SheetBodyState extends State<_SheetBody> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          loc.search_play_from,
-          style: TextStyle(
-            fontFamily: 'Bricolage Grotesque',
-            fontSize: AppThemes.h3Size,
-            fontWeight: FontWeight.w700,
-            color: Theme.of(context).colorScheme.onSurface,
-          ),
+          context.loc.search_play_from,
+          style: RensiType.of(context).heading,
         ),
-        const SizedBox(height: 12),
-        for (var i = 0; i < matches.length; i++)
+        const SizedBox(height: 8),
+        for (final (i, match) in matches.indexed)
           Padding(
-            padding: EdgeInsets.only(bottom: i == matches.length - 1 ? 0 : 10),
+            padding: const EdgeInsets.only(bottom: 6),
             child: _PlayFromRow(
               // Keyed by the stream identity so each variant keeps its own
               // async season-count state across rebuilds (two rows for the same
               // show must not share or overwrite each other's label).
-              key: ValueKey(matches[i].dedupKey),
-              match: matches[i],
+              key: ValueKey(match.dedupKey),
+              match: match,
               service: widget.service,
               // First row grabs focus on TV so the D-pad lands somewhere.
-              autofocus: tv && i == 0,
-              onTap: () => _play(matches[i]),
+              autofocus: RensiFormFactor.of(context).isTv && i == 0,
+              onTap: () => _play(match),
             ),
           ),
       ],
     );
   }
 
-  Widget _wishlistOnlySection(BuildContext context, RensiColors r, bool tv) {
+  Widget _wishlistOnlySection(BuildContext context) {
     final loc = context.loc;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -511,91 +423,26 @@ class _SheetBodyState extends State<_SheetBody> {
         Text(
           // Reflect the actual saved state: once saved, the button offers to
           // remove, so the body must not still say "not in your lists, save it".
-          _wishlisted ? loc.search_in_wishlist_body : loc.search_not_available_body,
-          style: TextStyle(
-            fontSize: AppThemes.bodySize,
-            height: 1.4,
-            // text2, not text3: at 10 feet the dim gray was hard to read, and
-            // this line justifies the save.
-            color: r.text2,
-          ),
+          _wishlisted
+              ? loc.search_in_wishlist_body
+              : loc.search_not_available_body,
+          style: RensiType.of(context)
+              .bodyLarge
+              .copyWith(color: RensiColors.of(context).text2),
         ),
-        const SizedBox(height: 18),
-        FocusHighlight(
-          shape: const StadiumBorder(),
-          child: FilledButton.icon(
-            onPressed: _toggling ? null : _toggleWishlist,
-            autofocus: tv,
-            style: FilledButton.styleFrom(
-              minimumSize: Size(0, tv ? 56 : 50),
-              padding: const EdgeInsets.symmetric(horizontal: 26),
-              shape: const StadiumBorder(),
-            ),
-            icon: Icon(
-              _wishlisted ? Icons.bookmark_rounded : Icons.bookmark_add_outlined,
-              size: 22,
-            ),
-            label: Text(
-              _wishlisted
-                  ? loc.search_remove_from_wishlist
-                  : loc.search_add_to_wishlist,
-              style: const TextStyle(
-                fontSize: AppThemes.bodySize,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
+        const SizedBox(height: 14),
+        RensiButton.primary(
+          // `loading` and not a null callback: disabling it would drop the
+          // focus while the save is in flight.
+          loading: _toggling,
+          autofocus: RensiFormFactor.of(context).isTv,
+          icon: _wishlisted ? RensiIcons.myListOn : RensiIcons.myList,
+          label: _wishlisted
+              ? loc.search_remove_from_wishlist
+              : loc.search_add_to_wishlist,
+          onPressed: _toggleWishlist,
         ),
       ],
-    );
-  }
-}
-
-/// Cinematic backdrop header: 16:9 art with a bottom scrim so the title block
-/// below reads against it. Falls back to the typographic key-art when TMDb
-/// supplied no image.
-class _Header extends StatelessWidget {
-  const _Header({required this.result});
-  final GlobalSearchResult result;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = result.tmdb;
-    final surface = Theme.of(context).colorScheme.surface;
-    return AspectRatio(
-      aspectRatio: 16 / 9,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          RensiKeyArt.raw(
-            seed: '${t.id}',
-            title: t.title,
-            imagePath: t.posterUrl,
-            backdrop: t.backdropPosterUrl.isEmpty ? null : [t.backdropPosterUrl],
-            preferBackdrop: true,
-            // 0, not 0.9: the title is printed once, as the H2 in the block
-            // below. Printing it on the fallback art too made it appear twice
-            // whenever TMDb supplied no backdrop.
-            titleScale: 0,
-          ),
-          // Fade the art into the sheet surface so the header and body read as
-          // one panel rather than a pasted-in thumbnail.
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.transparent,
-                  surface.withValues(alpha: 0.0),
-                  surface,
-                ],
-                stops: const [0.0, 0.55, 1.0],
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -664,84 +511,13 @@ class _PlayFromRowState extends State<_PlayFromRow> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final r = rensi(context);
-    final theme = Theme.of(context);
-    final seasonLabel = _seasonLabel(context);
-    return FocusHighlight(
-      borderRadius: BorderRadius.circular(14),
-      child: Material(
-        color: r.surface2,
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: r.hairline),
-        ),
-        child: InkWell(
-          onTap: widget.onTap,
-          autofocus: widget.autofocus,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 14, 14),
-            child: Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: r.accent,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    Icons.play_arrow_rounded,
-                    color: r.onAccent,
-                    size: 26,
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        widget.match.playlist.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: AppThemes.bodySize,
-                          fontWeight: FontWeight.w700,
-                          color: theme.colorScheme.onSurface,
-                        ),
-                      ),
-                      if (seasonLabel != null) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          seasonLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: AppThemes.bodySmallSize,
-                            fontWeight: FontWeight.w600,
-                            color: r.text3,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Icon(
-                  Directionality.of(context) == TextDirection.rtl
-                      ? Icons.chevron_left_rounded
-                      : Icons.chevron_right_rounded,
-                  color: r.text3,
-                  size: 24,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => RensiListRow(
+        title: widget.match.playlist.name,
+        subtitle: _seasonLabel(context),
+        icon: RensiIcons.play,
+        chevron: true,
+        fill: RensiColors.of(context).surface2,
+        autofocus: widget.autofocus,
+        onPressed: widget.onTap,
+      );
 }

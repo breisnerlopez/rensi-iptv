@@ -60,14 +60,14 @@ class DetailImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-        width: width,
-        height: height,
-        child: RensiArtwork(
-          url: url,
-          title: parseProviderTitle(fallbackTitle).title,
-          radius: radius,
-        ),
-      );
+    width: width,
+    height: height,
+    child: RensiArtwork(
+      url: url,
+      title: parseProviderTitle(fallbackTitle).title,
+      radius: radius,
+    ),
+  );
 }
 
 /// Fondo 16:9 fundido con el color de la pantalla. Sin desenfoque: en la TV
@@ -110,12 +110,14 @@ class DetailBackdrop extends StatelessWidget {
                       // Tope de 960 px: en 2,4 GB de RAM un fondo a 4K vacía
                       // la caché de imágenes entera.
                       memCacheWidth: math.min(
-                          960,
-                          (box.maxWidth *
-                                  MediaQuery.devicePixelRatioOf(context))
-                              .round()),
-                      fadeInDuration:
-                          RensiMotion.resolve(context, RensiMotion.backdrop),
+                        960,
+                        (box.maxWidth * MediaQuery.devicePixelRatioOf(context))
+                            .round(),
+                      ),
+                      fadeInDuration: RensiMotion.resolve(
+                        context,
+                        RensiMotion.backdrop,
+                      ),
                       errorWidget: (_, __, ___) => const SizedBox.shrink(),
                     ),
                   ),
@@ -183,12 +185,17 @@ class DetailMetaLine extends StatelessWidget {
           Semantics(
             label: '${r.toStringAsFixed(1)}/10',
             excludeSemantics: true,
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(Icons.star_rounded, size: 16, color: tone.gold),
-              const SizedBox(width: 3),
-              Text(r.toStringAsFixed(1),
-                  style: t.label.weight(700).copyWith(color: tone.primary)),
-            ]),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.star_rounded, size: 16, color: tone.gold),
+                const SizedBox(width: 3),
+                Text(
+                  r.toStringAsFixed(1),
+                  style: t.label.weight(700).copyWith(color: tone.primary),
+                ),
+              ],
+            ),
           ),
         if (texts.isNotEmpty) Text(texts.join('  ·  '), style: style),
         for (final b in badges) RensiBadge(b),
@@ -212,24 +219,24 @@ class DetailProgress extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          RensiProgressBar(value: fraction, width: width),
-          if (label != null) ...[
-            const SizedBox(width: 10),
-            Flexible(
-              child: Text(
-                label!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: RensiType.of(context)
-                    .label
-                    .copyWith(color: RensiTone.of(context).secondary),
-              ),
-            ),
-          ],
-        ],
-      );
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      RensiProgressBar(value: fraction, width: width),
+      if (label != null) ...[
+        const SizedBox(width: 10),
+        Flexible(
+          child: Text(
+            label!,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: RensiType.of(
+              context,
+            ).label.copyWith(color: RensiTone.of(context).secondary),
+          ),
+        ),
+      ],
+    ],
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -253,33 +260,38 @@ class DetailTouchAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Expanded(
-        child: RensiFocusable(
-          onPressed: onPressed,
-          child: Builder(builder: (context) {
-            final tone = RensiTone.of(context);
-            return ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 64),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(icon,
-                      size: 24, color: selected ? tone.accent : tone.primary),
-                  const SizedBox(height: 6),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: RensiType.of(context)
-                        .caption
-                        .copyWith(color: tone.secondary),
-                  ),
-                ],
-              ),
-            );
-          }),
-        ),
-      );
+    child: RensiFocusable(
+      onPressed: onPressed,
+      child: Builder(
+        builder: (context) {
+          final tone = RensiTone.of(context);
+          return ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 64),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  icon,
+                  size: 24,
+                  color: selected ? tone.accent : tone.primary,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: RensiType.of(
+                    context,
+                  ).caption.copyWith(color: tone.secondary),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -346,86 +358,94 @@ class _DetailSynopsisState extends State<DetailSynopsis> {
           ? _SkeletonLines(lines: widget.maxLines, style: widget.style)
           : Align(
               alignment: AlignmentDirectional.topStart,
-              child: Text(context.loc.fic_no_synopsis,
-                  style: widget.style.copyWith(color: tone.tertiary)),
+              child: Text(
+                context.loc.fic_no_synopsis,
+                style: widget.style.copyWith(color: tone.tertiary),
+              ),
             );
       return widget.reserve || widget.loading
           ? SizedBox(height: height, child: child)
           : child;
     }
 
-    return LayoutBuilder(builder: (context, box) {
-      // Relleno horizontal de la placa, para que el texto no toque el borde.
-      final inset = tv ? 8.0 : 0.0;
-      final width = box.maxWidth;
-      final painter = TextPainter(
-        text: TextSpan(text: text, style: widget.style),
-        maxLines: widget.maxLines,
-        textDirection: Directionality.of(context),
-        textScaler: MediaQuery.textScalerOf(context),
-        locale: Localizations.maybeLocaleOf(context),
-      )..layout(maxWidth: width);
-      final truncated = painter.didExceedMaxLines;
-      painter.dispose();
-      _report(truncated);
+    return LayoutBuilder(
+      builder: (context, box) {
+        // Relleno horizontal de la placa, para que el texto no toque el borde.
+        final inset = tv ? 8.0 : 0.0;
+        final width = box.maxWidth;
+        final painter = TextPainter(
+          text: TextSpan(text: text, style: widget.style),
+          maxLines: widget.maxLines,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          locale: Localizations.maybeLocaleOf(context),
+        )..layout(maxWidth: width);
+        final truncated = painter.didExceedMaxLines;
+        painter.dispose();
+        _report(truncated);
 
-      Widget body(Color color) => Text(
-            text,
-            maxLines: _expanded ? null : widget.maxLines,
-            overflow: _expanded ? null : TextOverflow.ellipsis,
-            style: widget.style.copyWith(color: color),
-          );
-
-      Widget result;
-      if (!truncated) {
-        result = body(tone.secondary);
-      } else if (tv) {
-        // La placa sobresale [inset] a cada lado: el texto conserva su margen
-        // y no se recoloca al enfocar.
-        result = OverflowBox(
-          minWidth: width + inset * 2,
-          maxWidth: width + inset * 2,
-          fit: OverflowBoxFit.deferToChild,
-          child: RensiFocusable(
-            key: const ValueKey('f:ficha:sinopsis'),
-            focusNode: widget.focusNode,
-            onPressed: widget.onOpen,
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: inset),
-              child: Builder(
-                  builder: (context) => body(RensiTone.of(context).secondary)),
-            ),
-          ),
+        Widget body(Color color) => Text(
+          text,
+          maxLines: _expanded ? null : widget.maxLines,
+          overflow: _expanded ? null : TextOverflow.ellipsis,
+          style: widget.style.copyWith(color: color),
         );
-      } else {
-        result = Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            body(tone.secondary),
-            RensiFocusable(
-              onPressed: () => setState(() => _expanded = !_expanded),
+
+        Widget result;
+        if (!truncated) {
+          result = body(tone.secondary);
+        } else if (tv) {
+          // La placa sobresale [inset] a cada lado: el texto conserva su margen
+          // y no se recoloca al enfocar.
+          result = OverflowBox(
+            minWidth: width + inset * 2,
+            maxWidth: width + inset * 2,
+            fit: OverflowBoxFit.deferToChild,
+            child: RensiFocusable(
+              key: const ValueKey('f:ficha:sinopsis'),
+              focusNode: widget.focusNode,
+              onPressed: widget.onOpen,
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                child: Text(
-                  _expanded
-                      ? context.loc.fic_read_less
-                      : context.loc.fic_read_more,
-                  style: RensiType.of(context)
-                      .bodyStrong
-                      .copyWith(color: RensiColors.of(context).accentText),
+                padding: EdgeInsets.symmetric(horizontal: inset),
+                child: Builder(
+                  builder: (context) => body(RensiTone.of(context).secondary),
                 ),
               ),
             ),
-          ],
-        );
-      }
-      return widget.reserve
-          ? SizedBox(
-              height: height,
-              child: Align(
-                  alignment: AlignmentDirectional.topStart, child: result))
-          : result;
-    });
+          );
+        } else {
+          result = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              body(tone.secondary),
+              RensiFocusable(
+                onPressed: () => setState(() => _expanded = !_expanded),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  child: Text(
+                    _expanded
+                        ? context.loc.fic_read_less
+                        : context.loc.fic_read_more,
+                    style: RensiType.of(context).bodyStrong.copyWith(
+                      color: RensiColors.of(context).accentText,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        }
+        return widget.reserve
+            ? SizedBox(
+                height: height,
+                child: Align(
+                  alignment: AlignmentDirectional.topStart,
+                  child: result,
+                ),
+              )
+            : result;
+      },
+    );
   }
 }
 
@@ -440,23 +460,23 @@ class _SkeletonLines extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => RensiSkeleton(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (var i = 0; i < lines; i++)
-              SizedBox(
-                height: linesHeight(context, style, 1),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: FractionallySizedBox(
-                    widthFactor: i == lines - 1 ? 0.6 : 0.96,
-                    child: const RensiSkeletonBox(height: 10),
-                  ),
-                ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var i = 0; i < lines; i++)
+          SizedBox(
+            height: linesHeight(context, style, 1),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: FractionallySizedBox(
+                widthFactor: i == lines - 1 ? 0.6 : 0.96,
+                child: const RensiSkeletonBox(height: 10),
               ),
-          ],
-        ),
-      );
+            ),
+          ),
+      ],
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -464,11 +484,12 @@ class _SkeletonLines extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 class DetailMenuItem {
-  const DetailMenuItem(
-      {required this.id,
-      required this.icon,
-      required this.label,
-      required this.onSelected});
+  const DetailMenuItem({
+    required this.id,
+    required this.icon,
+    required this.label,
+    required this.onSelected,
+  });
   final String id;
   final IconData icon;
   final String label;
@@ -516,14 +537,13 @@ Future<void> showDetailInfo(
   String? subtitle,
   String? text,
   List<DetailFact> facts = const [],
-}) =>
-    showDetailPanel<void>(
-      context,
-      title: title,
-      subtitle: subtitle,
-      width: 480,
-      builder: (context) => _InfoBody(text: text, facts: facts),
-    );
+}) => showDetailPanel<void>(
+  context,
+  title: title,
+  subtitle: subtitle,
+  width: 480,
+  builder: (context) => _InfoBody(text: text, facts: facts),
+);
 
 class _InfoBody extends StatefulWidget {
   const _InfoBody({required this.text, required this.facts});
@@ -550,13 +570,18 @@ class _InfoBodyState extends State<_InfoBody> {
     if (down || k == LogicalKeyboardKey.arrowUp) {
       if (_scroll.hasClients) {
         final p = _scroll.position;
-        final to = (p.pixels + (down ? 88 : -88))
-            .clamp(p.minScrollExtent, p.maxScrollExtent);
+        final to = (p.pixels + (down ? 88 : -88)).clamp(
+          p.minScrollExtent,
+          p.maxScrollExtent,
+        );
         if (RensiMotion.reduced(context) || e is KeyRepeatEvent) {
           p.jumpTo(to);
         } else {
-          p.animateTo(to,
-              duration: RensiMotion.scroll, curve: RensiMotion.enter);
+          p.animateTo(
+            to,
+            duration: RensiMotion.scroll,
+            curve: RensiMotion.enter,
+          );
         }
       }
       return KeyEventResult.handled;
@@ -582,12 +607,14 @@ class _InfoBodyState extends State<_InfoBody> {
         thumbVisibility: RensiFormFactor.of(context).isTv,
         child: SingleChildScrollView(
           controller: _scroll,
-          padding: const EdgeInsetsDirectional.only(start: 8, end: 12),
+          padding: const EdgeInsetsDirectional.only(start: 12, end: 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(widget.text ?? context.loc.fic_no_synopsis,
-                  style: t.bodyLarge.copyWith(color: tone.primary)),
+              Text(
+                widget.text ?? context.loc.fic_no_synopsis,
+                style: t.bodyLarge.copyWith(color: tone.primary),
+              ),
               const SizedBox(height: 16),
               for (final f in widget.facts)
                 Padding(
@@ -595,10 +622,14 @@ class _InfoBodyState extends State<_InfoBody> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(f.label,
-                          style: t.label.copyWith(color: tone.tertiary)),
-                      Text(f.value,
-                          style: t.body.copyWith(color: tone.primary)),
+                      Text(
+                        f.label,
+                        style: t.label.copyWith(color: tone.tertiary),
+                      ),
+                      Text(
+                        f.value,
+                        style: t.body.copyWith(color: tone.primary),
+                      ),
                     ],
                   ),
                 ),
@@ -623,7 +654,10 @@ Future<bool> confirmDetail(
       message: body,
       actions: [
         RensiDialogAction(
-            label: context.loc.cancel, value: false, autofocus: true),
+          label: context.loc.cancel,
+          value: false,
+          autofocus: true,
+        ),
         RensiDialogAction(label: confirm, value: true),
       ],
     ) ??
@@ -636,32 +670,33 @@ Future<T?> showDetailPanel<T>(
   String? subtitle,
   double width = RensiPanelWidth.side,
   required WidgetBuilder builder,
-}) =>
-    showRensiPanel<T>(
-      context,
-      title: title,
-      width: width,
-      builder: (context) {
-        final content = builder(context);
-        if (subtitle == null || subtitle.isEmpty) return content;
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
-              child: Text(subtitle,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: RensiType.of(context)
-                      .label
-                      .copyWith(color: RensiColors.of(context).text2)),
-            ),
-            Flexible(child: content),
-          ],
-        );
-      },
+}) => showRensiPanel<T>(
+  context,
+  title: title,
+  width: width,
+  builder: (context) {
+    final content = builder(context);
+    if (subtitle == null || subtitle.isEmpty) return content;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+          child: Text(
+            subtitle,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: RensiType.of(
+              context,
+            ).label.copyWith(color: RensiColors.of(context).text2),
+          ),
+        ),
+        Flexible(child: content),
+      ],
     );
+  },
+);
 
 /// Esqueleto táctil común: cabecera 16:9 que se pliega, bloque de título con
 /// póster, contenido en slivers y la acción principal anclada abajo.
@@ -690,89 +725,203 @@ class DetailTouchScaffold extends StatelessWidget {
     final m = RensiMetrics.of(context);
     final size = MediaQuery.sizeOf(context);
     // En apaisado 16:9 a todo el ancho no dejaría ver nada más.
-    final headerHeight = math.min(size.width * 9 / 16, size.height * 0.42);
+    final headerHeight = backdrop == null
+        ? kToolbarHeight
+        : math.min(size.width * 9 / 16, size.height * 0.42);
     // Tope de ancho legible en tableta.
     final side = math.max(0.0, (size.width - 840) / 2);
     final tablet = m.formFactor == RensiFormFactor.tablet;
     final posterWidth = tablet ? 160.0 : 96.0;
 
-    return Column(children: [
-      Expanded(
-        child: CustomScrollView(
-          controller: scroll,
-          slivers: [
-            SliverAppBar(
-              pinned: true,
-              backgroundColor: c.bg,
-              surfaceTintColor: Colors.transparent,
-              foregroundColor: c.text,
-              expandedHeight: headerHeight,
-              leading: Padding(
-                padding: const EdgeInsets.all(4),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: c.bg.withValues(alpha: 0.6),
-                    shape: BoxShape.circle,
-                  ),
-                  child: BackButton(color: c.text),
-                ),
-              ),
-              flexibleSpace: FlexibleSpaceBar(
-                background: backdrop != null
-                    ? DetailBackdrop(url: backdrop, fadeStart: false)
-                    : ColoredBox(color: c.surface),
-              ),
-            ),
-            SliverPadding(
-              padding: EdgeInsets.symmetric(horizontal: side),
-              sliver: SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(m.marginH, 12, m.marginH, 0),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      DetailImage(
-                        url: poster,
-                        width: posterWidth,
-                        height: posterWidth * 1.5,
-                        fallbackTitle: title,
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: header,
-                        ),
-                      ),
-                    ],
+    return Column(
+      children: [
+        Expanded(
+          child: CustomScrollView(
+            controller: scroll,
+            slivers: [
+              SliverAppBar(
+                pinned: true,
+                backgroundColor: c.bg,
+                surfaceTintColor: Colors.transparent,
+                foregroundColor: c.text,
+                expandedHeight: headerHeight,
+                leading: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: c.bg.withValues(alpha: 0.6),
+                      shape: BoxShape.circle,
+                    ),
+                    child: BackButton(color: c.text),
                   ),
                 ),
+                flexibleSpace: FlexibleSpaceBar(
+                  background: backdrop == null
+                      ? null
+                      : DetailBackdrop(url: backdrop, fadeStart: false),
+                ),
               ),
-            ),
-            for (final s in slivers)
               SliverPadding(
                 padding: EdgeInsets.symmetric(horizontal: side),
-                sliver: s,
+                sliver: SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(m.marginH, 12, m.marginH, 0),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        DetailImage(
+                          url: poster,
+                          width: posterWidth,
+                          height: posterWidth * 1.5,
+                          fallbackTitle: title,
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: header,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-            const SliverToBoxAdapter(child: SizedBox(height: 16)),
-          ],
-        ),
-      ),
-      if (bottom != null)
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: c.bg,
-            border: Border(top: BorderSide(color: c.hairline)),
+              for (final s in slivers)
+                SliverPadding(
+                  padding: EdgeInsets.symmetric(horizontal: side),
+                  sliver: s,
+                ),
+              const SliverToBoxAdapter(child: SizedBox(height: 16)),
+            ],
           ),
-          child: SafeArea(
-            top: false,
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                  m.marginH + side, 10, m.marginH + side, 10),
-              child: bottom,
+        ),
+        if (bottom != null)
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: c.bg,
+              border: Border(top: BorderSide(color: c.hairline)),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  m.marginH + side,
+                  10,
+                  m.marginH + side,
+                  10,
+                ),
+                child: bottom,
+              ),
             ),
           ),
-        ),
-    ]);
+      ],
+    );
+  }
+}
+
+/// Cruceta dentro de un grupo de botones: los lados no se escapan a otra zona
+/// que esté a distinta altura, y salir por un lado es una acción explícita. Con
+/// [trapVertical], ARRIBA y ABAJO tampoco salen.
+class DetailKeys extends StatefulWidget {
+  const DetailKeys({
+    super.key,
+    this.node,
+    required this.child,
+    this.onLeft,
+    this.onRight,
+    this.trapVertical = true,
+  });
+  final FocusNode? node;
+  final bool trapVertical;
+  final Widget child;
+  final VoidCallback? onLeft, onRight;
+
+  @override
+  State<DetailKeys> createState() => _DetailKeysState();
+}
+
+class _DetailKeysState extends State<DetailKeys> {
+  late final FocusNode _own = FocusNode(
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+  FocusNode get _node => widget.node ?? _own;
+
+  @override
+  void dispose() {
+    _own.dispose();
+    super.dispose();
+  }
+
+  KeyEventResult _onKey(FocusNode _, KeyEvent e) {
+    final (dx, dy) = switch (e.logicalKey) {
+      LogicalKeyboardKey.arrowUp => (0, -1),
+      LogicalKeyboardKey.arrowDown => (0, 1),
+      LogicalKeyboardKey.arrowLeft => (-1, 0),
+      LogicalKeyboardKey.arrowRight => (1, 0),
+      _ => (0, 0),
+    };
+    if (dx == 0 && (dy == 0 || !widget.trapVertical)) {
+      return KeyEventResult.ignored;
+    }
+    if (e is KeyUpEvent) return KeyEventResult.handled;
+    final current = FocusManager.instance.primaryFocus;
+    if (current == null) return KeyEventResult.ignored;
+    final from = current.rect;
+    FocusNode? best;
+    var bestCost = double.infinity;
+    for (final n in _node.traversalDescendants) {
+      if (identical(n, current)) continue;
+      final r = n.rect;
+      final double cost;
+      if (dy != 0) {
+        final gap = dy > 0 ? r.top - from.bottom : from.top - r.bottom;
+        if (gap < -4) continue;
+        cost =
+            gap * 4 +
+            (r.center.dx - from.center.dx).abs() / 4 +
+            // A igual fila, el primero en sentido de lectura.
+            (r.left - from.left).abs() / 100;
+      } else {
+        final gap = dx > 0 ? r.left - from.right : from.left - r.right;
+        final overlaps = r.top < from.bottom && r.bottom > from.top;
+        if (gap < -4 || !overlaps) continue;
+        cost = gap;
+      }
+      if (cost < bestCost) {
+        bestCost = cost;
+        best = n;
+      }
+    }
+    if (best != null) {
+      focusExplicitly(best);
+    } else if (dx != 0) {
+      // «Salir» es hacia el resto de columnas: en árabe, el lado contrario.
+      final rtl = Directionality.of(context) == TextDirection.rtl;
+      ((dx > 0) != rtl ? widget.onRight : widget.onLeft)?.call();
+    }
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    focusNode: _node,
+    canRequestFocus: false,
+    skipTraversal: true,
+    onKeyEvent: _onKey,
+    child: widget.child,
+  );
+}
+
+/// Enfoca [node] y olvida el recorrido anterior. La cruceta de Flutter recuerda
+/// por dónde vino para deshacerlo con la dirección contraria; tras un salto
+/// propio, ese recuerdo la dejaría parada en el sitio.
+void focusExplicitly(FocusNode node) {
+  node.requestFocus();
+  final context = node.context;
+  final scope = node.nearestScope;
+  if (context != null && scope != null) {
+    FocusTraversalGroup.maybeOf(context)?.invalidateScopeData(scope);
   }
 }

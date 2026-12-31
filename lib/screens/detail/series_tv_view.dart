@@ -18,9 +18,15 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
 
   final _primary = FocusNode(debugLabel: 'ficha:principal');
   final _info = FocusNode(
-      debugLabel: 'ficha:info', canRequestFocus: false, skipTraversal: true);
+    debugLabel: 'ficha:info',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
   final _side = FocusNode(
-      debugLabel: 'ficha:lado', canRequestFocus: false, skipTraversal: true);
+    debugLabel: 'ficha:lado',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
   final _seasonsKey = GlobalKey<_FocusListState>();
   final Map<int, GlobalKey<_FocusListState>> _episodeKeys = {};
 
@@ -67,7 +73,8 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
       return;
     }
     if (_landed || !_isTop) return;
-    final moved = _info.hasFocus && !_primary.hasPrimaryFocus && _primary.canRequestFocus;
+    final moved =
+        _info.hasFocus && !_primary.hasPrimaryFocus && _primary.canRequestFocus;
     _landed = !host.failed;
     if (moved) return;
     final next = host.upNext;
@@ -175,39 +182,46 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
   @override
   Widget build(BuildContext context) {
     final m = RensiMetrics.of(context);
-    return Stack(children: [
-      if (host.backdrop != null)
-        Positioned.fill(
-          child: DetailBackdrop(url: host.backdrop, fadeStart: false, dim: 0.8),
-        ),
-      Padding(
-        padding:
-            EdgeInsets.symmetric(horizontal: m.marginH, vertical: m.marginV),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(width: 304, child: _infoColumn(context)),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Focus(
-                focusNode: _side,
-                canRequestFocus: false,
-                skipTraversal: true,
-                child: _sideArea(context),
-              ),
+    return Stack(
+      children: [
+        if (host.backdrop != null)
+          Positioned.fill(
+            child: DetailBackdrop(
+              url: host.backdrop,
+              fadeStart: false,
+              dim: 0.8,
             ),
-          ],
+          ),
+        Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: m.marginH,
+            vertical: m.marginV,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(width: 304, child: _infoColumn(context)),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Focus(
+                  focusNode: _side,
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  child: _sideArea(context),
+                ),
+              ),
+            ],
+          ),
         ),
-      ),
-    ]);
+      ],
+    );
   }
 
   Widget _sideArea(BuildContext context) {
     final loc = context.loc;
     if (host.loading) return const _SeriesSkeleton();
     if (host.failed || host.episodes.isEmpty) {
-      return _ColumnKeys(
-        node: null,
+      return DetailKeys(
         onLeft: _focusInfo,
         child: host.failed
             ? RensiStateView.error(
@@ -241,7 +255,7 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
     final t = RensiType.of(context);
     final c = RensiColors.of(context);
     final canPlay = host.upNext != null;
-    return _ColumnKeys(
+    return DetailKeys(
       node: _info,
       onRight: () {
         if (host.loading) return;
@@ -256,15 +270,19 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(loc.fic_series_kicker.toUpperCase(),
-              style: t.badge.copyWith(color: c.accentText)),
+          Text(
+            loc.fic_series_kicker.toUpperCase(),
+            style: t.badge.copyWith(color: c.accentText),
+          ),
           const SizedBox(height: 6),
           Semantics(
             header: true,
-            child: Text(host.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: t.display),
+            child: Text(
+              host.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: t.display,
+            ),
           ),
           const SizedBox(height: 8),
           DetailMetaLine(rating: host.rating, texts: host.metaTexts()),
@@ -272,21 +290,23 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
           // La sinopsis se queda con lo que sobre: los botones no se mueven
           // aunque cambien el título, los datos o el tamaño de letra.
           Expanded(
-            child: LayoutBuilder(builder: (context, box) {
-              final lines =
-                  (box.maxHeight / linesHeight(context, t.body, 1)).floor();
-              if (lines < 1) return const SizedBox.shrink();
-              return Align(
-                alignment: AlignmentDirectional.topStart,
-                child: DetailSynopsis(
-                  text: host.plot,
-                  maxLines: math.min(lines, 9),
-                  style: t.body,
-                  loading: host.loading || host.enriching,
-                  onOpen: host.openInfo,
-                ),
-              );
-            }),
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final lines = (box.maxHeight / linesHeight(context, t.body, 1))
+                    .floor();
+                if (lines < 1) return const SizedBox.shrink();
+                return Align(
+                  alignment: AlignmentDirectional.topStart,
+                  child: DetailSynopsis(
+                    text: host.plot,
+                    maxLines: math.min(lines, 9),
+                    style: t.body,
+                    loading: host.loading || host.enriching,
+                    onOpen: host.openInfo,
+                  ),
+                );
+              },
+            ),
           ),
           const SizedBox(height: 12),
           RensiButton.primary(
@@ -301,8 +321,9 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: ConstrainedBox(
-              constraints:
-                  BoxConstraints(minHeight: linesHeight(context, t.label, 1)),
+              constraints: BoxConstraints(
+                minHeight: linesHeight(context, t.label, 1),
+              ),
               child: host.progress(),
             ),
           ),
@@ -329,7 +350,6 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
               host.showGoto
                   ? RensiButton(
                       key: const ValueKey('f:ficha:ir'),
-                      icon: Icons.dialpad_rounded,
                       label: loc.fic_goto_episode,
                       expand: true,
                       onPressed: host.openGoto,
@@ -344,6 +364,8 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
                       onPressed: host.openTrailer,
                     )
                   : null,
+              // «Ir al episodio…» necesita más sitio que «Tráiler».
+              flex: 3,
             ),
           ],
         ],
@@ -352,11 +374,13 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
   }
 
   /// Dos botones a medias, o uno a todo el ancho si el otro no procede.
-  Widget _pair(Widget? a, Widget? b) => Row(children: [
-        if (a != null) Expanded(child: a),
-        if (a != null && b != null) const SizedBox(width: 8),
-        if (b != null) Expanded(child: b),
-      ]);
+  Widget _pair(Widget? a, Widget? b, {int flex = 2}) => Row(
+    children: [
+      if (a != null) Expanded(flex: flex, child: a),
+      if (a != null && b != null) const SizedBox(width: 8),
+      if (b != null) Expanded(flex: 2, child: b),
+    ],
+  );
 
   Widget _seasonList(BuildContext context) {
     final m = RensiMetrics.of(context);
@@ -364,12 +388,16 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
     return _FocusList(
       key: _seasonsKey,
       itemCount: seasons.length,
-      itemExtent: math.max(
-              m.rowHeight,
-              linesHeight(context, RensiType.of(context).body, 1) + 16) +
+      itemExtent:
+          math.max(
+            m.rowHeight,
+            linesHeight(context, RensiType.of(context).body, 1) + 16,
+          ) +
           2,
-      initialIndex:
-          math.max(0, seasons.indexWhere((s) => s.number == host.season)),
+      initialIndex: math.max(
+        0,
+        seasons.indexWhere((s) => s.number == host.season),
+      ),
       onFocused: (i) => _onSeasonFocused(seasons[i].number),
       onLeft: _focusInfo,
       onRight: _focusEpisodes,
@@ -383,8 +411,11 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
           selected: s.number == host.season,
           reveal: const RensiReveal.none(),
           trailing: host.seasonWatched(s)
-              ? Icon(RensiIcons.watchedOn,
-                  size: 16, semanticLabel: context.loc.fic_watched)
+              ? Icon(
+                  RensiIcons.watchedOn,
+                  size: 16,
+                  semanticLabel: context.loc.fic_watched,
+                )
               : null,
           onPressed: _focusEpisodes,
           onLongPress: () => host.openSeasonMenu(s),
@@ -436,88 +467,8 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
   }
 }
 
-/// Cruceta dentro de una columna de botones: ARRIBA y ABAJO no se escapan a las
-/// otras columnas, y salir por un lado es una acción explícita.
-class _ColumnKeys extends StatefulWidget {
-  const _ColumnKeys(
-      {required this.node, required this.child, this.onLeft, this.onRight});
-  final FocusNode? node;
-  final Widget child;
-  final VoidCallback? onLeft, onRight;
-
-  @override
-  State<_ColumnKeys> createState() => _ColumnKeysState();
-}
-
-class _ColumnKeysState extends State<_ColumnKeys> {
-  late final FocusNode _own =
-      FocusNode(canRequestFocus: false, skipTraversal: true);
-  FocusNode get _node => widget.node ?? _own;
-
-  @override
-  void dispose() {
-    _own.dispose();
-    super.dispose();
-  }
-
-  KeyEventResult _onKey(FocusNode _, KeyEvent e) {
-    final (dx, dy) = switch (e.logicalKey) {
-      LogicalKeyboardKey.arrowUp => (0, -1),
-      LogicalKeyboardKey.arrowDown => (0, 1),
-      LogicalKeyboardKey.arrowLeft => (-1, 0),
-      LogicalKeyboardKey.arrowRight => (1, 0),
-      _ => (0, 0),
-    };
-    if (dx == 0 && dy == 0) return KeyEventResult.ignored;
-    if (e is KeyUpEvent) return KeyEventResult.handled;
-    final current = FocusManager.instance.primaryFocus;
-    if (current == null) return KeyEventResult.ignored;
-    final from = current.rect;
-    FocusNode? best;
-    var bestCost = double.infinity;
-    for (final n in _node.traversalDescendants) {
-      if (identical(n, current)) continue;
-      final r = n.rect;
-      final double cost;
-      if (dy != 0) {
-        final gap = dy > 0 ? r.top - from.bottom : from.top - r.bottom;
-        if (gap < -4) continue;
-        cost = gap * 4 + (r.center.dx - from.center.dx).abs() / 4 +
-            // A igual fila, el primero en sentido de lectura.
-            (r.left - from.left).abs() / 100;
-      } else {
-        final gap = dx > 0 ? r.left - from.right : from.left - r.right;
-        final overlaps = r.top < from.bottom && r.bottom > from.top;
-        if (gap < -4 || !overlaps) continue;
-        cost = gap;
-      }
-      if (cost < bestCost) {
-        bestCost = cost;
-        best = n;
-      }
-    }
-    if (best != null) {
-      best.requestFocus();
-    } else if (dx != 0) {
-      // «Salir» es hacia el resto de columnas: en árabe, el lado contrario.
-      final rtl = Directionality.of(context) == TextDirection.rtl;
-      ((dx > 0) != rtl ? widget.onRight : widget.onLeft)?.call();
-    }
-    return KeyEventResult.handled;
-  }
-
-  @override
-  Widget build(BuildContext context) => Focus(
-        focusNode: _node,
-        canRequestFocus: false,
-        skipTraversal: true,
-        onKeyEvent: _onKey,
-        child: widget.child,
-      );
-}
-
-typedef _FocusItemBuilder = Widget Function(
-    BuildContext context, int index, FocusNode node);
+typedef _FocusItemBuilder =
+    Widget Function(BuildContext context, int index, FocusNode node);
 
 /// Lista vertical de alto fijo con foco por índice. Perezosa: puede saltar a
 /// cualquier fila aunque no esté construida (series de cientos de capítulos).
@@ -548,10 +499,15 @@ class _FocusList extends StatefulWidget {
 
 class _FocusListState extends State<_FocusList> {
   late final ScrollController _scroll = ScrollController(
-      initialScrollOffset:
-          math.max(0, widget.initialIndex - 1) * widget.itemExtent);
+    initialScrollOffset:
+        math.max(0, widget.initialIndex - 1) * widget.itemExtent,
+  );
   final Map<int, FocusNode> _nodes = {};
   int _current = 0;
+
+  /// Fila a la que se va. Al cerrarse un panel, la que abrió recupera el foco un
+  /// instante: sin esto, la lista volvería atrás y se perdería el destino.
+  int? _target;
 
   FocusNode _node(int i) =>
       _nodes.putIfAbsent(i, () => FocusNode(debugLabel: 'fila $i'));
@@ -568,14 +524,19 @@ class _FocusListState extends State<_FocusList> {
   void focusIndex(int index) {
     if (widget.itemCount == 0) return;
     final i = index.clamp(0, widget.itemCount - 1);
+    _target = i;
     final node = _node(i);
-    if (node.context != null) {
+    // `context` sobrevive a salir de la lista; `parent` no.
+    if (node.parent != null) {
       node.requestFocus();
       return;
     }
     _reveal(i, jump: true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _node(i).requestFocus();
+      if (!mounted) return;
+      _node(i).requestFocus();
+      // Si la fila no llegó a montarse, no se bloquea el foco siguiente.
+      if (_node(i).parent == null) _target = null;
     });
     WidgetsBinding.instance.scheduleFrame();
   }
@@ -586,8 +547,9 @@ class _FocusListState extends State<_FocusList> {
     final p = _scroll.position;
     final top = i * widget.itemExtent, bottom = top + widget.itemExtent;
     final peek = math.min(
-        widget.itemExtent * 0.5,
-        math.max(0.0, (p.viewportDimension - widget.itemExtent) / 2));
+      widget.itemExtent * 0.5,
+      math.max(0.0, (p.viewportDimension - widget.itemExtent) / 2),
+    );
     var to = p.pixels;
     if (top - peek < to) to = top - peek;
     if (bottom + peek > to + p.viewportDimension) {
@@ -635,30 +597,31 @@ class _FocusListState extends State<_FocusList> {
 
   @override
   Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onKeyEvent: _onKey,
+    child: ListView.builder(
+      controller: _scroll,
+      padding: EdgeInsets.zero,
+      itemExtent: widget.itemExtent,
+      itemCount: widget.itemCount,
+      itemBuilder: (context, i) => Focus(
         canRequestFocus: false,
         skipTraversal: true,
-        onKeyEvent: _onKey,
-        child: ListView.builder(
-          controller: _scroll,
-          padding: EdgeInsets.zero,
-          itemExtent: widget.itemExtent,
-          itemCount: widget.itemCount,
-          itemBuilder: (context, i) => Focus(
-            canRequestFocus: false,
-            skipTraversal: true,
-            onFocusChange: (focused) {
-              if (!focused) return;
-              _current = i;
-              _reveal(i);
-              widget.onFocused(i);
-            },
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: widget.itemBuilder(context, i, _node(i)),
-            ),
-          ),
+        onFocusChange: (focused) {
+          if (!focused || (_target != null && _target != i)) return;
+          _target = null;
+          _current = i;
+          _reveal(i);
+          widget.onFocused(i);
+        },
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: widget.itemBuilder(context, i, _node(i)),
         ),
-      );
+      ),
+    ),
+  );
 }
 
 /// Fila de episodio, en TV y en táctil: miniatura con avance o visto, número,
@@ -680,7 +643,8 @@ class _EpisodeTile extends StatelessWidget {
 
   static double heightOf(BuildContext context) {
     final t = RensiType.of(context);
-    final text = linesHeight(context, t.bodyStrong, 1) +
+    final text =
+        linesHeight(context, t.bodyStrong, 1) +
         linesHeight(context, t.caption, 1 + _plotLines(context));
     return math.max(72, (text + 18).ceilToDouble());
   }
@@ -716,90 +680,112 @@ class _EpisodeTile extends StatelessWidget {
         height: heightOf(context) - 2,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(8, 3, 8, 3),
-          child: Row(children: [
-            SizedBox(
-              width: 112,
-              height: 63,
-              child: Stack(fit: StackFit.expand, children: [
-                Opacity(
-                  opacity: s.isWatched ? 0.55 : 1,
-                  child: RensiArtwork(
-                    // Sin fotograma, el fondo de la serie da un lienzo 16:9.
-                    url: e.image ?? host.backdrop ?? host.poster,
-                    title: host.name,
-                  ),
-                ),
-                if (s.isWatched)
-                  const Center(
-                    child: Icon(RensiIcons.watchedOn,
-                        color: Color(0xFFF3F1EE), size: 24),
-                  ),
-                if (s.isInProgress)
-                  Positioned(
-                    left: 4,
-                    right: 4,
-                    bottom: 4,
-                    child: RensiProgressBar(value: s.fraction, onImage: true),
-                  ),
-              ]),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: ExcludeSemantics(
-                child: Builder(builder: (context) {
-                  final tone = RensiTone.of(context);
-                  return Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(children: [
-                        Flexible(
-                          child: RensiMarquee(
-                            title,
-                            active: tone.focused && tv,
-                            style:
-                                t.bodyStrong.copyWith(color: tone.primary),
-                          ),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 112,
+                height: 63,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Opacity(
+                      opacity: s.isWatched ? 0.55 : 1,
+                      child: RensiArtwork(
+                        // Sin fotograma, el fondo de la serie da un lienzo 16:9.
+                        url: e.image ?? host.backdrop ?? host.poster,
+                        title: host.name,
+                      ),
+                    ),
+                    if (s.isWatched)
+                      const Center(
+                        child: Icon(
+                          RensiIcons.watchedOn,
+                          color: Color(0xFFF3F1EE),
+                          size: 24,
                         ),
-                        if (fresh) ...[
-                          const SizedBox(width: 8),
-                          RensiBadge.accent(loc.fic_new.toUpperCase()),
-                        ],
-                      ]),
-                      if (facts.isNotEmpty)
-                        Text(facts.join('  ·  '),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: t.caption.copyWith(
+                      ),
+                    if (s.isInProgress)
+                      Positioned(
+                        left: 4,
+                        right: 4,
+                        bottom: 4,
+                        child: RensiProgressBar(
+                          value: s.fraction,
+                          onImage: true,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: ExcludeSemantics(
+                  child: Builder(
+                    builder: (context) {
+                      final tone = RensiTone.of(context);
+                      return Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Flexible(
+                                child: RensiMarquee(
+                                  title,
+                                  active: tone.focused && tv,
+                                  style: t.bodyStrong.copyWith(
+                                    color: tone.primary,
+                                  ),
+                                ),
+                              ),
+                              if (fresh) ...[
+                                const SizedBox(width: 8),
+                                RensiBadge.accent(loc.fic_new.toUpperCase()),
+                              ],
+                            ],
+                          ),
+                          if (facts.isNotEmpty)
+                            Text(
+                              facts.join('  ·  '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.caption.copyWith(
                                 color: s.canResume
                                     ? tone.accent
-                                    : tone.secondary)),
-                      if (e.plot != null)
-                        Text(e.plot!,
-                            maxLines: _plotLines(context),
-                            overflow: TextOverflow.ellipsis,
-                            style:
-                                t.caption.copyWith(color: tone.secondary)),
-                    ],
-                  );
-                }),
+                                    : tone.secondary,
+                              ),
+                            ),
+                          if (e.plot != null)
+                            Text(
+                              e.plot!,
+                              maxLines: _plotLines(context),
+                              overflow: TextOverflow.ellipsis,
+                              style: t.caption.copyWith(color: tone.secondary),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
               ),
-            ),
-          ]),
+            ],
+          ),
         ),
       ),
     );
     if (tv) return row;
-    return Row(children: [
-      Expanded(child: row),
-      IconButton(
-        key: ValueKey('f:ficha:episodio-mas:${e.id}'),
-        tooltip: loc.fic_ep_actions,
-        icon: const Icon(Icons.more_vert_rounded),
-        color: RensiColors.of(context).text2,
-        onPressed: () => host.openEpisodeMenu(episode),
-      ),
-    ]);
+    return Row(
+      children: [
+        Expanded(child: row),
+        IconButton(
+          key: ValueKey('f:ficha:episodio-mas:${e.id}'),
+          tooltip: loc.fic_ep_actions,
+          icon: const Icon(Icons.more_vert_rounded),
+          color: RensiColors.of(context).text2,
+          onPressed: () => host.openEpisodeMenu(episode),
+        ),
+      ],
+    );
   }
 }
 
@@ -809,44 +795,51 @@ class _SeriesSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => RensiSkeleton(
-        child: ClipRect(
-          child: OverflowBox(
-            alignment: Alignment.topCenter,
-            maxHeight: double.infinity,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (RensiFormFactor.of(context).isTv) ...[
-                  SizedBox(
-                    width: 148,
-                    child: Column(children: [
-                      for (var i = 0; i < 4; i++)
-                        const Padding(
-                          padding: EdgeInsets.only(bottom: 6),
-                          child: RensiSkeletonBox(
-                              height: 40, radius: RensiRadius.control),
+    child: ClipRect(
+      child: OverflowBox(
+        alignment: Alignment.topCenter,
+        maxHeight: double.infinity,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (RensiFormFactor.of(context).isTv) ...[
+              SizedBox(
+                width: 148,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < 4; i++)
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 6),
+                        child: RensiSkeletonBox(
+                          height: 40,
+                          radius: RensiRadius.control,
                         ),
-                    ]),
-                  ),
-                  const SizedBox(width: 16),
-                ],
-                const Expanded(child: _SkeletonEpisodes()),
-              ],
-            ),
-          ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 16),
+            ],
+            const Expanded(child: _SkeletonEpisodes()),
+          ],
         ),
-      );
+      ),
+    ),
+  );
 }
 
 class _SkeletonEpisodes extends StatelessWidget {
   const _SkeletonEpisodes();
 
   @override
-  Widget build(BuildContext context) => Column(children: [
-        for (var i = 0; i < 6; i++)
-          const Padding(
-            padding: EdgeInsets.fromLTRB(8, 4, 8, 5),
-            child: Row(children: [
+  Widget build(BuildContext context) => Column(
+    children: [
+      for (var i = 0; i < 6; i++)
+        const Padding(
+          padding: EdgeInsets.fromLTRB(8, 4, 8, 5),
+          child: Row(
+            children: [
               RensiSkeletonBox(width: 112, height: 63),
               SizedBox(width: 12),
               Expanded(
@@ -859,7 +852,9 @@ class _SkeletonEpisodes extends StatelessWidget {
                   ],
                 ),
               ),
-            ]),
+            ],
           ),
-      ]);
+        ),
+    ],
+  );
 }

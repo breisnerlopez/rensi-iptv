@@ -45,16 +45,24 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
 
   void toast(String message, {bool error = false}) {
     if (!mounted) return;
-    RensiToast.show(context, message,
-        isError: error, icon: error ? null : RensiIcons.watched);
+    RensiToast.show(
+      context,
+      message,
+      isError: error,
+      icon: error ? null : RensiIcons.watched,
+    );
   }
 
   Future<void> _refreshFavorite() async {
     try {
-      final saved = await FavoritesRepository()
-          .isFavorite(detailItem.id, detailItem.contentType);
+      final saved = await FavoritesRepository().isFavorite(
+        detailItem.id,
+        detailItem.contentType,
+      );
       if (mounted && saved != favorite) setState(() => favorite = saved);
-    } catch (_) {/* sin lista activa: se queda como estaba */}
+    } catch (_) {
+      /* sin lista activa: se queda como estaba */
+    }
   }
 
   Future<void> toggleFavorite() async {
@@ -62,9 +70,11 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
       final saved = await FavoritesRepository().toggleFavorite(detailItem);
       if (!mounted) return;
       setState(() => favorite = saved);
-      toast(saved
-          ? context.loc.added_to_favorites
-          : context.loc.removed_from_favorites);
+      toast(
+        saved
+            ? context.loc.added_to_favorites
+            : context.loc.removed_from_favorites,
+      );
     } catch (e) {
       debugPrint('Mi lista: ${scrubCredentials(e)}');
       if (mounted) toast(context.loc.fic_action_failed, error: true);
@@ -99,14 +109,17 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
   }
 
   void openActor(TmdbCredit c) => Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => SearchRedesign(
-            onOpen: (it) => navigateByContentType(context, it),
-            initialPerson: TmdbPerson(
-                id: c.id, name: c.name, profilePath: c.profilePath),
-          ),
+    MaterialPageRoute(
+      builder: (_) => SearchRedesign(
+        onOpen: (it) => navigateByContentType(context, it),
+        initialPerson: TmdbPerson(
+          id: c.id,
+          name: c.name,
+          profilePath: c.profilePath,
         ),
-      );
+      ),
+    ),
+  );
 
   void openSimilar(ContentItem item) => navigateByContentType(context, item);
 
@@ -134,8 +147,10 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
     final u = undo;
     if (u == null) return;
     try {
-      await DetailServices.instance
-          .applyHistory(save: u.restore, delete: u.delete);
+      await DetailServices.instance.applyHistory(
+        save: u.restore,
+        delete: u.delete,
+      );
     } catch (e) {
       debugPrint('Deshacer: ${scrubCredentials(e)}');
       if (mounted) toast(context.loc.fic_action_failed, error: true);
@@ -158,8 +173,11 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
 
   /// Rótulo, icono y acción según el estado de la descarga.
   ({IconData icon, String label, bool active, Future<void> Function() run})
-      downloadAction(ContentItem item, Download? row,
-          {required VoidCallback onChanged}) {
+  downloadAction(
+    ContentItem item,
+    Download? row, {
+    required VoidCallback onChanged,
+  }) {
     final loc = context.loc;
     final service = DownloadService.instance;
     Future<void> guarded(Future<void> Function() body) async {
@@ -173,17 +191,17 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
     }
 
     Future<void> start() => guarded(() async {
-          if (await enqueueDownload(context, item) && mounted) {
-            toast(context.loc.fic_download_started);
-          }
-        });
+      if (await enqueueDownload(context, item) && mounted) {
+        toast(context.loc.fic_download_started);
+      }
+    });
 
     if (row == null) {
       return (
         icon: Icons.download_rounded,
         label: loc.fic_download,
         active: false,
-        run: start
+        run: start,
       );
     }
     switch (row.status) {
@@ -192,7 +210,7 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
           icon: Icons.download_done_rounded,
           label: loc.fic_download_delete,
           active: true,
-          run: () => guarded(() => service.delete(row.id))
+          run: () => guarded(() => service.delete(row.id)),
         );
       case 'failed':
         return (
@@ -202,21 +220,21 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
           run: () async {
             await guarded(() => service.delete(row.id));
             if (mounted) await start();
-          }
+          },
         );
       case 'paused':
         return (
           icon: Icons.download_rounded,
           label: loc.fic_download_resume,
           active: true,
-          run: () => guarded(() => service.resume(row.id))
+          run: () => guarded(() => service.resume(row.id)),
         );
       default:
         return (
           icon: Icons.pause_circle_outline_rounded,
           label: loc.fic_download_pause,
           active: true,
-          run: () => guarded(() => service.pause(row.id))
+          run: () => guarded(() => service.pause(row.id)),
         );
     }
   }

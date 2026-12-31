@@ -28,8 +28,12 @@ class _SeriesTouchViewState extends State<_SeriesTouchView> {
     if (box == null || i < 0 || !_scroll.hasClients) return;
     final top = RenderAbstractViewport.of(box).getOffsetToReveal(box, 0).offset;
     final p = _scroll.position;
-    p.jumpTo((top + i * _EpisodeTile.heightOf(context))
-        .clamp(p.minScrollExtent, p.maxScrollExtent));
+    p.jumpTo(
+      (top + i * _EpisodeTile.heightOf(context)).clamp(
+        p.minScrollExtent,
+        p.maxScrollExtent,
+      ),
+    );
   }
 
   @override
@@ -42,11 +46,11 @@ class _SeriesTouchViewState extends State<_SeriesTouchView> {
     final progress = host.progress();
 
     Widget padded(Widget child) => SliverToBoxAdapter(
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: m.marginH),
-            child: child,
-          ),
-        );
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: m.marginH),
+        child: child,
+      ),
+    );
 
     return DetailTouchScaffold(
       title: host.name,
@@ -59,10 +63,7 @@ class _SeriesTouchViewState extends State<_SeriesTouchView> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (progress != null) ...[
-                  progress,
-                  const SizedBox(height: 10),
-                ],
+                if (progress != null) ...[progress, const SizedBox(height: 10)],
                 RensiButton.primary(
                   key: const ValueKey('f:ficha:reproducir'),
                   icon: RensiIcons.play,
@@ -74,59 +75,71 @@ class _SeriesTouchViewState extends State<_SeriesTouchView> {
               ],
             ),
       header: [
-        Text(loc.fic_series_kicker.toUpperCase(),
-            style: t.badge.copyWith(color: c.accentText)),
+        Text(
+          loc.fic_series_kicker.toUpperCase(),
+          style: t.badge.copyWith(color: c.accentText),
+        ),
         const SizedBox(height: 4),
-        Text(host.name,
-            maxLines: 3, overflow: TextOverflow.ellipsis, style: t.display),
+        Text(
+          host.name,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: t.display,
+        ),
         const SizedBox(height: 10),
         DetailMetaLine(rating: host.rating, texts: host.metaTexts()),
       ],
       slivers: [
-        padded(Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SizedBox(height: 12),
-            Row(children: [
-              DetailTouchAction(
-                key: const ValueKey('f:ficha:mi-lista'),
-                icon: host.favorite ? RensiIcons.myListOn : RensiIcons.myList,
-                label: host.favorite ? loc.fic_in_my_list : loc.fic_my_list,
-                selected: host.favorite,
-                onPressed: host.toggleFavorite,
+        padded(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  DetailTouchAction(
+                    key: const ValueKey('f:ficha:mi-lista'),
+                    icon: host.favorite
+                        ? RensiIcons.myListOn
+                        : RensiIcons.myList,
+                    label: host.favorite ? loc.fic_in_my_list : loc.fic_my_list,
+                    selected: host.favorite,
+                    onPressed: host.toggleFavorite,
+                  ),
+                  if (host.trailerAvailable)
+                    DetailTouchAction(
+                      key: const ValueKey('f:ficha:trailer'),
+                      icon: RensiIcons.trailer,
+                      label: loc.trailer,
+                      onPressed: host.openTrailer,
+                    ),
+                  if (host.showGoto)
+                    DetailTouchAction(
+                      key: const ValueKey('f:ficha:ir'),
+                      icon: Icons.dialpad_rounded,
+                      label: loc.fic_goto_episode,
+                      onPressed: host.openGoto,
+                    ),
+                  DetailTouchAction(
+                    key: const ValueKey('f:ficha:mas'),
+                    icon: RensiIcons.more,
+                    label: loc.fic_more,
+                    onPressed: host.openMore,
+                  ),
+                ],
               ),
-              if (host.trailerAvailable)
-                DetailTouchAction(
-                  key: const ValueKey('f:ficha:trailer'),
-                  icon: RensiIcons.trailer,
-                  label: loc.trailer,
-                  onPressed: host.openTrailer,
-                ),
-              if (host.showGoto)
-                DetailTouchAction(
-                  key: const ValueKey('f:ficha:ir'),
-                  icon: Icons.dialpad_rounded,
-                  label: loc.fic_goto_episode,
-                  onPressed: host.openGoto,
-                ),
-              DetailTouchAction(
-                key: const ValueKey('f:ficha:mas'),
-                icon: RensiIcons.more,
-                label: loc.fic_more,
-                onPressed: host.openMore,
+              const SizedBox(height: 12),
+              DetailSynopsis(
+                text: host.plot,
+                maxLines: 3,
+                style: t.bodyLarge,
+                loading: host.loading || host.enriching,
+                onOpen: host.openInfo,
               ),
-            ]),
-            const SizedBox(height: 12),
-            DetailSynopsis(
-              text: host.plot,
-              maxLines: 3,
-              style: t.bodyLarge,
-              loading: host.loading || host.enriching,
-              onOpen: host.openInfo,
-            ),
-            const SizedBox(height: 12),
-          ],
-        )),
+              const SizedBox(height: 12),
+            ],
+          ),
+        ),
         if (host.loading)
           const SliverToBoxAdapter(
             child: SizedBox(height: 420, child: _SeriesSkeleton()),
@@ -168,7 +181,9 @@ class _SeriesTouchViewState extends State<_SeriesTouchView> {
         if (host.credits.isNotEmpty)
           SliverToBoxAdapter(
             child: DetailCastSection(
-                credits: host.credits, onActor: host.openActor),
+              credits: host.credits,
+              onActor: host.openActor,
+            ),
           ),
         if (host.similar.isNotEmpty)
           SliverToBoxAdapter(
@@ -192,46 +207,52 @@ class _SeriesTouchViewState extends State<_SeriesTouchView> {
     final chips = seasons.length > 1 && seasons.length <= 6;
     return Padding(
       padding: EdgeInsets.fromLTRB(m.marginH, 4, m.marginH - 8, 8),
-      child: Row(children: [
-        Expanded(
-          child: chips
-              ? SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(children: [
-                    for (final s in seasons)
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(end: 8),
-                        child: RensiButton(
-                          key: ValueKey('f:ficha:temporada:${s.number}'),
-                          label: host.seasonName(s.number),
-                          selected: s.number == host.season,
-                          onPressed: () => host.selectSeason(s.number),
-                          onLongPress: () => host.openSeasonMenu(s),
-                        ),
-                      ),
-                  ]),
-                )
-              : seasons.length == 1
-                  ? Text(host.seasonName(current.number),
-                      style: RensiType.of(context).heading)
-                  : Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: RensiButton(
-                        key: const ValueKey('f:ficha:temporadas'),
-                        label: host.seasonName(current.number),
-                        trailingIcon: RensiIcons.chevronDown,
-                        onPressed: _chooseSeason,
-                      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: chips
+                ? SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final s in seasons)
+                          Padding(
+                            padding: const EdgeInsetsDirectional.only(end: 8),
+                            child: RensiButton(
+                              key: ValueKey('f:ficha:temporada:${s.number}'),
+                              label: host.seasonName(s.number),
+                              selected: s.number == host.season,
+                              onPressed: () => host.selectSeason(s.number),
+                              onLongPress: () => host.openSeasonMenu(s),
+                            ),
+                          ),
+                      ],
                     ),
-        ),
-        IconButton(
-          key: const ValueKey('f:ficha:temporada-mas'),
-          tooltip: loc.fic_season_actions,
-          icon: const Icon(Icons.more_vert_rounded),
-          color: RensiColors.of(context).text2,
-          onPressed: () => host.openSeasonMenu(current),
-        ),
-      ]),
+                  )
+                : seasons.length == 1
+                ? Text(
+                    host.seasonName(current.number),
+                    style: RensiType.of(context).heading,
+                  )
+                : Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: RensiButton(
+                      key: const ValueKey('f:ficha:temporadas'),
+                      label: host.seasonName(current.number),
+                      trailingIcon: RensiIcons.chevronDown,
+                      onPressed: _chooseSeason,
+                    ),
+                  ),
+          ),
+          IconButton(
+            key: const ValueKey('f:ficha:temporada-mas'),
+            tooltip: loc.fic_season_actions,
+            icon: const Icon(Icons.more_vert_rounded),
+            color: RensiColors.of(context).text2,
+            onPressed: () => host.openSeasonMenu(current),
+          ),
+        ],
+      ),
     );
   }
 

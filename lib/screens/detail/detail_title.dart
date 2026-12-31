@@ -18,12 +18,18 @@ class DetailTitle {
 }
 
 final _extension = RegExp(
-    r'\.(mp4|mkv|avi|ts|m3u8|mov|flv|wmv|webm|mpg|mpeg|m4v)$',
-    caseSensitive: false);
+  r'\.(mp4|mkv|avi|ts|m3u8|mov|flv|wmv|webm|mpg|mpeg|m4v)$',
+  caseSensitive: false,
+);
 final _bracket = RegExp(r'[\(\[\{]([^\(\)\[\]\{\}]*)[\)\]\}]');
 final _yearOnly = RegExp(r'^(19|20)\d{2}$');
-final _topPrefix =
-    RegExp(r'^top\s*\d{0,3}\s*[-–:|]\s*', caseSensitive: false);
+final _topPrefix = RegExp(r'^top\s*\d{0,3}\s*[-–:|]\s*', caseSensitive: false);
+
+/// «ES| », «LAT ┃ », «EN - »: país o idioma del catálogo. Con guion, solo los
+/// códigos de idioma habituales: «IT - Capítulo 2» es un título.
+final _langPrefix = RegExp(
+  r'^(?:[A-Z]{2,4}\s*[|┃│]\s*|(?:ES|EN|LAT|MX|FR|DE|PT|BR|TR|AR)\s+[-–]\s+)(?=\S)',
+);
 
 /// Etiqueta del proveedor → insignia. Las claves van en mayúsculas.
 const _tags = <String, String>{
@@ -96,7 +102,7 @@ DetailTitle parseProviderTitle(String raw) {
     }
   }
 
-  t = t.replaceFirst(_topPrefix, '');
+  t = t.replaceFirst(_langPrefix, '').replaceFirst(_topPrefix, '');
 
   // Corchetes y paréntesis: solo se quitan si dentro hay un año o etiquetas
   // conocidas. «(500) días juntos» conserva los suyos.
@@ -152,11 +158,13 @@ DetailTitle parseProviderTitle(String raw) {
 }
 
 final _episodeCode = RegExp(
-    r'(s\d{1,3}\s*[ex]\s*\d{1,4}|\bt\d{1,3}\s*[ex]\s*\d{1,4}|\b\d{1,2}x\d{1,4}\b)',
-    caseSensitive: false);
+  r'(s\d{1,3}\s*[ex]\s*\d{1,4}|\bt\d{1,3}\s*[ex]\s*\d{1,4}|\b\d{1,2}x\d{1,4}\b)',
+  caseSensitive: false,
+);
 final _genericEpisode = RegExp(
-    r'^(episodio|episode|epis[oó]dio|[eé]pisode|folge|b[oö]l[uü]m|cap[ií]tulo|cap|ep|e|серия|эпизод)?\.?\s*#?\d+$',
-    caseSensitive: false);
+  r'^(episodio|episode|epis[oó]dio|[eé]pisode|folge|b[oö]l[uü]m|cap[ií]tulo|cap|ep|e|серия|эпизод)?\.?\s*#?\d+$',
+  caseSensitive: false,
+);
 
 /// Título propio de un episodio, o null si el proveedor solo da un número
 /// («Serie - S01E03 - Episodio 3»): entonces la ficha escribe «Episodio 3» en

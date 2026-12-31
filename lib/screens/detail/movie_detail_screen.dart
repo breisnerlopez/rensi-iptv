@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:rensi_iptv/database/database.dart' show Download;
 import 'package:rensi_iptv/design/design.dart';
@@ -91,7 +92,9 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
     try {
       final h = await DetailServices.instance.history(_historyKey);
       if (mounted) setState(() => _history = h);
-    } catch (_) {/* sin historial: se ofrece reproducir */}
+    } catch (_) {
+      /* sin historial: se ofrece reproducir */
+    }
   }
 
   Future<void> _loadDetails(Locale locale) async {
@@ -99,7 +102,9 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
     final item = widget.contentItem;
     try {
       _info = await services.vodInfo(item);
-    } catch (_) {/* la ficha se queda con lo de la tarjeta */}
+    } catch (_) {
+      /* la ficha se queda con lo de la tarjeta */
+    }
     if (!mounted) return;
     setState(() => _movie = MovieDetail.from(item, vodInfo: _info));
     unawaited(updateTrailer(_movie.trailerKey));
@@ -119,7 +124,9 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
         year: _movie.year,
         tmdbId: panelId,
       );
-    } catch (_) {/* sin TMDb */}
+    } catch (_) {
+      /* sin TMDb */
+    }
     if (!mounted) return;
     setState(() {
       if (tmdb != null) {
@@ -133,10 +140,14 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
   Future<void> _loadSimilar() async {
     final item = widget.contentItem;
     final categoryId = item.vodStream?.categoryId ?? item.m3uItem?.categoryId;
-    final similar = await DetailServices.instance
-        .similarMovies(item, genre: _movie.genre);
-    final category = await DetailServices.instance
-        .categoryName(categoryId, CategoryType.vod);
+    final similar = await DetailServices.instance.similarMovies(
+      item,
+      genre: _movie.genre,
+    );
+    final category = await DetailServices.instance.categoryName(
+      categoryId,
+      CategoryType.vod,
+    );
     if (mounted) {
       setState(() {
         _similar = similar;
@@ -167,7 +178,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
     );
     if (!mounted) return;
     await _loadHistory();
-    if (mounted) _primary.requestFocus();
+    if (mounted) focusExplicitly(_primary);
   }
 
   Future<void> _toggleWatched() async {
@@ -179,9 +190,10 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
     );
     if (_watch.isWatched) {
       await changeHistory(
-          delete: [_historyKey],
-          undoTo: restore,
-          message: loc.fic_done_unwatched(1));
+        delete: [_historyKey],
+        undoTo: restore,
+        message: loc.fic_done_unwatched(1),
+      );
     } else {
       final total = _watch.total > Duration.zero
           ? _watch.total
@@ -222,18 +234,20 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
     final tech = _movie.tech;
     final added = widget.contentItem.vodStream?.createdAt;
     String? join(List<String?> parts) {
-      final l = [for (final p in parts) if (p != null) p];
+      final l = [
+        for (final p in parts)
+          if (p != null) p,
+      ];
       return l.isEmpty ? null : l.join(' · ');
     }
 
     final facts = <(String, String?)>[
-      (loc.genre, _movie.genre),
       (loc.director, _movie.director),
       (
         loc.cast,
         _movie.credits.isNotEmpty
             ? _movie.credits.take(12).map((c) => c.name).join(', ')
-            : _movie.cast
+            : _movie.cast,
       ),
       (loc.fic_country, _movie.country),
       (
@@ -244,7 +258,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
           tech.videoCodecLabel,
           if (tech.bitrateKbps != null)
             '${(tech.bitrateKbps! / 1000).toStringAsFixed(1)} Mbps',
-        ])
+        ]),
       ),
       (
         loc.fic_audio,
@@ -252,15 +266,16 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
           tech.audioLanguage?.toUpperCase(),
           tech.audioCodecLabel,
           tech.channelsLabel,
-        ])
+        ]),
       ),
       (loc.fic_container, tech.container?.toUpperCase()),
       (
         loc.fic_added,
         added == null
             ? null
-            : DateFormat.yMMMMd(Localizations.localeOf(context).toLanguageTag())
-                .format(added)
+            : DateFormat.yMMMMd(
+                Localizations.localeOf(context).toLanguageTag(),
+              ).format(added),
       ),
     ];
     showDetailInfo(
@@ -277,8 +292,11 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
 
   void _openMore() {
     final loc = context.loc;
-    final d = downloadAction(widget.contentItem, _download,
-        onChanged: _loadDownload);
+    final d = downloadAction(
+      widget.contentItem,
+      _download,
+      onChanged: _loadDownload,
+    );
     showDetailMenu(
       context,
       title: _movie.title,
@@ -298,7 +316,11 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
             onSelected: undoLast,
           ),
         DetailMenuItem(
-            id: 'descargar', icon: d.icon, label: d.label, onSelected: d.run),
+          id: 'descargar',
+          icon: d.icon,
+          label: d.label,
+          onSelected: d.run,
+        ),
         if (DetailServices.instance.externalPlayerSupported)
           DetailMenuItem(
             id: 'externo',
@@ -323,8 +345,9 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
     if (d.status == 'complete') return context.loc.fic_downloaded;
     final total = d.totalBytes;
     if (d.status == 'downloading' && total != null && total > 0) {
-      return context.loc
-          .fic_downloading((d.bytesDownloaded * 100 / total).round());
+      return context.loc.fic_downloading(
+        (d.bytesDownloaded * 100 / total).round(),
+      );
     }
     return null;
   }
@@ -332,11 +355,10 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
   // --- Piezas -------------------------------------------------------------
 
   List<String> _metaTexts() => [
-        if (_movie.year != null) '${_movie.year}',
-        if (_movie.duration != null)
-          formatRuntime(context.loc, _movie.duration!),
-        if (_movie.genre != null) _movie.genre!,
-      ];
+    if (_movie.year != null) '${_movie.year}',
+    if (_movie.duration != null) formatRuntime(context.loc, _movie.duration!),
+    if (_movie.genre != null) _movie.genre!,
+  ];
 
   Widget _meta({WrapAlignment alignment = WrapAlignment.start}) =>
       DetailMetaLine(
@@ -361,25 +383,24 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
   }
 
   Widget _primaryButton({bool expand = false}) => RensiButton(
-        key: const ValueKey('f:ficha:reproducir'),
-        icon: _watch.isWatched
-            ? Icons.replay_rounded
-            : Icons.play_arrow_rounded,
-        label: _primaryLabel,
-        style: RensiButtonStyle.primary,
-        expand: expand,
-        autofocus: true,
-        focusNode: _primary,
-        onPressed: _play,
-      );
+    key: const ValueKey('f:ficha:reproducir'),
+    icon: _watch.isWatched ? Icons.replay_rounded : Icons.play_arrow_rounded,
+    label: _primaryLabel,
+    style: RensiButtonStyle.primary,
+    expand: expand,
+    autofocus: true,
+    focusNode: _primary,
+    onPressed: _play,
+  );
 
   Widget? _progress() {
     if (!_watch.canResume || _watch.total <= Duration.zero) return null;
     return DetailProgress(
       key: const ValueKey('ficha:progreso'),
       fraction: _watch.fraction,
-      label: context.loc
-          .fic_time_left(formatRuntime(context.loc, _watch.remaining!)),
+      label: context.loc.fic_time_left(
+        formatRuntime(context.loc, _watch.remaining!),
+      ),
     );
   }
 
@@ -387,22 +408,22 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
       DetailCastSection(credits: _movie.credits, onActor: openActor);
 
   Widget _similarSection() => DetailSimilarSection(
-        ownerId: widget.contentItem.id,
-        title: _category == null
-            ? context.loc.fic_similar
-            : '${context.loc.fic_similar} · $_category',
-        items: _similar,
-        onOpen: openSimilar,
-      );
+    ownerId: widget.contentItem.id,
+    title: _category == null
+        ? context.loc.fic_similar
+        : '${context.loc.fic_similar} · $_category',
+    items: _similar,
+    onOpen: openSimilar,
+  );
 
   @override
   Widget build(BuildContext context) => RensiScreen(
-        child: Builder(
-          builder: (context) => RensiFormFactor.of(context).isTv
-              ? _buildTv(context)
-              : _buildTouch(context),
-        ),
-      );
+    child: Builder(
+      builder: (context) => RensiFormFactor.of(context).isTv
+          ? _buildTv(context)
+          : _buildTouch(context),
+    ),
+  );
 
   // --- TV -----------------------------------------------------------------
 
@@ -428,92 +449,117 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(loc.fic_movie_kicker.toUpperCase(),
-                        style: t.badge.copyWith(color: c.accentText)),
+                    Text(
+                      loc.fic_movie_kicker.toUpperCase(),
+                      style: t.badge.copyWith(color: c.accentText),
+                    ),
                     const SizedBox(height: 6),
                     Semantics(
                       header: true,
-                      child: Text(_movie.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: t.display),
+                      child: Text(
+                        _movie.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.display,
+                      ),
                     ),
                     const SizedBox(height: 10),
                     ConstrainedBox(
                       constraints: BoxConstraints(
-                          minHeight: linesHeight(context, t.label, 1)),
+                        minHeight: linesHeight(context, t.label, 1),
+                      ),
                       child: _meta(),
                     ),
                     const SizedBox(height: 12),
-                    DetailSynopsis(
-                      text: _movie.plot,
-                      maxLines: 4,
-                      reserve: true,
-                      style: t.bodyLarge,
-                      loading: _loading,
-                      onOpen: _openInfo,
+                    // ABAJO va siempre a la acción principal: por geometría caería
+                    // en el botón que quede bajo el centro del texto.
+                    CallbackShortcuts(
+                      bindings: {
+                        const SingleActivator(
+                          LogicalKeyboardKey.arrowDown,
+                        ): () =>
+                            focusExplicitly(_primary),
+                      },
+                      child: DetailSynopsis(
+                        text: _movie.plot,
+                        maxLines: 4,
+                        reserve: true,
+                        style: t.bodyLarge,
+                        loading: _loading,
+                        onOpen: _openInfo,
+                      ),
                     ),
                   ],
                 ),
               ),
             ),
             const SizedBox(height: 18),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              clipBehavior: Clip.none,
-              padding: EdgeInsets.symmetric(horizontal: m.marginH),
-              child: Row(children: [
-                _primaryButton(),
-                for (final b in [
-                  if (_watch.canResume)
-                    RensiButton(
-                      key: const ValueKey('f:ficha:inicio'),
-                      icon: Icons.replay_rounded,
-                      label: loc.fic_from_start,
-                      onPressed: () => _play(fromStart: true),
-                    ),
-                  RensiButton(
-                    key: const ValueKey('f:ficha:mi-lista'),
-                    icon: favorite
-                        ? Icons.bookmark_rounded
-                        : Icons.bookmark_border_rounded,
-                    label: favorite ? loc.fic_in_my_list : loc.fic_my_list,
-                    selected: favorite,
-                    onPressed: toggleFavorite,
-                  ),
-                  if (trailerAvailable)
-                    RensiButton(
-                      key: const ValueKey('f:ficha:trailer'),
-                      icon: Icons.movie_outlined,
-                      label: loc.trailer,
-                      onPressed: openTrailer,
-                    ),
-                  RensiButton(
-                    key: const ValueKey('f:ficha:vista'),
-                    icon: _watch.isWatched
-                        ? Icons.check_circle_rounded
-                        : Icons.check_circle_outline_rounded,
-                    label: _watch.isWatched
-                        ? loc.fic_watched
-                        : loc.fic_mark_watched,
-                    selected: _watch.isWatched,
-                    onPressed: _toggleWatched,
-                  ),
-                  RensiButton(
-                    key: const ValueKey('f:ficha:mas'),
-                    icon: Icons.more_horiz_rounded,
-                    label: loc.fic_more,
-                    onPressed: _openMore,
-                  ),
-                ]) ...[const SizedBox(width: 8), b],
-              ]),
+            DetailKeys(
+              trapVertical: false,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                clipBehavior: Clip.none,
+                padding: EdgeInsets.symmetric(horizontal: m.marginH),
+                child: Row(
+                  children: [
+                    _primaryButton(),
+                    for (final b in [
+                      if (_watch.canResume)
+                        RensiButton(
+                          // Sin icono: con él, los seis botones no caben de una vez.
+                          key: const ValueKey('f:ficha:inicio'),
+                          label: loc.fic_from_start,
+                          onPressed: () => _play(fromStart: true),
+                        ),
+                      RensiButton(
+                        key: const ValueKey('f:ficha:mi-lista'),
+                        icon: favorite
+                            ? Icons.bookmark_rounded
+                            : Icons.bookmark_border_rounded,
+                        label: favorite ? loc.fic_in_my_list : loc.fic_my_list,
+                        selected: favorite,
+                        onPressed: toggleFavorite,
+                      ),
+                      if (trailerAvailable)
+                        RensiButton(
+                          key: const ValueKey('f:ficha:trailer'),
+                          icon: Icons.movie_outlined,
+                          label: loc.trailer,
+                          onPressed: openTrailer,
+                        ),
+                      RensiButton(
+                        key: const ValueKey('f:ficha:vista'),
+                        icon: _watch.isWatched
+                            ? Icons.check_circle_rounded
+                            : Icons.check_circle_outline_rounded,
+                        label: _watch.isWatched
+                            ? loc.fic_watched
+                            : loc.fic_mark_watched,
+                        selected: _watch.isWatched,
+                        onPressed: _toggleWatched,
+                      ),
+                      RensiButton(
+                        key: const ValueKey('f:ficha:mas'),
+                        icon: Icons.more_horiz_rounded,
+                        label: loc.fic_more,
+                        onPressed: _openMore,
+                      ),
+                    ]) ...[const SizedBox(width: 8), b],
+                  ],
+                ),
+              ),
             ),
             // Alto fijo: el progreso aparece tras reproducir sin mover nada.
             Padding(
-              padding: EdgeInsets.only(left: m.marginH, right: m.marginH, top: 8),
+              padding: EdgeInsets.only(
+                left: m.marginH,
+                right: m.marginH,
+                top: 8,
+              ),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
-                    minHeight: linesHeight(context, t.label, 1)),
+                  minHeight: linesHeight(context, t.label, 1),
+                ),
                 child: progress,
               ),
             ),
@@ -525,38 +571,40 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
     return SingleChildScrollView(
       controller: _scroll,
       padding: EdgeInsets.only(bottom: m.marginV),
-      child: Stack(children: [
-        // Fondo si lo hay; si no, el póster nítido a la derecha. Nunca un
-        // póster estirado y desenfocado a pantalla completa.
-        if (_movie.backdrop != null)
-          PositionedDirectional(
-            end: 0,
-            top: 0,
-            width: 640,
-            height: 360,
-            child: DetailBackdrop(url: _movie.backdrop),
-          )
-        else
-          PositionedDirectional(
-            end: 64,
-            top: m.marginV,
-            child: DetailImage(
-              url: _movie.poster,
-              width: 180,
-              height: 270,
-              fallbackTitle: _movie.title,
-              radius: RensiRadius.control,
+      child: Stack(
+        children: [
+          // Fondo si lo hay; si no, el póster nítido a la derecha. Nunca un
+          // póster estirado y desenfocado a pantalla completa.
+          if (_movie.backdrop != null)
+            PositionedDirectional(
+              end: 0,
+              top: 0,
+              width: 640,
+              height: 360,
+              child: DetailBackdrop(url: _movie.backdrop),
+            )
+          else
+            PositionedDirectional(
+              end: 64,
+              top: m.marginV,
+              child: DetailImage(
+                url: _movie.poster,
+                width: 130,
+                height: 195,
+                fallbackTitle: _movie.title,
+                radius: RensiRadius.control,
+              ),
             ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              hero,
+              if (_movie.credits.isNotEmpty) _castSection(),
+              if (_similar.isNotEmpty) _similarSection(),
+            ],
           ),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            hero,
-            if (_movie.credits.isNotEmpty) _castSection(),
-            if (_similar.isNotEmpty) _similarSection(),
-          ],
-        ),
-      ]),
+        ],
+      ),
     );
   }
 
@@ -568,8 +616,11 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
     final m = RensiMetrics.of(context);
     final loc = context.loc;
     final progress = _progress();
-    final download = downloadAction(widget.contentItem, _download,
-        onChanged: _loadDownload);
+    final download = downloadAction(
+      widget.contentItem,
+      _download,
+      onChanged: _loadDownload,
+    );
 
     return DetailTouchScaffold(
       title: _movie.title,
@@ -581,33 +632,41 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (progress != null) ...[progress, const SizedBox(height: 10)],
-          Row(children: [
-            Expanded(child: _primaryButton(expand: true)),
-            if (_watch.canResume) ...[
-              const SizedBox(width: 8),
-              Tooltip(
-                message: loc.fic_from_start,
-                child: RensiFocusable(
-                  key: const ValueKey('f:ficha:inicio'),
-                  fill: c.surface2,
-                  semanticLabel: loc.fic_from_start,
-                  onPressed: () => _play(fromStart: true),
-                  child: SizedBox.square(
-                    dimension: m.buttonHeight,
-                    child: const Icon(Icons.replay_rounded),
+          Row(
+            children: [
+              Expanded(child: _primaryButton(expand: true)),
+              if (_watch.canResume) ...[
+                const SizedBox(width: 8),
+                Tooltip(
+                  message: loc.fic_from_start,
+                  child: RensiFocusable(
+                    key: const ValueKey('f:ficha:inicio'),
+                    fill: c.surface2,
+                    semanticLabel: loc.fic_from_start,
+                    onPressed: () => _play(fromStart: true),
+                    child: SizedBox.square(
+                      dimension: m.buttonHeight,
+                      child: const Icon(Icons.replay_rounded),
+                    ),
                   ),
                 ),
-              ),
+              ],
             ],
-          ]),
+          ),
         ],
       ),
       header: [
-        Text(loc.fic_movie_kicker.toUpperCase(),
-            style: t.badge.copyWith(color: c.accentText)),
+        Text(
+          loc.fic_movie_kicker.toUpperCase(),
+          style: t.badge.copyWith(color: c.accentText),
+        ),
         const SizedBox(height: 4),
-        Text(_movie.title,
-            maxLines: 3, overflow: TextOverflow.ellipsis, style: t.display),
+        Text(
+          _movie.title,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: t.display,
+        ),
         const SizedBox(height: 10),
         _meta(),
       ],
@@ -619,48 +678,50 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const SizedBox(height: 12),
-                Row(children: [
-                  DetailTouchAction(
-                    key: const ValueKey('f:ficha:mi-lista'),
-                    icon: favorite
-                        ? Icons.bookmark_rounded
-                        : Icons.bookmark_border_rounded,
-                    label: favorite ? loc.fic_in_my_list : loc.fic_my_list,
-                    selected: favorite,
-                    onPressed: toggleFavorite,
-                  ),
-                  if (trailerAvailable)
+                Row(
+                  children: [
                     DetailTouchAction(
-                      key: const ValueKey('f:ficha:trailer'),
-                      icon: Icons.movie_outlined,
-                      label: loc.trailer,
-                      onPressed: openTrailer,
+                      key: const ValueKey('f:ficha:mi-lista'),
+                      icon: favorite
+                          ? Icons.bookmark_rounded
+                          : Icons.bookmark_border_rounded,
+                      label: favorite ? loc.fic_in_my_list : loc.fic_my_list,
+                      selected: favorite,
+                      onPressed: toggleFavorite,
                     ),
-                  DetailTouchAction(
-                    key: const ValueKey('f:ficha:vista'),
-                    icon: _watch.isWatched
-                        ? Icons.check_circle_rounded
-                        : Icons.check_circle_outline_rounded,
-                    label: _watch.isWatched
-                        ? loc.fic_watched
-                        : loc.fic_mark_watched,
-                    selected: _watch.isWatched,
-                    onPressed: _toggleWatched,
-                  ),
-                  DetailTouchAction(
-                    key: const ValueKey('f:ficha:descargar'),
-                    icon: download.icon,
-                    label: _downloadStatus() ?? download.label,
-                    selected: download.active,
-                    onPressed: download.run,
-                  ),
-                  DetailTouchAction(
-                    key: const ValueKey('f:ficha:mas'),
-                    icon: Icons.more_horiz_rounded,
-                    label: loc.fic_more,
-                    onPressed: _openMore,
-                  ),
-                ]),
+                    if (trailerAvailable)
+                      DetailTouchAction(
+                        key: const ValueKey('f:ficha:trailer'),
+                        icon: Icons.movie_outlined,
+                        label: loc.trailer,
+                        onPressed: openTrailer,
+                      ),
+                    DetailTouchAction(
+                      key: const ValueKey('f:ficha:vista'),
+                      icon: _watch.isWatched
+                          ? Icons.check_circle_rounded
+                          : Icons.check_circle_outline_rounded,
+                      label: _watch.isWatched
+                          ? loc.fic_watched
+                          : loc.fic_mark_watched,
+                      selected: _watch.isWatched,
+                      onPressed: _toggleWatched,
+                    ),
+                    DetailTouchAction(
+                      key: const ValueKey('f:ficha:descargar'),
+                      icon: download.icon,
+                      label: _downloadStatus() ?? download.label,
+                      selected: download.active,
+                      onPressed: download.run,
+                    ),
+                    DetailTouchAction(
+                      key: const ValueKey('f:ficha:mas'),
+                      icon: Icons.more_horiz_rounded,
+                      label: loc.fic_more,
+                      onPressed: _openMore,
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 12),
                 DetailSynopsis(
                   text: _movie.plot,
@@ -671,8 +732,10 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
                 ),
                 if (_movie.director != null) ...[
                   const SizedBox(height: 8),
-                  Text('${loc.director}: ${_movie.director}',
-                      style: t.label.copyWith(color: c.text2)),
+                  Text(
+                    '${loc.director}: ${_movie.director}',
+                    style: t.label.copyWith(color: c.text2),
+                  ),
                 ],
                 SizedBox(height: m.sectionGap),
               ],

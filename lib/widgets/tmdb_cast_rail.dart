@@ -128,7 +128,8 @@ class _CastAvatar extends StatelessWidget {
         semanticLabel: member.name,
         footer: Builder(
             builder: (context) => Padding(
-                  padding: const EdgeInsets.only(top: 2),
+                  padding: EdgeInsetsDirectional.only(
+                      top: 2, start: RensiFocusSpec.reserveOf(context)),
                   child: ExcludeSemantics(child: _names(context)),
                 )),
         child: picture,

@@ -46,21 +46,20 @@ class EpisodeView {
     String? image,
     Duration? duration,
     DateTime? airDate,
-  }) =>
-      EpisodeView(
-        id: id,
-        historyKey: historyKey,
-        season: season,
-        number: number,
-        content: content,
-        title: this.title ?? title,
-        plot: this.plot ?? plot,
-        image: this.image ?? image,
-        duration: this.duration ?? duration,
-        airDate: this.airDate ?? airDate,
-        addedAt: addedAt,
-        rating: rating,
-      );
+  }) => EpisodeView(
+    id: id,
+    historyKey: historyKey,
+    season: season,
+    number: number,
+    content: content,
+    title: this.title ?? title,
+    plot: this.plot ?? plot,
+    image: this.image ?? image,
+    duration: this.duration ?? duration,
+    airDate: this.airDate ?? airDate,
+    addedAt: addedAt,
+    rating: rating,
+  );
 
   /// Añadido por el proveedor en los últimos 15 días.
   bool isNewAt(DateTime now) {
@@ -235,8 +234,7 @@ const int kQueueBefore = 40;
 /// Cola de reproducción: los especiales van aparte, para que terminar la serie
 /// no encadene con ellos ni un especial con la T1.
 List<EpisodeView> playbackQueue(List<EpisodeView> ordered, EpisodeView chosen) {
-  final same =
-      ordered.where((e) => e.isSpecial == chosen.isSpecial).toList();
+  final same = ordered.where((e) => e.isSpecial == chosen.isSpecial).toList();
   if (same.length <= kMaxQueue) return same;
   final index = same.indexWhere((e) => e.id == chosen.id);
   final start = (index - kQueueBefore).clamp(0, same.length - kMaxQueue);

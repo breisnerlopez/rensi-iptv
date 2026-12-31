@@ -45,15 +45,15 @@ Future<int?> showGotoEpisode(
   required List<int> numbers,
   required String seasonName,
   int? firstDigit,
-}) =>
-    showDetailPanel<int>(
-      context,
-      title: context.loc.fic_goto_title,
-      subtitle: '$seasonName · '
-          '${context.loc.fic_goto_range(numbers.first, numbers.last)}',
-      width: 300,
-      builder: (context) => _Keypad(numbers: numbers, firstDigit: firstDigit),
-    );
+}) => showDetailPanel<int>(
+  context,
+  title: context.loc.fic_goto_title,
+  subtitle:
+      '$seasonName · '
+      '${context.loc.fic_goto_range(numbers.first, numbers.last)}',
+  width: 300,
+  builder: (context) => _Keypad(numbers: numbers, firstDigit: firstDigit),
+);
 
 class _Keypad extends StatefulWidget {
   const _Keypad({required this.numbers, this.firstDigit});
@@ -91,9 +91,9 @@ class _KeypadState extends State<_Keypad> {
   }
 
   void _erase() => setState(() {
-        _missing = false;
-        if (_typed.isNotEmpty) _typed = _typed.substring(0, _typed.length - 1);
-      });
+    _missing = false;
+    if (_typed.isNotEmpty) _typed = _typed.substring(0, _typed.length - 1);
+  });
 
   void _submit() {
     final n = int.tryParse(_typed);
@@ -110,24 +110,34 @@ class _KeypadState extends State<_Keypad> {
     final loc = context.loc;
     final c = RensiColors.of(context);
     final t = RensiType.of(context);
-    Widget key(String id, Widget child, VoidCallback onPressed,
-            {bool autofocus = false, FocusNode? node, Color? fill, RensiToneData? tone}) =>
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.all(3),
-            child: RensiFocusable(
-              key: ValueKey('f:ir:$id'),
-              autofocus: autofocus,
-              focusNode: node,
-              fill: fill ?? c.surface2,
-              tone: tone,
-              onPressed: onPressed,
-              child: SizedBox(height: 44, child: Center(child: child)),
-            ),
-          ),
-        );
-    Widget digit(int d) => key('$d', Text('$d', style: t.heading), () => _digit(d),
-        autofocus: d == 1 && widget.firstDigit == null);
+    Widget key(
+      String id,
+      Widget child,
+      VoidCallback onPressed, {
+      bool autofocus = false,
+      FocusNode? node,
+      Color? fill,
+      RensiToneData? tone,
+    }) => Expanded(
+      child: Padding(
+        padding: const EdgeInsets.all(3),
+        child: RensiFocusable(
+          key: ValueKey('f:ir:$id'),
+          autofocus: autofocus,
+          focusNode: node,
+          fill: fill ?? c.surface2,
+          tone: tone,
+          onPressed: onPressed,
+          child: SizedBox(height: 44, child: Center(child: child)),
+        ),
+      ),
+    );
+    Widget digit(int d) => key(
+      '$d',
+      Text('$d', style: t.heading),
+      () => _digit(d),
+      autofocus: d == 1 && widget.firstDigit == null,
+    );
 
     return Focus(
       canRequestFocus: false,
@@ -162,8 +172,9 @@ class _KeypadState extends State<_Keypad> {
                   _typed.isEmpty ? '–' : _typed,
                   key: const ValueKey('ir:valor'),
                   style: t.heading.copyWith(
-                      fontSize: 24,
-                      color: _typed.isEmpty ? c.text3 : c.text),
+                    fontSize: 24,
+                    color: _typed.isEmpty ? c.text3 : c.text,
+                  ),
                 ),
               ),
             ),
@@ -183,34 +194,40 @@ class _KeypadState extends State<_Keypad> {
             for (final row in const [
               [1, 2, 3],
               [4, 5, 6],
-              [7, 8, 9]
+              [7, 8, 9],
             ])
               Row(children: [for (final d in row) digit(d)]),
-            Row(children: [
-              key(
+            Row(
+              children: [
+                key(
                   'borrar',
-                  Icon(Icons.backspace_outlined,
-                      size: 20, semanticLabel: loc.fic_goto_erase),
-                  _erase),
-              digit(0),
-              key(
-                'ir',
-                Text(loc.fic_goto_go, style: t.bodyStrong),
-                _submit,
-                node: _go,
-                autofocus: widget.firstDigit != null,
-                fill: c.accentInk,
-                tone: RensiToneData(
-                  primary: c.onAccent,
-                  secondary: c.onAccent,
-                  tertiary: c.onAccent,
-                  accent: c.onAccent,
-                  gold: c.onAccent,
-                  focused: false,
-                  onPlate: false,
+                  Icon(
+                    Icons.backspace_outlined,
+                    size: 20,
+                    semanticLabel: loc.fic_goto_erase,
+                  ),
+                  _erase,
                 ),
-              ),
-            ]),
+                digit(0),
+                key(
+                  'ir',
+                  Text(loc.fic_goto_go, style: t.bodyStrong),
+                  _submit,
+                  node: _go,
+                  autofocus: widget.firstDigit != null,
+                  fill: c.accentInk,
+                  tone: RensiToneData(
+                    primary: c.onAccent,
+                    secondary: c.onAccent,
+                    tertiary: c.onAccent,
+                    accent: c.onAccent,
+                    gold: c.onAccent,
+                    focused: false,
+                    onPlate: false,
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),

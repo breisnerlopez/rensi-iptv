@@ -36,30 +36,30 @@ class MediaTech {
   }
 
   String? get videoCodecLabel => switch (videoCodec?.toLowerCase()) {
-        null || '' => null,
-        'h264' || 'avc' || 'avc1' => 'H.264',
-        'hevc' || 'h265' || 'hvc1' => 'HEVC',
-        'av1' => 'AV1',
-        'mpeg4' => 'MPEG-4',
-        final other => other.toUpperCase(),
-      };
+    null || '' => null,
+    'h264' || 'avc' || 'avc1' => 'H.264',
+    'hevc' || 'h265' || 'hvc1' => 'HEVC',
+    'av1' => 'AV1',
+    'mpeg4' => 'MPEG-4',
+    final other => other.toUpperCase(),
+  };
 
   String? get audioCodecLabel => switch (audioCodec?.toLowerCase()) {
-        null || '' => null,
-        'ac3' => 'Dolby Digital',
-        'eac3' => 'Dolby Digital+',
-        'truehd' => 'Dolby TrueHD',
-        final other => other.toUpperCase(),
-      };
+    null || '' => null,
+    'ac3' => 'Dolby Digital',
+    'eac3' => 'Dolby Digital+',
+    'truehd' => 'Dolby TrueHD',
+    final other => other.toUpperCase(),
+  };
 
   String? get channelsLabel => switch (audioChannels) {
-        null || 0 => null,
-        1 => '1.0',
-        2 => '2.0',
-        6 => '5.1',
-        8 => '7.1',
-        final n => '$n',
-      };
+    null || 0 => null,
+    1 => '1.0',
+    2 => '2.0',
+    6 => '5.1',
+    8 => '7.1',
+    final n => '$n',
+  };
 }
 
 /// Ficha de película ya normalizada. Se construye por capas: primero lo que
@@ -142,7 +142,8 @@ class MovieDetail {
         'und' => null,
         final l => l,
       },
-      container: cleanText(item.containerExtension) ??
+      container:
+          cleanText(item.containerExtension) ??
           cleanText(vod?.containerExtension) ??
           (movieData is Map
               ? cleanText(movieData['container_extension'])
@@ -151,9 +152,8 @@ class MovieDetail {
     );
 
     final date = text(['releasedate', 'releaseDate', 'release_date', 'year']);
-    final year = _yearIn(date) ??
-        parsed.year ??
-        int.tryParse(tmdb?.releaseYear ?? '');
+    final year =
+        _yearIn(date) ?? parsed.year ?? int.tryParse(tmdb?.releaseYear ?? '');
 
     final badges = <String>[
       if (tech.resolutionBadge != null) tech.resolutionBadge!,
@@ -165,7 +165,8 @@ class MovieDetail {
       if (!badges.contains(b)) badges.add(b);
     }
 
-    double? rating = parseRating(info['rating']) ??
+    double? rating =
+        parseRating(info['rating']) ??
         parseRating(vod?.rating) ??
         ((vod?.rating5based ?? 0) > 0 ? vod!.rating5based * 2 : null);
     if (rating == null && (tmdb?.voteAverage ?? 0) > 0) {
@@ -176,18 +177,17 @@ class MovieDetail {
       title: parsed.title,
       year: year,
       badges: badges,
-      plot: text(['plot', 'description']) ??
+      plot:
+          text(['plot', 'description']) ??
           cleanText(item.description) ??
           cleanText(tmdb?.overview),
-      genre: text(['genre']) ??
-          cleanText(vod?.genre) ??
-          _join(tmdb?.genres),
+      genre: text(['genre']) ?? cleanText(vod?.genre) ?? _join(tmdb?.genres),
       director: text(['director']),
       cast: text(['cast', 'actors']),
       ageRating: normalizeAgeRating(text(['mpaa_rating', 'age'])),
       rating: rating,
-      duration: parseDuration(
-              secs: info['duration_secs'], clock: info['duration']) ??
+      duration:
+          parseDuration(secs: info['duration_secs'], clock: info['duration']) ??
           _minutes(info['episode_run_time']) ??
           item.duration ??
           _minutes(tmdb?.runtimeMinutes),
@@ -204,10 +204,12 @@ class MovieDetail {
         info['backdrop_path'],
         if (cleanText(tmdb?.backdropPath) != null) tmdb!.backdropUrl,
       ]),
-      trailerKey: youtubeKey(text(['youtube_trailer'])) ??
+      trailerKey:
+          youtubeKey(text(['youtube_trailer'])) ??
           youtubeKey(vod?.youtubeTrailer) ??
           tmdb?.bestTrailer?.key,
-      tmdbId: positiveInt(info['tmdb_id']) ??
+      tmdbId:
+          positiveInt(info['tmdb_id']) ??
           positiveInt(vodInfo?['tmdb_id']) ??
           vod?.tmdbId ??
           tmdb?.id,
@@ -221,8 +223,7 @@ class MovieDetail {
   }
 }
 
-String? _join(List<String>? l) =>
-    l == null || l.isEmpty ? null : l.join(', ');
+String? _join(List<String>? l) => l == null || l.isEmpty ? null : l.join(', ');
 
 Duration? _minutes(Object? v) {
   final n = positiveInt(v);
@@ -281,12 +282,15 @@ Duration? parseDuration({Object? secs, Object? clock}) {
   final ms = RegExp(r'^(\d{1,3}):(\d{2})$').firstMatch(text);
   if (ms != null) {
     final d = Duration(
-        minutes: int.parse(ms.group(1)!), seconds: int.parse(ms.group(2)!));
+      minutes: int.parse(ms.group(1)!),
+      seconds: int.parse(ms.group(2)!),
+    );
     return d > Duration.zero ? d : null;
   }
-  final minutes = RegExp(r'^(\d{1,3})\s*(m|min|mins|minutos)?\.?$',
-          caseSensitive: false)
-      .firstMatch(text);
+  final minutes = RegExp(
+    r'^(\d{1,3})\s*(m|min|mins|minutos)?\.?$',
+    caseSensitive: false,
+  ).firstMatch(text);
   if (minutes != null) {
     final n = int.parse(minutes.group(1)!);
     return n > 0 ? Duration(minutes: n) : null;
@@ -315,8 +319,9 @@ String? firstUrl(Iterable<Object?> candidates) {
 String? youtubeKey(String? raw) {
   final s = cleanText(raw);
   if (s == null) return null;
-  final url =
-      RegExp(r'(?:v=|youtu\.be/|embed/)([A-Za-z0-9_-]{11})').firstMatch(s);
+  final url = RegExp(
+    r'(?:v=|youtu\.be/|embed/)([A-Za-z0-9_-]{11})',
+  ).firstMatch(s);
   if (url != null) return url.group(1);
   return RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(s) ? s : null;
 }

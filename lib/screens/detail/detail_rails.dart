@@ -8,8 +8,11 @@ import 'package:rensi_iptv/widgets/tmdb_cast_rail.dart';
 
 /// Carril «Reparto»: OK en un actor abre su filmografía.
 class DetailCastSection extends StatelessWidget {
-  const DetailCastSection(
-      {super.key, required this.credits, required this.onActor});
+  const DetailCastSection({
+    super.key,
+    required this.credits,
+    required this.onActor,
+  });
 
   final List<TmdbCredit> credits;
   final ValueChanged<TmdbCredit> onActor;
@@ -28,8 +31,10 @@ class DetailCastSection extends StatelessWidget {
               padding: EdgeInsets.symmetric(horizontal: m.marginH),
               child: Semantics(
                 header: true,
-                child: Text(context.loc.cast,
-                    style: RensiType.of(context).heading),
+                child: Text(
+                  context.loc.cast,
+                  style: RensiType.of(context).heading,
+                ),
               ),
             ),
             SizedBox(height: 8 - ring),
@@ -47,12 +52,13 @@ class DetailCastSection extends StatelessWidget {
 
 /// Carril de títulos afines de la misma categoría.
 class DetailSimilarSection extends StatelessWidget {
-  const DetailSimilarSection(
-      {super.key,
-      required this.ownerId,
-      required this.title,
-      required this.items,
-      required this.onOpen});
+  const DetailSimilarSection({
+    super.key,
+    required this.ownerId,
+    required this.title,
+    required this.items,
+    required this.onOpen,
+  });
 
   /// Ficha a la que pertenece: el carril recuerda su foco por título.
   final String ownerId;
@@ -62,18 +68,18 @@ class DetailSimilarSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: EdgeInsets.only(bottom: RensiMetrics.of(context).sectionGap),
-        child: RensiCarousel.posters(
-          id: 'ficha:$ownerId:similares',
-          title: title,
-          itemCount: items.length,
-          itemId: (i) => items[i].id,
-          itemBuilder: (context, i) => RensiPosterCard(
-            key: ValueKey('f:ficha:similar:${items[i].id}'),
-            title: parseProviderTitle(items[i].name).title,
-            imageUrl: items[i].imagePath,
-            onPressed: () => onOpen(items[i]),
-          ),
-        ),
-      );
+    padding: EdgeInsets.only(bottom: RensiMetrics.of(context).sectionGap),
+    child: RensiCarousel.posters(
+      id: 'ficha:$ownerId:similares',
+      title: title,
+      itemCount: items.length,
+      itemId: (i) => items[i].id,
+      itemBuilder: (context, i) => RensiPosterCard(
+        key: ValueKey('f:ficha:similar:${items[i].id}'),
+        title: parseProviderTitle(items[i].name).title,
+        imageUrl: items[i].imagePath,
+        onPressed: () => onOpen(items[i]),
+      ),
+    ),
+  );
 }
