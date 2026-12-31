@@ -192,6 +192,7 @@
   "aju_double_tap": "Double appui pour avancer",
   "aju_drive_preview_help": "Fonctions à l’essai : elles peuvent échouer ou modifier vos autres appareils. Faites d’abord une sauvegarde",
   "aju_drive_no_password": "Sans mot de passe, la sauvegarde n’inclut ni identifiants, ni comptes, ni code PIN : il faudra les saisir après la restauration.",
+  "aju_drive_auto_off": "La sauvegarde automatique est désactivée au départ.",
   "aju_drive_sync_locked": "Pour synchroniser, protégez d’abord vos sauvegardes par un mot de passe",
   "aju_list_edit": "Modifier la liste",
   "aju_list_no_access": "Identifiants manquants",

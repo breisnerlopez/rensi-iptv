@@ -29,7 +29,8 @@ SettingsEntry _scope(
       help: help,
       visibleWhen: visibleWhen,
       enabledWhen: _pin,
-      value: (s) => s.parentalScope.contains(scope.name),
+      // Sin PIN no protege nada, tampoco lo que trajera una copia.
+      value: (s) => s.hasPin && s.parentalScope.contains(scope.name),
       onChanged: (context, store, on) async {
         if (!await confirmParentalPin(context)) return;
         await parentalScopePref.write([

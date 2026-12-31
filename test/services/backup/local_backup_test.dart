@@ -129,6 +129,49 @@ void main() {
       expect(manual.existsSync(), isTrue, reason: 'las manuales no se tocan');
     });
 
+    test('nace encendida y sin claves; una copia restaurada no lo cambia',
+        () async {
+      Future<String> last() async {
+        final all = await autos()
+          ..sort((a, b) => b.date.compareTo(a.date));
+        final bytes = await all.first.file.readAsBytes();
+        final header = jsonDecode(utf8.decode(bytes)) as Map;
+        expect(header['includesSecrets'], isFalse);
+        return utf8.decode(gzip.decode(base64Decode(header['payload'])));
+      }
+
+      const account = ['usuarioCanario', 'claveCanaria', 'panel-canario'];
+      await PlaylistService.savePlaylist(Playlist(
+        id: 'a',
+        name: 'Lista',
+        type: PlaylistType.xtream,
+        url: 'http://panel-canario.example',
+        username: 'usuarioCanario',
+        password: 'claveCanaria',
+        createdAt: DateTime(2026),
+      ));
+      expect(await backupAuto.read(), isTrue);
+      expect(await AutoBackup.runIfDue(now: DateTime(2026)), isTrue);
+      var text = await last();
+      expect(text, contains('Lista'));
+      for (final s in account) {
+        expect(text, isNot(contains(s)));
+      }
+
+      // Las copias de antes llevaban las claves sin cifrar.
+      final open = await BackupService.exportBackupBytes();
+      await env.wipe();
+      await BackupService.importBackupBytes(open);
+      expect((await PlaylistService.getPlaylists()).single.password,
+          'claveCanaria');
+      expect(await AutoBackup.runIfDue(now: DateTime(2027)), isTrue);
+      text = await last();
+      expect(text, contains('Lista'));
+      for (final s in account) {
+        expect(text, isNot(contains(s)));
+      }
+    });
+
     test('un reloj adelantado que se corrige no la bloquea', () async {
       await addPlaylist();
       await backupLastAt.write(DateTime(2040).millisecondsSinceEpoch);

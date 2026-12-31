@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/repositories/prefs/ajustes_prefs.dart';
 import 'package:rensi_iptv/controllers/watch_history_controller.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/design/design.dart';
@@ -283,6 +284,8 @@ Future<void> removePin(BuildContext context, SettingsStore store) async {
   );
   if (!sure) return;
   await ParentalService.instance.clearPin();
+  // Un PIN nuevo no debe volver a proteger lo de antes sin preguntar.
+  await parentalScopePref.write(const []);
   await store.reloadSecurity();
 }
 
