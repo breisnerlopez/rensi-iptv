@@ -16,7 +16,8 @@ import 'package:rensi_iptv/services/service_locator.dart';
 /// Qué puede asomar en el Inicio, que lo ve quien pase por delante. Un solo
 /// filtro para tarjetas, franja y fondo: lo oculto, nunca; lo bloqueado y lo de
 /// adultos, solo con el PIN abierto. Quien no tiene PIN no tiene con qué abrirlo:
-/// se ve, como en el catálogo y la búsqueda. Es una foto de los ajustes; el PIN se mira
+/// se ve entero (título, sinopsis y fondo) y en todas las filas, como en el
+/// catálogo y su ficha. A TMDb no se le pregunta por ello nunca. Es una foto de los ajustes; el PIN se mira
 /// en cada consulta.
 @immutable
 class HomeFilter {
@@ -86,6 +87,9 @@ class HomeFilter {
       categoryId == null ||
       !hidden.contains(categoryId) &&
           !_private(playlistId, categoryId, _name(type));
+
+  bool isPublicItem(String playlistId, ContentItem item) =>
+      isPublic(playlistId, categoryIdOf(item), item.contentType);
 
   /// Ids que una consulta de [type] en [playlistId] debe saltarse ahora.
   Set<String> excluded(String playlistId, ContentType type) {

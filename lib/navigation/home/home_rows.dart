@@ -338,7 +338,8 @@ class HomeSpotlight {
     this.lookup,
   });
 
-  factory HomeSpotlight.item(ContentItem item) {
+  /// [ask]: se le puede preguntar a TMDb por él ([HomeFilter.isPublicItem]).
+  factory HomeSpotlight.item(ContentItem item, {bool ask = true}) {
     final series = item.seriesStream;
     final rating = (item.vodStream?.rating ?? series?.rating ?? '').trim();
     final genre = (item.vodStream?.genre ?? series?.genre ?? '')
@@ -363,7 +364,9 @@ class HomeSpotlight {
       synopsis: plot.isEmpty ? null : plot,
       backdrop:
           art != null && art.isNotEmpty && art.first.isNotEmpty ? art.first : null,
-      tmdbId: item.contentType == ContentType.liveStream ? null : item.tmdbId,
+      tmdbId: !ask || item.contentType == ContentType.liveStream
+          ? null
+          : item.tmdbId,
       series: item.contentType == ContentType.series,
       movie: item.vodStream,
     );

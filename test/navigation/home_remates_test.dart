@@ -432,10 +432,27 @@ void main() {
         for (final how in ['bloqueada', 'adultos']) (type, how),
       (ContentType.liveStream, 'canal bloqueado'),
     ]) {
-      testWidgets('${type.name}, $how: sin PIN puesto se ve, como en el '
-          'catálogo', (t) async {
+      testWidgets('${type.name}, $how: sin PIN puesto se ve entero en todas '
+          'las filas, como en el catálogo, sin preguntar a TMDb', (t) async {
         final asked = await open(t, how, type, pin: _Pin.none);
         expect(title, findsWidgets);
+        // La franja de cada fila que lo tiene.
+        var seen = 0; // una por fila: la misma clave se repite
+        for (var i = 0; i < 12; i++) {
+          if (_inStrip('Prohibida').evaluate().isNotEmpty) {
+            seen++;
+            if (type == ContentType.series) {
+              expect(_inStrip('SINOPSIS PROHIBIDA'), findsOneWidget,
+                  reason: focusedKey());
+              expect(art, findsWidgets, reason: focusedKey());
+            }
+          }
+          await key(t, kDown);
+          await _still(t);
+        }
+        // Los canales solo tienen fila en Mi lista.
+        expect(seen,
+            type == ContentType.liveStream ? 1 : greaterThanOrEqualTo(3));
         expect(asked.where((u) => u.path.endsWith('/5')), isEmpty);
         await _close(t);
       });

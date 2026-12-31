@@ -520,7 +520,7 @@ class _HomeTvState extends State<HomeTv> {
         title: context.loc.nav_my_list,
         cards: _posterRow,
         keys: [for (final c in mine) c.key],
-        spotlight: (i) => HomeSpotlight.item(mine[i].content),
+        spotlight: (i) => _itemSpotlight(mine[i].content, mine[i].origin.id),
         build: (context, node, i) => _PosterCard(
           node: node,
           item: mine[i].content,
@@ -596,7 +596,7 @@ class _HomeTvState extends State<HomeTv> {
         cards: _posterRow,
         keys: [for (final it in items) _itemKey(it), if (more) _more],
         spotlight: (i) =>
-            i >= items.length ? null : HomeSpotlight.item(items[i]),
+            i >= items.length ? null : _itemSpotlight(items[i], widget.playlistId),
         build: (context, node, i) => i >= items.length
             ? _SeeAllCard(
                 node: node,
@@ -613,6 +613,10 @@ class _HomeTvState extends State<HomeTv> {
       ),
     ];
   }
+
+  HomeSpotlight _itemSpotlight(ContentItem item, String playlistId) =>
+      HomeSpotlight.item(item,
+          ask: widget.shelves.filter?.isPublicItem(playlistId, item) ?? false);
 
   HomeSpotlight _continueSpotlight(WatchHistory h) {
     final e = widget.episodes[h.streamId];
