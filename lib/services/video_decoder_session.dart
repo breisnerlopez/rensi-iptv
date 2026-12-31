@@ -110,13 +110,43 @@ class VideoDecoderSession {
   static int _stuck = 0;
 
   @visibleForTesting
-  static void resetForTests() => _alive = _stuck = 0;
-  static Future<void> _closing = Future.value();
+  static void resetForTests() {
+    _alive = _stuck = 0;
+    _closing = null;
+  }
+
+  static Future<void>? _closing; // null: nada se ha cerrado aún
 
   /// Espera a que el reproductor anterior suelte el decodificador.
-  static Future<void> previousReleased() => _closing
-      .timeout(const Duration(seconds: 5), onTimeout: () {})
-      .catchError((_) {});
+  static Future<void> previousReleased() async {
+    try {
+      await _closing?.timeout(const Duration(seconds: 5), onTimeout: () {});
+    } catch (_) {}
+  }
+
+  /// Cierre de una salida que no lleva sesión (el plano de vídeo): cuenta como el
+  /// de cualquier reproductor para [previousReleased] y [processStuck]. [freed]
+  /// termina cuando mpv suelta el decodificador; aquí se espera con límite.
+  static Future<void> trackClose(Future<void> freed,
+      {required String output, Duration limit = const Duration(seconds: 4)}) {
+    final previous = _closing;
+    return _closing = () async {
+      final clock = Stopwatch()..start();
+      final ok = await freed
+          .then((_) => true)
+          .timeout(limit, onTimeout: () => false);
+      if (!ok) {
+        _stuck++;
+        unawaited(freed.then((_) {
+          _stuck--;
+          _defaultLog('RENSI_DEC liberado_tarde salida=$output');
+        }));
+      }
+      _defaultLog('RENSI_DEC cierre salida=$output liberado=$ok'
+          ' ms=${clock.elapsedMilliseconds}');
+      await previous;
+    }();
+  }
 
   final DecoderPort port;
   final DeviceVideoFacts? facts;

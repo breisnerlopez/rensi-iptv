@@ -51,6 +51,11 @@ class PlaneSnapshot {
   final bool codecErrorWithoutFrame;
 }
 
+/// ¿Puede el procesador de una TV con [pixels] por fotograma? Los subtítulos de
+/// imagen obligan a decodificar por software, y por encima de 1080p una TV de 32
+/// bits no llega: mejor el vídeo bueno sin ellos que una película a saltos.
+bool softwareCanHandle(num pixels) => pixels <= 1920 * 1088;
+
 const Set<String> _imageSubtitleCodecs = {
   'hdmv_pgs_subtitle',
   'pgssub',
