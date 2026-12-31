@@ -188,5 +188,7 @@
   "aju_access_data_help": "Servidor, usuário e senha da lista ativa. Se houver PIN, ele é pedido antes.",
   "aju_start_last": "Onde parei",
   "aju_start_channel": "O último canal",
-  "aju_double_tap": "Toque duplo para avançar"
+  "aju_double_tap": "Toque duplo para avançar",
+  "aju_drive_preview_help": "Funções em teste: podem falhar ou alterar coisas nos seus outros aparelhos. Faça antes uma cópia",
+  "aju_drive_no_password": "Sem senha, a cópia leva apenas os ajustes e os nomes das suas fontes. Credenciais, contas, PIN, favoritos e histórico só são copiados se você a proteger com senha."
 }

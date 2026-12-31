@@ -28,7 +28,7 @@ enum PlaneBlock {
   /// mpv no contesta: solo reiniciar el proceso libera el decodificador.
   mute,
 
-  /// mpv contesta, dice que reproduce y la posición no avanza.
+  /// mpv contesta y tiene datos, pero nada avanza, tampoco tras reabrir.
   frozen,
 }
 
@@ -70,6 +70,15 @@ class MpvPlaneController {
 
   /// Bloqueo en curso; vuelve a `null` si el vídeo se recupera solo.
   final ValueNotifier<PlaneBlock?> blocked = ValueNotifier(null);
+
+  /// Se han acabado los datos (corte de red): no es un bloqueo, vuelve solo.
+  final ValueNotifier<bool> starved = ValueNotifier(false);
+
+  /// Sube cuando hay que reabrir el título donde iba: se paró teniendo datos. Una
+  /// vez por título; si se repite, [blocked] o [fallback].
+  final ValueNotifier<int> reopenRequests = ValueNotifier(0);
+  String? _uri;
+  bool _reopened = false;
 
   /// Sube cada vez que se rechaza una pista de imagen elegida por el usuario.
   final ValueNotifier<int> refusedSubtitles = ValueNotifier(0);
@@ -265,7 +274,7 @@ class MpvPlaneController {
   void _newEpoch() {
     _epoch++;
     _suspicious = 0;
-    _still = 0;
+    _still = _noPicture = 0;
     hasFrame.value = false;
   }
 
@@ -284,7 +293,13 @@ class MpvPlaneController {
         unawaited(_applyGeometry());
       }))
       ..add(player.stream.playing.listen(_keepScreenOn))
-      ..add(player.stream.playlist.listen((_) {
+      ..add(player.stream.playlist.listen((list) {
+        final uri = list.index >= 0 && list.index < list.medias.length
+            ? list.medias[list.index].uri
+            : null;
+        if (uri != _uri) _reopened = false;
+        _uri = uri;
+        starved.value = false;
         _codecError = false;
         codecProfile = '';
         if (blocked.value == PlaneBlock.frozen) blocked.value = null;
@@ -387,14 +402,19 @@ class MpvPlaneController {
 
   static const _pulseEvery = Duration(seconds: 2);
 
-  /// Latidos seguidos sin respuesta (6 s, como en textura) o sin avanzar (10 s).
+  /// Latidos seguidos sin respuesta (6 s, como en textura), parado (10 s) o sin
+  /// que llegue la primera imagen (8 s, como en textura).
   static const _maxMissed = 3;
   static const _maxStill = 5;
+  static const _maxNoPicture = 4;
   Timer? _pulseTimer;
   bool _awaitingPulse = false;
   int _missed = 0;
   int _still = 0;
+  int _noPicture = 0;
+  int _dry = 0;
   Duration _lastPosition = Duration.zero;
+  double? _lastAudio;
 
   static bool get _inForeground {
     final s = WidgetsBinding.instance.lifecycleState;
@@ -417,25 +437,94 @@ class MpvPlaneController {
     }
   }
 
+  /// Qué distingue cada parada (medido con libmpv y las opciones de la app):
+  ///  - corte de red: posición y sonido quietos con `demuxer-cache-duration` a 0.
+  ///    La app usa `cache-pause=no`, así que `paused-for-cache` no se activa;
+  ///  - parado con datos: lo mismo con datos por delante;
+  ///  - imagen perdida: `audio-pts` avanza y la posición no, porque la lleva el
+  ///    último fotograma. Si mpv llega a dar el vídeo por terminado, la posición
+  ///    pasa a seguir al sonido y `avsync` queda en 0 exacto.
+  /// `estimated-frame-number` no sirve: mpv lo calcula a partir de la posición.
   Future<void> _beat() async {
-    final p = await _read(
-        const ['pause', 'paused-for-cache', 'seeking', 'eof-reached']);
+    final p = await _read(const [
+      'pause',
+      'paused-for-cache',
+      'seeking',
+      'eof-reached',
+      'demuxer-cache-duration',
+      'audio-pts',
+      'avsync',
+      'container-fps',
+    ]);
     if (_disposed) return;
     _missed = 0;
     final s = player.state;
-    // En directo no se mira el avance: ya lo hace el vigilante del reproductor.
-    final shouldAdvance = !_isLive &&
-        _inForeground &&
+    final audio = double.tryParse(p['audio-pts'] ?? '');
+    final heard =
+        audio != null && _lastAudio != null && audio - _lastAudio! > 0.5;
+    final moved = s.position != _lastPosition;
+    _lastAudio = audio;
+    _lastPosition = s.position;
+    final shouldAdvance = _inForeground &&
         _attached &&
-        hasFrame.value &&
+        fallback.value == null &&
         s.playing &&
         !s.buffering &&
         !s.completed &&
         p['pause'] == 'no' &&
-        !p.values.contains('yes');
-    _still = shouldAdvance && s.position == _lastPosition ? _still + 1 : 0;
-    _lastPosition = s.position;
-    _setBlocked(_still >= _maxStill ? PlaneBlock.frozen : null);
+        ![p['paused-for-cache'], p['seeking'], p['eof-reached']]
+            .contains('yes');
+    if (!shouldAdvance) {
+      _still = _noPicture = _dry = 0;
+      starved.value = false;
+      return _setBlocked(null);
+    }
+    if (!hasFrame.value) {
+      _noPicture = _hasVideo && (heard || moved) ? _noPicture + 1 : 0;
+      if (_noPicture >= _maxNoPicture) _loseTitle();
+      return _setBlocked(null);
+    }
+    final ending = s.duration > Duration.zero &&
+        s.duration - s.position < const Duration(seconds: 30);
+    // Un pase de diapositivas tarda más que esto en cambiar de fotograma.
+    final slow = (double.tryParse(p['container-fps'] ?? '') ?? 25) < 1;
+    final pictureLost = heard &&
+        !ending &&
+        !slow &&
+        (!moved || double.tryParse(p['avsync'] ?? '') == 0);
+    // Parado del todo: en directo lo reabre ya el vigilante del reproductor.
+    final stopped = !_isLive && !moved && !heard;
+    final cache = double.tryParse(p['demuxer-cache-duration'] ?? '') ?? 0;
+    _dry = stopped && cache < 1 ? _dry + 1 : 0;
+    starved.value = _dry >= 2;
+    _still = pictureLost || stopped && cache >= 1 ? _still + 1 : 0;
+    if (_still < _maxStill) {
+      if (_still == 0) _setBlocked(null);
+      return;
+    }
+    if (blocked.value != null) return;
+    if (!_reopened) {
+      _reopened = true;
+      _still = 0;
+      debugPrint('RENSI_DEC parado salida=plano accion=reabrir'
+          ' motivo=${pictureLost ? 'sin_imagen' : 'posicion'}'
+          ' cache=${cache.toStringAsFixed(1)}'
+          ' pos=${s.position.inMilliseconds}');
+      reopenRequests.value++;
+    } else if (pictureLost) {
+      _loseTitle();
+    } else {
+      _setBlocked(PlaneBlock.frozen);
+    }
+  }
+
+  bool get _hasVideo => player.state.tracks.video.any((t) =>
+      t.id != 'auto' && t.id != 'no' && t.image != true && t.albumart != true);
+
+  void _loseTitle() {
+    debugPrint('RENSI_DEC respaldo salida=plano motivo=sin_imagen'
+        ' pos=${player.state.position.inMilliseconds}');
+    _requestFallback(PlaneFallbackReason.noPicture);
   }
 
   void _setBlocked(PlaneBlock? now) {

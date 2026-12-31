@@ -12,6 +12,7 @@ import 'package:flutter/widgets.dart' show Widget;
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
 
 import 'package:rensi_iptv/screens/settings/trakt_settings_card.dart';
 import 'package:rensi_iptv/screens/settings/drive_settings_card.dart';
@@ -22,6 +23,7 @@ import 'package:rensi_iptv/redesign/rensi_settings.dart' as deco;
 import 'package:rensi_iptv/widgets/video_decoder_dropdown.dart';
 
 import 'package:rensi_iptv/screens/diagnostics/diagnostics_settings_entry.dart';
+import 'package:rensi_iptv/screens/downloads/download_settings.dart';
 import 'package:rensi_iptv/screens/help/help_screen.dart';
 import 'package:rensi_iptv/screens/settings/opensubtitles_key_card.dart';
 import 'package:rensi_iptv/update/update_settings_entry.dart';
@@ -86,6 +88,14 @@ final externalEntries = <SettingsEntry>[
     builder: (_, __) =>
         const RensiSettingsCard(child: CastSettingsSection()),
   ),
+  // Las unidades se conocen al preguntar al aparato, no por el registro.
+  CardEntry(
+    id: 'dl_location',
+    category: SettingsCategory.downloads,
+    order: 15,
+    title: (loc) => loc.des_location,
+    builder: (_, __) => const DownloadLocationRow(),
+  ),
   // Sustituye a la fila propia: dice en qué modo resuelve «Automático» aquí.
   CardEntry(
     id: 'video_decoder_mode',
@@ -108,7 +118,7 @@ final externalEntries = <SettingsEntry>[
     String Function(AppLocalizations),
     Widget
   )>[
-    ('updates', 80, (loc) => loc.dia_update_title, const UpdateSettingsEntry()),
+    ('updates', 70, (loc) => loc.dia_update_title, const UpdateSettingsEntry()),
     ('diagnostics', 81, (loc) => loc.dia_title,
       const DiagnosticsSettingsEntry()),
     ('help', 5, (loc) => loc.dia_help_title, const HelpSettingsEntry()),
@@ -120,6 +130,37 @@ final externalEntries = <SettingsEntry>[
       title: title,
       builder: (_, __) => row,
     ),
+
+  prefEntry(
+    'update_check',
+    SettingDescriptor<String>.choice(
+      section: SettingSection.advanced,
+      title: (loc) => loc.dia_up_every,
+      subtitle: (loc) => loc.dia_up_every_help,
+      order: 71,
+      options: [
+        SettingOption('daily', (loc) => loc.dia_up_daily),
+        SettingOption('weekly', (loc) => loc.dia_up_weekly),
+        SettingOption('never', (loc) => loc.dia_up_never),
+      ],
+    ),
+  ),
+  ToggleEntry(
+    id: 'update_channel',
+    category: SettingsCategory.advanced,
+    order: 72,
+    title: (loc) => loc.dia_up_beta,
+    help: (loc) => loc.dia_up_beta_help,
+    // La app de pruebas nace en el canal beta y guarda el suyo aparte.
+    value: (s) => s.isQa
+        ? s.value('update_channel', 'beta') != 'stable'
+        : s.value('update_channel', 'stable') == 'beta',
+    onChanged: (_, s, on) async {
+      await UserPreferences.setUpdateChannel(on ? 'beta' : 'stable',
+          isQa: s.isQa);
+      s.refresh();
+    },
+  ),
 
   // Salida de vídeo (sonda/plano-video).
   if (_declared('video_surface'))

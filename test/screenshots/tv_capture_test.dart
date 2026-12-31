@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
@@ -168,6 +169,7 @@ Future<void> _capture(WidgetTester tester, String file) async {
 void main() {
   setUpAll(() async {
     // El Inicio consulta «Siguiente por ver»: necesita una base (vacía).
+    SharedPreferences.setMockInitialValues({});
     DiscoveryService.instance = null;
     await GetIt.instance.reset();
     GetIt.instance.registerSingleton<AppDatabase>(createTestDatabase());

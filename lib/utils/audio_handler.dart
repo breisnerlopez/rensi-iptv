@@ -13,6 +13,7 @@ Future<MyAudioHandler> initAudioService() async {
     config: const AudioServiceConfig(
       androidNotificationChannelId: 'info.breisner.rensi.iptv',
       androidNotificationChannelName: 'Rensi IPTV',
+      androidNotificationIcon: 'drawable/ic_stat_rensi',
       androidNotificationOngoing: false,
       androidShowNotificationBadge: true,
       androidStopForegroundOnPause: true,
@@ -237,7 +238,13 @@ class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   @override
   Future<void> stop() async {
-    await _player?.stop();
+    // Al retirar la sesión por el PIN, el servicio de Android se cierra y pide
+    // parar: soltar el vídeo lo dejaría en negro y en 0:00 tras desbloquear.
+    if (AppLock.locked.value) {
+      await _player?.pause();
+    } else {
+      await _player?.stop();
+    }
     playbackState.add(
       playbackState.value.copyWith(
         processingState: AudioProcessingState.idle,

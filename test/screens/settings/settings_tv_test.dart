@@ -116,9 +116,9 @@ void main() {
       // La tecla se atiende aquí: no llega a ser un ATRÁS de ruta.
       await back(tester);
       expect(focusedLabel(), 'Fuentes');
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byKey(const ValueKey('f:dialogo:0')), findsNothing);
       await systemBack(tester);
-      expect(find.byType(AlertDialog), findsOneWidget,
+      expect(find.byKey(const ValueKey('f:dialogo:0')), findsOneWidget,
           reason: 'en el índice, ATRÁS ya no es de Ajustes');
     });
 

@@ -58,6 +58,9 @@ Future<void> _store(WidgetTester tester, {required bool channels}) =>
       ]);
     });
 
+/// «¿Salir de la app?», por su primer botón.
+final _exitDialog = find.byKey(const ValueKey('f:dialogo:0'));
+
 void _panel(bool up) => XtreamSignInCheck.debugGet = (_) async => up
     ? http.Response('{"user_info":{"auth":1,"status":"Active"}}', 200)
     : throw const SocketException('caído');
@@ -194,7 +197,7 @@ void main() {
     expect(find.textContaining('información del usuario'), findsNothing);
     await systemBack(tester);
     expect(find.text('Ajustes'), findsOneWidget);
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(_exitDialog, findsNothing);
     await _close(tester);
   });
 
@@ -215,7 +218,7 @@ void main() {
       if (stored) {
         await _until(tester, find.byType(XtreamCodeHomeScreen));
       } else {
-        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(_exitDialog, findsOneWidget);
       }
       await _close(tester);
     }
@@ -245,7 +248,7 @@ void main() {
     expect(find.textContaining('1 ene 2026'), findsOneWidget);
     expect(find.textContaining('Bugün'), findsNothing);
     await systemBack(tester);
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(_exitDialog, findsNothing);
     expect(find.byType(PlaylistScreen), findsNothing);
     expect(focusedLabel(), 'Listas');
 
@@ -266,7 +269,7 @@ void main() {
     await tester.runAsync(() => controller.deletePlaylist(source.id));
     await letDataIn(tester);
     await systemBack(tester);
-    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(_exitDialog, findsOneWidget);
   });
 
   testWidgets('Ajustes › Actualizar sin panel: ATRÁS vuelve a la misma fila',
@@ -279,7 +282,7 @@ void main() {
     await ok(tester);
     await _until(tester, find.text('Volver al catálogo'));
     await systemBack(tester);
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(_exitDialog, findsNothing);
     expect(focusedLabel(), 'Actualizar contenido');
     await _close(tester);
   });

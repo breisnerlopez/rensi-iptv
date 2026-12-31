@@ -564,9 +564,9 @@ void main() {
       t.takeException(); // el desborde del cargador no es de esta prueba
       await androidBack(t);
       expect(exits, isEmpty);
-      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.byKey(const ValueKey('f:dialogo:0')), findsOneWidget);
       await androidBack(t);
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byKey(const ValueKey('f:dialogo:0')), findsNothing);
       expect(exits, isEmpty);
       await androidBack(t);
       await t.tap(find.text('Salir'));
