@@ -301,7 +301,11 @@ void main() {
 
   _run('los bloqueos de dos títulos no mandan todo el códec a software', (async) {
     for (final title in ['1', '2']) {
-      final r = _Rig(async)..open(title);
+      final r = _Rig(async, good: {
+        VideoDecoderMode.direct,
+        VideoDecoderMode.software,
+      })
+        ..open(title);
       for (var i = 0; i < 2; i++) {
         async.elapse(const Duration(seconds: 5));
         r.player.hung = true;
