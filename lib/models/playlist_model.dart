@@ -21,6 +21,15 @@ class Playlist {
     required this.createdAt,
   });
 
+  /// Falta algo sin lo que no se puede abrir: se restauró de una copia sin
+  /// contraseña, que no lleva las claves. En M3U, si además no hay catálogo
+  /// guardado: las listas de archivo antiguas no anotaban de dónde salieron.
+  bool get lacksAccess {
+    bool blank(String? s) => s == null || s.trim().isEmpty;
+    return blank(url) ||
+        (type == PlaylistType.xtream && (blank(username) || blank(password)));
+  }
+
   Playlist copyWith({
     String? id,
     String? name,

@@ -5,6 +5,7 @@ import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/cast/cast_events.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol.dart';
@@ -71,6 +72,14 @@ void main() {
       port: player,
       now: h.clock.call,
       playlistIdFor: (_) => playlistId,
+      isIncognito: () => PlayerState.incognito.value,
+      isPrivate: (load, item, playlist) => h.service.library.isPrivate(
+        playlistId: playlist,
+        streamId: item.historyKey,
+        type: ContentType.vod,
+        seriesId: load.seriesId,
+        title: item.title,
+      ),
       heartbeat: const Duration(milliseconds: 20),
       stallTimeout: const Duration(seconds: 30),
       retryDelay: const Duration(milliseconds: 50),
@@ -86,6 +95,7 @@ void main() {
 
   tearDown(() async {
     PlayerState.isPlayerActive = false;
+    PlayerState.incognito.value = false;
     await phone.close();
     await session.dispose();
     await server.stop();
@@ -176,6 +186,41 @@ void main() {
     await watch(100);
     await closePlayer();
     expect(ends.single.tvReports, isFalse);
+    expect(seen(), 0);
+  });
+
+  test('categoría bloqueada en la TV: ni ella ni el teléfono', () async {
+    await UserPreferences.setLockedCategories(['1']);
+    await send();
+    await watch(100);
+    await closePlayer();
+    expect(ends.single.private, isTrue);
+    expect(ends.single.tvReports, isTrue,
+        reason: 'un teléfono anterior tampoco lo registra');
+    expect(seen(), 0);
+    expect(h.server.log.where((l) => l.contains('scrobble')), isEmpty);
+  });
+
+  test('adultos por el título, aunque la TV no tenga la lista', () async {
+    playlistId = '';
+    await phone.sendQueueLoad(const CastLoadSpec(
+        contentType: 'vod', url: 'http://h', deviceId: 'A',
+        queue: [CastQueueItem(id: '7', title: 'Algo XXX')]));
+    await wait(150);
+    await watch(100);
+    await closePlayer();
+    expect(ends.single.private, isTrue);
+  });
+
+  test('incógnito a mitad: ese título no cuenta aunque se quite', () async {
+    await send();
+    await watch(50);
+    PlayerState.incognito.value = true;
+    session.incognitoChanged();
+    PlayerState.incognito.value = false;
+    await watch(50);
+    await closePlayer();
+    expect(ends.single.private, isTrue);
     expect(seen(), 0);
   });
 
