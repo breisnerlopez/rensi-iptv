@@ -7,6 +7,8 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/player_state.dart';
+import 'package:rensi_iptv/services/video_decoder_session.dart';
+import 'package:rensi_iptv/utils/responsive_helper.dart';
 
 /// Reproductor pequeño y mudo de la vista previa. Interfaz para los tests.
 abstract class EpgPreviewPlayer {
@@ -118,6 +120,7 @@ class MediaKitPreviewPlayer implements EpgPreviewPlayer {
   final ValueNotifier<bool> _visible = ValueNotifier(false);
   Player? _player;
   VideoController? _video;
+  VideoDecoderSession? _decoder;
   bool _closed = false;
 
   @override
@@ -126,7 +129,10 @@ class MediaKitPreviewPlayer implements EpgPreviewPlayer {
   @override
   Future<void> open(String url) async {
     final mode = await UserPreferences.getVideoDecoder();
+    await VideoDecoderSession.previousReleased();
     if (_closed) return;
+    // Un solo decodificador, y no responde: se queda el logo.
+    if (VideoDecoderSession.processStuck) throw StateError('decodificador');
     final player = _player = Player(
         configuration: const PlayerConfiguration(bufferSize: 8 * 1024 * 1024));
     final platform = player.platform;
@@ -146,20 +152,30 @@ class MediaKitPreviewPlayer implements EpgPreviewPlayer {
         } catch (_) {}
       }
     }
-    // El mismo descodificador que el usuario eligió para el reproductor.
-    final video = _video = VideoController(
-      player,
-      configuration: switch (mode) {
-        'hw_direct' => const VideoControllerConfiguration(
-            vo: 'mediacodec_embed',
-            hwdec: 'mediacodec',
-            androidAttachSurfaceAfterVideoParameters: false,
-          ),
-        'software' => const VideoControllerConfiguration(
-            enableHardwareAcceleration: false),
-        _ => const VideoControllerConfiguration(),
+    // Las mismas reglas que el reproductor: en «Automático» hay televisores donde
+    // el modo de copia entrega imagen corrupta sin dar error.
+    final started = await startVideoDecoderSession(
+      player: player,
+      preference: mode,
+      isTelevision: ResponsiveHelper.isTelevisionDevice,
+      titleKey: () => '',
+      isLive: () => true,
+      reopen: (_) async {
+        if (!_closed) await player.open(Media(url));
+      },
+      onFallback: () {},
+      onExhausted: (_, {required dead}) {
+        if (!_closed) _visible.value = false;
       },
     );
+    _decoder = started?.$1;
+    if (_closed) return unawaited(_decoder?.close());
+    final video = _video = started?.$2 ??
+        VideoController(
+          player,
+          configuration: VideoControllerConfiguration(
+              enableHardwareAcceleration: mode != 'software'),
+        );
     unawaited(video.waitUntilFirstFrameRendered.then((_) {
       if (!_closed) _visible.value = true;
     }));
@@ -185,7 +201,14 @@ class MediaKitPreviewPlayer implements EpgPreviewPlayer {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
-    await _player?.dispose();
+    await _decoder?.close();
+    // Con mpv atascado esto no termina, y la guía tiene que poder seguir.
+    final gone = _player?.dispose();
+    if (VideoDecoderSession.processStuck) {
+      gone?.ignore();
+    } else {
+      await gone;
+    }
     _visible.dispose();
   }
 }
