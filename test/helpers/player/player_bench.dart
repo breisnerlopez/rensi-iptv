@@ -23,6 +23,7 @@ import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/mpv_properties.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
@@ -228,6 +229,9 @@ class PlayerBench {
       type: PlaylistType.m3u,
       createdAt: DateTime(2026, 1, 1),
     );
+    MpvProperties.readOverride =
+        (_, nombre) async => motor.propiedades[nombre] ?? '';
+    addTearDown(() => MpvProperties.readOverride = null);
     PlayerState.currentContent = null;
     PlayerState.queue = null;
     PlayerState.showChannelList = false;

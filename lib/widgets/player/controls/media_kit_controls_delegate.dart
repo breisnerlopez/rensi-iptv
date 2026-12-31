@@ -22,6 +22,7 @@ import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/epg_service.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/external_player_service.dart';
+import 'package:rensi_iptv/services/mpv_properties.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/sleep_timer_service.dart';
@@ -513,10 +514,9 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   // --- Datos técnicos --------------------------------------------------------------
 
   Future<String?> _prop(String name) async {
-    final native = player.platform;
-    if (_disposed || native is! NativePlayer) return null;
+    if (_disposed) return null;
     try {
-      final v = await native.getProperty(name);
+      final v = await MpvProperties.read(player, name);
       return v.isEmpty ? null : v;
     } catch (_) {
       return null;
@@ -524,10 +524,9 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   }
 
   Future<void> _set(String name, String value) async {
-    final native = player.platform;
-    if (_disposed || native is! NativePlayer) return;
+    if (_disposed) return;
     try {
-      await native.setProperty(name, value);
+      await MpvProperties.write(player, name, value);
     } catch (e) {
       debugPrint('controles: $name=$value no aplicado: ${scrubCredentials(e)}');
     }

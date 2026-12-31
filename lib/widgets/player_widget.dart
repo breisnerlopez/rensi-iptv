@@ -92,7 +92,9 @@ class PlayerWidget extends StatefulWidget {
   final String? standaloneProviderId;
 
   /// Este reproductor muestra lo que envió un móvil: sin serie ni favoritos
-  /// locales, y sin cerrarse solo al acabar. No se deduce de ningún otro campo.
+  /// locales, y sin cerrarse solo al acabar. No se deduce de ningún otro campo:
+  /// todo montaje del receptor debe pasarlo (tv_receiver_host, tv_receiver_home
+  /// y, en casting v2, `defaultCastPlayer` de player_widget_cast_port).
   final bool castReceiver;
 
   /// Una vez por final: terminó el último de la cola, se cortó o falló, o el
@@ -2973,9 +2975,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
             if (PlayerCategoryGate.access(category) != CategoryAccess.open) {
               if (_askingCategory) return;
               _askingCategory = true;
-              final allowed =
-                  await PlayerCategoryGate.request(context, category);
-              _askingCategory = false;
+              final bool allowed;
+              try {
+                allowed = await PlayerCategoryGate.request(context, category);
+              } finally {
+                _askingCategory = false;
+              }
               if (!mounted) return;
               if (!allowed) {
                 _tvControls?.channelRefused();

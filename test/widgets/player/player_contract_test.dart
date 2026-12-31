@@ -239,6 +239,20 @@ void main() {
       expect(pedidas, hasLength(2), reason: 'al volver, otra vez');
     });
 
+    testReproductor('si falla la pregunta no entra, y se puede volver a pedir',
+        (b) async {
+      PlayerCategoryGate.unlock = (_, id) async {
+        pedidas.add(id);
+        throw StateError('sin almacén');
+      };
+      await b.reproduce(cola[0], cola: cola);
+      await sube(b);
+      await sube(b);
+      expect(pedidas, hasLength(2));
+      expect(b.motor.ordenes, isEmpty);
+      expect(PlayerState.currentContent?.name, 'Canal 1');
+    });
+
     testReproductor('con la pregunta abierta, otra orden no abre otra', (
       b,
     ) async {

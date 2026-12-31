@@ -1064,6 +1064,8 @@ class TvPlayerController extends ChangeNotifier {
     _landing = null;
     _expectedChange = true;
     _prompt = TvPlayerPrompt.none;
+    // Con el foco en «Siguiente», otro OK saltaría otro episodio más.
+    if (_transportFocus == 'next') _transportFocus = 'play';
     // El salto a un elemento concreto siempre reproduce, aunque el motor
     // estuviera parado al final del anterior.
     delegate.playQueueIndex(index);

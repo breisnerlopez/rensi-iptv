@@ -37,15 +37,24 @@ abstract final class PlayerCategoryGate {
       access(categoryOf(item)) != CategoryAccess.hidden;
 
   /// El reproductor se abrió, o cambió de canal, con permiso ya comprobado.
+  /// Abrirlo NO pregunta: quien lo abra (búsqueda, favoritos, «Continuar
+  /// viendo»…) tiene que pedir el PIN antes.
   static void enter(String? categoryId) => _entered = categoryId;
 
-  /// Pide permiso si hace falta. Una categoría oculta nunca lo da.
+  /// Pide permiso si hace falta. Una categoría oculta nunca lo da; si falla la
+  /// pregunta, tampoco.
   static Future<bool> request(BuildContext context, String? categoryId) async {
     switch (access(categoryId)) {
       case CategoryAccess.hidden:
         return false;
       case CategoryAccess.locked:
-        if (!(await unlock?.call(context, categoryId!) ?? false)) return false;
+        try {
+          if (!(await unlock?.call(context, categoryId!) ?? false)) return false;
+        } catch (e) {
+          // Sin respuesta no hay permiso, pero se puede volver a pedir.
+          debugPrint('control parental: no se pudo pedir el PIN: ${e.runtimeType}');
+          return false;
+        }
       case CategoryAccess.open:
         break;
     }

@@ -34,7 +34,7 @@ class FakePlayer extends PlatformPlayer implements NativePlayer {
   /// tablas de teclas no se llenen de ruido.
   final List<String> ajustes = [];
 
-  /// Valores de `getProperty`. Por defecto, sin datos en caché.
+  /// Lo que responde `MpvProperties` (ver `player_bench.dart`). Por defecto, sin datos en caché.
   final Map<String, String> propiedades = {
     'demuxer-cache-duration': '0',
     'cache-speed': '0',
@@ -279,6 +279,16 @@ class FakePlayer extends PlatformPlayer implements NativePlayer {
   Future<String> getProperty(String property,
           {bool waitForInitialization = true}) async =>
       propiedades[property] ?? '';
+
+  @override
+  bool get disposed => _cerrado;
+
+  /// `MpvProperties.write` cambia las propiedades con esta orden.
+  @override
+  Future<void> command(List<String> args,
+      {bool waitForInitialization = true}) async {
+    if (args case ['set', final name, final value]) propiedades[name] = value;
+  }
 
   /// Nunca se resuelve: así `VideoController` no llega a crear una textura ni a
   /// leer memoria nativa. El vídeo queda vacío, que es lo que se quiere aquí.

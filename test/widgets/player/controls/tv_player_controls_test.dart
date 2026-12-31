@@ -394,6 +394,16 @@ void main() {
       expect(h.c.focusId, 'play');
     });
 
+    run('OK dos veces en «Siguiente» salta UN episodio, aunque queden más',
+        FakeControlsDelegate.series, (t, h, d) async {
+      await send(t, [up, right, right]);
+      expect(h.c.focusId, 'next');
+      await send(t, [ok]);
+      expect(h.c.focusId, 'play');
+      await send(t, [ok]);
+      expect(d.log.where((x) => x.startsWith('index')), ['index 2']);
+    });
+
     run('con la barra abierta al terminar, en el siguiente se va sola',
         FakeControlsDelegate.series, (t, h, d) async {
       await send(t, [up, right, right]);

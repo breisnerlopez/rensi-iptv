@@ -127,7 +127,7 @@ okLargo    | sí | jump 3/3 | transporte(play)+«Reproduciendo Episodio 3» | ma
 atras      | sí | - | - | mando | ⏸
 menu       | sí | - | opciones(audio) | mando | ⏸
 canalMas   | sí | jump 3/3 | transporte(play)+«Reproduciendo Episodio 3» | mando | ▶
-canalMenos | sí | jump 1/3 | transporte(next)+«Reproduciendo Episodio 1» | mando | ▶
+canalMenos | sí | jump 1/3 | transporte(play)+«Reproduciendo Episodio 1» | mando | ▶
 guia       | sí | - | selector audio(audio_delay) | mando | ⏸
 playPausa  | sí | play | transporte(next) | mando | ▶
 play       | sí | play | transporte(next) | mando | ▶
