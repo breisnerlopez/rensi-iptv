@@ -148,6 +148,11 @@ montado.
 | Ajuste | Id | TV | Teléfono | Clave | Por defecto |
 |---|---|---|---|---|---|
 | Mis descargas | `downloads_open` | sí | sí | — | — |
+| Solo con Wi-Fi | `dl_wifi_only` | no | sí | `dl_wifi_only` | `true` |
+| Descargas a la vez | `dl_max_parallel` | sí | sí | `dl_max_parallel` | `2` |
+| Espacio para descargas | `dl_quota_gb` | sí | sí | `dl_quota_gb` | `0` |
+| Borrar al terminar de ver | `dl_delete_watched` | sí | sí | `dl_delete_watched` | `false` |
+| Descargar el siguiente episodio | `dl_smart` | sí | sí | `dl_smart` | `false` |
 
 ### Copia de seguridad
 
@@ -170,6 +175,7 @@ montado.
 | Versión de la aplicación | `app_version` | sí | sí | — | — |
 | Licencias | `licences` | no | sí | — | — |
 | Apoyar en GitHub | `github` | no | sí | — | — |
+| Descargas en la TV | `dl_tv_preview` | sí | no | `dl_tv_preview` | `false` |
 
 ### Declarados y ocultos hasta que alguien los lea
 
