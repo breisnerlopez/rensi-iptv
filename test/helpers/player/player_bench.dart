@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState, Playlist;
 import 'package:meta/meta.dart';
+import 'package:rensi_iptv/design/design.dart' show RensiButton;
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/live_stream.dart';
@@ -316,8 +317,8 @@ class PlayerBench {
   /// TV, el velo tarda 1,5 s REALES como mínimo.
   Future<void> quitaPrebufer() async {
     t
-        .widget<FilledButton>(
-            find.widgetWithText(FilledButton, 'Reproducir ahora'))
+        .widget<RensiButton>(
+            find.widgetWithText(RensiButton, 'Reproducir ahora'))
         .onPressed!();
     await asienta();
   }

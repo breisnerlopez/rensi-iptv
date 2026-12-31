@@ -1,7 +1,9 @@
 // Lo que el reproductor mide con el reloj REAL (`Stopwatch`, `DateTime.now()`),
 // que `flutter_test` no puede adelantar: velo de pre-búfer, tarjeta de conexión
 // lenta, aceleración del salto. Estos tests esperan de verdad.
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/widgets/player_widget.dart';
 
 import '../../../helpers/player/player_bench.dart';
 import 'estados.dart';
@@ -25,6 +27,28 @@ void main() {
       await b.esperaReal(_ms * 1600);
       await b.avanza(_ms * 600);
       expect(b.capas(), isEmpty);
+    });
+
+    testReproductor(
+        '«Reproducir ahora» sin datos: el aviso sigue hasta que se mueve',
+        (b) async {
+      b.motor.cargaSolo = false; // el servidor aún no ha dado nada
+      await b.abre(pelicula());
+      await b.quitaPrebufer();
+      expect(b.capas(), ['rebufer']);
+      final aviso = find.descendant(
+          of: find.byType(PlayerBufferingIndicator),
+          matching: find.byType(CircularProgressIndicator));
+      expect(aviso, findsOneWidget, reason: 'nunca en negro sin decir nada');
+      await b.avanza(const Duration(seconds: 5));
+      expect(aviso, findsOneWidget);
+      b.motor.emitePosicion(const Duration(seconds: 100));
+      await b.asienta();
+      expect(aviso, findsOneWidget, reason: 'un salto no es imagen');
+      await b.esperaReal(_ms * 300);
+      b.motor.emitePosicion(const Duration(milliseconds: 100300));
+      await b.asienta();
+      expect(aviso, findsNothing);
     });
 
     testReproductor('directo: el objetivo es 4 s', (b) async {
