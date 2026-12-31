@@ -77,6 +77,7 @@ class UserPreferences {
     _keyUpdateRetryAfter,
     _keyUpdateFound,
     _keyUpdatePendingInstall,
+    _keyFirstSyncPending,
     _keyWelcomeDone,
     _keyCrashNoticeSeen,
     // Dónde se quedó el foco en cada categoría: posición, no preferencia.
@@ -791,6 +792,7 @@ class UserPreferences {
   static const String _keyUpdateRetryAfter = 'update_retry_after';
   static const String _keyUpdateFound = 'update_found';
   static const String _keyUpdatePendingInstall = 'update_pending_install';
+  static const String _keyFirstSyncPending = 'first_sync_pending';
   static const String _keyShowRemoteHints = 'show_remote_hints';
   static const String _keyRemoteHintCounts = 'remote_hint_counts';
   static const String _keySetupCardDismissed = 'setup_card_dismissed';
@@ -856,6 +858,13 @@ class UserPreferences {
 
   static Future<void> setUpdatePendingInstall(String value) async =>
       (await _prefs).setString(_keyUpdatePendingInstall, value);
+
+  /// Lista cuyo catálogo aún no ha llegado entero (ver CatalogSync), o vacío.
+  static Future<String> getFirstSyncPending() async =>
+      (await _prefs).getString(_keyFirstSyncPending) ?? '';
+
+  static Future<void> setFirstSyncPending(String playlistId) async =>
+      (await _prefs).setString(_keyFirstSyncPending, playlistId);
 
   /// Versión instalada la última vez que se abrió la app (para «Novedades»).
   static Future<String?> getUpdateSeenVersion() async =>

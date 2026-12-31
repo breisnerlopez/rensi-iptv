@@ -316,5 +316,9 @@
   "dia_whats_new_none": "Impossible de charger les notes de cette version.",
   "dia_yes": "Oui",
   "dia_up_older": "Cette version est antérieure à celle installée et Android ne permet pas de revenir en arrière.",
-  "dia_export_unmasked": "Les noms et les comptes de tes listes n'ont pas pu être lus ici : ils peuvent apparaître dans le rapport. Lis-le avant de le partager."
+  "dia_export_unmasked": "Les noms et les comptes de tes listes n'ont pas pu être lus ici : ils peuvent apparaître dans le rapport. Lis-le avant de le partager.",
+  "dia_sync_explore": "Commencer à explorer",
+  "dia_sync_explore_help": "Le reste continue d'arriver en arrière-plan.",
+  "dia_sync_done": "Le catalogue est complet",
+  "dia_sync_failed": "Le catalogue n'a pas pu être complété. Nouvel essai la prochaine fois."
 }

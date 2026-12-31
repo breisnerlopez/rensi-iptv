@@ -316,5 +316,9 @@
   "dia_whats_new_none": "No se pudieron cargar las notas de esta versión.",
   "dia_yes": "Sí",
   "dia_up_older": "Esa versión es anterior a la instalada y Android no deja volver atrás.",
-  "dia_export_unmasked": "Aquí no se han podido leer los nombres ni las cuentas de tus listas, así que podrían salir en el informe. Léelo antes de compartirlo."
+  "dia_export_unmasked": "Aquí no se han podido leer los nombres ni las cuentas de tus listas, así que podrían salir en el informe. Léelo antes de compartirlo.",
+  "dia_sync_explore": "Empezar a explorar",
+  "dia_sync_explore_help": "El resto sigue llegando en segundo plano.",
+  "dia_sync_done": "El catálogo ya está completo",
+  "dia_sync_failed": "No se pudo completar el catálogo. Se intentará la próxima vez."
 }

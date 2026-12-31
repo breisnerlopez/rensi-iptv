@@ -31,6 +31,12 @@ const diagnosticoPrefs = PrefsFragment(
       reason: 'versión encontrada para el procesador de este aparato',
     ),
     PrefKey<String>(
+      'first_sync_pending',
+      defaultValue: '',
+      scope: PrefScope.device,
+      reason: 'lista cuyo catálogo se quedó a medio bajar en este aparato',
+    ),
+    PrefKey<String>(
       'update_pending_install',
       defaultValue: '',
       scope: PrefScope.device,

@@ -316,5 +316,9 @@
   "dia_whats_new_none": "Bu sürümün notları yüklenemedi.",
   "dia_yes": "Evet",
   "dia_up_older": "Bu sürüm yüklü olandan daha eski ve Android geri dönmeye izin vermiyor.",
-  "dia_export_unmasked": "Listelerinin adları ve hesapları burada okunamadı, bu yüzden raporda görünebilir. Paylaşmadan önce oku."
+  "dia_export_unmasked": "Listelerinin adları ve hesapları burada okunamadı, bu yüzden raporda görünebilir. Paylaşmadan önce oku.",
+  "dia_sync_explore": "Keşfetmeye başla",
+  "dia_sync_explore_help": "Geri kalanı arka planda gelmeye devam eder.",
+  "dia_sync_done": "Katalog tamamlandı",
+  "dia_sync_failed": "Katalog tamamlanamadı. Bir sonraki sefer yeniden denenecek."
 }

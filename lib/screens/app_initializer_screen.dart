@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:rensi_iptv/services/catalog_sync.dart';
 import 'package:rensi_iptv/diagnostics/diagnostics_boot.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/screens/m3u/m3u_home_screen.dart';
@@ -70,6 +73,9 @@ class _AppInitializerScreenState extends State<AppInitializerScreen> {
     // El arranque llegó a una pantalla útil (modo seguro, lib/diagnostics).
     WidgetsBinding.instance
         .addPostFrameCallback((_) => DiagnosticsBoot.firstScreen());
+    // Un catálogo que se quedó a medias sigue bajando sin tapar la pantalla.
+    final playlist = _lastPlaylist;
+    if (playlist != null) unawaited(CatalogSync.instance.resume(playlist));
   }
 
   @override

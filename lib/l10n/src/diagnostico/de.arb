@@ -316,5 +316,9 @@
   "dia_whats_new_none": "Die Hinweise zu dieser Version konnten nicht geladen werden.",
   "dia_yes": "Ja",
   "dia_up_older": "Diese Version ist älter als die installierte, und Android erlaubt kein Zurück.",
-  "dia_export_unmasked": "Namen und Konten deiner Listen konnten hier nicht gelesen werden und könnten im Bericht stehen. Lies ihn, bevor du ihn teilst."
+  "dia_export_unmasked": "Namen und Konten deiner Listen konnten hier nicht gelesen werden und könnten im Bericht stehen. Lies ihn, bevor du ihn teilst.",
+  "dia_sync_explore": "Jetzt stöbern",
+  "dia_sync_explore_help": "Der Rest kommt im Hintergrund nach.",
+  "dia_sync_done": "Der Katalog ist vollständig",
+  "dia_sync_failed": "Der Katalog konnte nicht vollständig geladen werden. Beim nächsten Mal wird es erneut versucht."
 }
