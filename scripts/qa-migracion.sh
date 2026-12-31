@@ -99,6 +99,12 @@ lee_datos() { # instala el lector encima y recoge lo que dejó el último APK
 errores() { A logcat -d -b main,crash | grep -E 'FATAL|Uncaught|ANR in|\[bd\]|E/flutter' | grep -v Gralloc | sed -E 's#[a-z]+://[^ ]+#URL#g' >"$O/errores.txt" || true; }
 foto() { sleep "${2:-4}"; A exec-out screencap -p >"$O/$1.png"; }
 textos() { A shell "uiautomator dump /sdcard/ensayo.xml >/dev/null 2>&1; cat /sdcard/ensayo.xml; rm -f /sdcard/ensayo.xml"; }
+recorre() { # baja por el Inicio y guarda lo que se va viendo: una fila puede quedar bajo el borde
+  textos >"$O/segundo.xml"; local i
+  for i in 1 2 3 4 5 6; do
+    A shell input keyevent KEYCODE_DPAD_DOWN; foto "inicio-$i" 2; textos >>"$O/segundo.xml"
+  done
+}
 visible() { # ¿lo que se veía al abrir sigue a la vista?
   printf '\n| En la pantalla de inicio | 2.23.0 | Nueva |\n|---|---|---|\n'
   local t a b; for t in "A medias" "Enviada con cuenta" "Episodio enviado"; do
@@ -129,13 +135,13 @@ for caso in "$@"; do
     for i in "${!APKS[@]}"; do
       instala -r "$TRABAJO/ensayado-$i.apk"; arranca "apk$i" "${REPOSO:-60}"; foto "apk$i" 0; arranca "apk$i-segundo" 8
     done
-    foto segundo; textos >"$O/segundo.xml"; errores; lee_datos
+    foto segundo; recorre; errores; lee_datos
     python3 -I "$E/comparar.py" apk "$O" | tee "$O/tabla.md" || malo=1
     visible >"$O/visible.md"; cat "$O/visible.md"; continue
   fi
   instala -r "$TRABAJO/nueva-$PKG.apk"; abre nueva; manda despues volcar antes; foto nueva 1
   sleep "${REPOSO:-60}"; manda reposo volcar antes; foto reposo 1
-  abre nueva2; manda segundo volcar antes; foto segundo; textos >"$O/segundo.xml"
+  abre nueva2; manda segundo volcar antes; foto segundo; recorre
   errores
   python3 -I "$E/comparar.py" actualiza "$O" | tee "$O/tabla.md" || malo=1
   visible >"$O/visible.md"; cat "$O/visible.md"
