@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/diagnostics/glyph_guard.dart';
 import 'package:rensi_iptv/input/input.dart';
 import 'package:rensi_iptv/input/route_guard.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -145,6 +146,7 @@ class HomeShellState extends State<HomeShell>
     super.initState();
     AppNavigation.attach(this);
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_guardGlyphs());
     HardwareKeyboard.instance.addHandler(_onAnyKey);
     // Perder el foco no siempre trae otro fotograma en el que mirarlo.
     FocusManager.instance.addListener(_watchFocus);
@@ -172,11 +174,24 @@ class HomeShellState extends State<HomeShell>
     }
   }
 
+  GlyphGuard? _glyphs;
+
+  Future<void> _guardGlyphs() async {
+    if (!await GlyphGuard.wanted() || !mounted) return;
+    _glyphs = GlyphGuard(
+      busy: () =>
+          !(route?.isCurrent ?? true) || _current == AppSection.live,
+    )..start();
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Desde aquí Android puede matar el proceso sin avisar más.
     if (state == AppLifecycleState.paused) unawaited(ResumePoint.save());
-    if (state == AppLifecycleState.resumed) ResumePoint.reopened();
+    if (state == AppLifecycleState.resumed) {
+      ResumePoint.reopened();
+      _glyphs?.schedule();
+    }
   }
 
   /// Solo llega aquí si nadie más ha querido el ATRÁS: en el teléfono, desde
@@ -209,6 +224,7 @@ class HomeShellState extends State<HomeShell>
     AppNavigation.detach(this);
     ResumePoint.flush();
     WidgetsBinding.instance.removeObserver(this);
+    _glyphs?.dispose();
     HardwareKeyboard.instance.removeHandler(_onAnyKey);
     FocusManager.instance.removeListener(_watchFocus);
     _exitTimer?.cancel();

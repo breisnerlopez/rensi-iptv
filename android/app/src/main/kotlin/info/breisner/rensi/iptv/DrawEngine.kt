@@ -8,6 +8,7 @@ import android.util.Log
 import android.view.SurfaceHolder
 import android.view.View
 import android.view.ViewGroup
+import info.breisner.rensi.iptv.videoplane.MediaTekTv
 import io.flutter.FlutterInjector
 import io.flutter.embedding.android.FlutterSurfaceView
 
@@ -16,16 +17,38 @@ internal object DrawEngine {
     private const val TAG = "RENSI_NATIVE"
 
     /**
-     * Antes de crear el motor. Solo en la app QA: la preferencia `qa_motor=skia` deja
-     * de usar Impeller. El argumento habitual (`getFlutterShellArgs`) no llega, porque
-     * el motor lo crea audio_service; la primera inicialización del proceso manda.
+     * SIN DECIDIR: Skia en las TV MediaTek conocidas, donde a Impeller sobre Vulkan a
+     * veces le faltan letras. La otra salida es `GlyphGuard.enabled` (glyph_guard.dart);
+     * al elegir una, se borra la otra.
+     */
+    private const val SKIA_ON_MEDIATEK = false
+
+    /** `true` = Skia. [forced] es la preferencia `qa_motor`; solo existe en la app QA. */
+    fun usesSkia(
+        forced: Any?,
+        television: Boolean,
+        byDefault: Boolean = SKIA_ON_MEDIATEK,
+        mediaTek: () -> Boolean,
+    ): Boolean = when (forced) {
+        "skia" -> true
+        "impeller" -> false
+        "auto" -> television && mediaTek()
+        else -> byDefault && television && mediaTek()
+    }
+
+    /**
+     * Antes de crear el motor. El argumento habitual (`getFlutterShellArgs`) no llega:
+     * el motor lo crea audio_service. La primera inicialización del proceso manda.
      */
     fun prepare(context: Context) {
-        if (!context.packageName.endsWith(".qa")) return
         try {
-            val skia = context
-                .getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-                .all["flutter.qa_motor"] == "skia"
+            val forced = if (context.packageName.endsWith(".qa")) {
+                context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                    .all["flutter.qa_motor"]
+            } else {
+                null
+            }
+            val skia = usesSkia(forced, TvDevice.isTelevision(context)) { MediaTekTv.esta }
             Log.i(TAG, "motor=${if (skia) "skia" else "fabrica"}")
             if (!skia) return
             val app = context.applicationContext
@@ -34,6 +57,7 @@ internal object DrawEngine {
                 ensureInitializationComplete(app, arrayOf("--enable-impeller=false"))
             }
         } catch (e: Exception) {
+            // Se sigue con el motor de fábrica.
             Log.w(TAG, "motor=? ${e.javaClass.simpleName}")
         }
     }
