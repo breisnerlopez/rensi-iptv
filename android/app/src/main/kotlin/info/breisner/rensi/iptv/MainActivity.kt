@@ -28,9 +28,20 @@ class MainActivity : AudioServiceActivity() {
     // so every call runs on this single background thread and answers on main.
     private val tvHomeExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var tvHomeMethodChannel: MethodChannel? = null
-    // A rensi://open?… link that launched the activity before Dart was ready.
-    // Dart collects it once with "takeInitialLink".
+    // A rensi://open?… link that launched the activity and Dart has not seen
+    // yet. Dart collects it with "takeInitialLink" at start and on every
+    // resume (the engine is cached and outlives the activity, so a relaunch
+    // lands in an isolate that is already running); it is handed out once.
     private var pendingTvLink: String? = null
+    // Set when the system is re-creating the activity: its intent is then the
+    // one that originally launched it, not a new selection of a card.
+    private var restoredFromState = false
+    // "Add this row to the home screen?" is a system dialog started for result;
+    // same single-pending-Result discipline as the voice overlay below.
+    private val tvBrowsableRequestCode = 0x5442 // 'TB'
+    private var pendingTvBrowsableResult: MethodChannel.Result? = null
+    private var pendingTvBrowsableKey: String? = null
+    private var tvHomePublisher: TvHomePublisher? = null
 
     // While casting, the phone's hardware VOLUME_UP/DOWN keys must control the
     // TV's cast volume, not the phone's. Dart flips [castingActive] via the
@@ -135,49 +146,58 @@ class MainActivity : AudioServiceActivity() {
             }
 
         val tvHome = TvHomePublisher(applicationContext)
+        tvHomePublisher = tvHome
         tvHomeMethodChannel =
             MethodChannel(flutterEngine.dartExecutor.binaryMessenger, tvHomeChannel).apply {
                 setMethodCallHandler { call, result ->
                     when (call.method) {
                         "takeInitialLink" -> {
-                            result.success(pendingTvLink)
+                            val link = pendingTvLink
                             pendingTvLink = null
+                            result.success(link)
                         }
-                        "isSupported" -> result.success(tvHome.isSupported())
-                        "syncChannel", "removeChannel", "syncWatchNext", "status" ->
-                            tvHomeExecutor.execute {
-                                try {
-                                    val value: Any? = when (call.method) {
-                                        "syncChannel" -> tvHome.syncChannel(
-                                            call.argument<String>("key") ?: "",
-                                            call.argument<String>("name") ?: "",
-                                            call.argument<String>("appLink") ?: "rensi://open",
-                                            call.argument<List<Map<String, Any?>>>("programs")
-                                                ?: emptyList(),
-                                        )
-                                        "removeChannel" ->
-                                            tvHome.removeChannel(call.argument<String>("key") ?: "")
-                                        "syncWatchNext" -> tvHome.syncWatchNext(
-                                            call.argument<List<Map<String, Any?>>>("items")
-                                                ?: emptyList(),
-                                        )
-                                        else -> tvHome.status()
-                                    }
-                                    runOnUiThread { result.success(value) }
-                                } catch (e: Exception) {
-                                    // Never crash the app over a launcher row: report
-                                    // the class only (messages can carry URIs).
-                                    runOnUiThread {
-                                        result.error("tvhome", e.javaClass.simpleName, null)
-                                    }
+                        "isSupported" -> result.success(
+                            try {
+                                tvHome.isSupported()
+                            } catch (_: Throwable) {
+                                false
+                            },
+                        )
+                        "syncChannel", "removeChannel", "clearChannel", "syncWatchNext",
+                        "status" ->
+                            runTvHome(result) {
+                                when (call.method) {
+                                    "syncChannel" -> tvHome.syncChannel(
+                                        call.argument<String>("key") ?: "",
+                                        call.argument<String>("name") ?: "",
+                                        call.argument<String>("appLink") ?: "rensi://open",
+                                        call.argument<List<Map<String, Any?>>>("programs")
+                                            ?: emptyList(),
+                                    )
+                                    "removeChannel" ->
+                                        tvHome.removeChannel(call.argument<String>("key") ?: "")
+                                    "clearChannel" ->
+                                        tvHome.clearChannel(call.argument<String>("key") ?: "")
+                                    "syncWatchNext" -> tvHome.syncWatchNext(
+                                        call.argument<List<Map<String, Any?>>>("items")
+                                            ?: emptyList(),
+                                        call.argument<Boolean>("purge") ?: false,
+                                    )
+                                    else -> tvHome.status()
                                 }
                             }
+                        "requestBrowsable" ->
+                            requestTvRowBrowsable(tvHome, call.argument<String>("key") ?: "", result)
                         else -> result.notImplemented()
                     }
                 }
             }
-        // Cold start from a home-screen card.
-        tvLinkOf(intent)?.let { pendingTvLink = it }
+        // Launched by a home-screen card. Not when the system re-creates the
+        // activity or reopens it from Recents: both replay the old intent and
+        // would open the same title a second time.
+        val replayed = restoredFromState ||
+            ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (!replayed) tvLinkOf(intent)?.let { pendingTvLink = it }
 
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, callStateChannel)
             .setStreamHandler(object : EventChannel.StreamHandler {
@@ -202,6 +222,8 @@ class MainActivity : AudioServiceActivity() {
     }
 
     // Warm start: the app is already running when a home-screen card is opened.
+    // Pushed to Dart, or parked for "takeInitialLink" if nobody is listening
+    // yet — one or the other, so a link is never delivered twice.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -209,9 +231,130 @@ class MainActivity : AudioServiceActivity() {
         val channel = tvHomeMethodChannel
         if (channel == null) {
             pendingTvLink = link
-        } else {
-            channel.invokeMethod("onLink", link)
+            return
         }
+        channel.invokeMethod("onLink", link, object : MethodChannel.Result {
+            override fun success(result: Any?) {}
+            override fun error(code: String, message: String?, details: Any?) {}
+            override fun notImplemented() {
+                pendingTvLink = link
+            }
+        })
+    }
+
+    // Runs blocking TV-provider work on the tvhome thread and answers [result]
+    // on the main thread, whatever happens. Throwable, not Exception: an Error
+    // from a vendor's provider must still complete the Dart future (which is
+    // what the sync queue waits on), and a launcher row never crashes the app.
+    // Only the class name is reported: messages can carry URIs.
+    private fun runTvHome(result: MethodChannel.Result, work: () -> Any?) {
+        try {
+            tvHomeExecutor.execute {
+                try {
+                    val value = work()
+                    runOnUiThread { result.success(value) }
+                } catch (t: Throwable) {
+                    runOnUiThread { result.error("tvhome", t.javaClass.simpleName, null) }
+                }
+            }
+        } catch (t: Throwable) {
+            // Executor already shut down (activity destroyed, engine still alive).
+            result.error("tvhome", t.javaClass.simpleName, null)
+        }
+    }
+
+    // Asks the user, through the system dialog, to add the row [key] to the
+    // home screen. Answers true when the row ends up shown. The provider is
+    // read off the main thread; the dialog is started from it.
+    private fun requestTvRowBrowsable(
+        tvHome: TvHomePublisher,
+        key: String,
+        result: MethodChannel.Result,
+    ) {
+        try {
+            tvHomeExecutor.execute {
+                var shown = false
+                var request: Intent? = null
+                try {
+                    shown = tvHome.isChannelBrowsable(key)
+                    if (!shown) request = tvHome.browsableRequestIntent(key)
+                } catch (_: Throwable) {
+                }
+                runOnUiThread {
+                    val ask = request
+                    if (shown || ask == null || pendingTvBrowsableResult != null ||
+                        isFinishing || isDestroyed
+                    ) {
+                        result.success(shown)
+                    } else {
+                        pendingTvBrowsableResult = result
+                        pendingTvBrowsableKey = key
+                        try {
+                            startActivityForResult(ask, tvBrowsableRequestCode)
+                        } catch (_: Throwable) {
+                            // No launcher component handles the request.
+                            pendingTvBrowsableResult = null
+                            pendingTvBrowsableKey = null
+                            result.success(false)
+                        }
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            result.success(false)
+        }
+    }
+
+    // The dialog closed. RESULT_OK means the user accepted; the provider is
+    // asked as well because it is what the settings screen will show next.
+    private fun onTvBrowsableResult(resultCode: Int) {
+        val pending = pendingTvBrowsableResult ?: return
+        val key = pendingTvBrowsableKey
+        val tvHome = tvHomePublisher
+        pendingTvBrowsableResult = null
+        pendingTvBrowsableKey = null
+        val accepted = resultCode == Activity.RESULT_OK
+        if (key == null || tvHome == null) {
+            pending.success(accepted)
+            return
+        }
+        try {
+            tvHomeExecutor.execute {
+                val shown = try {
+                    tvHome.isChannelBrowsable(key)
+                } catch (_: Throwable) {
+                    accepted
+                }
+                runOnUiThread { pending.success(shown || accepted) }
+            }
+        } catch (_: Throwable) {
+            pending.success(accepted)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        // Read before super.onCreate: that is what calls configureFlutterEngine.
+        restoredFromState = savedInstanceState != null
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onDestroy() {
+        // The dialog can't report back to a destroyed activity: don't leave
+        // Dart waiting.
+        pendingTvBrowsableResult?.let {
+            pendingTvBrowsableResult = null
+            pendingTvBrowsableKey = null
+            try {
+                it.success(false)
+            } catch (_: Throwable) {
+            }
+        }
+        // Queued work still runs and answers; the thread then ends instead of
+        // leaking one per activity instance. The channel handler is left alone:
+        // a new instance may already have registered its own on the shared
+        // engine.
+        tvHomeExecutor.shutdown()
+        super.onDestroy()
     }
 
     // Maps an Android CALL_STATE_* constant to the string Dart expects and pushes
@@ -347,6 +490,10 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == tvBrowsableRequestCode) {
+            onTvBrowsableResult(resultCode)
+            return
+        }
         if (requestCode != voiceRequestCode) return
         val pending = pendingVoiceResult ?: return
         pendingVoiceResult = null

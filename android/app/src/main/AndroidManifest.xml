@@ -130,10 +130,12 @@
             <meta-data
                 android:name="flutter_deeplinking_enabled"
                 android:value="false" />
+            <!-- No BROWSABLE category: these links are for the TV launcher, not
+                 for web pages. Cards carry an explicit intent to MainActivity;
+                 the filter stays for cards published before that. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
-                <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="rensi" android:host="open"/>
             </intent-filter>
         </activity>

@@ -1,7 +1,9 @@
 package info.breisner.rensi.iptv
 
+import android.content.ComponentName
 import android.content.ContentUris
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
@@ -26,7 +28,8 @@ import androidx.tvprovider.media.tv.WatchNextProgram
  *
  * Deep links carry ids only (playlist, type, stream id) — never a stream URL,
  * which for Xtream embeds the subscription's user and password and would be
- * readable by the launcher.
+ * readable by the launcher. They are stored as explicit intents addressed to
+ * [MainActivity], so opening a card never goes through intent resolution.
  *
  * All methods do blocking provider I/O: call them off the main thread.
  */
@@ -53,7 +56,7 @@ class TvHomePublisher(private val context: Context) {
         val values = Channel.Builder()
             .setType(TvContractCompat.Channels.TYPE_PREVIEW)
             .setDisplayName(name)
-            .setAppLinkIntentUri(Uri.parse(appLink))
+            .setAppLinkIntentUri(explicitUri(appLink))
             .setInternalProviderId(key)
             .build()
             .toContentValues()
@@ -61,9 +64,16 @@ class TvHomePublisher(private val context: Context) {
             val uri = resolver.insert(TvContractCompat.Channels.CONTENT_URI, values)
                 ?: return 0
             channelId = ContentUris.parseId(uri)
-            appIconBitmap()?.let { ChannelLogoUtils.storeChannelLogo(context, channelId, it) }
-            // The first row of an app is shown automatically; for the others the
-            // launcher decides (it may ask the user). Requesting is harmless.
+            try {
+                appIconBitmap()?.let {
+                    ChannelLogoUtils.storeChannelLogo(context, channelId, it)
+                }
+            } catch (_: Exception) {
+                // A row without logo is still a row.
+            }
+            // Granted without asking only for the first row an app ever
+            // requests; for the others this is a no-op and the user is asked
+            // from Settings instead (see browsableRequestIntent).
             try {
                 TvContractCompat.requestChannelBrowsable(context, channelId)
             } catch (_: Exception) {
@@ -89,7 +99,7 @@ class TvHomePublisher(private val context: Context) {
                 .setChannelId(channelId)
                 .setType(previewType(type))
                 .setTitle(title)
-                .setIntentUri(Uri.parse(link))
+                .setIntentUri(explicitUri(link))
                 .setInternalProviderId(id)
                 // Higher weight sorts first: keep the order Dart sent.
                 .setWeight(programs.size - index)
@@ -114,7 +124,11 @@ class TvHomePublisher(private val context: Context) {
         return published
     }
 
-    /** Removes the row identified by [key] (and its cards). */
+    /**
+     * Removes the row identified by [key] (and its cards). Only for a row the
+     * user switched off: a row created again starts hidden and has to be
+     * confirmed by the user once more.
+     */
     fun removeChannel(key: String): Boolean {
         if (!isSupported()) return false
         val channelId = findChannelId(key) ?: return false
@@ -123,11 +137,100 @@ class TvHomePublisher(private val context: Context) {
         ) > 0
     }
 
-    /** Replaces Rensi's entries in the system "Watch Next" row. */
-    fun syncWatchNext(items: List<Map<String, Any?>>): Int {
+    /**
+     * Empties the row identified by [key] but keeps the row itself (and with it
+     * the user's decision to show it): the launcher does not display a row
+     * without cards. Never creates the row.
+     */
+    fun clearChannel(key: String): Boolean {
+        if (!isSupported()) return false
+        val channelId = findChannelId(key) ?: return false
+        context.contentResolver.delete(
+            TvContractCompat.buildPreviewProgramsUriForChannel(channelId), null, null,
+        )
+        return true
+    }
+
+    /**
+     * The intent that makes the system ask the user to add the row [key] to the
+     * home screen, or null when there is nothing to ask (no such row, or it is
+     * already shown — see [isChannelBrowsable]). Must be started for result from
+     * an Activity, as a consequence of a user action.
+     */
+    fun browsableRequestIntent(key: String): Intent? {
+        if (!isSupported()) return null
+        val channelId = findChannelId(key) ?: return null
+        return Intent(TvContractCompat.ACTION_REQUEST_CHANNEL_BROWSABLE)
+            .putExtra(TvContractCompat.EXTRA_CHANNEL_ID, channelId)
+    }
+
+    /** Whether the launcher actually shows the row [key]. */
+    fun isChannelBrowsable(key: String): Boolean {
+        if (!isSupported()) return false
+        context.contentResolver.query(
+            TvContractCompat.Channels.CONTENT_URI,
+            arrayOf(
+                TvContractCompat.Channels.COLUMN_INTERNAL_PROVIDER_ID,
+                TvContractCompat.Channels.COLUMN_BROWSABLE,
+            ),
+            null, null, null,
+        )?.use { c ->
+            while (c.moveToNext()) {
+                if (c.getString(0) == key) return c.getInt(1) != 0
+            }
+        }
+        return false
+    }
+
+    /**
+     * Brings Rensi's entries in the system "Watch Next" row in line with
+     * [items], matching rows by internal provider id:
+     *
+     *  - an entry already there is updated in place;
+     *  - an entry the user removed on the launcher (the launcher does not
+     *    delete it, it sets `browsable = 0`) is left alone so it does not come
+     *    back — unless the title was watched again after that, in which case it
+     *    is replaced by a fresh row (an app cannot make a row browsable again);
+     *  - a visible entry that is no longer in [items] is deleted. Removed ones
+     *    are kept as a marker even then: the title may re-enter [items] later
+     *    without having been watched (list cap, playlist switch).
+     *
+     * [purge] wipes everything, markers included (the user switched the
+     * feature off). Returns the number of entries written.
+     */
+    fun syncWatchNext(items: List<Map<String, Any?>>, purge: Boolean): Int {
         if (!isSupported()) return 0
         val resolver = context.contentResolver
-        resolver.delete(TvContractCompat.WatchNextPrograms.CONTENT_URI, null, null)
+        if (purge) {
+            resolver.delete(TvContractCompat.WatchNextPrograms.CONTENT_URI, null, null)
+            return 0
+        }
+
+        class Existing(val rowId: Long, val browsable: Boolean, val engaged: Long)
+        val existing = HashMap<String, Existing>()
+        // Rows that can't be matched (no id, or a duplicate id) are dropped.
+        val unmatched = ArrayList<Long>()
+        resolver.query(
+            TvContractCompat.WatchNextPrograms.CONTENT_URI,
+            arrayOf(
+                TvContractCompat.WatchNextPrograms._ID,
+                TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID,
+                TvContractCompat.WatchNextPrograms.COLUMN_BROWSABLE,
+                TvContractCompat.WatchNextPrograms.COLUMN_LAST_ENGAGEMENT_TIME_UTC_MILLIS,
+            ),
+            null, null, null,
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val rowId = c.getLong(0)
+                val id = c.getString(1)
+                if (id == null || existing.containsKey(id)) {
+                    unmatched.add(rowId)
+                } else {
+                    existing[id] = Existing(rowId, c.getInt(2) != 0, c.getLong(3))
+                }
+            }
+        }
+
         var published = 0
         for (p in items) {
             val title = p["title"] as? String ?: continue
@@ -138,12 +241,18 @@ class TvHomePublisher(private val context: Context) {
             val duration = (p["durationMs"] as? Number)?.toInt() ?: 0
             val engaged = (p["lastEngagementMs"] as? Number)?.toLong()
                 ?: System.currentTimeMillis()
+            val current = existing.remove(id)
+            if (current != null && !current.browsable) {
+                // Removed by the user and not watched since: stays removed.
+                if (engaged <= current.engaged) continue
+                resolver.delete(watchNextUri(current.rowId), null, null)
+            }
             val builder = WatchNextProgram.Builder()
                 .setType(previewType(type))
                 .setWatchNextType(TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE)
                 .setLastEngagementTimeUtcMillis(engaged)
                 .setTitle(title)
-                .setIntentUri(Uri.parse(link))
+                .setIntentUri(explicitUri(link))
                 .setInternalProviderId(id)
             if (duration > 0) {
                 builder.setDurationMillis(duration)
@@ -157,27 +266,40 @@ class TvHomePublisher(private val context: Context) {
                     TvContractCompat.PreviewPrograms.ASPECT_RATIO_MOVIE_POSTER,
                 )
             }
-            if (resolver.insert(
-                    TvContractCompat.WatchNextPrograms.CONTENT_URI,
-                    builder.build().toContentValues(),
-                ) != null
-            ) {
-                published++
+            val values = builder.build().toContentValues()
+            val written = if (current != null && current.browsable) {
+                resolver.update(watchNextUri(current.rowId), values, null, null) > 0
+            } else {
+                resolver.insert(TvContractCompat.WatchNextPrograms.CONTENT_URI, values) != null
             }
+            if (written) published++
+        }
+
+        for (stale in existing.values) {
+            if (stale.browsable) resolver.delete(watchNextUri(stale.rowId), null, null)
+        }
+        for (rowId in unmatched) {
+            resolver.delete(watchNextUri(rowId), null, null)
         }
         return published
     }
 
-    /** What is currently published, for the settings screen and for tests. */
+    /**
+     * What is currently published, for the settings screen and for tests:
+     * cards per row, whether the launcher shows each row, and the Watch Next
+     * entries still visible (the ones the user removed do not count).
+     */
     fun status(): Map<String, Any> {
         if (!isSupported()) return mapOf("supported" to false)
         val resolver = context.contentResolver
         val channels = HashMap<String, Int>()
+        val browsable = HashMap<String, Boolean>()
         resolver.query(
             TvContractCompat.Channels.CONTENT_URI,
             arrayOf(
                 TvContractCompat.Channels._ID,
                 TvContractCompat.Channels.COLUMN_INTERNAL_PROVIDER_ID,
+                TvContractCompat.Channels.COLUMN_BROWSABLE,
             ),
             null, null, null,
         )?.use { c ->
@@ -186,13 +308,39 @@ class TvHomePublisher(private val context: Context) {
                 channels[key] = countRows(
                     TvContractCompat.buildPreviewProgramsUriForChannel(c.getLong(0)),
                 )
+                browsable[key] = c.getInt(2) != 0
+            }
+        }
+        var watchNext = 0
+        resolver.query(
+            TvContractCompat.WatchNextPrograms.CONTENT_URI,
+            arrayOf(TvContractCompat.WatchNextPrograms.COLUMN_BROWSABLE),
+            null, null, null,
+        )?.use { c ->
+            while (c.moveToNext()) {
+                if (c.getInt(0) != 0) watchNext++
             }
         }
         return mapOf(
             "supported" to true,
             "channels" to channels,
-            "watchNext" to countRows(TvContractCompat.WatchNextPrograms.CONTENT_URI),
+            "browsable" to browsable,
+            "watchNext" to watchNext,
         )
+    }
+
+    private fun watchNextUri(rowId: Long): Uri =
+        ContentUris.withAppendedId(TvContractCompat.WatchNextPrograms.CONTENT_URI, rowId)
+
+    /**
+     * [link] (`rensi://open?…`) as an intent URI with the component fixed to
+     * [MainActivity]: the launcher then starts exactly this activity instead of
+     * resolving the scheme, which any other app could also claim.
+     */
+    private fun explicitUri(link: String): Uri {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link))
+            .setComponent(ComponentName(context, MainActivity::class.java))
+        return Uri.parse(intent.toUri(Intent.URI_INTENT_SCHEME))
     }
 
     private fun countRows(uri: Uri): Int =
