@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/database/title_cleaner.dart';
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/navigation/home_shell.dart';
+import 'package:rensi_iptv/navigation/mobile/section_categories.dart';
+import 'package:rensi_iptv/navigation/mobile/share_title.dart';
 import 'package:rensi_iptv/navigation/section_back.dart';
 import 'package:rensi_iptv/redesign/search_redesign.dart';
 import 'package:rensi_iptv/repositories/catalog_repository.dart';
@@ -22,7 +25,7 @@ import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 /// Qué catálogo muestra una [CatalogScreen].
 enum CatalogKind { movies, series }
 
-enum _TileAction { list, letter, watched }
+enum _TileAction { list, letter, watched, share }
 
 /// Catálogo de primer nivel («Películas» o «Series»).
 ///
@@ -136,6 +139,11 @@ class _CatalogScreenState extends State<CatalogScreen> {
   }
 
   void _openPanel() {
+    if (!RensiFormFactor.of(context).isTv && _panel.currentState == null) {
+      // Tableta estrecha con teclado: no hay panel, a la izquierda está el raíl.
+      HomeShell.maybeOf(context)?.focusRail();
+      return;
+    }
     setState(() => _panelOpen = true);
     _afterFrame(() => _panel.currentState?.focusCurrent());
   }
@@ -338,6 +346,12 @@ class _CatalogScreenState extends State<CatalogScreen> {
           icon: entry.watched ? RensiIcons.watchedOn : RensiIcons.watched,
           value: _TileAction.watched,
         ),
+        if (!RensiFormFactor.of(context).isTv)
+          RensiMenuItem(
+            label: loc.mov_share,
+            icon: RensiIcons.share,
+            value: _TileAction.share,
+          ),
       ],
     );
     if (!mounted) return;
@@ -358,6 +372,9 @@ class _CatalogScreenState extends State<CatalogScreen> {
         );
       case _TileAction.letter:
         await _pickLetter();
+      case _TileAction.share:
+        await shareTitle(context,
+            title: entry.title, year: entry.year, series: _series);
     }
   });
 
@@ -503,7 +520,12 @@ class _CatalogScreenState extends State<CatalogScreen> {
   @override
   Widget build(BuildContext context) => SectionBack(
     onBack: _onBack,
-    child: RensiTextScale(
+    child: SectionCategories(
+      onOpen: () {
+        // En la tableta ancha el panel ya está a la vista.
+        if (_panel.currentState == null) unawaited(_pickCategory());
+      },
+      child: RensiTextScale(
       child: FocusTraversalGroup(
         policy: RensiTraversalPolicy(),
         child: Material(
@@ -518,6 +540,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
           ),
         ),
       ),
+    ),
     ),
   );
 
@@ -883,7 +906,9 @@ class _CatalogScreenState extends State<CatalogScreen> {
   // ----------------------------------------------------- Teléfono y tableta
 
   Widget _touch(BuildContext context, double width) {
-    final wide = width >= 840;
+    // La VENTANA, no el hueco: el raíl no le quita el segundo panel a una
+    // tableta de 840.
+    final wide = MediaQuery.sizeOf(context).width >= 840;
     final gridWidth = wide ? width - _tabletPanel : width;
     final columns = gridWidth < 600 ? 3 : (gridWidth < 1000 ? 5 : 7);
     const margin = RensiSpace.s4;

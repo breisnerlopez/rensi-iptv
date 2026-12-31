@@ -14,7 +14,9 @@ import 'design/design.dart';
 import 'controllers/theme_provider.dart';
 import 'controllers/active_playlist_controller.dart';
 import 'controllers/cast_sender_controller.dart';
+import 'navigation/mobile/touch_chrome.dart';
 import 'services/app_navigator.dart';
+import 'services/open_with_service.dart';
 import 'services/epg/epg_startup.dart';
 import 'services/tv_home_service.dart';
 import 'package:rensi_iptv/repositories/search_repository.dart';
@@ -41,6 +43,7 @@ Future<void> main() async {
   // Resolve the TV/leanback flag once so ResponsiveHelper.isDesktopOrTV has a
   // real platform signal instead of relying on screen width alone.
   await ResponsiveHelper.initTelevisionFlag();
+  await TouchChrome.install();
   await setupServiceLocator();
   // Copia automática y recuperación de una restauración interrumpida.
   await AutoBackup.onAppStart();
@@ -56,6 +59,8 @@ Future<void> main() async {
   RemoteKeyInterceptor.instance.install(); // botones del mando (lib/input)
   // Búsquedas del Asistente y Google TV, e índice de búsqueda en reposo.
   unawaited(AssistantSearchService.instance.start());
+  // «Abrir con Rensi»: listas .m3u y vídeos de otras apps.
+  unawaited(OpenWithService.instance.start());
   SearchRepository.warmUpWhenIdle();
   // Guía: refresco programado y avisos de recordatorios.
   startEpgBackground();
@@ -202,6 +207,7 @@ class MyApp extends StatelessWidget {
       navigatorObservers: [if (kRensiQa) QaNavObserver()],
       builder: (context, child) {
         if (child == null) return const SizedBox.shrink();
+        child = TouchChrome.wrap(context, child);
         // Mini-control global de casting: persiste sobre cualquier pantalla
         // mientras se transmite, para seguir navegando. Se auto-oculta si no
         // hay casting (y en TV, donde la app es receptora).

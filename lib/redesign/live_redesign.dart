@@ -12,6 +12,7 @@ import 'package:rensi_iptv/navigation/app_section.dart';
 import 'package:rensi_iptv/navigation/focus_edge.dart';
 import 'package:rensi_iptv/navigation/guide_bridge.dart';
 import 'package:rensi_iptv/navigation/resume_point.dart';
+import 'package:rensi_iptv/navigation/mobile/section_categories.dart';
 import 'package:rensi_iptv/navigation/section_back.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/screens/catalog/catalog_labels.dart';
@@ -447,6 +448,8 @@ class LiveRedesignState extends State<LiveRedesign> {
         : _favorites.where((id) => id != key).toSet());
   }
 
+  final Map<String, GlobalKey> _touchLists = {};
+
   static String _key(ContentItem item) => item.m3uItem?.id ?? item.id;
 
   bool _isFavorite(ContentItem item) => _favorites.contains(_key(item));
@@ -615,7 +618,14 @@ class LiveRedesignState extends State<LiveRedesign> {
   Widget build(BuildContext context) {
     return SectionBack(
       onBack: _onBack,
-      child: RensiScreen(
+      child: SectionCategories(
+        onOpen: () {
+          // Con columnas, los grupos ya están a la vista.
+          if (_groups != null && !ResponsiveHelper.useNavigationRail(context)) {
+            unawaited(_pickGroup(context));
+          }
+        },
+        child: RensiScreen(
         resizeToAvoidBottomInset: false,
         child: Focus(
           canRequestFocus: false,
@@ -632,6 +642,7 @@ class LiveRedesignState extends State<LiveRedesign> {
           );
         }),
         ),
+      ),
       ),
     );
   }
@@ -943,8 +954,13 @@ class LiveRedesignState extends State<LiveRedesign> {
     if (group == null || pager == null || pager.length == 0) {
       return _emptyPanel(context, group);
     }
-    return RemoteList(
-      key: ValueKey('channels:${group.id}'),
+    final list = RemoteList(
+      // Al tacto la fila de arriba solo la sabe la propia lista: se conserva
+      // entera al pasar de una columna a tres (girar, plegar).
+      key: touch
+          ? _touchLists.putIfAbsent(
+              group.id, () => GlobalKey(debugLabel: 'channels:${group.id}'))
+          : ValueKey('channels:${group.id}'),
       controller: _channelList,
       itemKey: group.ids == null ? null : (i) => group.ids![i],
       onMoved: _onChannelMoved,
@@ -972,6 +988,16 @@ class LiveRedesignState extends State<LiveRedesign> {
         onPlay: widget.onPlay,
         onFavorite: _toggleFavorite,
       ),
+    );
+    if (!touch) return list;
+    // Al tacto no hay canal enfocado: el contador dice por dónde se va.
+    return NotificationListener<ScrollUpdateNotification>(
+      onNotification: (n) {
+        _position.value =
+            (n.metrics.pixels / extent).round().clamp(0, pager.length - 1);
+        return false;
+      },
+      child: list,
     );
   }
 

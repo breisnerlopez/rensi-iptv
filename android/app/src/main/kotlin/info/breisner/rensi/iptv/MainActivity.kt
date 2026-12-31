@@ -60,6 +60,9 @@ class MainActivity : AudioServiceActivity() {
     // Searches coming from the Assistant / Google TV global search.
     private val assistantSearch = AssistantSearch()
 
+    // Playlists and videos opened from another app ("Open with Rensi").
+    private val openWith = OpenWith()
+
     private var pipEventSink: EventChannel.EventSink? = null
     // Last aspect ratio requested by Dart, used by auto-PiP on user-leave.
     private var lastAspectRatio: Rational = Rational(16, 9)
@@ -251,6 +254,7 @@ class MainActivity : AudioServiceActivity() {
             ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
         if (!replayed) tvLinkOf(intent)?.let { pendingTvLink = it }
         assistantSearch.attach(flutterEngine, if (replayed) null else intent)
+        openWith.attach(applicationContext, flutterEngine, if (replayed) null else intent)
 
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, callStateChannel)
             .setStreamHandler(object : EventChannel.StreamHandler {
@@ -281,6 +285,7 @@ class MainActivity : AudioServiceActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         assistantSearch.onNewIntent(intent)
+        openWith.onNewIntent(intent)
         val link = tvLinkOf(intent) ?: return
         val channel = tvHomeMethodChannel
         if (channel == null) {
