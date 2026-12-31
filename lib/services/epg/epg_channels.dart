@@ -70,6 +70,13 @@ class EpgChannels {
     ];
   }
 
+  /// Clave de [item] en la guía guardada (`EpgStore`).
+  static String keyOf(ContentItem item) {
+    final m3u = item.m3uItem;
+    return item.liveStream?.streamId ??
+        (m3u == null ? item.id : EpgChannelRef.m3uKey(m3u.tvgId, m3u.name));
+  }
+
   /// `tvg-shift` va en horas, con signo y decimales: «+1», «-0.5».
   static int _hours(String? s) {
     final h = double.tryParse((s ?? '').trim().replaceFirst('+', ''));

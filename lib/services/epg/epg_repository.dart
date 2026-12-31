@@ -4,12 +4,18 @@ import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/services/epg/epg_channels.dart';
 import 'package:rensi_iptv/services/epg/epg_database.dart';
 import 'package:rensi_iptv/services/epg/epg_models.dart';
 import 'package:sqlite3_flutter_libs/sqlite3_flutter_libs.dart';
 
-/// Lo que la interfaz necesita de la guía guardada. Los tests de pantalla ponen
+/// Lo que la interfaz necesita de la guía guardada. ES EL CONTRATO que usan las
+/// demás pantallas (En vivo, reproductor): no cambia sin avisar. Los tests ponen
 /// aquí datos inventados.
+///
+/// Las claves de canal salen de [EpgChannels.keyOf]. Todo puede lanzar si la base
+/// está ocupada o dañada: quien pregunta lo trata como «aún no se sabe».
 abstract class EpgStore {
   /// Cambia cuando hay guía nueva, otra correspondencia o se ha vaciado.
   Listenable get changes;
@@ -25,6 +31,19 @@ abstract class EpgStore {
 
   /// Completa [programme] con subtítulo y sinopsis.
   Future<EpgProgramme> details(EpgProgramme programme);
+}
+
+extension EpgStoreItems on EpgStore {
+  /// Lo que se emite y lo que sigue en el canal [item], en orden, durante
+  /// [ahead]. Vacío = la guía guardada no lo tiene (toca preguntar al panel, ver
+  /// `EpgPanel`).
+  Future<List<EpgProgramme>> upcoming(String playlistId, ContentItem item,
+      {Duration ahead = const Duration(hours: 8), DateTime? now}) async {
+    final key = EpgChannels.keyOf(item);
+    final at = now ?? DateTime.now();
+    return (await range(playlistId, [key], at, at.add(ahead)))[key] ??
+        const [];
+  }
 }
 
 /// Acceso a `epg.db` desde la interfaz. Todas las consultas corren en UN isolate
@@ -102,7 +121,8 @@ class EpgRepository implements EpgStore {
   /// Ejecuta [query] en el isolate de la guía. Lo que capture debe poder
   /// enviarse entre isolates: por eso los métodos de abajo la construyen en
   /// funciones estáticas, sin `this`.
-  Future<T> _run<T>(Object? Function(EpgDatabase) query) async {
+  Future<T> _run<T>(Object? Function(EpgDatabase) query,
+      {Duration timeout = const Duration(seconds: 30)}) async {
     SendPort worker;
     try {
       worker = await (_worker ??= _start());
@@ -114,7 +134,7 @@ class EpgRepository implements EpgStore {
     worker.send((reply.sendPort, query));
     try {
       final (ok, value) = await reply.first
-          .timeout(const Duration(seconds: 30)) as (bool, Object?);
+          .timeout(timeout) as (bool, Object?);
       if (!ok) throw StateError('epg: $value');
       return value as T;
     } finally {
@@ -221,7 +241,42 @@ class EpgRepository implements EpgStore {
   Future<void> removeSource(String sourceId) async {
     await _run<Object?>(_qRemove(sourceId));
     notifyChanged();
+    // El disco se devuelve por partes: entre una y otra pasan las consultas.
+    while (await _run<bool>(_qClean, timeout: const Duration(minutes: 3))) {}
   }
+
+  static Object? _qClean(EpgDatabase db) => db.cleanStep();
+
+  /// Trae la guía que una versión anterior guardó en la base principal. [read]
+  /// da las filas por tandas (lista vacía = fin). False si no hacía falta.
+  Future<bool> importLegacy(
+      String sourceId,
+      Future<List<(String, int, int, String, String?)>> Function() read,
+      {int? now}) async {
+    var rows = await read();
+    if (rows.isEmpty || !await _run<bool>(_qLegacyBegin(sourceId))) {
+      return false;
+    }
+    while (rows.isNotEmpty) {
+      await _run<Object?>(_qLegacyAdd(rows));
+      rows = await read();
+    }
+    await _run<Object?>(_qLegacyEnd(now ?? epgSeconds(DateTime.now())));
+    return true;
+  }
+
+  static Object? Function(EpgDatabase) _qLegacyBegin(String id) =>
+      (db) => db.legacyBegin(id);
+  static Object? Function(EpgDatabase) _qLegacyAdd(
+          List<(String, int, int, String, String?)> rows) =>
+      (db) {
+        db.legacyAdd(rows);
+        return null;
+      };
+  static Object? Function(EpgDatabase) _qLegacyEnd(int now) => (db) {
+        db.legacyEnd(now);
+        return null;
+      };
 
   static Object? Function(EpgDatabase) _qRemove(String id) => (db) {
         db.removeSource(id);
@@ -231,7 +286,7 @@ class EpgRepository implements EpgStore {
   /// «Limpiar guía»: borra todo lo descargado. Fuentes y asignaciones, que son
   /// del usuario, se conservan.
   Future<void> clear() async {
-    await _run<Object?>(_qClear);
+    await _run<Object?>(_qClear, timeout: const Duration(minutes: 3));
     notifyChanged();
   }
 

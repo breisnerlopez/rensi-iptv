@@ -27,6 +27,16 @@ class EpgProgramme {
   /// Sinopsis guardada y aún sin leer: se pide con `EpgRepository.details`.
   final int? textId;
 
+  /// La forma antigua, para las pantallas que aún la usan.
+  EpgEntry toEntry(String channelId) => EpgEntry(
+        id: '$channelId-$start',
+        channelId: channelId,
+        title: title,
+        description: description ?? '',
+        start: startTime,
+        end: endTime,
+      );
+
   DateTime get startTime =>
       DateTime.fromMillisecondsSinceEpoch(start * 1000, isUtc: true).toLocal();
   DateTime get endTime =>
@@ -224,6 +234,7 @@ class EpgSourceStatus {
     this.lastAttempt,
     this.retryAfter,
     this.error,
+    this.failures = 0,
     this.channels = 0,
     this.matched = 0,
     this.programmes = 0,
@@ -235,6 +246,9 @@ class EpgSourceStatus {
 
   /// Código de `EpgRefreshException`, o null si el último intento fue bien.
   final String? error;
+
+  /// Fallos seguidos: cuantos más, más se espera para volver a preguntar.
+  final int failures;
 
   /// Canales que declara la guía y, de ellos, los que casan con la lista.
   final int channels, matched;

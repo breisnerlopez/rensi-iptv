@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -12,6 +13,7 @@ import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/epg/epg_models.dart';
 import 'package:rensi_iptv/services/epg/epg_panel.dart';
 import 'package:rensi_iptv/services/epg/epg_repository.dart';
+import 'package:rensi_iptv/services/epg_refresh_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 
 /// Programación por días de UN canal, en una hoja.
@@ -104,6 +106,7 @@ class _EpgGuideSheetState extends State<EpgGuideSheet> {
 
   Future<void> _load() async {
     final now = _now;
+    if (widget.store == null) _prepare();
     final playlist = AppState.currentPlaylist?.id == widget.playlistId
         ? AppState.currentPlaylist
         : await getIt<AppDatabase>().getPlaylistById(widget.playlistId);
@@ -144,6 +147,19 @@ class _EpgGuideSheetState extends State<EpgGuideSheet> {
               days.keys.lastOrNull);
     });
   }
+
+  /// Empareja los canales y pide la guía si toca; al llegar, se vuelve a leer.
+  void _prepare() {
+    final playlist = AppState.currentPlaylist;
+    if (_prepared || playlist?.id != widget.playlistId) return;
+    _prepared = true;
+    unawaited(EpgRefreshService.instance
+        .prepare(playlist!)
+        .then((_) => mounted ? _load() : null)
+        .catchError((Object _) {}));
+  }
+
+  bool _prepared = false;
 
   double get _rowHeight =>
       (RensiMetrics.of(context).isTv ? 48 : 60) *

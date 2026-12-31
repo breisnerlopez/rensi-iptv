@@ -10,6 +10,7 @@ import 'package:rensi_iptv/services/epg/epg_matcher.dart';
 import 'package:rensi_iptv/services/epg/epg_models.dart';
 import 'package:rensi_iptv/services/epg/xz_decoder.dart';
 import 'package:rensi_iptv/services/xmltv_parser.dart';
+import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
 /// Una lista a la que sirve la fuente: con sus canales se decide qué programas
 /// merece la pena guardar.
@@ -33,6 +34,7 @@ class EpgIngestRequest {
     this.futureDays = 7,
     this.language,
     this.now,
+    this.freeBytes,
     this.setup,
   });
 
@@ -51,6 +53,9 @@ class EpgIngestRequest {
 
   /// Reloj (segundos UTC); null = el del sistema.
   final int? now;
+
+  /// Espacio libre en disco; null = el que diga el sistema.
+  final int? freeBytes;
 
   /// Preparación del isolate (los tests cargan aquí su libsqlite3).
   final void Function()? setup;
@@ -89,7 +94,8 @@ class EpgIngestResult {
 /// URL.
 class EpgIngestException implements Exception {
   const EpgIngestException(this.code, [this.detail, this.retryAfter]);
-  final String code; // no_url · http · network · parse · too_large · cancelled
+  /// no_url · http · network · parse · too_large · empty · storage · cancelled
+  final String code;
   final String? detail;
   final int? retryAfter;
   @override
@@ -229,15 +235,54 @@ class _Ingest {
           peakRss: _peak,
         );
       } on EpgIngestException catch (e) {
-        if (e.code != 'cancelled') {
-          _db.markFailure(_src, e.code, retryAfter: e.retryAfter);
-        }
+        _discard(e);
         rethrow;
-      } finally {
-        _db.sweep(); // lo escrito a medias
+      } on SqliteException catch (e) {
+        // SQLITE_FULL: no es la red, y decirlo ahorra buscar donde no es.
+        final failure = EpgIngestException(
+            e.resultCode == 13 ? 'storage' : 'parse', 'sqlite ${e.resultCode}');
+        _discard(failure);
+        throw failure;
       }
     } finally {
       _db.close();
+    }
+  }
+
+  /// Borra lo escrito a medias y apunta el fallo.
+  void _discard(EpgIngestException e) {
+    try {
+      _abandon();
+      _db.sweep(); // antes de apuntar: con el disco lleno, deja sitio
+      if (e.code != 'cancelled') {
+        _db.markFailure(_src, e.code, retryAfter: e.retryAfter);
+      }
+    } on SqliteException {
+      // Lo barrerá la próxima ingesta.
+    }
+  }
+
+  /// Mientras se sustituye conviven la guía vieja y la nueva. Mejor no empezar
+  /// que llenar el disco de la TV.
+  Future<void> _checkSpace() async {
+    final free = request.freeBytes ?? await _freeBytes(request.databasePath);
+    if (free == null) return;
+    final file = File(request.databasePath);
+    final size = file.existsSync() ? file.lengthSync() : 0;
+    if (free < math.max(60 << 20, size + (size >> 2))) {
+      throw const EpgIngestException('storage');
+    }
+  }
+
+  static Future<int?> _freeBytes(String path) async {
+    try {
+      final r = await Process.run('df', ['-Pk', File(path).parent.path])
+          .timeout(const Duration(seconds: 5));
+      final m = RegExp(r'\s\d+\s+\d+\s+(\d+)\s+\d+%')
+          .firstMatch('${r.stdout}');
+      return m == null ? null : int.parse(m[1]!) * 1024;
+    } catch (_) {
+      return null; // sin el dato se sigue; si se llena, SQLite lo dirá
     }
   }
 
@@ -255,8 +300,10 @@ class _Ingest {
   final Map<String, int> _keep = {};
   late final Set<String> _wantedIds;
 
+  /// `dirección.filtro`: la primera mitad dice si es la misma guía; la segunda,
+  /// si se filtró para los mismos canales.
   String get _signature {
-    var h = request.futureDays * 31 + request.retentionDays;
+    var h = 7;
     void mix(String s) {
       for (var i = 0; i < s.length; i++) {
         h = 0x1FFFFFFF & (h * 33 ^ s.codeUnitAt(i));
@@ -264,6 +311,8 @@ class _Ingest {
     }
 
     mix(request.url);
+    final address = h;
+    h = request.futureDays * 31 + request.retentionDays;
     for (final p in request.playlists) {
       mix(p.id);
       for (final c in p.channels) {
@@ -279,8 +328,11 @@ class _Ingest {
         mix(e.value);
       }
     }
-    return '$h';
+    return '$address.$h';
   }
+
+  /// La guía trae algo por emitir, le sirva o no a esta lista.
+  bool _seenFuture = false;
 
   int _keepFor(int archiveDays) =>
       math.max(request.retentionDays, math.min(archiveDays, 7)) * 86400;
@@ -377,6 +429,7 @@ class _Ingest {
     _gen = state.gen + 1;
     _db.sweep();
     _prepareWanted();
+    await _checkSpace();
     final signature = _signature;
     final conditional = state.gen > 0 &&
         state.programmes > 0 &&
@@ -415,6 +468,7 @@ class _Ingest {
         if (!_resolved) _resolve(); // antes de keepOf: fija la retención
         if (start > horizon + slack) return false;
         final end = stop == 0 ? start + 21600 : stop;
+        if (end + slack > _now) _seenFuture = true;
         if (end < _now - keepOf(id) - slack) return false;
         return _rowOf(id) >= 0;
       },
@@ -440,14 +494,14 @@ class _Ingest {
     }
     if (!parser.isXmltv) throw const EpgIngestException('parse', 'not xmltv');
     if (!_resolved) _resolve();
-    // Cortada a mitad y ya hay una guía: mejor la completa de ayer.
-    if (!parser.isComplete && state.programmes > 0) {
-      throw const EpgIngestException('network', 'truncated');
-    }
     _check();
-
     if (_openEnds) {
       _db.transaction(() => _db.closeOpenEnds(_src, _gen));
+    }
+    _judge(state.gen, state.signature, signature, horizon,
+        complete: parser.isComplete);
+    if (!parser.isComplete) {
+      _db.transaction(() => _db.carryMissing(_src, state.gen, _gen, _now));
     }
     _db.transaction(
         () => _db.carryPast(_src, state.gen, _gen, _now, keepOf));
@@ -474,6 +528,38 @@ class _Ingest {
       ..purge(_src, _now, keepSeconds: _keepSecondsOf());
     _sample();
     return (programmes: _written, channels: _channels, unchanged: false);
+  }
+
+  /// ¿Merece la guía recién bajada sustituir a la que hay? Un 200 no basta: hay
+  /// paneles que lo dan con la guía vacía o a medio regenerar.
+  void _judge(int oldGen, String oldSignature, String signature, int horizon,
+      {required bool complete}) {
+    if (!_seenFuture) throw const EpgIngestException('empty');
+    final linked = <int>{
+      for (final p in request.playlists)
+        ..._db.linkedRows(p.id, {for (final c in p.channels) c.key}),
+    };
+    final fresh = _db.reach(_src, _gen, _now, horizon);
+    final before = _db.reach(_src, oldGen, _now, horizon,
+        used: (row, id) =>
+            linked.contains(row) || _keep.containsKey(id.trim().toLowerCase()));
+    if (before.count == 0) return;
+    final sameGuide = oldSignature.split('.').first == signature.split('.').first;
+    // Con otra dirección, lo que traiga es lo que el usuario ha pedido. Con la
+    // misma, perder de golpe tres cuartas partes es un fallo del servidor; si no
+    // lo fuera, la vieja se va gastando sola y en unos días deja de pesar.
+    if (sameGuide &&
+        (fresh.count == 0 ||
+            (before.count >= 40 && fresh.count * 4 < before.count))) {
+      throw const EpgIngestException('empty', 'shrunk');
+    }
+    // Sin `</tv>`: puede ser un corte o una fuente que nunca lo cierra. Solo
+    // vale si aporta algo; lo que no trajo se completa con la anterior.
+    if (!complete &&
+        fresh.end <= before.end &&
+        !(fresh.end == before.end && fresh.count * 10 >= before.count * 9)) {
+      throw const EpgIngestException('network', 'truncated');
+    }
   }
 
   void _abandon() {
@@ -609,6 +695,8 @@ class _Ingest {
     } on EpgIngestException {
       rethrow;
     } on FormatException {
+      rethrow;
+    } on SqliteException {
       rethrow;
     } catch (e) {
       _check();

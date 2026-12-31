@@ -81,5 +81,14 @@
   "epg_error_parse": "هذا الملف ليس دليل XMLTV",
   "epg_error_too_large": "الدليل كبير جدًا",
   "epg_error_url": "أدخل عنوانًا يبدأ بـ http:// أو https://",
-  "epg_error_network": "تعذر تنزيل الدليل"
+  "epg_error_network": "تعذر تنزيل الدليل",
+  "epg_error_empty": "أرسل الخادم دليلًا فارغًا أو ناقصًا. تم الاحتفاظ بالسابق.",
+  "epg_error_storage": "لا توجد مساحة كافية لتحديث الدليل",
+  "epg_search": "البحث عن برامج",
+  "epg_search_hint": "عنوان البرنامج",
+  "epg_search_none": "لا توجد برامج بهذا العنوان في الأيام القادمة",
+  "epg_search_start": "اكتب حرفين على الأقل",
+  "epg_preview": "معاينة الفيديو",
+  "epg_preview_on": "تم تشغيل المعاينة",
+  "epg_preview_off": "تم إيقاف المعاينة"
 }

@@ -3,6 +3,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+import 'package:rensi_iptv/controllers/cast_sender_controller.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/guia_icons.dart';
@@ -16,10 +18,13 @@ import 'package:rensi_iptv/screens/epg/epg_grid.dart';
 import 'package:rensi_iptv/screens/epg/epg_guide_controller.dart';
 import 'package:rensi_iptv/screens/epg/epg_mini_guide.dart';
 import 'package:rensi_iptv/screens/epg/epg_number_pad.dart';
+import 'package:rensi_iptv/screens/epg/epg_preview.dart';
 import 'package:rensi_iptv/screens/epg/epg_reminders.dart';
+import 'package:rensi_iptv/screens/epg/epg_search_screen.dart';
 import 'package:rensi_iptv/screens/epg/epg_sources_screen.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/channel_number_buffer.dart';
+import 'package:rensi_iptv/services/epg/epg_channels.dart';
 import 'package:rensi_iptv/services/epg/epg_models.dart';
 import 'package:rensi_iptv/services/epg/epg_panel.dart';
 import 'package:rensi_iptv/services/epg/epg_repository.dart';
@@ -61,6 +66,8 @@ class EpgGuideScreen extends StatefulWidget {
     this.playlist,
     this.tune,
     this.preview,
+    this.previewPlayer,
+    this.search,
     this.store,
     this.panel,
     this.clock,
@@ -73,9 +80,16 @@ class EpgGuideScreen extends StatefulWidget {
   final Playlist? playlist;
   final EpgTune? tune;
 
-  /// Vista previa del canal que se está viendo (224×126 en TV). Sin ella se
-  /// enseña el logo del canal enfocado: la guía no arranca vídeo por su cuenta.
+  /// Sustituye a la vista previa (224×126 en TV), p. ej. por el vídeo que ya
+  /// está en marcha. Sin él, la guía enseña el logo del canal enfocado y, al
+  /// parar en él, su imagen (ver [EpgPreviewController]).
   final WidgetBuilder? preview;
+
+  /// Reproductor de la vista previa (tests).
+  final EpgPreviewPlayer Function()? previewPlayer;
+
+  /// Búsqueda de programas (tests); por defecto, la guía guardada.
+  final EpgSearch? search;
 
   final EpgStore? store;
   final EpgPanel? panel;
@@ -99,6 +113,24 @@ class _EpgGuideScreenState extends State<EpgGuideScreen> {
     clock: widget.clock,
   );
 
+  /// En los tests con datos inventados no se abre vídeo salvo que lo pidan.
+  late final EpgPreviewController? _video = widget.preview != null ||
+          (widget.store != null && widget.previewPlayer == null)
+      ? null
+      : EpgPreviewController(
+          player: widget.previewPlayer,
+          resolve: (id) async => (await EpgChannels(getIt<AppDatabase>())
+                  .resolve(_playlist.id, _playlist.type, id))
+              ?.url,
+        );
+  bool _previewOn = false;
+
+  late final EpgSearch? _search = widget.search ??
+      (widget.store != null
+          ? null
+          : (q) => EpgRepository.instance
+              .search(q, playlistId: _playlist.id, limit: 100));
+
   final FocusNode _grid = FocusNode(debugLabel: 'epg:rejilla');
   final FocusScopeNode _groups = FocusScopeNode(debugLabel: 'epg:grupos');
   final ChannelNumberBuffer _digits = ChannelNumberBuffer();
@@ -115,6 +147,7 @@ class _EpgGuideScreenState extends State<EpgGuideScreen> {
     super.initState();
     _digitsSub = _digits.onCommit.listen(_goToNumber);
     ReminderService.changes.addListener(_c.loadReminders);
+    _c.focus.addListener(_updatePreview);
     _start();
   }
 
@@ -122,20 +155,66 @@ class _EpgGuideScreenState extends State<EpgGuideScreen> {
     _c.futureDays = await UserPreferences.getEpgFutureDays();
     _c.retentionDays = await UserPreferences.getEpgRetentionDays();
     _phoneList = await UserPreferences.getEpgPhoneList();
+    _previewOn = await UserPreferences.getEpgPreview();
     if (!mounted) return;
     await _c.load(channelId: widget.channelId);
+    _updatePreview();
     if (!mounted || widget.store != null || !widget.autoRefresh) return;
     try {
       final service = EpgRefreshService.instance;
       await service.ensureLinked(_playlist);
-      await service.refreshDue(_playlist);
+      final failure = await service.refreshDue(_playlist);
+      if (mounted && (failure == 'empty' || failure == 'storage')) {
+        RensiToast.show(context, epgProblem(context.loc, failure!),
+            isError: true);
+      }
     } catch (_) {
       // La guía funciona con lo que haya; el estado de cada fuente lo cuenta.
     }
   }
 
+  /// Solo en la TV, con la guía delante y nadie más reproduciendo o enviando.
+  void _updatePreview() {
+    final video = _video;
+    if (video == null || !mounted) return;
+    final on = _previewOn &&
+        _tv &&
+        _visible &&
+        _c.status == EpgGuideStatus.ready &&
+        !_casting;
+    video.want(on ? _c.focusedChannel?.id : null);
+  }
+
+  /// Nada abierto encima y la app en primer plano.
+  bool _visible = true;
+  late final AppLifecycleListener _life = AppLifecycleListener(
+    onHide: () => _video?.want(null),
+    onShow: _updatePreview,
+  );
+
+  bool get _casting {
+    try {
+      return Provider.of<CastSenderController>(context, listen: false)
+          .isCasting;
+    } catch (_) {
+      return false; // sin casting en el árbol (tests)
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _life; // se registra una vez
+    _visible = ModalRoute.isCurrentOf(context) ?? true;
+    // Tras este fotograma: la ruta de encima puede estar aún entrando.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _updatePreview());
+  }
+
   @override
   void dispose() {
+    _life.dispose();
+    _c.focus.removeListener(_updatePreview);
+    _video?.dispose();
     ReminderService.changes.removeListener(_c.loadReminders);
     _hold?.cancel();
     _groupTimer?.cancel();
@@ -338,13 +417,40 @@ class _EpgGuideScreenState extends State<EpgGuideScreen> {
   }
 
   Future<void> _tuneTo(EpgChannelRef channel) async {
+    await _video?.release(); // antes: es la misma conexión y el mismo chip
+    if (!mounted) return;
     await epgTune(context, _playlist, channel, tune: widget.tune);
     if (mounted) _c.refreshClock();
   }
 
-  Future<void> _playArchive(EpgChannelRef channel, EpgProgramme p) =>
-      epgPlayArchive(context,
-          streamId: channel.id, programme: p, categoryId: channel.category);
+  Future<void> _playArchive(EpgChannelRef channel, EpgProgramme p) async {
+    await _video?.release();
+    if (!mounted) return;
+    await epgPlayArchive(context,
+        streamId: channel.id, programme: p, categoryId: channel.category);
+  }
+
+  Future<void> _findProgramme() async {
+    final all = _c.groups.where((g) => g.kind == EpgGroupKind.all).firstOrNull;
+    final hit = await openEpgSearch(context,
+        channels: all?.channels ?? const [],
+        search: _search!,
+        clock: widget.clock);
+    if (hit == null || !mounted) return;
+    final (channel, p) = hit;
+    final at = math.max(p.start, p.isLiveAt(_c.now.value) ? _c.now.value : 0);
+    if (!_c.show(channel.key, at)) return;
+    await _openCell(channel, EpgCell(p.start, p.end, p), direct: false);
+  }
+
+  Future<void> _togglePreview() async {
+    _previewOn = !_previewOn;
+    _updatePreview();
+    RensiToast.show(context,
+        _previewOn ? context.loc.epg_preview_on : context.loc.epg_preview_off,
+        icon: GuiaIcons.preview);
+    await UserPreferences.setEpgPreview(_previewOn);
+  }
 
   Future<void> _toggleReminder(EpgChannelRef channel, EpgProgramme p) =>
       epgToggleReminder(
@@ -498,6 +604,7 @@ class _EpgGuideScreenState extends State<EpgGuideScreen> {
       if (!_listMode) (GuiaIcons.day, loc.epg_pick_day, _pickDay),
       if (groups) (RensiIcons.filter, loc.epg_groups, _openGroups),
       (GuiaIcons.number, loc.epg_go_number, _goToNumberPad),
+      if (_search != null) (RensiIcons.search, loc.epg_search, _findProgramme),
       (
         GuiaIcons.reminderOn,
         loc.epg_my_reminders,
@@ -508,6 +615,8 @@ class _EpgGuideScreenState extends State<EpgGuideScreen> {
         loc.epg_sources,
         () => openEpgSources(context)
       ),
+      if (_tv && _video != null)
+        (GuiaIcons.preview, loc.epg_preview, _togglePreview),
     ];
   }
 
@@ -674,11 +783,12 @@ class _EpgGuideScreenState extends State<EpgGuideScreen> {
                   _c.focusAt(row,
                       time: cell.contains(_c.now.value)
                           ? _c.now.value
-                          : cell.start);
+                          : cell.start,
+                      reveal: false);
                   _openCell(_c.channels[row], cell, direct: false);
                 },
                 onTapChannel: (row) {
-                  _c.focusAt(row);
+                  _c.focusAt(row, reveal: false);
                   _tuneTo(_c.channels[row]);
                 },
                 onLongPress: (row, cell) => _menuFor(_c.channels[row], cell),
@@ -727,7 +837,10 @@ class _EpgGuideScreenState extends State<EpgGuideScreen> {
                   height: 126,
                   child: Padding(
                     padding: EdgeInsetsDirectional.only(end: m.marginH),
-                    child: _Header(controller: _c, preview: widget.preview),
+                    child: _Header(
+                        controller: _c,
+                        preview: widget.preview,
+                        video: _video),
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -1078,9 +1191,13 @@ class _DayLabel extends StatelessWidget {
 
 /// Cabecera de la TV: vista previa o logo, y el programa enfocado.
 class _Header extends StatelessWidget {
-  const _Header({required this.controller, this.preview});
+  const _Header({required this.controller, this.preview, this.video});
+  final EpgPreviewController? video;
   final EpgGuideController controller;
   final WidgetBuilder? preview;
+
+  Widget _withVideo(Widget logo) =>
+      video == null ? logo : EpgPreviewBox(controller: video!, logo: logo);
 
   @override
   Widget build(BuildContext context) {
@@ -1102,7 +1219,7 @@ class _Header extends StatelessWidget {
                     borderRadius: RensiRadius.controlAll,
                     child: Builder(builder: preview!),
                   )
-                : DecoratedBox(
+                : _withVideo(DecoratedBox(
                     decoration: BoxDecoration(
                       color: c.surface,
                       borderRadius: RensiRadius.controlAll,
@@ -1117,7 +1234,7 @@ class _Header extends StatelessWidget {
                             logo: true),
                       ),
                     ),
-                  ),
+                  )),
           ),
           const SizedBox(width: RensiSpace.s4),
           Expanded(

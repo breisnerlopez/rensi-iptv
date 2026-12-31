@@ -81,5 +81,14 @@
   "epg_error_parse": "यह फ़ाइल XMLTV गाइड नहीं है",
   "epg_error_too_large": "गाइड बहुत बड़ी है",
   "epg_error_url": "http:// या https:// से शुरू होने वाला पता लिखें",
-  "epg_error_network": "गाइड डाउनलोड नहीं हो सकी"
+  "epg_error_network": "गाइड डाउनलोड नहीं हो सकी",
+  "epg_error_empty": "सर्वर ने खाली या अधूरी गाइड भेजी। पिछली गाइड रखी गई है।",
+  "epg_error_storage": "गाइड अपडेट करने के लिए जगह कम है",
+  "epg_search": "कार्यक्रम खोजें",
+  "epg_search_hint": "कार्यक्रम का शीर्षक",
+  "epg_search_none": "आने वाले दिनों में कोई कार्यक्रम नहीं मिला",
+  "epg_search_start": "कम से कम दो अक्षर लिखें",
+  "epg_preview": "वीडियो झलक",
+  "epg_preview_on": "वीडियो झलक चालू",
+  "epg_preview_off": "वीडियो झलक बंद"
 }

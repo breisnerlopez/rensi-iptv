@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/foundation.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
@@ -18,7 +20,8 @@ import 'package:rensi_iptv/services/service_locator.dart';
 /// throws a typed [EpgRefreshException] the caller can surface, and never leaves
 /// a half-written guide.
 class EpgRefreshException implements Exception {
-  /// 'no_url' | 'http' | 'parse' | 'network' | 'too_large' | 'cancelled'
+  /// 'no_url' | 'http' | 'parse' | 'network' | 'too_large' | 'empty' |
+  /// 'storage' | 'cancelled'
   final String code;
   final String? detail;
   EpgRefreshException(this.code, [this.detail]);
@@ -113,21 +116,68 @@ class EpgRefreshService {
 
   // --- Correspondencia --------------------------------------------------------------------
 
-  static final Map<String, int> _linked = {};
+  final Map<String, int> _linked = {};
 
   /// Rehace la correspondencia de [playlist] si sus canales han cambiado desde
   /// la última vez. Barato: se llama al abrir la guía.
   Future<void> ensureLinked(Playlist playlist,
       [List<EpgChannelRef>? channels]) async {
+    await migrateLegacy();
     final list = channels ??
         await EpgChannels(_db).load(playlist.id, playlist.type);
-    var h = list.length;
+    // Fuentes y asignaciones cambian también al restaurar una copia.
+    var h = Object.hash(
+        list.length,
+        jsonEncode([for (final s in await sources()) s.toJson()]),
+        jsonEncode(await EpgSettings.manual(playlist.id)));
     for (final c in list) {
       h = 0x1FFFFFFF & (h * 31 + c.key.hashCode ^ c.guideId.hashCode);
     }
     if (_linked[playlist.id] == h) return;
     await _relink(playlist, list);
     _linked[playlist.id] = h;
+  }
+
+  Future<void>? _legacy;
+
+  /// La primera vez tras actualizar la app, pasa a `epg.db` la guía que ya
+  /// estaba bajada: se sigue viendo mientras llega la nueva, que queda pendiente
+  /// de descargar. Las filas antiguas se borran tras el primer refresco bueno.
+  Future<void> migrateLegacy() => _legacy ??= _migrateLegacy().catchError(
+      (Object _) => _legacy = null); // se reintenta en la próxima ocasión
+
+  Future<void> _migrateLegacy() async {
+    // Solo la URL única de antes escribía en esa tabla.
+    if ((await UserPreferences.getXmltvUrl()).trim().isEmpty) return;
+    final since = DateTime.now().subtract(const Duration(days: 1));
+    var last = 0;
+    final done = await _repo.importLegacy(EpgSourceConfig.mainId, () async {
+      final rows = await _db.customSelect(
+        'SELECT rowid AS r, channel_id, start, stop, title, description '
+        'FROM epg_programs WHERE rowid > ? AND stop > ? '
+        'ORDER BY rowid LIMIT 4000',
+        variables: [Variable<int>(last), Variable<DateTime>(since)],
+      ).get();
+      if (rows.isNotEmpty) last = rows.last.read<int>('r');
+      return [
+        for (final r in rows)
+          (
+            r.read<String>('channel_id'),
+            epgSeconds(r.read<DateTime>('start')),
+            epgSeconds(r.read<DateTime>('stop')),
+            r.read<String>('title'),
+            r.readNullable<String>('description'),
+          ),
+      ];
+    });
+    if (done) await relinkAll();
+  }
+
+  /// Deja la guía de [playlist] lista para consultarse y, si toca, pide la
+  /// nueva sin esperar. Barato: cualquier pantalla de guía lo llama al abrirse.
+  Future<void> prepare(Playlist playlist) async {
+    await ensureLinked(playlist);
+    unawaited(refreshDue(playlist).catchError((Object _) => null));
   }
 
   Future<int> _relink(Playlist playlist, List<EpgChannelRef> channels) async =>
@@ -164,9 +214,12 @@ class EpgRefreshService {
   // --- Actualizar ---------------------------------------------------------------------------
 
   /// Mínimo entre dos intentos automáticos de la misma fuente: tras un fallo y
-  /// tras una cancelación (alguien se puso a ver algo).
+  /// tras una cancelación (alguien se puso a ver algo). Con fallos seguidos la
+  /// espera se dobla hasta [maxWait]: insistir cada hora en bajar cientos de MB
+  /// que no sirven es lo que hace que un proveedor bloquee la cuenta.
   static const Duration afterFailure = Duration(hours: 1);
   static const Duration afterCancel = Duration(minutes: 10);
+  static const Duration maxWait = Duration(hours: 16);
 
   /// ¿Toca pedir esta fuente sin que nadie lo haya pedido?
   @visibleForTesting
@@ -176,7 +229,10 @@ class EpgRefreshService {
     if (s.retryAfter?.isAfter(now) ?? false) return false;
     final tried = s.lastAttempt;
     if (tried != null) {
-      final wait = s.error != null ? afterFailure : afterCancel;
+      final wait = s.error == null
+          ? afterCancel
+          : afterFailure * (1 << (s.failures - 1).clamp(0, 4));
+      assert(wait <= maxWait);
       // Un reloj que retrocede no puede dejar la guía parada.
       final since = now.difference(tried);
       if (!since.isNegative && since < wait) return false;
@@ -190,22 +246,25 @@ class EpgRefreshService {
   }
 
   /// Actualiza lo que toque para [playlist]. No hace nada durante la
-  /// reproducción. Nunca lanza: el resultado queda en el estado de la fuente.
-  Future<void> refreshDue(Playlist playlist) async {
-    if (_isPlaying() || state.value.running) return;
+  /// reproducción. Devuelve el código del último fallo, o null.
+  Future<String?> refreshDue(Playlist playlist) async {
+    if (_isPlaying() || state.value.running) return null;
     final hours = await UserPreferences.getEpgAutoRefreshHours();
-    if (hours <= 0) return;
+    if (hours <= 0) return null;
+    String? failure;
     final status = {for (final s in await _repo.statuses()) s.sourceId: s};
     for (final s in await sources()) {
       if (!s.enabled || !s.servesPlaylist(playlist.id)) continue;
-      if (_isPlaying()) return;
+      if (_isPlaying()) return failure;
       if (!isDue(status[s.id], DateTime.now(), hours)) continue;
       try {
         await refreshSource(s, automatic: true);
       } on EpgRefreshException catch (e) {
-        if (e.code == 'cancelled') return;
+        if (e.code == 'cancelled') return failure;
+        if (e.code != 'no_url') failure ??= e.code;
       }
     }
+    return failure;
   }
 
   /// Actualiza ahora todas las fuentes activas de [playlist]. Devuelve los
@@ -245,6 +304,7 @@ class EpgRefreshService {
     state.value = EpgRefreshState(sourceId: source.id, automatic: automatic);
     Timer? guard;
     try {
+      await migrateLegacy();
       final url = await _urlOf(source);
       final playlists = [
         for (final p in await _db.getAllPlaylists())
@@ -297,7 +357,12 @@ class EpgRefreshService {
   }
 
   Future<String> _urlOf(EpgSourceConfig source) async {
-    if (!source.isPanel) return source.url;
+    if (!source.isPanel) {
+      if (!EpgSettings.isValidUrl(source.url)) {
+        throw EpgRefreshException('no_url');
+      }
+      return source.url;
+    }
     final p = await _playlistById(source.playlistId ?? '');
     final base = p?.url ?? '';
     if (p == null || base.isEmpty) throw EpgRefreshException('no_url');
@@ -317,6 +382,9 @@ class EpgRefreshService {
   /// «Limpiar guía»: borra lo descargado, no las fuentes ni las asignaciones.
   Future<void> clear() async {
     await cancel();
+    for (final p in await _db.getAllPlaylists()) {
+      await _db.deleteEpgByPlaylistId(p.id); // si no, se volvería a importar
+    }
     await _repo.clear();
     _linked.clear();
   }
@@ -324,29 +392,45 @@ class EpgRefreshService {
   // --- Programación -------------------------------------------------------------------------
 
   Timer? _ticker;
-  Playlist? Function()? _active;
 
-  /// Refresco programado: poco después de abrir la app y, con ella abierta,
-  /// cada vez que toque. [active] da la lista en uso en cada momento.
+  /// Refresco programado. En cuanto hay lista activa prepara su guía (migra la
+  /// antigua, empareja canales); [initialDelay] después pide lo que toque y, con
+  /// la app abierta, lo comprueba cada [every]. [active] da la lista en uso.
   void startSchedule(Playlist? Function() active,
       {Duration initialDelay = const Duration(seconds: 20),
       Duration every = const Duration(minutes: 5)}) {
-    _active = active;
     _ticker?.cancel();
-    void check() {
-      final p = _active?.call();
-      if (p != null) {
-        unawaited(refreshDue(p).catchError((Object _) {}));
-      }
+    final generation = ++_schedule;
+    var first = true;
+    void again(Duration d, void Function() f) {
+      if (generation == _schedule) _ticker = Timer(d, f);
     }
 
-    _ticker = Timer(initialDelay, () {
-      check();
-      _ticker = Timer.periodic(every, (_) => check());
-    });
+    Future<void> check() async {
+      final p = active();
+      // Aún se está eligiendo o cargando la lista.
+      if (p == null) return again(const Duration(seconds: 5), check);
+      try {
+        if (!_isPlaying()) await ensureLinked(p);
+      } catch (_) {
+        // La base estará ocupada: en la próxima vuelta.
+      }
+      final wait = first ? initialDelay : Duration.zero;
+      first = false;
+      again(wait, () {
+        final now = active() ?? p;
+        unawaited(refreshDue(now).catchError((Object _) => null));
+        again(every, check);
+      });
+    }
+
+    again(Duration.zero, check);
   }
 
+  int _schedule = 0;
+
   void stopSchedule() {
+    _schedule++;
     _ticker?.cancel();
     _ticker = null;
   }

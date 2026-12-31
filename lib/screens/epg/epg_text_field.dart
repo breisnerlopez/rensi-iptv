@@ -15,6 +15,7 @@ class EpgTextField extends StatelessWidget {
     this.keyboardType,
     this.onChanged,
     this.onDone,
+    this.autofocus = false,
   });
 
   final TextEditingController controller;
@@ -24,6 +25,7 @@ class EpgTextField extends StatelessWidget {
   final TextInputType? keyboardType;
   final ValueChanged<String>? onChanged;
   final VoidCallback? onDone;
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
@@ -37,6 +39,7 @@ class EpgTextField extends StatelessWidget {
       builder: (context, field) => TextField(
         controller: controller,
         focusNode: field.focusNode,
+        autofocus: autofocus,
         readOnly: field.readOnly,
         onTap: field.onTap,
         onEditingComplete: () {

@@ -81,5 +81,14 @@
   "epg_error_parse": "Ce fichier n’est pas un guide XMLTV",
   "epg_error_too_large": "Le guide est trop volumineux",
   "epg_error_url": "Saisissez une adresse commençant par http:// ou https://",
-  "epg_error_network": "Impossible de télécharger le guide"
+  "epg_error_network": "Impossible de télécharger le guide",
+  "epg_error_empty": "Le serveur a envoyé un guide vide ou incomplet. Le précédent est conservé.",
+  "epg_error_storage": "Espace insuffisant pour mettre à jour le guide",
+  "epg_search": "Rechercher des programmes",
+  "epg_search_hint": "Titre du programme",
+  "epg_search_none": "Aucun programme trouvé dans les prochains jours",
+  "epg_search_start": "Saisissez au moins deux lettres",
+  "epg_preview": "Aperçu vidéo",
+  "epg_preview_on": "Aperçu vidéo activé",
+  "epg_preview_off": "Aperçu vidéo désactivé"
 }

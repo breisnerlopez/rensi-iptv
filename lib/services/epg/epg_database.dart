@@ -24,7 +24,7 @@ class EpgDatabase {
 
   final Database _db;
 
-  static const int _version = 1;
+  static const int _version = 2;
 
   static EpgDatabase open(String path) {
     var db = _tryOpen(path);
@@ -80,6 +80,7 @@ class EpgDatabase {
 CREATE TABLE IF NOT EXISTS sources(
   id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, gen INT NOT NULL DEFAULT 0,
   last_ok INT, last_try INT, retry_after INT, error TEXT,
+  fails INT NOT NULL DEFAULT 0,
   etag TEXT, modified TEXT, signature TEXT NOT NULL DEFAULT '',
   channels INT NOT NULL DEFAULT 0, matched INT NOT NULL DEFAULT 0,
   programmes INT NOT NULL DEFAULT 0);
@@ -321,6 +322,7 @@ WHERE l.playlist = ? AND l.key = ?''', [playlist, key]);
           lastAttempt: time(r['last_try']),
           retryAfter: time(r['retry_after']),
           error: r['error'] as String?,
+          failures: r['fails'] as int,
           channels: r['channels'] as int,
           matched: r['matched'] as int,
           programmes: r['programmes'] as int,
@@ -442,12 +444,14 @@ JOIN sources s ON s.id = c.src AND s.gen = c.gen'''))
       .execute('UPDATE sources SET last_try = ? WHERE id = ?', [at, src]);
 
   void markFailure(int src, String code, {int? retryAfter}) => _db.execute(
-      'UPDATE sources SET error = ?, retry_after = ? WHERE id = ?',
+      'UPDATE sources SET error = ?, retry_after = ?, fails = fails + 1 '
+      'WHERE id = ?',
       [code, retryAfter, src]);
 
   /// La guía no ha cambiado en el servidor (304).
   void markUnchanged(int src, int at) => _db.execute(
-      'UPDATE sources SET last_ok = ?, error = NULL, retry_after = NULL '
+      'UPDATE sources SET last_ok = ?, error = NULL, retry_after = NULL, '
+      'fails = 0 '
       'WHERE id = ?',
       [at, src]);
 
@@ -604,6 +608,122 @@ WHERE ch = ?2 AND start < ?3 AND stop <= ?3 AND stop > ?4''');
     copy.dispose();
   }
 
+  /// Lo que la generación [gen] tiene por emitir entre [now] y [horizon], y
+  /// hasta cuándo llega: con esto se decide si una guía nueva mejora la que hay.
+  /// [used] descarta los canales que ya no le sirven a nadie.
+  ({int count, int end}) reach(int src, int gen, int now, int horizon,
+      {bool Function(int row, String guideId)? used}) {
+    if (gen == 0) return (count: 0, end: 0);
+    final q = _db.prepare('SELECT COUNT(*) AS n, MAX(stop) AS e FROM programmes '
+        'WHERE ch = ? AND stop > ? AND start < ?');
+    var count = 0, end = 0;
+    for (final r in _db.select(
+        'SELECT id, guide_id FROM channels WHERE src = ? AND gen = ?',
+        [src, gen])) {
+      final id = r['id'] as int;
+      if (used != null && !used(id, r['guide_id'] as String)) continue;
+      final x = q.select([id, now, horizon]).first;
+      count += x['n'] as int;
+      final e = x['e'] as int? ?? 0;
+      if (e > end) end = e;
+    }
+    q.dispose();
+    return (count: count, end: end);
+  }
+
+  /// Canales de la guía que usan ahora mismo las claves [keys] de [playlist].
+  Set<int> linkedRows(String playlist, Set<String> keys) => {
+        for (final r in _db.select(
+            'SELECT key, ch FROM links WHERE playlist = ?', [playlist]))
+          if (keys.contains(r['key'])) r['ch'] as int,
+      };
+
+  /// Completa una guía que llegó cortada con lo que falte y sí estaba en la
+  /// anterior: los canales que no llegaron y el final del último.
+  void carryMissing(int src, int oldGen, int gen, int now) {
+    if (oldGen == 0) return;
+    final fresh = {
+      for (final r in _db.select(
+          'SELECT id, guide_id FROM channels WHERE src = ? AND gen = ?',
+          [src, gen]))
+        r['guide_id'] as String: r['id'] as int,
+    };
+    final last =
+        _db.prepare('SELECT MAX(stop) AS e FROM programmes WHERE ch = ?');
+    final alive = _db
+        .prepare('SELECT 1 FROM programmes WHERE ch = ? AND stop > ? LIMIT 1');
+    final copy = _db.prepare('''
+INSERT OR IGNORE INTO programmes(ch, start, stop, title, body)
+SELECT ?1, start, stop, title, body FROM programmes
+WHERE ch = ?2 AND start >= ?3 AND stop > ?4''');
+    for (final r in _db.select(
+        'SELECT id, guide_id, name, folded FROM channels '
+        'WHERE src = ? AND gen = ?',
+        [src, oldGen])) {
+      if (alive.select([r['id'], now]).isEmpty) continue;
+      var id = fresh[r['guide_id']];
+      if (id == null) {
+        _db.execute(
+            'INSERT INTO channels(src, gen, guide_id, name, folded) '
+            'VALUES(?, ?, ?, ?, ?)',
+            [src, gen, r['guide_id'], r['name'], r['folded']]);
+        id = _db.lastInsertRowId;
+      }
+      copy.execute(
+          [id, r['id'], last.select([id]).first['e'] as int? ?? 0, now]);
+    }
+    last.dispose();
+    alive.dispose();
+    copy.dispose();
+  }
+
+  // --- Guía de versiones anteriores -------------------------------------------------
+
+  final Map<String, int> _legacyRows = {};
+  int _legacySrc = 0;
+
+  /// Empieza a traer la guía de una versión anterior como si la hubiera bajado
+  /// la fuente [key]. False si esa fuente ya tiene guía propia.
+  bool legacyBegin(String key) {
+    _legacySrc = sourceRow(key);
+    if (sourceState(_legacySrc).gen > 0) return false;
+    sweep();
+    _legacyRows.clear();
+    shareBodies(0);
+    return true;
+  }
+
+  /// (canal, inicio, fin, título, sinopsis).
+  void legacyAdd(List<(String, int, int, String, String?)> rows) {
+    XmltvText text(String s) {
+      final t = XmltvText();
+      utf8.encode(s).forEach(t.addByte);
+      return t;
+    }
+
+    final none = XmltvText();
+    transaction(() {
+      for (final (channel, start, stop, title, description) in rows) {
+        final row = _legacyRows[channel] ??=
+            addChannel(_legacySrc, 1, channel, const []);
+        addProgramme(row, start, stop, text(title), none,
+            description == null ? none : text(description));
+      }
+    });
+  }
+
+  /// La activa SIN fecha de descarga: la fuente queda pendiente de actualizar.
+  void legacyEnd(int now) {
+    activate(_legacySrc, 1,
+        at: now,
+        channels: _legacyRows.length,
+        programmes: countProgrammes(_legacySrc, 1),
+        signature: '');
+    _db.execute('UPDATE sources SET last_ok = NULL WHERE id = ?', [_legacySrc]);
+    _legacyRows.clear();
+    _known.clear();
+  }
+
   int countProgrammes(int src, int gen) => _db.select('''
 SELECT COUNT(*) AS n FROM programmes
 WHERE ch IN (SELECT id FROM channels WHERE src = ? AND gen = ?)''',
@@ -618,6 +738,7 @@ WHERE ch IN (SELECT id FROM channels WHERE src = ? AND gen = ?)''',
       String? modified}) {
     _db.execute('''
 UPDATE sources SET gen = ?, last_ok = ?, error = NULL, retry_after = NULL,
+  fails = 0,
   channels = ?, programmes = ?, signature = ?, etag = ?, modified = ?
 WHERE id = ?''',
         [gen, at, channels, programmes, signature, etag, modified, src]);
@@ -668,6 +789,15 @@ WHERE s.id IS NULL OR s.gen <> c.gen'''))
         }
       });
     }
+    _dropOrphans();
+    _known.clear();
+    _db
+      ..execute('PRAGMA incremental_vacuum')
+      ..execute('PRAGMA wal_checkpoint(TRUNCATE)');
+  }
+
+  /// Textos que ya no usa ningún programa.
+  void _dropOrphans() {
     for (final (table, column) in const [('titles', 'title'), ('bodies', 'body')]) {
       final orphans = [
         for (final r in _db.select('SELECT id FROM $table WHERE id NOT IN '
@@ -680,12 +810,9 @@ WHERE s.id IS NULL OR s.gen <> c.gen'''))
             () => _db.execute('DELETE FROM $table WHERE id IN ($part)'));
       }
     }
-    _known.clear();
-    _db
-      ..execute('PRAGMA incremental_vacuum')
-      ..execute('PRAGMA wal_checkpoint(TRUNCATE)');
   }
 
+  /// Quita la fuente de la vista. El disco lo devuelve [cleanStep], por partes.
   void removeSource(String key) {
     transaction(() {
       _db
@@ -695,8 +822,40 @@ WHERE s.id IS NULL OR s.gen <> c.gen'''))
             [key])
         ..execute('DELETE FROM sources WHERE key = ?', [key]);
     });
-    sweep();
   }
+
+  /// Un trozo de limpieza (canales muertos, textos sueltos o páginas libres).
+  /// Devuelve false cuando ya no queda nada: quien llama deja pasar las demás
+  /// consultas entre trozo y trozo.
+  bool cleanStep() {
+    final dead = _db.select('''
+SELECT c.id FROM channels c LEFT JOIN sources s ON s.id = c.src
+WHERE s.id IS NULL LIMIT 200''');
+    if (dead.isNotEmpty) {
+      final part = [for (final r in dead) r['id']].join(',');
+      transaction(() => _db
+        ..execute('DELETE FROM programmes WHERE ch IN ($part)')
+        ..execute('DELETE FROM channels WHERE id IN ($part)'));
+      _cleaning = true;
+      return true;
+    }
+    if (_cleaning) {
+      _cleaning = false;
+      _dropOrphans();
+      return true;
+    }
+    int free() => _db.select('PRAGMA freelist_count').first.values.first as int;
+    final before = free();
+    if (before > 0) {
+      _db.execute('PRAGMA incremental_vacuum(4000)');
+      final after = free();
+      if (after > 0 && after < before) return true;
+    }
+    _db.execute('PRAGMA wal_checkpoint(TRUNCATE)');
+    return false;
+  }
+
+  bool _cleaning = false;
 
   /// «Limpiar guía».
   void clear() {

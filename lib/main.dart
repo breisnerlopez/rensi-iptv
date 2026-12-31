@@ -13,6 +13,7 @@ import 'controllers/theme_provider.dart';
 import 'controllers/active_playlist_controller.dart';
 import 'controllers/cast_sender_controller.dart';
 import 'services/app_navigator.dart';
+import 'services/epg/epg_startup.dart';
 import 'services/tv_home_service.dart';
 import 'widgets/cast/cast_mini_controller.dart';
 import 'widgets/cast/tv_receiver_host.dart';
@@ -43,6 +44,8 @@ Future<void> main() async {
   // Android TV home screen (rows + "Seguir viendo"): wire the native channel
   // and pick up a card that launched the app. No-op off Android TV.
   unawaited(TvHomeService.instance.start());
+  // Guía: refresco programado y avisos de recordatorios.
+  startEpgBackground();
   runApp(
     MultiProvider(
       providers: [

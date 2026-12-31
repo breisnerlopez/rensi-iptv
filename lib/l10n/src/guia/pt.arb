@@ -81,5 +81,14 @@
   "epg_error_parse": "Esse arquivo não é um guia XMLTV",
   "epg_error_too_large": "O guia é grande demais",
   "epg_error_url": "Digite um endereço que comece com http:// ou https://",
-  "epg_error_network": "Não foi possível baixar o guia"
+  "epg_error_network": "Não foi possível baixar o guia",
+  "epg_error_empty": "O servidor enviou um guia vazio ou incompleto. O anterior foi mantido.",
+  "epg_error_storage": "Não há espaço livre para atualizar o guia",
+  "epg_search": "Buscar programas",
+  "epg_search_hint": "Título do programa",
+  "epg_search_none": "Nenhum programa encontrado nos próximos dias",
+  "epg_search_start": "Digite pelo menos duas letras",
+  "epg_preview": "Prévia em vídeo",
+  "epg_preview_on": "Prévia ativada",
+  "epg_preview_off": "Prévia desativada"
 }

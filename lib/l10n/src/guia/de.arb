@@ -81,5 +81,14 @@
   "epg_error_parse": "Diese Datei ist kein XMLTV-Programm",
   "epg_error_too_large": "Das Programm ist zu groß",
   "epg_error_url": "Gib eine Adresse ein, die mit http:// oder https:// beginnt",
-  "epg_error_network": "Das Programm konnte nicht geladen werden"
+  "epg_error_network": "Das Programm konnte nicht geladen werden",
+  "epg_error_empty": "Der Server hat ein leeres oder unvollständiges Programm geschickt. Das bisherige bleibt erhalten.",
+  "epg_error_storage": "Nicht genug freier Speicher für das Programm",
+  "epg_search": "Sendungen suchen",
+  "epg_search_hint": "Titel der Sendung",
+  "epg_search_none": "Keine Sendungen in den nächsten Tagen gefunden",
+  "epg_search_start": "Gib mindestens zwei Buchstaben ein",
+  "epg_preview": "Videovorschau",
+  "epg_preview_on": "Videovorschau an",
+  "epg_preview_off": "Videovorschau aus"
 }

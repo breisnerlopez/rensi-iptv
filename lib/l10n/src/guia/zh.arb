@@ -81,5 +81,14 @@
   "epg_error_parse": "该文件不是 XMLTV 指南",
   "epg_error_too_large": "指南过大",
   "epg_error_url": "请输入以 http:// 或 https:// 开头的地址",
-  "epg_error_network": "无法下载指南"
+  "epg_error_network": "无法下载指南",
+  "epg_error_empty": "服务器发送的指南为空或不完整，已保留之前的指南。",
+  "epg_error_storage": "空间不足，无法更新指南",
+  "epg_search": "搜索节目",
+  "epg_search_hint": "节目名称",
+  "epg_search_none": "未来几天没有找到该节目",
+  "epg_search_start": "请至少输入两个字符",
+  "epg_preview": "视频预览",
+  "epg_preview_on": "视频预览已开启",
+  "epg_preview_off": "视频预览已关闭"
 }

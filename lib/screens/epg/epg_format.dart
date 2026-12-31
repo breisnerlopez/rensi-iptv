@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart';
+import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/screens/epg/epg_guide_controller.dart';
 
@@ -29,4 +30,15 @@ String epgGroupName(BuildContext context, EpgGroup g) => switch (g.kind) {
       EpgGroupKind.recents => context.loc.epg_group_recents,
       EpgGroupKind.all => context.loc.epg_group_all,
       EpgGroupKind.category => g.name,
+    };
+
+/// Texto de un código de `EpgRefreshException`.
+String epgProblem(AppLocalizations loc, String code) => switch (code) {
+      'http' => loc.epg_error_http,
+      'parse' => loc.epg_error_parse,
+      'too_large' => loc.epg_error_too_large,
+      'no_url' => loc.epg_error_url,
+      'empty' => loc.epg_error_empty,
+      'storage' => loc.epg_error_storage,
+      _ => loc.epg_error_network,
     };

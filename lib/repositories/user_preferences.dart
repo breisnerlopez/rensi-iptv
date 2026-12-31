@@ -118,6 +118,7 @@ class UserPreferences {
     _keyEpgFutureDays,
     _keyEpgAutoRefreshHours,
     _keyEpgPhoneList,
+    _keyEpgPreview,
   ];
 
   static Future<Map<String, Object>> exportSettings() async {
@@ -198,12 +199,24 @@ class UserPreferences {
       return null;
     },
     _keyTvReduceMotion: (v) => v is bool ? v : null,
-    _keyEpgSources: (v) => _jsonOrNull<List>(v),
+    // Mismo criterio que `xmltv_url`: de una copia, solo direcciones http(s).
+    _keyEpgSources: (v) => _jsonOrNull<List>(v) == null
+        ? null
+        : jsonEncode([
+            for (final s in jsonDecode(v as String) as List)
+              if (s is Map &&
+                  (s['url'] == null ||
+                      '${s['url']}'.isEmpty ||
+                      const {'http', 'https'}
+                          .contains(Uri.tryParse('${s['url']}')?.scheme)))
+                s,
+          ]),
     _keyEpgOverrides: (v) => _jsonOrNull<Map>(v),
     _keyEpgRetentionDays: (v) => v is num ? v.toInt().clamp(1, 14) : null,
     _keyEpgFutureDays: (v) => v is num ? v.toInt().clamp(1, 14) : null,
     _keyEpgAutoRefreshHours: (v) => v is num ? v.toInt().clamp(0, 168) : null,
     _keyEpgPhoneList: (v) => v is bool ? v : null,
+    _keyEpgPreview: (v) => v is bool ? v : null,
     // A backup is user-supplied JSON: only accept an http(s) EPG source.
     _keyXmltvUrl: (v) {
       if (v is! String) return null;
@@ -797,6 +810,9 @@ class UserPreferences {
   /// En el teléfono, la guía como lista «ahora y después» y no como rejilla.
   static const String _keyEpgPhoneList = 'epg_phone_list';
 
+  /// Vídeo del canal enfocado en la cabecera de la guía (TV).
+  static const String _keyEpgPreview = 'epg_preview';
+
   static Future<String> getEpgSourcesJson() async =>
       (await SharedPreferences.getInstance()).getString(_keyEpgSources) ?? '';
 
@@ -840,4 +856,10 @@ class UserPreferences {
 
   static Future<void> setEpgPhoneList(bool value) async =>
       (await SharedPreferences.getInstance()).setBool(_keyEpgPhoneList, value);
+
+  static Future<bool> getEpgPreview() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyEpgPreview) ?? true;
+
+  static Future<void> setEpgPreview(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyEpgPreview, value);
 }

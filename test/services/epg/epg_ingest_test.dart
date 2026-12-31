@@ -117,10 +117,13 @@ void main() {
       expect(d.search('cancelado', 0, noon + _day), isEmpty);
     });
     // Cinco días después, lo de anteayer ya no se conserva.
-    await ingest(ingestRequest(db, g.uri.toString(), ch, now: noon + 5 * _day));
+    final later = guide('c.xml',
+        prog('canal1.es', noon + 5 * _day, noon + 5 * _day + _hour, 'Luego'));
+    await ingest(
+        ingestRequest(db, later.uri.toString(), ch, now: noon + 5 * _day));
     read((d) => expect(
-        d.range('pl', null, 0, noon + _day)['1']!.map((e) => e.title),
-        ['Nuevo']));
+        d.range('pl', null, 0, noon + 6 * _day)['1']!.map((e) => e.title),
+        ['Nuevo', 'Luego']));
   });
 
   test('un fallo o una descarga cortada dejan la guía anterior', () async {

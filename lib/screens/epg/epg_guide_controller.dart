@@ -144,6 +144,7 @@ class EpgGuideController extends ChangeNotifier {
     _disposed = true;
     _tick?.cancel();
     _loadTimer?.cancel();
+    _retryTimer?.cancel();
     _panelTimer?.cancel();
     _detailTimer?.cancel();
     store.changes.removeListener(_onStoreChanged);
@@ -311,9 +312,13 @@ class EpgGuideController extends ChangeNotifier {
     if (wasHome && homeStart != before) {
       viewStart.value = homeStart.toDouble();
     }
-    if (wasHome && cursorWasNow) {
-      _setFocus(EpgFocus(focus.value.row, now.value,
-          onChannel: focus.value.onChannel));
+    // El programa enfocado puede haber quedado detrás del borde izquierdo.
+    final gone = (focusedCell?.end ?? _view + 1) <= _view;
+    if ((wasHome && cursorWasNow) || gone) {
+      _setFocus(
+          EpgFocus(focus.value.row, gone && !wasHome ? _view : now.value,
+              onChannel: focus.value.onChannel),
+          reveal: false);
     }
   }
 
@@ -329,15 +334,21 @@ class EpgGuideController extends ChangeNotifier {
     return c == null ? null : cellAt(c, focus.value.cursor);
   }
 
-  void _setFocus(EpgFocus f) {
+  /// Mueve el foco. [reveal] false: sin mover la lista, para lo que no viene del
+  /// mando (el reloj, un toque sobre algo que ya se ve).
+  void _setFocus(EpgFocus f, {bool reveal = true}) {
+    // Primero la ventana y después el foco: quien escucha el foco pide los
+    // programas de las filas a la vista, y han de ser las nuevas.
+    final before = topRow;
+    if (reveal) _reveal(f.row);
+    final same = focus.value == f;
     focus.value = f;
-    _reveal();
+    if (same && topRow != before) _schedule();
   }
 
   /// Fila enfocada siempre con otra visible por encima y por debajo.
-  void _reveal() {
+  void _reveal(int row) {
     final last = math.max(0, channels.length - rows);
-    final row = focus.value.row;
     final margin = rows > 3 ? 1 : 0;
     var top = topRow;
     if (row - margin < top) top = row - margin;
@@ -347,18 +358,25 @@ class EpgGuideController extends ChangeNotifier {
 
   void setMetrics({required int span, required int rows}) {
     if (span == this.span && rows == this.rows) return;
+    final row = focus.value.row;
+    // Con el dedo, la fila enfocada puede haber quedado lejos: que cambie el alto
+    // no devuelve la lista a ella.
+    final visible = row >= topRow && row < topRow + this.rows;
     this.span = math.max(halfHour, span);
     this.rows = math.max(1, rows);
-    _reveal();
+    if (visible) _reveal(row);
     _schedule();
   }
 
   /// Fila [row] como si se tocara; [time] null conserva el instante.
-  void focusAt(int row, {int? time, bool onChannel = false}) {
+  void focusAt(int row,
+      {int? time, bool onChannel = false, bool reveal = true}) {
     if (channels.isEmpty) return;
-    _setFocus(EpgFocus(row.clamp(0, channels.length - 1),
-        time ?? focus.value.cursor,
-        onChannel: onChannel));
+    _setFocus(
+        EpgFocus(row.clamp(0, channels.length - 1),
+            time ?? focus.value.cursor,
+            onChannel: onChannel),
+        reveal: reveal);
   }
 
   /// Mueve [delta] canales. False si ya se estaba en el extremo.
@@ -441,8 +459,9 @@ class EpgGuideController extends ChangeNotifier {
 
   void goHome() {
     viewStart.value = homeStart.toDouble();
-    _setFocus(EpgFocus(focus.value.row, now.value,
-        onChannel: focus.value.onChannel));
+    _setFocus(
+        EpgFocus(focus.value.row, now.value, onChannel: focus.value.onChannel),
+        reveal: false);
   }
 
   /// Misma hora, [days] días después (o antes).
@@ -459,6 +478,25 @@ class EpgGuideController extends ChangeNotifier {
         ? now.value
         : _view;
     _setFocus(EpgFocus(focus.value.row, at));
+  }
+
+  /// Lleva la guía a [channelKey] en el instante [t]. Si el grupo actual no lo
+  /// tiene, pasa a todos los canales. False si no está.
+  bool show(String channelKey, int t) {
+    var row = channels.indexWhere((c) => c.key == channelKey);
+    if (row < 0) {
+      final all = groups.where((g) => g.kind == EpgGroupKind.all).firstOrNull;
+      row = all?.channels.indexWhere((c) => c.key == channelKey) ?? -1;
+      if (all == null || row < 0) return false;
+      selectGroup(all);
+    }
+    if (t < now.value + span ~/ 2 && t > homeStart - hour) {
+      _scrollTo(homeStart);
+    } else {
+      _scrollTo(floor(t, halfHour));
+    }
+    _setFocus(EpgFocus(row, math.max(t, _view)));
+    return true;
   }
 
   /// Días que se pueden elegir: con archivo, también los pasados.
@@ -486,6 +524,14 @@ class EpgGuideController extends ChangeNotifier {
   final Set<String> _unlinked = {};
   final Set<(String, int)> _asked = {};
 
+  /// Canales cuya consulta falló: ni «cargando» ni «sin guía», hasta reintentar.
+  final Set<String> _failed = {};
+  int _failures = 0;
+  Timer? _retryTimer;
+
+  /// Cambia con cada guía nueva: una respuesta de la anterior se tira.
+  int _epoch = 0;
+
   Timer? _loadTimer, _panelTimer, _detailTimer;
 
   bool isUnlinked(EpgChannelRef c) => _unlinked.contains(c.key);
@@ -500,7 +546,9 @@ class EpgGuideController extends ChangeNotifier {
       final blockEnd = (b + 1) * _block;
       if (at >= blockEnd) continue;
       var list = blocks?[b];
-      if (list == null && !_unlinked.contains(c.key)) {
+      if (list == null &&
+          !_unlinked.contains(c.key) &&
+          !_failed.contains(c.key)) {
         out.add(EpgCell(at, math.min(blockEnd, to), null, loading: true));
         at = blockEnd;
         continue;
@@ -546,6 +594,8 @@ class EpgGuideController extends ChangeNotifier {
   }
 
   void _onStoreChanged() {
+    _epoch++;
+    _failed.clear();
     _cache.clear();
     _unlinked.clear();
     _asked.clear();
@@ -590,22 +640,21 @@ class EpgGuideController extends ChangeNotifier {
     final first = (_view - hour) ~/ _block;
     final last = (_view + span + 3 * hour) ~/ _block;
     final keys = <String>{};
+    final asked = <(String, int)>[];
     var low = last, high = first;
     for (final c in _near(_around)) {
       if (_unlinked.contains(c.key)) continue;
       for (var b = first; b <= last; b++) {
         if (_cache[c.key]?[b] != null || _asked.contains((c.key, b))) continue;
         keys.add(c.key);
+        asked.add((c.key, b));
         low = math.min(low, b);
         high = math.max(high, b);
       }
     }
     if (keys.isEmpty) return;
-    final asked = [
-      for (final k in keys)
-        for (var b = low; b <= high; b++) (k, b),
-    ];
     _asked.addAll(asked);
+    final epoch = _epoch;
     Map<String, List<EpgProgramme>> found;
     try {
       found = await store.range(
@@ -615,12 +664,22 @@ class EpgGuideController extends ChangeNotifier {
         DateTime.fromMillisecondsSinceEpoch((high + 1) * _block * 1000),
       );
     } catch (_) {
-      // Sin base de guía se sigue pudiendo ver y elegir canales.
-      found = const {};
+      if (_disposed || epoch != _epoch) return;
+      // Base ocupada o dañada. Se sigue pudiendo ver y elegir canales, y se
+      // vuelve a preguntar: que haya fallado no es que no tengan guía.
+      _asked.removeAll(asked);
+      _failed.addAll(keys);
+      _failures++;
+      _retryTimer?.cancel();
+      _retryTimer = Timer(
+          Duration(milliseconds: 500 << math.min(_failures - 1, 6)), _load);
+      data.value++;
+      return;
     }
-    if (_disposed) return;
-    if (!asked.every(_asked.contains)) return; // la guía cambió mientras tanto
+    if (_disposed || epoch != _epoch) return; // la guía cambió mientras tanto
     _asked.removeAll(asked);
+    _failures = 0;
+    _failed.removeAll(keys);
     for (final k in keys) {
       final list = found[k];
       if (list == null) {
@@ -652,7 +711,8 @@ class EpgGuideController extends ChangeNotifier {
     if (source == null || _disposed) return;
     final block = now.value ~/ _block;
     for (final c in _near(0).toList()) {
-      if (_fromPanel.containsKey(c.key)) continue;
+      // Lo que ya dijo sirve mientras llegue hasta ahora.
+      if (_fromPanel[c.key]?.any((p) => p.end > now.value) ?? false) continue;
       final stored = _cache[c.key]?[block];
       final missing = _unlinked.contains(c.key) ||
           (stored != null && !stored.any((p) => p.end > now.value));

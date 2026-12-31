@@ -81,5 +81,14 @@
   "epg_error_parse": "Bu dosya bir XMLTV rehberi değil",
   "epg_error_too_large": "Rehber çok büyük",
   "epg_error_url": "http:// veya https:// ile başlayan bir adres girin",
-  "epg_error_network": "Rehber indirilemedi"
+  "epg_error_network": "Rehber indirilemedi",
+  "epg_error_empty": "Sunucu boş veya eksik bir rehber gönderdi. Önceki rehber korundu.",
+  "epg_error_storage": "Rehberi güncellemek için yeterli alan yok",
+  "epg_search": "Program ara",
+  "epg_search_hint": "Program adı",
+  "epg_search_none": "Önümüzdeki günlerde program bulunamadı",
+  "epg_search_start": "En az iki harf yazın",
+  "epg_preview": "Video önizleme",
+  "epg_preview_on": "Video önizleme açık",
+  "epg_preview_off": "Video önizleme kapalı"
 }

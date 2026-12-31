@@ -126,5 +126,14 @@
   "epg_error_parse": "That file is not an XMLTV guide",
   "epg_error_too_large": "The guide is too large",
   "epg_error_url": "Enter an address that starts with http:// or https://",
-  "epg_error_network": "The guide could not be downloaded"
+  "epg_error_network": "The guide could not be downloaded",
+  "epg_error_empty": "The server sent an empty or incomplete guide. The previous one was kept.",
+  "epg_error_storage": "Not enough free space to update the guide",
+  "epg_search": "Search programmes",
+  "epg_search_hint": "Programme title",
+  "epg_search_none": "No programmes found in the coming days",
+  "epg_search_start": "Type at least two letters",
+  "epg_preview": "Video preview",
+  "epg_preview_on": "Video preview on",
+  "epg_preview_off": "Video preview off"
 }

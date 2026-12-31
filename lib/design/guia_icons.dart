@@ -7,6 +7,7 @@ abstract final class GuiaIcons {
   static const IconData archive = Icons.history_rounded;
   static const IconData day = Icons.calendar_today_rounded;
   static const IconData now = Icons.schedule_rounded;
+  static const IconData preview = Icons.picture_in_picture_alt_rounded;
   static const IconData link = Icons.link_rounded;
   static const IconData number = Icons.dialpad_rounded;
 }

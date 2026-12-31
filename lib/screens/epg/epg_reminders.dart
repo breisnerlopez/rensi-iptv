@@ -12,6 +12,7 @@ import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/epg/epg_channels.dart';
 import 'package:rensi_iptv/services/epg/epg_models.dart';
+import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/reminder_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
@@ -143,8 +144,10 @@ abstract final class EpgReminderAlerts {
   static void start() {
     if (_watcher != null) return;
     final service = ReminderService(getIt<AppDatabase>());
-    unawaited(service.rearm().catchError((Object _) {}));
-    if (!ResponsiveHelper.isTelevisionDevice) return;
+    if (!ResponsiveHelper.isTelevisionDevice) {
+      unawaited(service.rearm().catchError((Object _) {}));
+      return;
+    }
     _watcher = ReminderWatcher(service, (r) {
       final context = appNavigatorKey.currentContext;
       if (context != null && context.mounted) unawaited(show(context, r));
@@ -170,11 +173,12 @@ abstract final class EpgReminderAlerts {
           await EpgChannels(db).load(playlist.id, playlist.type), r.channelId);
     }
     if (!context.mounted) return;
-    var open = true;
-    late final Timer timeout;
     final navigator = Navigator.of(context, rootNavigator: true);
-    timeout = Timer(const Duration(minutes: 1), () {
-      if (open && navigator.mounted) navigator.pop();
+    ModalRoute<Object?>? route;
+    final timeout = Timer(const Duration(minutes: 1), () {
+      // Su propia ruta, no la de arriba: puede haber algo abierto encima.
+      final r = route;
+      if (r != null && r.isActive) navigator.removeRoute(r);
     });
     final minutes =
         (r.start.difference(DateTime.now()).inSeconds / 60).ceil();
@@ -186,6 +190,10 @@ abstract final class EpgReminderAlerts {
         if (channel != null) channel.name,
       ].join(' · '),
       overVideo: true,
+      content: Builder(builder: (context) {
+        route = ModalRoute.of(context);
+        return const SizedBox.shrink();
+      }),
       actions: [
         RensiDialogAction(
             label: loc.epg_not_now, value: false, autofocus: true),
@@ -196,7 +204,6 @@ abstract final class EpgReminderAlerts {
               style: RensiButtonStyle.primary),
       ],
     );
-    open = false;
     timeout.cancel();
     await ReminderService(db).remove(r);
     if (watch == true && channel != null && context.mounted) {
@@ -204,7 +211,25 @@ abstract final class EpgReminderAlerts {
     }
   }
 
-  static Future<void> _watch(
-          BuildContext context, Playlist playlist, EpgChannelRef channel) =>
-      epgTune(context, playlist, channel);
+  static Future<void> _watch(BuildContext context, Playlist playlist,
+      EpgChannelRef channel) async {
+    await closeActivePlayer(Navigator.of(context, rootNavigator: true));
+    if (context.mounted) await epgTune(context, playlist, channel);
+  }
+
+  /// Cierra lo que se esté reproduciendo (y lo que tenga abierto encima) antes de
+  /// abrir otro canal: dos reproductores a la vez son dos descodificadores, dos
+  /// audios y dos conexiones con el proveedor. Lo de debajo se conserva: ATRÁS
+  /// vuelve a la ficha desde la que se veía la película.
+  @visibleForTesting
+  static Future<void> closeActivePlayer(NavigatorState navigator) async {
+    while (PlayerState.isPlayerActive && navigator.mounted) {
+      if (!navigator.canPop()) return;
+      navigator.pop();
+      // El reproductor se da de baja al terminar la transición.
+      for (var i = 0; i < 12 && PlayerState.isPlayerActive; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    }
+  }
 }

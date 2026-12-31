@@ -26,7 +26,7 @@ abstract final class EpgSettings {
         if (main.isNotEmpty) out.add(s.copyWith(url: main));
       } else if (s.isPanel) {
         if (xtream.containsKey(s.id)) out.add(s);
-      } else if (s.url.isNotEmpty) {
+      } else if (isValidUrl(s.url)) {
         out.add(s);
       }
     }

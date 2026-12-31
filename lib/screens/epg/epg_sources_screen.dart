@@ -8,6 +8,7 @@ import 'package:rensi_iptv/design/guia_icons.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/screens/epg/epg_format.dart';
 import 'package:rensi_iptv/screens/epg/epg_text_field.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/epg/epg_models.dart';
@@ -126,16 +127,7 @@ class _EpgSourcesScreenState extends State<EpgSourcesScreen> {
     return parts.join(' · ');
   }
 
-  String _problem(String code) {
-    final loc = context.loc;
-    return switch (code) {
-      'http' => loc.epg_error_http,
-      'parse' => loc.epg_error_parse,
-      'too_large' => loc.epg_error_too_large,
-      'no_url' => loc.epg_error_url,
-      _ => loc.epg_error_network,
-    };
-  }
+  String _problem(String code) => epgProblem(context.loc, code);
 
   static String _shift(int minutes) {
     final a = minutes.abs();

@@ -23,6 +23,10 @@ class FakeEpgStore implements EpgStore {
   final ValueNotifier<int> _changes = ValueNotifier(0);
   bool empty = false;
   bool fail = false;
+
+  /// Lo que tarda la base. Responde en orden, como el isolate de verdad.
+  Duration delay = Duration.zero;
+  Future<void> _tail = Future.value();
   final List<List<String>> asked = [];
 
   @override
@@ -42,6 +46,10 @@ class FakeEpgStore implements EpgStore {
   @override
   Future<Map<String, List<EpgProgramme>>> range(String playlistId,
       List<String>? keys, DateTime from, DateTime to) async {
+    if (delay > Duration.zero) {
+      final d = delay;
+      await (_tail = _tail.then((_) => Future<void>.delayed(d)));
+    }
     if (fail) throw StateError('sin base');
     asked.add(keys ?? const []);
     if (empty) return const {};
