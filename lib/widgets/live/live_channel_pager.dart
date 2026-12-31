@@ -45,6 +45,17 @@ class LiveChannelPager extends ChangeNotifier {
     return i < page.length ? page[i] : null;
   }
 
+  /// Trae ya la página vecina cuando [index] se acerca a ella: bajando deprisa,
+  /// las filas llegan con su canal puesto.
+  void warm(int index) {
+    const size = LiveChannelSource.pageSize;
+    for (final near in [index + size ~/ 2, index - size ~/ 4]) {
+      if (near >= 0 && near < length && !_pages.containsKey(near ~/ size)) {
+        _load(near ~/ size);
+      }
+    }
+  }
+
   Future<void> _load(int n) async {
     if (_disposed || _retries.containsKey(n) || !_loading.add(n)) return;
     queries++;

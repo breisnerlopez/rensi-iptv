@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -74,7 +75,10 @@ class _Device {
       retryDelay: Duration.zero,
       isBusy: () => busy,
     );
-    if (secrets.isEmpty) await connect(drive, auth, DriveGrant.backup);
+    if (secrets.isEmpty) {
+      await connect(drive, auth, DriveGrant.backup);
+      await auth.store.writePassphrase('clave de copia');
+    }
   }
 
   Future<void> run() async {
@@ -211,7 +215,7 @@ void main() {
     expect(await minutes('lista-tv', '7'), 60);
   });
 
-  test('un aparato vacío recibe fuentes, favoritos, Mi lista y ajustes',
+  test('un aparato vacío recibe favoritos, Mi lista y ajustes; no fuentes',
       () async {
     await tv.use();
     await source('lista-tv');
@@ -224,9 +228,11 @@ void main() {
     later();
     await phone.use();
     await phone.run();
-    final p = (await PlaylistService.getPlaylists()).single;
-    expect(p.password, 'x');
-    expect((await phone.db.getAllFavorites()).single.playlistId, p.id);
+    expect(await PlaylistService.getPlaylists(), isEmpty);
+    later();
+    await source('lista-movil');
+    await phone.run();
+    expect((await phone.db.getAllFavorites()).single.playlistId, 'lista-movil');
     expect(await TmdbWishlistService.getItems(), hasLength(1));
     expect(await UserPreferences.getSubtitleTrack(), 'es');
     expect(await UserPreferences.getVolume(), isNot(33),
@@ -286,28 +292,99 @@ void main() {
     expect((await phone.db.getAllFavorites()).single.playlistId, 'c');
   });
 
-  test('la misma fuente con otra contraseña: se conservan ambas', () async {
-    await tv.use();
-    await source('a', password: 'uno');
-    await tv.run();
-    await phone.use();
-    await source('b', password: 'dos');
-    await phone.run();
-    expect((await PlaylistService.getPlaylists()).map((p) => p.password).toSet(),
-        {'uno', 'dos'});
-  });
+  for (final passphrase in [null, 'abcd']) {
+    test('el archivo subido no lleva credenciales, sesiones ni PIN '
+        '(${passphrase == null ? 'sin' : 'con'} contraseña)', () async {
+      const direct = 'http://panel.example.org/movie/usuario-m3u/clave-m3u/1.mp4';
+      await tv.use();
+      await source('a', password: 'clave-xtream');
+      await favorite(tv.db, 'a', '1');
+      await PlaylistService.savePlaylist(Playlist(
+        id: 'm',
+        name: 'M3U',
+        type: PlaylistType.m3u,
+        url: 'http://panel.example.org/get.php'
+            '?username=usuario-m3u&password=clave-m3u',
+        createdAt: DateTime(2026),
+      ));
+      await tv.db.insertM3uItems([
+        M3uItem(
+          id: 'm-0',
+          playlistId: 'm',
+          url: direct,
+          contentType: ContentType.vod,
+          name: 'Peli',
+        ),
+      ]);
+      await tv.db.insertFavorite(Favorite(
+        id: 'fav-m',
+        playlistId: 'm',
+        contentType: ContentType.vod,
+        streamId: direct,
+        m3uItemId: 'm-0',
+        name: 'Favorita M3U',
+        imagePath: 'http://panel.example.org/img/usuario-m3u/clave-m3u/1.jpg',
+        createdAt: clock,
+        updatedAt: clock,
+      ));
+      await watch('m', 'm-0', 25);
+      await UserPreferences.setXmltvUrl(
+          'http://panel.example.org/xmltv.php?username=u&password=clave-guia');
+      const storage = FlutterSecureStorage();
+      const secrets = {
+        'trakt.tokens': 'sesion-trakt',
+        'tmdb.credential': 'clave-tmdb',
+        'parental.pin': 'huella-del-pin',
+      };
+      for (final e in secrets.entries) {
+        await storage.write(key: e.key, value: e.value);
+      }
+      if (passphrase != null) await tv.auth.store.writePassphrase(passphrase);
+      final refresh = (await tv.auth.tokens(DriveGrant.backup))!.refreshToken;
+      await tv.run();
 
-  test('con contraseña de copia, las credenciales no se suben', () async {
-    await tv.use();
-    await source('a', password: 'clave-secreta');
-    await tv.auth.store.writePassphrase('abcd');
-    await tv.run();
-    final text = String.fromCharCodes(drive.files.values
-        .firstWhere((f) => f.properties['rensi_kind'] == 'sync')
-        .bytes);
-    expect(text, isNot(contains('clave-secreta')));
-    expect(text, isNot(contains('panel.example.org')));
-  });
+      final text = utf8.decode(drive.files.values
+          .firstWhere((f) => f.properties['rensi_kind'] == 'sync')
+          .bytes);
+      for (final s in [
+        ...secrets.values,
+        'clave-xtream',
+        'clave-m3u',
+        'usuario-m3u',
+        'clave-guia',
+        'panel.example.org',
+        refresh,
+      ]) {
+        expect(text, isNot(contains(s)));
+      }
+      expect(text, contains('Favorita M3U'));
+
+      // Y aun así se emparejan en el otro aparato.
+      later();
+      await phone.use();
+      await PlaylistService.savePlaylist(Playlist(
+        id: 'n',
+        name: 'M3U',
+        type: PlaylistType.m3u,
+        url: 'http://panel.example.org/get.php'
+            '?username=usuario-m3u&password=clave-m3u',
+        createdAt: DateTime(2026),
+      ));
+      await phone.db.insertM3uItems([
+        M3uItem(
+          id: 'n-0',
+          playlistId: 'n',
+          url: direct,
+          contentType: ContentType.vod,
+          name: 'Peli',
+        ),
+      ]);
+      await phone.run();
+      final f = (await phone.db.getAllFavorites()).single;
+      expect((f.streamId, f.m3uItemId), (direct, 'n-0'));
+      expect(await minutes('n', 'n-0'), 25);
+    });
+  }
 
   test('reloj adelantado una hora: su avance viejo no pisa al nuevo', () async {
     phone.skew = const Duration(hours: 1);
@@ -674,30 +751,6 @@ void main() {
           expect(await wished(), isNot(contains(9)), reason: d.id);
         }
         later();
-      }
-    });
-
-    test('cambiar el nombre de una fuente se queda, con otra dirección escrita',
-        () async {
-      await tv.use();
-      await named('a', 'Casa', 'http://panel.example.org/');
-      await phone.use();
-      await named('b', 'Casa', 'http://panel.example.org');
-      for (final d in [tv, phone, tv, phone]) {
-        await d.run();
-        later();
-      }
-      await phone.use();
-      final p = (await PlaylistService.getPlaylists()).single;
-      await PlaylistService.updatePlaylist(p.copyWith(name: 'Salón'));
-      await expectQuiet([tv, phone]);
-      for (final (d, url) in [
-        (tv, 'http://panel.example.org/'),
-        (phone, 'http://panel.example.org'),
-      ]) {
-        await d.use();
-        final l = (await PlaylistService.getPlaylists()).single;
-        expect((l.name, l.url), ('Salón', url));
       }
     });
 

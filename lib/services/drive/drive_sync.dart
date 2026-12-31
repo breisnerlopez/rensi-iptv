@@ -29,7 +29,7 @@ class DriveSyncMemory {
     this.skewMs = 0,
   });
 
-  static const version = 2;
+  static const version = 4;
 
   final Map<String, SyncMemory> collections;
 
@@ -139,6 +139,10 @@ class DriveSyncStore {
 /// escritura, y una sincronización cortada a medias se completa en la
 /// siguiente. Solo se borra en los demás lo que el usuario borró a propósito
 /// ([SyncJournal]); que algo falte aquí no borra nada en ningún sitio.
+///
+/// El archivo no va cifrado: nunca lleva fuentes, cuentas, PIN ni direcciones
+/// (`SourcePrivacy`). Las fuentes se añaden en cada aparato y se reconocen por
+/// la huella de su dirección. Aun así, sin contraseña de copia no funciona.
 class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
   DriveSync({
     required this.auth,
@@ -149,8 +153,6 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     bool Function()? isBusy,
   })  : collections = collections ??
             [
-              // Primero las fuentes: lo demás cuelga de ellas.
-              PlaylistsSync(),
               HistorySync(),
               FavoritesSync(),
               WishlistSync(),
@@ -229,6 +231,7 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<bool> _guarded() async {
     if (_isBusy() || !await driveSyncEnabled.read()) return false;
+    if (await auth.store.readPassphrase() == null) return false;
     final grant = await auth.backupGrant();
     if (grant == null) return false;
     try {
@@ -251,14 +254,6 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
   Future<bool> _sync(DriveClient client) async {
     final memory = await store.read();
     final device = await _device();
-    // Con contraseña en las copias, las credenciales de las fuentes tampoco
-    // van en claro aquí.
-    final secret = await auth.store.readPassphrase() != null;
-    final active = [
-      for (final c in collections)
-        if (!secret || c is! PlaylistsSync) c,
-    ];
-
     final files = await client.listAll(
       "properties has { key='${DriveBackupEntry.kindKey}' and value='$kind' } "
       'and trashed = false',
@@ -289,11 +284,9 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
         (await RestoreHooks.epoch())?.millisecondsSinceEpoch ?? 0;
     final restored = restoredAt != memory.restoredAt;
 
-    Future<SyncSources> load() =>
-        SyncSources.load(skewMs: skew, withM3u: !secret);
-    var sources = await load();
+    final sources = await SyncSources.load(skewMs: skew);
     final after = {...memory.collections};
-    for (final c in active) {
+    for (final c in collections) {
       final previous = memory.collections[c.name] ?? const SyncMemory();
       final contents = await c.read(sources);
       final mineOf = [
@@ -343,7 +336,6 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
       if (changes.isNotEmpty) {
         applied = await SyncJournal.silenced(() => c.apply(changes, sources));
         if (applied.isNotEmpty) c.announce();
-        if (c is PlaylistsSync) sources = await load();
       }
       after[c.name] = memoryAfter(
         merged: merged,
@@ -366,7 +358,7 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     await SyncJournal.forget(removals);
 
     final records = jsonEncode({
-      for (final c in active)
+      for (final c in collections)
         c.name: DriveSyncMemory.encode(
             _published(c, after[c.name]!.records, sources)),
     });
@@ -411,7 +403,7 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     return {for (final k in keys..sort()) k: records[k]!};
   }
 
-  static const _format = 2;
+  static const _format = 4;
 
   static Map<String, SyncRecords> _parse(Uint8List bytes) {
     final Object? j = jsonDecode(utf8.decode(bytes));

@@ -127,7 +127,7 @@ void main() {
     await TmdbCredentialsService.saveCredential('tmdb-propia');
     await SecretPref.storage.write(
       key: 'parental.pin',
-      value: '${base64Encode([1, 2, 3])}:${base64Encode([4, 5, 6])}',
+      value: '${base64Encode([1, 2, 3])}:${base64Encode(List.filled(32, 4))}',
     );
     await PlaylistService.savePlaylist(_playlist('a'));
     await PlaylistService.savePlaylist(

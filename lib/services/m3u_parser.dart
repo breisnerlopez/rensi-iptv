@@ -5,6 +5,7 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 import '../models/m3u_item.dart';
+import 'live/m3u_catchup.dart';
 import '../utils/credential_scrubber.dart';
 
 class M3uParseException implements Exception {
@@ -30,7 +31,6 @@ class M3uParser {
   static final RegExp _tvgNameRe = RegExp(r'tvg-name="(.*?)"');
   static final RegExp _tvgLogoRe = RegExp(r'tvg-logo="(.*?)"');
   static final RegExp _tvgUrlRe = RegExp(r'tvg-url="(.*?)"');
-  static final RegExp _tvgRecRe = RegExp(r'tvg-rec="(.*?)"');
   static final RegExp _tvgShiftRe = RegExp(r'tvg-shift="(.*?)"');
   static final RegExp _groupTitleRe = RegExp(r'group-title="(.*?)"');
   static final RegExp _userAgentRe = RegExp(r'user-agent="(.*?)"');
@@ -208,8 +208,6 @@ class M3uParser {
       _tvgLogoRe.firstMatch(line)?.group(1);
   static String? _extractTvgUrl(String line) =>
       _tvgUrlRe.firstMatch(line)?.group(1);
-  static String? _extractTvgRec(String line) =>
-      _tvgRecRe.firstMatch(line)?.group(1);
   static String? _extractTvgShift(String line) =>
       _tvgShiftRe.firstMatch(line)?.group(1);
   static String? _extractGroupTitle(String line) =>
@@ -254,6 +252,10 @@ class _M3uLineParser {
   Map<String, String?> _currentMeta = {};
   String? _currentName;
 
+  /// Archivo declarado en la cabecera `#EXTM3U`: vale para los canales que no
+  /// digan otra cosa.
+  String _header = '';
+
   _M3uLineParser(this.playlistId);
 
   /// The comma before the name: the first one outside quotes, since a group may
@@ -271,6 +273,11 @@ class _M3uLineParser {
   void addLine(String rawLine) {
     final line = rawLine.trim();
 
+    if (line.startsWith('#EXTM3U')) {
+      _header = line.contains('catchup') ? line.substring(7) : '';
+      return;
+    }
+
     if (line.startsWith('#EXTINF')) {
       final commaIndex = _nameComma(line);
       final metadataPart = commaIndex != -1
@@ -286,7 +293,9 @@ class _M3uLineParser {
         'tvg-name': M3uParser._extractTvgName(metadataPart),
         'tvg-logo': M3uParser._extractTvgLogo(metadataPart),
         'tvg-url': M3uParser._extractTvgUrl(metadataPart),
-        'tvg-rec': M3uParser._extractTvgRec(metadataPart),
+        // Días, tipo y plantilla del archivo, sea cual sea el dialecto, y el
+        // número del canal.
+        'tvg-rec': M3uCatchup.encodeAll('$metadataPart $_header'),
         'tvg-shift': M3uParser._extractTvgShift(metadataPart),
         'group-title': M3uParser._extractGroupTitle(metadataPart),
         'user-agent': M3uParser._extractUserAgent(metadataPart),

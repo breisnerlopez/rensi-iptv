@@ -201,6 +201,8 @@ class _LeaveApp extends PopEntry<Object?> {
 /// Se marcha sin dar el PIN.
 void leaveLockedApp() {
   AppLock.abandon();
+  // Un PIN a medio comprobar ya no abre.
+  ParentalService.instance.relock();
   unawaited(SystemNavigator.pop());
 }
 
@@ -263,12 +265,14 @@ class _ParentalLockScreenState extends State<ParentalLockScreen>
                       Semantics(
                         liveRegion: true,
                         child: Text(
-                          error ?? loc.parental_enter_pin,
+                          error ?? pinPrompt(loc),
                           style: t.body.copyWith(
                               color: error == null ? c.text2 : c.errorText),
                         ),
                       ),
-                      const SizedBox(height: RensiSpace.s3),
+                      const SizedBox(height: RensiSpace.s2),
+                      PinProgress(visible: pinChecking),
+                      const SizedBox(height: RensiSpace.s1),
                       TvPinPad(
                         value: _value,
                         onChanged: (v) {

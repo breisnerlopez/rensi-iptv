@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/repositories/prefs/ajustes_prefs.dart';
 import 'package:rensi_iptv/controllers/watch_history_controller.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/design/design.dart';
@@ -160,10 +161,12 @@ Future<List<M3uItem>?> _parsed(Future<List<M3uItem>> Function() parse) async {
 }
 
 /// Da a cada elemento recién leído el id que ya tenía (misma dirección y mismo
-/// nombre, en orden de aparición): favoritos e historial apuntan a ese id.
+/// nombre, en orden de aparición): favoritos e historial apuntan a ese id. Con
+/// [byName], también a lo que cambió de dirección: ver [_matchChanged].
 List<M3uItem> keepM3uItemIds({
   required List<M3uItem> oldItems,
   required List<M3uItem> newItems,
+  bool byName = false,
 }) {
   String keyOf(M3uItem i) => '${i.url}|||${i.name}';
   final ids = <String, List<String>>{};
@@ -171,7 +174,7 @@ List<M3uItem> keepM3uItemIds({
     (ids[keyOf(item)] ??= []).add(item.id);
   }
   final used = <String, int>{};
-  return [
+  final kept = [
     for (final item in newItems)
       () {
         final key = keyOf(item);
@@ -182,6 +185,91 @@ List<M3uItem> keepM3uItemIds({
         return item.copyWith(id: known[n]);
       }(),
   ];
+  if (!byName) return kept;
+
+  return _matchChanged(oldItems, newItems, kept);
+}
+
+/// Empareja lo que cambió de dirección al cambiar la clave, de la pista más
+/// segura a la menos. Lo que admita más de una pareja se queda sin enlazar.
+List<M3uItem> _matchChanged(
+  List<M3uItem> oldItems,
+  List<M3uItem> newItems,
+  List<M3uItem> kept,
+) {
+  final oldIds = {for (final o in oldItems) o.id};
+  // Posición en la lista nueva → id que ya tenía.
+  final ids = {
+    for (final (n, i) in kept.indexed)
+      if (oldIds.contains(i.id)) n: i.id,
+  };
+  final taken = ids.values.toSet();
+
+  Map<Object, List<int>> group(
+      List<M3uItem> items, Object? Function(M3uItem) keyOf) {
+    final out = <Object, List<int>>{};
+    for (final (n, item) in items.indexed) {
+      if (keyOf(item) case final key?) (out[key] ??= []).add(n);
+    }
+    return out;
+  }
+
+  void match(Object? Function(M3uItem) keyOf, {bool byPosition = false}) {
+    final before = group(oldItems, keyOf);
+    group(newItems, keyOf).forEach((key, now) {
+      final was = before[key];
+      if (was == null || was.length != now.length) return;
+      if (was.length > 1) {
+        if (!byPosition) return;
+        // Si a alguno lo distingue su dirección, el orden no dice nada.
+        if (now.any(ids.containsKey) ||
+            was.any((n) => taken.contains(oldItems[n].id))) {
+          return;
+        }
+      }
+      for (final (k, n) in now.indexed) {
+        final id = oldItems[was[k]].id;
+        if (!ids.containsKey(n) && taken.add(id)) ids[n] = id;
+      }
+    });
+  }
+
+  String? name(M3uItem i) => (i.name ?? '').isEmpty ? null : i.name;
+  // Lo que no cambia con la clave: el número del vídeo, al final de la ruta.
+  final files = {
+    for (final i in oldItems.followedBy(newItems)) i.url: _streamFile(i.url),
+  };
+  match((i) => switch ((name(i), files[i.url])) {
+        (final n?, final f?) => (i.contentType, n, i.groupTitle, f.file),
+        _ => null,
+      });
+  match((i) => switch ((name(i), files[i.url])) {
+        (final n?, final f?) => (i.contentType, n, f.file),
+        _ => null,
+      });
+  match((i) => name(i) == null ? null : (i.contentType, i.name));
+  // Renombrado: mismo número y mismo servidor; en otro sería otro vídeo.
+  match((i) => switch (files[i.url]) {
+        final f? => (i.contentType, f.host, f.file),
+        _ => null,
+      });
+  match((i) => name(i) == null ? null : (i.contentType, i.name, i.groupTitle),
+      byPosition: true);
+
+  return [
+    for (final (n, item) in newItems.indexed)
+      ids[n] == null ? item : item.copyWith(id: ids[n]),
+  ];
+}
+
+final _numbered = RegExp(r'^\d+(\.\w+)?$');
+
+({String host, String file})? _streamFile(String url) {
+  final uri = Uri.tryParse(url);
+  final file = uri?.pathSegments.lastOrNull;
+  return uri == null || file == null || !_numbered.hasMatch(file)
+      ? null
+      : (host: uri.host.toLowerCase(), file: file);
 }
 
 Future<void> openCategories(BuildContext context, SettingsStore store) async {
@@ -238,12 +326,11 @@ Future<void> refreshGuide(BuildContext context, SettingsStore store) async {
 // ── Control parental ────────────────────────────────────────────────────────
 
 Future<void> changePin(BuildContext context, SettingsStore store) async {
-  final service = ParentalService.instance;
+  if (store.savingPin) return;
   if (!await confirmParentalPin(context) || !context.mounted) return;
   final pin = await showNewParentalPinDialog(context);
   if (pin == null) return;
-  await service.setPin(pin);
-  await store.reloadSecurity();
+  await store.savePin(pin);
   if (context.mounted) RensiToast.show(context, context.loc.aju_pin_saved);
 }
 
@@ -258,6 +345,8 @@ Future<void> removePin(BuildContext context, SettingsStore store) async {
   );
   if (!sure) return;
   await ParentalService.instance.clearPin();
+  // Un PIN nuevo no debe volver a proteger lo de antes sin preguntar.
+  await parentalScopePref.write(const []);
   await store.reloadSecurity();
 }
 

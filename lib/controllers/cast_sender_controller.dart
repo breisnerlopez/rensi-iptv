@@ -21,6 +21,7 @@ import '../models/playlist_model.dart';
 import '../models/watch_history.dart';
 import '../repositories/user_preferences.dart';
 import '../utils/connectivity_helper.dart';
+import '../utils/credential_scrubber.dart';
 import 'package:rensi_iptv/utils/resume_position.dart';
 import '../services/app_state.dart';
 import '../services/service_locator.dart';
@@ -567,7 +568,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
         _set(CastPhase.devicesFound);
       }
     } catch (e) {
-      _set(CastPhase.error, error: e.toString());
+      _set(CastPhase.error, error: scrubCredentials(e));
     }
   }
 
@@ -611,7 +612,8 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
   /// Abre el canal en la primera dirección de [tv] que conteste.
   Future<CastDevice> _open(PhoneSenderService sender, CastDevice tv,
       [Duration limit = const Duration(seconds: 10)]) async {
-    final host = await castReachableHost(tv.hosts, tv.port,
+    final host = await castReachableHost(
+        await castNumericHosts(tv.hosts), tv.port,
         timeout: limit < const Duration(seconds: 3)
             ? limit
             : const Duration(seconds: 3));
@@ -656,7 +658,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
       }
       _set(CastPhase.pairing);
     } catch (e) {
-      _set(CastPhase.error, error: e.toString());
+      _set(CastPhase.error, error: scrubCredentials(e));
     }
   }
 
@@ -682,7 +684,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
       }
       await _startPlayback();
     } catch (e) {
-      _set(CastPhase.error, error: e.toString());
+      _set(CastPhase.error, error: scrubCredentials(e));
     }
   }
 
@@ -943,7 +945,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     try {
       lanUrl = await server.serve(filePath);
     } catch (e) {
-      _set(CastPhase.error, error: e.toString());
+      _set(CastPhase.error, error: scrubCredentials(e));
       return;
     }
     // El caso celular ya se cortó arriba; lanIp() cubre el resto (modo avión /
@@ -1936,7 +1938,8 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
       return;
     }
     _lastHistoryWrite = now;
-    _writeHistory(pos, dur);
+    // Del historial pasaría a Trakt en la siguiente sincronización.
+    if (!_tvPrivate) _writeHistory(pos, dur);
     _emitEvent(CastEventType.progress);
   }
 
@@ -2035,7 +2038,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     // Escritura final: si tenemos una última posición conocida, persistirla
     // (así un título casi terminado se registra con su progreso real).
     if (_lastPos > 0 && _lastDur > 0) {
-      await _writeHistory(_lastPos, _lastDur);
+      if (!_tvPrivate) await _writeHistory(_lastPos, _lastDur);
       if (!_v2 && _media != null) _emitEvent(CastEventType.stopped);
     }
     DrivePlayback.endCast();
@@ -2130,6 +2133,9 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
   String _playId = '';
   bool _tvReports = false;
 
+  /// La TV pide que lo que suena no se registre.
+  bool _tvPrivate = false;
+
   bool _asking = false;
 
   /// La TV está en pausa preguntando «¿Sigues ahí?».
@@ -2213,6 +2219,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     _connectionLost = false;
     _playId = '';
     _tvReports = false;
+    _tvPrivate = false;
     _asking = false;
     _otherVersion = null;
     _buffering = false;
@@ -2618,6 +2625,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     _tvError = s.errorCode;
     _playId = s.playId;
     _tvReports = s.tvReports;
+    _tvPrivate = s.private;
     _asking = s.asking;
     if (failed) {
       _otherVersion = null;
@@ -2743,7 +2751,9 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     media ??= CastMedia.fromQueueItem(e.item,
         contentType: e.contentType,
         seriesId: e.seriesId.isEmpty ? null : e.seriesId);
-    unawaited(_writeHistory(e.posMs, e.durMs, of: media, at: at));
+    if (!e.private) {
+      unawaited(_writeHistory(e.posMs, e.durMs, of: media, at: at));
+    }
     CastEvents.emit(CastPlaybackEvent(
       type: e.partial
           ? CastEventType.paused
@@ -2753,6 +2763,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
       playId: e.playId,
       role: CastRole.phone,
       reportsToTrakt: !e.tvReports,
+      private: e.private,
       item: e.item,
       contentType: e.contentType,
       seriesId: e.seriesId,
@@ -2774,6 +2785,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
       playId: _playId,
       role: CastRole.phone,
       reportsToTrakt: !_tvReports,
+      private: _tvPrivate,
       item: CastQueueItem(
         id: m.channelId,
         historyId: m.historyId,

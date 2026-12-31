@@ -50,6 +50,38 @@ Future<List<InternetAddress>> castLanAddresses() async {
   }
 }
 
+/// [hosts] como direcciones numéricas. A la TV se puede llegar por un nombre de
+/// la red de casa («salon.lan»), pero ella solo atiende a quien la llama por su
+/// número: un nombre puede ser una web de fuera haciéndose pasar (DNS
+/// rebinding, ver `isLocalHostHeader`). Uno que no se resuelve se deja igual.
+Future<List<String>> castNumericHosts(
+  List<String> hosts, {
+  Future<List<InternetAddress>> Function(String host) lookup =
+      InternetAddress.lookup,
+}) async {
+  final out = <String>{};
+  for (final host in hosts) {
+    if (InternetAddress.tryParse(host) != null) {
+      out.add(host);
+      continue;
+    }
+    try {
+      final found =
+          await lookup(host).timeout(const Duration(seconds: 3));
+      // Primero IPv4, que es lo que anuncia la TV.
+      found.sort((a, b) => a.type == b.type
+          ? 0
+          : a.type == InternetAddressType.IPv4
+              ? -1
+              : 1);
+      out.addAll(found.isEmpty ? [host] : found.map((a) => a.address));
+    } on Exception catch (_) {
+      out.add(host);
+    }
+  }
+  return out.toList();
+}
+
 /// La primera de [hosts] que contesta en [port]: una TV con cable y Wi-Fi tiene
 /// dos, y el teléfono quizá solo llega a una.
 Future<String> castReachableHost(List<String> hosts, int port,

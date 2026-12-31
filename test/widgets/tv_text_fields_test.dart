@@ -223,6 +223,32 @@ void main() {
     }
   }
 
+  testWidgets('el anillo no pisa el nombre de la TV ni su contador',
+      (tester) async {
+    await pumpTv(tester, page(const CastSettingsSection()));
+    await tester.pump();
+    for (var i = 0; i < 3 && !_onButton(); i++) {
+      await down(tester);
+    }
+    await ok(tester);
+    await settle(tester);
+    final ring = tester.getRect(find
+        .ancestor(
+            of: find.byType(TextField),
+            matching: find.byWidgetPredicate((w) =>
+                w is DecoratedBox &&
+                w.position == DecorationPosition.foreground &&
+                w.decoration is ShapeDecoration))
+        .first);
+    final text = tester.getRect(find.byType(EditableText));
+    final counter = tester.getRect(find.textContaining('/40'));
+    expect(text.left - ring.left, greaterThanOrEqualTo(6));
+    expect(ring.right - counter.right, greaterThanOrEqualTo(6));
+    expect(ring.bottom - counter.bottom, greaterThanOrEqualTo(3));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  });
+
   test('ningún campo de TV va sin TvFieldTraversal', () {
     final bare = <String>[];
     for (final f in Directory('lib').listSync(recursive: true)) {

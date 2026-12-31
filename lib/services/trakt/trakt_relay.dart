@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:rensi_iptv/security/lan_guard.dart';
+
 /// Textos de la página del teléfono, ya en el idioma de la app.
 class TraktRelayTexts {
   const TraktRelayTexts({
@@ -50,7 +52,7 @@ class TraktRelay {
         server,
         'http://${host.address}:${server.port}/$token',
       );
-      server.listen(
+      server.lanOnly.listen(
         (req) => _serve(req, '/$token', authorizeUrl, texts, onCode),
         onError: (_) {},
       );

@@ -1,0 +1,355 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/repositories/prefs/copia_prefs.dart';
+import 'package:rensi_iptv/screens/backup/backup_screen.dart';
+import 'package:rensi_iptv/screens/backup/restore_screen.dart';
+import 'package:rensi_iptv/screens/file_browser_screen.dart';
+import 'package:rensi_iptv/services/backup/auto_backup.dart';
+import 'package:rensi_iptv/services/backup/backup_local_store.dart';
+import 'package:rensi_iptv/services/backup/device_model.dart';
+import 'package:rensi_iptv/services/backup_service.dart';
+import 'package:rensi_iptv/services/playlist_service.dart';
+import 'package:rensi_iptv/utils/picker_helper.dart';
+
+import '../../helpers/fake_android_files.dart';
+import '../../integration/harness.dart';
+
+/// Una copia guardada en Descargas tiene que poder recuperarse con el mando
+/// después de borrar los datos o reinstalar, y elegir un archivo no puede
+/// acabar en una pantalla sin salida. Android 12 es el de la TV; en el 16 el
+/// permiso es otro. Ninguna de las dos trae selector de documentos.
+void main() {
+  late Directory root, downloads;
+  late AppLocalizations es;
+  const ok = LogicalKeyboardKey.select;
+
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    await loadFonts();
+    es = await AppLocalizations.delegate.load(const Locale('es'));
+  });
+
+  Future<void> start({bool tv = true}) async {
+    await setUpHarness(tv: tv);
+    DeviceModel.override = 'Hisense 65';
+    root = Directory.systemTemp.createTempSync('rensi_wipe');
+    downloads = Directory('${root.path}/Download')..createSync();
+    LocalBackupStore.instance = LocalBackupStore(
+      appDirectories: () async =>
+          [Directory('${root.path}/app')..createSync()],
+      downloadRoots: [downloads.path],
+      freeSpace: (_) async => 5 * 1000 * 1000 * 1000,
+    );
+  }
+
+  tearDown(() async {
+    LocalBackupStore.instance = LocalBackupStore();
+    DeviceModel.override = null;
+    root.deleteSync(recursive: true);
+    await tearDownHarness();
+  });
+
+  Future<void> io(WidgetTester tester, [int rounds = 80]) async {
+    for (var i = 0; i < rounds; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)));
+      await tester.pump(const Duration(milliseconds: 40));
+    }
+    expect(tester.takeException(), isNull);
+  }
+
+  Future<void> show(WidgetTester tester, Widget screen, {bool tv = true}) async {
+    tester.view.devicePixelRatio = 2;
+    tester.view.physicalSize =
+        (tv ? const Size(960, 540) : const Size(390, 844)) * 2;
+    addTearDown(tester.view.reset);
+    await pumpScreen(tester, screen, size: null);
+    await io(tester);
+  }
+
+  Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+    await tester.sendKeyEvent(key);
+    await io(tester);
+  }
+
+  Future<void> goBack(WidgetTester tester) async {
+    await tester.binding.handlePopRoute();
+    await io(tester);
+  }
+
+  Future<File> saveInDownloads() async {
+    await PlaylistService.savePlaylist(Playlist(
+      id: 'a',
+      name: 'Lista a',
+      type: PlaylistType.m3u,
+      url: 'a.m3u',
+      createdAt: DateTime(2026),
+    ));
+    final store = LocalBackupStore.instance;
+    final file = await store.save(
+      await BackupService.exportOutside(),
+      (await store.locationFor('downloads'))!,
+    );
+    await PlaylistService.deletePlaylist('a');
+    return file;
+  }
+
+  for (final sdk in [31, 36]) {
+    group('Android API $sdk', () {
+      testWidgets('tras borrar los datos: pide permiso, la lista y la restaura',
+          (tester) async {
+        await start();
+        final android = FakeAndroidFiles(sdk);
+        await tester.runAsync(saveInDownloads);
+        android.hide(downloads);
+        await show(tester, const RestoreScreen());
+
+        expect(find.text(es.bak_found_none), findsOneWidget);
+        expect(find.text(es.bak_from_file), findsNothing,
+            reason: 'aquí no hay selector que funcione');
+        expect(focusedLabel(), contains(es.bak_find_old));
+        expect(android.asked, 0, reason: 'no se pide sin que lo elija');
+
+        await press(tester, ok);
+        expect(android.asked, 1);
+        expect(focusedLabel(), contains('Hisense 65'),
+            reason: 'el foco pasa a la copia encontrada');
+        expect(find.textContaining(es.bak_place_downloads), findsOneWidget);
+        expect(find.text(es.bak_find_old), findsNothing);
+        await press(tester, ok);
+        await io(tester);
+        expect(find.text('Lista a'), findsOneWidget);
+        expect(focusedLabel(), es.bak_restore_now);
+      });
+
+      testWidgets('sin permiso: explica qué hacer y nada queda bloqueado',
+          (tester) async {
+        await start();
+        final android =
+            FakeAndroidFiles(sdk, answer: FakeAndroidFiles.blocked);
+        await tester.runAsync(saveInDownloads);
+        android.hide(downloads);
+        await show(tester, const RestoreScreen());
+        await press(tester, ok);
+        expect(find.text(es.bak_access_denied), findsOneWidget);
+        expect(focusedLabel(), contains(es.bak_find_old));
+
+        // La segunda vez, a los ajustes de Android; al volver, aparece.
+        await press(tester, ok);
+        expect((android.asked, android.settingsOpened), (1, 1));
+        android.set(FakeAndroidFiles.granted);
+        for (final state in const [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        await io(tester);
+        expect(find.textContaining('Hisense 65'), findsOneWidget);
+        expect(focusedLabel(), isNotNull);
+        await tester.pump(const Duration(seconds: 7));
+      });
+
+      testWidgets('elegir un archivo de subtítulos sin permiso no atrapa',
+          (tester) async {
+        await start();
+        final android =
+            FakeAndroidFiles(sdk, answer: FakeAndroidFiles.blocked);
+        PickedFileBytes? picked;
+        var closed = 0;
+        await show(
+          tester,
+          Builder(
+            builder: (context) => Center(
+              child: TextButton(
+                autofocus: true,
+                onPressed: () async {
+                  picked = await Navigator.of(context).push<PickedFileBytes>(
+                    MaterialPageRoute(
+                      builder: (_) => FileBrowserScreen(
+                        title: 'Subtítulos',
+                        extensions: const ['srt', 'ass'],
+                        places: () async => [downloads],
+                      ),
+                    ),
+                  );
+                  closed++;
+                },
+                child: const Text('abrir'),
+              ),
+            ),
+          ),
+        );
+        await press(tester, ok);
+        expect(android.asked, 1);
+        expect(find.text(es.bak_files_no_access), findsOneWidget);
+        expect(focusedLabel(), es.bak_files_grant);
+        await shot(tester, 'selector_sin_permiso_$sdk.png');
+        await press(tester, ok);
+        expect(android.settingsOpened, 1);
+        await press(tester, LogicalKeyboardKey.arrowRight);
+        expect(focusedLabel(), es.bak_close);
+        await press(tester, ok);
+        expect((closed, picked), (1, null));
+
+        await press(tester, ok);
+        await goBack(tester);
+        expect((closed, picked), (2, null), reason: 'ATRÁS también cierra');
+      });
+    });
+  }
+
+  testWidgets('selector con permiso: carpetas, ATRÁS sube y OK elige',
+      (tester) async {
+    await start();
+    FakeAndroidFiles(31);
+    Directory('${downloads.path}/pelis').createSync();
+    File('${downloads.path}/pelis/a.srt').writeAsStringSync('hola');
+    File('${downloads.path}/pelis/a.mkv').writeAsStringSync('');
+    File('${downloads.path}/pelis/copia.json.srt').writeAsStringSync('{}');
+    PickedFileBytes? picked;
+    final other = Directory('${root.path}/otro')..createSync();
+    await show(
+      tester,
+      Builder(
+        builder: (context) => Center(
+          child: TextButton(
+            autofocus: true,
+            onPressed: () async =>
+                picked = await Navigator.of(context).push<PickedFileBytes>(
+              MaterialPageRoute(
+                builder: (_) => FileBrowserScreen(
+                  title: 'Subtítulos',
+                  extensions: const ['srt'],
+                  places: () async => [downloads, other],
+                ),
+              ),
+            ),
+            child: const Text('abrir'),
+          ),
+        ),
+      ),
+    );
+    await press(tester, ok);
+    expect(focusedLabel(), 'pelis');
+    await press(tester, ok);
+    expect(focusedLabel(), contains('a.srt'));
+    expect(find.text('a.mkv'), findsNothing);
+    expect(find.text('copia.json.srt'), findsNothing,
+        reason: 'es una copia, no unos subtítulos');
+    await shot(tester, 'selector_carpeta.png');
+    await goBack(tester);
+    expect(focusedLabel(), 'pelis');
+
+    // Una carpeta vacía: también con salida.
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    expect(focusedLabel(), es.file_browser_root_picker);
+    await press(tester, ok);
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    await press(tester, ok);
+    expect(find.text(es.bak_files_none('.srt')), findsOneWidget);
+    expect(focusedLabel(), es.file_browser_root_picker);
+    await press(tester, ok);
+    await press(tester, ok);
+    await press(tester, ok);
+    await press(tester, ok);
+    expect(picked?.name, 'a.srt');
+    expect(picked!.bytes, 'hola'.codeUnits);
+  });
+
+  testWidgets('en un teléfono sí se ofrece elegir un archivo', (tester) async {
+    await start(tv: false);
+    FakeAndroidFiles(36, picker: true);
+    await show(tester, const RestoreScreen(), tv: false);
+    expect(find.text(es.bak_from_file), findsOneWidget);
+  });
+
+  testWidgets('en la TV, crear una copia propone Descargas', (tester) async {
+    await start();
+    FakeAndroidFiles(31);
+    await show(tester, const BackupScreen());
+    await press(tester, ok);
+    expect(focusedLabel(), contains(es.bak_place_downloads));
+  });
+
+  testWidgets('la automática va a Descargas en la TV y a la app en el teléfono',
+      (tester) async {
+    await start();
+    expect(await AutoBackup.target(), BackupPlace.downloads);
+    await backupAutoTarget.write('app');
+    expect(await AutoBackup.target(), BackupPlace.app,
+        reason: 'lo elegido manda');
+    await backupAutoTarget.remove();
+    await tearDownHarness();
+    await setUpHarness(tv: false);
+    expect(await AutoBackup.target(), BackupPlace.app);
+  });
+
+  testWidgets('lo que ya había en Descargas no se renombra: puede llevar claves',
+      (tester) async {
+    await start();
+    await tester.runAsync(() async {
+      await PlaylistService.savePlaylist(Playlist(
+        id: 'x',
+        name: 'Con clave',
+        type: PlaylistType.xtream,
+        url: 'http://tv.example',
+        username: 'ana',
+        password: 'secreta',
+        createdAt: DateTime(2026),
+      ));
+      final open = await BackupService.exportBackupBytes();
+      final folder = Directory('${downloads.path}/Rensi')..createSync();
+      final before = {
+        'antigua.json': open,
+        // Decían no llevar secretos, pero sí la dirección de la guía.
+        'ajustes.json': await BackupService.exportBackupBytes(settingsOnly: true),
+        'cifrada.aipbak': await BackupService.exportBackupBytes(passphrase: 'x'),
+        'ajena.json': 'de otra app'.codeUnits,
+      };
+      before.forEach((name, bytes) =>
+          File('${folder.path}/$name').writeAsBytesSync(bytes));
+
+      final found = await LocalBackupStore.instance.list();
+      expect(found, hasLength(3), reason: 'se siguen pudiendo restaurar');
+      expect(await AutoBackup.runIfDue(), isTrue);
+      final names = [
+        for (final f in folder.listSync()) f.path.split('/').last,
+      ];
+      expect(names, containsAll(before.keys));
+      expect(names.where((n) => n.endsWith('.srt') && !n.contains('-auto.')),
+          isEmpty);
+    });
+  });
+
+  testWidgets('solo una copia cifrada o sin claves se deja a la vista',
+      (tester) async {
+    await start();
+    await tester.runAsync(() async {
+      final store = LocalBackupStore.instance;
+      final place = (await store.locationFor('downloads'))!;
+      Future<bool> visible(Uint8List bytes, int day) async =>
+          (await store.save(bytes, place, now: DateTime(2026, 1, day)))
+              .path
+              .endsWith(LocalBackupStore.visibleMark);
+      expect(await visible(await BackupService.exportBackupBytes(), 1), isFalse);
+      expect(
+          await visible(
+              await BackupService.exportBackupBytes(passphrase: 'x'), 2),
+          isTrue);
+      expect(
+          await visible(
+              await BackupService.exportBackupBytes(includeSecrets: false), 3),
+          isTrue);
+    });
+  });
+}

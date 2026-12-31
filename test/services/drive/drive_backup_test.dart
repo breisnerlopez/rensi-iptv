@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/favorite.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
@@ -163,7 +164,18 @@ void main() {
       contentType: ContentType.vod,
       streamId: '9',
       lastWatched: DateTime(2026, 4, 30),
-      title: 'Película',
+      title: 'Película vista',
+      // La carátula sale del panel, con el usuario y la clave en la ruta.
+      imagePath: 'http://panel.example.org/img/u/clave-secreta/9.jpg',
+    ));
+    await db.insertFavorite(Favorite(
+      id: 'f1',
+      playlistId: 'p1',
+      contentType: ContentType.vod,
+      streamId: '9',
+      name: 'Película favorita',
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
     ));
     final refresh = (await auth.tokens(DriveGrant.backup))!.refreshToken;
     final all = [
@@ -178,13 +190,19 @@ void main() {
       final open = await backup().backupNow(automatic: automatic);
       expect(open.encrypted, isFalse);
       final bytes = drive.files[open.id]!.bytes;
-      final text = await inside(bytes);
+      final decoded = await BackupCodec.decode(Uint8List.fromList(bytes));
+      final text = jsonEncode([
+        decoded.payload,
+        for (final page in decoded.pages()) page.rows,
+      ]);
       for (final s in all) {
         expect(text, isNot(contains(s)));
         expect(latin1.decode(bytes), isNot(contains(s)));
       }
       expect(text, contains('cover'), reason: 'los ajustes sí van');
-      expect((open.playlists, open.history), (1, 0));
+      expect(text, contains('Película vista'));
+      expect(text, contains('Película favorita'));
+      expect((open.playlists, open.history), (1, 1));
       clock = clock.add(const Duration(minutes: 1));
     }
 
@@ -200,11 +218,26 @@ void main() {
     expect(text, isNot(contains(refresh)));
   });
 
-  test('restaurar una copia sin secretos conserva los de aquí', () async {
+  test('restaurar una copia sin secretos: vuelve el historial y se conservan '
+      'las claves de aquí', () async {
     await seed();
+    await WatchHistoryService().saveWatchHistory(WatchHistory(
+      playlistId: 'p1',
+      contentType: ContentType.vod,
+      streamId: '9',
+      watchDuration: const Duration(minutes: 40),
+      totalDuration: const Duration(minutes: 100),
+      lastWatched: DateTime(2026, 4, 30),
+      title: 'Película',
+    ));
     final open = await backup().backupNow();
+    await WatchHistoryService().deleteWatchHistory('p1', '9');
     await BackupService.importBackupBytes(await backup().download(open),
         withoutUndo: true);
+    expect(
+      (await WatchHistoryService().getWatchHistory('p1', '9'))!.watchDuration,
+      const Duration(minutes: 40),
+    );
     expect((await PlaylistService.getPlaylistById('p1'))!.password,
         'clave-secreta');
   });

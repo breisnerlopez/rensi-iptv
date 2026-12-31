@@ -391,6 +391,26 @@ abstract final class RensiKeyRepeat {
   /// Dónde estaba el foco al bajar OK, mientras siga apretado.
   static FocusNode? _okOrigin;
 
+  /// Última tecla que bajó y la pantalla en la que lo hizo.
+  static PhysicalKeyboardKey? _lastDown;
+  static PageStorageBucket? _downScreen;
+
+  /// Cada ruta tiene el suyo. Se busca así, y no con `ModalRoute.of`, para no
+  /// atar el widget enfocado a los cambios de su ruta.
+  static PageStorageBucket? _screen() {
+    final context = FocusManager.instance.primaryFocus?.context;
+    return context == null || !context.mounted
+        ? null
+        : PageStorage.maybeOf(context);
+  }
+
+  static final Set<LogicalKeyboardKey> _arrows = {
+    LogicalKeyboardKey.arrowUp,
+    LogicalKeyboardKey.arrowDown,
+    LogicalKeyboardKey.arrowLeft,
+    LogicalKeyboardKey.arrowRight,
+  };
+
   static void _attach() {
     if (_users++ > 0) return;
     HardwareKeyboard.instance.addHandler(_onKey);
@@ -402,6 +422,8 @@ abstract final class RensiKeyRepeat {
       HardwareKeyboard.instance.removeHandler(_onKey);
       FocusManager.instance.removeEarlyKeyEventHandler(_onEarlyKey);
       _okOrigin = null;
+      _lastDown = null;
+      _downScreen = null;
       _active = false;
     }
   }
@@ -415,7 +437,21 @@ abstract final class RensiKeyRepeat {
   /// Un OK mantenido solo cuenta donde empezó. Si abrió una pantalla o un menú,
   /// sus repeticiones no pulsan lo que haya allí: los botones de Material las
   /// aceptan y la ficha recién abierta se ponía a reproducir sola.
+  ///
+  /// La cruceta mantenida acaba donde se pulsa otra tecla o se abre otra
+  /// pantalla: OK con ABAJO apretado abre el título que se ve, sin que la
+  /// rejilla baje otra fila ni la ficha empiece a recorrerse.
   static KeyEventResult _onEarlyKey(KeyEvent event) {
+    if (event is KeyDownEvent) {
+      _lastDown = event.physicalKey;
+      _downScreen = _screen();
+    } else if (event is KeyRepeatEvent && _arrows.contains(event.logicalKey)) {
+      final now = _screen();
+      final other = _lastDown != null && _lastDown != event.physicalKey;
+      final moved =
+          now != null && _downScreen != null && !identical(now, _downScreen);
+      if (other || moved) return KeyEventResult.handled;
+    }
     if (!_RensiFocusableState._ok.contains(event.logicalKey)) {
       return KeyEventResult.ignored;
     }

@@ -109,11 +109,11 @@ class _DriveBackupScreenState extends State<DriveBackupScreen> {
 
   Future<void> _toggleEncryption(bool on) async {
     if (!on) {
-      await _service.auth.store.writePassphrase(null);
+      await _service.setPassphrase(null);
     } else {
       final value = await askNewDrivePassphrase(context);
       if (value == null) return;
-      await _service.auth.store.writePassphrase(value);
+      await _service.setPassphrase(value);
     }
     await _load();
   }
@@ -164,7 +164,10 @@ class _DriveBackupScreenState extends State<DriveBackupScreen> {
         title: lost.isEmpty ? l.drv_backup_title : l.drv_reconnect,
         message: lost.isEmpty
             ? '${l.drv_backup_intro}\n${l.aju_drive_no_password}'
+                '\n${l.aju_drive_auto_off}'
             : l.drv_lost_account(lost),
+        // Lo que NO lleva la copia se lee entero antes de conectar.
+        messageLines: 10,
         actionLabel: lost.isEmpty ? l.drv_connect_action : l.drv_reconnect,
         onAction: _connect,
       );
@@ -248,12 +251,12 @@ class _DriveBackupScreenState extends State<DriveBackupScreen> {
             RensiListRow.toggle(
               key: const ValueKey('f:drive-copia:sincronizar'),
               title: l.drv_sync,
-              subtitle: l.drv_sync_help,
+              subtitle: _encrypted ? l.drv_sync_help : l.aju_drive_sync_locked,
               icon: DriveIcons.sync,
-              on: _sync,
-              onChanged: _service.setSyncEnabled,
+              on: _sync && _encrypted,
+              onChanged: _encrypted ? _service.setSyncEnabled : null,
             ),
-          if (_sync)
+          if (_sync && _encrypted)
             RensiListRow(
               key: const ValueKey('f:drive-copia:sincronizar-ahora'),
               title: l.drv_sync_now,
@@ -265,6 +268,12 @@ class _DriveBackupScreenState extends State<DriveBackupScreen> {
               onPressed: _syncNow,
             ),
         ]),
+        // El mando no se detiene en un interruptor apagado: el motivo, entero.
+        if (_preview && !_encrypted)
+          Padding(
+            padding: const EdgeInsets.only(top: RensiSpace.s2),
+            child: Text(l.aju_drive_sync_locked, style: t.label),
+          ),
         const SizedBox(height: RensiSpace.s3),
         Text(l.drv_backup_where, style: t.label.copyWith(color: c.text2)),
       ]);

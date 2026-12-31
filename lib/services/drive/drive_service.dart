@@ -92,7 +92,9 @@ class DriveService extends ChangeNotifier {
       final s = await instance();
       if (!s.config.isConfigured) return;
       s.scheduler.start();
-      if (await UserPreferences.getDriveSyncEnabled()) s.sync.start();
+      if (!await UserPreferences.getDriveSyncEnabled()) return;
+      // Una versión anterior dejaba encenderla sin contraseña.
+      await s.setSyncEnabled(true);
     } catch (_) {
       // La copia automática nunca puede impedir el arranque.
     }
@@ -155,7 +157,15 @@ class DriveService extends ChangeNotifier {
     }
   }
 
+  /// La contraseña de las copias. Quitarla apaga la sincronización.
+  Future<void> setPassphrase(String? value) async {
+    await auth.store.writePassphrase(value);
+    if (await auth.store.readPassphrase() == null) await setSyncEnabled(false);
+  }
+
+  /// Sin contraseña de copia no se enciende.
   Future<void> setSyncEnabled(bool on) async {
+    if (on) on = await auth.store.readPassphrase() != null;
     await UserPreferences.setDriveSyncEnabled(on);
     if (on) {
       sync.start();

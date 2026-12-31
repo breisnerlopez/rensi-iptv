@@ -45,11 +45,26 @@ fila ya costaba poco (30 widgets, ninguna carátula) y no se ha tocado.
 
 **Carátulas.** En TV la imagen se pinta como relleno de un rectángulo redondeado, con
 el filo como malla: sin recorte, sin trazo y sin la capa del fundido de entrada. Que eso
-baje el `raster` es una hipótesis hasta medirlo en la TV.
+baje el `raster` se comprobó en la TV (abajo), junto con el cambio de Inicio.
 
 ## Después, en la TV
 
-Pendiente de medir.
+TV de 55", orden A D D A, las cuatro pasadas con Impeller. Tardíos de cada pasada; `raster`
+en ms (p50, mediana).
+
+| | Tardíos antes | Tardíos después | `raster` antes → después |
+|---|---|---|---|
+| Inicio, ABAJO mantenida | 80 % y 28 % | 8 % y 4 % | 9,5 → 5,4 |
+| Inicio, ARRIBA mantenida | 73 % y 12 % | 4 % y 4 % | 11,8 → 5,4 |
+| Inicio, ABAJO de una en una | 81 % y 83 % | 10 % y 7 % | 22,2 → 7,7 |
+| Catálogo, ABAJO de una en una | 88 % y 84 % | 14 % y 10 % | 22,1 → 8,3 |
+| Catálogo, ABAJO mantenida | 7 % y 49 % | 8 % y 14 % | 9,7 → 7,9 |
+
+`build` p90 en Inicio con ABAJO mantenida: 6,8 ms. La mejora firme está en las
+pulsaciones sueltas; con la tecla mantenida «antes» varió demasiado entre pasadas, y en el
+catálogo mantenido no hay mejora clara. Bordes iguales a la vista. Con la tecla
+mantenida, casi todas las carátulas son bloques de color hasta soltarla. Quedan cuadros
+largos sueltos (`build` p99 de 75 ms en el catálogo).
 
 ## Motor de dibujo
 

@@ -10,7 +10,7 @@ const properNames = {
   'Dolby Vision', 'Full HD', 'Wi-Fi', 'Wi‑Fi', 'Another IPTV Player', 'Client ID', 'OAuth',
   // Secciones y pantallas que el texto nombra.
   'Ajustes', 'Inicio', 'Películas', 'Series', 'Guía', 'Descargas',
-  'Diagnóstico', 'Subtítulos', 'Mi lista', 'Seguir viendo', 'Control parental', 'Buscar',
+  'Diagnóstico', 'Subtítulos', 'Mi lista', 'Recientes', 'Seguir viendo', 'Control parental', 'Buscar',
   // Teclas y botones.
   'Atrás', 'Enviar',
 };
@@ -45,9 +45,10 @@ final _english = RegExp(
     r'offline|buffer(?:ing)?|screen|list|type|new|name|is|not|to)\b',
     caseSensitive: false);
 
-/// Trozos ingleses que se quedan así: cabecera HTTP, nombre del proyecto del
+/// Trozos ingleses que se quedan así: cabecera HTTP, la tecla «Live TV» del
+/// mando (así viene rotulada), nombre del proyecto del
 /// que parte Rensi y direcciones.
-final _kept = RegExp(r'User-Agent|Another IPTV Player|https?://\S+');
+final _kept = RegExp(r'User-Agent|Another IPTV Player|Live TV|https?://\S+');
 
 List<String> englishWords(String text) => [
       for (final m in _english.allMatches(text.replaceAll(_kept, ''))) m[0]!

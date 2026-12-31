@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:rensi_iptv/design/rensi_tokens.dart';
 import 'package:rensi_iptv/design/rensi_typography.dart';
+import 'package:rensi_iptv/security/network_policy.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 
 /// Imagen remota decodificada al tamaño al que se pinta, con la carátula
@@ -71,7 +72,7 @@ class RensiArtwork extends StatelessWidget {
         final dpr = MediaQuery.devicePixelRatioOf(context);
         final w = box.maxWidth.isFinite ? box.maxWidth * dpr : 0.0;
         return CachedNetworkImage(
-          imageUrl: url!.trim(),
+          imageUrl: upgradeSecureService(url!.trim()),
           fit: logo ? BoxFit.contain : fit,
           alignment: alignment,
           memCacheWidth:
