@@ -14,5 +14,7 @@
   "mar_privacy_help": "Keine Telemetrie, keine Werbung: Richtlinie lesen",
   "mar_scan": "Scanne den Code mit dem Handy oder gib diese Adresse ein:",
   "mar_tmdb_notice": "Dieses Produkt verwendet die TMDB-API, wird aber von TMDB weder unterstützt noch zertifiziert.",
-  "mar_trakt_notice": "Rensi verwendet die Trakt-API, wird aber von Trakt weder unterstützt noch zertifiziert."
+  "mar_trakt_notice": "Rensi verwendet die Trakt-API, wird aber von Trakt weder unterstützt noch zertifiziert.",
+  "mar_about": "Über Rensi und Lizenzen",
+  "mar_about_help": "Version, Ursprungsprojekt, Datenschutz und Software Dritter"
 }
