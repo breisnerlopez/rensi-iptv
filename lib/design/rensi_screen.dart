@@ -48,7 +48,7 @@ class RensiScreen extends StatelessWidget {
           body: FocusTraversalGroup(
             policy: RensiTraversalPolicy(),
             child: DefaultTextStyle.merge(
-              style: RensiType.of(context).body.copyWith(color: c.text),
+              style: RensiType.of(context).body.heritable.copyWith(color: c.text),
               child: child,
             ),
           ),

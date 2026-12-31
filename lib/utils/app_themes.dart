@@ -239,14 +239,18 @@ class AppThemes {
     );
   }
 
-  /// Roles de Material con las fuentes de Rensi. Cada peso fija también el eje
-  /// `wght`: `fontWeight` solo produce una negrita sintética.
+  /// Roles de Material con las fuentes de Rensi. SIN eje `wght`: todo `Text`
+  /// hereda estos estilos, y un eje heredado gana al `fontWeight` que escriba
+  /// cada pantalla (la negrita desaparece).
   static TextTheme _textTheme(Brightness brightness, Color text) {
     final m3 = ThemeData(brightness: brightness)
         .textTheme
         .apply(fontFamily: RensiFonts.ui, bodyColor: text, displayColor: text);
     TextStyle? ui(TextStyle? s, int w) =>
-        s?.weight(w).copyWith(fontFamilyFallback: RensiFonts.fallback);
+        s?.copyWith(
+          fontWeight: FontWeight.values[w ~/ 100 - 1],
+          fontFamilyFallback: RensiFonts.fallback,
+        );
     return m3.copyWith(
       displayLarge: _display(57, 700, text),
       displayMedium: _display(45, 700, text),
@@ -271,7 +275,7 @@ class AppThemes {
         fontFamilyFallback: RensiFonts.fallback,
         fontSize: size,
         fontWeight: FontWeight.values[weight ~/ 100 - 1],
-        fontVariations: rensiDisplayAxes(size, weight),
+        fontVariations: rensiDisplayAxes(size, weight).withoutWeight,
         letterSpacing: -0.02 * size,
         color: color,
         height: 1.1,
