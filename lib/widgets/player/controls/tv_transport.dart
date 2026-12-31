@@ -25,15 +25,13 @@ class TvPlayerHeader extends StatelessWidget {
     final s = controller.snap;
     final loc = controller.loc;
     final audio = resolvedAudio(s);
-    final video = activeTrack(s.videoTracks, s.videoTrackId) ??
-        realTracks(s.videoTracks).firstOrNull;
     final second = [
       episodeCode(s.season, s.episode, loc),
       s.episodeTitle,
     ].where((x) => x.isNotEmpty).join(' · ');
     final badges = [
       if (resolutionBadge(s.videoWidth, s.videoHeight) case final b?) b,
-      if ((video?.fps ?? 0) > 0) '${formatFps(video!.fps!)} fps',
+      if (fpsBadge(s) case final f?) f,
       if (channelsLabel(audio?.channels, loc) case final ch?) ch,
       if (s.incognito) loc.rep_incognito,
     ];
@@ -333,14 +331,7 @@ class TvTransportButtons extends StatelessWidget {
       height: size,
       onTap: () => c.activate(id),
       child: Center(
-        child: c.snap.buffering && play && !paused
-            ? SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(
-                    strokeWidth: 2.5, color: tone.primary),
-              )
-            : Icon(icon, size: play ? 32 : 24, color: tone.primary),
+        child: Icon(icon, size: play ? 32 : 24, color: tone.primary),
       ),
     );
   }
@@ -374,6 +365,7 @@ class TvOptionsBar extends StatelessWidget {
     final focused = c.focusId == id;
     final tone = TvTone.of(context, focused: focused);
     final (icon, name, value) = switch (id) {
+      'go_live' => (RensiIcons.liveOn, loc.rep_back_to_live, loc.rep_live),
       'audio' => (RensiIcons.audio, loc.rep_audio, audioValue(s, loc)),
       'subs' => (RensiIcons.subtitles, loc.rep_subtitles, subtitleValue(s, loc)),
       'speed' => (RensiIcons.speed, loc.rep_speed, speedLabel(s.speed, loc)),

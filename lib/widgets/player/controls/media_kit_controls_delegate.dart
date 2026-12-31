@@ -10,9 +10,11 @@ import 'package:drift/drift.dart' show BooleanExpressionOperators;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState, Playlist;
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/models/series.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/repositories/iptv_repository.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
@@ -23,12 +25,18 @@ import 'package:rensi_iptv/services/external_player_service.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/sleep_timer_service.dart';
+import 'package:rensi_iptv/services/subtitles/opensubtitles_client.dart';
+import 'package:rensi_iptv/services/subtitles/opensubtitles_credentials.dart';
+import 'package:rensi_iptv/services/subtitles/subtitle_store.dart';
+import 'package:rensi_iptv/services/subtitles/title_subtitles.dart';
+import 'package:rensi_iptv/services/tmdb_cast_resolver.dart';
 import 'package:rensi_iptv/utils/channel_order.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:rensi_iptv/utils/get_playlist_type.dart';
 import 'package:rensi_iptv/utils/subtitle_configuration.dart';
 
 import 'player_controls_delegate.dart';
+import 'player_links.dart';
 import 'track_labels.dart';
 
 class MediaKitControlsDelegate implements PlayerControlsDelegate {
@@ -43,6 +51,8 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
     required this.onReopen,
     required this.onExit,
     required this.onSubtitleStyleChanged,
+    required this.currentPhase,
+    required this.onStartNow,
     this.canRecord,
     this.isRecording,
     this.onToggleRecording,
@@ -59,7 +69,10 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
         _refresh();
       }),
       player.stream.rate.listen((_) => _refresh()),
-      player.stream.width.listen((_) => _refresh()),
+      player.stream.width.listen((_) {
+        unawaited(_resolveFps());
+        _refresh();
+      }),
       player.stream.height.listen((_) => _refresh()),
       player.stream.position.listen((_) => _refreshProgress()),
       player.stream.duration.listen((_) => _refreshProgress()),
@@ -69,6 +82,8 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
     ]);
     SleepTimerService.instance.remaining.addListener(_refresh);
     PlayerState.videoFit.addListener(_refresh);
+    OpenSubtitlesCredentials.revision.addListener(_loadOnline);
+    unawaited(_loadOnline());
     unawaited(_loadSettings());
     unawaited(_loadFavorites());
   }
@@ -89,6 +104,8 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   final VoidCallback onReopen;
   final VoidCallback onExit;
   final VoidCallback onSubtitleStyleChanged;
+  final PlayerPhase Function() currentPhase;
+  final VoidCallback onStartNow;
   final bool Function()? canRecord;
   final bool Function()? isRecording;
   final VoidCallback? onToggleRecording;
@@ -111,14 +128,19 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   Duration _subtitleDelay = Duration.zero;
   double _subtitleSize = 32;
   String? _resolvedAudioId;
+  double? _fps;
+  OpenSubtitlesClient? _subtitlesClient;
+  OnlineSubtitles? _online;
   Set<String> _favorites = {};
 
   // Índice de cola y datos de episodio, calculados una vez por elemento/serie.
   List<ContentItem>? _indexedQueue;
   Map<String, int> _indexById = const {};
+  Map<int, int> _indexByNumber = const {};
+  int _queueRevision = 0;
   List<PlayerQueueEntry>? _entries;
   String? _seriesLoaded;
-  String? _seriesName;
+  SeriesStream? _series;
   Map<String, EpisodesData> _episodes = const {};
 
   static IptvRepository? _epgRepository;
@@ -146,10 +168,15 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
     }
     SleepTimerService.instance.remaining.removeListener(_refresh);
     PlayerState.videoFit.removeListener(_refresh);
+    OpenSubtitlesCredentials.revision.removeListener(_loadOnline);
+    _subtitlesClient?.close();
     _snapshot.dispose();
     _progress.dispose();
     _settings.dispose();
   }
+
+  @override
+  PlayerPhase get phase => currentPhase();
 
   // --- Estado -----------------------------------------------------------------
 
@@ -255,6 +282,7 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
       videoTrackId: s.track.video.id,
       videoWidth: s.width,
       videoHeight: s.height,
+      videoFps: _fps,
       speed: s.rate,
       fit: switch (PlayerState.videoFit.value) {
         BoxFit.cover => PlayerFit.cover,
@@ -266,10 +294,14 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
       subtitleSize: _subtitleSize,
       queueLength: q?.length ?? 0,
       queueIndex: index < 0 ? 0 : index,
+      queueRevision: _queueRevision,
       previousChannelIndex: prevId == null ? null : _indexById[prevId],
       nextEntry: hasNext ? queueEntryAt(index + 1) : null,
-      isFavorite: _favorites.contains(item.id),
-      canFavorite: hasPlaylist && kind != PlayerContentKind.episode,
+      isFavorite: _favorites.contains(
+          kind == PlayerContentKind.episode ? _series?.seriesId : item.id),
+      // De un episodio se guarda su serie: «Mi lista» no tiene episodios sueltos.
+      canFavorite: hasPlaylist &&
+          (kind != PlayerContentKind.episode || _series != null),
       sleepRemaining: SleepTimerService.instance.remaining.value,
       canRecord: canRecord?.call() ?? false,
       recording: isRecording?.call() ?? false,
@@ -296,12 +328,36 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
     if (!identical(q, _indexedQueue)) {
       _indexedQueue = q;
       _indexById = {for (var i = q.length - 1; i >= 0; i--) q[i].id: i};
-      _entries = null;
+      final number = PlayerLinks.channelNumber;
+      _indexByNumber = {
+        if (number != null)
+          for (var i = q.length - 1; i >= 0; i--)
+            if (number(q[i]) case final n? when n > 0) n: i,
+      };
+      _staleEntries();
     }
     final byId = _indexById[item.id];
     if (byId != null) return byId;
     final i = queueIndex();
     return i >= 0 && i < q.length ? i : -1;
+  }
+
+  void _staleEntries() {
+    _entries = null;
+    _queueRevision++;
+  }
+
+  @override
+  int? queueIndexOfNumber(int n) {
+    final q = queue();
+    if (q == null) return null;
+    _indexOf(content(), q);
+    final own = _indexByNumber[n];
+    if (own != null) return own;
+    if (n < 1 || n > q.length) return null;
+    // Por posición, salvo que ese puesto lo ocupe un canal con otro número.
+    final real = PlayerLinks.channelNumber?.call(q[n - 1]) ?? 0;
+    return real > 0 ? null : n - 1;
   }
 
   String? _seriesIdOf(ContentItem item) =>
@@ -312,7 +368,7 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
     final parsed = parseEpisodeName(item.name);
     final row = _episodes[item.id];
     return (
-      series: _seriesName ?? item.seriesStream?.name ?? parsed.series,
+      series: _series?.name ?? item.seriesStream?.name ?? parsed.series,
       season: row?.season ?? parsed.season ?? item.season,
       episode: row?.episodeNum ?? parsed.episode,
       title: parsed.title,
@@ -346,8 +402,8 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
             ..limit(1))
           .getSingleOrNull();
       _episodes = {for (final r in rows) r.episodeId: r};
-      _seriesName = series?.name;
-      _entries = null;
+      _series = series == null ? null : SeriesStream.fromDriftSeriesStream(series);
+      _staleEntries();
       if (!_disposed) _snapshot.value = _build();
     } catch (e) {
       // Sin catálogo la barra muestra el nombre tal como vino.
@@ -362,6 +418,10 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
         title: item.name,
         imageUrl: item.imagePath,
         isFavorite: _favorites.contains(item.id),
+        number: switch (PlayerLinks.channelNumber?.call(item)) {
+          final n? when n > 0 => n,
+          _ => null,
+        },
       );
     }
     final ep = _episodeOf(item);
@@ -458,6 +518,14 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
     }
   }
 
+  /// La pista no siempre trae los fotogramas por segundo (nunca en directo).
+  Future<void> _resolveFps() async {
+    final fps = double.tryParse(await _prop('container-fps') ?? '');
+    if (_disposed || fps == _fps) return;
+    _fps = fps;
+    _refresh();
+  }
+
   Future<void> _resolveAudio() async {
     // Con «auto», `aid` devuelve el número de la pista que eligió el motor.
     final id = await _prop('aid');
@@ -533,6 +601,9 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
     _paused = false;
     EventBus().emit('player_content_item_index_changed', queueIndex);
   }
+
+  @override
+  void startNow() => onStartNow();
 
   @override
   void goLive() {
@@ -623,7 +694,15 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   @override
   void toggleFavorite() {
     // `favorites_changed` refresca la marca.
-    unawaited(FavoritesRepository().toggleFavorite(content()).then((_) {},
+    final item = content();
+    final series = _series;
+    if (item.contentType == ContentType.series && series == null) return;
+    final target = item.contentType == ContentType.series
+        ? ContentItem(series!.seriesId, series.name, series.cover ?? '',
+            ContentType.series,
+            seriesStream: series)
+        : item;
+    unawaited(FavoritesRepository().toggleFavorite(target).then((_) {},
         onError: (Object e) =>
             debugPrint('controles: favorito no guardado: ${scrubCredentials(e)}')));
   }
@@ -652,6 +731,83 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   }
 
   @override
+  bool get canGoTo => PlayerLinks.openSection != null && !isCastReceiver;
+
+  @override
+  void goTo(PlayerDestination destination) {
+    final open = PlayerLinks.openSection;
+    if (open == null) return;
+    onExit(); // guarda la posición al desmontarse
+    open(destination);
+  }
+
+  @override
+  bool get canTryVideoMode => PlayerLinks.tryNextVideoMode != null;
+
+  @override
+  Future<bool> tryNextVideoMode() async =>
+      await PlayerLinks.tryNextVideoMode?.call() ?? false;
+
+  @override
+  OnlineSubtitles? get onlineSubtitles =>
+      content().contentType == ContentType.liveStream ? null : _online;
+
+  Future<void> _loadOnline() async {
+    ({String key, Uri? base})? access;
+    var version = '';
+    try {
+      access = await OpenSubtitlesCredentials.resolve();
+      if (access != null) version = (await PackageInfo.fromPlatform()).version;
+    } catch (e) {
+      // Almacén seguro ilegible: la búsqueda en línea queda oculta.
+      debugPrint('controles: subtítulos en línea no disponibles: ${scrubCredentials(e)}');
+      access = null;
+    }
+    if (_disposed) return;
+    _subtitlesClient?.close();
+    _subtitlesClient = null;
+    _online = null;
+    if (access != null) {
+      final client = _subtitlesClient = OpenSubtitlesClient(
+          apiKey: access.key,
+          userAgent: 'RensiIPTV v$version',
+          base: access.base);
+      _online = TitleSubtitles(
+          client: client,
+          store: SubtitleStore(),
+          query: _subtitleQuery,
+          languages: _subtitleLanguages);
+    }
+    _refresh();
+  }
+
+  SubtitleQuery? _subtitleQuery() {
+    final item = content();
+    if (item.contentType == ContentType.liveStream) return null;
+    if (item.contentType == ContentType.vod) {
+      return SubtitleQuery(
+          title: TmdbCastResolver.cleanTitle(item.name), tmdbId: item.tmdbId);
+    }
+    final ep = _episodeOf(item);
+    return SubtitleQuery(
+      title: TmdbCastResolver.cleanTitle(
+          ep.series.isEmpty ? item.name : ep.series),
+      tmdbId: _series?.tmdbId ?? item.tmdbId,
+      season: ep.season,
+      episode: ep.episode,
+      isEpisode: true,
+    );
+  }
+
+  /// Primero el idioma de subtítulos elegido, luego el de la app y el inglés.
+  Future<List<String>> _subtitleLanguages() async => {
+        ...openSubtitlesLanguages(await UserPreferences.getSubtitleTrack()),
+        ...openSubtitlesLanguages(await UserPreferences.getLocale() ??
+            PlatformDispatcher.instance.locale.toLanguageTag()),
+        'en',
+      }.toList();
+
+  @override
   void exit() => onExit();
 
   // --- Preferencias -----------------------------------------------------------------
@@ -667,6 +823,11 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
       stillThere: await UserPreferences.getStillThereEnabled(),
       zapInvert: await UserPreferences.getZapInvert(),
       skipIntroBySeries: await UserPreferences.getSkipIntroBySeries(),
+      confirmExit: await UserPreferences.getPlayerExitConfirm(),
+      longPressMs: await UserPreferences.getLongPressMs(),
+      seekStep: Duration(seconds: await UserPreferences.getSeekStepSeconds()),
+      seekStepLarge:
+          Duration(seconds: await UserPreferences.getSeekStepLongSeconds()),
     );
     if (_disposed) return;
     _subtitleSize = size;
@@ -684,18 +845,22 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
       await UserPreferences.setStillThereEnabled(settings.stillThere);
       await UserPreferences.setZapInvert(settings.zapInvert);
       await UserPreferences.setSkipIntroBySeries(settings.skipIntroBySeries);
+      await UserPreferences.setPlayerExitConfirm(settings.confirmExit);
+      await UserPreferences.setLongPressMs(settings.longPressMs);
+      await UserPreferences.setSeekStepSeconds(settings.seekStep.inSeconds);
+      await UserPreferences.setSeekStepLongSeconds(
+          settings.seekStepLarge.inSeconds);
     }());
   }
 
   Future<void> _loadFavorites() async {
     final type = content().contentType;
     if (AppState.currentPlaylist == null || isCastReceiver) return;
-    if (type == ContentType.series) return;
     try {
       final list = await FavoritesRepository().getFavoritesByContentType(type);
       if (_disposed) return;
       _favorites = {for (final f in list) f.streamId};
-      _entries = null;
+      _staleEntries();
       _refresh();
     } catch (_) {/* sin favoritos la lista sale en el orden de la cola */}
   }

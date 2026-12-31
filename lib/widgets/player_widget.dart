@@ -16,6 +16,7 @@ import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:rensi_iptv/utils/resume_position.dart';
 import 'package:rensi_iptv/widgets/channel_number_overlay.dart';
 import 'package:rensi_iptv/widgets/player/controls/media_kit_controls_delegate.dart';
+import 'package:rensi_iptv/widgets/player/controls/player_controls_delegate.dart' show PlayerPhase;
 import 'package:rensi_iptv/widgets/player/controls/subtitle_lift.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_panels.dart' show TvPanelKind;
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
@@ -289,6 +290,19 @@ class _PlayerWidgetState extends State<PlayerWidget>
   TvPlayerController? _tvControls;
   bool _tvWantsBack = false;
   bool _tvSubtitlesUp = false;
+  bool _tvEngineReady = false; // el motor ya admite que se creen los controles
+  bool _tvInBackground = false; // INICIO: en TV nada suena detrás del lanzador
+  bool _tvResumeOnReturn = false;
+
+  /// El usuario cargó un subtítulo propio (archivo, dirección o búsqueda): el
+  /// aviso de pistas nuevas que provoca no debe volver a la preferencia.
+  bool _externalSubtitle = false;
+
+  /// Este reproductor muestra lo que envía un móvil (fija estos campos).
+  bool get _isCastReceiver =>
+      widget.castMeta != null ||
+      widget.startPositionMs != null ||
+      widget.standaloneProviderId != null;
 
   // --- Casting (segunda pantalla) ---
   CastSenderController? _cast;
@@ -316,6 +330,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _createTvControls();
     // El provider de casting solo existe en la app real; en tests aislados que
     // montan el player sin él, no hacemos nada.
     try {
@@ -327,10 +342,20 @@ class _PlayerWidgetState extends State<PlayerWidget>
     } catch (_) {/* sin CastSenderController en el árbol */}
   }
 
-  /// Se llama con el motor ya preparado, antes de abrir nada.
+  /// Se llama con el motor ya preparado y se repite después: si la app tarda en
+  /// saber que está en una TV, los controles aparecen en cuanto lo sabe.
   void _createTvControls() {
-    if (!mounted || _tvControls != null) return;
+    if (!mounted || _tvControls != null || !_tvEngineReady) return;
     if (!ResponsiveHelper.isTenFoot(context)) return;
+    if (ResponsiveHelper.isTelevisionDevice && !_isCastReceiver) {
+      PlayerState.backgroundPlay = false;
+    }
+    _player.stream.playing.listen((playing) {
+      // La apertura o el velo pueden arrancar cuando ya se pulsó INICIO.
+      if (!playing || !_tvInBackground) return;
+      _tvResumeOnReturn = true;
+      _player.pause();
+    });
     final delegate = _tvDelegate = MediaKitControlsDelegate(
       player: _player,
       content: () => contentItem,
@@ -345,8 +370,22 @@ class _PlayerWidgetState extends State<PlayerWidget>
       onReopen: _reopenCurrent,
       onExit: () {
         if (!mounted) return;
+        // Ya saliendo (o con algo encima), otro `pop` cerraría lo de debajo.
+        if (ModalRoute.of(context)?.isCurrent != true) return;
         final nav = Navigator.of(context);
         if (nav.canPop()) nav.pop();
+      },
+      currentPhase: () => hasError
+          ? PlayerPhase.error
+          : isLoading || _preBuffering || _stuckBuffering
+              ? PlayerPhase.loading
+              : PlayerPhase.ready,
+      onStartNow: () {
+        if (!_preBuffering) return;
+        if (!_preBufferTooSlow) return _finishPreBuffer();
+        // El aviso de conexión lenta tiene «Reintentar» como acción principal.
+        _preBuffering = false;
+        _retryPlayback();
       },
       onSubtitleStyleChanged: () {
         if (mounted) setState(() {});
@@ -355,10 +394,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       isRecording: () => _recording,
       onToggleRecording: () =>
           _toggleRecording().whenComplete(() => _tvDelegate?.refresh()),
-      // El receptor de casting es quien fija estos campos.
-      isCastReceiver: widget.castMeta != null ||
-          widget.startPositionMs != null ||
-          widget.standaloneProviderId != null,
+      isCastReceiver: _isCastReceiver,
     );
     _tvControls = TvPlayerController(delegate: delegate)
       ..addListener(_onTvControlsChanged);
@@ -370,7 +406,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (tv.raiseSubtitles != _tvSubtitlesUp) {
       _tvSubtitlesUp = tv.raiseSubtitles;
       liftSubtitles(context, PlayerState.subtitleConfiguration.padding,
-          _tvSubtitlesUp ? 130 : 0);
+          _tvSubtitlesUp ? 245 : 0); // por encima del velo inferior
     }
     // Solo `canPop` depende de esto: reconstruir únicamente cuando cambia.
     if (tv.wantsBack != _tvWantsBack) {
@@ -1502,6 +1538,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     subtitleTrackSubscription = EventBus()
         .on<SubtitleTrack>('subtitle_track_changed')
         .listen((SubtitleTrack data) async {
+          _externalSubtitle = false;
           _player.setSubtitleTrack(data);
           await UserPreferences.setSubtitleTrack(data.language ?? 'null');
         });
@@ -1560,6 +1597,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         .on<String>('load_external_subtitle_uri')
         .listen((uri) {
           if (uri.trim().isEmpty) return;
+          _externalSubtitle = true;
           _player.setSubtitleTrack(SubtitleTrack.uri(uri.trim()));
         });
 
@@ -1568,6 +1606,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         .on<String>('load_external_subtitle_data')
         .listen((data) {
           if (data.isEmpty) return;
+          _externalSubtitle = true;
           _player.setSubtitleTrack(SubtitleTrack.data(data));
         });
 
@@ -2201,6 +2240,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     PlayerState.backgroundPlay = await UserPreferences.getBackgroundPlay()
         .timeout(const Duration(seconds: 4), onTimeout: () => true);
     _audioHandler.setPlayer(_player);
+    _tvEngineReady = true;
     _createTvControls();
     final decoderMode = await UserPreferences.getVideoDecoder()
         .timeout(const Duration(seconds: 4), onTimeout: () => 'auto');
@@ -2484,9 +2524,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // eligió una explícitamente (ver chooseInitialSubtitle). Antes, sin
       // preferencia caía a SubtitleTrack.auto → subtítulos encendidos.
       final selectedSubtitleLanguage = await UserPreferences.getSubtitleTrack();
-      await _player.setSubtitleTrack(
-        chooseInitialSubtitle(event.subtitle, selectedSubtitleLanguage),
-      );
+      if (!_externalSubtitle) {
+        await _player.setSubtitleTrack(
+          chooseInitialSubtitle(event.subtitle, selectedSubtitleLanguage),
+        );
+      }
 
       // Apply the remembered playback speed.
       final rate = await UserPreferences.getPlaybackSpeed();
@@ -2762,6 +2804,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // Cambió el episodio (salto manual O auto-avance nativo de EOF): invalidar
       // cualquier seek acumulado, cuya posición era del episodio anterior.
       _cancelPendingSeek();
+      _externalSubtitle = false; // el subtítulo propio era del título anterior
       // Rearmar el watchdog de "buffering sin arrancar" para el episodio nuevo:
       // sin esto, tras reproducir el episodio 1 quedaría desactivado y un
       // episodio 2 colgado no repondría el Reintentar.
@@ -2841,6 +2884,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
             _previousChannelId = recallIdAfterSwitch(
                 _previousChannelId, leavingId, item.id.toString());
             contentItem = item;
+            _externalSubtitle = false;
             _queue = updatedQueue; // Queue'yu güncelle
 
             // --- INSERTION 3: EXTERNAL CHANGE SETTER ---
@@ -2858,6 +2902,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
               if (mounted) setState(() => _recording = false);
             }
 
+            // Salir de un canal caído quita su pantalla de error.
+            if (hasError && mounted) {
+              setState(() => hasError = false);
+              // El foco estaba en «Reintentar», que se va en este fotograma.
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _remoteFocusNode.requestFocus();
+              });
+            }
             await _player.open(Playlist([Media(item.url)]), play: true);
             // Cambio de canal en vivo: reiniciar la línea base del watchdog para no
             // arrastrar la posición del canal anterior.
@@ -2984,8 +3036,30 @@ class _PlayerWidgetState extends State<PlayerWidget>
   @override
   Future<void> didChangeAppLifecycleState(AppLifecycleState state) async {
     switch (state) {
+      case AppLifecycleState.resumed:
+        if (!_tvInBackground) break;
+        _tvInBackground = false;
+        _tvControls?.inBackground = false;
+        if (!_tvResumeOnReturn || _playerDisposed) break;
+        _tvResumeOnReturn = false;
+        // El directo vuelve a su borde. Un título sin audio puede darse por
+        // terminado al perder la imagen: se reabre donde estaba.
+        contentItem.contentType == ContentType.liveStream ||
+                _player.state.completed
+            ? await _reopenCurrent()
+            : await _player.play();
+        break;
       case AppLifecycleState.inactive:
       case AppLifecycleState.paused:
+        final pauses = state == AppLifecycleState.paused &&
+            ResponsiveHelper.isTelevisionDevice &&
+            !_isCastReceiver &&
+            !PipService.instance.isInPip.value;
+        if (pauses) {
+          _tvInBackground = true;
+          _tvControls?.inBackground = true;
+          if (_player.state.playing) _tvResumeOnReturn = true;
+        }
         // Home button / task switcher / about to be backgrounded-then-killed:
         // persist the current resume point immediately. Root cause this
         // fixes — neither of the two normal save paths (see
@@ -2994,6 +3068,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // at the LAST pause/quiescence, or nothing at all for a movie played
         // start-to-interrupt without ever pausing.
         await _flushWatchHistoryOnLifecycle();
+        if (pauses && _tvInBackground && !_playerDisposed) await _player.pause();
         break;
       case AppLifecycleState.detached:
         // Flush BEFORE tearing the player down. Previously this branch only
@@ -3425,6 +3500,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
 
     // En TV el resto de las teclas son de la capa de controles.
+    if (_tvControls == null) {
+      _createTvControls(); // la app acaba de saber que está en una TV
+      if (_tvControls != null) setState(() {});
+    }
     final tv = _tvControls;
     if (tv != null) return tv.handleKey(event);
 
@@ -4132,7 +4211,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // — otherwise a root Overlay panel could be orphaned over the next screen.
       // And leaving the player (no overlay open) needs a CONFIRMING second BACK
       // within ~3s (Fix #10a): only once armed does canPop allow the pop.
-      canPop: !_anyOverlayOpen && !_tvWantsBack && _backExitArmed,
+      // En TV nunca: al cerrar una capa, el eco de ruta de esa misma pulsación
+      // saldría del vídeo. Decide el callback, y sale con UNA pulsación.
+      canPop: _tvControls == null && !_anyOverlayOpen && _backExitArmed,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
         // Controles de TV: ATRÁS cierra primero su capa más alta. (Si la tecla
@@ -4140,6 +4221,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
         final tv = _tvControls;
         if (tv != null && !_anyOverlayOpen) {
           if (tv.consumeTrailingPop() || tv.handleBack()) return;
+          if (tv.confirmExit()) Navigator.of(context).pop();
+          return;
         }
         // Priority: an open overlay eats BACK to close, never exits. THIS pop is
         // the close, so consume the one-shot flag too (no trailing pop follows a
@@ -4220,9 +4303,26 @@ class _PlayerWidgetState extends State<PlayerWidget>
     EventBus().emit('toggle_video_settings', false);
   }
 
+  /// La pantalla de error no lleva el nodo del mando. Un canal caído no puede
+  /// cortar el zapping: CH▲/▼, los números y la lista siguen funcionando.
+  Widget _withTvErrorKeys(Widget error) {
+    final tv = _tvControls;
+    if (tv == null) return error;
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: (_, event) => tv.handleKey(event),
+      child: Stack(fit: StackFit.expand, children: [
+        error,
+        if (contentItem.contentType == ContentType.liveStream)
+          TvPlayerControls(controller: tv),
+      ]),
+    );
+  }
+
   Widget _buildPlayerContent() {
     if (hasError) {
-      return Center(
+      return _withTvErrorKeys(Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -4271,7 +4371,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
             const SizedBox(height: 8),
           ],
         ),
-      );
+      ));
     }
 
     return Focus(

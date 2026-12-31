@@ -78,6 +78,19 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
   bool paused = false;
   bool completed = false;
   bool favorite = false;
+  bool canFavoriteEpisode = true;
+  double? videoFps;
+  int revision = 0;
+
+  @override
+  PlayerPhase phase = PlayerPhase.ready;
+  @override
+  bool canGoTo = false;
+  @override
+  bool canTryVideoMode = false;
+  bool videoModesLeft = true;
+  @override
+  OnlineSubtitles? onlineSubtitles;
   bool incognito = false;
   String audioId = 'auto';
   String subsId = 'no';
@@ -136,6 +149,7 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
       subtitleTrackId: subsId,
       videoWidth: 1920,
       videoHeight: 1080,
+      videoFps: videoFps,
       speed: speed,
       fit: fit,
       audioDelay: audioDelay,
@@ -143,10 +157,11 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
       subtitleSize: subtitleSize,
       queueLength: queue.length,
       queueIndex: _index,
+      queueRevision: revision,
       previousChannelIndex: previousIndex,
       nextEntry: episode && _index + 1 < queue.length ? queue[_index + 1] : null,
       isFavorite: favorite,
-      canFavorite: !episode,
+      canFavorite: !episode || canFavoriteEpisode,
       sleepRemaining: sleep,
       incognito: incognito,
       canOpenExternal: true,
@@ -162,10 +177,16 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
       duration: progress.value.duration,
       buffered: position + const Duration(seconds: 30));
 
-  /// El motor pasó solo al siguiente elemento.
+  /// El motor pasó solo al siguiente elemento: como el de verdad, primero
+  /// anuncia el final y, ya con el elemento nuevo, que vuelve a reproducir.
   void autoAdvance() {
+    at(progress.value.duration);
+    completed = true;
+    push();
     _index++;
     at(Duration.zero);
+    push();
+    completed = false;
     push();
   }
 
@@ -176,7 +197,21 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
   }
 
   @override
-  List<PlayerQueueEntry> queueEntries() => queue;
+  List<PlayerQueueEntry> queueEntries() {
+    listRequests++;
+    return queue;
+  }
+
+  /// Veces que se pidió la lista entera.
+  int listRequests = 0;
+  @override
+  int? queueIndexOfNumber(int number) {
+    for (final e in queue) {
+      if (e.displayNumber == number) return e.index;
+    }
+    return null;
+  }
+
   @override
   PlayerQueueEntry? queueEntryAt(int i) =>
       i >= 0 && i < queue.length ? queue[i] : null;
@@ -235,6 +270,16 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
     completed = false;
     if (_kind != PlayerContentKind.live) at(Duration.zero);
     push();
+  }
+
+  @override
+  void startNow() => log.add('startNow');
+  @override
+  void goTo(PlayerDestination destination) => log.add('goto ${destination.name}');
+  @override
+  Future<bool> tryNextVideoMode() async {
+    log.add('videoMode');
+    return videoModesLeft;
   }
 
   @override
@@ -330,6 +375,33 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
   void updateSettings(PlayerControlsSettings s) => settings.value = s;
   @override
   void exit() => log.add('exit');
+}
+
+/// Búsqueda de subtítulos de mentira: contesta lo que se le diga.
+class FakeOnlineSubtitles implements OnlineSubtitles {
+  FakeOnlineSubtitles(this.results);
+  List<OnlineSubtitle> results;
+  OnlineSubtitlesError? error;
+  @override
+  int? remaining;
+
+  Future<void> _answer() async {
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    if (error case final e?) throw OnlineSubtitlesException(e);
+  }
+
+  @override
+  Future<List<OnlineSubtitle>> search() async {
+    await _answer();
+    return results;
+  }
+
+  @override
+  Future<String> fetch(OnlineSubtitle subtitle) async {
+    await _answer();
+    remaining = 4;
+    return 'texto ${subtitle.fileId}';
+  }
 }
 
 /// Monta la capa como lo hace `PlayerWidget`: un nodo con el foco que entrega

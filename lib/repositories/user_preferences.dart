@@ -116,6 +116,10 @@ class UserPreferences {
     _keyStillThere,
     _keyZapInvert,
     _keySkipIntroBySeries,
+    _keyPlayerExitConfirm,
+    _keyLongPress,
+    _keySeekStep,
+    _keySeekStepLong,
     _keyTvTextScale,
     _keyTvReduceMotion,
   ];
@@ -216,6 +220,9 @@ class UserPreferences {
     _lockedCategoriesKey: _stringListOrNull,
     _keyRecentSearches: _stringListOrNull,
     _keyNextEpisodeCard: (v) => v is num ? v.toInt().clamp(0, 120) : null,
+    _keyLongPress: (v) => v is num ? v.toInt().clamp(300, 600) : null,
+    _keySeekStep: (v) => v is num ? v.toInt().clamp(5, 60) : null,
+    _keySeekStepLong: (v) => v is num ? v.toInt().clamp(5, 300) : null,
     _keySkipIntroBySeries: (v) {
       if (v is! String) return null;
       try {
@@ -821,6 +828,45 @@ class UserPreferences {
   static Future<void> setSkipIntroBySeries(Map<String, int> value) async =>
       (await SharedPreferences.getInstance())
           .setString(_keySkipIntroBySeries, jsonEncode(value));
+
+  static const String _keyPlayerExitConfirm = 'player_exit_confirm';
+  static const String _keyLongPress = 'long_press_ms';
+  static const String _keySeekStep = 'seek_step_s';
+  static const String _keySeekStepLong = 'seek_step_long_s';
+
+  /// Pedir dos veces ATRÁS para salir del vídeo en TV.
+  static Future<bool> getPlayerExitConfirm() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyPlayerExitConfirm) ??
+      false;
+
+  static Future<void> setPlayerExitConfirm(bool value) async =>
+      (await SharedPreferences.getInstance())
+          .setBool(_keyPlayerExitConfirm, value);
+
+  /// Umbral de pulsación larga del mando: 300, 450 o 600 ms.
+  static Future<int> getLongPressMs() async =>
+      ((await SharedPreferences.getInstance()).getInt(_keyLongPress) ?? 450)
+          .clamp(300, 600);
+
+  static Future<void> setLongPressMs(int value) async =>
+      (await SharedPreferences.getInstance()).setInt(_keyLongPress, value);
+
+  /// Segundos que salta una pulsación de IZQUIERDA/DERECHA en el vídeo.
+  static Future<int> getSeekStepSeconds() async =>
+      ((await SharedPreferences.getInstance()).getInt(_keySeekStep) ?? 10)
+          .clamp(5, 60);
+
+  static Future<void> setSeekStepSeconds(int value) async =>
+      (await SharedPreferences.getInstance()).setInt(_keySeekStep, value);
+
+  /// Segundos que saltan las teclas de avance y retroceso rápido.
+  static Future<int> getSeekStepLongSeconds() async =>
+      ((await SharedPreferences.getInstance()).getInt(_keySeekStepLong) ?? 30)
+          .clamp(5, 300);
+
+  static Future<void> setSeekStepLongSeconds(int value) async =>
+      (await SharedPreferences.getInstance()).setInt(_keySeekStepLong, value);
+
   // ── Presentación en TV (ver RensiDisplay, lib/design/rensi_display.dart) ───
 
   static const String _keyTvTextScale = 'tv_text_scale';

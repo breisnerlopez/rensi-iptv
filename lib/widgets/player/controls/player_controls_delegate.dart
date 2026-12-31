@@ -102,6 +102,7 @@ class PlayerQueueEntry {
     this.season,
     this.episode,
     this.isFavorite = false,
+    this.number,
   });
 
   /// Posición REAL en la cola de reproducción (la lista visible puede ir
@@ -112,6 +113,12 @@ class PlayerQueueEntry {
   final int? season;
   final int? episode;
   final bool isFavorite;
+
+  /// Número de canal del proveedor; null si no lo da.
+  final int? number;
+
+  /// El que se enseña: el del proveedor o, si falta, el puesto en la lista.
+  int get displayNumber => number ?? index + 1;
 }
 
 /// Un programa de la guía.
@@ -177,6 +184,21 @@ class PlayerStreamInfo {
   final String? container;
 }
 
+/// Qué tapa el vídeo ahora mismo.
+enum PlayerPhase {
+  /// Nada: los controles mandan.
+  ready,
+
+  /// «Preparando…» o su aviso de conexión lenta.
+  loading,
+
+  /// La pantalla de error con «Reintentar».
+  error,
+}
+
+/// Secciones de la app a las que se puede ir desde el vídeo.
+enum PlayerDestination { live, movies, series, search }
+
 /// Estado observable del reproductor, sin la posición.
 @immutable
 class PlayerSnapshot {
@@ -200,6 +222,7 @@ class PlayerSnapshot {
     this.videoTrackId = PlayerTrack.autoId,
     this.videoWidth,
     this.videoHeight,
+    this.videoFps,
     this.speed = 1.0,
     this.fit = PlayerFit.contain,
     this.audioDelay = Duration.zero,
@@ -207,6 +230,7 @@ class PlayerSnapshot {
     this.subtitleSize = 32,
     this.queueLength = 0,
     this.queueIndex = 0,
+    this.queueRevision = 0,
     this.previousChannelIndex,
     this.nextEntry,
     this.isFavorite = false,
@@ -251,6 +275,7 @@ class PlayerSnapshot {
   final String videoTrackId;
   final int? videoWidth;
   final int? videoHeight;
+  final double? videoFps;
   final double speed;
   final PlayerFit fit;
   final Duration audioDelay;
@@ -259,6 +284,9 @@ class PlayerSnapshot {
 
   final int queueLength;
   final int queueIndex;
+
+  /// Cambia cuando cambia el contenido de la cola (nombres, favoritos, orden).
+  final int queueRevision;
 
   /// Índice del último canal visto, si sigue en la cola.
   final int? previousChannelIndex;
@@ -297,6 +325,10 @@ class PlayerControlsSettings {
     this.stillThere = true,
     this.zapInvert = false,
     this.skipIntroBySeries = const {},
+    this.confirmExit = false,
+    this.longPressMs = 450,
+    this.seekStep = const Duration(seconds: 10),
+    this.seekStepLarge = const Duration(seconds: 30),
   });
 
   final PlayerMenuDuration menuDuration;
@@ -312,6 +344,16 @@ class PlayerControlsSettings {
   /// Segundos de intro que se saltan, por serie. Sin entrada = desactivado.
   final Map<String, int> skipIntroBySeries;
 
+  /// Pedir dos veces ATRÁS para salir.
+  final bool confirmExit;
+
+  /// Umbral de pulsación larga: 300, 450 o 600.
+  final int longPressMs;
+
+  /// Lo que salta una pulsación de IZQUIERDA/DERECHA y una de avance rápido.
+  final Duration seekStep;
+  final Duration seekStepLarge;
+
   PlayerControlsSettings copyWith({
     PlayerMenuDuration? menuDuration,
     bool? autoplayNext,
@@ -319,6 +361,10 @@ class PlayerControlsSettings {
     bool? stillThere,
     bool? zapInvert,
     Map<String, int>? skipIntroBySeries,
+    bool? confirmExit,
+    int? longPressMs,
+    Duration? seekStep,
+    Duration? seekStepLarge,
   }) =>
       PlayerControlsSettings(
         menuDuration: menuDuration ?? this.menuDuration,
@@ -327,6 +373,10 @@ class PlayerControlsSettings {
         stillThere: stillThere ?? this.stillThere,
         zapInvert: zapInvert ?? this.zapInvert,
         skipIntroBySeries: skipIntroBySeries ?? this.skipIntroBySeries,
+        confirmExit: confirmExit ?? this.confirmExit,
+        longPressMs: longPressMs ?? this.longPressMs,
+        seekStep: seekStep ?? this.seekStep,
+        seekStepLarge: seekStepLarge ?? this.seekStepLarge,
       );
 }
 
@@ -342,17 +392,69 @@ enum PlayerMenuDuration {
   final Duration? navigating;
 }
 
+/// Un subtítulo que se puede descargar, o que ya está guardado.
+@immutable
+class OnlineSubtitle {
+  const OnlineSubtitle({
+    required this.fileId,
+    required this.language,
+    this.release = '',
+    this.downloads = 0,
+    this.hearingImpaired = false,
+    this.aiTranslated = false,
+    this.saved = false,
+  });
+
+  final int fileId;
+
+  /// Código de idioma (`es`, `pt-br`).
+  final String language;
+  final String release;
+  final int downloads;
+  final bool hearingImpaired;
+  final bool aiTranslated;
+
+  /// Ya está en el aparato: aplicarlo no gasta cupo.
+  final bool saved;
+}
+
+enum OnlineSubtitlesError { network, rateLimited, quota, badKey }
+
+class OnlineSubtitlesException implements Exception {
+  const OnlineSubtitlesException(this.error);
+  final OnlineSubtitlesError error;
+}
+
+/// Búsqueda en línea del título en reproducción.
+abstract class OnlineSubtitles {
+  /// Descargas que quedan hoy; null hasta la primera descarga.
+  int? get remaining;
+
+  /// Busca (no gasta cupo). Idioma preferido primero.
+  Future<List<OnlineSubtitle>> search();
+
+  /// Descarga o recupera del aparato y devuelve el texto del subtítulo.
+  Future<String> fetch(OnlineSubtitle subtitle);
+}
+
 abstract class PlayerControlsDelegate {
   // --- Estado observable -------------------------------------------------
   ValueListenable<PlayerSnapshot> get snapshot;
   ValueListenable<PlayerProgress> get progress;
   ValueListenable<PlayerControlsSettings> get settings;
 
+  /// Qué hay ahora sobre el vídeo. Se lee en cada tecla y en cada cambio: no
+  /// hace falta avisar.
+  PlayerPhase get phase;
+
   /// La cola en el orden en que se muestra (en directo, favoritos primero).
   List<PlayerQueueEntry> queueEntries();
 
   /// El elemento de la posición [queueIndex] de la cola real.
   PlayerQueueEntry? queueEntryAt(int queueIndex);
+
+  /// Posición en la cola del canal (o episodio) con ese número.
+  int? queueIndexOfNumber(int number);
 
   /// Programa en emisión y siguientes; vacío si no hay guía.
   Future<List<PlayerProgramme>> programmesFor(int queueIndex);
@@ -363,6 +465,10 @@ abstract class PlayerControlsDelegate {
   void pause();
   void seekTo(Duration position);
   void playQueueIndex(int queueIndex);
+
+  /// Quita el velo de carga: «Reproducir ahora», o «Reintentar» si el aviso es
+  /// de conexión lenta.
+  void startNow();
 
   /// Reabre el directo en su borde.
   void goLive();
@@ -386,6 +492,21 @@ abstract class PlayerControlsDelegate {
   void setSleepTimer(Duration? duration);
   void openExternal();
   void updateSettings(PlayerControlsSettings settings);
+
+  /// Hay a dónde ir («Ir a…»). Falso si nadie conectó la navegación.
+  bool get canGoTo;
+
+  /// Cierra el reproductor guardando la posición y abre esa sección.
+  void goTo(PlayerDestination destination);
+
+  /// Hay otra forma de pintar el vídeo que probar.
+  bool get canTryVideoMode;
+
+  /// Reabre el vídeo con el siguiente modo. Falso si ya no quedan.
+  Future<bool> tryNextVideoMode();
+
+  /// Búsqueda de subtítulos en línea; null si no hay clave configurada.
+  OnlineSubtitles? get onlineSubtitles;
 
   /// Cierra el reproductor y vuelve a la pantalla de origen.
   void exit();

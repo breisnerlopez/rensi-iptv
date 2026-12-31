@@ -46,7 +46,7 @@ enum TvPlayerLayer {
 }
 
 /// Avisos con botón que salen sobre el vídeo limpio.
-enum TvPlayerPrompt { none, nextEpisode, skipIntro }
+enum TvPlayerPrompt { none, nextEpisode, skipIntro, backToLive }
 
 @immutable
 class TvPlayerToast {
@@ -74,10 +74,6 @@ class TvPlayerController extends ChangeNotifier {
   /// Punto de enganche del módulo de remapeo: tabla de teclas por contexto.
   static PlayerKeyResolver keyResolver = defaultPlayerKeyResolver;
 
-  /// Umbral de pulsación larga (PLAN §4.3).
-  static Duration longPress = const Duration(milliseconds: 450);
-
-  static const Duration backHoldToExit = Duration(milliseconds: 800);
   static const Duration seekCommitDelay = Duration(milliseconds: 700);
   static const Duration seekCommitDelayOnBar = Duration(milliseconds: 2500);
   static const Duration percentTimeout = Duration(seconds: 3);
@@ -86,8 +82,14 @@ class TvPlayerController extends ChangeNotifier {
   static const Duration pauseInfoDelay = Duration(seconds: 8);
   static const Duration dimDelay = Duration(minutes: 5);
   static const Duration afterChoiceDelay = Duration(seconds: 4);
+  static const Duration backToLiveDelay = Duration(seconds: 30);
+  static const Duration exitConfirmWindow = Duration(seconds: 3);
   static const Duration toastDuration = Duration(seconds: 3);
   static const Duration exitAtEndDelay = Duration(milliseconds: 1200);
+
+  /// Si el motor anuncia el final y no pasa al siguiente en este tiempo, se
+  /// enseña la barra en vez de dejar la imagen parada sin explicación.
+  static const Duration autoAdvanceGrace = Duration(seconds: 5);
   static const Duration skipIntroWindow = Duration(minutes: 3);
   static const Duration skipIntroVisible = Duration(seconds: 12);
   static const int stillThereAfterEpisodes = 3;
@@ -114,6 +116,19 @@ class TvPlayerController extends ChangeNotifier {
   late PlayerSnapshot _snap;
   PlayerSnapshot get snap => _snap;
   PlayerControlsSettings get settings => delegate.settings.value;
+
+  /// Umbral de pulsación larga (PLAN §4.3), también para ATRÁS.
+  Duration get longPress => Duration(milliseconds: settings.longPressMs);
+
+  /// Con el velo de carga o la pantalla de error encima no se abre ninguna capa
+  /// que el usuario no pueda ver. En un canal caído siguen el banner y la lista.
+  bool _canShow(TvPlayerLayer layer) => switch (delegate.phase) {
+        PlayerPhase.ready => true,
+        PlayerPhase.loading => layer == TvPlayerLayer.none,
+        PlayerPhase.error => layer == TvPlayerLayer.none ||
+            (_snap.isLive &&
+                (layer == TvPlayerLayer.banner || layer == TvPlayerLayer.panel)),
+      };
 
   TvPlayerLayer _layer = TvPlayerLayer.none;
   TvPlayerLayer get layer => _layer;
@@ -159,6 +174,11 @@ class TvPlayerController extends ChangeNotifier {
   Timer? _pauseInfoTimer;
   Timer? _dimTimer;
   Timer? _exitTimer;
+  Timer? _backToLiveTimer;
+  Timer? _exitConfirmTimer;
+
+  /// El transporte lo abrió el final del elemento, no el usuario.
+  bool _openedAtEnd = false;
 
   // Pulsaciones en curso.
   LogicalKeyboardKey? _holdKey;
@@ -199,6 +219,7 @@ class TvPlayerController extends ChangeNotifier {
         return switch (_prompt) {
           TvPlayerPrompt.nextEpisode => _promptButton == 0 ? 'now' : 'cancel',
           TvPlayerPrompt.skipIntro => 'skip_intro',
+          TvPlayerPrompt.backToLive => 'back_to_live',
           TvPlayerPrompt.none => null,
         };
       case TvPlayerLayer.pauseInfo:
@@ -239,10 +260,19 @@ class TvPlayerController extends ChangeNotifier {
 
   /// ATRÁS tiene algo que cerrar aquí antes de salir del reproductor.
   bool get wantsBack =>
-      _layer != TvPlayerLayer.none ||
-      _prompt != TvPlayerPrompt.none ||
-      _number.isNotEmpty ||
-      _seek.isActive;
+      _canShow(_layer) &&
+      delegate.phase != PlayerPhase.loading &&
+      (_layer != TvPlayerLayer.none ||
+          _prompt != TvPlayerPrompt.none ||
+          _number.isNotEmpty ||
+          _seek.isActive);
+
+  /// En pausa y sin nada encima: la vista pone una marca para que la imagen
+  /// parada no parezca un cuelgue.
+  bool get showPausedMark =>
+      _layer == TvPlayerLayer.none &&
+      _snap.paused &&
+      delegate.phase == PlayerPhase.ready;
 
   /// Canal que muestra el banner: el de destino mientras se hace zapping.
   int get bannerIndex => _pendingChannel ?? _snap.queueIndex;
@@ -267,6 +297,7 @@ class TvPlayerController extends ChangeNotifier {
 
   List<String> get optionIds => _snap.isLive
       ? [
+          if (_snap.paused) 'go_live',
           'audio',
           'subs',
           'fit',
@@ -315,6 +346,8 @@ class TvPlayerController extends ChangeNotifier {
 
     _lastKeyAt = _now();
     _autoEpisodes = 0;
+    final blocked = _phaseKey(key, repeat, isArrow, digit != null, binding);
+    if (blocked != null) return blocked;
     // Mantener una tecla que ya disparó su acción larga no hace nada más.
     if (repeat && key == _holdKey) return KeyEventResult.handled;
     if (!repeat) _clearHold();
@@ -329,6 +362,26 @@ class TvPlayerController extends ChangeNotifier {
         _showTransport(focus: 'play');
         if (binding != null && !isArrow) _run(binding.tap);
       }
+      return KeyEventResult.handled;
+    }
+
+    // La pregunta manda sobre todo lo demás, dígitos incluidos.
+    if (_layer == TvPlayerLayer.stillThere) {
+      if (isArrow) {
+        if (!repeat) _promptButton = 1 - _promptButton;
+      } else if (isOkKey(key) && !repeat) {
+        _answerStillThere(_promptButton == 0);
+      } else if (!repeat) {
+        switch (binding?.tap) {
+          case PlayerAction.play || PlayerAction.playPause:
+            _answerStillThere(true);
+          case PlayerAction.exit:
+            _answerStillThere(false);
+          default:
+            break;
+        }
+      }
+      _notify();
       return KeyEventResult.handled;
     }
 
@@ -351,14 +404,6 @@ class TvPlayerController extends ChangeNotifier {
     }
 
     switch (_layer) {
-      case TvPlayerLayer.stillThere:
-        if (isArrow) {
-          if (!repeat) _promptButton = 1 - _promptButton;
-        } else if (isOkKey(key) && !repeat) {
-          _answerStillThere(_promptButton == 0);
-        }
-        _notify();
-        return KeyEventResult.handled;
       case TvPlayerLayer.panel:
         if (isArrow || isOkKey(key)) {
           _panelKey(key, repeat);
@@ -377,9 +422,15 @@ class TvPlayerController extends ChangeNotifier {
         }
       case TvPlayerLayer.none:
       case TvPlayerLayer.banner:
+        // Un directo parado solo puede hacer una cosa útil: volver al directo.
+        if (_snap.isLive && _snap.paused && isOkKey(key)) {
+          if (!repeat) togglePause();
+          return KeyEventResult.handled;
+        }
         if (_promptKey(key, repeat, isArrow)) return KeyEventResult.handled;
       case TvPlayerLayer.pauseInfo:
       case TvPlayerLayer.dimmed:
+      case TvPlayerLayer.stillThere:
         break;
     }
 
@@ -389,6 +440,34 @@ class TvPlayerController extends ChangeNotifier {
       return KeyEventResult.handled;
     }
     _run(binding.tap, repeat: repeat);
+    return KeyEventResult.handled;
+  }
+
+  /// Teclas con el velo de carga o la pantalla de error: solo lo que se puede
+  /// ver. Null = seguir el camino normal.
+  KeyEventResult? _phaseKey(LogicalKeyboardKey key, bool repeat, bool isArrow,
+      bool isDigit, PlayerKeyBinding? binding) {
+    final phase = delegate.phase;
+    if (phase == PlayerPhase.ready) return null;
+    if (!_canShow(_layer)) reset(); // lo que hubiera abierto ya no se ve
+    // Cambiar de canal sin esperar a que cargue el que se está abriendo, y salir
+    // de uno caído, es lo que hace cualquier tele.
+    const zapping = {
+      PlayerAction.channelUp,
+      PlayerAction.channelDown,
+      PlayerAction.lastChannel,
+    };
+    final action = binding?.tap;
+    if (action == PlayerAction.exit) return null;
+    final error = phase == PlayerPhase.error;
+    if (_snap.isLive) {
+      if (error && _layer == TvPlayerLayer.panel) return null;
+      if (error && (isDigit || _number.isNotEmpty)) return null;
+      if (zapping.contains(action)) return null;
+      if (error && action == PlayerAction.channelList) return null;
+    }
+    if (error) return KeyEventResult.ignored; // el botón «Reintentar» tiene el foco
+    if (isOkKey(key) && !repeat) delegate.startNow();
     return KeyEventResult.handled;
   }
 
@@ -418,7 +497,7 @@ class TvPlayerController extends ChangeNotifier {
       _backDown = true;
       _lastBackHandled = _now();
       _backHoldTimer?.cancel();
-      _backHoldTimer = Timer(backHoldToExit, () {
+      _backHoldTimer = Timer(longPress, () {
         if (_backDown) delegate.exit();
       });
       return KeyEventResult.handled;
@@ -444,6 +523,10 @@ class TvPlayerController extends ChangeNotifier {
   /// Contrato de ATRÁS: cierra UNA cosa, la de más arriba. Falso si no hay
   /// ninguna: entonces manda la salida del reproductor.
   bool handleBack() {
+    if (delegate.phase == PlayerPhase.loading || !_canShow(_layer)) {
+      reset(); // nada de esto se ve: que no se gaste la pulsación
+      return false;
+    }
     if (_number.isNotEmpty) {
       _clearNumber();
       _notify();
@@ -480,6 +563,17 @@ class TvPlayerController extends ChangeNotifier {
     return false;
   }
 
+  /// Verdadero si se puede salir ya. Con «Confirmar al salir» la primera
+  /// pulsación solo avisa.
+  bool confirmExit() {
+    if (!settings.confirmExit || (_exitConfirmTimer?.isActive ?? false)) {
+      return true;
+    }
+    _exitConfirmTimer = Timer(exitConfirmWindow, () {});
+    showToast(loc.player_exit_press_back_again);
+    return false;
+  }
+
   // --- Acciones ---------------------------------------------------------------
 
   void _run(PlayerAction action, {bool repeat = false}) {
@@ -497,8 +591,12 @@ class TvPlayerController extends ChangeNotifier {
       case PlayerAction.playPause:
         togglePause();
       case PlayerAction.play:
-        _resume();
-        _reveal();
+        if (_snap.isLive && _snap.paused) {
+          _backToLive();
+        } else {
+          _resume();
+          _reveal();
+        }
       case PlayerAction.pause:
         if (!_snap.paused) togglePause();
       case PlayerAction.showTransport:
@@ -510,9 +608,9 @@ class TvPlayerController extends ChangeNotifier {
       case PlayerAction.seekBack:
         _seekKey(false, repeat);
       case PlayerAction.seekForwardLarge:
-        _seekKey(true, repeat, fixed: const Duration(seconds: 30));
+        _seekKey(true, repeat, fixed: settings.seekStepLarge);
       case PlayerAction.seekBackLarge:
-        _seekKey(false, repeat, fixed: const Duration(seconds: 30));
+        _seekKey(false, repeat, fixed: settings.seekStepLarge);
       case PlayerAction.nextItem:
         _nextEpisode();
       case PlayerAction.previousItem:
@@ -539,13 +637,18 @@ class TvPlayerController extends ChangeNotifier {
         openPanel(TvPanelKind.info);
       case PlayerAction.exit:
         delegate.exit();
+      case PlayerAction.goToLive:
+        if (!delegate.canGoTo) {
+          showToast(loc.rep_toast_not_here);
+        } else {
+          delegate.goTo(PlayerDestination.live);
+        }
     }
   }
 
   void togglePause() {
     if (_snap.isLive && _snap.paused) {
-      delegate.goLive();
-      _showBanner();
+      _backToLive();
       return;
     }
     _settleSeek();
@@ -560,6 +663,12 @@ class TvPlayerController extends ChangeNotifier {
       _arm();
       _notify();
     }
+  }
+
+  void _backToLive() {
+    delegate.goLive();
+    if (_layer == TvPlayerLayer.options) _close();
+    _showBanner();
   }
 
   void _resume() {
@@ -598,11 +707,20 @@ class TvPlayerController extends ChangeNotifier {
   String? _lastSubtitle;
 
   void _toggleFavorite() {
-    if (!_snap.canFavorite) return;
+    if (!_snap.canFavorite) {
+      showToast(loc.rep_toast_not_here);
+      return;
+    }
     showToast(
         _snap.isFavorite ? loc.rep_toast_fav_removed : loc.rep_toast_fav_added,
         kind: TvToastKind.favorite);
     delegate.toggleFavorite();
+  }
+
+  void clearToast() {
+    _toastTimer?.cancel();
+    _toast = null;
+    _notify();
   }
 
   void showToast(String text, {TvToastKind kind = TvToastKind.info}) {
@@ -621,6 +739,7 @@ class TvPlayerController extends ChangeNotifier {
     _setLayer(TvPlayerLayer.transport);
     _transportFocus = focus;
     _barEntered = false;
+    _openedAtEnd = false;
     _arm();
     _notify();
   }
@@ -643,14 +762,16 @@ class TvPlayerController extends ChangeNotifier {
   void _openOptions() {
     _settleSeek();
     _setLayer(TvPlayerLayer.options);
-    _optionFocus = 'audio';
+    _optionFocus = optionIds.first;
+    // Recorrer las fichas lleva su tiempo: el plazo largo, desde que se abren.
+    _navigated = true;
     if (_snap.isLive) _loadProgrammes(bannerIndex);
     _arm();
     _notify();
   }
 
   void _setLayer(TvPlayerLayer next) {
-    if (_layer == next) return;
+    if (_layer == next || !_canShow(next)) return;
     _layer = next;
     _navigated = false;
     if (next != TvPlayerLayer.panel) {
@@ -667,7 +788,7 @@ class TvPlayerController extends ChangeNotifier {
     _notify();
   }
 
-  /// Cierra todo sin animación ni efectos (error de reproducción, desmontaje).
+  /// Cierra todo sin animación ni efectos (carga, error de reproducción).
   void reset() {
     _seek.clear();
     _seekTimer?.cancel();
@@ -682,17 +803,18 @@ class TvPlayerController extends ChangeNotifier {
     _notify();
   }
 
-  /// Rearma la caducidad de la capa abierta (PLAN §4.5).
+  /// Rearma la caducidad de la capa abierta (PLAN §4.5). En pausa no caduca
+  /// ninguna, tampoco un selector en el que se acaba de elegir.
   void _arm({Duration? override}) {
     _hideTimer?.cancel();
     _armPauseTimers();
-    if (accessible || _seek.isActive) return;
+    if (accessible || _seek.isActive || _snap.paused) return;
     Duration? d;
     switch (_layer) {
       case TvPlayerLayer.transport:
       case TvPlayerLayer.options:
       case TvPlayerLayer.banner:
-        if (_snap.paused || _snap.completed) return;
+        if (_snap.completed) return;
         d = _navigated
             ? settings.menuDuration.navigating
             : settings.menuDuration.idle;
@@ -709,7 +831,9 @@ class TvPlayerController extends ChangeNotifier {
     _pauseInfoTimer?.cancel();
     _dimTimer?.cancel();
     if (!_snap.paused || _snap.isLive || accessible) return;
-    if (_layer == TvPlayerLayer.transport && hasPauseInfo) {
+    if (_layer == TvPlayerLayer.transport &&
+        hasPauseInfo &&
+        delegate.phase == PlayerPhase.ready) {
       _pauseInfoTimer = Timer(pauseInfoDelay, () {
         if (_layer != TvPlayerLayer.transport || !_snap.paused) return;
         _setLayer(TvPlayerLayer.pauseInfo);
@@ -772,11 +896,11 @@ class TvPlayerController extends ChangeNotifier {
       case 'play':
         togglePause();
       case 'back10':
-        _stepSeek(false, false);
+        _stepSeek(false, false, base: _buttonStep);
       case 'fwd10':
-        _stepSeek(true, false);
+        _stepSeek(true, false, base: _buttonStep);
       case 'prev':
-        _previousEpisode(force: true);
+        _previousEpisode();
       case 'next':
         _nextEpisode();
       case 'restart':
@@ -811,6 +935,8 @@ class TvPlayerController extends ChangeNotifier {
           _dismissPrompt();
         } else if (id == 'skip_intro') {
           _skipIntro();
+        } else if (id == 'back_to_live') {
+          _backToLive();
         }
     }
   }
@@ -831,7 +957,10 @@ class TvPlayerController extends ChangeNotifier {
     _stepSeek(forward, repeat, fixed: fixed);
   }
 
-  void _stepSeek(bool forward, bool repeat, {Duration? fixed}) {
+  /// Los botones llevan el «10» dibujado: no siguen al paso configurado.
+  static const Duration _buttonStep = Duration(seconds: 10);
+
+  void _stepSeek(bool forward, bool repeat, {Duration? fixed, Duration? base}) {
     final p = delegate.progress.value;
     final accepted = _seek.step(
       forward: forward,
@@ -840,6 +969,7 @@ class TvPlayerController extends ChangeNotifier {
       now: _now(),
       repeat: repeat,
       fixedStep: fixed,
+      base: base ?? settings.seekStep,
     );
     if (!accepted) return;
     _seekNeedsOk = false;
@@ -895,7 +1025,10 @@ class TvPlayerController extends ChangeNotifier {
   // --- Episodios --------------------------------------------------------------------
 
   void _nextEpisode() {
-    if (!_snap.isEpisode) return;
+    if (!_snap.isEpisode) {
+      showToast(loc.rep_toast_no_episodes);
+      return;
+    }
     final next = _snap.nextEntry;
     if (next == null) {
       showToast(loc.rep_toast_last_episode);
@@ -905,14 +1038,10 @@ class TvPlayerController extends ChangeNotifier {
     showToast(loc.rep_toast_playing(_episodeName(next)));
   }
 
-  void _previousEpisode({bool force = false}) {
-    if (!_snap.isEpisode) return;
-    if (!force &&
-        delegate.progress.value.position > const Duration(seconds: 10)) {
-      _landAt(Duration.zero);
-      delegate.seekTo(Duration.zero);
-      showToast(loc.rep_restart);
-      _reveal();
+  /// Siempre el episodio anterior; volver al principio de este tiene su botón.
+  void _previousEpisode() {
+    if (!_snap.isEpisode) {
+      showToast(loc.rep_toast_no_episodes);
       return;
     }
     if (!_snap.hasPreviousEpisode) {
@@ -997,7 +1126,6 @@ class TvPlayerController extends ChangeNotifier {
         if (_disposed) return;
         if (_programmes.length > 200) _programmes.clear();
         _programmes[index] = list;
-        _panelData = null;
         _notify();
       }, onError: (_) {});
     }
@@ -1015,7 +1143,7 @@ class TvPlayerController extends ChangeNotifier {
     final listOpen = _layer == TvPlayerLayer.panel &&
         (panelKind == TvPanelKind.episodes || panelKind == TvPanelKind.channels);
     if (_snap.isLive || listOpen) {
-      if (_snap.queueLength <= 1 || _number.length >= 4) return;
+      if (_snap.queueLength <= 1 || _number.length >= 5) return;
       _number = '$_number$digit';
       _armNumber();
       _notify();
@@ -1051,9 +1179,15 @@ class TvPlayerController extends ChangeNotifier {
 
   /// Nombre del destino del número que se está escribiendo.
   PlayerQueueEntry? get numberTarget {
-    final n = int.tryParse(_number);
-    if (n == null || n < 1 || n > _snap.queueLength) return null;
-    return delegate.queueEntryAt(n - 1);
+    return entryForNumber(int.tryParse(_number));
+  }
+
+  /// Canal con ese número: el del proveedor y, si la lista no trae números, su
+  /// posición. En series, el puesto en la cola.
+  PlayerQueueEntry? entryForNumber(int? n) {
+    if (n == null) return null;
+    final i = delegate.queueIndexOfNumber(n);
+    return i == null ? null : delegate.queueEntryAt(i);
   }
 
   void _commitNumber() {
@@ -1063,19 +1197,20 @@ class TvPlayerController extends ChangeNotifier {
   }
 
   void goToNumber(int n) {
-    if (n < 1 || n > _snap.queueLength) {
+    final index = delegate.queueIndexOfNumber(n);
+    if (index == null) {
       showToast(loc.rep_toast_no_channel('$n'));
       return;
     }
     if (_layer == TvPlayerLayer.panel && panelKind != TvPanelKind.keypad) {
       final rows = panel!.rows;
-      final i = rows.indexWhere((r) => r.queueIndex == n - 1);
+      final i = rows.indexWhere((r) => r.queueIndex == index);
       if (i >= 0) _panels.last.index = i;
       _notify();
       return;
     }
     if (_layer == TvPlayerLayer.panel) _close();
-    _goToChannel(n - 1);
+    _goToChannel(index);
   }
 
   /// Teclado numérico en pantalla («Ir al canal…»).
@@ -1083,7 +1218,7 @@ class TvPlayerController extends ChangeNotifier {
   String get keypad => _keypad;
 
   void typeKeypad(String digit) {
-    if (_keypad.length >= 4) return;
+    if (_keypad.length >= 5) return;
     _keypad = '$_keypad$digit';
     _panelData = null;
     _notify();
@@ -1128,6 +1263,8 @@ class TvPlayerController extends ChangeNotifier {
 
   void _activateOption(String id) {
     switch (id) {
+      case 'go_live':
+        _backToLive();
       case 'audio':
         openPanel(TvPanelKind.audio);
       case 'subs':
@@ -1151,6 +1288,88 @@ class TvPlayerController extends ChangeNotifier {
 
   // --- Selectores -------------------------------------------------------------------------------
 
+  // Subtítulos en línea: la búsqueda del selector abierto.
+  List<OnlineSubtitle>? _onlineResults;
+  OnlineSubtitlesError? _onlineError;
+  int? _onlineLoading;
+  int _onlineSearch = 0;
+  List<OnlineSubtitle>? get onlineResults => _onlineResults;
+  OnlineSubtitlesError? get onlineError => _onlineError;
+
+  /// Subtítulo que se está descargando.
+  int? get onlineLoading => _onlineLoading;
+
+  void openOnlineSubtitles() {
+    final online = delegate.onlineSubtitles;
+    if (online == null) return;
+    _onlineResults = null;
+    _onlineError = null;
+    _onlineLoading = null;
+    final mine = ++_onlineSearch;
+    openPanel(TvPanelKind.onlineSubs);
+    online.search().then((list) {
+      if (!_disposed && mine == _onlineSearch) _onlineDone(results: list);
+    }, onError: (Object e) {
+      if (_disposed || mine != _onlineSearch) return;
+      _onlineDone(error: _onlineErrorOf(e));
+    });
+  }
+
+  static OnlineSubtitlesError _onlineErrorOf(Object e) =>
+      e is OnlineSubtitlesException ? e.error : OnlineSubtitlesError.network;
+
+  void _onlineDone({List<OnlineSubtitle>? results, OnlineSubtitlesError? error}) {
+    _onlineResults = results ?? const [];
+    _onlineError = error;
+    if (panelKind == TvPanelKind.onlineSubs) {
+      _panelData = null;
+      _panels.last.index = panel!.initialIndex;
+    }
+    _notify();
+  }
+
+  void pickOnlineSubtitle(OnlineSubtitle subtitle) {
+    final online = delegate.onlineSubtitles;
+    if (online == null || _onlineLoading != null) return;
+    final item = _snap.itemId;
+    _onlineLoading = subtitle.fileId;
+    _panelData = null;
+    online.fetch(subtitle).then((text) {
+      _onlineLoading = null;
+      // El episodio pudo cambiar mientras bajaba: esos subtítulos ya no valen.
+      if (_disposed || item != _snap.itemId) return;
+      delegate.loadSubtitleData(text);
+      if (panelKind == TvPanelKind.onlineSubs) _close();
+      final left = online.remaining;
+      showToast(left == null || subtitle.saved
+          ? loc.rep_toast_subs_loaded
+          : '${loc.rep_toast_subs_loaded} · ${loc.rep_online_left('$left')}');
+    }, onError: (Object e) {
+      _onlineLoading = null;
+      if (_disposed) return;
+      _panelData = null;
+      showToast(onlineErrorText(_onlineErrorOf(e)));
+    });
+  }
+
+  String onlineErrorText(OnlineSubtitlesError e) => switch (e) {
+        OnlineSubtitlesError.network => loc.rep_online_error,
+        OnlineSubtitlesError.rateLimited => loc.rep_online_busy,
+        OnlineSubtitlesError.quota => loc.rep_online_quota,
+        OnlineSubtitlesError.badKey => loc.rep_online_bad_key,
+      };
+
+  /// «¿El vídeo se ve mal?»: reabre con otra forma de decodificar.
+  void tryVideoMode() {
+    _close();
+    showToast(loc.rep_toast_video_mode);
+    delegate.tryNextVideoMode().then((changed) {
+      if (!_disposed && !changed) showToast(loc.rep_toast_video_mode_none);
+    }, onError: (_) {
+      if (!_disposed) showToast(loc.rep_toast_video_mode_none);
+    });
+  }
+
   /// Abre un selector. Desde otro selector se apila (ATRÁS vuelve a él); la
   /// misma tecla que lo abrió lo cierra.
   void openPanel(TvPanelKind kind) {
@@ -1159,6 +1378,7 @@ class TvPlayerController extends ChangeNotifier {
       _reveal();
       return;
     }
+    if (!_canShow(TvPlayerLayer.panel)) return;
     if (_layer == TvPlayerLayer.panel) {
       if (panelKind == kind) {
         _close();
@@ -1349,6 +1569,8 @@ class TvPlayerController extends ChangeNotifier {
         if (!isOkKey(key)) return false;
         if (!repeat) _skipIntro();
         return true;
+      case TvPlayerPrompt.backToLive:
+        return false; // OK ya vuelve al directo antes de llegar aquí
     }
   }
 
@@ -1378,9 +1600,19 @@ class TvPlayerController extends ChangeNotifier {
   bool get willAutoAdvance =>
       _snap.isEpisode && settings.autoplayNext && !_sleepAtEnd && !_nextDismissed;
 
+  bool _inBackground = false;
+
+  /// Con la app detrás del lanzador el motor no debe encadenar episodios ni la
+  /// capa cerrar el vídeo, aunque un título sin audio se dé por terminado.
+  set inBackground(bool value) {
+    if (value == _inBackground) return;
+    _inBackground = value;
+    _applyAutoAdvance();
+  }
+
   void _applyAutoAdvance() {
     if (_snap.isLive) return;
-    final want = willAutoAdvance;
+    final want = willAutoAdvance && !_inBackground;
     if (want == _autoAdvanceApplied) return;
     _autoAdvanceApplied = want;
     delegate.setAutoAdvance(want);
@@ -1397,6 +1629,20 @@ class TvPlayerController extends ChangeNotifier {
   }
 
   // --- Cambios que vienen del reproductor -------------------------------------------------------------
+
+  /// Enseña u oculta «Volver al directo» según lleve parado el canal.
+  void _armBackToLive() {
+    _backToLiveTimer?.cancel();
+    if (_snap.isLive && _snap.paused) {
+      _backToLiveTimer = Timer(backToLiveDelay, () {
+        if (delegate.phase != PlayerPhase.ready) return;
+        _prompt = TvPlayerPrompt.backToLive;
+        _notify();
+      });
+    } else if (_prompt == TvPlayerPrompt.backToLive) {
+      _prompt = TvPlayerPrompt.none;
+    }
+  }
 
   void _onSettings() {
     _applyAutoAdvance();
@@ -1416,6 +1662,7 @@ class TvPlayerController extends ChangeNotifier {
   }
 
   void _updatePrompts(PlayerProgress p) {
+    if (delegate.phase != PlayerPhase.ready) return;
     final before = _prompt;
     final cardAt = Duration(seconds: settings.nextCardSeconds);
     final showNext = _snap.hasNextEpisode &&
@@ -1453,14 +1700,14 @@ class TvPlayerController extends ChangeNotifier {
   void _onSnapshot() {
     final old = _snap;
     _snap = delegate.snapshot.value;
-    _panelData = null;
+    if (_panelDependsOn(old)) _panelData = null;
     if (old.itemId != _snap.itemId) _onItemChanged(old);
     if (_pendingChannel != null && _pendingChannel == _snap.queueIndex) {
       _pendingChannel = null;
     }
     if (old.queueLength != _snap.queueLength) _programmes.clear();
     if (_layer == TvPlayerLayer.options && !optionIds.contains(_optionFocus)) {
-      _optionFocus = 'audio';
+      _optionFocus = optionIds.first;
     }
     if (_layer == TvPlayerLayer.transport &&
         _transportFocus != 'bar' &&
@@ -1468,10 +1715,30 @@ class TvPlayerController extends ChangeNotifier {
             !isTransportEnabled(_transportFocus))) {
       _transportFocus = 'play';
     }
-    if (old.paused != _snap.paused) _onPausedChanged();
+    if (old.paused != _snap.paused) {
+      _armBackToLive();
+      _onPausedChanged();
+    }
     if (!old.completed && _snap.completed) _onCompleted();
+    if (old.completed && !_snap.completed && _layer != TvPlayerLayer.panel) {
+      _arm(); // en el final no caduca nada; al seguir, sí
+    }
     _relocatePanelFocus(old);
     _notify();
+  }
+
+  /// Rehacer una lista de miles de canales cada segundo (el temporizador de
+  /// apagado cambia el estado a ese ritmo) no sale gratis en una caja de TV.
+  bool _panelDependsOn(PlayerSnapshot old) {
+    if (panelKind != TvPanelKind.channels && panelKind != TvPanelKind.episodes) {
+      return true;
+    }
+    return old.queueRevision != _snap.queueRevision ||
+        old.queueLength != _snap.queueLength ||
+        old.queueIndex != _snap.queueIndex ||
+        old.itemId != _snap.itemId ||
+        old.previousChannelIndex != _snap.previousChannelIndex ||
+        old.isFavorite != _snap.isFavorite;
   }
 
   /// La lista cambió bajo el foco (llegaron las pistas): que siga en su fila.
@@ -1498,6 +1765,13 @@ class TvPlayerController extends ChangeNotifier {
     final expected = _expectedChange;
     _expectedChange = false;
     _applyAutoAdvance();
+    if (_layer == TvPlayerLayer.transport) {
+      // La barra que abrió el final del anterior no pinta nada en este.
+      if (_openedAtEnd) _setLayer(TvPlayerLayer.none);
+      if (!expected) _transportFocus = 'play';
+      _arm();
+    }
+    _openedAtEnd = false;
     if (_snap.isEpisode && !expected && old.itemId.isNotEmpty) {
       _autoEpisodes++;
       final last = _lastKeyAt;
@@ -1515,6 +1789,9 @@ class TvPlayerController extends ChangeNotifier {
   }
 
   void _onPausedChanged() {
+    // Con el velo o el error encima el motor también anuncia «parado»: no es una
+    // pausa que enseñar.
+    if (delegate.phase != PlayerPhase.ready) return;
     if (_snap.paused) {
       // Pausa que no vino de una tecla (temporizador, móvil): que se vea.
       if (_layer == TvPlayerLayer.none) {
@@ -1530,7 +1807,7 @@ class TvPlayerController extends ChangeNotifier {
   }
 
   void _onCompleted() {
-    if (_snap.isLive) return;
+    if (_snap.isLive || _inBackground) return;
     final p = delegate.progress.value;
     // Un corte de red también se anuncia como «terminado»: solo cuenta el final
     // de verdad.
@@ -1541,14 +1818,28 @@ class TvPlayerController extends ChangeNotifier {
       _sleepAtEnd = false;
       showToast(loc.rep_toast_sleep_done);
     }
-    if (stay) {
-      _setLayer(TvPlayerLayer.transport);
-      _transportFocus = _snap.hasNextEpisode ? 'next' : 'play';
-      _hideTimer?.cancel();
+    _exitTimer?.cancel();
+    if (willAutoAdvance && _snap.hasNextEpisode) {
+      // El motor anuncia el final justo antes de pasar al siguiente: abrir aquí
+      // la barra la dejaría puesta, con el foco en «Siguiente», sobre el nuevo.
+      _exitTimer = Timer(autoAdvanceGrace, () {
+        if (_snap.completed) _openAtEnd();
+      });
       return;
     }
-    _exitTimer?.cancel();
+    if (stay) {
+      _openAtEnd();
+      return;
+    }
     _exitTimer = Timer(exitAtEndDelay, delegate.exit);
+  }
+
+  void _openAtEnd() {
+    _setLayer(TvPlayerLayer.transport);
+    _transportFocus = _snap.hasNextEpisode ? 'next' : 'play';
+    _openedAtEnd = true;
+    _hideTimer?.cancel();
+    _notify();
   }
 
   void _notify() {
@@ -1564,7 +1855,8 @@ class TvPlayerController extends ChangeNotifier {
     for (final t in [
       _seekTimer, _landingTimer, _skipIntroTimer, _zapTimer, _programmeTimer,
       _numberTimer, _toastTimer, _hideTimer, _pauseInfoTimer, _dimTimer,
-      _exitTimer, _holdTimer, _backHoldTimer, //
+      _exitTimer, _holdTimer, _backHoldTimer, _backToLiveTimer,
+      _exitConfirmTimer, //
     ]) {
       t?.cancel();
     }
