@@ -139,6 +139,7 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   // Índice de cola y datos de episodio, calculados una vez por elemento/serie.
   List<ContentItem>? _indexedQueue;
   Map<String, int> _indexById = const {};
+  Map<(String?, String), int> _indexByKey = const {};
   Map<int, int> _indexByNumber = const {};
   int _queueRevision = 0;
   List<PlayerQueueEntry>? _entries;
@@ -332,6 +333,9 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
     if (!identical(q, _indexedQueue)) {
       _indexedQueue = q;
       _indexById = {for (var i = q.length - 1; i >= 0; i--) q[i].id: i};
+      _indexByKey = {
+        for (var i = q.length - 1; i >= 0; i--) PlayerLinks.keyOf(q[i]): i,
+      };
       final number = PlayerLinks.channelNumber;
       _indexByNumber = {
         if (number != null)
@@ -340,8 +344,8 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
       };
       _staleEntries();
     }
-    final byId = _indexById[item.id];
-    if (byId != null) return byId;
+    final own = _indexByKey[PlayerLinks.keyOf(item)] ?? _indexById[item.id];
+    if (own != null) return own;
     final i = queueIndex();
     return i >= 0 && i < q.length ? i : -1;
   }

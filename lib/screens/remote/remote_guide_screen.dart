@@ -50,6 +50,11 @@ class _RemoteGuideScreenState extends State<RemoteGuideScreen> {
     final rows = <Widget>[];
     for (final key in [...RemoteKeys.known, ...bindings.customKeys]) {
       if (!RemoteDrawing.keys.contains(key) && key.isKnown) continue;
+      // No se promete lo que quizá se quede la TV: solo si aquí ya ha llegado.
+      if (RemoteKeys.tvOwned.contains(key) &&
+          !RemoteBindingsStore.instance.reachable.contains(key)) {
+        continue;
+      }
       for (final press in KeyPress.values) {
         final slot = (key: key, press: press);
         final text = _describe(context, slot);

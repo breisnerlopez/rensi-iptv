@@ -20,6 +20,7 @@ import 'package:rensi_iptv/models/series.dart';
 import 'package:rensi_iptv/models/vod_streams.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/security/network_policy.dart';
 import 'package:rensi_iptv/screens/m3u/m3u_home_screen.dart';
 import 'package:rensi_iptv/screens/m3u/series/m3u_episode_screen.dart';
 import 'package:rensi_iptv/screens/m3u/series/m3u_series_screen.dart';
@@ -28,12 +29,15 @@ import 'package:rensi_iptv/screens/xtream-codes/xtream_code_home_screen.dart';
 import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/epg/epg_models.dart';
+import 'package:rensi_iptv/services/live/live_rules.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:rensi_iptv/utils/adult_content.dart';
+import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
 import 'package:rensi_iptv/widgets/loading_widget.dart';
 
@@ -245,7 +249,7 @@ class TvHomePayloads {
   static String? _art(String? url) {
     final uri = Uri.tryParse(url ?? '');
     return uri != null && (uri.isScheme('http') || uri.isScheme('https'))
-        ? url
+        ? upgradeSecureService(url!)
         : null;
   }
 
@@ -314,7 +318,7 @@ class TvHomePayloads {
         'type': 'movie',
         'playlist': playlist.id,
         'category': v.categoryId,
-        'title': v.name,
+        'title': scrubTitle(v.name),
         'poster': safePoster(v.streamIcon, playlist),
         artKey: _art(v.streamIcon),
         'link': TvHomeLink(
@@ -330,7 +334,7 @@ class TvHomePayloads {
         'type': 'series',
         'playlist': playlist.id,
         'category': s.categoryId,
-        'title': s.name,
+        'title': scrubTitle(s.name),
         'poster': safePoster(s.cover, playlist),
         artKey: _art(s.cover),
         if ((s.plot ?? '').isNotEmpty) 'description': s.plot,
@@ -347,7 +351,7 @@ class TvHomePayloads {
         'type': 'live',
         'playlist': playlist.id,
         'category': l.categoryId,
-        'title': l.name,
+        'title': scrubTitle(l.name),
         'poster': safePoster(l.streamIcon, playlist),
         artKey: _art(l.streamIcon),
         'link': TvHomeLink(
@@ -366,7 +370,7 @@ class TvHomePayloads {
       'type': type,
       'playlist': playlist.id,
       'category': item.categoryId,
-      'title': item.name ?? '',
+      'title': scrubTitle(item.name ?? ''),
       'poster': safePoster(item.tvgLogo, playlist),
       artKey: _art(item.tvgLogo),
       groupKey: groupOf(item),
@@ -385,7 +389,7 @@ class TvHomePayloads {
         'type': 'series',
         'playlist': playlist.id,
         'category': s.categoryId,
-        'title': s.name,
+        'title': scrubTitle(s.name),
         'poster': safePoster(s.cover, playlist),
         artKey: _art(s.cover),
         'link': TvHomeLink(
@@ -457,11 +461,11 @@ class TvHomePayloads {
   }) {
     assert(!next || episode != null);
     final isSeries = h.contentType == ContentType.series;
-    final name = show?.name.trim() ?? '';
+    final name = scrubTitle(show?.name.trim() ?? '');
     final image = _art(show?.cover) ?? h.imagePath;
     final streamId = episode?.id ?? id ?? h.streamId;
     final seriesId = show?.id ?? h.seriesId;
-    final title = next ? episode!.title : h.title;
+    final title = scrubTitle(next ? episode!.title : h.title);
     return {
       'id': '$resumeIdPrefix:${h.playlistId}:'
           // Only unique within its show.
@@ -701,6 +705,12 @@ class TvHomeService {
         _artRetries = 0;
         scheduleSync(watchNext: false);
       }),
+    );
+    // A channel was hidden or locked: its card must go.
+    _subs.add(
+      EventBus()
+          .on<dynamic>(LiveRules.changedEvent)
+          .listen((_) => scheduleSync(watchNext: false)),
     );
     // It may bring hidden or locked categories.
     _subs.add(
@@ -1404,7 +1414,7 @@ class TvHomeService {
   Future<Map<String, Object?>> diagnostics() async {
     final native = await status();
     final playlist = AppState.currentPlaylist;
-    return {
+    return _scrubbed({
       'app': {
         'homeOnScreen': _homeOwner != null,
         'playlist': playlist?.type.name,
@@ -1415,8 +1425,22 @@ class TvHomeService {
       'lastRowsSync': _lastRows,
       'lastWatchNextSync': _lastWatchNext,
       ...native,
-    };
+    });
   }
+
+  /// It can be copied to the clipboard: whatever a card or an error carries,
+  /// no address leaves with it.
+  static Map<String, Object?> _scrubbed(Map<Object?, Object?> report) => {
+        for (final e in report.entries)
+          scrubCredentials(e.key): _scrubbedValue(e.value),
+      };
+
+  static Object? _scrubbedValue(Object? value) => switch (value) {
+        final String s => scrubCredentials(s),
+        final Map<Object?, Object?> m => _scrubbed(m),
+        final List<Object?> l => [for (final v in l) _scrubbedValue(v)],
+        _ => value,
+      };
 
   /// One at a time, or two quick presses would stack two screens. The last one
   /// wins: those before it are dropped, or closed if already open.
@@ -1873,10 +1897,11 @@ class _XtreamCatalogue extends _Catalogue {
             TvHomePayloads.series(s, playlist),
         ],
       TvHomeRow.live => [
-          for (final l in await db.getTvHomeLive(
+          for (final l in await LiveRules.publishable(
             id,
-            limit: limit,
-            excludedCategoryIds: skip,
+            limit,
+            (n) => db.getTvHomeLive(id, limit: n, excludedCategoryIds: skip),
+            (l) => l.streamId,
           ))
             TvHomePayloads.live(l, playlist),
         ],
@@ -1949,13 +1974,18 @@ class _M3uCatalogue extends _Catalogue {
           },
       ];
     }
+    Future<List<M3uItem>> first(ContentType type, int n) =>
+        db.getTvHomeM3uItems(playlist.id, type,
+            limit: n, excludedCategoryIds: excluded);
     return [
-      for (final item in await db.getTvHomeM3uItems(
-        playlist.id,
-        row == TvHomeRow.movies ? ContentType.vod : ContentType.liveStream,
-        limit: limit,
-        excludedCategoryIds: excluded,
-      ))
+      for (final item in row == TvHomeRow.movies
+          ? await first(ContentType.vod, limit)
+          : await LiveRules.publishable(
+              playlist.id,
+              limit,
+              (n) => first(ContentType.liveStream, n),
+              (i) => EpgChannelRef.m3uKey(i.tvgId, i.name),
+            ))
         TvHomePayloads.m3u(item, playlist),
     ];
   }

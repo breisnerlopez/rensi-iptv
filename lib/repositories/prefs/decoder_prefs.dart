@@ -20,6 +20,13 @@ const decoderPrefs = PrefsFragment(
       reason: 'cuándo se reinició sola la app en este aparato por un '
           'decodificador atascado',
     ),
+    PrefKey<bool>(
+      'video_decoder_software_ok',
+      defaultValue: false,
+      scope: PrefScope.device,
+      reason: 'quien mira esta TV confirmó que el decodificador por software se '
+          've bien; en otro aparato hay que volver a preguntarlo',
+    ),
     PrefKey<String>(
       'decoder_matrix_v1',
       defaultValue: '',

@@ -94,6 +94,10 @@ class MpvPlaneController {
   bool _attached = false;
   bool _disposed = false;
   bool _isLive = false;
+
+  /// ¿Da imagen el decodificador por software en este aparato? Si no, los
+  /// subtítulos de imagen se rechazan en vez de perder el vídeo.
+  bool softwareWorks = true;
   Future<void>? _closing;
   Future<void>? _tracked;
 
@@ -122,6 +126,7 @@ class MpvPlaneController {
     double overscan = 0,
     String hwdec = 'mediacodec',
     bool isLive = false,
+    bool softwareWorks = true,
     Duration timeout = const Duration(seconds: 4),
   }) async {
     final platform = player.platform;
@@ -133,7 +138,8 @@ class MpvPlaneController {
       .._fit = fit
       .._overscan = overscan
       .._hwdec = hwdec
-      .._isLive = isLive;
+      .._isLive = isLive
+      ..softwareWorks = softwareWorks;
     _current = c;
     channel.setMethodCallHandler(_onNativeCall);
     try {
@@ -543,6 +549,7 @@ class MpvPlaneController {
 
   /// ¿Admite este título los subtítulos de imagen? Sin saber el tamaño, sí.
   bool get canShowImageSubtitles {
+    if (!softwareWorks) return false;
     var pixels = _video.width * _video.height;
     for (final t in player.state.tracks.video) {
       pixels = math.max(pixels, (t.w ?? 0) * (t.h ?? 0).toDouble());

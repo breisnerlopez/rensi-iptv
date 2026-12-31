@@ -47,6 +47,8 @@ import 'cast_settings_section.dart';
 import 'cast_tv_overlays.dart';
 import 'player_widget_cast_port.dart';
 import '../parental_pin_dialog.dart';
+import '../../services/trakt/trakt_service.dart';
+import '../../models/content_type.dart';
 
 /// Live state of the LAN receiver, surfaced to the TV UI so a silent mDNS
 /// failure stops being invisible.
@@ -266,6 +268,17 @@ class CastReceiverRuntime extends ChangeNotifier {
         // Vacío si la TV no tiene esa lista: así no se declara capaz de
         // registrar un título que no puede identificar.
         playlistIdFor: (load) => _sourceOf(load)?.id ?? '',
+        isPrivate: (load, item, playlistId) =>
+            TraktService.instance.library.isPrivate(
+          playlistId: playlistId,
+          streamId: item.historyKey,
+          type: load.contentType == 'series'
+              ? ContentType.series
+              : ContentType.vod,
+          seriesId: load.seriesId,
+          title: item.title,
+        ),
+        isIncognito: () => PlayerState.incognito.value,
         moreAfter: _episodesAfter,
         askStillThere: () async =>
             (await SharedPreferences.getInstance()).getBool(_stillThereKey) ??
@@ -273,6 +286,7 @@ class CastReceiverRuntime extends ChangeNotifier {
       );
       _port = port;
       _session = session;
+      PlayerState.incognito.addListener(session.incognitoChanged);
 
       if (!await _listenOn(service, await _lanAddresses())) {
         await _tearDown();
@@ -447,6 +461,9 @@ class CastReceiverRuntime extends ChangeNotifier {
     _port = null;
     _advertised = false;
     port?.close();
+    if (session != null) {
+      PlayerState.incognito.removeListener(session.incognitoChanged);
+    }
     await session?.dispose();
     await service?.stop();
     service?.dispose();

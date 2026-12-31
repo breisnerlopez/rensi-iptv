@@ -37,7 +37,7 @@ class EpgPreviewController {
     this.settle = const Duration(milliseconds: 1200),
     this.giveUp = const Duration(seconds: 12),
   })  : _create = player ?? MediaKitPreviewPlayer.new,
-        _isBusy = isBusy ?? (() => PlayerState.isPlayerActive);
+        _isBusy = isBusy ?? (() => PlayerState.isPlayerActive || PlayerState.replacing);
 
   /// Dirección del canal, o null si ya no existe.
   final Future<String?> Function(String channelId) resolve;
@@ -63,10 +63,13 @@ class EpgPreviewController {
   }
 
   /// Corta y espera a que todo quede libre. Con [want] vuelve a empezar.
-  Future<void> release() {
+  /// Sigue teniendo su conexión (o cerrándola).
+  bool get isOpen => sideConnections.containsKey(this);
+
+  Future<void> release({Duration within = const Duration(seconds: 2)}) {
     _wanted = null;
     _timer?.cancel();
-    return _close().timeout(const Duration(seconds: 2), onTimeout: () {});
+    return _close().timeout(within, onTimeout: () {});
   }
 
   void _open(String id) {

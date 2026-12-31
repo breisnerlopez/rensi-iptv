@@ -52,6 +52,14 @@ abstract class PlayerState {
   /// a background catalogue refresh while the user is watching (incl. PiP).
   static bool isPlayerActive = false;
 
+  /// Termina cuando el último reproductor cerrado ha soltado su conexión y su
+  /// decodificador, no solo su pantalla.
+  static Future<void> released = Future.value();
+
+  /// Se está cerrando uno para abrir otro: entre medias no hay ninguno, pero la
+  /// conexión no está libre.
+  static bool replacing = false;
+
   /// Lo que se ve ahora no debe dejar rastro. Lo pone el reproductor al pasar
   /// a incógnito y lo quita al cerrarse.
   static final ValueNotifier<bool> incognito = ValueNotifier(false);

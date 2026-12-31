@@ -5,6 +5,7 @@ import android.graphics.Rect
 import android.os.Bundle
 import android.view.View
 import info.breisner.rensi.iptv.videoplane.Baliza
+import info.breisner.rensi.iptv.videoplane.MotorMpv
 import info.breisner.rensi.iptv.videoplane.VideoPlaneHost
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.android.FlutterSurfaceView
@@ -12,6 +13,7 @@ import io.flutter.embedding.android.RenderMode
 import io.flutter.embedding.android.TransparencyMode
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterShellArgs
+import io.flutter.embedding.engine.renderer.FlutterRenderer
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMessageCodec
 import io.flutter.plugin.platform.PlatformView
@@ -29,6 +31,8 @@ import io.flutter.plugin.platform.PlatformViewFactory
  *      `textura`     Flutter dibujado dentro de la ventana (TextureView);
  *      `hibrida`     Flutter opaco y el vídeo como vista de plataforma.
  *  - `impeller`: `false` para pintar con Skia.
+ *  - `surface_texture`: `true` = texturas de Flutter por SurfaceTexture y no por ImageReader.
+ *  - `vo`: salida de mpv en el plano (`mediacodec_embed` o `gpu`).
  *  - `aperturas`: más de 1 = S4d, ver [SerieAperturas].
  *  - `cierre` (S0): `directo` (cerrar el reproductor sin más, como la app que
  *    falló en la TV) u `ordenado` (soltar antes decodificador y superficie).
@@ -75,6 +79,9 @@ class SondaFlutterActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(motor: FlutterEngine) {
         super.configureFlutterEngine(motor)
+        MotorMpv.salida = intent.getStringExtra("vo") ?: "mediacodec_embed"
+        @Suppress("VisibleForTests")
+        FlutterRenderer.debugForceSurfaceProducerGlTextures = intent.getBooleanExtra("surface_texture", false)
         val mensajero = motor.dartExecutor.binaryMessenger
         if (!porTextura) {
             plano = VideoPlaneHost(this).also { p ->

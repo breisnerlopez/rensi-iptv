@@ -1,154 +1,191 @@
-import 'package:rensi_iptv/a11y/active_localizations.dart';
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/screens/epg/epg_actions.dart';
 import 'package:rensi_iptv/services/app_state.dart';
-import '../../../models/content_type.dart';
-import '../../../services/event_bus.dart';
-import '../../../utils/get_playlist_type.dart';
-import '../../../widgets/loading_widget.dart';
-import '../../../widgets/player_widget.dart';
-import '../../../widgets/playlist_states.dart';
+import 'package:rensi_iptv/services/epg/epg_models.dart';
+import 'package:rensi_iptv/services/epg/epg_panel.dart';
+import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/global_search_service.dart';
+import 'package:rensi_iptv/services/live/live_archive.dart';
+import 'package:rensi_iptv/services/live/live_favorites.dart';
+import 'package:rensi_iptv/services/live/live_handover.dart';
+import 'package:rensi_iptv/services/live/live_recents.dart';
+import 'package:rensi_iptv/services/live/live_rules.dart';
+import 'package:rensi_iptv/services/live/live_zap_queue.dart';
+import 'package:rensi_iptv/services/player_state.dart';
+import 'package:rensi_iptv/widgets/live/live_guide.dart';
+import 'package:rensi_iptv/widgets/loading_widget.dart';
+import 'package:rensi_iptv/widgets/player/controls/player_links.dart';
+import 'package:rensi_iptv/widgets/player_widget.dart';
 
+/// Un canal en directo a pantalla completa.
+///
+/// Pone la cola de zapping ([LiveZapQueue]: el grupo desde el que se abrió) y
+/// apunta en «Recientes» lo que se ve de verdad. Ni una cosa ni la otra piden
+/// nada al proveedor: salen de la base de datos.
 class LiveStreamScreen extends StatefulWidget {
   final ContentItem content;
 
-  const LiveStreamScreen({super.key, required this.content});
+  const LiveStreamScreen({super.key, required this.content, this.player});
+
+  /// Sustituye al reproductor en los tests.
+  @visibleForTesting
+  final Widget Function(ContentItem content, List<ContentItem> queue)? player;
+
+  /// Lo que se espera tras cambiar de canal para ampliar la cola: lo primero es
+  /// que salga la imagen.
+  static const Duration followDelay = Duration(seconds: 1);
 
   @override
   State<LiveStreamScreen> createState() => _LiveStreamScreenState();
 }
 
 class _LiveStreamScreenState extends State<LiveStreamScreen> {
-  late ContentItem contentItem;
-  List<ContentItem> allContents = [];
-  bool allContentsLoaded = false;
-  int selectedContentItemIndex = 0;
-  // Nullable, NOT `late`: it is only assigned after the async fetch below. If
-  // that fetch throws (or the widget is disposed before it completes), dispose
-  // would call `.cancel()` on an unassigned `late` field → LateInitializationError.
-  StreamSubscription<int>? contentItemIndexChangedSubscription;
-  // Set when the category fetch fails (panel offline / creds expired / no net).
-  // While non-null we show a retry state instead of an infinite spinner.
-  String? _loadError;
-  // Reentrancy guard: a double-tap on "Reintentar" must not run two concurrent
-  // _initializeQueue() (the 2nd would leak/overwrite the subscription).
-  bool _initializing = false;
+  LiveZapQueue? _zap;
+  List<ContentItem>? _queue;
+  StreamSubscription<ContentItem>? _sub;
+  Timer? _dwell, _follow;
+  late ContentItem _playing = widget.content;
+  final _defaultNumber = PlayerLinks.channelNumber;
 
   @override
   void initState() {
     super.initState();
-    contentItem = widget.content;
     _hideSystemUI();
-    _initializeQueue();
+    // El reproductor avisa de cada canal que pone, el primero incluido.
+    _sub = EventBus().on<ContentItem>('player_content_item').listen(_onChannel);
+    _load();
   }
 
-  Future<void> _initializeQueue() async {
-    if (_initializing) return;
-    _initializing = true;
+  Future<void> _load() async {
+    LiveZapQueue? zap;
     try {
-    List<ContentItem> loaded;
-    try {
-      if (isXtreamCode) {
-        final repo = AppState.xtreamCodeRepository;
-        final live = widget.content.liveStream;
-        if (repo == null || live == null) {
-          throw StateError('No active Xtream repository / live payload');
-        }
-        loaded =
-            ((await repo.getLiveChannelsByCategoryId(
-                      categoryId: live.categoryId,
-                    )) ??
-                    const [])
-                .map((x) {
-                  return ContentItem(
-                    x.streamId,
-                    x.name,
-                    x.streamIcon,
-                    ContentType.liveStream,
-                    liveStream: x,
-                  );
-                })
-                .toList();
-      } else {
-        final repo = AppState.m3uRepository;
-        final catId = widget.content.m3uItem?.categoryId;
-        if (repo == null || catId == null) {
-          throw StateError('No active M3U repository / category');
-        }
-        loaded =
-            ((await repo.getM3uItemsByCategoryId(
-                      categoryId: catId,
-                    )) ??
-                    const [])
-                .map((x) {
-                  return ContentItem(
-                    x.url,
-                    x.name ?? activeLocalizations().acc_no_name,
-                    x.tvgLogo ?? '',
-                    ContentType.liveStream,
-                    m3uItem: x,
-                  );
-                })
-                .toList();
-      }
-    } catch (e) {
-      // Panel down / expired subscription / no network: surface an error with a
-      // retry instead of hanging on the loading widget forever.
-      if (!mounted) return;
-      setState(() => _loadError = e.toString());
+      zap = await LiveZapQueue.open(widget.content);
+    } catch (_) {
+      // Sin cola no hay zapping, pero el canal elegido se ve igual.
+    }
+    if (!mounted) return;
+    LiveZapQueue.current = _zap = zap;
+    if (zap != null) {
+      PlayerLinks.channelNumber = zap.numberOf;
+      PlayerLinks.loadNumber = _loadNumber;
+      PlayerLinks.zapWraps = () => zap!.isWhole;
+    }
+    setState(() => _queue = zap?.items ?? [widget.content]);
+    _onChannel(widget.content);
+  }
+
+  static String? _playlistIdOf(ContentItem item) =>
+      item.liveStream?.playlistId ?? item.m3uItem?.playlistId;
+
+  void _onChannel(ContentItem item) {
+    if (!mounted) return;
+    // Dos listas pueden usar el mismo id para canales distintos.
+    final same = _dwell != null &&
+        item.id == _playing.id &&
+        _playlistIdOf(item) == _playlistIdOf(_playing);
+    _playing = item;
+    if (same) return;
+    PlayerLinks.startOver =
+        LiveArchive.daysOf(item) > 0 && _zap != null ? _startOver : null;
+    // Con todas las fuentes juntas, el canal siguiente puede ser de otra lista:
+    // el historial y la guía van con la suya. Al cerrar la repone quien abrió.
+    final own = _zap?.playlistOf(item);
+    if (own != null && own.id != AppState.currentPlaylist?.id) {
+      GlobalSearchService().repointTo(own);
+    }
+    _dwell?.cancel();
+    _dwell = Timer(LiveRecents.dwell, () {
+      if (PlayerState.incognito.value) return;
+      final playlistId = _playlistIdOf(item) ?? AppState.currentPlaylist?.id;
+      if (playlistId != null) unawaited(LiveRecents.add(playlistId, item));
+    });
+    _follow?.cancel();
+    _follow = Timer(LiveStreamScreen.followDelay, _followChannel);
+  }
+
+  Future<bool> _loadNumber(int number) async {
+    final zap = _zap;
+    if (zap == null || await zap.reach(number) == null || !mounted) return false;
+    if (!identical(PlayerState.queue, zap.items)) {
+      PlayerState.queue = zap.items;
+      EventBus().emit('player_content_item', _playing);
+    }
+    return true;
+  }
+
+  bool _leaving = false;
+
+  /// Cierra este reproductor y abre el programa en emisión desde su comienzo.
+  Future<void> _startOver() async {
+    final item = _playing, zap = _zap;
+    if (zap == null || _leaving) return;
+    final playlist = zap.playlistOf(item);
+    final now = (await LiveGuide(
+                playlistId: playlist.id,
+                service: EpgPanel.of(playlist)?.service)
+            .upcoming(item))
+        .where((e) => e.isLiveAt(DateTime.now()))
+        .firstOrNull;
+    if (!mounted || _leaving) return;
+    if (now == null) {
+      RensiToast.show(context, context.loc.epg_catchup_unavailable,
+          isError: true);
       return;
     }
-
-    if (!mounted) return;
-
-    // If the category fetch came back empty, still play the channel the user
-    // actually tapped rather than showing an empty error — the single-item
-    // queue keeps playback working (and the player has its own error UI).
-    if (loaded.isEmpty) {
-      loaded = [widget.content];
-    }
-
-    setState(() {
-      allContents = loaded;
-      var idx = allContents.indexWhere(
-        (element) => element.id == widget.content.id,
-      );
-      if (idx < 0) idx = 0; // never leave the index at -1 (RangeError source)
-      selectedContentItemIndex = idx;
-      _loadError = null;
-      allContentsLoaded = true;
+    _leaving = true;
+    final navigator = Navigator.of(context);
+    // Primero se cierra este del todo: nunca dos conexiones a la vez.
+    final opened = await replacePlayer(navigator, () async {
+      final below = navigator.overlay?.context;
+      if (below == null) return;
+      await epgPlayArchive(below,
+          streamId: LiveFavorites.idOf(item),
+          programme: EpgProgramme.fromEntry(now),
+          categoryId: item.liveStream?.categoryId ?? item.m3uItem?.categoryId,
+          playlist: playlist,
+          channelKey: LiveRules.keyOf(item));
     });
-
-    contentItemIndexChangedSubscription?.cancel(); // avoid leaking a prior sub
-    contentItemIndexChangedSubscription = EventBus()
-        .on<int>('player_content_item_index')
-        .listen((int index) {
-          if (!mounted) return;
-          if (index < 0 || index >= allContents.length) return; // clamp guard
-
-          setState(() {
-            selectedContentItemIndex = index;
-            contentItem = allContents[selectedContentItemIndex];
-          });
-        });
-    } finally {
-      _initializing = false;
+    final below = navigator.mounted ? navigator.overlay?.context : null;
+    if (!opened && below != null && below.mounted) {
+      RensiToast.show(below, below.loc.epg_catchup_unavailable, isError: true);
     }
   }
 
-  void _retry() {
-    setState(() {
-      _loadError = null;
-      allContentsLoaded = false;
-    });
-    _initializeQueue();
+  Future<void> _followChannel() async {
+    final zap = _zap, item = _playing;
+    if (zap == null) return;
+    try {
+      final next = await zap.follow(item);
+      // El reproductor lee de aquí la cola en cada cambio de canal.
+      if (next != null && mounted && LiveZapQueue.current == zap) {
+        PlayerState.queue = next;
+        // El mismo canal tiene otro puesto: sus controles deben enterarse antes
+        // de la próxima tecla.
+        EventBus().emit('player_content_item', item);
+      }
+    } catch (_) {
+      // Queda la ventana que había.
+    }
   }
 
   @override
   void dispose() {
-    contentItemIndexChangedSubscription?.cancel();
+    _sub?.cancel();
+    _dwell?.cancel();
+    _follow?.cancel();
+    if (LiveZapQueue.current == _zap) {
+      LiveZapQueue.current = null;
+      PlayerLinks.channelNumber = _defaultNumber;
+      PlayerLinks.loadNumber = null;
+      PlayerLinks.zapWraps = null;
+      PlayerLinks.startOver = null;
+    }
     _showSystemUI();
     super.dispose();
   }
@@ -175,42 +212,17 @@ class _LiveStreamScreenState extends State<LiveStreamScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loadError != null) {
-      return Scaffold(
-        backgroundColor: Colors.black,
-        body: SafeArea(
-          child: Stack(
-            children: [
-              PlaylistErrorState(error: _loadError!, onRetry: _retry),
-              Positioned(
-                top: 4,
-                left: 4,
-                child: IconButton(
-                  icon: const Icon(Icons.arrow_back, color: Colors.white),
-                  onPressed: () => Navigator.of(context).maybePop(),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    if (!allContentsLoaded) {
-      return Scaffold(
-        backgroundColor: Colors.black,
-        body: SafeArea(child: buildFullScreenLoadingWidget(context)),
-      );
-    }
-
+    final queue = _queue;
     return Scaffold(
       backgroundColor: Colors.black,
       body: SafeArea(
-        child: SizedBox.expand(
-          child: PlayerWidget(contentItem: widget.content, queue: allContents),
-        ),
+        child: queue == null
+            ? buildFullScreenLoadingWidget(context)
+            : SizedBox.expand(
+                child: widget.player?.call(widget.content, queue) ??
+                    PlayerWidget(contentItem: widget.content, queue: queue),
+              ),
       ),
     );
   }
-
 }

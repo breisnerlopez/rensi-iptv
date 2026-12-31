@@ -87,10 +87,11 @@ class _ParentalPinDialogState extends State<_ParentalPinDialog>
     if (ResponsiveHelper.isTenFoot(context)) {
       return _TvPinDialog(
         title: loc.parental_control,
-        message: loc.parental_enter_pin,
+        message: pinPrompt(loc),
         error: pinError(loc),
         value: _controller.text,
         busy: pinBusy,
+        working: pinChecking,
         onChanged: (v) => setState(() {
           clearPinError();
           _controller.text = v;
@@ -102,17 +103,25 @@ class _ParentalPinDialogState extends State<_ParentalPinDialog>
     return AlertDialog(
       title: Text(loc.parental_control),
       content: TvFieldTraversal(
-        child: TextField(
-          controller: _controller,
-          autofocus: true,
-          obscureText: true,
-          keyboardType: TextInputType.number,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          onSubmitted: (_) => _submit(),
-          decoration: InputDecoration(
-            labelText: loc.parental_enter_pin,
-            errorText: pinError(loc),
-          ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _controller,
+              autofocus: true,
+              readOnly: pinChecking,
+              obscureText: true,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              onSubmitted: (_) => _submit(),
+              decoration: InputDecoration(
+                labelText: pinPrompt(loc),
+                errorText: pinError(loc),
+              ),
+            ),
+            const SizedBox(height: 8),
+            PinProgress(visible: pinChecking),
+          ],
         ),
       ),
       actions: [
@@ -139,6 +148,12 @@ mixin ParentalPinEntry<T extends StatefulWidget> on State<T> {
 
   bool get pinBusy => _checking || _wait > 0;
 
+  /// The PIN is being derived: say so, it takes a moment on a slow TV.
+  bool get pinChecking => _checking;
+
+  String pinPrompt(AppLocalizations loc) =>
+      _checking ? loc.seg_pin_checking : loc.parental_enter_pin;
+
   void onPinAccepted();
 
   String? pinError(AppLocalizations loc) => _wait > 0
@@ -161,13 +176,28 @@ mixin ParentalPinEntry<T extends StatefulWidget> on State<T> {
 
   Future<bool> submitPin(String pin) async {
     if (pinBusy) return false;
-    setState(() => _checking = true);
-    final ok = await ParentalService.instance.verifyPin(pin);
-    if (!mounted) return ok;
     setState(() {
-      _checking = false;
-      _wrong = !ok;
+      _checking = true;
+      _wrong = false;
     });
+    final service = ParentalService.instance;
+    final route = ModalRoute.of(context);
+    final locks = service.locks;
+    // Closed while it was checking (the closing animation still has it
+    // mounted), covered by another screen (closing would take that one), or
+    // left and locked again: the answer no longer matters.
+    bool cancelled() =>
+        !mounted ||
+        service.locks != locks ||
+        (route != null && !route.isCurrent);
+    var ok = false;
+    try {
+      ok = await service.verifyPin(pin, cancelled: cancelled);
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+    if (cancelled()) return false;
+    setState(() => _wrong = !ok);
     if (ok) {
       onPinAccepted();
     } else {
@@ -324,6 +354,20 @@ class _TvNewPinDialogState extends State<_TvNewPinDialog> {
   }
 }
 
+/// A PIN is being checked. Takes the same room when it is not.
+class PinProgress extends StatelessWidget {
+  const PinProgress({super.key, required this.visible});
+
+  final bool visible;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: 160,
+        height: 4,
+        child: visible ? const LinearProgressIndicator() : null,
+      );
+}
+
 /// The shell both television PIN dialogs share: prompt, pad and Cancel.
 class _TvPinDialog extends StatelessWidget {
   const _TvPinDialog({
@@ -335,6 +379,7 @@ class _TvPinDialog extends StatelessWidget {
     required this.onCancel,
     this.error,
     this.busy = false,
+    this.working = false,
   });
 
   final String title;
@@ -342,6 +387,9 @@ class _TvPinDialog extends StatelessWidget {
   final String value;
   final String? error;
   final bool busy;
+
+  /// Shows that it is checking; [busy] is also the wait after failing.
+  final bool working;
   final ValueChanged<String> onChanged;
   final VoidCallback onSubmit;
   final VoidCallback onCancel;
@@ -367,7 +415,9 @@ class _TvPinDialog extends StatelessWidget {
                 style: error == null ? null : TextStyle(color: scheme.error),
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 3),
+            PinProgress(visible: working),
+            const SizedBox(height: 3),
             TvPinPad(
               value: value,
               onChanged: busy ? (_) {} : onChanged,

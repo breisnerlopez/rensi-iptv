@@ -60,7 +60,9 @@ class _AppInitializerScreenState extends State<AppInitializerScreen> {
     // Never on a television: it stood between the viewer and a playlist that was
     // already set up, to ask for a 32-character key with a remote. There the key
     // is entered from Settings, or arrives in a backup.
-    if (_lastPlaylist != null && !ResponsiveHelper.isTelevisionDevice) {
+    // Tampoco delante de una lista a la que le faltan sus propios datos.
+    if (_lastPlaylist?.lacksAccess == false &&
+        !ResponsiveHelper.isTelevisionDevice) {
       final seen = await UserPreferences.getTmdbOnboardingSeen();
       _needsTmdbNudge =
           !seen && await TmdbCredentialsService.getCredential() == null;

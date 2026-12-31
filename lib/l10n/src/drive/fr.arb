@@ -114,7 +114,7 @@
   "drv_unverified_note": "Google peut signaler que l’application n’est pas validée. Touchez « Paramètres avancés », puis « Accéder à Rensi IPTV ».",
   "drv_preview": "Aperçu",
   "drv_sync": "Synchroniser les appareils",
-  "drv_sync_help": "Favoris, Ma liste, progression et sources, via votre Drive. Seul ce que vous supprimez volontairement est supprimé sur les autres",
+  "drv_sync_help": "Favoris, Ma liste, progression et réglages, via votre Drive. Les sources et leurs identifiants s’ajoutent sur chaque appareil. Seul ce que vous supprimez volontairement est supprimé sur les autres",
   "drv_sync_now": "Synchroniser maintenant",
   "drv_link_action": "Ajouter par lien (aperçu)",
   "drv_link_add": "Ajouter le dossier",

@@ -577,7 +577,7 @@ class VideoDecoderSession {
     try {
       await saveMemory?.call(memory);
     } catch (e) {
-      log('RENSI_DEC memoria_no_guardada $e');
+      log('RENSI_DEC memoria_no_guardada ${e.runtimeType}');
     }
   }
 

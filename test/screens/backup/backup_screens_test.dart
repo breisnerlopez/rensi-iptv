@@ -160,7 +160,16 @@ void main() {
       await press(tester, LogicalKeyboardKey.arrowDown);
       await waitFocus(tester, es.bak_place_usb);
       await press(tester, ok);
-      await waitFocus(tester, es.bak_protect_no);
+      // Sin contraseña no van las claves de las listas: se propone ponerla.
+      await waitFocus(tester, es.bak_protect_yes);
+      for (final k in [
+        LogicalKeyboardKey.arrowLeft,
+        LogicalKeyboardKey.arrowUp,
+        LogicalKeyboardKey.arrowDown,
+      ]) {
+        if (focusedLabel() == es.bak_protect_yes) await press(tester, k);
+      }
+      expect(focusedLabel(), es.bak_protect_no);
       await press(tester, ok);
       await waitFor(tester, find.text(es.bak_saved(es.bak_place_usb)));
       final saved = Directory('${root.path}/usb/backups').listSync();
