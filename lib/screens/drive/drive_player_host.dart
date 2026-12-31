@@ -17,6 +17,8 @@ import 'package:rensi_iptv/services/drive/drive_stream_proxy.dart';
 import 'package:rensi_iptv/services/drive/drive_tokens.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/player_state.dart';
+import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
 
 /// Lo que un vídeo de Drive necesita alrededor del reproductor de siempre: sus
 /// subtítulos y el motivo de un fallo. [items] y [videos] van a la par.
@@ -210,6 +212,9 @@ class _DrivePlayerGateState extends State<DrivePlayerGate> {
   }
 
   Future<void> _reconnect() async {
+    if (!await parentalAllows(context, ParentalScope.sources) || !mounted) {
+      return;
+    }
     final ok = await Navigator.of(context).push<bool>(MaterialPageRoute(
       builder: (_) => DriveLibraryConnectScreen(service: _service!),
     ));
