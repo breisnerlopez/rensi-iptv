@@ -19,6 +19,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:rensi_iptv/design/rensi_key_pace.dart';
 import 'package:rensi_iptv/design/rensi_focus_memory.dart';
 import 'package:rensi_iptv/design/rensi_tokens.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
@@ -383,7 +384,7 @@ class _SectionScope extends InheritedWidget {
 abstract final class RensiKeyRepeat {
   static int _users = 0;
   static bool _active = false;
-  static Duration _stamp = Duration.zero;
+  static KeyEvent? _event;
 
   static bool get active => _active;
 
@@ -400,7 +401,7 @@ abstract final class RensiKeyRepeat {
 
   static bool _onKey(KeyEvent event) {
     _active = event is KeyRepeatEvent;
-    _stamp = event.timeStamp;
+    _event = event;
     return false;
   }
 }
@@ -508,18 +509,10 @@ class RensiTraversalPolicy extends ReadingOrderTraversalPolicy {
     return _rejected = true;
   }
 
-  static const Duration _minStep = Duration(milliseconds: 83);
-  static Duration _lastMove = Duration.zero;
-
   @override
   bool inDirection(FocusNode currentNode, TraversalDirection direction) {
-    final now = RensiKeyRepeat._stamp;
-    if (RensiKeyRepeat.active &&
-        now > _lastMove &&
-        now - _lastMove < _minStep) {
-      return true; // demasiado pronto: se descarta la repetición
-    }
-    _lastMove = now;
+    final event = RensiKeyRepeat._event;
+    if (event != null && RensiKeyPace.tooSoon(event)) return true;
     _moving = direction;
     _rejected = false;
     try {
