@@ -266,6 +266,7 @@ class Run:
         time.sleep(5)
         self.engine = ("Impeller" if "Impeller" in tv.adb("logcat", "-d", "-s", "flutter")
                        else "sin línea de Impeller")
+        self.spanish()
         # Memoria y disco calientes: se pasa por lo mismo que se va a medir.
         tv.order("hold", arg="20", ms=5000)
         time.sleep(7)
@@ -284,13 +285,13 @@ class Run:
         tv.key(OK)
         time.sleep(4)
         tv.key(DOWN)
-        self.burst("Catálogo: ABAJO mantenida 5 s", lambda: tv.order("hold", arg="20", ms=5000), 5)
 
         def single():
             for _ in range(10):
                 tv.key(DOWN)
                 time.sleep(0.7)
         self.burst("Catálogo: ABAJO de una en una ×10", single, 0)
+        self.burst("Catálogo: ABAJO mantenida 5 s", lambda: tv.order("hold", arg="20", ms=5000), 5)
 
     # --- letras que faltan ---------------------------------------------------
 
@@ -342,7 +343,8 @@ class Run:
                 tv.clear()
                 tv.order("reset")
                 tv.wait(lambda b: b["e"] == "CMD", 60)
-                self.spanish()  # `reset` borra también el idioma
+            self.launch()
+            self.spanish()  # `reset` borra también el idioma
             odd = {}
             for place in ("inicio", "peliculas"):
                 got = [s["pantallas"].get(place) for s in seen]
