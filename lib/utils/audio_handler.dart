@@ -4,6 +4,7 @@ import 'package:audio_session/audio_session.dart';
 import 'package:media_kit/media_kit.dart' hide Playlist;
 import 'package:flutter/foundation.dart';
 import 'package:rensi_iptv/services/app_lock.dart';
+import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
 
 Future<MyAudioHandler> initAudioService() async {
@@ -253,12 +254,14 @@ class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   @override
   Future<void> skipToNext() async {
     if (await AppLock.blocksPlayback()) return;
+    _jumpRequested();
     await _player?.next();
   }
 
   @override
   Future<void> skipToPrevious() async {
     if (await AppLock.blocksPlayback()) return;
+    _jumpRequested();
     await _player?.previous();
   }
 
@@ -266,9 +269,13 @@ class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   Future<void> skipToQueueItem(int index) async {
     if (await AppLock.blocksPlayback()) return;
     if (_player != null && index >= 0 && index < queue.value.length) {
+      _jumpRequested();
       await _player!.jump(index);
     }
   }
+
+  /// El reproductor distingue así un salto pedido de uno por fallo.
+  void _jumpRequested() => EventBus().emit('player_jump_requested', null);
 
   @override
   Future<void> addQueueItem(MediaItem mediaItem) async {

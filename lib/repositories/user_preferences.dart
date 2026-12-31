@@ -872,6 +872,108 @@ class UserPreferences {
       await prefs.setString(key, value);
     }
   }
+  // ── Controles del reproductor en TV (lib/widgets/player/controls) ──────────
+  // Copia y validación: prefs/controles_prefs.dart.
+
+  static const String _keyPlayerMenuDuration = 'player_menu_duration';
+  static const String _keyAutoplayNext = 'autoplay_next';
+  static const String _keyNextEpisodeCard = 'next_episode_card_s';
+  static const String _keyStillThere = 'still_there_enabled';
+  static const String _keyZapInvert = 'zap_invert';
+  static const String _keySkipIntroBySeries = 'skip_intro_by_series';
+
+  /// `short` / `normal` / `long` / `never`.
+  static Future<String> getPlayerMenuDuration() async =>
+      (await SharedPreferences.getInstance())
+          .getString(_keyPlayerMenuDuration) ??
+      'normal';
+
+  static Future<void> setPlayerMenuDuration(String value) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keyPlayerMenuDuration, value);
+
+  static Future<bool> getAutoplayNext() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyAutoplayNext) ?? true;
+
+  static Future<void> setAutoplayNext(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyAutoplayNext, value);
+
+  /// Segundos antes del final en que se ofrece el siguiente episodio; 0 = nunca.
+  static Future<int> getNextEpisodeCardSeconds() async =>
+      (await SharedPreferences.getInstance()).getInt(_keyNextEpisodeCard) ?? 30;
+
+  static Future<void> setNextEpisodeCardSeconds(int value) async =>
+      (await SharedPreferences.getInstance())
+          .setInt(_keyNextEpisodeCard, value);
+
+  static Future<bool> getStillThereEnabled() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyStillThere) ?? true;
+
+  static Future<void> setStillThereEnabled(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyStillThere, value);
+
+  static Future<bool> getZapInvert() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyZapInvert) ?? false;
+
+  static Future<void> setZapInvert(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyZapInvert, value);
+
+  /// Segundos de intro que se saltan, por id de serie.
+  static Future<Map<String, int>> getSkipIntroBySeries() async {
+    final raw = (await SharedPreferences.getInstance())
+        .getString(_keySkipIntroBySeries);
+    if (raw == null) return {};
+    try {
+      return {
+        for (final e in (jsonDecode(raw) as Map).entries)
+          if (e.value is num) '${e.key}': (e.value as num).toInt(),
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> setSkipIntroBySeries(Map<String, int> value) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keySkipIntroBySeries, jsonEncode(value));
+
+  static const String _keyPlayerExitConfirm = 'player_exit_confirm';
+  static const String _keyLongPress = 'long_press_ms';
+  static const String _keySeekStep = 'seek_step_s';
+  static const String _keySeekStepLong = 'seek_step_long_s';
+
+  /// Pedir dos veces ATRÁS para salir del vídeo en TV.
+  static Future<bool> getPlayerExitConfirm() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyPlayerExitConfirm) ??
+      false;
+
+  static Future<void> setPlayerExitConfirm(bool value) async =>
+      (await SharedPreferences.getInstance())
+          .setBool(_keyPlayerExitConfirm, value);
+
+  /// Umbral de pulsación larga del mando: 300, 450 o 600 ms.
+  static Future<int> getLongPressMs() async =>
+      ((await SharedPreferences.getInstance()).getInt(_keyLongPress) ?? 450)
+          .clamp(300, 600);
+
+  static Future<void> setLongPressMs(int value) async =>
+      (await SharedPreferences.getInstance()).setInt(_keyLongPress, value);
+
+  /// Segundos que salta una pulsación de IZQUIERDA/DERECHA en el vídeo.
+  static Future<int> getSeekStepSeconds() async =>
+      ((await SharedPreferences.getInstance()).getInt(_keySeekStep) ?? 10)
+          .clamp(5, 60);
+
+  static Future<void> setSeekStepSeconds(int value) async =>
+      (await SharedPreferences.getInstance()).setInt(_keySeekStep, value);
+
+  /// Segundos que saltan las teclas de avance y retroceso rápido.
+  static Future<int> getSeekStepLongSeconds() async =>
+      ((await SharedPreferences.getInstance()).getInt(_keySeekStepLong) ?? 30)
+          .clamp(5, 300);
+
+  static Future<void> setSeekStepLongSeconds(int value) async =>
+      (await SharedPreferences.getInstance()).setInt(_keySeekStepLong, value);
 
   /// 'auto' (default) | 'hw_direct' | 'hw_copy' | 'software'.
   static Future<String> getVideoDecoder() async {

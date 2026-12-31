@@ -24,6 +24,7 @@ import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/assistant_search_service.dart';
 import 'widgets/cast/cast_mini_controller.dart';
 import 'widgets/cast/tv_receiver_host.dart';
+import 'widgets/player/player_app_links.dart';
 import 'l10n/app_localizations.dart';
 import 'l10n/supported_languages.dart';
 import 'qa/qa_mode.dart';
@@ -60,6 +61,8 @@ Future<void> main() async {
   // Un episodio que tardó en cargar no suena bajo el PIN de la app.
   TvHomeService.instance.appUnlocked = AppLock.opened;
   unawaited(TvHomeService.instance.start());
+  // Control parental dentro del reproductor y su «Ir a…».
+  await PlayerAppLinks.install();
   RemoteKeyInterceptor.instance.install(); // botones del mando (lib/input)
   // Búsquedas del Asistente y Google TV, e índice de búsqueda en reposo.
   unawaited(AssistantSearchService.instance.start());

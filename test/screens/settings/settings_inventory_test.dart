@@ -100,6 +100,10 @@ const _byFlow = {
   'cast_': 'tarjeta de Enviar a la TV',
   'catalog_view_': 'cabecera de cada catálogo',
   'skip_intro_by_series': 'reproductor',
+  // Las lee el reproductor; de momento, con su valor de fábrica y sin fila.
+  'player_exit_confirm': 'sin fila',
+  'long_press_ms': 'sin fila',
+  'seek_step_': 'sin fila',
   'video_decoder_mode_device': 'la elige sola el reproductor',
   'update_': 'aviso de versión nueva',
   'remote_': 'tarjeta del mando',
@@ -190,7 +194,7 @@ void main() {
     });
     expect(tv.difference(phone), {
       'tv_home', 'tv_text_scale', 'remote', 'video_surface', //
-      'home_context_strip',
+      'home_context_strip', 'zap_invert',
     });
     // Con tema claro no hay negro puro; en la TV el tema es siempre oscuro.
     await tester.runAsync(() => store.write('theme_mode', 'light'));

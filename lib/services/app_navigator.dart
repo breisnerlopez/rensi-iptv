@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:rensi_iptv/navigation/app_section.dart';
 
 /// Navigator global de la app. Permite abrir overlays/hojas (p. ej. los
 /// controles del mini-control de casting) desde el `builder` de MaterialApp,
@@ -13,6 +14,11 @@ abstract interface class AppNavigationShell {
 
   /// Deja la sección de Inicio seleccionada, con el foco en su contenido.
   void showHome();
+
+  /// Abre [section] con el foco en su contenido, si esta lista la tiene.
+  void showSection(AppSection section);
+
+  void showSearch();
 }
 
 abstract final class AppNavigation {
@@ -28,15 +34,27 @@ abstract final class AppNavigation {
   ///
   /// Devuelve false si no hay armazón montado (aún cargando, alta de lista).
   static bool prepareForExternalLink() {
-    if (_shells.isEmpty) return false;
+    final shell = _backToShell();
+    shell?.showHome();
+    return shell != null;
+  }
+
+  /// Cierra lo que haya encima del armazón y abre [section] (null: la búsqueda).
+  static bool openSection(AppSection? section) {
+    final shell = _backToShell();
+    section == null ? shell?.showSearch() : shell?.showSection(section);
+    return shell != null;
+  }
+
+  static AppNavigationShell? _backToShell() {
+    if (_shells.isEmpty) return null;
     final shell = _shells.last;
     final navigator = appNavigatorKey.currentState ?? shell.route?.navigator;
     final route = shell.route;
-    if (navigator == null || route == null) return false;
+    if (navigator == null || route == null) return null;
     // `popUntil` no consulta los `PopScope`: también cierra un reproductor que
     // pide confirmación para salir.
     navigator.popUntil((r) => r == route || r.isFirst);
-    shell.showHome();
-    return true;
+    return shell;
   }
 }

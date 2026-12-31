@@ -23,6 +23,7 @@ import 'package:rensi_iptv/widgets/video_decoder_dropdown.dart';
 
 import 'package:rensi_iptv/screens/diagnostics/diagnostics_settings_entry.dart';
 import 'package:rensi_iptv/screens/help/help_screen.dart';
+import 'package:rensi_iptv/screens/settings/opensubtitles_key_card.dart';
 import 'package:rensi_iptv/update/update_settings_entry.dart';
 
 import 'settings_category.dart';
@@ -41,11 +42,6 @@ const awaitingConsumer = <String>{
   'external_player_default', // al abrir un vídeo → ExternalPlayerService
   'user_agent_global', // resolveUserAgent() en reproductor y descargas
   'launch_on_boot', // parte nativa: receptor de BOOT_COMPLETED
-  'player_menu_duration', // espera @controles
-  'autoplay_next', // espera @controles
-  'next_episode_card_s', // espera @controles
-  'still_there_enabled', // espera @controles
-  'zap_invert', // espera @controles
 };
 
 /// La clave la aporta otra rama, y ya hay quien la lea.
@@ -59,6 +55,13 @@ final externalEntries = <SettingsEntry>[
     order: 10,
     title: (_) => 'Trakt',
     builder: (_, __) => const TraktSettingsCard(),
+  ),
+  CardEntry(
+    id: 'opensubtitles_key',
+    category: SettingsCategory.accounts,
+    order: 95,
+    title: (loc) => loc.rep_os_title,
+    builder: (_, __) => const OpenSubtitlesKeyCard(),
   ),
   CardEntry(
     id: 'google_drive',
