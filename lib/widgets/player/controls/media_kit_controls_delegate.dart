@@ -48,7 +48,7 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
     required this.content,
     required this.queue,
     required this.queueIndex,
-    required this.previousChannelId,
+    required this.previousChannelKey,
     required this.isSeeking,
     required this.onSeek,
     required this.onReopen,
@@ -99,7 +99,7 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   /// encuentra por identidad (en directo el reproductor arranca en 0 aunque el
   /// canal sea otro).
   final int Function() queueIndex;
-  final String? Function() previousChannelId;
+  final String? Function() previousChannelKey;
 
   /// Hay un salto aplicándose: su `playing=false` pasajero no es una pausa.
   final bool Function() isSeeking;
@@ -139,6 +139,8 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   // Índice de cola y datos de episodio, calculados una vez por elemento/serie.
   List<ContentItem>? _indexedQueue;
   Map<String, int> _indexById = const {};
+  Map<String, int> _indexByRecall = const {};
+  Map<(String?, String), int> _indexByKey = const {};
   Map<int, int> _indexByNumber = const {};
   int _queueRevision = 0;
   List<PlayerQueueEntry>? _entries;
@@ -241,7 +243,7 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
     final index = _indexOf(item, q);
     final live = kind == PlayerContentKind.live;
     final ep = kind == PlayerContentKind.episode ? _episodeOf(item) : null;
-    final prevId = live ? previousChannelId() : null;
+    final prevKey = live ? previousChannelKey() : null;
     final hasNext = kind == PlayerContentKind.episode &&
         q != null &&
         index >= 0 &&
@@ -299,7 +301,7 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
       queueLength: q?.length ?? 0,
       queueIndex: index < 0 ? 0 : index,
       queueRevision: _queueRevision,
-      previousChannelIndex: prevId == null ? null : _indexById[prevId],
+      previousChannelIndex: prevKey == null ? null : _indexByRecall[prevKey],
       nextEntry: hasNext ? queueEntryAt(index + 1) : null,
       isFavorite: _favorites.contains(
           kind == PlayerContentKind.episode ? _series?.seriesId : item.id),
@@ -332,6 +334,13 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
     if (!identical(q, _indexedQueue)) {
       _indexedQueue = q;
       _indexById = {for (var i = q.length - 1; i >= 0; i--) q[i].id: i};
+      _indexByRecall = {
+        for (var i = q.length - 1; i >= 0; i--)
+          PlayerLinks.recallKey(q[i]): i,
+      };
+      _indexByKey = {
+        for (var i = q.length - 1; i >= 0; i--) PlayerLinks.keyOf(q[i]): i,
+      };
       final number = PlayerLinks.channelNumber;
       _indexByNumber = {
         if (number != null)
@@ -340,8 +349,8 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
       };
       _staleEntries();
     }
-    final byId = _indexById[item.id];
-    if (byId != null) return byId;
+    final own = _indexByKey[PlayerLinks.keyOf(item)] ?? _indexById[item.id];
+    if (own != null) return own;
     final i = queueIndex();
     return i >= 0 && i < q.length ? i : -1;
   }

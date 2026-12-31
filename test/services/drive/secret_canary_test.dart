@@ -22,6 +22,7 @@ import 'package:rensi_iptv/repositories/prefs/pref_key.dart';
 import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/services/backup/auto_backup.dart';
 import 'package:rensi_iptv/services/backup/backup_format.dart';
+import 'package:rensi_iptv/security/public_media.dart';
 import 'package:rensi_iptv/services/backup/backup_local_store.dart';
 import 'package:rensi_iptv/services/backup/backup_tables.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
@@ -34,7 +35,6 @@ import 'package:rensi_iptv/services/drive/drive_sync.dart';
 import 'package:rensi_iptv/services/drive/drive_tokens.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
-import 'package:rensi_iptv/utils/audio_handler.dart';
 import 'package:rensi_iptv/utils/source_privacy.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -314,7 +314,7 @@ void main() {
   test('sesión multimedia: ni dirección ni identificador que lo sea', () {
     const local = 'http://127.0.0.1:4000/$pass/v1/Faro.mkv';
     for (final url in [film, local]) {
-      final m = MyAudioHandler.forSession(
+      final m = publicMediaItem(
           MediaItem(id: url, title: 'Faro', extras: {'url': url}), 0);
       expectClean('$m ${m.id} ${m.extras}', 'la sesión multimedia');
       expect(m.title, 'Faro');

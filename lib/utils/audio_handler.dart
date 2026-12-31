@@ -3,6 +3,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:media_kit/media_kit.dart' hide Playlist;
 import 'package:flutter/foundation.dart';
+import 'package:rensi_iptv/security/public_media.dart';
 import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
@@ -182,21 +183,13 @@ class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     playbackState.add(state);
   }
 
-  /// Lo que se publica en la sesión multimedia lo leen otras apps y el sistema:
-  /// ni la dirección del vídeo (lleva la clave del proveedor o la del servidor
-  /// local de Drive) ni un identificador que lo sea.
-  @visibleForTesting
-  static MediaItem forSession(MediaItem item, int index) => item.copyWith(
-        id: item.id.contains('://') ? 'cola:$index' : item.id,
-        extras: const {},
-      );
-
   Future<void> setQueue(
     List<MediaItem> newQueue, {
     int initialIndex = 0,
   }) async {
+    // Lo que entra aquí lo puede leer otra app (ver [publicMediaItem]).
     queue.add([
-      for (final (i, item) in newQueue.indexed) forSession(item, i),
+      for (final (i, item) in newQueue.indexed) publicMediaItem(item, i),
     ]);
 
     if (newQueue.isNotEmpty) {
@@ -210,13 +203,13 @@ class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     String? artUri,
     Duration? duration,
   }) {
-    final item = MediaItem(
+    final item = publicMediaItem(MediaItem(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
       title: title,
       artist: artist ?? '',
-      artUri: artUri != null ? Uri.parse(artUri) : null,
+      artUri: artUri != null ? Uri.tryParse(artUri) : null,
       duration: duration,
-    );
+    ), 0);
 
     queue.add([item]);
     mediaItem.add(item);
@@ -297,7 +290,8 @@ class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   @override
   Future<void> addQueueItem(MediaItem mediaItem) async {
-    final newQueue = List<MediaItem>.from(queue.value)..add(mediaItem);
+    final newQueue = List<MediaItem>.from(queue.value)
+      ..add(publicMediaItem(mediaItem, queue.value.length));
     queue.add(newQueue);
   }
 

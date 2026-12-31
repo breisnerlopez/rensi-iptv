@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:rensi_iptv/security/lan_guard.dart';
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_tokens.dart';
@@ -122,7 +123,7 @@ class DriveConsentServer {
     if (ip == null) throw const DriveException(DriveError.offline, 'lan');
     final server = _server = await HttpServer.bind(_bind, 0);
     _address = 'http://$ip:${server.port}/drive';
-    server.listen((r) => unawaited(_handle(r)), onError: (_) {});
+    server.lanOnly.listen((r) => unawaited(_handle(r)), onError: (_) {});
   }
 
   Future<void> stop() async {

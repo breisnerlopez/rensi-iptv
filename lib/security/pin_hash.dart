@@ -62,7 +62,7 @@ class PinHash {
     try {
       final salt = base64Decode(parts[0]);
       final hash = base64Decode(parts[1]);
-      if (salt.isEmpty || hash.isEmpty) return null;
+      if (salt.isEmpty || hash.length != 32) return null;
       return PinHash(salt, hash, iterations, legacy: legacy);
     } on FormatException {
       return null;
@@ -87,16 +87,20 @@ class PinHash {
   }
 
   /// Checks [pin]; when it is right but this device pays too much for it (or it
-  /// has no stored count), [better] is what to store instead.
+  /// has no stored count, or one below [PinCost.min]), [better] is what to store instead.
   ({bool ok, String? better}) check(String pin) {
     final watch = Stopwatch()..start();
     if (!matches(pin)) return (ok: false, better: null);
     final slow = watch.elapsed > PinCost.target * 2;
-    if (!legacy && !(slow && iterations > PinCost.min)) {
+    // Too cheap only comes from a backup somebody edited.
+    final cheap = iterations < PinCost.min;
+    if (!legacy && !cheap && !(slow && iterations > PinCost.min)) {
       return (ok: true, better: null);
     }
     final count = PinCost.measure();
-    if (!legacy && count >= iterations) return (ok: true, better: null);
+    if (!legacy && !cheap && count >= iterations) {
+      return (ok: true, better: null);
+    }
     return (ok: true, better: PinHash.of(pin, iterations: count).encode());
   }
 }

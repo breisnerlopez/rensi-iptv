@@ -104,4 +104,15 @@ void main() {
       await busy.close();
     });
   });
+
+  test('un nombre de la red de casa se cambia por su dirección', () async {
+    Future<List<InternetAddress>> lookup(String host) async =>
+        host == 'salon.lan'
+            ? [InternetAddress('fe80::1'), InternetAddress('10.0.0.5')]
+            : throw const SocketException('no existe');
+    expect(
+        await castNumericHosts(['10.0.0.4', 'salon.lan', 'nadie.lan'],
+            lookup: lookup),
+        ['10.0.0.4', '10.0.0.5', 'fe80::1', 'nadie.lan']);
+  });
 }

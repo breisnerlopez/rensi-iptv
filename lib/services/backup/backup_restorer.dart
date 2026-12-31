@@ -638,6 +638,7 @@ class BackupRestorer {
     EventBus()
       ..emit('favorites_changed', null)
       ..emit('tmdb_wishlist_changed', null)
+      ..emit('playlists_changed', null)
       ..emit('backup_restored', null);
   }
 }
