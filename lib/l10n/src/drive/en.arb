@@ -71,7 +71,6 @@
   },
   "drv_connected_toast": "Google Drive connected",
   "drv_continue_watching": "Continue watching",
-  "drv_continue_with_google": "Continue with Google",
   "drv_copy_and_open": "Copy code and open Google",
   "drv_disconnect": "Disconnect Google Drive",
   "drv_disconnect_body": "Automatic backups stop and your Drive videos disappear from this device. Your other devices stay connected and nothing in your Drive is deleted.",
@@ -122,8 +121,8 @@
   },
   "drv_library_connect_title": "Allow access to your videos",
   "drv_library_intro": "Play the movies and series you keep in your Google Drive, with your progress and subtitles.",
-  "drv_library_phone_intro": "Your browser will open for you to choose your Google account. Rensi will be able to view your Drive, never change or delete your files.",
-  "drv_library_step_accept": "Tap “Continue with Google” and accept.",
+  "drv_library_phone_intro": "The browser will open. Choose which videos and folders Rensi will see, or let it read your whole Drive. Rensi never changes or deletes your files.",
+  "drv_library_step_accept": "Choose which videos Rensi will see, or let it read your whole Drive, and accept.",
   "drv_library_step_paste": "The last page will not load: that is expected. Copy its address and paste it on the first page.",
   "drv_library_step_scan": "Scan the code with your phone, on this same Wi-Fi.",
   "drv_library_title": "Google Drive videos",
@@ -296,5 +295,12 @@
   "drv_opening_backup": "Opening the backup…",
   "@drv_opening_backup": {
     "description": "Busy label while downloading a backup"
-  }
+  },
+  "drv_src_pick": "Choose videos in Google",
+  "drv_src_pick_note": "Rensi will only see the files and folders you tick. Tick the subtitles too.",
+  "drv_src_all": "Let Rensi read my whole Drive",
+  "drv_src_all_note": "Rensi finds new videos by itself. Google shows a warning because it has not verified the app.",
+  "drv_src_open": "See in Movies and Series",
+  "drv_src_pick_more": "Choose more in Google",
+  "drv_src_type_help": "Your own movies and series, stored in your Drive"
 }

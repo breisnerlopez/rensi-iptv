@@ -598,7 +598,8 @@ void main() {
       ),
       phoneSurface,
     );
-    expect(find.text('Continuar con Google'), findsOneWidget);
+    expect(find.text('Elegir vídeos en Google'), findsOneWidget);
+    expect(find.text('Dar lectura de todo mi Drive'), findsOneWidget);
     await finish(tester);
   });
 

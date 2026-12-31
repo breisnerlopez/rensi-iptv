@@ -30,7 +30,6 @@
   "drv_connect_waiting": "في انتظار موافقتك · ينتهي خلال {time}",
   "drv_connected_toast": "تم ربط Google Drive",
   "drv_continue_watching": "متابعة المشاهدة",
-  "drv_continue_with_google": "المتابعة باستخدام Google",
   "drv_copy_and_open": "نسخ الرمز وفتح Google",
   "drv_disconnect": "إلغاء ربط Google Drive",
   "drv_disconnect_body": "يتوقف النسخ التلقائي وتختفي مقاطع Drive من هذا الجهاز. تبقى أجهزتك الأخرى متصلة ولن يُحذف شيء من Drive.",
@@ -54,8 +53,8 @@
   "drv_library_address": "لا توجد كاميرا؟ افتح {address} واكتب {pin}",
   "drv_library_connect_title": "السماح بالوصول إلى فيديوهاتك",
   "drv_library_intro": "شغّل الأفلام والمسلسلات المحفوظة في Google Drive مع الترجمة ومن حيث توقفت.",
-  "drv_library_phone_intro": "سيفتح المتصفح لاختيار حساب Google. يستطيع Rensi عرض Drive، ولا يغيّر ملفاتك أو يحذفها أبدًا.",
-  "drv_library_step_accept": "اضغط «المتابعة باستخدام Google» ووافق.",
+  "drv_library_phone_intro": "سيُفتح المتصفح. اختر الفيديوهات والمجلدات التي سيراها Rensi، أو اسمح له بقراءة Drive بالكامل. لا يغيّر Rensi ملفاتك ولا يحذفها أبدًا.",
+  "drv_library_step_accept": "اختر الفيديوهات التي سيراها Rensi، أو اسمح له بقراءة Drive بالكامل، ثم وافق.",
   "drv_library_step_paste": "لن تُحمَّل الصفحة الأخيرة، وهذا متوقع. انسخ عنوانها والصقه في الصفحة الأولى.",
   "drv_library_step_scan": "امسح الرمز بهاتفك وهو على شبكة Wi-Fi نفسها.",
   "drv_library_title": "فيديوهات Google Drive",
@@ -137,5 +136,12 @@
   "drv_revoke_body": "تزيل Google إذن Rensi بالكامل: يُفصل هذا الجهاز وكل الأجهزة الأخرى وتتوقف عن النسخ الاحتياطي حتى توصلها من جديد. لن يُحذف شيء من Drive.",
   "drv_revoke_confirm": "فصل الكل",
   "drv_revoke_done": "لم يعد لدى Rensi وصول إلى Google Drive الخاص بك",
-  "drv_opening_backup": "جارٍ فتح النسخة…"
+  "drv_opening_backup": "جارٍ فتح النسخة…",
+  "drv_src_pick": "اختيار مقاطع الفيديو في Google",
+  "drv_src_pick_note": "لن يرى Rensi إلا الملفات والمجلدات التي تحددها. حدد ملفات الترجمة أيضًا.",
+  "drv_src_all": "السماح بقراءة Drive بالكامل",
+  "drv_src_all_note": "يعثر Rensi على الفيديوهات الجديدة تلقائيًا. يعرض Google تحذيرًا لأنه لم يتحقق من التطبيق.",
+  "drv_src_open": "العرض في الأفلام والمسلسلات",
+  "drv_src_pick_more": "اختيار المزيد في Google",
+  "drv_src_type_help": "أفلامك ومسلسلاتك المحفوظة في Drive"
 }

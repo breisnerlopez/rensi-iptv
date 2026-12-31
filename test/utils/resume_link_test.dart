@@ -2,9 +2,11 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/m3u_item.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/drive/drive_link.dart';
 import 'package:rensi_iptv/services/tv_home_service.dart';
 import 'package:rensi_iptv/utils/resume_link.dart';
 
@@ -56,6 +58,36 @@ void main() {
         db);
     expect(raw, isNot(contains('mkv')));
     expect(TvHomeLink.tryParse(raw)!.id, '2.5');
+  });
+
+  test('Drive: vuelve por su lista, sin la dirección local', () async {
+    AppState.currentPlaylist = Playlist(
+        id: DriveLink.playlistId,
+        name: 'Google Drive',
+        type: PlaylistType.m3u,
+        url: DriveLink.playlistUrl,
+        createdAt: DateTime(2026));
+    await db.into(db.m3uEpisodes).insert(M3uEpisodesCompanion.insert(
+        playlistId: DriveLink.playlistId,
+        seriesId: 'drive:serie:faro',
+        seasonNumber: 1,
+        episodeNumber: 2,
+        name: 'E',
+        url: '${const DriveLink('e2', 'Faro S01E02.mkv')}'));
+    const local = 'http://127.0.0.1:5/clave/e2/Faro.mkv';
+    final raw = await resumeLink(
+        ContentItem('drive:e2', 'E', '', ContentType.series,
+            seriesId: 'drive:serie:faro',
+            overrideUrl: local,
+            m3uItem: M3uItem(
+                id: 'drive:e2',
+                playlistId: DriveLink.playlistId,
+                url: local,
+                contentType: ContentType.series)),
+        AppState.currentPlaylist,
+        db);
+    expect(raw, isNot(contains('clave')));
+    expect(TvHomeLink.tryParse(raw)!.id, '1.2');
   });
 
   test('sin título que buscar en su lista no hay enlace', () async {

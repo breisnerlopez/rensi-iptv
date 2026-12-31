@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:rensi_iptv/controllers/playlist_controller.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/drive_connect.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -11,10 +13,34 @@ import 'package:rensi_iptv/screens/drive/drive_link_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_player_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_title_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_ui.dart';
+import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/drive/drive_library.dart';
+import 'package:rensi_iptv/services/drive/drive_link.dart';
 import 'package:rensi_iptv/services/drive/drive_playback.dart';
 import 'package:rensi_iptv/services/drive/drive_service.dart';
+import 'package:rensi_iptv/services/drive/drive_source.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+
+/// Lo mismo cuando aún no se tiene el servicio a mano: dar de alta la lista de
+/// Drive, gestionarla o abrirla sin nada dentro todavía.
+class DriveSourceScreen extends StatefulWidget {
+  const DriveSourceScreen({super.key});
+
+  @override
+  State<DriveSourceScreen> createState() => _DriveSourceScreenState();
+}
+
+class _DriveSourceScreenState extends State<DriveSourceScreen> {
+  final Future<DriveService> _service = DriveService.instance();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<DriveService>(
+        future: _service,
+        builder: (context, s) => s.data == null
+            ? DrivePage(title: '', child: DriveBusy(label: context.loc.drv_opening))
+            : DriveLibraryScreen(service: s.data!),
+      );
+}
 
 enum _Section { resume, movies, series, others }
 
@@ -84,10 +110,15 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
       builder: (_) => DriveLibraryConnectScreen(service: _service),
     ));
     if (ok == true && mounted) {
-      if (_library.folders.isEmpty) {
+      final links = _library.folders.where((f) => f.byLink);
+      final chosen =
+          _library.folders.where((f) => !f.byLink && !f.isPicked);
+      if (_service.picksFiles) {
+        await _library.setFolders([DriveFolderRef.picked, ...links]);
+      } else if (chosen.isEmpty) {
         await _chooseFolders();
       } else {
-        await _library.reindex();
+        await _library.setFolders([...chosen, ...links]);
       }
     }
   }
@@ -99,12 +130,23 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
   }
 
   Future<void> _chooseFolders() async {
-    if (!_service.libraryConnected) return _connect();
+    // Con el permiso mínimo se elige en Google, no aquí.
+    if (!_service.libraryConnected || _service.picksFiles) return _connect();
     final chosen = await Navigator.of(context)
         .push<List<DriveFolderRef>>(MaterialPageRoute(
       builder: (_) => DriveFolderScreen(service: _service, pick: true),
     ));
     if (chosen != null) await _library.setFolders(chosen);
+  }
+
+  /// Fuera de aquí Drive es una lista más: Inicio, Películas, Series y búsqueda.
+  bool get _canOpenAsSource =>
+      _library.videos.isNotEmpty && !DriveLink.isSource(AppState.currentPlaylist);
+
+  Future<void> _openAsSource() async {
+    final playlist = await DriveSource.ensure();
+    if (!mounted) return;
+    await context.read<PlaylistController>().openPlaylist(context, playlist);
   }
 
   void _browse() => !_service.libraryConnected
@@ -353,16 +395,26 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
   List<(String, IconData, String, VoidCallback)> _actions(
           BuildContext context) =>
       [
-        (
-          'explorar',
-          DriveIcons.folderOpen,
-          context.loc.drv_browse,
-          _browse
-        ),
+        if (_canOpenAsSource)
+          (
+            'abrir',
+            RensiIcons.source,
+            context.loc.drv_src_open,
+            () => unawaited(_openAsSource())
+          ),
+        if (!_service.picksFiles)
+          (
+            'explorar',
+            DriveIcons.folderOpen,
+            context.loc.drv_browse,
+            _browse
+          ),
         (
           'carpetas',
           RensiIcons.edit,
-          context.loc.drv_choose_folders,
+          _service.picksFiles
+              ? context.loc.drv_src_pick_more
+              : context.loc.drv_choose_folders,
           () => unawaited(_chooseFolders())
         ),
         (

@@ -30,7 +30,6 @@
   "drv_connect_waiting": "Aguardando você aceitar · expira em {time}",
   "drv_connected_toast": "Google Drive conectado",
   "drv_continue_watching": "Continuar assistindo",
-  "drv_continue_with_google": "Continuar com o Google",
   "drv_copy_and_open": "Copiar código e abrir o Google",
   "drv_disconnect": "Desconectar o Google Drive",
   "drv_disconnect_body": "As cópias automáticas param e seus vídeos do Drive somem deste aparelho. Seus outros aparelhos continuam conectados e nada é apagado do seu Drive.",
@@ -54,8 +53,8 @@
   "drv_library_address": "Sem câmera? Abra {address} e digite {pin}",
   "drv_library_connect_title": "Permitir acesso aos seus vídeos",
   "drv_library_intro": "Assista aos filmes e séries do seu Google Drive, com progresso e legendas.",
-  "drv_library_phone_intro": "O navegador será aberto para você escolher sua conta Google. O Rensi poderá ver seu Drive, nunca mudar ou apagar seus arquivos.",
-  "drv_library_step_accept": "Toque em “Continuar com o Google” e aceite.",
+  "drv_library_phone_intro": "O navegador será aberto. Escolha quais vídeos e pastas o Rensi verá, ou deixe-o ler todo o seu Drive. O Rensi nunca altera nem apaga seus arquivos.",
+  "drv_library_step_accept": "Escolha quais vídeos o Rensi verá, ou deixe-o ler todo o seu Drive, e aceite.",
   "drv_library_step_paste": "A última página não vai carregar: é o esperado. Copie o endereço e cole na primeira página.",
   "drv_library_step_scan": "Leia o código com o celular, nesta mesma rede Wi-Fi.",
   "drv_library_title": "Vídeos do Google Drive",
@@ -137,5 +136,12 @@
   "drv_revoke_body": "O Google remove por completo a permissão do Rensi: este e todos os outros aparelhos são desconectados e deixam de fazer cópias até você conectá-los de novo. Nada é apagado do seu Drive.",
   "drv_revoke_confirm": "Desconectar todos",
   "drv_revoke_done": "O Rensi não tem mais acesso ao seu Google Drive",
-  "drv_opening_backup": "Abrindo a cópia…"
+  "drv_opening_backup": "Abrindo a cópia…",
+  "drv_src_pick": "Escolher vídeos no Google",
+  "drv_src_pick_note": "O Rensi só verá os arquivos e pastas que você marcar. Marque também as legendas.",
+  "drv_src_all": "Permitir ler todo o meu Drive",
+  "drv_src_all_note": "O Rensi encontra sozinho os vídeos novos. O Google mostra um aviso, porque não verificou o app.",
+  "drv_src_open": "Ver em Filmes e Séries",
+  "drv_src_pick_more": "Escolher mais no Google",
+  "drv_src_type_help": "Seus próprios filmes e séries, guardados no seu Drive"
 }

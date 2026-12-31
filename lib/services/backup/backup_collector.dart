@@ -14,11 +14,15 @@ import '../service_locator.dart';
 import 'backup_format.dart';
 import 'backup_tables.dart';
 import 'device_model.dart';
+import '../drive/drive_link.dart';
 
 /// Una lista cuyo contenido no se puede volver a descargar: se cargó desde un
 /// archivo y `url` guarda solo su nombre.
 bool isFilePlaylist(Playlist playlist) {
-  if (playlist.type != PlaylistType.m3u) return false;
+  // La de Drive se vuelve a leer de Drive.
+  if (playlist.type != PlaylistType.m3u || DriveLink.isSource(playlist)) {
+    return false;
+  }
   final scheme = Uri.tryParse(playlist.url ?? '')?.scheme.toLowerCase();
   return scheme != 'http' && scheme != 'https';
 }

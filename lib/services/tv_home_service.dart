@@ -38,6 +38,7 @@ import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:rensi_iptv/utils/adult_content.dart';
 import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
 import 'package:rensi_iptv/widgets/loading_widget.dart';
+import 'package:rensi_iptv/services/drive/drive_link.dart';
 
 /// What a home-screen card points at. Travels as `rensi://open?p=…&t=…&id=…`.
 ///
@@ -637,7 +638,7 @@ class TvHomeService {
   /// the user's one afterwards. It says nothing about what the home screen of
   /// the TV should show, so nothing is published or removed while it is set.
   static bool isTemporaryPlaylist(Playlist playlist) =>
-      playlist.id.startsWith('__');
+      playlist.id.startsWith('__') && !DriveLink.isListed(playlist);
 
   /// The row of [TvHomeLauncher.singleRow]. Google TV titles it with the name of
   /// the app and ignores this one.

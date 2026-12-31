@@ -33,12 +33,16 @@ class DriveConsentRequest {
     required this.redirectUri,
     required this.state,
     required this.codeVerifier,
+    this.pick = false,
   });
 
   final Uri url;
   final String redirectUri;
   final String state;
   final String codeVerifier;
+
+  /// Solo lo que se elija en el selector de Google.
+  final bool pick;
 
   /// Saca el código de lo que el usuario pega: la dirección completa a la que
   /// Google redirigió, solo su parte de parámetros, o el código a secas.
@@ -332,7 +336,10 @@ class DriveAuth {
   /// [redirectUri] debe ser `http://127.0.0.1:<puerto>/`: Google acepta
   /// cualquier puerto de bucle local con el cliente de escritorio, y rechaza
   /// direcciones de la red local.
-  DriveConsentRequest startConsent(String redirectUri) {
+  ///
+  /// Con [pick] Google pide el permiso mínimo y abre su selector para que la
+  /// persona elija archivos y carpetas; sin él, lectura de todo el Drive.
+  DriveConsentRequest startConsent(String redirectUri, {bool pick = false}) {
     if (!config.desktopClient.isConfigured) {
       throw const DriveException(DriveError.notConfigured);
     }
@@ -344,11 +351,17 @@ class DriveAuth {
       redirectUri: redirectUri,
       state: state,
       codeVerifier: verifier,
+      pick: pick,
       url: Uri.parse(config.consentUrl).replace(queryParameters: {
         'client_id': config.desktopClient.id,
         'redirect_uri': redirectUri,
         'response_type': 'code',
-        'scope': DriveScopes.readonly,
+        'scope': pick ? DriveScopes.file : DriveScopes.readonly,
+        if (pick) ...{
+          'trigger_onepick': 'true',
+          'allow_multiple': 'true',
+          'allow_folder_selection': 'true',
+        },
         'code_challenge': challenge,
         'code_challenge_method': 'S256',
         'state': state,
@@ -380,7 +393,7 @@ class DriveAuth {
     }
     final t = _parseTokens(body);
     // El consentimiento es por casillas: se puede aceptar sin dar lectura.
-    if (!t.canReadLibrary) throw const DriveException(DriveError.missingScope);
+    if (!(request.pick ? t.canReadLibrary : t.canReadAll)) throw const DriveException(DriveError.missingScope);
     await save(DriveGrant.library, t);
     return t;
   }

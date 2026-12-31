@@ -9,6 +9,7 @@ import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/services/drive/drive_consent_server.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_library.dart';
+import 'package:rensi_iptv/services/drive/drive_link.dart';
 import 'package:rensi_iptv/services/drive/drive_service.dart';
 import 'package:rensi_iptv/services/drive/drive_stream_proxy.dart';
 import 'package:rensi_iptv/services/drive/drive_tokens.dart';
@@ -21,14 +22,11 @@ class DrivePlayback {
 
   final DriveService service;
 
-  /// Partición del historial para los vídeos de Drive. No es una lista real:
-  /// así el progreso no se mezcla con el de ninguna fuente.
-  static const playlistId = '__drive__';
-  static const _prefix = 'drive:';
+  /// La lista de Drive: aquí se guarda el progreso, se abra desde donde se abra.
+  static const playlistId = DriveLink.playlistId;
 
-  static String streamIdOf(String fileId) => '$_prefix$fileId';
-  static String? fileIdOf(String streamId) =>
-      streamId.startsWith(_prefix) ? streamId.substring(_prefix.length) : null;
+  static String streamIdOf(String fileId) => DriveLink.streamIdOf(fileId);
+  static String? fileIdOf(String streamId) => DriveLink.fileIdOf(streamId);
 
   static Playlist get playlist => Playlist(
         id: playlistId,
@@ -72,6 +70,18 @@ class DrivePlayback {
   /// null si [url] no es de Drive o no hay red local. Se pide al ENVIAR y otra
   /// vez al reintentar: la IP del teléfono puede haber cambiado.
   static Future<String?> castUrlFor(String url) async {
+    final link = DriveLink.parse(url);
+    if (link != null) {
+      // Enviado desde la ficha, sin haber sonado aquí.
+      try {
+        final p = await DrivePlayback(await DriveService.instance()).proxy();
+        final local = p.urlFor(link.fileId, link.fileName, byLink: link.byLink);
+        final ip = await lanIp();
+        return ip == null ? null : await p.publish(local, ip);
+      } catch (_) {
+        return null;
+      }
+    }
     final p = _proxy;
     if (p == null || !p.owns(url)) return null;
     final ip = await lanIp();
@@ -104,7 +114,7 @@ class DrivePlayback {
       containerExtension: v.extension,
       season: v.season,
       seriesId: v.kind == DriveVideoKind.episode
-          ? '$_prefix${v.seriesKey}'
+          ? DriveLink.seriesIdOf(v.nameKey)
           : null,
       overrideUrl: url,
       m3uItem: M3uItem(
@@ -115,6 +125,51 @@ class DrivePlayback {
         name: v.displayTitle,
       ),
     );
+  }
+
+  /// [item] del catálogo listo para el reproductor: misma identidad, con la
+  /// dirección local en vez de `gdrive://`. Lo que no es de Drive no cambia.
+  static ContentItem playable(ContentItem item, DriveStreamProxy proxy) {
+    final link = DriveLink.parse(item.url);
+    if (link == null) return item;
+    final url = proxy.urlFor(link.fileId, link.fileName, byLink: link.byLink);
+    return ContentItem(
+      item.id,
+      item.name,
+      item.imagePath,
+      item.contentType,
+      description: item.description,
+      duration: item.duration,
+      coverPath: item.coverPath,
+      containerExtension: item.containerExtension,
+      season: item.season,
+      seriesId: item.seriesId,
+      overrideUrl: url,
+      // Hay colas que solo traen la dirección: el historial necesita el id.
+      m3uItem: M3uItem(
+        id: link.streamId,
+        playlistId: playlistId,
+        url: url,
+        contentType: item.contentType,
+        name: item.name,
+        tvgLogo: item.imagePath.isEmpty ? null : item.imagePath,
+        groupTitle: item.m3uItem?.groupTitle,
+        categoryId: item.m3uItem?.categoryId,
+      ),
+    );
+  }
+
+  /// Google dice que el archivo ya no está (borrado, o en la papelera).
+  Future<bool> isGone(DriveLink link) async {
+    final library = service.library;
+    try {
+      final file =
+          await (link.byLink ? library.linkClient : library.client)
+              .get(link.fileId);
+      return file.trashed;
+    } on DriveException catch (e) {
+      return e.error == DriveError.notFound;
+    }
   }
 
   static const _maxQueue = 60;

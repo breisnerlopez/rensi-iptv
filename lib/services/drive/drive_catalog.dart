@@ -2,6 +2,7 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/global_search_result.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/services/drive/drive_library.dart';
+import 'package:rensi_iptv/services/drive/drive_link.dart';
 import 'package:rensi_iptv/services/drive/drive_name_parser.dart';
 import 'package:rensi_iptv/services/drive/drive_playback.dart';
 import 'package:rensi_iptv/services/drive/drive_service.dart';
@@ -78,7 +79,7 @@ abstract final class DriveCatalog {
     }
   }
 
-  static String _seriesId(DriveSeries s) => 'drive:serie:${s.key}';
+  static String _seriesId(DriveSeries s) => DriveLink.seriesIdOf(s.key);
 
   static LocalContentMatch _movie(DriveVideo v) => LocalContentMatch(
         playlist: DrivePlayback.playlist,

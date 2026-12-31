@@ -30,7 +30,6 @@
   "drv_connect_waiting": "En attente de votre accord · expire dans {time}",
   "drv_connected_toast": "Google Drive connecté",
   "drv_continue_watching": "Reprendre la lecture",
-  "drv_continue_with_google": "Continuer avec Google",
   "drv_copy_and_open": "Copier le code et ouvrir Google",
   "drv_disconnect": "Déconnecter Google Drive",
   "drv_disconnect_body": "Les sauvegardes automatiques s’arrêtent et vos vidéos Drive disparaissent de cet appareil. Vos autres appareils restent connectés et rien n’est supprimé de votre Drive.",
@@ -54,8 +53,8 @@
   "drv_library_address": "Pas d’appareil photo ? Ouvrez {address} et saisissez {pin}",
   "drv_library_connect_title": "Autoriser l’accès à vos vidéos",
   "drv_library_intro": "Regardez les films et séries de votre Google Drive, avec reprise et sous-titres.",
-  "drv_library_phone_intro": "Votre navigateur s’ouvrira pour choisir votre compte Google. Rensi pourra voir votre Drive, jamais modifier ni supprimer vos fichiers.",
-  "drv_library_step_accept": "Touchez « Continuer avec Google » et acceptez.",
+  "drv_library_phone_intro": "Le navigateur va s’ouvrir. Choisissez les vidéos et dossiers que Rensi verra, ou laissez-la lire tout votre Drive. Rensi ne modifie ni ne supprime jamais vos fichiers.",
+  "drv_library_step_accept": "Choisissez les vidéos que Rensi verra, ou laissez-la lire tout votre Drive, puis acceptez.",
   "drv_library_step_paste": "La dernière page ne se chargera pas : c’est normal. Copiez son adresse et collez-la sur la première page.",
   "drv_library_step_scan": "Scannez le code avec votre téléphone, sur ce même Wi-Fi.",
   "drv_library_title": "Vidéos Google Drive",
@@ -137,5 +136,12 @@
   "drv_revoke_body": "Google retire complètement l’autorisation de Rensi : cet appareil et tous les autres sont déconnectés et ne font plus de sauvegardes tant que vous ne les reconnectez pas. Rien n’est supprimé de votre Drive.",
   "drv_revoke_confirm": "Tout déconnecter",
   "drv_revoke_done": "Rensi n’a plus accès à votre Google Drive",
-  "drv_opening_backup": "Ouverture de la sauvegarde…"
+  "drv_opening_backup": "Ouverture de la sauvegarde…",
+  "drv_src_pick": "Choisir des vidéos dans Google",
+  "drv_src_pick_note": "Rensi ne verra que les fichiers et dossiers cochés. Cochez aussi les sous-titres.",
+  "drv_src_all": "Laisser Rensi lire tout mon Drive",
+  "drv_src_all_note": "Rensi trouve seule les nouvelles vidéos. Google affiche un avertissement, car il n’a pas validé l’application.",
+  "drv_src_open": "Voir dans Films et Séries",
+  "drv_src_pick_more": "En choisir d’autres dans Google",
+  "drv_src_type_help": "Vos propres films et séries, dans votre Drive"
 }

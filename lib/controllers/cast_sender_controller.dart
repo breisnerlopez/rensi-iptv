@@ -39,6 +39,7 @@ import '../services/cast/phone_sender_service.dart';
 import '../services/cast/standalone_consent_store.dart';
 import '../services/drive/drive_playback.dart';
 import '../services/watch_history_service.dart';
+import 'package:rensi_iptv/services/drive/drive_link.dart';
 
 /// Datos para pedir consentimiento contextual de persistencia standalone
 /// (feature H): la UI (cast_flow) los usa para armar el diálogo la primera vez
@@ -745,7 +746,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
         user = pass = '';
         contentType = 'file';
       } else {
-        url = playlist.url ?? '';
+        url = DriveLink.isSource(playlist) ? '' : playlist.url ?? '';
         user = playlist.username ?? '';
         pass = playlist.password ?? '';
       }
@@ -2494,13 +2495,18 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
   /// URL de un elemento M3U: la que traiga, su id si ya es una URL, o la de la
   /// base de datos.
   Future<String> _directUrl(CastMedia m, String playlistId) async {
+    final url = await _catalogueUrl(m, playlistId);
+    // Un vídeo de Drive suena aquí en 127.0.0.1, o es solo su nombre en el
+    // catálogo: la TV necesita otra dirección.
+    return await DrivePlayback.castUrlFor(url) ??
+        (DriveLink.isDrive(url) ? '' : url);
+  }
+
+  Future<String> _catalogueUrl(CastMedia m, String playlistId) async {
     final own = m.url.isNotEmpty
         ? m.url
         : (m.channelId.startsWith('http') ? m.channelId : '');
-    if (own.isNotEmpty) {
-      // Un vídeo de Drive suena aquí en 127.0.0.1: la TV necesita otra dirección.
-      return await DrivePlayback.castUrlFor(own) ?? own;
-    }
+    if (own.isNotEmpty) return own;
     for (final it in AppState.m3uItems ?? const <M3uItem>[]) {
       if (it.id == m.channelId) return it.url;
     }

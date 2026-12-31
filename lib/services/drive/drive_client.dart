@@ -20,6 +20,7 @@ class DriveFile {
     this.properties = const {},
     this.md5 = '',
     this.duration,
+    this.trashed = false,
   });
 
   static const folderMime = 'application/vnd.google-apps.folder';
@@ -54,6 +55,7 @@ class DriveFile {
           ? {for (final e in props.entries) '${e.key}': '${e.value}'}
           : const {},
       md5: '${j['md5Checksum'] ?? ''}',
+      trashed: j['trashed'] == true,
       duration: ms == null || ms <= 0 ? null : Duration(milliseconds: ms),
     );
   }
@@ -67,6 +69,9 @@ class DriveFile {
   final Map<String, String> properties;
   final String md5;
   final Duration? duration;
+
+  /// En la papelera.
+  final bool trashed;
 
   String get extension => extensionOf(name);
   bool get isFolder => mimeType == folderMime;
@@ -118,7 +123,7 @@ class DriveClient {
   static const _timeout = Duration(seconds: 30);
   static const _transferTimeout = Duration(minutes: 3);
   static const _attempts = 4;
-  static const _fields = 'id,name,mimeType,size,modifiedTime,parents,'
+  static const _fields = 'id,name,mimeType,size,modifiedTime,parents,trashed,'
       'properties,md5Checksum,videoMediaMetadata/durationMillis,'
       'shortcutDetails(targetId,targetMimeType)';
 

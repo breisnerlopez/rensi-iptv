@@ -97,7 +97,10 @@ void main() {
     await pumpReal(tester, cycles: 4);
 
     // El elemento que la cola del reproductor tiene en marcha.
-    expect(audio.mediaItem.value?.extras?['url'], _url(3));
+    expect(audio.mediaItem.value?.title, 'La costa S01E03');
+    expect(audio.queue.value.map((m) => '${m.id} ${m.extras}').join(),
+        isNot(contains('127.0.0.1')),
+        reason: 'la dirección no se publica en la sesión multimedia');
 
     // Al salir del reproductor se vuelve a la ficha, no al catálogo. En
     // táctil el primer ATRÁS solo avisa.

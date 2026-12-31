@@ -7,6 +7,7 @@ import 'package:rensi_iptv/services/drive/drive_auth.dart';
 import 'package:rensi_iptv/services/drive/drive_consent_server.dart';
 import 'package:rensi_iptv/services/drive/drive_endpoints.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
+import 'package:rensi_iptv/services/drive/drive_link.dart';
 import 'package:rensi_iptv/services/drive/drive_playback.dart';
 import 'package:rensi_iptv/services/drive/drive_service.dart';
 import 'package:rensi_iptv/services/drive/drive_stream_proxy.dart';
@@ -266,6 +267,27 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 100));
       await expectLater(fetch(again), throwsA(isA<SocketException>()));
       expect((await fetch(url)).$1, 200, reason: 'aquí se sigue viendo');
+    });
+
+    test('desde la ficha, sin haber sonado aquí, también se envía', () async {
+      DriveService.debugInstance = service;
+      addTearDown(() => DriveService.debugInstance = null);
+      const link = DriveLink('v1', 'Peli (2020).mkv');
+      final cast = (await DrivePlayback.castUrlFor('$link'))!;
+      expect(Uri.parse(cast).host, '127.0.0.2');
+      expect((await fetch(cast)).$2, data);
+      ip = null;
+      expect(await DrivePlayback.castUrlFor('$link'), isNull);
+    });
+
+    test('un archivo borrado o en la papelera se distingue de un corte',
+        () async {
+      final p = DrivePlayback(service);
+      expect(await p.isGone(const DriveLink('v1', 'a')), isFalse);
+      expect(await p.isGone(const DriveLink('nada', 'a')), isTrue);
+      drive.failures.add(('/files/v1',
+          FakeGoogleDrive.apiError(403, 'downloadQuotaExceeded')));
+      expect(await p.isGone(const DriveLink('v1', 'a')), isFalse);
     });
 
     test('sin red local, o si no es de Drive, no hay dirección', () async {

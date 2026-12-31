@@ -182,11 +182,22 @@ class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     playbackState.add(state);
   }
 
+  /// Lo que se publica en la sesión multimedia lo leen otras apps y el sistema:
+  /// ni la dirección del vídeo (lleva la clave del proveedor o la del servidor
+  /// local de Drive) ni un identificador que lo sea.
+  @visibleForTesting
+  static MediaItem forSession(MediaItem item, int index) => item.copyWith(
+        id: item.id.contains('://') ? 'cola:$index' : item.id,
+        extras: const {},
+      );
+
   Future<void> setQueue(
     List<MediaItem> newQueue, {
     int initialIndex = 0,
   }) async {
-    queue.add(newQueue);
+    queue.add([
+      for (final (i, item) in newQueue.indexed) forSession(item, i),
+    ]);
 
     if (newQueue.isNotEmpty) {
       await _updateQueueIndex(initialIndex);
