@@ -8,6 +8,7 @@ import '../../../../controllers/playlist_controller.dart';
 import '../../../../models/api_configuration_model.dart';
 import '../../../../models/playlist_model.dart';
 import '../../../../repositories/iptv_repository.dart';
+import 'package:rensi_iptv/widgets/tv/focus_highlight.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/redesign/rensi_widgets.dart';
@@ -36,6 +37,11 @@ class NewXtreamCodePlaylistScreenState
   final _usernameNode = FocusNode(debugLabel: 'xc-username');
   final _passwordNode = FocusNode(debugLabel: 'xc-password');
   final _submitNode = FocusNode(debugLabel: 'xc-submit');
+  // Buttons inside the fields: off the up/down path on TV, reached with RIGHT.
+  final _urlPasteNode = FocusNode(debugLabel: 'xc-url-paste');
+  final _usernamePasteNode = FocusNode(debugLabel: 'xc-username-paste');
+  final _passwordPasteNode = FocusNode(debugLabel: 'xc-password-paste');
+  final _passwordRevealNode = FocusNode(debugLabel: 'xc-password-reveal');
 
   bool _obscurePassword = true;
   bool _isFormValid = false;
@@ -60,6 +66,10 @@ class NewXtreamCodePlaylistScreenState
     _usernameNode.dispose();
     _passwordNode.dispose();
     _submitNode.dispose();
+    _urlPasteNode.dispose();
+    _usernamePasteNode.dispose();
+    _passwordPasteNode.dispose();
+    _passwordRevealNode.dispose();
     super.dispose();
   }
 
@@ -100,8 +110,15 @@ class NewXtreamCodePlaylistScreenState
             // Without it the IME simply covers the middle of the form: the TV
             // keyboard is a large overlay and the fields ran the full width, so
             // the user could not read what they were typing.
+            //
+            // On a TV, always leave half a panel after the form: some TV
+            // keyboards never report their height, so nothing shrinks and the
+            // last fields could not scroll above them.
             padding: EdgeInsets.only(
-                bottom: MediaQuery.viewInsetsOf(context).bottom),
+                bottom: MediaQuery.viewInsetsOf(context).bottom +
+                    (ResponsiveHelper.isTenFoot(context)
+                        ? MediaQuery.sizeOf(context).height * 0.5
+                        : 0)),
             // RensiSafeColumn instead of a flat 24dp: on TV that margin sat
             // inside the 5% overscan crop, so the form's own focus rings were
             // partly off the picture.
@@ -196,15 +213,16 @@ class NewXtreamCodePlaylistScreenState
           ),
         ),
         SizedBox(height: 8),
-        TvFieldTraversal(child: TextFormField(
-          controller: _nameController,
+        TvFieldTraversal.editOnOk(
           focusNode: _nameNode,
-          // Focus the first field on every platform. On TV the IME does pop
-          // up with it, which is not ideal, but the alternative shipped worse:
-          // no autofocus left the screen with NOTHING focused, and the submit
-          // button starts disabled so it cannot take focus either — a remote
-          // user was stranded. TvFieldTraversal below is what lets the D-pad
-          // leave the field once the keyboard is dismissed.
+          builder: (context, field) => TextFormField(
+          controller: _nameController,
+          focusNode: field.focusNode,
+          readOnly: field.readOnly,
+          onTap: field.onTap,
+          onEditingComplete: field.onEditingComplete,
+          // Focus the first field on every platform. On TV this only places
+          // the ring: the keyboard waits for OK (see TvFieldTraversal).
           autofocus: true,
           textInputAction: TextInputAction.next,
           onFieldSubmitted: (_) => _urlNode.requestFocus(),
@@ -249,9 +267,15 @@ class NewXtreamCodePlaylistScreenState
           ),
         ),
         SizedBox(height: 8),
-        TvFieldTraversal(child: TextFormField(
-          controller: _urlController,
+        TvFieldTraversal.editOnOk(
           focusNode: _urlNode,
+          trailingNodes: [_urlPasteNode],
+          builder: (context, field) => TextFormField(
+          controller: _urlController,
+          focusNode: field.focusNode,
+          readOnly: field.readOnly,
+          onTap: field.onTap,
+          onEditingComplete: field.onEditingComplete,
           keyboardType: TextInputType.url,
           // An M3U URL carries username= and password=. Without these the IME
           // learns the credential into its dictionary and then offers it as a
@@ -265,6 +289,7 @@ class NewXtreamCodePlaylistScreenState
             hintText: 'http://example.com:8080',
             prefixIcon: Icon(Icons.link, color: colorScheme.primary),
             suffixIcon: IconButton(
+              focusNode: _urlPasteNode,
               icon: Icon(
                 Icons.content_paste,
                 color: colorScheme.onSurface.withOpacity(0.6),
@@ -317,9 +342,15 @@ class NewXtreamCodePlaylistScreenState
           ),
         ),
         SizedBox(height: 8),
-        TvFieldTraversal(child: TextFormField(
-          controller: _usernameController,
+        TvFieldTraversal.editOnOk(
           focusNode: _usernameNode,
+          trailingNodes: [_usernamePasteNode],
+          builder: (context, field) => TextFormField(
+          controller: _usernameController,
+          focusNode: field.focusNode,
+          readOnly: field.readOnly,
+          onTap: field.onTap,
+          onEditingComplete: field.onEditingComplete,
           autocorrect: false,
           enableSuggestions: false,
           textInputAction: TextInputAction.next,
@@ -328,6 +359,7 @@ class NewXtreamCodePlaylistScreenState
             hintText: context.loc.username_placeholder,
             prefixIcon: Icon(Icons.person, color: colorScheme.primary),
             suffixIcon: IconButton(
+              focusNode: _usernamePasteNode,
               icon: Icon(
                 Icons.content_paste,
                 color: colorScheme.onSurface.withOpacity(0.6),
@@ -373,14 +405,22 @@ class NewXtreamCodePlaylistScreenState
           ),
         ),
         SizedBox(height: 8),
-        TvFieldTraversal(child: TextFormField(
-          controller: _passwordController,
+        TvFieldTraversal.editOnOk(
           focusNode: _passwordNode,
+          trailingNodes: [_passwordPasteNode, _passwordRevealNode],
+          builder: (context, field) => TextFormField(
+          controller: _passwordController,
+          focusNode: field.focusNode,
+          readOnly: field.readOnly,
+          onTap: field.onTap,
+          onEditingComplete: field.onEditingComplete,
           autocorrect: false,
           enableSuggestions: false,
           obscureText: _obscurePassword,
           textInputAction: TextInputAction.done,
           onFieldSubmitted: (_) {
+            // With a remote, "done" closes the keyboard and stays here.
+            if (ResponsiveHelper.isTenFoot(context)) return;
             _passwordNode.unfocus();
             _submitNode.requestFocus();
           },
@@ -391,6 +431,7 @@ class NewXtreamCodePlaylistScreenState
               mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(
+              focusNode: _passwordPasteNode,
                   icon: Icon(
                     Icons.content_paste,
                     color: colorScheme.onSurface.withOpacity(0.6),
@@ -399,6 +440,7 @@ class NewXtreamCodePlaylistScreenState
                   onPressed: () => _pasteInto(_passwordController),
                 ),
                 IconButton(
+                  focusNode: _passwordRevealNode,
                   icon: Icon(
                     _obscurePassword ? Icons.visibility : Icons.visibility_off,
                     color: colorScheme.onSurface.withOpacity(0.6),
@@ -445,66 +487,74 @@ class NewXtreamCodePlaylistScreenState
     PlaylistController controller,
     ColorScheme colorScheme,
   ) {
+    final tv = ResponsiveHelper.isTenFoot(context);
     return SizedBox(
-      height: 56,
+      height: tv ? 62 : 56, // + the ring's 3dp on each side
       // F4: FilledButton toma accentInk (relleno) + onAccent (texto) del tema →
       // el label pasa AA (≥4.5) en los 6 presets. Antes ElevatedButton con
       // backgroundColor: primary (accent crudo) daba ~3.8:1 (fallaba AA).
-      child: FilledButton(
-        focusNode: _submitNode,
-        onPressed: controller.isLoading
-            ? null
-            : (_isFormValid ? _savePlaylist : null),
-        style: FilledButton.styleFrom(
-          disabledBackgroundColor: colorScheme.onSurface.withOpacity(0.12),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+      child: FocusHighlight(
+        borderRadius: BorderRadius.circular(12),
+        child: FilledButton(
+          focusNode: _submitNode,
+          // A disabled button cannot hold focus, so with a remote it stays
+          // enabled: DOWN from the last field must always land here (pressing it
+          // early shows what is missing), and it must keep the focus while the
+          // request is in flight.
+          onPressed: controller.isLoading
+              ? (tv ? () {} : null)
+              : (_isFormValid || tv ? _savePlaylist : null),
+          style: FilledButton.styleFrom(
+            disabledBackgroundColor: colorScheme.onSurface.withOpacity(0.12),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            elevation: controller.isLoading ? 0 : 2,
           ),
-          elevation: controller.isLoading ? 0 : 2,
-        ),
-        child: controller.isLoading
-            ? Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation<Color>(
-                        colorScheme.onPrimary,
+          child: controller.isLoading
+              ? Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          colorScheme.onPrimary,
+                        ),
                       ),
                     ),
-                  ),
-                  SizedBox(width: 12),
-                  Flexible(
-                    child: Text(
-                      context.loc.submitting,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: AppThemes.bodySmallSize, fontWeight: FontWeight.w600),
+                    SizedBox(width: 12),
+                    Flexible(
+                      child: Text(
+                        context.loc.submitting,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: AppThemes.bodySmallSize, fontWeight: FontWeight.w600),
+                      ),
                     ),
-                  ),
-                ],
-              )
-            : Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.save, size: 20),
-                  SizedBox(width: 8),
-                  // Flexible+ellipsis: long localisations (e.g. de) overflowed the
-                  // button on narrow phones — mirror of the M3U save-button fix.
-                  Flexible(
-                    child: Text(
-                      context.loc.submit_create_playlist,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: AppThemes.bodySmallSize, fontWeight: FontWeight.w600),
+                  ],
+                )
+              : Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.save, size: 20),
+                    SizedBox(width: 8),
+                    // Flexible+ellipsis: long localisations (e.g. de) overflowed the
+                    // button on narrow phones — mirror of the M3U save-button fix.
+                    Flexible(
+                      child: Text(
+                        context.loc.submit_create_playlist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: AppThemes.bodySmallSize, fontWeight: FontWeight.w600),
+                      ),
                     ),
-                  ),
-                ],
-              ),
+                  ],
+                ),
+        ),
       ),
     );
   }
@@ -586,8 +636,28 @@ class NewXtreamCodePlaylistScreenState
     );
   }
 
+  /// Validates the form and, with a remote, takes the focus to the first field
+  /// that is wrong: its message may be scrolled off the top of the panel.
+  bool _validateAndFocusError() {
+    final invalid = _formKey.currentState!.validateGranularly();
+    if (invalid.isEmpty) return true;
+    if (ResponsiveHelper.isTenFoot(context)) {
+      void visit(Element element) {
+        final widget = element.widget;
+        if (widget is EditableText) {
+          widget.focusNode.requestFocus();
+        } else {
+          element.visitChildren(visit);
+        }
+      }
+
+      (invalid.first.context as Element).visitChildren(visit);
+    }
+    return false;
+  }
+
   Future<void> _savePlaylist() async {
-    if (_formKey.currentState!.validate()) {
+    if (_validateAndFocusError()) {
       final controller = Provider.of<PlaylistController>(
         context,
         listen: false,
