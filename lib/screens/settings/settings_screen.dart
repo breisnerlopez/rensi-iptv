@@ -1,0 +1,77 @@
+import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/l10n/localization_extension.dart';
+
+import 'mobile/mobile_settings_screen.dart';
+import 'registry/settings_category.dart';
+import 'settings_gate.dart';
+import 'settings_store.dart';
+import 'tv/tv_settings_screen.dart';
+
+export 'registry/settings_category.dart' show SettingsCategory;
+
+/// Abre Ajustes como pantalla propia, en [category] si se indica.
+Future<void> openSettings(BuildContext context, {SettingsCategory? category}) =>
+    Navigator.of(context).push<void>(MaterialPageRoute(
+        builder: (_) => SettingsScreen(initial: category)));
+
+/// Ajustes: dos paneles en TV y en pantallas anchas, lista y detalle en el
+/// teléfono. Vale como sección del armazón y como ruta.
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key, this.initial});
+
+  final SettingsCategory? initial;
+
+  /// Ancho desde el que caben el índice y el detalle.
+  static const double twoPaneWidth = 840;
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  final _store = SettingsStore();
+
+  @override
+  void initState() {
+    super.initState();
+    _store.load();
+  }
+
+  @override
+  void dispose() {
+    _store.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tv = RensiFormFactor.of(context).isTv;
+    return SettingsGate(
+      child: LayoutBuilder(builder: (context, box) {
+        final wide = tv || box.maxWidth >= SettingsScreen.twoPaneWidth;
+        final direct = widget.initial;
+        if (!wide && direct != null) {
+          return SettingsCategoryPage(store: _store, category: direct);
+        }
+        return RensiScreen(
+          appBar: tv ? null : AppBar(title: Text(context.loc.nav_settings)),
+          child: SafeArea(
+            top: false,
+            bottom: !tv,
+            left: !tv,
+            right: !tv,
+            child: ListenableBuilder(
+              listenable: _store,
+              builder: (context, _) => !_store.ready
+                  ? const SizedBox.expand()
+                  : wide
+                      ? TwoPaneSettings(store: _store, initial: widget.initial)
+                      : MobileSettings(store: _store),
+            ),
+          ),
+        );
+      }),
+    );
+  }
+}

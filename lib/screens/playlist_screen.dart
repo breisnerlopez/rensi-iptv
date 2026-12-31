@@ -6,7 +6,9 @@ import '../../controllers/playlist_controller.dart';
 import '../../models/playlist_model.dart';
 import '../../services/backup_service.dart';
 import '../../utils/backup_import_flow.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
 import '../../utils/responsive_helper.dart';
+import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 import '../../widgets/confirm_exit_scope.dart';
 import '../../widgets/playlist_card.dart';
 import '../../widgets/playlist_states.dart';
@@ -138,7 +140,12 @@ class _PlaylistScreenBody extends StatelessWidget {
             key: ValueKey('f:listas:${playlist.id}'),
             playlist: playlist,
             autofocus: index == 0 && m.isTv,
-            onTap: () => controller.openPlaylist(context, playlist),
+            onTap: () async {
+              if (!await parentalAllows(context, ParentalScope.sources)) return;
+              if (context.mounted) {
+                await controller.openPlaylist(context, playlist);
+              }
+            },
             onDelete: () => _confirmDelete(context, controller, playlist),
           );
         },
@@ -181,8 +188,10 @@ class _PlaylistScreenBody extends StatelessWidget {
     );
   }
 
-  void _navigateToCreatePlaylist(BuildContext context) {
-    Navigator.push(
+  Future<void> _navigateToCreatePlaylist(BuildContext context) async {
+    if (!await parentalAllows(context, ParentalScope.sources)) return;
+    if (!context.mounted) return;
+    await Navigator.push<void>(
       context,
       MaterialPageRoute(builder: (context) => const PlaylistTypeScreen()),
     );
@@ -251,7 +260,8 @@ class _PlaylistScreenBody extends StatelessWidget {
         ),
       ],
     );
-    if (confirmed != true) return;
+    if (confirmed != true || !context.mounted) return;
+    if (!await parentalAllows(context, ParentalScope.sources)) return;
     final success = await controller.deletePlaylist(playlist.id);
     if (success && context.mounted) {
       RensiToast.show(context, context.loc.playlist_deleted(playlist.name),

@@ -49,5 +49,6 @@
   "nav_list_none": "Nichts dieser Art in deiner Liste",
   "nav_show": "Einblenden",
   "nav_hide": "Ausblenden",
-  "nav_order_done": "Fertig"
+  "nav_order_done": "Fertig",
+  "nav_refresh_offline": "Keine Verbindung zu deinem Anbieter. Dein gespeicherter Katalog ist weiterhin verfügbar."
 }

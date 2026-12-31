@@ -3,6 +3,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:media_kit/media_kit.dart' hide Playlist;
 import 'package:flutter/foundation.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
 
@@ -22,6 +23,18 @@ Future<MyAudioHandler> initAudioService() async {
 class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   MyAudioHandler() {
     _initAudioSession();
+    AppLock.locked.addListener(_onAppLock);
+  }
+
+  /// Con la app cerrada con PIN la sesión multimedia desaparece: ni tecla, ni
+  /// notificación, ni asistente pueden devolver el sonido.
+  void _onAppLock() {
+    if (_player == null) return;
+    if (AppLock.locked.value) {
+      playbackState.add(PlaybackState());
+    } else {
+      _publish(_player!.state.playing);
+    }
   }
 
   Player? _player;
@@ -71,7 +84,7 @@ class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
               _player?.setVolume(_player!.state.volume / 0.2);
               break;
             case AudioInterruptionType.pause:
-              _player?.play();
+              play();
               break;
             case AudioInterruptionType.unknown:
               break;
@@ -103,6 +116,7 @@ class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   }
 
   void dispose() {
+    AppLock.locked.removeListener(_onAppLock);
     _clearPlayerListeners();
   }
 
@@ -115,6 +129,7 @@ class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _playlistSubscription?.cancel();
 
     _positionSubscription = _player!.stream.position.listen((position) {
+      if (AppLock.locked.value) return;
       playbackState.add(
         playbackState.value.copyWith(
           updatePosition: position,
@@ -123,31 +138,7 @@ class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       );
     });
 
-    _playbackStateSubscription = _player!.stream.playing.listen((playing) {
-      final state = PlaybackState(
-        controls: [
-          if (queue.value.length > 1) MediaControl.skipToPrevious,
-          if (playing) MediaControl.pause else MediaControl.play,
-          if (queue.value.length > 1) MediaControl.skipToNext,
-          MediaControl.stop,
-        ],
-        systemActions: const {
-          MediaAction.seek,
-          MediaAction.seekForward,
-          MediaAction.seekBackward,
-          MediaAction.skipToNext,
-          MediaAction.skipToPrevious,
-        },
-        processingState: AudioProcessingState.ready,
-        playing: playing,
-        updatePosition: _player!.state.position,
-        bufferedPosition: _player!.state.position,
-        speed: _player!.state.rate,
-        queueIndex: _getCurrentQueueIndex(),
-      );
-
-      playbackState.add(state);
-    });
+    _playbackStateSubscription = _player!.stream.playing.listen(_publish);
 
     _durationSubscription = _player!.stream.duration.listen((duration) {
       if (mediaItem.value != null) {
@@ -161,6 +152,33 @@ class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         mediaItem.add(currentItem);
       }
     });
+  }
+
+  void _publish(bool playing) {
+    if (AppLock.locked.value) return;
+    final state = PlaybackState(
+      controls: [
+        if (queue.value.length > 1) MediaControl.skipToPrevious,
+        if (playing) MediaControl.pause else MediaControl.play,
+        if (queue.value.length > 1) MediaControl.skipToNext,
+        MediaControl.stop,
+      ],
+      systemActions: const {
+        MediaAction.seek,
+        MediaAction.seekForward,
+        MediaAction.seekBackward,
+        MediaAction.skipToNext,
+        MediaAction.skipToPrevious,
+      },
+      processingState: AudioProcessingState.ready,
+      playing: playing,
+      updatePosition: _player!.state.position,
+      bufferedPosition: _player!.state.position,
+      speed: _player!.state.rate,
+      queueIndex: _getCurrentQueueIndex(),
+    );
+
+    playbackState.add(state);
   }
 
   Future<void> setQueue(
@@ -208,6 +226,7 @@ class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   @override
   Future<void> play() async {
+    if (await AppLock.blocksPlayback()) return;
     await _player?.play();
   }
 
@@ -234,18 +253,21 @@ class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   @override
   Future<void> skipToNext() async {
+    if (await AppLock.blocksPlayback()) return;
     _jumpRequested();
     await _player?.next();
   }
 
   @override
   Future<void> skipToPrevious() async {
+    if (await AppLock.blocksPlayback()) return;
     _jumpRequested();
     await _player?.previous();
   }
 
   @override
   Future<void> skipToQueueItem(int index) async {
+    if (await AppLock.blocksPlayback()) return;
     if (_player != null && index >= 0 && index < queue.value.length) {
       _jumpRequested();
       await _player!.jump(index);

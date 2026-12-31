@@ -45,10 +45,18 @@ class FakeOutputPort extends MediaKitDecoderPort {
       : super(player, _Config(), reopen);
 
   @override
-  Future<String> property(String name) async => name == 'hwdec-current' &&
-          configuration.mode == VideoDecoderMode.direct
-      ? 'mediacodec'
-      : super.property(name);
+  Future<String> property(String name) async {
+    if (name == 'hwdec-current' &&
+        configuration.mode == VideoDecoderMode.direct) {
+      return 'mediacodec';
+    }
+    final value = await super.property(name);
+    // Aquí `null` hace de salida buena (no hay pantalla); en la app es que la
+    // Surface aún no está montada.
+    return name == 'current-vo' && value == 'null' && configuration.vo == 'null'
+        ? 'simulada'
+        : value;
+  }
 
   @override
   Future<void> applyMode(VideoDecoderMode mode) async {
@@ -62,6 +70,16 @@ class FakeOutputPort extends MediaKitDecoderPort {
     await p.setProperty('vid', 'no');
     await p.setProperty('vo', configuration.vo!);
     await p.setProperty('vid', 'auto');
+  }
+
+  int releaseCalls = 0;
+  bool hangOnRelease = false;
+  @override
+  Future<DecoderRelease> release() {
+    releaseCalls++;
+    return hangOnRelease
+        ? Future.value(DecoderRelease.stuck)
+        : super.release();
   }
 
   @override
@@ -105,13 +123,16 @@ void setUpDecoderSessionTest() {
 
 /// Monta un PlayerWidget de TV. [deviceInfo] null = el canal nativo no responde.
 Future<void> playInWidget(WidgetTester tester, List<ContentItem> queue,
-    {Map<String, Object>? deviceInfo, bool waitForPicture = true}) async {
+    {Map<String, Object>? deviceInfo, bool waitForPicture = true,
+    List<Object?>? restarts,
+    bool castReceiver = false}) async {
   installPlayerPluginFakes(tester);
   tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('info.breisner.rensi.iptv/pip'),
       (call) async => switch (call.method) {
             'isTelevision' => true,
             'deviceInfo' => deviceInfo,
+            'restartApp' => restarts?.add(call.arguments),
             _ => false,
           });
   if (!GetIt.instance.isRegistered<MyAudioHandler>()) {
@@ -123,11 +144,15 @@ Future<void> playInWidget(WidgetTester tester, List<ContentItem> queue,
       type: PlaylistType.m3u,
       createdAt: DateTime(2026, 1, 1));
   await tester.pumpWidget(MaterialApp(
+    key: UniqueKey(),
     theme: AppThemes.darkTheme,
     locale: const Locale('es'),
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
-    home: Scaffold(body: PlayerWidget(contentItem: queue.first, queue: queue)),
+    home: Scaffold(body: PlayerWidget(
+            contentItem: queue.first,
+            queue: queue,
+            castReceiver: castReceiver)),
   ));
   if (waitForPicture) await until(tester, () => position > Duration.zero);
 }

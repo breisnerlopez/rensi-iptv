@@ -15,6 +15,7 @@ import 'package:rensi_iptv/utils/channel_order.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:rensi_iptv/utils/resume_position.dart';
 import 'package:rensi_iptv/widgets/channel_number_overlay.dart';
+import 'package:rensi_iptv/input/player_remote_actions.dart';
 import 'package:rensi_iptv/widgets/player/controls/media_kit_controls_delegate.dart';
 import 'package:rensi_iptv/widgets/player/controls/player_controls_delegate.dart' show PlayerPhase;
 import 'package:rensi_iptv/widgets/player/controls/player_links.dart';
@@ -44,10 +45,12 @@ import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol.dart';
 import 'package:rensi_iptv/services/tmdb_cast_resolver.dart';
 import 'package:rensi_iptv/utils/pre_buffer_monitor.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/utils/pre_buffer_verdict.dart';
 import 'package:rensi_iptv/services/mpv_properties.dart';
 import 'package:rensi_iptv/services/video_decoder_service.dart';
 import 'package:rensi_iptv/services/video_decoder_session.dart';
+import 'package:rensi_iptv/utils/resume_link.dart';
 import 'package:rensi_iptv/widgets/pre_buffer_warning.dart';
 import 'package:rensi_iptv/widgets/tv/tv_overlay_actions.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
@@ -144,6 +147,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   StreamSubscription? _externalSubDataSubscription;
   StreamSubscription? _playbackSpeedSubscription;
   StreamSubscription? _castPlayPauseSubscription;
+  StreamSubscription<bool>? _pauseSubscription;
   StreamSubscription? _castSetVolumeSubscription;
   StreamSubscription? _castSeekSubscription;
   Duration? _seekPos;
@@ -339,6 +343,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   // teclas y las barras son de esa capa. Null en móvil → controles táctiles.
   MediaKitControlsDelegate? _tvDelegate;
   TvPlayerController? _tvControls;
+  VoidCallback? _detachRemote;
   bool _tvWantsBack = false;
   bool _tvSubtitlesUp = false;
   bool _tvEngineReady = false; // el motor ya admite que se creen los controles
@@ -407,6 +412,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _releaseOnPop();
     _createTvControls();
     // El provider de casting solo existe en la app real; en tests aislados que
     // montan el player sin él, no hacemos nada.
@@ -475,6 +481,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     );
     _tvControls = TvPlayerController(delegate: delegate)
       ..addListener(_onTvControlsChanged);
+    _detachRemote = PlayerRemoteActions.attach(_tvControls!);
   }
 
   void _onTvControlsChanged() {
@@ -1619,6 +1626,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
       _revealInfoBar();
     });
 
+    // El bloqueo con PIN tapa la app entera: aquí debajo no debe seguir sonando.
+    _pauseSubscription = EventBus()
+        .on<bool>('player_pause')
+        .listen((_) => _player.pause());
+
     // Cast: el móvil movió el slider de volumen del sheet de control; aplicar
     // en el player receptor (la TV). Escala 0-100 (igual que UserPreferences).
     _castSetVolumeSubscription =
@@ -1753,6 +1765,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   @override
   void dispose() {
     PlayerState.isPlayerActive = false;
+    _detachRemote?.call();
     _tvControls?.dispose();
     _tvDelegate?.dispose();
     // Cancel timer and save watch history one last time before disposing
@@ -1783,6 +1796,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _externalSubDataSubscription?.cancel();
     _playbackSpeedSubscription?.cancel();
     _castPlayPauseSubscription?.cancel();
+    _pauseSubscription?.cancel();
     _castSetVolumeSubscription?.cancel();
     _castSeekSubscription?.cancel();
     _seekHideTimer?.cancel();
@@ -1828,6 +1842,24 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _playingSubscription?.cancel();
     _bufferingSubscription?.cancel();
     super.dispose();
+  }
+
+  bool _watchesPop = false;
+
+  /// Suelta el decodificador en cuanto se sale, sin esperar a que termine la
+  /// transición: durante ella Flutter congela la pantalla y deja de consumir
+  /// imágenes, y al decodificador se le acaban los búferes.
+  void _releaseOnPop() {
+    if (_watchesPop) return;
+    final route = ModalRoute.of(context);
+    if (route == null) return;
+    _watchesPop = true;
+    unawaited(route.popped.then((_) {
+      // Grabando, antes hay que terminar el archivo: lo hace _disposePlayer.
+      if (!_playerDisposed && !DvrService.instance.isRecording) {
+        unawaited(_decoder?.close());
+      }
+    }));
   }
 
   /// Dispose the native player exactly once (lifecycle `detached` and the
@@ -2299,8 +2331,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   /// User-triggered retry from the error screen.
   void _retryPlayback() {
-    if (_decoder?.isDead ?? false) {
-      unawaited(VideoDecoderService.restartApp());
+    if ((_decoder?.isDead ?? false) || VideoDecoderSession.processStuck) {
+      unawaited(_restartApp());
       return;
     }
     _errorHandler.reset();
@@ -2341,6 +2373,57 @@ class _PlayerWidgetState extends State<PlayerWidget>
     });
   }
 
+  /// Último recurso con el decodificador bloqueado. En la TV vuelve al mismo
+  /// título, en el punto que guarda el historial.
+  Future<void> _restartApp({bool auto = false}) async {
+    String? link;
+    try {
+      await _saveWatchHistory().timeout(const Duration(seconds: 2));
+      if (ResponsiveHelper.isTelevisionDevice) {
+        link = await resumeLink(
+                contentItem, AppState.currentPlaylist, getIt<AppDatabase>())
+            .timeout(const Duration(seconds: 2));
+      }
+    } catch (_) {}
+    if (auto && (!mounted || !await _mayRestartAlone(link))) return;
+    await VideoDecoderService.restartApp(link: link);
+  }
+
+  /// ¿Puede la app reiniciarse sin que nadie lo pida? Solo si no se pierde nada:
+  /// ni el título (salvo en la TV receptora, donde quizá no haya nadie con el
+  /// mando y el móvil reconecta y lo vuelve a mandar) ni una descarga en curso.
+  Future<bool> _mayRestartAlone(String? link) async {
+    if (link == null && !_isCastReceiver) return false;
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state != null && state != AppLifecycleState.resumed) {
+      return false; // Android no deja volver a abrirse desde segundo plano
+    }
+    try {
+      final pending = await (_database.select(_database.downloads)
+            ..where((d) => d.status.isIn(const ['queued', 'downloading'])))
+          .get()
+          .timeout(const Duration(seconds: 2));
+      return pending.isEmpty && await UserPreferences.claimDecoderRestart();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _onDecoderDead() {
+    // Si mpv está bloqueado, la reapertura en curso no termina nunca.
+    _reopenInProgress = false;
+    setState(() {
+      isLoading = false;
+      hasError = true;
+      // Que no quede delante el aviso de carga: su "Reintentar" no dice que
+      // reinicia la app.
+      _preBufferTimer?.cancel();
+      _preBuffering = false;
+      _preBufferTooSlow = false;
+      errorMessage = context.loc.dec_blocked;
+    });
+  }
+
   /// Crea el controlador de vídeo según la preferencia del usuario. En Android
   /// decide [VideoDecoderSession] (reglas en video_decoder_policy.dart).
   Future<VideoController> _createVideoController(String mode) async {
@@ -2362,19 +2445,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
       },
       onExhausted: (error, {required dead}) {
         if (!mounted) return;
-        // Si mpv está bloqueado, la reapertura en curso no termina nunca.
-        _reopenInProgress = false;
-        setState(() {
-          isLoading = false;
-          hasError = true;
-          // Que no quede delante el aviso de carga: su "Reintentar" no dice que
-          // reinicia la app.
-          _preBufferTimer?.cancel();
-          _preBuffering = false;
-          _preBufferTooSlow = false;
-          errorMessage =
-              dead ? context.loc.dec_blocked : scrubCredentials(error);
-        });
+        _onDecoderDead();
+        if (!dead) {
+          errorMessage = scrubCredentials(error);
+        } else if (_isCastReceiver) {
+          unawaited(_restartApp(auto: true));
+        }
       },
     );
     if (started == null) {
@@ -2442,7 +2518,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // 8s (típico en algunas cajas de TV donde el primer arranque se atasca), se
       // reintenta solo — como el usuario tenía que pulsar Reintentar a mano, que
       // sí funciona. Luego, si vuelve a colgarse, aparece el botón manual a los 12s.
-      if (!_autoRetried && _loadClock.elapsed >= const Duration(seconds: 8)) {
+      // Con el decodificador atascado reintentar es reiniciar la app: eso no.
+      if (!_autoRetried &&
+          !VideoDecoderSession.processStuck &&
+          _loadClock.elapsed >= const Duration(seconds: 8)) {
         _autoRetried = true;
         t.cancel();
         _retryPlayback();
@@ -2468,23 +2547,29 @@ class _PlayerWidgetState extends State<PlayerWidget>
     final decoderMode = await UserPreferences.getVideoDecoder()
         .timeout(const Duration(seconds: 4), onTimeout: () => 'auto');
     if (!mounted || _playerDisposed) return;
-    final onPlane = await openOnPlane(
-      _player,
-      decoderMode: decoderMode,
-      fit: PlayerState.videoFit.value,
-      isLive: widget.contentItem.contentType == ContentType.liveStream,
-      tuned: _tuning,
-    );
-    // Si se cerró entre medias, `_player.dispose()` ya suelta el plano.
-    if (!mounted || _playerDisposed || onPlane.closed) return;
-    _plane = onPlane.controller
-      ?..fallback.addListener(_onPlaneFallback)
-      ..dolbyVisionProfile.addListener(_onDolbyVision);
-    if (_plane == null) {
-      _videoController = await _createVideoController(decoderMode);
-      if (!mounted) {
-        unawaited(_decoder?.close());
-        return;
+    await VideoDecoderSession.previousReleased();
+    if (!mounted || _playerDisposed) return;
+    // Atascado no se abre otro encima, pero aún se puede enviar a otra pantalla.
+    final stuck = VideoDecoderSession.processStuck;
+    if (!stuck) {
+      final onPlane = await openOnPlane(
+        _player,
+        decoderMode: decoderMode,
+        fit: PlayerState.videoFit.value,
+        isLive: widget.contentItem.contentType == ContentType.liveStream,
+        tuned: _tuning,
+      );
+      // Si se cerró entre medias, `_player.dispose()` ya suelta el plano.
+      if (!mounted || _playerDisposed || onPlane.closed) return;
+      _plane = onPlane.controller
+        ?..fallback.addListener(_onPlaneFallback)
+        ..dolbyVisionProfile.addListener(_onDolbyVision);
+      if (_plane == null) {
+        _videoController = await _createVideoController(decoderMode);
+        if (!mounted) {
+          unawaited(_decoder?.close());
+          return;
+        }
       }
     }
 
@@ -2521,6 +2606,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
       _kickoffCastMeta();
       _startCastGateCountdown();
       if (!await _castGate!.future) return;
+    }
+
+    if (stuck) {
+      if (!mounted) return;
+      _loadTicker?.cancel();
+      _loadClock.stop();
+      _onDecoderDead();
+      unawaited(_restartApp(auto: true));
+      return;
     }
 
     // Picture-in-Picture: arm auto-enter on user-leave-hint and keep the
@@ -2889,6 +2983,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // Keep the screen on while actually playing; release it on pause/stop so
     // we don't hold the wakelock in the background.
     _playingSubscription = _player.stream.playing.listen((playing) {
+      // Arranque quien arranque (reconexión, siguiente episodio, una orden de
+      // fuera): con la app cerrada con PIN no suena nada.
+      if (playing && AppLock.locked.value) unawaited(_player.pause());
       // FIX-2: la TV receptora reenvía su estado play/pausa REAL al móvil (junto
       // al 'cast_player_position'), para que el emisor no lo tenga que INFERIR por
       // el avance de la posición (que en pausa se congela y no distingue bien).

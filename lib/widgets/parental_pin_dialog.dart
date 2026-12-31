@@ -1,8 +1,9 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
@@ -13,12 +14,16 @@ import 'package:rensi_iptv/widgets/tv/tv_pin_pad.dart';
 /// Shortest PIN accepted when creating one.
 const int parentalPinMinLength = 4;
 
-/// Prompts for the parental PIN to open locked content. Returns true when the
-/// session is already unlocked, when no PIN is set (nothing to gate), or when
-/// the entered PIN verifies; false if cancelled or wrong.
-Future<bool> showParentalPinDialog(BuildContext context) async {
+/// Prompts for the parental PIN to open locked content. Returns true when it is
+/// already unlocked, when no PIN is set (nothing to gate), or when the entered
+/// PIN verifies; false if cancelled.
+///
+/// With [always] the grace period does not count: it is for what would undo the
+/// protection itself (see [confirmParentalPin]).
+Future<bool> showParentalPinDialog(BuildContext context,
+    {bool always = false}) async {
   final svc = ParentalService.instance;
-  if (svc.isUnlocked) return true;
+  if (svc.isUnlocked && !always) return true;
   if (!await svc.hasPin()) return true; // can't gate without a PIN set
   if (!context.mounted) return false;
   final ok = await showDialog<bool>(
@@ -28,6 +33,27 @@ Future<bool> showParentalPinDialog(BuildContext context) async {
   return ok ?? false;
 }
 
+/// Asks for the CURRENT PIN even within the grace period: changing or removing
+/// it, what it protects, or the locks. Whoever finds the TV unlocked must not
+/// be able to take the protection away.
+Future<bool> confirmParentalPin(BuildContext context) =>
+    showParentalPinDialog(context, always: true);
+
+/// To be called before `BackupService.importBackupBytes`, `undoLastRestore` or
+/// going back to an earlier version: those replace the PIN.
+Future<bool> parentalAllowsRestore(BuildContext context) async {
+  if (!await confirmParentalPin(context)) return false;
+  ParentalService.instance.allowRestore();
+  return true;
+}
+
+/// True when [scope] may be opened: it is not protected, or the PIN was given.
+Future<bool> parentalAllows(BuildContext context, ParentalScope scope) async {
+  if (!await ParentalService.instance.asksFor(scope)) return true;
+  if (!context.mounted) return false;
+  return showParentalPinDialog(context);
+}
+
 class _ParentalPinDialog extends StatefulWidget {
   const _ParentalPinDialog();
 
@@ -35,49 +61,23 @@ class _ParentalPinDialog extends StatefulWidget {
   State<_ParentalPinDialog> createState() => _ParentalPinDialogState();
 }
 
-class _ParentalPinDialogState extends State<_ParentalPinDialog> {
+class _ParentalPinDialogState extends State<_ParentalPinDialog>
+    with ParentalPinEntry {
   final _controller = TextEditingController();
-  bool _wrong = false;
-  bool _checking = false;
-  // Rate-limit brute force: after a few wrong tries, a growing cooldown disables
-  // submitting (a 4-digit PIN is otherwise trivial to guess with physical access).
-  int _attempts = 0;
-  bool _cooldown = false;
-  int _cooldownSeconds = 0;
-  Timer? _cooldownTimer;
 
   @override
   void dispose() {
-    _cooldownTimer?.cancel();
     _controller.dispose();
     super.dispose();
   }
 
+  @override
+  void onPinAccepted() => Navigator.of(context).pop(true);
+
   Future<void> _submit() async {
-    if (_checking || _cooldown) return;
-    setState(() => _checking = true);
-    final ok = await ParentalService.instance.verifyPin(_controller.text.trim());
-    if (!mounted) return;
-    if (ok) {
-      Navigator.of(context).pop(true);
-    } else {
-      _attempts++;
-      setState(() {
-        _wrong = true;
-        _checking = false;
-        _controller.clear();
-        // 3rd wrong attempt onward: exponential-ish cooldown, capped at 30s.
-        if (_attempts >= 3) {
-          _cooldown = true;
-          final secs =
-              min(30, (1 << min(_attempts - 3, 5)).clamp(1, 30)).toInt();
-          _cooldownSeconds = secs;
-          _cooldownTimer?.cancel();
-          _cooldownTimer = Timer(Duration(seconds: secs), () {
-            if (mounted) setState(() => _cooldown = false);
-          });
-        }
-      });
+    if (_controller.text.isEmpty) return;
+    if (!await submitPin(_controller.text.trim()) && mounted) {
+      setState(_controller.clear);
     }
   }
 
@@ -88,18 +88,14 @@ class _ParentalPinDialogState extends State<_ParentalPinDialog> {
       return _TvPinDialog(
         title: loc.parental_control,
         message: loc.parental_enter_pin,
-        error: _cooldown
-            ? loc.foc_pin_wait(_cooldownSeconds)
-            : (_wrong ? loc.parental_wrong_pin : null),
+        error: pinError(loc),
         value: _controller.text,
-        busy: _checking,
+        busy: pinBusy,
         onChanged: (v) => setState(() {
-          _wrong = false;
+          clearPinError();
           _controller.text = v;
         }),
-        onSubmit: () {
-          if (_controller.text.isNotEmpty) _submit();
-        },
+        onSubmit: _submit,
         onCancel: () => Navigator.of(context).pop(false),
       );
     }
@@ -115,7 +111,7 @@ class _ParentalPinDialogState extends State<_ParentalPinDialog> {
           onSubmitted: (_) => _submit(),
           decoration: InputDecoration(
             labelText: loc.parental_enter_pin,
-            errorText: _wrong ? loc.parental_wrong_pin : null,
+            errorText: pinError(loc),
           ),
         ),
       ),
@@ -125,11 +121,75 @@ class _ParentalPinDialogState extends State<_ParentalPinDialog> {
           child: Text(loc.cancel),
         ),
         FilledButton(
-          onPressed: (_checking || _cooldown) ? null : _submit,
+          onPressed: pinBusy ? null : _submit,
           child: Text(loc.confirm),
         ),
       ],
     );
+  }
+}
+
+/// Checking a PIN, shared by the dialog and the full-screen lock: what went
+/// wrong, and the countdown after too many attempts.
+mixin ParentalPinEntry<T extends StatefulWidget> on State<T> {
+  bool _wrong = false;
+  bool _checking = false;
+  int _wait = 0;
+  Timer? _ticker;
+
+  bool get pinBusy => _checking || _wait > 0;
+
+  void onPinAccepted();
+
+  String? pinError(AppLocalizations loc) => _wait > 0
+      ? loc.foc_pin_wait(_wait)
+      : (_wrong ? loc.parental_wrong_pin : null);
+
+  void clearPinError() => _wrong = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _showWait(); // a block outlives the screen that caused it
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  Future<bool> submitPin(String pin) async {
+    if (pinBusy) return false;
+    setState(() => _checking = true);
+    final ok = await ParentalService.instance.verifyPin(pin);
+    if (!mounted) return ok;
+    setState(() {
+      _checking = false;
+      _wrong = !ok;
+    });
+    if (ok) {
+      onPinAccepted();
+    } else {
+      await _showWait();
+    }
+    return ok;
+  }
+
+  Future<void> _showWait() async {
+    final left = await ParentalService.instance.blockedFor();
+    if (!mounted || left == Duration.zero) return;
+    setState(() => _wait = (left.inMilliseconds / 1000).ceil());
+    _ticker?.cancel();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (timer) {
+      setState(() {
+        _wait--;
+        if (_wait <= 0) {
+          _wrong = false;
+          timer.cancel();
+        }
+      });
+    });
   }
 }
 
@@ -177,7 +237,7 @@ Future<String?> showNewParentalPinDialog(BuildContext context) {
                 onSubmitted: autofocus ? null : (_) => submit(),
                 decoration: InputDecoration(
                   labelText: label,
-                  prefixIcon: Icon(Icons.lock_outline, color: color),
+                  prefixIcon: Icon(RensiIcons.lock, color: color),
                   errorText: errorText,
                 ),
               );

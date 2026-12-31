@@ -252,16 +252,16 @@ void main() {
 
     testWidgets('GUIDE en menús va a la acción que registre el raíl',
         (tester) async {
-      var live = 0;
+      var opened = 0;
       await tester.pumpWidget(probe(RemoteContext.navigation, actions: {
-        RensiAction.goLive: (_) {
-          live++;
+        RensiAction.goGuide: (_) {
+          opened++;
           return true;
         },
       }));
       await tester.pump();
       await tester.tapKey(RemoteKeys.guide);
-      expect(live, 1);
+      expect(opened, 1);
     });
   });
 
