@@ -26,7 +26,8 @@ enum VideoSurfaceStrategy {
 }
 
 /// Decisión pura, sin mirar la imagen. El plano exige TV, pantalla completa y un
-/// decodificador directo a superficie: con `software` no hay búfer que darle, y con
+/// decodificador directo a superficie: con `software` pinta mpv, y solo se ha visto
+/// bien en TV MediaTek ([softwareOnPlane]); con
 /// `hw_copy` el usuario ha pedido justo lo contrario. [autoUsesPlane]: ver
 /// `isMediaTekTv`; lo mismo decide `VideoPlaneHost.activoPara` al nacer la ventana.
 VideoSurfaceStrategy resolveVideoSurface({
@@ -37,6 +38,7 @@ VideoSurfaceStrategy resolveVideoSurface({
   String decoderMode = 'auto',
   bool titleNeedsTexture = false,
   bool autoUsesPlane = false,
+  bool softwareOnPlane = false,
 }) {
   final wanted = switch (mode) {
     VideoSurfaceMode.plano => true,
@@ -48,7 +50,8 @@ VideoSurfaceStrategy resolveVideoSurface({
           fullscreen &&
           planeAvailable &&
           !titleNeedsTexture &&
-          const {'auto', 'hw_direct'}.contains(decoderMode)
+          (const {'auto', 'hw_direct'}.contains(decoderMode) ||
+              softwareOnPlane && decoderMode == 'software')
       ? VideoSurfaceStrategy.hardwarePlane
       : VideoSurfaceStrategy.texture;
 }

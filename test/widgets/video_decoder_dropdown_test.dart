@@ -12,6 +12,7 @@ const _channel = MethodChannel('info.breisner.rensi.iptv/pip');
 
 void main() {
   setUp(VideoDecoderService.resetForTests);
+  setUp(() => SharedPreferences.setMockInitialValues({}));
 
   Future<void> pump(WidgetTester tester, Map<String, Object>? info,
       {Locale locale = const Locale('es'), Size size = const Size(960, 540), ValueChanged<String?>? onChanged}) async {
@@ -43,10 +44,24 @@ void main() {
     expect(find.text('Automático (hardware directo)'), findsOneWidget);
   });
 
-  testWidgets('MediaTek: «Software» no se recomienda y pide confirmación',
+  testWidgets('MediaTek con la salida de fábrica: «Software» sin avisos',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final chosen = <String?>[];
+    await pump(tester, mtkTv, onChanged: chosen.add);
+    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('no recomendado'), findsNothing);
+    await tester.tap(find.text('Software').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(chosen, ['software']);
+  });
+
+  testWidgets('MediaTek con «Textura»: «Software» pide confirmación',
       (tester) async {
     SharedPreferences.setMockInitialValues(
-        {'video_decoder_software_ok': true});
+        {'video_decoder_software_ok': true, 'video_surface': 'textura'});
     final chosen = <String?>[];
     await pump(tester, mtkTv, onChanged: chosen.add);
     Future<void> pick() async {

@@ -358,6 +358,9 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
   }
 
   @override
+  bool canShowSubtitle(PlayerTrack t) => t.codec != 'hdmv_pgs_subtitle';
+
+  @override
   void setSubtitleSize(double v) {
     log.add('ssize $v');
     subtitleSize = v;

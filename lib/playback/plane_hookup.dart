@@ -33,7 +33,7 @@ class PlaneAttempt {
   /// El reproductor se cerró mientras tanto: no hay que crear nada.
   final bool closed;
 
-  /// Va por textura solo porque este título ya falló: el siguiente puede volver.
+  /// Va por textura, o por software, solo por este título: el siguiente puede volver.
   final PlaneLoss? lost;
 
   /// Tocaba el plano y no se pudo enganchar.
@@ -46,14 +46,14 @@ class VideoOutputStatus {
   final VideoSurfaceMode mode;
   final bool plane;
 
-  /// Por qué va por textura (vacío con el plano).
+  /// Por qué va por textura; en el plano, «software» si no decodifica la TV.
   final String reason;
 }
 
 VideoOutputStatus? lastVideoOutput;
 
 /// Títulos en los que el plano falló desde que arrancó la app: van directos a
-/// textura, sin repetir la espera.
+/// textura (en MediaTek, a software en el plano), sin repetir la espera.
 final Map<String, PlaneLoss> _planeFailed = {};
 
 @visibleForTesting
@@ -63,26 +63,28 @@ void resetPlaneHookupForTests() {
 }
 
 /// ¿Va `auto` por el plano en este aparato? Son también las TV donde el
-/// decodificador por software no da imagen.
+/// decodificador por software no da imagen en textura, pero sí en el plano.
 Future<bool> planeIsDefaultHere() async =>
     isMediaTekTv(await VideoDecoderService.deviceFacts());
 
 /// Lleva [player] al plano si el ajuste, el aparato y el decodificador lo
 /// permiten. Si no, devuelve textura sin tocar el reproductor ni preguntar al
-/// lado nativo.
+/// lado nativo. Con [software], en MediaTek, decodifica el procesador: el hardware ya
+/// falló.
 Future<PlaneAttempt> openOnPlane(
   Player player, {
   required String decoderMode,
   required String titleKey,
   required bool isLive,
   required Future<void> tuned,
+  bool software = false,
 }) async {
   if (!ResponsiveHelper.isTelevisionDevice) return PlaneAttempt.texture;
   final mode = await loadVideoSurfaceMode();
   // En directo no se recuerda por canal: un fallo suelto lo condenaría.
   final failed = isLive ? null : _planeFailed[titleKey];
-  final autoUsesPlane =
-      mode == VideoSurfaceMode.auto && await planeIsDefaultHere();
+  final mediaTek = await planeIsDefaultHere();
+  final autoUsesPlane = mode == VideoSurfaceMode.auto && mediaTek;
   Future<VideoSurfaceStrategy> choose(String key,
           {bool needsTexture = false}) async =>
       resolveVideoSurface(
@@ -95,9 +97,11 @@ Future<PlaneAttempt> openOnPlane(
         : await _decoderFor(decoderMode, key),
     titleNeedsTexture: needsTexture,
     autoUsesPlane: autoUsesPlane,
+    softwareOnPlane: mediaTek,
   );
   final wanted =
-      await choose(isLive ? '' : titleKey, needsTexture: failed != null);
+      await choose(isLive ? '' : titleKey,
+          needsTexture: failed != null && !mediaTek);
   if (wanted == VideoSurfaceStrategy.texture) {
     logVideoOutput(mode,
         plane: false,
@@ -122,9 +126,23 @@ Future<PlaneAttempt> openOnPlane(
   final fit = rensi.PlayerState.videoFitFromString(
       await UserPreferences.getVideoFit());
   rensi.PlayerState.videoFit.value = fit;
-  final mediaTek = await planeIsDefaultHere();
+  final learned = mediaTek &&
+      await _decoderFor(decoderMode, isLive ? '' : titleKey) == 'software';
+  final bySoftware = mediaTek && (software || failed != null || learned);
+  // El título siguiente vuelve al hardware, salvo que el usuario eligiera esto.
+  final lost = !bySoftware || decoderMode == 'software'
+      ? null
+      : failed ??
+          (
+            reason: PlaneFallbackReason.codecUnsupported,
+            codec: '',
+            profile: ''
+          );
   Future<MpvPlaneController> attach() => MpvPlaneController.create(player,
-      fit: fit, isLive: isLive, softwareWorks: !mediaTek);
+      fit: fit,
+      isLive: isLive,
+      softwareWorks: !mediaTek,
+      software: bySoftware);
   try {
     late final MpvPlaneController plane;
     try {
@@ -141,8 +159,8 @@ Future<PlaneAttempt> openOnPlane(
       // el tope es 96. Como orden: `setProperty` pararía el hilo principal.
       unawaited(platform.command(['set', 'demuxer-max-bytes', '96MiB']));
     }
-    logVideoOutput(mode, plane: true);
-    return PlaneAttempt._(plane, false);
+    logVideoOutput(mode, plane: true, reason: bySoftware ? 'software' : '');
+    return PlaneAttempt._(plane, false, lost);
   } on PlaneUnavailable catch (e) {
     if (e.closed) return const PlaneAttempt._(null, true);
     logVideoOutput(mode, plane: false, reason: e.message);
@@ -170,15 +188,21 @@ Future<String> _decoderFor(String preference, String titleKey) async {
 
 /// El plano falló con [titleKey]. Los subtítulos de imagen no cuentan:
 /// los eligió el usuario y puede quitarlos.
-Future<void> planeFailed(PlaneLoss loss, {required String titleKey}) async {
+/// Con [toSoftware] sigue en el plano y la salida la anota [openOnPlane].
+Future<void> planeFailed(PlaneLoss loss,
+    {required String titleKey, bool toSoftware = false}) async {
   final reason = loss.reason;
   if (reason != PlaneFallbackReason.imageSubtitles &&
       reason != PlaneFallbackReason.surfaceUnavailable) {
     _planeFailed[titleKey] = loss;
   }
+  if (toSoftware) return;
   logVideoOutput(await loadVideoSurfaceMode(),
       plane: false, reason: reason.name);
 }
+
+/// Ni por software: el próximo intento empieza de nuevo por el hardware.
+void forgetPlaneFailure(String titleKey) => _planeFailed.remove(titleKey);
 
 /// Recuerda que [titleKey] no puede ir por hardware, para no fallar en cada
 /// apertura. Solo si la tabla de códecs lo confirma: un fallo pasajero no debe

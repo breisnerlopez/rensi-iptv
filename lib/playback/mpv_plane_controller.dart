@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:media_kit/media_kit.dart';
 import 'package:rensi_iptv/playback/plane_fallback.dart';
 import 'package:rensi_iptv/playback/plane_geometry.dart';
+import 'package:rensi_iptv/services/cinema/engine_features.dart';
 import 'package:rensi_iptv/services/video_decoder_session.dart';
 
 /// El plano no se pudo usar; el llamante sigue con textura.
@@ -47,6 +48,9 @@ class MpvPlaneController {
 
   final Player player;
   String _hwdec = 'mediacodec';
+
+  /// Decodifica el procesador y pinta mpv (`vo=gpu`) en la misma superficie.
+  bool software = false;
 
   /// Motivo por el que este título debe reabrirse con textura. Se fija una vez.
   final ValueNotifier<PlaneFallbackReason?> fallback = ValueNotifier(null);
@@ -97,7 +101,7 @@ class MpvPlaneController {
   bool _disposed = false;
   bool _isLive = false;
 
-  /// ¿Da imagen el decodificador por software en este aparato? Si no, los
+  /// ¿Da imagen el decodificador por software EN TEXTURA? Si no, los
   /// subtítulos de imagen se rechazan en vez de perder el vídeo.
   bool softwareWorks = true;
   Future<void>? _closing;
@@ -129,6 +133,7 @@ class MpvPlaneController {
     String hwdec = 'mediacodec',
     bool isLive = false,
     bool softwareWorks = true,
+    bool software = false,
     Duration timeout = const Duration(seconds: 4),
   }) async {
     final platform = player.platform;
@@ -139,7 +144,8 @@ class MpvPlaneController {
     final c = MpvPlaneController._(player)
       .._fit = fit
       .._overscan = overscan
-      .._hwdec = hwdec
+      .._hwdec = software ? 'no' : hwdec
+      ..software = software
       .._isLive = isLive
       ..softwareWorks = softwareWorks;
     _current = c;
@@ -181,13 +187,15 @@ class MpvPlaneController {
     _native.release.add(dispose);
     // Lo que `AndroidVideoController.create` fija y aquí sigue haciendo falta.
     // `vo`, `wid`, `hwdec` y `vid` los pone el lado nativo, en su orden.
-    for (final e in const {
+    for (final e in {
       'vo': 'null',
       'force-window': 'yes',
       'hwdec-codecs': 'h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1',
       // El desentrelazado lo hace el decodificador; el filtro de mpv no sabe
       // leer búferes de MediaCodec y dejaría el título sin imagen.
-      'deinterlace': 'no',
+      'deinterlace': software ? 'yes' : 'no',
+      // La superficie ya tiene la forma del vídeo ([planeRect]).
+      'keepaspect': software ? 'no' : 'yes',
     }.entries) {
       // Como orden: `setProperty` es síncrona y para el hilo principal.
       await _native.command(['set', e.key, e.value]);
@@ -205,7 +213,11 @@ class MpvPlaneController {
 
   Future<void> _open() async => _setWindow(
       await channel.invokeMapMethod<String, dynamic>(
-          'abrir', {'handle': _handle, 'hwdec': _hwdec}));
+          'abrir', {
+        'handle': _handle,
+        'hwdec': _hwdec,
+        if (software) 'salida': 'gpu',
+      }));
 
   NativePlayer get _native => player.platform as NativePlayer;
 
@@ -286,7 +298,11 @@ class MpvPlaneController {
         final w = p.dw ?? 0;
         final h = p.dh ?? 0;
         if (w <= 0 || h <= 0) return;
-        final size = Size(w.toDouble(), h.toDouble());
+        // Por software mpv sí gira la imagen.
+        final turned = software && (p.rotate ?? 0) % 180 != 0;
+        final size = turned
+            ? Size(h.toDouble(), w.toDouble())
+            : Size(w.toDouble(), h.toDouble());
         // La cadencia, siempre: dos episodios del mismo tamaño pueden ir a 24 y
         // a 25 fotogramas por segundo.
         unawaited(_applyFrameRate());
@@ -549,9 +565,11 @@ class MpvPlaneController {
         : 'RENSI_DEC desbloqueo salida=plano ok=true');
   }
 
-  /// ¿Admite este título los subtítulos de imagen? Sin saber el tamaño, sí.
-  bool get canShowImageSubtitles {
-    if (!softwareWorks) return false;
+  /// ¿Admite este título los subtítulos de imagen?
+  bool get canShowImageSubtitles => softwareWorks && softwareKeepsUp;
+
+  /// ¿Llega el procesador a este tamaño? Sin saberlo, sí.
+  bool get softwareKeepsUp {
     var pixels = _video.width * _video.height;
     for (final t in player.state.tracks.video) {
       pixels = math.max(pixels, (t.w ?? 0) * (t.h ?? 0).toDouble());
@@ -601,12 +619,14 @@ class MpvPlaneController {
       rotate: int.tryParse(p['video-params/rotate'] ?? '') ?? 0,
       subtitleCodec: sub.codec,
       codecErrorWithoutFrame: _codecError && !hasFrame.value,
+      software: software,
     ));
     if (reason != PlaneFallbackReason.imageSubtitles) _refused = null;
     if (reason == null) {
       _suspicious = 0;
     } else if (reason == PlaneFallbackReason.imageSubtitles &&
-        !canShowImageSubtitles) {
+        !(canShowImageSubtitles &&
+            EngineFeatures.current.canShowSubtitle(sub.codec))) {
       if (_refused == sub.id) return; // la orden de quitarla ya va en camino
       _refused = sub.id;
       await player.setSubtitleTrack(SubtitleTrack.no());

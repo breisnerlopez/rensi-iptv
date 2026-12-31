@@ -261,7 +261,7 @@ class _PanelRow extends StatelessWidget {
     final strong = focused || row.selected;
     final titleStyle =
         (strong ? PlayerTokens.bodyStrong : PlayerTokens.body)
-            .copyWith(color: tone.primary);
+            .copyWith(color: row.enabled ? tone.primary : tone.secondary);
     final detailStyle = PlayerTokens.caption.copyWith(color: tone.secondary);
 
     final List<Widget> children;
@@ -322,7 +322,9 @@ class _PanelRow extends StatelessWidget {
           Icon(
             row.selected
                 ? PlayerIcons.radioOn
-                : PlayerIcons.radioOff,
+                : row.enabled
+                    ? PlayerIcons.radioOff
+                    : Icons.block,
             size: 20,
             color: row.selected ? tone.accent : tone.secondary,
           ),

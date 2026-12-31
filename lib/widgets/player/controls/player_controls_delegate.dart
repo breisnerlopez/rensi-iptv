@@ -491,6 +491,10 @@ abstract class PlayerControlsDelegate {
   void setAudioDelay(Duration delay);
   void setSubtitleDelay(Duration delay);
   void setSubtitleSize(double size);
+
+  /// Falso si el motor no trae con qué leer esa pista (PGS en Android): se
+  /// enseña, pero elegirla no haría nada.
+  bool canShowSubtitle(PlayerTrack track);
   void toggleFavorite();
   void toggleRecording();
   void setIncognito(bool value);

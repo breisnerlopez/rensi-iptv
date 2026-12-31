@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/playback/video_surface_strategy.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/video_decoder_service.dart';
 import 'package:rensi_iptv/utils/video_decoder_policy.dart';
@@ -24,23 +25,34 @@ class VideoDecoderDropdown extends StatefulWidget {
 
 class _VideoDecoderDropdownState extends State<VideoDecoderDropdown> {
   VideoDecoderMode? _resolved;
+  /// En una TV MediaTek el software solo da imagen en el plano: con «Textura»
+  /// puesta a mano sigue saliendo azul o negro.
   bool _softwareBroken = false;
+
+  static Future<bool> _isBroken(DeviceVideoFacts? facts) async =>
+      isMediaTekTv(facts) &&
+      await loadVideoSurfaceMode() == VideoSurfaceMode.textura;
 
   @override
   void initState() {
     super.initState();
-    VideoDecoderService.deviceFacts().then((facts) {
+    VideoDecoderService.deviceFacts().then((facts) async {
+      final broken = await _isBroken(facts);
       if (mounted && facts != null) {
         setState(() {
           _resolved = chooseDecoder(facts: facts).mode;
-          _softwareBroken = isMediaTekTv(facts);
+          _softwareBroken = broken;
         });
       }
     });
   }
 
   Future<void> _pick(String? value) async {
-    if (value == 'software' && _softwareBroken) {
+    // La salida pudo cambiarse en esta misma pantalla.
+    final broken = await _isBroken(await VideoDecoderService.deviceFacts());
+    if (!mounted) return;
+    if (broken != _softwareBroken) setState(() => _softwareBroken = broken);
+    if (value == 'software' && broken) {
       final loc = context.loc;
       final sure = await showDialog<bool>(
         context: context,

@@ -26,5 +26,7 @@
   "son_surface_texture_risk": "Bu TV'de Doku bazı HEVC videolarda donabilir.",
   "son_plane_failed": "Bu TV videoyu gösteremedi. Yeniden denerseniz kaldığınız yerden açılır.",
   "son_texture_blocked": "Oynatıcı yanıt vermiyor. Doku video çıkışıyla bu TV donabilir; Otomatik bunu önler. Uygulama yeniden başlayacak.",
-  "son_texture_leave": "Otomatik'e geç"
+  "son_texture_leave": "Otomatik'e geç",
+  "son_subs_unsupported": "Bu cihazda desteklenmiyor",
+  "son_subs_only_unsupported": "Bu içerikte yalnızca görüntü altyazıları var ve bu cihaz bunları gösteremiyor. Çevrimiçi ara veya dosya yükle"
 }

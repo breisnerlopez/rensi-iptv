@@ -19,6 +19,7 @@ import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/repositories/iptv_repository.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/cinema/engine_features.dart';
 import 'package:rensi_iptv/services/epg_service.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/external_player_service.dart';
@@ -715,6 +716,10 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
       if (!_disposed) onSubtitleStyleChanged();
     }());
   }
+
+  @override
+  bool canShowSubtitle(PlayerTrack track) =>
+      EngineFeatures.current.canShowSubtitle(track.codec);
 
   @override
   void toggleFavorite() {

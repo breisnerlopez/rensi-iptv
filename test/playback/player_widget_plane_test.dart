@@ -18,6 +18,7 @@ import 'package:rensi_iptv/playback/plane_view.dart';
 import 'package:rensi_iptv/qa/qa_bridge.dart';
 import 'package:rensi_iptv/qa/qa_player_probe.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
+import 'package:rensi_iptv/services/cinema/engine_features.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/player_state.dart' as rensi;
@@ -102,6 +103,10 @@ void main() {
   List<String> names() => [for (final c in native) c.method];
 
   setUpAll(MediaKit.ensureInitialized);
+  // El libmpv que lleva la app en Android no trae `pgssub`; el de escritorio, sí.
+  setUp(() => EngineFeatures.debugOverride = const EngineFeatures(
+      passthrough: false, missing: {'hdmv_pgs_subtitle'}));
+  tearDown(() => EngineFeatures.debugOverride = null);
   tearDown(tearDownHarness);
   tearDown(VideoDecoderSession.resetForTests);
   tearDown(MpvPlaneController.resetForTests);
@@ -288,7 +293,7 @@ void main() {
           tracks: const Tracks(video: [VideoTrack('1', null, null)]),
           track: engine.state.track.copyWith(
               subtitle: const SubtitleTrack('3', null, 'spa',
-                  codec: 'hdmv_pgs_subtitle')));
+                  codec: 'dvd_subtitle')));
       await settle(t, 1000);
       expect(lines.last,
           'RENSI_SALIDA pedida=plano real=textura motivo=imageSubtitles');
@@ -301,15 +306,15 @@ void main() {
   testPlane('subtítulos de imagen: por software y con la MISMA pista',
       (t) async {
     await open(t);
-    const pgs = SubtitleTrack('3', 'Forzados', 'spa', codec: 'hdmv_pgs_subtitle');
+    const vobsub = SubtitleTrack('3', 'Forzados', 'spa', codec: 'dvd_subtitle');
     const tracks = Tracks(video: [
       VideoTrack('1', null, null)
     ], subtitle: [
-      SubtitleTrack('2', 'Completos', 'spa', codec: 'hdmv_pgs_subtitle'),
-      pgs,
+      SubtitleTrack('2', 'Completos', 'spa', codec: 'dvd_subtitle'),
+      vobsub,
     ]);
     engine.state = engine.state.copyWith(
-        tracks: tracks, track: engine.state.track.copyWith(subtitle: pgs));
+        tracks: tracks, track: engine.state.track.copyWith(subtitle: vobsub));
     await settle(t, 1000);
     expect(find.byType(Video), findsOneWidget);
     expect(find.textContaining('Subtítulos de imagen'), findsOneWidget);
@@ -671,6 +676,7 @@ void main() {
   });
 
   const pgs = SubtitleTrack('3', null, 'spa', codec: 'hdmv_pgs_subtitle');
+  const vobsub = SubtitleTrack('3', null, 'spa', codec: 'dvd_subtitle');
   const srt = SubtitleTrack('4', null, 'spa', codec: 'subrip');
   Tracks film(int w, int h, List<SubtitleTrack> subs) => Tracks(
       video: [VideoTrack('1', null, null, w: w, h: h, codec: 'hevc')],
@@ -700,7 +706,7 @@ void main() {
 
   testPlane('si solo hay de imagen, sigue en el plano y lo dice', (t) async {
     await open(t, extra: {'subtitle_track': 'spa'});
-    await announce(t, film(1920, 1080, const [pgs]));
+    await announce(t, film(1920, 1080, const [vobsub]));
     expect(engine.ajustes.where((a) => a.contains('sub')).last,
         isNot(contains('3')));
     expect(find.textContaining('son de imagen'), findsOneWidget);
@@ -711,9 +717,9 @@ void main() {
   testPlane('en 4K, elegir una pista de imagen no pasa la película a software',
       (t) async {
     await open(t);
-    await announce(t, film(3840, 2160, const [pgs]));
+    await announce(t, film(3840, 2160, const [vobsub]));
     engine.state = engine.state
-        .copyWith(track: engine.state.track.copyWith(subtitle: pgs));
+        .copyWith(track: engine.state.track.copyWith(subtitle: vobsub));
     // ignore: invalid_use_of_protected_member
     engine.trackController.add(engine.state.track);
     await settle(t, 1500);
@@ -722,6 +728,34 @@ void main() {
     expect(find.byType(Video), findsNothing);
     await close(t);
   });
+
+  for (final (name, surface, facts) in const [
+    ('MediaTek', '', mediaTek),
+    ('otro chip en el plano', 'plano', amlogic),
+    ('otro chip en textura', 'textura', amlogic),
+  ]) {
+    testPlane('PGS, que el motor no lee ($name): lo dice y no cambia nada',
+        (t) async {
+      await open(t,
+          surface: surface, facts: facts, extra: {'subtitle_track': 'spa'});
+      await announce(t, film(1920, 1080, const [pgs]));
+      final only = find.textContaining('solo trae subtítulos de imagen');
+      expect(only, findsOneWidget, reason: 'es la única y la quería');
+      final plane = find.byType(PlaneVideoView).evaluate().length;
+      expect(plane, surface == 'textura' ? 0 : 1);
+      await settle(t, 6000);
+      EventBus().emit('subtitle_track_changed', pgs);
+      await settle(t, 1500);
+      expect(only, findsOneWidget, reason: 'elegida a mano');
+      expect(
+          engine.ajustes.where((a) => a.contains('sub') && a.contains('3')),
+          isEmpty,
+          reason: 'nunca llega al motor');
+      expect(find.byType(PlaneVideoView), findsNWidgets(plane));
+      expect(lastVideoOutput?.plane, plane == 1);
+      await close(t);
+    });
+  }
 
   testPlane('el título siguiente a uno sin códec vuelve al plano', (t) async {
     final queue = canales();
@@ -747,12 +781,19 @@ void main() {
     await close(t);
   });
 
+  /// ¿Decodifica el procesador en el último plano que se pidió?
+  bool bySoftware() {
+    final opened = native.lastWhere((c) => c.method == 'abrir').arguments as Map;
+    expect(opened['hwdec'], opened['salida'] == 'gpu' ? 'no' : 'mediacodec');
+    return find.byType(PlaneVideoView).evaluate().isNotEmpty &&
+        opened['salida'] == 'gpu';
+  }
+
   for (final reopened in [false, true]) {
     testPlane(
         'tras un episodio que falló, el siguiente vuelve al plano'
         '${reopened ? ' también si se reabrió el reproductor' : ''}', (t) async {
       final eps = episodios();
-      // Con HEVC en MediaTek no hay textura a la que caer.
       const h264 = Tracks(
           video: [VideoTrack('1', null, null, w: 1920, h: 1080, codec: 'h264')]);
       await open(t, surface: '', facts: mediaTek, item: eps[0], queue: eps);
@@ -762,13 +803,13 @@ void main() {
       await play(t, 14, picture: false);
       await play(t, 3);
       await play(t, 14, picture: false);
-      expect(find.byType(Video), findsOneWidget);
+      await settle(t, 3000);
+      expect(bySoftware(), isTrue);
       if (reopened) {
         await close(t);
         await open(t, surface: '', facts: mediaTek, item: eps[0], queue: eps);
-        expect(lastVideoOutput?.reason, 'titulo');
         await announce(t, h264);
-        expect(find.byType(Video), findsOneWidget, reason: 'el mismo título');
+        expect(bySoftware(), isTrue, reason: 'el mismo título');
       }
       native.clear();
       EventBus().emit('player_content_item_index_changed', 1);
@@ -777,11 +818,12 @@ void main() {
       await settle(t, 4000);
       expect(names(), contains('abrir'));
       expect(find.byType(PlaneVideoView), findsOneWidget);
+      expect(bySoftware(), isFalse);
       await close(t);
     });
   }
 
-  group('TV MediaTek: el software no da imagen', () {
+  group('TV MediaTek: por textura, el software no da imagen', () {
     Future<void> choose(WidgetTester t, SubtitleTrack sub) async {
       engine.state = engine.state
           .copyWith(track: engine.state.track.copyWith(subtitle: sub));
@@ -795,7 +837,7 @@ void main() {
       await open(t, surface: '', facts: mediaTek);
       await announce(t, film(1920, 1080, const [pgs]));
       await choose(t, pgs);
-      expect(find.text('Este subtítulo no se puede mostrar en esta TV'),
+      expect(find.textContaining('solo trae subtítulos de imagen'),
           findsOneWidget);
       expect(find.byType(PlaneVideoView), findsOneWidget);
       expect(engine.ajustes.where((a) => a.contains('sub')).last,
@@ -807,7 +849,7 @@ void main() {
       await open(t, surface: 'textura', facts: mediaTek);
       await announce(t, film(1920, 1080, const [pgs]));
       await choose(t, pgs);
-      expect(find.text('Este subtítulo no se puede mostrar en esta TV'),
+      expect(find.textContaining('solo trae subtítulos de imagen'),
           findsOneWidget);
       expect(find.byType(Video), findsOneWidget);
       await close(t);
@@ -820,7 +862,7 @@ void main() {
     ]) {
       testPlane('«Software» elegido: pregunta a los 8 s; $name', (t) async {
         const extra = {'video_decoder_mode': 'software'};
-        await open(t, surface: '', facts: mediaTek, extra: extra);
+        await open(t, surface: 'textura', facts: mediaTek, extra: extra);
         await announce(t, film(1920, 1080, const []));
         expect(find.byType(Video), findsOneWidget);
         await play(t, 5);
@@ -842,8 +884,7 @@ void main() {
         expect(await UserPreferences.getVideoDecoder(),
             answer ?? false ? 'software' : 'auto');
         expect(await UserPreferences.getSoftwareDecoderOk(), answer ?? false);
-        expect(find.byType(PlaneVideoView),
-            answer ?? false ? findsNothing : findsOneWidget);
+        expect(find.byType(Video), findsOneWidget);
         await close(t);
       });
     }
@@ -851,7 +892,7 @@ void main() {
     testPlane('«Software» con solo audio: no hay imagen por la que preguntar',
         (t) async {
       await open(t,
-          surface: '',
+          surface: 'textura',
           facts: mediaTek,
           extra: {'video_decoder_mode': 'software'});
       await announce(t, const Tracks(audio: [AudioTrack('1', null, null)]));
@@ -872,6 +913,110 @@ void main() {
     });
   });
 
+  group('TV MediaTek: por software en el plano', () {
+    Tracks video(String codec, {int w = 1920, int h = 1080}) =>
+        Tracks(video: [VideoTrack('1', null, null, w: w, h: h, codec: codec)]);
+
+    testPlane('«Software» elegido sale por el plano y no pregunta', (t) async {
+      final eps = episodios();
+      await open(t,
+          surface: '',
+          facts: mediaTek,
+          item: eps.first,
+          queue: eps,
+          extra: {'video_decoder_mode': 'software'});
+      await announce(t, video('h264'));
+      props
+        ..addAll(healthy)
+        ..['hwdec-current'] = 'no';
+      expect(bySoftware(), isTrue);
+      expect(find.byType(Video), findsNothing);
+      expect(engine.commands, contains('set keepaspect no'));
+      expect(engine.commands, contains('set deinterlace yes'));
+      expect(lastVideoOutput?.reason, 'software');
+      engine.ordenes.clear();
+      await play(t, 30);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(engine.ordenes, isEmpty, reason: '«hwdec no» aquí es lo pedido');
+      native.clear();
+      EventBus().emit('player_content_item_index_changed', 1);
+      await settle(t, 1500);
+      await announce(t, video('h264'));
+      await settle(t, 3000);
+      expect(names(), isNot(contains('abrir')), reason: 'sigue montado');
+      expect(await UserPreferences.getVideoDecoder(), 'software');
+      await close(t);
+    });
+
+    testPlane('en otro chip «Software» sigue por textura', (t) async {
+      await open(t,
+          facts: amlogic, extra: {'video_decoder_mode': 'software'});
+      expect(find.byType(Video), findsOneWidget);
+      expect(names(), isNot(contains('abrir')));
+      await close(t);
+    });
+
+    for (final live in [false, true]) {
+      testPlane(
+          'el hardware no puede con el códec: software, por donde iba'
+          '${live ? ' (directo)' : ''}', (t) async {
+        await open(t,
+            surface: '',
+            facts: mediaTek,
+            item: live ? canales().first : null);
+        await announce(t, video('vc1'));
+        // ignore: invalid_use_of_protected_member
+        engine.positionController.add(const Duration(minutes: 40));
+        await settle(t, 200);
+        engine.ordenes.clear();
+        props['vid'] = 'no';
+        await settle(t, 1200);
+        props
+          ..['vid'] = '1'
+          ..['hwdec-current'] = 'no';
+        await settle(t, 4000);
+        expect(bySoftware(), isTrue);
+        expect(find.byType(Video), findsNothing);
+        expect(find.textContaining('Formato sin decodificador'), findsOneWidget);
+        final opened = engine.ordenes.where((o) => o.startsWith('open'));
+        expect(opened, hasLength(1));
+        if (!live) expect(opened.single, contains('@2400s'));
+        await close(t);
+      });
+    }
+
+    testPlane('por encima de 1080p el procesador no llega: error, no a saltos',
+        (t) async {
+      await open(t, surface: '', facts: mediaTek);
+      await announce(t, video('vc1', w: 3840, h: 2160));
+      props['vid'] = 'no';
+      await settle(t, 4000);
+      expect(find.textContaining('no ha podido mostrar'), findsOneWidget);
+      expect(find.byType(Video), findsNothing);
+      await close(t);
+    });
+
+    testPlane('si por software tampoco, error; «Intentar de nuevo» empieza por '
+        'el hardware', (t) async {
+      await open(t, surface: '', facts: mediaTek);
+      await announce(t, video('h264'));
+      props['vid'] = 'no';
+      await settle(t, 9000);
+      expect(find.textContaining('no ha podido mostrar'), findsOneWidget);
+      expect(engine.ordenes.last, 'stop');
+      expect([
+        for (final c in native)
+          if (c.method == 'abrir') (c.arguments as Map)['salida']
+      ], [null, 'gpu']);
+      props['vid'] = '1';
+      await t.tap(find.text('Intentar de nuevo'));
+      await settle(t, 4000);
+      expect(find.byType(PlaneVideoView), findsOneWidget);
+      expect(bySoftware(), isFalse);
+      await close(t);
+    });
+  });
+
   group('TV MediaTek: la textura se bloquea con HEVC', () {
     Tracks video(String codec) =>
         Tracks(video: [VideoTrack('1', null, null, w: 1920, h: 1080, codec: codec)]);
@@ -885,18 +1030,26 @@ void main() {
       await play(t, 6);
     }
 
-    /// Se para, se reabre, vuelve y se para otra vez.
+    /// Se para, se reabre, vuelve y se para otra vez: ahí deja el hardware.
     Future<void> stallTwice(WidgetTester t) async {
       await play(t, 14, picture: false, sound: false);
       await play(t, 3);
       await play(t, 14, picture: false, sound: false);
     }
 
+    /// Y por software tampoco.
+    Future<void> exhaust(WidgetTester t) async {
+      await stallTwice(t);
+      expect(bySoftware(), isTrue);
+      await play(t, 6);
+      await stallTwice(t);
+    }
+
     testPlane('HEVC que se para dos veces: error con «Intentar de nuevo»',
         (t) async {
       final eps = episodios();
       await start(t, 'hevc', item: eps.first, queue: eps);
-      await stallTwice(t);
+      await exhaust(t);
       expect(find.byType(Video), findsNothing);
       expect(find.byType(PlaneVideoView), findsNothing);
       expect(find.textContaining('no ha podido mostrar el vídeo'),
@@ -941,11 +1094,17 @@ void main() {
     }
 
     Future<void> failLive(WidgetTester t) async {
-      await play(t, 16);
-      await play(t, 24, picture: false);
-      await play(t, 14);
-      await play(t, 24, picture: false);
-      expect(find.textContaining('no ha podido mostrar'), findsOneWidget);
+      final error = find.textContaining('no ha podido mostrar');
+      for (var i = 0; i < 6 && error.evaluate().isEmpty; i++) {
+        await play(t, 14);
+        await play(t, 24, picture: false);
+        neverBlind();
+      }
+      expect(error, findsOneWidget);
+      expect([
+        for (final c in native)
+          if (c.method == 'abrir') (c.arguments as Map)['salida']
+      ], [null, 'gpu'], reason: 'el hardware y después el procesador');
     }
 
     for (final (name, wait) in const [
@@ -1048,7 +1207,7 @@ void main() {
           engine.state.copyWith(position: const Duration(minutes: 40));
       // ignore: invalid_use_of_protected_member
       engine.positionController.add(const Duration(minutes: 40));
-      await stallTwice(t);
+      await exhaust(t);
       expect(find.textContaining('no ha podido mostrar'), findsOneWidget);
       neverBlind();
       engine.state = engine.state.copyWith(position: Duration.zero);
@@ -1058,7 +1217,7 @@ void main() {
       neverBlind();
       expect(find.byType(PlaneVideoView), findsOneWidget);
       expect(engine.ordenes.firstWhere((o) => o.startsWith('open')),
-          contains('@240'));
+          contains('@24'));
       await close(t);
     });
 
@@ -1077,11 +1236,15 @@ void main() {
       await close(t);
     });
 
-    testPlane('H.264: el respaldo a textura sigue', (t) async {
+    testPlane('H.264: por software en el plano, y si tampoco, error', (t) async {
       await start(t, 'h264');
       await stallTwice(t);
-      expect(find.byType(Video), findsOneWidget);
+      expect(bySoftware(), isTrue);
       expect(find.textContaining('no ha podido mostrar'), findsNothing);
+      await play(t, 6);
+      await stallTwice(t);
+      expect(find.byType(Video), findsNothing);
+      expect(find.textContaining('no ha podido mostrar'), findsOneWidget);
       await close(t);
     });
 
@@ -1089,7 +1252,7 @@ void main() {
         (t) async {
       final eps = episodios();
       await start(t, 'hevc', item: eps.first, queue: eps);
-      await stallTwice(t);
+      await exhaust(t);
       native.clear();
       EventBus().emit('player_content_item_index_changed', 1);
       await settle(t, 1500);

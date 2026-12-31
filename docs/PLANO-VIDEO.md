@@ -3,7 +3,7 @@
 Estado: `video_surface = auto` usa el plano **solo en TV MediaTek** (`isMediaTekTv` en Dart y `MediaTekTv` en Kotlin, con
 la misma tabla de prueba); en el resto, textura. Ajustes › Reproducción › «Salida de vídeo» lo cambia. La ventana
 nace opaca o transparente según el ajuste: pasar a «Plano» puede pedir reiniciar la app; volver a «Textura», no.
-Si el plano falla con un título, ese título sigue en textura hasta que se cierre la app (`RENSI_SALIDA … motivo=`).
+Si el plano falla con un título, ese título sigue en textura (en MediaTek, por software en el plano) hasta que se cierre la app (`RENSI_SALIDA … motivo=`).
 Diagnóstico enseña la salida real del último vídeo.
 
 ## Qué es
@@ -66,17 +66,21 @@ el compositor de hardware la escala y la procesa. Flutter pinta los controles en
 12. **Quien cierra usa `close()`, no `dispose()`:** espera 4 s como mucho y, si vence, marca
     `VideoDecoderSession.processStuck`, compartido con la textura: el título siguiente no abre otro códec encima.
     No hay liberación forzada: quitar la `Surface` no rescata a mpv (visto en la TV), y el plano no retiene imágenes.
-13. **Subtítulos de imagen (PGS, VobSub, DVB):** mpv no puede pintarlos en el plano ni los entrega como imagen, así
-    que no hay capa propia. Por el idioma guardado solo se eligen pistas de texto; si no hay, se avisa. Elegidos a
-    mano, hasta 1080p pasan el título a software; por encima se rechazan con un aviso y el vídeo sigue en hardware.
-    **En TV MediaTek se rechazan siempre**, también por textura: ahí `vo=gpu` sale azul o negro aunque mpv dé todo por
-    bueno. Por eso «Software» en Ajustes pide confirmación y, en el primer vídeo, `SoftwareTrial` pregunta a los 8 s si
-    se ve; sin respuesta vuelve a «Automático». Ninguna propiedad de mpv delata este fallo.
-14. **El respaldo vale para un título.** El siguiente vuelve al plano, salvo que falle por el mismo códec y perfil. El
-    plano respeta `video_decoder_mode` y lo aprendido por `DecoderMemory`: solo se usa si tocaría `hw_direct`.
-15. **En TV MediaTek, HEVC nunca cae a textura:** se bloquea y el rescate no lo recupera (2 de 8 aperturas en la TV). Si el
-    plano falla, se insiste una vez y después sale un error con «Intentar de nuevo»; el título siguiente vuelve al plano.
-    H.264 sí cae a textura. Si se bloquea con «Textura» puesta a mano, el aviso ofrece pasar a «Automática».
+13. **Subtítulos de imagen.** El libmpv de la app no trae decodificador de PGS: ninguna salida puede mostrarlos.
+    `EngineFeatures` se lo pregunta a la biblioteca; la pista sale apagada en el selector («No compatible en este
+    aparato»), nunca llega al motor y, si es la única, se avisa. VobSub y DVB sí tienen decodificador: por el idioma
+    guardado solo se eligen pistas de texto; elegidos a mano, hasta 1080p pasan el título a software y por encima se
+    rechazan. En TV MediaTek se rechazan siempre.
+14. **El respaldo vale para un título.** El siguiente vuelve al hardware, salvo que falle por el mismo códec y perfil.
+    El plano respeta `video_decoder_mode` y lo aprendido por `DecoderMemory`.
+15. **En TV MediaTek, el software va por el plano** (`vo=gpu`, `hwdec=no`, `MpvPlaneController.software`): visto en la
+    TV de 65 con imagen perfecta, mientras que por textura sale azul o negro. Ahí pinta mpv, así que hay que decirle el
+    tamaño de la superficie (`android-surface-size`). La pregunta «¿Se ve bien el vídeo?» (`SoftwareTrial`) solo queda
+    para «Textura» puesta a mano; ninguna propiedad de mpv delata ese fallo.
+16. **En TV MediaTek nada cae a textura si el hardware falla:** HEVC insiste una vez, después se decodifica por
+    software en el plano, y si tampoco (o pasa de 1080p) sale un error con «Intentar de nuevo». Solo si la superficie no
+    engancha se usa textura, y nunca con HEVC, que ahí se bloquea (2 de 8 aperturas). Con «Textura» puesta a mano, el
+    aviso de bloqueo ofrece pasar a «Automática».
     Con el error a la vista mpv queda parado (`_held`): zapear, reelegir o reintentar montan antes el plano y
     vuelven a tener su reintento. Nunca sonido sin imagen.
 

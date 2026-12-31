@@ -61,6 +61,7 @@ class TvPanelRow {
     this.imageUrl = '',
     this.favorite = false,
     this.opensPanel = false,
+    this.enabled = true,
   });
 
   final String id;
@@ -76,6 +77,9 @@ class TvPanelRow {
   final String imageUrl;
   final bool favorite;
   final bool opensPanel;
+
+  /// Apagada: recibe el foco para que se pueda leer por qué, y OK lo explica.
+  final bool enabled;
 
   bool get focusable => kind != TvRowKind.header;
 }
@@ -249,9 +253,16 @@ TvPanelData buildTvPanel(TvPanelKind kind, TvPlayerController c) {
               id: 'subs_${tracks[i].id}',
               kind: TvRowKind.radio,
               label: trackLabel(tracks[i], loc, ordinal: i + 1),
-              detail: trackDetail(tracks[i], loc),
+              detail: d.canShowSubtitle(tracks[i])
+                  ? trackDetail(tracks[i], loc)
+                  : '${loc.son_subs_unsupported} · ${trackDetail(tracks[i], loc)}',
+              enabled: d.canShowSubtitle(tracks[i]),
               selected: tracks[i].id == s.subtitleTrackId,
-              onOk: () => d.selectSubtitle(tracks[i].id),
+              onOk: () => d.canShowSubtitle(tracks[i])
+                  ? d.selectSubtitle(tracks[i].id)
+                  : c.showToast(c.onlyUnreadableSubtitles
+                      ? loc.son_subs_only_unsupported
+                      : loc.son_image_subs_unsupported),
             ),
           if (external)
             TvPanelRow(
