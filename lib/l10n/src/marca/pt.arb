@@ -13,8 +13,6 @@
   "mar_privacy": "Privacidade",
   "mar_privacy_help": "Sem telemetria nem anúncios: leia a política",
   "mar_scan": "Escaneie o código com o celular ou digite este endereço:",
-  "mar_tmdb_notice": "Este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB.",
-  "mar_trakt_notice": "O Rensi usa a API do Trakt, mas não é endossado nem certificado pelo Trakt.",
   "mar_about": "Sobre o Rensi e licenças",
   "mar_about_help": "Versão, projeto original, privacidade e software de terceiros",
   "mar_opensubtitles_notice": "As legendas on-line vêm do OpenSubtitles.com."

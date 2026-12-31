@@ -11,8 +11,20 @@ import 'package:url_launcher/url_launcher.dart';
 abstract final class RensiLinks {
   static const source = 'https://github.com/breisnerlopez/rensi-iptv';
   static const origin = 'https://github.com/bsogulcan/another-iptv-player';
-  static const privacy =
-      'https://breisnerlopez.github.io/rensi-iptv/privacy.html';
+
+  /// La política, en español o en inglés: no hay en otros idiomas.
+  static String privacy(Locale locale) => locale.languageCode == 'es'
+      ? '$source/blob/main/docs/PRIVACIDAD.md'
+      : '$source/blob/main/PRIVACY_POLICY.md';
+}
+
+/// Avisos que TMDB y Trakt exigen con estas palabras: no se traducen. En
+/// Ajustes → Trakt el suyo está además en el idioma de la app.
+abstract final class RensiNotices {
+  static const tmdb =
+      'This product uses the TMDB API but is not endorsed or certified by TMDB.';
+  static const trakt =
+      'Rensi IPTV uses Trakt but is not endorsed or certified by Trakt.';
 }
 
 /// «Acerca de»: versión, origen del proyecto, licencias y avisos obligatorios.
@@ -122,7 +134,7 @@ class _AboutScreenState extends State<AboutScreen> {
           RensiIcons.lock,
           loc.mar_privacy,
           loc.mar_privacy_help,
-          RensiLinks.privacy,
+          RensiLinks.privacy(Localizations.localeOf(context)),
         ),
       ])
         RensiListRow(
@@ -206,14 +218,22 @@ class _Brand extends StatelessWidget {
           ),
         const SizedBox(height: RensiSpace.s4),
         Text(loc.mar_no_content, style: t.bodyLarge.copyWith(color: c.text)),
-        for (final notice in [
-          loc.mar_tmdb_notice,
-          loc.mar_trakt_notice,
-          loc.mar_opensubtitles_notice,
+        const SizedBox(height: RensiSpace.s4),
+        // Más pequeño que la marca de Rensi, como pide TMDB.
+        Image.asset('assets/tmdb.png', height: 12, semanticLabel: 'TMDB'),
+        for (final (notice, english) in [
+          (RensiNotices.tmdb, true),
+          (RensiNotices.trakt, true),
+          (loc.mar_opensubtitles_notice, false),
         ])
           Padding(
-            padding: const EdgeInsets.only(top: RensiSpace.s3),
-            child: Text(notice, style: t.label.copyWith(color: c.text2)),
+            padding: const EdgeInsets.only(top: RensiSpace.s2),
+            child: Text(
+              notice,
+              locale: english ? const Locale('en') : null,
+              textDirection: english ? TextDirection.ltr : null,
+              style: t.label.copyWith(color: c.text2),
+            ),
           ),
       ],
     );
