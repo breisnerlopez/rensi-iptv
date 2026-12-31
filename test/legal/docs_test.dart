@@ -10,7 +10,6 @@ void main() {
       'README.md',
       'README.en.md',
       'CONTRIBUTING.md',
-      'PRIVACY.md',
       'PRIVACY_POLICY.md',
       'docs/PRIVACIDAD.md',
     ])
@@ -56,7 +55,7 @@ void main() {
     for (final f in [
       'README.md',
       'README.en.md',
-      'PRIVACY.md',
+      'PRIVACY_POLICY.md',
       'docs/PRIVACIDAD.md',
       'NOTICE',
     ]) {
@@ -68,7 +67,7 @@ void main() {
   });
 
   test('las dos políticas tienen los mismos apartados y la misma fecha', () {
-    final en = File('PRIVACY.md').readAsStringSync();
+    final en = File('PRIVACY_POLICY.md').readAsStringSync();
     final es = File('docs/PRIVACIDAD.md').readAsStringSync();
     List<int> shape(String s) => [
           for (final m in RegExp(r'^(#+) ', multiLine: true).allMatches(s))

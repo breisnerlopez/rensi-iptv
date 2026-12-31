@@ -53,7 +53,7 @@ your Xtream Codes and M3U playlists and lays them out with artwork, detail pages
 - **Google Drive**, for your backup and your own videos. This is an advanced feature:
   Google shows an "unverified app" notice and caps the total number of accounts.
 
-No telemetry and no ads. [Privacy policy](PRIVACY.md).
+No telemetry and no ads. [Privacy policy](PRIVACY_POLICY.md).
 
 ## Install
 
@@ -103,7 +103,7 @@ flutter build apk --release --split-per-abi
   or certified by Trakt.”
 - **Google Drive**, **OpenSubtitles** (optional) and **GitHub** (updates).
 
-What each one receives and when: [privacy policy](PRIVACY.md).
+What each one receives and when: [privacy policy](PRIVACY_POLICY.md).
 
 ## License
 

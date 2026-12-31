@@ -1,6 +1,8 @@
 # Rensi IPTV: política de privacidad
 
-Última actualización: 31 de diciembre de 2026 · [English](../PRIVACY.md)
+Última actualización: 31 de diciembre de 2026 · [English](../PRIVACY_POLICY.md)
+
+Esta política describe Rensi IPTV 2.24 y posteriores. Trakt, Google Drive y cualquier otra cuenta son opcionales y están apagados hasta que los conectas.
 
 Rensi IPTV es un reproductor de código abierto para Android TV, Google TV y Android.
 Reproduce las listas que tú añades; no incluye contenido.

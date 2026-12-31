@@ -15,7 +15,7 @@ abstract final class RensiLinks {
   /// La política, en español o en inglés: no hay en otros idiomas.
   static String privacy(Locale locale) => locale.languageCode == 'es'
       ? '$source/blob/main/docs/PRIVACIDAD.md'
-      : '$source/blob/main/PRIVACY.md';
+      : '$source/blob/main/PRIVACY_POLICY.md';
 }
 
 /// Avisos que TMDB y Trakt exigen con estas palabras: no se traducen. En

@@ -108,7 +108,7 @@ Más en [CONTRIBUTING.md](CONTRIBUTING.md), [docs/QA.md](docs/QA.md) y
 - **Google Drive**, **OpenSubtitles** (opcionales) y **GitHub** (actualizaciones).
 
 Qué se envía a cada uno y cuándo: [política de privacidad](docs/PRIVACIDAD.md)
-([English](PRIVACY.md)).
+([English](PRIVACY_POLICY.md)).
 
 ## Licencia
 
