@@ -31,7 +31,7 @@ montado.
 | Ajuste | Id | TV | Teléfono | Clave | Por defecto |
 |---|---|---|---|---|---|
 | Listas | `sources_manage` | sí | sí | — | — |
-| Actualizar Contenido | `sources_refresh` | sí | sí | — | — |
+| Actualizar contenido | `sources_refresh` | sí | sí | — | — |
 | Categorías | `sources_categories` | sí | sí | — | — |
 | Actualizar el catálogo | `sources_refresh_h` | sí | sí | `sources_refresh_h` | `4` |
 | User-Agent | `user_agent_by_source` | sí | sí | — | — |
@@ -74,16 +74,16 @@ montado.
 |---|---|---|---|---|---|
 | Audio preferido | `audio_track` | sí | sí | `audio_track` | `auto` |
 | Subtítulos preferidos | `subtitle_track` | sí | sí | `subtitle_track` | `auto` |
-| Vista Previa | `subtitle_preview` | sí | sí | — | — |
-| Tamaño de Fuente | `subtitle_font_size` | sí | sí | `subtitle_font_size` | `32.0` |
-| Color del Texto | `subtitle_text_color` | sí | sí | `subtitle_text_color` | `4294967295` |
-| Color de Fondo | `subtitle_background_color` | sí | sí | `subtitle_background_color` | `2852126720` |
-| Grosor de Fuente | `subtitle_font_weight` | sí | sí | `subtitle_font_weight` | `3` |
-| Alineación del Texto | `subtitle_text_align` | sí | sí | `subtitle_text_align` | `2` |
+| Vista previa | `subtitle_preview` | sí | sí | — | — |
+| Tamaño de fuente | `subtitle_font_size` | sí | sí | `subtitle_font_size` | `32.0` |
+| Color del texto | `subtitle_text_color` | sí | sí | `subtitle_text_color` | `4294967295` |
+| Color de fondo | `subtitle_background_color` | sí | sí | `subtitle_background_color` | `2852126720` |
+| Grosor de fuente | `subtitle_font_weight` | sí | sí | `subtitle_font_weight` | `3` |
+| Alineación del texto | `subtitle_text_align` | sí | sí | `subtitle_text_align` | `2` |
 | Margen alrededor del texto | `subtitle_padding` | sí | sí | `subtitle_padding` | `24.0` |
-| Altura de Línea | `subtitle_height` | sí | sí | `subtitle_height` | `1.4` |
-| Espaciado de Letras | `subtitle_letter_spacing` | sí | sí | `subtitle_letter_spacing` | `0.0` |
-| Espaciado de Palabras | `subtitle_word_spacing` | sí | sí | `subtitle_word_spacing` | `0.0` |
+| Altura de línea | `subtitle_height` | sí | sí | `subtitle_height` | `1.4` |
+| Espaciado de letras | `subtitle_letter_spacing` | sí | sí | `subtitle_letter_spacing` | `0.0` |
+| Espaciado de palabras | `subtitle_word_spacing` | sí | sí | `subtitle_word_spacing` | `0.0` |
 | Volver al aspecto original | `subtitle_reset` | sí | sí | — | — |
 
 ### TV en vivo y guía
@@ -98,7 +98,7 @@ montado.
 
 | Ajuste | Id | TV | Teléfono | Clave | Por defecto |
 |---|---|---|---|---|---|
-| Idioma de la App | `locale` | sí | sí | `locale` | — |
+| Idioma de la app | `locale` | sí | sí | `locale` | — |
 | Tema | `theme_mode` | no | sí | `theme_mode` | `dark` |
 | AMOLED (negro puro) | `amoled_enabled` | sí | sí | `amoled_enabled` | `false` |
 | Color de acento | `accent_id` | sí | sí | `accent_id` | — |
@@ -164,17 +164,17 @@ montado.
 | Importar desde URL | `backup_from_url` | sí | sí | — | — |
 | Copia automática semanal | `backup_auto` | sí | sí | `backup_auto` | `true` |
 
-### Avanzado y acerca de
+### Ayuda y acerca de
 
 | Ajuste | Id | TV | Teléfono | Clave | Por defecto |
 |---|---|---|---|---|---|
+| Ayuda | `help` | sí | sí | — | — |
 | Limpiar todo el historial | `clear_history` | sí | sí | — | — |
 | Desarrollador | `developer` | sí | sí | — | — |
 | Actualizaciones | `updates` | sí | sí | — | — |
 | Buscar versiones nuevas | `update_check` | sí | sí | `update_check` | `daily` |
 | Recibir versiones de prueba | `update_channel` | sí | sí | `update_channel` | `stable` |
 | Diagnóstico | `diagnostics` | sí | sí | — | — |
-| Ayuda | `help` | sí | sí | — | — |
 | Versión de la aplicación | `app_version` | sí | sí | — | — |
 | Acerca de Rensi y licencias | `licences` | sí | sí | — | — |
 | Apoyar en GitHub | `github` | no | sí | — | — |
@@ -188,7 +188,7 @@ montado.
 | `external_player_default` | Reproducción | `false` |
 | `user_agent_global` | Fuentes | `` |
 | `video_surface` | fila de otro flujo | `auto` |
-| `launch_on_boot` | Avanzado y acerca de | `false` |
+| `launch_on_boot` | Ayuda y acerca de | `false` |
 
 <!-- tabla generada: fin -->
 

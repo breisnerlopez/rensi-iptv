@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/screens/backup/restore_screen.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
@@ -161,14 +162,14 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('restaurar ofrece archivo o dirección; ATRÁS vuelve', (
+    testWidgets('restaurar va directo a su pantalla; ATRÁS vuelve', (
       tester,
     ) async {
       await pumpOn(tester, const WelcomeScreen(onlySource: true), tv: true);
       await down(tester);
       await ok(tester);
-      expect(focusKey(), 'menu:0');
-      expect(find.text('Desde una dirección web'), findsOneWidget);
+      await real(tester);
+      expect(find.byType(RestoreScreen), findsOneWidget);
       await systemBack(tester);
       expect(focusKey(), 'bienvenida:restaurar');
     });

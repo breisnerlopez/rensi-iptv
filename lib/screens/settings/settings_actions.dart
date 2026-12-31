@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/controllers/watch_history_controller.dart';
@@ -5,7 +7,6 @@ import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/m3u_item.dart';
-import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/m3u/m3u_data_loader_screen.dart';
 import 'package:rensi_iptv/screens/m3u/m3u_home_screen.dart';
 import 'package:rensi_iptv/screens/playlist_screen.dart';
@@ -13,6 +14,8 @@ import 'package:rensi_iptv/screens/xtream-codes/xtream_code_data_loader_screen.d
 import 'package:rensi_iptv/screens/xtream-codes/xtream_code_home_screen.dart';
 import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/catalog_sync.dart';
+import 'package:rensi_iptv/services/playlist_problem.dart';
 import 'package:rensi_iptv/services/cast/standalone_consent_store.dart';
 import 'package:rensi_iptv/services/epg_refresh_service.dart';
 import 'package:rensi_iptv/services/m3u_parser.dart';
@@ -62,18 +65,26 @@ Future<bool> confirmDestructive(
 
 Future<void> openPlaylists(BuildContext context, SettingsStore store) async {
   if (!await parentalAllows(context, ParentalScope.sources)) return;
-  await UserPreferences.removeLastPlaylist();
-  if (context.mounted) _restartAt(context, const PlaylistScreen());
+  if (!context.mounted) return;
+  // Encima de Ajustes: ATRÁS vuelve aquí. Elegir otra lista reinicia la app.
+  await pushSettingsPage<void>(context, const PlaylistScreen());
+  await store.load();
 }
 
 Future<void> refreshContents(BuildContext context, SettingsStore store) async {
   final playlist = AppState.currentPlaylist;
   if (playlist == null) return;
+  if (CatalogSync.instance.isRunning(playlist.id)) {
+    RensiToast.show(context, context.loc.dat_refresh_running);
+    return;
+  }
   if (isXtreamCode) {
-    await Navigator.of(context).pushReplacement<void, void>(MaterialPageRoute(
-      builder: (_) =>
-          XtreamCodeDataLoaderScreen(playlist: playlist, refreshAll: true),
-    ));
+    await pushSettingsPage<void>(
+      context,
+      XtreamCodeDataLoaderScreen(
+          playlist: playlist, refreshAll: true, overApp: true),
+    );
+    await store.load();
   } else if (isM3u) {
     await _refreshM3u(context);
   }
@@ -83,10 +94,17 @@ Future<void> _refreshM3u(BuildContext context) async {
   final loc = context.loc;
   final playlist = AppState.currentPlaylist!;
   final old = AppState.m3uItems ?? const <M3uItem>[];
-  final List<M3uItem> fresh;
+  final List<M3uItem>? fresh;
   final url = playlist.url ?? '';
-  if (url.startsWith('http')) {
-    showLoadingDialog(context, loc.loading_m3u);
+  final remote = url.startsWith('http');
+  final navigator = Navigator.of(context, rootNavigator: true);
+  // ATRÁS cierra el aviso: a partir de ahí, cerrar algo sería cerrar la pantalla
+  // de debajo.
+  var open = true;
+  void showProgress() => unawaited(
+      showLoadingDialog(context, loc.loading_m3u).then((_) => open = false));
+  if (remote) {
+    showProgress();
     fresh = await _parsed(() => compute(
         M3uParser.parseM3uUrl, {'id': playlist.id, 'url': url}));
   } else {
@@ -105,17 +123,26 @@ Future<void> _refreshM3u(BuildContext context) async {
       return;
     }
     if (bytes == null || !context.mounted) return;
-    showLoadingDialog(context, loc.loading_m3u);
+    showProgress();
     fresh = await _parsed(() => compute(M3uParser.parseM3uBytes,
         <String, Object>{'id': playlist.id, 'bytes': bytes!}));
   }
-  if (!context.mounted) return;
-  if (fresh.isEmpty) {
+  final offline = fresh == null && remote && await isDeviceOffline();
+  // Con el aviso cerrado se ha cancelado: nada se ha borrado todavía.
+  if (!open) return;
+  if (fresh == null || fresh.isEmpty) {
     // Una descarga fallida no puede dejar la lista vacía.
-    Navigator.of(context, rootNavigator: true).pop();
-    RensiToast.show(context, loc.aju_refresh_empty, isError: true);
+    navigator.pop();
+    if (!context.mounted) return;
+    final why = fresh != null || !remote
+        ? loc.dat_m3u_empty
+        : offline
+            ? loc.dat_offline
+            : loc.dat_panel_down;
+    RensiToast.show(context, '$why ${loc.dat_catalogue_kept}', isError: true);
     return;
   }
+  if (!context.mounted) return;
   final items = keepM3uItemIds(oldItems: old, newItems: fresh);
   await getIt<AppDatabase>().deleteAllM3uItems(playlist.id);
   if (!context.mounted) return;
@@ -123,11 +150,12 @@ Future<void> _refreshM3u(BuildContext context) async {
       context, M3uDataLoaderScreen(playlist: playlist, m3uItems: items));
 }
 
-Future<List<M3uItem>> _parsed(Future<List<M3uItem>> Function() parse) async {
+/// Null si no se pudo descargar o leer.
+Future<List<M3uItem>?> _parsed(Future<List<M3uItem>> Function() parse) async {
   try {
     return await parse();
   } catch (_) {
-    return const [];
+    return null;
   }
 }
 

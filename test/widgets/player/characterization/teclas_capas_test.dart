@@ -113,31 +113,31 @@ letraI     | sí | - | - | mando | ▶
 dos        | sí | - | selector info | mando | ▶
 ''');
 
-  // No hay nodo del mando: el foco está en «Intentar de Nuevo». ATRÁS sale a la
+  // No hay nodo del mando: el foco está en «Intentar de nuevo». ATRÁS sale a la
   // primera.
   tabla('error', conError, '''
-arriba     | sí | - | error | Intentar de Nuevo | ▶
-abajo      | sí | - | error | Intentar de Nuevo | ▶
-izq        | sí | - | error | Intentar de Nuevo | ▶
-der        | sí | - | error | Intentar de Nuevo | ▶
+arriba     | sí | - | error | Intentar de nuevo | ▶
+abajo      | sí | - | error | Intentar de nuevo | ▶
+izq        | sí | - | error | Intentar de nuevo | ▶
+der        | sí | - | error | Intentar de nuevo | ▶
 ok         | sí | open pelicula.mkv @600s | - | mando | ▶
 okLargo    | sí | open pelicula.mkv @600s | - | mando | ▶
 atras      | no | dispose | FUERA | ambito | ▶
-menu       | no | - | error | Intentar de Nuevo | ▶
-canalMas   | no | - | error | Intentar de Nuevo | ▶
-canalMenos | no | - | error | Intentar de Nuevo | ▶
-guia       | no | - | error | Intentar de Nuevo | ▶
-playPausa  | no | - | error | Intentar de Nuevo | ▶
-play       | no | - | error | Intentar de Nuevo | ▶
-pausa      | no | - | error | Intentar de Nuevo | ▶
-avance     | no | - | error | Intentar de Nuevo | ▶
-retroceso  | no | - | error | Intentar de Nuevo | ▶
+menu       | no | - | error | Intentar de nuevo | ▶
+canalMas   | no | - | error | Intentar de nuevo | ▶
+canalMenos | no | - | error | Intentar de nuevo | ▶
+guia       | no | - | error | Intentar de nuevo | ▶
+playPausa  | no | - | error | Intentar de nuevo | ▶
+play       | no | - | error | Intentar de nuevo | ▶
+pausa      | no | - | error | Intentar de nuevo | ▶
+avance     | no | - | error | Intentar de nuevo | ▶
+retroceso  | no | - | error | Intentar de nuevo | ▶
 stop       | sí | dispose | FUERA | ambito | ▶
-siguiente  | no | - | error | Intentar de Nuevo | ▶
-audio      | no | - | error | Intentar de Nuevo | ▶
-info       | no | - | error | Intentar de Nuevo | ▶
-letraI     | no | - | error | Intentar de Nuevo | ▶
-dos        | no | - | error | Intentar de Nuevo | ▶
+siguiente  | no | - | error | Intentar de nuevo | ▶
+audio      | no | - | error | Intentar de nuevo | ▶
+info       | no | - | error | Intentar de nuevo | ▶
+letraI     | no | - | error | Intentar de nuevo | ▶
+dos        | no | - | error | Intentar de nuevo | ▶
 ''');
 
   // La apertura no ha terminado: no hay nodo del mando, solo funciona ATRÁS.

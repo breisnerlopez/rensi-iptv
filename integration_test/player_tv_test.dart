@@ -100,7 +100,7 @@ void main() {
     await tester.pump();
 
     // --- LONG-PRESS OK opens the audio/subtitle panel (universal remote route). ---
-    expect(find.text('Pista de Audio'), findsNothing);
+    expect(find.text('Pista de audio'), findsNothing);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
     await tester.pump(const Duration(milliseconds: 600)); // exceed 450ms hold
     await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
@@ -109,7 +109,7 @@ void main() {
     }
     expect(PlayerState.showVideoSettings, isTrue,
         reason: 'mantener OK debe emitir toggle_video_settings');
-    expect(find.text('Pista de Audio'), findsOneWidget,
+    expect(find.text('Pista de audio'), findsOneWidget,
         reason: 'el panel de audio/subtítulos debe renderizarse');
 
     // BACK closes it.
@@ -117,7 +117,7 @@ void main() {
     for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text('Pista de Audio'), findsNothing, reason: 'BACK cierra el panel');
+    expect(find.text('Pista de audio'), findsNothing, reason: 'BACK cierra el panel');
 
     // --- SHORT press does NOT open settings (it toggles play/pause). ---
     await tester.sendKeyEvent(LogicalKeyboardKey.select);

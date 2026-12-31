@@ -121,7 +121,7 @@ final externalEntries = <SettingsEntry>[
     ('updates', 70, (loc) => loc.dia_update_title, const UpdateSettingsEntry()),
     ('diagnostics', 81, (loc) => loc.dia_title,
       const DiagnosticsSettingsEntry()),
-    ('help', 82, (loc) => loc.dia_help_title, const HelpSettingsEntry()),
+    ('help', 5, (loc) => loc.dia_help_title, const HelpSettingsEntry()),
   ])
     CardEntry(
       id: id,

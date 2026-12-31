@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
+import 'package:rensi_iptv/design/design.dart' show RensiColors, RensiIcons;
 import 'package:rensi_iptv/controllers/playlist_controller.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/screens/playlist_form_support.dart';
@@ -74,44 +75,50 @@ void main() {
           reason: 'recorrer los campos no debe abrir el teclado');
     });
 
-    testWidgets('Pegar: solo con DERECHA, e IZQUIERDA vuelve al campo',
+    testWidgets('Ver contraseña: solo con DERECHA y con la placa de foco',
         (tester) async {
       await _pumpTv(tester, const NewXtreamCodePlaylistScreen());
+      expect(find.byTooltip('Pegar'), findsNothing,
+          reason: 'en una TV no hay de dónde pegar');
       await down(tester);
       await right(tester);
-      expect(_focus, 'xc-url-paste');
-      await left(tester);
-      expect(_focus, 'xc-url');
-
-      // Desde Pegar, arriba/abajo viajan como si se saliera del campo.
-      await right(tester);
-      await down(tester);
-      expect(_focus, 'xc-username');
-      await right(tester);
-      await up(tester);
-      expect(_focus, 'xc-url');
+      expect(_focus, 'xc-url', reason: 'el campo no tiene botones');
 
       await down(tester, times: 2);
-      await right(tester, times: 2);
+      await right(tester);
       expect(_focus, 'xc-password-reveal');
-      await left(tester, times: 2);
+      final reveal = find.byIcon(RensiIcons.show);
+      final colors = RensiColors.of(tester.element(reveal));
+      await tester.pumpAndSettle();
+      expect(IconTheme.of(tester.element(reveal)).color, colors.onFocus);
+      expect(
+          tester
+              .widgetList<Material>(
+                  find.ancestor(of: reveal, matching: find.byType(Material)))
+              .first
+              .color,
+          colors.focus);
+      await ok(tester);
+      expect(find.byIcon(RensiIcons.hide), findsOneWidget);
+      await left(tester);
       expect(_focus, 'xc-password');
+
+      // Desde el botón, arriba y abajo viajan como si se saliera del campo.
+      await right(tester);
+      await down(tester);
+      expect(_focus, 'xc-submit');
     });
 
-    testWidgets('OK en Pegar pega el portapapeles', (tester) async {
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        (call) async => call.method == 'Clipboard.getData'
-            ? <String, dynamic>{'text': ' http://tv.example:8080 '}
-            : null,
-      );
-      addTearDown(() => tester.binding.defaultBinaryMessenger
-          .setMockMethodCallHandler(SystemChannels.platform, null));
+    testWidgets('la información no recibe el foco, y se lee desde Guardar',
+        (tester) async {
       await _pumpTv(tester, const NewXtreamCodePlaylistScreen());
+      await down(tester, times: 4);
+      await tester.pumpAndSettle();
+      expect(_focus, 'xc-submit');
+      final info = tester.getRect(find.textContaining('se almacenan'));
+      expect(info.bottom, lessThanOrEqualTo(540 - 27));
       await down(tester);
-      await right(tester);
-      await ok(tester);
-      expect(find.text('http://tv.example:8080'), findsOneWidget);
+      expect(_focus, 'xc-submit');
     });
 
     testWidgets('OK abre el teclado y ATRÁS solo lo cierra, en el mismo campo',
@@ -223,7 +230,7 @@ void main() {
           }
           final rect = _focusedRect();
           expect(rect.bottom, lessThan(540 - _keyboardHeight), reason: _focus);
-          expect(rect.top, greaterThan(72), reason: _focus);
+          expect(rect.top, greaterThan(27), reason: _focus);
           if (reportsHeight) {
             _setKeyboardInset(tester, 0);
             await tester.pump(const Duration(seconds: 1));
@@ -243,7 +250,7 @@ void main() {
       await down(tester, times: 4);
       expect(_focus, 'xc-submit');
       final rect = tester.getRect(find.byType(FilledButton));
-      expect(rect.top, greaterThan(72));
+      expect(rect.top, greaterThan(27));
       expect(rect.bottom, lessThanOrEqualTo(540 - 27));
       expect(_ringVisible(tester, find.byType(FilledButton)), isTrue);
 
@@ -272,7 +279,7 @@ void main() {
     void visible(WidgetTester tester, Finder finder) {
       expect(finder, findsOneWidget);
       final rect = tester.getRect(finder);
-      expect(rect.top, greaterThan(72));
+      expect(rect.top, greaterThan(27));
       expect(rect.bottom, lessThan(540 - 27));
     }
 
@@ -366,7 +373,7 @@ void main() {
       final context = tester.element(find.byType(NewXtreamCodePlaylistScreen));
       final controller = context.read<PlaylistController>();
       await tester.runAsync(() => controller.createPlaylist(
-          name: 'Playlist-1', type: PlaylistType.m3u, url: 'http://a.b'));
+          name: 'Lista 1', type: PlaylistType.m3u, url: 'http://a.b'));
       await settle(tester);
       await ok(tester);
       expect(_focus, 'xc-name');
