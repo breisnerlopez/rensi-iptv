@@ -434,6 +434,7 @@ class XmltvStreamParser {
       sink.trim();
       _sink = null;
       if (identical(sink, _name) && sink.isNotEmpty) {
+        _repair(sink);
         _names.add(sink.toString());
       }
     }
@@ -442,6 +443,9 @@ class XmltvStreamParser {
         if (_is(b, from, to, 'programme')) {
           _scope = _none;
           if (_title.isNotEmpty) {
+            _repair(_title);
+            _repair(_subtitle);
+            _repair(_desc);
             onProgramme(_channel, _start, _stop, _title, _subtitle, _desc);
           }
         }
@@ -480,7 +484,7 @@ class XmltvStreamParser {
   }
 
   void _raw(XmltvText out, Uint8List b, int from, int to) {
-    final table = _charset ?? (_notUtf8(b, from, to) ? windows1252 : null);
+    final table = _charset;
     if (table == null) {
       out.addRange(b, from, to);
       return;
@@ -488,6 +492,17 @@ class XmltvStreamParser {
     for (var i = from; i < to; i++) {
       final x = b[i];
       out.addRune(x < 0x80 ? x : table[x - 0x80]);
+    }
+  }
+
+  /// Se mira con el texto entero: a mitad de descarga, un carácter partido entre
+  /// dos trozos parecería un error.
+  void _repair(XmltvText t) {
+    if (_charset != null || !_notUtf8(t._bytes, 0, t._length)) return;
+    final raw = Uint8List.fromList(Uint8List.sublistView(t._bytes, 0, t._length));
+    t.clear();
+    for (final x in raw) {
+      t.addRune(x < 0x80 ? x : windows1252[x - 0x80]);
     }
   }
 
@@ -583,6 +598,7 @@ class XmltvStreamParser {
     _attr.clear();
     _text(_attr, b, _valueFrom, _valueTo);
     _attr.trim();
+    _repair(_attr);
     return _attr.toString();
   }
 
