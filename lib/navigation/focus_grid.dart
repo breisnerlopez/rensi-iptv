@@ -16,6 +16,7 @@ class FocusGrid extends StatefulWidget {
     this.gap = 0,
     this.padding = EdgeInsets.zero,
     this.autofocus = true,
+    this.claimsFocus,
   });
 
   /// Identidad de cada tarjeta, sin repetidos.
@@ -24,6 +25,11 @@ class FocusGrid extends StatefulWidget {
   final double rowExtent, gap;
   final EdgeInsets padding;
   final bool autofocus;
+
+  /// Mientras sea cierto, la primera tarjeta le quita el foco a lo que lo tenga
+  /// en esta pantalla (al entrar suele ser el primer botón de arriba). Debe
+  /// dejar de serlo en cuanto el usuario pulse algo.
+  final bool Function()? claimsFocus;
   final Widget Function(BuildContext context, int index, FocusNode node)
       itemBuilder;
 
@@ -41,6 +47,18 @@ class _FocusGridState extends State<FocusGrid> {
   String? _target;
   bool _hasFocus = false, _covered = false, _restore = false;
   bool _routeCurrent = true;
+
+  FocusScopeNode? _scope;
+
+  /// El foco entra en la pantalla antes o después que las tarjetas.
+  void _claim() {
+    if (_key != null || !(widget.claimsFocus?.call() ?? false)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _key != null || !(_scope?.hasFocus ?? false)) return;
+      if (widget.claimsFocus!()) _nodes[widget.keys.first]?.requestFocus();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
 
   @override
   void didUpdateWidget(FocusGrid old) {
@@ -64,6 +82,12 @@ class _FocusGridState extends State<FocusGrid> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final scope = FocusScope.of(context);
+    if (scope != _scope) {
+      _scope?.removeListener(_claim);
+      _scope = scope..addListener(_claim);
+      _claim();
+    }
     final current = ModalRoute.isCurrentOf(context) ?? true;
     if (current && !_routeCurrent && _restore) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -94,6 +118,7 @@ class _FocusGridState extends State<FocusGrid> {
 
   @override
   void dispose() {
+    _scope?.removeListener(_claim);
     _scroll.dispose();
     for (final n in _nodes.values) {
       n.dispose();

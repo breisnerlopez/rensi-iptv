@@ -549,7 +549,7 @@ void main() {
         locale: const Locale('es'),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: XtreamCodeDataLoaderScreen(playlist: p, refreshAll: true),
+        home: XtreamCodeDataLoaderScreen(playlist: p),
       ));
       await t.pump(const Duration(milliseconds: 50));
       t.takeException(); // el desborde del cargador no es de esta prueba
@@ -565,6 +565,27 @@ void main() {
       expect(exits, hasLength(1));
     });
   }
+
+  testWidgets('actualizar sin conexión: lo dice, y ATRÁS vuelve a Ajustes',
+      (t) async {
+    late Playlist p;
+    await t.runAsync(() async => p = await seedXtreamHome(harnessDb));
+    AppState.currentPlaylist = p;
+    await pumpAt(
+        t, XtreamCodeDataLoaderScreen(playlist: p, refreshAll: true), tv960);
+    for (var i = 0;
+        i < 60 && find.textContaining('sigue disponible').evaluate().isEmpty;
+        i++) {
+      await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await t.pump(const Duration(milliseconds: 200));
+    }
+    expect(find.textContaining('sigue disponible'), findsOneWidget);
+    await androidBack(t);
+    await settle(t);
+    expect(find.byType(XtreamCodeHomeScreen), findsOneWidget);
+    expect(shell(t).current, AppSection.settings);
+  });
 
   testWidgets('una tarjeta del Inicio de Android deja Inicio detrás',
       (t) async {

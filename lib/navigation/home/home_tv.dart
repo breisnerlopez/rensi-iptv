@@ -18,6 +18,7 @@ import 'package:rensi_iptv/navigation/home/home_rows.dart';
 import 'package:rensi_iptv/navigation/home/home_shelves.dart';
 import 'package:rensi_iptv/navigation/home/popular_controller.dart';
 import 'package:rensi_iptv/navigation/my_list.dart';
+import 'package:rensi_iptv/navigation/title_menu.dart';
 import 'package:rensi_iptv/navigation/resume_point.dart';
 import 'package:rensi_iptv/redesign/home_redesign.dart';
 import 'package:rensi_iptv/redesign/rensi_widgets.dart' show RensiKeyArt;
@@ -129,7 +130,8 @@ class _HomeTvState extends State<HomeTv> {
   static const EdgeInsets _sides =
       EdgeInsets.only(left: 16 - _ring, right: 32 - _ring);
 
-  final ScrollController _scroll = ScrollController();
+  /// Sin guardar el desplazamiento: los carriles lo leerían como suyo.
+  final ScrollController _scroll = ScrollController(keepScrollOffset: false);
   final Map<String, RemoteListController> _rails = {};
   /// Tarjeta recordada en cada fila.
   final Map<String, String> _remembered = {};
@@ -447,6 +449,8 @@ class _HomeTvState extends State<HomeTv> {
           item: mine[i].content,
           badge: mine[i].fromActivePlaylist ? null : mine[i].origin.name,
           onTap: () => widget.onOpenMine(mine[i]),
+          onMenu: (tile) => TitleMenu.show(tile, mine[i].content,
+              origin: mine[i].origin, favoriteIds: mine[i].favIds),
         ),
       ),
     ];
@@ -494,6 +498,7 @@ class _HomeTvState extends State<HomeTv> {
               ? null
               : context.loc.search_not_in_lists,
           onTap: () => widget.popular.open(context, popular[i], widget.onOpen),
+          onMenu: (tile) => widget.popular.menu(tile, popular[i]),
         ),
       ),
     ];
@@ -526,6 +531,7 @@ class _HomeTvState extends State<HomeTv> {
                 node: node,
                 item: items[i],
                 onTap: () => widget.onOpen(items[i]),
+                onMenu: (tile) => TitleMenu.show(tile, items[i]),
               ),
       ),
     ];
@@ -658,7 +664,7 @@ class _HomeTvState extends State<HomeTv> {
               top: _top,
               bottom: 0,
               child: ListView.builder(
-                key: const PageStorageKey('home_rows'),
+                key: const ValueKey('home_rows'),
                 controller: _scroll,
                 // Sitio para anclar también el último carril.
                 padding: EdgeInsets.only(
@@ -668,6 +674,10 @@ class _HomeTvState extends State<HomeTv> {
                 ),
                 cacheExtent: 420,
                 itemCount: _rows.length,
+                // Altos exactos: al entrar una fila por encima, una lista sin
+                // ellos conserva posiciones viejas y el ancla se descoloca.
+                itemExtentBuilder: (i, _) =>
+                    i < _rows.length ? _rows[i].height : null,
                 findChildIndexCallback: (key) {
                   final i = _rows.indexWhere(
                       (r) => r.id == (key as ValueKey<String>).value);
@@ -967,12 +977,16 @@ class _PosterCard extends StatelessWidget {
     required this.node,
     required this.item,
     required this.onTap,
+    required this.onMenu,
     this.badge,
   });
 
   final FocusNode node;
   final ContentItem item;
   final VoidCallback onTap;
+
+  /// OK mantenido o MENU: «Más opciones».
+  final void Function(BuildContext tile) onMenu;
   final String? badge;
 
   @override
@@ -991,6 +1005,7 @@ class _PosterCard extends StatelessWidget {
           : CatalogLabels(context, series: false).rating(rating),
       badge: badge,
       onPressed: onTap,
+      onLongPress: () => onMenu(context),
     );
   }
 }
