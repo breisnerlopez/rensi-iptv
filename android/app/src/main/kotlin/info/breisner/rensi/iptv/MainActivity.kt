@@ -80,6 +80,9 @@ class MainActivity : AudioServiceActivity() {
     // Any? so the class still loads on older API levels (the type is 31+).
     private var telephonyCallback: Any? = null
 
+    // Raw remote keys for "Probar mando" and the remapping screen (observes only).
+    private var remoteKeys: info.breisner.rensi.iptv.input.RemoteKeyChannel? = null
+
     // Before the engine exists: creating it already runs Dart (see TvDevice).
     override fun provideFlutterEngine(context: android.content.Context): FlutterEngine? {
         TvDevice.publish(context)
@@ -90,6 +93,9 @@ class MainActivity : AudioServiceActivity() {
         super.configureFlutterEngine(flutterEngine)
         // Diagnostics and self-update channel (no-op if the cached engine has it).
         flutterEngine.plugins.add(info.breisner.rensi.iptv.update.RensiSystemPlugin())
+        remoteKeys = info.breisner.rensi.iptv.input.RemoteKeyChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+        )
         TvDevice.push(this, flutterEngine.dartExecutor.binaryMessenger)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, pipChannel)
@@ -97,6 +103,15 @@ class MainActivity : AudioServiceActivity() {
                 when (call.method) {
                     "isAvailable" -> result.success(isPipSupported())
                     "isTelevision" -> result.success(isTelevision())
+                    "deviceInfo" -> VideoDeviceInfo.read(isTelevision()) { info ->
+                        runOnUiThread { result.success(info) }
+                    }
+                    // Último recurso si el decodificador se queda bloqueado: solo
+                    // terminar el proceso lo libera.
+                    "restartApp" -> {
+                        startActivity(android.content.Intent.makeRestartActivityTask(componentName))
+                        Runtime.getRuntime().exit(0)
+                    }
                     "setAutoEnter" -> {
                         autoPipEnabled = (call.arguments as? Boolean) ?: false
                         result.success(null)
@@ -158,6 +173,7 @@ class MainActivity : AudioServiceActivity() {
 
         val tvKeeper = TvHomeKeeper(applicationContext)
         val tvHome = tvKeeper.publisher
+        TvHomeThreads.provider.execute { TvHomeJobService.appOpened(applicationContext) }
         tvHomePublisher = tvHome
         tvHomeMethodChannel =
             MethodChannel(flutterEngine.dartExecutor.binaryMessenger, tvHomeChannel).apply {
@@ -476,6 +492,7 @@ class MainActivity : AudioServiceActivity() {
     // system volume UI / phone volume never changes. VOLUME_MUTE and every other
     // key — and all keys when not casting — fall through to super unchanged.
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        remoteKeys?.onKeyEvent(event)
         if (castingActive &&
             (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
                 event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)

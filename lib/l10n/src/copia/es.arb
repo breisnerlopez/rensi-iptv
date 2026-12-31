@@ -104,7 +104,7 @@
   "bak_settings_only_sub": "Sin listas, cuentas ni historial",
   "bak_settings_only_note": "Esta copia solo lleva ajustes.",
   "bak_rollback": "Restaurar el estado anterior a la actualización",
-  "bak_rollback_confirm": "Tus datos y ajustes vuelven a como estaban antes de actualizar. Se conservan las listas, los favoritos y el historial añadidos desde entonces. Rensi se cerrará: ábrelo de nuevo para terminar.",
+  "bak_rollback_confirm": "Tus datos y ajustes vuelven a como estaban antes de actualizar. Se conserva lo que hayas hecho desde entonces con tus listas, favoritos, historial y descargas. Rensi se cerrará: ábrelo de nuevo para terminar.",
   "bak_rollback_action": "Restaurar y cerrar",
   "bak_no_undo_title": "No se podrá deshacer",
   "bak_no_undo_body": "No hay espacio para guardar antes el estado actual. Si el resultado no es el que esperas, no podrás volver atrás.",
@@ -115,5 +115,11 @@
   "bak_upgrade_failed_title": "No se pudo actualizar tus datos",
   "bak_upgrade_failed_body": "Tus listas, favoritos e historial están a salvo y puedes ver todo como siempre. Rensi lo intentará otra vez al volver a abrirlo.",
   "bak_upgrade_report": "Enviar informe",
-  "bak_upgrade_report_photo": "Haz una foto de esta pantalla para contar el problema."
+  "bak_upgrade_report_photo": "Haz una foto de esta pantalla para contar el problema.",
+  "bak_upgrade_readonly": "Seguramente falta espacio en este aparato. Puedes ver tus canales y títulos, pero nada de lo que cambies, marques o descargues ahora se guardará. Libera espacio y vuelve a abrir Rensi.",
+  "bak_upgrade_unavailable": "Rensi no puede abrir tus listas ahora mismo. No se ha borrado nada. Libera espacio en este aparato y vuelve a abrir Rensi; no hace falta que añadas las listas de nuevo.",
+  "bak_lost_title": "Algunos cambios no se han conservado",
+  "bak_lost_body": "Tus datos ya están actualizados, pero no se han podido pasar los últimos cambios de: {items}. Lo demás está bien. Rensi lo intentará una vez más con la próxima versión.",
+  "bak_lost_file_lists": "contenido de las listas cargadas desde un archivo",
+  "bak_rollback_failed": "No se pudo volver al estado anterior a la actualización. Todo sigue como estaba. Libera espacio e inténtalo de nuevo."
 }

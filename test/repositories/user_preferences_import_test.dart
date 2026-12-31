@@ -1,3 +1,5 @@
+import 'package:rensi_iptv/repositories/prefs/pref_key.dart';
+import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -8,14 +10,18 @@ void main() {
   });
 
   group('UserPreferences.importSettings', () {
-    test('rejects volume values outside [0, 100]', () async {
-      await UserPreferences.importSettings({
-        'volume': 9001.0,
-      });
-      expect(await UserPreferences.getVolume(), 100.0);
+    test('rejects volume values outside [0, 100]', () {
+      Object? restored(double value) => PrefsRegistry.parse({'volume': value},
+              scope: PrefScope.backupPerModel)
+          .values['volume'];
+      expect(restored(9001), 100.0);
+      expect(restored(-5), 0.0);
+    });
 
-      await UserPreferences.importSettings({'volume': -5.0});
-      expect(await UserPreferences.getVolume(), 0.0);
+    test('el volumen es de cada modelo: no entra como un ajuste más', () async {
+      await UserPreferences.setVolume(40);
+      await UserPreferences.importSettings({'volume': 90.0});
+      expect(await UserPreferences.getVolume(), 40);
     });
 
     test('clamps subtitle font size to a sane range', () async {

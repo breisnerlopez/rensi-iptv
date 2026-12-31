@@ -30,8 +30,10 @@ abstract final class UpdatePrompts {
 
   static Timer? _firstCheck;
 
-  static Future<void> start() async {
-    final updater = UpdateController.instance;
+  static UpdateController _updater = UpdateController.instance;
+
+  static Future<void> start({UpdateController? controller}) async {
+    final updater = _updater = controller ?? UpdateController.instance;
     final justUpdated = await updater.consumeJustUpdated();
     _links ??= SystemBridge.instance.updateLinks.listen((_) => _openLink());
     _lifecycle ??= AppLifecycleListener(
@@ -55,10 +57,10 @@ abstract final class UpdatePrompts {
 
   /// Android mató la app al dar el permiso de instalar: se sigue sola.
   static Future<void> _resumeInstall() async {
-    if (!await UpdateController.instance.recallInstall()) return;
+    if (!await _updater.recallInstall()) return;
     await _navigatorReady();
     unawaited(appNavigatorKey.currentState?.push(UpdateScreen.route()));
-    await UpdateController.instance.install();
+    await _updater.install();
   }
 
   /// La app puede estar aún pintando su primera pantalla.
@@ -69,7 +71,7 @@ abstract final class UpdatePrompts {
   }
 
   static Future<void> _checkAndTell() async {
-    final updater = UpdateController.instance;
+    final updater = _updater;
     if (app.PlayerState.isPlayerActive) return;
     if (await updater.checkIfDue()) {
       _tell((loc) => loc.dia_update_toast('${updater.release?.version}'));

@@ -6,13 +6,6 @@ import 'pref_key.dart';
 const decoderPrefs = PrefsFragment(
   'decoder',
   keys: [
-    // Va siempre con el modo: si viajara a otro aparato sin él, la elección de
-    // ese aparato dejaría de respetarse.
-    PrefKey<String>(
-      'video_decoder_mode_device',
-      defaultValue: '',
-      scope: PrefScope.backupPerModel,
-    ),
     PrefKey<String>(
       'video_decoder_auto_memory',
       defaultValue: '',

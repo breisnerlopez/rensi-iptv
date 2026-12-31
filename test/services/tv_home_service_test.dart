@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +8,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/controllers/watch_history_controller.dart';
 import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/models/category.dart';
+import 'package:rensi_iptv/models/category_type.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/live_stream.dart';
 import 'package:rensi_iptv/models/m3u_item.dart';
@@ -21,6 +25,7 @@ import 'package:rensi_iptv/screens/m3u/series/m3u_series_screen.dart';
 import 'package:rensi_iptv/screens/settings/tv_home_settings_card.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
@@ -615,6 +620,63 @@ void main() {
         expect(published(), isNot(contains('host')));
       });
 
+      test('what is for adults stays out without having to ask', () async {
+        Category group(String id, String name, CategoryType type) => Category(
+              categoryId: id,
+              categoryName: name,
+              parentId: 0,
+              playlistId: _pl,
+              type: type,
+            );
+        await db.insertCategories([
+          group('X', 'VOD | XXX', CategoryType.vod),
+          group('XL', 'Adultos +18', CategoryType.live),
+          group('g1', 'Group', CategoryType.vod),
+        ]);
+        await db.insertM3uItems([
+          item('cx', ContentType.liveStream, cat: 'XL'),
+          // No group to tell.
+          M3uItem(
+            id: 'loose',
+            playlistId: _pl,
+            url: '$base/loose.mkv',
+            contentType: ContentType.vod,
+            name: 'Loose XXX',
+          ),
+        ]);
+        await WatchHistoryService().saveWatchHistory(_wh('mx', title: 'Seen'));
+        for (final app in [
+          'com.google.android.apps.tv.launcherx',
+          'com.google.android.tvlauncher',
+        ]) {
+          calls.clear();
+          launcher = app;
+          await TvHomeService.instance.sync();
+          final all = published();
+          for (final id in ['mx', 'cx', 'loose']) {
+            expect(all, isNot(contains(':$id,')), reason: '$id in $app');
+          }
+          expect(all, contains('movie:m1'));
+          expect(all, contains('live:c1'));
+        }
+      });
+
+      test('removing a title from the history names its card', () async {
+        Future<Object?> named(WatchHistory h) async {
+          calls.clear();
+          await TvHomeService.instance.historyDeleted(h);
+          return argsOf('withdraw')['resume'];
+        }
+
+        expect(await named(_wh('$base/m2.mkv')), contains('wn:$_pl:m2'));
+        for (final stream in ['e1', '$base/e1.mkv']) {
+          expect(
+            await named(_wh(stream, type: ContentType.series)),
+            contains('series:show-uuid'),
+          );
+        }
+      });
+
       test('goes on with films and episodes, without their address', () async {
         final history = WatchHistoryService();
         await history.saveWatchHistory(_wh('m1', minute: 1, title: 'By id'));
@@ -1107,6 +1169,31 @@ void main() {
         ]) {
           expect((p['category'], p['playlist']), ('X', _pl));
         }
+      });
+
+      test('a restored backup brings its locks', () async {
+        FlutterSecureStorage.setMockInitialValues({});
+        // The restore saves the current state first, to be able to undo it.
+        const paths = MethodChannel('plugins.flutter.io/path_provider');
+        final dir = Directory.systemTemp.createTempSync('rensi_tvhome');
+        messenger.setMockMethodCallHandler(paths, (_) async => dir.path);
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(paths, null);
+          dir.deleteSync(recursive: true);
+        });
+        await TvHomeService.instance.start();
+        calls.clear();
+        await BackupService.importBytes(
+          utf8.encode(jsonEncode({
+            'schemaVersion': 1,
+            'playlists': <Object>[],
+            'settings': {
+              'locked_categories': ['X'],
+            },
+          })),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        expect(withdrawn().single['categories'], ['X']);
       });
 
       test('a category locked while the artwork downloads is not published',

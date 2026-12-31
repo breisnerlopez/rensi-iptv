@@ -28,6 +28,12 @@ import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol.dart';
 import 'package:rensi_iptv/services/tmdb_cast_resolver.dart';
 import 'package:rensi_iptv/utils/pre_buffer_monitor.dart';
+import 'package:rensi_iptv/utils/pre_buffer_verdict.dart';
+import 'package:rensi_iptv/services/mpv_properties.dart';
+import 'package:rensi_iptv/services/video_decoder_service.dart';
+import 'package:rensi_iptv/services/video_decoder_session.dart';
+import 'package:rensi_iptv/widgets/pre_buffer_warning.dart';
+import 'package:rensi_iptv/widgets/tv/tv_overlay_actions.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/widgets/cast/cast_flow.dart';
 import 'package:rensi_iptv/widgets/cast/cast_mini_controller.dart';
@@ -152,6 +158,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   late Player _player;
   VideoController? _videoController;
+  VideoDecoderSession? _decoder; // null fuera de Android
   late WatchHistoryService watchHistoryService;
   final MyAudioHandler _audioHandler = getIt<MyAudioHandler>();
   final AppDatabase _database = getIt<AppDatabase>();
@@ -627,17 +634,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
   PreBufferMonitor? _preBuffer;
   bool _preBuffering = false;
   final Stopwatch _preBufferClock = Stopwatch();
-  // Estado TERMINAL del pre-buffer (hallazgo de QA): cuando se agota el techo de
-  // 8s y el colchón sigue vacío / las lecturas de propiedades se colgaron, forzar
-  // play sobre un player atascado es PEOR que el overlay. En su lugar se marca
-  // esto y se muestra una tarjeta "conexión demasiado lenta" con Reintentar. Se
-  // reinicia a false al reintentar / al empezar un nuevo pre-buffer.
+  // Estado TERMINAL del pre-buffer: el vídeo no arranca (lo decide
+  // PreBufferJudge) y se muestra PreBufferWarning. Forzar play sobre un player
+  // atascado sería peor. Se limpia al reintentar o empezar otro pre-buffer.
   bool _preBufferTooSlow = false;
-  // Ticks consecutivos con techo agotado y buffer vacío antes de dar por
-  // terminal (auditor): una ÚNICA lectura ≤0.05 / timeout de getProperty NO debe
-  // tapar con la tarjeta terminal un vídeo que en TV ya reproduce por debajo. Se
-  // exige confirmarlo 2 ticks seguidos; cualquier tick con colchón lo resetea.
-  int _tooSlowStreak = 0;
+  // Sin respuesta del servidor, que no es lo mismo que una conexión lenta.
+  bool _preBufferNoResponse = false;
+  PreBufferJudge _preBufferJudge = PreBufferJudge();
   // FIX-1 (overlay vs. reproducción real): posición y reloj del tick anterior del
   // pre-buffer, para detectar reproducción REAL (la TV ya reproduce por debajo del
   // overlay). Se comparan SIEMPRE entre dos lecturas (nunca contra 0) y se siembran
@@ -696,7 +699,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _preBuffer = PreBufferMonitor(targetSecs: isLive ? 4 : 7);
     _preBuffering = true;
     _preBufferTooSlow = false; // nuevo pre-buffer: limpiar el estado terminal
-    _tooSlowStreak = 0;
+    _preBufferNoResponse = false;
+    _preBufferJudge = PreBufferJudge();
     _lastPreBufferPos = null; // sin sembrar → el primer tick solo siembra
     _lastPreBufferElapsed = null;
     _lastAdvancePos = null; // ancla del dismissal por avance real (listener pos)
@@ -722,37 +726,27 @@ class _PlayerWidgetState extends State<PlayerWidget>
         t.cancel();
         return;
       }
-      // (a) CORRECCIÓN (hallazgo de QA): calcular `elapsed` y evaluar el TECHO de
-      // 8s ANTES de los `getProperty`. Bajo inanición de red esos reads se
-      // cuelgan; si el techo se evaluara DESPUÉS (como antes), nunca se alcanzaría
-      // y el overlay quedaría pegado con métricas congeladas para siempre. Con el
-      // techo calculado primero, la salida es alcanzable en cada tick.
+      if (hasError) {
+        // La pantalla de error queda DEBAJO de este overlay: dejarla ver.
+        t.cancel();
+        _preBufferClock.stop();
+        setState(() => _preBuffering = false);
+        return;
+      }
       final elapsed = _preBufferClock.elapsed;
-      final maxWaited = elapsed >= const Duration(seconds: 8);
-      // (b) Cada `getProperty` con timeout de 1s: un read colgado no puede atascar
-      // el tick. Centinela '-1' = "no se pudo leer" → buffer sin datos utilizables.
-      double buf = 0, spd = 0;
-      final pf = _player.platform;
-      if (pf is NativePlayer) {
-        try {
-          final bufStr = await pf
-              .getProperty('demuxer-cache-duration')
-              .timeout(const Duration(seconds: 1), onTimeout: () => '-1');
-          final spdStr = await pf
-              .getProperty('cache-speed')
-              .timeout(const Duration(seconds: 1), onTimeout: () => '-1');
-          buf = double.tryParse(bufStr) ?? -1;
-          spd = double.tryParse(spdStr) ?? 0;
-        } catch (_) {
-          buf = -1; // read fallido → tratar como sin datos utilizables
-        }
+      // null = mpv no pudo dar la métrica (aún abriendo, o lectura colgada: por
+      // eso el timeout). No es lo mismo que una caché vacía: ver PreBufferJudge.
+      final buf = await _readMpvNumber('demuxer-cache-duration');
+      final spd = await _readMpvNumber('cache-speed');
+      if (!mounted || !_preBuffering || _preBufferTooSlow) return;
+      if (buf != null) {
+        _preBuffer!.add(PreBufferSample(buf, spd ?? 0, elapsed));
       }
-      // Solo alimentar el monitor con una lectura BUENA (buf>=0): un -1 (read
-      // colgado/fallido) no debe contaminar las métricas mostradas.
-      final readOk = buf >= 0;
-      if (readOk) {
-        _preBuffer!.add(PreBufferSample(buf, spd, elapsed));
-      }
+      final needed = averageBytesPerSecond(
+        await _readMpvNumber('file-size'),
+        _player.state.duration.inMilliseconds / 1000,
+      );
+      if (!mounted || !_preBuffering || _preBufferTooSlow) return;
       // FIX-1: señal AUTORITATIVA de reproducción real. En TV el vídeo ya
       // reproduce por debajo del overlay (`_player.play()` en el open), así que si
       // el player está `playing` y la posición avanza a ~tiempo real, el overlay
@@ -782,39 +776,43 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // Sin datos (stalled): no tiene sentido seguir reteniendo — soltar y dejar
       // que el player normal (buffering/stall-watchdog/error) tome el control.
       final stalled = _preBuffer!.phase == BufferPhase.stalled;
-      // Colchón utilizable realmente acumulado (lectura buena Y algo en caché).
-      final hasUsableBuffer = readOk && buf > 0.05;
-      // FIX-1: reproducción real confirmada ⇒ no es terminal por definición
-      // (aunque las métricas del demuxer estén ciegas), como tampoco lo es si hay
-      // colchón. Cualquiera de las dos resetea la racha.
-      if (hasUsableBuffer || realPlayback) _tooSlowStreak = 0;
-      if (maxWaited && !hasUsableBuffer && !realPlayback) {
-        // TERMINAL (RETADOR + auditor): techo agotado y el buffer sigue vacío /
-        // los reads se colgaron → forzar play sobre un player atascado es PEOR que
-        // el overlay. Pero se exigen 2 ticks SEGUIDOS así (una lectura ≤0.05 /
-        // timeout aislada no tapa un vídeo que ya reproduce por debajo). El guard
-        // `!realPlayback` (FIX-1) evita el falso positivo del bug reportado: la TV
-        // ya reproduce por debajo con caché ilegible → NUNCA marcar terminal.
-        _tooSlowStreak++;
-        if (_tooSlowStreak >= 2) {
+      switch (_preBufferJudge.tick(
+        elapsed: elapsed,
+        bufferedSecs: buf,
+        speedBps: spd,
+        realPlayback: realPlayback,
+        ready: _preBuffer!.isReady,
+        stalled: stalled,
+        minShown: minShown,
+        requiredBps: needed,
+      )) {
+        case PreBufferOutcome.wait:
+          break;
+        case PreBufferOutcome.proceed:
+          // Si la red muere al instante, el control pasa a _midPlayBuffering /
+          // _vodStuckTimer / _stallTimer (red de seguridad).
+          _finishPreBuffer();
+        case final verdict: // terminal: aviso con acciones
           _preBufferTimer?.cancel();
           _preBufferClock.stop();
-          if (mounted) setState(() => _preBufferTooSlow = true);
-          return;
-        }
-      }
-      if ((_preBuffer!.isReady && minShown) ||
-          stalled ||
-          (maxWaited && hasUsableBuffer) ||
-          (realPlayback && minShown)) {
-        // Arranca (baja el overlay) si: hay colchón listo; no hay datos (stalled →
-        // cede al player normal); el techo se agotó con colchón utilizable; o —
-        // FIX-1— se confirmó reproducción REAL (respetando el piso de 1.5s en TV).
-        // Tras bajar el overlay, si la red muere al instante, el control pasa a
-        // _midPlayBuffering / _vodStuckTimer / _stallTimer (red de seguridad).
-        _finishPreBuffer();
+          setState(() {
+            _preBufferTooSlow = true;
+            _preBufferNoResponse = verdict == PreBufferOutcome.noResponse;
+          });
       }
     });
+  }
+
+  /// Propiedad numérica de mpv, o null si no está disponible.
+  Future<double?> _readMpvNumber(String name) async {
+    final pf = _player.platform;
+    if (pf is! NativePlayer) return null;
+    try {
+      return double.tryParse(await MpvProperties.read(_player, name)
+          .timeout(const Duration(seconds: 1), onTimeout: () => ''));
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Poll ligero de segundos-en-caché / velocidad mientras el stream rebufferiza
@@ -829,9 +827,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
       if (pf is NativePlayer) {
         try {
           buf = double.tryParse(
-                  await pf.getProperty('demuxer-cache-duration')) ??
+                  await MpvProperties.read(
+                      _player, 'demuxer-cache-duration')) ??
               0;
-          spd = double.tryParse(await pf.getProperty('cache-speed')) ?? 0;
+          spd = double.tryParse(
+                  await MpvProperties.read(_player, 'cache-speed')) ??
+              0;
         } catch (_) {}
       }
       if (!mounted || !_midPlayBuffering) return;
@@ -857,7 +858,6 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _preBufferTimer?.cancel();
     _preBufferClock.stop();
     _preBufferTooSlow = false; // sale del pre-buffer: limpiar el estado terminal
-    _tooSlowStreak = 0;
     if (!_preBuffering) return;
     _preBuffering = false;
     _player.play();
@@ -983,21 +983,25 @@ class _PlayerWidgetState extends State<PlayerWidget>
               ),
             ),
             const SizedBox(height: 16),
-            FilledButton.icon(
-              autofocus: ResponsiveHelper.isTelevisionDevice,
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFFD2603A),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
-              ),
-              onPressed: () {
-                setState(() => _stuckBuffering = false);
-                _retryPlayback();
-              },
-              icon: const Icon(Icons.refresh),
-              label: Text(
-                loc?.cast_retry ?? 'Reintentar',
-                style: TextStyle(fontSize: AppThemes.tenFoot(context, 14)),
+            TvOverlayActions(
+              returnFocusTo: _remoteFocusNode,
+              onOtherKey: _handleRemoteKey,
+              primary: (node) => FilledButton.icon(
+                focusNode: node,
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFD2603A),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                ),
+                onPressed: () {
+                  setState(() => _stuckBuffering = false);
+                  _retryPlayback();
+                },
+                icon: const Icon(Icons.refresh),
+                label: Text(
+                  loc?.cast_retry ?? 'Reintentar',
+                  style: TextStyle(fontSize: AppThemes.tenFoot(context, 14)),
+                ),
               ),
             ),
           ],
@@ -1009,69 +1013,29 @@ class _PlayerWidgetState extends State<PlayerWidget>
   Widget _buildPreBuffer(BuildContext context) {
     if (!_preBuffering || _preBuffer == null) return const SizedBox.shrink();
     final loc = context.loc;
-    // Estado TERMINAL (hallazgo de QA): el techo se agotó con el buffer vacío /
-    // reads colgados. En vez del overlay pegado con métricas congeladas, una
-    // tarjeta clara con Reintentar (y "Reproducir ahora" como acción secundaria).
     if (_preBufferTooSlow) {
       return Positioned.fill(
-        child: Container(
-          color: Colors.black.withValues(alpha: 0.92),
-          alignment: Alignment.center,
-          child: Padding(
-            padding: const EdgeInsets.all(28),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.wifi_off, color: Colors.redAccent, size: 46),
-                const SizedBox(height: 16),
-                Text(
-                  loc.prebuffer_too_slow,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                      color: Colors.white,
-                      fontSize: AppThemes.tenFoot(context, 17),
-                      fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 22),
-                SizedBox(
-                  width: 260,
-                  child: FilledButton.icon(
-                    autofocus: ResponsiveHelper.isTelevisionDevice,
-                    style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFFD2603A),
-                        padding: const EdgeInsets.symmetric(vertical: 13)),
-                    onPressed: () {
-                      // Reintentar: limpiar el pre-buffer y reabrir el stream.
-                      setState(() {
-                        _preBufferTooSlow = false;
-                        _preBuffering = false;
-                      });
-                      _retryPlayback();
-                    },
-                    icon: const Icon(Icons.refresh),
-                    label: Text(loc.cast_retry),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: 260,
-                  child: TextButton(
-                    // Secundario: reproducir igual (acepta el riesgo de arrancar
-                    // sin colchón). Usa el mismo _finishPreBuffer de siempre.
-                    onPressed: _finishPreBuffer,
-                    child: Text(loc.prebuffer_play_now,
-                        style: const TextStyle(color: Colors.white70)),
-                  ),
-                ),
-              ],
-            ),
-          ),
+        child: PreBufferWarning(
+          noResponse: _preBufferNoResponse,
+          onRetry: () {
+            setState(() {
+              _preBufferTooSlow = false;
+              _preBuffering = false;
+            });
+            _retryPlayback();
+          },
+          onPlayNow: _finishPreBuffer, // acepta arrancar sin colchón
+          returnFocusTo: _remoteFocusNode,
+          onOtherKey: _handleRemoteKey,
         ),
       );
     }
     final m = _preBuffer!;
     final speedMbps = m.speedBps / (1024 * 1024);
-    final (String status, Color color, IconData icon) = switch (m.phase) {
+    final phase = m.phase == BufferPhase.slow && !_preBufferJudge.looksSlow
+        ? BufferPhase.buffering
+        : m.phase;
+    final (String status, Color color, IconData icon) = switch (phase) {
       BufferPhase.ready => (loc.prebuffer_ready, Colors.greenAccent, Icons.check_circle),
       BufferPhase.slow => (loc.prebuffer_slow, Colors.orangeAccent, Icons.warning_amber),
       BufferPhase.stalled => (loc.prebuffer_stalled, Colors.redAccent, Icons.wifi_off),
@@ -1095,7 +1059,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
                       fontSize: AppThemes.tenFoot(context, 18),
                       fontWeight: FontWeight.bold)),
               const SizedBox(height: 20),
-              Text('${speedMbps.toStringAsFixed(2)} MB/s',
+              // Sin dato medido, un guion: "0.00 MB/s" se lee como red caída.
+              Text(
+                  m.speedBps > 0
+                      ? '${speedMbps.toStringAsFixed(2)} MB/s'
+                      : '— MB/s',
                   style: TextStyle(
                       color: Colors.white,
                       fontSize: AppThemes.tenFoot(context, 15))),
@@ -1118,14 +1086,20 @@ class _PlayerWidgetState extends State<PlayerWidget>
                       color: Colors.white54,
                       fontSize: AppThemes.tenFoot(context, 13))),
               const SizedBox(height: 22),
-              SizedBox(
-                width: 260,
-                child: FilledButton(
-                  style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFFD2603A),
-                      padding: const EdgeInsets.symmetric(vertical: 13)),
-                  onPressed: _finishPreBuffer, // "Reproducir ahora"
-                  child: Text(loc.prebuffer_play_now),
+              TvOverlayActions(
+                key: const ValueKey('preparing'),
+                returnFocusTo: _remoteFocusNode,
+                onOtherKey: _handleRemoteKey,
+                primary: (node) => SizedBox(
+                  width: 260,
+                  child: FilledButton(
+                    focusNode: node,
+                    style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFFD2603A),
+                        padding: const EdgeInsets.symmetric(vertical: 13)),
+                    onPressed: _finishPreBuffer, // "Reproducir ahora"
+                    child: Text(loc.prebuffer_play_now),
+                  ),
                 ),
               ),
             ],
@@ -1664,6 +1638,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   Future<void> _disposePlayer() async {
     if (_playerDisposed) return;
     _playerDisposed = true;
+    _decoder?.dispose();
     // Cubre el camino AppLifecycleState.detached (no pasa por State.dispose):
     // un seek diferido no debe dispararse sobre un player ya liberado.
     _seekCommitTimer?.cancel();
@@ -1678,9 +1653,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // of the process. Best-effort — never let it block teardown.
     if (DvrService.instance.isRecording) {
       try {
-        await DvrService.instance.stop(_player);
+        // Con límite: si mpv no responde, aún hay que soltar el decodificador.
+        await DvrService.instance
+            .stop(_player)
+            .timeout(const Duration(seconds: 1), onTimeout: () => null);
       } catch (_) {}
     }
+    // Primero el decodificador y la Surface; luego el reproductor.
+    await _decoder?.close();
     await _player.dispose();
   }
 
@@ -1895,7 +1875,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// Reopen the current content. Live streams restart from the live edge;
   /// VOD/series resume from the last known position. Used by reconnect,
   /// error retry and the stall watchdog.
-  Future<void> _reopenCurrent() async {
+  Future<void> _reopenCurrent({Duration? startAt}) async {
     if (_playerDisposed || contentItem.url.isEmpty) return;
     // Coexistencia con casting (política "casting manda"): mientras se castea, o
     // el usuario ya se comprometió a enviar a la TV, NUNCA reabrir el stream
@@ -1920,12 +1900,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // VOD/series: reanudar desde la posición REAL del player (no
       // _pendingWatchDuration, que se pone a null tras cada guardado de historial
       // → reabría en 0 y "reiniciaba desde el principio"). Live no lleva start.
-      final Duration? start = computeReopenStart(
-        isLive: contentItem.contentType == ContentType.liveStream,
-        livePos: _player.state.position,
-        lastGood: _lastGoodPosition,
-        pending: _pendingWatchDuration,
-      );
+      final isLive = contentItem.contentType == ContentType.liveStream;
+      final Duration? start = startAt != null && !isLive
+          ? startAt
+          : computeReopenStart(
+              isLive: isLive,
+              livePos: _player.state.position,
+              lastGood: _lastGoodPosition,
+              pending: _pendingWatchDuration,
+            );
       // Preserve a multi-item VOD queue: reopening a bare Media would collapse
       // the native Playlist to a single item and break jump/next for the rest of
       // the session. The current item's url is read live (it may have been
@@ -2034,9 +2017,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   /// User-triggered retry from the error screen.
   void _retryPlayback() {
+    if (_decoder?.isDead ?? false) {
+      unawaited(VideoDecoderService.restartApp());
+      return;
+    }
     _errorHandler.reset();
+    _decoder?.restart();
     _preBufferTooSlow = false; // cualquier reintento limpia el estado terminal
-    _tooSlowStreak = 0;
     // Reiniciar el watchdog de carga para el nuevo intento.
     _loadClock
       ..reset()
@@ -2062,34 +2049,50 @@ class _PlayerWidgetState extends State<PlayerWidget>
     });
   }
 
-  /// Build the VideoController per the user's decoder preference.
-  /// - 'auto' (default): GPU render + auto-safe HW decode (mediacodec-copy). Most
-  ///   compatible; the copy-back can drop frames on weak boxes.
-  /// - 'hw_direct': zero-copy decode straight to a native Surface (smoothest on
-  ///   Amlogic TV boxes). EXPERIMENTAL — can green/black-screen on some decoders;
-  ///   the user can switch back in Settings if a stream fails.
-  /// - 'software': no HW decode (last resort for odd codecs).
-  VideoController _createVideoController(String mode) {
-    switch (mode) {
-      case 'hw_direct':
-        return VideoController(
-          _player,
-          configuration: const VideoControllerConfiguration(
-            vo: 'mediacodec_embed',
-            hwdec: 'mediacodec',
-            androidAttachSurfaceAfterVideoParameters: false,
-          ),
-        );
-      case 'software':
-        return VideoController(
-          _player,
-          configuration: const VideoControllerConfiguration(
-            enableHardwareAcceleration: false,
-          ),
-        );
-      default:
-        return VideoController(_player);
+  /// Crea el controlador de vídeo según la preferencia del usuario. En Android
+  /// decide [VideoDecoderSession] (reglas en video_decoder_policy.dart).
+  Future<VideoController> _createVideoController(String mode) async {
+    final started = await startVideoDecoderSession(
+      player: _player,
+      preference: mode,
+      isTelevision: ResponsiveHelper.isTelevisionDevice,
+      titleKey: () => '${AppState.currentPlaylist?.id}/'
+          '${contentItem.contentType.name}/${contentItem.id}',
+      isLive: () => contentItem.contentType == ContentType.liveStream,
+      reopen: (start) => _reopenCurrent(startAt: start),
+      onFallback: () {
+        if (!mounted) return;
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+          content: Text(context.loc.dec_switching),
+          duration: const Duration(seconds: 2),
+        ));
+      },
+      onExhausted: (error, {required dead}) {
+        if (!mounted) return;
+        // Si mpv está bloqueado, la reapertura en curso no termina nunca.
+        _reopenInProgress = false;
+        setState(() {
+          isLoading = false;
+          hasError = true;
+          // Que no quede delante el aviso de carga: su "Reintentar" no dice que
+          // reinicia la app.
+          _preBufferTimer?.cancel();
+          _preBuffering = false;
+          _preBufferTooSlow = false;
+          errorMessage =
+              dead ? context.loc.dec_blocked : scrubCredentials(error);
+        });
+      },
+    );
+    if (started == null) {
+      return VideoController(
+        _player,
+        configuration: VideoControllerConfiguration(
+            enableHardwareAcceleration: mode != 'software'),
+      );
     }
+    _decoder = started.$1;
+    return started.$2;
   }
 
   Future<void> _initializePlayer() async {
@@ -2135,7 +2138,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _audioHandler.setPlayer(_player);
     final decoderMode = await UserPreferences.getVideoDecoder()
         .timeout(const Duration(seconds: 4), onTimeout: () => 'auto');
-    _videoController = _createVideoController(decoderMode);
+    if (!mounted || _playerDisposed) return;
+    _videoController = await _createVideoController(decoderMode);
+    if (!mounted) {
+      unawaited(_decoder?.close());
+      return;
+    }
 
     // Coexistencia móvil↔TV — política "el casting manda": si YA se está
     // casteando, NO reproducir aquí (evita doble reproducción y controles
@@ -2390,7 +2398,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       }
     });
 
-    _player.stream.tracks.listen((event) async {
+    _player.stream.tracks.listen((event) => _unlessDisposed(() async {
       if (!mounted) return;
 
       PlayerState.videos = event.video;
@@ -2422,9 +2430,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // Apply the remembered playback speed.
       final rate = await UserPreferences.getPlaybackSpeed();
       if (rate > 0) await _player.setRate(rate);
-    });
+    }));
 
-    _player.stream.track.listen((event) async {
+    _player.stream.track.listen((event) => _unlessDisposed(() async {
       if (!mounted) return;
 
       PlayerState.selectedVideo = _player.state.track.video;
@@ -2436,7 +2444,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
       var volume = await UserPreferences.getVolume();
       await _player.setVolume(volume);
-    });
+    }));
 
     _player.stream.volume.listen((event) async {
       await UserPreferences.setVolume(event);
@@ -2658,6 +2666,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
     _player.stream.error.listen((error) async {
       debugPrint('PLAYER ERROR -> ${scrubCredentials(error)}');
+      if (_decoder?.absorbs(error) ?? false) return; // ya cambia de modo
       // Try to self-heal a stale container extension before surfacing anything.
       if (await _tryHealExtension(error)) return;
       _errorHandler.handleError(
@@ -2851,6 +2860,16 @@ class _PlayerWidgetState extends State<PlayerWidget>
     unawaited(_maybeShowOkHint());
   }
 
+  /// Cadenas de ajustes sobre el player que pueden quedar a medias si se sale
+  /// justo entonces: media_kit lanza un AssertionError que no le importa a nadie.
+  Future<void> _unlessDisposed(Future<void> Function() body) async {
+    try {
+      await body();
+    } catch (_) {
+      if (!_playerDisposed) rethrow;
+    }
+  }
+
   /// On TV, briefly teach the long-press-OK gesture (the route to audio /
   /// subtitles) the first few times the player is opened, then stop nagging.
   Future<void> _maybeShowOkHint() async {
@@ -2968,20 +2987,24 @@ class _PlayerWidgetState extends State<PlayerWidget>
   }
 
   /// Tune libmpv (via media_kit) for smooth IPTV playback on low-power Android
-  /// TV boxes (e.g. Amlogic Mi Box). NOTE: `hwdec` is intentionally NOT set here
-  /// — the AndroidVideoController fixes it to `auto-safe` AFTER this runs, so a
-  /// value here would be overwritten. HW decode is already active via that path.
+  /// TV boxes (e.g. Amlogic Mi Box). NOTE: `hwdec`/`vo` are intentionally NOT set
+  /// here: VideoDecoderSession owns them, and the AndroidVideoController writes
+  /// them AFTER this runs.
   Future<void> _tuneForPerformance() async {
-    final platform = _player.platform;
-    if (platform is NativePlayer) {
+    if (_player.platform is NativePlayer) {
       final isLive =
           widget.contentItem.contentType == ContentType.liveStream;
+      // Todas de una vez, sin esperar una a una: tienen que llegar a mpv antes de
+      // abrir el título.
+      final sent = <Future<void>>[];
+      void set(String name, String value) =>
+          sent.add(MpvProperties.write(_player, name, value));
       try {
-        await platform.setProperty('cache', 'yes');
+        set('cache', 'yes');
         // Root cause of the stutter on TV boxes: media_kit defaults to caching
         // to DISK; on slow eMMC/flash that causes periodic I/O stalls. Cache in
         // RAM instead.
-        await platform.setProperty('cache-on-disk', 'no');
+        set('cache-on-disk', 'no');
         // Perfil de caché diferenciado live/VOD (esto es lo AUTORITATIVO: pisa
         // los valores que bufferSize dejó en la construcción — ver nota arriba).
         // VIVO queda IGUAL que antes (señal débil en cajas de TV). En VOD el
@@ -2989,22 +3012,19 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // BURST inicial es readahead-secs (abajo): mpv solo llena esos segundos,
         // acotado por este techo. 64 MiB deja holgura para VOD 4K de bitrate alto
         // (10s a ~50 Mbps ≈ 62 MB).
-        await platform.setProperty(
-            'demuxer-max-bytes', isLive ? '128MiB' : '64MiB');
-        await platform.setProperty(
-            'demuxer-max-back-bytes', isLive ? '32MiB' : '16MiB');
+        set('demuxer-max-bytes', isLive ? '128MiB' : '64MiB');
+        set('demuxer-max-back-bytes', isLive ? '32MiB' : '16MiB');
         // Colchón de lectura anticipada — la palanca REAL contra el arranque
         // lento: mpv descarga A TOPE para llenar estos segundos, así que en VOD
         // 20→10 ~halva el burst inicial que saturaba red/memoria. Vivo se
         // mantiene en 15s (era 5s; se subió para señal débil).
-        await platform.setProperty(
-            'demuxer-readahead-secs', isLive ? '15' : '10');
+        set('demuxer-readahead-secs', isLive ? '15' : '10');
         // Don't freeze on brief IPTV network hiccups.
-        await platform.setProperty('cache-pause', 'no');
+        set('cache-pause', 'no');
         // AUTO-RECONEXIÓN de red (ffmpeg): si el stream HTTP se corta un instante
         // (señal débil), reconecta solo en vez de quedarse entrecortado o parar
         // (evita además el reopen que reinicia). Clave para conexiones malas.
-        await platform.setProperty(
+        set(
             'demuxer-lavf-o',
             'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,'
                 'reconnect_delay_max=5');
@@ -3012,11 +3032,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // desentrelazar se ve con microcortes/"peine" — justo el síntoma de
         // "algunos formatos cortan". mpv solo desentrelaza los frames MARCADOS
         // como entrelazados (respeta el flag de campo), así que el contenido
-        // PROGRESIVO no se toca ni se suaviza. En su propio try para que, si el
-        // build de libmpv no acepta el valor, no afecte a los ajustes de arriba.
-        try {
-          await platform.setProperty('deinterlace', 'yes');
-        } catch (_) {}
+        // PROGRESIVO no se toca ni se suaviza.
+        set('deinterlace', 'yes');
+        await Future.wait(sent);
       } catch (_) {
         // Best-effort; defaults are fine if a property is unsupported.
       }
@@ -4045,7 +4063,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // — otherwise a root Overlay panel could be orphaned over the next screen.
       // And leaving the player (no overlay open) needs a CONFIRMING second BACK
       // within ~3s (Fix #10a): only once armed does canPop allow the pop.
-      canPop: !_anyOverlayOpen && _backExitArmed,
+      // El aviso de arranque fallido no tiene vídeo detrás: ATRÁS sale a la primera.
+      canPop: !_anyOverlayOpen && (_backExitArmed || _preBufferTooSlow),
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
         // Priority: an open overlay eats BACK to close, never exits. THIS pop is

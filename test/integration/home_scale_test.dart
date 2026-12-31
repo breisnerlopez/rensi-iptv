@@ -7,14 +7,14 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/redesign/home_redesign.dart';
-import 'package:rensi_iptv/redesign/rensi_widgets.dart';
+import 'package:rensi_iptv/widgets/live/remote_list.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 
 import 'harness.dart';
 
 // RENDIMIENTO / escala: "Inicio" con un catálogo grande (40 categorías).
 // Prueba la GANANCIA REAL del refactor a ListView.builder + _CategoryRail: la
-// construcción de cada rail (SectionHeader + RensiRail + 18 pósters) se DIFIERE
+// construcción de cada rail (cabecera + pósters) se DIFIERE
 // hasta acercarse al viewport. Se mide con el contador `RedesignHome.debugRailBuilds`
 // (nº de _CategoryRail.build ejecutados) — esto SÍ distingue el refactor del
 // original (que construía las 40 en cada build); contar Elements montados no lo
@@ -73,7 +73,7 @@ void main() {
         reason: 'Inicio debe DIFERIR la construcción de rails, no construir los 40');
     expect(builtAtEntry, greaterThan(0), reason: 'debe construir los primeros rails');
     // Sanity: los mismos rails están montados (virtualización de elementos).
-    expect(find.byType(RensiRail), findsWidgets);
+    expect(find.byType(RemoteList), findsWidgets);
 
     // Navegación con MANDO real (D-pad abajo): baja el foco por Inicio; a medida
     // que entran rails al viewport se construyen bajo demanda (el contador sube).

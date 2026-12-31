@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import 'package:rensi_iptv/screens/onboarding/first_sync_view.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/catalog_sync.dart';
+import 'package:rensi_iptv/widgets/confirm_exit_scope.dart';
 import '../playlist_screen.dart';
 import 'm3u_home_screen.dart';
 
@@ -102,8 +103,17 @@ class M3uDataLoaderScreenState extends State<M3uDataLoaderScreen> {
         (route) => false,
       );
 
+  /// Sin nada debajo, ATRÁS cerraría la app en silencio y las teclas siguientes
+  /// irían a parar al lanzador: se pregunta antes.
   @override
-  Widget build(BuildContext context) => ChangeNotifierProvider.value(
+  Widget build(BuildContext context) {
+    final screen = _screen(context);
+    return ModalRoute.of(context)?.isFirst ?? true
+        ? ConfirmExitScope(always: true, child: screen)
+        : screen;
+  }
+
+  Widget _screen(BuildContext context) => ChangeNotifierProvider.value(
         value: _controller,
         child: Consumer<M3uController>(
           builder: (context, controller, _) => FirstSyncView(

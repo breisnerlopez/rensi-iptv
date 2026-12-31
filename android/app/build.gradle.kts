@@ -71,6 +71,14 @@ android {
         manifestPlaceholders["appLabel"] = "Rensi IPTV"
     }
 
+    // Guarda nativa del plano de vídeo (videoplane/): suelta la Surface de mpv.
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
     buildTypes {
         getByName("release") {
             // Sadece keystore dosyası varsa signing kullan
@@ -127,6 +135,7 @@ dependencies {
     // Android's own org.json is only a stub.
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    // Orden y límites de espera del plano de vídeo: mismos tests JVM (src/test).
     // Backports java.time (and other JDK 8+ APIs) so flutter_local_notifications
     // works on API 24+. Version tracked to the plugin's requirement.
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
@@ -137,4 +146,8 @@ dependencies {
     // --- Dependencias SOLO de la variante QA (sondas, herramientas de prueba).
     // Van aquí con "qaImplementation"("grupo:artefacto:versión"); nunca con
     // `implementation`, que las metería también en la app real.
+
+    // Sonda S3: reproductor de referencia (Media3/ExoPlayer) sobre SurfaceView.
+    "qaImplementation"("androidx.media3:media3-exoplayer:1.4.1")
+    "qaImplementation"("androidx.media3:media3-exoplayer-hls:1.4.1")
 }

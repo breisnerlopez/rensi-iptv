@@ -5,14 +5,19 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/controllers/catalog_load.dart';
+import 'package:provider/provider.dart';
+import 'package:rensi_iptv/controllers/xtream_code_home_controller.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/progress_step.dart';
+import 'package:rensi_iptv/navigation/home_shell.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/onboarding/first_sync_view.dart';
 import 'package:rensi_iptv/screens/xtream-codes/xtream_code_data_loader_screen.dart';
 import 'package:rensi_iptv/screens/xtream-codes/xtream_code_home_screen.dart';
+import 'package:rensi_iptv/services/app_navigator.dart';
+import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/catalog_sync.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 
@@ -178,6 +183,59 @@ void main() {
     );
     expect(movies, hasLength(1));
     expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
+  testWidgets('el Inicio real recarga sus filas sin moverse', (tester) async {
+    await open(tester);
+    await until(tester, () => focusKey() == 'sync:explorar');
+    await ok(tester);
+    await until(tester, () => shown(find.byType(HomeShell)));
+    final shell = tester.state(find.byType(HomeShell));
+    final home = Provider.of<XtreamCodeHomeController>(
+      tester.element(find.byType(HomeShell)),
+      listen: false,
+    );
+    expect(home.movieCategories, isEmpty);
+    panel.movies.complete();
+    await until(tester, () => home.movieCategories.isNotEmpty);
+    expect(identical(tester.state(find.byType(HomeShell)), shell), isTrue);
+    expect(panel.movieRequests, 1);
+    await close(tester);
+  });
+
+  testWidgets('al acabar en segundo plano, y al fallar, el aviso SE VE', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: appNavigatorKey,
+        locale: const Locale('es'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const Text('Inicio'),
+      ),
+    );
+    addTearDown(RensiToast.hide);
+    await tester.runAsync(() async {
+      await panel.start();
+      await PlaylistService.savePlaylist(panel.playlist);
+    });
+    addTearDown(() => panel.server.close(force: true));
+    panel.movies.complete();
+    AppState.currentPlaylist = panel.playlist;
+    for (final (fail, text) in [
+      (false, 'El catálogo ya está completo'),
+      (true, 'No se pudo completar el catálogo. Se intentará la próxima vez.'),
+    ]) {
+      panel.fail = fail;
+      await tester.runAsync(() async {
+        await UserPreferences.setFirstSyncPending('x1');
+        await CatalogSync.instance.resume(panel.playlist);
+      });
+      await until(tester, () => shown(find.text(text)));
+    }
+    RensiToast.hide();
     await close(tester);
   });
 

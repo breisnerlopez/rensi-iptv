@@ -297,6 +297,7 @@ void main() {
     test('en otro quedan guardados, y vuelven al regresar al primero',
         () async {
       await UserPreferences.setVideoDecoder('hw_direct');
+      await UserPreferences.setVolume(30);
       final fromTv = await BackupService.exportBackupBytes();
 
       await env.wipe();
@@ -304,6 +305,7 @@ void main() {
       final report = await BackupService.importBackupBytes(fromTv);
       expect(report.waitingForModels, ['Hisense 65']);
       expect(await UserPreferences.getVideoDecoder(), 'auto');
+      expect(await UserPreferences.getVolume(), 100);
       await UserPreferences.setVideoDecoder('software');
       final fromPhone = await BackupService.exportBackupBytes();
 
@@ -311,7 +313,52 @@ void main() {
       DeviceModel.override = 'Hisense 65';
       await BackupService.importBackupBytes(fromPhone);
       expect(await UserPreferences.getVideoDecoder(), 'hw_direct');
+      expect(await UserPreferences.getVolume(), 30);
       expect(await backupOtherModels.read(), contains('Pixel 9'));
+    });
+
+    test('el hw_copy de un teléfono no se impone en la TV, ni lo que aprendió',
+        () async {
+      DeviceModel.override = 'Pixel 9';
+      await UserPreferences.setVideoDecoder('hw_copy');
+      await UserPreferences.setVideoDecoderMemory('pixel', {'hevc': 'hw_copy'});
+      final fromPhone = await BackupService.exportBackupBytes();
+      expect(utf8.decode(fromPhone), isNot(contains('auto_memory')));
+
+      await env.wipe();
+      DeviceModel.override = 'Hisense 65';
+      await BackupService.importBackupBytes(fromPhone);
+      expect(await UserPreferences.getVideoDecoder(), 'auto');
+      expect(await UserPreferences.getVideoDecoderMemory('pixel'), isEmpty);
+
+      // Ni pisa lo que la TV ya tenía elegido.
+      await UserPreferences.setVideoDecoder('hw_direct');
+      await BackupService.importBackupBytes(fromPhone);
+      expect(await UserPreferences.getVideoDecoder(), 'hw_direct');
+    });
+
+    test('formato antiguo, sin etiqueta: se da por elegido en este aparato',
+        () async {
+      Future<String> restore(Map<String, Object> settings) async {
+        await env.wipe();
+        await BackupService.importBackupBytes(utf8.encode(jsonEncode({
+          'schemaVersion': 1,
+          'settings': settings,
+        })));
+        return UserPreferences.getVideoDecoder();
+      }
+
+      expect(await restore({'video_decoder_mode': 'software'}), 'software');
+      expect(await restore({'video_decoder_mode': 'hw_direct'}), 'hw_direct');
+      // Lo que no pudo salir de una versión publicada no se adopta.
+      expect(await restore({'video_decoder_mode': 'hw_copy'}), 'auto');
+      expect(await restore({'video_decoder_mode': 3}), 'auto');
+      expect(
+          await restore({
+            'video_decoder_mode': 'software',
+            'video_decoder_mode_device': 'otro',
+          }),
+          'auto');
     });
 
     test('el modelo se compone sin repetir el fabricante', () {
@@ -566,14 +613,16 @@ void main() {
       });
       final preview = await BackupService.previewBackupBytes(bytes);
       expect(preview.header.formatVersion, 1);
-      expect((preview.history, preview.favorites, preview.settings), (1, 1, 2));
+      expect((preview.history, preview.favorites, preview.settings), (1, 1, 1));
       expect(preview.invalidItems, 1);
       expect(await PlaylistService.getPlaylists(), isEmpty,
           reason: 'mirar no escribe');
 
       final report = await BackupService.importBackupBytes(bytes);
-      expect(report.ignoredKeys, ['clave_retirada']);
-      expect(await UserPreferences.getVolume(), 30);
+      expect(report.ignoredKeys, unorderedEquals(['volume', 'clave_retirada']));
+      expect(await UserPreferences.getLocale(), 'pt');
+      expect(await UserPreferences.getVolume(), 100,
+          reason: 'no dice de qué aparato era');
       expect(await TmdbCredentialsService.getStoredCredential(), 'antigua');
       final fav = (await env.db.getAllFavorites()).single;
       expect(fav.updatedAt.toUtc(), DateTime.utc(2025, 1, 2));
