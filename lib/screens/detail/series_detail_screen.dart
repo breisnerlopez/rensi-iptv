@@ -309,8 +309,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
       result = await DetailServices.instance
           .tmdb(
             // Sin ficha guardada, el nombre viene tal cual del proveedor.
-            title:
-                d?.name ?? parseProviderTitle(widget.contentItem.name).title,
+            title: d?.query ?? searchTitle(widget.contentItem.name),
             type: TmdbMediaType.tv,
             locale: Localizations.localeOf(context),
             year: yearIn(
@@ -463,7 +462,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
     final year = _year;
     final seasons = d?.seasons.where((s) => !s.isSpecials).length ?? 0;
     final own =
-        d?.genre ?? cleanText(widget.contentItem.seriesStream?.genre);
+        cleanGenre(d?.genre ?? widget.contentItem.seriesStream?.genre);
     final other = (tmdb?.genres.isEmpty ?? true)
         ? null
         : tmdb!.genres.join(', ');

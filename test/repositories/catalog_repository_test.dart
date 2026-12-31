@@ -196,6 +196,32 @@ void main() {
       expect((await db.select(db.watchHistories).getSingle()).title, raw);
     });
 
+    test('título e insignia de la tarjeta, sin tocar la columna', () async {
+      VodStream movie(String id, String name) => VodStream(
+          streamId: id,
+          name: name,
+          streamIcon: '',
+          categoryId: 'v1',
+          rating: '',
+          rating5based: 0,
+          containerExtension: 'mkv',
+          playlistId: catalogPlaylist.id,
+          createdAt: DateTime(2026));
+      await db.insertVodStreams([
+        movie('lucha', 'WWE | RAW (2019)'),
+        movie('cine', 'La Muestra LATINO HDTS (1982)'),
+      ]);
+      final found = await repo().entriesById(['lucha', 'cine']);
+      expect(found['lucha']!.title, 'WWE | RAW');
+      expect(found['cine']!.title, 'La Muestra');
+      expect(found['cine']!.version, startsWith('HDTS'));
+      final stored = await db
+          .customSelect("SELECT clean_title AS t FROM vod_streams "
+              "WHERE stream_id = 'lucha'")
+          .getSingle();
+      expect(stored.read<String>('t'), 'RAW');
+    });
+
     test('posición de un título', () async {
       expect(await repo().indexOf(const CatalogQuery(scope: all), '${catalogPlaylist.id}|1'), 3);
       expect(await repo().indexOf(const CatalogQuery(scope: all), '${catalogPlaylist.id}|no'), isNull);

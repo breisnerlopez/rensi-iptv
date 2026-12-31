@@ -443,7 +443,7 @@ class _HomeTvState extends State<HomeTv> {
         keys: [for (final i in items) i.id],
         spotlight: (n) => HomeSpotlight(
           id: 'dsc:${items[n].id}',
-          title: cleanProviderTitle(items[n].title),
+          title: catalogTitle(items[n].version.name, items[n].title),
           meta: DiscoveryLabels.details(context.loc, items[n],
               source: !items[n].isFrom(AppState.currentPlaylist)),
           synopsis: items[n].episode?.title,
@@ -471,7 +471,7 @@ class _HomeTvState extends State<HomeTv> {
         keys: [for (final i in items) i.id],
         spotlight: (n) => HomeSpotlight(
           id: 'dsc:${items[n].id}',
-          title: cleanProviderTitle(items[n].title),
+          title: catalogTitle(items[n].version.name, items[n].title),
           meta: [DiscoveryLabels.newEpisodes(context.loc, items[n])],
           backdrop: items[n].version.backdrop,
         ),
