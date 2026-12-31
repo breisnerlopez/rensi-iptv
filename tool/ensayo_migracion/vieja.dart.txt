@@ -1,0 +1,190 @@
+// Siembra con el código de 2.23.0: nada se escribe a mano en la base salvo lo
+// que la app escribe igual (descargas y guía, que exigirían red o archivos).
+import 'dart:io';
+
+import 'package:drift/drift.dart' show Variable;
+import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:rensi_iptv/controllers/iptv_controller.dart';
+import 'package:rensi_iptv/controllers/m3u_controller.dart';
+import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/ensayo_main.dart' show pinDeEnsayo;
+import 'package:rensi_iptv/models/api_configuration_model.dart';
+import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/models/tmdb_search_result.dart';
+import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/repositories/favorites_repository.dart';
+import 'package:rensi_iptv/repositories/iptv_repository.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/backup_service.dart';
+import 'package:rensi_iptv/services/cast/cast_trust_store.dart';
+import 'package:rensi_iptv/services/cast/standalone_consent_store.dart';
+import 'package:rensi_iptv/services/cast/tv_standalone_creds_service.dart';
+import 'package:rensi_iptv/services/m3u_parser.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
+import 'package:rensi_iptv/services/playlist_service.dart';
+import 'package:rensi_iptv/services/recent_searches_service.dart';
+import 'package:rensi_iptv/services/service_locator.dart';
+import 'package:rensi_iptv/services/tmdb_credentials_service.dart';
+import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
+import 'package:rensi_iptv/services/watch_history_service.dart';
+
+AppDatabase get _db => getIt<AppDatabase>();
+final _hoy = DateTime.now();
+
+Future<void> _visto(String lista, ContentType tipo, String id, String titulo,
+        int min, int de, int haceHoras,
+        {String? serie, String? ext, String? proveedor}) =>
+    WatchHistoryService().saveWatchHistory(WatchHistory(
+      playlistId: lista,
+      contentType: tipo,
+      streamId: id,
+      seriesId: serie,
+      watchDuration: Duration(minutes: min, seconds: 7),
+      totalDuration: Duration(minutes: de),
+      lastWatched: _hoy.subtract(Duration(hours: haceHoras)),
+      title: titulo,
+      containerExtension: ext,
+      providerId: proveedor,
+    ));
+
+/// Lo que hay en una TV con 2.23.0, que solo recibe: historial de lo enviado y
+/// las cuentas para seguir sin el móvil.
+Future<void> _tv(String panel) async {
+  await _visto('__cast__:movil-1', ContentType.vod, '1005', 'Enviada con cuenta', 33, 90, 1,
+      ext: 'mkv', proveedor: 'lista-xtream');
+  await _visto('__cast__:movil-1', ContentType.series, '5003102', 'Episodio enviado', 12, 45, 2,
+      serie: '5003', ext: 'mp4', proveedor: 'lista-xtream');
+  await _visto('__cast__', ContentType.vod, '1009', 'Enviada antigua', 50, 100, 30);
+  await TvStandaloneCredsService.save('lista-xtream',
+      url: panel, user: 'qa', pass: 'qa');
+  await const FlutterSecureStorage(
+          aOptions: AndroidOptions(encryptedSharedPreferences: true))
+      .write(key: 'cast.tv.tokens', value: '[]');
+  await UserPreferences.setVideoDecoder('hw_direct');
+}
+
+Future<void> _todo(String panel, String panelM3u) async {
+  final x = Playlist(id: 'lista-xtream', name: 'Casa Ñandú', type: PlaylistType.xtream,
+      url: panel, username: 'qa', password: 'qa', createdAt: _hoy);
+  await PlaylistService.savePlaylist(x);
+  AppState.currentPlaylist = x;
+  final c = IptvController(
+      IptvRepository(ApiConfig(baseUrl: panel, username: 'qa', password: 'qa'), x.id), true);
+  if (!await c.loadAllData()) throw StateError('xtream: ${c.errorMessage}');
+  await UserPreferences.setLastSync(x.id, _hoy);
+  await IptvRepository(ApiConfig(baseUrl: panel, username: 'qa', password: 'qa'), x.id)
+      .getSeriesInfo('5003', forceRefresh: true);
+
+  final m = Playlist(id: 'lista-m3u', name: 'Lista M3U', type: PlaylistType.m3u,
+      url: '$panelM3u/list.m3u', createdAt: _hoy);
+  await PlaylistService.savePlaylist(m);
+  final items = await M3uParser.parseUrl(m.id, m.url!);
+  final mc = M3uController(playlistId: m.id, m3uItems: items, refreshAll: true);
+  if (!await mc.loadAllData()) throw StateError('m3u: ${mc.errorMessage}');
+
+  final fav = FavoritesRepository();
+  for (final (id, n, t) in [
+    ('1001', 'Película favorita', ContentType.vod),
+    ('1044', 'Otra película', ContentType.vod),
+    ('5003', 'Serie favorita', ContentType.series),
+    ('9002', 'Canal 2', ContentType.liveStream),
+  ]) {
+    await fav.addFavorite(ContentItem(id, n, '$panel/img/m1.png', t));
+  }
+  AppState.currentPlaylist = m;
+  final canal = items.first;
+  await fav.addFavorite(ContentItem(canal.id, canal.name ?? '', '', canal.contentType, m3uItem: canal));
+  AppState.currentPlaylist = x;
+  final todos = await fav.getAllFavoritesAcrossPlaylists();
+  await fav.setSortOrders({for (final (i, f) in todos.reversed.indexed) f.id: i});
+
+  await _visto(x.id, ContentType.vod, '1002', 'A medias', 40, 90, 3);
+  await _visto(x.id, ContentType.vod, '1003', 'Terminada', 89, 90, 26);
+  await _visto(x.id, ContentType.series, '5003101', 'Episodio 1', 45, 45, 28, serie: '5003');
+  await _visto(x.id, ContentType.series, '5003102', 'Episodio 2', 20, 45, 27, serie: '5003');
+  await _visto(x.id, ContentType.series, '5004101', 'Episodio sin serie', 10, 45, 50);
+  await _visto(x.id, ContentType.liveStream, '9001', 'Canal 1', 5, 0, 5);
+  await _visto(m.id, canal.contentType, canal.id, canal.name ?? '', 3, 0, 6);
+  await _tv(panel);
+
+  await UserPreferences.setHiddenCategories(['101', '301']);
+  await UserPreferences.setLockedCategories(['102']);
+  await ParentalService.instance.setPin(pinDeEnsayo);
+  await UserPreferences.setVolume(63);
+  await UserPreferences.setAudioTrack('spa');
+  await UserPreferences.setSubtitleTrack('eng');
+  await UserPreferences.setVideoTrack('1080');
+  await UserPreferences.setPlaybackSpeed(1.25);
+  await UserPreferences.setBackgroundPlay(false);
+  await UserPreferences.setAutoPipOnHome(false);
+  await UserPreferences.setDvrExperimental(true);
+  await UserPreferences.setSubtitleFontSize(41);
+  await UserPreferences.setSubtitleHeight(1.7);
+  await UserPreferences.setSubtitleLetterSpacing(1.5);
+  await UserPreferences.setSubtitleWordSpacing(2.5);
+  await UserPreferences.setSubtitleTextColor(const Color(0xFFFFEE00));
+  await UserPreferences.setSubtitleBackgroundColor(const Color(0x33000000));
+  await UserPreferences.setSubtitleFontWeight(FontWeight.w700);
+  await UserPreferences.setSubtitleTextAlign(TextAlign.left);
+  await UserPreferences.setSubtitlePadding(30);
+  await UserPreferences.setLocale('es');
+  await UserPreferences.setThemeMode(ThemeMode.system);
+  await UserPreferences.setBrightnessGesture(false);
+  await UserPreferences.setVolumeGesture(false);
+  await UserPreferences.setSeekGesture(false);
+  await UserPreferences.setXmltvUrl('$panel/guia.xml');
+  await UserPreferences.setAmoled(true);
+  await UserPreferences.setVideoFit('cover');
+  await UserPreferences.setAccentId('teal');
+  await UserPreferences.setOkHintShownCount(3);
+  await UserPreferences.setSpeedUpOnLongPress(false);
+  await UserPreferences.setSeekOnDoubleTap(false);
+  await UserPreferences.setTvStandaloneAllowed(true);
+  await UserPreferences.setPauseCastOnCall(false);
+  await UserPreferences.setTmdbOnboardingSeen(true);
+  await UserPreferences.setLastPlaylist(x.id);
+
+  await RecentSearchesService.record('faro');
+  await RecentSearchesService.record('camino eterno');
+  await TmdbWishlistService.toggle(const TmdbSearchResult(
+      id: 603, mediaType: TmdbMediaType.movie, title: 'Pendiente', voteAverage: 8));
+  await TmdbCredentialsService.saveCredential('0123456789abcdef0123456789abcdef');
+  await CastTrustStore().save('tv-1', 'token-de-ensayo');
+  await StandaloneConsentStore.grant('tv-1', x.id);
+
+  final s = _hoy.millisecondsSinceEpoch ~/ 1000;
+  await _db.customInsert(
+      'INSERT INTO downloads (content_id, content_type, title, file_path, ext, status, '
+      "added_at, playlist_id, imported) VALUES ('1007','vod','Descargada','/datos/1007.mp4','mp4',"
+      "'complete',?,'lista-xtream',0),('local','vod','Importada','/datos/local.mp4','mp4','complete',?,'lista-xtream',1)",
+      variables: [Variable(s * 1000), Variable(s * 1000)]);
+  await _db.customInsert(
+      'INSERT INTO reminders (id, channel_id, playlist_id, title, start, notification_id) '
+      "VALUES ('r1','canal1','lista-xtream','Partido',?,77)",
+      variables: [Variable(s + 86400)]);
+  await _db.customInsert(
+      'INSERT INTO epg_programs (channel_id, playlist_id, start, stop, title) '
+      "VALUES ('canal1','lista-xtream',?,?,'Programa')",
+      variables: [Variable(s), Variable(s + 3600)]);
+}
+
+Future<Object?> ordenPropia(String orden, String arg, Directory dir) async {
+  final a = arg.split(' ');
+  switch (orden) {
+    case 'sembrar-tv':
+      await _tv(a[0]);
+    case 'sembrar':
+      await _todo(a[0], a[1]);
+    case 'exportar': // copia sin cifrar, cifrada y sin datos privados
+      await File('${dir.path}/copia.json').writeAsBytes(await BackupService.exportBytes());
+      await File('${dir.path}/copia.aipbak')
+          .writeAsBytes(await BackupService.exportBytes(passphrase: a[0]));
+    default:
+      throw ArgumentError(orden);
+  }
+  return {'ok': true};
+}

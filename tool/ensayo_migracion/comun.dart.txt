@@ -1,0 +1,141 @@
+// Entrada de ensayo: la app de verdad más un buzón de órdenes en
+// /sdcard/Android/data/<paquete>/files/ensayo/. Igual en las dos versiones.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/ensayo_propio.dart';
+import 'package:rensi_iptv/main.dart' as app;
+import 'package:rensi_iptv/services/parental_service.dart';
+import 'package:rensi_iptv/services/playlist_service.dart';
+import 'package:rensi_iptv/services/service_locator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const _secure = FlutterSecureStorage(
+    aOptions: AndroidOptions(encryptedSharedPreferences: true));
+const pinDeEnsayo = '4826';
+
+String _sum(Object? v) =>
+    sha256.convert(utf8.encode('$v')).toString().substring(0, 16);
+
+/// Tablas grandes: solo número de filas y resumen.
+const _catalogo = {
+  'live_streams', 'vod_streams', 'series_streams', 'm3u_items', 'epg_programs',
+};
+
+/// Con [columnas] (las que tenía la versión vieja) se comparan las mismas.
+Future<Map<String, Object?>> _tablas(Map<String, dynamic>? columnas) async {
+  final db = getIt<AppDatabase>();
+  final out = <String, Object?>{};
+  final cols = <String, List<String>>{};
+  final names = columnas?.keys.toList() ??
+      [
+        for (final r in await db
+            .customSelect("SELECT name FROM sqlite_master WHERE type='table' "
+                "AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%fts%'")
+            .get())
+          r.data['name'] as String,
+      ];
+  for (final t in names) {
+    final now = [
+      for (final c in await db.customSelect('PRAGMA table_info("$t")').get())
+        c.data['name'] as String,
+    ];
+    final want = (columnas?[t] as List?)?.cast<String>() ?? now;
+    cols[t] = want;
+    if (want.any((c) => !now.contains(c))) {
+      out[t] = {'falta': [for (final c in want) if (!now.contains(c)) c]};
+      continue;
+    }
+    final list = want.map((c) => '"$c"').join(',');
+    if (_catalogo.contains(t)) {
+      var acc = '';
+      var n = 0;
+      for (;;) {
+        final rows = await db.customSelect(
+            'SELECT $list FROM "$t" ORDER BY rowid LIMIT 2000 OFFSET $n').get();
+        if (rows.isEmpty) break;
+        n += rows.length;
+        acc = _sum('$acc${rows.map((r) => r.data).toList()}');
+      }
+      out[t] = {'filas': n, 'resumen': acc};
+    } else {
+      final rows = await db.customSelect('SELECT $list FROM "$t"').get();
+      out[t] = [for (final r in rows) jsonEncode(r.data)]..sort();
+    }
+  }
+  return {'columnas': cols, 'tablas': out};
+}
+
+Future<Map<String, Object?>> _volcar(Directory dir, String anterior) async {
+  Map<String, dynamic>? cols;
+  if (anterior.isNotEmpty) {
+    final f = File('${dir.path}/$anterior.json');
+    cols = (jsonDecode(await f.readAsString())['columnas'] as Map).cast();
+  }
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.reload();
+  final secretos = await _secure.readAll();
+  final version = await getIt<AppDatabase>()
+      .customSelect('PRAGMA user_version')
+      .getSingle();
+  PlaylistService.invalidateCache();
+  return {
+    'esquema': version.data.values.first,
+    ...await _tablas(cols),
+    'ajustes': {for (final k in prefs.getKeys()) k: prefs.get(k)},
+    'secretos': {for (final e in secretos.entries) e.key: _sum(e.value)},
+    'pin_correcto': await ParentalService.instance.verifyPin(pinDeEnsayo),
+    'pin_incorrecto': await ParentalService.instance.verifyPin('0000'),
+    'listas': [
+      for (final p in await PlaylistService.getPlaylists())
+        {
+          'id': p.id,
+          'nombre': p.name,
+          'tipo': '${p.type}',
+          'cuenta': _sum('${p.url}|${p.username}|${p.password}'),
+          'completa': p.url != null,
+        },
+    ],
+  };
+}
+
+Future<void> main() async {
+  final reloj = Stopwatch()..start();
+  await app.main();
+  final mainMs = reloj.elapsedMilliseconds;
+  await getIt<AppDatabase>().customSelect('SELECT 1').get();
+  final bdMs = reloj.elapsedMilliseconds;
+  await WidgetsBinding.instance.waitUntilFirstFrameRasterized;
+  final cuadroMs = reloj.elapsedMilliseconds;
+
+  final base = (await getExternalStorageDirectory())!;
+  final dir = await Directory('${base.path}/ensayo').create(recursive: true);
+  await File('${dir.path}/listo.json').writeAsString(jsonEncode(
+      {'main_ms': mainMs, 'bd_ms': bdMs, 'primer_cuadro_ms': cuadroMs}));
+  final buzon = File('${dir.path}/orden.txt');
+  for (;;) {
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    if (!await buzon.exists()) continue;
+    // "<salida> <orden> <argumento…>"
+    final [salida, orden, ...resto] =
+        (await buzon.readAsString()).trim().split(' ');
+    await buzon.delete();
+    final arg = resto.join(' ');
+    Object? r;
+    try {
+      r = orden == 'volcar'
+          ? await _volcar(dir, arg)
+          : await ordenPropia(orden, arg, dir);
+    } catch (e, s) {
+      r = {'error': '$e', 'pila': '$s'.split('\n').take(8).toList()};
+    }
+    final tmp = File('${dir.path}/$salida.tmp');
+    await tmp.writeAsString(jsonEncode(r), flush: true);
+    await tmp.rename('${dir.path}/$salida.json');
+  }
+}
