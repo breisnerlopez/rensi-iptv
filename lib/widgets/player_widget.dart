@@ -395,6 +395,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   bool _tvInBackground = false; // INICIO: en TV nada suena detrás del lanzador
   bool _tvResumeOnReturn = false;
   int _tvAwaitingPin = 0; // de vuelta, pero con el PIN de la app por dar
+  bool get _tvHidden => _tvInBackground || _tvAwaitingPin > 0;
   bool _tvReopenOnReturn = false; // detrás quedó parado: no basta con `play`
 
   /// El usuario cargó un subtítulo propio (archivo, dirección o búsqueda): el
@@ -2295,7 +2296,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // quedaría atascado en true y bloquearía todo reopen futuro).
     // Detrás del lanzador no se ocupa la conexión: se reabrirá al volver.
     // Ni bajo el PIN: se reabrirá al darlo.
-    if (_tvInBackground || _tvAwaitingPin > 0) {
+    if (_tvHidden) {
       _tvResumeOnReturn = _tvReopenOnReturn = true;
       return;
     }
@@ -2309,12 +2310,17 @@ class _PlayerWidgetState extends State<PlayerWidget>
         if (stuck) {
           // El motor no atiende: otra apertura se quedaría en la misma cola.
           _errorHandler.reset();
-          _showPlaybackError('Failed to open: stop');
+          if (!hasError) _showPlaybackError('Failed to open: stop');
           return;
         }
       }
       await _freeConnection();
       if (_playerDisposed) return;
+      if (_tvHidden) {
+        // Se fue durante la espera.
+        _tvResumeOnReturn = _tvReopenOnReturn = true;
+        return;
+      }
       startAt ??= _heldStart;
       _heldStart = null;
       _held = false;
@@ -2360,7 +2366,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
             .timeout(const Duration(seconds: 12), onTimeout: () => late = true);
       }
       // Puede que nadie más avise de una apertura que no vuelve.
-      if (late && mounted && !_playerDisposed) {
+      // Con un aviso ya en pantalla (motor bloqueado), manda ese.
+      if (late && mounted && !_playerDisposed && !hasError) {
         _handlePlaybackError('Failed to open ${contentItem.url}');
       }
     } finally {
@@ -3728,9 +3735,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
         if (!_tvInBackground) break;
         _tvInBackground = false;
         _tvControls?.inBackground = false;
-        if (!_tvResumeOnReturn || _playerDisposed) break;
+        if (_playerDisposed) break;
         // Con «Abrir Rensi» protegido se sigue después del PIN. Mientras tanto
-        // pudo volver a irse, o cerrarse el reproductor.
+        // pudo volver a irse, cerrarse el reproductor o volver la red: por eso se
+        // espera también con el vídeo en pausa.
         _tvAwaitingPin++;
         final opened = await AppLock.opened();
         _tvAwaitingPin--;

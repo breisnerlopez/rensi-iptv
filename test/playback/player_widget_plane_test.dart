@@ -474,6 +474,26 @@ void main() {
     ]);
   });
 
+  testPlane('reapertura colgada con el motor mudo: el aviso no cambia de culpable',
+      (t) async {
+    await openPlaying(t);
+    final hung = engine.aperturaColgada = Completer<void>();
+    await play(t, 14, picture: false, sound: false); // reabre, y no vuelve
+    mute(t);
+    await settle(t, 11000);
+    expect(blockedScreen(), findsOneWidget);
+    final opens = engine.ordenes.where((o) => o.startsWith('open')).length;
+    for (var i = 0; i < 7; i++) {
+      await settle(t, 20000);
+      expect(blockedScreen(), findsOneWidget, reason: 'a los ${i * 20 + 31} s');
+    }
+    expect(engine.ordenes.where((o) => o.startsWith('open')), hasLength(opens));
+    engine.aperturaColgada = null;
+    hung.complete();
+    await t.pumpWidget(const SizedBox());
+    await settle(t, 25000);
+  });
+
   testPlane('corte de red: aviso de sin datos, nunca de bloqueo', (t) async {
     final lines = await logged(() async {
       await openPlaying(t);
