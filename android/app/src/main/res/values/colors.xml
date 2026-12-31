@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#FCF2EB</color>
+    <!-- Terracota de marca (RensiAccents.terracotta.accentInk). La variante QA lo cambia. -->
+    <color name="ic_launcher_background">#B04C2E</color>
+    <!-- Fondo de la app (RensiColors.dark().bg): del arranque al primer fotograma. -->
+    <color name="rensi_bg">#0C0A09</color>
 </resources>

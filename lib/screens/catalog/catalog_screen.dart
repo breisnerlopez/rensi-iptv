@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/database/title_cleaner.dart';
@@ -218,17 +219,18 @@ class _CatalogScreenState extends State<CatalogScreen> {
   };
   int? _digit;
   int _digitPresses = 0;
-  Duration _digitAt = Duration.zero;
+  DateTime _digitAt = DateTime(0);
 
   bool _onDigit(KeyEvent event) {
     final d = _digits[event.logicalKey];
     if (d == null || !_c.canJumpToLetter) return false;
     if (event is! KeyDownEvent) return true;
     final again = d == _digit &&
-        event.timeStamp - _digitAt < const Duration(milliseconds: 1500);
+        // Hora propia: `timeStamp` viene en otra unidad en Android.
+        clock.now().difference(_digitAt) < const Duration(milliseconds: 1500);
     _digitPresses = again ? _digitPresses + 1 : 0;
     _digit = d;
-    _digitAt = event.timeStamp;
+    _digitAt = clock.now();
     final keys = _keypad[d]!;
     unawaited(_goToLetter(keys[_digitPresses % keys.length]));
     return true;
