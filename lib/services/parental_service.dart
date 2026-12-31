@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -5,6 +6,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:rensi_iptv/repositories/prefs/ajustes_prefs.dart';
+import 'package:rensi_iptv/repositories/prefs/seguridad_prefs.dart';
 
 /// Top-level so it can run in a background isolate via [compute]: PBKDF2 is CPU-
 /// heavy and must never derive on the UI isolate (a multi-second freeze / ANR on
@@ -39,7 +41,8 @@ class ParentalPinRequired implements Exception {
 /// encrypted backup uses) over a random salt; only `salt:hash` (base64) is kept
 /// in the OS secure storage. A successful [verifyPin] unlocks everything for the
 /// grace period the parent chose (`parental_grace_min`); after [maxAttempts]
-/// wrong ones the PIN is not even checked for [blockTime], app restarts included.
+/// wrong ones the PIN is not even checked for a while ([blockTimes]), app restarts
+/// included.
 class ParentalService {
   ParentalService._();
   static final ParentalService instance = ParentalService._();
@@ -57,6 +60,15 @@ class ParentalService {
 
   static const int maxAttempts = 5;
   static const Duration blockTime = Duration(seconds: 30);
+
+  /// Waits for each block in a row without a right PIN in between; the last one
+  /// repeats. With a fixed 30 s, all four-digit PINs could be tried in 17 h.
+  static const List<Duration> blockTimes = [
+    blockTime,
+    Duration(minutes: 1),
+    Duration(minutes: 5),
+    Duration(minutes: 15),
+  ];
 
   @visibleForTesting
   DateTime Function() clock = DateTime.now;
@@ -84,11 +96,15 @@ class ParentalService {
     final until = await parentalBlockedUntil.read();
     final left = until - clock().millisecondsSinceEpoch;
     if (left <= 0) return Duration.zero;
-    // Never longer than a block, whatever happened to the device clock.
-    return left > blockTime.inMilliseconds
-        ? blockTime
+    // Never longer than this block, whatever happened to the device clock.
+    final longest = _blockTime(await parentalBlocks.read() - 1);
+    return left > longest.inMilliseconds
+        ? longest
         : Duration(milliseconds: left);
   }
+
+  static Duration _blockTime(int block) =>
+      blockTimes[block.clamp(0, blockTimes.length - 1)];
 
   /// Whether opening [scope] must ask for the PIN right now.
   Future<bool> asksFor(ParentalScope scope) async =>
@@ -110,9 +126,26 @@ class ParentalService {
   Future<void> _resetAttempts() async {
     await parentalFailures.remove();
     await parentalBlockedUntil.remove();
+    await parentalBlocks.remove();
   }
 
+  Future<void>? _verifying;
+
+  /// One at a time: checked in parallel, several guesses would count as one.
   Future<bool> verifyPin(String pin) async {
+    final previous = _verifying;
+    final done = Completer<void>();
+    final mine = _verifying = done.future;
+    try {
+      if (previous != null) await previous;
+      return await _verifyPin(pin);
+    } finally {
+      if (identical(_verifying, mine)) _verifying = null;
+      done.complete();
+    }
+  }
+
+  Future<bool> _verifyPin(String pin) async {
     if (await blockedFor() > Duration.zero) return false;
     final stored = await _storage.read(key: _key);
     if (stored == null) return false;
@@ -124,9 +157,11 @@ class ParentalService {
     if (!_constantTimeEquals(expected, actual)) {
       final failures = await parentalFailures.read() + 1;
       if (failures >= maxAttempts) {
-        await parentalFailures.remove();
+        final blocks = await parentalBlocks.read();
+        await parentalBlocks.write(blocks + 1);
         await parentalBlockedUntil
-            .write(clock().add(blockTime).millisecondsSinceEpoch);
+            .write(clock().add(_blockTime(blocks)).millisecondsSinceEpoch);
+        await parentalFailures.remove();
       } else {
         await parentalFailures.write(failures);
       }
