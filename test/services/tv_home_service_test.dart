@@ -31,6 +31,8 @@ import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/epg/epg_models.dart';
+import 'package:rensi_iptv/services/live/live_rules.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
@@ -610,6 +612,15 @@ void main() {
               if (c.method.startsWith('sync')) '${c.arguments}',
           ].join();
 
+      test('a channel hidden or locked on its own is not published', () async {
+        final key = EpgChannelRef.m3uKey(null,
+            (await db.getTvHomeM3uItems(_pl, ContentType.liveStream)).single.name);
+        await LiveRules.setLocked(_pl, [key], true);
+        final result = await TvHomeService.instance.sync();
+        expect(result['rensi.live'], 0);
+        expect(published(), isNot(contains('live:c1')));
+      });
+
       test('fills the rows, in the order of the file', () async {
         await UserPreferences.setLockedCategories(['X']);
         launcher = 'com.google.android.apps.tv.launcherx';
@@ -787,6 +798,31 @@ void main() {
       expect(argsOf('clearChannel')['key'], 'rensi.live');
       expect(sent(), isNot(contains('removeChannel')));
       expect(sent(), isNot(contains('syncWatchNext')));
+    });
+
+    test('un canal oculto o con candado no sale, y su hueco lo ocupa otro',
+        () async {
+      await db.insertLiveStreams(
+          [for (var i = 0; i < 40; i++) _live('n$i')]);
+      Future<List<Object?>> ids() async {
+        await TvHomeService.instance.sync();
+        return [
+          for (final p
+              in argsOf('syncChannel', 'rensi.live')['programs'] as List)
+            p['id'],
+        ];
+      }
+
+      final before = await ids();
+      await LiveRules.setHidden(_pl, ['c1'], true);
+      await LiveRules.setLocked(_pl, ['n0', 'n3'], true);
+      calls.clear();
+      final after = await ids();
+      expect(after, hasLength(before.length));
+      for (final id in ['live:c1', 'live:n0', 'live:n3']) {
+        expect(before, contains(id));
+        expect(after, isNot(contains(id)));
+      }
     });
 
     test('live channels keep the provider order', () async {

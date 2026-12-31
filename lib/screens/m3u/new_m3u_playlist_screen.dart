@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:rensi_iptv/controllers/m3u_controller.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/screens/m3u/m3u_data_loader_screen.dart';
 import 'package:rensi_iptv/services/m3u_parser.dart';
@@ -13,7 +12,15 @@ import 'package:provider/provider.dart';
 import '../../../../controllers/playlist_controller.dart';
 import '../../models/m3u_item.dart';
 import '../../utils/show_loading_dialog.dart';
+import 'package:rensi_iptv/controllers/active_playlist_controller.dart';
+import 'package:rensi_iptv/database/database.dart' show AppDatabase;
+import 'package:rensi_iptv/screens/playlist_access_gate.dart';
 import 'package:rensi_iptv/screens/playlist_form_support.dart';
+import 'package:rensi_iptv/screens/settings/settings_actions.dart'
+    show keepM3uItemIds;
+import 'package:rensi_iptv/services/backup/backup_collector.dart'
+    show isFilePlaylist;
+import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 import 'package:rensi_iptv/widgets/tv/tv_page_focus.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
@@ -26,7 +33,15 @@ class NewM3uPlaylistScreen extends StatefulWidget {
     this.initialUrl,
     this.initialFileName,
     this.initialFileBytes,
+    this.editing,
+    this.atRoot = false,
   });
+
+  /// Lista que se cambia, con su mismo id; null = una nueva.
+  final Playlist? editing;
+
+  /// Ocupa el arranque porque a [editing] le faltan datos.
+  final bool atRoot;
 
   /// «Abrir con Rensi»: la dirección o el archivo ya elegidos en otra app.
   final String? initialUrl;
@@ -74,6 +89,14 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
     _selectedFileBytes = widget.initialFileBytes;
     _selectedFileName = widget.initialFileName;
     _isUrlSource = widget.initialFileBytes == null;
+    if (widget.editing case final p? when !p.lacksAccess) {
+      _isUrlSource = !isFilePlaylist(p);
+      if (_isUrlSource) {
+        _urlController.text = p.url ?? '';
+      } else {
+        _selectedFileName = p.url;
+      }
+    }
     revealBelowOnFocus(_submitNode);
     _nameController.addListener(_validateForm);
     _urlController.addListener(_validateForm);
@@ -84,9 +107,9 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
     super.didChangeDependencies();
     if (_named) return;
     _named = true;
-    _nameController.text = suggestPlaylistName(
-        '${context.loc.dat_list_name} ',
-        context.read<PlaylistController>().playlists);
+    _nameController.text = widget.editing?.name ??
+        suggestPlaylistName('${context.loc.dat_list_name} ',
+            context.read<PlaylistController>().playlists);
   }
 
   @override
@@ -108,9 +131,23 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
           _nameController.text.trim().isNotEmpty &&
           (_isUrlSource
               ? _urlController.text.trim().isNotEmpty
-              : _selectedFileBytes != null);
+              : _selectedFileBytes != null || _keepsFile);
     });
   }
+
+  /// Lista de archivo que se edita sin haber elegido otro: vale el que tiene.
+  bool get _keepsFile {
+    final p = widget.editing;
+    return p != null &&
+        !p.lacksAccess &&
+        isFilePlaylist(p) &&
+        !_isUrlSource &&
+        _selectedFileBytes == null;
+  }
+
+  String get _title => widget.editing == null
+      ? context.loc.dat_type_m3u
+      : context.loc.aju_list_edit;
 
   void _onSourceTypeChanged(bool isUrl) {
     setState(() {
@@ -158,7 +195,7 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
     final gap = ResponsiveHelper.isTenFoot(context) ? 12.0 : 20.0;
 
     return Scaffold(
-      appBar: playlistFormAppBar(context, context.loc.dat_type_m3u),
+      appBar: playlistFormAppBar(context, _title),
       body: Consumer<PlaylistController>(
         builder: (context, controller, child) {
           return SingleChildScrollView(
@@ -193,9 +230,11 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   PlaylistFormHeader(
-                    title: context.loc.dat_type_m3u,
+                    title: _title,
                     description: context.loc.m3u_playlist_load_description,
                   ),
+                  if (widget.editing?.lacksAccess ?? false)
+                    const PlaylistAccessNote(),
                   SizedBox(height: gap + 4),
                   _buildPlaylistNameField(colorScheme),
                   SizedBox(height: gap),
@@ -212,6 +251,10 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
                       title: context.loc.error_occurred_title,
                       message: _formError!,
                     ),
+                  ],
+                  if (widget.atRoot) ...[
+                    SizedBox(height: gap),
+                    const PlaylistOtherListsButton(),
                   ],
                   SizedBox(height: gap),
                   _buildInfoCard(colorScheme),
@@ -252,7 +295,7 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
           onChanged: _onEdited,
           // Focus the first field on every platform. On TV this only places
           // the ring: the keyboard waits for OK (see TvFieldTraversal).
-          autofocus: true,
+          autofocus: !(widget.editing?.lacksAccess ?? false),
           textInputAction: TextInputAction.next,
           onFieldSubmitted: (_) {
             if (_isUrlSource) {
@@ -444,6 +487,7 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
           builder: (context, field) => TextFormField(
           controller: _urlController,
           focusNode: field.focusNode,
+          autofocus: widget.editing?.lacksAccess ?? false,
           readOnly: field.readOnly,
           onTap: field.onTap,
           onEditingComplete: field.onEditingComplete,
@@ -539,8 +583,10 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
                 SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    _selectedFileBytes != null
-                        ? _selectedFileName ?? context.loc.file_selected
+                    _selectedFileBytes != null || _keepsFile
+                        ? _selectedFileName ??
+                            widget.editing?.url ??
+                            context.loc.file_selected
                         : context.loc.select_m3u_file,
                     style: TextStyle(
                       color: _selectedFileBytes != null
@@ -559,7 +605,7 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
           ),
         ),
         ),
-        if (_selectedFileBytes == null && !_isUrlSource)
+        if (_selectedFileBytes == null && !_isUrlSource && !_keepsFile)
           Padding(
             padding: EdgeInsets.only(top: 8),
             child: Text(
@@ -631,7 +677,9 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
                     // layout error, invisible in a profile build.
                     Flexible(
                       child: Text(
-                        context.loc.create_playlist,
+                        widget.editing == null
+                            ? context.loc.create_playlist
+                            : context.loc.save,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style:
@@ -710,14 +758,15 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
     if (_submitting) return;
     setState(() => _nameError = _formError = null);
     if (!validateAndFocusError(context, _formKey)) return;
-    if (!_isUrlSource && _selectedFileBytes == null) {
+    if (!_isUrlSource && _selectedFileBytes == null && !_keepsFile) {
       // The message is already under the picker; take the remote to it.
       if (ResponsiveHelper.isTenFoot(context)) focusAfresh(_filePickNode);
       return;
     }
     setState(() => _submitting = true);
     try {
-      await _createAndLoad();
+      final editing = widget.editing;
+      await (editing == null ? _createAndLoad() : _update(editing));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -732,11 +781,7 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
     // Capture everything that depends on `context` BEFORE any await, so the
     // teardown below never touches a possibly-disposed State.context:
     //  - loc: for building messages after the parse.
-    //  - dialogNav: showDialog uses the ROOT navigator, which outlives this
-    //    widget — popping it in `finally` dismisses the loading dialog even if
-    //    the user navigated away mid-fetch (previously it leaked).
     final loc = context.loc;
-    final dialogNav = Navigator.of(context, rootNavigator: true);
 
     playlistController.clearError();
 
@@ -753,22 +798,106 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
     if (playlist == null) playlistController.clearError();
     if (!mounted) return;
     if (playlist == null) {
-      // Say what went wrong, where it can be fixed.
-      final message = playlistErrorMessage(loc, errorKey);
-      final duplicate = errorKey == 'playlist_name_already_exists';
-      setState(() {
-        if (duplicate) {
-          _nameError = message;
-        } else {
-          _formError = message;
-        }
-      });
-      if (duplicate && ResponsiveHelper.isTenFoot(context)) {
-        focusAfresh(_nameNode);
-      }
+      _showSaveError(errorKey);
       return;
     }
 
+    final (m3uItems, errorMsg) = await _read(playlist.id, sourceUrl);
+
+    if (errorMsg != null || m3uItems.isEmpty) {
+      await playlistController.deletePlaylist(playlist.id);
+      if (mounted) setState(() => _formError = errorMsg ?? loc.m3u_error);
+      return;
+    }
+
+    if (!mounted) return;
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (context) =>
+            M3uDataLoaderScreen(playlist: playlist, m3uItems: m3uItems),
+      ),
+    );
+  }
+
+  /// Say what went wrong, where it can be fixed.
+  void _showSaveError(String? errorKey) {
+    final message = playlistErrorMessage(context.loc, errorKey);
+    final duplicate = errorKey == 'playlist_name_already_exists';
+    setState(() {
+      if (duplicate) {
+        _nameError = message;
+      } else {
+        _formError = message;
+      }
+    });
+    if (duplicate && ResponsiveHelper.isTenFoot(context)) {
+      focusAfresh(_nameNode);
+    }
+  }
+
+  /// Cambia [editing] sin perder su id. Primero se lee lo nuevo: si falla, la
+  /// lista y su catálogo quedan como estaban.
+  Future<void> _update(Playlist editing) async {
+    final controller = context.read<PlaylistController>();
+    final active = context.read<ActivePlaylistController>();
+    final navigator = Navigator.of(context);
+    final loc = context.loc;
+    final source = _isUrlSource
+        ? withHttpScheme(_urlController.text)
+        : _selectedFileName ?? editing.url;
+    final updated =
+        editing.copyWith(name: _nameController.text.trim(), url: source);
+    final sameSource =
+        _keepsFile || (_isUrlSource && source == editing.url);
+
+    var items = const <M3uItem>[];
+    if (!sameSource) {
+      final (read, error) = await _read(editing.id, source);
+      if (!mounted) return;
+      if (error != null || read.isEmpty) {
+        setState(() => _formError = error ?? loc.m3u_error);
+        return;
+      }
+      items = read;
+    }
+
+    controller.clearError();
+    final ok = await controller.updatePlaylist(updated);
+    final errorKey = controller.errorKey;
+    if (!ok) controller.clearError();
+    if (!mounted) return;
+    if (!ok) return _showSaveError(errorKey);
+    if (sameSource) {
+      await onPlaylistEdited(context, updated);
+      if (navigator.mounted) navigator.pop();
+      return;
+    }
+    final db = getIt<AppDatabase>();
+    items = keepM3uItemIds(
+      oldItems: await db.getM3uItemsByPlaylist(updated.id),
+      newItems: items,
+      // Con otra clave cambian todas las direcciones: el título basta.
+      byName: true,
+    );
+    await db.deleteAllM3uItems(updated.id);
+    await active.selectPlaylist(updated);
+    if (!navigator.mounted) return;
+    await navigator.pushAndRemoveUntil<void>(
+      MaterialPageRoute(
+        builder: (_) => M3uDataLoaderScreen(playlist: updated, m3uItems: items),
+      ),
+      (_) => false,
+    );
+  }
+
+  /// Lee la dirección o el archivo elegido, con el aviso de carga delante.
+  Future<(List<M3uItem>, String?)> _read(String id, String? sourceUrl) async {
+    // showDialog uses the ROOT navigator, which outlives this widget — popping
+    // it in `finally` dismisses the loading dialog even if the user navigated
+    // away mid-fetch (previously it leaked).
+    final loc = context.loc;
+    final dialogNav = Navigator.of(context, rootNavigator: true);
     List<M3uItem> m3uItems = [];
     String? errorMsg;
     // Latch: if the user dismisses the loading dialog with the hardware BACK
@@ -784,7 +913,7 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
         // username/password in the query string. sourceUrl is non-null in the
         // URL branch (it came from withHttpScheme); type the map as
         // <String,String> so compute() infers the right callback signature.
-        final params = <String, String>{'id': playlist.id, 'url': sourceUrl!};
+        final params = <String, String>{'id': id, 'url': sourceUrl!};
         // .timeout bounds a panel that accepts the connection but never sends a
         // body (the "spinner that never resolves" symptom) — the HttpClient's
         // connectionTimeout only covers TCP setup, not the response.
@@ -794,7 +923,7 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
         // Read straight from the bytes the picker handed us — no second
         // file-system hop, no permission prompt.
         final params = <String, Object>{
-          'id': playlist.id,
+          'id': id,
           'bytes': _selectedFileBytes!,
         };
         m3uItems = await compute(M3uParser.parseM3uBytes, params)
@@ -811,20 +940,6 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
       // BACK) — the latch prevents a double-pop that would drop the screen.
       if (dialogOpen) dialogNav.pop();
     }
-
-    if (errorMsg != null || m3uItems.isEmpty) {
-      await playlistController.deletePlaylist(playlist.id);
-      if (mounted) setState(() => _formError = errorMsg ?? loc.m3u_error);
-      return;
-    }
-
-    if (!mounted) return;
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (context) =>
-            M3uDataLoaderScreen(playlist: playlist, m3uItems: m3uItems),
-      ),
-    );
+    return (m3uItems, errorMsg);
   }
 }

@@ -43,6 +43,11 @@ class FakePlayer extends PlatformPlayer implements NativePlayer {
   /// Si no es null, `open` no termina hasta que se complete (apertura colgada).
   Completer<void>? aperturaColgada;
 
+  /// Si no es null, `stop` no termina hasta que se complete. Como en media_kit,
+  /// las órdenes van en cola: ninguna apertura empieza hasta entonces.
+  Completer<void>? paradaColgada;
+  Future<void>? _parando;
+
   /// Si los archivos cargan solos (fase 3). Con `false`, tras abrir se queda en
   /// búfer y en 0, como un servidor que no responde.
   bool cargaSolo = true;
@@ -131,6 +136,7 @@ class FakePlayer extends PlatformPlayer implements NativePlayer {
   @override
   Future<void> open(Playable playable,
       {bool play = true, bool synchronized = true}) async {
+    if (_parando case final p?) await p;
     final pl = playable is Playlist ? playable : Playlist([playable as Media]);
     final m = pl.medias[pl.index];
     final cola = pl.medias.length > 1
@@ -161,6 +167,14 @@ class FakePlayer extends PlatformPlayer implements NativePlayer {
   Future<void> stop(
       {bool open = false, bool notify = true, bool synchronized = true}) async {
     ordenes.add('stop');
+    if (paradaColgada case final c?) {
+      final esta = _parando = c.future;
+      await esta;
+      if (identical(_parando, esta)) _parando = null;
+    }
+    if (_cerrado) return;
+    state = state.copyWith(playlist: const Playlist([]));
+    _add(playlistController, state.playlist);
     _reinicia();
   }
 

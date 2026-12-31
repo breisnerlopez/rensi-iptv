@@ -290,7 +290,10 @@ Future<BackupLocation?> askBackupLocation(
         children: [
           for (final location in locations)
             BackupRow(
-              autofocus: location.place == (selected ?? locations.first.place),
+              autofocus: location.place ==
+                  (locations.any((l) => l.place == selected)
+                      ? selected
+                      : locations.first.place),
               icon: switch (location.place) {
                 BackupPlace.app => CopiaIcons.folder,
                 BackupPlace.downloads => RensiIcons.download,

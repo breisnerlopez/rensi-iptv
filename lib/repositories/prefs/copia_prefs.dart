@@ -15,7 +15,8 @@ final backupAuto = PrefKey<bool>(
 );
 
 /// Dónde se guarda: 'app' | 'downloads' | 'usb'. Si ese sitio no está
-/// disponible se usa la carpeta de la app.
+/// disponible se usa la carpeta de la app. Se lee con `AutoBackup.target()`:
+/// en la TV, sin elegir nada, es Descargas.
 final backupAutoTarget = PrefKey<String>(
   'backup_auto_target',
   defaultValue: 'app',

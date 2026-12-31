@@ -7,6 +7,8 @@ import 'package:provider/provider.dart';
 import '../../../../controllers/playlist_controller.dart';
 import '../../../../models/api_configuration_model.dart';
 import '../../../../models/playlist_model.dart';
+import 'package:rensi_iptv/controllers/active_playlist_controller.dart';
+import 'package:rensi_iptv/screens/playlist_access_gate.dart';
 import 'package:rensi_iptv/screens/playlist_form_support.dart';
 import 'package:rensi_iptv/services/playlist_problem.dart';
 import 'package:rensi_iptv/services/xtream_sign_in_check.dart';
@@ -18,7 +20,17 @@ import 'package:rensi_iptv/redesign/rensi_widgets.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
 
 class NewXtreamCodePlaylistScreen extends StatefulWidget {
-  const NewXtreamCodePlaylistScreen({super.key});
+  const NewXtreamCodePlaylistScreen({
+    super.key,
+    this.editing,
+    this.atRoot = false,
+  });
+
+  /// Lista que se cambia, con su mismo id; null = una nueva.
+  final Playlist? editing;
+
+  /// Ocupa el arranque porque a [editing] le faltan datos.
+  final bool atRoot;
 
   @override
   NewXtreamCodePlaylistScreenState createState() =>
@@ -69,6 +81,11 @@ class NewXtreamCodePlaylistScreenState
   void initState() {
     super.initState();
     revealBelowOnFocus(_submitNode);
+    if (widget.editing case final p?) {
+      _urlController.text = p.url ?? '';
+      _usernameController.text = p.username ?? '';
+      _passwordController.text = p.password ?? '';
+    }
     _nameController.addListener(_validateForm);
     _urlController.addListener(_validateForm);
     _usernameController.addListener(_validateForm);
@@ -80,9 +97,9 @@ class NewXtreamCodePlaylistScreenState
     super.didChangeDependencies();
     if (_named) return;
     _named = true;
-    _nameController.text = suggestPlaylistName(
-        '${context.loc.dat_list_name} ',
-        context.read<PlaylistController>().playlists);
+    _nameController.text = widget.editing?.name ??
+        suggestPlaylistName('${context.loc.dat_list_name} ',
+            context.read<PlaylistController>().playlists);
   }
 
   @override
@@ -117,6 +134,10 @@ class NewXtreamCodePlaylistScreenState
   }
 
   bool get _tv => ResponsiveHelper.isTenFoot(context);
+
+  String get _title => widget.editing == null
+      ? context.loc.foc_xtream_title
+      : context.loc.aju_list_edit;
 
   /// En una TV no hay de dónde pegar.
   Widget? _pasteButton(FocusNode node, TextEditingController controller) => _tv
@@ -158,7 +179,7 @@ class NewXtreamCodePlaylistScreenState
     final gap = ResponsiveHelper.isTenFoot(context) ? 12.0 : 20.0;
 
     return Scaffold(
-      appBar: playlistFormAppBar(context, context.loc.foc_xtream_title),
+      appBar: playlistFormAppBar(context, _title),
       body: Consumer<PlaylistController>(
         builder: (context, controller, child) {
           return SingleChildScrollView(
@@ -193,9 +214,11 @@ class NewXtreamCodePlaylistScreenState
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   PlaylistFormHeader(
-                    title: context.loc.foc_xtream_title,
+                    title: _title,
                     description: context.loc.xtream_code_description,
                   ),
+                  if (widget.editing?.lacksAccess ?? false)
+                    const PlaylistAccessNote(),
                   SizedBox(height: gap + 4),
                   _buildPlaylistNameField(colorScheme),
                   SizedBox(height: gap),
@@ -212,6 +235,10 @@ class NewXtreamCodePlaylistScreenState
                       title: context.loc.error_occurred,
                       message: _formError!,
                     ),
+                  ],
+                  if (widget.atRoot) ...[
+                    SizedBox(height: gap),
+                    const PlaylistOtherListsButton(),
                   ],
                   SizedBox(height: gap),
                   _buildInfoCard(colorScheme),
@@ -250,7 +277,7 @@ class NewXtreamCodePlaylistScreenState
           onChanged: _onEdited,
           // Focus the first field on every platform. On TV this only places
           // the ring: the keyboard waits for OK (see TvFieldTraversal).
-          autofocus: true,
+          autofocus: !(widget.editing?.lacksAccess ?? false),
           textInputAction: TextInputAction.next,
           onFieldSubmitted: (_) => _urlNode.requestFocus(),
           decoration: InputDecoration(
@@ -302,6 +329,7 @@ class NewXtreamCodePlaylistScreenState
           builder: (context, field) => TextFormField(
           controller: _urlController,
           focusNode: field.focusNode,
+          autofocus: widget.editing?.lacksAccess ?? false,
           readOnly: field.readOnly,
           onTap: field.onTap,
           onEditingComplete: field.onEditingComplete,
@@ -559,7 +587,9 @@ class NewXtreamCodePlaylistScreenState
                     // button on narrow phones — mirror of the M3U save-button fix.
                     Flexible(
                       child: Text(
-                        context.loc.submit_create_playlist,
+                        widget.editing == null
+                            ? context.loc.submit_create_playlist
+                            : context.loc.save,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: AppThemes.bodySmallSize, fontWeight: FontWeight.w600),
@@ -632,6 +662,22 @@ class NewXtreamCodePlaylistScreenState
     final username = _usernameController.text.trim();
     final password = _passwordController.text.trim();
 
+    final editing = widget.editing;
+    final updated = editing?.copyWith(
+      name: _nameController.text.trim(),
+      url: url,
+      username: username,
+      password: password,
+    );
+    // Solo el nombre: no hay nada que comprobar ni que descargar.
+    if (updated != null &&
+        url == editing!.url?.replaceFirst(RegExp(r'/+$'), '') &&
+        username == editing.username &&
+        password == editing.password) {
+      if (await _update(controller, updated) && mounted) Navigator.pop(context);
+      return;
+    }
+
     final check = await XtreamSignInCheck.run(
         ApiConfig(baseUrl: url, username: username, password: password));
     if (!mounted) return;
@@ -644,6 +690,23 @@ class NewXtreamCodePlaylistScreenState
         return;
       }
       if (mounted) _showSignInError(check);
+      return;
+    }
+
+    if (updated != null) {
+      if (!await _update(controller, updated) || !mounted) return;
+      final navigator = Navigator.of(context);
+      await context.read<ActivePlaylistController>().selectPlaylist(updated);
+      // Todo lo de debajo se montó con la cuenta anterior.
+      if (navigator.mounted) {
+        await navigator.pushAndRemoveUntil<void>(
+          MaterialPageRoute(
+            builder: (_) =>
+                XtreamCodeDataLoaderScreen(playlist: updated, refreshAll: true),
+          ),
+          (_) => false,
+        );
+      }
       return;
     }
 
@@ -668,14 +731,32 @@ class NewXtreamCodePlaylistScreenState
       );
       return;
     }
-    // Say what went wrong, where it can be fixed.
-    final message = playlistErrorMessage(loc, errorKey);
+    _showSaveError(errorKey);
+  }
+
+  /// Say what went wrong, where it can be fixed.
+  void _showSaveError(String? errorKey) {
+    final message = playlistErrorMessage(context.loc, errorKey);
     if (errorKey == 'playlist_name_already_exists') {
       setState(() => _nameError = message);
       _goTo(_nameNode);
     } else {
       setState(() => _formError = message);
     }
+  }
+
+  Future<bool> _update(PlaylistController controller, Playlist updated) async {
+    controller.clearError();
+    final ok = await controller.updatePlaylist(updated);
+    final errorKey = controller.errorKey;
+    if (!ok) controller.clearError();
+    if (!mounted) return ok;
+    if (ok) {
+      await onPlaylistEdited(context, updated);
+    } else {
+      _showSaveError(errorKey);
+    }
+    return ok;
   }
 
   void _showSignInError(XtreamSignInResult result) {
