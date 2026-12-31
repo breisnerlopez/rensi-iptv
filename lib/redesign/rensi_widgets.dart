@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/navigation/home/home_rows.dart' show displayName;
 import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/security/network_policy.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/tv/focus_highlight.dart';
@@ -97,7 +98,7 @@ class RensiKeyArt extends StatelessWidget {
           final w = (constraints.maxWidth.isFinite ? constraints.maxWidth : 200) * dpr;
           final cw = w.round();
           return CachedNetworkImage(
-            imageUrl: source,
+            imageUrl: upgradeSecureService(source),
             fit: fit,
             // Guard the degenerate 0-width layout (would be an invalid decode size).
             memCacheWidth: cw > 0 ? cw : null,
