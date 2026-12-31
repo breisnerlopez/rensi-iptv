@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/recent_searches_service.dart';
+import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Guards the rule "every setting travels in the backup".
@@ -108,6 +109,46 @@ void main() {
       expect(await UserPreferences.getPlaybackSpeed(), 4.0);
       expect(await UserPreferences.getVideoFit(), 'contain');
       expect(await UserPreferences.getXmltvUrl(), '');
+    });
+
+    test('import skips values of the wrong type instead of storing them',
+        () async {
+      await UserPreferences.setLockedCategories(['12']);
+      await UserPreferences.setHiddenCategories(['7']);
+      await RecentSearchesService.record('dune');
+      // A hand-edited backup: lists where a string belongs and the reverse.
+      // Stored as they come, each of these getters would throw from then on.
+      await UserPreferences.importSettings({
+        'locked_categories': '12,34',
+        'hidden_categories': {'7': true},
+        'recent.searches': 'dune',
+        'tmdb.wishlist': [
+          {'id': 1},
+        ],
+      });
+      expect(await UserPreferences.getLockedCategories(), ['12']);
+      expect(await UserPreferences.getHiddenCategories(), ['7']);
+      expect(await RecentSearchesService.getAll(), ['dune']);
+      expect(await TmdbWishlistService.getItems(), isEmpty);
+
+      await UserPreferences.importSettings({
+        'locked_categories': ['12', 34],
+        'recent.searches': [null],
+        'tmdb.wishlist': 'not json',
+      });
+      expect(await UserPreferences.getLockedCategories(), ['12']);
+      expect(await RecentSearchesService.getAll(), ['dune']);
+      expect(await TmdbWishlistService.getItems(), isEmpty);
+
+      // Well-typed values still go through.
+      await UserPreferences.importSettings({
+        'locked_categories': ['56'],
+        'recent.searches': ['alien'],
+        'tmdb.wishlist': '[]',
+      });
+      expect(await UserPreferences.getLockedCategories(), ['56']);
+      expect(await RecentSearchesService.getAll(), ['alien']);
+      expect(await TmdbWishlistService.getItems(), isEmpty);
     });
   });
 }

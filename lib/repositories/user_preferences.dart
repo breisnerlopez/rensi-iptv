@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -195,7 +196,24 @@ class UserPreferences {
       }
       return s;
     },
+    // Read back with getStringList/getString, which throw on a value of
+    // another type: a hand-edited or damaged backup must not leave the PIN
+    // lock, the search screen or "Mi lista" crashing on every open.
+    _hiddenCategoriesKey: _stringListOrNull,
+    _lockedCategoriesKey: _stringListOrNull,
+    _keyRecentSearches: _stringListOrNull,
+    _keyTmdbWishlist: (v) {
+      if (v is! String) return null;
+      try {
+        return jsonDecode(v) is List ? v : null;
+      } catch (_) {
+        return null;
+      }
+    },
   };
+
+  static Object? _stringListOrNull(Object? v) =>
+      v is List && v.every((item) => item is String) ? v : null;
 
   static Future<void> importSettings(Map<String, dynamic> values) async {
     final prefs = await SharedPreferences.getInstance();
