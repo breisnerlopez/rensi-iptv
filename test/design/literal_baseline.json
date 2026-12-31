@@ -162,25 +162,18 @@
  },
  "lib/widgets/cast/cast_flow.dart": {
   "color": 1,
-  "radio": 3,
-  "icono": 4
+  "radio": 1
  },
  "lib/widgets/cast/cast_mini_controller.dart": {
-  "radio": 2,
-  "icono": 4
+  "icono": 1
  },
  "lib/widgets/cast/casting_screen.dart": {
-  "icono": 15
+  "icono": 6
  },
  "lib/widgets/cast/pause_info_panel.dart": {
   "color": 18,
   "radio": 4,
   "icono": 4
- },
- "lib/widgets/cast/tv_receiver_host.dart": {
-  "color": 1,
-  "radio": 1,
-  "icono": 1
  },
  "lib/widgets/category_detail/category_app_bar.dart": {
   "icono": 3
