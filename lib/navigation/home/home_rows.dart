@@ -203,7 +203,7 @@ Future<void> showWatchMenu(
         ok = false;
       }
       if (context.mounted) {
-        RensiToast.show(navigator.overlay!.context,
+        RensiToast.show(context,
             ok ? loc.cat_toast_watched : loc.cat_toast_failed,
             isError: !ok);
       }
