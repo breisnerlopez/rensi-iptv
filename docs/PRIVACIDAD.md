@@ -28,10 +28,11 @@ Reproduce las listas que tú añades; no incluye contenido.
   registro de diagnóstico de hasta 2 MB.
 
 Los usuarios, las contraseñas, las sesiones, las claves y el PIN parental van en el
-almacén seguro del sistema. La dirección de una lista M3U, y las de sus vídeos, pueden
-llevar dentro tus credenciales: esas están también en la base de datos privada de la
-app, que otras apps no pueden leer pero que Rensi no cifra. Rensi queda fuera de la
-copia en la nube y del paso de datos entre aparatos de Android.
+almacén seguro del sistema, igual que la dirección de cada lista. Las direcciones de las
+guías de TV, y las de los vídeos de una lista M3U, también pueden llevar dentro tus
+credenciales: esas están en el almacenamiento privado de la app, que otras apps no pueden
+leer pero que Rensi no cifra. Rensi queda fuera de la copia en la nube y del paso de datos
+entre aparatos de Android.
 
 ## Qué sale de tu aparato, a quién y cuándo
 
@@ -74,7 +75,11 @@ Solo si conectas tu cuenta:
 - **No se envía nunca**: la TV en vivo, lo que ves en modo incógnito y los títulos de
   categorías ocultas, bloqueadas o de adultos.
 
-Cada tipo de sincronización se puede apagar en Ajustes → Trakt. «Desconectar» borra la
+Si apagas «Enviar a Trakt lo que veo» en Ajustes → Trakt, Rensi solo recibe: no envía
+actividad a tu cuenta, y lo que veas mientras tanto no se envía después. Si ya tenías la
+cuenta conectada en la 2.24.0 con «Registrar lo que veo» apagado, al actualizar a la
+2.24.1 o posterior Rensi se queda en solo recibir. Cada tipo de sincronización se puede
+apagar también por separado. «Desconectar» borra la
 sesión del aparato y pide a Trakt que la anule. Lo ya enviado sigue en tu cuenta de
 Trakt, donde puedes borrarlo. Consulta la
 [política de privacidad de Trakt](https://trakt.tv/privacy).
@@ -126,6 +131,10 @@ el título o el identificador, la temporada, el episodio y los idiomas de subtí
   identificador y su dirección local. El teléfono le manda qué reproducir, incluida la
   dirección del vídeo, que puede llevar tus credenciales. La conexión de control va
   cifrada; un archivo de vídeo que se envía desde el propio teléfono, no.
+- **Historial entre tus aparatos**: cuando se conectan un teléfono y una TV emparejados,
+  se pasan por esa conexión cifrada qué películas y episodios has empezado y por dónde
+  vas, para seguir en cualquiera de los dos. La TV se calla los títulos de categorías
+  ocultas, bloqueadas o de adultos; el teléfono no, y envía el avance de su lista activa.
 - **Seguir viendo sin el teléfono**: apagado de fábrica. Si lo enciendes y lo aceptas para
   una TV, esa TV guarda las credenciales de tu proveedor en su almacén seguro. Puedes
   hacer que las olvide; la TV las borra la próxima vez que el teléfono se conecte.
@@ -148,19 +157,21 @@ el título o el identificador, la temporada, el episodio y los idiomas de subtí
 
 ## Copias de seguridad
 
-
 | Copia | Qué lleva |
 |---|---|
 | Con contraseña (en el aparato o en Drive) | Listas con sus credenciales, ajustes, favoritos, historial, recordatorios, la sesión de Trakt, tus claves y un resumen del PIN. Cifrada con AES-256. Sin la contraseña no se puede restaurar |
 | En el aparato, sin contraseña | Lo mismo, **sin cifrar**. La app te avisa. Quien abra el archivo puede leer tus credenciales |
-| En Google Drive, sin contraseña | Nombres de las listas, ajustes, favoritos, historial y recordatorios, sin cifrar. No lleva credenciales, sesiones ni PIN |
+| La que sale del aparato sin contraseña (Google Drive, tu teléfono, otra app) | Nombres de las listas, ajustes, favoritos, historial y recordatorios, sin cifrar. No lleva credenciales, sesiones ni PIN |
 
 El permiso de Google Drive no va en ninguna copia.
 
 Rensi hace cada semana una copia automática en el aparato, sin contraseña, y conserva las
-cinco últimas. Viene encendida y se puede apagar. En una TV va a la carpeta Descargas,
-salvo que elijas otro sitio, así que **sigue ahí al desinstalar la app** y pueden leerla
-otras apps con acceso a esa carpeta.
+cinco últimas. Viene encendida y se puede apagar. En móviles y TV va a la carpeta
+Descargas, salvo que elijas otro sitio, así que **sigue ahí al desinstalar la app** y
+pueden leerla otras apps con acceso a esa carpeta. Si Android no deja escribir ahí, va a la
+carpeta de la app, que se borra al desinstalar. En algunos aparatos, sobre todo TV, cada
+copia de Descargas tiene otra igual, acabada en `.srt`, en la subcarpeta «Para reinstalar»,
+para poder encontrarla al volver a instalar.
 
 ## Diagnóstico
 
@@ -186,7 +197,7 @@ de menores ni de nadie.
   borra en ellos.
 - **Todo lo del aparato**: borra los datos de la app en los ajustes de Android o
   desinstala Rensi. Después borra las copias e informes que guardaste fuera de la app,
-  también los de Descargas.
+  también la carpeta «Rensi» de Descargas.
 
 El desarrollador no tiene datos tuyos, así que por ese lado no hay nada que pedir ni que
 borrar.
