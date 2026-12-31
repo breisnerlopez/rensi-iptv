@@ -25,6 +25,7 @@ import base64
 import json
 import mimetypes
 import os
+import re
 import struct
 import time
 import zlib
@@ -87,7 +88,8 @@ def poster(seed, w=160, h=240):
 
 class H(BaseHTTPRequestHandler):
     # Filled in from the command line.
-    movies = series = live = 0
+    movies = series = live = archive = 0
+    connections, log = 2, False
     clips = []  # absolute paths, sorted by name
 
     # ------------------------------------------------------------ catalogue
@@ -106,7 +108,7 @@ class H(BaseHTTPRequestHandler):
             "user_info": {
                 "username": user, "password": password, "message": "", "auth": 1,
                 "status": "Active", "exp_date": str(now + 365 * 86400), "is_trial": "0",
-                "active_cons": "0", "created_at": str(now - 86400), "max_connections": "2",
+                "active_cons": "0", "created_at": str(now - 86400), "max_connections": str(self.connections),
                 "allowed_output_formats": ["m3u8", "ts"],
             },
             "server_info": {
@@ -146,7 +148,8 @@ class H(BaseHTTPRequestHandler):
             "num": i + 1, "name": "Canal %d" % (i + 1), "stream_type": "live",
             "stream_id": LIVE0 + i, "stream_icon": "%s/img/l%d.png" % (self.base(), i),
             "epg_channel_id": "canal%d" % (i + 1), "added": "0",
-            "category_id": str(300 + i % len(LIVE_CATS)), "tv_archive": 0, "tv_archive_duration": 0,
+            "category_id": str(300 + i % len(LIVE_CATS)), "tv_archive": int(self.archive > 0 and i % 3 == 0),
+            "tv_archive_duration": self.archive if i % 3 == 0 else 0,
         } for i in range(self.live)]
 
     def series_info(self, i):
@@ -363,6 +366,11 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def log_request(self, code="-", size="-"):
+        if self.log:
+            path = re.sub(r"(username|password)=[^&]*", r"\1=*", self.path)
+            print("REQ %.3f %s %s %s" % (time.time(), self.command, code, path), flush=True)
+
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
@@ -376,9 +384,13 @@ if __name__ == "__main__":
     ap.add_argument("--movies", type=int, default=60)
     ap.add_argument("--series", type=int, default=20)
     ap.add_argument("--live", type=int, default=24)
+    ap.add_argument("--archive", type=int, default=0, help="days of catch-up on one channel in three")
+    ap.add_argument("--connections", type=int, default=2, help="max_connections of the account")
+    ap.add_argument("--log", action="store_true", help="print every request (user and password masked)")
     ap.add_argument("--clips", help="directory whose files are served as the streams")
     args = ap.parse_args()
     H.movies, H.series, H.live = args.movies, args.series, args.live
+    H.archive, H.connections, H.log = args.archive, args.connections, args.log
     if args.clips:
         H.clips = sorted(os.path.join(args.clips, n) for n in os.listdir(args.clips)
                          if os.path.isfile(os.path.join(args.clips, n)))

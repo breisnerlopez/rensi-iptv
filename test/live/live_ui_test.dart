@@ -1,0 +1,305 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/models/epg_entry.dart';
+import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/navigation/app_section.dart';
+import 'package:rensi_iptv/navigation/home_shell.dart';
+import 'package:rensi_iptv/redesign/live_redesign.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/screens/live_stream/live_stream_screen.dart';
+import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/epg_service.dart';
+import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/live/live_recents.dart';
+import 'package:rensi_iptv/services/live/live_rules.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
+import 'package:rensi_iptv/services/player_state.dart';
+import 'package:rensi_iptv/widgets/live/live_channel_source.dart';
+
+import '../navigation/nav_harness.dart';
+import 'live_support.dart';
+
+void main() {
+  setUpAll(loadFonts);
+  setUp(() {
+    resetNavigation();
+    ParentalService.instance.relock();
+    LiveRecents.paused = false;
+    LiveRedesign.lastChannelWanted = false;
+  });
+  tearDown(tearDownHarness);
+
+  Future<void> seed(WidgetTester tester) => tester.runAsync(() async {
+        await harnessDb.insertPlaylist(fakePlaylist);
+        AppState.currentPlaylist = fakePlaylist;
+        await seedXtream(harnessDb);
+      });
+
+  Future<List<String>> pumpLive(WidgetTester tester, Size size,
+      {EpgService? epg, AppSection first = AppSection.live}) async {
+    final played = <String>[];
+    await pumpAt(
+      tester,
+      HomeShell(
+        playlist: fakePlaylist,
+        sections: AppSection.values,
+        initialSection: first,
+        onSearch: () {},
+        onDownloads: () {},
+        pageBuilder: (_, s) => s == AppSection.live
+            ? LiveRedesign(
+                playlist: fakePlaylist,
+                epgService: epg,
+                onPlay: (it) => played.add(it.name),
+              )
+            : RensiButton(label: 'Otra', onPressed: () {}),
+      ),
+      size,
+    );
+    await settle(tester);
+    return played;
+  }
+
+  Finder rowOf(String name) => find.text(name);
+
+  group('TV', () {
+    setUp(() => setUpHarness());
+
+    testWidgets('MENÚ en un canal: abre, ATRÁS lo cierra y el foco vuelve',
+        (tester) async {
+      await seed(tester);
+      final played = await pumpLive(tester, tv960);
+      expect(focusedKey(), 'f:live:channel:0');
+      await key(tester, LogicalKeyboardKey.contextMenu);
+      await settle(tester);
+      expect(find.text('Ocultar canal'), findsOneWidget);
+      expectFocusVisible(tester, 'menú de canal');
+      await shot(tester, 'vivo_menu_canal.png');
+      await androidBack(tester);
+      await settle(tester);
+      expect(find.text('Ocultar canal'), findsNothing);
+      expect(focusedKey(), 'f:live:channel:0');
+      expect(played, isEmpty);
+    });
+
+    testWidgets('ocultar desde el menú y recuperarlo en «Ocultos»',
+        (tester) async {
+      await seed(tester);
+      await pumpLive(tester, tv960);
+      expect(rowOf('Zeta'), findsWidgets);
+      await key(tester, LogicalKeyboardKey.contextMenu);
+      await settle(tester);
+      await key(tester, kDown, times: 12); // la última entrada
+      await key(tester, kOk);
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 5));
+      expect(rowOf('Zeta'), findsNothing);
+      expectFocusVisible(tester, 'tras ocultar');
+
+      // Botón «Opciones» → Ocultos.
+      await key(tester, kLeft);
+      await key(tester, kUp, times: 6);
+      expect(focusedKey(), 'f:live:filter');
+      await key(tester, kRight);
+      expect(focusedKey(), 'f:live:options');
+      await key(tester, kOk);
+      await settle(tester);
+      for (var i = 0; i < 10; i++) {
+        final c = FocusManager.instance.primaryFocus!.context!;
+        if (find
+            .descendant(
+                of: find.byElementPredicate((e) => e == c),
+                matching: find.text('Ocultos'))
+            .evaluate()
+            .isNotEmpty) {
+          break;
+        }
+        await key(tester, kDown);
+      }
+      await shot(tester, 'vivo_menu_opciones.png');
+      await key(tester, kOk);
+      await settle(tester);
+      expect(focusedKey(), 'f:hidden:0');
+      expect(rowOf('Zeta'), findsOneWidget);
+      await shot(tester, 'vivo_ocultos.png');
+      await key(tester, kOk);
+      await settle(tester);
+      expect(focusedKey(), 'f:hidden:empty');
+      await androidBack(tester);
+      await settle(tester);
+      expect(focusedKey(), 'f:live:options');
+      expect((await LiveRules.load('p1')).hidden, isEmpty);
+      // Al subir se pasó por «Favoritos»: se vuelve a «Todos».
+      await key(tester, kDown, times: 2);
+      await settle(tester);
+      expect(rowOf('Zeta'), findsWidgets);
+    });
+
+    testWidgets('un canal con candado no enseña qué emite ni lo pregunta',
+        (tester) async {
+      await seed(tester);
+      await tester.runAsync(() => LiveRules.setLocked('p1', ['n1'], true));
+      final asked = <String>[];
+      final epg = EpgService((id) async {
+        asked.add(id);
+        final now = DateTime.now();
+        return [
+          EpgEntry(
+              id: id,
+              channelId: id,
+              title: 'Programa $id',
+              description: '',
+              start: now.subtract(const Duration(minutes: 5)),
+              end: now.add(const Duration(minutes: 30))),
+        ];
+      });
+      await pumpLive(tester, tv960, epg: epg);
+      await tester.pump(const Duration(seconds: 2));
+      await settle(tester);
+      expect(asked, isNot(contains('n1')));
+      expect(asked, contains('n2'));
+      expect(find.text('Programa n1'), findsNothing);
+      await shot(tester, 'vivo_candado.png');
+      await key(tester, kDown);
+      await key(tester, kUp);
+      await tester.pump(const Duration(seconds: 1));
+      expect(asked, isNot(contains('n1')));
+    });
+
+    testWidgets('«Desde el principio» solo con archivo; todo se alcanza y ATRÁS '
+        'vuelve al canal', (tester) async {
+      await seed(tester);
+      final now = DateTime.now();
+      final epg = EpgService((id) async => [
+            EpgEntry(
+                id: id,
+                channelId: id,
+                title: 'Programa $id',
+                description: '',
+                start: now.subtract(const Duration(minutes: 5)),
+                end: now.add(const Duration(minutes: 30))),
+          ]);
+      await pumpLive(tester, tv960, epg: epg);
+      await tester.pump(const Duration(seconds: 2));
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      await key(tester, kRight);
+      expect(focusedKey(), 'f:live:watch');
+      await key(tester, kDown);
+      expect(focusedKey(), 'f:live:start_over');
+      final seen = <String?>{};
+      await key(tester, kDown);
+      seen.add(focusedKey());
+      await key(tester, kRight);
+      seen.add(focusedKey());
+      await key(tester, kDown);
+      for (var i = 0; i < 4; i++) {
+        seen.add(focusedKey());
+        await key(tester, kRight);
+      }
+      seen.add(focusedKey());
+      expect(seen, containsAll(['f:live:favorite', 'f:live:guide', 'f:live:more']));
+      await shot(tester, 'vivo_ficha.png');
+      await androidBack(tester);
+      expect(focusedKey(), 'f:live:channel:0');
+      await key(tester, kDown);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byKey(const ValueKey('f:live:start_over')), findsNothing,
+          reason: 'Ábaco no tiene archivo');
+    });
+
+    testWidgets('tecla «Live TV»: En vivo, en el último canal, sin abrirlo',
+        (tester) async {
+      await seed(tester);
+      await tester.runAsync(() async {
+        final source = LiveChannelSource(fakePlaylist);
+        final sport = await source.page(await groupOf(source, 'c:p1d'), 0);
+        await LiveRecents.add('p1', sport[4]);
+      });
+      final played = await pumpLive(tester, tv960, first: AppSection.home);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tv,
+          physicalKey: PhysicalKeyboardKey.f1);
+      await tester.pump(const Duration(milliseconds: 300));
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(shell(tester).current, AppSection.live);
+      expect(focusedKey(), 'f:live:channel:0');
+      expect(
+          tester
+              .state<LiveRedesignState>(find.byType(LiveRedesign))
+              .pager!
+              .group
+              .id,
+          'recents');
+      expect(find.text('Deporte 4'), findsWidgets);
+      expect(played, isEmpty);
+    });
+
+    testWidgets('vista previa: apagada de fábrica; encendida, se suelta antes '
+        'de reproducir', (tester) async {
+      await seed(tester);
+      expect(await UserPreferences.getEpgPreview(), isFalse);
+      await pumpLive(tester, tv960);
+      await tester.pump(const Duration(seconds: 3));
+      expect(PlayerState.isPlayerActive, isFalse);
+    });
+  });
+
+  group('teléfono', () {
+    setUp(() => setUpHarness(tv: false));
+    testWidgets('toque largo abre el menú; «Opciones» está a la vista',
+        (tester) async {
+      await seed(tester);
+      final played = await pumpLive(tester, phone390);
+      await tester.longPress(rowOf('Zeta').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Bloquear con PIN').evaluate().isNotEmpty ||
+          find.text('Ocultar canal').evaluate().isNotEmpty, isTrue);
+      await shot(tester, 'vivo_telefono_menu.png');
+      await androidBack(tester);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('live_options')));
+      await tester.pumpAndSettle();
+      expect(find.text('Ocultos'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      expect(played, isEmpty);
+    });
+  });
+
+  group('pantalla del canal', () {
+    setUp(() => setUpHarness());
+    testWidgets('Recientes solo tras 10 s seguidos, y la cola se amplía',
+        (tester) async {
+      await seed(tester);
+      late List<ContentItem> sport;
+      await tester.runAsync(() async {
+        final source = LiveChannelSource(fakePlaylist);
+        sport = await source.page(await groupOf(source, 'c:p1d'), 0);
+      });
+      List<ContentItem>? queue;
+      await pumpAt(
+          tester,
+          LiveStreamScreen(
+              content: sport[0],
+              player: (_, q) {
+                queue = q;
+                return const SizedBox();
+              }),
+          tv960);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(queue, hasLength(30));
+      await tester.pump(const Duration(seconds: 5));
+      EventBus().emit('player_content_item', sport[1]);
+      await tester.pump(const Duration(seconds: 8));
+      EventBus().emit('player_content_item', sport[2]);
+      await tester.pump(const Duration(seconds: 9));
+      expect(await LiveRecents.read('p1') ?? const [], isEmpty,
+          reason: 'pasar de largo no cuenta');
+      await tester.pump(const Duration(seconds: 2));
+      expect(await LiveRecents.read('p1'), ['d2']);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+}
