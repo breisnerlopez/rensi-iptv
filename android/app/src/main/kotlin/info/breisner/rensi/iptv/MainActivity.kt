@@ -66,6 +66,13 @@ class MainActivity : AudioServiceActivity() {
                 when (call.method) {
                     "isAvailable" -> result.success(isPipSupported())
                     "isTelevision" -> result.success(isTelevision())
+                    "socIds" -> result.success(socIds())
+                    // Only way out when a video decoder hangs: the process can't
+                    // play anything else.
+                    "restartApp" -> {
+                        startActivity(Intent.makeRestartActivityTask(componentName))
+                        Runtime.getRuntime().exit(0)
+                    }
                     "setAutoEnter" -> {
                         autoPipEnabled = (call.arguments as? Boolean) ?: false
                         result.success(null)
@@ -311,6 +318,23 @@ class MainActivity : AudioServiceActivity() {
         return packageManager.hasSystemFeature(
             android.content.pm.PackageManager.FEATURE_LEANBACK
         ) || packageManager.hasSystemFeature("android.hardware.type.television")
+    }
+
+    // Whatever identifies the chip. The rule lives in direct_video_output.dart.
+    private fun socIds(): List<String> {
+        val ids = mutableListOf(Build.HARDWARE, Build.BOARD)
+        try {
+            // SystemProperties is a hidden API: skipped when reflection is blocked.
+            (Class.forName("android.os.SystemProperties")
+                .getMethod("get", String::class.java)
+                .invoke(null, "ro.board.platform") as? String)?.let { ids.add(it) }
+        } catch (_: Throwable) {
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ids.add(Build.SOC_MANUFACTURER)
+            ids.add(Build.SOC_MODEL)
+        }
+        return ids
     }
 
     private fun isPipSupported(): Boolean {

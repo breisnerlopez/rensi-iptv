@@ -1,3 +1,12 @@
+## [2.23.1](https://github.com/breisnerlopez/rensi-iptv/compare/v2.23.0...v2.23.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **La imagen ya no sale corrupta en televisores con chip MediaTek:** en esos equipos, el modo de decodificación "Automático" pasa a usar la salida directa del hardware. Si elegiste un modo a mano se respeta, y en el resto de televisores, cajas y móviles no cambia nada
+* **Abrir un título tras otro ya no deja la pantalla en negro (televisores MediaTek):** el decodificador se suelta al salir y el siguiente título lo espera. Si aun así la TV lo deja bloqueado (puede ocurrir con alguna película HEVC), aparece el aviso de error y "Intentar de Nuevo" reinicia la app
+
+
 ## [2.23.0](https://github.com/breisnerlopez/rensi-iptv/compare/v2.22.0...v2.23.0) (2026-08-24)
 
 

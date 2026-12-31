@@ -4,9 +4,11 @@ import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/channel_number_buffer.dart';
+import 'package:rensi_iptv/services/direct_video_output.dart';
 import 'package:rensi_iptv/services/download_service.dart';
 import 'package:rensi_iptv/services/dvr_service.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/mpv_properties.dart';
 import 'package:rensi_iptv/services/pip_service.dart';
 import 'package:rensi_iptv/services/sleep_timer_service.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
@@ -152,6 +154,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   late Player _player;
   VideoController? _videoController;
+  DirectVideoOutput? _directOutput; // solo en televisores MediaTek
   late WatchHistoryService watchHistoryService;
   final MyAudioHandler _audioHandler = getIt<MyAudioHandler>();
   final AppDatabase _database = getIt<AppDatabase>();
@@ -735,11 +738,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
       final pf = _player.platform;
       if (pf is NativePlayer) {
         try {
-          final bufStr = await pf
-              .getProperty('demuxer-cache-duration')
+          final bufStr = await _readMpv(pf, 'demuxer-cache-duration')
               .timeout(const Duration(seconds: 1), onTimeout: () => '-1');
-          final spdStr = await pf
-              .getProperty('cache-speed')
+          final spdStr = await _readMpv(pf, 'cache-speed')
               .timeout(const Duration(seconds: 1), onTimeout: () => '-1');
           buf = double.tryParse(bufStr) ?? -1;
           spd = double.tryParse(spdStr) ?? 0;
@@ -817,6 +818,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
     });
   }
 
+  /// Con salida directa, leer mpv de forma síncrona puede congelar la app.
+  Future<String> _readMpv(NativePlayer pf, String name) => _directOutput == null
+      ? pf.getProperty(name)
+      : MpvProperties.read(_player, name);
+
   /// Poll ligero de segundos-en-caché / velocidad mientras el stream rebufferiza
   /// A MITAD (Fix #5), para que el indicador informe sin depender del pre-buffer
   /// (que solo corre en el open inicial). Se detiene al reanudar/soltar.
@@ -829,9 +835,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
       if (pf is NativePlayer) {
         try {
           buf = double.tryParse(
-                  await pf.getProperty('demuxer-cache-duration')) ??
+                  await _readMpv(pf, 'demuxer-cache-duration')) ??
               0;
-          spd = double.tryParse(await pf.getProperty('cache-speed')) ?? 0;
+          spd = double.tryParse(await _readMpv(pf, 'cache-speed')) ?? 0;
         } catch (_) {}
       }
       if (!mounted || !_midPlayBuffering) return;
@@ -1681,6 +1687,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
         await DvrService.instance.stop(_player);
       } catch (_) {}
     }
+    // Primero el decodificador y la Surface; luego el reproductor.
+    await _directOutput?.release();
     await _player.dispose();
   }
 
@@ -2034,6 +2042,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   /// User-triggered retry from the error screen.
   void _retryPlayback() {
+    if (_directOutputDead || DirectVideoOutput.processStuck) {
+      unawaited(DirectVideoOutput.restartApp());
+      return;
+    }
     _errorHandler.reset();
     _preBufferTooSlow = false; // cualquier reintento limpia el estado terminal
     _tooSlowStreak = 0;
@@ -2062,7 +2074,38 @@ class _PlayerWidgetState extends State<PlayerWidget>
     });
   }
 
+  bool _directOutputDead = false;
+
+  /// El decodificador de la TV quedó bloqueado: pantalla de error (en vez de
+  /// "Preparando…" sin fin) cuyo botón reinicia la app.
+  void _showDirectOutputDead() {
+    _directOutputDead = true;
+    _loadTicker?.cancel();
+    _loadClock.stop();
+    if (!mounted) return;
+    setState(() {
+      isLoading = false;
+      hasError = true;
+    });
+  }
+
+  /// Toma el control de la salida directa. False = no se puede reproducir.
+  Future<bool> _startDirectOutput(VideoController controller) async {
+    final output = _directOutput = DirectVideoOutput(_player);
+    // Al salir se suelta ya, sin esperar a la transición: durante ella Flutter
+    // deja de consumir imágenes y al decodificador se le acaban los búferes.
+    // (Grabando no: antes hay que cerrar el archivo, lo hace _disposePlayer.)
+    unawaited(ModalRoute.of(context)?.popped.then((_) {
+      if (!_playerDisposed && !DvrService.instance.isRecording) {
+        unawaited(output.release());
+      }
+    }));
+    return output.takeOver(controller);
+  }
+
   /// Build the VideoController per the user's decoder preference.
+  /// En televisores MediaTek 'auto' llega aquí ya como 'hw_direct'
+  /// ([resolveVideoDecoder]).
   /// - 'auto' (default): GPU render + auto-safe HW decode (mediacodec-copy). Most
   ///   compatible; the copy-back can drop frames on weak boxes.
   /// - 'hw_direct': zero-copy decode straight to a native Surface (smoothest on
@@ -2135,7 +2178,25 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _audioHandler.setPlayer(_player);
     final decoderMode = await UserPreferences.getVideoDecoder()
         .timeout(const Duration(seconds: 4), onTimeout: () => 'auto');
-    _videoController = _createVideoController(decoderMode);
+    final mediaTekTv = await DirectVideoOutput.isMediaTekTv();
+    if (mediaTekTv) {
+      await DirectVideoOutput.previousReleased();
+      if (!mounted || _playerDisposed) return;
+      if (DirectVideoOutput.processStuck) {
+        _showDirectOutputDead();
+        return;
+      }
+    }
+    final mode = resolveVideoDecoder(decoderMode, mediaTekTv: mediaTekTv);
+    _videoController = _createVideoController(mode);
+    if (mediaTekTv && mode == 'hw_direct') {
+      final started = await _startDirectOutput(_videoController!);
+      if (!mounted || _playerDisposed) return;
+      if (!started) {
+        _showDirectOutputDead();
+        return;
+      }
+    }
 
     // Coexistencia móvil↔TV — política "el casting manda": si YA se está
     // casteando, NO reproducir aquí (evita doble reproducción y controles
