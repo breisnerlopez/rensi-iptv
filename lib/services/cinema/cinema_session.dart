@@ -55,13 +55,22 @@ class CinemaSession {
   static const subtitleFolders = 'Subs:subs:Subtitles:subtitles:Subtítulos';
 
   /// Antes de abrir el primer título. Nunca lanza ni tarda más de 3 s.
-  Future<void> prepare() async {
-    try {
-      await _prepare().timeout(const Duration(seconds: 3));
-    } catch (e) {
-      debugPrint('RENSI_CINE sin preparar: ${e.runtimeType}');
+  Future<void> prepare() {
+    final ready = _ready = Completer<void>();
+    void finish([String? problem]) {
+      if (ready.isCompleted) return;
+      _readyLimit?.cancel();
+      if (problem != null) debugPrint('RENSI_CINE sin preparar: $problem');
+      ready.complete();
     }
+
+    _readyLimit = Timer(const Duration(seconds: 3), () => finish('tarda'));
+    _prepare().then((_) => finish(), onError: (Object e) => finish('${e.runtimeType}'));
+    return ready.future;
   }
+
+  Completer<void>? _ready;
+  Timer? _readyLimit;
 
   Future<void> _prepare() async {
     await CinemaDevice.load();
@@ -84,13 +93,27 @@ class CinemaSession {
         second: await subtitleSecondPref.read(),
         forced: await subtitleForcedPref.read(),
         audioLanguage: _audioLanguage(),
-        flags: SubtitleFlags.parse(
-            await MpvProperties.read(player, 'track-list')
-                .timeout(const Duration(seconds: 2), onTimeout: () => '')),
+        flags: await _flagsOf(tracks),
         canShow: (t) =>
             EngineFeatures.current.canShowSubtitle(t.codec) &&
             (canShow?.call(t) ?? true),
       );
+
+  List<SubtitleTrack>? _flagsFor;
+  SubtitleFlags _flags = const SubtitleFlags();
+
+  /// Una lectura por título. Si mpv no contesta enseguida, se elige sin ellas.
+  Future<SubtitleFlags> _flagsOf(List<SubtitleTrack> tracks) async {
+    if (identical(tracks, _flagsFor)) return _flags;
+    if (tracks.every((t) => t.id == 'auto' || t.id == 'no')) {
+      return const SubtitleFlags();
+    }
+    final flags = SubtitleFlags.parse(
+        await MpvProperties.read(player, 'track-list')
+            .timeout(const Duration(milliseconds: 300), onTimeout: () => ''));
+    _flagsFor = tracks;
+    return _flags = flags;
+  }
 
   /// Con «Automático» suena la primera pista, que es la del idioma por defecto.
   String? _audioLanguage() {
@@ -135,6 +158,8 @@ class CinemaSession {
   void dispose() {
     _disposed = true;
     if (identical(current, this)) current = null;
+    _readyLimit?.cancel();
+    if (!(_ready?.isCompleted ?? true)) _ready!.complete();
     for (final s in _subs) {
       unawaited(s.cancel());
     }
