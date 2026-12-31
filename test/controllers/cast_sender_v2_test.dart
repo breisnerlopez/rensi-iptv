@@ -17,6 +17,7 @@ import 'package:rensi_iptv/services/cast/cast_protocol_v2.dart';
 import 'package:rensi_iptv/services/cast/cast_receiver_server.dart';
 import 'package:rensi_iptv/services/cast/cast_receiver_session.dart';
 import 'package:rensi_iptv/services/cast/phone_sender_service.dart';
+import 'package:rensi_iptv/services/hardware_volume_service.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:rensi_iptv/utils/connectivity_helper.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -45,6 +46,9 @@ class _Tv {
     session = CastReceiverSession(
         server: server,
         port: player,
+        askStillThere: () async => true,
+        retryDelay: const Duration(milliseconds: 100),
+        errorGrace: const Duration(seconds: 3),
         heartbeat: const Duration(milliseconds: 100),
         finishedGrace: const Duration(milliseconds: 200));
   }
@@ -131,6 +135,7 @@ void main() {
   });
   tearDown(() async {
     c.dispose();
+    CastEvents.resetForTest();
     await tv.close();
     AppState.currentPlaylist = null;
     ConnectivityHelper.debugIsCellularOnly = null;
@@ -357,4 +362,132 @@ void main() {
     await _until(() => tv.player.isOpen, 'abre');
     expect(tv.player.openedUrls.single, url);
   });
+
+  Future<void> addMovie(String id, String name, {int? tmdb}) =>
+      db.into(db.vodStreams).insert(VodStreamsCompanion.insert(
+          streamId: id,
+          name: name,
+          streamIcon: '',
+          categoryId: 'c',
+          rating: '',
+          rating5based: 0,
+          containerExtension: 'mp4',
+          playlistId: 'p',
+          tmdbId: Value(tmdb)));
+
+  test('la TV desaparece: el móvil lo suelta todo, puede seguir solo y al '
+      'caducar conserva la marca para retomar', () async {
+    c.dispose();
+    final keys = _Keys();
+    c = CastSenderController(
+        senderFactory: () => _Sender(() => tv.server.port),
+        hwVolume: keys,
+        reconnectBase: const Duration(milliseconds: 5),
+        lostExpiry: const Duration(milliseconds: 400));
+    await cast();
+    expect(keys.active, isTrue);
+    await tv.server.stop();
+    await _until(() => c.connectionLost, 'se da por perdida');
+    expect(c.isCasting, isFalse,
+        reason: 'el reproductor y el servicio miran esto');
+    expect(c.hasSession, isTrue, reason: 'aún se ofrece reintentar');
+    expect(keys.active, isFalse);
+    await _until(() => c.phase == CastPhase.idle, 'caduca');
+    expect(await UserPreferences.getCastActiveSince(), isNotNull);
+  });
+
+  test('perdida y recuperada: vuelve a mandar', () async {
+    c.dispose();
+    final keys = _Keys();
+    c = CastSenderController(
+        senderFactory: () => _Sender(() => tv.server.port),
+        hwVolume: keys,
+        reconnectBase: const Duration(milliseconds: 5));
+    await cast();
+    final port = tv.server.port;
+    await tv.server.stop();
+    await _until(() => c.connectionLost, 'se pierde');
+    await tv.server.startServer(preferredPort: port);
+    c.retryConnection();
+    expect(c.isCasting, isFalse, reason: 'mientras no conteste, no manda');
+    await _until(() => c.isCasting, 'vuelve');
+    expect(keys.active, isTrue);
+    expect(tv.player.log.where((l) => l.startsWith('open')), hasLength(1));
+  });
+
+  test('«Otra versión»: la ofrece solo si existe y la envía donde iba',
+      () async {
+    await addMovie('m1', 'Metrópolis (1927) 4K');
+    await addMovie('m2', 'Metrópolis (1927) HD');
+    await addMovie('m3', 'Metrópolis (2001) HD');
+    await addMovie('m4', 'Metrópolis: el documental');
+    await c.beginCast(const CastMedia(
+        channelId: 'm1',
+        contentType: 'vod',
+        title: 'Metrópolis (1927) 4K',
+        ext: 'mkv',
+        playlistId: 'p'));
+    await c.submitPin('123456');
+    await _until(() => tv.player.isOpen && !c.isBuffering, 'abre');
+    expect(c.otherVersion, isNull);
+    tv.player.advance(20000);
+    await _until(() => c.castPositionMs == 20000, 'posición');
+    tv.player.broken.add('m1');
+    tv.player.fail('unsupported codec');
+    await _until(() => c.otherVersion != null, 'ofrece otra');
+    expect(c.otherVersion!.channelId, 'm2');
+    await c.tryOtherVersion();
+    await _until(() => tv.player.current?.id == 'm2', 'abre la otra');
+    expect(tv.player.log.last, 'open m2@20000');
+    await _until(() => c.tvError == null && c.media?.channelId == 'm2', 'ya');
+    tv.player.fail('unsupported codec');
+    await _until(() => c.tvError != null, 'falla también');
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(c.otherVersion, isNull, reason: 'no propone la que ya falló');
+  });
+
+  test('«¿Sigues ahí?» llega al móvil y su respuesta manda', () async {
+    await cast(count: 5);
+    for (var i = 1; i <= 3; i++) {
+      tv.player.advance(60000);
+      await _until(() => c.media?.channelId == 'e${i + 1}', 'e${i + 1}');
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+    }
+    await _until(() => c.isAsking, 'pregunta');
+    await _until(() => !c.isTvPlaying, 'en pausa');
+    c.answerStillThere(true);
+    await _until(() => tv.player.playing, 'sigue');
+    await _until(() => !c.isAsking, 'retirada');
+  });
+
+  test('Trakt: el móvil registra lo que la TV no puede, con el mismo id',
+      () async {
+    final events = <CastPlaybackEvent>[];
+    final sub = CastEvents.stream.listen(events.add);
+    addTearDown(sub.cancel);
+    await cast(count: 1);
+    tv.player.advance(30000);
+    tv.player.advance(30000);
+    await _until(
+        () => events.any((e) =>
+            e.role == CastRole.phone && e.type == CastEventType.completed),
+        'fin');
+    final phone = events.where((e) => e.role == CastRole.phone).toList();
+    final tvSide = events.where((e) => e.role == CastRole.tv).toList();
+    expect(phone.every((e) => e.reportsToTrakt), isTrue);
+    expect(tvSide.any((e) => e.reportsToTrakt), isFalse);
+    expect({...phone.map((e) => e.playId), ...tvSide.map((e) => e.playId)},
+        hasLength(1));
+    expect(phone.where((e) => e.type == CastEventType.completed), hasLength(1));
+  });
+}
+
+class _Keys implements HardwareVolumeService {
+  bool active = false;
+  @override
+  void Function(int delta)? onStep;
+  @override
+  Future<void> setCastingActive(bool value) async => active = value;
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }

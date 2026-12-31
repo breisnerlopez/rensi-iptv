@@ -77,6 +77,11 @@ Future<void> startSeriesCastFlow(
         BuildContext context, List<CastMedia> episodes, int index) =>
     startCastFlow(context, episodes[index], queue: episodes, index: index);
 
+/// Un envío cuya TV ya no responde no impide empezar otro.
+Future<void> _dropLostSession(CastSenderController c) async {
+  if (c.hasSession && c.connectionLost) await c.disconnect();
+}
+
 /// «Cambiar de TV»: vuelve al selector con lo que se está enviando.
 Future<void> changeCastTv(
     BuildContext context, CastSenderController controller) async {
@@ -89,7 +94,9 @@ Future<void> startCastRemote(BuildContext context) async {
   final controller = context.read<CastSenderController>();
   final casting = controller.isCasting;
   if (!casting) {
+    await _dropLostSession(controller);
     controller.connectOnly();
+    if (!context.mounted) return;
     await _showCastSheet(context, controller);
     if (!context.mounted) return;
     if (controller.isCasting) {
@@ -113,6 +120,8 @@ Future<void> startCastFlow(BuildContext context, CastMedia media,
     await controller.castNext(media, queue: queue, index: index);
     return;
   }
+  await _dropLostSession(controller);
+  if (!context.mounted) return;
   controller.beginCast(media, queue: queue, index: index);
   await _showCastSheet(context, controller);
   // Feature H — consentimiento contextual de persistencia standalone. Solo se
@@ -175,6 +184,8 @@ Future<void> startLocalFileCastFlow(
 }) async {
   final controller = context.read<CastSenderController>();
   if (controller.isCasting) return;
+  await _dropLostSession(controller);
+  if (!context.mounted) return;
   controller.castLocalFile(
     filePath: filePath,
     contentId: contentId,

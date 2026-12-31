@@ -48,7 +48,7 @@ class _CastingScreenState extends State<CastingScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.watch<CastSenderController>();
-    if (widget.closeWhenDone && !c.isCasting) _close();
+    if (widget.closeWhenDone && !c.hasSession) _close();
     return Container(
       color: Theme.of(context).scaffoldBackgroundColor,
       child: SafeArea(
@@ -214,7 +214,7 @@ class _CastingScreenState extends State<CastingScreen> {
     final loc = context.loc;
     final device = c.device?.name ?? '';
     final error = c.tvError;
-    if (c.connectionLost) {
+    if (c.connectionLost && !c.isReconnecting) {
       return _Notice(
         title: loc.cst_lost(device),
         body: loc.cst_lost_body,
@@ -225,12 +225,30 @@ class _CastingScreenState extends State<CastingScreen> {
         ],
       );
     }
+    if (c.isAsking) {
+      return _Notice(
+        title: loc.cst_still_title,
+        body: loc.cst_still_body,
+        actions: [
+          FilledButton(
+              onPressed: () => c.answerStillThere(true),
+              child: Text(loc.cst_still_yes)),
+          TextButton(
+              onPressed: () => c.answerStillThere(false),
+              child: Text(loc.cst_stop)),
+        ],
+      );
+    }
     if (error != null) {
       return _Notice(
         title: loc.cst_error_title(device),
         body: castErrorText(loc, error),
         actions: [
           FilledButton(onPressed: c.retryPlayback, child: Text(loc.cast_retry)),
+          if (c.otherVersion != null)
+            TextButton(
+                onPressed: c.tryOtherVersion,
+                child: Text(loc.cst_other_version)),
           TextButton(
               onPressed: () => continueCastHere(context, c),
               child: Text(loc.cst_play_here)),

@@ -26,7 +26,7 @@ class CastMiniController extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.watch<CastSenderController>();
-    if (!c.isCasting) return const SizedBox.shrink();
+    if (!c.hasSession) return const SizedBox.shrink();
     // Mientras la hoja de controles completos está abierta, ocultar el mini para
     // no superponerlo a esa pantalla (que ya trae los mismos controles).
     return ValueListenableBuilder<bool>(

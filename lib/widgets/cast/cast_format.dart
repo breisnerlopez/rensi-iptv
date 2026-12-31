@@ -36,8 +36,9 @@ String castTitleLine(AppLocalizations loc, CastMedia? m) {
 /// Una línea con la situación del envío.
 String castStatusText(
     AppLocalizations loc, CastSenderController c, String device) {
-  if (c.connectionLost) return loc.cst_lost(device);
   if (c.isReconnecting) return loc.cst_reconnecting;
+  if (c.connectionLost) return loc.cst_lost(device);
+  if (c.isAsking) return loc.cst_still_title;
   if (c.tvError != null) return loc.cst_error_title(device);
   return loc.cst_playing_here(device);
 }
