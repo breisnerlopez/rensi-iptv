@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
 import 'package:rensi_iptv/services/trakt/trakt_endpoints.dart';
@@ -321,6 +322,24 @@ void main() {
       );
     });
 
+    test('junta los vistos en un lote aunque haya posiciones en medio',
+        () async {
+      await h.connect();
+      for (var i = 1; i <= 6; i++) {
+        h.service.outbox.add(TraktOp(
+          type: i.isOdd ? TraktOpType.history : TraktOpType.pause,
+          target: 'm:$i',
+          at: h.clock.value,
+          progress: 30,
+        ));
+      }
+      h.server.log.clear();
+      await h.service.flushOutbox();
+      expect(h.server.log.where((l) => l == 'POST /sync/history').length, 1);
+      expect(plays(), {'m:1', 'm:3', 'm:5'});
+      expect(h.server.playback.length, 3);
+    });
+
     test('una posición vieja no tapa otra más nueva de otro aparato',
         () async {
       await h.connect();
@@ -411,6 +430,40 @@ void main() {
       await h.service.onConnected();
       expect(h.service.status, TraktStatus.connected);
       expect(plays(), {'m:603', 'm:13'});
+    });
+
+    test('reconectar con la red floja no pierde la cola', () async {
+      await h.connect();
+      h.service.outbox.add(TraktOp(
+        type: TraktOpType.history,
+        target: 'm:603',
+        at: h.clock.value,
+      ));
+      final code = await h.service.auth.requestDeviceCode();
+      h.server.deviceState = 'approved';
+      await h.service.auth.pollDevice(code);
+      h.http.offline = true;
+      await h.service.onConnected();
+      expect(h.service.pendingCount, 1);
+      h.http.offline = false;
+      h.clock.advance(const Duration(hours: 2));
+      await h.service.syncNow();
+      expect(plays(), {'m:603'});
+    });
+
+    test('lo que se enciende después se baja entonces', () async {
+      SharedPreferences.setMockInitialValues({
+        'trakt_sync_history': false,
+        'trakt_sync_progress': false,
+      });
+      await seedMovie(db, '10', 'Matrix', tmdb: 603);
+      h.server.addPlay(603, at: ago(5));
+      await h.connect();
+      expect(await fraction('10'), isNull);
+      await h.service.updateSettings(
+          () => UserPreferences.setTraktSyncHistory(true));
+      await h.service.syncNow();
+      expect(await fraction('10'), 1);
     });
 
     test('desconectar revoca y conserva lo local', () async {

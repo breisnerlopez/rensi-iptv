@@ -111,11 +111,13 @@ class TraktOutbox {
   List<TraktOp> _nextBatch() {
     var bulkLeft = _bulkAllowance();
     final out = <TraktOp>[];
+    // Se juntan las del mismo tipo aunque haya otras en medio, pero nunca se
+    // adelanta una escritura a otra anterior del mismo título.
+    final seen = <String>{};
     for (final op in store.outbox) {
       if (op.bulk && bulkLeft <= 0) continue;
-      if (out.isNotEmpty && op.type != out.first.type) break;
-      // En un cuerpo de lote cada título aparece una vez.
-      if (out.any((o) => o.target == op.target)) break;
+      final repeated = !seen.add(op.target);
+      if (repeated || (out.isNotEmpty && op.type != out.first.type)) continue;
       out.add(op);
       if (op.bulk) bulkLeft--;
       if (out.length >= (op.type == TraktOpType.pause ? 1 : _batch)) break;

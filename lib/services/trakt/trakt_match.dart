@@ -10,7 +10,11 @@ class TraktMatch {
     caseSensitive: false,
   );
   static final _brackets = RegExp(r'[\(\[\{][^\)\]\}]*[\)\]\}]');
-  static final _prefix = RegExp(r'^\s*[A-Z]{2,3}\s*[\|:]\s*');
+  // Con dos puntos solo prefijos de idioma conocidos: «IT: Capítulo dos» y
+  // «UP: …» son títulos.
+  static final _prefix = RegExp(
+    r'^\s*(?:[A-Z]{2,4}\s*\||(?:ES|EN|LAT|FR|DE|PT|BR|US|UK|SUB|VOSE)\s*:)\s*',
+  );
   static final _tags = RegExp(
     r'\b(4k|uhd|fhd|hd|sd|2160p?|1080p?|720p?|480p?|dual|lat(ino)?|'
     r'castellano|sub(s|titulad[oa])?|cam|hdrip|bdrip|bluray|web[\s-]?dl|'

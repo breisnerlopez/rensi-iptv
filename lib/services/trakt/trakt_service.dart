@@ -217,6 +217,10 @@ class TraktService extends ChangeNotifier
     _subs.add(EventBus()
         .on<dynamic>('tmdb_wishlist_changed')
         .listen((_) => _syncSoon()));
+    // Catálogo nuevo: los títulos sin identificar se vuelven a buscar en él.
+    _subs.add(EventBus()
+        .on<dynamic>('catalogue_changed')
+        .listen((_) => store.scannedTitles.clear()));
     _syncTimer = Timer.periodic(syncEvery, (_) => syncNow());
     await load();
     await syncNow();
@@ -276,28 +280,36 @@ class TraktService extends ChangeNotifier
 
   /// La pantalla de conexión ya guardó los tokens en [auth].
   Future<void> onConnected() async {
-    String name = '';
-    try {
-      name = await client.username();
-    } on TraktException {
-      // Se completa al sincronizar.
-    }
-    if (name.isEmpty || name != store.username) {
-      // Otra cuenta: nada de lo anterior vale (cola, marcas, copia).
-      await store.clearAccount();
-      store.username = name;
-      store.connectedAt = _now();
-    }
+    await _run; // una sincronización a medias escribiría sobre la nueva cuenta
     store.needsReconnect = false;
+    store.unverifiedAccount = true;
+    try {
+      await _verifyAccount();
+    } on TraktException {
+      // Se comprobará al sincronizar.
+    }
     plan = TraktUploadPlan.empty;
     await store.save();
     await _refreshStatus();
     await syncNow();
   }
 
+  /// ¿Es la misma cuenta de antes? Si es otra, nada de lo guardado vale (cola,
+  /// marcas, copia de Trakt).
+  Future<void> _verifyAccount() async {
+    final name = await client.username();
+    if (name != store.username || store.connectedAt == null) {
+      await store.clearAccount();
+      store.username = name;
+      store.connectedAt = _now();
+    }
+    store.unverifiedAccount = false;
+  }
+
   /// Desvincula. El historial y los deseos de este aparato no se tocan.
   Future<void> disconnect() async {
     _retryTimer?.cancel();
+    await _run;
     plan = TraktUploadPlan.empty;
     lastError = null;
     await auth.revoke();
@@ -330,8 +342,9 @@ class TraktService extends ChangeNotifier
     _syncing = true;
     _notify();
     try {
-      if (store.username.isEmpty) store.username = await client.username();
-      store.connectedAt ??= _now();
+      if (store.unverifiedAccount || store.username.isEmpty) {
+        await _verifyAccount();
+      }
       final r = await _sync.run(
         _settings.sync,
         preferred: AppState.currentPlaylist?.id,
@@ -361,7 +374,9 @@ class TraktService extends ChangeNotifier
 
   /// Envía lo pendiente sin sincronizar.
   Future<void> flushOutbox() async {
-    if (!isConnected || store.outbox.isEmpty) return;
+    if (!isConnected || store.outbox.isEmpty || store.unverifiedAccount) {
+      return;
+    }
     try {
       await outbox.flush();
     } on TraktException catch (e) {
@@ -584,7 +599,7 @@ class TraktService extends ChangeNotifier
       await client.scrobble('start', ref, progress);
     } on TraktException catch (e) {
       // «Viendo ahora» no tiene sentido más tarde: no se encola.
-      if (!e.isTransient) await _fail(e);
+      if (_blocksAccount(e.kind)) await _fail(e);
     }
   }
 
@@ -643,6 +658,12 @@ class TraktService extends ChangeNotifier
     );
   }
 
+  static bool _blocksAccount(TraktErrorKind k) =>
+      k == TraktErrorKind.sessionExpired ||
+      k == TraktErrorKind.unauthorized ||
+      k == TraktErrorKind.client ||
+      k == TraktErrorKind.locked;
+
   /// Envía ahora y, si no hay red, deja [fallback] en la cola.
   Future<void> _deliver(Future<void> Function() send, TraktOp fallback) async {
     try {
@@ -653,13 +674,12 @@ class TraktService extends ChangeNotifier
         fallback.ambiguous = e.isAmbiguous;
         outbox.add(fallback);
         _scheduleRetry();
-      } else if (e.kind == TraktErrorKind.sessionExpired ||
-          e.kind == TraktErrorKind.unauthorized) {
+      } else if (_blocksAccount(e.kind)) {
         outbox.add(fallback); // se enviará al volver a conectar
         await _fail(e);
-      } else if (e.kind != TraktErrorKind.conflict) {
-        lastError = e.kind;
       }
+      // Lo demás (ya registrado, título que Trakt no tiene) no es un fallo de
+      // la cuenta y repetirlo no cambiaría nada.
     }
     await store.save();
     _notify();
@@ -713,6 +733,7 @@ class TraktService extends ChangeNotifier
         store.username =
             raw['username'] is String ? raw['username'] as String : '';
         store.connectedAt = _now();
+        store.unverifiedAccount = true;
         store.decision =
             TraktUploadDecision.values.asNameMap()[raw['decision']] ??
                 TraktUploadDecision.pending;

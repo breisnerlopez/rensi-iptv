@@ -335,6 +335,10 @@ class TraktStore {
   DateTime? lastSyncAt;
   bool needsReconnect = false;
   bool accountLimitHit = false;
+
+  /// Se conectó sin poder preguntar de quién es la cuenta: comprobarlo antes de
+  /// usar la cola y las marcas guardadas.
+  bool unverifiedAccount = false;
   TraktActivities activities = const TraktActivities();
   TraktUploadDecision decision = TraktUploadDecision.pending;
   DateTime? firstUploadAt;
@@ -358,6 +362,9 @@ class TraktStore {
   /// lo que el usuario borra del historial reaparezca en la siguiente vuelta.
   final Map<String, int> applied = {};
 
+  /// Títulos de Trakt ya buscados por nombre en el catálogo actual.
+  final Set<String> scannedTitles = {};
+
   Future<void> load() async {
     final s = await _storage.read('state') ?? const <String, dynamic>{};
     final c = await _storage.read('cache');
@@ -373,6 +380,7 @@ class TraktStore {
     lastSyncAt = date('lastSyncAt');
     needsReconnect = s['needsReconnect'] == true;
     accountLimitHit = s['accountLimitHit'] == true;
+    unverifiedAccount = s['unverifiedAccount'] == true;
     activities = TraktActivities.fromJson(s['activities']);
     decision = TraktUploadDecision.values.asNameMap()[s['decision']] ??
         TraktUploadDecision.pending;
@@ -405,6 +413,11 @@ class TraktStore {
       ..addAll(list('wishBase').whereType<String>());
 
     remote.loadJson(c == null ? null : map(c['remote']));
+    scannedTitles
+      ..clear()
+      ..addAll([
+        if (c?['scanned'] case final List<dynamic> l) ...l.whereType<String>(),
+      ]);
     applied.clear();
     for (final e in map(c?['applied']).entries) {
       if (e.value is int) applied[e.key] = e.value as int;
@@ -429,6 +442,7 @@ class TraktStore {
           'lastSyncAt': lastSyncAt?.millisecondsSinceEpoch,
           'needsReconnect': needsReconnect,
           'accountLimitHit': accountLimitHit,
+          'unverifiedAccount': unverifiedAccount,
           'activities': activities.toJson(),
           'decision': decision.name,
           'firstUploadAt': firstUploadAt?.millisecondsSinceEpoch,
@@ -447,7 +461,11 @@ class TraktStore {
   /// Copia de Trakt (puede pesar cientos de KB): solo tras sincronizar.
   Future<void> saveCache() => _write(
         'cache',
-        () => {'remote': remote.toJson(), 'applied': applied},
+        () => {
+          'remote': remote.toJson(),
+          'applied': applied,
+          'scanned': scannedTitles.toList(),
+        },
       );
 
   /// Olvida la cuenta y conserva las correspondencias hechas a mano, que
@@ -458,6 +476,7 @@ class TraktStore {
     lastSyncAt = null;
     needsReconnect = false;
     accountLimitHit = false;
+    unverifiedAccount = false;
     activities = const TraktActivities();
     decision = TraktUploadDecision.pending;
     firstUploadAt = null;
@@ -470,6 +489,7 @@ class TraktStore {
     wishBase.clear();
     remote.loadJson(null);
     applied.clear();
+    scannedTitles.clear();
     await save();
     await _write('cache', () => null);
     await _saving;

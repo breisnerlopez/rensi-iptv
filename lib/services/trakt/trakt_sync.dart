@@ -94,7 +94,7 @@ class TraktSync {
       if (playbackChanged) await _pullPlayback();
     }
     if (watchedChanged || playbackChanged) {
-      await library.linkByTitle(store.remote);
+      await library.linkByTitle();
     }
 
     final ops = <TraktOp>[];
@@ -110,7 +110,15 @@ class TraktSync {
     }
 
     // Las marcas solo avanzan si todo lo anterior salió bien.
-    store.activities = act;
+    // Lo que está apagado conserva la suya: al encenderlo se bajará.
+    final media = options.history || options.progress;
+    store.activities = TraktActivities(
+      moviesWatched: media ? act.moviesWatched : old.moviesWatched,
+      episodesWatched: media ? act.episodesWatched : old.episodesWatched,
+      moviesPaused: media ? act.moviesPaused : old.moviesPaused,
+      episodesPaused: media ? act.episodesPaused : old.episodesPaused,
+      watchlist: options.watchlist ? act.watchlist : old.watchlist,
+    );
     store.lastSyncAt = _now();
 
     var plan = TraktUploadPlan.empty;
@@ -348,15 +356,17 @@ class TraktSync {
     if (refs.isEmpty) return 0;
     final targets = await library.locate(refs, preferred: preferred);
     var n = 0;
-    for (final ref in refs) {
-      final t = targets[ref.key];
-      if (t == null) continue; // no está en las listas (o aún sin cargar)
-      final state = _remoteState(ref.key);
-      final action = state.resumable
-          ? TraktMergeAction.applyPosition
-          : TraktMergeAction.applyWatched;
-      if (await _write(ref.key, action, target: t)) n++;
-    }
+    // En una transacción: la primera vez pueden ser miles de filas.
+    await library.transaction(() async {
+      for (final ref in refs) {
+        final t = targets[ref.key];
+        if (t == null) continue; // no está en las listas (o aún sin cargar)
+        final action = _remoteState(ref.key).resumable
+            ? TraktMergeAction.applyPosition
+            : TraktMergeAction.applyWatched;
+        if (await _write(ref.key, action, target: t)) n++;
+      }
+    });
     return n;
   }
 

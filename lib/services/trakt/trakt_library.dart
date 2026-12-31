@@ -458,17 +458,26 @@ class TraktLibrary {
     }
   }
 
+  Future<void> transaction(Future<void> Function() body) =>
+      _db.transaction(body);
+
   /// Empareja por título y año lo que las listas no identifican, y lo apunta
-  /// como correspondencia automática. Una sola pasada paginada por catálogo.
-  Future<int> linkByTitle(TraktRemoteCache remote) async {
-    final movies = <int, List<(int, String, String)>>{};
-    final shows = <int, List<(int, String, String)>>{};
-    for (final e in remote.titles.entries) {
+  /// como correspondencia automática. Solo busca los títulos que no se buscaron
+  /// antes en este catálogo, en una pasada paginada y cediendo el hilo.
+  Future<int> linkByTitle() async {
+    // Año → inicial → títulos: comparar cada fila con todos los del año sería
+    // demasiado para la TV.
+    final movies = <int, Map<String, List<(int, String, String)>>>{};
+    final shows = <int, Map<String, List<(int, String, String)>>>{};
+    for (final e in _store.remote.titles.entries) {
+      if (!_store.scannedTitles.add(e.key)) continue;
       final (title, year, _) = e.value;
-      if (year == null || title.isEmpty) continue;
+      final norm = TraktMatch.normalize(title);
+      if (year == null || norm.isEmpty) continue;
       final id = int.parse(e.key.substring(2));
-      ((e.key.startsWith('m') ? movies : shows)[year] ??= [])
-          .add((id, title, TraktMatch.normalize(title)));
+      ((((e.key.startsWith('m') ? movies : shows)[year] ??= {})[norm[0]] ??=
+              []))
+          .add((id, title, norm));
     }
     var added = 0;
     Future<void> pass(
@@ -476,7 +485,7 @@ class TraktLibrary {
       String idColumn,
       String yearColumn,
       bool isShow,
-      Map<int, List<(int, String, String)>> index,
+      Map<int, Map<String, List<(int, String, String)>>> index,
     ) async {
       if (index.isEmpty) return;
       var after = 0;
@@ -484,7 +493,7 @@ class TraktLibrary {
         final rows = await _db.customSelect(
           'SELECT rowid AS r, $idColumn AS id, playlist_id AS p, name AS n, '
           '$yearColumn AS d FROM $table '
-          'WHERE rowid > ? AND tmdb_id IS NULL ORDER BY rowid LIMIT 500',
+          'WHERE rowid > ? AND tmdb_id IS NULL ORDER BY rowid LIMIT 200',
           variables: [Variable.withInt(after)],
         ).get();
         if (rows.isEmpty) return;
@@ -493,7 +502,10 @@ class TraktLibrary {
           final name = row.read<String>('n');
           final year = TraktMatch.yearOf(name) ??
               _yearFrom(row.readNullable<String>('d'));
-          final candidates = index[year];
+          final sameYear = index[year];
+          if (sameYear == null) continue;
+          final norm = TraktMatch.normalize(name);
+          final candidates = norm.isEmpty ? null : sameYear[norm[0]];
           if (candidates == null) continue;
           final key = traktLinkKey(
             isShow: isShow,
@@ -503,7 +515,6 @@ class TraktLibrary {
           if (_store.links.containsKey(key) || _store.ignored.contains(key)) {
             continue;
           }
-          final norm = TraktMatch.normalize(name);
           var best = TraktMatch.threshold;
           (int, String, String)? hit;
           for (final c in candidates) {
@@ -519,7 +530,6 @@ class TraktLibrary {
             added++;
           }
         }
-        // Ceder el hilo: en la TV esto corre mientras se navega.
         await Future<void>.delayed(Duration.zero);
       }
     }

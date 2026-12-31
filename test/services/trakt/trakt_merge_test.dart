@@ -90,6 +90,7 @@ void main() {
       expect(TraktMatch.yearOf('1917'), isNull);
       expect(TraktMatch.clean('ES| El Camión 1080p LATINO (2010).mkv'),
           'El Camión');
+      expect(TraktMatch.clean('IT: Capítulo dos'), 'IT: Capítulo dos');
       expect(TraktMatch.normalize('El Camión: Ñandú & Cía'),
           'el camion nandu and cia');
     });
