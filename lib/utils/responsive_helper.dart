@@ -77,34 +77,22 @@ class ResponsiveHelper {
   /// which reads as "everything too big / low resolution".
   static const double tvReferenceWidth = 960.0;
 
-  /// How dense the 10-foot UI is at the reference width. The original design was
-  /// tuned to 1.0 but read as oversized on a real 960dp TV, so the default
-  /// compacts it. This is the single knob to make the whole TV UI bigger/smaller.
+  /// Escalado global de texto HEREDADO (0,65) que aún aplican `main.dart` y el
+  /// arnés de tests a las pantallas sin migrar. Las nuevas lo anulan con
+  /// `RensiTextScale` / `RensiScreen` (lib/design/).
   static const double tvBaseDensity = 0.65;
 
-  /// Scale factor for TV component sizes, derived from the ACTUAL reported
-  /// logical width vs [tvReferenceWidth], so chrome/type adapt to the panel
-  /// instead of being fixed. 1.0 on a 960dp TV (preserves the known-good look
-  /// exactly), <1 on a smaller-dp box; clamped so nothing collapses or
-  /// balloons. Returns 1.0 off TV so phones/tablets are untouched.
-  static double tvScale(BuildContext context) {
-    // Gate on isDesktopOrTV — the SAME signal that switches on the large TV
-    // component sizes — not isTenFoot. A box whose native TV flag is unset and
-    // that isn't in directional-nav mode at this moment would otherwise render
-    // the big TV chrome while tvScale returned 1.0 (no adaptation), which is
-    // exactly "the scale fix didn't shrink anything".
+  static double legacyTvTextScale(BuildContext context) {
     if (!isDesktopOrTV(context)) return 1.0;
     final mq = MediaQuery.of(context);
-    // Respect a user's accessibility font scale: if they've enlarged text we do
-    // NOT shrink anything — not the text (would fight a11y) and not the
-    // dimensional sizes (a shrunk item box under an un-shrunk label overflows).
+    // Quien agrandó el texto del sistema no lo ve reducido.
     if (mq.textScaler.scale(100) != 100) return 1.0;
-    // Combine the design density (how big the 10-foot UI should be at the
-    // reference width) with the panel's actual width. At 960dp this is just
-    // tvBaseDensity; a smaller-dp box compacts further. Capped at 1.0 so a
-    // wider panel never inflates past the tuned look. Floor prevents collapse.
     return (tvBaseDensity * mq.size.width / tvReferenceWidth).clamp(0.55, 1.0);
   }
+
+  /// Puente: las medidas de TV ya no se escalan. Vale 1 siempre (que es lo que
+  /// devolvía en la práctica bajo el escalador de texto global).
+  static double tvScale(BuildContext context) => 1.0;
   static const double _tvGutter = 20;
   // 150, not 200. At 200 the grid resolved to 3 columns on a 960dp TV — Netflix,
   // Prime and Google TV all show 5-6 — and it made the same RensiPoster render
