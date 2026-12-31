@@ -1089,6 +1089,7 @@ class UserPreferences {
 
   /// Ajustes que la sincronización por Drive lleva de un aparato a otro: los de
   /// la persona. Tamaños, gestos, volumen o decodificador son del aparato.
+  // Sin la dirección de la guía: suele llevar el usuario y la clave.
   static const List<String> driveSyncedKeys = [
     _keyLocale,
     _keyAudioTrack,
@@ -1096,7 +1097,6 @@ class UserPreferences {
     _keyThemeMode,
     _keyAmoled,
     _keyAccentId,
-    _keyXmltvUrl,
   ];
 
   // Declaradas en `prefs/drive_prefs.dart`; aquí, los nombres de siempre.

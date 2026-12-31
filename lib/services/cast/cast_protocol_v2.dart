@@ -367,6 +367,10 @@ class CastReceiverState {
   /// La TV registra esta sesión en Trakt.
   final bool tvReports;
 
+  /// No registrar en ningún aparato, ni en el historial del móvil. Con `rep` a
+  /// verdadero al enviarlo, un móvil anterior a este campo tampoco va a Trakt.
+  final bool private;
+
   /// La TV está en pausa preguntando «¿Sigues ahí?».
   final bool asking;
 
@@ -388,6 +392,7 @@ class CastReceiverState {
     this.caps,
     this.playId = '',
     this.tvReports = false,
+    this.private = false,
     this.asking = false,
   });
 
@@ -412,7 +417,8 @@ class CastReceiverState {
         'an': autoNext,
         if (errorCode != null) 'err': {'code': errorCode},
         if (playId.isNotEmpty) 'k': playId,
-        'rep': tvReports,
+        'rep': tvReports || private,
+        if (private) 'prv': true,
         if (asking) 'ask': true,
         if (caps != null) 'caps': caps!.toList()..sort(),
       };
@@ -442,6 +448,7 @@ class CastReceiverState {
       caps: caps is List ? caps.whereType<String>().toSet() : null,
       playId: wireString(j['k']),
       tvReports: wireBool(j['rep']),
+      private: wireBool(j['prv']),
       asking: wireBool(j['ask']),
     );
   }
@@ -472,6 +479,9 @@ class CastItemEnd {
   /// La TV ya lo registra en Trakt: el móvil no debe hacerlo.
   final bool tvReports;
 
+  /// Como en [CastReceiverState.private].
+  final bool private;
+
   /// Se cortó pero la TV va a reintentar: sirve para guardar la posición, no es
   /// el final del visionado.
   final bool partial;
@@ -485,6 +495,7 @@ class CastItemEnd {
     required this.reason,
     this.agoMs = 0,
     this.tvReports = false,
+    this.private = false,
     this.partial = false,
   });
 
@@ -505,7 +516,8 @@ class CastItemEnd {
         'dur': durMs,
         'why': reason,
         'ago': agoMs,
-        'rep': tvReports,
+        'rep': tvReports || private,
+        if (private) 'prv': true,
         if (partial) 'mid': true,
       };
 
@@ -520,6 +532,7 @@ class CastItemEnd {
         reason: wireString(j['why']),
         agoMs: wireInt(j['ago']),
         tvReports: wireBool(j['rep']),
+        private: wireBool(j['prv']),
         partial: wireBool(j['mid']),
       );
 }

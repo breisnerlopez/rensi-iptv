@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -11,6 +13,7 @@ import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
 import 'package:rensi_iptv/services/trakt/playback_events.dart';
+import 'package:rensi_iptv/services/trakt/trakt_cast.dart';
 import 'package:rensi_iptv/services/trakt/trakt_endpoints.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -153,6 +156,77 @@ void main() {
     });
   });
 
+  group('casting, contado por el teléfono', () {
+    late StreamController<TraktCastEvent> tv;
+
+    Future<void> play({required bool Function(int minute) private}) async {
+      tv = StreamController<TraktCastEvent>.broadcast(sync: true);
+      addTearDown(tv.close);
+      await h.connect();
+      await h.service.start(
+          delay: Duration.zero, cast: _Cast(tv.stream));
+      TraktCastEvent event(TraktCastEventType type, int minute) =>
+          TraktCastEvent(
+            type: type,
+            streamId: 'x1',
+            contentType: 'vod',
+            playlistId: 'p1',
+            position: Duration(minutes: minute),
+            duration: const Duration(minutes: 100),
+            at: h.clock.value,
+            reports: !private(minute),
+            private: private(minute),
+            onThisDevice: false,
+          );
+      for (var m = 1; m <= 100; m++) {
+        h.clock.advance(const Duration(minutes: 1));
+        tv.add(event(TraktCastEventType.playing, m));
+      }
+      tv.add(event(TraktCastEventType.completed, 100));
+      await settle();
+    }
+
+    test('normal: se registra', () async {
+      await seedMovie(db, 'x1', 'Pública', tmdb: 603);
+      await play(private: (_) => false);
+      expect(plays(), {'m:603'});
+    });
+
+    test('la TV pide no registrar: nada', () async {
+      await seedMovie(db, 'x1', 'Pública', tmdb: 603);
+      await play(private: (_) => true);
+      expect(sent(), isEmpty);
+    });
+
+    test('la TV pasa a incógnito a mitad: lo visto antes tampoco', () async {
+      await seedMovie(db, 'x1', 'Pública', tmdb: 603);
+      await play(private: (m) => m > 60);
+      expect(plays(), isEmpty);
+      expect(sent().where((l) => !l.contains('/scrobble/start')), isEmpty);
+    });
+
+    test('bloqueada en el teléfono: tampoco, aunque la TV no lo sepa',
+        () async {
+      await seedMovie(db, 'x1', 'Bloqueada', tmdb: 603);
+      await UserPreferences.setLockedCategories(['1']);
+      await play(private: (_) => false);
+      expect(sent(), isEmpty);
+    });
+  });
+
+  test('un episodio sin cargar se juzga por su serie', () async {
+    await seedSeries(db, 's1', 'Serie', tmdb: 1399);
+    await move('series_streams', 'series_id', 's1', '9');
+    Future<bool> ask() => h.service.library.isPrivate(
+        playlistId: 'p1',
+        streamId: 'sin-cargar',
+        type: ContentType.series,
+        seriesId: 's1');
+    expect(await ask(), isFalse);
+    await UserPreferences.setLockedCategories(['9']);
+    expect(await ask(), isTrue);
+  });
+
   group('al sincronizar', () {
     test('el historial privado no sube, ni se ofrece ni se empareja',
         () async {
@@ -240,4 +314,14 @@ void main() {
           reason: 'aquí no se quita nada');
     });
   });
+}
+
+class _Cast implements TraktCastSource {
+  _Cast(this.events);
+  @override
+  final Stream<TraktCastEvent> events;
+  @override
+  bool get receiving => false;
+  @override
+  set isConnected(bool Function() value) {}
 }
