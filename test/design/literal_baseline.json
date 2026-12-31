@@ -5,14 +5,9 @@
   "radio": 1,
   "icono": 1
  },
- "lib/main.dart": {
-  "color": 2,
-  "fontSize": 1
- },
  "lib/main_tv.dart": {
-  "color": 9,
-  "fontSize": 5,
-  "radio": 1
+  "color": 1,
+  "fontSize": 1
  },
  "lib/redesign/list_redesign.dart": {
   "radio": 1,
@@ -81,18 +76,6 @@
   "color": 24,
   "radio": 8,
   "icono": 11
- },
- "lib/screens/playlist_form_support.dart": {
-  "radio": 1,
-  "icono": 1
- },
- "lib/screens/playlist_screen.dart": {
-  "color": 4,
-  "icono": 3
- },
- "lib/screens/playlist_type_screen.dart": {
-  "radio": 5,
-  "icono": 3
  },
  "lib/screens/series/episode_screen.dart": {
   "color": 1
@@ -195,7 +178,7 @@
  },
  "lib/widgets/color_picker_tile_widget.dart": {
   "color": 12,
-  "radio": 6
+  "radio": 5
  },
  "lib/widgets/download_button.dart": {
   "color": 2,
@@ -212,9 +195,6 @@
  },
  "lib/widgets/info_tile_widget.dart": {
   "color": 1
- },
- "lib/widgets/parental_pin_dialog.dart": {
-  "icono": 1
  },
  "lib/widgets/player-buttons/back_button_widget.dart": {
   "color": 1,
@@ -253,19 +233,9 @@
   "radio": 14,
   "icono": 29
  },
- "lib/widgets/playlist_card.dart": {
-  "color": 4,
-  "radio": 6,
-  "icono": 3
- },
  "lib/widgets/playlist_info_widget.dart": {
   "color": 2,
   "icono": 8
- },
- "lib/widgets/playlist_states.dart": {
-  "color": 1,
-  "radio": 4,
-  "icono": 6
  },
  "lib/widgets/playlist_switcher_button.dart": {
   "icono": 4
@@ -297,18 +267,8 @@
  "lib/widgets/tmdb_enrichment.dart": {
   "color": 5
  },
- "lib/widgets/tv/tv_field_traversal.dart": {
-  "radio": 1
- },
  "lib/widgets/tv/tv_keyboard.dart": {
   "radio": 4
- },
- "lib/widgets/tv/tv_page_focus.dart": {
-  "radio": 1
- },
- "lib/widgets/tv/tv_pin_pad.dart": {
-  "radio": 3,
-  "icono": 2
  },
  "lib/widgets/video_widget.dart": {
   "color": 3,
