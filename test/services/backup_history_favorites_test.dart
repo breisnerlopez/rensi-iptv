@@ -8,6 +8,7 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/favorite.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/services/backup/backup_format.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
@@ -93,10 +94,11 @@ void main() {
       await database.insertFavorite(_fav());
 
       final bytes = await BackupService.exportBytes();
-      final payload = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+      final payload = (await BackupCodec.decode(bytes)).payload;
 
-      final wh = payload['watchHistory'] as List<dynamic>;
-      final fav = payload['favorites'] as List<dynamic>;
+      final tables = payload['tables'] as Map<String, dynamic>;
+      final wh = tables['watch_histories'] as List<dynamic>;
+      final fav = tables['favorites'] as List<dynamic>;
       expect(wh, hasLength(1));
       expect(fav, hasLength(1));
       expect(wh.single['stream_id'], 's-1');
@@ -111,10 +113,9 @@ void main() {
       await database.insertFavorite(_fav());
 
       final bytes = await BackupService.exportBytes(includeSecrets: false);
-      final payload = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+      final payload = (await BackupCodec.decode(bytes)).payload;
 
-      expect(payload.containsKey('watchHistory'), isFalse);
-      expect(payload.containsKey('favorites'), isFalse);
+      expect(payload.containsKey('tables'), isFalse);
     });
   });
 
