@@ -12,14 +12,19 @@ class RemoteListController {
   void focusIndex(int index) => _state?._focus(index);
 
   bool get hasFocus => _state?._hasFocus ?? false;
+
+  bool get isAttached => _state != null;
 }
 
-/// Lista vertical de filas de alto fijo pensada para MILES de elementos y un
-/// mando: solo construye lo cercano, y el foco se mueve por índice.
+/// Lista de elementos de tamaño fijo pensada para MILES de ellos y un mando:
+/// solo construye lo cercano, y el foco se mueve por índice.
 ///
+/// Vertical (columna de canales):
 ///  - ARRIBA/ABAJO de una en una; al mantener, acelera (3 y luego 8 filas);
 ///  - CANAL ± y AV/RE PÁG saltan una pantalla;
 ///  - no da la vuelta ni se sale por los extremos ([onTop] decide arriba).
+/// Horizontal (carril de carátulas): IZQUIERDA/DERECHA de una en una;
+/// ARRIBA/ABAJO van a [onCross]; IZQUIERDA en la primera sube al armazón.
 class RemoteList extends StatefulWidget {
   const RemoteList({
     super.key,
@@ -33,6 +38,8 @@ class RemoteList extends StatefulWidget {
     this.onStart,
     this.onEnd,
     this.onTop,
+    this.onCross,
+    this.axis = Axis.vertical,
     this.padding = EdgeInsets.zero,
   });
 
@@ -52,6 +59,10 @@ class RemoteList extends StatefulWidget {
 
   /// ARRIBA en la primera fila.
   final VoidCallback? onTop;
+
+  /// Solo horizontal: -1 = ARRIBA, 1 = ABAJO.
+  final ValueChanged<int>? onCross;
+  final Axis axis;
   final EdgeInsets padding;
 
   @override
@@ -64,7 +75,11 @@ class _RemoteListState extends State<RemoteList> {
   late int _current = widget.initialIndex;
   bool _hasFocus = false;
   int _repeats = 0;
-  Duration _lastMove = Duration.zero;
+
+  /// Compartido: al saltar de carril en carril manda la misma tecla mantenida.
+  static Duration _lastMove = Duration.zero;
+
+  bool get _horizontal => widget.axis == Axis.horizontal;
   double _viewport = 0;
 
   /// Como mucho 12 movimientos por segundo con la tecla mantenida.
@@ -116,20 +131,33 @@ class _RemoteListState extends State<RemoteList> {
   FocusNode _node(int i) =>
       _nodes.putIfAbsent(i, () => FocusNode(debugLabel: 'row:$i'));
 
+  bool get _rtl => Directionality.of(context) == TextDirection.rtl;
+  double get _lead => !_horizontal
+      ? widget.padding.top
+      : _rtl
+          ? widget.padding.right
+          : widget.padding.left;
+  double get _trail => !_horizontal
+      ? widget.padding.bottom
+      : _rtl
+          ? widget.padding.left
+          : widget.padding.right;
+
   int get _pageRows =>
-      ((_viewport - widget.padding.vertical) / widget.itemExtent)
+      ((_viewport - _lead - _trail) / widget.itemExtent)
           .floor()
           .clamp(1, 50);
 
   double _offsetFor(int index, double from) {
-    final top = widget.padding.top + index * widget.itemExtent;
-    // Se deja asomar una fila de contexto por el lado hacia el que se avanza.
+    final top = _lead + index * widget.itemExtent;
+    // Se deja asomar una fila de contexto por el lado hacia el que se avanza,
+    // además del margen de seguridad de la pantalla.
     final margin = _pageRows >= 4 ? widget.itemExtent : 0.0;
     var to = from;
-    if (top - margin < from) {
-      to = top - margin;
-    } else if (top + widget.itemExtent + margin > from + _viewport) {
-      to = top + widget.itemExtent + margin - _viewport;
+    if (top - margin - _lead < from) {
+      to = top - margin - _lead;
+    } else if (top + widget.itemExtent + margin + _trail > from + _viewport) {
+      to = top + widget.itemExtent + margin + _trail - _viewport;
     }
     return to;
   }
@@ -187,7 +215,9 @@ class _RemoteListState extends State<RemoteList> {
         rtl ? LogicalKeyboardKey.arrowRight : LogicalKeyboardKey.arrowLeft;
     final end =
         rtl ? LogicalKeyboardKey.arrowLeft : LogicalKeyboardKey.arrowRight;
-    if (key == start || key == end) {
+    final previous = _horizontal ? start : LogicalKeyboardKey.arrowUp;
+    final next = _horizontal ? end : LogicalKeyboardKey.arrowDown;
+    if (!_horizontal && (key == start || key == end)) {
       final go = key == start ? widget.onStart : widget.onEnd;
       // Hacia fuera sin destino: al armazón (raíl) por la izquierda; por la
       // derecha no hay nada más y no debe buscarlo nadie.
@@ -197,16 +227,26 @@ class _RemoteListState extends State<RemoteList> {
       if (event is KeyDownEvent) go();
       return KeyEventResult.handled;
     }
+    if (_horizontal && key == start && _current == 0) {
+      return KeyEventResult.ignored;
+    }
     final int direction;
     var page = false;
-    if (key == LogicalKeyboardKey.arrowDown) {
+    var cross = false;
+    if (key == next) {
       direction = 1;
-    } else if (key == LogicalKeyboardKey.arrowUp) {
+    } else if (key == previous) {
       direction = -1;
-    } else if (_pageDown.contains(key)) {
+    } else if (_horizontal &&
+        widget.onCross != null &&
+        (key == LogicalKeyboardKey.arrowUp ||
+            key == LogicalKeyboardKey.arrowDown)) {
+      direction = key == LogicalKeyboardKey.arrowUp ? -1 : 1;
+      cross = true;
+    } else if (!_horizontal && _pageDown.contains(key)) {
       direction = 1;
       page = true;
-    } else if (_pageUp.contains(key)) {
+    } else if (!_horizontal && _pageUp.contains(key)) {
       direction = -1;
       page = true;
     } else {
@@ -222,8 +262,14 @@ class _RemoteListState extends State<RemoteList> {
       _repeats = 0;
     }
     _lastMove = event.timeStamp;
+    if (cross) {
+      widget.onCross!(direction);
+      return KeyEventResult.handled;
+    }
     final step = page
         ? _pageRows
+        : _horizontal
+        ? 1
         : _repeats > 45
             ? 8
             : _repeats > 15
@@ -246,7 +292,7 @@ class _RemoteListState extends State<RemoteList> {
       onFocusChange: (f) => _hasFocus = f,
       onKeyEvent: _onKey,
       child: LayoutBuilder(builder: (context, box) {
-        _viewport = box.maxHeight;
+        _viewport = _horizontal ? box.maxWidth : box.maxHeight;
         // Al volver a un grupo se abre donde se dejó, sin animación.
         _scroll ??= ScrollController(
           initialScrollOffset: _current == 0
@@ -254,12 +300,14 @@ class _RemoteListState extends State<RemoteList> {
               : _offsetFor(_current, 0).clamp(
                   0,
                   (widget.itemCount * widget.itemExtent +
-                          widget.padding.vertical -
+                          _lead +
+                          _trail -
                           _viewport)
                       .clamp(0, double.infinity)),
         );
         return ListView.builder(
           controller: _scroll,
+          scrollDirection: widget.axis,
           padding: widget.padding,
           itemExtent: widget.itemExtent,
           itemCount: widget.itemCount,

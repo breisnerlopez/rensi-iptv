@@ -1,4 +1,5 @@
 {
+  "nav_season_episode": "第{season}季 第{episode}集",
   "nav_movies": "电影",
   "nav_series": "剧集",
   "nav_live_tv": "电视直播",

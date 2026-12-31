@@ -114,8 +114,8 @@ class HomeShellState extends State<HomeShell> implements AppNavigationShell {
   }
 
   @override
-  void didUpdateWidget(HomeShell old) {
-    super.didUpdateWidget(old);
+  void didUpdateWidget(HomeShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
     // Una lista M3U puede quedarse sin películas al recargarse.
     if (!widget.sections.contains(_current)) _current = AppSection.home;
   }

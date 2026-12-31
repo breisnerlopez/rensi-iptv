@@ -1,4 +1,5 @@
 {
+  "nav_season_episode": "T{season} E{episode}",
   "nav_movies": "Filmes",
   "nav_series": "Séries",
   "nav_live_tv": "TV ao vivo",

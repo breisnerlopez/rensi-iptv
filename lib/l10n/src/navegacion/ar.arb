@@ -1,4 +1,5 @@
 {
+  "nav_season_episode": "م{season} ح{episode}",
   "nav_movies": "الأفلام",
   "nav_series": "المسلسلات",
   "nav_live_tv": "البث المباشر",

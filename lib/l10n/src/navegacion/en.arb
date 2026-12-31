@@ -1,4 +1,5 @@
 {
+  "nav_season_episode": "S{season} E{episode}",
   "nav_movies": "Movies",
   "nav_series": "Series",
   "nav_live_tv": "Live TV",
@@ -26,6 +27,16 @@
   "nav_live_no_guide": "No programme information",
   "nav_live_locked": "Protected with PIN",
   "nav_live_unlock": "Enter PIN",
+  "@nav_season_episode": {
+    "placeholders": {
+      "season": {
+        "type": "int"
+      },
+      "episode": {
+        "type": "int"
+      }
+    }
+  },
   "@nav_remaining_min": {
     "placeholders": {
       "minutes": {

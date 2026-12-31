@@ -1,4 +1,5 @@
 {
+  "nav_season_episode": "S{season} E{episode}",
   "nav_movies": "फ़िल्में",
   "nav_series": "सीरीज़",
   "nav_live_tv": "लाइव टीवी",

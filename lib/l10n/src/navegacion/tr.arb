@@ -1,4 +1,5 @@
 {
+  "nav_season_episode": "S{season} B{episode}",
   "nav_movies": "Filmler",
   "nav_series": "Diziler",
   "nav_live_tv": "Canlı TV",

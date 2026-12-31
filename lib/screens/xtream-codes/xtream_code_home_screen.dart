@@ -14,7 +14,6 @@ import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/view_state.dart';
 import 'package:rensi_iptv/widgets/playlist_states.dart';
 import 'package:rensi_iptv/controllers/watch_history_controller.dart';
-import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/iptv_repository.dart';
 import 'package:rensi_iptv/screens/category_detail_screen.dart';
