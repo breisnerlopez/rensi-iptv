@@ -78,7 +78,7 @@ void main() {
     UpgradeGuard.failure.value = null;
     DeviceModel.override = null;
     PlaylistService.invalidateCache();
-    await db().close();
+    if (getIt.isRegistered<AppDatabase>()) await db().close();
     await getIt.reset();
     support.deleteSync(recursive: true);
   });
