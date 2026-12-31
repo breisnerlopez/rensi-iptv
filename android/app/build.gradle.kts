@@ -108,6 +108,10 @@ android {
             applicationIdSuffix = ".qa"
             versionNameSuffix = "-qa"
             manifestPlaceholders["appLabel"] = "Rensi QA"
+            // Comparar motores de dibujo en un aparato: -PrensiQaImpeller=false
+            // vuelve a Skia solo en esta variante.
+            manifestPlaceholders["qaImpeller"] =
+                (project.findProperty("rensiQaImpeller") as String?) ?: "true"
         }
     }
 }
