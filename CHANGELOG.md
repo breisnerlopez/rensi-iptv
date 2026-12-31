@@ -1,3 +1,36 @@
+## [2.24.2](https://github.com/breisnerlopez/rensi-iptv/compare/v2.24.1...v2.24.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **TV en vivo, cortes de conexión:** Rensi avisa «Se perdió la conexión. Reintentando…», reintenta con un límite para no saturar a tu proveedor y, tras una caída larga, la emisión vuelve sola
+* **TV en vivo, canales mudos:** si la imagen llega sin audio, lo dice: «Sin sonido en esta emisión»
+* **Nombres limpios:** categorías y títulos se ven sin las marcas del proveedor, igual en toda la app. En la gestión de categorías sigue el nombre original
+* **Ajustes más coherentes:** todas las secciones usan las mismas filas, y los nombres largos y los textos pequeños se leen mejor en la TV
+* **Imágenes a su tamaño:** logos y carátulas enteros en cualquier tarjeta
+* **Trakt:** un título que vuelve desde tu lista de seguimiento se puede quitar otra vez, también de allí
+* **Trakt con varios aparatos:** si sincronizas con Google Drive, Rensi pide permiso antes de subir a Trakt títulos de Mi lista que pudieron llegar de otro aparato
+* **Diagnóstico:** los registros ocultan mejor direcciones, claves y sesiones
+* **Decodificadores «Software» y «Hardware con copia» en TV MediaTek:** ya dan imagen <!-- quitar si no entra -->
+* **Letras que faltan en algunas TV:** Rensi lo detecta al abrir e intenta corregirlo <!-- quitar si no entra -->
+
+
+### Performance
+
+* **Películas y episodios en la TV abren antes:** con menos conexiones a tu proveedor. En la TV de pruebas, un MKV pasó de 7–9 segundos a 1,4
+* **Los MP4 vuelven a abrirse más rápido:** en la TV de pruebas, de 10,4 a 5 segundos. La primera vez tardan lo mismo que antes
+* **Ajustes en la TV:** bajar por el índice con la tecla mantenida va más fluido <!-- quitar si no entra -->
+
+
+### Problemas conocidos
+
+* Los subtítulos de imagen (PGS y DVB) y el paso directo de audio no están disponibles: en desarrollo
+* La primera vez que se abre, un MP4 puede tardar unos 10–14 segundos
+* En algunas TV pueden faltar letras en los textos en negrita: sal de Rensi y vuelve a entrar
+* En TV MediaTek, los decodificadores «Software» y «Hardware con copia» pueden dejar la pantalla en negro: deja «Automático»
+* Google Drive: la app aún no está verificada por Google, que puede avisarlo al conectar y limita el número de usuarios
+
+
 ## [2.24.1](https://github.com/breisnerlopez/rensi-iptv/compare/v2.24.0...v2.24.1) (2026-12-31)
 
 
