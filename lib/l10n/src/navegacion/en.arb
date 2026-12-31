@@ -126,5 +126,6 @@
   "nav_home_customize_help": "Which rows appear and in what order.",
   "nav_home_locked_title": "Some content is protected with a PIN",
   "nav_home_locked_hint": "Enter the PIN to see your movies and series here.",
-  "nav_settings_no_list_help": "Language, text size, casting, Drive and diagnostics"
+  "nav_settings_no_list_help": "Language, text size, casting, Drive and diagnostics",
+  "nav_home_loading": "Loading your playlist…"
 }

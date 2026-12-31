@@ -31,6 +31,20 @@ class XtreamCodeHomeController extends ChangeNotifier {
   bool _disposed = false;
   bool _isRefreshing = false;
   bool get isRefreshing => _isRefreshing;
+  bool _refreshFailed = false;
+
+  bool get _nothing =>
+      _liveCategories.isEmpty &&
+      _movieCategories.isEmpty &&
+      _seriesCategories.isEmpty;
+
+  /// Aún no se sabe si la lista tiene algo: no se ha leído lo guardado, o no
+  /// había nada y se está descargando.
+  bool get isPending =>
+      _viewState == ViewState.idle || (_isRefreshing && _nothing);
+
+  /// No hay nada guardado y la descarga ha fallado.
+  bool get hasFailed => _refreshFailed && !_isRefreshing && _nothing;
 
   final List<CategoryViewModel> _liveCategories = [];
   final List<CategoryViewModel> _movieCategories = [];
@@ -141,6 +155,7 @@ class XtreamCodeHomeController extends ChangeNotifier {
   Future<void> refreshInBackground() async {
     if (_isRefreshing || _disposed) return;
     _isRefreshing = true;
+    _refreshFailed = true; // hasta que llegue entero
     notifyListeners(); // set synchronously before the first await
     final pid = AppState.currentPlaylist?.id;
     try {
@@ -157,6 +172,7 @@ class XtreamCodeHomeController extends ChangeNotifier {
       if (_disposed || AppState.currentPlaylist?.id != pid) return;
       // All three landed: rebuild the rails from fresh data and stamp success.
       await _loadCategories(_all);
+      _refreshFailed = false;
       await UserPreferences.setLastSync(pid, DateTime.now());
       // The DB catalogue rows just changed (rows added/removed for the SAME
       // playlist), which Explorar's id-set-keyed global cache can't detect on
