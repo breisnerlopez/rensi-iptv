@@ -492,8 +492,8 @@ void main() {
     testReproductor('fin inesperado del directo: reabre', (b) async {
       await directoReproduciendo(b);
       b.motor.emiteCompletado(true);
-      await b.asienta();
-      expect(b.motor.ordenes.first, 'open canal1.ts');
+      await b.avanza(_s);
+      expect(b.motor.ordenes, ['open canal1.ts']);
     });
   });
 

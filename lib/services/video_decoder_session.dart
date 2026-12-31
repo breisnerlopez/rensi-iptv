@@ -283,6 +283,9 @@ class VideoDecoderSession {
 
   /// mpv no responde ni devolviéndole búferes: en este proceso no va a volver.
   bool get isDead => _dead;
+
+  /// Aún comprueba si hay imagen, o está cambiando de modo.
+  bool get isWatching => _switching || (_timer?.isActive ?? false);
   bool _dead = false;
 
   void giveUp() {

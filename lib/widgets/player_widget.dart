@@ -43,6 +43,7 @@ import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_parts.dart' show TvKeyText;
 import 'package:rensi_iptv/widgets/player/player_category_gate.dart';
+import 'package:rensi_iptv/design/rensi_icons.dart';
 import 'package:rensi_iptv/design/rensi_tokens.dart';
 import 'package:rensi_iptv/design/rensi_typography.dart';
 import 'package:rensi_iptv/widgets/player/player_focus_guard.dart';
@@ -260,8 +261,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
   String _errorDetail(BuildContext context) {
     final loc = context.loc;
     // Los avisos propios se enseñan tal cual.
-    if (['', loc.dec_blocked, loc.son_plane_failed, loc.son_texture_blocked]
-        .contains(errorMessage)) {
+    if ([
+      '',
+      loc.dec_blocked,
+      loc.son_plane_failed,
+      loc.son_texture_blocked,
+      loc.vivo_cut_short,
+    ].contains(errorMessage)) {
       return errorMessage;
     }
     if (_offline) return loc.dat_offline;
@@ -585,7 +591,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         if (ModalRoute.of(context)?.isCurrent != true) return;
         _popPlayer();
       },
-      currentPhase: () => hasError
+      currentPhase: () => hasError || _waiting
           ? PlayerPhase.error
           : isLoading || _preBuffering || _stuckBuffering
               ? PlayerPhase.loading
@@ -1142,6 +1148,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// (que solo corre en el open inicial). Se detiene al reanudar/soltar.
   void _startMidPlayBufferPoll() {
     _midPlayBufferTimer?.cancel();
+    _emptySamples = 0;
     void sample() async {
       if (!mounted || !_waitingForData) return;
       double buf = 0, spd = 0;
@@ -1162,6 +1169,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // vez de un setState que reconstruye todo el player cada 600 ms.
       _midPlayBufferedSecs = buf;
       _midPlaySpeedBps = spd;
+      _emptySamples = buf < 0.5 && spd <= 0 ? _emptySamples + 1 : 0;
       _bufferHudTick.value++;
     }
 
@@ -1257,6 +1265,46 @@ class _PlayerWidgetState extends State<PlayerWidget>
           : null,
     );
   }
+
+  /// Debajo de los controles de TV: se puede cambiar de canal como siempre.
+  Widget _buildWaiting(BuildContext context) => RensiDarkScope(
+        child: Builder(builder: (context) {
+          final c = RensiColors.of(context);
+          return Container(
+            color: c.bg,
+            alignment: Alignment.center,
+            padding: const EdgeInsets.all(28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(color: c.accent),
+                const SizedBox(height: 18),
+                Text(
+                  context.loc.vivo_conn_lost,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      color: c.text,
+                      fontSize: AppThemes.tenFoot(context, 17),
+                      fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 22),
+                TvOverlayActions(
+                  key: const ValueKey('player_waiting'),
+                  returnFocusTo: _remoteFocusNode,
+                  primary: (node) => FilledButton.icon(
+                    focusNode: node,
+                    style: FilledButton.styleFrom(
+                        backgroundColor: c.accent, foregroundColor: c.onAccent),
+                    onPressed: _retryPlayback,
+                    icon: const Icon(RensiIcons.refresh),
+                    label: Text(context.loc.try_again),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }),
+      );
 
   /// Overlay de "atascado": VOD/serie que se queda en buffering sin arrancar
   /// nunca (cuelgue silencioso). El watchdog `_vodStuckTimer` lo activa tras
@@ -1838,6 +1886,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
           _pendingSeekTarget != null ||
           _castCommitted ||
           _reopenInProgress) {
+        _liveGoodTicks = 0;
         _resetLiveWatchdogBaseline();
         return;
       }
@@ -1852,12 +1901,20 @@ class _PlayerWidgetState extends State<PlayerWidget>
         _wentBack = false;
         if (sameChannel) _watchedChannelKey = key;
         _lastLiveAdvanceAt = DateTime.now();
-      } else if (_lastLiveAdvanceAt != null &&
+        // Medio minuto seguido viéndose: el próximo corte empieza de cero.
+        if (++_liveGoodTicks >= 6 && !_errorHandler.hasPending) {
+          _errorHandler.reset();
+          _resetLiveTries();
+        }
+        return;
+      }
+      _liveGoodTicks = 0;
+      if (_lastLiveAdvanceAt != null &&
           DateTime.now().difference(_lastLiveAdvanceAt!) >
               const Duration(seconds: 20)) {
         // >20s sin avanzar (incluye el reset-a-0, que NO es > lastPos): reabrir en
-        // el borde en vivo. _reopenCurrent ya es seguro para live y reentrante.
-        _reopenCurrent();
+        // el borde en vivo.
+        _recoverLive(waited: 20);
       }
     });
   }
@@ -1870,6 +1927,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _tvDelegate?.dispose();
     _failedChannelTimer?.cancel();
     _glitchTimer?.cancel();
+    _liveTimer?.cancel();
+    _cutTimer?.cancel();
+    _waitTimer?.cancel();
     // Cancel timer and save watch history one last time before disposing
     WidgetsBinding.instance.removeObserver(this);
     _watchHistoryTimer?.cancel();
@@ -2298,26 +2358,231 @@ class _PlayerWidgetState extends State<PlayerWidget>
   }
 
   void _handlePlaybackError(String error) {
+    if (_waiting) {
+      unawaited(_onWaitError(error));
+      return;
+    }
+    _glitchRetry = false;
     _errorHandler.handleError(
       error,
       // Retry: reopen current content (VOD/series resume from position).
-      _reopenWhenFree,
-      _showPlaybackError,
+      _autoReopen,
+      _giveUp,
       isLive: contentItem.contentType == ContentType.liveStream,
     );
+  }
+
+  /// Reaperturas automáticas seguidas desde que se cortó, para el aviso.
+  int _lossTries = 0;
+  Duration _lossPos = Duration.zero;
+
+  /// Medidas seguidas (cada 600 ms) en búfer sin que entre nada.
+  int _emptySamples = 0;
+
+  Future<void> _autoReopen() {
+    _seen = Duration.zero;
+    _lossTries++;
+    _bufferHudTick.value++;
+    return _reopenWhenFree();
+  }
+
+  /// Llegó a verse: un fallo ahora es un corte, no que no abra.
+  bool get _wasPlaying => contentItem.contentType == ContentType.liveStream
+      ? _watchedChannelKey == PlayerLinks.recallKey(contentItem)
+      : _lastGoodPosition != null;
+
+  /// Lo que se estaba viendo se ha cortado. Un canal que aún no ha abierto, no.
+  String? _lossLabel(AppLocalizations loc) {
+    final live = contentItem.contentType == ContentType.liveStream;
+    if (!_wasPlaying) return null;
+    if (_waiting) return null; // lo dice el aviso grande
+    if (_lossTries > 0) return loc.vivo_conn_lost_n(_lossTries);
+    return live && _midPlayBuffering && _emptySamples >= 8
+        ? loc.vivo_conn_lost
+        : null;
+  }
+
+  // Directo que se cuelga o se cierra sin que mpv dé error.
+  Timer? _liveTimer;
+  int _liveTries = 0;
+  int _liveGoodTicks = 0;
+  static const _liveWaits = [0, 2, 4, 8, 15, 15, 15, 15, 15, 30, 30, 30];
+
+  /// Segundos de imagen desde la última apertura.
+  Duration _seen = Duration.zero;
+
+  void _resetLiveTries() {
+    _liveTimer?.cancel();
+    _stopWaiting();
+    _liveTries = _liveGoodTicks = _lossTries = 0;
+    _seen = Duration.zero;
+  }
+
+  /// Agotados los intentos rápidos de un canal que se estaba viendo: aviso con
+  /// «Intentar de nuevo» y, por debajo, una apertura de vez en cuando. Se quita
+  /// solo al volver la imagen.
+  bool _waiting = false;
+  Timer? _waitTimer;
+  int _refusals = 0;
+  bool _refusedNow = false;
+  static const _waitEvery = Duration(seconds: 45);
+
+  void _startWaiting() {
+    if (_waiting) return;
+    final key = PlayerLinks.recallKey(contentItem);
+    _liveTimer?.cancel();
+    _tvControls?.reset();
+    _refusals = _lossTries = 0;
+    setState(() => _waiting = true);
+    _waitTimer?.cancel();
+    _waitTimer = Timer.periodic(_waitEvery, (_) {
+      if (!mounted || _playerDisposed || hasError) return _stopWaiting();
+      if (PlayerLinks.recallKey(contentItem) != key) return _stopWaiting();
+      if (_tvHidden) return; // al volver se reabre
+      _refusedNow = false;
+      unawaited(_reopenWhenFree());
+    });
+  }
+
+  void _stopWaiting() {
+    _waitTimer?.cancel();
+    if (!_waiting) return;
+    _waiting = false;
+    if (!mounted) return;
+    setState(() {});
+    _focusTvRemote();
+  }
+
+  /// Un servidor caído se sigue esperando. Uno que contesta y rechaza (403), no:
+  /// se le da algún margen, porque al arrancar también puede rechazar.
+  Future<void> _onWaitError(String error) async {
+    if (!error.contains('Failed to open') || _refusedNow) return;
+    _refusedNow = true;
+    if (await PlayerLinks.serverDown(contentItem.url)) return;
+    if (!mounted || _playerDisposed || !_waiting || ++_refusals < 3) return;
+    _showPlaybackError(error);
+  }
+
+  /// Reabre el directo con espera creciente, contando los [waited] segundos que
+  /// ya lleva parado. Agotada, un canal que se estaba viendo pasa a
+  /// [_startWaiting] y uno que no ha llegado a abrir, a la pantalla de error.
+  void _recoverLive({int waited = 0}) {
+    if (!mounted ||
+        _playerDisposed ||
+        hasError ||
+        _waiting ||
+        _errorHandler.hasPending ||
+        (_liveTimer?.isActive ?? false)) {
+      return;
+    }
+    final key = PlayerLinks.recallKey(contentItem);
+    // Entre corte y corte se ve: no es una caída, solo una emisión que se cierra.
+    if (_seen >= const Duration(seconds: 5)) {
+      if (_liveTries > 1) _liveTries = 1;
+      _errorHandler.reset();
+    }
+    if (_watchedChannelKey == key && _liveTries >= _liveWaits.length) {
+      _startWaiting();
+      return;
+    }
+    if (_watchedChannelKey != key && _liveTries >= 5) {
+      _showPlaybackError('Failed to open ${contentItem.url}');
+      return;
+    }
+    final wait = _liveWaits[_liveTries] - waited;
+    final at = _player.state.position;
+    void go() {
+      if (!mounted ||
+          _playerDisposed ||
+          hasError ||
+          _errorHandler.hasPending ||
+          PlayerLinks.recallKey(contentItem) != key ||
+          // Volvió sola mientras esperaba.
+          (!_player.state.completed && _player.state.position > at)) {
+        return;
+      }
+      _liveTries++;
+      unawaited(_autoReopen());
+    }
+
+    if (wait <= 0 && waited > 0) return go();
+    // Medio segundo al menos: si no abrió, mpv lo dice justo después.
+    _liveTimer = Timer(
+        wait <= 0 ? const Duration(milliseconds: 500) : Duration(seconds: wait),
+        go);
+  }
+
+  Timer? _cutTimer;
+
+  /// Una película terminada antes de tiempo. Se espera: quedarse sin salida de
+  /// vídeo también la «termina», y de eso se recupera el decodificador.
+  void _watchCutShort() {
+    final key = PlayerLinks.recallKey(contentItem);
+    _cutTimer?.cancel();
+    _cutTimer = Timer.periodic(const Duration(seconds: 3), (timer) {
+      if (mounted && !_playerDisposed && (_decoder?.isWatching ?? false)) return;
+      timer.cancel();
+      if (!mounted ||
+          _playerDisposed ||
+          hasError ||
+          _tvHidden ||
+          _held ||
+          _reopenInProgress ||
+          _errorHandler.hasPending ||
+          !_player.state.completed ||
+          PlayerLinks.recallKey(contentItem) != key) {
+        return;
+      }
+      _showPlaybackError(context.loc.vivo_cut_short);
+    });
+  }
+
+  /// Agotados los reintentos. Un canal que se estaba viendo sigue esperando a un
+  /// servidor caído; a uno que rechaza, no.
+  Future<void> _giveUp(String message) async {
+    final key = PlayerLinks.recallKey(contentItem);
+    if (contentItem.contentType == ContentType.liveStream &&
+        message.contains('Failed to open') &&
+        _watchedChannelKey == key &&
+        !hasError &&
+        await PlayerLinks.serverDown(contentItem.url)) {
+      if (!mounted ||
+          _playerDisposed ||
+          PlayerLinks.recallKey(contentItem) != key) {
+        return;
+      }
+      if (_liveTries < 4) _liveTries = 4; // ya se esperó al principio
+      _recoverLive();
+      return;
+    }
+    if (PlayerLinks.recallKey(contentItem) == key) _showPlaybackError(message);
   }
 
   /// Vigilancia tras un error suelto de descodificación.
   Timer? _glitchTimer;
   int _glitchStill = 0;
+  String? _glitchKey;
+
+  /// El reintento en espera lo pidió esta vigilancia.
+  bool _glitchRetry = false;
+
+  // El audio falla sin parar: cuenta segundos, no errores (un trozo dañado de
+  // 2 s ya da decenas).
+  bool _audioFailed = false;
+  int _silentSecs = 0;
+  String? _silenceNoticeFor;
 
   /// Un trozo que no se descodifica no detiene nada: solo si la posición se para
   /// [_glitchLimit] segundos se reabre, con la espera y el tope de «Failed to
   /// open». Un minuto avanzando lo da por superado.
   void _watchGlitch(String error) {
     if (!mounted || _playerDisposed || hasError) return;
-    if (_glitchTimer?.isActive ?? false) return;
     final key = PlayerLinks.recallKey(contentItem);
+    if (error.toLowerCase().contains('audio')) _audioFailed = true;
+    if (_glitchKey == key && (_glitchTimer?.isActive ?? false)) return;
+    _glitchTimer?.cancel();
+    _glitchKey = key;
+    _silentSecs = 0;
     final isLive = contentItem.contentType == ContentType.liveStream;
     var last = _player.state.position;
     var advanced = 0;
@@ -2327,6 +2592,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
           _playerDisposed ||
           hasError ||
           _held ||
+          _waiting ||
           PlayerLinks.recallKey(contentItem) != key ||
           (!isLive && _player.state.completed)) {
         timer.cancel();
@@ -2335,8 +2601,19 @@ class _PlayerWidgetState extends State<PlayerWidget>
       final pos = _player.state.position;
       final moved = pos > last;
       last = pos;
+      _silentSecs = moved && _audioFailed ? _silentSecs + 1 : 0;
+      _audioFailed = false;
+      if (_silentSecs >= 5 && _silenceNoticeFor != key) {
+        _silenceNoticeFor = key;
+        _showNotice(context.loc.vivo_no_sound);
+      }
       if (moved) {
         _glitchStill = 0;
+        // Se recuperó sola: reabrir ahora cortaría algo que ya va bien.
+        if (_glitchRetry) {
+          _glitchRetry = false;
+          _errorHandler.cancelPending();
+        }
         if (++advanced < 60) return;
         timer.cancel();
         if (!_errorHandler.hasPending) _errorHandler.reset();
@@ -2355,8 +2632,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
       }
       if (++_glitchStill < _glitchLimit) return;
       _glitchStill = advanced = 0;
-      _errorHandler.handleError(error, _reopenWhenFree, _showPlaybackError,
-          isLive: isLive, retry: true);
+      if (_liveTimer?.isActive ?? false) return;
+      _glitchRetry = true;
+      _errorHandler.handleError(error, () {
+        _glitchRetry = false;
+        _autoReopen();
+      }, _showPlaybackError, isLive: isLive, retry: true);
     });
   }
 
@@ -2382,7 +2663,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// a Retry button instead of a transient SnackBar over a black frame.
   void _showPlaybackError(String message) {
     if (!mounted) return;
+    _stopWaiting();
     _tvControls?.reset();
+    _liveTimer?.cancel();
+    _lossTries = 0;
     // Que «Preparando…» no siga delante, con el foco puesto.
     _preBufferTimer?.cancel();
     _preBufferClock.stop();
@@ -2537,7 +2821,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       }
       // Puede que nadie más avise de una apertura que no vuelve.
       // Con un aviso ya en pantalla (motor bloqueado), manda ese.
-      if (late && mounted && !_playerDisposed && !hasError) {
+      if (late && mounted && !_playerDisposed && !hasError && !_waiting) {
         _handlePlaybackError('Failed to open ${contentItem.url}');
       }
     } finally {
@@ -2633,6 +2917,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       return;
     }
     _errorHandler.reset();
+    _resetLiveTries();
     _decoder?.restart();
     _preBufferTooSlow = false; // cualquier reintento limpia el estado terminal
     // Reiniciar el watchdog de carga para el nuevo intento.
@@ -3393,7 +3678,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
             // Reabrir SOLO si la reproducción se rompió de verdad (parada o
             // atascada en buffering): un blip breve de red que no cortó el
             // stream no debe forzar un reopen (rebuffer/reinicio sin motivo).
-            if (!_player.state.playing || _player.state.buffering) {
+            if ((hasError && _offline) || _waiting) {
+              _retryPlayback(); // el error era la falta de red
+            } else if (!_player.state.playing || _player.state.buffering) {
               // Live vuelve al borde; VOD/series reanudan en su posición real.
               await _reopenCurrent();
             }
@@ -3548,6 +3835,16 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // Asignaciones BARATAS por tick (sin objetos nuevos) → resume preciso.
       _pendingWatchDuration = position;
       _pendingTotalDuration = _player.state.duration;
+      final step = position - _lossPos;
+      _lossPos = position;
+      if (step > Duration.zero && step < const Duration(seconds: 5)) {
+        _seen += step;
+        if (_waiting) _resetLiveTries(); // ha vuelto
+        if (_lossTries > 0) {
+          _lossTries = 0;
+          _bufferHudTick.value++;
+        }
+      }
       // Ancla de resume que sobrevive al vaciado de _pendingWatchDuration (ver
       // el campo): solo avanza con posiciones reales (>0), nunca se anula.
       if (position > Duration.zero) {
@@ -3679,6 +3976,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _bufferingSubscription = _player.stream.buffering.listen((buffering) {
       _stallTimer?.cancel();
       _vodStuckTimer?.cancel();
+      if (_playerDisposed) return;
       // Mid-play re-buffer indicator (Fix #5): show it only once the stream has
       // actually started (not during the initial load / pre-buffer / error, and
       // never for the never-started stuck case, which _vodStuckTimer owns). Also
@@ -3711,9 +4009,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       if (isLiveContent && contentItem.url.isNotEmpty) {
         _stallTimer = Timer(const Duration(seconds: 15), () {
           if (!mounted || _playerDisposed) return;
-          if (_player.state.buffering) {
-            _reopenCurrent();
-          }
+          if (_player.state.buffering) _recoverLive(waited: 15);
         });
       } else if (!isLiveContent) {
         // VOD/serie que se queda buffering SIN haber arrancado nunca: tras ~12s
@@ -3748,6 +4044,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
         _openFailed = true;
       }
       debugPrint('PLAYER ERROR -> ${scrubCredentials(error)}');
+      // En un corte, solo el detalle: detrás viene «Failed to open», que es el que
+      // se reintenta. Por sí solo sacaba la pantalla de error a la primera.
+      if (_wasPlaying && error.startsWith('tcp:')) return;
       if (_cinema.audio.absorbs(error)) return; // quita el filtro y sigue
       if (_decoder?.absorbs(error) ?? false) return; // ya cambia de modo
       if (_plane?.absorbs(error) ?? false) return; // va a pasar a textura
@@ -3840,14 +4139,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
     _player.stream.completed.listen((completed) async {
       if (contentItem.contentType == ContentType.liveStream) {
-        if (_tvInBackground || _planeFailed) return; // parado a propósito
-        if (_playerDisposed) return;
-        try {
-          await _player.open(Media(contentItem.url));
-        } catch (_) {
-          // Se salió mientras esperaba su turno: el motor ya no existe.
-          if (!_playerDisposed) rethrow;
+        // Parado a propósito, o el aviso de que vuelve a haber algo.
+        if (!completed || _playerDisposed || _tvInBackground || _planeFailed) {
+          return;
         }
+        _recoverLive();
         return;
       }
       // Fin de un VOD/serie EN LA TV (receptor de casting): avisar para que el
@@ -3865,6 +4161,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
         final atEnd = (_lastGoodPosition ?? Duration.zero) >= total * 0.95;
         if (!atEnd) {
           _finish(PlayerEnd.networkError);
+          // Con otro detrás, mpv ya pasa solo.
+          if (_currentItemIndex + 1 >= (_queue?.length ?? 0)) _watchCutShort();
         } else if (_currentItemIndex + 1 >= (_queue?.length ?? 0)) {
           _finish(PlayerEnd.completed);
         }
@@ -3962,6 +4260,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
             EventBus().emit('player_content_item', item);
             EventBus().emit('player_content_item_index', index);
             _errorHandler.reset();
+            _resetLiveTries();
 
             // Kanal listesi açıksa güncelle
             if (_showChannelList && mounted) {
@@ -4166,7 +4465,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
           _tvControls?.inBackground = true;
           _failedChannelTimer?.cancel();
           if (_player.state.playing && !_planeFailed) _tvResumeOnReturn = true;
-          if (_errorHandler.cancelPending()) {
+          final waiting = _liveTimer?.isActive ?? false;
+          _liveTimer?.cancel();
+          if (_errorHandler.cancelPending() || waiting) {
             _tvResumeOnReturn = _tvReopenOnReturn = true;
           }
         }
@@ -5657,6 +5958,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
               sentMeta: widget.castMeta,
             ),
 
+          if (_waiting) Positioned.fill(child: _buildWaiting(context)),
+
           // Transient seek progress bar (D-pad ±10s feedback).
           _buildSeekOverlay(),
 
@@ -5684,13 +5987,16 @@ class _PlayerWidgetState extends State<PlayerWidget>
           // never-started stuck watchdog. Auto-hides when buffering clears.
           ValueListenableBuilder<int>(
             valueListenable: _bufferHudTick,
-            builder: (_, __, ___) => PlayerBufferingIndicator(
-              visible: _waitingForData || starved,
+            builder: (context, __, ___) => PlayerBufferingIndicator(
+              visible: _waitingForData ||
+                  starved ||
+                  (_lossTries > 0 && _lossLabel(context.loc) != null),
               bufferedSecs: _midPlayBufferedSecs,
               speedBps: _midPlaySpeedBps,
-              label: starved
-                  ? context.loc.prebuffer_stalled
-                  : context.loc.prebuffer_preparing,
+              label: _lossLabel(context.loc) ??
+                  (starved
+                      ? context.loc.prebuffer_stalled
+                      : context.loc.prebuffer_preparing),
             ),
           ),
 

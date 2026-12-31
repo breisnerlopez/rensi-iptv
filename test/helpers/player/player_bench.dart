@@ -33,6 +33,7 @@ import 'package:rensi_iptv/widgets/cast/pause_info_panel.dart';
 import 'package:rensi_iptv/widgets/channel_number_overlay.dart';
 import 'package:rensi_iptv/widgets/player/player_result.dart';
 import 'package:rensi_iptv/widgets/player-buttons/back_button_widget.dart';
+import 'package:rensi_iptv/widgets/player/controls/player_links.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_parts.dart';
@@ -223,6 +224,7 @@ class PlayerBench {
   static void prepara() => MediaKit.ensureInitialized();
 
   void _prepara() {
+    PlayerLinks.serverDown = (_) async => false;
     wl.wakelockPlusPlatformInstance = FakeWakelock();
     GetIt.instance.registerSingleton<MyAudioHandler>(_AudioDePrueba(motor));
     AppState.currentPlaylist = Playlist(
