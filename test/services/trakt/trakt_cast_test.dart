@@ -116,6 +116,31 @@ void main() {
     expect(h.server.plays.map((p) => p.key), ['m:603']);
   });
 
+  test('TV: el aviso del reproductor que llega tras cerrar no cuenta otra vez',
+      () async {
+    PlaybackEvent aviso(PlaybackEventType type) => PlaybackEvent(
+          type,
+          const PlaybackItem(
+              playlistId: 'p1', streamId: '1', type: ContentType.vod),
+          position: const Duration(minutes: 40),
+          duration: const Duration(minutes: 100),
+          at: h.clock.value,
+        );
+    final got = <PlaybackEventType>[];
+    final inner = _Local();
+    final both = CastAwarePlaybackEvents(inner, cast);
+    both.events.listen((e) => got.add(e.type));
+    addTearDown(both.dispose);
+    cast.receiving = true;
+    inner.out.add(aviso(PlaybackEventType.started));
+    cast.receiving = false;
+    inner.out.add(aviso(PlaybackEventType.progress));
+    inner.out.add(aviso(PlaybackEventType.stopped));
+    expect(got, isEmpty);
+    inner.out.add(aviso(PlaybackEventType.started)); // abierto a mano después
+    expect(got, [PlaybackEventType.started]);
+  });
+
   test('teléfono: el final que contó la TV hace horas lleva su hora', () async {
     send(TraktCastEventType.completed, 98, ago: const Duration(hours: 3));
     send(TraktCastEventType.completed, 98, ago: const Duration(hours: 3));

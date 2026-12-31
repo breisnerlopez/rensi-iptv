@@ -76,6 +76,9 @@ class CastAwarePlaybackEvents implements PlaybackEvents {
 
   /// Lo que se está viendo por casting (registre quien registre).
   (String, String)? _casting;
+
+  /// Lo último que el reproductor de aquí mostró para una sesión recibida.
+  PlaybackItem? _received;
   Duration _castAt = Duration.zero;
   bool _castPaused = false;
 
@@ -87,7 +90,15 @@ class CastAwarePlaybackEvents implements PlaybackEvents {
   Stream<PlaybackEvent> get events => _out.stream;
 
   void _onLocal(PlaybackEvent e) {
-    if (_cast.receiving) return;
+    if (_cast.receiving) {
+      _received = e.item;
+      return;
+    }
+    if (_received == e.item) {
+      // El reproductor avisa de su cierre segundos después de la sesión.
+      if (e.type != PlaybackEventType.started) return;
+      _received = null;
+    }
     if (_casting == (e.item.playlistId, e.item.streamId)) {
       if (_castPaused || elapsed() - _castAt < _silence) return;
       _casting = null; // se sigue viendo aquí
