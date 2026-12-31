@@ -8,11 +8,15 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.util.AtomicFile
+import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The threads of the TV home screen. They belong to the process, not to the
@@ -38,7 +42,9 @@ object TvHomeThreads {
  * when the launcher asks for it.
  *
  * That needs neither Flutter nor the network: what Rensi publishes only changes
- * when the app itself changes it, and each change ends up here.
+ * when the app itself changes it, and each change ends up here. If the app is
+ * alive the periodic job asks it to read its database again instead
+ * ([TvHomeJobService.askWhileAlive]).
  *
  * Call it on [TvHomeThreads.provider] only.
  */
@@ -153,11 +159,22 @@ class TvHomeKeeper(private val context: Context) {
 }
 
 /**
- * Runs [TvHomeKeeper.republish] every six hours, and soon after a failure, less
- * and less often ([TvHomeRules.retryDelayMinutes]).
+ * Every six hours brings the home screen up to date: from the database if the app
+ * is alive, else with [TvHomeKeeper.republish]. The latter also soon after a
+ * failure, less and less often ([TvHomeRules.retryDelayMinutes]).
  */
 class TvHomeJobService : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
+        val dart = live
+        if (params.jobId == PERIODIC_ID && dart != null) {
+            ask(dart) { done -> if (done) jobFinished(params, false) else republish(params) }
+        } else {
+            republish(params)
+        }
+        return true
+    }
+
+    private fun republish(params: JobParameters) {
         val app = applicationContext
         TvHomeThreads.provider.execute {
             if (params.jobId == RETRY_ID) retryStarted(app)
@@ -168,7 +185,21 @@ class TvHomeJobService : JobService() {
             }
             jobFinished(params, false)
         }
-        return true
+    }
+
+    /** On the main thread, like every job. [then] is called there, once. */
+    private fun ask(dart: MethodChannel, then: (Boolean) -> Unit) {
+        val answered = AtomicBoolean()
+        fun answer(done: Boolean) {
+            if (answered.compareAndSet(false, true)) then(done)
+        }
+        // An engine that is gone never answers.
+        Handler(Looper.getMainLooper()).postDelayed({ answer(false) }, ANSWER_MS)
+        dart.invokeMethod("resync", null, object : MethodChannel.Result {
+            override fun success(result: Any?) = answer(result == true)
+            override fun error(code: String, message: String?, details: Any?) = answer(false)
+            override fun notImplemented() = answer(false)
+        })
     }
 
     // What was cut short is still on record for the next time.
@@ -179,6 +210,18 @@ class TvHomeJobService : JobService() {
         private const val PERIODIC_ID = 0x54560001
         private const val RETRY_ID = 0x54560002
         private const val EVERY_MS = 6L * 60 * 60 * 1000
+
+        // More than Dart waits for the artwork.
+        private const val ANSWER_MS = 45_000L
+
+        /** The engine outlives the activity, and so does this. */
+        @Volatile
+        private var live: MethodChannel? = null
+
+        /** [dart] answers "resync" from now on. */
+        fun askWhileAlive(dart: MethodChannel) {
+            live = dart
+        }
 
         fun schedule(context: Context) = guarded(context) { jobs ->
             // Scheduling it again would start the six hours over.
