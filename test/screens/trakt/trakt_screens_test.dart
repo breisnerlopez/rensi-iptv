@@ -510,6 +510,20 @@ void main() {
       expect(find.textContaining('Trakt no acepta'), findsNothing);
     });
 
+    testWidgets('la hora de la última sincronización cambia sin salir de Ajustes',
+        (tester) async {
+      await tester.runAsync(h.connect);
+      await show(tester, card(), tv: true);
+      expect(find.textContaining('20:00'), findsOneWidget);
+      await tester.runAsync(() async {
+        h.clock.advance(const Duration(minutes: 25));
+        await h.service.syncNow();
+      });
+      await settle(tester);
+      expect(find.textContaining('20:00'), findsNothing);
+      expect(find.textContaining('20:25'), findsOneWidget);
+    });
+
     testWidgets('interruptor de envío y línea de última sincronización',
         (tester) async {
       await tester.runAsync(() async {

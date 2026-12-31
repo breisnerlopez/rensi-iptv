@@ -535,6 +535,10 @@ class TraktStore {
   /// solo con permiso. Null = aún no se ha mirado.
   Set<String>? wishBefore;
 
+  /// Falso hasta la primera vuelta de una versión que señala lo recibido de otro
+  /// aparato ([isForeignFavorite]): lo que ya había no se sabe de quién es.
+  bool savedOriginKnown = false;
+
   /// Clave → fecha (hora de Trakt) de la última posición local que Trakt tuvo.
   /// Una posición no posterior a esa ya se entregó: si allí no está, es que el
   /// usuario la quitó.
@@ -602,6 +606,7 @@ class TraktStore {
     lastSyncAt = date('lastSyncAt');
     needsReconnect = s['needsReconnect'] == true;
     accountLimitHit = s['accountLimitHit'] == true;
+    savedOriginKnown = s['savedOriginKnown'] == true;
     unverifiedAccount = s['unverifiedAccount'] == true;
     blockedUntil = date('blockedUntil');
     blockedBy = TraktErrorKind.values.asNameMap()[s['blockedBy']];
@@ -715,6 +720,7 @@ class TraktStore {
           'lastSyncAt': lastSyncAt?.millisecondsSinceEpoch,
           'needsReconnect': needsReconnect,
           'accountLimitHit': accountLimitHit,
+          'savedOriginKnown': savedOriginKnown,
           'unverifiedAccount': unverifiedAccount,
           'blockedUntil': blockedUntil?.millisecondsSinceEpoch,
           'blockedBy': blockedBy?.name,

@@ -8,6 +8,7 @@ import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/navigation/my_list.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
+import 'package:rensi_iptv/repositories/prefs/drive_prefs.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/history_received.dart';
@@ -291,5 +292,50 @@ void main() {
       expect(h.server.watchlist, hasLength(2));
       expect(await shown(), isEmpty, reason: 'ni vuelve aquí');
     });
+
+    test('quitado fuera, vuelve desde Trakt y se quita aquí: sale de Trakt',
+        () async {
+      await h.connect();
+      await h.service.start(delay: const Duration(hours: 1));
+      await TmdbWishlistService.toggle(gump);
+      await h.service.syncNow();
+      SavedReceived(goneWishes: {'13|movie'}).emit();
+      await TmdbWishlistService.remove(gump);
+      await settle();
+      await h.service.syncNow();
+      // El otro aparato lo quita de Trakt, y luego se añade allí de nuevo.
+      h.server.removeWish('movie', 13);
+      await h.service.syncNow();
+      h.server.addWish('movie', 13);
+      await h.service.syncNow();
+      expect(await shown(), ['guardado Forrest Gump']);
+      await TmdbWishlistService.remove(gump);
+      await h.service.syncNow();
+      expect(h.server.watchlist, isEmpty);
+    });
+
+    for (final drive in [true, false]) {
+      test('lo que ya había al actualizar, con la sincronización de Drive '
+          '${drive ? 'encendida: pregunta' : 'apagada: es de aquí'}', () async {
+        await h.connect();
+        await toggle(dark);
+        await h.service.syncNow();
+        await driveSyncEnabled.write(drive);
+        // Llegó con la versión anterior, que no lo señalaba.
+        await toggle(matrix);
+        h.service.store.savedOriginKnown = false;
+        await h.service.syncNow();
+        expect(h.server.watchlist.contains(('movie', 603)), !drive);
+        expect(h.service.plan.wishes, drive ? 1 : 0);
+        // Lo que se guarde aquí desde ahora sube solo.
+        await TmdbWishlistService.toggle(gump);
+        await h.service.syncNow();
+        expect(h.server.watchlist, contains(('movie', 13)));
+        if (!drive) return;
+        await h.service.decideUpload(send: true);
+        await h.service.syncNow();
+        expect(h.server.watchlist, contains(('movie', 603)));
+      });
+    }
   });
 }

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/repositories/prefs/copia_prefs.dart';
@@ -10,6 +11,7 @@ import 'package:rensi_iptv/screens/backup/backup_screen.dart';
 import 'package:rensi_iptv/screens/backup/restore_screen.dart';
 import 'package:rensi_iptv/screens/file_browser_screen.dart';
 import 'package:rensi_iptv/services/backup/auto_backup.dart';
+import 'package:rensi_iptv/services/backup/backup_defaults.dart';
 import 'package:rensi_iptv/services/backup/backup_local_store.dart';
 import 'package:rensi_iptv/services/backup/device_model.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
@@ -362,6 +364,59 @@ void main() {
     await tearDownHarness();
     await setUpHarness(tv: false);
     expect(await AutoBackup.target(), BackupPlace.downloads);
+  });
+
+  // Pendiente de decisión: `BackupDefaults.tvPlainInApp`, hoy apagado.
+  for (final inApp in [false, true]) {
+    testWidgets('sin contraseña, la carpeta de la app de entrada: $inApp',
+        (tester) async {
+      BackupDefaults.debugTvPlainInApp = inApp;
+      addTearDown(() => BackupDefaults.debugTvPlainInApp = null);
+      await start();
+      FakeAndroidFiles(31);
+      expect(await AutoBackup.target(),
+          inApp ? BackupPlace.app : BackupPlace.downloads);
+      await backupAutoTarget.write('downloads');
+      expect(await AutoBackup.target(), BackupPlace.downloads,
+          reason: 'lo elegido manda');
+
+      await show(tester, const BackupScreen());
+      await press(tester, ok);
+      if (!inApp) {
+        await focused(tester, contains(es.bak_place_downloads));
+        return;
+      }
+      // El sitio depende de la contraseña: se pregunta antes.
+      await seen(tester, find.text(es.bak_protect_title));
+      await tester.tap(find.text(es.bak_protect_no));
+      await io(tester);
+      await focused(tester, contains(es.bak_place_app));
+      expect(find.textContaining(es.bak_place_downloads), findsWidgets,
+          reason: 'se puede elegir');
+      await press(tester, ok);
+      await until(
+          tester,
+          () => Directory('${root.path}/app/backups').existsSync() &&
+              Directory('${root.path}/app/backups').listSync().isNotEmpty);
+      expect(find.text(es.bak_protect_title), findsNothing,
+          reason: 'la contraseña no se pregunta dos veces');
+      expect(Directory('${root.path}/app/backups').listSync(), hasLength(1));
+      final rensi = Directory('${downloads.path}/Rensi');
+      expect(rensi.existsSync() ? rensi.listSync() : const [], isEmpty);
+      RensiToast.hide();
+    });
+  }
+
+  test('encendido: con contraseña o en el teléfono sigue siendo Descargas',
+      () async {
+    BackupDefaults.debugTvPlainInApp = true;
+    addTearDown(() => BackupDefaults.debugTvPlainInApp = null);
+    await start();
+    expect(BackupDefaults.place(plain: false), BackupPlace.downloads);
+    await tearDownHarness();
+    await setUpHarness(tv: false);
+    expect(BackupDefaults.place(plain: true), BackupPlace.downloads);
+    expect(BackupDefaults.tvPlainInApp, isFalse);
   });
 
   testWidgets('teléfono: propone Descargas y dice qué sitio sobrevive',
