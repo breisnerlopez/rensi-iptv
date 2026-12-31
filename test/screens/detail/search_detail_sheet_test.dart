@@ -8,7 +8,10 @@ import 'package:rensi_iptv/services/global_search_service.dart';
 
 import 'detail_harness.dart';
 
-class _Service extends GlobalSearchService {
+class _Service implements GlobalSearchService {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+
   @override
   Future<TmdbDetailResult> getDetail(
     TmdbSearchResult item, {
