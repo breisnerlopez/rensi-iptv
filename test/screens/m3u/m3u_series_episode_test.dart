@@ -97,7 +97,10 @@ void main() {
     await pumpReal(tester, cycles: 4);
 
     // El elemento que la cola del reproductor tiene en marcha.
-    expect(audio.mediaItem.value?.extras?['url'], _url(3));
+    expect(audio.mediaItem.value?.title, 'La costa S01E03');
+    // Y no enseña la dirección: esta sesión la lee cualquier app.
+    expect('${audio.mediaItem.value?.id} ${audio.mediaItem.value?.extras}',
+        isNot(contains(_url(3))));
     await disposePlayerCleanly(tester);
   });
 }
