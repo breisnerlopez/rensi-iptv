@@ -52,7 +52,7 @@
   "cst_load_subtitle": "Cargar subtítulo…",
   "cst_load_subtitle_failed": "No se pudo enviar ese subtítulo",
   "cst_continue_here": "Seguir viendo aquí",
-  "cst_remote_mode": "Modo Mando",
+  "cst_remote_mode": "Modo mando",
   "cst_send_config": "Enviar mi configuración a la TV",
   "cst_send_config_body": "Se enviarán, cifrados, tus listas (con usuario y contraseña), ajustes, favoritos e historial.",
   "cst_send": "Enviar",

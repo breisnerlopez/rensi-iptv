@@ -10,6 +10,5 @@
   "acc_slow_open_tv": "耗时比平时长，电视可能无法打开。",
   "acc_cast_channel": "发送到电视",
   "acc_cast_channel_help": "向电视发送内容时显示",
-  "acc_days_ago": "{days, plural, other{{days} 天前}}",
   "acc_receiver_port": "网络中可见 · 端口 {port}"
 }

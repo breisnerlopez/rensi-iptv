@@ -10,6 +10,5 @@
   "acc_slow_open_tv": "Normalden uzun sürüyor. TV bunu açamayabilir.",
   "acc_cast_channel": "TV'ye gönderme",
   "acc_cast_channel_help": "TV'ye bir şey gönderirken gösterilir",
-  "acc_days_ago": "{days, plural, other{{days} gün önce}}",
   "acc_receiver_port": "Ağda görünür · bağlantı noktası {port}"
 }

@@ -10,6 +10,5 @@
   "acc_slow_open_tv": "Это занимает больше времени, чем обычно. Возможно, ТВ не сможет это открыть.",
   "acc_cast_channel": "Отправка на ТВ",
   "acc_cast_channel_help": "Отображается, пока вы отправляете что-то на ТВ",
-  "acc_days_ago": "{days, plural, one{{days} день назад} few{{days} дня назад} many{{days} дней назад} other{{days} дня назад}}",
   "acc_receiver_port": "Виден в сети · порт {port}"
 }

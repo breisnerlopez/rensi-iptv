@@ -10,6 +10,5 @@
   "acc_slow_open_tv": "C'est plus long que d'habitude. La TV n'arrivera peut-être pas à l'ouvrir.",
   "acc_cast_channel": "Envoi vers la TV",
   "acc_cast_channel_help": "Affiché pendant un envoi vers la TV",
-  "acc_days_ago": "{days, plural, =1{il y a 1 jour} other{il y a {days} jours}}",
   "acc_receiver_port": "Visible sur le réseau · port {port}"
 }

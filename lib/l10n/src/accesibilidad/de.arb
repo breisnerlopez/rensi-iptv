@@ -10,6 +10,5 @@
   "acc_slow_open_tv": "Das dauert länger als üblich. Möglicherweise kann der Fernseher es nicht öffnen.",
   "acc_cast_channel": "Senden an den Fernseher",
   "acc_cast_channel_help": "Wird angezeigt, während du etwas an den Fernseher sendest",
-  "acc_days_ago": "{days, plural, =1{vor 1 Tag} other{vor {days} Tagen}}",
   "acc_receiver_port": "Im Netzwerk sichtbar · Port {port}"
 }

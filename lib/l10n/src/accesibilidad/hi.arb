@@ -10,6 +10,5 @@
   "acc_slow_open_tv": "सामान्य से अधिक समय लग रहा है। हो सकता है TV इसे न खोल पाए।",
   "acc_cast_channel": "TV पर भेजना",
   "acc_cast_channel_help": "TV पर कुछ भेजते समय दिखता है",
-  "acc_days_ago": "{days, plural, other{{days} दिन पहले}}",
   "acc_receiver_port": "नेटवर्क पर दृश्यमान · पोर्ट {port}"
 }
