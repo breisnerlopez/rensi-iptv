@@ -145,8 +145,8 @@ Compilar: `rensi-qa-build <árbol> sonda -- -Ptarget=lib/qa/sondas/main_sondas.d
 
 **Software sin imagen en MediaTek:** `--es hwdec no` en S0 usa `vo=gpu`, como la app; `--ez surface_texture true` cambia
 el `ImageReader` de Flutter por `SurfaceTexture`; `--es vo gpu` en S4a y S4b dibuja con mpv sobre el plano.
-Sospecha principal: antes de Android 13, Flutter no espera la valla del `ImageReader` (`maybeWaitOnFence`), y con
-`vo=gpu` el búfer llega sin acabar de pintar. `--es mpv 'opengl-glfinish=yes'` lo comprueba.
+Resultado en la TV (pedido 022): por textura todo sale en negro, también con `SurfaceTexture` y con
+`opengl-glfinish=yes`, así que no era la valla del `ImageReader`. En el plano, `vo=gpu` se ve bien: ver «Decodificador × salida en TV MediaTek».
 
 Van **mudas** salvo `--ez sonido true`. Opciones de mpv: `--es mpv 'opcion=valor;opcion=valor'`.
 
