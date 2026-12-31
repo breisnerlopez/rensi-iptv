@@ -240,6 +240,11 @@ class XtreamCodeHomeController extends ChangeNotifier {
 
   int _loadTurn = 0;
 
+  /// La primera lectura está enseñando filas y faltan más: lo que vaya debajo
+  /// de ellas espera, o se movería bajo el foco.
+  bool get isFilling => _filling;
+  bool _filling = false;
+
   /// Mientras se lee por primera vez, cada cuánto se enseña lo que ya hay: cada
   /// aviso rehace el Inicio entero.
   static const _publishEvery = Duration(milliseconds: 400);
@@ -254,6 +259,7 @@ class XtreamCodeHomeController extends ChangeNotifier {
     // lo que había, y una fila no puede desaparecer y volver. La primera lectura
     // enseña las filas según llegan, siempre por debajo de las anteriores.
     final firstTime = _nothing;
+    if (firstTime) _filling = true;
     try {
       final hidden = all
           ? const <String>{}
@@ -346,10 +352,12 @@ class XtreamCodeHomeController extends ChangeNotifier {
 
       if (stale()) return;
       publish();
+      _filling = false;
       // Success: clears any prior error and drops the loading state a retry set.
       _setViewState(ViewState.success);
     } catch (e, st) {
       if (stale()) return;
+      _filling = false;
       debugPrint(scrubCredentials(st));
       _errorMessage = scrubCredentials(e);
       _errorKey = 'preparing_categories_exception';
