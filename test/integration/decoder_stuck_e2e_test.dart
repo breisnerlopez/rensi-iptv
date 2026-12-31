@@ -29,7 +29,7 @@ void main() {
     await until(tester, () => screenHasError(tester));
     expect(identical(port, stuckPort), isTrue);
     expect(restarts, isEmpty, reason: 'no sabría volver a este título');
-    final retry = find.text('Intentar de Nuevo').hitTestable();
+    final retry = find.text('Intentar de nuevo').hitTestable();
     await until(tester, () => retry.evaluate().isNotEmpty);
     await tester.tap(retry);
     await until(tester, () => restarts.isNotEmpty);

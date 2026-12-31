@@ -222,7 +222,7 @@ void main() {
       await pumpAt(
           tester, _Host(watching: 0, onSeeAll: (c) => seen = c), tv960);
       await key(tester, kRight, times: 14);
-      expect(focusedLabel(), 'Ver Todo');
+      expect(focusedLabel(), 'Ver todo');
       await key(tester, kOk);
       expect(seen?.category.categoryId, 'c0');
     });

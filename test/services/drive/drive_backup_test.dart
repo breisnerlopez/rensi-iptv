@@ -24,6 +24,7 @@ import 'package:rensi_iptv/services/drive/drive_service.dart';
 import 'package:rensi_iptv/services/drive/drive_tokens.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/test_database.dart';
 import 'drive_test_support.dart';
@@ -84,9 +85,10 @@ void main() {
       lastWatched: DateTime(2026, 4, 30),
       title: 'Película',
     ));
+    await auth.store.writePassphrase('correcta');
     final made = await backup().backupNow();
-    expect(made.file.name, 'rensi-backup-hisense-65-2026-05-01-2114.json');
-    expect(made.encrypted, isFalse);
+    expect(made.file.name, 'rensi-backup-hisense-65-2026-05-01-2114.aipbak');
+    expect(made.encrypted, isTrue);
 
     resetDriveStorage();
     await freshInstall();
@@ -100,6 +102,7 @@ void main() {
     expect(entry.history, 1);
     final result = await BackupService.importBackupBytes(
         await b.download(entry),
+        passphrase: 'correcta',
         withoutUndo: true);
     expect(result.created, 1);
     expect((await PlaylistService.getPlaylistById('p1'))!.password,
@@ -132,19 +135,92 @@ void main() {
     expect((entry.playlists, entry.history), (1, 0));
   });
 
+  // El contenido va comprimido: se mira lo que de verdad lleva dentro.
+  Future<String> inside(List<int> bytes, [String? passphrase]) async =>
+      jsonEncode((await BackupCodec.decode(Uint8List.fromList(bytes),
+              passphrase: passphrase))
+          .payload);
+
+  test('sin contraseña no sube ningún secreto; con ella, cifrados', () async {
+    await seed();
+    await UserPreferences.setVideoFit('cover');
+    const guide = 'http://panel.example.org/xmltv.php?username=u&password=guia';
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('xmltv_url', guide);
+    await prefs.setString('epg_sources', jsonEncode([{'url': guide}]));
+    const storage = FlutterSecureStorage();
+    const secrets = {
+      'trakt.tokens': 'sesion-trakt',
+      'tmdb.credential': 'clave-tmdb',
+      'opensubtitles.api_key': 'clave-subs',
+      'parental.pin': 'huella-del-pin',
+    };
+    for (final e in secrets.entries) {
+      await storage.write(key: e.key, value: e.value);
+    }
+    await WatchHistoryService().saveWatchHistory(WatchHistory(
+      playlistId: 'p1',
+      contentType: ContentType.vod,
+      streamId: '9',
+      lastWatched: DateTime(2026, 4, 30),
+      title: 'Película',
+    ));
+    final refresh = (await auth.tokens(DriveGrant.backup))!.refreshToken;
+    final all = [
+      ...secrets.values,
+      'clave-secreta',
+      'panel.example.org',
+      'password=guia',
+      refresh,
+    ];
+
+    for (final automatic in [false, true]) {
+      final open = await backup().backupNow(automatic: automatic);
+      expect(open.encrypted, isFalse);
+      final bytes = drive.files[open.id]!.bytes;
+      final text = await inside(bytes);
+      for (final s in all) {
+        expect(text, isNot(contains(s)));
+        expect(latin1.decode(bytes), isNot(contains(s)));
+      }
+      expect(text, contains('cover'), reason: 'los ajustes sí van');
+      expect((open.playlists, open.history), (1, 0));
+      clock = clock.add(const Duration(minutes: 1));
+    }
+
+    await auth.store.writePassphrase('correcta');
+    final closed = await backup().backupNow(automatic: true);
+    final bytes = drive.files[closed.id]!.bytes;
+    for (final s in all) {
+      expect(latin1.decode(bytes), isNot(contains(s)));
+    }
+    final text = await inside(bytes, 'correcta');
+    expect(text, contains('clave-secreta'));
+    expect(text, contains('sesion-trakt'));
+    expect(text, isNot(contains(refresh)));
+  });
+
+  test('restaurar una copia sin secretos conserva los de aquí', () async {
+    await seed();
+    final open = await backup().backupNow();
+    await BackupService.importBackupBytes(await backup().download(open),
+        withoutUndo: true);
+    expect((await PlaylistService.getPlaylistById('p1'))!.password,
+        'clave-secreta');
+  });
+
   test('el permiso de Drive no viaja dentro de la copia', () async {
     await seed();
+    await auth.store.writePassphrase('correcta');
     final entry = await backup().backupNow();
-    // El contenido va comprimido: se mira lo que de verdad lleva dentro.
-    Future<String> inside(List<int> bytes) async => jsonEncode(
-        (await BackupCodec.decode(Uint8List.fromList(bytes))).payload);
     final refresh = (await auth.tokens(DriveGrant.backup))!.refreshToken;
-    final text = await inside(drive.files[entry.id]!.bytes);
+    final text = await inside(drive.files[entry.id]!.bytes, 'correcta');
     expect(text, contains('clave-secreta'));
     expect(text, isNot(contains(refresh)));
     for (final k in [
       'drive_backup_state',
       'drive_sync_enabled',
+      'drive_preview',
       'drive.backup.passphrase',
     ]) {
       expect(text, isNot(contains(k)));
@@ -244,12 +320,27 @@ void main() {
   group('copia automática', () {
     late DriveBackupScheduler scheduler;
     var busy = false;
-    setUp(() {
+    setUp(() async {
       busy = false;
+      await UserPreferences.setDriveBackupAuto(true);
       scheduler = DriveBackupScheduler(backup: backup(), isBusy: () => busy);
     });
     int copies() =>
         drive.files.values.where((f) => f.mimeType != folderMime).length;
+
+    test('nace apagada: conectar la cuenta no sube nada', () async {
+      resetDriveStorage();
+      auth = fakeAuth(drive);
+      await connect(drive, auth, DriveGrant.backup);
+      await seed();
+      final fresh = DriveBackupScheduler(backup: backup(), isBusy: () => false);
+      expect(await UserPreferences.getDriveBackupAuto(), isFalse);
+      for (var i = 0; i < 3; i++) {
+        expect(await fresh.check(), isFalse);
+        clock = clock.add(const Duration(days: 8));
+      }
+      expect(copies(), 0);
+    });
 
     test('una app vacía no sube copias', () async {
       for (var i = 0; i < 5; i++) {

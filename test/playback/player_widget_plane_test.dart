@@ -18,6 +18,9 @@ import 'package:rensi_iptv/qa/qa_bridge.dart';
 import 'package:rensi_iptv/qa/qa_player_probe.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/player_state.dart' as rensi;
+import 'package:rensi_iptv/services/video_decoder_session.dart';
 import 'package:rensi_iptv/utils/audio_handler.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
 import 'package:wakelock_plus/wakelock_plus.dart' as wl;
@@ -34,18 +37,16 @@ class _Engine extends FakePlayer {
   final commands = <String>[];
   bool _closed = false;
 
-  /// Solo el plano recibe un handle, y una vez: `VideoController` lo usaría con
-  /// la libmpv de verdad (sin él se queda esperando, como en `FakePlayer`).
-  bool givesHandle = false;
-
   @override
   bool get disposed => _closed;
+  /// Solo el plano recibe un handle: `VideoController` y `MpvProperties` lo
+  /// usarían con la libmpv de verdad (sin él se quedan esperando, como en
+  /// `FakePlayer`).
   @override
-  Future<int> get handle {
-    if (!givesHandle) return Completer<int>().future;
-    givesHandle = false;
-    return Future.value(_handle);
-  }
+  Future<int> get handle => '${StackTrace.current}'.contains('MpvPlaneController')
+      ? Future.value(_handle)
+      : Completer<int>().future;
+
   @override
   Future<void> command(List<String> command,
           {bool waitForInitialization = true}) async =>
@@ -99,6 +100,8 @@ void main() {
 
   setUpAll(MediaKit.ensureInitialized);
   tearDown(tearDownHarness);
+  tearDown(VideoDecoderSession.resetForTests);
+  tearDown(MpvPlaneController.resetForTests);
 
   Future<void> settle(WidgetTester t, [int ms = 600]) async {
     for (var i = 0; i < ms ~/ 50; i++) {
@@ -110,12 +113,15 @@ void main() {
       {String surface = 'plano',
       bool tv = true,
       ContentItem? item,
+      List<ContentItem>? queue,
+      Map<String, Object> extra = const {},
       int settleMs = 6000}) async {
     await setUpHarness(prefs: {
       'ok_hint_shown_count': 4,
       if (surface.isNotEmpty) 'video_surface': surface,
+      ...extra,
     }, tv: tv);
-    engine = _Engine()..givesHandle = surface == 'plano' && tv;
+    engine = _Engine();
     native = [];
     answers = true;
     props = {
@@ -164,7 +170,8 @@ void main() {
       locale: const Locale('es'),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      home: Scaffold(body: PlayerWidget(contentItem: item ?? pelicula())),
+      home: Scaffold(body: PlayerWidget(
+              contentItem: item ?? pelicula(), queue: queue)),
     ));
     await settle(t, settleMs);
   }
@@ -343,6 +350,305 @@ void main() {
     expect(probe.player?.platform, same(engine));
     expect(lines.where((l) => l.contains('"state":"opening"')), isNotEmpty);
     probe.dispose();
+    await close(t);
+  });
+
+  /// La cola nativa deja de contestar a lo que diga [stuck].
+  void mute(WidgetTester t, {bool Function(String method)? stuck}) =>
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          MpvPlaneController.channel, (c) {
+        native.add(c);
+        return stuck == null || stuck(c.method)
+            ? Completer<Object?>().future
+            : Future.value();
+      });
+
+  Finder blockedScreen() => find.textContaining('dejó de responder');
+
+  Future<List<String>> logged(Future<void> Function() body) async {
+    final lines = <String>[];
+    final original = debugPrint;
+    debugPrint = (m, {wrapWidth}) {
+      if (m?.startsWith('RENSI_DEC') ?? false) lines.add(m!);
+    };
+    try {
+      await body();
+    } finally {
+      debugPrint = original;
+    }
+    return lines;
+  }
+
+  testPlane('mpv mudo a mitad: avisa en segundos y el cierre no se cuelga',
+      (t) async {
+    final lines = await logged(() async {
+      await open(t);
+      engine.state = engine.state
+          .copyWith(playing: true, position: const Duration(seconds: 16));
+      mute(t);
+      await settle(t, 11000);
+      expect(blockedScreen(), findsOneWidget);
+      expect(VideoDecoderSession.processStuck, isFalse);
+      await t.pumpWidget(const SizedBox());
+      await settle(t, 5000);
+      expect(VideoDecoderSession.processStuck, isTrue,
+          reason: 'el título siguiente debe saberlo');
+      expect(engine.disposed, isTrue,
+          reason: 'el cierre llega al reproductor aunque el plano no suelte');
+    });
+    expect(lines.where((l) => l.contains('bloqueado salida=plano')),
+        [contains('motivo=mpv_mudo')]);
+    expect(lines.where((l) => l.contains('cierre salida=plano')),
+        [contains('liberado=false')]);
+  });
+
+  testPlane('con el decodificador atascado, el siguiente avisa y no abre nada',
+      (t) async {
+    await open(t);
+    mute(t, stuck: (m) => m == 'cerrar');
+    await t.pumpWidget(const SizedBox());
+    await settle(t, 5000);
+    await open(t);
+    expect(blockedScreen(), findsOneWidget);
+    expect(names(), isNot(contains('abrir')));
+    expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty);
+    await t.pumpWidget(const SizedBox());
+    await settle(t, 5000);
+  });
+
+  /// Lo que contesta mpv reproduciendo con normalidad y `cache-pause=no`.
+  const healthy = {
+    'pause': 'no',
+    'paused-for-cache': 'no',
+    'seeking': 'no',
+    'eof-reached': 'no',
+    'demuxer-cache-duration': '9.5',
+    'container-fps': '23.976',
+    'avsync': '0.000014',
+  };
+
+  /// [seconds] segundos en los que avanzan la posición o solo el sonido.
+  Future<void> play(WidgetTester t, int seconds,
+      {bool picture = true, bool sound = true, String? avsync}) async {
+    if (avsync != null) props['avsync'] = avsync;
+    for (var i = 0; i < seconds; i++) {
+      if (sound) {
+        props['audio-pts'] =
+            '${(double.tryParse(props['audio-pts'] ?? '') ?? 16) + 1}';
+      }
+      engine.state = engine.state.copyWith(
+          playing: true,
+          buffering: false,
+          duration: const Duration(hours: 1),
+          position: engine.state.position + Duration(seconds: picture ? 1 : 0));
+      await settle(t, 1000);
+    }
+  }
+
+  Future<void> openPlaying(WidgetTester t) async {
+    await open(t);
+    props.addAll(healthy);
+    await play(t, 6);
+    engine.ordenes.clear();
+  }
+
+  testPlane('parado con datos: reabre una vez y, si se repite, avisa',
+      (t) async {
+    final lines = await logged(() async {
+      await openPlaying(t);
+      await play(t, 14, picture: false, sound: false);
+      expect(blockedScreen(), findsNothing);
+      expect(engine.ordenes.where((o) => o.startsWith('open')), hasLength(1));
+      await play(t, 3); // vuelve la imagen tras reabrir…
+      await play(t, 14, picture: false, sound: false); // …y se para otra vez
+      expect(find.textContaining('se ha parado'), findsOneWidget);
+      expect(blockedScreen(), findsNothing, reason: 'reintentar no reinicia');
+      await play(t, 4);
+      expect(find.textContaining('se ha parado'), findsNothing,
+          reason: 'vuelve a avanzar: el aviso se quita solo');
+      await close(t);
+    });
+    expect(lines.where((l) => l.contains('motivo=posicion')), [
+      contains('parado salida=plano accion=reabrir'),
+      contains('bloqueado salida=plano'),
+    ]);
+  });
+
+  testPlane('corte de red: aviso de sin datos, nunca de bloqueo', (t) async {
+    final lines = await logged(() async {
+      await openPlaying(t);
+      props['demuxer-cache-duration'] = '0.000000';
+      await play(t, 40, picture: false, sound: false);
+      expect(find.textContaining('Sin datos'), findsOneWidget);
+      expect(find.textContaining('se ha parado'), findsNothing);
+      expect(blockedScreen(), findsNothing);
+      expect(engine.ordenes, isEmpty);
+      props['demuxer-cache-duration'] = '8.0';
+      await play(t, 4);
+      expect(find.textContaining('Sin datos'), findsNothing);
+      await close(t);
+    });
+    expect(lines.where((l) => l.contains('parado') || l.contains('bloqueado')),
+        isEmpty);
+  });
+
+  for (final (name, picture, avsync) in const [
+    ('la posición se queda en el último fotograma', false, null),
+    ('mpv da el vídeo por terminado y la posición sigue al sonido', true, '0.0'),
+  ]) {
+    testPlane('sonido sin imagen a mitad ($name): reabre y luego textura',
+        (t) async {
+      await openPlaying(t);
+      await play(t, 14, picture: picture, avsync: avsync);
+      expect(engine.ordenes.where((o) => o.startsWith('open')), hasLength(1));
+      expect(find.byType(PlaneVideoView), findsOneWidget);
+      await play(t, 3, avsync: '0.000014');
+      await play(t, 14, picture: picture, avsync: avsync);
+      expect(find.byType(PlaneVideoView), findsNothing);
+      expect(find.byType(Video), findsOneWidget);
+      await close(t);
+    });
+  }
+
+  testPlane('la imagen no llega nunca y suena: pasa a textura', (t) async {
+    await open(t);
+    props
+      ..addAll(healthy)
+      ..['vo-configured'] = ''
+      ..['video-params/w'] = '';
+    engine.state = engine.state.copyWith(
+        tracks: const Tracks(video: [VideoTrack('1', null, null)]));
+    // ignore: invalid_use_of_protected_member
+    engine.playlistController.add(engine.state.playlist.copyWith(index: 0));
+    // Vuelve a la vista el enganche: título nuevo, aún sin imagen.
+    await t.binding.defaultBinaryMessenger.handlePlatformMessage(
+        MpvPlaneController.channel.name,
+        MpvPlaneController.channel.codec.encodeMethodCall(const MethodCall(
+            'enganchado', {'handle': _handle, 'ok': true})),
+        (_) {});
+    await play(t, 14, avsync: '0.0');
+    expect(find.byType(PlaneVideoView), findsNothing);
+    expect(find.byType(Video), findsOneWidget);
+    await close(t);
+  });
+
+  testPlane('sin falsos avisos: normal, pausa, final y diapositivas', (t) async {
+    await openPlaying(t);
+    Future<void> quiet(String why) async {
+      expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty,
+          reason: why);
+      expect(find.byType(PlaneVideoView), findsOneWidget, reason: why);
+      expect(blockedScreen(), findsNothing, reason: why);
+    }
+
+    await play(t, 30);
+    await quiet('normal');
+    for (final k in ['pause', 'seeking', 'eof-reached', 'paused-for-cache']) {
+      props[k] = 'yes';
+      await play(t, 30, picture: false, sound: false);
+      await quiet(k);
+      props[k] = 'no';
+    }
+    props['container-fps'] = '0.1';
+    await play(t, 30, picture: false);
+    await quiet('diapositivas');
+    props['container-fps'] = '25';
+    engine.state =
+        engine.state.copyWith(position: const Duration(minutes: 59, seconds: 35));
+    await play(t, 20, avsync: '0.0');
+    await quiet('el vídeo acaba antes que el sonido');
+    await close(t);
+  });
+
+  testPlane('respeta el ajuste de pantalla guardado', (t) async {
+    rensi.PlayerState.videoFit.value = BoxFit.contain;
+    addTearDown(() => rensi.PlayerState.videoFit.value = BoxFit.contain);
+    await open(t, extra: {'video_fit': 'cover'});
+    expect(rensi.PlayerState.videoFit.value, BoxFit.cover);
+    await close(t);
+  });
+
+  testPlane('con «hw_copy» elegido a mano va por textura', (t) async {
+    await open(t, extra: {'video_decoder_mode': 'hw_copy'});
+    expect(names(), isNot(contains('abrir')));
+    expect(find.byType(Video), findsOneWidget);
+    await close(t);
+  });
+
+  const pgs = SubtitleTrack('3', null, 'spa', codec: 'hdmv_pgs_subtitle');
+  const srt = SubtitleTrack('4', null, 'spa', codec: 'subrip');
+  Tracks film(int w, int h, List<SubtitleTrack> subs) => Tracks(
+      video: [VideoTrack('1', null, null, w: w, h: h, codec: 'hevc')],
+      subtitle: subs);
+
+  Future<void> announce(WidgetTester t, Tracks tracks) async {
+    // Como media_kit al abrir: primero vacía las pistas (si no, dos títulos con
+    // los mismos números de pista no se distinguen).
+    engine.state = engine.state.copyWith(tracks: const Tracks());
+    // ignore: invalid_use_of_protected_member
+    engine.tracksController.add(const Tracks());
+    await settle(t, 100);
+    engine.ajustes.clear();
+    engine.state = engine.state.copyWith(tracks: tracks);
+    // ignore: invalid_use_of_protected_member
+    engine.tracksController.add(tracks);
+    await settle(t, 1500);
+  }
+
+  testPlane('por idioma elige la pista de texto y no la de imagen', (t) async {
+    await open(t, extra: {'subtitle_track': 'spa'});
+    await announce(t, film(3840, 2160, const [pgs, srt]));
+    expect(engine.ajustes.where((a) => a.contains('sub')).last, contains('4'));
+    expect(find.byType(PlaneVideoView), findsOneWidget);
+    await close(t);
+  });
+
+  testPlane('si solo hay de imagen, sigue en el plano y lo dice', (t) async {
+    await open(t, extra: {'subtitle_track': 'spa'});
+    await announce(t, film(1920, 1080, const [pgs]));
+    expect(engine.ajustes.where((a) => a.contains('sub')).last,
+        isNot(contains('3')));
+    expect(find.textContaining('son de imagen'), findsOneWidget);
+    expect(find.byType(PlaneVideoView), findsOneWidget);
+    await close(t);
+  });
+
+  testPlane('en 4K, elegir una pista de imagen no pasa la película a software',
+      (t) async {
+    await open(t);
+    await announce(t, film(3840, 2160, const [pgs]));
+    engine.state = engine.state
+        .copyWith(track: engine.state.track.copyWith(subtitle: pgs));
+    // ignore: invalid_use_of_protected_member
+    engine.trackController.add(engine.state.track);
+    await settle(t, 1500);
+    expect(find.textContaining('a esta resolución'), findsOneWidget);
+    expect(find.byType(PlaneVideoView), findsOneWidget);
+    expect(find.byType(Video), findsNothing);
+    await close(t);
+  });
+
+  testPlane('el título siguiente a uno sin códec vuelve al plano', (t) async {
+    final queue = canales();
+    await open(t, item: queue.first, queue: queue);
+    engine.state = engine.state.copyWith(tracks: const Tracks(
+        video: [VideoTrack('1', null, null, codec: 'vc1')]));
+    props['vid'] = 'no';
+    await settle(t, 2500);
+    expect(find.byType(PlaneVideoView), findsNothing);
+    // El mismo códec no merece otro intento.
+    EventBus().emit('player_content_item_index_changed', 1);
+    await settle(t, 1500);
+    await announce(t, const Tracks(video: [VideoTrack('1', null, null, codec: 'vc1')]));
+    expect(find.byType(PlaneVideoView), findsNothing);
+    props['vid'] = '1';
+    native.clear();
+    await announce(t, const Tracks(video: [VideoTrack('1', null, null, codec: 'hevc')]));
+    await settle(t, 3000);
+    expect(names(), contains('abrir'));
+    expect(find.byType(PlaneVideoView), findsOneWidget);
+    expect(engine.ordenes.last, startsWith('open canal2'),
+        reason: 'el enganche se hace antes de reabrir');
     await close(t);
   });
 }

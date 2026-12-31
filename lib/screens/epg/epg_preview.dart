@@ -6,6 +6,8 @@ import 'package:media_kit/media_kit.dart' hide PlayerState;
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/services/download_service.dart';
+import 'package:rensi_iptv/services/downloads/download_playback.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/video_decoder_session.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
@@ -77,6 +79,17 @@ class EpgPreviewController {
         return;
       }
       if (url == null || _disposed || _wanted != id || _isBusy()) return;
+      // Una descarga de la misma cuenta puede tener su única conexión.
+      sideConnections[this] = url;
+      try {
+        await DownloadService.instance
+            .yieldTo(url)
+            .timeout(const Duration(seconds: 5));
+      } catch (_) {/* se intenta igual */}
+      if (_disposed || _wanted != id || _isBusy()) {
+        sideConnections.remove(this);
+        return;
+      }
       final p = _create();
       player.value = p;
       try {
@@ -104,6 +117,7 @@ class EpgPreviewController {
     try {
       await p.close();
     } catch (_) {}
+    sideConnections.remove(this);
   }
 
   void dispose() {
@@ -111,7 +125,10 @@ class EpgPreviewController {
     _wanted = null;
     final p = player.value;
     _disposed = true;
-    if (p != null) _tail = _tail.then((_) => p.close()).catchError((_) {});
+    if (p != null) _tail = _tail
+          .then((_) => p.close())
+          .catchError((_) {})
+          .whenComplete(() => sideConnections.remove(this));
     player.dispose();
   }
 }

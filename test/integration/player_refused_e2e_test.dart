@@ -72,7 +72,7 @@ void main() {
     expect(state.hasError, isTrue, reason: 'el rechazo tiene que verse');
     // ignore: avoid_dynamic_calls
     expect(state.contentItem.name, 'Episodio 2');
-    expect(find.text('Intentar de Nuevo'), findsOneWidget);
+    expect(find.text('Intentar de nuevo'), findsOneWidget);
 
     debugPrint('peticiones: $asked');
     expect(asked.where((p) => p == '/ep2.mkv'), hasLength(6),

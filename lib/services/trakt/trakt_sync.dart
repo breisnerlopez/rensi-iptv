@@ -3,6 +3,7 @@ import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
+import 'package:rensi_iptv/utils/adult_content.dart';
 
 import 'trakt_client.dart';
 import 'trakt_library.dart';
@@ -95,6 +96,7 @@ class TraktSync {
     // Primero se baja: con lo que hay en Trakt a la vista, lo pendiente no pisa
     // algo más nuevo hecho desde otro aparato.
     final act = media ? await refreshRemote() : await client.lastActivities();
+    await dropPrivate();
     await outbox.flush(fresh: media);
 
     final up = _Uploads();
@@ -122,6 +124,27 @@ class TraktSync {
     await store.saveCache();
     await outbox.flush(fresh: media);
     return TraktSyncResult(localWrites: writes, plan: plan);
+  }
+
+  /// Quita de la cola lo que se ocultó o bloqueó mientras esperaba. Quitar algo
+  /// de Trakt sí sale: no cuenta nada nuevo.
+  Future<void> dropPrivate() async {
+    String keyOf(TraktOp o) {
+      if (o.type == TraktOpType.wishAdd) return o.target;
+      final p = o.target.split(':'); // m:603, e:1399:1:2
+      return '${p[1]}|${p[0] == 'm' ? 'movie' : 'tv'}';
+    }
+
+    bool sends(TraktOp o) =>
+        o.type == TraktOpType.history ||
+        o.type == TraktOpType.pause ||
+        o.type == TraktOpType.wishAdd;
+    if (!store.outbox.any(sends)) return;
+    await outbox.idle;
+    final private = await library
+        .privateTitles({for (final o in store.outbox.where(sends)) keyOf(o)});
+    store.outbox.removeWhere((o) =>
+        sends(o) && (private.contains(keyOf(o)) || isAdultTitle(o.title)));
   }
 
   /// Lo aprobado en la vista previa: un envío que se puede deshacer.
@@ -252,7 +275,7 @@ class TraktSync {
       if (had == null || e.row.lastWatched.isAfter(had.row.lastWatched)) {
         latest[ref.key] = e;
       }
-      if (e.state().watched) {
+      if (e.state().watched && !e.id.private) {
         final w = seen[ref.key];
         if (w == null || e.row.lastWatched.isAfter(w.row.lastWatched)) {
           seen[ref.key] = e;
@@ -326,7 +349,8 @@ class TraktSync {
 
   void _noteUnmatched(Map<String, TraktUnmatched> out, TraktLocalEntry e) {
     final id = e.id;
-    if (id.link.isEmpty || store.ignored.contains(id.link)) return;
+    // Emparejarlo a mano busca su título en Trakt.
+    if (id.private || id.link.isEmpty || store.ignored.contains(id.link)) return;
     if (!e.state().started && !e.state().watched) return;
     // Deducido por título y ya visto allí: no hay nada que decidir.
     final ref = id.ref;
@@ -343,7 +367,7 @@ class TraktSync {
   /// Lo anterior a «Solo descargar» no se envía nunca.
   bool _mayUpload(TraktLocalEntry e) {
     final ref = e.id.ref!;
-    if (!e.id.confident || store.excluded.contains(ref.key)) return false;
+    if (e.id.private || !e.id.confident || store.excluded.contains(ref.key)) return false;
     final since = store.connectedAt;
     return store.decision != TraktUploadDecision.downloadOnly ||
         since == null ||
@@ -563,7 +587,9 @@ class TraktSync {
     }
 
     final now = _now();
+    final private = await library.privateTitles(m.addRemote.toSet());
     for (final k in m.addRemote) {
+      if (private.contains(k) || isAdultTitle(byKey[k]!.title)) continue;
       // Con la lista de Trakt llena, insistir en cada vuelta no la vacía.
       if (store.excluded.contains(k) || store.accountLimitHit) continue;
       (before.contains(k) ? up.old : up.recent).add(TraktOp(

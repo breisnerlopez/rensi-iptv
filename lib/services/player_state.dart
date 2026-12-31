@@ -51,6 +51,10 @@ abstract class PlayerState {
   /// in dispose) — unlike [currentContent], which is never nulled. Used to skip
   /// a background catalogue refresh while the user is watching (incl. PiP).
   static bool isPlayerActive = false;
+
+  /// Lo que se ve ahora no debe dejar rastro. Lo pone el reproductor al pasar
+  /// a incógnito y lo quita al cerrarse.
+  static final ValueNotifier<bool> incognito = ValueNotifier(false);
   static bool showChannelList = false;
   static bool showVideoInfo = false;
   static bool showVideoSettings = false;

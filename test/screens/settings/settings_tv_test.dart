@@ -32,7 +32,7 @@ const _sections = [
   'Enviar a la TV',
   'Descargas',
   'Copia de seguridad',
-  'Avanzado y acerca de',
+  'Ayuda y acerca de',
 ];
 
 Finder _index(String name) => find.byKey(ValueKey('f:ajustes:indice:$name'));
@@ -116,9 +116,9 @@ void main() {
       // La tecla se atiende aquí: no llega a ser un ATRÁS de ruta.
       await back(tester);
       expect(focusedLabel(), 'Fuentes');
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byKey(const ValueKey('f:dialogo:0')), findsNothing);
       await systemBack(tester);
-      expect(find.byType(AlertDialog), findsOneWidget,
+      expect(find.byKey(const ValueKey('f:dialogo:0')), findsOneWidget,
           reason: 'en el índice, ATRÁS ya no es de Ajustes');
     });
 
@@ -142,7 +142,7 @@ void main() {
       await letDataIn(tester);
       expect(focusedLabel(), 'Apariencia');
       await right(tester);
-      expect(focusedLabel(), 'Idioma de la App');
+      expect(focusedLabel(), 'Idioma de la app');
       await systemBack(tester);
       expect(focusedLabel(), 'Apariencia');
       await systemBack(tester);
@@ -227,7 +227,7 @@ void main() {
         }
         expect(seen, hasLength(13));
         expect(seen, containsAll(['Inicio de Google TV', 'Mando']));
-        expect(seen.last, 'Avanzado y acerca de');
+        expect(seen.last, 'Ayuda y acerca de');
         expect(find.byKey(mark), findsNothing);
       }
     });
@@ -317,16 +317,16 @@ void main() {
         (tester) async {
       await pumpTv(tester, const SettingsScreen());
       await enterSection(tester, 'Audio y subtítulos');
-      await downTo(tester, 'Tamaño de Fuente');
+      await downTo(tester, 'Tamaño de fuente');
       await right(tester, times: 2);
       expect(await UserPreferences.getSubtitleFontSize(), 40);
       await left(tester, times: 20);
       expect(await UserPreferences.getSubtitleFontSize(), 24);
-      expect(focusedLabel(), 'Tamaño de Fuente');
+      expect(focusedLabel(), 'Tamaño de fuente');
       await down(tester);
-      expect(focusedLabel(), 'Color del Texto');
+      expect(focusedLabel(), 'Color del texto');
 
-      await downTo(tester, 'Altura de Línea');
+      await downTo(tester, 'Altura de línea');
       await right(tester);
       expect(await UserPreferences.getSubtitleHeight(), 1.5);
 
@@ -345,14 +345,14 @@ void main() {
       await UserPreferences.setSubtitleTextColor(const Color(0xFFF44336));
       await pumpTv(tester, const SettingsScreen());
       await enterSection(tester, 'Audio y subtítulos');
-      await downTo(tester, 'Color del Texto');
+      await downTo(tester, 'Color del texto');
       await ok(tester);
       expect(focusedLabel(), 'Rojo');
       await down(tester);
       await ok(tester);
       expect((await UserPreferences.getSubtitleTextColor()).toARGB32(),
           0xff4caf50);
-      expect(focusedLabel(), 'Color del Texto');
+      expect(focusedLabel(), 'Color del texto');
     });
 
     testWidgets('tamaño del texto se aplica en vivo', (tester) async {
@@ -507,7 +507,7 @@ void main() {
       (tester) async {
     await seedSource(tester);
     await pumpTv(tester, const SettingsScreen());
-    await enterSection(tester, 'Avanzado y acerca de');
+    await enterSection(tester, 'Ayuda y acerca de');
     await downTo(tester, 'Limpiar todo el historial');
     final row = primary;
     await ok(tester);
