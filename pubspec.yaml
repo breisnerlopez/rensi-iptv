@@ -73,6 +73,8 @@ dependencies:
   crypto: ^3.0.0 # SHA-256 del cert DER (fingerprint para pinning)
   background_downloader: ^8.5.0 # descargas offline (background, pausa/reanudar)
   flutter_foreground_task: ^9.2.2
+  # <12: la 12 exige AGP 8.12 y Kotlin 2.2, y el proyecto usa 8.9 y 2.1.
+  share_plus: ">=11.1.0 <12.0.0"
   qr_flutter: ^4.1.0
 
 dependency_overrides:

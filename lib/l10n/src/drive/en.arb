@@ -1,0 +1,300 @@
+{
+  "drv_accept": "OK",
+  "drv_account": "Account: {account}",
+  "@drv_account": {
+    "placeholders": {
+      "account": {
+        "type": "String"
+      }
+    }
+  },
+  "drv_asking_code": "Asking Google for a code…",
+  "drv_back": "Back",
+  "drv_backup_auto": "Automatic backup",
+  "drv_backup_auto_help": "Every week, and 10 minutes after you change sources or settings",
+  "drv_backup_done": "Backup saved to Google Drive",
+  "drv_backup_encrypt": "Protect with a password",
+  "drv_backup_encrypt_help": "Without it, a backup cannot be opened. It cannot be recovered",
+  "drv_backup_intro": "Save your sources, settings, favorites and history to your own Google Drive, and restore them on any device.",
+  "drv_backup_last": "Latest backup: {date} · {device} · {size}",
+  "@drv_backup_last": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      },
+      "device": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "drv_backup_last_failed": "The last attempt failed. {reason}",
+  "@drv_backup_last_failed": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "drv_backup_never": "No backup from this device yet",
+  "drv_backup_now": "Back up now",
+  "drv_backup_title": "Backup in Google Drive",
+  "drv_backup_where": "Backups are in the “Rensi IPTV” folder of your Drive. The last 10 of each device are kept.",
+  "drv_backup_working": "Backing up…",
+  "drv_browse": "Browse folders",
+  "drv_cancel": "Cancel",
+  "drv_choose": "Choose",
+  "drv_choose_folders": "Choose folders",
+  "drv_choose_folders_help": "Tell Rensi which Drive folders hold your movies and series.",
+  "drv_chosen": "Chosen",
+  "drv_connect_action": "Connect with Google",
+  "drv_connect_open": "On your phone, scan the code or open {url}",
+  "@drv_connect_open": {
+    "placeholders": {
+      "url": {
+        "type": "String"
+      }
+    }
+  },
+  "drv_connect_scope_note": "Rensi will only see the files it creates itself.",
+  "drv_connect_title": "Connect Google Drive",
+  "drv_connect_type": "And type this code:",
+  "drv_connect_waiting": "Waiting for you to accept · expires in {time}",
+  "@drv_connect_waiting": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "drv_connected_toast": "Google Drive connected",
+  "drv_continue_watching": "Continue watching",
+  "drv_continue_with_google": "Continue with Google",
+  "drv_copy_and_open": "Copy code and open Google",
+  "drv_disconnect": "Disconnect Google Drive",
+  "drv_disconnect_body": "Automatic backups stop and your Drive videos disappear from this device. Your other devices stay connected and nothing in your Drive is deleted.",
+  "drv_disconnect_title": "Disconnect Google Drive?",
+  "drv_episode": "Episode {n}",
+  "@drv_episode": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "drv_err_code_expired": "The code expired. Ask for a new one.",
+  "drv_err_denied": "Permission was not granted in Google.",
+  "drv_err_download_quota": "Google has paused downloads of this file because of too many views. Try again in a few hours.",
+  "drv_err_forbidden": "Your account cannot open this file.",
+  "drv_err_missing_scope": "Google did not get the Drive permission. Try again and leave its box ticked.",
+  "drv_err_not_configured": "This version of Rensi was built without access to Google.",
+  "drv_err_not_found": "The file was moved or deleted. Refresh the library.",
+  "drv_err_offline": "No connection to Google. Check your network.",
+  "drv_err_rate_limited": "Google is asking us to slow down. Try again in a few minutes.",
+  "drv_err_reconnect": "The permission expired or was removed. Connect again.",
+  "drv_err_server": "Google Drive did not answer properly. Try again.",
+  "drv_err_storage_full": "There is no space left in your Drive.",
+  "drv_folder_empty": "No videos in this folder",
+  "drv_has_subtitles": "Subtitles",
+  "drv_indexing": "Looking for videos… {folders} folders, {videos} videos",
+  "@drv_indexing": {
+    "placeholders": {
+      "folders": {
+        "type": "int"
+      },
+      "videos": {
+        "type": "int"
+      }
+    }
+  },
+  "drv_library_address": "No camera? Open {address} and enter {pin}",
+  "@drv_library_address": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      },
+      "pin": {
+        "type": "String"
+      }
+    }
+  },
+  "drv_library_connect_title": "Allow access to your videos",
+  "drv_library_intro": "Play the movies and series you keep in your Google Drive, with your progress and subtitles.",
+  "drv_library_phone_intro": "Your browser will open for you to choose your Google account. Rensi will be able to view your Drive, never change or delete your files.",
+  "drv_library_step_accept": "Tap “Continue with Google” and accept.",
+  "drv_library_step_paste": "The last page will not load: that is expected. Copy its address and paste it on the first page.",
+  "drv_library_step_scan": "Scan the code with your phone, on this same Wi-Fi.",
+  "drv_library_title": "Google Drive videos",
+  "drv_loading_backups": "Looking for backups…",
+  "drv_loading_folder": "Opening folder…",
+  "drv_lost_account": "The permission for {account} is no longer valid on this device.",
+  "@drv_lost_account": {
+    "placeholders": {
+      "account": {
+        "type": "String"
+      }
+    }
+  },
+  "drv_minutes": "{n} min",
+  "@drv_minutes": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "drv_movies": "Movies",
+  "drv_my_drive": "My Drive",
+  "drv_n_history": "{n} in history",
+  "@drv_n_history": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "drv_n_lists": "Sources: {n}",
+  "@drv_n_lists": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "drv_n_videos": "Videos: {n}",
+  "@drv_n_videos": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "drv_new_code": "Get another code",
+  "drv_no_backups_body": "Backups made on any of your devices with this account will appear here.",
+  "drv_no_backups_title": "No backups yet",
+  "drv_no_subfolders": "No more folders in here",
+  "drv_no_videos_body": "The chosen folders have no videos Rensi can play.",
+  "drv_no_videos_title": "No videos found",
+  "drv_not_connected": "Not connected",
+  "drv_opening": "Opening from Google Drive…",
+  "drv_others": "Other videos",
+  "drv_page_code_label": "Code shown on the TV",
+  "drv_page_failed": "Google did not accept the permission. Start again from step 1.",
+  "drv_page_intro": "This lets Rensi play the videos in your Google Drive.",
+  "drv_page_paste_hint": "Paste the address here",
+  "drv_page_send": "Send to the TV",
+  "drv_page_step_one": "Choose your account and accept.",
+  "drv_page_step_two": "You will end on a page that does not load. Copy its whole address from the bar, come back here and paste it.",
+  "drv_page_success": "Done. You can go back to Rensi.",
+  "drv_page_title": "Rensi and Google Drive",
+  "drv_page_wrong_address": "That is not the address of the last page. Copy it whole: it starts with http://127.0.0.1",
+  "drv_page_wrong_code": "That code is not correct.",
+  "drv_pass_field": "Password",
+  "drv_pass_mismatch": "The two passwords are different.",
+  "drv_pass_new_help": "You will need it to restore the backup on another device. If you lose it, the backup cannot be opened.",
+  "drv_pass_repeat": "Repeat the password",
+  "drv_pass_short": "Use at least {n} characters.",
+  "@drv_pass_short": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "drv_pass_show": "Show password",
+  "drv_pass_title": "Backup password",
+  "drv_pick_hint": "OK chooses · RIGHT opens · BACK goes up",
+  "drv_play": "Play",
+  "drv_preparing": "Preparing…",
+  "drv_qr_label": "QR code to open on your phone",
+  "drv_reconnect": "Reconnect",
+  "drv_reindex": "Look for new videos",
+  "drv_restore": "Restore…",
+  "drv_resume_at": "Resume · {time}",
+  "@drv_resume_at": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "drv_save_folders": "Use chosen folders ({n})",
+  "@drv_save_folders": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "drv_season": "Season {n}",
+  "@drv_season": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "drv_series": "Series",
+  "drv_shared_with_me": "Shared with me",
+  "drv_specials": "Specials",
+  "drv_start_over": "Start over",
+  "drv_today_at": "today, {time}",
+  "@drv_today_at": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "drv_unknown_device": "Unknown device",
+  "drv_unverified_note": "Google may warn that it has not verified the app. Tap “Advanced” and then “Go to Rensi IPTV”.",
+  "drv_preview": "Preview",
+  "drv_sync": "Sync between devices",
+  "drv_sync_help": "Favorites, My list, progress and sources, through your Drive. Only what you delete on purpose is deleted on the others",
+  "drv_sync_now": "Sync now",
+  "drv_link_action": "Add a shared link (preview)",
+  "drv_link_add": "Add folder",
+  "drv_link_help": "In Google Drive, share the folder with “Anyone with the link” and copy the link. No account is needed here.",
+  "drv_link_hint": "Folder link",
+  "drv_link_invalid": "That is not a Google Drive folder link.",
+  "drv_link_page_step": "Paste the link of the shared folder.",
+  "drv_link_title": "Folder shared by link",
+  "drv_link_unreadable": "The folder cannot be read. Check that anyone with the link can view it.",
+  "drv_own_client": "Use my own Google client (preview)",
+  "drv_own_client_help": "For advanced users. In Google Cloud, create a “Desktop app” OAuth client with the Drive API enabled and enter its details. You will then need to connect your videos again.",
+  "drv_own_client_id": "Client ID",
+  "drv_own_client_invalid": "Enter an ID ending in .apps.googleusercontent.com and its secret.",
+  "drv_own_client_remove": "Use the app’s client",
+  "drv_own_client_secret": "Client secret",
+  "drv_with_password": "password",
+  "drv_revoke_all": "Remove access on all devices",
+  "@drv_revoke_all": {
+    "description": "Settings row: revoke Google permission for the whole account"
+  },
+  "drv_revoke_all_help": "Also disconnects your other TVs and phones",
+  "@drv_revoke_all_help": {
+    "description": "Subtitle"
+  },
+  "drv_revoke_title": "Disconnect all your devices?",
+  "@drv_revoke_title": {
+    "description": "Dialog title"
+  },
+  "drv_revoke_body": "Google removes Rensi’s permission completely: this and every other device is disconnected and stops backing up until you connect it again. Nothing in your Drive is deleted.",
+  "@drv_revoke_body": {
+    "description": "Dialog body"
+  },
+  "drv_revoke_confirm": "Disconnect all",
+  "@drv_revoke_confirm": {
+    "description": "Destructive dialog button"
+  },
+  "drv_revoke_done": "Rensi no longer has access to your Google Drive",
+  "@drv_revoke_done": {
+    "description": "Toast"
+  },
+  "drv_opening_backup": "Opening the backup…",
+  "@drv_opening_backup": {
+    "description": "Busy label while downloading a backup"
+  }
+}

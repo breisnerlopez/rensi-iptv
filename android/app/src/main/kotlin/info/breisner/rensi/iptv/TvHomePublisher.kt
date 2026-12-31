@@ -272,32 +272,40 @@ class TvHomePublisher(private val context: Context) {
     }
 
     /**
-     * Forgets the titles left unfinished that the user removed from the rows on
-     * the launcher: the marks that keep them away (see [syncPrograms]) hold
-     * their names, which must go with the history. The ones in Watch Next go
-     * when it is purged.
+     * Forgets the titles left unfinished that the user removed on the launcher,
+     * from the rows and from Watch Next, if their id starts with [prefix]: the
+     * marks that keep them away (see [syncPrograms]) hold their names, which
+     * must go with the history.
      */
-    fun forgetRemovedResume() {
+    fun forgetRemovedResume(prefix: String) {
         val resolver = context.contentResolver
-        for (row in ownChannels()) {
+        fun removed(from: Uri, id: String, key: String, browsable: String): List<Long> {
             val gone = ArrayList<Long>()
-            resolver.query(
-                TvContractCompat.buildPreviewProgramsUriForChannel(row.id),
-                arrayOf(
-                    TvContractCompat.PreviewPrograms._ID,
-                    TvContractCompat.PreviewPrograms.COLUMN_INTERNAL_PROVIDER_ID,
-                    TvContractCompat.PreviewPrograms.COLUMN_BROWSABLE,
-                ),
-                null, null, null,
-            )?.use { c ->
+            resolver.query(from, arrayOf(id, key, browsable), null, null, null)?.use { c ->
                 while (c.moveToNext()) {
-                    val resume = c.getString(1)
-                        ?.startsWith(TvHomeWithdrawal.RESUME_PREFIX) == true
-                    if (resume && c.getInt(2) == 0) gone.add(c.getLong(0))
+                    if (c.getInt(2) == 0 && c.getString(1)?.startsWith(prefix) == true) {
+                        gone.add(c.getLong(0))
+                    }
                 }
             }
-            for (id in gone) resolver.delete(previewUri(id), null, null)
+            return gone
         }
+        for (row in ownChannels()) {
+            val marks = removed(
+                TvContractCompat.buildPreviewProgramsUriForChannel(row.id),
+                TvContractCompat.PreviewPrograms._ID,
+                TvContractCompat.PreviewPrograms.COLUMN_INTERNAL_PROVIDER_ID,
+                TvContractCompat.PreviewPrograms.COLUMN_BROWSABLE,
+            )
+            for (id in marks) resolver.delete(previewUri(id), null, null)
+        }
+        val marks = removed(
+            TvContractCompat.WatchNextPrograms.CONTENT_URI,
+            TvContractCompat.WatchNextPrograms._ID,
+            TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID,
+            TvContractCompat.WatchNextPrograms.COLUMN_BROWSABLE,
+        )
+        for (id in marks) resolver.delete(watchNextUri(id), null, null)
     }
 
     /**

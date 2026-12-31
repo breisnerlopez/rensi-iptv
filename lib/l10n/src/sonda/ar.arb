@@ -1,0 +1,11 @@
+{
+  "son_surface_label": "إخراج الفيديو",
+  "son_surface_description": "طبقة فيديو التلفاز: تمر الصورة عبر معالج الصورة في تلفازك. يُطبَّق عند إعادة فتح Rensi.",
+  "son_surface_auto": "تلقائي",
+  "son_surface_plane": "طبقة فيديو التلفاز",
+  "son_surface_texture": "متوافق",
+  "son_fallback_format": "يستخدم هذا التنسيق وضع التوافق",
+  "son_fallback_image_subs": "ترجمة على شكل صور: جودة الفيديو منخفضة",
+  "son_fallback_software": "لا يوجد في التلفاز مفكك ترميز لهذه الصيغة: قد يكون التشغيل أقل سلاسة",
+  "son_dolby_vision_colors": "دولبي فيجن من دون وضع متوافق: قد تظهر الألوان غير صحيحة"
+}

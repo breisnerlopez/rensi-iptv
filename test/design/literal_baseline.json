@@ -9,8 +9,15 @@
   "color": 1,
   "fontSize": 1
  },
+ "lib/playback/video_surface_setting_tile.dart": {
+  "icono": 1
+ },
  "lib/qa/qa_runtime.dart": {
   "color": 1
+ },
+ "lib/qa/sondas/sonda_app.dart": {
+  "color": 7,
+  "fontSize": 2
  },
  "lib/redesign/browse_redesign.dart": {
   "color": 4,
@@ -179,9 +186,6 @@
   "fontSize": 2,
   "radio": 1,
   "peso": 1
- },
- "lib/utils/backup_import_flow.dart": {
-  "icono": 2
  },
  "lib/utils/contrast.dart": {
   "color": 4
