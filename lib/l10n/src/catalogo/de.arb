@@ -59,6 +59,7 @@
   "cat_view_grid": "Kompakte Ansicht",
   "cat_clear_history": "Verlauf löschen",
   "cat_clear_history_body": "Fortschritt und Gesehen-Markierungen in diesem Bereich werden gelöscht. Das lässt sich nicht rückgängig machen.",
+  "cat_clear_history_body_all": "Fortschritt und Gesehen-Markierungen in diesem Bereich werden in ALLEN deinen Listen gelöscht. Das lässt sich nicht rückgängig machen.",
   "cat_toast_history_cleared": "Verlauf gelöscht",
   "cat_pending": "{count} offen"
 }

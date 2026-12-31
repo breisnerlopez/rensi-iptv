@@ -346,9 +346,27 @@ void main() {
       expect(find.byType(CatalogGrid), findsNothing);
       // OK pide el PIN: con el correcto, se entra en la categoría.
       await ok(t);
-      await t.enterText(find.byType(TextField), '1234');
+      // El diálogo del PIN es de «navegacion»: con campo de texto o con las
+      // teclas numéricas del mando.
+      final field = find.byType(TextField);
+      final typed = field.evaluate().isNotEmpty;
+      if (typed) {
+        await t.enterText(field, '1234');
+      } else {
+        for (final d in const [
+          LogicalKeyboardKey.digit1,
+          LogicalKeyboardKey.digit2,
+          LogicalKeyboardKey.digit3,
+          LogicalKeyboardKey.digit4,
+        ]) {
+          await t.sendKeyEvent(d);
+          await t.pump();
+        }
+      }
       await t.runAsync(() async {
-        await t.testTextInput.receiveAction(TextInputAction.done);
+        typed
+            ? await t.testTextInput.receiveAction(TextInputAction.done)
+            : await t.tap(find.byIcon(Icons.check).last);
         await Future<void>.delayed(const Duration(seconds: 3));
       });
       await settle(t);
@@ -494,6 +512,43 @@ void main() {
       final saved = CatalogSettings.decode(
           await UserPreferences.getCatalogView(series: false));
       expect(saved.source, CatalogSettings.allSources);
+    });
+
+    testWidgets('mezcladas: la etiqueta de versión se ve, y vaciar el historial '
+        'avisa de que es en todas las listas', (t) async {
+      await t.runAsync(() async {
+        await seedTwo();
+        await harnessDb.insertVodStreams([
+          for (final (id, name) in [('v1', '000 A 4K HDR'), ('v2', '000 A VOSE')])
+            VodStream(
+                streamId: id,
+                name: name,
+                streamIcon: '',
+                categoryId: 'q',
+                rating: '',
+                rating5based: 0,
+                containerExtension: 'mkv',
+                playlistId: other.id,
+                createdAt: DateTime(2026)),
+        ]);
+      });
+      await open(t);
+      final c = controller(t);
+      await c.setSource(CatalogSettings.allSources);
+      await settle(t);
+      expect(c.total, 703);
+      expect(find.text('4K HDR'), findsOneWidget);
+      expect(find.text('VOSE'), findsOneWidget);
+      await dpad(t, LogicalKeyboardKey.contextMenu);
+      await down(t, times: 2);
+      await ok(t);
+      RensiToast.hide();
+      await c.setScope(const CatalogScope(CatalogScopeType.history));
+      await settle(t);
+      await t.tap(find.byKey(const ValueKey('f:catalogo:vaciar')));
+      await settle(t);
+      expect(find.textContaining('TODAS tus listas'), findsOneWidget);
+      await ok(t);
     });
 
     testWidgets('una lista borrada vuelve a la activa', (t) async {

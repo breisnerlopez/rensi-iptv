@@ -59,6 +59,7 @@
   "cat_view_grid": "Vue compacte",
   "cat_clear_history": "Effacer l’historique",
   "cat_clear_history_body": "La progression et les marques « vu » de cette section seront supprimées. Action irréversible.",
+  "cat_clear_history_body_all": "La progression et les marques « vu » de cette section seront supprimées dans TOUTES vos listes. Action irréversible.",
   "cat_toast_history_cleared": "Historique effacé",
   "cat_pending": "{count} à voir"
 }

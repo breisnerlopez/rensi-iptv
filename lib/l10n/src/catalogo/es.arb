@@ -59,6 +59,7 @@
   "cat_view_grid": "Vista compacta",
   "cat_clear_history": "Vaciar historial",
   "cat_clear_history_body": "Se borrarán el avance y las marcas de visto de esta sección. No se puede deshacer.",
+  "cat_clear_history_body_all": "Se borrarán el avance y las marcas de visto de esta sección en TODAS tus listas. No se puede deshacer.",
   "cat_toast_history_cleared": "Historial vaciado",
   "cat_pending": "{count} por ver"
 }

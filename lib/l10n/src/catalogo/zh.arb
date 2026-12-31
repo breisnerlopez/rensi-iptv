@@ -59,6 +59,7 @@
   "cat_view_grid": "紧凑视图",
   "cat_clear_history": "清空历史记录",
   "cat_clear_history_body": "此版块的观看进度和已看标记将被删除，且无法撤销。",
+  "cat_clear_history_body_all": "此版块的观看进度和已看标记将从您的所有列表中删除，且无法撤销。",
   "cat_toast_history_cleared": "历史记录已清空",
   "cat_pending": "剩 {count} 集"
 }

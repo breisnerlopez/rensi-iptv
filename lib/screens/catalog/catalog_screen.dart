@@ -417,7 +417,9 @@ class _CatalogScreenState extends State<CatalogScreen> {
     final sure = await showRensiDialog<bool>(
       context,
       title: loc.cat_clear_history,
-      message: loc.cat_clear_history_body,
+      message: _c.isUnified
+          ? loc.cat_clear_history_body_all
+          : loc.cat_clear_history_body,
       actions: [
         RensiDialogAction(label: loc.dis_cancel, value: false, autofocus: true),
         RensiDialogAction(
