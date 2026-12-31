@@ -46,6 +46,7 @@ final _turkish = RegExp(
 
 /// Tablas de letras y nombres de idiomas: el turco es su contenido.
 const _turkishTables = {
+  'lib/diagnostics/glyph_probe.dart',
   'lib/l10n/supported_languages.dart',
   'lib/database/title_cleaner.dart',
   'lib/repositories/search_text.dart',
