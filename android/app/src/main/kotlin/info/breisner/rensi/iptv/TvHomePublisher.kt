@@ -177,6 +177,7 @@ class TvHomePublisher(private val context: Context) {
             val signature = listOf(
                 CARD_FORMAT, title, link, type, poster, weight, engaged, p["description"],
                 p["episodeTitle"], p["season"], p["episode"], p["positionMs"], p["durationMs"],
+                contentIdOf(p, id),
             ).hashCode().toLong()
             val current = existing.remove(id)
             val action = TvHomeRules.cardAction(
@@ -204,7 +205,7 @@ class TvHomePublisher(private val context: Context) {
                 .setDescription((p["description"] as? String).orEmpty())
                 .setIntentUri(explicitUri(link))
                 .setInternalProviderId(id)
-                .setContentId(id)
+                .setContentId(contentIdOf(p, id))
                 .setWeight(weight)
                 .setLive(type == "live")
                 .setInternalProviderFlag1(engaged)
@@ -414,7 +415,7 @@ class TvHomePublisher(private val context: Context) {
                 engaged = engaged,
                 // Only the title just watched is rewritten (Google's guideline).
                 same = current != null && engaged == current.engaged &&
-                    current.poster == poster?.toString() && current.contentId == id,
+                    current.poster == poster?.toString() && current.contentId == contentIdOf(p, id),
             )
             when (action) {
                 CardAction.STAY_REMOVED -> {
@@ -444,7 +445,7 @@ class TvHomePublisher(private val context: Context) {
                 .setTitle(title)
                 .setIntentUri(explicitUri(link))
                 .setInternalProviderId(id)
-                .setContentId(id)
+                .setContentId(contentIdOf(p, id))
             (p["episodeTitle"] as? String)?.takeIf { it.isNotBlank() }
                 ?.let { builder.setEpisodeTitle(it) }
             (p["season"] as? Number)?.let { builder.setSeasonNumber(it.toInt()) }
@@ -607,6 +608,10 @@ class TvHomePublisher(private val context: Context) {
     private fun posterOf(p: Map<String, Any?>): Uri? = (p["poster"] as? String)
         ?.takeIf { it.startsWith("https://") || it.startsWith("content://") }
         ?.let { Uri.parse(it) }
+
+    // Cards on record since an older version have none of their own.
+    private fun contentIdOf(p: Map<String, Any?>, id: String): String =
+        p["contentId"] as? String ?: id
 
     /** Measured on the cached file; by content type when it isn't ours. */
     private fun aspectRatioOf(poster: Uri, type: String?): Int =

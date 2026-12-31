@@ -163,6 +163,30 @@ class TvHomeRulesTest {
     }
 
     @Test
+    fun `without a playlist open nothing is left, but what was removed by hand is remembered`() {
+        val withdrawal = TvHomeWithdrawal(everything = true)
+        val after = TvHomeSnapshot()
+            .withRow("rensi.home", row(card("movie:1"), card("wn:a:1")))
+            .withWatchNext(listOf(card("wn:a:1")))
+            .without(withdrawal)
+        assertTrue(after.rows.isEmpty())
+        assertTrue(after.watchNext.isEmpty())
+        assertNull(withdrawal.forgets)
+    }
+
+    @Test
+    fun `the row of what is being watched is one of ours`() {
+        val rows = listOf(Row(1, "rensi.resume", true), Row(2, "rensi.movies", false))
+        val movies = TvHomeRules.chooseRow(rows, "rensi.movies", listOf("rensi.home"))
+        assertEquals(2L, movies.target)
+        assertTrue(movies.delete.isEmpty())
+        // On Google TV the single row adopts it: it is the one already shown.
+        val home = TvHomeRules.chooseRow(rows, "rensi.home", types + "rensi.resume")
+        assertEquals(1L, home.target)
+        assertEquals(listOf(2L), home.delete)
+    }
+
+    @Test
     fun `deleting history takes what was watched, not the catalogue`() {
         val before = TvHomeSnapshot().withRow(
             "rensi.home",
