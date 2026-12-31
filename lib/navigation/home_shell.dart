@@ -526,7 +526,25 @@ class HomeShellState extends State<HomeShell>
                   opacity: expanded ? 1 : 0,
                   duration: RensiMotion.resolve(
                       context, expanded ? RensiMotion.panelIn : RensiMotion.panelOut),
-                  child: ColoredBox(color: c.scrim),
+                  child: ColoredBox(
+                    color: c.scrim,
+                    // Junto al raíl abierto, opaco: lo que tapa a medias (los
+                    // recuentos del panel de categorías) asomaba suelto.
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Container(
+                        width: TvNavRail.expandedWidth - width + 72,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: AlignmentDirectional.centerStart,
+                            end: AlignmentDirectional.centerEnd,
+                            colors: [c.bg, c.bg, c.bg.withValues(alpha: 0)],
+                            stops: const [0, 0.92, 1],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
