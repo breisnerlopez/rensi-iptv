@@ -69,13 +69,16 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
   /// episodio que toca. Si ya se movió a otro sitio, no se le quita.
   void _land() {
     if (host.loading) {
-      if (!_info.hasFocus && _isTop) _primary.requestFocus();
+      // Volver a cargar tras haber terminado es «Reintentar»: su botón acaba de
+      // desaparecer y el foco habría caído en cualquier sitio.
+      final retry = _landed;
+      _landed = false;
+      if ((retry || !_info.hasFocus) && _isTop) _primary.requestFocus();
       return;
     }
     if (_landed || !_isTop) return;
-    final moved =
-        _info.hasFocus && !_primary.hasPrimaryFocus && _primary.canRequestFocus;
-    _landed = !host.failed;
+    final moved = _info.hasFocus && !_primary.hasPrimaryFocus;
+    _landed = true;
     if (moved) return;
     final next = host.upNext;
     if (next != null) {
@@ -697,10 +700,10 @@ class _EpisodeTile extends StatelessWidget {
                       ),
                     ),
                     if (s.isWatched)
-                      const Center(
+                      Center(
                         child: Icon(
                           RensiIcons.watchedOn,
-                          color: Color(0xFFF3F1EE),
+                          color: RensiColors.dark().text,
                           size: 24,
                         ),
                       ),
@@ -780,7 +783,7 @@ class _EpisodeTile extends StatelessWidget {
         IconButton(
           key: ValueKey('f:ficha:episodio-mas:${e.id}'),
           tooltip: loc.fic_ep_actions,
-          icon: const Icon(Icons.more_vert_rounded),
+          icon: const Icon(DetailIcons.moreVertical),
           color: RensiColors.of(context).text2,
           onPressed: () => host.openEpisodeMenu(episode),
         ),

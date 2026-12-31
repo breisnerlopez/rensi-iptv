@@ -293,6 +293,14 @@ void main() {
       final s = await _open(tester, _with(null));
       await shot(tester, 'fichas/serie_tv_error.png');
       expect(focusedLabel(), 'Reintentar');
+      // Otra acción repinta la ficha: el foco no salta de vuelta a Reintentar.
+      await key(tester, izquierda);
+      await key(tester, okKey);
+      expect(focusKey(), startsWith('f:ficha:'));
+      if (focusKey() != 'f:ficha:mi-lista') await atras(tester);
+      expect(focusKey(), startsWith('f:ficha:'));
+      await key(tester, derecha, times: 2);
+      expect(focusedLabel(), 'Reintentar');
       s.fetched = seriesDetail({1: 3});
       await key(tester, okKey);
       expect(s.fetches, 2);

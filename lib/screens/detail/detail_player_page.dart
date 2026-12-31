@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/screens/detail/detail_services.dart';
 import 'package:rensi_iptv/screens/detail/detail_watch_state.dart';
@@ -30,15 +31,16 @@ class DetailPlayerPage extends StatefulWidget {
   /// Clave `streamId` del historial de un ítem, la misma que usa el reproductor.
   static String historyKeyOf(ContentItem item) => item.m3uItem?.id ?? item.id;
 
+  /// Un fallo de red también llega como «terminado»: por debajo de este tiempo
+  /// en pantalla no se cierra solo, para que se vea el error del reproductor.
+  @visibleForTesting
+  static Duration minWatch = const Duration(seconds: 60);
+
   @override
   State<DetailPlayerPage> createState() => _DetailPlayerPageState();
 }
 
 class _DetailPlayerPageState extends State<DetailPlayerPage> {
-  /// Un fallo de red también llega como «terminado»: por debajo de este tiempo
-  /// en pantalla no se cierra solo, para que se vea el error del reproductor.
-  static const _minWatch = Duration(seconds: 60);
-
   StreamSubscription<String>? _completed;
   final DateTime _openedAt = DateTime.now();
   bool _ready = false;
@@ -87,7 +89,7 @@ class _DetailPlayerPageState extends State<DetailPlayerPage> {
   /// En la TV, al acabar el último de la cola se vuelve a donde se estaba. Con
   /// otro detrás, el reproductor encadena solo.
   void _onCompleted(String id) {
-    if (!mounted || DateTime.now().difference(_openedAt) < _minWatch) return;
+    if (!mounted || DateTime.now().difference(_openedAt) < DetailPlayerPage.minWatch) return;
     if (widget.queue.isNotEmpty && widget.queue.last.id != id) return;
     final route = ModalRoute.of(context);
     if (route != null && route.isCurrent) Navigator.of(context).pop();
@@ -105,7 +107,7 @@ class _DetailPlayerPageState extends State<DetailPlayerPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Colors.black,
+    backgroundColor: RensiColors.dark(amoled: true).bg,
     body: SafeArea(
       child: SizedBox.expand(
         child: _ready

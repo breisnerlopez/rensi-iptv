@@ -188,7 +188,7 @@ class DetailMetaLine extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.star_rounded, size: 16, color: tone.gold),
+                Icon(RensiIcons.favoriteOn, size: 16, color: tone.gold),
                 const SizedBox(width: 3),
                 Text(
                   r.toStringAsFixed(1),

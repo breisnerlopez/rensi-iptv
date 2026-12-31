@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/design/fichas_icons.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 
 /// A horizontal rail of circular actor avatars (TMDb `t/p/w185` profile photo,
@@ -170,7 +171,7 @@ class _CastAvatar extends StatelessWidget {
     final c = RensiColors.of(context);
     return ColoredBox(
       color: c.surface2,
-      child: Icon(Icons.person_rounded, color: c.text3, size: diameter * 0.45),
+      child: Icon(DetailIcons.actor, color: c.text3, size: diameter * 0.45),
     );
   }
 }

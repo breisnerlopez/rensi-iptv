@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:rensi_iptv/database/database.dart' show Download;
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/design/fichas_icons.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -537,7 +538,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
       items: [
         DetailMenuItem(
           id: 'reproducir',
-          icon: Icons.play_arrow_rounded,
+          icon: RensiIcons.play,
           label: s.canResume
               ? loc.fic_resume_from(formatClock(s.position))
               : loc.fic_play,
@@ -546,15 +547,13 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
         if (s.canResume)
           DetailMenuItem(
             id: 'inicio',
-            icon: Icons.replay_rounded,
+            icon: RensiIcons.restart,
             label: loc.fic_from_start,
             onSelected: () => play(raw, fromStart: true),
           ),
         DetailMenuItem(
           id: 'visto',
-          icon: s.isWatched
-              ? Icons.remove_done_rounded
-              : Icons.check_circle_outline_rounded,
+          icon: s.isWatched ? DetailIcons.markNone : RensiIcons.watched,
           label: s.isWatched
               ? loc.fic_mark_ep_unwatched
               : loc.fic_mark_ep_watched,
@@ -563,13 +562,13 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
         if (earlier.length > 1)
           DetailMenuItem(
             id: 'hasta-aqui',
-            icon: Icons.playlist_add_check_rounded,
+            icon: DetailIcons.markUntil,
             label: loc.fic_mark_until,
             onSelected: () => mark(earlier, watched: true),
           ),
         DetailMenuItem(
           id: 'temporada',
-          icon: Icons.done_all_rounded,
+          icon: DetailIcons.markAll,
           label: done
               ? loc.fic_mark_season_unwatched
               : loc.fic_mark_season_watched,
@@ -584,20 +583,20 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
         if (DetailServices.instance.externalPlayerSupported)
           DetailMenuItem(
             id: 'externo',
-            icon: Icons.open_in_new_rounded,
+            icon: DetailIcons.external,
             label: loc.open_external_player,
             onSelected: () => openExternal(item, item.name),
           ),
         if (undo != null)
           DetailMenuItem(
             id: 'deshacer',
-            icon: Icons.undo_rounded,
+            icon: DetailIcons.undo,
             label: loc.fic_undo,
             onSelected: undoLast,
           ),
         DetailMenuItem(
           id: 'info',
-          icon: Icons.info_outline_rounded,
+          icon: RensiIcons.info,
           label: loc.fic_more_info,
           onSelected: () => _openEpisodeInfo(e),
         ),
@@ -634,21 +633,21 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
         if (!seasonWatched(s))
           DetailMenuItem(
             id: 'temporada-vista',
-            icon: Icons.done_all_rounded,
+            icon: DetailIcons.markAll,
             label: loc.fic_mark_season_watched,
             onSelected: () => mark(s.episodes, watched: true),
           ),
         if (s.episodes.any((e) => _rows.containsKey(e.historyKey)))
           DetailMenuItem(
             id: 'temporada-no-vista',
-            icon: Icons.remove_done_rounded,
+            icon: DetailIcons.markNone,
             label: loc.fic_mark_season_unwatched,
             onSelected: () => mark(s.episodes, watched: false),
           ),
         if (undo != null)
           DetailMenuItem(
             id: 'deshacer',
-            icon: Icons.undo_rounded,
+            icon: DetailIcons.undo,
             label: loc.fic_undo,
             onSelected: undoLast,
           ),
@@ -672,28 +671,28 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
       items: [
         DetailMenuItem(
           id: 'info',
-          icon: Icons.info_outline_rounded,
+          icon: RensiIcons.info,
           label: loc.fic_more_info,
           onSelected: openInfo,
         ),
         if (undo != null)
           DetailMenuItem(
             id: 'deshacer',
-            icon: Icons.undo_rounded,
+            icon: DetailIcons.undo,
             label: loc.fic_undo,
             onSelected: undoLast,
           ),
         if (credits.isNotEmpty || similar.isNotEmpty)
           DetailMenuItem(
             id: 'reparto',
-            icon: Icons.groups_rounded,
+            icon: DetailIcons.castGroup,
             label: loc.fic_cast_similar,
             onSelected: _openExtras,
           ),
         if (u != null && u.kind == UpNextKind.resume)
           DetailMenuItem(
             id: 'inicio',
-            icon: Icons.replay_rounded,
+            icon: RensiIcons.restart,
             label:
                 '${episodeCode(loc, u.episode.season, u.episode.number)}'
                 ' · ${loc.fic_from_start}',
@@ -702,14 +701,14 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
         if (all.isNotEmpty && !done)
           DetailMenuItem(
             id: 'serie-vista',
-            icon: Icons.done_all_rounded,
+            icon: DetailIcons.markAll,
             label: loc.fic_mark_series_watched,
             onSelected: () => mark(all, watched: true),
           ),
         if (_rows.isNotEmpty)
           DetailMenuItem(
             id: 'serie-no-vista',
-            icon: Icons.remove_done_rounded,
+            icon: DetailIcons.markNone,
             label: loc.fic_mark_series_unwatched,
             onSelected: () => mark(d!.episodes, watched: false),
           ),

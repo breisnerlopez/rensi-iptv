@@ -110,7 +110,11 @@ void main() {
   ) async {
     final log = await _open(
       tester,
-      const GlobalSearchResult(tmdb: _tmdb, localMatches: [], isWishlisted: false),
+      const GlobalSearchResult(
+        tmdb: _tmdb,
+        localMatches: [],
+        isWishlisted: false,
+      ),
       tv: true,
     );
     await key(tester, okKey);
@@ -127,7 +131,11 @@ void main() {
   ) async {
     final log = await _open(
       tester,
-      GlobalSearchResult(tmdb: _tmdb, localMatches: [_match('A', 'm1')], isWishlisted: false),
+      GlobalSearchResult(
+        tmdb: _tmdb,
+        localMatches: [_match('A', 'm1')],
+        isWishlisted: false,
+      ),
       tv: false,
     );
     await shot(tester, 'fichas/hoja_telefono.png');

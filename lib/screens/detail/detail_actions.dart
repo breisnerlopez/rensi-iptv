@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/database/database.dart' show Download;
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/design/fichas_icons.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
@@ -198,7 +199,7 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
 
     if (row == null) {
       return (
-        icon: Icons.download_rounded,
+        icon: RensiIcons.download,
         label: loc.fic_download,
         active: false,
         run: start,
@@ -207,14 +208,14 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
     switch (row.status) {
       case 'complete':
         return (
-          icon: Icons.download_done_rounded,
+          icon: RensiIcons.downloadDone,
           label: loc.fic_download_delete,
           active: true,
           run: () => guarded(() => service.delete(row.id)),
         );
       case 'failed':
         return (
-          icon: Icons.error_outline_rounded,
+          icon: RensiIcons.error,
           label: loc.fic_download_retry,
           active: false,
           run: () async {
@@ -224,14 +225,14 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
         );
       case 'paused':
         return (
-          icon: Icons.download_rounded,
+          icon: RensiIcons.download,
           label: loc.fic_download_resume,
           active: true,
           run: () => guarded(() => service.resume(row.id)),
         );
       default:
         return (
-          icon: Icons.pause_circle_outline_rounded,
+          icon: DetailIcons.downloadPause,
           label: loc.fic_download_pause,
           active: true,
           run: () => guarded(() => service.pause(row.id)),

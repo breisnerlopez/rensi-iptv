@@ -116,7 +116,7 @@ class _SeriesTouchViewState extends State<_SeriesTouchView> {
                   if (host.showGoto)
                     DetailTouchAction(
                       key: const ValueKey('f:ficha:ir'),
-                      icon: Icons.dialpad_rounded,
+                      icon: DetailIcons.goto,
                       label: loc.fic_goto_episode,
                       onPressed: host.openGoto,
                     ),
@@ -247,7 +247,7 @@ class _SeriesTouchViewState extends State<_SeriesTouchView> {
           IconButton(
             key: const ValueKey('f:ficha:temporada-mas'),
             tooltip: loc.fic_season_actions,
-            icon: const Icon(Icons.more_vert_rounded),
+            icon: const Icon(DetailIcons.moreVertical),
             color: RensiColors.of(context).text2,
             onPressed: () => host.openSeasonMenu(current),
           ),

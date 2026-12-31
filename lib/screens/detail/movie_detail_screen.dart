@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:rensi_iptv/database/database.dart' show Download;
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/design/fichas_icons.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/category_type.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -304,14 +305,14 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
       items: [
         DetailMenuItem(
           id: 'info',
-          icon: Icons.info_outline_rounded,
+          icon: RensiIcons.info,
           label: loc.fic_more_info,
           onSelected: _openInfo,
         ),
         if (undo != null)
           DetailMenuItem(
             id: 'deshacer',
-            icon: Icons.undo_rounded,
+            icon: DetailIcons.undo,
             label: loc.fic_undo,
             onSelected: undoLast,
           ),
@@ -324,14 +325,14 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
         if (DetailServices.instance.externalPlayerSupported)
           DetailMenuItem(
             id: 'externo',
-            icon: Icons.open_in_new_rounded,
+            icon: DetailIcons.external,
             label: loc.open_external_player,
             onSelected: () => openExternal(widget.contentItem, _movie.title),
           ),
         if (_history != null)
           DetailMenuItem(
             id: 'historial',
-            icon: Icons.history_toggle_off_rounded,
+            icon: DetailIcons.removeHistory,
             label: loc.fic_remove_history,
             onSelected: _removeFromHistory,
           ),
@@ -384,7 +385,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
 
   Widget _primaryButton({bool expand = false}) => RensiButton(
     key: const ValueKey('f:ficha:reproducir'),
-    icon: _watch.isWatched ? Icons.replay_rounded : Icons.play_arrow_rounded,
+    icon: _watch.isWatched ? RensiIcons.restart : RensiIcons.play,
     label: _primaryLabel,
     style: RensiButtonStyle.primary,
     expand: expand,
@@ -514,8 +515,8 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
                       RensiButton(
                         key: const ValueKey('f:ficha:mi-lista'),
                         icon: favorite
-                            ? Icons.bookmark_rounded
-                            : Icons.bookmark_border_rounded,
+                            ? RensiIcons.myListOn
+                            : RensiIcons.myList,
                         label: favorite ? loc.fic_in_my_list : loc.fic_my_list,
                         selected: favorite,
                         onPressed: toggleFavorite,
@@ -523,15 +524,15 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
                       if (trailerAvailable)
                         RensiButton(
                           key: const ValueKey('f:ficha:trailer'),
-                          icon: Icons.movie_outlined,
+                          icon: RensiIcons.trailer,
                           label: loc.trailer,
                           onPressed: openTrailer,
                         ),
                       RensiButton(
                         key: const ValueKey('f:ficha:vista'),
                         icon: _watch.isWatched
-                            ? Icons.check_circle_rounded
-                            : Icons.check_circle_outline_rounded,
+                            ? RensiIcons.watchedOn
+                            : RensiIcons.watched,
                         label: _watch.isWatched
                             ? loc.fic_watched
                             : loc.fic_mark_watched,
@@ -540,7 +541,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
                       ),
                       RensiButton(
                         key: const ValueKey('f:ficha:mas'),
-                        icon: Icons.more_horiz_rounded,
+                        icon: RensiIcons.more,
                         label: loc.fic_more,
                         onPressed: _openMore,
                       ),
@@ -646,7 +647,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
                     onPressed: () => _play(fromStart: true),
                     child: SizedBox.square(
                       dimension: m.buttonHeight,
-                      child: const Icon(Icons.replay_rounded),
+                      child: const Icon(RensiIcons.restart),
                     ),
                   ),
                 ),
@@ -682,9 +683,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
                   children: [
                     DetailTouchAction(
                       key: const ValueKey('f:ficha:mi-lista'),
-                      icon: favorite
-                          ? Icons.bookmark_rounded
-                          : Icons.bookmark_border_rounded,
+                      icon: favorite ? RensiIcons.myListOn : RensiIcons.myList,
                       label: favorite ? loc.fic_in_my_list : loc.fic_my_list,
                       selected: favorite,
                       onPressed: toggleFavorite,
@@ -692,15 +691,15 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
                     if (trailerAvailable)
                       DetailTouchAction(
                         key: const ValueKey('f:ficha:trailer'),
-                        icon: Icons.movie_outlined,
+                        icon: RensiIcons.trailer,
                         label: loc.trailer,
                         onPressed: openTrailer,
                       ),
                     DetailTouchAction(
                       key: const ValueKey('f:ficha:vista'),
                       icon: _watch.isWatched
-                          ? Icons.check_circle_rounded
-                          : Icons.check_circle_outline_rounded,
+                          ? RensiIcons.watchedOn
+                          : RensiIcons.watched,
                       label: _watch.isWatched
                           ? loc.fic_watched
                           : loc.fic_mark_watched,
@@ -716,7 +715,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
                     ),
                     DetailTouchAction(
                       key: const ValueKey('f:ficha:mas'),
-                      icon: Icons.more_horiz_rounded,
+                      icon: RensiIcons.more,
                       label: loc.fic_more,
                       onPressed: _openMore,
                     ),

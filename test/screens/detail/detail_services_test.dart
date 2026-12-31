@@ -1,5 +1,4 @@
 import 'package:drift/drift.dart' show Value;
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -177,5 +176,23 @@ void main() {
     EventBus().emit('cast_player_completed', 'm1');
     await calm(tester);
     expect(find.text('REPRODUCTOR'), findsOneWidget);
+  });
+
+  testWidgets('al terminar el último de la cola vuelve; antes, no', (
+    tester,
+  ) async {
+    DetailPlayerPage.minWatch = Duration.zero;
+    addTearDown(
+      () => DetailPlayerPage.minWatch = const Duration(seconds: 60),
+    );
+    await setUpDetail(FakeServices(), tv: true);
+    final queue = [movieItem(id: 'm1'), movieItem(id: 'm2')];
+    await openDetail(tester, DetailPlayerPage(item: queue[0], queue: queue));
+    EventBus().emit('cast_player_completed', 'm1');
+    await calm(tester);
+    expect(find.text('REPRODUCTOR'), findsOneWidget);
+    EventBus().emit('cast_player_completed', 'm2');
+    await calm(tester);
+    expect(find.text('ORIGEN'), findsOneWidget);
   });
 }

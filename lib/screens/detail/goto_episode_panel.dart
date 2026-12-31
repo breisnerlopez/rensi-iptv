@@ -171,8 +171,7 @@ class _KeypadState extends State<_Keypad> {
                 child: Text(
                   _typed.isEmpty ? '–' : _typed,
                   key: const ValueKey('ir:valor'),
-                  style: t.heading.copyWith(
-                    fontSize: 24,
+                  style: t.title.copyWith(
                     color: _typed.isEmpty ? c.text3 : c.text,
                   ),
                 ),
@@ -202,7 +201,7 @@ class _KeypadState extends State<_Keypad> {
                 key(
                   'borrar',
                   Icon(
-                    Icons.backspace_outlined,
+                    RensiIcons.backspace,
                     size: 20,
                     semanticLabel: loc.fic_goto_erase,
                   ),
