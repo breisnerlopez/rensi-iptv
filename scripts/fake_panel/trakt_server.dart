@@ -14,8 +14,11 @@
 //   POST /__qa/watch {tmdb,season?,number?,at?}      marca visto en el servidor
 //   POST /__qa/playback {tmdb,season?,number?,progress,at?}   deja una posición
 //   POST /__qa/fail {status,times,retryAfter?}  las próximas peticiones fallan
+//   POST /__qa/app {unapproved?,production?}    app sin aprobar (403) o Production
 import 'dart:convert';
 import 'dart:io';
+
+import 'package:crypto/crypto.dart';
 
 class FakeResponse {
   FakeResponse(this.status, [this.body, this.headers = const {}]);
@@ -73,13 +76,43 @@ class FakeTrakt {
 
   /// Simula una app a la que Trakt niega el canje del código de dispositivo.
   bool rejectDeviceExchange = false;
+
+  /// Las apps Production no admiten la redirección «fuera de banda».
+  bool production = false;
+  static const oob = 'urn:ietf:wg:oauth:2.0:oob';
   String validAuthCode = 'PIN12345';
-  String? challenge;
+
+  /// Lo pedido en la última autorización: el canje debe cuadrar con ello.
+  String? _challenge, _redirect;
+  DateTime? _lastPoll;
   String? access;
   String? refresh;
   DateTime? accessExpires;
   int refreshes = 0;
   bool revoked = false;
+
+  // Lo que la documentación no aclara, para probar las dos posibilidades.
+
+  /// ¿Guarda una pausa entre el 80 y el 95 %?
+  bool keepsHighPauses = true;
+
+  /// Cuánto antes de recibirlo fecha un `stop` (cero = al recibirlo).
+  Duration stopBackdate = Duration.zero;
+
+  /// ¿Descarta un visto repetido del mismo título y minuto?
+  bool dedupesHistory = false;
+
+  /// Cuánto rechaza (409) volver a registrar lo mismo; va en `expires_at`.
+  Duration rescrobbleWait = const Duration(minutes: 60);
+
+  /// Límites de ritmo reales: 1 escritura/s, 500 lecturas/5 min y el intervalo
+  /// de sondeo.
+  bool enforceRates = true;
+  DateTime? _lastWrite;
+  final List<DateTime> _reads = [];
+
+  /// App sin aprobar por Trakt: 403 a todo lo que lleve cuenta.
+  bool unapproved = false;
 
   // Fallos programados.
   int failTimes = 0;
@@ -150,6 +183,20 @@ class FakeTrakt {
     Map<String, String> headers,
     String bodyText,
   ) {
+    final r = _handle(method, uri, headers, bodyText);
+    return FakeResponse(
+      r.status,
+      r.body,
+      {'date': HttpDate.format(now()), ...r.headers},
+    );
+  }
+
+  FakeResponse _handle(
+    String method,
+    Uri uri,
+    Map<String, String> headers,
+    String bodyText,
+  ) {
     final path = uri.path;
     log.add('$method $path');
     Map<String, dynamic> body = const {};
@@ -175,6 +222,8 @@ class FakeTrakt {
     Map<String, dynamic> body,
   ) {
     final path = uri.path;
+    if (path == '/oauth/authorize') return _authorize(uri);
+    if (path == '/signin') return FakeResponse(200);
     if (path.startsWith('/oauth/')) return _oauth(path, body);
 
     final h = {
@@ -187,7 +236,7 @@ class FakeTrakt {
     if (parts.first == 'search') return _search(parts, uri.queryParameters);
     if (parts.first == 'shows' && parts.length == 6) {
       final id = int.parse(parts[1]) - 1000000;
-      if (!shows.containsKey('$id')) return FakeResponse(404);
+      if (unknown.contains(id)) return FakeResponse(404);
       final s = int.parse(parts[3]), n = int.parse(parts[5]);
       return FakeResponse(200, {
         'season': s,
@@ -202,6 +251,13 @@ class FakeTrakt {
         expires == null ||
         !now().isBefore(expires)) {
       return FakeResponse(401);
+    }
+    if (unapproved) return FakeResponse(403);
+    if (enforceRates) {
+      final wait = _overRate(method);
+      if (wait != null) {
+        return FakeResponse(429, null, {'retry-after': '$wait'});
+      }
     }
     switch ('$method $path') {
       case 'GET /users/settings':
@@ -325,6 +381,45 @@ class FakeTrakt {
     return FakeResponse(404);
   }
 
+  /// Segundos que faltan si se superó el ritmo admitido, o null.
+  int? _overRate(String method) {
+    final t = now();
+    if (method != 'GET') {
+      final last = _lastWrite;
+      if (last != null && t.difference(last) < const Duration(seconds: 1)) {
+        return 1;
+      }
+      _lastWrite = t;
+      return null;
+    }
+    const window = Duration(minutes: 5);
+    _reads.removeWhere((r) => t.difference(r) >= window);
+    if (_reads.length >= 500) return (window - t.difference(_reads.first)).inSeconds + 1;
+    _reads.add(t);
+    return null;
+  }
+
+  /// Lo que hace la web al autorizar: exige PKCE S256 y una redirección
+  /// registrada; si no, redirige a su página de error.
+  FakeResponse _authorize(Uri uri) {
+    final q = uri.queryParameters;
+    String? error;
+    if (q['redirect_uri'] != oob || production) {
+      error = 'invalid_redirect';
+    } else if (q['response_type'] != 'code' ||
+        q['code_challenge_method'] != 'S256' ||
+        !RegExp(r'^[\w-]{43}$').hasMatch(q['code_challenge'] ?? '')) {
+      error = 'invalid_request';
+    }
+    if (error != null) {
+      return FakeResponse(
+          302, null, {'location': '/api/auth/error?error=$error'});
+    }
+    _challenge = q['code_challenge'];
+    _redirect = q['redirect_uri'];
+    return FakeResponse(302, null, {'location': '/signin?response_type=code'});
+  }
+
   FakeResponse _page(Uri uri, List<Object?> all) {
     final page = int.parse(uri.queryParameters['page'] ?? '1');
     final asked = int.parse(uri.queryParameters['limit'] ?? '100');
@@ -361,9 +456,11 @@ class FakeTrakt {
 
   FakeResponse _search(List<String> parts, Map<String, String> q) {
     if (parts[1] == 'tmdb') {
-      final id = parts[2];
+      final id = int.parse(parts[2]);
+      final type = q['type'];
       return FakeResponse(200, [
-        if (shows.containsKey(id)) {'type': 'show', 'show': _show(int.parse(id))},
+        if (!unknown.contains(id))
+          {'type': type, type!: type == 'show' ? _show(id) : _movie(id)},
       ]);
     }
     final show = parts[1] == 'show';
@@ -384,6 +481,7 @@ class FakeTrakt {
       case '/oauth/device/code':
         deviceCode = 'device-${_ids++}';
         deviceState = 'pending';
+        _lastPoll = null;
         return FakeResponse(200, {
           'device_code': deviceCode,
           'user_code': userCode,
@@ -393,6 +491,13 @@ class FakeTrakt {
         });
       case '/oauth/device/token':
         if (b['code'] != deviceCode) return FakeResponse(404);
+        final last = _lastPoll;
+        _lastPoll = now();
+        if (enforceRates &&
+            last != null &&
+            now().difference(last).inSeconds < deviceInterval) {
+          return FakeResponse(429);
+        }
         switch (deviceState) {
           case 'approved':
             if (rejectDeviceExchange) {
@@ -418,12 +523,19 @@ class FakeTrakt {
           refreshes++;
           return _issue();
         }
-        if (b['code'] != validAuthCode || '${b['code_verifier']}'.length < 43) {
+        final proof = base64Url
+            .encode(sha256.convert(ascii.encode('${b['code_verifier']}')).bytes)
+            .replaceAll('=', '');
+        if (b['code'] != validAuthCode ||
+            _challenge == null ||
+            proof != _challenge ||
+            b['redirect_uri'] != _redirect) {
           return FakeResponse(400, {
             'error': 'invalid_grant',
             'error_description': 'invalid code',
           });
         }
+        _challenge = null; // el código es de un solo uso
         return _issue();
       case '/oauth/revoke':
         revoked = b['token'] == access;
@@ -459,14 +571,20 @@ class FakeTrakt {
     if (progress < 1 && action != 'start') return FakeResponse(422);
     final String key;
     if (b['movie'] != null) {
-      final id = _id(b['movie']);
-      if (id == null) return FakeResponse(404);
+      final m = b['movie'] as Map;
+      final id = _id(m);
+      if (id == null || m['title'] is! String || m['year'] is! int) {
+        return FakeResponse(400);
+      }
+      if (unknown.contains(id)) return FakeResponse(404);
       key = 'm:$id';
     } else {
-      final id = _id(b['show']);
+      // El contrato solo identifica el episodio por sus propios ids.
       final e = b['episode'];
-      if (id == null || e is! Map) return FakeResponse(404);
-      key = 'e:$id:${e['season']}:${e['number']}';
+      final ids = e is Map ? e['ids'] : null;
+      final id = ids is Map ? ids['trakt'] : null;
+      if (id is! int) return FakeResponse(400);
+      key = 'e:${id ~/ 10000}:${id ~/ 100 % 100}:${id % 100}';
     }
     final parts = key.split(':').skip(1).map(int.parse).toList();
     final season = parts.length > 1 ? parts[1] : null;
@@ -479,17 +597,27 @@ class FakeTrakt {
     } else {
       watchingNow.clear();
       if (action == 'stop' && progress >= 80) {
-        final recent = plays.any((p) =>
-            p.key == key &&
-            p.via == 'scrobble' &&
-            now().difference(p.at).inMinutes < 60);
-        if (recent) return FakeResponse(409, {});
-        id = addPlay(parts[0], season: season, number: number, via: 'scrobble')
-            .id;
+        final last = _scrobbled[key];
+        if (last != null && now().difference(last) < rescrobbleWait) {
+          return FakeResponse(409, {
+            'watched_at': last.toUtc().toIso8601String(),
+            'expires_at': last.add(rescrobbleWait).toUtc().toIso8601String(),
+          });
+        }
+        _scrobbled[key] = now();
+        id = addPlay(
+          parts[0],
+          season: season,
+          number: number,
+          at: now().subtract(stopBackdate),
+          via: 'scrobble',
+        ).id;
         playback.remove(key);
         result = 'scrobble';
       } else {
-        setPlayback(parts[0], progress, season: season, number: number);
+        if (progress < 80 || keepsHighPauses) {
+          setPlayback(parts[0], progress, season: season, number: number);
+        }
         result = 'pause';
       }
     }
@@ -500,8 +628,16 @@ class FakeTrakt {
     });
   }
 
+  final Map<String, DateTime> _scrobbled = {};
+
   /// Títulos que el simulado dice no conocer.
   final Set<int> unknown = {};
+
+  /// Episodios desconocidos de una serie que sí existe: `e:1399:1:9`.
+  final Set<String> unknownEpisodes = {};
+
+  /// Títulos por los que Trakt rechaza el lote entero (422).
+  final Set<int> poison = {};
 
   Iterable<(int, int?, int?, String?)> _items(Map<String, dynamic> b) sync* {
     for (final m in (b['movies'] as List? ?? const [])) {
@@ -523,7 +659,8 @@ class FakeTrakt {
 
   FakeResponse _addHistory(Map<String, dynamic> b) {
     var movies = 0, episodes = 0;
-    final missing = <Object?>[];
+    final missing = <Object?>[], missingEpisodes = <Object?>[];
+    if (_items(b).any((i) => poison.contains(i.$1))) return FakeResponse(422);
     for (final (id, s, n, at) in _items(b)) {
       if (unknown.contains(id)) {
         if (s == null) {
@@ -533,8 +670,29 @@ class FakeTrakt {
         }
         continue;
       }
-      addPlay(id,
-          season: s, number: n, at: at == null ? null : DateTime.parse(at));
+      // La serie, con ese episodio solo, y en la lista `episodes`.
+      if (unknownEpisodes.contains('e:$id:$s:$n')) {
+        missingEpisodes.add({
+          'ids': {'tmdb': id},
+          'seasons': [
+            {
+              'number': s,
+              'episodes': [
+                {'number': n},
+              ],
+            },
+          ],
+        });
+        continue;
+      }
+      final when = at == null ? now() : DateTime.parse(at);
+      final repeated = plays.any((p) =>
+          p.tmdb == id &&
+          p.season == s &&
+          p.number == n &&
+          p.at == _minute(when));
+      if (dedupesHistory && repeated) continue;
+      addPlay(id, season: s, number: n, at: when);
       s == null ? movies++ : episodes++;
     }
     return FakeResponse(200, {
@@ -546,6 +704,8 @@ class FakeTrakt {
             if (unknown.contains(_id(s)))
               {'ids': (s as Map)['ids']},
         ],
+        'seasons': <Object?>[],
+        'episodes': missingEpisodes,
       },
     });
   }
@@ -591,6 +751,9 @@ class FakeTrakt {
         failStatus = b['status'] as int? ?? 500;
         failTimes = b['times'] as int? ?? 1;
         failRetryAfter = b['retryAfter']?.toString();
+      case 'app': // {unapproved?, production?}
+        unapproved = b['unapproved'] == true;
+        production = b['production'] == true;
     }
     return FakeResponse(200, {
       'device': deviceState,

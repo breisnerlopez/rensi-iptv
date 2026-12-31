@@ -151,7 +151,51 @@ class TraktAuth {
 
   static const _timeout = Duration(seconds: 15);
 
-  Future<TraktTokens?> tokens() => _store.read();
+  Future<TraktTokens?> tokens() async {
+    final t = await _store.read();
+    _live ??= t;
+    return t;
+  }
+
+  /// Sesión en uso. No se relee del almacén: tras restaurar una copia, allí
+  /// puede haber otra más vieja con su renovación (de un solo uso) ya gastada.
+  TraktTokens? _live;
+
+  /// Repone la sesión en uso si una copia restaurada la pisó o la borró.
+  Future<bool> keepLiveSession() async {
+    final live = _live;
+    if (live == null) return false;
+    final stored = await _store.read();
+    if (stored?.refresh != live.refresh) await _store.write(live);
+    return true;
+  }
+
+  /// La sesión en uso ya no vale: la siguiente lectura parte del almacén.
+  void forgetLiveSession() => _live = null;
+
+  /// ¿Admite esta app el segundo método? Las de producción de Trakt no aceptan
+  /// la redirección «fuera de banda» y lo dicen antes de pedir la cuenta. Ante
+  /// la duda (sin red) se responde que sí.
+  Future<bool> pkceAccepted(TraktPkceSession session) async {
+    var uri = Uri.parse(session.authorizeUrl);
+    try {
+      for (var hop = 0; hop < 3; hop++) {
+        final req = http.Request('GET', uri)
+          ..followRedirects = false
+          ..headers['User-Agent'] = userAgent;
+        final r = await _http.send(req).timeout(_timeout);
+        await r.stream.drain<void>();
+        final next = r.headers['location'];
+        if (next == null) return r.statusCode < 400 || r.statusCode >= 500;
+        uri = uri.resolve(next);
+        if (uri.queryParameters.containsKey('error')) return false;
+        if (uri.path.endsWith('/signin')) return true;
+      }
+    } catch (_) {
+      // Sin red no se sabe.
+    }
+    return true;
+  }
 
   Future<http.Response> _post(String path, Map<String, String> body) async {
     try {
@@ -313,6 +357,7 @@ class TraktAuth {
       ),
       clientId: clientId ?? config.clientId,
     );
+    _live = tokens;
     await _store.write(tokens);
     return tokens;
   }
@@ -357,6 +402,7 @@ class TraktAuth {
   /// Olvida la cuenta. Avisar a Trakt es de cortesía: sin red también se sale.
   Future<void> revoke() async {
     final t = await _store.read();
+    _live = null;
     await _store.write(null);
     if (t == null) return;
     try {

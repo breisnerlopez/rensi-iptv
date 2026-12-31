@@ -51,6 +51,8 @@ void main() {
       expect(await auth.pollDevice(code), TraktPoll.pending);
       expect(tokens.tokens, isNull);
       server.deviceState = 'approved';
+      expect(await auth.pollDevice(code), TraktPoll.slowDown);
+      clock.advance(code.interval);
       expect(await auth.pollDevice(code), TraktPoll.approved);
       expect(tokens.tokens!.clientId, 'app');
     });
@@ -60,6 +62,7 @@ void main() {
       server.deviceState = 'denied';
       expect(await auth.pollDevice(code), TraktPoll.denied);
       server.deviceState = 'expired';
+      clock.advance(code.interval);
       expect(await auth.pollDevice(code), TraktPoll.expired);
       server
         ..failTimes = 1
@@ -96,12 +99,39 @@ void main() {
       expect(q['code_challenge'], TraktAuth.challengeFor(s.verifier));
       expect(q['redirect_uri'], 'urn:ietf:wg:oauth:2.0:oob');
       await expectLater(
+        auth.exchangeCode('PIN12345', s),
+        fails(TraktErrorKind.sessionExpired),
+        reason: 'nadie ha autorizado aún',
+      );
+      expect(await auth.pkceAccepted(s), isTrue);
+      // Otro verificador u otro código no valen.
+      await expectLater(
+        auth.exchangeCode('PIN12345', auth.startPkce()),
+        fails(TraktErrorKind.sessionExpired),
+      );
+      await expectLater(
         auth.exchangeCode('mal', s),
         fails(TraktErrorKind.sessionExpired),
       );
       await auth.exchangeCode(' PIN12345 ', s);
       expect(tokens.tokens, isNotNull);
     });
+  });
+
+  test('PKCE: una app Production no admite la redirección', () async {
+    server.production = true;
+    expect(await auth.pkceAccepted(auth.startPkce()), isFalse);
+    http.offline = true;
+    expect(await auth.pkceAccepted(auth.startPkce()), isTrue);
+  });
+
+  test('cambiar de Client ID no rompe la sesión que ya había', () async {
+    server.tokenTtl = 60;
+    await connect();
+    auth.config = const TraktConfig(clientId: 'production');
+    clock.advance(const Duration(seconds: 61));
+    expect(await client.username(), 'cuenta-demo');
+    expect(tokens.tokens!.clientId, 'app');
   });
 
   group('renovación', () {
@@ -204,12 +234,22 @@ void main() {
     expect(server.playback['e:1399:1:3']!.$1, 50);
     expect(await client.scrobble('stop', ref, 96), server.plays.single.id);
     expect(server.playback, isEmpty);
+    // El id del episodio se pregunta una vez.
+    expect(server.log.where((l) => l.startsWith('GET /search')).length, 1);
+    await expectLater(
+        client.scrobble('stop', ref, 96), fails(TraktErrorKind.conflict));
+    server.unknown.add(777);
+    await expectLater(
+      client.scrobble('pause', const TraktRef.episode(777, 1, 1), 50),
+      fails(TraktErrorKind.notFound),
+    );
   });
 
   test('lote de historial agrupa episodios y devuelve los no encontrados',
       () async {
     await connect();
     server.unknown.addAll([999, 888]);
+    server.unknownEpisodes.add('e:1399:1:9');
     final at = clock.value;
     final r = await client.addHistory([
       (const TraktRef.movie(603), at),
@@ -217,9 +257,10 @@ void main() {
       (const TraktRef.episode(1399, 1, 1), at),
       (const TraktRef.episode(1399, 1, 2), at),
       (const TraktRef.episode(888, 2, 1), at),
+      (const TraktRef.episode(1399, 1, 9), at),
     ]);
     expect(r.added, 3);
-    expect(r.notFound, {'m:999', 'e:888:2:1'});
+    expect(r.notFound, {'m:999', 'e:888:2:1', 'e:1399:1:9'});
     expect(server.plays.map((p) => p.key),
         ['m:603', 'e:1399:1:1', 'e:1399:1:2']);
   });

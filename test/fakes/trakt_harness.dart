@@ -27,9 +27,13 @@ class FakeTraktHttp {
   final FakeTrakt server;
   bool offline = false;
 
+  /// La respuesta tarda, pero el servidor ya ha procesado la petición.
+  Duration latency = Duration.zero;
+
   late final http.Client client = MockClient((req) async {
     if (offline) throw http.ClientException('sin red', req.url);
     final r = server.handle(req.method, req.url, req.headers, req.body);
+    if (latency > Duration.zero) await Future<void>.delayed(latency);
     return http.Response.bytes(
       utf8.encode(r.text),
       r.status,

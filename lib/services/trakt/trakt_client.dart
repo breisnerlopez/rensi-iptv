@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show HttpDate;
 
 import 'package:http/http.dart' as http;
 
@@ -38,6 +39,14 @@ class TraktActivities {
           '|${at('movies', 'watchlisted_at')}|${at('shows', 'watchlisted_at')}',
     );
   }
+
+  TraktActivities withWatchlist(String value) => TraktActivities(
+        moviesWatched: moviesWatched,
+        episodesWatched: episodesWatched,
+        moviesPaused: moviesPaused,
+        episodesPaused: episodesPaused,
+        watchlist: value,
+      );
 
   Map<String, dynamic> toJson() => {
         'mw': moviesWatched,
@@ -78,6 +87,7 @@ class TraktClient {
     Future<void> Function(Duration)? delay,
     DateTime Function()? now,
     this.writeInterval = const Duration(seconds: 1),
+    this.onServerDate,
   })  : _http = httpClient,
         _delay = delay ?? Future<void>.delayed,
         _now = now ?? DateTime.now;
@@ -88,6 +98,9 @@ class TraktClient {
   final DateTime Function() _now;
   final Duration writeInterval;
 
+  /// Cuánto va Trakt por delante de este aparato, según cada respuesta.
+  final void Function(Duration offset)? onServerDate;
+
   static const _timeout = Duration(seconds: 25);
   static const _pageSize = 250;
   static const _maxPages = 400;
@@ -95,20 +108,23 @@ class TraktClient {
   Future<void> _writeGate = Future.value();
   DateTime? _lastWrite;
 
-  /// Espera turno para escribir: Trakt admite una escritura por segundo.
-  Future<void> _awaitWriteSlot() {
+  /// Espera turno para escribir: Trakt admite una escritura por segundo. El
+  /// turno se devuelve con la función recibida al llegar la respuesta: contar
+  /// desde el envío dejaría que la red juntara dos.
+  Future<void Function()> _awaitWriteSlot() async {
     final prev = _writeGate;
     final turn = Completer<void>();
     _writeGate = turn.future;
-    return prev.then((_) async {
-      final last = _lastWrite;
-      if (last != null) {
-        final wait = writeInterval - _now().difference(last);
-        if (wait > Duration.zero) await _delay(wait);
-      }
+    await prev;
+    final last = _lastWrite;
+    if (last != null) {
+      final wait = writeInterval - _now().difference(last);
+      if (wait > Duration.zero) await _delay(wait);
+    }
+    return () {
       _lastWrite = _now();
       turn.complete();
-    });
+    };
   }
 
   Future<http.Response> _send(
@@ -120,7 +136,7 @@ class TraktClient {
   }) async {
     var tokens = authed ? await auth.validTokens() : null;
     for (var attempt = 0;; attempt++) {
-      if (method != 'GET') await _awaitWriteSlot();
+      final release = method == 'GET' ? null : await _awaitWriteSlot();
       final req = http.Request(
         method,
         Uri.parse('${auth.config.apiBase}$path').replace(
@@ -143,7 +159,10 @@ class TraktClient {
             .timeout(_timeout);
       } catch (_) {
         throw const TraktException(TraktErrorKind.network);
+      } finally {
+        release?.call();
       }
+      if (tokens != null) _noteDate(r.headers);
       if (r.statusCode >= 200 && r.statusCode < 300) return r;
       if (r.statusCode == 401 && tokens != null && attempt == 0) {
         tokens = await auth.refresh(tokens);
@@ -165,6 +184,17 @@ class TraktClient {
         status: r.statusCode,
         retryAfter: TraktAuth.parseRetryAfter(r.headers['retry-after']),
       );
+    }
+  }
+
+  void _noteDate(Map<String, String> headers) {
+    final raw = headers['date'];
+    // Una respuesta guardada por un intermediario trae la fecha de entonces.
+    if (raw == null || headers.containsKey('age')) return;
+    try {
+      onServerDate?.call(HttpDate.parse(raw).difference(_now()));
+    } catch (_) {
+      // Cabecera rara: se sigue con el último desfase conocido.
     }
   }
 
@@ -375,57 +405,80 @@ class TraktClient {
   /// dio por visto. [progress] va de 0 a 100.
   Future<int?> scrobble(String action, TraktRef ref, double progress) async {
     final p = double.parse(progress.clamp(0, 100).toStringAsFixed(2));
-    Object body([int? episodeId]) => ref.kind == TraktKind.movie
-        ? {
-            'movie': {
-              if (ref.title.isNotEmpty) 'title': ref.title,
-              if (ref.year != null) 'year': ref.year,
-              'ids': {'tmdb': ref.tmdb},
-            },
-            'progress': p,
-          }
-        : {
-            'show': {
-              'ids': {'tmdb': ref.tmdb},
-            },
-            'episode': {
-              'season': ref.season,
-              'number': ref.number,
-              if (episodeId != null) 'ids': {'trakt': episodeId},
-            },
-            'progress': p,
-          };
-    http.Response r;
-    try {
-      r = await _send('POST', '/scrobble/$action', body: body());
-    } on TraktException catch (e) {
-      // El contrato publicado identifica el episodio por su propio id; si la
-      // forma «serie + temporada + número» no valiera, se resuelve y se repite.
-      final retry = ref.kind == TraktKind.episode &&
-          (e.kind == TraktErrorKind.notFound ||
-              e.kind == TraktErrorKind.invalid);
-      final id = retry ? await episodeId(ref) : null;
-      if (id == null) rethrow;
-      r = await _send('POST', '/scrobble/$action', body: body(id));
+    final media = await _scrobbleMedia(ref);
+    if (media == null) throw const TraktException(TraktErrorKind.notFound);
+    final j = _decode(await _send(
+      'POST',
+      '/scrobble/$action',
+      body: {...media, 'progress': p},
+    ));
+    if (j is! Map || action != 'stop' || j['action'] == 'pause') return null;
+    final id = _int(j['id']);
+    return id != null && id > 0 ? id : null;
+  }
+
+  /// Identidades ya preguntadas en esta sesión.
+  final Map<String, Map<String, dynamic>> _media = {};
+
+  /// El título como lo pide el contrato de `scrobble`: una película con título,
+  /// año e ids; un episodio, por SU id (no por serie, temporada y número).
+  Future<Map<String, dynamic>?> _scrobbleMedia(TraktRef ref) async {
+    final known = _media[ref.key];
+    if (known != null) return known;
+    if (ref.kind == TraktKind.movie) {
+      if (ref.title.isNotEmpty && ref.year != null) {
+        return {
+          'movie': {
+            'title': ref.title,
+            'year': ref.year,
+            'ids': {'tmdb': ref.tmdb},
+          },
+        };
+      }
+      final movie = await _byTmdb('movie', ref.tmdb);
+      final ids = movie?['ids'];
+      if (movie == null || ids is! Map) return null;
+      return _media[ref.key] = {
+        'movie': {
+          'title': _title(movie),
+          'year': _year(movie) ?? ref.year,
+          'ids': {'trakt': ids['trakt'], 'tmdb': ref.tmdb},
+        },
+      };
     }
-    final j = _decode(r);
-    return j is Map && j['action'] == 'scrobble' ? _int(j['id']) : null;
+    final id = await episodeId(ref);
+    if (id == null) return null;
+    return _media[ref.key] = {
+      'episode': {
+        'ids': {'trakt': id},
+      },
+    };
+  }
+
+  final Map<int, int> _showIds = {};
+
+  Future<Map<dynamic, dynamic>?> _byTmdb(String type, int tmdb) async {
+    final found = _decode(await _send(
+      'GET',
+      '/search/tmdb/$tmdb',
+      query: {'type': type},
+      authed: false,
+    ));
+    final first = found is List && found.isNotEmpty ? found.first : null;
+    final media = first is Map ? first[type] : null;
+    return media is Map ? media : null;
   }
 
   /// Id de Trakt de un episodio, o null si Trakt no lo tiene.
   Future<int?> episodeId(TraktRef ref) async {
     try {
-      final found = _decode(await _send(
-        'GET',
-        '/search/tmdb/${ref.tmdb}',
-        query: {'type': 'show'},
-        authed: false,
-      ));
-      if (found is! List || found.isEmpty) return null;
-      final show = (found.first as Map)['show'];
-      final ids = show is Map ? show['ids'] : null;
-      final showId = ids is Map ? _int(ids['trakt']) : null;
-      if (showId == null) return null;
+      var showId = _showIds[ref.tmdb];
+      if (showId == null) {
+        final ids = (await _byTmdb('show', ref.tmdb))?['ids'];
+        showId = ids is Map ? _int(ids['trakt']) : null;
+        if (showId == null) return null;
+        _showIds[ref.tmdb] = showId;
+      }
       final ep = _decode(await _send(
         'GET',
         '/shows/$showId/seasons/${ref.season}/episodes/${ref.number}',
@@ -481,11 +534,18 @@ class TraktClient {
     final nf = j is Map ? j['not_found'] : null;
     if (nf is! Map) return const {};
     final out = <String>{};
-    for (final m in (nf['movies'] as List? ?? const [])) {
+    List<Object?> list(String k) => nf[k] is List ? nf[k] as List : const [];
+    for (final m in list('movies')) {
       final id = _tmdb(m);
       if (id != null) out.add('m:$id');
     }
-    for (final s in (nf['shows'] as List? ?? const [])) {
+    // Si falta la serie entera viene en `shows`; si faltan una temporada o un
+    // episodio, en su propia lista y con la misma forma (la serie, con eso solo).
+    for (final s in [
+      ...list('shows'),
+      ...list('seasons'),
+      ...list('episodes'),
+    ]) {
       final id = _tmdb(s);
       if (id == null) continue;
       final seasons = s is Map ? s['seasons'] : null;
