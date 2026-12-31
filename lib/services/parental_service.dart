@@ -1,27 +1,14 @@
-import 'dart:convert';
-import 'dart:math';
-
-import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:rensi_iptv/repositories/prefs/ajustes_prefs.dart';
+import 'package:rensi_iptv/security/pin_hash.dart';
 
-/// Top-level so it can run in a background isolate via [compute]: PBKDF2 is CPU-
-/// heavy and must never derive on the UI isolate (a multi-second freeze / ANR on
-/// a low-end TV box). No native backend (`cryptography_flutter`) is registered,
-/// so this is pure Dart — the isolate keeps it off the main thread.
-Future<List<int>> _deriveKeyInIsolate(Map<String, dynamic> args) async {
-  final pbkdf2 = Pbkdf2(
-    macAlgorithm: Hmac.sha256(),
-    iterations: args['iterations'] as int,
-    bits: 256,
-  );
-  final key = await pbkdf2.deriveKey(
-    secretKey: SecretKey(utf8.encode(args['pin'] as String)),
-    nonce: args['salt'] as List<int>,
-  );
-  return key.extractBytes();
-}
+// Top-level, for [compute]: even at a cost fitted to the device, deriving is
+// too long for the UI isolate.
+String _hashPin(String pin) => PinHash.of(pin).encode();
+
+({bool ok, String? better}) _checkPin((String, String) args) =>
+    PinHash.tryParse(args.$1)?.check(args.$2) ?? (ok: false, better: null);
 
 /// What, besides locked categories, can be put behind the PIN.
 ///
@@ -35,10 +22,10 @@ class ParentalPinRequired implements Exception {
 }
 
 /// Parental control: a PIN (hashed, never stored in clear) that gates locked
-/// categories. The PIN is derived with PBKDF2-HMAC-SHA256 (same primitive the
-/// encrypted backup uses) over a random salt; only `salt:hash` (base64) is kept
-/// in the OS secure storage. A successful [verifyPin] unlocks everything for the
-/// grace period the parent chose (`parental_grace_min`); after [maxAttempts]
+/// categories. The PIN is derived with PBKDF2-HMAC-SHA256 over a random salt;
+/// only a [PinHash] is kept in the OS secure storage. A successful [verifyPin]
+/// unlocks everything for the grace period the parent chose
+/// (`parental_grace_min`); after [maxAttempts]
 /// wrong ones the PIN is not even checked for [blockTime], app restarts included.
 class ParentalService {
   ParentalService._();
@@ -49,11 +36,6 @@ class ParentalService {
     iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
   );
   static const _key = 'parental.pin';
-  // For a 4-digit NUMERIC PIN the iteration count is not the security boundary
-  // (the 10^4 keyspace is brute-forceable in seconds regardless) — flutter_secure
-  // _storage is the real protection. So a moderate count keeps the derive fast
-  // even in a background isolate. (600k here caused ~12s derives / test timeout.)
-  static const _iterations = 120000;
 
   static const int maxAttempts = 5;
   static const Duration blockTime = Duration(seconds: 30);
@@ -99,10 +81,7 @@ class ParentalService {
   Future<bool> hasPin() async => (await _storage.read(key: _key)) != null;
 
   Future<void> setPin(String pin) async {
-    final salt = _randomBytes(16);
-    final hash = await _derive(pin, salt);
-    await _storage.write(
-        key: _key, value: '${base64Encode(salt)}:${base64Encode(hash)}');
+    await _storage.write(key: _key, value: await compute(_hashPin, pin));
     await _resetAttempts();
     await _unlock(); // setting a PIN implies you're the parent, unlocked now
   }
@@ -116,12 +95,8 @@ class ParentalService {
     if (await blockedFor() > Duration.zero) return false;
     final stored = await _storage.read(key: _key);
     if (stored == null) return false;
-    final parts = stored.split(':');
-    if (parts.length != 2) return false;
-    final salt = base64Decode(parts[0]);
-    final expected = base64Decode(parts[1]);
-    final actual = await _derive(pin, salt);
-    if (!_constantTimeEquals(expected, actual)) {
+    final (:ok, :better) = await compute(_checkPin, (stored, pin));
+    if (!ok) {
       final failures = await parentalFailures.read() + 1;
       if (failures >= maxAttempts) {
         await parentalFailures.remove();
@@ -132,6 +107,7 @@ class ParentalService {
       }
       return false;
     }
+    if (better != null) await _replace(stored, better);
     await _resetAttempts();
     await _unlock();
     return true;
@@ -169,30 +145,15 @@ class ParentalService {
     _restoreUntil = null;
   }
 
-  Future<List<int>> _derive(String pin, List<int> salt) {
-    // Off the UI isolate (see [_deriveKeyInIsolate]).
-    return compute(_deriveKeyInIsolate, <String, dynamic>{
-      'pin': pin,
-      'salt': salt,
-      'iterations': _iterations,
-    });
-  }
-
-  static Uint8List _randomBytes(int n) {
-    final rng = Random.secure();
-    final out = Uint8List(n);
-    for (var i = 0; i < n; i++) {
-      out[i] = rng.nextInt(256);
+  /// Same PIN, cost fitted to this device. The old one is as good if it cannot
+  /// be written; and a PIN changed or removed meanwhile stays that way.
+  Future<void> _replace(String stored, String better) async {
+    try {
+      if (await _storage.read(key: _key) == stored) {
+        await _storage.write(key: _key, value: better);
+      }
+    } on Exception catch (e) {
+      debugPrint('parental: PIN not stored again: ${e.runtimeType}');
     }
-    return out;
-  }
-
-  static bool _constantTimeEquals(List<int> a, List<int> b) {
-    if (a.length != b.length) return false;
-    var diff = 0;
-    for (var i = 0; i < a.length; i++) {
-      diff |= a[i] ^ b[i];
-    }
-    return diff == 0;
   }
 }

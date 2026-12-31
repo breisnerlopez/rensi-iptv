@@ -6,10 +6,11 @@ import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:rensi_iptv/utils/playlist_utils.dart';
 
 /// Una lista guardada: OK la abre; el botón «⋮», OK largo o MENU ofrecen
-/// borrarla.
+/// editarla o borrarla.
 class PlaylistCard extends StatelessWidget {
   final Playlist playlist;
   final VoidCallback onTap;
+  final VoidCallback onEdit;
   final VoidCallback onDelete;
   final bool autofocus;
 
@@ -17,6 +18,7 @@ class PlaylistCard extends StatelessWidget {
     super.key,
     required this.playlist,
     required this.onTap,
+    required this.onEdit,
     required this.onDelete,
     this.autofocus = false,
   });
@@ -27,12 +29,17 @@ class PlaylistCard extends StatelessWidget {
       title: playlist.name,
       items: [
         RensiMenuItem(
+            label: context.loc.aju_list_edit,
+            value: 'edit',
+            icon: RensiIcons.edit),
+        RensiMenuItem(
             label: context.loc.delete,
             value: 'delete',
             icon: RensiIcons.delete,
             destructive: true),
       ],
     );
+    if (choice == 'edit') onEdit();
     if (choice == 'delete') onDelete();
   }
 
@@ -77,9 +84,16 @@ class PlaylistCard extends StatelessWidget {
                                       .copyWith(color: tone.primary)),
                               const SizedBox(height: RensiSpace.s0),
                               Text(
-                                '${playlist.type.name.toUpperCase()} · '
-                                '${PlaylistUtils.formatDate(context, playlist.createdAt)}'
-                                '${url == null ? '' : ' · $url'}',
+                                [
+                                  playlist.type.name.toUpperCase(),
+                                  if (playlist.lacksAccess)
+                                    context.loc.aju_list_no_access
+                                  else ...[
+                                    PlaylistUtils.formatDate(
+                                        context, playlist.createdAt),
+                                    ?url,
+                                  ],
+                                ].join(' · '),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: t.label
@@ -99,7 +113,8 @@ class PlaylistCard extends StatelessWidget {
           Builder(
             builder: (context) => RensiIconButton(
               icon: RensiIcons.more,
-              label: '${playlist.name}: ${context.loc.delete}',
+              label: '${playlist.name}: ${context.loc.aju_list_edit}, '
+                  '${context.loc.delete}',
               onPressed: () => _menu(context),
             ),
           ),

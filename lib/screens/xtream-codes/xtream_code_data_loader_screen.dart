@@ -19,17 +19,18 @@ import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/catalog_sync.dart';
 import 'package:rensi_iptv/widgets/confirm_exit_scope.dart';
 import 'xtream_code_home_screen.dart';
+import '../playlist_access_gate.dart';
 import '../playlist_screen.dart';
 
-class XtreamCodeDataLoaderScreen extends StatefulWidget {
+class XtreamCodeDataLoaderScreen extends StatelessWidget {
   final Playlist playlist;
-  bool refreshAll = false;
+  final bool refreshAll;
 
   /// Se abrió encima de la app en marcha («Actualizar contenido»): salir es
   /// volver allí, no cerrar nada.
   final bool overApp;
 
-  XtreamCodeDataLoaderScreen({
+  const XtreamCodeDataLoaderScreen({
     super.key,
     required this.playlist,
     this.refreshAll = false,
@@ -37,11 +38,31 @@ class XtreamCodeDataLoaderScreen extends StatefulWidget {
   });
 
   @override
-  XtreamCodeDataLoaderScreenState createState() =>
-      XtreamCodeDataLoaderScreenState();
+  Widget build(BuildContext context) => PlaylistAccessGate(
+        playlist: playlist,
+        builder: (_) => _XtreamLoader(
+          playlist: playlist,
+          refreshAll: refreshAll,
+          overApp: overApp,
+        ),
+      );
 }
 
-class XtreamCodeDataLoaderScreenState extends State<XtreamCodeDataLoaderScreen> {
+class _XtreamLoader extends StatefulWidget {
+  const _XtreamLoader({
+    required this.playlist,
+    required this.refreshAll,
+    required this.overApp,
+  });
+
+  final Playlist playlist;
+  final bool refreshAll, overApp;
+
+  @override
+  State<_XtreamLoader> createState() => _XtreamLoaderState();
+}
+
+class _XtreamLoaderState extends State<_XtreamLoader> {
   late IptvController _controller;
   late Future<bool> _loading;
 
@@ -62,9 +83,9 @@ class XtreamCodeDataLoaderScreenState extends State<XtreamCodeDataLoaderScreen> 
     super.initState();
     final repository = IptvRepository(
       ApiConfig(
-        baseUrl: widget.playlist.url!,
-        username: widget.playlist.username!,
-        password: widget.playlist.password!,
+        baseUrl: widget.playlist.url ?? '',
+        username: widget.playlist.username ?? '',
+        password: widget.playlist.password ?? '',
       ),
       widget.playlist.id,
     );

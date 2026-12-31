@@ -452,6 +452,7 @@ void main() {
           id: 'otra',
           name: 'Otra lista',
           type: PlaylistType.m3u,
+          url: 'http://otra.example/l.m3u',
           createdAt: DateTime(2025)));
     });
     await pumpAt(t, TvReceiverHost(child: XtreamCodeHomeScreen(playlist: p)),
