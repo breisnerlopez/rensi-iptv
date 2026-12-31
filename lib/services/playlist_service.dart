@@ -32,9 +32,10 @@ class PlaylistService {
     try {
       await DownloadService.instance.deleteDownloadsForPlaylist(id);
     } catch (_) {}
-    await DatabaseService.deletePlaylist(id);
-    // Its cards would stay on the TV's home screen (no-op elsewhere).
+    // Its cards would stay on the TV's home screen (no-op elsewhere). First, or
+    // a process killed in between would leave them there.
     await TvHomeService.instance.playlistDeleted(id);
+    await DatabaseService.deletePlaylist(id);
   }
 
   static Future<void> updatePlaylist(Playlist playlist) async {
