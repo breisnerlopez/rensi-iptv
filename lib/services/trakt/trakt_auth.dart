@@ -396,7 +396,18 @@ class TraktAuth {
       'redirect_uri': TraktConfig.redirectUri,
       'grant_type': 'refresh_token',
     });
-    if (r.statusCode != 200) throw _error(r);
+    if (r.statusCode != 200) {
+      final e = _error(r);
+      // Un 400 o un 401 sin más es que esta renovación ya no vale, aunque Trakt
+      // no lo llame `invalid_grant`; los que nombran a la app son otra cosa.
+      const app = {'invalid_client', 'unauthorized_client'};
+      if ((r.statusCode == 400 || r.statusCode == 401) &&
+          !app.contains(e.code)) {
+        throw TraktException(TraktErrorKind.sessionExpired,
+            status: r.statusCode, code: e.code);
+      }
+      throw e;
+    }
     return _save(r, clientId: current.clientId);
   }
 

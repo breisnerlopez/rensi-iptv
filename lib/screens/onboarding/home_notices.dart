@@ -8,6 +8,7 @@ import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/diagnostics/diagnostics_screen.dart';
 import 'package:rensi_iptv/screens/tmdb_onboarding_screen.dart';
+import 'package:rensi_iptv/screens/trakt/trakt_connect_screen.dart';
 import 'package:rensi_iptv/services/tmdb_credentials_service.dart';
 import 'package:rensi_iptv/services/trakt/trakt_service.dart';
 import 'package:rensi_iptv/update/update_controller.dart';
@@ -31,7 +32,8 @@ class SetupTask {
 }
 
 /// El aviso del Inicio, uno como mucho y por este orden: Rensi se cerró,
-/// vistos de Trakt pendientes de una versión anterior, versión nueva, novedades, y «Completa tu configuración». Sin nada que decir
+/// Trakt cerró la sesión, vistos de Trakt pendientes de una versión anterior,
+/// versión nueva, novedades, y «Completa tu configuración». Sin nada que decir
 /// no ocupa sitio.
 class HomeNotices extends StatefulWidget {
   const HomeNotices({
@@ -61,6 +63,9 @@ class _HomeNoticesState extends State<HomeNotices> {
   List<SetupTask> _pending = const [];
   bool _dismissed = true;
   bool _visible = false;
+
+  /// Hasta volver a abrir la app; en Ajustes sigue a la vista.
+  bool _reconnectHidden = false;
 
   @override
   void didChangeDependencies() {
@@ -149,6 +154,31 @@ class _HomeNoticesState extends State<HomeNotices> {
               },
             ),
             (loc.dia_dismiss, () => _closing(DiagnosticsBoot.dismissCrash)),
+          ],
+        );
+      }
+      if (_trakt.status == TraktStatus.needsReconnect && !_reconnectHidden) {
+        return _NoticeCard(
+          padding: widget.padding,
+          id: 'trakt_sesion',
+          icon: RensiIcons.warning,
+          title: loc.trk_title,
+          body: loc.trk_reconnect_sub,
+          actions: [
+            (
+              loc.trk_reconnect,
+              () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => SettingsGate(
+                    child: TraktConnectScreen(service: _trakt),
+                  ),
+                ),
+              ),
+            ),
+            (
+              loc.dia_dismiss,
+              () => _closing(() => setState(() => _reconnectHidden = true)),
+            ),
           ],
         );
       }

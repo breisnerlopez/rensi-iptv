@@ -289,7 +289,7 @@ class FakeTrakt {
         return _page(uri, [
           for (final p in last.values)
             {
-              'plays': 1,
+              'plays': plays.where((o) => o.key == p.key).length,
               'last_watched_at': p.at.toIso8601String(),
               'movie': _movie(p.tmdb),
             },
@@ -317,7 +317,10 @@ class FakeTrakt {
                         for (final e in se.value.entries)
                           {
                             'number': e.key,
-                            'plays': 1,
+                            'plays': plays
+                                .where((o) =>
+                                    o.key == 'e:${s.key}:${se.key}:${e.key}')
+                                .length,
                             'last_watched_at': e.value.toIso8601String(),
                           },
                       ],
