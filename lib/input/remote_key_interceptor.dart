@@ -12,6 +12,7 @@ import 'package:rensi_iptv/input/remote_key_capture.dart';
 import 'package:rensi_iptv/input/remote_toast.dart';
 import 'package:rensi_iptv/input/rensi_action.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
 
 /// Aplica el mapa de teclas a TODA la aplicación, antes de que la pulsación
 /// llegue a ningún widget. Se instala una vez, en `main()`:
@@ -122,6 +123,11 @@ class RemoteKeyInterceptor with WidgetsBindingObserver {
   // --- Antes de los widgets -------------------------------------------------
 
   KeyEventResult _early(KeyEvent event) {
+    // Bajo el PIN de la app ningún botón actúa sobre lo que no se ve.
+    if (AppLock.locked.value) {
+      _cancelAll();
+      return KeyEventResult.ignored;
+    }
     final key = _bindings.canonical(RemoteKey.fromEvent(event));
     if (key == RemoteKeys.back) {
       _watchEmergency(event);
@@ -165,6 +171,7 @@ class RemoteKeyInterceptor with WidgetsBindingObserver {
 
   KeyEventResult _late(KeyEvent event) {
     if (event is! KeyDownEvent ||
+        AppLock.locked.value ||
         RemoteKeyCapture.instance.isActive ||
         _presses.containsKey(event.physicalKey)) {
       return KeyEventResult.ignored;

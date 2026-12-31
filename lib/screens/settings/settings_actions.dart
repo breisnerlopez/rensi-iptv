@@ -1,0 +1,294 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:rensi_iptv/controllers/watch_history_controller.dart';
+import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/models/m3u_item.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/screens/m3u/m3u_data_loader_screen.dart';
+import 'package:rensi_iptv/screens/m3u/m3u_home_screen.dart';
+import 'package:rensi_iptv/screens/playlist_screen.dart';
+import 'package:rensi_iptv/screens/xtream-codes/xtream_code_data_loader_screen.dart';
+import 'package:rensi_iptv/screens/xtream-codes/xtream_code_home_screen.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
+import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/cast/standalone_consent_store.dart';
+import 'package:rensi_iptv/services/epg_refresh_service.dart';
+import 'package:rensi_iptv/services/m3u_parser.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
+import 'package:rensi_iptv/services/recent_searches_service.dart';
+import 'package:rensi_iptv/services/service_locator.dart';
+import 'package:rensi_iptv/utils/get_playlist_type.dart';
+import 'package:rensi_iptv/utils/picker_helper.dart';
+import 'package:rensi_iptv/utils/show_loading_dialog.dart';
+import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
+
+import 'category_settings_section.dart';
+import 'settings_store.dart';
+
+Future<T?> pushSettingsPage<T>(BuildContext context, Widget page) =>
+    Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => page));
+
+/// La app vuelve a empezar en [page]: debajo no queda nada de lo anterior.
+void _restartAt(BuildContext context, Widget page) =>
+    Navigator.of(context).pushAndRemoveUntil<void>(
+        MaterialPageRoute(builder: (_) => page), (_) => false);
+
+/// Pregunta antes de algo que no se puede deshacer. El foco empieza en
+/// «Cancelar».
+Future<bool> confirmDestructive(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String action,
+}) async =>
+    await showRensiDialog<bool>(
+      context,
+      title: title,
+      message: message,
+      actions: [
+        RensiDialogAction(label: context.loc.cancel, value: false),
+        RensiDialogAction(
+          label: action,
+          value: true,
+          style: RensiButtonStyle.destructive,
+        ),
+      ],
+    ) ??
+    false;
+
+// ── Fuentes ─────────────────────────────────────────────────────────────────
+
+Future<void> openPlaylists(BuildContext context, SettingsStore store) async {
+  if (!await parentalAllows(context, ParentalScope.sources)) return;
+  await UserPreferences.removeLastPlaylist();
+  if (context.mounted) _restartAt(context, const PlaylistScreen());
+}
+
+Future<void> refreshContents(BuildContext context, SettingsStore store) async {
+  final playlist = AppState.currentPlaylist;
+  if (playlist == null) return;
+  if (isXtreamCode) {
+    await Navigator.of(context).pushReplacement<void, void>(MaterialPageRoute(
+      builder: (_) =>
+          XtreamCodeDataLoaderScreen(playlist: playlist, refreshAll: true),
+    ));
+  } else if (isM3u) {
+    await _refreshM3u(context);
+  }
+}
+
+Future<void> _refreshM3u(BuildContext context) async {
+  final loc = context.loc;
+  final playlist = AppState.currentPlaylist!;
+  final old = AppState.m3uItems ?? const <M3uItem>[];
+  final List<M3uItem> fresh;
+  final url = playlist.url ?? '';
+  if (url.startsWith('http')) {
+    showLoadingDialog(context, loc.loading_m3u);
+    fresh = await _parsed(() => compute(
+        M3uParser.parseM3uUrl, {'id': playlist.id, 'url': url}));
+  } else {
+    final Uint8List? bytes;
+    try {
+      bytes = (await pickFileBytes(
+        context: context,
+        title: loc.refresh_contents,
+        extensions: const ['m3u', 'm3u8'],
+      ))
+          ?.bytes;
+    } catch (_) {
+      if (context.mounted) {
+        RensiToast.show(context, loc.file_selection_error, isError: true);
+      }
+      return;
+    }
+    if (bytes == null || !context.mounted) return;
+    showLoadingDialog(context, loc.loading_m3u);
+    fresh = await _parsed(() => compute(M3uParser.parseM3uBytes,
+        <String, Object>{'id': playlist.id, 'bytes': bytes!}));
+  }
+  if (!context.mounted) return;
+  if (fresh.isEmpty) {
+    // Una descarga fallida no puede dejar la lista vacía.
+    Navigator.of(context, rootNavigator: true).pop();
+    RensiToast.show(context, loc.aju_refresh_empty, isError: true);
+    return;
+  }
+  final items = keepM3uItemIds(oldItems: old, newItems: fresh);
+  await getIt<AppDatabase>().deleteAllM3uItems(playlist.id);
+  if (!context.mounted) return;
+  _restartAt(
+      context, M3uDataLoaderScreen(playlist: playlist, m3uItems: items));
+}
+
+Future<List<M3uItem>> _parsed(Future<List<M3uItem>> Function() parse) async {
+  try {
+    return await parse();
+  } catch (_) {
+    return const [];
+  }
+}
+
+/// Da a cada elemento recién leído el id que ya tenía (misma dirección y mismo
+/// nombre, en orden de aparición): favoritos e historial apuntan a ese id.
+List<M3uItem> keepM3uItemIds({
+  required List<M3uItem> oldItems,
+  required List<M3uItem> newItems,
+}) {
+  String keyOf(M3uItem i) => '${i.url}|||${i.name}';
+  final ids = <String, List<String>>{};
+  for (final item in oldItems) {
+    (ids[keyOf(item)] ??= []).add(item.id);
+  }
+  final used = <String, int>{};
+  return [
+    for (final item in newItems)
+      () {
+        final key = keyOf(item);
+        final n = used[key] ?? 0;
+        final known = ids[key];
+        if (known == null || n >= known.length) return item;
+        used[key] = n + 1;
+        return item.copyWith(id: known[n]);
+      }(),
+  ];
+}
+
+Future<void> openCategories(BuildContext context, SettingsStore store) async {
+  final playlist = AppState.currentPlaylist;
+  if (playlist == null) return;
+  // Mostrar una categoría oculta o quitarle el candado es cosa de quien tiene
+  // el PIN: el plazo tras haberlo dado para ver algo no vale.
+  if (!await confirmParentalPin(context) || !context.mounted) return;
+  final changed = await pushSettingsPage<bool>(
+      context, CategorySettingsScreen(playlist: playlist));
+  if (changed != true || !context.mounted) return;
+  // Avisa antes de irse: si no, volver al inicio parece un fallo.
+  RensiToast.show(context, context.loc.aju_categories_applied,
+      icon: RensiIcons.check);
+  // El catálogo se vuelve a montar con lo guardado; no hace falta descargarlo.
+  _restartAt(
+    context,
+    isM3u
+        ? M3UHomeScreen(playlist: playlist)
+        : XtreamCodeHomeScreen(playlist: playlist),
+  );
+}
+
+// ── Guía ────────────────────────────────────────────────────────────────────
+
+Future<void> refreshGuide(BuildContext context, SettingsStore store) async {
+  if (store.epgRefreshing) return;
+  final loc = context.loc;
+  final url = store.value('xmltv_url', '') as String;
+  final source = AppState.currentPlaylist?.id;
+  store
+    ..epgRefreshing = true
+    ..refresh();
+  int? programmes;
+  try {
+    if (url.isNotEmpty && source != null) {
+      programmes = await EpgRefreshService(getIt<AppDatabase>())
+          .refreshFromXmltv(url, source);
+    }
+  } catch (_) {
+    // Se dice abajo.
+  }
+  store
+    ..epgRefreshing = false
+    ..refresh();
+  if (!context.mounted) return;
+  RensiToast.show(
+    context,
+    programmes == null ? loc.epg_refresh_failed : loc.epg_refreshed(programmes),
+    isError: programmes == null,
+  );
+}
+
+// ── Control parental ────────────────────────────────────────────────────────
+
+Future<void> changePin(BuildContext context, SettingsStore store) async {
+  final service = ParentalService.instance;
+  if (!await confirmParentalPin(context) || !context.mounted) return;
+  final pin = await showNewParentalPinDialog(context);
+  if (pin == null) return;
+  await service.setPin(pin);
+  await store.reloadSecurity();
+  if (context.mounted) RensiToast.show(context, context.loc.aju_pin_saved);
+}
+
+Future<void> removePin(BuildContext context, SettingsStore store) async {
+  final loc = context.loc;
+  if (!await confirmParentalPin(context) || !context.mounted) return;
+  final sure = await confirmDestructive(
+    context,
+    title: loc.parental_remove_pin,
+    message: loc.aju_remove_pin_body,
+    action: loc.parental_remove_pin,
+  );
+  if (!sure) return;
+  await ParentalService.instance.clearPin();
+  await store.reloadSecurity();
+}
+
+Future<void> lockNow(BuildContext context, SettingsStore store) async {
+  ParentalService.instance.relock();
+  RensiToast.show(context, context.loc.aju_locked_now);
+  store.refresh();
+  // Si lo protegido es la app entera, se cierra ya.
+  await AppLock.check();
+}
+
+// ── Datos ───────────────────────────────────────────────────────────────────
+
+Future<void> clearHistory(BuildContext context, SettingsStore store) async {
+  final loc = context.loc;
+  final sure = await confirmDestructive(
+    context,
+    title: loc.clear_all_history,
+    message: loc.clear_all_history_confirmation,
+    action: loc.aju_delete,
+  );
+  if (!sure || !context.mounted) return;
+  if (!await showParentalPinDialog(context)) return;
+  final history = WatchHistoryController();
+  // Se dice cuál de las dos cosas pasó: aquí, no borrar en silencio es lo peor.
+  var cleared = true;
+  try {
+    await history.clearAllHistory();
+    await RecentSearchesService.clear();
+  } catch (_) {
+    cleared = false;
+  } finally {
+    history.dispose();
+  }
+  if (!context.mounted) return;
+  RensiToast.show(
+    context,
+    cleared ? loc.history_cleared : loc.history_clear_failed,
+    isError: !cleared,
+  );
+}
+
+/// Quita a una TV el permiso para guardar las credenciales de una lista. El
+/// borrado en la propia TV se envía la próxima vez que se conecte.
+Future<void> forgetGrant(
+  BuildContext context,
+  SettingsStore store,
+  ({String tvId, String providerId}) grant,
+) async {
+  final loc = context.loc;
+  final sure = await confirmDestructive(
+    context,
+    title: loc.tv_standalone_revoke_action,
+    message: loc.aju_forget_tv_body,
+    action: loc.aju_forget,
+  );
+  if (!sure || !context.mounted) return;
+  if (!await showParentalPinDialog(context)) return;
+  await StandaloneConsentStore.revoke(grant.tvId, grant.providerId);
+  await StandaloneConsentStore.markPendingWipe(grant.tvId, grant.providerId);
+  await store.load();
+}

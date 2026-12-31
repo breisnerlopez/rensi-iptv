@@ -3,6 +3,15 @@ import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  test('la app se reinicia sola como mucho dos veces cada diez minutos', () async {
+    SharedPreferences.setMockInitialValues({});
+    final t = DateTime(2026, 1, 1, 12);
+    Future<bool> at(int min) => UserPreferences.claimDecoderRestart(
+        now: t.add(Duration(minutes: min)));
+    expect([await at(0), await at(1), await at(9)], [true, true, false]);
+    expect([await at(10), await at(10)], [true, false]);
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
