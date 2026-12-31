@@ -74,7 +74,15 @@ internal class MpvPlaneBinding(private val aviso: (evento: String, datos: Map<St
         val tarea = hilo.submit {
             if (referencia == 0L) return@submit
             val t0 = System.nanoTime()
-            MpvNativo.propiedad(manejado, "vid", "no")
+            if (MpvNativo.texto(manejado, "current-tracks/audio/id").isEmpty()) {
+                // Sin audio, `vid=no` dejaría a mpv sin ninguna pista y daría el
+                // título por terminado (visto, siguiente episodio…) al salir a
+                // INICIO. Se cierra MediaCodec sin quitar la pista: al cambiar el
+                // `vo`, mpv rehace el decodificador, ya por software.
+                MpvNativo.propiedad(manejado, "hwdec", "no")
+            } else {
+                MpvNativo.propiedad(manejado, "vid", "no")
+            }
             MpvNativo.propiedad(manejado, "vo", "null")
             MpvNativo.propiedad(manejado, "wid", "0")
             MpvNativo.borrarReferencia(referencia)
