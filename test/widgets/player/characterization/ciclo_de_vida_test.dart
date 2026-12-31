@@ -70,15 +70,14 @@ void main() {
           [0, 0, 5, 0]);
     });
 
-    // Defecto actual: el directo se abre DOS veces. El primer aviso que recibe
-    // el oyente de `completed` es un «false» (el archivo empieza) y para el
-    // directo reabre ante cualquier valor.
-    testReproductor('directo: solo el canal, sin posición, y dos veces',
+    // El primer aviso de `completed` es un «false» (el archivo empieza): no es
+    // motivo para abrirlo otra vez.
+    testReproductor('directo: solo el canal, sin posición, y una vez',
         (b) async {
       final indices = b.escucha('player_content_item_index');
       final c = canales();
       await b.abre(c[1], cola: c);
-      expect(b.motor.ordenes, ['open canal2.ts', 'play', 'open canal2.ts']);
+      expect(b.motor.ordenes, ['open canal2.ts', 'play']);
       expect(indices, [1]);
     });
   });
