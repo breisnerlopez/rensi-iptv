@@ -1,0 +1,47 @@
+{
+  "bus_filter_series": "Series",
+  "bus_row_movies": "Movies",
+  "bus_row_channels": "Channels",
+  "bus_row_people": "People",
+  "bus_row_discover": "Not in your lists",
+  "bus_row_other": "Under another title",
+  "bus_row_similar": "Did you mean",
+  "bus_key_results": "Results",
+  "bus_key_system": "System keyboard",
+  "bus_key_voice": "Voice",
+  "bus_sources_all": "All lists",
+  "bus_no_results_body": "Check the spelling or try fewer words.",
+  "bus_voice_failed": "Voice input could not be opened. Use the keyboard.",
+  "bus_voice_nothing": "Nothing was understood. Try again.",
+  "bus_voice_offline": "Voice input needs an internet connection.",
+  "bus_preparing": "Getting search ready for the first time. It may be slower until then.",
+  "bus_error": "Your catalogue could not be read.",
+  "bus_clear_query": "Clear search",
+  "bus_recent_clear": "Clear history",
+  "bus_recent_remove": "Remove \"{query}\" from history",
+  "bus_minutes": "{minutes} min",
+  "bus_copies": "{count} copies",
+  "bus_idle_body": "Type or say a title. Genre, year or cast work too.",
+  "bus_saved": "Saved",
+  "@bus_recent_remove": {
+    "placeholders": {
+      "query": {
+        "type": "String"
+      }
+    }
+  },
+  "@bus_minutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "@bus_copies": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
+}

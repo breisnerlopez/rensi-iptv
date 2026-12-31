@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/database/database.dart'
     hide M3uEpisodes, M3uSeries;
 import 'package:rensi_iptv/models/category.dart';
@@ -358,6 +359,9 @@ class M3uController extends ChangeNotifier {
     success &= await loadSeries();
 
     _setLoading(false);
+    // Como en Xtream: catálogo, filas de la TV e índice de búsqueda se ponen al
+    // día sin esperar a que alguien abra su pantalla.
+    if (success) EventBus().emit('catalogue_changed', null);
     return success;
   }
 

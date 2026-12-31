@@ -124,7 +124,7 @@ app; `qa_play_url` empieza siempre en `qa_ms` (0 por defecto) y no toca el histo
 | `seed-db` | `películas\|series\|canales\|panel` (todo opcional) | catálogo sintético sin red; por defecto 40000, 5000 y 2900 |
 | `tv-rows` | `1` / `0` | publica o retira las filas de Google TV y «Seguir viendo»; responde `ROWS` |
 | `locale` | `es` | cambia el idioma |
-| `voice-result` | texto | como si se hubiera dictado (necesita `VoiceSearchService.inject`; si falta, `CMD` da error) |
+| `voice-result` | texto | como si se hubiera dictado (con Buscar a la vista; si no, `CMD` da error) |
 | `keep` | — | marca la lista activa para que `reset` la conserve |
 | `reset` | — | borra listas, historial, ajustes y filas; el idioma y el tema en memoria cambian al reiniciar |
 
