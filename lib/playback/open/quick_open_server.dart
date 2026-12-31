@@ -375,6 +375,8 @@ class _Proxy {
     var source = first;
     var at = from;
     Future<_Source?>? next;
+    // Quién hizo esperar a quién: el proveedor (red) o el reproductor.
+    final network = Stopwatch(), player = Stopwatch();
     try {
       while (!client.isGone) {
         client.onLeave = source.wake;
@@ -391,7 +393,9 @@ class _Proxy {
             continue;
           }
         }
+        network.start();
         final chunk = await source.chunkAt(at, client);
+        network.stop();
         if (chunk == null) {
           if (client.isGone) break;
           if (source.retired && at < source.total) {
@@ -414,10 +418,21 @@ class _Proxy {
         }
         record?.add(chunk);
         at += chunk.length;
+        player.start();
         await client.send(chunk);
+        player.stop();
         source.consumed(at);
       }
     } finally {
+      main.send((
+        'served',
+        from,
+        at - from,
+        network.elapsedMilliseconds,
+        player.elapsedMilliseconds,
+        record?.first ?? '',
+        record?.needed ?? 0,
+      ));
       record?.finish();
       client.onLeave = null;
       if (next != null) {
@@ -706,11 +721,19 @@ class _Recorder {
   int? _need;
   bool _over = false;
 
+  /// Para el registro: la primera caja y lo que pesa la pieza.
+  String first = '';
+  int needed = 0;
+
   void add(Uint8List chunk) {
     if (_over) return;
     _bytes.add(chunk);
     if (_need == null && _bytes.length >= 64) {
-      _need = neededBytes(_bytes.toBytes(), start, total);
+      final head = _bytes.toBytes();
+      _need = neededBytes(head, start, total);
+      final kind = String.fromCharCodes(head, 4, 8);
+      first = RegExp(r'^[a-z0-9]{4}$').hasMatch(kind) ? kind : 'otra';
+      needed = first == 'moov' ? ByteData.sublistView(head).getUint32(0) : _need!;
       if (_need == 0 || _need! > _maxIndex) return _stop();
     }
     if (_need != null && _bytes.length >= _need!) {

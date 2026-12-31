@@ -85,6 +85,17 @@ abstract final class QuickOpen {
             debugPrint('RENSI_ARRANQUE pide desde=$from estado=$status ms=$ms'
                 ' abiertas=$open');
             if (status >= 300) _refusedAt = DateTime.now();
+          case (
+              'served',
+              final int from,
+              final int bytes,
+              final int network,
+              final int player,
+              final String box,
+              final int size
+            ):
+            debugPrint('RENSI_ARRANQUE sirve desde=$from bytes=$bytes red=$network'
+                ' reproductor=$player caja=$box pieza=$size');
           case ('failed', final String url):
             _refusedAt = DateTime.now();
             _failures.add(QuickOpenFailure(url));
