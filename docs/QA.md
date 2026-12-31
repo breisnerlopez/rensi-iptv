@@ -105,7 +105,7 @@ Con `"type": "m3u"` bastan `url` y `name`.
 | `--es qa_decoder auto` | modo de decodificador (`auto`, `hw_direct`, `software`…); **queda guardado** |
 | `--es qa_surface plano` | salida de vídeo en TV (`plano`, `textura`, `auto`); **queda guardada** y vale desde el **siguiente arranque**: la ventana se crea transparente o no antes de que corra Dart |
 | `--es qa_pref 'clave=valor,…'` | preferencias; tipo deducido, `s:` fuerza texto |
-| `--es qa_pref qa_letras=false` | remedio automático de letras en blanco: de fábrica, solo en TV MediaTek; `true` o `false` lo fuerzan desde el siguiente arranque. Logcat: `RENSI_LETRAS rotas=…` |
+| `--es qa_pref qa_letras=false` | remedio automático de letras en blanco (de fábrica, apagado); `true` o `false` lo fuerzan desde el siguiente arranque. Logcat: `RENSI_LETRAS rotas=…` |
 | `--es qa_pref qa_motor=skia` | motor de dibujo: `skia` o `impeller` (el de fábrica); vale desde el **siguiente arranque**. Logcat: `RENSI_NATIVE: motor=…` |
 | `--es qa_cmd pause` | `pause`, `resume`, `stop` (volver a Inicio), `state` |
 | `--es qa_cmd seek --ei qa_ms 60000` | salta a esa posición |

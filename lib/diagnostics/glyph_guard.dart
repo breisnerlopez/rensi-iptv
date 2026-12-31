@@ -33,6 +33,9 @@ class GlyphGuard with WidgetsBindingObserver {
   })  : _probe = probe ?? _measure,
         _heal = heal ?? refreshDrawingSurface;
 
+  /// Apagado hasta decidir motor. Encenderlo es cambiar esta línea.
+  static const bool enabled = false;
+
   static const Duration first = Duration(milliseconds: 700),
       settle = Duration(seconds: 4),
       quiet = Duration(seconds: 3),
@@ -58,7 +61,7 @@ class GlyphGuard with WidgetsBindingObserver {
       final prefs = await SharedPreferences.getInstance();
       if (prefs.get('qa_letras') case final bool forced) return forced;
     }
-    return isMediaTekTv(await VideoDecoderService.deviceFacts());
+    return enabled && isMediaTekTv(await VideoDecoderService.deviceFacts());
   }
 
   /// Al arrancar la app, antes del primer cuadro.
