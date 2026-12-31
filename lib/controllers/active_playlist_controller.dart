@@ -21,6 +21,17 @@ class ActivePlaylistController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Se ha borrado la última: no queda ninguna abierta.
+  void clearActive() {
+    _activePlaylist = null;
+    _playlists = const [];
+    AppState.currentPlaylist = null;
+    AppState.xtreamCodeRepository = null;
+    AppState.m3uRepository = null;
+    AppState.m3uItems = null;
+    notifyListeners();
+  }
+
   Future<List<Playlist>> loadPlaylists({bool forceRefresh = false}) async {
     if (_playlists.isNotEmpty && !forceRefresh) return _playlists;
 

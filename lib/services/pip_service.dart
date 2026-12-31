@@ -23,6 +23,12 @@ class PipService {
   /// Cached after the first call. Returns false on non-Android platforms.
   final ValueNotifier<bool> isInPip = ValueNotifier<bool>(false);
 
+  @visibleForTesting
+  void debugForget() {
+    _isAvailable = null;
+    _autoEnabled = _eventsBound = false;
+  }
+
   Future<bool> isAvailable() async {
     if (!defaultTargetPlatform.isAndroid) return false;
     if (_isAvailable != null) return _isAvailable!;

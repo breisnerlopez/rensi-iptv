@@ -959,6 +959,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
               children: [
                 const SizedBox(height: 12),
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     DetailTouchAction(
                       key: const ValueKey('f:ficha:mi-lista'),
