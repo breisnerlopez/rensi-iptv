@@ -3,6 +3,7 @@ package info.breisner.rensi.iptv.videoplane
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -70,34 +71,10 @@ class VideoPlaneView(context: Context) : FrameLayout(context), SurfaceHolder.Cal
         }
     }
 
-    /**
-     * Copia reducida del último fotograma de la superficie de vídeo: brillo medio
-     * y huella. Sirve donde `screencap` devuelve el plano en negro: si la huella
-     * cambia, el vídeo avanza de verdad.
-     */
+    /** Ver [muestraDe]. */
     fun muestra(alTerminar: (codigo: Int, luma: Int, huella: String) -> Unit) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !viva) {
-            alTerminar(-1, 0, "-")
-            return
-        }
-        val mapa = Bitmap.createBitmap(64, 36, Bitmap.Config.ARGB_8888)
-        try {
-            PixelCopy.request(superficie, mapa, { codigo ->
-                if (codigo != PixelCopy.SUCCESS) {
-                    alTerminar(codigo, 0, "-")
-                } else {
-                    val px = IntArray(64 * 36)
-                    mapa.getPixels(px, 0, 64, 0, 0, 64, 36)
-                    val luma = px.sumOf {
-                        (Color.red(it) * 299 + Color.green(it) * 587 + Color.blue(it) * 114) / 1000
-                    } / px.size
-                    alTerminar(0, luma, Integer.toHexString(px.contentHashCode()))
-                }
-                mapa.recycle()
-            }, Handler(Looper.getMainLooper()))
-        } catch (_: IllegalArgumentException) {
-            alTerminar(-2, 0, "-")
-        }
+        if (viva) muestraDe(superficie, null, Handler(Looper.getMainLooper()), alTerminar)
+        else alTerminar(-1, 0, "-")
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -121,5 +98,39 @@ class VideoPlaneView(context: Context) : FrameLayout(context), SurfaceHolder.Cal
         oyente?.superficieMuere()
         viva = false
         Baliza.emite("SUPERFICIE_DESTRUIDA", "espera_ms" to (System.nanoTime() - t0) / 1_000_000)
+    }
+}
+
+/**
+ * Copia reducida del último fotograma de [de]: brillo medio y huella. Sirve donde
+ * `screencap` devuelve el plano en negro: si la huella cambia, el vídeo avanza de
+ * verdad. [region] limita la copia a una parte de la superficie. Se puede llamar
+ * desde cualquier hilo; [alTerminar] corre en [hilo].
+ */
+internal fun muestraDe(
+    de: SurfaceView, region: Rect?, hilo: Handler,
+    alTerminar: (codigo: Int, luma: Int, huella: String) -> Unit,
+) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !de.holder.surface.isValid) {
+        alTerminar(-1, 0, "-")
+        return
+    }
+    val mapa = Bitmap.createBitmap(64, 36, Bitmap.Config.ARGB_8888)
+    try {
+        PixelCopy.request(de, region, mapa, { codigo ->
+            if (codigo != PixelCopy.SUCCESS) {
+                alTerminar(codigo, 0, "-")
+            } else {
+                val px = IntArray(64 * 36)
+                mapa.getPixels(px, 0, 64, 0, 0, 64, 36)
+                val luma = px.sumOf {
+                    (Color.red(it) * 299 + Color.green(it) * 587 + Color.blue(it) * 114) / 1000
+                } / px.size
+                alTerminar(0, luma, Integer.toHexString(px.contentHashCode()))
+            }
+            mapa.recycle()
+        }, hilo)
+    } catch (_: IllegalArgumentException) {
+        alTerminar(-2, 0, "-")
     }
 }

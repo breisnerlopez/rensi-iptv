@@ -9,6 +9,7 @@ import info.breisner.rensi.iptv.videoplane.VideoPlaneView
 class SondaExoActivity : Activity() {
     private lateinit var base: SondaBase
     private var exo: ExoEnPlano? = null
+    private var serie: SerieAperturas? = null
 
     override fun onCreate(estado: Bundle?) {
         super.onCreate(estado)
@@ -16,6 +17,10 @@ class SondaExoActivity : Activity() {
         setContentView(vista)
         base = SondaBase(this, "S3", vista)
         val url = base.url() ?: return finish()
+        if (SerieAperturas.pedida(intent)) {
+            serie = SerieAperturas(intent, ExoRepetido(this, vista), { vista.superficie }).also { it.empieza() }
+            return
+        }
         exo = ExoEnPlano(this, vista).also { e ->
             e.abre(url, intent.getLongExtra("inicio_ms", 0))
             base.late(e::late)
@@ -36,8 +41,32 @@ class SondaExoActivity : Activity() {
 
     override fun onDestroy() {
         base.para()
+        serie?.para()
         exo?.cierra()
         Baliza.emite("FIN")
         super.onDestroy()
+    }
+}
+
+/** Un ExoPlayer nuevo por apertura, sobre la misma vista (S4d). */
+class ExoRepetido(private val contexto: android.content.Context, private val vista: VideoPlaneView) : Reproductor {
+    @Volatile private var actual: ExoEnPlano? = null
+    private val principal = android.os.Handler(android.os.Looper.getMainLooper())
+
+    override fun abre(url: String, inicioMs: Long, listo: () -> Unit) {
+        actual = ExoEnPlano(contexto, vista).also { it.abre(url, inicioMs) }
+        listo()
+    }
+
+    override fun cierra(listo: () -> Unit) {
+        actual?.late()
+        actual?.cierra()
+        actual = null
+        listo()
+    }
+
+    override fun posicionMs(): Long? {
+        principal.post { actual?.actualiza() }
+        return actual?.posicionMs
     }
 }

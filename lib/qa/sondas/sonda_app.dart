@@ -36,6 +36,9 @@ class SondaConfig {
     this.hwdec = 'mediacodec',
     this.start = Duration.zero,
     this.overlays = true,
+    this.series = false,
+    this.orderlyClose = false,
+    this.syncReads = false,
   });
 
   factory SondaConfig.from(Map<String, dynamic> m) => SondaConfig(
@@ -46,6 +49,9 @@ class SondaConfig {
         hwdec: m['hwdec'] as String? ?? 'mediacodec',
         start: Duration(milliseconds: (m['inicioMs'] as num?)?.toInt() ?? 0),
         overlays: m['capas'] != false,
+        series: m['serie'] == true,
+        orderlyClose: m['ordenado'] == true,
+        syncReads: m['lecturasSync'] == true,
       );
 
   final String url;
@@ -57,6 +63,15 @@ class SondaConfig {
 
   /// `false` = Flutter no pinta nada: aísla el coste de tener capas encima.
   final bool overlays;
+
+  /// S4d: no abre nada por su cuenta; Kotlin (`SerieAperturas`) va mandando.
+  final bool series;
+
+  /// S0: soltar decodificador y superficie antes de cerrar el reproductor.
+  final bool orderlyClose;
+
+  /// S0: leer mpv desde el hilo principal, como hacía la app que se bloqueó.
+  final bool syncReads;
 
   String get label => texture
       ? 'S0 · textura de Flutter'
@@ -78,6 +93,7 @@ class _SondaAppState extends State<SondaApp> with WidgetsBindingObserver {
   VideoController? _texture;
   MpvPlaneController? _plane;
   final List<StreamSubscription<dynamic>> _subs = [];
+  Timer? _syncReads;
   final List<FrameTiming> _frames = [];
   bool _wasPlaying = true;
   String _status = 'Preparando…';
@@ -88,9 +104,25 @@ class _SondaAppState extends State<SondaApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addTimingsCallback(_frames.addAll);
     _channel.setMethodCallHandler((call) async {
-      if (call.method == 'late') await _beat();
+      switch (call.method) {
+        case 'late':
+          await _beat();
+        case 'abre':
+          final args = (call.arguments as Map).cast<String, dynamic>();
+          await _open(args['url'] as String,
+              Duration(milliseconds: (args['inicioMs'] as num).toInt()));
+        case 'cierra':
+          await _closePlayer();
+      }
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) => _start());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (widget.config.series) {
+        _say('Aperturas repetidas');
+        _channel.invokeMethod<void>('lista');
+      } else {
+        _start();
+      }
+    });
   }
 
   Future<void> _start() async {
@@ -100,6 +132,11 @@ class _SondaAppState extends State<SondaApp> with WidgetsBindingObserver {
       _say('Reproduciendo');
       return;
     }
+    await _open(c.url, c.start);
+  }
+
+  Future<void> _open(String url, Duration start) async {
+    final c = widget.config;
     final player = _player = Player();
     final native = player.platform as NativePlayer;
     await native.setProperty('cache-on-disk', 'no');
@@ -148,7 +185,40 @@ class _SondaAppState extends State<SondaApp> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() => _status = 'Reproduciendo');
     await player.setPlaylistMode(PlaylistMode.single);
-    await player.open(Media(c.url, start: c.start));
+    await _channel.invokeMethod<void>('reproductor', await player.handle);
+    if (c.syncReads) {
+      _syncReads = Timer.periodic(const Duration(milliseconds: 500), (_) {
+        for (final p in const ['demuxer-cache-duration', 'cache-speed', 'vo-configured']) {
+          native.getProperty(p, waitForInitialization: false);
+        }
+      });
+    }
+    await player.open(Media(url, start: start));
+  }
+
+  /// Igual que al salir del reproductor: el widget se va y mpv se cierra.
+  Future<void> _closePlayer() async {
+    final player = _player;
+    if (player == null) return;
+    _syncReads?.cancel();
+    for (final s in _subs) {
+      unawaited(s.cancel());
+    }
+    _subs.clear();
+    await _channel.invokeMethod<void>('reproductor', 0);
+    setState(() {
+      _player = null;
+      _texture = null;
+      _plane = null;
+    });
+    if (widget.config.texture && widget.config.orderlyClose) {
+      final native = player.platform as NativePlayer;
+      for (final (k, v) in const [('vid', 'no'), ('vo', 'null'), ('wid', '0')]) {
+        await native.command(['set', k, v]);
+      }
+      await baliza('SOLTADO', {'motivo': 'ordenado'});
+    }
+    await player.dispose();
   }
 
   void _say(String text) {
@@ -157,22 +227,6 @@ class _SondaAppState extends State<SondaApp> with WidgetsBindingObserver {
 
   Future<void> _beat() async {
     final data = <String, Object?>{};
-    final native = _player?.platform;
-    if (native is NativePlayer && !native.disposed) {
-      Future<String> get(String name) =>
-          native.getProperty(name, waitForInitialization: false);
-      data.addAll({
-        'pos': await get('time-pos'),
-        'pausa': await get('pause'),
-        'vid': await get('vid'),
-        'hwdec': await get('hwdec-current'),
-        'vo': await get('current-vo'),
-        'perdidos_vo': await get('frame-drop-count'),
-        'perdidos_dec': await get('decoder-frame-drop-count'),
-        'fotograma': await get('estimated-frame-number'),
-        'avsync': await get('avsync'),
-      });
-    }
     if (_frames.isNotEmpty) {
       int p90(int Function(FrameTiming) of) {
         final v = _frames.map(of).toList()..sort();
@@ -189,7 +243,8 @@ class _SondaAppState extends State<SondaApp> with WidgetsBindingObserver {
       });
       _frames.clear();
     }
-    await baliza('LATIDO', data);
+    // mpv lo lee Kotlin fuera del hilo principal (LectorMpv).
+    await _channel.invokeMethod<void>('latido', data);
   }
 
   @override
@@ -213,8 +268,7 @@ class _SondaAppState extends State<SondaApp> with WidgetsBindingObserver {
   }
 
   Future<void> _close() async {
-    await _player?.dispose();
-    _player = null;
+    await _closePlayer();
     await _channel.invokeMethod<void>('termina');
   }
 
@@ -231,13 +285,17 @@ class _SondaAppState extends State<SondaApp> with WidgetsBindingObserver {
 
   Widget _video() {
     final tex = _texture;
-    if (tex != null) return Video(controller: tex, controls: NoVideoControls);
+    if (tex != null) {
+      return Video(
+          key: ObjectKey(tex), controller: tex, controls: NoVideoControls);
+    }
     final plane = _plane;
     if (widget.config.hybrid) return const _HybridPlane();
     if (plane == null) {
       return widget.config.exo ? const PlaneHole() : const SizedBox.expand();
     }
     return PlaneVideoView(
+      key: ObjectKey(plane),
       controller: plane,
       subtitles: const SubtitleViewConfiguration(),
     );
