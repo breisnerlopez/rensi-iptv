@@ -20,6 +20,7 @@ import 'package:rensi_iptv/screens/onboarding/home_notices.dart';
 import 'package:rensi_iptv/screens/onboarding/setup_tasks.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/discovery/discovery_service.dart';
+import 'package:rensi_iptv/widgets/cast/cast_history_replay.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 
 /// «Inicio»: lo que dejaste a medias y el catálogo en carriles. Elige la
@@ -78,6 +79,10 @@ class RedesignHome extends StatefulWidget {
 class _RedesignHomeState extends State<RedesignHome> {
   final PopularController _popular = PopularController();
   final HomeShelves _shelves = HomeShelves();
+
+  /// Lo enviado por los teléfonos: se pide ya, y basta para tener Inicio aunque
+  /// el catálogo de una lista recién añadida no haya llegado.
+  final CastHistoryStore _sent = CastHistoryStore();
   final DiscoveryService _discovery = DiscoveryService.instance;
   HomeLayout _layout = const HomeLayout();
   bool? _visible;
@@ -90,6 +95,8 @@ class _RedesignHomeState extends State<RedesignHome> {
     _popular.addListener(_onPopular);
     _shelves.addListener(_onPopular);
     unawaited(_shelves.load());
+    _sent.addListener(_onPopular);
+    unawaited(_sent.load());
     _discovery.addListener(_onDiscovery);
     unawaited(_discovery.start());
     _loadEpisodes();
@@ -144,6 +151,9 @@ class _RedesignHomeState extends State<RedesignHome> {
     _shelves
       ..removeListener(_onPopular)
       ..dispose();
+    _sent
+      ..removeListener(_onPopular)
+      ..dispose();
     // El servicio es de la app: sigue vivo al cambiar de lista.
     _discovery.removeListener(_onDiscovery);
     super.dispose();
@@ -179,10 +189,14 @@ class _RedesignHomeState extends State<RedesignHome> {
 
   @override
   Widget build(BuildContext context) {
+    final tv = ResponsiveHelper.isTenFoot(context);
     final categories =
         homeCategories(widget.movieCategories, widget.seriesCategories);
     if (categories.isEmpty &&
         widget.continueWatching.isEmpty &&
+        !(tv &&
+            _sent.items.isNotEmpty &&
+            !_layout.hidden.contains(HomeBlock.fromPhone)) &&
         _shelves.myList.isEmpty &&
         _discovery.upNext.isEmpty &&
         _popular.results.isEmpty) {
@@ -200,7 +214,7 @@ class _RedesignHomeState extends State<RedesignHome> {
         ),
       );
     }
-    if (ResponsiveHelper.isTenFoot(context)) {
+    if (tv) {
       return HomeTv(
         notices: HomeNotices(tasks: _tasks, padding: EdgeInsets.zero),
         continueWatching: widget.continueWatching,
@@ -208,6 +222,7 @@ class _RedesignHomeState extends State<RedesignHome> {
         categories: categories,
         popular: _popular,
         shelves: _shelves,
+        sent: _sent,
         discovery: _discovery,
         layout: _layout,
         playlistId: AppState.currentPlaylist?.id ?? '',
