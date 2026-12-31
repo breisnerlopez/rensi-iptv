@@ -109,12 +109,13 @@ adb shell "am start -n $A --es qa_decoder hw_direct --es qa_play_url 'http://10.
 adb shell "am broadcast -n $R --es qa_cmd state"
 ```
 
-Comparar textura y plano con el mismo APK:
+Comparar textura y plano con el mismo APK. En cada reproductor sale `RENSI_SALIDA pedida=… real=plano|textura motivo=…`
+(otra vez si un título pasa del plano a la textura):
 
 ```bash
 adb shell "am start -n $A --es qa_surface plano"; sleep 4   # que dé tiempo a guardarla
 adb shell am force-stop info.breisner.rensi.iptv.qa
-adb shell "am start -n $A --es qa_play 'movie|1001'"        # logcat -s RENSI_PLANO: ENGANCHADO
+adb shell "am start -n $A --es qa_play 'movie|1001'"        # logcat: RENSI_SALIDA pedida=plano real=plano
 ```
 
 Por id solo funciona con listas Xtream. `qa_play` reanuda donde se quedó, como la

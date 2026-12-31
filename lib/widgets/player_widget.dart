@@ -24,6 +24,8 @@ import 'package:rensi_iptv/playback/plane_hookup.dart';
 import 'package:rensi_iptv/playback/plane_view.dart';
 import 'package:rensi_iptv/playback/video_surface_setting_tile.dart'
     show planeFallbackMessage;
+import 'package:rensi_iptv/playback/video_surface_strategy.dart'
+    show VideoSurfaceMode;
 import 'package:rensi_iptv/widgets/player/controls/tv_panels.dart' show TvPanelKind;
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
@@ -2401,6 +2403,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         (content: contentItem.id, track: _player.state.track.subtitle);
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         SnackBar(content: Text(planeFallbackMessage(context, reason))));
+    logVideoOutput(VideoSurfaceMode.plano, plane: false, reason: reason.name);
     setState(() => _plane = null);
     // Primero suelta la superficie; la textura escribe lo mismo.
     await plane.dispose();

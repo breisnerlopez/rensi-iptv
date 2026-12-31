@@ -251,6 +251,30 @@ void main() {
     await close(t);
   });
 
+  testPlane('dice por dónde va el vídeo de verdad, también tras el respaldo',
+      (t) async {
+    final lines = <String>[];
+    final original = debugPrint;
+    debugPrint = (m, {wrapWidth}) {
+      if (m?.startsWith('RENSI_SALIDA') ?? false) lines.add(m!);
+    };
+    try {
+      await open(t);
+      expect(lines, ['RENSI_SALIDA pedida=plano real=plano']);
+      engine.state = engine.state.copyWith(
+          tracks: const Tracks(video: [VideoTrack('1', null, null)]),
+          track: engine.state.track.copyWith(
+              subtitle: const SubtitleTrack('3', null, 'spa',
+                  codec: 'hdmv_pgs_subtitle')));
+      await settle(t, 1000);
+      expect(lines.last,
+          'RENSI_SALIDA pedida=plano real=textura motivo=imageSubtitles');
+      await close(t);
+    } finally {
+      debugPrint = original;
+    }
+  });
+
   testPlane('subtítulos de imagen: por software y con la MISMA pista',
       (t) async {
     await open(t);
