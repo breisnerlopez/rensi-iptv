@@ -832,6 +832,22 @@ void main() {
             await check('transporte');
             await send(t, [menu]);
             await check('opciones');
+            if (d.snapshot.value.isLive) {
+              h.c.reset();
+              d.pause();
+              await send(t, [menu]);
+              await check('opciones de un directo en pausa');
+              h.c.reset();
+              await t.pump(s(31));
+              await check('volver al directo');
+              d.goLive();
+            }
+            d.onlineSubtitles = FakeOnlineSubtitles(const [
+              OnlineSubtitle(fileId: 1, language: 'es', release: long, aiTranslated: true),
+            ]);
+            h.c.openOnlineSubtitles();
+            await t.pump(s(0.4));
+            await check('subtítulos en línea');
             for (final k in TvPanelKind.values) {
               h.c.reset();
               h.c.openPanel(k);
