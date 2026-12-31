@@ -92,7 +92,6 @@ const _elsewhere = {
   'tmdb.wishlist': 'ficha de búsqueda',
   'tmdb.matches': 'ficha: corregir la coincidencia de TMDb',
   'discovery_dismissed': 'Inicio → «Siguiente por ver», al quitar una obra',
-  'dl_location': 'Descargas → ajustes de descargas (ubicación)',
   'backup_auto_target': 'pantalla de copia de seguridad',
   'parental_scope': 'filas parental_scope_*',
   'user_agent_source_': 'tarjeta user_agent_by_source',

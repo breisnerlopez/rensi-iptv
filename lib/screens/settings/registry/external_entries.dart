@@ -23,6 +23,7 @@ import 'package:rensi_iptv/redesign/rensi_settings.dart' as deco;
 import 'package:rensi_iptv/widgets/video_decoder_dropdown.dart';
 
 import 'package:rensi_iptv/screens/diagnostics/diagnostics_settings_entry.dart';
+import 'package:rensi_iptv/screens/downloads/download_settings.dart';
 import 'package:rensi_iptv/screens/help/help_screen.dart';
 import 'package:rensi_iptv/screens/settings/opensubtitles_key_card.dart';
 import 'package:rensi_iptv/update/update_settings_entry.dart';
@@ -86,6 +87,14 @@ final externalEntries = <SettingsEntry>[
     title: (loc) => loc.aju_cat_casting,
     builder: (_, __) =>
         const RensiSettingsCard(child: CastSettingsSection()),
+  ),
+  // Las unidades se conocen al preguntar al aparato, no por el registro.
+  CardEntry(
+    id: 'dl_location',
+    category: SettingsCategory.downloads,
+    order: 15,
+    title: (loc) => loc.des_location,
+    builder: (_, __) => const DownloadLocationRow(),
   ),
   // Sustituye a la fila propia: dice en qué modo resuelve «Automático» aquí.
   CardEntry(
