@@ -9,12 +9,13 @@ import 'package:rensi_iptv/utils/picker_helper.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/widgets/tv/focus_highlight.dart';
-import 'package:media_kit_video/media_kit_video_controls/src/controls/methods/video_state.dart';
 import 'package:provider/provider.dart';
 import '../../../../controllers/playlist_controller.dart';
 import '../../models/m3u_item.dart';
 import '../../utils/show_loading_dialog.dart';
+import 'package:rensi_iptv/screens/playlist_form_support.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
+import 'package:rensi_iptv/widgets/tv/tv_page_focus.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/redesign/rensi_widgets.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
@@ -28,7 +29,7 @@ class NewM3uPlaylistScreen extends StatefulWidget {
 
 class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController(text: 'M3U Playlist-1');
+  final _nameController = TextEditingController();
   final _urlController = TextEditingController();
   // Focus nodes drive D-pad / IME-next navigation between fields and the
   // submit button. Without them a TV remote cannot move from one field to
@@ -36,15 +37,30 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
   final _nameNode = FocusNode(debugLabel: 'm3u-name');
   final _urlNode = FocusNode(debugLabel: 'm3u-url');
   final _submitNode = FocusNode(debugLabel: 'm3u-submit');
+  final _urlSourceNode = FocusNode(debugLabel: 'm3u-source-url');
+  final _fileSourceNode = FocusNode(debugLabel: 'm3u-source-file');
+  final _filePickNode = FocusNode(debugLabel: 'm3u-file');
   bool _isUrlSource = true;
   bool _isFormValid = false;
   String? _selectedFileName;
   Uint8List? _selectedFileBytes;
-  bool isLoading = false;
+  bool _submitting = false;
+
+  /// Kept here and not in the shared PlaylistController, whose error replaces
+  /// the whole playlist list when the viewer goes back.
+  String? _nameError;
+  String? _formError;
+
+  void _onEdited(String _) {
+    if (_nameError == null && _formError == null) return;
+    setState(() => _nameError = _formError = null);
+  }
 
   @override
   void initState() {
     super.initState();
+    _nameController.text = suggestPlaylistName(
+        'M3U Playlist-', context.read<PlaylistController>().playlists);
     _nameController.addListener(_validateForm);
     _urlController.addListener(_validateForm);
   }
@@ -56,6 +72,9 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
     _nameNode.dispose();
     _urlNode.dispose();
     _submitNode.dispose();
+    _urlSourceNode.dispose();
+    _fileSourceNode.dispose();
+    _filePickNode.dispose();
     super.dispose();
   }
 
@@ -121,8 +140,15 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
             // Without it the IME simply covers the middle of the form: the TV
             // keyboard is a large overlay and the fields ran the full width, so
             // the user could not read what they were typing.
+            //
+            // On a TV, always leave half a panel after the form: some TV
+            // keyboards never report their height, so nothing shrinks and the
+            // last fields could not scroll above them.
             padding: EdgeInsets.only(
-                bottom: MediaQuery.viewInsetsOf(context).bottom),
+                bottom: MediaQuery.viewInsetsOf(context).bottom +
+                    (ResponsiveHelper.isTenFoot(context)
+                        ? MediaQuery.sizeOf(context).height * 0.5
+                        : 0)),
             // RensiSafeColumn instead of a flat 24dp: on TV that margin sat
             // inside the 5% overscan crop, so the form's own focus rings were
             // partly off the picture.
@@ -140,11 +166,6 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (isLoading)
-                    Container(
-                      color: Colors.black.withOpacity(0.5),
-                      child: Center(child: CircularProgressIndicator()),
-                    ),
                   _buildHeader(colorScheme),
                   SizedBox(height: 32),
                   _buildPlaylistNameField(colorScheme),
@@ -156,12 +177,15 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
                       : _buildFilePickerField(colorScheme),
                   SizedBox(height: 32),
                   _buildSaveButton(controller, colorScheme),
-                  if (controller.error != null) ...[
+                  if (_formError != null) ...[
                     SizedBox(height: 20),
-                    _buildErrorCard(controller.error!, colorScheme),
+                    PlaylistFormErrorCard(
+                      title: context.loc.error_occurred_title,
+                      message: _formError!,
+                    ),
                   ],
                   SizedBox(height: 20),
-                  _buildInfoCard(colorScheme),
+                  TvReadable(child: _buildInfoCard(colorScheme)),
                 ],
               ),
             ),
@@ -209,6 +233,14 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
             color: colorScheme.onSurface.withOpacity(0.7),
           ),
         ),
+        if (ResponsiveHelper.isTenFoot(context))
+          Text(
+            context.loc.foc_form_remote_hint,
+            style: TextStyle(
+              fontSize: AppThemes.bodySmallSize,
+              color: colorScheme.onSurface.withValues(alpha: 0.7),
+            ),
+          ),
       ],
     );
   }
@@ -226,25 +258,31 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
           ),
         ),
         SizedBox(height: 8),
-        TvFieldTraversal(child: TextFormField(
-          controller: _nameController,
+        TvFieldTraversal.editOnOk(
           focusNode: _nameNode,
-          // Focus the first field on every platform. On TV the IME does pop
-          // up with it, which is not ideal, but the alternative shipped worse:
-          // no autofocus left the screen with NOTHING focused, and the submit
-          // button starts disabled so it cannot take focus either — a remote
-          // user was stranded. TvFieldTraversal below is what lets the D-pad
-          // leave the field once the keyboard is dismissed.
+          // The active source, not whichever half is nearer to the caret.
+          downNode: _isUrlSource ? _urlSourceNode : _fileSourceNode,
+          builder: (context, field) => TextFormField(
+          controller: _nameController,
+          focusNode: field.focusNode,
+          readOnly: field.readOnly,
+          onTap: field.onTap,
+          onEditingComplete: field.onEditingComplete,
+          onChanged: _onEdited,
+          // Focus the first field on every platform. On TV this only places
+          // the ring: the keyboard waits for OK (see TvFieldTraversal).
           autofocus: true,
           textInputAction: TextInputAction.next,
           onFieldSubmitted: (_) {
             if (_isUrlSource) {
               _urlNode.requestFocus();
             } else {
-              _submitNode.requestFocus();
+              _filePickNode.requestFocus();
             }
           },
           decoration: InputDecoration(
+            errorText: _nameError,
+            errorMaxLines: 2,
             hintText: context.loc.playlist_name_hint,
             prefixIcon: Icon(Icons.playlist_add, color: colorScheme.primary),
             border: OutlineInputBorder(
@@ -299,6 +337,7 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
                     bottomLeft: Radius.circular(12),
                   ),
                   child: InkWell(
+                  focusNode: _urlSourceNode,
                   onTap: () => _onSourceTypeChanged(true),
                   child: Container(
                     padding: EdgeInsets.symmetric(vertical: 16, horizontal: 20),
@@ -352,6 +391,7 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
                     bottomRight: Radius.circular(12),
                   ),
                   child: InkWell(
+                  focusNode: _fileSourceNode,
                   onTap: () => _onSourceTypeChanged(false),
                   child: Container(
                     padding: EdgeInsets.symmetric(vertical: 16, horizontal: 20),
@@ -417,9 +457,16 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
           ),
         ),
         SizedBox(height: 8),
-        TvFieldTraversal(child: TextFormField(
-          controller: _urlController,
+        TvFieldTraversal.editOnOk(
           focusNode: _urlNode,
+          upNode: _urlSourceNode,
+          builder: (context, field) => TextFormField(
+          controller: _urlController,
+          focusNode: field.focusNode,
+          readOnly: field.readOnly,
+          onTap: field.onTap,
+          onEditingComplete: field.onEditingComplete,
+          onChanged: _onEdited,
           keyboardType: TextInputType.url,
           // An M3U URL carries username= and password=. Without these the IME
           // learns the credential into its dictionary and then offers it as a
@@ -429,6 +476,8 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
           enableSuggestions: false,
           textInputAction: TextInputAction.done,
           onFieldSubmitted: (_) {
+            // With a remote, "done" closes the keyboard and stays here.
+            if (ResponsiveHelper.isTenFoot(context)) return;
             _urlNode.unfocus();
             _submitNode.requestFocus();
           },
@@ -455,8 +504,8 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
             // `dominio.com:8080`) so a non-technical user pasting a host without
             // scheme is accepted instead of hard-rejected. _savePlaylist applies
             // the same normalization, so what validates is what gets used.
-            final uri = Uri.tryParse(_normalizeM3uUrl(value));
-            if (uri == null || !uri.hasScheme || !uri.hasAuthority) {
+            final uri = Uri.tryParse(withHttpScheme(value));
+            if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
               return context.loc.url_format_error;
             }
 
@@ -487,6 +536,7 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
         FocusHighlight(
           borderRadius: BorderRadius.circular(12),
           child: InkWell(
+          focusNode: _filePickNode,
           onTap: _pickFile,
           borderRadius: BorderRadius.circular(12),
           child: Container(
@@ -544,102 +594,72 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
     PlaylistController controller,
     ColorScheme colorScheme,
   ) {
+    final tv = ResponsiveHelper.isTenFoot(context);
+    final busy = _submitting || controller.isLoading;
     return SizedBox(
-      height: 56,
+      height: tv ? 62 : 56, // + the ring's 3dp on each side
       // F4: FilledButton toma accentInk+onAccent del tema (label ≥4.5 en los 6
       // presets); antes primary crudo daba ~3.8:1 (fallaba AA).
-      child: FilledButton(
-        focusNode: _submitNode,
-        onPressed: controller.isLoading
-            ? null
-            : (_isFormValid ? _savePlaylist : null),
-        style: FilledButton.styleFrom(
-          disabledBackgroundColor: colorScheme.onSurface.withOpacity(0.12),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+      child: FocusHighlight(
+        borderRadius: BorderRadius.circular(12),
+        child: FilledButton(
+          focusNode: _submitNode,
+          // A disabled button cannot hold focus, so with a remote it stays
+          // enabled: DOWN from the last field must always land here (pressing it
+          // early shows what is missing), and it must keep the focus while the
+          // request is in flight.
+          onPressed: busy
+              ? (tv ? () {} : null)
+              : (_isFormValid || tv ? _savePlaylist : null),
+          style: FilledButton.styleFrom(
+            disabledBackgroundColor: colorScheme.onSurface.withOpacity(0.12),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            elevation: busy ? 0 : 2,
           ),
-          elevation: controller.isLoading ? 0 : 2,
-        ),
-        child: controller.isLoading
-            ? Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation<Color>(
-                        colorScheme.onPrimary,
+          child: busy
+              ? Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          colorScheme.onPrimary,
+                        ),
                       ),
                     ),
-                  ),
-                  SizedBox(width: 12),
-                  Text(
-                    context.loc.processing,
-                    style: TextStyle(fontSize: AppThemes.bodySmallSize, fontWeight: FontWeight.w600),
-                  ),
-                ],
-              )
-            : Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.save, size: 20),
-                  SizedBox(width: 8),
-                  // Flexible: the label is localised, and on a 360dp phone the
-                  // Spanish string overflowed the button by 199px — a hard
-                  // layout error, invisible in a profile build.
-                  Flexible(
-                    child: Text(
-                      context.loc.create_playlist,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style:
-                          TextStyle(fontSize: AppThemes.bodySmallSize, fontWeight: FontWeight.w600),
+                    SizedBox(width: 12),
+                    Text(
+                      context.loc.processing,
+                      style: TextStyle(fontSize: AppThemes.bodySmallSize, fontWeight: FontWeight.w600),
                     ),
-                  ),
-                ],
-              ),
-      ),
-    );
-  }
-
-  Widget _buildErrorCard(String error, ColorScheme colorScheme) {
-    return Container(
-      padding: EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: colorScheme.errorContainer,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colorScheme.error),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.error_outline, color: colorScheme.error),
-          SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  context.loc.error_occurred_title,
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: colorScheme.onErrorContainer,
-                  ),
+                  ],
+                )
+              : Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.save, size: 20),
+                    SizedBox(width: 8),
+                    // Flexible: the label is localised, and on a 360dp phone the
+                    // Spanish string overflowed the button by 199px — a hard
+                    // layout error, invisible in a profile build.
+                    Flexible(
+                      child: Text(
+                        context.loc.create_playlist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style:
+                            TextStyle(fontSize: AppThemes.bodySmallSize, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
                 ),
-                SizedBox(height: 4),
-                Text(
-                  error,
-                  style: TextStyle(
-                    color: colorScheme.onErrorContainer,
-                    fontSize: AppThemes.labelSize,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -682,16 +702,6 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
     );
   }
 
-  /// Prepend `http://` when the user pasted a bare host (`dominio.com:8080`):
-  /// the parser rejects anything without an http/https scheme, and a non-technical
-  /// user pasting a bare host would otherwise get a hard "invalid scheme" failure.
-  String _normalizeM3uUrl(String raw) {
-    final s = raw.trim();
-    if (s.isEmpty) return s;
-    if (!s.contains('://')) return 'http://$s';
-    return s;
-  }
-
   /// Map an [M3uParseException] code to the localized message so the error card
   /// says WHY it failed (bad URL / HTTP 404 / too large / offline) instead of a
   /// generic "M3U Error". Takes [loc] (captured before the await) rather than
@@ -716,7 +726,23 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
   }
 
   Future<void> _savePlaylist() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_submitting) return;
+    setState(() => _nameError = _formError = null);
+    if (!validateAndFocusError(context, _formKey)) return;
+    if (!_isUrlSource && _selectedFileBytes == null) {
+      // The message is already under the picker; take the remote to it.
+      if (ResponsiveHelper.isTenFoot(context)) focusAfresh(_filePickNode);
+      return;
+    }
+    setState(() => _submitting = true);
+    try {
+      await _createAndLoad();
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Future<void> _createAndLoad() async {
 
     final playlistController = Provider.of<PlaylistController>(
       context,
@@ -734,7 +760,7 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
     playlistController.clearError();
 
     final sourceUrl =
-        _isUrlSource ? _normalizeM3uUrl(_urlController.text) : _selectedFileName;
+        _isUrlSource ? withHttpScheme(_urlController.text) : _selectedFileName;
 
     final playlist = await playlistController.createPlaylist(
       name: _nameController.text.trim(),
@@ -742,10 +768,23 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
       url: sourceUrl,
     );
 
+    final errorKey = playlistController.errorKey;
+    if (playlist == null) playlistController.clearError();
     if (!mounted) return;
     if (playlist == null) {
-      // Don't leave the user tapping "Guardar" with nothing happening.
-      playlistController.setError(loc.error_occurred);
+      // Say what went wrong, where it can be fixed.
+      final message = playlistErrorMessage(loc, errorKey);
+      final duplicate = errorKey == 'playlist_name_already_exists';
+      setState(() {
+        if (duplicate) {
+          _nameError = message;
+        } else {
+          _formError = message;
+        }
+      });
+      if (duplicate && ResponsiveHelper.isTenFoot(context)) {
+        focusAfresh(_nameNode);
+      }
       return;
     }
 
@@ -762,7 +801,7 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
       if (_isUrlSource) {
         // Never log the playlist URL: M3U/Xtream get.php URLs embed
         // username/password in the query string. sourceUrl is non-null in the
-        // URL branch (it came from _normalizeM3uUrl); type the map as
+        // URL branch (it came from withHttpScheme); type the map as
         // <String,String> so compute() infers the right callback signature.
         final params = <String, String>{'id': playlist.id, 'url': sourceUrl!};
         // .timeout bounds a panel that accepts the connection but never sends a
@@ -793,8 +832,8 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
     }
 
     if (errorMsg != null || m3uItems.isEmpty) {
-      playlistController.setError(errorMsg ?? loc.m3u_error);
       await playlistController.deletePlaylist(playlist.id);
+      if (mounted) setState(() => _formError = errorMsg ?? loc.m3u_error);
       return;
     }
 

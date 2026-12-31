@@ -3,6 +3,7 @@ import 'package:rensi_iptv/screens/m3u/m3u_home_screen.dart';
 import 'package:rensi_iptv/screens/playlist_screen.dart';
 import 'package:rensi_iptv/screens/tmdb_onboarding_screen.dart';
 import 'package:rensi_iptv/services/tmdb_credentials_service.dart';
+import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../controllers/active_playlist_controller.dart';
@@ -21,8 +22,8 @@ class AppInitializerScreen extends StatefulWidget {
 class _AppInitializerScreenState extends State<AppInitializerScreen> {
   bool _isLoading = true;
   Playlist? _lastPlaylist;
-  // Show the one-time TMDb-key nudge on a COLD START when the user has a playlist
-  // but no key of their own and hasn't seen it. (It does NOT appear in the same
+  // Show the one-time TMDb-key nudge on a COLD START (phones and tablets) when
+  // the user has a playlist but no key in effect and hasn't answered it. (It does NOT appear in the same
   // session a playlist is first created — those flows pushReplacement straight to
   // the home and bypass this screen — it appears on the next launch.)
   bool _needsTmdbNudge = false;
@@ -49,13 +50,19 @@ class _AppInitializerScreenState extends State<AppInitializerScreen> {
     }
 
     // Offer the TMDb key once on cold start: only when the user already has a
-    // playlist, hasn't saved their own key, and hasn't seen the nudge.
-    if (_lastPlaylist != null) {
+    // playlist, no key is in effect (their own or the build's default — either
+    // way there is artwork), and they haven't answered before.
+    //
+    // Never on a television: it stood between the viewer and a playlist that was
+    // already set up, to ask for a 32-character key with a remote. There the key
+    // is entered from Settings, or arrives in a backup.
+    if (_lastPlaylist != null && !ResponsiveHelper.isTelevisionDevice) {
       final seen = await UserPreferences.getTmdbOnboardingSeen();
-      final hasOwn = await TmdbCredentialsService.hasStoredCredential();
-      _needsTmdbNudge = !seen && !hasOwn;
+      _needsTmdbNudge =
+          !seen && await TmdbCredentialsService.getCredential() == null;
     }
 
+    if (!mounted) return;
     setState(() {
       _isLoading = false;
     });
