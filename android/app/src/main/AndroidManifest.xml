@@ -154,6 +154,13 @@
                 android:resource="@xml/searchable" />
         </activity>
 
+        <!-- Icono de las notificaciones (blanco sobre transparente). Esta
+             referencia lo salva del recorte de recursos: Dart lo pide por
+             nombre, y eso el recorte no lo ve. -->
+        <meta-data
+            android:name="info.breisner.rensi.iptv.NOTIFICATION_ICON"
+            android:resource="@drawable/ic_stat_rensi" />
+
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
