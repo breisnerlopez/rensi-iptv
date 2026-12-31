@@ -3328,6 +3328,17 @@ class $LiveStreamsTable extends LiveStreams
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _channelNumberMeta = const VerificationMeta(
+    'channelNumber',
+  );
+  @override
+  late final GeneratedColumn<int> channelNumber = GeneratedColumn<int>(
+    'num',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     streamId,
@@ -3339,6 +3350,7 @@ class $LiveStreamsTable extends LiveStreams
     createdAt,
     tvArchive,
     tvArchiveDuration,
+    channelNumber,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3424,6 +3436,12 @@ class $LiveStreamsTable extends LiveStreams
         ),
       );
     }
+    if (data.containsKey('num')) {
+      context.handle(
+        _channelNumberMeta,
+        channelNumber.isAcceptableOrUnknown(data['num']!, _channelNumberMeta),
+      );
+    }
     return context;
   }
 
@@ -3469,6 +3487,10 @@ class $LiveStreamsTable extends LiveStreams
         DriftSqlType.int,
         data['${effectivePrefix}tv_archive_duration'],
       )!,
+      channelNumber: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}num'],
+      ),
     );
   }
 
@@ -3488,6 +3510,10 @@ class LiveStreamsData extends DataClass implements Insertable<LiveStreamsData> {
   final DateTime createdAt;
   final int tvArchive;
   final int tvArchiveDuration;
+
+  /// Número de canal que da el proveedor; null si no lo da o aún no se ha
+  /// vuelto a sincronizar.
+  final int? channelNumber;
   const LiveStreamsData({
     required this.streamId,
     required this.name,
@@ -3498,6 +3524,7 @@ class LiveStreamsData extends DataClass implements Insertable<LiveStreamsData> {
     required this.createdAt,
     required this.tvArchive,
     required this.tvArchiveDuration,
+    this.channelNumber,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -3511,6 +3538,9 @@ class LiveStreamsData extends DataClass implements Insertable<LiveStreamsData> {
     map['created_at'] = Variable<DateTime>(createdAt);
     map['tv_archive'] = Variable<int>(tvArchive);
     map['tv_archive_duration'] = Variable<int>(tvArchiveDuration);
+    if (!nullToAbsent || channelNumber != null) {
+      map['num'] = Variable<int>(channelNumber);
+    }
     return map;
   }
 
@@ -3525,6 +3555,9 @@ class LiveStreamsData extends DataClass implements Insertable<LiveStreamsData> {
       createdAt: Value(createdAt),
       tvArchive: Value(tvArchive),
       tvArchiveDuration: Value(tvArchiveDuration),
+      channelNumber: channelNumber == null && nullToAbsent
+          ? const Value.absent()
+          : Value(channelNumber),
     );
   }
 
@@ -3543,6 +3576,7 @@ class LiveStreamsData extends DataClass implements Insertable<LiveStreamsData> {
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       tvArchive: serializer.fromJson<int>(json['tvArchive']),
       tvArchiveDuration: serializer.fromJson<int>(json['tvArchiveDuration']),
+      channelNumber: serializer.fromJson<int?>(json['channelNumber']),
     );
   }
   @override
@@ -3558,6 +3592,7 @@ class LiveStreamsData extends DataClass implements Insertable<LiveStreamsData> {
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'tvArchive': serializer.toJson<int>(tvArchive),
       'tvArchiveDuration': serializer.toJson<int>(tvArchiveDuration),
+      'channelNumber': serializer.toJson<int?>(channelNumber),
     };
   }
 
@@ -3571,6 +3606,7 @@ class LiveStreamsData extends DataClass implements Insertable<LiveStreamsData> {
     DateTime? createdAt,
     int? tvArchive,
     int? tvArchiveDuration,
+    Value<int?> channelNumber = const Value.absent(),
   }) => LiveStreamsData(
     streamId: streamId ?? this.streamId,
     name: name ?? this.name,
@@ -3581,6 +3617,9 @@ class LiveStreamsData extends DataClass implements Insertable<LiveStreamsData> {
     createdAt: createdAt ?? this.createdAt,
     tvArchive: tvArchive ?? this.tvArchive,
     tvArchiveDuration: tvArchiveDuration ?? this.tvArchiveDuration,
+    channelNumber: channelNumber.present
+        ? channelNumber.value
+        : this.channelNumber,
   );
   LiveStreamsData copyWithCompanion(LiveStreamsCompanion data) {
     return LiveStreamsData(
@@ -3603,6 +3642,9 @@ class LiveStreamsData extends DataClass implements Insertable<LiveStreamsData> {
       tvArchiveDuration: data.tvArchiveDuration.present
           ? data.tvArchiveDuration.value
           : this.tvArchiveDuration,
+      channelNumber: data.channelNumber.present
+          ? data.channelNumber.value
+          : this.channelNumber,
     );
   }
 
@@ -3617,7 +3659,8 @@ class LiveStreamsData extends DataClass implements Insertable<LiveStreamsData> {
           ..write('playlistId: $playlistId, ')
           ..write('createdAt: $createdAt, ')
           ..write('tvArchive: $tvArchive, ')
-          ..write('tvArchiveDuration: $tvArchiveDuration')
+          ..write('tvArchiveDuration: $tvArchiveDuration, ')
+          ..write('channelNumber: $channelNumber')
           ..write(')'))
         .toString();
   }
@@ -3633,6 +3676,7 @@ class LiveStreamsData extends DataClass implements Insertable<LiveStreamsData> {
     createdAt,
     tvArchive,
     tvArchiveDuration,
+    channelNumber,
   );
   @override
   bool operator ==(Object other) =>
@@ -3646,7 +3690,8 @@ class LiveStreamsData extends DataClass implements Insertable<LiveStreamsData> {
           other.playlistId == this.playlistId &&
           other.createdAt == this.createdAt &&
           other.tvArchive == this.tvArchive &&
-          other.tvArchiveDuration == this.tvArchiveDuration);
+          other.tvArchiveDuration == this.tvArchiveDuration &&
+          other.channelNumber == this.channelNumber);
 }
 
 class LiveStreamsCompanion extends UpdateCompanion<LiveStreamsData> {
@@ -3659,6 +3704,7 @@ class LiveStreamsCompanion extends UpdateCompanion<LiveStreamsData> {
   final Value<DateTime> createdAt;
   final Value<int> tvArchive;
   final Value<int> tvArchiveDuration;
+  final Value<int?> channelNumber;
   final Value<int> rowid;
   const LiveStreamsCompanion({
     this.streamId = const Value.absent(),
@@ -3670,6 +3716,7 @@ class LiveStreamsCompanion extends UpdateCompanion<LiveStreamsData> {
     this.createdAt = const Value.absent(),
     this.tvArchive = const Value.absent(),
     this.tvArchiveDuration = const Value.absent(),
+    this.channelNumber = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   LiveStreamsCompanion.insert({
@@ -3682,6 +3729,7 @@ class LiveStreamsCompanion extends UpdateCompanion<LiveStreamsData> {
     this.createdAt = const Value.absent(),
     this.tvArchive = const Value.absent(),
     this.tvArchiveDuration = const Value.absent(),
+    this.channelNumber = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : streamId = Value(streamId),
        name = Value(name),
@@ -3699,6 +3747,7 @@ class LiveStreamsCompanion extends UpdateCompanion<LiveStreamsData> {
     Expression<DateTime>? createdAt,
     Expression<int>? tvArchive,
     Expression<int>? tvArchiveDuration,
+    Expression<int>? channelNumber,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -3711,6 +3760,7 @@ class LiveStreamsCompanion extends UpdateCompanion<LiveStreamsData> {
       if (createdAt != null) 'created_at': createdAt,
       if (tvArchive != null) 'tv_archive': tvArchive,
       if (tvArchiveDuration != null) 'tv_archive_duration': tvArchiveDuration,
+      if (channelNumber != null) 'num': channelNumber,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -3725,6 +3775,7 @@ class LiveStreamsCompanion extends UpdateCompanion<LiveStreamsData> {
     Value<DateTime>? createdAt,
     Value<int>? tvArchive,
     Value<int>? tvArchiveDuration,
+    Value<int?>? channelNumber,
     Value<int>? rowid,
   }) {
     return LiveStreamsCompanion(
@@ -3737,6 +3788,7 @@ class LiveStreamsCompanion extends UpdateCompanion<LiveStreamsData> {
       createdAt: createdAt ?? this.createdAt,
       tvArchive: tvArchive ?? this.tvArchive,
       tvArchiveDuration: tvArchiveDuration ?? this.tvArchiveDuration,
+      channelNumber: channelNumber ?? this.channelNumber,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -3771,6 +3823,9 @@ class LiveStreamsCompanion extends UpdateCompanion<LiveStreamsData> {
     if (tvArchiveDuration.present) {
       map['tv_archive_duration'] = Variable<int>(tvArchiveDuration.value);
     }
+    if (channelNumber.present) {
+      map['num'] = Variable<int>(channelNumber.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -3789,6 +3844,7 @@ class LiveStreamsCompanion extends UpdateCompanion<LiveStreamsData> {
           ..write('createdAt: $createdAt, ')
           ..write('tvArchive: $tvArchive, ')
           ..write('tvArchiveDuration: $tvArchiveDuration, ')
+          ..write('channelNumber: $channelNumber, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -15289,6 +15345,7 @@ typedef $$LiveStreamsTableCreateCompanionBuilder =
       Value<DateTime> createdAt,
       Value<int> tvArchive,
       Value<int> tvArchiveDuration,
+      Value<int?> channelNumber,
       Value<int> rowid,
     });
 typedef $$LiveStreamsTableUpdateCompanionBuilder =
@@ -15302,6 +15359,7 @@ typedef $$LiveStreamsTableUpdateCompanionBuilder =
       Value<DateTime> createdAt,
       Value<int> tvArchive,
       Value<int> tvArchiveDuration,
+      Value<int?> channelNumber,
       Value<int> rowid,
     });
 
@@ -15356,6 +15414,11 @@ class $$LiveStreamsTableFilterComposer
 
   ColumnFilters<int> get tvArchiveDuration => $composableBuilder(
     column: $table.tvArchiveDuration,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get channelNumber => $composableBuilder(
+    column: $table.channelNumber,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -15413,6 +15476,11 @@ class $$LiveStreamsTableOrderingComposer
     column: $table.tvArchiveDuration,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get channelNumber => $composableBuilder(
+    column: $table.channelNumber,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$LiveStreamsTableAnnotationComposer
@@ -15460,6 +15528,11 @@ class $$LiveStreamsTableAnnotationComposer
     column: $table.tvArchiveDuration,
     builder: (column) => column,
   );
+
+  GeneratedColumn<int> get channelNumber => $composableBuilder(
+    column: $table.channelNumber,
+    builder: (column) => column,
+  );
 }
 
 class $$LiveStreamsTableTableManager
@@ -15502,6 +15575,7 @@ class $$LiveStreamsTableTableManager
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<int> tvArchive = const Value.absent(),
                 Value<int> tvArchiveDuration = const Value.absent(),
+                Value<int?> channelNumber = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => LiveStreamsCompanion(
                 streamId: streamId,
@@ -15513,6 +15587,7 @@ class $$LiveStreamsTableTableManager
                 createdAt: createdAt,
                 tvArchive: tvArchive,
                 tvArchiveDuration: tvArchiveDuration,
+                channelNumber: channelNumber,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -15526,6 +15601,7 @@ class $$LiveStreamsTableTableManager
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<int> tvArchive = const Value.absent(),
                 Value<int> tvArchiveDuration = const Value.absent(),
+                Value<int?> channelNumber = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => LiveStreamsCompanion.insert(
                 streamId: streamId,
@@ -15537,6 +15613,7 @@ class $$LiveStreamsTableTableManager
                 createdAt: createdAt,
                 tvArchive: tvArchive,
                 tvArchiveDuration: tvArchiveDuration,
+                channelNumber: channelNumber,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

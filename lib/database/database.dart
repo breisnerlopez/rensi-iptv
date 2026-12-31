@@ -140,6 +140,10 @@ class LiveStreams extends Table {
   IntColumn get tvArchiveDuration =>
       integer().withDefault(const Constant(0))();
 
+  /// Número de canal que da el proveedor; null si no lo da o aún no se ha
+  /// vuelto a sincronizar.
+  IntColumn get channelNumber => integer().nullable().named('num')();
+
   @override
   Set<Column> get primaryKey => {streamId, playlistId};
 
@@ -685,7 +689,7 @@ class AppDatabase extends _$AppDatabase {
                 // Se resuelve justo antes de abrir el archivo.
                 databaseDirectory: () async {
                   final dir = await getApplicationSupportDirectory();
-                  await snapshotBeforeUpgrade(
+                  await prepareDatabaseFile(
                       File(p.join(dir.path, 'rensi-iptv.sqlite')),
                       currentSchema);
                   return dir;
@@ -1271,6 +1275,7 @@ class AppDatabase extends _$AppDatabase {
             categoryId: Value(liveStream.categoryId),
             epgChannelId: Value(liveStream.epgChannelId),
             playlistId: Value(liveStream.playlistId ?? ''),
+            channelNumber: Value(liveStream.number),
           ),
         )
         .toList();
@@ -2512,6 +2517,7 @@ class AppDatabase extends _$AppDatabase {
           ]) {
             await _addColumnIfMissing(m, m3uSeries, c);
           }
+          await _addColumnIfMissing(m, liveStreams, liveStreams.channelNumber);
         }
       });
     },
