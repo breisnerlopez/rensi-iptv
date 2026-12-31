@@ -36,6 +36,9 @@ class _FocusGridState extends State<FocusGrid> {
   final Map<String, FocusNode> _nodes = {};
   String? _key;
   int _index = 0;
+
+  /// Tarjeta a la que hay que devolver el foco.
+  String? _target;
   bool _hasFocus = false, _covered = false, _restore = false;
   bool _routeCurrent = true;
 
@@ -49,6 +52,9 @@ class _FocusGridState extends State<FocusGrid> {
     _index = at >= 0 ? at : _index.clamp(0, widget.keys.length - 1);
     _key = widget.keys[_index];
     if (!_hasFocus && !_covered) return;
+    // Aparte: al desaparecer la tarjeta, Flutter lleva el foco a la anterior y
+    // eso cambia `_key` antes de que nos toque.
+    _target = _key;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _routeCurrent ? _refocus() : _restore = true;
@@ -69,14 +75,17 @@ class _FocusGridState extends State<FocusGrid> {
 
   void _refocus() {
     _restore = false;
-    if (_nodes[_key]?.context == null && _scroll.hasClients) {
+    final target = _target;
+    final index = target == null ? -1 : widget.keys.indexOf(target);
+    if (index < 0) return;
+    if (_nodes[target]?.context == null && _scroll.hasClients) {
       final p = _scroll.position;
-      p.jumpTo((_index ~/ widget.columns * (widget.rowExtent + widget.gap))
+      p.jumpTo((index ~/ widget.columns * (widget.rowExtent + widget.gap))
           .clamp(p.minScrollExtent, p.maxScrollExtent));
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_routeCurrent) return;
-      final node = _nodes[_key]?..requestFocus();
+      final node = _nodes[target]?..requestFocus();
       final cell = node?.context;
       if (cell != null) const RensiReveal.minimal().apply(cell);
     });

@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/database/database.dart';
-import 'package:rensi_iptv/design/design.dart' show RensiFocusable;
+import 'package:rensi_iptv/design/design.dart' show RensiFocusable, RensiPosterCard;
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/category.dart';
 import 'package:rensi_iptv/models/category_type.dart';
@@ -350,13 +350,19 @@ void main() {
     await settle(t);
     await key(t, kRight);
     final gone = focusedKey()!;
+    // Sin enfocarla: si no, volvería a ella el historial de foco de Flutter.
+    final next = (t
+            .widgetList<RensiPosterCard>(find.byType(RensiPosterCard))
+            .elementAt(2)
+            .key! as ValueKey<String>)
+        .value;
     final id = gone.split(':').last;
     await t.runAsync(
         () => FavoritesRepository().removeFavorite(id, ContentType.vod));
     await settle(t);
     await t.pump(const Duration(milliseconds: 100));
-    expect(focusedKey(), startsWith('f:list:'));
-    expect(focusedKey(), isNot(gone));
+    expect(next, isNot(gone));
+    expect(focusedKey(), next, reason: 'la que ocupa su sitio');
     expectFocusVisible(t, 'Mi lista');
   });
 
