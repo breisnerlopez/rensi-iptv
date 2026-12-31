@@ -264,12 +264,11 @@ Future<void> refreshGuide(BuildContext context, SettingsStore store) async {
 // ── Control parental ────────────────────────────────────────────────────────
 
 Future<void> changePin(BuildContext context, SettingsStore store) async {
-  final service = ParentalService.instance;
+  if (store.savingPin) return;
   if (!await confirmParentalPin(context) || !context.mounted) return;
   final pin = await showNewParentalPinDialog(context);
   if (pin == null) return;
-  await service.setPin(pin);
-  await store.reloadSecurity();
+  await store.savePin(pin);
   if (context.mounted) RensiToast.show(context, context.loc.aju_pin_saved);
 }
 

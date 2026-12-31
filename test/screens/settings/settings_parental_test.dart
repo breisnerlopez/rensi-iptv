@@ -79,6 +79,34 @@ void main() {
     });
   });
 
+  testWidgets('mientras se guarda el PIN la fila lo dice', (tester) async {
+    await pumpTv(tester, const SettingsScreen());
+    await enterSection(tester, 'Control parental');
+    expect(find.text('Sin configurar'), findsOneWidget);
+    await ok(tester);
+    for (var i = 0; i < 2; i++) {
+      for (var d = 1; d <= 4; d++) {
+        await dpad(tester, LogicalKeyboardKey(0x30 + d));
+      }
+      await tester.tap(find.descendant(
+          of: find.byType(TvPinPad),
+          matching: find.bySemanticsLabel('Confirmar')));
+      await settle(tester);
+    }
+    // El cálculo corre en otro isolate: con el reloj simulado sigue en marcha.
+    expect(find.byType(TvPinPad), findsNothing);
+    expect(find.text('Guardando…'), findsOneWidget);
+    expect(find.text('Sin configurar'), findsNothing);
+    await ok(tester);
+    expect(find.byType(TvPinPad), findsNothing, reason: 'no se pide otro');
+    for (var i = 0; i < 80 && find.text('Activado').evaluate().isEmpty; i++) {
+      await letDataIn(tester);
+    }
+    expect(find.text('Activado'), findsOneWidget);
+    expect(await service.hasPin(), isTrue);
+    await tester.pump(const Duration(seconds: 10)); // el aviso de guardado
+  });
+
   testWidgets('sin PIN, lo que depende de él se salta', (tester) async {
     await pumpTv(tester, const SettingsScreen());
     await enterSection(tester, 'Control parental');

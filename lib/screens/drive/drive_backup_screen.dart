@@ -165,6 +165,8 @@ class _DriveBackupScreenState extends State<DriveBackupScreen> {
         message: lost.isEmpty
             ? '${l.drv_backup_intro}\n${l.aju_drive_no_password}'
             : l.drv_lost_account(lost),
+        // Lo que NO lleva la copia se lee entero antes de conectar.
+        messageLines: 8,
         actionLabel: lost.isEmpty ? l.drv_connect_action : l.drv_reconnect,
         onAction: _connect,
       );

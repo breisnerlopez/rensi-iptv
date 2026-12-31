@@ -52,6 +52,9 @@ class SettingsStore extends ChangeNotifier {
   /// La app de pruebas, que tiene su propio canal de actualizaciones.
   bool isQa = false;
   bool hasPin = false;
+
+  /// Se está guardando un PIN: tarda, y mientras aún no hay ninguno puesto.
+  bool savingPin = false;
   bool hasTmdbKey = false;
   bool pipSupported = false;
   bool tvHomeSupported = false;
@@ -105,6 +108,17 @@ class SettingsStore extends ChangeNotifier {
       sourceProblem = problem;
       sourceChecked = true;
     });
+  }
+
+  Future<void> savePin(String pin) async {
+    savingPin = true;
+    _notify();
+    try {
+      await ParentalService.instance.setPin(pin);
+    } finally {
+      savingPin = false;
+      await reloadSecurity();
+    }
   }
 
   /// PIN y alcance del control parental.

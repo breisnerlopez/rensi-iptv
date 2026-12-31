@@ -47,7 +47,11 @@ final parentalEntries = <SettingsEntry>[
     order: 10,
     title: (loc) => loc.aju_pin,
     help: (loc) => loc.aju_pin_help,
-    value: (loc, s) => s.hasPin ? loc.aju_pin_on : loc.aju_not_set,
+    value: (loc, s) => s.savingPin
+        ? loc.aju_pin_saving
+        : s.hasPin
+            ? loc.aju_pin_on
+            : loc.aju_not_set,
     onPressed: changePin,
   ),
   ActionEntry(
