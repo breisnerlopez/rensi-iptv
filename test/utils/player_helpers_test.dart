@@ -84,6 +84,12 @@ void main() {
     });
   });
 
+  test('empezar por el principio no es un salto a 0', () {
+    expect(mediaStart(null), isNull);
+    expect(mediaStart(Duration.zero), isNull);
+    expect(mediaStart(const Duration(seconds: 3)), const Duration(seconds: 3));
+  });
+
   group('Fix #4 — reconnect resume anchor', () {
     test('vivo → sin start (null)', () {
       expect(

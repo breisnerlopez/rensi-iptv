@@ -2221,7 +2221,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         final medias = [
           for (var i = 0; i < _queue!.length; i++)
             Media(i == _currentItemIndex ? contentItem.url : _queue![i].url,
-                start: i == _currentItemIndex ? start : Duration.zero),
+                start: i == _currentItemIndex ? mediaStart(start) : null),
         ];
         await _player
             .open(Playlist(medias, index: _currentItemIndex), play: true)
@@ -2231,7 +2231,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
             .timeout(const Duration(seconds: 12), onTimeout: () {});
       } else {
         await _player
-            .open(Media(contentItem.url, start: start), play: true)
+            .open(Media(contentItem.url, start: mediaStart(start)), play: true)
             .timeout(const Duration(seconds: 12), onTimeout: () {});
       }
     } finally {
@@ -2704,7 +2704,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         var playlist = mediaItems.map((mediaItem) {
           final url = mediaItem.extras!['url'] as String;
           final startMs = mediaItem.extras!['startPosition'] as int;
-          return Media(url, start: Duration(milliseconds: startMs));
+          return Media(url, start: mediaStart(Duration(milliseconds: startMs)));
         }).toList();
 
         await _player.open(
@@ -2745,7 +2745,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
         Playlist([
           Media(
             contentItem.url,
-            start: Duration(milliseconds: _resumeMsFor(watchHistory)),
+            start: mediaStart(
+                Duration(milliseconds: _resumeMsFor(watchHistory))),
           ),
         ]),
         play: true,
@@ -5078,6 +5079,13 @@ SubtitleTrack chooseInitialSubtitle(List<SubtitleTrack> subtitles, String pref) 
     orElse: SubtitleTrack.no,
   );
 }
+
+/// Dónde empezar, o null si es el principio. mpv trata un 0 como un salto más: en
+/// un MKV va a buscar el índice al final del archivo y vuelve, dos conexiones de
+/// más antes de la primera imagen.
+@visibleForTesting
+Duration? mediaStart(Duration? at) =>
+    at == null || at <= Duration.zero ? null : at;
 
 /// Resume anchor for reopening a stream (reconnect / stall watchdog / error
 /// retry). Live restarts from the live edge (null → no `start:`). For VOD/series
