@@ -3,7 +3,6 @@ import 'package:provider/provider.dart';
 import 'package:rensi_iptv/controllers/locale_provider.dart';
 import 'package:rensi_iptv/controllers/theme_provider.dart';
 import 'package:rensi_iptv/design/design.dart';
-import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/l10n/supported_languages.dart';
 import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';

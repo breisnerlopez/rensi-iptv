@@ -1,0 +1,508 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/screens/settings/category_settings_section.dart';
+import 'package:rensi_iptv/screens/settings/overscan_screen.dart';
+import 'package:rensi_iptv/screens/settings/registry/settings_entry.dart';
+import 'package:rensi_iptv/screens/settings/registry/settings_registry.dart';
+import 'package:rensi_iptv/screens/settings/settings_app_frame.dart';
+import 'package:rensi_iptv/screens/settings/settings_screen.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
+import 'package:rensi_iptv/widgets/confirm_exit_scope.dart';
+import 'package:rensi_iptv/repositories/prefs/ajustes_prefs.dart';
+
+import 'settings_harness.dart';
+
+// Ajustes en la TV SOLO con cruceta, OK y ATRÁS (960×540 dp, dpr 2).
+
+const _sections = [
+  'Fuentes',
+  'Cuentas',
+  'Reproducción',
+  'Audio y subtítulos',
+  'TV en vivo y guía',
+  'Apariencia',
+  'Control parental',
+  'Descargas',
+  'Copia de seguridad',
+  'Avanzado y acerca de',
+];
+
+Finder _index(String name) => find.byKey(ValueKey('f:ajustes:indice:$name'));
+Finder _row(String id) => find.byKey(ValueKey('f:ajustes:$id'));
+
+String _helpText(WidgetTester tester) => tester
+    .widget<Text>(find.descendant(
+        of: find.byKey(const ValueKey('ajustes:ayuda')),
+        matching: find.byType(Text)))
+    .data!;
+
+void main() {
+  setUpAll(loadFonts);
+  setUp(() => setUpHarness());
+  tearDown(() async {
+    ParentalService.instance.relock();
+    SettingsRegistry.debugReset();
+    SettingsAppFrame.overscan.value = 0;
+    RensiDisplay.instance.debugSet();
+    await tearDownHarness();
+  });
+
+  group('dos paneles', () {
+    testWidgets('enfocar una sección enseña su detalle sin pulsar OK',
+        (tester) async {
+      await seedSource(tester);
+      await pumpTv(tester, const SettingsScreen());
+      expect(focusedLabel(), 'Fuentes');
+      expect(_row('sources_manage'), findsOneWidget);
+
+      for (final s in _sections.skip(1)) {
+        await down(tester);
+        expect(focusedLabel(), s);
+        expect(find.text(s), findsNWidgets(2), reason: 'índice y título');
+        expect(tester.takeException(), isNull, reason: s);
+      }
+      await down(tester);
+      expect(focusedLabel(), _sections.last, reason: 'sin vuelta circular');
+      await up(tester, times: 20);
+      expect(focusedLabel(), 'Fuentes');
+    });
+
+    testWidgets('DERECHA u OK entran; IZQUIERDA o ATRÁS vuelven a la sección',
+        (tester) async {
+      await seedSource(tester);
+      await pumpTv(tester, const SettingsScreen());
+      await downTo(tester, 'Reproducción');
+      await right(tester);
+      expect(focusedLabel(), 'Decodificación de video');
+      await down(tester);
+      expect(focusedLabel(), 'Velocidad');
+
+      await left(tester);
+      expect(focusedLabel(), 'Reproducción');
+      await ok(tester);
+      expect(focusedLabel(), 'Velocidad', reason: 'vuelve a donde estaba');
+      await back(tester);
+      expect(focusedLabel(), 'Reproducción');
+
+      // Cada sección recuerda la suya.
+      await down(tester);
+      await right(tester);
+      expect(focusedLabel(), 'Audio preferido');
+      await left(tester);
+      await up(tester);
+      await right(tester);
+      expect(focusedLabel(), 'Velocidad');
+    });
+
+    testWidgets('ATRÁS del sistema: detalle → índice → quien aloja',
+        (tester) async {
+      await seedSource(tester);
+      final scope = FocusScopeNode(), rail = FocusNode();
+      addTearDown(scope.dispose);
+      addTearDown(rail.dispose);
+      await pumpTv(
+          tester, ConfirmExitScope(child: inShell(scope: scope, rail: rail)));
+      await ok(tester);
+      await right(tester);
+      expect(focusedLabel(), 'Listas');
+      // La tecla se atiende aquí: no llega a ser un ATRÁS de ruta.
+      await back(tester);
+      expect(focusedLabel(), 'Fuentes');
+      expect(find.byType(AlertDialog), findsNothing);
+      await systemBack(tester);
+      expect(find.byType(AlertDialog), findsOneWidget,
+          reason: 'en el índice, ATRÁS ya no es de Ajustes');
+    });
+
+    testWidgets('como ruta propia, ATRÁS del sistema sube y luego cierra',
+        (tester) async {
+      await seedSource(tester);
+      await pumpTv(
+        tester,
+        Scaffold(
+          body: Builder(
+            builder: (c) => TextButton(
+              autofocus: true,
+              onPressed: () =>
+                  openSettings(c, category: SettingsCategory.appearance),
+              child: const Text('abrir'),
+            ),
+          ),
+        ),
+      );
+      await ok(tester);
+      await letDataIn(tester);
+      expect(focusedLabel(), 'Apariencia');
+      await right(tester);
+      expect(focusedLabel(), 'Idioma de la App');
+      await systemBack(tester);
+      expect(focusedLabel(), 'Apariencia');
+      await systemBack(tester);
+      expect(focusedLabel(), 'abrir');
+    });
+
+    testWidgets('el armazón da el foco al ámbito: va a la última sección',
+        (tester) async {
+      await seedSource(tester);
+      final scope = FocusScopeNode(), rail = FocusNode();
+      addTearDown(scope.dispose);
+      addTearDown(rail.dispose);
+      await pumpTv(tester, inShell(scope: scope, rail: rail));
+      await ok(tester);
+      expect(focusedLabel(), 'Fuentes');
+      await downTo(tester, 'Apariencia');
+      rail.requestFocus();
+      await settle(tester);
+      await ok(tester);
+      expect(focusedLabel(), 'Apariencia');
+
+      // Y también tras cerrar la app.
+      await tester.pumpWidget(const SizedBox());
+      await pumpTv(tester, const SettingsScreen());
+      expect(focusedLabel(), 'Apariencia');
+    });
+
+    testWidgets('todas las filas se alcanzan con ABAJO, a la vista y sin saltos',
+        (tester) async {
+      await seedSource(tester);
+      await setPin(tester, '1234', unlocked: true);
+      await pumpTv(tester, const SettingsScreen());
+      for (final s in _sections) {
+        await enterSection(tester, s);
+        final seen = <FocusNode>[primary];
+        for (var i = 0; i < 60; i++) {
+          final rect = primary.rect;
+          expect(rect.left, greaterThan(264), reason: '$s: ${focusedInfo()}');
+          expect(rect.right, lessThanOrEqualTo(960 - 27),
+              reason: '$s: ${focusedInfo()}');
+          expect(rect.top, greaterThanOrEqualTo(24),
+              reason: '$s: ${focusedInfo()}');
+          expect(rect.bottom, lessThanOrEqualTo(540 - 24),
+              reason: '$s: ${focusedInfo()}');
+          expect(keyboardOpen, isFalse);
+          await down(tester);
+          expectFocused();
+          if (primary == seen.last) break;
+          expect(seen, isNot(contains(primary)), reason: '$s da vueltas');
+          seen.add(primary);
+        }
+        // Tantas paradas como controles enfocables tiene el panel.
+        final all = primary.enclosingScope!.traversalDescendants
+            .where((n) => n.rect.left > 264 + 20);
+        expect(seen.toSet(), all.toSet(), reason: s);
+        await left(tester);
+        expect(focusedLabel(), s);
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('la ayuda de la fila enfocada sale al pie', (tester) async {
+      await pumpTv(tester, const SettingsScreen());
+      expect(_helpText(tester), isEmpty);
+      await enterSection(tester, 'Reproducción');
+      expect(_helpText(tester), startsWith('Automático funciona'));
+      await down(tester);
+      expect(_helpText(tester), startsWith('Velocidad con la que'));
+      await left(tester);
+      expect(_helpText(tester), isEmpty);
+    });
+
+    testWidgets('árabe: el índice queda a la derecha e IZQUIERDA entra',
+        (tester) async {
+      await pumpTv(tester, const SettingsScreen(),
+          locale: const Locale('ar'));
+      final index = primary;
+      expect(index.rect.left, greaterThan(480));
+      await right(tester);
+      expect(primary, same(index));
+      await left(tester);
+      expect(primary, isNot(same(index)));
+      await right(tester);
+      expect(primary, same(index));
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('cambiar valores', () {
+    testWidgets('lista: abre en la opción activa, guarda y vuelve a la fila',
+        (tester) async {
+      await pumpTv(tester, const SettingsScreen());
+      await enterSection(tester, 'Reproducción');
+      await down(tester);
+      expect(find.text('1×'), findsOneWidget, reason: 'el valor está a la vista');
+      await ok(tester);
+      expect(focusedLabel(), '1×');
+      await down(tester);
+      await ok(tester);
+      expect(await UserPreferences.getPlaybackSpeed(), 1.25);
+      expect(focusedLabel(), 'Velocidad');
+      expect(find.text('1.25×'), findsOneWidget);
+
+      await ok(tester);
+      await systemBack(tester);
+      expect(await UserPreferences.getPlaybackSpeed(), 1.25);
+      expect(focusedLabel(), 'Velocidad');
+    });
+
+    testWidgets('número: IZQUIERDA y DERECHA, sin atrapar ARRIBA/ABAJO',
+        (tester) async {
+      await pumpTv(tester, const SettingsScreen());
+      await enterSection(tester, 'Audio y subtítulos');
+      await downTo(tester, 'Tamaño de Fuente');
+      await right(tester, times: 2);
+      expect(await UserPreferences.getSubtitleFontSize(), 40);
+      await left(tester, times: 20);
+      expect(await UserPreferences.getSubtitleFontSize(), 24);
+      expect(focusedLabel(), 'Tamaño de Fuente');
+      await down(tester);
+      expect(focusedLabel(), 'Color del Texto');
+
+      await downTo(tester, 'Altura de Línea');
+      await right(tester);
+      expect(await UserPreferences.getSubtitleHeight(), 1.5);
+
+      await downTo(tester, 'Volver al aspecto original');
+      await ok(tester);
+      expect(await UserPreferences.getSubtitleFontSize(), 32);
+      expect(await UserPreferences.getSubtitleHeight(), 1.4);
+    });
+
+    testWidgets('color: el panel empieza en el actual', (tester) async {
+      await UserPreferences.setSubtitleTextColor(const Color(0xFFF44336));
+      await pumpTv(tester, const SettingsScreen());
+      await enterSection(tester, 'Audio y subtítulos');
+      await downTo(tester, 'Color del Texto');
+      await ok(tester);
+      expect(focusedLabel(), 'Rojo');
+      await down(tester);
+      await ok(tester);
+      expect((await UserPreferences.getSubtitleTextColor()).toARGB32(),
+          0xff4caf50);
+      expect(focusedLabel(), 'Color del Texto');
+    });
+
+    testWidgets('tamaño del texto se aplica en vivo', (tester) async {
+      await pumpTv(tester, const SettingsScreen());
+      await enterSection(tester, 'Apariencia');
+      double height() => tester.getSize(find.text('Tema')).height;
+      final before = height();
+      await downTo(tester, 'Tamaño del texto');
+      await ok(tester);
+      await down(tester, times: 2);
+      await ok(tester);
+      expect(await UserPreferences.getTvTextScale(), 1.3);
+      expect(height(), greaterThan(before));
+      expect(focusedLabel(), 'Tamaño del texto');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('una fila que no aplica se salta', (tester) async {
+      await pumpTv(tester, const SettingsScreen());
+      await enterSection(tester, 'Apariencia');
+      await downTo(tester, 'Tema');
+      await down(tester);
+      expect(focusedLabel(), 'AMOLED (negro puro)');
+      await up(tester);
+      await ok(tester);
+      await down(tester); // Claro
+      await ok(tester);
+      expect(await UserPreferences.getThemeMode(), ThemeMode.light);
+      await down(tester);
+      expect(focusedLabel(), 'Color de acento');
+    });
+
+    testWidgets('texto: no abre el teclado hasta OK, valida y guarda',
+        (tester) async {
+      await pumpTv(tester, const SettingsScreen());
+      await enterSection(tester, 'TV en vivo y guía');
+      expect(focusedLabel(), 'URL de guía XMLTV');
+      final row = primary;
+      await ok(tester);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(keyboardOpen, isFalse);
+      await ok(tester);
+      expect(keyboardOpen, isTrue);
+      tester.testTextInput.enterText('ftp://no');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+      expect(keyboardOpen, isFalse);
+      await down(tester);
+      await right(tester);
+      expect(focusedLabel(), 'Guardar');
+      await ok(tester);
+      expect(find.textContaining('empiece por http'), findsOneWidget);
+      expect(await UserPreferences.getXmltvUrl(), '');
+      await systemBack(tester);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(primary, same(row));
+    });
+  });
+
+  testWidgets('en TV no hay opciones táctiles ni del teléfono', (tester) async {
+    await seedSource(tester);
+    await pumpTv(tester, const SettingsScreen());
+    for (final s in _sections) {
+      await downTo(tester, s);
+      for (final id in [
+        'background_play',
+        'auto_pip_on_home',
+        'brightness_gesture',
+        'volume_gesture',
+        'seek_gesture',
+        'speed_up_on_long_press',
+        'seek_on_double_tap',
+        'github',
+        'tv_standalone_allowed',
+        'pause_cast_on_call',
+      ]) {
+        expect(_row(id), findsNothing, reason: '$s · $id');
+      }
+    }
+  });
+
+  testWidgets('tarjeta de otro flujo: se recorre, se ve y se recuerda',
+      (tester) async {
+    SettingsRegistry.add(CardEntry(
+      id: 'ajena',
+      category: SettingsCategory.remote,
+      title: (_) => 'Ajena',
+      builder: (_, __) => Column(children: [
+        for (var i = 0; i < 14; i++)
+          ListTile(title: Text('ajena $i'), onTap: () {}),
+        Row(children: [
+          TextButton(onPressed: () {}, child: const Text('izq')),
+          TextButton(onPressed: () {}, child: const Text('der')),
+        ]),
+      ]),
+    ));
+    await pumpTv(tester, const SettingsScreen());
+    expect(_index('remote'), findsOneWidget, reason: 'la sección ya no es vacía');
+    await enterSection(tester, 'Mando');
+    expect(focusedLabel(), 'ajena 0');
+    await down(tester, times: 13);
+    expect(focusedLabel(), 'ajena 13');
+    expect(primary.rect.bottom, lessThanOrEqualTo(540 - 24));
+    await down(tester);
+    expect(focusedLabel(), 'izq');
+    await right(tester);
+    expect(focusedLabel(), 'der');
+    await left(tester);
+    expect(focusedLabel(), 'izq', reason: 'IZQUIERDA dentro de la tarjeta');
+    await left(tester);
+    expect(focusedLabel(), 'Mando');
+    await right(tester);
+    expect(focusedLabel(), 'izq');
+  });
+
+  testWidgets('borrar el historial pregunta con el foco en Cancelar',
+      (tester) async {
+    await seedSource(tester);
+    await pumpTv(tester, const SettingsScreen());
+    await enterSection(tester, 'Avanzado y acerca de');
+    await downTo(tester, 'Limpiar todo el historial');
+    final row = primary;
+    await ok(tester);
+    expect(focusedLabel(), 'Cancelar');
+    await ok(tester);
+    expect(primary, same(row));
+  });
+
+  group('márgenes de pantalla', () {
+    testWidgets('sin el marco en la app no se ofrecen', (tester) async {
+      await pumpTv(tester, const SettingsScreen());
+      await downTo(tester, 'Apariencia');
+      expect(_row('tv_overscan'), findsNothing);
+    });
+
+    testWidgets('mueven toda la app en vivo y se guardan', (tester) async {
+      await pumpTv(tester, const SettingsAppFrame(child: OverscanScreenHost()));
+      expect(focusedLabel(), 'abrir');
+      await ok(tester);
+      expect(find.byType(OverscanScreen), findsOneWidget);
+      await down(tester, times: 4);
+      expect(focusedLabel(), '2 %');
+      final area = tester.getRect(find.byType(OverscanScreen));
+      expect(area.left, closeTo(960 * .02, .1));
+      expect(area.top, closeTo(540 * .02, .1));
+      await up(tester);
+      await ok(tester);
+      expect(find.byType(OverscanScreen), findsNothing);
+      expect(await tvOverscan.read(), 1.5);
+      await dpad(tester, LogicalKeyboardKey.select);
+      await down(tester, times: 30);
+      expect(focusedLabel(), '6 %', reason: 'tope');
+    });
+  });
+
+  group('categorías', () {
+    testWidgets('ver, bloquear y ocultar con el mando', (tester) async {
+      final p = await seedSource(tester);
+      await pumpTv(tester, CategorySettingsScreen(playlist: p));
+      expect(focusedLabel(), 'Contenido');
+      expect(find.text('__ALL__', skipOffstage: false), findsNothing);
+      await downTo(tester, 'Deportes');
+      await ok(tester);
+      expect(focusedLabel(), 'Visible');
+      await down(tester);
+      await ok(tester);
+      expect(await UserPreferences.getLockedCategories(), ['live_1']);
+      expect(await UserPreferences.getHiddenCategories(), isEmpty);
+      expect(find.textContaining('hasta que crees un PIN'), findsOneWidget);
+      expect(focusedLabel(), 'Deportes');
+
+      await down(tester);
+      expect(focusedLabel(), 'Noticias');
+      await ok(tester);
+      await down(tester, times: 2);
+      expect(focusedLabel(), 'Oculta');
+      await ok(tester);
+      expect(await UserPreferences.getHiddenCategories(), ['live_2']);
+
+      // Otro tipo de contenido.
+      await up(tester, times: 10);
+      expect(focusedLabel(), 'Contenido');
+      await ok(tester);
+      await down(tester);
+      await ok(tester);
+      expectFocused();
+      await downTo(tester, 'Acción');
+      await tester.pump(const Duration(seconds: 7)); // caduca el aviso
+      expect(tester.takeException(), isNull);
+    });
+
+    test('reconoce las categorías de adultos por su nombre', () {
+      for (final n in [
+        'XXX | Movies', 'ADULTOS', 'Adult 18+', '+18 Películas', 'For Adults',
+        'ES: Adultos +18', 'Взрослые', '成人',
+      ]) {
+        expect(looksAdult(n), isTrue, reason: n);
+      }
+      for (final n in [
+        'Acción', 'Adulting comedies', '2018+', 'Sexto sentido', 'Drama 1980',
+      ]) {
+        expect(looksAdult(n), isFalse, reason: n);
+      }
+    });
+  });
+}
+
+class OverscanScreenHost extends StatelessWidget {
+  const OverscanScreenHost({super.key});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: Navigator(
+          onGenerateRoute: (_) => MaterialPageRoute<void>(
+            builder: (context) => TextButton(
+              autofocus: true,
+              onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(builder: (_) => const OverscanScreen())),
+              child: const Text('abrir'),
+            ),
+          ),
+        ),
+      );
+}

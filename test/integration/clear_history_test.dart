@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
-import 'package:rensi_iptv/screens/settings/general_settings_section.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/screens/settings/settings_screen.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 
@@ -53,24 +54,8 @@ void main() {
     expect(await _rowCount(), 3,
         reason: 'precondición: tiene que haber algo que borrar');
 
-    // Igual que la pantalla real (m3u_playlist_settings_screen.dart:52): el
-    // widget está pensado para vivir dentro de un scrollable. Montarlo desnudo
-    // desborda la Column 1625px y el toque en la tarjeta ni llega.
-    await pumpScreen(tester, const _SettingsHost());
-    await tester.pumpAndSettle(const Duration(milliseconds: 600));
-
-    final tile = find.text('Limpiar todo el historial');
-    await tester.ensureVisible(tile.first);
-    await tester.pumpAndSettle();
-    await tester.tap(tile.first);
-    await tester.pumpAndSettle();
-
-    // El diálogo usa la MISMA cadena para el título y para el botón de
-    // confirmar, así que buscarla dentro del AlertDialog da dos resultados.
-    // Hay que apuntar al botón.
-    await tester.tap(
-      find.widgetWithText(TextButton, 'Limpiar todo el historial'),
-    );
+    await _openClear(tester);
+    await tester.tap(find.widgetWithText(RensiButton, 'Borrar'));
     await tester.pumpAndSettle(const Duration(seconds: 1));
 
     expect(await _rowCount(), 0,
@@ -87,19 +72,8 @@ void main() {
       await _writeHistory(p.id, 'vod_1_movie_0');
     });
 
-    // Igual que la pantalla real (m3u_playlist_settings_screen.dart:52): el
-    // widget está pensado para vivir dentro de un scrollable. Montarlo desnudo
-    // desborda la Column 1625px y el toque en la tarjeta ni llega.
-    await pumpScreen(tester, const _SettingsHost());
-    await tester.pumpAndSettle(const Duration(milliseconds: 600));
-
-    final tile = find.text('Limpiar todo el historial');
-    await tester.ensureVisible(tile.first);
-    await tester.pumpAndSettle();
-    await tester.tap(tile.first);
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.widgetWithText(TextButton, 'Cancelar'));
+    await _openClear(tester);
+    await tester.tap(find.widgetWithText(RensiButton, 'Cancelar'));
     await tester.pumpAndSettle(const Duration(seconds: 1));
 
     expect(await _rowCount(), 1,
@@ -107,14 +81,19 @@ void main() {
   });
 }
 
-class _SettingsHost extends StatelessWidget {
-  const _SettingsHost();
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        body: ListView(
-          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
-          children: const [GeneralSettingsWidget()],
-        ),
-      );
+/// Ajustes → Avanzado → «Limpiar todo el historial».
+Future<void> _openClear(WidgetTester tester) async {
+  await pumpScreen(
+      tester, const SettingsScreen(initial: SettingsCategory.advanced));
+  for (var i = 0; i < 4; i++) {
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump();
+  }
+  await settle(tester);
+  final row = find.text('Limpiar todo el historial');
+  await tester.ensureVisible(row);
+  await settle(tester);
+  await tester.tap(row);
+  await settle(tester);
 }

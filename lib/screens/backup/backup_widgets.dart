@@ -59,7 +59,6 @@ class BackupGroup extends StatelessWidget {
                   for (var i = 0; i < rows.length; i++) ...[
                     if (i > 0) const Divider(height: 1),
                     FocusHighlight(
-                      scale: 1,
                       borderRadius: BorderRadius.circular(16),
                       child: ListTileTheme.merge(
                         shape: RoundedRectangleBorder(

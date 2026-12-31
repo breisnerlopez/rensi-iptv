@@ -201,7 +201,6 @@ class _RestorePreviewScreenState extends State<RestorePreviewScreen> {
       children: [
         FocusHighlight(
           shape: const StadiumBorder(),
-          scale: 1,
           child: FilledButton.icon(
             autofocus: true,
             icon: const Icon(Icons.settings_backup_restore),

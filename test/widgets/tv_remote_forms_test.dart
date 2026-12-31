@@ -11,7 +11,6 @@ import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/screens/playlist_form_support.dart';
 import 'package:rensi_iptv/services/xtream_sign_in_check.dart';
 import 'package:rensi_iptv/screens/m3u/new_m3u_playlist_screen.dart';
-import 'package:rensi_iptv/screens/settings/general_settings_section.dart';
 import 'package:rensi_iptv/screens/xtream-codes/new_xtream_code_playlist_screen.dart';
 import 'package:rensi_iptv/widgets/confirm_exit_scope.dart';
 
@@ -438,98 +437,6 @@ void main() {
       await settle(tester);
       expect(_keyboardOpen, isFalse);
       expect(_focus, 'm3u-url');
-    });
-  });
-
-  group('Ajustes', () {
-    Future<void> openSettings(WidgetTester tester) async {
-      await _pumpTv(
-        tester,
-        ConfirmExitScope(
-          child: Scaffold(
-            body: ListView(children: const [GeneralSettingsWidget()]),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle(const Duration(milliseconds: 600));
-    }
-
-    bool onField() =>
-        FocusManager.instance.primaryFocus?.context
-            ?.findAncestorWidgetOfExactType<TextField>() !=
-        null;
-
-    Future<void> downToField(WidgetTester tester) async {
-      for (var i = 0; i < 12; i++) {
-        await down(tester);
-        if (onField()) return;
-      }
-      fail('no se alcanzó ningún campo de texto');
-    }
-
-    testWidgets('la cruceta atraviesa los campos sin abrir el teclado',
-        (tester) async {
-      await openSettings(tester);
-      final fields = <FocusNode>{};
-      var last = FocusManager.instance.primaryFocus;
-      for (var i = 0; i < 16; i++) {
-        await down(tester);
-        final now = FocusManager.instance.primaryFocus;
-        expect(now, isNot(same(last)), reason: 'el foco quedó atrapado');
-        expect(_keyboardOpen, isFalse);
-        if (onField()) fields.add(now!);
-        last = now;
-      }
-      expect(fields, hasLength(2), reason: 'token de TMDb y URL de XMLTV');
-      // Y de vuelta.
-      for (var i = 0; i < 12; i++) {
-        await up(tester);
-        expect(_keyboardOpen, isFalse);
-      }
-      expect(FocusManager.instance.primaryFocus, isNot(same(last)));
-    });
-
-    testWidgets('ATRÁS cierra el teclado sin preguntar si salir',
-        (tester) async {
-      await openSettings(tester);
-      await downToField(tester);
-      final field = FocusManager.instance.primaryFocus;
-      await ok(tester);
-      expect(_keyboardOpen, isTrue);
-
-      await _systemBack(tester);
-      expect(_keyboardOpen, isFalse);
-      expect(find.byType(AlertDialog), findsNothing);
-      expect(FocusManager.instance.primaryFocus, same(field));
-
-      // El siguiente ATRÁS sí es para la app.
-      await _systemBack(tester);
-      expect(find.byType(AlertDialog), findsOneWidget);
-    });
-
-    testWidgets('con un diálogo abierto ATRÁS cierra teclado y luego diálogo',
-        (tester) async {
-      await openSettings(tester);
-      final tile = find.text('Exportar listas y ajustes');
-      final tiles = tile.evaluate().isNotEmpty
-          ? tile
-          : find.byIcon(Icons.upload_file);
-      await tester.ensureVisible(tiles.first);
-      await settle(tester);
-      await tester.tap(tiles.first);
-      await settle(tester);
-      expect(find.byType(AlertDialog), findsOneWidget);
-      expect(_keyboardOpen, isFalse);
-      expect(onField(), isTrue);
-
-      await ok(tester);
-      expect(_keyboardOpen, isTrue);
-      await _systemBack(tester);
-      expect(_keyboardOpen, isFalse);
-      expect(find.byType(AlertDialog), findsOneWidget);
-      await _systemBack(tester);
-      expect(find.byType(AlertDialog), findsNothing,
-          reason: 'ni el diálogo ni la confirmación de salida');
     });
   });
 
