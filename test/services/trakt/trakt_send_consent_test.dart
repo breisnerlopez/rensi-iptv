@@ -136,6 +136,34 @@ void main() {
     });
   });
 
+  group('conservar lo de aquí, con una copia que trae el envío encendido', () {
+    Future<void> restore(Map<String, Object> here) async {
+      final bytes =
+          await copyWith({'trakt_send': true, 'trakt_sync_scrobble': true});
+      SharedPreferences.setMockInitialValues(here);
+      await h.service.load();
+      await BackupService.importBackupBytes(bytes,
+          strategy: BackupMergeStrategy.keepLocal);
+      await h.service.reloadAfterRestore();
+      await h.connect();
+    }
+
+    test('registro apagado aquí y envío sin decidir: solo recibe', () async {
+      await restore({'trakt_sync_scrobble': false});
+      await expectReceiveOnly();
+    });
+
+    test('envío encendido aquí: sigue encendido', () async {
+      await restore({'trakt_sync_scrobble': false, 'trakt_send': true});
+      expect(h.service.settings.send, isTrue);
+    });
+
+    test('sin nada decidido aquí: vale lo de la copia', () async {
+      await restore({});
+      expect(h.service.settings.send, isTrue);
+    });
+  });
+
   group('restaurar una copia que ya trae el ajuste', () {
     for (final send in [true, false]) {
       for (final scrobble in [true, false]) {
