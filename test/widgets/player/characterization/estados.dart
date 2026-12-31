@@ -24,6 +24,14 @@ Future<void> directoReproduciendo(PlayerBench b) {
   return b.reproduce(c[0], cola: c);
 }
 
+/// El motor pasa por pausa y vuelve a reproducir, sin teclas.
+Future<void> pausaYVuelve(PlayerBench b) async {
+  b.motor.emitePlaying(false);
+  await b.asienta();
+  b.motor.emitePlaying(true);
+  await b.asienta();
+}
+
 Future<void> _pulsa(PlayerBench b, Tecla k) async {
   await b.pulsa(k);
   b.motor.ordenes.clear();
@@ -134,9 +142,11 @@ Future<void> conError(PlayerBench b) async {
   expect(b.capas(), ['error']);
 }
 
-/// Se paró a rellenar el búfer a mitad de la reproducción.
+/// Se paró a rellenar el búfer a mitad de la reproducción. Antes hace falta una
+/// pausa y vuelta: ver «rebúfer a mitad» en `capas_test.dart`.
 Future<void> rebufer(PlayerBench b) async {
   await peliculaReproduciendo(b);
+  await pausaYVuelve(b);
   b.motor.emiteBuffering(true);
   await b.asienta();
   expect(b.capas(), ['rebufer']);

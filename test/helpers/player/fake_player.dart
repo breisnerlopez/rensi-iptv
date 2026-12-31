@@ -6,10 +6,16 @@
 // entrega su `Player` a `MyAudioHandler.setPlayer`, que ocurre antes de crear el
 // controlador de vídeo y de abrir nada.
 //
-// Los eventos que emite cada orden copian los de `NativePlayer`
-// (media_kit `native/player/real.dart`): p. ej. `open` pasa por un `stop`
-// interno que emite playing=false, completed=false, position=0 y duration=0
-// antes de playing=true, y `seek` emite completed=false.
+// Los eventos que emite cada orden, y su ORDEN, copian los de `NativePlayer`,
+// medidos con libmpv real y un clip local. Al abrir:
+//   1. dentro de `open`: playlist (si cambia), playing=false, completed=false,
+//      position=0, duration=0, buffering=false, playing=true;
+//   2. DESPUÉS de que `open` devuelva, cuando mpv empieza el archivo:
+//      playing=true, completed=false, buffering=true, playlist;
+//   3. al cargar: duration, position, buffering=false.
+// Los de la fase 2 importan: el reproductor se suscribe justo después de `open`,
+// así que son los primeros que ven sus oyentes. Cada flujo filtra repetidos por
+// oyente (`distinct`), igual que en media_kit.
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -37,6 +43,13 @@ class FakePlayer extends PlatformPlayer implements NativePlayer {
   /// Si no es null, `open` no termina hasta que se complete (apertura colgada).
   Completer<void>? aperturaColgada;
 
+  /// Si los archivos cargan solos (fase 3). Con `false`, tras abrir se queda en
+  /// búfer y en 0, como un servidor que no responde.
+  bool cargaSolo = true;
+
+  /// Duración que anuncia cada archivo al cargar; null = no la anuncia (directo).
+  Duration? duracion;
+
   bool _cerrado = false;
   bool get cerrado => _cerrado;
 
@@ -56,8 +69,10 @@ class FakePlayer extends PlatformPlayer implements NativePlayer {
     Duration duracion = const Duration(hours: 1),
     Duration posicion = const Duration(minutes: 10),
   }) {
+    this.duracion = duracion;
     emiteDuracion(duracion);
     emitePosicion(posicion);
+    emiteBuffering(false);
   }
 
   void emiteDuracion(Duration d) {
@@ -95,12 +110,20 @@ class FakePlayer extends PlatformPlayer implements NativePlayer {
   /// Avance automático de la lista nativa al llegar al final (EOF).
   void avanzaSolo(int index) => _cambiaIndice(index);
 
-  void _cambiaIndice(int index) {
+  void _cambiaIndice(int index) => _empiezaArchivo(index);
+
+  /// Fases 2 y 3.
+  void _empiezaArchivo(int index) {
     final pl = Playlist(state.playlist.medias, index: index);
-    state = state.copyWith(
-        playlist: pl, position: Duration.zero, duration: Duration.zero);
-    _add(positionController, Duration.zero);
+    if (state.playing) emitePlaying(true);
+    emiteCompletado(false);
+    emiteBuffering(true);
+    state = state.copyWith(playlist: pl);
     _add(playlistController, pl);
+    if (!cargaSolo) return;
+    if (duracion != null) emiteDuracion(duracion!);
+    emitePosicion(pl.medias[index].start ?? Duration.zero);
+    emiteBuffering(false);
   }
 
   // --- PlatformPlayer -------------------------------------------------------
@@ -120,6 +143,10 @@ class FakePlayer extends PlatformPlayer implements NativePlayer {
     if (aperturaColgada != null) await aperturaColgada!.future;
     _reinicia();
     if (play) emitePlaying(true);
+    // mpv avisa por su cuenta, después de que `open` haya devuelto.
+    Timer.run(() {
+      if (!_cerrado && identical(state.playlist, pl)) _empiezaArchivo(pl.index);
+    });
   }
 
   void _reinicia() {

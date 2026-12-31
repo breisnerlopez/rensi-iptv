@@ -8,7 +8,6 @@
 // Detalle importante: el reproductor mide varias cosas con `DateTime.now()` y
 // `Stopwatch`, que `flutter_test` NO falsea. Los `Timer` sí son falsos. Por eso
 // hay [PlayerBench.avanza] (tiempo falso) y [PlayerBench.esperaReal].
-import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -23,6 +22,7 @@ import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
@@ -172,6 +172,39 @@ class PlayerBench {
   final bool tv;
   final FakePlayer motor = FakePlayer();
 
+  MockStreamHandlerEventSink? _red;
+
+  /// Notifica un cambio de red: `wifi`, `mobile`, `none`…
+  Future<void> cambiaRed(String tipo) async {
+    _red!.success(<String>[tipo]);
+    await asienta();
+  }
+
+  /// Cambia la lista activa a una Xtream ficticia. Llamar antes de crear los
+  /// `ContentItem`: su URL se calcula en el constructor.
+  void usaXtream() => AppState.currentPlaylist = Playlist(
+        id: 'm',
+        name: 'M',
+        type: PlaylistType.xtream,
+        url: 'http://panel.invalid',
+        username: 'usuario',
+        password: 'clave',
+        createdAt: DateTime(2026, 1, 1),
+      );
+
+  /// Va guardando los datos del evento [nombre] del bus hasta el final.
+  List<Object?> escucha(String nombre) {
+    final out = <Object?>[];
+    final sub = EventBus().on<Object?>(nombre).listen(out.add);
+    addTearDown(sub.cancel);
+    return out;
+  }
+
+  Future<void> emite(String evento, Object? dato) async {
+    EventBus().emit(evento, dato);
+    await asienta();
+  }
+
   /// Se llama en `setUpAll`.
   static void prepara() => MediaKit.ensureInitialized();
 
@@ -197,9 +230,12 @@ class PlayerBench {
     t.view.devicePixelRatio = 2;
     addTearDown(t.view.reset);
     final m = t.binding.defaultBinaryMessenger;
-    const red = MethodChannel('dev.fluttercommunity.plus/connectivity_status');
-    m.setMockMethodCallHandler(red, (_) async => null);
-    addTearDown(() => m.setMockMethodCallHandler(red, null));
+    const red = EventChannel('dev.fluttercommunity.plus/connectivity_status');
+    m.setMockStreamHandler(
+        red, MockStreamHandler.inline(onListen: (_, sink) {
+      _red = sink;
+    }));
+    addTearDown(() => m.setMockStreamHandler(red, null));
   }
 
   /// Abre el reproductor desde una pantalla «INICIO» y espera a que termine la
@@ -312,7 +348,10 @@ class PlayerBench {
     }
     await t.sendKeyUpEvent(k.logica,
         platform: 'android', physicalKey: k.fisica);
-    if (k == Tecla.atras && !consumida) await t.binding.handlePopRoute();
+    if (k == Tecla.atras && !consumida) {
+      await t.binding.handlePopRoute();
+      await avanza(const Duration(milliseconds: 350)); // transición de ruta
+    }
     await asienta();
     return consumida;
   }
