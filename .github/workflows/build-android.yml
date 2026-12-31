@@ -12,7 +12,20 @@ on:
     branches: [ main ]
     paths-ignore:
       - '.github/workflows/**'
+  # A mano: APK FIRMADOS de una rama, solo como artefactos de la ejecución. No crea
+  # etiqueta ni versión publicada, así que la app instalada no los ofrece nunca.
+  # Los pasos marcados «a mano» no corren en push ni en pull_request. Ver docs/CI.md.
   workflow_dispatch:
+    inputs:
+      rama:
+        description: 'Rama, etiqueta o commit que se compila (vacío: la elegida arriba)'
+        default: ''
+      nombre:
+        description: 'Nombre de versión, p. ej. 2.24.0-rc.1 (vacío: el de pubspec.yaml)'
+        default: ''
+      numero:
+        description: 'Número de compilación, 1-999 (vacío: el de pubspec.yaml)'
+        default: ''
 
 jobs:
   build:
@@ -22,6 +35,25 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.rama }}
+
+      # Los valores van del entorno a un archivo temporal; el registro solo dice qué
+      # nombres hay. No añadas aquí `set -x`, `env` ni `flutter build -v`.
+      - name: Versión y claves de servicios (a mano)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          NOMBRE: ${{ inputs.nombre }}
+          NUMERO: ${{ inputs.numero }}
+          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
+          TMDB_DEFAULT_KEY: ${{ secrets.TMDB_DEFAULT_KEY }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          GOOGLE_OAUTH_TV_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_TV_CLIENT_ID }}
+          GOOGLE_OAUTH_TV_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_TV_CLIENT_SECRET }}
+          GOOGLE_OAUTH_DESKTOP_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_DESKTOP_CLIENT_ID }}
+          GOOGLE_OAUTH_DESKTOP_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_DESKTOP_CLIENT_SECRET }}
+          OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
+        run: python3 scripts/ci/opciones_entrega.py
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -56,14 +88,18 @@ jobs:
           EOF
 
       - name: Build Android APKs (split per ABI)
-        run: flutter build apk --release --split-per-abi
+        run: flutter build apk --release --split-per-abi $OPCIONES_ENTREGA
 
       - name: Build Android App Bundle
-        run: flutter build appbundle --release
+        run: flutter build appbundle --release $OPCIONES_ENTREGA
 
       - name: Remove signing material
         if: always()
-        run: rm -f android/keystore.jks android/key.properties
+        run: rm -f android/keystore.jks android/key.properties "$RUNNER_TEMP/servicios.json"
+
+      - name: Firma, versión y sumas (a mano)
+        if: github.event_name == 'workflow_dispatch'
+        run: bash scripts/ci/comprueba_entrega.sh build/app/outputs
 
       - name: Upload Android APKs
         uses: actions/upload-artifact@v4
@@ -76,3 +112,10 @@ jobs:
         with:
           name: android-aab
           path: build/app/outputs/bundle/release/app-release.aab
+
+      - name: Upload SHA256SUMS (a mano)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SHA256SUMS
+          path: build/app/outputs/SHA256SUMS
