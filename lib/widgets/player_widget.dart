@@ -36,6 +36,7 @@ import 'package:rensi_iptv/playback/software_trial.dart';
 import 'package:rensi_iptv/utils/video_decoder_policy.dart'
     show VideoDecoderMode;
 import 'package:rensi_iptv/playback/plane_view.dart';
+import 'package:rensi_iptv/playback/unreadable_subtitles.dart';
 import 'package:rensi_iptv/playback/video_surface_setting_tile.dart'
     show planeFallbackMessage;
 import 'package:rensi_iptv/playback/video_surface_strategy.dart'
@@ -1748,7 +1749,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         .on<SubtitleTrack>('subtitle_track_changed')
         .listen((SubtitleTrack data) async {
           if (!EngineFeatures.current.canShowSubtitle(data.codec)) {
-            _showNotice(context.loc.cin_subs_unsupported);
+            _showNotice(_unreadableSubs(context));
             return;
           }
           _externalSubtitle = false;
@@ -3088,15 +3089,33 @@ class _PlayerWidgetState extends State<PlayerWidget>
         SnackBar(content: Text(context.loc.son_dolby_vision_colors)));
   }
 
+  String? _tooBigToldFor;
+
+  /// «Software» elegido a mano y vídeo de más de 1080p: iría a saltos. Una vez por
+  /// título, también si se reabre.
+  Future<void> _onTooBigForSoftware() async {
+    final id = contentItem.id;
+    if (!(_plane?.tooBigForSoftware.value ?? false) || _tooBigToldFor == id) {
+      return;
+    }
+    if (await UserPreferences.getVideoDecoder() != 'software') return;
+    if (!mounted || contentItem.id != id || _tooBigToldFor == id) return;
+    _tooBigToldFor = id;
+    _showNotice(context.loc.son_software_too_big);
+  }
+
   /// Monta la salida de vídeo: el plano si toca, y si no, textura. True si el
   /// reproductor se cerró entre medias y no hay que seguir.
-  Future<bool> _mountOutput(String decoderMode) async {
+  Future<bool> _mountOutput(String decoderMode, {bool software = false}) async {
+    _softwareTrial?.cancel();
+    _softwareTrial = null;
     final onPlane = await openOnPlane(
       _player,
       decoderMode: decoderMode,
       titleKey: _decoderTitleKey,
       isLive: widget.contentItem.contentType == ContentType.liveStream,
       tuned: _tuning,
+      software: software,
     );
     // Si se cerró entre medias, `_player.dispose()` ya suelta el plano.
     if (!mounted || _playerDisposed || onPlane.closed) return true;
@@ -3111,7 +3130,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
       ..reopenRequests.addListener(_onPlaneReopen)
       ..starved.addListener(_onPlaneStarved)
       ..refusedSubtitles.addListener(_onImageSubtitlesRefused)
-      ..dolbyVisionProfile.addListener(_onDolbyVision);
+      ..dolbyVisionProfile.addListener(_onDolbyVision)
+      ..tooBigForSoftware.addListener(_onTooBigForSoftware);
     if (_plane != null || VideoDecoderSession.processStuck) return false;
     return _mountTexture(decoderMode);
   }
@@ -3157,13 +3177,19 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
   }
 
+  /// El motor no trae con qué leer esa pista (PGS en Android).
+  String _unreadableSubs(BuildContext context) =>
+      hasOnlyUnreadableSubtitles(_player.state.tracks.subtitle)
+          ? context.loc.son_subs_only_unsupported
+          : context.loc.cin_subs_unsupported;
+
   void _onImageSubtitlesRefused() => _showNotice(_imageSubsRefusal(context));
 
   String _imageSubsRefusal(BuildContext context) => _plane?.softwareWorks ?? false
       ? context.loc.son_image_subs_too_big
       : context.loc.son_image_subs_unsupported;
 
-  /// TV donde el decodificador por software no da imagen.
+  /// TV donde lo que pinta mpv no se ve en textura (en el plano sí).
   bool _softwareBroken = false;
 
   /// Por textura y con hardware, mpv tampoco puede pintar subtítulos de imagen:
@@ -3175,7 +3201,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   SoftwareTrial? _softwareTrial;
 
-  /// Solo si lo eligió el usuario: en un respaldo no hay otra cosa que ofrecer.
+  /// Solo en textura, y si lo eligió el usuario: en un respaldo no hay otra cosa que
+  /// ofrecer.
   Future<void> _watchSoftware() async {
     _softwareTrial?.cancel();
     _softwareTrial = null;
@@ -3247,8 +3274,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
   }
 
   /// Vuelve a elegir por dónde sale el vídeo, desde cero, y reabre en [start] (o
-  /// donde iba).
-  Future<void> _remountOutput([Duration? start]) async {
+  /// donde iba). [software]: sin salir del plano, decodifica el procesador.
+  Future<void> _remountOutput([Duration? start, bool software = false]) async {
     final decoder = _decoder;
     final plane = _plane;
     _decoder = null;
@@ -3257,7 +3284,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
     await decoder?.close();
     if (!mounted || _playerDisposed) return;
     if (VideoDecoderSession.processStuck) return _onDecoderDead();
-    if (await _mountOutput(await UserPreferences.getVideoDecoder())) return;
+    if (await _mountOutput(await UserPreferences.getVideoDecoder(),
+        software: software)) {
+      return;
+    }
     if (VideoDecoderSession.processStuck) return _onDecoderDead();
     setState(() {});
     await _reopenCurrent(startAt: start);
@@ -3295,16 +3325,52 @@ class _PlayerWidgetState extends State<PlayerWidget>
   Future<void> _retryPlane(
       MpvPlaneController plane, PlaneFallbackReason reason) async {
     if (plane.reopened || _planeRetried == contentItem.id) {
-      return _failPlane(reason.name);
+      return _planeBySoftware(plane, reason);
     }
     _planeRetried = contentItem.id;
     debugPrint('RENSI_DEC reintento salida=plano motivo=${reason.name}');
     await _remountOutput(_resumePoint);
   }
 
+  /// El hardware no puede con este título: mismo plano, con el procesador. Si tampoco,
+  /// o si no llega al tamaño (más de 1080p), error.
+  Future<void> _planeBySoftware(
+      MpvPlaneController plane, PlaneFallbackReason reason) async {
+    if (plane.software ||
+        !plane.softwareKeepsUp ||
+        reason == PlaneFallbackReason.surfaceUnavailable) {
+      return _failPlane(reason.name);
+    }
+    debugPrint('RENSI_DEC respaldo salida=plano modo=software'
+        ' motivo=${reason.name}');
+    _showNotice(planeFallbackMessage(context, reason));
+    _rememberLoss(plane, reason, toSoftware: true);
+    await _remountOutput(_resumePoint, true);
+  }
+
+  void _rememberLoss(MpvPlaneController plane, PlaneFallbackReason reason,
+      {bool toSoftware = false}) {
+    final loss =
+        (reason: reason, codec: _videoCodec, profile: plane.codecProfile);
+    _planeLost = (content: contentItem.id, loss: loss);
+    unawaited(planeFailed(loss,
+        titleKey: _decoderTitleKey, toSoftware: toSoftware));
+    if (reason == PlaneFallbackReason.codecUnsupported &&
+        contentItem.contentType != ContentType.liveStream) {
+      unawaited(rememberPlaneFailure(
+          titleKey: _decoderTitleKey,
+          codec: loss.codec,
+          profile: loss.profile));
+    }
+  }
+
   /// Ni el plano ni nada que ofrecer: se para y se deja «Reintentar».
   Future<void> _failPlane(String reason) async {
     debugPrint('RENSI_DEC agotado salida=plano motivo=$reason');
+    forgetPlaneFailure(_decoderTitleKey);
+    // Un reintento en espera volvería a empezar toda la cadena contra el proveedor.
+    _errorHandler.reset();
+    _glitchTimer?.cancel();
     final plane = _plane;
     final decoder = _decoder;
     _decoder = null;
@@ -3337,20 +3403,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (plane == null || reason == null || !mounted || _playerDisposed) return;
     _keepSubtitle =
         (content: contentItem.id, track: _player.state.track.subtitle);
-    if (_textureBlocks) return _retryPlane(plane, reason);
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(content: Text(planeFallbackMessage(context, reason))));
-    final codec = _videoCodec;
-    final loss = (reason: reason, codec: codec, profile: plane.codecProfile);
-    _planeLost = (content: contentItem.id, loss: loss);
-    unawaited(planeFailed(loss, titleKey: _decoderTitleKey));
-    if (reason == PlaneFallbackReason.codecUnsupported &&
-        contentItem.contentType != ContentType.liveStream) {
-      unawaited(rememberPlaneFailure(
-          titleKey: _decoderTitleKey,
-          codec: codec,
-          profile: plane.codecProfile));
+    if (_textureBlocks && !plane.software) return _retryPlane(plane, reason);
+    if (_softwareBroken && reason != PlaneFallbackReason.surfaceUnavailable) {
+      return _planeBySoftware(plane, reason);
     }
+    _showNotice(planeFallbackMessage(context, reason));
+    _rememberLoss(plane, reason);
     setState(() => _plane = null);
     // Primero suelta la superficie; la textura escribe lo mismo.
     await plane.close();
@@ -3758,7 +3816,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
           if (wanted != SubtitleTrack.no()) {
             _imageSubsNoticeFor = contentItem.id;
             _showNotice(!EngineFeatures.current.canShowSubtitle(wanted.codec)
-                ? context.loc.cin_subs_unsupported
+                ? _unreadableSubs(context)
                 : plane?.canShowImageSubtitles ?? false
                     ? context.loc.son_image_subs_skipped
                     : _imageSubsRefusal(context));
@@ -3779,9 +3837,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
       PlayerState.selectedAudio = _player.state.track.audio;
       PlayerState.selectedSubtitle = _player.state.track.subtitle;
 
-      if (_refusesImageSubs &&
-          isImageSubtitleCodec(_player.state.track.subtitle.codec)) {
-        _onImageSubtitlesRefused();
+      final sub = _player.state.track.subtitle.codec;
+      final unreadable = !EngineFeatures.current.canShowSubtitle(sub);
+      if (unreadable || _refusesImageSubs && isImageSubtitleCodec(sub)) {
+        unreadable
+            ? _showNotice(_unreadableSubs(context))
+            : _onImageSubtitlesRefused();
         await _player.setSubtitleTrack(SubtitleTrack.no());
         return;
       }

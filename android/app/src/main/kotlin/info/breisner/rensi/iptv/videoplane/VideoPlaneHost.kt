@@ -92,7 +92,7 @@ class VideoPlaneHost(private val activity: Activity) :
                 }
                 inserta()
                 vista.visibility = View.VISIBLE
-                union.asocia(handle, call.argument<String>("hwdec") ?: "mediacodec")
+                union.asocia(handle, call.argument<String>("hwdec") ?: "mediacodec", call.argument<String>("salida"))
                 result.success(mapOf("ancho" to vista.width, "alto" to vista.height))
             }
             // Contesta cuando mpv ya soltó todo, tarde lo que tarde: hasta
@@ -138,6 +138,8 @@ class VideoPlaneHost(private val activity: Activity) :
     override fun superficieLista(surface: Surface) {
         if (!parada) union.superficie(surface)
     }
+
+    override fun superficieCambia(ancho: Int, alto: Int) = union.mide(ancho, alto)
 
     override fun superficieMuere() {
         union.superficiePerdida()

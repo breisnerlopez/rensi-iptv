@@ -37,6 +37,7 @@ class PlaneSnapshot {
     this.rotate = 0,
     this.subtitleCodec,
     this.codecErrorWithoutFrame = false,
+    this.mpvPaints = false,
   });
 
   /// mpv tiene la superficie puesta en este momento.
@@ -55,6 +56,9 @@ class PlaneSnapshot {
   /// un título sin audio mpv cierra el archivo entero y ya no quedan pistas que
   /// mirar. (Si el que falló es el de audio, la imagen llega y esto es falso.)
   final bool codecErrorWithoutFrame;
+
+  /// Pinta mpv: sabe girar y admite fotogramas de software.
+  final bool mpvPaints;
 }
 
 /// ¿Puede el procesador de una TV con [pixels] por fotograma? Los subtítulos de
@@ -86,10 +90,10 @@ PlaneFallbackReason? planeFallbackFor(PlaneSnapshot s) {
   if (!s.attached) return null;
   if (s.codecErrorWithoutFrame) return PlaneFallbackReason.codecUnsupported;
   if (s.videoTracks == 0) return null;
-  if (s.rotate % 360 != 0) return PlaneFallbackReason.rotated;
+  if (!s.mpvPaints && s.rotate % 360 != 0) return PlaneFallbackReason.rotated;
   // mpv quita la pista cuando ni el decodificador ni la salida se entienden.
   if (s.vid == 'no') return PlaneFallbackReason.codecUnsupported;
-  // «no» = cayó a decodificar por software, que este `vo` no sabe pintar.
-  if (s.hwdecCurrent == 'no') return PlaneFallbackReason.codecUnsupported;
+  // «no» = cayó a decodificar por software, que `mediacodec_embed` no sabe pintar.
+  if (!s.mpvPaints && s.hwdecCurrent == 'no') return PlaneFallbackReason.codecUnsupported;
   return null;
 }

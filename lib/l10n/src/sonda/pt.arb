@@ -26,5 +26,9 @@
   "son_surface_texture_risk": "Nesta TV, Textura pode travar com alguns vídeos HEVC.",
   "son_plane_failed": "Esta TV não conseguiu mostrar o vídeo. Ao tentar de novo, ele reabre de onde parou.",
   "son_texture_blocked": "O reprodutor parou de responder. Com a saída de vídeo Textura esta TV pode travar; Automática evita isso. O app será reiniciado.",
-  "son_texture_leave": "Mudar para Automática"
+  "son_texture_leave": "Mudar para Automática",
+  "son_subs_unsupported": "Não compatível com este aparelho",
+  "son_subs_only_unsupported": "Este título só tem legendas de imagem, que este aparelho não consegue exibir. Busque online ou carregue um arquivo",
+  "son_texture_only_direct": "Com a saída Textura, esta TV só mostra imagem com o hardware direto.",
+  "son_software_too_big": "Este aparelho não dá conta deste vídeo por software: vai travar. Escolha “Automático” na decodificação de vídeo, em Ajustes"
 }

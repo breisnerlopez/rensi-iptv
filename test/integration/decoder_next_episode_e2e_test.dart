@@ -20,7 +20,7 @@ void main() {
           clipItem('2', clip.replaceFirst('/test/', '/./test/'),
               ContentType.series),
         ],
-        deviceInfo: hisense);
+        deviceInfo: amlogic);
     unawaited(port.player.seek(const Duration(seconds: 40)));
     await until(tester, () => position.inSeconds >= 44);
 
