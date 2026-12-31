@@ -19,6 +19,10 @@ class _Page extends StatefulWidget {
   final List<String>? pressed;
 
   static bool layerOpen = false;
+
+  /// Primer elemento de Material, como en Ajustes: a diferencia de
+  /// `RensiFocusable`, se activa también con la tecla repetida.
+  static bool material = false;
   static int inits = 0;
 
   @override
@@ -40,6 +44,15 @@ class _PageState extends State<_Page> {
           return true;
         },
         child: Column(children: [
+          if (_Page.material)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                autofocus: true,
+                onPressed: () => widget.pressed?.add('material'),
+                child: const Text('material'),
+              ),
+            ),
           for (var r = 0; r < 3; r++)
             Row(children: [
               for (var c = 0; c < 2; c++)
@@ -47,7 +60,7 @@ class _PageState extends State<_Page> {
                   padding: const EdgeInsets.all(8),
                   child: RensiFocusable(
                     key: ValueKey('f:${widget.section.name}:$r$c'),
-                    autofocus: r == 0 && c == 0,
+                    autofocus: !_Page.material && r == 0 && c == 0,
                     onPressed: () =>
                         widget.pressed?.add('${widget.section.name}$r$c'),
                     child: const SizedBox(width: 120, height: 60),
@@ -158,6 +171,8 @@ void main() {
 
     testWidgets('OK mantenido en el raíl no pulsa el contenido',
         (tester) async {
+      _Page.material = true;
+      addTearDown(() => _Page.material = false);
       final log = <String>[];
       await pumpAt(tester, _app(log: log), tv960);
       await key(tester, kLeft);

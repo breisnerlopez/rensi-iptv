@@ -279,7 +279,8 @@ void main() {
           reason: 'en la fila y en la ficha del canal');
       expect(find.text('Sinopsis'), findsOneWidget);
       expect(peak, lessThanOrEqualTo(4));
-      expect(asked.length, lessThan(40));
+      // Caben 9 filas y media: las construidas por adelantado no piden nada.
+      expect(asked.length, inInclusiveRange(9, 11), reason: '$asked');
       await shot(tester, 'nav_live_epg.png');
       final before = asked.length;
       // Pasar de largo deprisa no pide nada.
