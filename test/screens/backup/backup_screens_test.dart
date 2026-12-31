@@ -735,6 +735,8 @@ void main() {
       addTearDown(tester.view.reset);
       await pumpScreen(tester, const BackupScreen(),
           size: null, locale: locale);
+      await until(tester, () => find.byType(BackupRow).evaluate().isNotEmpty);
+      // Lo que cambie al acabar de cargar tampoco puede desbordar.
       await io(tester);
       expect(tester.takeException(), isNull);
       expect(find.byType(BackupRow), findsWidgets);

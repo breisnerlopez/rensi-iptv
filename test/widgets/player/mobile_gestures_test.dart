@@ -21,6 +21,7 @@ const _derecha = Offset(330, 300);
 
 class _Android {
   double brillo = 0.5, volumen = 0.4;
+  bool? tactil;
   final List<String> llamadas = [];
 
   void instala(WidgetTester t) {
@@ -30,6 +31,8 @@ class _Android {
         switch (c.method) {
           case 'getBrightness':
             return brillo;
+          case 'hasTouchscreen':
+            return tactil;
           case 'getVolume':
             return volumen;
           case 'setBrightness':
@@ -517,6 +520,195 @@ void main() {
         'seek 610s',
         'alternar',
       ], reason: 'volver no reinicia');
+    });
+  });
+
+  group('revisión', () {
+    Future<void> barras(PlayerBench b) async {
+      final s = b.t.view.physicalSize / b.t.view.devicePixelRatio;
+      await b.t.tapAt(Offset(s.width * .15, s.height * .5));
+      await b.avanza(_ms * 300);
+    }
+
+    Future<void> bloquea(PlayerBench b) async {
+      await barras(b);
+      await b.t.tap(find.byTooltip('Bloquear pantalla'));
+      await b.asienta();
+    }
+
+    void conPip(PlayerBench b, List<MethodCall> out) {
+      PipService.instance.debugForget();
+      const canal = MethodChannel('info.breisner.rensi.iptv/pip');
+      final m = b.t.binding.defaultBinaryMessenger;
+      m.setMockMethodCallHandler(canal, (c) async {
+        out.add(c);
+        return c.method != 'isTelevision';
+      });
+      m.setMockStreamHandler(
+        const EventChannel('info.breisner.rensi.iptv/pip_events'),
+        MockStreamHandler.inline(onListen: (_, __) {}),
+      );
+      addTearDown(() {
+        PipService.instance.debugForget();
+        m.setMockMethodCallHandler(canal, null);
+      });
+    }
+
+    _gesto('un arrastre que cancela el sistema no salta', (b, _) async {
+      await peliculaReproduciendo(b);
+      final g = await _arrastra(b, _izquierda, const Offset(200, 0));
+      await g.cancel();
+      await b.avanza(_ms * 900);
+      expect(b.motor.ordenes, isEmpty);
+      // Y el siguiente gesto, entero, sí.
+      final otro = await _arrastra(b, _izquierda, const Offset(200, 0));
+      await otro.up();
+      await b.avanza(_ms * 900);
+      expect(b.motor.ordenes, hasLength(1));
+    });
+
+    _gesto('cancelado sobre la línea de tiempo tampoco salta', (b, _) async {
+      await peliculaReproduciendo(b);
+      await barras(b);
+      final barra = b.t.getCenter(find.byType(Slider));
+      final g = await _arrastra(b, barra, const Offset(60, 0));
+      await g.cancel();
+      await b.avanza(_ms * 300);
+      expect(b.motor.ordenes, isEmpty);
+      final otro = await _arrastra(b, barra, const Offset(60, 0));
+      await otro.up();
+      await b.avanza(_ms * 300);
+      expect(b.motor.ordenes, hasLength(1));
+    });
+
+    _gesto('bloqueado no está «Grabar», y vuelve al desbloquear', (b, _) async {
+      await directoReproduciendo(b);
+      final grabar = find.byIcon(Icons.fiber_manual_record).hitTestable();
+      expect(grabar, findsOneWidget);
+      await bloquea(b);
+      expect(grabar, findsNothing);
+      await b.t.tap(find.text('Desbloquear'));
+      await b.asienta();
+      expect(grabar, findsOneWidget);
+    }, prefs: {'dvr_experimental_enabled': true});
+
+    _gesto('bloqueado no está el aviso de siguiente episodio', (b, _) async {
+      final e = episodios();
+      await b.reproduce(e[0], cola: e);
+      b.motor.emitePosicion(const Duration(minutes: 59, seconds: 40));
+      await b.asienta();
+      final aviso = find.text('Siguiente episodio');
+      expect(aviso.hitTestable(), findsOneWidget);
+      await bloquea(b);
+      expect(aviso, findsNothing);
+      expect(b.motor.ordenes, isEmpty);
+    });
+
+    _gesto('bloqueado, un teclado no manda; los auriculares sí', (b, _) async {
+      await peliculaReproduciendo(b);
+      await bloquea(b);
+      for (final k in [
+        LogicalKeyboardKey.space,
+        LogicalKeyboardKey.arrowRight,
+        LogicalKeyboardKey.enter,
+      ]) {
+        await b.t.sendKeyEvent(k, platform: 'android');
+      }
+      await b.avanza(_ms * 900);
+      expect(b.motor.ordenes, isEmpty);
+      await b.t.sendKeyEvent(
+        LogicalKeyboardKey.mediaPlayPause,
+        platform: 'android',
+      );
+      await b.asienta();
+      expect(b.motor.ordenes, ['alternar']);
+    });
+
+    _gesto('en directo, la duración que crece no reenvía los botones', (
+      b,
+      a,
+    ) async {
+      conPip(b, []);
+      await directoReproduciendo(b);
+      a.llamadas.clear();
+      for (var i = 1; i <= 50; i++) {
+        b.motor.emiteDuracion(Duration(seconds: 30 + i));
+        await b.t.pump(_ms * 20);
+      }
+      expect(a.llamadas, isEmpty);
+      b.motor.emitePlaying(false);
+      await b.asienta();
+      expect(a.llamadas, ['pipControls'], reason: 'la pausa sí cambia');
+    });
+
+    for (final s in const [Size(360, 800), Size(390, 844), Size(800, 360)]) {
+      _gesto('el aviso de siguiente episodio no tapa la barra a $s', (
+        b,
+        _,
+      ) async {
+        b.t.view.physicalSize = s * 2;
+        final e = episodios();
+        await b.reproduce(e[0], cola: e);
+        b.motor.emitePosicion(const Duration(minutes: 59, seconds: 40));
+        await b.asienta();
+        await barras(b);
+        await b.asienta(); // sube en el fotograma siguiente
+        final aviso = find.text('Siguiente episodio');
+        expect(aviso.hitTestable(), findsOneWidget);
+        for (final f in find
+            .descendant(
+              of: find.byType(TouchPlayerLayer),
+              matching: find.byType(IconButton),
+            )
+            .evaluate()) {
+          expect(
+            find.byWidget(f.widget).hitTestable(),
+            findsOneWidget,
+            reason: (f.widget as IconButton).tooltip,
+          );
+        }
+        final alto = b.t.getRect(aviso).top;
+        await b.avanza(TouchPlayerLayer.idle + _ms * 100);
+        await b.asienta();
+        expect(b.t.getRect(aviso).top, greaterThan(alto), reason: 'baja');
+      });
+    }
+
+    _gesto('todos los botones tienen nombre para TalkBack', (b, _) async {
+      final h = b.t.ensureSemantics();
+      final e = episodios();
+      await b.reproduce(e[0], cola: e);
+      await barras(b);
+      await expectLater(b.t, meetsGuideline(labeledTapTargetGuideline));
+      expect(find.byTooltip('Ajustes del reproductor'), findsOneWidget);
+      h.dispose();
+    });
+
+    for (final (tactil, arma) in const [(true, true), (false, false)]) {
+      _gesto('a 960 de ancho, táctil=$tactil: INICIO flota=$arma', (b, a) async {
+        a.tactil = tactil;
+        final llamadas = <MethodCall>[];
+        conPip(b, llamadas);
+        b.t.view.physicalSize = const Size(960, 540) * 2;
+        await peliculaReproduciendo(b);
+        final pedido = llamadas
+            .where((c) => c.method == 'setAutoEnter')
+            .map((c) => c.arguments);
+        expect(pedido.contains(true), arma);
+      });
+    }
+
+    _gesto('desmontar la capa con el 2× puesto devuelve la velocidad', (
+      b,
+      _,
+    ) async {
+      await peliculaReproduciendo(b);
+      final g = await b.t.startGesture(_centro);
+      await b.avanza(_ms * 600);
+      expect(b.motor.ajustes.last, 'velocidad 2.0');
+      await b.cierra();
+      expect(b.motor.ajustes.last, 'velocidad 1.0');
+      await g.up();
     });
   });
 
