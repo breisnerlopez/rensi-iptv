@@ -15,6 +15,7 @@ import 'package:rensi_iptv/models/progress_step.dart';
 import 'package:rensi_iptv/navigation/home/home_tv.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/navigation/home_shell.dart';
+import 'package:rensi_iptv/repositories/prefs/ajustes_prefs.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/app_initializer_screen.dart';
 import 'package:rensi_iptv/screens/onboarding/first_sync_view.dart';
@@ -321,6 +322,30 @@ void main() {
     await watch(tester, () => shown(find.byType(HomeTv)));
     await close(tester);
   });
+
+  for (final empty in [false, true]) {
+    testWidgets(
+        'actualización a mano y nada guardado: se pregunta al servidor '
+        '(${empty ? 'vacío de verdad' : 'con películas'})', (tester) async {
+      panel.empty = empty;
+      panel.movies.complete();
+      await tester.runAsync(() async {
+        await sourcesRefreshHours.write(0);
+        await UserPreferences.setLastSync('x1', DateTime.now());
+      });
+      await boot(tester);
+      final end = empty ? find.text(nothing) : find.byType(HomeTv);
+      for (var i = 0; i < 80 && !shown(end); i++) {
+        if (panel.movieRequests == 0) expect(find.text(nothing), findsNothing);
+        await real(tester, times: 1);
+      }
+      expect(end, findsOneWidget);
+      expect(find.text(loading), findsNothing);
+      expect(panel.movieRequests, 1);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+  }
 
   testWidgets('si de verdad no hay nada, se dice', (tester) async {
     panel.empty = true;
