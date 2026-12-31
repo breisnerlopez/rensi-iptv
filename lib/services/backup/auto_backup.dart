@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../../repositories/prefs/copia_prefs.dart';
@@ -11,8 +13,9 @@ import 'backup_local_store.dart';
 abstract final class AutoBackup {
   static const every = Duration(days: 7);
 
-  /// Lo que hay que hacer al arrancar la app, una vez lista la base de datos:
-  /// deshacer una restauración que se quedó a medias y hacer la copia semanal
+  /// Lo que hay que hacer al arrancar, con la base de datos lista y antes de
+  /// `runApp`: deshacer una restauración que se quedó a medias (se espera, para
+  /// que nada lea un estado mezclado) y, pasado el arranque, la copia semanal
   /// si toca. Nunca lanza.
   static Future<void> onAppStart() async {
     try {
@@ -20,7 +23,7 @@ abstract final class AutoBackup {
     } catch (e) {
       debugPrint('AutoBackup: recuperación fallida: ${scrubCredentials(e)}');
     }
-    await runIfDue();
+    Timer(const Duration(seconds: 20), runIfDue);
   }
 
   /// Devuelve true si hizo una copia. Un fallo no lanza: queda anotado en
