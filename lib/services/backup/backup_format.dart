@@ -7,6 +7,8 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:cryptography/cryptography.dart';
 
+import 'backup_kdf.dart';
+
 class BackupFormatException implements Exception {
   final String code;
   final String? detail;
@@ -129,7 +131,6 @@ abstract final class BackupCodec {
     0x41, 0x49, 0x50, 0x42, 0x41, 0x4b, 0x76, 0x31, // "AIPBAKv1"
   ];
   static const _encVersion = 1;
-  static const _pbkdf2Iterations = 200000;
   static const _saltLen = 16;
   static const _nonceLen = 12;
   static const _macLen = 16;
@@ -178,7 +179,7 @@ abstract final class BackupCodec {
   }
 
   // Función aparte: un isolate copia todo lo que captura su clausura.
-  // PBKDF2 en Dart puro son segundos en una TV: siempre fuera del hilo.
+  // La clave cuesta cerca de un segundo a propósito: siempre fuera del hilo.
   static Future<Uint8List> _encryptApart(Uint8List plain, String passphrase) =>
       Isolate.run(() => _encrypt(plain, passphrase));
 
@@ -360,26 +361,14 @@ abstract final class BackupCodec {
         List.generate(length, (_) => rng.nextInt(256)));
   }
 
-  static Future<SecretKey> _deriveKey(
-    String passphrase,
-    Uint8List salt,
-    int iterations,
-  ) =>
-      Pbkdf2(
-        macAlgorithm: Hmac.sha256(),
-        iterations: iterations,
-        bits: 256,
-      ).deriveKey(
-        secretKey: SecretKey(utf8.encode(passphrase)),
-        nonce: salt,
-      );
-
   static Future<Uint8List> _encrypt(Uint8List plain, String passphrase) async {
     final salt = _randomBytes(_saltLen);
     final nonce = _randomBytes(_nonceLen);
-    final key = await _deriveKey(passphrase, salt, _pbkdf2Iterations);
+    final kdf = BackupKdf();
+    final rounds = kdf.cost();
+    final key = SecretKey(kdf.derive(passphrase, salt, rounds));
     final box = await _algo.encrypt(plain, secretKey: key, nonce: nonce);
-    final iterations = ByteData(4)..setUint32(0, _pbkdf2Iterations);
+    final iterations = ByteData(4)..setUint32(0, rounds);
     return (BytesBuilder(copy: false)
           ..add(_encMagic)
           ..addByte(_encVersion)
@@ -405,13 +394,14 @@ abstract final class BackupCodec {
     offset += 4;
     // The iteration count comes from the (untrusted) file header. Bound it so
     // a crafted backup can't pin the CPU with a huge PBKDF2 work factor (DoS).
-    if (iterations < 1000 || iterations > 1000000) {
+    if (iterations < BackupKdf.readableIterations.min ||
+        iterations > BackupKdf.readableIterations.max) {
       throw BackupFormatException('backup_invalid_format', 'iterations');
     }
     final salt = Uint8List.sublistView(bytes, offset, offset += _saltLen);
     final nonce = Uint8List.sublistView(bytes, offset, offset += _nonceLen);
     final cipherEnd = bytes.length - _macLen;
-    final key = await _deriveKey(passphrase, salt, iterations);
+    final key = SecretKey(BackupKdf().derive(passphrase, salt, iterations));
     try {
       final clear = await _algo.decrypt(
         SecretBox(

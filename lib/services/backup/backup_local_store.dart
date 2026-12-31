@@ -1,10 +1,12 @@
 import 'dart:io';
 import 'dart:math';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../utils/responsive_helper.dart';
 import '../backup_service.dart';
+import '../shared_files.dart';
 import 'backup_format.dart';
 
 enum BackupPlace { app, downloads, usb }
@@ -48,7 +50,7 @@ class LocalBackup {
 ///
 /// - la carpeta de la app en el almacenamiento externo;
 /// - `Download/Rensi`, si el sistema deja escribir en ella. Es la única que
-///   sobrevive a desinstalar la app o borrar sus datos (ver [visibleMark]);
+///   sobrevive a desinstalar la app o borrar sus datos (ver [twinFolder]);
 /// - la carpeta de la app en cada unidad USB o tarjeta que Android exponga.
 class LocalBackupStore {
   LocalBackupStore({
@@ -69,14 +71,21 @@ class LocalBackupStore {
 
   /// Al reinstalar Rensi, sus archivos de Descargas pasan a ser «de otra app».
   /// Con permiso, Android enseña los de audio, listas y subtítulos, pero nunca
-  /// un `.json`; y en una TV no hay selector con el que abrirlo. Por eso las
-  /// copias de esa carpeta se llaman `….json.srt`: es lo que permite volver a
-  /// encontrarlas (comprobado en Google TV 12 y 16).
+  /// un `.json`. Donde hay selector de documentos se abre con él; en una TV no
+  /// lo hay (comprobado en Google TV 12 y 16), y la copia se perdería.
   ///
-  /// También las ven otras apps con ese permiso, así que la llevan solo las
-  /// copias nuevas cifradas o sin claves ([save]). Nunca se le pone a un archivo
-  /// que ya estuviera: las copias antiguas sin contraseña llevan las claves, y
-  /// con `.json` Android 11 y posteriores no se las enseñan a nadie.
+  /// Por eso allí, además de la copia con su nombre de siempre, se guarda una
+  /// gemela en esta subcarpeta, terminada en [visibleMark]. En la lista las dos
+  /// son una.
+  ///
+  /// A la gemela también la ven otras apps con ese permiso: solo la tienen las
+  /// copias nuevas cifradas o sin claves ([save]). Nunca se le hace a un archivo
+  /// que ya estuviera: las antiguas sin contraseña llevan las claves, y con
+  /// `.json` Android 11 y posteriores no se las enseñan a nadie.
+  static const twinFolder = 'Para reinstalar';
+
+  /// También acaban así, sin gemela, las copias de Descargas de las versiones de
+  /// prueba: se siguen listando y restaurando.
   static const visibleMark = '.srt';
 
   /// La cabecera cabe de sobra en el principio del archivo.
@@ -166,37 +175,75 @@ class LocalBackupStore {
     bool automatic = false,
     DateTime? now,
   }) async {
-    final plain = await BackupService.suggestedFileName(
+    final name = await BackupService.suggestedFileName(
       encrypted: BackupCodec.looksEncrypted(bytes),
       automatic: automatic,
       now: now,
     );
-    final safe = BackupCodec.looksEncrypted(bytes) ||
-        BackupCodec.peekHeader(Uint8List.sublistView(
-                    bytes, 0, min(bytes.length, _headerBytes)))
-                ?.includesSecrets ==
-            false;
-    final name = location.place == BackupPlace.downloads && safe
-        ? '$plain$visibleMark'
-        : plain;
-    final part = File('${location.directory.path}/$name.part');
+    final file = await _write(bytes, location.directory, name);
+    if (automatic) await _rotate(location.directory);
+    if (location.place == BackupPlace.downloads &&
+        _safeInSight(bytes) &&
+        await _needsTwin()) {
+      try {
+        final twins = await _twins(location.directory).create();
+        await _write(bytes, twins, '$name$visibleMark');
+        if (automatic) await _rotate(twins);
+      } on FileSystemException catch (e) {
+        // La copia ya está hecha y comprobada: esto no la estropea.
+        debugPrint('copia gemela: ${e.osError?.errorCode}');
+      }
+    }
+    return file;
+  }
+
+  static Directory _twins(Directory folder) =>
+      Directory('${folder.path}/$twinFolder');
+
+  static bool _safeInSight(Uint8List bytes) =>
+      BackupCodec.looksEncrypted(bytes) ||
+      BackupCodec.peekHeader(Uint8List.sublistView(
+                  bytes, 0, min(bytes.length, _headerBytes)))
+              ?.includesSecrets ==
+          false;
+
+  /// En una TV, aunque diga tener selector: algunos no funcionan.
+  static Future<bool> _needsTwin() async {
+    final files = SharedFiles.instance;
+    return !await files.seesEveryFile() &&
+        (ResponsiveHelper.isTelevisionDevice ||
+            await files.hasSystemPicker() != true);
+  }
+
+  static Future<File> _write(
+      Uint8List bytes, Directory folder, String name) async {
+    final part = File('${folder.path}/$name.part');
     try {
       await part.writeAsBytes(bytes, flush: true);
       final written = await part.readAsBytes();
-      if (written.length != bytes.length ||
-          !Iterable<int>.generate(bytes.length)
-              .every((i) => written[i] == bytes[i])) {
+      if (!listEquals(written, bytes)) {
         throw FileSystemException('la copia escrita no coincide', part.path);
       }
-      final file = await part.rename('${location.directory.path}/$name');
-      if (automatic) await _rotate(location.directory);
-      return file;
+      return await part.rename('${folder.path}/$name');
     } catch (_) {
       try {
         await part.delete();
       } catch (_) {/* no llegó a crearse */}
       rethrow;
     }
+  }
+
+  /// Borra una copia de la lista, con su gemela.
+  Future<void> delete(LocalBackup backup) async {
+    await backup.file.delete();
+    final folder = backup.file.parent;
+    final name = _name(backup.file.path);
+    final other = _name(folder.path) == twinFolder
+        ? File('${folder.parent.path}/${_withoutMark(name)}')
+        : File('${_twins(folder).path}/$name$visibleMark');
+    try {
+      await other.delete();
+    } on FileSystemException {/* no la tiene, o Android ya no deja */}
   }
 
   Future<void> _rotate(Directory dir) async {
@@ -220,11 +267,12 @@ class LocalBackupStore {
   static String _stamp(String path) =>
       RegExp(r'\d{8}-\d{6}').firstMatch(_name(path))?.group(0) ?? '';
 
+  static String _withoutMark(String name) => name.endsWith(visibleMark)
+      ? name.substring(0, name.length - visibleMark.length)
+      : name;
+
   static bool _isBackupName(String path) {
-    var name = _name(path).toLowerCase();
-    if (name.endsWith(visibleMark)) {
-      name = name.substring(0, name.length - visibleMark.length);
-    }
+    final name = _withoutMark(_name(path).toLowerCase());
     return name.endsWith('.json') || name.endsWith('.aipbak');
   }
 
@@ -232,17 +280,25 @@ class LocalBackupStore {
   /// Incluye las que el usuario haya dejado en Descargas con su propio nombre.
   Future<List<LocalBackup>> list() async {
     final folders = <(BackupPlace, Directory)>[
-      for (final l in await locations()) (l.place, l.directory),
+      for (final l in await locations()) ...[
+        (l.place, l.directory),
+        if (l.place == BackupPlace.downloads) (l.place, _twins(l.directory)),
+      ],
       for (final root in _downloadRoots)
         (BackupPlace.downloads, Directory(root)),
     ];
     final out = <LocalBackup>[];
+    final seen = <String>{};
     for (final (place, dir) in folders) {
       try {
         await for (final entity in dir.list(followLinks: false)) {
           if (entity is! File || !_isBackupName(entity.path)) continue;
+          final twin = _name(dir.path) == twinFolder;
+          if (twin && seen.contains(_withoutMark(_name(entity.path)))) continue;
           final backup = await _inspect(entity, place);
-          if (backup != null) out.add(backup);
+          if (backup == null) continue;
+          out.add(backup);
+          if (place == BackupPlace.downloads) seen.add(_name(entity.path));
         }
       } on FileSystemException {/* carpeta que ya no está o sin permiso */}
     }
