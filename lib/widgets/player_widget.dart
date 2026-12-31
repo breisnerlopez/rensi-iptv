@@ -2991,16 +2991,20 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// here: VideoDecoderSession owns them, and the AndroidVideoController writes
   /// them AFTER this runs.
   Future<void> _tuneForPerformance() async {
-    final platform = _player.platform;
-    if (platform is NativePlayer) {
+    if (_player.platform is NativePlayer) {
       final isLive =
           widget.contentItem.contentType == ContentType.liveStream;
+      // Todas de una vez, sin esperar una a una: tienen que llegar a mpv antes de
+      // abrir el título.
+      final sent = <Future<void>>[];
+      void set(String name, String value) =>
+          sent.add(MpvProperties.write(_player, name, value));
       try {
-        await platform.setProperty('cache', 'yes');
+        set('cache', 'yes');
         // Root cause of the stutter on TV boxes: media_kit defaults to caching
         // to DISK; on slow eMMC/flash that causes periodic I/O stalls. Cache in
         // RAM instead.
-        await platform.setProperty('cache-on-disk', 'no');
+        set('cache-on-disk', 'no');
         // Perfil de caché diferenciado live/VOD (esto es lo AUTORITATIVO: pisa
         // los valores que bufferSize dejó en la construcción — ver nota arriba).
         // VIVO queda IGUAL que antes (señal débil en cajas de TV). En VOD el
@@ -3008,22 +3012,19 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // BURST inicial es readahead-secs (abajo): mpv solo llena esos segundos,
         // acotado por este techo. 64 MiB deja holgura para VOD 4K de bitrate alto
         // (10s a ~50 Mbps ≈ 62 MB).
-        await platform.setProperty(
-            'demuxer-max-bytes', isLive ? '128MiB' : '64MiB');
-        await platform.setProperty(
-            'demuxer-max-back-bytes', isLive ? '32MiB' : '16MiB');
+        set('demuxer-max-bytes', isLive ? '128MiB' : '64MiB');
+        set('demuxer-max-back-bytes', isLive ? '32MiB' : '16MiB');
         // Colchón de lectura anticipada — la palanca REAL contra el arranque
         // lento: mpv descarga A TOPE para llenar estos segundos, así que en VOD
         // 20→10 ~halva el burst inicial que saturaba red/memoria. Vivo se
         // mantiene en 15s (era 5s; se subió para señal débil).
-        await platform.setProperty(
-            'demuxer-readahead-secs', isLive ? '15' : '10');
+        set('demuxer-readahead-secs', isLive ? '15' : '10');
         // Don't freeze on brief IPTV network hiccups.
-        await platform.setProperty('cache-pause', 'no');
+        set('cache-pause', 'no');
         // AUTO-RECONEXIÓN de red (ffmpeg): si el stream HTTP se corta un instante
         // (señal débil), reconecta solo en vez de quedarse entrecortado o parar
         // (evita además el reopen que reinicia). Clave para conexiones malas.
-        await platform.setProperty(
+        set(
             'demuxer-lavf-o',
             'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,'
                 'reconnect_delay_max=5');
@@ -3031,11 +3032,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // desentrelazar se ve con microcortes/"peine" — justo el síntoma de
         // "algunos formatos cortan". mpv solo desentrelaza los frames MARCADOS
         // como entrelazados (respeta el flag de campo), así que el contenido
-        // PROGRESIVO no se toca ni se suaviza. En su propio try para que, si el
-        // build de libmpv no acepta el valor, no afecte a los ajustes de arriba.
-        try {
-          await platform.setProperty('deinterlace', 'yes');
-        } catch (_) {}
+        // PROGRESIVO no se toca ni se suaviza.
+        set('deinterlace', 'yes');
+        await Future.wait(sent);
       } catch (_) {
         // Best-effort; defaults are fine if a property is unsupported.
       }

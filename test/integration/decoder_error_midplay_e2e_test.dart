@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/utils/video_decoder_policy.dart';
 
@@ -11,6 +13,16 @@ void main() {
     await playInWidget(tester, [clipItem('1')], deviceInfo: hisense);
     await until(tester, () => position.inSeconds >= 6);
     expect(applied, isEmpty, reason: 'el directo iba bien');
+
+    // Los ajustes de red y caché del reproductor llegaron a mpv.
+    final tuned = <String, String>{};
+    for (final name in ['cache-on-disk', 'demuxer-readahead-secs', 'deinterlace']) {
+      unawaited(port.property(name).then((v) => tuned[name] = v));
+    }
+    await until(tester, () => tuned.length == 3);
+    expect(tuned['cache-on-disk'], 'no');
+    expect(tuned['deinterlace'], 'yes');
+    expect(double.parse(tuned['demuxer-readahead-secs']!), 10);
 
     broken = {VideoDecoderMode.direct};
     await tester.runAsync(port.mount);
