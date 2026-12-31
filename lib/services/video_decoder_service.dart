@@ -10,14 +10,21 @@ class VideoDecoderService {
   static const _channel = MethodChannel('info.breisner.rensi.iptv/pip');
   static DeviceVideoFacts? _facts;
 
-  /// Null fuera de Android o si el canal no responde; un fallo no se cachea.
+  static Future<DeviceVideoFacts?>? _pending;
+
+  /// Null fuera de Android o si el canal no responde a tiempo. Un fallo no se
+  /// guarda, y una respuesta tardía sirve para la próxima vez.
   static Future<DeviceVideoFacts?> deviceFacts() async {
     if (_facts != null) return _facts;
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
+    return (_pending ??= _read().whenComplete(() => _pending = null))
+        .timeout(const Duration(seconds: 3), onTimeout: () => null);
+  }
+
+  static Future<DeviceVideoFacts?> _read() async {
     try {
-      final map = await _channel
-          .invokeMapMethod<Object?, Object?>('deviceInfo')
-          .timeout(const Duration(seconds: 3));
+      final map =
+          await _channel.invokeMapMethod<Object?, Object?>('deviceInfo');
       if (map != null) _facts = DeviceVideoFacts.fromMap(map);
     } catch (e) {
       debugPrint('deviceInfo failed: $e');
@@ -26,7 +33,10 @@ class VideoDecoderService {
   }
 
   @visibleForTesting
-  static void resetForTests() => _facts = null;
+  static void resetForTests() {
+    _facts = null;
+    _pending = null;
+  }
 }
 
 /// Configuración de media_kit cuyo modo se puede cambiar en caliente.

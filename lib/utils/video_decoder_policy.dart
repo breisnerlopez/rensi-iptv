@@ -90,7 +90,21 @@ class DeviceVideoFacts {
   }
 
   /// Etiqueta corta para el registro.
-  String get label => platform.isNotEmpty ? platform : hardware;
+  String get label => !isKnown
+      ? 'sin_datos'
+      : platform.isNotEmpty
+          ? platform
+          : hardware;
+
+  /// False si el canal nativo no respondió: solo se sabe si es una TV.
+  bool get isKnown =>
+      '$hardware$board$platform$socManufacturer$socModel'.isNotEmpty ||
+      decoders.isNotEmpty;
+
+  /// El aparato, sin la versión del sistema: acompaña a lo que elige el usuario,
+  /// que debe sobrevivir a una actualización. '' si no se sabe.
+  String get deviceId =>
+      isKnown ? [hardware, board, platform, socModel].join('|') : '';
 
   /// Identifica el equipo para la memoria del modo automático: si las
   /// preferencias aparecen en otro aparato (copia de seguridad de Android), lo
@@ -123,8 +137,13 @@ bool _isEmulator(DeviceVideoFacts f) =>
 /// Surface. Verificado en Hisense U7ESG (MT9689, `c2.mtk.avc.decoder`).
 ///
 /// Solo TV: en teléfonos MediaTek no hay evidencia del fallo.
+///
+/// Una TV de la que no se sabe nada cuenta como una de estas: suponer que no lo es
+/// daría imagen corrupta sin que la app pudiera notarlo.
 bool isCopyBackBroken(DeviceVideoFacts? facts) =>
-    facts != null && facts.isTelevision && _isMediaTek(facts);
+    facts != null &&
+    facts.isTelevision &&
+    (!facts.isKnown || _isMediaTek(facts));
 
 /// Códecs que mpv entrega a MediaCodec (`hwdec-codecs` de media_kit) y su MIME
 /// de Android. Para cualquier otro no existe camino de hardware.
@@ -179,9 +198,10 @@ const List<String> videoDecoderPreferences = [
 /// Qué modo usar. Determinista: solo depende de sus argumentos.
 ///
 /// [preference] es el ajuste del usuario; [preferenceDevice], el equipo donde lo
-/// eligió ('' = no se sabe). La preferencia viaja en la copia de seguridad, y la
-/// copia a memoria elegida en un teléfono daría imagen corrupta en una TV
-/// MediaTek: solo se respeta ahí si se eligió en ese mismo equipo.
+/// eligió (`deviceId`; '' = no se sabe). La preferencia viaja en la copia de
+/// seguridad, pero lo que sirve en una TV no sirve en un teléfono ni al revés:
+/// elegida en otro equipo cuenta como automático. La copia a memoria, donde se
+/// sabe que falla, exige además constancia de que se eligió ahí.
 DecoderChoice chooseDecoder({
   required DeviceVideoFacts? facts,
   String preference = 'auto',
@@ -192,25 +212,27 @@ DecoderChoice chooseDecoder({
 }) {
   final copyBroken = isCopyBackBroken(facts);
   final manual = VideoDecoderMode.fromId(preference);
-  final foreignCopy = manual == VideoDecoderMode.copy &&
-      copyBroken &&
-      preferenceDevice != facts!.fingerprint;
+  final device = facts?.deviceId ?? '';
+  final foreign = manual != null &&
+      (device.isNotEmpty && preferenceDevice.isNotEmpty
+          ? preferenceDevice != device
+          : manual == VideoDecoderMode.copy && copyBroken);
 
   final DecoderChoice base;
-  if (manual != null && !foreignCopy) {
+  if (manual != null && !foreign) {
     base = DecoderChoice(manual, 'usuario');
   } else if (facts != null && _isEmulator(facts)) {
     return const DecoderChoice(VideoDecoderMode.software, 'emulador');
   } else if (learned != null &&
-      !(learned == VideoDecoderMode.copy && copyBroken)) {
+      !(learned == VideoDecoderMode.copy && facts!.isTelevision)) {
     return DecoderChoice(learned, 'aprendido');
   } else if (facts == null || !facts.isTelevision) {
     base = const DecoderChoice(VideoDecoderMode.copy, 'movil');
   } else {
     base = DecoderChoice(
         VideoDecoderMode.direct,
-        foreignCopy
-            ? 'copia_de_otro_equipo'
+        foreign
+            ? 'elegido_en_otro_equipo'
             : copyBroken
                 ? 'tv_mediatek'
                 : 'tv');
@@ -235,28 +257,62 @@ bool isCommonPixelFormat(String codec, String pixelFormat) {
 /// Lo aprendido por "Automático" en este equipo: qué modo dio imagen cuando el
 /// que tocaba falló. Por título (basta una vez) y por códec (hacen falta dos
 /// títulos distintos: un fallo suelto no debe condenar a todos al software).
+///
+/// Caduca: el fallo pudo ser pasajero, así que cada [maxAgeDays] se vuelve a
+/// probar el modo que toca. Lo que dijo el usuario no caduca, porque la app no
+/// puede comprobar por sí misma si la imagen se sigue viendo mal.
+///
+/// Cada valor es `modo@día` (`modo?título@día` = sospecha; `modo@*` = usuario).
 class DecoderMemory {
-  DecoderMemory([Map<String, String>? entries]) : entries = {...?entries};
+  DecoderMemory([Map<String, String>? entries, int Function()? today])
+      : entries = {...?entries},
+        _today = today ?? _epochDay {
+    this.entries.removeWhere((_, v) => _expired(v));
+  }
 
   final Map<String, String> entries;
+  final int Function() _today;
+  static const int maxAgeDays = 14;
   static const int _maxTitles = 100;
 
+  static int _epochDay() =>
+      DateTime.now().millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
   static String _title(String key) => 't:$key';
   static String _codec(String codec) => 'c:$codec';
 
+  static (String, String) _split(String v) {
+    final at = v.lastIndexOf('@');
+    return at < 0 ? (v, '') : (v.substring(0, at), v.substring(at + 1));
+  }
+
+  bool _expired(String v) {
+    final (_, day) = _split(v);
+    if (day == '*') return false;
+    final d = int.tryParse(day);
+    if (d == null) return true;
+    final age = _today() - d;
+    return age < 0 || age >= maxAgeDays; // <0: el reloj de la TV cambió
+  }
+
+  String? _value(String key) {
+    final v = entries[key];
+    return v == null || _expired(v) ? null : _split(v).$1;
+  }
+
   VideoDecoderMode? modeFor({required String title, required String codec}) =>
-      (title.isEmpty ? null : VideoDecoderMode.fromId(entries[_title(title)])) ??
-      (codec.isEmpty ? null : VideoDecoderMode.fromId(entries[_codec(codec)]));
+      (title.isEmpty ? null : VideoDecoderMode.fromId(_value(_title(title)))) ??
+      (codec.isEmpty ? null : VideoDecoderMode.fromId(_value(_codec(codec))));
 
   /// [mode] dio imagen en [title] después de que fallara el que tocaba.
   void learn(VideoDecoderMode mode,
       {required String title,
       required String codec,
       required bool codecWide,
-      bool certain = false}) {
+      bool byUser = false}) {
+    final day = byUser ? '*' : '${_today()}';
     if (title.isNotEmpty) {
       entries.remove(_title(title));
-      entries[_title(title)] = mode.id;
+      entries[_title(title)] = '${mode.id}@$day';
       final titles = entries.keys.where((k) => k.startsWith('t:')).toList();
       if (titles.length > _maxTitles) {
         titles.take(titles.length - _maxTitles).forEach(entries.remove);
@@ -264,20 +320,20 @@ class DecoderMemory {
     }
     if (codec.isEmpty || !codecWide) return;
     final suspicion = '${mode.id}?$title';
-    final previous = entries[_codec(codec)];
-    final confirmed = certain ||
+    final previous = _value(_codec(codec));
+    final confirmed = byUser ||
         previous == mode.id ||
         (title.isNotEmpty &&
             previous != null &&
             previous.startsWith('${mode.id}?') &&
             previous != suspicion);
-    entries[_codec(codec)] = confirmed ? mode.id : suspicion;
+    entries[_codec(codec)] = '${confirmed ? mode.id : suspicion}@$day';
   }
 
   /// El modo que tocaba funcionó con este códec: se retira la sospecha.
   /// Devuelve true si cambió algo.
   bool absolve(String codec) {
-    final v = entries[_codec(codec)];
+    final v = _value(_codec(codec));
     if (v == null || !v.contains('?')) return false;
     entries.remove(_codec(codec));
     return true;
@@ -287,11 +343,10 @@ class DecoderMemory {
 /// Una pasada por los modos para un título, empezando por [start]. Nunca repite
 /// un modo, así que no puede entrar en bucle.
 ///
-/// Con [copyBroken] se salta `copy`: allí ese modo "funciona" según todas las
-/// señales que ve la app (hay dimensiones y avanza) pero pinta basura, así que
-/// la pasada se daría por buena y además quedaría recordada.
+/// Con [skipCopy] (cualquier TV) no pasa por `copy`: si pinta basura, todas las
+/// señales que ve la app dirían que funciona (hay dimensiones y avanza).
 class DecoderFallbackPlan {
-  DecoderFallbackPlan(VideoDecoderMode start, {this.copyBroken = false})
+  DecoderFallbackPlan(VideoDecoderMode start, {this.skipCopy = false})
       : _current = start {
     _tried.add(start);
   }
@@ -302,7 +357,7 @@ class DecoderFallbackPlan {
     VideoDecoderMode.software,
   ];
 
-  final bool copyBroken;
+  final bool skipCopy;
   final Set<VideoDecoderMode> _tried = {};
   VideoDecoderMode _current;
 
@@ -315,7 +370,7 @@ class DecoderFallbackPlan {
   VideoDecoderMode? next() {
     for (final m in _order) {
       if (_tried.contains(m)) continue;
-      if (copyBroken && m == VideoDecoderMode.copy) continue;
+      if (skipCopy && m == VideoDecoderMode.copy) continue;
       _tried.add(m);
       return _current = m;
     }
@@ -333,6 +388,7 @@ class DecoderSample {
     required this.width,
     required this.height,
     required this.bufferedSecs,
+    this.idle = false,
   });
 
   final Duration at; // reloj monótono
@@ -342,6 +398,7 @@ class DecoderSample {
   final int width; // 0 = el decodificador aún no entregó ningún cuadro
   final int height;
   final double bufferedSecs;
+  final bool idle; // mpv cerró el archivo
 }
 
 enum DecoderVerdict { pending, working, failed }
@@ -371,19 +428,26 @@ class DecoderHealthMonitor {
   final Duration confirm;
 
   static const double _enoughBufferSecs = 3;
+  static const double _someBufferSecs = 1;
 
   DecoderSample? _last;
   Duration _audioOnly = Duration.zero;
   Duration _starved = Duration.zero;
   Duration _good = Duration.zero;
   bool _errorNoted = false;
-  Duration? _errorSeenAt;
+  Duration _errorFor = Duration.zero;
+  bool _audioWithoutVideo = false;
   DecoderVerdict _verdict = DecoderVerdict.pending;
 
   DecoderVerdict get verdict => _verdict;
 
+  /// El fallo fue que suena pero no llega video, sin ningún error de mpv: puede
+  /// ser una radio que declara una pista vacía.
+  bool get audioWithoutVideo => _audioWithoutVideo && !_errorNoted;
+
   void reset() {
     _errorNoted = false;
+    _audioWithoutVideo = false;
     _verdict = DecoderVerdict.pending;
     interrupt();
   }
@@ -392,8 +456,7 @@ class DecoderHealthMonitor {
   /// veredicto ya dado.
   void interrupt() {
     _last = null;
-    _audioOnly = _starved = _good = Duration.zero;
-    _errorSeenAt = null;
+    _audioOnly = _starved = _good = _errorFor = Duration.zero;
   }
 
   void noteDecoderError() {
@@ -406,15 +469,7 @@ class DecoderHealthMonitor {
     _last = s;
     final hasVideo = s.width > 0 && s.height > 0;
 
-    // El error manda aunque no haya pista: mpv la deselecciona al fallar.
-    if (_errorNoted) {
-      _errorSeenAt ??= s.at;
-      if (!hasVideo && s.at - _errorSeenAt! >= errorGrace) {
-        return _verdict = DecoderVerdict.failed;
-      }
-    }
-    if (prev == null || !s.hasVideoTrack || !s.playing) return _verdict;
-
+    if (prev == null) return _verdict;
     final dWall = s.at - prev.at;
     final dPos = s.position - prev.position;
     final advanced = isRealPlaybackAdvance(
@@ -423,19 +478,46 @@ class DecoderHealthMonitor {
       dWall: dWall,
     );
 
+    // El error manda aunque no haya pista: mpv la deselecciona al fallar. Solo
+    // corre el margen si había con qué pintar: sin datos o en pausa, que no haya
+    // fotograma no dice nada.
+    if (_errorNoted) {
+      final couldPaint =
+          s.playing && (advanced || s.bufferedSecs >= _someBufferSecs);
+      if (hasVideo) {
+        _errorFor = Duration.zero;
+      } else if (couldPaint || s.idle) {
+        _errorFor += dWall;
+        if (_errorFor >= errorGrace) return _verdict = DecoderVerdict.failed;
+      }
+    }
+    if (!s.hasVideoTrack || !s.playing) return _verdict;
+
     if (hasVideo) {
-      _audioOnly = _starved = Duration.zero;
-      if (advanced) _good += dPos;
-      if (_good >= confirm) _verdict = DecoderVerdict.working;
-      return _verdict;
+      _audioOnly = Duration.zero;
+      if (advanced) {
+        _starved = Duration.zero;
+        _good += dPos;
+        if (_good >= confirm) return _verdict = DecoderVerdict.working;
+      }
+      return _checkStarved(s, dPos, dWall);
     }
 
     _good = Duration.zero;
     if (advanced) {
       _starved = Duration.zero;
       _audioOnly += dPos;
-      if (_audioOnly >= audioOnlyLimit) _verdict = DecoderVerdict.failed;
-    } else if (dPos == Duration.zero && s.bufferedSecs >= _enoughBufferSecs) {
+      if (_audioOnly >= audioOnlyLimit) {
+        _audioWithoutVideo = true;
+        _verdict = DecoderVerdict.failed;
+      }
+      return _verdict;
+    }
+    return _checkStarved(s, dPos, dWall);
+  }
+
+  DecoderVerdict _checkStarved(DecoderSample s, Duration dPos, Duration dWall) {
+    if (dPos == Duration.zero && s.bufferedSecs >= _enoughBufferSecs) {
       _starved += dWall;
       if (_starved >= starvedLimit) _verdict = DecoderVerdict.failed;
     } else {

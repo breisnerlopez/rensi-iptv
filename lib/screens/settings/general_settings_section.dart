@@ -35,7 +35,6 @@ import '../../services/m3u_parser.dart';
 import '../../redesign/rensi_settings.dart';
 import '../../widgets/dropdown_tile_widget.dart';
 import '../../widgets/section_title_widget.dart';
-import '../../services/video_decoder_service.dart';
 import '../../widgets/video_decoder_dropdown.dart';
 import '../developer_screen.dart';
 import '../downloads_screen.dart';
@@ -304,9 +303,7 @@ String _videoDecoder = 'auto';
 
   Future<void> _saveVideoDecoder(String? value) async {
     if (value == null) return;
-    final facts = await VideoDecoderService.deviceFacts();
-    await UserPreferences.setVideoDecoder(value,
-        device: facts?.fingerprint ?? '');
+    await UserPreferences.setVideoDecoder(value);
     if (!mounted) return;
     setState(() => _videoDecoder = value);
     if (mounted) {

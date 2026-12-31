@@ -53,6 +53,11 @@ void main() {
         copy,
         'movil'
       ),
+      'TV de la que no se sabe nada': (
+        DeviceVideoFacts(isTelevision: true),
+        direct,
+        'tv_mediatek'
+      ),
       'sin datos': (null, copy, 'movil'),
     };
     cases.forEach((name, c) {
@@ -106,11 +111,23 @@ void main() {
       expect(choose(amlogic, pref: 'hw_copy'), copy);
     });
     test('hw_copy en TV MediaTek solo si se eligió en ella', () {
-      expect(choose(hisense, pref: 'hw_copy', device: hisense.fingerprint),
-          copy);
-      expect(choose(hisense, pref: 'hw_copy', device: phone.fingerprint),
-          direct);
+      expect(choose(hisense, pref: 'hw_copy', device: hisense.deviceId), copy);
+      expect(choose(hisense, pref: 'hw_copy', device: phone.deviceId), direct);
       expect(choose(hisense, pref: 'hw_copy'), direct);
+      expect(choose(const DeviceVideoFacts(isTelevision: true), pref: 'hw_copy'),
+          direct);
+    });
+    test('lo elegido en otro equipo cuenta como automático', () {
+      expect(choose(phone, pref: 'hw_direct', device: hisense.deviceId), copy);
+      expect(choose(phone, pref: 'software', device: hisense.deviceId), copy);
+      expect(choose(hisense, pref: 'software', device: phone.deviceId), direct);
+      expect(choose(phone, pref: 'hw_direct', device: phone.deviceId), direct);
+    });
+    test('la elección sobrevive a actualizar el sistema', () {
+      const before = DeviceVideoFacts(hardware: 'qcom', sdk: 30);
+      const after = DeviceVideoFacts(hardware: 'qcom', sdk: 31);
+      expect(after.deviceId, before.deviceId);
+      expect(after.fingerprint, isNot(before.fingerprint));
     });
     test('directo a mano con un códec imposible → software', () {
       expect(choose(hisense, pref: 'hw_direct', codec: 'vc1'), software);
@@ -129,12 +146,12 @@ void main() {
 
   group('DecoderMemory', () {
     void fail(DecoderMemory m, String title,
-            {bool codecWide = true, bool certain = false}) =>
+            {bool codecWide = true, bool byUser = false}) =>
         m.learn(software,
             title: title,
             codec: 'h264',
             codecWide: codecWide,
-            certain: certain);
+            byUser: byUser);
 
     test('un fallo solo afecta a ese título', () {
       final m = DecoderMemory();
@@ -173,9 +190,30 @@ void main() {
     });
     test('lo que dice el usuario vale a la primera', () {
       final m = DecoderMemory();
-      fail(m, '1', certain: true);
+      fail(m, '1', byUser: true);
       expect(m.modeFor(title: '9', codec: 'h264'), software);
       expect(m.absolve('h264'), isFalse);
+    });
+    test('a los 14 días se vuelve a probar; lo que dijo el usuario se queda', () {
+      var day = 1000;
+      final m = DecoderMemory(null, () => day);
+      fail(m, '1');
+      fail(m, '2');
+      day += 13;
+      expect(m.modeFor(title: '1', codec: 'h264'), software);
+      day += 1;
+      expect(m.modeFor(title: '1', codec: 'h264'), isNull);
+      expect(DecoderMemory(m.entries, () => day).entries, isEmpty);
+      fail(m, '1', byUser: true);
+      day += 500;
+      expect(m.modeFor(title: '9', codec: 'h264'), software);
+    });
+    test('un reloj que retrocede no deja recuerdos eternos', () {
+      var day = 1000;
+      final m = DecoderMemory(null, () => day);
+      fail(m, '1');
+      day = 10;
+      expect(m.modeFor(title: '1', codec: ''), isNull);
     });
     test('guarda como mucho 100 títulos, los últimos', () {
       final m = DecoderMemory();
@@ -238,7 +276,7 @@ void main() {
     });
     test('no pasa por la copia donde se sabe que pinta basura', () {
       expect(
-          run(DecoderFallbackPlan(VideoDecoderMode.direct, copyBroken: true)),
+          run(DecoderFallbackPlan(VideoDecoderMode.direct, skipCopy: true)),
           [VideoDecoderMode.direct, VideoDecoderMode.software]);
     });
   });
@@ -298,6 +336,17 @@ void main() {
       expect(feed(2, track: false, advance: 0), DecoderVerdict.pending);
       expect(feed(0, from: 3, track: false, advance: 0),
           DecoderVerdict.failed);
+    });
+    test('error sin datos en caché o en pausa: no corre el margen', () {
+      m.noteDecoderError();
+      expect(feed(30, advance: 0, buffer: 0), DecoderVerdict.pending);
+      expect(feed(30, from: 31, advance: 0, playing: false),
+          DecoderVerdict.pending);
+      expect(feed(4, from: 62, advance: 0, buffer: 2), DecoderVerdict.failed);
+    });
+    test('imagen congelada con caché llena → falla', () {
+      expect(feed(9, video: true, advance: 0), DecoderVerdict.pending);
+      expect(feed(1, from: 10, video: true, advance: 0), DecoderVerdict.failed);
     });
     test('error del que mpv se recupera solo: funciona', () {
       m.noteDecoderError();

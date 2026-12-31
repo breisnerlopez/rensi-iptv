@@ -2006,6 +2006,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// User-triggered retry from the error screen.
   void _retryPlayback() {
     _errorHandler.reset();
+    _decoder?.restart();
     _preBufferTooSlow = false; // cualquier reintento limpia el estado terminal
     // Reiniciar el watchdog de carga para el nuevo intento.
     _loadClock
@@ -2039,7 +2040,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
       player: _player,
       preference: mode,
       isTelevision: ResponsiveHelper.isTelevisionDevice,
-      titleKey: () => contentItem.id.toString(),
+      titleKey: () => '${AppState.currentPlaylist?.id}/'
+          '${contentItem.contentType.name}/${contentItem.id}',
       isLive: () => contentItem.contentType == ContentType.liveStream,
       reopen: (start) => _reopenCurrent(startAt: start),
       onFallback: () {

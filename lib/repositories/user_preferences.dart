@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/services/video_decoder_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
@@ -128,6 +129,12 @@ class UserPreferences {
         values[key] = value;
       }
     }
+    // Un modo de decodificación puede venir de una versión que no anotaba dónde
+    // se eligió: fue aquí. Sin eso, se impondría al restaurar en otro equipo.
+    if (values.containsKey(_keyVideoDecoder) &&
+        '${values[_keyVideoDecoderDevice] ?? ''}'.isEmpty) {
+      values[_keyVideoDecoderDevice] = await _thisDevice();
+    }
     return values;
   }
 
@@ -252,6 +259,11 @@ class UserPreferences {
       } else if (value is List) {
         await prefs.setStringList(key, value.map((item) => '$item').toList());
       }
+    }
+    // Copia que no dice en qué equipo se eligió: no se puede dar por bueno aquí.
+    if (values.containsKey(_keyVideoDecoder) &&
+        '${values[_keyVideoDecoderDevice] ?? ''}'.isEmpty) {
+      await prefs.setString(_keyVideoDecoderDevice, 'desconocido');
     }
   }
 
@@ -743,16 +755,19 @@ class UserPreferences {
     return prefs.getString(_keyVideoDecoder) ?? 'auto';
   }
 
-  /// Fingerprint of the device where the mode was picked ('' if unknown).
+  /// `deviceId` of the device where the mode was picked ('' if unknown).
   static Future<String> getVideoDecoderDevice() async =>
       (await SharedPreferences.getInstance())
           .getString(_keyVideoDecoderDevice) ??
       '';
 
-  static Future<void> setVideoDecoder(String value, {String device = ''}) async {
+  static Future<String> _thisDevice() async =>
+      (await VideoDecoderService.deviceFacts())?.deviceId ?? '';
+
+  static Future<void> setVideoDecoder(String value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyVideoDecoder, value);
-    await prefs.setString(_keyVideoDecoderDevice, device);
+    await prefs.setString(_keyVideoDecoderDevice, await _thisDevice());
     // Touching the setting forgets what 'auto' had learnt, so picking it again
     // is a way back to the device default.
     await prefs.remove(_keyVideoDecoderMemory);

@@ -12,7 +12,8 @@ import 'package:rensi_iptv/utils/video_decoder_policy.dart';
 /// Lo que [VideoDecoderSession] necesita del reproductor. Existe para poder
 /// probar la sesión sin libmpv.
 abstract class DecoderPort {
-  /// Se abrió un título (o la lista nativa pasó al siguiente).
+  /// Empezó OTRO título (también si la lista nativa pasó al siguiente). media_kit
+  /// no avisa cuando se reabre el mismo.
   Stream<OpenedMedia> get opened;
 
   /// Cambiaron las pistas: ya se puede leer [videoCodec].
@@ -27,7 +28,13 @@ abstract class DecoderPort {
   /// Propiedad de mpv; '' si no está disponible.
   Future<String> property(String name);
 
-  DecoderSample sample(Duration at);
+  /// Estado del título abierto AHORA. Mientras mpv no lo tenga cargado, vacío:
+  /// nunca datos del anterior.
+  Future<DecoderSample> sample(Duration at);
+
+  /// Última posición conocida aunque mpv ya haya cerrado el archivo. Puede ser
+  /// del título anterior si este aún no ha avanzado.
+  Duration get lastPosition;
 
   /// Deja mpv listo para abrir con [mode].
   Future<void> applyMode(VideoDecoderMode mode);
@@ -112,6 +119,11 @@ class VideoDecoderSession {
   bool _disposed = false;
   bool _userSwitched = false;
   int _noOutput = 0;
+  bool _worked = false; // este título ya dio imagen en el modo actual
+  int _retries = 0;
+  int _watch = 0; // descarta lecturas pedidas para una vigilancia anterior
+  String? _claimed; // último error del que se ocupa la sesión
+  static const int _maxRetries = 2;
 
   bool get _auto => preference == 'auto' || _choice.reason != 'usuario';
 
@@ -144,7 +156,7 @@ class VideoDecoderSession {
   }
 
   DecoderFallbackPlan _newPlan(VideoDecoderMode m) =>
-      DecoderFallbackPlan(m, copyBroken: isCopyBackBroken(facts));
+      DecoderFallbackPlan(m, skipCopy: facts?.isTelevision ?? false);
 
   DecoderChoice _choose() => chooseDecoder(
         facts: facts,
@@ -171,6 +183,8 @@ class VideoDecoderSession {
   }
 
   void _restartWatch() {
+    _watch++;
+    _clock.reset();
     _monitor.reset();
     _firstFrameLogged = false;
     _noOutput = 0;
@@ -180,20 +194,29 @@ class VideoDecoderSession {
   }
 
   void _onOpened(OpenedMedia media) {
-    if (_disposed) return;
-    // Tras agotar los modos, un "Reintentar" vuelve a empezar por el primero.
-    final newTitle = media.uri != _uri || _exhausted;
+    if (_disposed || media.uri == _uri) return;
     _uri = media.uri;
-    _start = media.start ?? (newTitle ? Duration.zero : _start);
-    _clock.reset();
-    if (newTitle) {
-      _exhausted = false;
-      _userSwitched = false;
-      _titleLogged = false;
-      _plan = _newPlan(mode);
-      unawaited(_chooseForTitle());
-    }
+    _start = media.start ?? Duration.zero;
+    _beginTitle();
+  }
+
+  /// El usuario pidió reintentar el título: se empieza de cero, por el modo que
+  /// toca. Las reaperturas automáticas (el directo reabre cada 20 s) no pasan por
+  /// aquí, así que tras agotar los modos no repiten la pasada.
+  void restart() {
+    if (!_disposed) _beginTitle();
+  }
+
+  void _beginTitle() {
+    _exhausted = false;
+    _worked = false;
+    _retries = 0;
+    _claimed = null;
+    _userSwitched = false;
+    _titleLogged = false;
+    _plan = _newPlan(mode);
     _restartWatch();
+    unawaited(_chooseForTitle());
   }
 
   /// El códec del título nuevo aún no se sabe: se supone el del anterior (lo
@@ -230,7 +253,12 @@ class VideoDecoderSession {
     _codec = codec;
     _profile = profile;
     // Tras un respaldo manda lo observado, no lo que diga la tabla.
-    if (_plan.hasFallenBack || _switching || _choice.reason == 'cola') return;
+    if (_exhausted ||
+        _plan.hasFallenBack ||
+        _switching ||
+        _choice.reason == 'cola') {
+      return;
+    }
     _choice = _choose();
     final changes = _choice.mode != mode;
     if (changes) _plan = _newPlan(_choice.mode);
@@ -238,13 +266,20 @@ class VideoDecoderSession {
     if (changes) await _switch();
   }
 
-  /// ¿Es un error del decodificador del que ya se ocupa la sesión? Entonces no hay
-  /// que enseñárselo al usuario ni reabrir por otro lado.
+  /// ¿Se está ocupando ya la sesión de [error]? Entonces no hay que enseñárselo al
+  /// usuario ni reabrir por otro lado. Un error igual pero del audio no pasa por
+  /// [DecoderPort.errors], así que no cuenta.
   bool absorbs(String error) =>
-      !_disposed && !_exhausted && isVideoDecoderError(error);
+      !_disposed && !_exhausted && error == _claimed;
 
   void _onError(String error) {
-    if (!absorbs(error)) return;
+    if (_disposed || _exhausted || !isVideoDecoderError(error)) return;
+    _claimed = error;
+    // Con el modo ya dado por bueno no hay vigilancia en marcha: se retoma.
+    if (!(_timer?.isActive ?? false) && !_switching) {
+      unawaited(_savePosition());
+      _restartWatch();
+    }
     _lastError = error;
     _monitor.noteDecoderError();
   }
@@ -255,24 +290,39 @@ class VideoDecoderSession {
       _monitor.interrupt(); // sin Surface no hay video que esperar
       return;
     }
-    final s = port.sample(_clock.elapsed);
-    if (!_firstFrameLogged && s.width > 0 && s.height > 0) {
-      _firstFrameLogged = true;
-      unawaited(_logFirstFrame(s));
-    }
-    switch (_monitor.add(s)) {
-      case DecoderVerdict.pending:
-        return;
-      case DecoderVerdict.failed:
-        await _fallBack(_lastError.isEmpty ? 'sin_imagen' : 'error_decodificador');
-      case DecoderVerdict.working:
-        _checking = true;
-        try {
+    _checking = true;
+    try {
+      final watch = _watch;
+      final s = await port.sample(_clock.elapsed);
+      if (_disposed || _switching || watch != _watch) return;
+      if (!_firstFrameLogged && s.width > 0 && s.height > 0) {
+        _firstFrameLogged = true;
+        unawaited(_logFirstFrame(s));
+      }
+      switch (_monitor.add(s)) {
+        case DecoderVerdict.pending:
+          break;
+        case DecoderVerdict.failed:
+          await _onFailed();
+        case DecoderVerdict.working:
           await _confirmWorking();
-        } finally {
-          _checking = false;
-        }
+      }
+    } finally {
+      _checking = false;
     }
+  }
+
+  Future<void> _onFailed() async {
+    final reason = _lastError.isEmpty ? 'sin_imagen' : 'error_decodificador';
+    // Se veía y dejó de verse (típico al recrearse la Surface): antes de bajar de
+    // modo, reabrir en el mismo.
+    if (_worked && _retries < _maxRetries) {
+      _retries++;
+      _worked = false;
+      log(_line('reintento', motivo: reason));
+      return _switch();
+    }
+    await _fallBack(reason);
   }
 
   Future<void> _logFirstFrame(DecoderSample s) async {
@@ -289,12 +339,12 @@ class VideoDecoderSession {
   /// El video avanza y tiene tamaño. Falta saber que además se pinta: con salida
   /// directa, un fotograma decodificado por software no llega a la pantalla.
   Future<void> _confirmWorking() async {
-    final uri = _uri;
+    final watch = _watch;
     final softwareInDirect = mode == VideoDecoderMode.direct &&
         await _property('hwdec-current') == 'no';
-    final painted = await _property('vo-configured') == 'yes';
-    if (_disposed || uri != _uri) return;
-    if (softwareInDirect || !painted) {
+    final notPainted = await _property('vo-configured') == 'no';
+    if (_disposed || watch != _watch) return;
+    if (softwareInDirect || notPainted) {
       if (++_noOutput < 2) {
         _monitor.reset(); // puede ser el instante en que se recrea la Surface
         return;
@@ -302,6 +352,7 @@ class VideoDecoderSession {
       return _fallBack(softwareInDirect ? 'sin_hardware' : 'no_pinta');
     }
     _timer?.cancel();
+    _worked = true;
     if (_plan.hasFallenBack) {
       await _remember();
     } else if (memory.absolve(_codec)) {
@@ -318,7 +369,7 @@ class VideoDecoderSession {
         title: isLive() ? '' : titleKey(),
         codec: _codec,
         codecWide: isCommonPixelFormat(_codec, format) || _userSwitched,
-        certain: _userSwitched);
+        byUser: _userSwitched);
     log(_line('aprendido', extra: ' formato=${format.isEmpty ? '?' : format}'));
     await _save();
   }
@@ -337,6 +388,11 @@ class VideoDecoderSession {
     if (_plan.next() == null) {
       _timer?.cancel();
       _exhausted = true;
+      if (_monitor.audioWithoutVideo) {
+        // Suena: taparlo con una pantalla de error sería peor.
+        log(_line('solo_audio', motivo: reason));
+        return;
+      }
       log(_line('agotado', motivo: reason));
       onExhausted?.call(error);
       return;
@@ -357,18 +413,30 @@ class VideoDecoderSession {
   Future<void> _switch() async {
     _switching = true;
     _timer?.cancel();
-    // Solo si este intento llegó a dar imagen su posición vale: justo al cambiar
-    // de episodio el reproductor aún informa la del anterior.
-    if (_firstFrameLogged) _start = port.sample(_clock.elapsed).position;
     try {
+      await _savePosition();
       await _apply(mode);
+      // Desde aquí los errores ya son del modo nuevo.
+      _restartWatch();
       if (!_disposed) await port.reopen(_start);
     } catch (e) {
       log('RENSI_DEC cambio_fallido ${e.runtimeType}');
     } finally {
       _switching = false;
-      if (!_disposed) _restartWatch();
+      if (_disposed) _timer?.cancel();
     }
+  }
+
+  /// Dónde retomar. Sin dato (aún cargando) se conserva el punto de partida.
+  Future<void> _savePosition() async {
+    final uri = _uri;
+    // Si este título ya se vio, la última posición es suya; hace falta porque mpv
+    // cierra el archivo al quedarse sin salida.
+    final known = _worked ? port.lastPosition : Duration.zero;
+    final s = await port.sample(_clock.elapsed);
+    if (uri != _uri) return;
+    final at = s.position > Duration.zero ? s.position : known;
+    if (at > Duration.zero) _start = at;
   }
 
   /// "El video se ve mal": pasa al modo siguiente y lo recuerda. La app no puede
@@ -399,6 +467,7 @@ class VideoDecoderSession {
 /// [DecoderPort] sobre media_kit.
 class MediaKitDecoderPort implements DecoderPort {
   MediaKitDecoderPort(this.player, this.configuration, this._reopen)
+      // media_kit lee la configuración en el siguiente fotograma, no aquí.
       : controller = VideoController(player, configuration: configuration);
 
   final Player player;
@@ -417,7 +486,9 @@ class MediaKitDecoderPort implements DecoderPort {
   @override
   Stream<String> get errors =>
       player.stream.log
-      .where((l) => l.level == 'error' && l.prefix != 'ad')
+      // mpv marca como 'fatal' que no haya podido montar la salida de video.
+      .where((l) =>
+          (l.level == 'error' || l.level == 'fatal') && l.prefix != 'ad')
       .map((l) => l.text);
 
   /// Pistas de video de verdad (no "auto"/"no" ni una carátula incrustada).
@@ -437,17 +508,29 @@ class MediaKitDecoderPort implements DecoderPort {
   }
 
   @override
-  DecoderSample sample(Duration at) {
+  Duration get lastPosition => player.state.position;
+
+  Future<double> _number(String name) async =>
+      double.tryParse(await property(name)) ?? 0;
+
+  // Se lee de mpv y no de player.state: al pasar de episodio dentro de la lista,
+  // media_kit conserva el tamaño y la posición del anterior.
+  @override
+  Future<DecoderSample> sample(Duration at) async {
     final s = player.state;
-    final ahead = s.buffer - s.position;
+    final loaded = int.tryParse(await property('playlist-playing-pos')) ==
+        s.playlist.index;
+    Future<double> read(String name) async => loaded ? await _number(name) : 0;
     return DecoderSample(
       at: at,
-      position: s.position,
+      position: Duration(milliseconds: (await read('time-pos') * 1000).round()),
       playing: s.playing,
-      hasVideoTrack: s.track.video.id != 'no' && _videoTracks.isNotEmpty,
-      width: s.width ?? 0,
-      height: s.height ?? 0,
-      bufferedSecs: ahead.isNegative ? 0 : ahead.inMilliseconds / 1000,
+      hasVideoTrack:
+          loaded && s.track.video.id != 'no' && _videoTracks.isNotEmpty,
+      width: (await read('video-params/w')).round(),
+      height: (await read('video-params/h')).round(),
+      bufferedSecs: await read('demuxer-cache-duration'),
+      idle: await property('idle-active') == 'yes',
     );
   }
 
@@ -471,6 +554,12 @@ class MediaKitDecoderPort implements DecoderPort {
   Future<void> reopen(Duration start) => _reopen(start);
 }
 
+/// Reproductor de pruebas para recorrer la sesión dentro de PlayerWidget en una
+/// máquina que no es Android.
+@visibleForTesting
+MediaKitDecoderPort Function(
+    Player player, Future<void> Function(Duration start) reopen)? debugDecoderPort;
+
 /// Monta la sesión de un reproductor en Android y la arranca. Null en el resto
 /// de plataformas, que usan el controlador normal de media_kit.
 Future<(VideoDecoderSession, VideoController)?> startVideoDecoderSession({
@@ -483,7 +572,8 @@ Future<(VideoDecoderSession, VideoController)?> startVideoDecoderSession({
   required VoidCallback onFallback,
   required void Function(String lastError) onExhausted,
 }) async {
-  if (kIsWeb || !Platform.isAndroid) return null;
+  final debugPort = debugDecoderPort;
+  if (debugPort == null && (kIsWeb || !Platform.isAndroid)) return null;
   // Sin respuesta del canal se sigue sabiendo si es una TV, que es lo que decide.
   final facts = await VideoDecoderService.deviceFacts() ??
       DeviceVideoFacts(isTelevision: isTelevision);
@@ -492,26 +582,31 @@ Future<(VideoDecoderSession, VideoController)?> startVideoDecoderSession({
   try {
     preferenceDevice = await UserPreferences.getVideoDecoderDevice()
         .timeout(const Duration(seconds: 2));
-    memory = await UserPreferences.getVideoDecoderMemory(facts.fingerprint)
-        .timeout(const Duration(seconds: 2));
+    // Sin saber qué equipo es, ni se usa lo aprendido ni se pisa.
+    if (facts.isKnown) {
+      memory = await UserPreferences.getVideoDecoderMemory(facts.fingerprint)
+          .timeout(const Duration(seconds: 2));
+    }
   } catch (_) {}
-  final configuration = SwitchableVideoConfiguration(VideoDecoderMode.copy);
-  final port = MediaKitDecoderPort(player, configuration, reopen);
+  final port = debugPort?.call(player, reopen) ??
+      MediaKitDecoderPort(
+          player, SwitchableVideoConfiguration(VideoDecoderMode.copy), reopen);
   final session = VideoDecoderSession(
     port: port,
     facts: facts,
     preference: preference,
     preferenceDevice: preferenceDevice,
     memory: DecoderMemory(memory),
-    saveMemory: (m) =>
-        UserPreferences.setVideoDecoderMemory(facts.fingerprint, m.entries),
+    saveMemory: facts.isKnown
+        ? (m) =>
+            UserPreferences.setVideoDecoderMemory(facts.fingerprint, m.entries)
+        : null,
     titleKey: titleKey,
     isLive: isLive,
     onFallback: onFallback,
     onExhausted: onExhausted,
   );
-  // media_kit lee la configuración en el siguiente fotograma, no al construir.
-  configuration.mode = session.mode;
+  port.configuration.mode = session.mode;
   session.start();
   return (session, port.controller);
 }

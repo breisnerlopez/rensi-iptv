@@ -29,16 +29,29 @@ class _FakePlayer implements DecoderPort {
   };
   String nextCodec = 'h264';
   bool emitsError = true;
-  Duration stale = Duration.zero;
+  bool idle = false;
+  bool audioOnly = false;
   OpenedMedia? media;
+  String? _emitted;
   Duration _openedAt = Duration.zero;
+  Duration _frozen = Duration.zero;
   final starts = <Duration>[];
+
+  /// Un error a mitad de reproducción que deja sin imagen a [broken].
+  void breakNow(Set<VideoDecoderMode> broken) {
+    good = good.difference(broken);
+    _frozen = (media!.start ?? Duration.zero) + elapsed() - _openedAt;
+    _errors.add('Could not open codec.');
+  }
 
   void open(OpenedMedia m) {
     media = m;
     videoCodec = '';
     _openedAt = elapsed();
-    _opened.add(m);
+    _frozen = Duration.zero;
+    // Como media_kit: reabrir el mismo título no emite nada.
+    if (m.uri != _emitted) _opened.add(m);
+    _emitted = m.uri;
     Timer(const Duration(seconds: 1), () {
       videoCodec = nextCodec;
       _tracks.add(null);
@@ -63,18 +76,22 @@ class _FakePlayer implements DecoderPort {
           ? (mode == VideoDecoderMode.software ? 'no' : 'mediacodec')
           : '');
   @override
-  DecoderSample sample(Duration at) {
+  Duration get lastPosition => _frozen;
+  @override
+  Future<DecoderSample> sample(Duration at) async {
     final open = videoCodec.isNotEmpty;
     final ok = open && good.contains(mode);
     return DecoderSample(
       at: elapsed(),
-      // Sin imagen, la posición que quede informada no es de fiar.
-      position: ok ? (media!.start ?? Duration.zero) + elapsed() - _openedAt : stale,
+      position: ok || (audioOnly && open)
+          ? (media!.start ?? Duration.zero) + elapsed() - _openedAt
+          : _frozen,
       playing: true,
       hasVideoTrack: open,
       width: ok ? 1920 : 0,
       height: ok ? 1080 : 0,
       bufferedSecs: open ? 8 : 0,
+      idle: idle,
     );
   }
 
@@ -107,7 +124,7 @@ class _Rig {
       port: player,
       facts: facts,
       preference: preference,
-      memory: DecoderMemory(memory),
+      memory: DecoderMemory(memory, () => 1000),
       saveMemory: (m) async => saved = {...m.entries},
       titleKey: () => title,
       isLive: () => live,
@@ -172,14 +189,14 @@ void main() {
     expect(r.events('respaldo').single,
         allOf(contains('desde=hw_direct'), contains('error_decodificador')));
     async.elapse(const Duration(seconds: 10));
-    expect(r.saved!['t:1'], 'software');
+    expect(r.saved!['t:1'], 'software@1000');
     expect(r.session.memory.modeFor(title: 'otro', codec: 'h264'), isNull);
     expect(r.exhausted, isNull);
   });
 
   _run('con lo aprendido, ese título abre ya en software', (async) {
     final r = _Rig(async,
-        good: {VideoDecoderMode.software}, memory: {'t:1': 'software'});
+        good: {VideoDecoderMode.software}, memory: {'t:1': 'software@1000'});
     expect(r.session.mode, VideoDecoderMode.software);
     r.open('1');
     async.elapse(const Duration(seconds: 15));
@@ -211,17 +228,109 @@ void main() {
     expect(r.events('respaldo').single, contains('sin_imagen'));
   });
 
-  _run('TV no MediaTek: directo → copia → software', (async) {
+  _run('TV no MediaTek: tampoco pasa por la copia', (async) {
     final r = _Rig(async, facts: _amlogic, good: {VideoDecoderMode.software})
       ..open('1');
     async.elapse(const Duration(seconds: 30));
+    expect(r.player.log, ['modo software', 'reabrir']);
+  });
+
+  _run('teléfono: copia → directo → software', (async) {
+    final r = _Rig(async,
+        facts: const DeviceVideoFacts(hardware: 'qcom'),
+        good: {VideoDecoderMode.software});
+    r.open('1');
+    async.elapse(const Duration(seconds: 30));
     expect(r.player.log, [
-      'modo hw_copy', 'reabrir', 'modo software', 'reabrir', //
+      'modo hw_direct', 'reabrir', 'modo software', 'reabrir', //
     ]);
+  });
+
+  _run('TV sin datos del equipo: directo → software, nunca copia', (async) {
+    final r = _Rig(async,
+        facts: const DeviceVideoFacts(isTelevision: true),
+        preference: 'hw_copy',
+        good: {VideoDecoderMode.copy, VideoDecoderMode.software});
+    expect(r.session.mode, VideoDecoderMode.direct);
+    r.open('1');
+    async.elapse(const Duration(seconds: 30));
+    expect(r.player.log, ['modo software', 'reabrir']);
+  });
+
+  _run('error tras darse por bueno: reabre en el mismo modo y sigue', (async) {
+    final r = _Rig(async)..open('1');
+    async.elapse(const Duration(seconds: 30));
+    r.player.breakNow({VideoDecoderMode.direct});
+    expect(r.session.absorbs('Could not open codec.'), isTrue);
+    async.elapse(const Duration(seconds: 2));
+    r.player.good = {VideoDecoderMode.direct}; // la Surface ya está lista
+    r.player.emitsError = false;
+    async.elapse(const Duration(seconds: 30));
+    expect(r.fallbacks, 0);
+    expect(r.session.mode, VideoDecoderMode.direct);
+  });
+
+  _run('error tras darse por bueno que persiste: reintenta, respalda y retoma',
+      (async) {
+    final r = _Rig(async, good: VideoDecoderMode.values.toSet())..open('1');
+    async.elapse(const Duration(seconds: 30));
+    r.player.breakNow({VideoDecoderMode.direct});
+    async.elapse(const Duration(seconds: 30));
+    expect(r.player.log,
+        ['modo hw_direct', 'reabrir', 'modo software', 'reabrir']);
+    expect(r.player.starts, everyElement(const Duration(seconds: 30)));
+    expect(r.events('reintento'), hasLength(1));
+    expect(r.session.mode, VideoDecoderMode.software);
+  });
+
+  _run('un error que reaparece siempre no reabre sin fin', (async) {
+    final r = _Rig(async, good: VideoDecoderMode.values.toSet())..open('1');
+    for (var i = 0; i < 6; i++) {
+      async.elapse(const Duration(seconds: 20));
+      r.player.breakNow({VideoDecoderMode.direct});
+      async.elapse(const Duration(seconds: 6));
+      if (r.session.mode == VideoDecoderMode.direct) {
+        r.player.good = VideoDecoderMode.values.toSet();
+      }
+    }
+    async.elapse(const Duration(seconds: 30));
+    expect(r.events('reintento').length, lessThanOrEqualTo(2));
+    expect(r.session.mode, VideoDecoderMode.software);
+  });
+
+  _run('un error igual pero del audio no se calla', (async) {
+    final r = _Rig(async)..open('1');
+    async.elapse(const Duration(seconds: 10));
+    expect(r.session.absorbs('Could not open codec.'), isFalse);
+  });
+
+  _run('radio con pista de video muda: sigue sonando, sin error', (async) {
+    final r = _Rig(async, live: true, good: {});
+    r.player
+      ..emitsError = false
+      ..audioOnly = true;
+    r.open('1');
+    async.elapse(const Duration(minutes: 2));
+    expect(r.exhausted, isNull);
+    expect(r.events('solo_audio'), hasLength(1));
+    expect(r.player.log, ['modo software', 'reabrir']);
+  });
+
+  _run('agotado: las reaperturas del vigilante de directo no repiten la pasada',
+      (async) {
+    final r = _Rig(async, live: true, good: {})..open('1');
+    async.elapse(const Duration(seconds: 30));
+    for (var i = 0; i < 10; i++) {
+      r.open('1');
+      async.elapse(const Duration(seconds: 20));
+    }
+    expect(r.fallbacks, 1);
+    expect(r.player.log, ['modo software', 'reabrir']);
   });
 
   _run('ningún modo sirve: termina y devuelve el error', (async) {
     final r = _Rig(async, good: {})..open('1');
+    async.elapse(const Duration(milliseconds: 1100));
     expect(r.session.absorbs('Could not open codec.'), isTrue);
     async.elapse(const Duration(seconds: 60));
     expect(r.player.log, ['modo software', 'reabrir']);
@@ -230,6 +339,7 @@ void main() {
     expect(r.saved, isNull);
     // "Reintentar" empieza otra vez por el modo que toca.
     r.player.good = {VideoDecoderMode.direct};
+    r.session.restart();
     r.open('1');
     async.elapse(const Duration(seconds: 10));
     expect(r.session.mode, VideoDecoderMode.direct);
@@ -243,6 +353,14 @@ void main() {
     async.elapse(const Duration(seconds: 15));
     expect(r.events('respaldo').single, contains('sin_hardware'));
     expect(r.session.mode, VideoDecoderMode.software);
+  });
+
+  _run('propiedades ilegibles no cuentan como fallo', (async) {
+    final r = _Rig(async);
+    r.player.props['vo-configured'] = '';
+    r.open('1');
+    async.elapse(const Duration(seconds: 20));
+    expect(r.fallbacks, 0);
   });
 
   _run('avanza pero la salida de video no se montó: respaldo', (async) {
@@ -278,7 +396,6 @@ void main() {
     async.elapse(const Duration(seconds: 10));
     r.player
       ..good = {VideoDecoderMode.software}
-      ..stale = const Duration(minutes: 42)
       ..nextCodec = 'vc1';
     r.open('2');
     async.elapse(const Duration(seconds: 15));
@@ -288,7 +405,7 @@ void main() {
 
   _run('episodio que se sabe problemático: cambia al abrirlo', (async) {
     final r = _Rig(async,
-        good: VideoDecoderMode.values.toSet(), memory: {'t:2': 'software'})
+        good: VideoDecoderMode.values.toSet(), memory: {'t:2': 'software@1000'})
       ..open('1');
     async.elapse(const Duration(seconds: 10));
     r.open('2', start: const Duration(minutes: 5));
@@ -325,7 +442,7 @@ void main() {
     unawaited(VideoDecoderSession.current!.tryNextMode());
     async.elapse(const Duration(seconds: 10));
     expect(r.session.mode, VideoDecoderMode.software);
-    expect(r.saved!['c:h264'], 'software');
+    expect(r.saved!['c:h264'], 'software@*');
     expect(r.player.starts.single, const Duration(seconds: 10),
         reason: 'sigue donde iba');
     bool? more;
