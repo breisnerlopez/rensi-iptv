@@ -44,6 +44,7 @@ class PlaneVideoView extends StatefulWidget {
     this.fit = BoxFit.contain,
     this.subtitleLift,
     this.pauseInBackground = true,
+    this.resumeOnReturn = true,
   });
 
   final MpvPlaneController controller;
@@ -56,6 +57,10 @@ class PlaneVideoView extends StatefulWidget {
   /// Al salir a INICIO: pausar y seguir al volver (lo que hacía `Video`). Con
   /// `false` sigue sonando sin imagen.
   final bool pauseInBackground;
+
+  /// Falso cuando quien lo coloca ya reanuda al volver: aquí se haría antes de
+  /// saber si hay que pedir el PIN.
+  final bool resumeOnReturn;
 
   @override
   State<PlaneVideoView> createState() => _PlaneVideoViewState();
@@ -84,7 +89,7 @@ class _PlaneVideoViewState extends State<PlaneVideoView>
     final player = widget.controller.player;
     // `paused` y no `hidden`: este último se emite también en el camino de vuelta.
     if (state == AppLifecycleState.paused && widget.pauseInBackground) {
-      _resume = player.state.playing;
+      _resume = widget.resumeOnReturn && player.state.playing;
       unawaited(player.pause());
     } else if (state == AppLifecycleState.resumed && _resume) {
       _resume = false;

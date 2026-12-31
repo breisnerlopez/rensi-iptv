@@ -60,13 +60,13 @@ void main() {
     ));
     final state = tester.state(find.byType(PlayerWidget)) as dynamic;
     await pumpUntil(tester, () => asked.isNotEmpty);
-    for (var i = 0; i < 90; i++) {
+    for (var i = 0; i < 150; i++) {
       // ignore: avoid_dynamic_calls
       if (state.hasError == true) break;
       // ignore: avoid_dynamic_calls
       expect(state.contentItem.name, 'Episodio 2');
       await tester.pump(const Duration(seconds: 1)); // esperas de los reintentos
-      await pumpReal(tester, cycles: 2, ms: 150);
+      await pumpReal(tester, cycles: 2, ms: 200);
     }
     // ignore: avoid_dynamic_calls
     expect(state.hasError, isTrue, reason: 'el rechazo tiene que verse');

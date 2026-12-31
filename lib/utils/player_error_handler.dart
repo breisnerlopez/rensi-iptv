@@ -53,6 +53,13 @@ class PlayerErrorHandler {
     }
   }
 
+  /// Anula el reintento en espera, sin perder la cuenta. Verdadero si lo había.
+  bool cancelPending() {
+    final waiting = _errorTimer?.isActive ?? false;
+    _errorTimer?.cancel();
+    return waiting;
+  }
+
   void reset() {
     _errorTimer?.cancel();
     _retryCount = 0;

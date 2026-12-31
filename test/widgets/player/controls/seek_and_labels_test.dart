@@ -58,6 +58,31 @@ void main() {
     });
   });
 
+  test('mantener la tecla frena a 30 s del final; pulsar sí llega', () {
+    final s = SeekAccumulator();
+    var now = DateTime(2026);
+    void press({bool repeat = false}) {
+      now = now.add(const Duration(milliseconds: 100));
+      s.step(
+          forward: true,
+          position: const Duration(minutes: 1),
+          duration: const Duration(minutes: 10),
+          now: now,
+          repeat: repeat);
+    }
+
+    press();
+    for (var i = 0; i < 60; i++) {
+      press(repeat: true);
+    }
+    expect(s.target, const Duration(minutes: 9, seconds: 30));
+    press();
+    expect(s.target, const Duration(minutes: 9, seconds: 59));
+    press(repeat: true);
+    expect(s.target, const Duration(minutes: 9, seconds: 59),
+        reason: 'ni retrocede');
+  });
+
   group('etiquetas', () {
     test('nombre de episodio de los paneles', () {
       final a = parseEpisodeName('Mi serie - S02E05 - La carta');

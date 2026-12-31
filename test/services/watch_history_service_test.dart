@@ -43,6 +43,78 @@ void main() {
       expect(history.totalDuration, const Duration(minutes: 90));
     });
 
+    group('lo visto', () {
+      const total = Duration(minutes: 20);
+      WatchHistory row(Duration at, {int day = 1}) => WatchHistory(
+            playlistId: 'p',
+            contentType: ContentType.series,
+            streamId: 's',
+            seriesId: 'x',
+            watchDuration: at,
+            totalDuration: total,
+            lastWatched: DateTime(2026, 1, day),
+            title: 'Episodio',
+          );
+      final service = WatchHistoryService.new;
+      Future<WatchHistory> saved() async =>
+          (await service().getWatchHistory('p', 's'))!;
+
+      test('sigue visto al reabrirlo, con su avance aparte', () async {
+        await service().saveWatchHistory(row(total));
+        await service()
+            .saveWatchHistory(row(const Duration(seconds: 40), day: 2));
+        var h = await saved();
+        expect(h.isWatched, isTrue);
+        expect(h.watchedAt, DateTime(2026));
+        expect(h.watchDuration, const Duration(seconds: 40));
+        expect(resumableFrom([h]), isEmpty, reason: '40 s no es volver a verlo');
+
+        await service()
+            .saveWatchHistory(row(const Duration(minutes: 8), day: 3));
+        h = await saved();
+        expect(h.isWatched, isTrue);
+        expect(resumableFrom([h]), hasLength(1));
+
+        await service().saveWatchHistory(row(total, day: 4));
+        h = await saved();
+        expect(h.watchedAt, DateTime(2026, 1, 4));
+        expect(resumableFrom([h]), isEmpty);
+      });
+
+      test('una fila anterior al esquema 20 también lo conserva', () async {
+        await database.into(database.watchHistories).insert(
+            row(total).toDriftCompanion());
+        await service()
+            .saveWatchHistory(row(const Duration(minutes: 1), day: 2));
+        expect((await saved()).watchedAt, DateTime(2026));
+      });
+
+      test('quitarlo de «Continuar viendo» olvida el avance, no el visto',
+          () async {
+        await service().saveWatchHistory(row(total));
+        await service()
+            .saveWatchHistory(row(const Duration(minutes: 8), day: 2));
+        await service().dropProgress(await saved());
+        final h = await saved();
+        expect(h.isWatched, isTrue);
+        expect(h.watchDuration, total);
+        expect(h.lastWatched, DateTime(2026));
+      });
+
+      test('nunca visto: quitarlo borra la fila', () async {
+        await service().saveWatchHistory(row(const Duration(minutes: 8)));
+        await service().dropProgress(await saved());
+        expect(await service().getWatchHistory('p', 's'), isNull);
+      });
+
+      test('la copia lleva la marca', () async {
+        await service().saveWatchHistory(row(total));
+        await service().saveWatchHistory(row(const Duration(minutes: 8)));
+        final h = WatchHistory.fromJson((await saved()).toJson());
+        expect(h.watchedAt, DateTime(2026));
+      });
+    });
+
     group('position 0', () {
       WatchHistory row(Duration? at, {Duration? total, int day = 1}) =>
           WatchHistory(

@@ -31,6 +31,7 @@ import '../../services/event_bus.dart';
 import '../../services/watch_history_service.dart';
 import '../../utils/app_themes.dart';
 import '../../utils/responsive_helper.dart';
+import 'package:rensi_iptv/utils/resume_position.dart';
 import '../../widgets/cast/tv_receiver_host.dart';
 import '../../widgets/dropdown_tile_widget.dart';
 import '../../widgets/player_widget.dart';
@@ -264,7 +265,10 @@ class _TvReceiverHomeState extends State<TvReceiverHome> {
                 // AUTORITATIVO (ver su `_resumeMsFor`), y sólo aplica al episodio
                 // ACTUAL: los siguientes de la cola arrancan en 0.
                 castReceiver: true,
-                startPositionMs: history.watchDuration?.inMilliseconds ?? 0,
+                startPositionMs: resumeStartMs(
+                  history.watchDuration?.inMilliseconds ?? 0,
+                  history.totalDuration?.inMilliseconds ?? 0,
+                ),
                 // Re-persistir providerId + containerExtension al guardar el
                 // avance: el historial `__cast__` se upsertea por
                 // (playlistId, streamId), así que sin esto el save de resume
