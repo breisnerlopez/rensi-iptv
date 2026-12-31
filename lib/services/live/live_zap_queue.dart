@@ -152,12 +152,15 @@ class LiveZapQueue {
     final lo = math.max(0, from), hi = math.min(group.count, to);
     final keepId = _source.idOf(keep);
     final next = <ContentItem>[];
+    // El reproductor busca en la cola por id: con dos canales de id igual (de dos
+    // listas) abriría el otro. Va el que se ve; si no, el primero.
+    final used = <String>{keep.id};
     for (var i = lo; i < hi; i += _chunk) {
       final page =
           await _source.page(group, i, limit: math.min(_chunk, hi - i));
       for (final item in page) {
-        if (!_source.rulesOf(item).asksPin(item) ||
-            _source.idOf(item) == keepId) {
+        final own = _source.idOf(item) == keepId;
+        if (own || !_source.rulesOf(item).asksPin(item) && used.add(item.id)) {
           next.add(item);
         }
       }

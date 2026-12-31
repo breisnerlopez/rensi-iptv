@@ -430,7 +430,7 @@ void main() {
             () => Future<void>.delayed(const Duration(milliseconds: 10)));
         await tester.pump();
       }
-      expect(LiveZapQueue.current!.items, hasLength(2));
+      expect(LiveZapQueue.current!.items.single.url, own.url);
       await tester.pump(const Duration(seconds: 5));
       EventBus().emit('player_content_item', other);
       await tester.pump();

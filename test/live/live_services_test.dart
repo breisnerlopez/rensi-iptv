@@ -321,7 +321,8 @@ void main() {
       LiveZapQueue.openingFromChannels([(q, 'n1'), (p, 'n1'), (q, 'd2')]);
       zap = (await LiveZapQueue.open(zeta))!;
       expect([for (final i in zap.items) zap.playlistOf(i).id],
-          ['p2', 'p1', 'p2']);
+          ['p1', 'p2'],
+          reason: 'el `n1` de p2 no puede ir junto al que se ve');
       expect(zap.items.last.url, startsWith('http://p2.test/'));
       expect(zap.reaches(q), isTrue);
 
