@@ -13,6 +13,7 @@ import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
 
+import '../../security/lan_guard.dart';
 import 'cast_protocol.dart';
 import 'cast_protocol_v2.dart';
 import 'cast_socket_guard.dart';
@@ -482,7 +483,7 @@ class CastReceiverServer {
         final server =
             await _bind(address, _servers.isEmpty ? port : this.port);
         // Quien abre y se va sin saludar no es un fallo del servidor.
-        server.listen(_handleHttpRequest, onError: (_) {});
+        server.lanOnly.listen(_handleHttpRequest, onError: (_) {});
         _servers[ip] = server;
       } on SocketException {
         // ¿El puerto, o es que esa interfaz se acaba de ir? Entonces bastan las
@@ -910,7 +911,7 @@ class CastReceiverServer {
       } catch (e) {
         // Por sendMessageTo: el socket pudo cerrarse mientras se procesaba.
         sendMessageTo(ws, MsgType.error,
-            {'e': e.toString(), 'code': CastErrorCode.badLoad});
+            {'e': e.runtimeType.toString(), 'code': CastErrorCode.badLoad});
       }
     }
 

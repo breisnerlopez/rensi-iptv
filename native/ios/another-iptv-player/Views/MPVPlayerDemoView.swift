@@ -18,9 +18,9 @@ struct MPVPlayerDemoView: View {
     return String(format: "%d:%02d", m, r)
   }
 
-  /// Örnek HTTP akışı (mpv-player demo ile aynı URL).
+  /// Örnek HTTP akışı.
   private let demoURL = URL(
-    string: "http://ss.54778553.xyz:8080/movie/FSR96/9G4E55/228315.mp4"
+    string: "http://panel.example.invalid/movie/usuario/clave/1.mp4"
   )!
 
   @StateObject private var player = MPVPlayer()
