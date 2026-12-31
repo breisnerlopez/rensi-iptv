@@ -49,5 +49,15 @@
   "nav_list_none": "Não há nada deste tipo na sua lista",
   "nav_show": "Mostrar",
   "nav_hide": "Ocultar",
-  "nav_order_done": "Concluído"
+  "nav_order_done": "Concluído",
+  "nav_saved_titles": "{count, plural, =1{1 título guardado} other{{count} títulos guardados}}",
+  "nav_list_clear": "Esvaziar esta lista",
+  "nav_list_clear_confirm": "{count, plural, =1{1 título será removido da Minha lista.} other{{count} títulos serão removidos da Minha lista.}}",
+  "nav_move_first": "Mover para o início",
+  "nav_go_to_detail": "Ir para a ficha",
+  "nav_home_customize_help": "Que filas aparecem e por que ordem.",
+  "nav_home_locked_title": "Há conteúdo protegido com PIN",
+  "nav_home_locked_hint": "Digite o PIN para ver aqui seus filmes e séries.",
+  "nav_settings_no_list_help": "Idioma, tamanho do texto, enviar para a TV, Drive e diagnóstico",
+  "nav_home_loading": "Carregando sua lista…"
 }

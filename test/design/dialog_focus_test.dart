@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/design/design.dart';
-import 'package:rensi_iptv/redesign/rensi_settings.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
 import 'package:rensi_iptv/widgets/confirm_exit_scope.dart';
 
@@ -75,40 +74,5 @@ void main() {
       }
       if (now != labels.last) await right(tester);
     }
-  });
-
-  testWidgets('tarjetas antiguas de Ajustes: anillo en la fila enfocada',
-      (tester) async {
-    await pumpTv(
-      tester,
-      Scaffold(
-        body: Column(children: [
-          RensiSettingsCard(
-            child: Column(children: [
-              ListTile(
-                  autofocus: true, title: const Text('Uno'), onTap: () {}),
-              ListTile(title: const Text('Dos'), onTap: () {}),
-            ]),
-          ),
-          RensiSettingsCard(
-              child: ListTile(title: const Text('Tres'), onTap: () {})),
-        ]),
-      ),
-    );
-    Finder card(String text) => find.descendant(
-        of: find.ancestor(
-            of: find.text(text), matching: find.byType(RensiSettingsCard)),
-        matching: find.byWidgetPredicate(
-            (w) => w is CustomPaint && w.foregroundPainter != null));
-    dynamic ring() => paints
-      ..something((method, args) =>
-          method == #drawRRect && (args[1] as Paint).color.toARGB32() == focus.toARGB32());
-    expect(card('Uno').first, ring());
-    expect(card('Tres').first, isNot(ring() as Matcher));
-    await down(tester);
-    await down(tester);
-    await shot(tester, 'ajustes_anillo_tv.png');
-    expect(card('Uno').first, isNot(ring() as Matcher));
-    expect(card('Tres').first, ring());
   });
 }

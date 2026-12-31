@@ -16,20 +16,23 @@ void main() {
         const Scaffold(body: SingleChildScrollView(child: OpenSubtitlesKeyCard())),
         size: null);
     expect(find.text('Quitar la clave'), findsNothing);
-    final field = find.byKey(const ValueKey('opensubtitles_key_field'));
+    await tester.tap(find.text('Subtítulos en línea'));
+    await settle(tester);
+    final field = find.byType(TextField);
+    expect(tester.widget<TextField>(field).obscureText, isTrue);
     await tester.tap(field); // en TV, el campo se edita tras OK
     await settle(tester);
     await tester.enterText(field, '  clave-de-prueba ');
-    await tester.tap(find.byType(FilledButton));
+    await tester.tap(find.text('Guardar'));
     await settle(tester);
     expect(await OpenSubtitlesCredentials.stored(), 'clave-de-prueba');
-    expect(tester.widget<TextField>(field).controller!.text, isEmpty);
-    expect(tester.widget<TextField>(field).obscureText, isTrue);
     expect(find.text('Clave guardada'), findsWidgets);
+    expect(find.textContaining('clave-de-prueba'), findsNothing);
 
     await tester.tap(find.text('Quitar la clave'));
     await settle(tester);
     expect(await OpenSubtitlesCredentials.stored(), isNull);
     expect(find.text('Quitar la clave'), findsNothing);
+    await tester.pump(const Duration(seconds: 10)); // el aviso se va solo
   });
 }

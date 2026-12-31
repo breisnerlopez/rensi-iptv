@@ -39,5 +39,9 @@
   "vivo_fav_empty": "Ainda não tem canais favoritos. Mantenha OK num canal e escolha «Adicionar aos favoritos».",
   "vivo_this_source": "Só esta fonte",
   "vivo_keys_system_note": "“TV/Guia” e “Live TV”: algumas TVs usam esses botões para a própria TV ao vivo e não os entregam ao Rensi. Se não aparecerem aqui ao pressioná-los, não podem ser usados como atalhos.",
-  "vivo_preview_busy": "A prévia ainda não liberou a conexão. Tente de novo."
+  "vivo_preview_busy": "A prévia ainda não liberou a conexão. Tente de novo.",
+  "vivo_conn_lost": "A conexão caiu. Tentando de novo…",
+  "vivo_conn_lost_n": "A conexão caiu. Tentando de novo… (tentativa {n})",
+  "vivo_no_sound": "Sem som nesta transmissão. Tente outra faixa de áudio.",
+  "vivo_cut_short": "Parou antes do fim. Tente de novo para continuar de onde estava."
 }

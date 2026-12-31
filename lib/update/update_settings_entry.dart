@@ -18,7 +18,6 @@ class UpdateSettingsEntry extends StatelessWidget {
         final loc = context.loc;
         return RensiListRow(
           key: const ValueKey('f:ajustes:actualizar'),
-          icon: RensiIcons.refresh,
           title: loc.dia_update_title,
           subtitle: updater.hasUpdate
               ? loc.dia_update_toast('${updater.release!.version}')

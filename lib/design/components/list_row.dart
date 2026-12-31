@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/design/components/marquee.dart';
@@ -31,6 +33,8 @@ class RensiListRow extends StatelessWidget {
     this.reveal = const RensiReveal.minimal(),
     this.semanticValue,
     this.subtitleLines = 1,
+    this.largeSubtitle = false,
+    this.oneLine = false,
   });
 
   /// Interruptor: OK lo cambia.
@@ -47,7 +51,9 @@ class RensiListRow extends StatelessWidget {
     this.fill,
     this.reveal = const RensiReveal.minimal(),
     this.semanticValue,
-  })  : subtitleLines = 1,
+    this.subtitleLines = 1,
+  })  : largeSubtitle = false,
+        oneLine = false,
         onPressed = onChanged == null ? null : (() => onChanged(!on)),
         enabled = onChanged != null,
         leading = null,
@@ -74,6 +80,8 @@ class RensiListRow extends StatelessWidget {
     this.reveal = const RensiReveal.minimal(),
     this.semanticValue,
   })  : subtitleLines = 1,
+        largeSubtitle = false,
+        oneLine = false,
         enabled = onPressed != null,
         icon = null,
         leading = RensiRadioMark(on: on),
@@ -100,6 +108,8 @@ class RensiListRow extends StatelessWidget {
     this.fill,
     this.reveal = const RensiReveal.minimal(),
   })  : subtitleLines = 1,
+        largeSubtitle = false,
+        oneLine = false,
         enabled = true,
         semanticValue = value,
         leading = null,
@@ -129,6 +139,12 @@ class RensiListRow extends StatelessWidget {
 
   /// Más de una cuando el texto explica un fallo: cortado no sirve.
   final int subtitleLines;
+
+  /// El texto de ayuda decide la elección (alta de una fuente): un escalón más.
+  final bool largeSubtitle;
+
+  /// La lista fija el alto de la fila (`itemExtent`): nada de crecer.
+  final bool oneLine;
   final IconData? icon;
 
   /// En lugar de [icon]: logo, radio…
@@ -183,6 +199,8 @@ class RensiListRow extends StatelessWidget {
                 : tone.primary;
             final strong = selected || tone.onPlate;
             final base = m.isTv ? t.body : t.bodyLarge;
+            final style =
+                (strong ? base.weight(700) : base).copyWith(color: color);
             return LayoutBuilder(builder: (context, box) => Row(
               children: [
                 if (leading != null)
@@ -203,18 +221,28 @@ class RensiListRow extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        RensiMarquee(
-                          title,
-                          active: tone.focused && subtitle == null,
-                          style: (strong ? base.weight(700) : base)
-                              .copyWith(color: color),
-                        ),
+                        // Con el mando, lo que no cabe se desplaza al
+                        // enfocarlo; al tacto no hay foco: pasa a otra línea.
+                        if (m.isTv || oneLine)
+                          RensiMarquee(
+                            title,
+                            active: tone.focused && subtitle == null,
+                            style: style,
+                          )
+                        else
+                          Text(title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: style),
                         if (subtitle != null)
                           Text(subtitle!,
-                              maxLines: subtitleLines,
+                              maxLines: m.isTv || oneLine
+                                  ? subtitleLines
+                                  : math.max(subtitleLines, 3),
                               overflow: TextOverflow.ellipsis,
                               style:
-                                  t.caption.copyWith(color: tone.secondary)),
+                                  (largeSubtitle ? t.label : t.caption)
+                                      .copyWith(color: tone.secondary)),
                       ],
                     ),
                   ),
@@ -311,24 +339,31 @@ class _Stepper extends StatelessWidget {
 }
 
 /// Grupo de filas: título en acento y contenedor `surface2` de radio 14.
+/// [flat]: las filas van directas sobre el fondo, como en Ajustes.
 class RensiRowGroup extends StatelessWidget {
-  const RensiRowGroup({super.key, required this.children, this.title});
+  const RensiRowGroup(
+      {super.key, required this.children, this.title, this.flat = false});
 
   final String? title;
+  final bool flat;
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
     final c = RensiColors.of(context);
     final t = RensiType.of(context);
+    final pad = RensiMetrics.of(context).rowPadding;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (title != null)
           Padding(
-            padding: const EdgeInsetsDirectional.only(
-                start: RensiSpace.s3, bottom: RensiSpace.s2),
+            padding: flat
+                ? EdgeInsetsDirectional.fromSTEB(
+                    pad, RensiSpace.s4, pad, RensiSpace.s1)
+                : const EdgeInsetsDirectional.only(
+                    start: RensiSpace.s3, bottom: RensiSpace.s2),
             child: Semantics(
               header: true,
               child: Text(title!.toUpperCase(),
@@ -336,16 +371,19 @@ class RensiRowGroup extends StatelessWidget {
                   style: t.caption.weight(700).copyWith(color: c.accentText)),
             ),
           ),
-        DecoratedBox(
-          decoration: BoxDecoration(
-              color: c.surface2, borderRadius: RensiRadius.containerAll),
-          child: Padding(
-            padding: const EdgeInsets.all(RensiSpace.s1),
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: children),
+        if (flat)
+          ...children
+        else
+          DecoratedBox(
+            decoration: BoxDecoration(
+                color: c.surface2, borderRadius: RensiRadius.containerAll),
+            child: Padding(
+              padding: const EdgeInsets.all(RensiSpace.s1),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: children),
+            ),
           ),
-        ),
       ],
     );
   }

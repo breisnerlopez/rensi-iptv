@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:rensi_iptv/design/design.dart' show RensiIcons, RensiMetrics;
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
@@ -19,8 +19,11 @@ import 'package:rensi_iptv/redesign/rensi_widgets.dart';
 import 'package:rensi_iptv/screens/onboarding/home_notices.dart';
 import 'package:rensi_iptv/screens/onboarding/setup_tasks.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/catalog_sync.dart';
 import 'package:rensi_iptv/services/discovery/discovery_service.dart';
+import 'package:rensi_iptv/widgets/cast/cast_history_replay.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
+import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 
 /// «Inicio»: lo que dejaste a medias y el catálogo en carriles. Elige la
 /// variante de mando ([HomeTv]) o la táctil ([HomeTouch]) y pone los datos que
@@ -38,6 +41,9 @@ class RedesignHome extends StatefulWidget {
     this.onSearch,
     this.onSeeAll,
     this.onSeeAllContinue,
+    this.loading = false,
+    this.failed = false,
+    this.onRetry,
   });
 
   final List<CategoryViewModel> movieCategories;
@@ -67,6 +73,13 @@ class RedesignHome extends StatefulWidget {
   final void Function(CategoryViewModel)? onSeeAll;
   final VoidCallback? onSeeAllContinue;
 
+  /// Aún no se sabe qué trae la lista: sin nada que enseñar, se dice «cargando».
+  final bool loading;
+
+  /// No se pudo cargar: sin nada que enseñar, se dice y se ofrece [onRetry].
+  final bool failed;
+  final VoidCallback? onRetry;
+
   /// Carriles de categoría CONSTRUIDOS. Solo lo leen los tests, para demostrar
   /// que son perezosos.
   static int debugRailBuilds = 0;
@@ -75,9 +88,14 @@ class RedesignHome extends StatefulWidget {
   State<RedesignHome> createState() => _RedesignHomeState();
 }
 
-class _RedesignHomeState extends State<RedesignHome> {
+class _RedesignHomeState extends State<RedesignHome>
+    with WidgetsBindingObserver {
   final PopularController _popular = PopularController();
   final HomeShelves _shelves = HomeShelves();
+
+  /// Lo enviado por los teléfonos: se pide ya, y basta para tener Inicio aunque
+  /// el catálogo de una lista recién añadida no haya llegado.
+  final CastHistoryStore _sent = CastHistoryStore();
   final DiscoveryService _discovery = DiscoveryService.instance;
   HomeLayout _layout = const HomeLayout();
   bool? _visible;
@@ -87,10 +105,14 @@ class _RedesignHomeState extends State<RedesignHome> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _popular.addListener(_onPopular);
     _shelves.addListener(_onPopular);
     unawaited(_shelves.load());
+    _sent.addListener(_onPopular);
+    unawaited(_sent.load());
     _discovery.addListener(_onDiscovery);
+    CatalogSync.instance.pending.addListener(_onPopular);
     unawaited(_discovery.start());
     _loadEpisodes();
   }
@@ -107,6 +129,20 @@ class _RedesignHomeState extends State<RedesignHome> {
       unawaited(_shelves.refreshIfFiltered());
     }
     _visible = visible;
+  }
+
+  /// El plazo del PIN puede haber caducado con la app en segundo plano.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_shelves.refreshIfFiltered());
+    }
+  }
+
+  Future<void> _enterPin() async {
+    if (await showParentalPinDialog(context) && mounted) {
+      await _shelves.refreshIfFiltered();
+    }
   }
 
   Future<void> _loadLayout() async {
@@ -138,10 +174,15 @@ class _RedesignHomeState extends State<RedesignHome> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _popular
       ..removeListener(_onPopular)
       ..dispose();
     _shelves
+      ..removeListener(_onPopular)
+      ..dispose();
+    CatalogSync.instance.pending.removeListener(_onPopular);
+    _sent
       ..removeListener(_onPopular)
       ..dispose();
     // El servicio es de la app: sigue vivo al cambiar de lista.
@@ -177,30 +218,113 @@ class _RedesignHomeState extends State<RedesignHome> {
     if (ok && mounted) widget.onRemove(h);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final categories =
-        homeCategories(widget.movieCategories, widget.seriesCategories);
-    if (categories.isEmpty &&
-        widget.continueWatching.isEmpty &&
-        _shelves.myList.isEmpty &&
-        _discovery.upNext.isEmpty &&
-        _popular.results.isEmpty) {
+  /// Lo que se enseña en vez de «no hay nada» mientras eso no se sepa.
+  Widget? _waiting(BuildContext context, {required bool locked}) {
+    final playlist = AppState.currentPlaylist;
+    final sync = CatalogSync.instance;
+    final c = RensiColors.of(context);
+    if (widget.loading ||
+        playlist != null && sync.pending.value == playlist.id) {
       return Material(
-        color: Theme.of(context).scaffoldBackgroundColor,
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: RensiEmptyState(
-            icon: RensiIcons.movies,
-            title: context.loc.home_empty_title,
-            body: context.loc.home_empty_hint,
-            actionLabel: context.loc.search,
-            onAction: () => widget.onSearch?.call(),
+        color: c.bg,
+        // Con el foco dentro, IZQUIERDA abre el raíl a la primera. Sin borde: no
+        // hay nada que pulsar, y al llegar las filas pasa a la primera.
+        child: Focus(
+          autofocus: true,
+          debugLabel: 'inicio:cargando',
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                RensiLoadingDots(color: c.text2),
+                const SizedBox(height: RensiSpace.s4),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    context.loc.nav_home_loading,
+                    textAlign: TextAlign.center,
+                    style: RensiType.of(context)
+                        .bodyLarge
+                        .copyWith(color: c.text2),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       );
     }
-    if (ResponsiveHelper.isTenFoot(context)) {
+    final syncFailed = playlist != null && sync.hasFailed(playlist.id);
+    if (locked || (!widget.failed && !syncFailed)) return null;
+    return Material(
+      color: c.bg,
+      child: RensiStateView.error(
+        message: context.loc.dat_content_failed,
+        onAction: () => syncFailed
+            ? unawaited(sync.resume(playlist))
+            : widget.onRetry?.call(),
+      ),
+    );
+  }
+
+  void _watchMenu(BuildContext tile, WatchHistory h) =>
+      unawaited(showWatchMenu(
+        tile,
+        h,
+        title: watchTitle(h, _episodes[h.streamId]),
+        onResume: () => widget.onResume(h),
+        onRemove: () {
+          if (mounted) widget.onRemove(h);
+        },
+      ));
+
+  @override
+  Widget build(BuildContext context) {
+    final tv = ResponsiveHelper.isTenFoot(context);
+    final filter = _shelves.filter;
+    final categories = filter == null
+        ? const <CategoryViewModel>[]
+        : homeCategories(filter.categories(widget.movieCategories),
+            filter.categories(widget.seriesCategories));
+    if (categories.isEmpty &&
+        widget.continueWatching.isEmpty &&
+        !(tv &&
+            _sent.items.isNotEmpty &&
+            !_layout.hidden.contains(HomeBlock.fromPhone)) &&
+        _shelves.myList.isEmpty &&
+        _discovery.upNext.isEmpty &&
+        _discovery.because.isEmpty &&
+        _popular.results.isEmpty) {
+      final locked = filter != null &&
+          (filter.pinHides(widget.movieCategories) ||
+              filter.pinHides(widget.seriesCategories));
+      final waiting = _waiting(context, locked: locked);
+      if (waiting != null) return waiting;
+      // Sin el filtro aún no se sabe si hay algo: se sigue, sin afirmar nada.
+      if (filter != null) {
+        return Material(
+          color: Theme.of(context).scaffoldBackgroundColor,
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: RensiEmptyState(
+              // Otro aviso, otro botón: con el foco puesto en el suyo.
+              key: ValueKey(locked),
+              icon: locked ? RensiIcons.lock : RensiIcons.movies,
+              title: locked
+                  ? context.loc.nav_home_locked_title
+                  : context.loc.home_empty_title,
+              body: locked
+                  ? context.loc.nav_home_locked_hint
+                  : context.loc.home_empty_hint,
+              actionLabel:
+                  locked ? context.loc.parental_enter_pin : context.loc.search,
+              onAction: locked ? _enterPin : () => widget.onSearch?.call(),
+            ),
+          ),
+        );
+      }
+    }
+    if (tv) {
       return HomeTv(
         notices: HomeNotices(tasks: _tasks, padding: EdgeInsets.zero),
         continueWatching: widget.continueWatching,
@@ -208,6 +332,7 @@ class _RedesignHomeState extends State<RedesignHome> {
         categories: categories,
         popular: _popular,
         shelves: _shelves,
+        sent: _sent,
         discovery: _discovery,
         layout: _layout,
         playlistId: AppState.currentPlaylist?.id ?? '',
@@ -215,6 +340,7 @@ class _RedesignHomeState extends State<RedesignHome> {
         onOpenMine: _openMine,
         onResume: widget.onResume,
         onRemove: _confirmRemove,
+        onMenu: _watchMenu,
         onOpen: widget.onOpen,
         onSeeAll: widget.onSeeAll,
         onSeeAllContinue: widget.onSeeAllContinue,
@@ -236,7 +362,7 @@ class _RedesignHomeState extends State<RedesignHome> {
       onCustomize: _customize,
       onOpenMine: _openMine,
       onResume: widget.onResume,
-      onRemove: _confirmRemove,
+      onMenu: _watchMenu,
       onOpen: widget.onOpen,
       onPlay: widget.onPlay,
       onSearch: widget.onSearch,

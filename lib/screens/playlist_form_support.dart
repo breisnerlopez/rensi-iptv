@@ -88,6 +88,38 @@ class PlaylistFormHeader extends StatelessWidget {
   }
 }
 
+/// Rótulo y campo. En la TV van en la misma línea: uno encima del otro, los
+/// cuatro campos del alta dejaban el botón de guardar cortado al pie.
+class PlaylistFormField extends StatelessWidget {
+  const PlaylistFormField(
+      {super.key, required this.label, required this.child});
+
+  final String label;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = RensiType.of(context);
+    final c = RensiColors.of(context);
+    final tv = ResponsiveHelper.isTenFoot(context);
+    final text = Text(label,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: (tv ? t.bodyLarge : t.body).weight(600).copyWith(color: c.text));
+    if (!tv) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [text, const SizedBox(height: RensiSpace.s2), child],
+      );
+    }
+    return Row(children: [
+      SizedBox(width: 168, child: text),
+      const SizedBox(width: RensiSpace.s4),
+      Expanded(child: child),
+    ]);
+  }
+}
+
 /// Botón dentro de un campo («pegar», «ver contraseña»). Con el foco lleva la
 /// placa clara de siempre: el velo gris de Material no se ve desde el sofá.
 class PlaylistFieldButton extends StatelessWidget {

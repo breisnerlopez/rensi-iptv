@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState, Playlist;
 import 'package:meta/meta.dart';
+import 'package:rensi_iptv/design/design.dart' show RensiButton;
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/live_stream.dart';
@@ -32,6 +33,7 @@ import 'package:rensi_iptv/widgets/cast/pause_info_panel.dart';
 import 'package:rensi_iptv/widgets/channel_number_overlay.dart';
 import 'package:rensi_iptv/widgets/player/player_result.dart';
 import 'package:rensi_iptv/widgets/player-buttons/back_button_widget.dart';
+import 'package:rensi_iptv/widgets/player/controls/player_links.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_parts.dart';
@@ -222,6 +224,7 @@ class PlayerBench {
   static void prepara() => MediaKit.ensureInitialized();
 
   void _prepara() {
+    PlayerLinks.serverDown = (_) async => false;
     wl.wakelockPlusPlatformInstance = FakeWakelock();
     GetIt.instance.registerSingleton<MyAudioHandler>(_AudioDePrueba(motor));
     AppState.currentPlaylist = Playlist(
@@ -264,7 +267,7 @@ class PlayerBench {
           ? Theme(
               data: AppThemes.applyTvOverrides(Theme.of(context)),
               child: child!)
-          : child!,
+          : RepaintBoundary(key: h.harnessBoundaryKey, child: child!),
       home: home,
       );
 
@@ -316,8 +319,8 @@ class PlayerBench {
   /// TV, el velo tarda 1,5 s REALES como mínimo.
   Future<void> quitaPrebufer() async {
     t
-        .widget<FilledButton>(
-            find.widgetWithText(FilledButton, 'Reproducir ahora'))
+        .widget<RensiButton>(
+            find.widgetWithText(RensiButton, 'Reproducir ahora'))
         .onPressed!();
     await asienta();
   }

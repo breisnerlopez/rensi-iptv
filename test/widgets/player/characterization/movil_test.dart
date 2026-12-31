@@ -1,14 +1,9 @@
-// Teléfono 390×844: arranque, gestos y barra táctil.
-//
-// Los gestos de media_kit (tocar para ver la barra, doble toque, arrastre,
-// pulsación larga) no se pueden ejecutar aquí: su `initState` dispara un assert
-// de Flutter en modo depuración. Se comprueba, en cambio, la configuración que
-// el reproductor les entrega, y los botones de la barra se montan sobre el
-// reproductor real y se tocan.
+// Teléfono 390×844: arranque, gestos y barras de la capa táctil
+// (`lib/widgets/player/mobile/`), sobre el reproductor real.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:media_kit_video/media_kit_video.dart';
 import 'package:rensi_iptv/services/player_state.dart';
+import 'package:rensi_iptv/widgets/player/mobile/touch_player_layer.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
 
 import '../../../helpers/player/player_bench.dart';
@@ -16,30 +11,14 @@ import 'estados.dart';
 
 const _ms = Duration(milliseconds: 1);
 
-// Hay dos en el árbol: el del reproductor (fuera) y otro interno de media_kit.
-MaterialVideoControlsThemeData _controles(PlayerBench b) => b.t
-    .widgetList<MaterialVideoControlsTheme>(
-        find.byType(MaterialVideoControlsTheme))
-    .first
-    .normal;
+TouchPlayerLayer _capa(PlayerBench b) =>
+    b.t.widget<TouchPlayerLayer>(find.byType(TouchPlayerLayer));
 
-/// Monta los botones superiores de media_kit encima del reproductor.
+/// Un toque en el vídeo, y lo que tarda en descartarse el doble toque.
 Future<void> _muestraBarra(PlayerBench b) async {
-  final barra = OverlayEntry(
-    builder: (_) => Positioned(
-      left: 0,
-      right: 0,
-      top: 40,
-      child: Material(
-        type: MaterialType.transparency,
-        child: Row(children: _controles(b).topButtonBar),
-      ),
-    ),
-  );
-  Navigator.of(b.t.element(find.byType(PlayerWidget))).overlay!.insert(barra);
-  addTearDown(barra.dispose);
-  addTearDown(barra.remove);
-  await b.asienta();
+  await b.t.tapAt(const Offset(195, 200));
+  await b.avanza(_ms * 300);
+  expect(b.capas(), ['barra-tactil']);
 }
 
 void _enTelefono(String n, Future<void> Function(PlayerBench b) f,
@@ -52,7 +31,7 @@ void main() {
   group('arranque', () {
     _enTelefono('retiene el vídeo en pausa hasta tener colchón', (b) async {
       await b.abre(pelicula());
-      expect(b.motor.ordenes, ['open pelicula.mkv @0s', 'pausa']);
+      expect(b.motor.ordenes, ['open pelicula.mkv', 'pausa']);
       expect(b.capas(), ['prebufer']);
       b.motor.propiedades['demuxer-cache-duration'] = '8';
       // Sin mínimo de 1,5 s: basta con dos muestras.
@@ -107,47 +86,33 @@ void main() {
   group('configuración de los controles táctiles', () {
     _enTelefono('película: valores por defecto', (b) async {
       await peliculaReproduciendo(b);
-      final c = _controles(b);
-      expect(c.displaySeekBar, isTrue);
-      expect(c.brightnessGesture, isTrue);
-      expect(c.volumeGesture, isTrue);
-      expect(c.seekGesture, isTrue);
-      expect(c.speedUpOnLongPress, isTrue);
-      expect(c.seekOnDoubleTap, isTrue);
-      expect(
-          c.topButtonBar
-              .map((w) => (w is Expanded ? w.child : w).runtimeType.toString()),
-          [
-            'BackButtonWidget',
-            'VideoTitleWidget',
-            'VideoInfoWidget',
-            'VideoChannelSelectorWidget',
-            'VideoNextEpisodeWidget',
-            'VideoFavoriteWidget',
-            'SleepTimerWidget',
-            'VideoSettingsWidget',
-          ]);
+      final c = _capa(b).settings;
+      expect([c.brightness, c.volume, c.seek, c.speedOnHold, c.doubleTap],
+          everyElement(isTrue));
+      expect(c.step, const Duration(seconds: 10));
+      await _muestraBarra(b);
+      expect(find.byType(Slider), findsOneWidget);
     });
 
     _enTelefono('las preferencias de gestos llegan a los controles', (b) async {
       await peliculaReproduciendo(b);
-      final c = _controles(b);
-      expect(c.brightnessGesture, isFalse);
-      expect(c.volumeGesture, isFalse);
-      expect(c.seekGesture, isFalse);
-      expect(c.speedUpOnLongPress, isFalse);
-      expect(c.seekOnDoubleTap, isFalse);
+      final c = _capa(b).settings;
+      expect([c.brightness, c.volume, c.seek, c.speedOnHold, c.doubleTap],
+          everyElement(isFalse));
+      expect(c.step, const Duration(seconds: 30));
     }, prefs: {
       'brightness_gesture': false,
       'volume_gesture': false,
       'seek_gesture': false,
       'speed_up_on_long_press': false,
       'seek_on_double_tap': false,
+      'seek_step_s': 30,
     });
 
     _enTelefono('directo: sin barra de avance', (b) async {
       await directoReproduciendo(b);
-      expect(_controles(b).displaySeekBar, isFalse);
+      await _muestraBarra(b);
+      expect(find.byType(Slider), findsNothing);
     });
   });
 

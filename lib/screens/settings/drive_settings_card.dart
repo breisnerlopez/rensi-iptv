@@ -110,9 +110,7 @@ class _DriveSettingsCardState extends State<DriveSettingsCard> {
     if (s == null || !s.isConfigured) return const SizedBox.shrink();
     final l = context.loc;
     final last = _backup.lastAt;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: RensiSpace.s4),
-      child: RensiRowGroup(title: 'Google Drive', children: [
+    return RensiRowGroup(title: 'Google Drive', flat: true, children: [
         if (s.config.backupAvailable || s.backupConnected)
           RensiListRow(
             key: const ValueKey('f:ajustes:drive-copia'),
@@ -126,7 +124,6 @@ class _DriveSettingsCardState extends State<DriveSettingsCard> {
                     : last == null
                         ? l.drv_backup_never
                         : driveDate(context, last),
-            icon: RensiIcons.backup,
             chevron: true,
             onPressed: () => _open((s) => DriveBackupScreen(service: s)),
           ),
@@ -137,7 +134,6 @@ class _DriveSettingsCardState extends State<DriveSettingsCard> {
             subtitle: s.libraryConnected
                 ? l.drv_n_videos(s.library.videos.length)
                 : l.drv_not_connected,
-            icon: RensiIcons.movies,
             chevron: true,
             onPressed: () => _open((s) => DriveLibraryScreen(service: s)),
           ),
@@ -146,7 +142,6 @@ class _DriveSettingsCardState extends State<DriveSettingsCard> {
             key: const ValueKey('f:ajustes:drive-desvincular'),
             title: l.drv_disconnect,
             subtitle: s.account.isEmpty ? null : l.drv_account(s.account),
-            icon: RensiIcons.close,
             destructive: true,
             onPressed: _disconnect,
           ),
@@ -155,11 +150,9 @@ class _DriveSettingsCardState extends State<DriveSettingsCard> {
             key: const ValueKey('f:ajustes:drive-retirar'),
             title: l.drv_revoke_all,
             subtitle: l.drv_revoke_all_help,
-            icon: RensiIcons.lock,
             destructive: true,
             onPressed: _revoke,
           ),
-      ]),
-    );
+      ]);
   }
 }

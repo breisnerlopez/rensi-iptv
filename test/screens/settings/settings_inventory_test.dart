@@ -99,6 +99,8 @@ const _elsewhere = {
   'live_locked_channels': 'En vivo → menú del canal',
   'live_list_order': 'En vivo → menú del grupo',
   'live_recent_channels': 'En vivo → Recientes',
+  'audio_delay_ms.': 'fila audio_delay_ms: una clave por equipo de sonido',
+  'subtitle_delay_by_title': 'reproductor: el retraso de cada título',
 };
 
 /// Las de otros flujos, por su prefijo: se cambian en su tarjeta o pantalla.
@@ -203,7 +205,7 @@ void main() {
     expect(tv.difference(phone), {
       'tv_home', 'tv_text_scale', 'remote', //
       'home_context_strip', 'zap_invert', 'dl_tv_preview',
-      'video_surface',
+      'video_surface', 'index_ahead',
     });
     // Con tema claro no hay negro puro; en la TV el tema es siempre oscuro.
     await tester.runAsync(() => store.write('theme_mode', 'light'));

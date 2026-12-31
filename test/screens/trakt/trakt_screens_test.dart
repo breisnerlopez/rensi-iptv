@@ -4,7 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/design/design.dart'
+    show RensiListRow, RensiSwitchMark;
 import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/settings/trakt_settings_card.dart';
 import 'package:rensi_iptv/screens/trakt/trakt_connect_screen.dart';
 import 'package:rensi_iptv/screens/trakt/trakt_review_screen.dart';
@@ -14,6 +17,7 @@ import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/trakt/trakt_endpoints.dart';
 import 'package:rensi_iptv/services/trakt/trakt_relay.dart';
 import 'package:rensi_iptv/services/trakt/trakt_service.dart';
+import 'package:rensi_iptv/services/trakt/trakt_store.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -415,7 +419,7 @@ void main() {
     await key(tester, down);
     expect(focused(), startsWith('f:trakt:op:'));
     await key(tester, LogicalKeyboardKey.arrowRight);
-    expect(focused(), anyOf('f:trakt:enviar', 'f:trakt:solo_descargar'));
+    expect(focused(), anyOf('f:trakt:enviar', 'f:trakt:solo_nuevo', 'f:trakt:solo_recibir'));
     await tester.binding.handlePopRoute();
     await real(tester);
     expect(focused(), 'f:trakt:revisar');
@@ -442,6 +446,32 @@ void main() {
     expect(h.server.plays, isEmpty);
     expect(h.service.plan.watched, 2);
   });
+
+  for (final tv in [true, false]) {
+    testWidgets('vista previa (${tv ? 'TV' : 'teléfono'}): cada opción dice lo '
+        'que supone y «Solo recibir» apaga el envío', (tester) async {
+      await connectedWithPlan(tester);
+      await show(tester, TraktReviewScreen(service: h.service), tv: tv);
+      expect(find.text('Esto y lo que veas a partir de ahora'), findsOneWidget);
+      expect(find.text('Esto no; lo que veas a partir de ahora, sí'),
+          findsOneWidget);
+      expect(find.text('Nada: Rensi no envía ni esto ni lo que veas'),
+          findsOneWidget);
+      if (tv) {
+        for (var i = 0; i < 6 && focused() != 'f:trakt:solo_recibir'; i++) {
+          await key(tester, down);
+        }
+        expect(focused(), 'f:trakt:solo_recibir');
+        await key(tester, ok);
+      } else {
+        await tester.tap(find.byKey(const ValueKey('f:trakt:solo_recibir')));
+      }
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(h.service.settings.send, isFalse);
+      expect(h.server.plays, isEmpty);
+    });
+  }
 
   testWidgets('sin emparejar: elegir con el mando', (tester) async {
     await connectedWithPlan(tester, named: false);
@@ -482,6 +512,104 @@ void main() {
       await settle(tester);
       expect(find.textContaining('Trakt no acepta'), findsNothing);
     });
+
+    testWidgets('la hora de la última sincronización cambia sin salir de Ajustes',
+        (tester) async {
+      await tester.runAsync(h.connect);
+      await show(tester, card(), tv: true);
+      expect(find.textContaining('20:00'), findsOneWidget);
+      await tester.runAsync(() async {
+        h.clock.advance(const Duration(minutes: 25));
+        await h.service.syncNow();
+      });
+      await settle(tester);
+      expect(find.textContaining('20:00'), findsNothing);
+      expect(find.textContaining('20:25'), findsOneWidget);
+    });
+
+    testWidgets('de la 2.24.0 con el registro apagado: el envío sale apagado',
+        (tester) async {
+      await tester.runAsync(() async {
+        await h.connect();
+        final old = (await h.disk.read('state'))!..remove('sending');
+        await h.disk.write('state', old);
+        SharedPreferences.setMockInitialValues({'trakt_sync_scrobble': false});
+        h.service.dispose();
+        h.service = h.create();
+      });
+      await show(tester, card(), tv: true);
+      expect(h.service.settings.send, isFalse);
+      expect(await UserPreferences.getTraktSend(), isFalse);
+      final row = find.byKey(const ValueKey('f:trakt:enviar_lo_visto'));
+      final mark = find.descendant(
+          of: row, matching: find.byType(RensiSwitchMark));
+      expect(tester.widget<RensiSwitchMark>(mark).on, isFalse);
+      expect(tester.widget<RensiListRow>(row).onPressed, isNotNull);
+    });
+
+    testWidgets('interruptor de envío y línea de última sincronización',
+        (tester) async {
+      await tester.runAsync(() async {
+        h.server
+          ..addPlay(603)
+          ..addPlay(13);
+        await seedMovie(db, '1', 'Matrix', tmdb: 603);
+        await h.connect();
+      });
+      await show(tester, card(), tv: true);
+      expect(find.textContaining('Última sincronización: '), findsOneWidget);
+      expect(find.textContaining('· 2 recibidos · 1 en tus listas'),
+          findsOneWidget);
+      for (var i = 0; i < 12 && focused() != 'f:trakt:enviar_lo_visto'; i++) {
+        await key(tester, down);
+      }
+      expect(focused(), 'f:trakt:enviar_lo_visto');
+      await key(tester, ok);
+      await settle(tester);
+      expect(h.service.settings.send, isFalse);
+      RensiListRow row(String id) =>
+          tester.widget(find.byKey(ValueKey('f:trakt:$id')));
+      expect((row('enviar_lo_visto').trailing! as RensiSwitchMark).on, isFalse);
+      expect(row('registrar').onPressed, isNull,
+          reason: 'sin envío no hay nada que avisar');
+      expect(row('vistos').onPressed, isNotNull);
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final (answer, sent) in [
+      ('descartar_pendientes', 0),
+      ('enviar_pendientes', 1),
+    ]) {
+      testWidgets('cola de una versión anterior: $answer', (tester) async {
+        await tester.runAsync(() async {
+          await h.connect();
+          h.service.store.held.add(TraktOp(
+            type: TraktOpType.history,
+            target: 'm:603',
+            at: h.clock.value,
+          ));
+        });
+        await show(tester, card(), tv: true);
+        final row = find.text('Hay 1 elemento visto sin enviar');
+        expect(row, findsOneWidget);
+        for (var i = 0; i < 4 && focused() != 'f:trakt:pendientes'; i++) {
+          await key(tester, down);
+        }
+        await key(tester, ok);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(focused(), 'f:trakt:descartar_pendientes',
+            reason: 'Descartar es lo primero');
+        await tester.tap(find.byKey(ValueKey('f:trakt:$answer')));
+        await tester.pump(const Duration(milliseconds: 400));
+        await settle(tester);
+        expect(row, findsNothing);
+        expect(h.server.plays.length, sent);
+        expect(tester.takeException(), isNull);
+        await key(tester, down);
+        expect(focused(), startsWith('f:trakt:'),
+            reason: 'el mando no se queda sin foco');
+      });
+    }
 
     testWidgets('sin configurar ofrece poner un identificador propio',
         (tester) async {

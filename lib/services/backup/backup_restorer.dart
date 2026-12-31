@@ -22,6 +22,7 @@ import 'backup_collector.dart';
 import 'backup_format.dart';
 import 'backup_report.dart';
 import 'backup_tables.dart';
+import '../history_received.dart';
 import 'device_model.dart';
 import 'same_account.dart';
 import 'source_references.dart';
@@ -287,10 +288,13 @@ class RollbackFailedException implements Exception {
 /// reponen si algo falla. Si el proceso muere a medias, al siguiente arranque
 /// se vuelve a la instantánea (`BackupService.recoverInterruptedRestore`).
 class BackupRestorer {
-  BackupRestorer(this.backup, this.strategy);
+  BackupRestorer(this.backup, this.strategy, {this.fromHere = false});
 
   final ParsedBackup backup;
   final BackupMergeStrategy strategy;
+
+  /// Se vuelve a un estado anterior de este mismo aparato.
+  final bool fromHere;
 
   /// Se llama entre pasos; una prueba puede lanzar aquí para simular un fallo.
   @visibleForTesting
@@ -513,7 +517,25 @@ class BackupRestorer {
     return written;
   }
 
+  /// Lo que se vio en otro sitio, o antes de la copia, no es de ahora.
+  Future<void> _noteReceived(List<SqlRow> incoming) async {
+    String key(SqlRow r) => '${r['playlist_id']}|${r['stream_id']}';
+    final here = {
+      for (final r in await _tables.read('watch_histories'))
+        key(r): r['last_watched'],
+    };
+    HistoryReceived([
+      for (final r in incoming)
+        if (r['last_watched'] case final int at when here[key(r)] != at)
+          (
+            playlistId: '${r['playlist_id']}',
+            at: DateTime.fromMillisecondsSinceEpoch(at * 1000),
+          ),
+    ]).emit();
+  }
+
   Future<int> _applyTable(String name, List<SqlRow> incoming) async {
+    if (name == 'watch_histories' && !fromHere) await _noteReceived(incoming);
     if (_replace && backup.complete) {
       await _tables.deleteAll(name);
       await _tables.insert(name, incoming);

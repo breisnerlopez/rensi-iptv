@@ -23,6 +23,8 @@ void main() {
     'Username: Bob', '{pin: x}', 'The Pin: Origins', 'Secret = Garden',
     'AC/DC', 'Movie/Series/Live', '24/7', '20:30 Real Madrid/Barça',
     'Canal 5.1:24/7', 'S.W.A.T/911', 'Dr.Who/Torchwood', 'TV: Uno@Dos',
+    'Rock.FM:101', 'Radio 3:2', 'TV5.MONDE:HD', 'TV5.MONDE:24', 'Canal 24h:FHD',
+    'Real.Madrid:20:30', 'Password=1', 'Username=Bob', 'Kiss.FM:92.5',
     'El País 10:30@Sur', '100%', 'Fútbol @ La Liga', 'E = mc²', //
   ];
 
@@ -39,8 +41,52 @@ void main() {
     }
   });
 
+  test('el servidor de la lista activa sí, aunque venga solo', () {
+    AppState.currentPlaylist = trapPlaylist;
+    expect(scrubTitle('Canal $trapHost:8080'), 'Canal ***');
+    expect(scrubTitle('Rock.FM:101'), 'Rock.FM:101');
+  });
+
+  test('un testigo suelto se tacha, sin la cabecera delante', () {
+    // Partidos y sin cuentas de nadie: «usuario:clave» y letras al azar.
+    for (final token in [
+      'dXNlcjpwYXNz', 'dXN1YXJpbzpjbGF2ZQ==', // base64 sin cifras y con ellas
+      'token1234', 'abc123', 'ab_cde', 'abc123def456', // cortos
+      'QwErTyUiOpAsDfGhJk', 'zxcvbnmasdfghjklqwertyuiop',
+      '123e4567-e89b-12d3-a456-426614174000',
+      'ey' 'JhbGciOiJub25lIn0.eyJhIjoxfQ.firma',
+    ]) {
+      for (final kind in ['Basic', 'Bearer', 'bearer']) {
+        final out = scrubCredentials('HTTP 401: $kind $token, reintento');
+        expect(out, isNot(contains(token)));
+        expect(out, startsWith('HTTP 401: $kind ***'));
+      }
+    }
+  });
+
+  test('tras Authorization se tapa siempre lo que siga', () {
+    for (final (text, clean) in [
+      ('Authorization: abc', 'Authorization: ***'),
+      ('Authorization: Basic abc', 'Authorization: ***'),
+      ('Proxy-Authorization: Token corto\nHost: x', //
+          'Proxy-Authorization: ***\nHost: x'),
+      ('{authorization: Bearer abc, accept: a}',
+          '{authorization: ***, accept: a}'),
+      ('{"Authorization":"Basic abc","a":1}', '{"Authorization":"***","a":1}'),
+      ('Authorization: Digest realm="r", response="abc"', 'Authorization: ***'),
+    ]) {
+      expect(scrubCredentials(text), clean);
+      expect(scrubCredentials(clean), clean);
+    }
+  });
+
   test('en un registro, «Basic Instinct» tampoco es una cabecera', () {
-    for (final text in ['Basic Instinct', 'falló Basic Training: no abre']) {
+    for (final text in [
+      'Basic Instinct', 'falló Basic Training: no abre', //
+      'Basic channels', 'Bearer of the Curse', 'Basic subscription only',
+      'Basic add-on required.', 'Basic plan.', 'Bearer token missing',
+      'Bearer authentication required', 'Basic extraordinariamente',
+    ]) {
       expect(scrubCredentials(text), text);
     }
     expect(scrubCredentials('Basic dXNlcjpwYXNz1'), 'Basic ***');

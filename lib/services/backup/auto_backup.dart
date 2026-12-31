@@ -5,12 +5,11 @@ import 'package:flutter/foundation.dart';
 import '../../repositories/prefs/copia_prefs.dart';
 import '../../screens/backup/upgrade_notice.dart';
 import '../../utils/credential_scrubber.dart';
-import '../../utils/responsive_helper.dart';
 import '../backup_service.dart';
 import '../player_state.dart';
 import '../playlist_service.dart';
+import 'backup_defaults.dart';
 import 'backup_local_store.dart';
-import 'old_backups.dart';
 import 'upgrade_guard.dart';
 
 /// Copia semanal en el propio aparato. Las copias de las que cuida se rotan
@@ -54,28 +53,21 @@ abstract final class AutoBackup {
       if (PlayerState.isPlayerActive) {
         _schedule(const Duration(minutes: 5));
       } else {
-        unawaited(_whenIdle());
+        unawaited(runIfDue());
       }
     });
-  }
-
-  static Future<void> _whenIdle() async {
-    // Con los datos a medio actualizar no se puede saber qué quitar.
-    if (UpgradeGuard.failure.value == null) await OldBackups.cleanAutomatic();
-    await runIfDue();
   }
 
   @visibleForTesting
   static void debugCancel() => _timer?.cancel();
 
-  /// Dónde se guarda. Sin elegirlo, en la TV va a Descargas, que sigue ahí al
-  /// reinstalar: allí no hay forma cómoda de sacar la copia de la app.
+  /// Dónde se guarda. Sin elegirlo va a Descargas, que sigue ahí al reinstalar.
+  /// Si Android no deja escribir en ella (hasta el 10 hace falta permiso, y aquí
+  /// no se pide), `LocalBackupStore.locationFor` usa la carpeta de la app.
   static Future<BackupPlace> target() async {
     final chosen = await backupAutoTarget.readOrNull();
     if (chosen != null) return BackupPlace.values.byName(chosen);
-    return ResponsiveHelper.isTelevisionDevice
-        ? BackupPlace.downloads
-        : BackupPlace.app;
+    return BackupDefaults.place(plain: true); // nunca lleva contraseña
   }
 
   /// Devuelve true si hizo una copia. Un fallo no lanza: queda anotado en
@@ -96,7 +88,7 @@ abstract final class AutoBackup {
       final location = await store.locationFor((await target()).name);
       if (location == null) throw StateError('ningún sitio donde escribir');
       await store.save(
-        await BackupService.exportOutside(automatic: true),
+        await BackupService.exportLocal(automatic: true),
         location,
         automatic: true,
         now: time,

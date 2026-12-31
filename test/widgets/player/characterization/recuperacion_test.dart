@@ -21,6 +21,119 @@ const _s = Duration(seconds: 1);
 void main() {
   setUpAll(PlayerBench.prepara);
 
+  // mpv lee `start` de la lista del motor al cargar cada archivo.
+  testReproductor('zapeo rápido: ningún canal se abre con un salto', (b) async {
+    await directoReproduciendo(b);
+    for (var i = 0; i < 6; i++) {
+      await b.pulsa(Tecla.canalMas);
+      // Aviso rezagado del canal anterior, con el nuevo ya pedido. El guardado
+      // va como mucho una vez por segundo REAL.
+      await b.esperaReal(const Duration(milliseconds: 1050));
+      b.motor.emitePosicion(_s * (100 + i));
+      await b.asienta();
+      expect(b.motor.state.playlist.medias.single.start, isNull);
+      b.motor.emiteError('Cannot seek in this stream.');
+      b.motor.emiteError("You can force it with '--force-seekable=yes'.");
+      await b.asienta();
+      expect(b.capas(), isNot(contains('error')));
+    }
+    expect(b.motor.ordenes.where((o) => o.contains('@')), isEmpty);
+  });
+
+  group('un trozo que no se descodifica', () {
+    const audio = 'Error decoding audio.';
+
+    /// El vídeo avanza [n] segundos.
+    Future<void> avanza(PlayerBench b, int n) async {
+      for (var i = 0; i < n; i++) {
+        b.motor.emitePosicion(b.motor.state.position + _s);
+        await b.avanza(_s);
+      }
+    }
+
+    for (final (tipo, abre) in [
+      ('directo', directoReproduciendo),
+      ('película', peliculaReproduciendo),
+    ]) {
+      testReproductor('$tipo: si sigue avanzando, no pasa nada', (b) async {
+        await abre(b);
+        final antes = b.capas();
+        b.motor.ordenes.clear();
+        for (final e in [audio, 'Error decoding video.', audio]) {
+          b.motor.emiteError(e);
+          await avanza(b, 15);
+        }
+        expect(b.capas(), antes);
+        expect(b.motor.ordenes, isEmpty);
+      });
+    }
+
+    testReproductor('directo parado: reabre una vez, sin pantalla de error',
+        (b) async {
+      await directoReproduciendo(b);
+      b.motor.ordenes.clear();
+      for (var i = 0; i < 10; i++) {
+        b.motor.emiteError(audio);
+      }
+      await b.avanza(_s * 8);
+      expect(b.motor.ordenes, isEmpty, reason: 'aún puede seguir');
+      await b.avanza(_s * 4);
+      expect(b.motor.ordenes, ['open canal1.ts']);
+      expect(b.capas(), isNot(contains('error')));
+      await avanza(b, 30);
+      expect(b.motor.ordenes, ['open canal1.ts'], reason: 'ya va');
+    });
+
+    testReproductor('película parada: reabre donde iba', (b) async {
+      await peliculaReproduciendo(b);
+      b.motor.ordenes.clear();
+      b.motor.emiteError(audio);
+      await b.avanza(_s * 12);
+      expect(b.motor.ordenes, ['open pelicula.mkv @600s']);
+      expect(b.capas(), isNot(contains('error')));
+    });
+
+    testReproductor('en pausa no se reabre', (b) async {
+      await peliculaReproduciendo(b);
+      b.motor.emiteError(audio);
+      await b.motor.pause();
+      b.motor.ordenes.clear();
+      await b.avanza(_s * 40);
+      expect(b.motor.ordenes, isEmpty);
+    });
+
+    testReproductor('si nunca arranca, 5 reaperturas y la pantalla de error',
+        (b) async {
+      await directoReproduciendo(b);
+      b.motor.ordenes.clear();
+      b.motor.emiteError(audio);
+      await b.avanza(_s * 120);
+      expect(b.motor.ordenes, List.filled(5, 'open canal1.ts'));
+      expect(b.capas(), contains('error'));
+      b.motor.ordenes.clear();
+      b.motor.emiteError(audio);
+      await b.avanza(_s * 15);
+      expect(b.motor.ordenes, isEmpty, reason: 'ya no insiste');
+    });
+
+    testReproductor('si al reabrir el proveedor rechaza, el tope es el mismo',
+        (b) async {
+      await directoReproduciendo(b);
+      b.motor.ordenes.clear();
+      b.motor.emiteError(audio);
+      b.motor.cargaSolo = false;
+      await b.avanza(_s * 12);
+      for (final e in [2, 4, 8, 16, 0]) {
+        b.motor.emiteBuffering(false);
+        b.motor.emiteError('Failed to open http://panel.invalid/canal1.ts.');
+        b.motor.emiteError(audio); // no anula el reintento en espera
+        await b.avanza(_s * e + const Duration(milliseconds: 100));
+      }
+      expect(b.motor.ordenes, List.filled(5, 'open canal1.ts'));
+      expect(b.capas(), contains('error'));
+    });
+  });
+
   group('«Failed to open»', () {
     testReproductor('5 reintentos a 1, 2, 4, 8 y 16 s; después, error',
         (b) async {
@@ -215,7 +328,7 @@ void main() {
         ..ordenes.clear()
         ..cargaSolo = true;
       await b.emite('player_content_item_index_changed', 2);
-      expect(b.motor.ordenes, ['open ep3.mkv [3/3] @0s']);
+      expect(b.motor.ordenes, ['open ep3.mkv [3/3]']);
       expect(PlayerState.currentContent?.id, episodios()[2].id);
       await b.avanza(_s * 40);
       expect(b.motor.ordenes, hasLength(1), reason: 'sin reintentos viejos');
@@ -327,7 +440,7 @@ void main() {
       b.motor.cargaSolo = false;
       // El segundo intento empieza en 0: la URL nueva cuenta como un cambio de
       // episodio y borra la posición buena.
-      for (final o in ['mp4 @600s', 'avi @0s']) {
+      for (final o in ['mp4 @600s', 'avi']) {
         b.motor.emiteError(fallo);
         await b.asienta();
         expect(b.motor.ordenes, ['open 7.$o']);
@@ -379,8 +492,8 @@ void main() {
     testReproductor('fin inesperado del directo: reabre', (b) async {
       await directoReproduciendo(b);
       b.motor.emiteCompletado(true);
-      await b.asienta();
-      expect(b.motor.ordenes.first, 'open canal1.ts');
+      await b.avanza(_s);
+      expect(b.motor.ordenes, ['open canal1.ts']);
     });
   });
 
@@ -409,7 +522,7 @@ void main() {
     testReproductor('OK reintenta el episodio nuevo desde 0', (b) async {
       await atascado(b);
       await b.pulsa(Tecla.ok);
-      expect(b.motor.ordenes, ['open ep2.mkv [2/3] @0s']);
+      expect(b.motor.ordenes, ['open ep2.mkv [2/3]']);
       expect(b.capas(), isEmpty);
       expect(b.foco(), 'mando');
     });

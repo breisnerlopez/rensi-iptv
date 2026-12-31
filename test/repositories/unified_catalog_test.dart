@@ -170,14 +170,15 @@ void main() {
     expect(await u.page(history, offset: 0, limit: 5), hasLength(1));
   });
 
+  Category cat(Playlist p, String id, String name) => Category(
+      categoryId: id,
+      categoryName: name,
+      parentId: 0,
+      playlistId: p.id,
+      type: CategoryType.vod);
+
   test('las categorías que se llaman igual en dos listas son una', () async {
     final a = catalogPlaylist;
-    Category cat(Playlist p, String id, String name) => Category(
-        categoryId: id,
-        categoryName: name,
-        parentId: 0,
-        playlistId: p.id,
-        type: CategoryType.vod);
     await db.insertCategories([
       cat(a, 'x', 'Acción'),
       cat(a, 'z', 'Terror'),
@@ -224,6 +225,22 @@ void main() {
         await u.count(
             const CatalogQuery(scope: CatalogScope.category('u:no existe'))),
         0);
+  });
+
+  test('el rótulo limpio no funde categorías distintas', () async {
+    final a = catalogPlaylist;
+    await db.insertCategories(
+        [cat(a, 'x', '★VOD-ACCION★'), cat(a, 'y', 'ACCION'), cat(_b, 'z', 'ACCION')]);
+    await db.insertVodStreams([
+      _movie(a, '1', 'Uno', category: 'x'),
+      _movie(a, '2', 'Dos', category: 'y'),
+      _movie(_b, '3', 'Tres', category: 'z'),
+    ]);
+    final u = unified([a, _b]);
+    final found = await u.categories({});
+    expect([for (final c in found) c.name], ['★VOD-ACCION★', 'ACCION']);
+    expect(u.members(found.first.id), ['x']);
+    expect(u.members(found.last.id), ['y', 'z']);
   });
 
   test('consultas solapadas no se pisan la tabla', () async {

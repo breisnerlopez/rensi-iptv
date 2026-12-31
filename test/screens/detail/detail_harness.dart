@@ -55,6 +55,9 @@ class FakeServices extends DetailServices {
   /// Coincidencia guardada a mano, por id de contenido.
   final Map<String, int> manual = {};
   final List<int?> tmdbIds = [];
+
+  /// Con qué nombre se ha preguntado a TMDb.
+  final List<String> tmdbTitles = [];
   final List<ContentItem> downloaded = [];
 
   /// Ids que el proveedor ya no tiene.
@@ -122,6 +125,7 @@ class FakeServices extends DetailServices {
     int? tmdbId,
   }) async {
     tmdbIds.add(tmdbId);
+    tmdbTitles.add(title);
     return tmdbResult;
   }
 
@@ -169,6 +173,9 @@ class FakeServices extends DetailServices {
     Locale locale,
   ) async => const [];
 
+  final changes = <HistoryChange>[];
+  final inTrakt = <bool>[];
+
   @override
   Future<WatchHistory?> history(String streamId) async => rows[streamId];
   @override
@@ -177,7 +184,11 @@ class FakeServices extends DetailServices {
   Future<void> applyHistory({
     List<WatchHistory> save = const [],
     List<String> delete = const [],
+    HistoryChange change = HistoryChange.other,
+    bool inTrakt = false,
   }) async {
+    changes.add(change);
+    this.inTrakt.add(inTrakt);
     if (failHistory) throw StateError('disco lleno');
     for (final h in save) {
       rows[h.streamId] = h;

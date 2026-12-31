@@ -12,24 +12,31 @@ import 'package:rensi_iptv/models/m3u_item.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/redesign/continue_watching_all_screen.dart';
+import 'package:rensi_iptv/navigation/no_list_menu.dart';
 import 'package:rensi_iptv/screens/help/remote_buttons.dart';
 import 'package:rensi_iptv/screens/m3u/m3u_data_loader_screen.dart';
 import 'package:rensi_iptv/screens/onboarding/phone_setup_screen.dart';
 import 'package:rensi_iptv/screens/playlist_screen.dart';
 import 'package:rensi_iptv/screens/playlist_type_screen.dart';
+import 'package:rensi_iptv/screens/settings/settings_screen.dart';
 import 'package:rensi_iptv/services/m3u_parser.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/utils/backup_import_flow.dart';
 import 'package:rensi_iptv/utils/show_loading_dialog.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/cast/cast_history_replay.dart';
 import 'package:rensi_iptv/widgets/confirm_exit_scope.dart';
+import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 import 'package:rensi_iptv/services/drive/drive_link.dart';
 
 /// Lo que se abre cuando no hay una lista activa: la bienvenida si no hay
 /// ninguna guardada, o la pantalla de listas si solo falta elegir.
 class WelcomeGate extends StatefulWidget {
-  const WelcomeGate({super.key});
+  const WelcomeGate({super.key, this.onlySource = false});
+
+  /// La app ya se ha usado: sin las preguntas del primer arranque.
+  final bool onlySource;
 
   @override
   State<WelcomeGate> createState() => _WelcomeGateState();
@@ -53,9 +60,9 @@ class _WelcomeGateState extends State<WelcomeGate> {
   }
 
   Future<void> _look() async {
-    var has = false, done = false;
+    var has = false, done = _done;
     try {
-      done = await UserPreferences.getWelcomeDone();
+      done = widget.onlySource || await UserPreferences.getWelcomeDone();
       has = (await PlaylistService.getPlaylists()).isNotEmpty;
     } catch (_) {
       has = true; // La pantalla de listas ya sabe contar ese error.
@@ -67,6 +74,19 @@ class _WelcomeGateState extends State<WelcomeGate> {
         _done = done;
       });
     }
+  }
+
+  /// Desde Ajustes se pueden añadir listas o vaciar lo enviado.
+  Future<void> _settings() async {
+    await openSettings(context);
+    if (mounted) await _look();
+  }
+
+  Future<void> _addList() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => const WelcomeScreen(onlySource: true)),
+    );
+    if (mounted) await _look();
   }
 
   @override
@@ -81,23 +101,37 @@ class _WelcomeGateState extends State<WelcomeGate> {
     false => ListenableBuilder(
       listenable: _sent,
       builder: (context, _) => _sent.items.isEmpty
-          ? WelcomeScreen(onlySource: _done)
+          ? WelcomeScreen(onlySource: _done, onSettings: _settings)
           : ConfirmExitScope(
-              child: ContinueWatchingAllScreen(
-                title: context.loc.cst_sent_row,
-                listenable: _sent,
-                itemsBuilder: () => _sent.items,
-                onResume: (h) => CastHistoryReplay.play(context, h),
-                onRemove: _sent.remove,
-                action: RensiButton(
-                  key: const ValueKey('f:enviado:lista'),
-                  icon: RensiIcons.add,
-                  label: context.loc.dia_source_add,
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const WelcomeScreen(onlySource: true),
+              child: NoListMenu(
+                onSettings: _settings,
+                child: ContinueWatchingAllScreen(
+                  title: context.loc.cst_sent_row,
+                  listenable: _sent,
+                  itemsBuilder: () => _sent.items,
+                  onResume: (h) => CastHistoryReplay.play(context, h),
+                  onRemove: _sent.remove,
+                  onSettings: _settings,
+                  actions: [
+                    RensiButton(
+                      key: const ValueKey('f:enviado:lista'),
+                      icon: RensiIcons.add,
+                      label: context.loc.dia_source_add,
+                      onPressed: _addList,
                     ),
-                  ),
+                    RensiButton(
+                      key: const ValueKey('f:enviado:restaurar'),
+                      icon: RensiIcons.backup,
+                      label: context.loc.dia_restore,
+                      onPressed: () => runBackupImportFlow(context),
+                    ),
+                    RensiButton(
+                      key: const ValueKey('f:enviado:ajustes'),
+                      icon: RensiIcons.settings,
+                      label: context.loc.nav_settings,
+                      onPressed: _settings,
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -114,11 +148,15 @@ class WelcomeScreen extends StatefulWidget {
     super.key,
     this.onlySource = false,
     this.phoneSetup = _defaultPhoneSetup,
+    this.onSettings,
   });
 
   /// Las preguntas ya se contestaron otra vez: directo a elegir lista.
   final bool onlySource;
   final Widget Function() phoneSetup;
+
+  /// Por defecto, abre Ajustes encima.
+  final VoidCallback? onSettings;
 
   static Widget _defaultPhoneSetup() => const PhoneSetupScreen();
 
@@ -147,7 +185,13 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     if (i > 0) setState(() => _step = steps[i - 1]);
   }
 
+  void _settings() =>
+      widget.onSettings != null ? widget.onSettings!() : openSettings(context);
+
   Future<void> _withPhone() async {
+    if (!await parentalAllows(context, ParentalScope.sources) || !mounted) {
+      return;
+    }
     final playlist = await Navigator.of(
       context,
     ).push<Playlist>(MaterialPageRoute(builder: (_) => widget.phoneSetup()));
@@ -160,27 +204,36 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   /// aparato, el teléfono, un archivo o una dirección web.
   Future<void> _restore() => runBackupImportFlow(context);
 
-  void _type() => Navigator.of(
-    context,
-  ).push(MaterialPageRoute<void>(builder: (_) => const PlaylistTypeScreen()));
+  Future<void> _type() async {
+    if (!await parentalAllows(context, ParentalScope.sources) || !mounted) {
+      return;
+    }
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const PlaylistTypeScreen()));
+  }
 
   @override
   Widget build(BuildContext context) {
     final first = widget.onlySource || _step == _Step.language;
-    final content = RensiScreen(
-      child: SafeArea(
-        child: KeyedSubtree(
-          key: ValueKey(_step),
-          child: switch (_step) {
-            _Step.language => _LanguageStep(onDone: _next),
-            _Step.textSize => _TextSizeStep(onDone: _next),
-            _Step.remote => _RemoteStep(onDone: _next),
-            _Step.source => _SourceStep(
-              onPhone: _withPhone,
-              onRestore: _restore,
-              onType: _type,
-            ),
-          },
+    final content = NoListMenu(
+      onSettings: _settings,
+      child: RensiScreen(
+        child: SafeArea(
+          child: KeyedSubtree(
+            key: ValueKey(_step),
+            child: switch (_step) {
+              _Step.language => _LanguageStep(onDone: _next),
+              _Step.textSize => _TextSizeStep(onDone: _next),
+              _Step.remote => _RemoteStep(onDone: _next),
+              _Step.source => _SourceStep(
+                onPhone: _withPhone,
+                onRestore: _restore,
+                onType: _type,
+                onSettings: _settings,
+              ),
+            },
+          ),
         ),
       ),
     );
@@ -285,10 +338,13 @@ class _StepLayout extends StatelessWidget {
           ),
         ),
         const SizedBox(height: RensiSpace.s3),
-        Text(body, style: t.bodyLarge.copyWith(color: c.text2)),
+        Text(body,
+            style: (tv ? t.heading.weight(500) : t.bodyLarge)
+                .copyWith(color: c.text2)),
         if (footnote != null) ...[
           const SizedBox(height: RensiSpace.s4),
-          Text(footnote!, style: t.label.copyWith(color: c.text2)),
+          Text(footnote!,
+              style: (tv ? t.body : t.label).copyWith(color: c.text2)),
         ],
       ],
     );
@@ -400,7 +456,8 @@ class _TextSizeStep extends StatelessWidget {
                 },
               ),
             const SizedBox(height: RensiSpace.s4),
-            Text(loc.dia_text_sample, style: t.body.copyWith(color: c.text2)),
+            Text(loc.dia_text_sample,
+                style: t.bodyLarge.copyWith(color: c.text2)),
           ],
         ),
       ),
@@ -440,8 +497,9 @@ class _SourceStep extends StatelessWidget {
     required this.onPhone,
     required this.onRestore,
     required this.onType,
+    required this.onSettings,
   });
-  final VoidCallback onPhone, onRestore, onType;
+  final VoidCallback onPhone, onRestore, onType, onSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -454,6 +512,8 @@ class _SourceStep extends StatelessWidget {
       subtitle: tv ? loc.dia_source_phone_help : loc.dia_source_device_help,
       autofocus: tv,
       chevron: true,
+      largeSubtitle: true,
+      subtitleLines: 2,
       onPressed: onPhone,
     );
     final type = RensiListRow(
@@ -463,6 +523,8 @@ class _SourceStep extends StatelessWidget {
       subtitle: loc.dia_source_type_help,
       autofocus: !tv,
       chevron: true,
+      largeSubtitle: true,
+      subtitleLines: 2,
       onPressed: onType,
     );
     final restore = RensiListRow(
@@ -471,14 +533,29 @@ class _SourceStep extends StatelessWidget {
       title: loc.dia_restore,
       subtitle: loc.dia_restore_help,
       chevron: true,
+      largeSubtitle: true,
+      subtitleLines: 2,
       onPressed: onRestore,
+    );
+    // Sin lista no hay raíl: esta es la única puerta a Ajustes.
+    final settings = RensiListRow(
+      key: const ValueKey('f:bienvenida:ajustes'),
+      icon: RensiIcons.settings,
+      title: loc.nav_settings,
+      subtitle: loc.nav_settings_no_list_help,
+      largeSubtitle: true,
+      subtitleLines: 2,
+      chevron: true,
+      onPressed: onSettings,
     );
     return _StepLayout(
       title: loc.dia_source_title,
       body: loc.dia_source_body,
       footnote: loc.dia_no_content,
       child: RensiRowGroup(
-        children: tv ? [phone, restore, type] : [type, restore, phone],
+        children: tv
+            ? [phone, restore, type, settings]
+            : [type, restore, phone, settings],
       ),
     );
   }

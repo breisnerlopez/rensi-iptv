@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show DateFormat;
+import 'package:rensi_iptv/utils/provider_title.dart';
+import 'package:rensi_iptv/screens/trakt/trakt_unmark.dart';
 import 'package:rensi_iptv/database/database.dart' show Download;
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/fichas_icons.dart';
@@ -15,6 +17,7 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/playback/open/index_ahead.dart';
 import 'package:rensi_iptv/screens/detail/detail_actions.dart';
 import 'package:rensi_iptv/screens/detail/detail_cast.dart';
 import 'package:rensi_iptv/screens/detail/detail_player_page.dart';
@@ -305,7 +308,9 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
     try {
       result = await DetailServices.instance
           .tmdb(
-            title: d?.name ?? widget.contentItem.name,
+            // Sin ficha guardada, el nombre viene tal cual del proveedor.
+            title:
+                d?.name ?? parseProviderTitle(widget.contentItem.name).title,
             type: TmdbMediaType.tv,
             locale: Localizations.localeOf(context),
             year: yearIn(
@@ -649,7 +654,20 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
           e,
     ];
     if (changed.isEmpty) return;
-    if (confirm && changed.length > 10) {
+    var inTrakt = false, asked = false;
+    if (!watched) {
+      final answer = await askTraktUnmark(
+        context,
+        () async => [for (final e in changed) _rows[e.historyKey]!],
+        lead: changed.length > 1
+            ? loc.fic_confirm_unwatched(changed.length)
+            : null,
+      );
+      if (answer == null || !mounted) return;
+      (:inTrakt, :asked) = answer;
+    }
+    // Una sola pregunta: la de Trakt ya dice cuántos son y deja cancelar.
+    if (!asked && confirm && changed.length > 10) {
       final ok = await confirmDetail(
         context,
         title: watched
@@ -673,6 +691,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
     );
     if (!watched) {
       await changeHistory(
+        inTrakt: inTrakt,
         delete: [for (final e in changed) e.historyKey],
         undoTo: undoTo,
         message: loc.fic_done_unwatched(changed.length),

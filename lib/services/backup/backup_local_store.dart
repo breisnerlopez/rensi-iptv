@@ -13,9 +13,17 @@ enum BackupPlace { app, downloads, usb }
 
 /// Una carpeta de este aparato donde se puede guardar una copia.
 class BackupLocation {
-  const BackupLocation(this.place, this.directory, {this.freeBytes});
+  const BackupLocation(
+    this.place,
+    this.directory, {
+    this.freeBytes,
+    this.public = false,
+  });
   final BackupPlace place;
   final Directory directory;
+
+  /// Está fuera de las carpetas de la app: sigue ahí al desinstalarla.
+  final bool public;
 
   /// Null si no se pudo saber.
   final int? freeBytes;
@@ -51,7 +59,9 @@ class LocalBackup {
 /// - la carpeta de la app en el almacenamiento externo;
 /// - `Download/Rensi`, si el sistema deja escribir en ella. Es la única que
 ///   sobrevive a desinstalar la app o borrar sus datos (ver [twinFolder]);
-/// - la carpeta de la app en cada unidad USB o tarjeta que Android exponga.
+/// - lo mismo en cada unidad USB o tarjeta que Android exponga: su
+///   `Download/Rensi` (desde Android 11) o, si no se puede, la carpeta de la app
+///   en ella, que Android borra al desinstalar.
 class LocalBackupStore {
   LocalBackupStore({
     Future<List<Directory>> Function()? appDirectories,
@@ -78,10 +88,9 @@ class LocalBackupStore {
   /// gemela en esta subcarpeta, terminada en [visibleMark]. En la lista las dos
   /// son una.
   ///
-  /// A la gemela también la ven otras apps con ese permiso: solo la tienen las
-  /// copias nuevas cifradas o sin claves ([save]). Nunca se le hace a un archivo
-  /// que ya estuviera: las antiguas sin contraseña llevan las claves, y con
-  /// `.json` Android 11 y posteriores no se las enseñan a nadie.
+  /// A la gemela también la ven otras apps con ese permiso, y sin contraseña
+  /// lleva las claves: las pantallas lo dicen. Solo se hace al guardar una copia
+  /// nueva ([save]), nunca a un archivo que ya estuviera.
   static const twinFolder = 'Para reinstalar';
 
   /// También acaban así, sin gemela, las copias de Descargas de las versiones de
@@ -125,39 +134,56 @@ class LocalBackupStore {
     final out = <BackupLocation>[];
     final dirs = await _appDirectories();
     for (var i = 0; i < dirs.length; i++) {
-      await _addIfWritable(
-        out,
-        i == 0 ? BackupPlace.app : BackupPlace.usb,
-        Directory('${dirs[i].path}/$_folder'),
-      );
-      if (i > 0) continue;
+      final own = Directory('${dirs[i].path}/$_folder');
+      if (i > 0) {
+        final public = _publicOf(dirs[i]);
+        if (public == null ||
+            !await _addIfWritable(out, BackupPlace.usb, public, public: true)) {
+          await _addIfWritable(out, BackupPlace.usb, own);
+        }
+        continue;
+      }
+      await _addIfWritable(out, BackupPlace.app, own);
       for (final root in _downloadRoots) {
         if (!await Directory(root).exists()) continue;
         await _addIfWritable(
           out,
           BackupPlace.downloads,
           Directory('$root/$_downloadFolder'),
+          public: true,
         );
       }
     }
     return out;
   }
 
-  Future<void> _addIfWritable(
+  /// `Download/Rensi` de la unidad en la que está la carpeta [own] de la app
+  /// (`<unidad>/Android/data/<paquete>/files`).
+  static Directory? _publicOf(Directory own) {
+    final at = own.path.indexOf('/Android/data/');
+    return at <= 0
+        ? null
+        : Directory('${own.path.substring(0, at)}/Download/$_downloadFolder');
+  }
+
+  Future<bool> _addIfWritable(
     List<BackupLocation> out,
     BackupPlace place,
-    Directory dir,
-  ) async {
+    Directory dir, {
+    bool public = false,
+  }) async {
     try {
       await dir.create(recursive: true);
       // Que la carpeta exista no significa que Android deje escribir en ella.
       final probe = File('${dir.path}/.rensi-probe');
       await probe.writeAsString('ok', flush: true);
       await probe.delete();
-      out.add(
-          BackupLocation(place, dir, freeBytes: await _freeSpace(dir.path)));
+      out.add(BackupLocation(place, dir,
+          freeBytes: await _freeSpace(dir.path), public: public));
+      return true;
     } on FileSystemException {
       // Unidad de solo lectura, sin permiso o recién desconectada.
+      return false;
     }
   }
 
@@ -182,8 +208,7 @@ class LocalBackupStore {
     );
     final file = await _write(bytes, location.directory, name);
     if (automatic) await _rotate(location.directory);
-    if (location.place == BackupPlace.downloads &&
-        _safeInSight(bytes) &&
+    if (location.public &&
         await _needsTwin()) {
       try {
         final twins = await _twins(location.directory).create();
@@ -199,13 +224,6 @@ class LocalBackupStore {
 
   static Directory _twins(Directory folder) =>
       Directory('${folder.path}/$twinFolder');
-
-  static bool _safeInSight(Uint8List bytes) =>
-      BackupCodec.looksEncrypted(bytes) ||
-      BackupCodec.peekHeader(Uint8List.sublistView(
-                  bytes, 0, min(bytes.length, _headerBytes)))
-              ?.includesSecrets ==
-          false;
 
   /// En una TV, aunque diga tener selector: algunos no funcionan.
   static Future<bool> _needsTwin() async {
@@ -250,18 +268,6 @@ class LocalBackupStore {
         : File('${_twins(folder).path}/$name$visibleMark');
   }
 
-  /// Sustituye el contenido de una copia, y el de su gemela, sin cambiarle el
-  /// nombre. O queda la nueva entera o la que había.
-  Future<void> rewrite(LocalBackup backup, Uint8List bytes) async {
-    final file = backup.file, twin = _twinOf(file);
-    // La gemela primero: si se corta en medio, la otra sigue diciendo que queda
-    // algo por hacer.
-    if (await twin.exists()) {
-      await _write(bytes, twin.parent, _name(twin.path));
-    }
-    await _write(bytes, file.parent, _name(file.path));
-  }
-
   Future<void> _rotate(Directory dir) async {
     final autos = await dir
         .list()
@@ -298,57 +304,30 @@ class LocalBackupStore {
     final folders = <(BackupPlace, Directory)>[
       for (final l in await locations()) ...[
         (l.place, l.directory),
-        if (l.place == BackupPlace.downloads) (l.place, _twins(l.directory)),
+        if (l.public) (l.place, _twins(l.directory)),
       ],
+      // Las que las versiones anteriores dejaron en la carpeta de la app del USB.
+      for (final d in (await _appDirectories()).skip(1))
+        if (_publicOf(d) != null)
+          (BackupPlace.usb, Directory('${d.path}/$_folder')),
       for (final root in _downloadRoots)
         (BackupPlace.downloads, Directory(root)),
     ];
-    return _collect(folders);
-  }
-
-  /// Como [list], mirando también donde ahora no se puede escribir, y con los
-  /// archivos de copia que no se pueden leer o están rotos desde la cabecera.
-  Future<(List<LocalBackup>, List<File>)> inspectAll() async {
-    final dirs = await _appDirectories();
-    final folders = <(BackupPlace, Directory)>[
-      for (var i = 0; i < dirs.length; i++)
-        (
-          i == 0 ? BackupPlace.app : BackupPlace.usb,
-          Directory('${dirs[i].path}/$_folder'),
-        ),
-      for (final root in _downloadRoots) ...[
-        (BackupPlace.downloads, Directory('$root/$_downloadFolder')),
-        (BackupPlace.downloads, _twins(Directory('$root/$_downloadFolder'))),
-        (BackupPlace.downloads, Directory(root)),
-      ],
-    ];
-    final unreadable = <File>[];
-    final found = await _collect(folders, unreadable);
-    return (found, unreadable);
-  }
-
-  /// Los nombres que pone Rensi: en Descargas hay `.json` de cualquiera.
-  static bool _isOurName(String path) => _name(path).startsWith('rensi-backup');
-
-  Future<List<LocalBackup>> _collect(
-    List<(BackupPlace, Directory)> folders, [
-    List<File>? unreadable,
-  ]) async {
     final out = <LocalBackup>[];
-    final seen = <String>{};
+    final seen = <String>{}, visited = <String>{};
     for (final (place, dir) in folders) {
+      if (!visited.add(dir.path)) continue;
       try {
         await for (final entity in dir.list(followLinks: false)) {
           if (entity is! File || !_isBackupName(entity.path)) continue;
           final twin = _name(dir.path) == twinFolder;
-          if (twin && seen.contains(_withoutMark(_name(entity.path)))) continue;
+          final at = '${dir.path}/${_withoutMark(_name(entity.path))}';
+          if (twin && seen.contains(at)) continue;
           final backup = await _inspect(entity, place);
-          if (backup == null) {
-            if (_isOurName(entity.path)) unreadable?.add(entity);
-            continue;
-          }
+          if (backup == null) continue;
           out.add(backup);
-          if (place == BackupPlace.downloads) seen.add(_name(entity.path));
+          // Donde estaría su gemela, sin la marca.
+          seen.add('${_twins(dir).path}/${_name(entity.path)}');
         }
       } on FileSystemException {/* carpeta que ya no está o sin permiso */}
     }

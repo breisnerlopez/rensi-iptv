@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/widgets/player/mobile/touch_panel.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -9,7 +10,10 @@ import 'package:rensi_iptv/services/external_player_service.dart';
 import 'package:rensi_iptv/utils/build_media_url.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState;
+import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
+
+import 'cinema_touch_section.dart';
 
 class VideoSettingsWidget extends StatefulWidget {
   const VideoSettingsWidget({super.key});
@@ -59,6 +63,7 @@ class _VideoSettingsWidgetState extends State<VideoSettingsWidget> {
   Widget build(BuildContext context) {
     _globalContext = context;
     return IconButton(
+      tooltip: context.loc.player_settings,
       icon: const Icon(Icons.settings, color: Colors.white),
       onPressed: () {
         if (_globalOverlayEntry == null) {
@@ -87,7 +92,8 @@ class _VideoSettingsWidgetState extends State<VideoSettingsWidget> {
     }
 
     final screenWidth = MediaQuery.of(overlayContext).size.width;
-    final panelWidth = (screenWidth / 3).clamp(200.0, 400.0);
+    final panelWidth = playerPanelWidth(overlayContext,
+        tv: (screenWidth / 3).clamp(200.0, 400.0));
 
     _globalOverlayEntry = OverlayEntry(
       opaque: false,
@@ -242,7 +248,9 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
             }
             return KeyEventResult.ignored;
           },
-          child: Align(
+          child: TouchPanelDismiss(
+            onClose: widget.onClose,
+            child: Align(
             alignment: Alignment.centerRight,
             child: Material(
               color: backgroundColor,
@@ -260,9 +268,10 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
                     ),
                   ],
                 ),
-                child: _buildMainSettings(context),
+                child: TouchPanelSafeArea(child: _buildMainSettings(context)),
               ),
             ),
+          ),
           ),
         ),
       ),
@@ -371,6 +380,10 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
                 ),
                 const SizedBox(height: 16),
                 _buildExternalSubtitleButton(context),
+                const SizedBox(height: 16),
+                CinemaTouchSection(
+                    isLive: PlayerState.currentContent?.contentType ==
+                        ContentType.liveStream),
                 const SizedBox(height: 16),
                 _buildSpeedSection(context),
               ],

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
@@ -288,6 +289,31 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    testWidgets('teléfono con teclado: ABAJO en «Reproducir» va a las acciones',
+        (tester) async {
+      await setUpDetail(_full(), tv: false);
+      await openDetail(tester, MovieScreen(contentItem: movieItem()),
+          dp: phoneDp);
+      Focus.of(tester.element(find.descendant(
+              of: find.byKey(const ValueKey(_play)),
+              matching: find.byType(Icon))))
+          .requestFocus();
+      await calm(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await calm(tester);
+      final list = find.byKey(const ValueKey('f:ficha:mi-lista'));
+      final focus = FocusManager.instance.primaryFocus!;
+      expect(tester.getRect(list).contains(focus.rect.center), isTrue,
+          reason: '${focus.rect}');
+      expect(focus.rect.bottom,
+          lessThanOrEqualTo(tester.getRect(find.byKey(const ValueKey(_play))).top),
+          reason: 'a la vista, encima de la barra');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await calm(tester);
+      expect(FocusManager.instance.primaryFocus, isNot(focus));
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('teléfono con letra al 130 % y título largo', (tester) async {
       await setUpDetail(_full(), tv: false);

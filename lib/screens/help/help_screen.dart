@@ -228,7 +228,6 @@ class HelpSettingsEntry extends StatelessWidget {
   @override
   Widget build(BuildContext context) => RensiListRow(
     key: const ValueKey('f:ajustes:ayuda'),
-    icon: RensiIcons.info,
     title: context.loc.dia_help_title,
     subtitle: context.loc.dia_help_entry_help,
     chevron: true,

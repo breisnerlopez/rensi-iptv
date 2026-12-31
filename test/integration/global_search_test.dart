@@ -53,7 +53,7 @@ const _kNotAvailableBody =
     'No está en tus listas. Guárdalo y lo revisamos cuando aparezca.';
 const _kGlobalDisabled =
     'Añade tu clave de TMDb para descubrir títulos fuera de tus listas.';
-const _kWishlistChip = 'Lista de deseos';
+const _kWishlistChip = 'Deseos';
 const _kWishlistEmpty =
     'Tu lista de deseos está vacía. Toca el marcador en cualquier resultado de TMDb para guardarlo aquí.';
 const _kPlayFrom = 'Reproducir desde';

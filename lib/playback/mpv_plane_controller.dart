@@ -6,9 +6,12 @@ import 'package:flutter/painting.dart' show BoxFit;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:media_kit/media_kit.dart';
+import 'package:rensi_iptv/playback/open/quick_open.dart';
 import 'package:rensi_iptv/playback/plane_fallback.dart';
 import 'package:rensi_iptv/playback/plane_geometry.dart';
+import 'package:rensi_iptv/qa/qa_mode.dart';
 import 'package:rensi_iptv/services/video_decoder_session.dart';
+import 'package:rensi_iptv/utils/credential_scrubber.dart';
 
 /// El plano no se pudo usar; el llamante sigue con textura.
 class PlaneUnavailable implements Exception {
@@ -297,7 +300,7 @@ class MpvPlaneController {
       ..add(player.stream.playing.listen(_keepScreenOn))
       ..add(player.stream.playlist.listen((list) {
         final uri = list.index >= 0 && list.index < list.medias.length
-            ? list.medias[list.index].uri
+            ? QuickOpen.original(list.medias[list.index].uri)
             : null;
         if (uri != _uri) _reopened = false;
         _uri = uri;
@@ -317,9 +320,20 @@ class MpvPlaneController {
       ..add(player.stream.log.listen((l) {
         final m = _dolbyVision.firstMatch(l.text);
         if (m != null) dolbyVisionProfile.value = int.parse(m[1]!);
+        if (kRensiQa && _openingLog.hasMatch(l.text)) {
+          debugPrint('RENSI_MPV ${l.prefix}: ${scrubCredentials(l.text.trim())}');
+        }
       }))
       ..add(player.stream.track.listen((_) => _startWatch()));
   }
+
+  /// QA: los pasos de la apertura, para saber en cuál se va el tiempo. Nada con
+  /// títulos ni direcciones.
+  static final _openingLog = RegExp(
+      r'^(Trying demuxer|Detected file format|Found .mov|mp4: |Selected decoder|'
+      r'Using hardware|Starting playback|first (video|audio) frame|Seek|'
+      r'demuxer read all|Opening done|starting (video|audio)|Decoder format|'
+      r'Stream opened|Using underrun)', caseSensitive: false);
 
   static final _dolbyVision =
       RegExp(r'^Found Dolby Vision config record: profile (\d+)');

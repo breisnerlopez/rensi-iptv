@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -30,6 +31,24 @@ import 'package:rensi_iptv/utils/backup_import_flow.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../integration/harness.dart';
+
+class _Picker extends FilePicker {
+  Uint8List? saved;
+
+  @override
+  Future<String?> saveFile({
+    String? dialogTitle,
+    String? fileName,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Uint8List? bytes,
+    bool lockParentWindow = false,
+  }) async {
+    saved = bytes;
+    return '/elegida/$fileName';
+  }
+}
 
 void main() {
   late Directory root;
@@ -101,6 +120,16 @@ void main() {
     expect(tester.takeException(), isNull);
   }
 
+  /// Restaurar, con la copia encontrada ya enfocada: antes de leer la lista, OK
+  /// caería en otra fila.
+  Future<void> showFound(WidgetTester tester, {bool tv = true}) async {
+    await show(tester, const RestoreScreen(), tv: tv);
+    // Una cifrada no dice de qué aparato es; el tamaño sale siempre.
+    final size = RegExp(r' · [\d.,]+ [kKM]?B');
+    await until(tester, () => focusedLabel()?.contains(size) ?? false);
+    expect(focusedLabel(), contains(size));
+  }
+
   /// ATRÁS del mando: en Android llega como petición de cerrar la ruta.
   Future<void> goBack(WidgetTester tester) async {
     await tester.binding.handlePopRoute();
@@ -161,8 +190,11 @@ void main() {
       await press(tester, LogicalKeyboardKey.arrowDown);
       await waitFocus(tester, es.bak_place_usb);
       await press(tester, ok);
-      // Sin contraseña no van las claves de las listas: se propone ponerla.
+      // Sin contraseña va todo sin cifrar: se avisa y se propone ponerla.
       await waitFocus(tester, es.bak_protect_yes);
+      expect(find.text(es.bak_protect_body_local), findsOneWidget);
+      expect(es.bak_protect_body_local, contains('SIN CIFRAR'));
+      await shot(tester, 'backup_aviso_$where.png');
       for (final k in [
         LogicalKeyboardKey.arrowLeft,
         LogicalKeyboardKey.arrowUp,
@@ -175,47 +207,78 @@ void main() {
       await waitFor(tester, find.text(es.bak_saved(es.bak_place_usb)));
       final saved = Directory('${root.path}/usb/backups').listSync();
       expect(saved.single.path, endsWith('.json'));
+      expect(
+          BackupCodec.peekHeader((saved.single as File).readAsBytesSync())!
+              .includesSecrets,
+          isTrue);
       expect(find.textContaining(es.bak_status_none), findsNothing);
       await toastGone(tester);
     });
 
-    for (final clean in [true, false]) {
-      testWidgets(
-          '$where: copias antiguas con claves, '
-          '«${clean ? 'Limpiar' : 'Dejar'}»', (tester) async {
-        await start(tv: tv);
-        late final File old;
-        late final Uint8List before;
-        await tester.runAsync(() async {
-          await addPlaylist();
-          before = await BackupService.exportBackupBytes();
-          final dir = Directory('${root.path}/app/backups')
-            ..createSync(recursive: true);
-          old = File('${dir.path}/vieja.json')..writeAsBytesSync(before);
-        });
-        await show(tester, const BackupScreen(), tv: tv);
-        final notice = find.text(es.bak_exposed_title(1));
-        await waitFor(tester, notice);
-        await waitFocus(tester, es.bak_create, reason: 'no roba el foco');
-        await shot(tester, 'backup_antiguas_$where.png');
-        await press(tester, LogicalKeyboardKey.arrowUp);
-        expect(focusedLabel(), startsWith(es.bak_exposed_keep));
-        if (clean) {
-          await press(tester, LogicalKeyboardKey.arrowUp);
-          expect(focusedLabel(), startsWith(es.bak_exposed_clean));
+    if (!tv) {
+      testWidgets('guardar en otra carpeta: avisa, confirma y lo lleva todo',
+          (tester) async {
+        await start(tv: false);
+        final picker = _Picker();
+        FilePicker.platform = picker;
+        await tester.runAsync(addPlaylist);
+        await show(tester, const BackupScreen(), tv: false);
+
+        Future<void> toConfirm() async {
+          await tester.ensureVisible(find.text(es.bak_save_as));
+          await tester.tap(find.text(es.bak_save_as));
+          await waitFor(tester, find.text(es.bak_protect_body_local));
+          await tester.tap(find.text(es.bak_protect_no));
+          await waitFor(tester, find.text(es.bak_plain_confirm));
+          expect(focusedLabel(), es.cancel);
         }
-        expect(old.readAsBytesSync(), before, reason: 'nada sin pulsar');
-        await press(tester, ok);
-        await until(tester, () => notice.evaluate().isEmpty);
-        expect(notice, findsNothing);
-        final now = BackupCodec.peekHeader(old.readAsBytesSync())!;
-        expect(now.includesSecrets, !clean);
+
+        await toConfirm();
+        await tester.tap(find.text(es.cancel));
         await io(tester);
-        await press(tester, LogicalKeyboardKey.arrowDown);
-        expect(focusedLabel(), isNotNull);
-        await toastGone(tester);
+        expect(picker.saved, isNull, reason: 'cancelar no guarda nada');
+
+        await toConfirm();
+        await shot(tester, 'backup_confirmar_sin_cifrar.png');
+        await tester.tap(find.text(es.bak_plain_action));
+        await until(tester, () => picker.saved != null);
+        final header = BackupCodec.peekHeader(picker.saved!)!;
+        expect((header.includesSecrets, header.settingsOnly), (true, false));
+        await io(tester);
       });
     }
+
+    testWidgets('$where: dice qué copias sobreviven a desinstalar',
+        (tester) async {
+      await start(tv: tv);
+      await show(tester, const BackupScreen(), tv: tv);
+      expect(find.textContaining(es.bak_local_warning), findsOneWidget);
+      // Aquí no hay Descargas: la automática acaba en la carpeta de la app.
+      final row = find.textContaining(es.bak_place_lost);
+      await tester.scrollUntilVisible(row, 200,
+          scrollable: find.byType(Scrollable).first);
+      expect(row, findsOneWidget);
+    });
+
+    testWidgets('$where: las copias con claves de este aparato no se avisan',
+        (tester) async {
+      await start(tv: tv);
+      await tester.runAsync(() async {
+        await addPlaylist();
+        Directory('${root.path}/app/backups').createSync(recursive: true);
+        File('${root.path}/app/backups/vieja.json')
+            .writeAsBytesSync(await BackupService.exportBackupBytes());
+      });
+      await show(tester, const BackupScreen(), tv: tv);
+      await waitFocus(tester, es.bak_create);
+      expect(find.byType(ExposedBackupsNotice), findsNothing);
+      // La automática dice que va sin cifrar.
+      expect(es.bak_auto_subtitle, contains('sin cifrar'));
+      await tester.scrollUntilVisible(find.text(es.bak_auto_subtitle), 200,
+          scrollable: find.byType(Scrollable).first);
+      expect(find.text(es.bak_auto_subtitle), findsOneWidget);
+      await shot(tester, 'backup_aviso_auto_$where.png');
+    });
 
     testWidgets('$where: se llega a todas las filas y ATRÁS sale',
         (tester) async {
@@ -271,7 +334,7 @@ void main() {
         SharedPreferences.setMockInitialValues({});
         await addPlaylist('local');
       });
-      await show(tester, const RestoreScreen(), tv: tv);
+      await showFound(tester, tv: tv);
 
       // La copia más reciente recibe el foco.
       expect(focusedLabel(), contains('Hisense 65'));
@@ -328,7 +391,7 @@ void main() {
       await LocalBackupStore.instance.save(
           bytes, (await LocalBackupStore.instance.locations()).first);
     });
-    await show(tester, const RestoreScreen(), tv: true);
+    await showFound(tester);
     await press(tester, ok);
     await waitFor(tester, find.text(es.bak_password_needed));
     // El teclado solo se abre con OK, y ATRÁS lo cierra sin perder el diálogo.
@@ -360,7 +423,7 @@ void main() {
       File('${root.path}/app/backups/x.json').writeAsStringSync(
           jsonEncode({...json, 'sha256': 'no'}));
     });
-    await show(tester, const RestoreScreen(), tv: true);
+    await showFound(tester);
     await press(tester, ok);
     await io(tester);
     await waitFor(tester, find.text(es.bak_err_corrupt));
@@ -375,10 +438,7 @@ void main() {
           await BackupService.exportBackupBytes(),
           (await LocalBackupStore.instance.locations()).first,
         ));
-    await show(tester, const RestoreScreen(), tv: true);
-    // Leer la lista tarda lo que tarde el disco; antes, OK caería en otra fila.
-    await until(tester, () => focusedLabel()?.contains('Hisense') ?? false);
-    expect(focusedLabel(), contains('Hisense'));
+    await showFound(tester);
     await press(tester, ok);
     await waitFor(tester, find.text(es.bak_delete));
     await downTo(tester, es.bak_delete);
@@ -428,7 +488,7 @@ void main() {
     expect(preview.playlists, isEmpty);
     await toastGone(tester);
 
-    await show(tester, const RestoreScreen(), tv: true);
+    await showFound(tester);
     await press(tester, ok);
     await io(tester);
     await waitFor(tester, find.text(es.bak_settings_only_note));
@@ -448,7 +508,7 @@ void main() {
       );
       await PlaylistService.deletePlaylist('a');
     });
-    await show(tester, const RestoreScreen(), tv: true);
+    await showFound(tester);
     await press(tester, ok);
     await io(tester);
 
@@ -682,6 +742,8 @@ void main() {
       addTearDown(tester.view.reset);
       await pumpScreen(tester, const BackupScreen(),
           size: null, locale: locale);
+      await until(tester, () => find.byType(BackupRow).evaluate().isNotEmpty);
+      // Lo que cambie al acabar de cargar tampoco puede desbordar.
       await io(tester);
       expect(tester.takeException(), isNull);
       expect(find.byType(BackupRow), findsWidgets);

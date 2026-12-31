@@ -123,3 +123,7 @@ distribuyen bajo la LGPL.
 Rensi no está afiliado a ningún proveedor de IPTV. Eres responsable de tener derecho a
 ver lo que reproduces. Para una reclamación,
 [abre una incidencia](https://github.com/breisnerlopez/rensi-iptv/issues).
+
+La integración con Trakt es opcional y está apagada hasta que conectas tu cuenta. **Rensi IPTV uses Trakt but is not endorsed or certified by Trakt.**
+
+Qué datos salen del aparato, a quién y cuándo: [Política de privacidad](docs/PRIVACIDAD.md) · [Privacy policy](PRIVACY_POLICY.md).

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -14,6 +15,9 @@ import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/tmdb_service.dart';
 
 import 'playback_events.dart';
+import 'package:rensi_iptv/services/history_received.dart';
+import 'package:rensi_iptv/utils/credential_scrubber.dart';
+
 import 'trakt_auth.dart';
 import 'trakt_cast.dart';
 import 'trakt_client.dart';
@@ -26,6 +30,7 @@ import 'trakt_outbox.dart';
 import 'trakt_scrobbler.dart';
 import 'trakt_store.dart';
 import 'trakt_sync.dart';
+import 'watched_mark.dart';
 
 enum TraktStatus {
   loading,
@@ -39,16 +44,31 @@ enum TraktStatus {
   needsReconnect,
 }
 
+enum TraktListMode {
+  /// «Mi lista» no tiene nada que ver con Trakt.
+  none,
+
+  /// Se recibe la lista de Trakt; lo de aquí no sale.
+  receive,
+
+  /// Lo que se añade o se quita en un sitio cambia en el otro.
+  both,
+}
+
 /// Ajustes de Trakt; todos viajan en la copia de seguridad.
 class TraktSettings {
   const TraktSettings({
     this.enabled = true,
+    this.send = true,
     this.scrobble = true,
     this.history = true,
     this.progress = true,
     this.watchlist = true,
   });
   final bool enabled;
+
+  /// «Enviar a Trakt lo que veo». Apagado, Rensi solo recibe.
+  final bool send;
   final bool scrobble;
   final bool history;
   final bool progress;
@@ -56,11 +76,15 @@ class TraktSettings {
 
   static Future<TraktSettings> load() async => TraktSettings(
         enabled: await UserPreferences.getTraktEnabled(),
+        send: await UserPreferences.getTraktSend(),
         scrobble: await UserPreferences.getTraktSyncScrobble(),
         history: await UserPreferences.getTraktSyncHistory(),
         progress: await UserPreferences.getTraktSyncProgress(),
         watchlist: await UserPreferences.getTraktSyncWatchlist(),
       );
+
+  /// ¿Puede salir algo hacia Trakt?
+  bool get sends => enabled && send;
 
   TraktSyncOptions get sync => TraktSyncOptions(
         history: history,
@@ -115,6 +139,9 @@ class TraktService extends ChangeNotifier
   late final TraktClient client = TraktClient(
     auth: auth,
     httpClient: _http,
+    // El ajuste y el estado: al encenderlo no se abre hasta haber apuntado
+    // desde cuándo.
+    mayWrite: () => _settings.sends && store.sending == true,
     delay: _delay,
     now: _now,
     elapsed: elapsed,
@@ -148,7 +175,8 @@ class TraktService extends ChangeNotifier
   TraktStatus get status => _status;
   bool get isConnected => _status == TraktStatus.connected;
 
-  TraktSettings _settings = const TraktSettings();
+  // Hasta leerlos, como si no se quisiera enviar.
+  TraktSettings _settings = const TraktSettings(send: false);
   TraktSettings get settings => _settings;
 
   /// Fallo de la última sincronización, o null si fue bien.
@@ -173,10 +201,31 @@ class TraktService extends ChangeNotifier
   String get username => store.username;
   DateTime? get lastSyncAt => store.lastSyncAt;
   int get pendingCount => store.outbox.length;
+
+  /// Títulos recibidos de Trakt y cuántos están en las listas de aquí.
+  int? get received => store.received;
+  int? get matched => store.matched;
+
+  /// Cómo se lleva «Mi lista» con la lista de seguimiento de Trakt.
+  TraktListMode get listMode =>
+      !isConnected || !_settings.enabled || !_settings.watchlist
+          ? TraktListMode.none
+          : _settings.send
+              ? TraktListMode.both
+              : TraktListMode.receive;
+
+  /// ¿Está [wishKey] (`603|movie`) en la lista de seguimiento de Trakt?
+  bool onTraktList(String? wishKey) =>
+      listMode != TraktListMode.none &&
+      (store.remote.wishes?.contains(wishKey) ?? false);
+
+  /// Pendientes de una versión anterior que esperan un «Enviar» o «Descartar».
+  int get heldCount => _settings.sends ? store.held.length : 0;
   List<TraktUnmatched> get unmatched => List.unmodifiable(store.unmatched);
 
   /// Lo que «Deshacer» quitaría: el último envío aprobado, llegado o en cola.
-  int get undoable => store.session == 0
+  /// Quitar de Trakt también es escribir: solo recibiendo no se ofrece.
+  int get undoable => store.session == 0 || !_settings.sends
       ? 0
       : store.sent.where((s) => s.session == store.session).length +
           store.outbox.where((o) => o.session == store.session).length;
@@ -224,6 +273,8 @@ class TraktService extends ChangeNotifier
     auth.config = await TraktConfig.load();
     _settings = await TraktSettings.load();
     await store.load();
+    await _adoptOldState();
+    await _noteSending();
     await _loadMatches();
     _resumeBlock();
     try {
@@ -233,6 +284,79 @@ class TraktService extends ChangeNotifier
       // Sin complemento (tests): se queda el nombre a secas.
     }
     await _refreshStatus();
+  }
+
+  /// Estado de una versión sin «Enviar a Trakt lo que veo».
+  ///
+  /// - Quien eligió «Solo descargar» o apagó «Registrar lo que veo» creyó elegir
+  ///   que no se enviara nada: se le hace verdad.
+  /// - Lo que esperaba en la cola se aparta hasta que el usuario conteste.
+  Future<void> _adoptOldState() async {
+    if (store.sending != null || store.connectedAt == null) return;
+    if (store.decision == TraktUploadDecision.downloadOnly ||
+        !_settings.scrobble) {
+      await UserPreferences.setTraktSend(false);
+      _settings = await TraktSettings.load();
+    }
+    store.sending = _settings.sends;
+    if (store.outbox.isEmpty) return store.save();
+    // Con el envío ya apagado no hay nada que preguntar: no se envía.
+    if (_settings.send) store.held.addAll(store.outbox);
+    store.outbox.clear();
+    await _startAfresh();
+    await store.save();
+  }
+
+  /// A partir de ahora solo se envía lo nuevo.
+  Future<void> _startAfresh() async {
+    store.approved.clear();
+    store.sendFrom = await _sync.seenUntil();
+    await _sync.muteWishes();
+  }
+
+  Future<void>? _noting;
+
+  /// Apunta si se enciende o se apaga el envío. Apagarlo vacía la cola: lo que
+  /// quedara no saldrá al volver a encenderlo.
+  Future<void> _noteSending() async {
+    // De una en una, y siempre contra el ajuste de ahora.
+    while (_noting != null) {
+      await _noting;
+    }
+    if (store.sending == _settings.sends) return;
+    try {
+      await (_noting = _switchSending());
+    } finally {
+      _noting = null;
+    }
+  }
+
+  Future<void> _switchSending() async {
+    final sends = _settings.sends;
+    if (sends && store.sending == false) {
+      await _startAfresh();
+    } else if (!sends) {
+      store.outbox.clear();
+      store.held.clear();
+      store.approved.clear();
+      plan = TraktUploadPlan.empty;
+    }
+    store.sending = sends;
+    await store.save();
+  }
+
+  /// Respuesta a «Hay N sin enviar». Se pregunta una sola vez.
+  Future<void> answerHeld({required bool send}) async {
+    final ops = [...store.held];
+    store.held.clear();
+    if (send && ops.isNotEmpty) {
+      store.mutedAdds.removeAll(ops.map((o) => o.target));
+      store.mutedRemovals.removeAll(ops.map((o) => o.target));
+      _sync.enqueue(ops);
+    }
+    await store.save();
+    _notify();
+    await flushOutbox();
   }
 
   Future<void> _refreshStatus() async {
@@ -270,20 +394,63 @@ class TraktService extends ChangeNotifier
     _scrobbler = TraktScrobbler(events: playback, sink: this);
     WidgetsBinding.instance.addObserver(this);
     _subs.add(library.episodesChanged.listen((_) => _onEpisodes()));
-    // Un deseo nuevo o quitado debe llegar sin esperar seis horas.
+    // Lo añadido o quitado de «Mi lista» debe llegar sin esperar seis horas.
+    for (final e in const ['tmdb_wishlist_changed', 'favorites_changed']) {
+      _subs.add(EventBus().on<dynamic>(e).listen((_) => _syncSoon()));
+    }
     _subs.add(EventBus()
-        .on<dynamic>('tmdb_wishlist_changed')
-        .listen((_) => _syncSoon()));
+        .on<HistoryReceived>(HistoryReceived.event)
+        .listen((r) async {
+      await load();
+      final from = r.movedFrom;
+      await store.noteForeign(from == null
+          ? r.rows
+          : r.rows.where((row) => store.isForeign(from, row.at)));
+    }));
+    _subs.add(EventBus()
+        .on<SavedReceived>(SavedReceived.event)
+        .listen(_onSavedReceived));
+    _subs.add(EventBus().on<WatchedMark>(WatchedMark.event).listen((m) async {
+      try {
+        await onMarked(m);
+      } catch (e) {
+        debugPrint('Trakt: ${scrubCredentials(e)}');
+      }
+    }));
     // Catálogo nuevo: los títulos sin identificar se vuelven a buscar en él.
     _subs.add(EventBus()
         .on<dynamic>('catalogue_changed')
-        .listen((_) => store.scannedTitles.clear()));
+        .listen((_) {
+      store.scannedTitles.clear();
+      _onEpisodes(); // y lo ya recibido encuentra su sitio sin esperar 6 h
+    }));
     _subs.add(EventBus()
         .on<dynamic>('backup_restored')
         .listen((_) => reloadAfterRestore()));
     _syncTimer = Timer.periodic(syncEvery, (_) => syncNow());
     if (delay == Duration.zero) return syncNow();
     _firstSync = Timer(delay, syncNow);
+  }
+
+  Future<void> _onSavedReceived(SavedReceived r) async {
+    await load();
+    // Quitado en otro aparato: quitarlo también de Trakt es cosa de aquel.
+    final gone = {
+      ...r.goneWishes,
+      for (final e in (store.wishFavorites ?? const {}).entries)
+        if (e.value.any(r.goneFavorites.contains)) e.key,
+    };
+    store.mutedRemovals.addAll(gone.intersection(store.wishBase));
+    await store.noteForeignSaved(
+      favorites: [
+        for (final f in r.favorites)
+          // El que ya era de aquí lo sigue siendo.
+          if (f.had == null || store.isForeignFavorite(f.row, f.had!))
+            (f.row, f.at),
+      ],
+      wishes: r.wishes,
+    );
+    if (gone.isNotEmpty) await store.save();
   }
 
   @override
@@ -372,6 +539,7 @@ class TraktService extends ChangeNotifier
   /// Desvincula. El historial y los deseos de este aparato no se tocan.
   Future<void> disconnect() async {
     _retryTimer?.cancel();
+    await _leave();
     await _run;
     plan = TraktUploadPlan.empty;
     _unblock();
@@ -390,9 +558,20 @@ class TraktService extends ChangeNotifier
 
   Future<void> updateSettings(Future<void> Function() save) async {
     await save();
-    _settings = await TraktSettings.load();
+    final next = await TraktSettings.load();
+    if (_scrobbling && !(next.sends && next.scrobble)) await _leave();
+    _settings = next;
+    await _noteSending();
     _notify();
   }
+
+  /// Retira el «viendo ahora» mientras aún se puede escribir. Sin red no se
+  /// espera: el envío se apaga igual.
+  Future<void> _leave() async =>
+      _scrobbler?.leave().timeout(leaveTimeout, onTimeout: () {});
+
+  @visibleForTesting
+  static Duration leaveTimeout = const Duration(seconds: 5);
 
   // ── Sincronización ────────────────────────────────────────────────────────
 
@@ -423,7 +602,12 @@ class TraktService extends ChangeNotifier
       // Con una vista previa sin contestar, lo nuevo espera a la siguiente: lo
       // que se enseñó es lo único que se puede aprobar.
       final still = r.plan.only(plan);
-      plan = still.isEmpty ? r.plan : still;
+      // Si se apagó mientras tanto, ya no hay nada que preguntar.
+      plan = !_settings.sends
+          ? TraktUploadPlan.empty
+          : still.isEmpty
+              ? TraktUploadPlan([...r.plan.ops.where(outbox.admits)])
+              : still;
       lastError = null;
       if (r.localWrites > 0) EventBus().emit('history_changed', null);
     } on TraktException catch (e) {
@@ -437,6 +621,8 @@ class TraktService extends ChangeNotifier
   }
 
   Future<void> _fail(TraktException e) async {
+    // Se apagó el envío a mitad: no es un fallo.
+    if (e.kind == TraktErrorKind.receiveOnly) return;
     lastError = e.kind;
     if (e.kind == TraktErrorKind.sessionExpired ||
         e.kind == TraktErrorKind.unauthorized) {
@@ -455,7 +641,7 @@ class TraktService extends ChangeNotifier
   /// Envía lo pendiente sin sincronizar.
   Future<void> flushOutbox() async {
     if (!isConnected ||
-        !_settings.enabled ||
+        !_settings.sends ||
         _blocked ||
         store.outbox.isEmpty ||
         store.unverifiedAccount) {
@@ -498,20 +684,28 @@ class TraktService extends ChangeNotifier
         preferred: AppState.currentPlaylist?.id,
       );
       if (n > 0) EventBus().emit('history_changed', null);
-    } on TraktException {
-      // La ficha enseña lo que hay aquí.
+    } on TraktException catch (e) {
+      // La ficha enseña lo que hay aquí; que la sesión murió hay que decirlo.
+      if (_blocksAccount(e.kind)) await _fail(e);
     }
   }
 
-  /// Respuesta a la vista previa. [shown]: lo que se enseñó, si una
+  /// Respuesta a la vista previa. [send]: también lo que ya había aquí; si no,
+  /// solo lo que se vea desde que se conectó. [receiveOnly]: ni eso, y apaga
+  /// «Enviar a Trakt lo que veo». [shown]: lo que se enseñó, si una
   /// sincronización pudo cambiar [plan] después. [skip]: lo desmarcado.
   Future<void> decideUpload({
     required bool send,
+    bool receiveOnly = false,
     TraktUploadPlan? shown,
     Set<String> skip = const {},
   }) async {
+    assert(!(send && receiveOnly));
     final ops = (shown == null ? plan : plan.only(shown)).ops;
     plan = TraktUploadPlan.empty;
+    if (receiveOnly) {
+      await updateSettings(() => UserPreferences.setTraktSend(false));
+    }
     if (send) {
       store.decision = TraktUploadDecision.send;
       store.excluded.addAll(skip);
@@ -580,7 +774,7 @@ class TraktService extends ChangeNotifier
     // Si no, la siguiente sincronización los volvería a subir.
     for (final s in items) {
       store.excluded.add(s.key);
-      store.remote.watched.remove(s.key);
+      store.remote.forget(s.key);
     }
     store.sent.removeWhere(items.contains);
     await store.save();
@@ -595,7 +789,13 @@ class TraktService extends ChangeNotifier
     TraktUnmatched item, {
     String? query,
   }) async {
-    final list = await client.search(query ?? item.title, show: item.isShow);
+    final List<TraktTitle> list;
+    try {
+      list = await client.search(query ?? item.title, show: item.isShow);
+    } on TraktException catch (e) {
+      if (_blocksAccount(e.kind)) await _fail(e);
+      rethrow;
+    }
     final norm = TraktMatch.normalize(item.title);
     double score(TraktTitle t) =>
         TraktMatch.similarity(norm, TraktMatch.normalize(t.title)) +
@@ -627,29 +827,124 @@ class TraktService extends ChangeNotifier
 
   // ── Marcar a mano (fichas) ────────────────────────────────────────────────
 
-  /// «Marcar como visto» / «no visto» desde una ficha: la única vía por la que
-  /// Rensi quita un visto de Trakt.
+  /// «Marcar como visto» / «no visto»: la única vía por la que Rensi quita un
+  /// visto de Trakt.
   Future<void> setWatched(TraktRef ref, bool watched) async {
     await load();
-    if (!isConnected || !_settings.enabled || !_settings.history) return;
-    final now = store.toServer(_now());
-    if (watched) {
-      if (store.remote.watched.containsKey(ref.key)) return;
-      store.excluded.remove(ref.key);
-      store.unwatched.remove(ref.key);
-    } else {
-      store.unwatched[ref.key] = now.millisecondsSinceEpoch;
-      store.remote.watched.remove(ref.key);
-      store.sent.removeWhere((s) => s.key == ref.key);
+    await _mark({
+      if (watched) ref.key: (ref, _now()),
+    }, {
+      if (!watched) ref.key: ref,
+    });
+  }
+
+  /// Lo que cambió en Trakt la última marca de cada título, para deshacerla sin
+  /// tocar lo que ya estaba allí de antes.
+  final _markAdded = <String>{}, _markRemoved = <String>{};
+
+  /// ¿Hay que preguntar antes de desmarcar [rows]? Null si no saldría nada hacia
+  /// Trakt; si no, cuántas reproducciones constan allí desde la última
+  /// sincronización (0: ninguna que se sepa).
+  Future<int?> playsToRemove(List<WatchHistory> rows) async {
+    await load();
+    if (!isConnected || !_settings.sends || !_settings.history) return null;
+    final keys = {
+      for (final e in await library.resolve(rows))
+        if (e.id.ref case final ref? when e.id.confident && !e.id.private)
+          ref.key,
+    };
+    return keys.isEmpty
+        ? null
+        : keys.fold<int>(0, (n, k) => n + store.remote.playsOf(k));
+  }
+
+  /// Lleva a Trakt lo que el usuario marcó en la app. De Trakt solo se quita lo
+  /// que aceptó quitar allí ([WatchedMark.inTrakt]) o lo que deshace; lo demás
+  /// que desmarque aquí no vuelve en la siguiente sincronización.
+  Future<void> onMarked(WatchedMark mark) async {
+    await load();
+    if (store.connectedAt == null) return;
+    final add = <String, (TraktRef, DateTime)>{}, remove = <String, TraktRef>{};
+    final gone = <String>{}, marked = <String>{};
+    for (final e in await library.resolve(mark.unwatched)) {
+      final ref = e.id.ref;
+      if (ref == null) continue;
+      gone.add(ref.key);
+      if (e.id.confident && !e.id.private) remove[ref.key] = ref;
     }
-    outbox.add(TraktOp(
-      type: watched ? TraktOpType.history : TraktOpType.historyRemove,
-      target: ref.key,
-      title: ref.title,
-      year: ref.year,
-      at: now,
-    ));
-    if (watched) store.remote.watched[ref.key] = now;
+    for (final e in await library.resolve(mark.watched)) {
+      final ref = e.id.ref;
+      if (ref == null) continue;
+      marked.add(ref.key);
+      if (e.id.private || !e.id.confident) continue;
+      add[ref.key] = (ref, e.row.watchedAt ?? e.row.lastWatched);
+    }
+    if (mark.undo) {
+      add.removeWhere((k, _) => !_markRemoved.contains(k));
+      // Con más de una, alguna no la puso esa marca, y Trakt las borraría todas.
+      remove.removeWhere(
+          (k, _) => !_markAdded.contains(k) || store.remote.playsOf(k) > 1);
+    } else {
+      if (!mark.inTrakt) remove.clear();
+      _markAdded.removeAll(gone);
+      _markRemoved.removeAll(gone);
+    }
+    void hide() {
+      _sync.keepAway(gone);
+      final now = store.toServer(_now()).millisecondsSinceEpoch;
+      for (final k in gone) {
+        final last = store.applied[k] ?? 0;
+        store.unwatched[k] = last > now ? last : now;
+      }
+    }
+
+    marked.forEach(store.unwatched.remove);
+    // Antes y después: una sincronización en marcha no debe reponer lo quitado,
+    // y al acabar trae otra copia de Trakt.
+    hide();
+    await _run;
+    hide();
+    await _mark(add, remove);
+    hide();
+    await store.save();
+  }
+
+  Future<void> _mark(
+    Map<String, (TraktRef, DateTime)> add,
+    Map<String, TraktRef> remove,
+  ) async {
+    if (!isConnected || !_settings.sends || !_settings.history) return;
+    final now = store.toServer(_now());
+    void push(TraktOpType type, TraktRef ref, DateTime at) => outbox.add(
+          TraktOp(
+            type: type,
+            target: ref.key,
+            title: ref.title,
+            year: ref.year,
+            at: at,
+          ),
+          asked: true,
+        );
+    for (final MapEntry(:key, value: (ref, at)) in add.entries) {
+      _markRemoved.remove(key);
+      _markAdded.remove(key);
+      if (store.remote.watched.containsKey(key)) continue;
+      final server = store.toServer(at);
+      store.excluded.remove(key);
+      store.unwatched.remove(key);
+      push(TraktOpType.history, ref, server);
+      store.remote.watched[key] = server;
+      _markAdded.add(key);
+    }
+    for (final MapEntry(:key, value: ref) in remove.entries) {
+      _markAdded.remove(key);
+      store.unwatched[key] = now.millisecondsSinceEpoch;
+      store.remote.forget(key) != null
+          ? _markRemoved.add(key)
+          : _markRemoved.remove(key);
+      store.sent.removeWhere((s) => s.key == key);
+      push(TraktOpType.historyRemove, ref, now);
+    }
     await store.save();
     await flushOutbox();
   }
@@ -678,7 +973,7 @@ class TraktService extends ChangeNotifier
   // ── Registro de la reproducción (TraktScrobbleSink) ───────────────────────
 
   bool get _scrobbling =>
-      isConnected && _settings.enabled && _settings.scrobble;
+      isConnected && _settings.sends && _settings.scrobble;
 
   @override
   Future<TraktRef?> identify(PlaybackItem item) async {
@@ -752,7 +1047,7 @@ class TraktService extends ChangeNotifier
           session: 0,
           historyId: id,
         ));
-        store.remote.watched[ref.key] = when;
+        store.remote.played(ref.key, when);
         store.remote.playback.remove(ref.key);
       },
       TraktOp(
@@ -763,6 +1058,18 @@ class TraktService extends ChangeNotifier
         at: when,
       ),
     );
+  }
+
+  @override
+  Future<void> scrobbleLeave(TraktRef ref, double progress) async {
+    if (!_scrobbling || _blocked) return;
+    try {
+      await client.scrobble('pause', ref, progress);
+      store.agree(ref.key, store.toServer(_now()));
+    } on TraktException catch (e) {
+      // Trakt lo retira solo al cabo de un rato; no se encola nada.
+      if (_blocksAccount(e.kind)) await _fail(e);
+    }
   }
 
   static bool _blocksAccount(TraktErrorKind k) =>
@@ -851,7 +1158,14 @@ class TraktService extends ChangeNotifier
     await load();
     await _run;
     auth.config = await TraktConfig.load();
+    final receivingOnly = store.connectedAt != null && !_settings.send;
     _settings = await TraktSettings.load();
+    if (receivingOnly && _settings.send) {
+      // Una copia no vuelve a encender el envío que aquí se apagó.
+      await UserPreferences.setTraktSend(false);
+      _settings = await TraktSettings.load();
+    }
+    await _noteSending();
     await _loadMatches();
     await outbox.idle;
     plan = TraktUploadPlan.empty;
@@ -859,6 +1173,7 @@ class TraktService extends ChangeNotifier
     store
       ..wishBase.clear()
       ..wishBefore = null
+      ..wishFavorites = null
       ..approved.clear()
       ..decision = TraktUploadDecision.pending
       ..outbox.removeWhere((o) =>
