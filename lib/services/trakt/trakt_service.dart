@@ -288,12 +288,13 @@ class TraktService extends ChangeNotifier
 
   /// Estado de una versión sin «Enviar a Trakt lo que veo».
   ///
-  /// - Quien eligió «Solo descargar» creyó elegir que no se enviara nada: se
-  ///   le hace verdad.
+  /// - Quien eligió «Solo descargar» o apagó «Registrar lo que veo» creyó elegir
+  ///   que no se enviara nada: se le hace verdad.
   /// - Lo que esperaba en la cola se aparta hasta que el usuario conteste.
   Future<void> _adoptOldState() async {
     if (store.sending != null || store.connectedAt == null) return;
-    if (store.decision == TraktUploadDecision.downloadOnly) {
+    if (store.decision == TraktUploadDecision.downloadOnly ||
+        !_settings.scrobble) {
       await UserPreferences.setTraktSend(false);
       _settings = await TraktSettings.load();
     }
