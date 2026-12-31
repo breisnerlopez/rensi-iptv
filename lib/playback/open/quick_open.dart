@@ -44,6 +44,8 @@ abstract final class QuickOpen {
   static bool get _off =>
       cacheDirectory == null && Platform.environment.containsKey('FLUTTER_TEST');
 
+  static bool get running => _server != null;
+
   /// Arranca el intermediario si hace falta. No falla nunca.
   static Future<void> ready() async {
     if (_off) return;

@@ -2211,6 +2211,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       return;
     }
     await QuickOpen.ready();
+    if (!QuickOpen.running) return;
     // El intermediario tiene sus propios plazos con el proveedor.
     await MpvProperties.write(_player, 'network-timeout', '20');
     _quickTimeout = true;
