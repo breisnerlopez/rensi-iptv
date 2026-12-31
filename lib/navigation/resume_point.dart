@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:rensi_iptv/navigation/app_section.dart';
@@ -20,13 +21,31 @@ class StartPlan {
 
 /// Recuerda en el dispositivo la sección y el elemento en los que se estaba.
 ///
-/// Android mata la app en segundo plano cuando otra pide memoria (en una TV,
-/// casi siempre): al volver debe parecer que no pasó nada. Si en cambio se
-/// salió a propósito, manda el ajuste «Al abrir Rensi».
+/// En un arranque en frío (proceso nuevo: lo cerró el sistema, se reinició la
+/// TV…) manda SIEMPRE el ajuste «Al abrir Rensi, ir a»; quien quiera volver a
+/// donde estaba tiene «Donde lo dejé». Solo si el proceso sigue vivo y Android
+/// ha rehecho la pantalla se retoma sin mirar el ajuste: para el usuario, la app
+/// no se había cerrado.
 abstract final class ResumePoint {
   /// Más allá de esto, abrir la app es empezar de nuevo.
   static const Duration window = Duration(minutes: 30);
   static const Duration _debounce = Duration(seconds: 1);
+
+  /// Este proceso, distinto de cualquier otro: Android reutiliza los números, así
+  /// que cuenta también a qué hora nació.
+  @visibleForTesting
+  static String process = _thisProcess();
+
+  static String _thisProcess() {
+    try {
+      final stat = File('/proc/self/stat').readAsStringSync();
+      // Campo 22; el 2 es el nombre, entre paréntesis, y puede llevar espacios.
+      final fields = stat.substring(stat.lastIndexOf(')') + 2).split(' ');
+      return '$pid/${fields[19]}';
+    } catch (_) {
+      return '$pid/${DateTime.now().microsecondsSinceEpoch}';
+    }
+  }
 
   static bool _launched = false;
   static bool _restoring = false;
@@ -56,9 +75,10 @@ abstract final class ResumePoint {
       final start = await UserPreferences.getStartSection();
       final last = _decode(await UserPreferences.getLastSection());
       if (last != null && last.playlist == playlistId) {
-        final killed = !last.closed &&
+        final alive = last.process == process &&
+            !last.closed &&
             DateTime.now().difference(last.at).abs() < window;
-        if (killed || start == 'last') {
+        if (alive || start == 'last') {
           final saved = await UserPreferences.getFocusMemory();
           _focus = {
             for (final e in (jsonDecode(saved ?? '{}') as Map).entries)
@@ -79,8 +99,13 @@ abstract final class ResumePoint {
     }
   }
 
-  static ({String playlist, AppSection section, DateTime at, bool closed})?
-      _decode(String? json) {
+  static ({
+    String playlist,
+    AppSection section,
+    DateTime at,
+    bool closed,
+    Object? process,
+  })? _decode(String? json) {
     if (json == null) return null;
     try {
       final m = jsonDecode(json) as Map;
@@ -89,6 +114,7 @@ abstract final class ResumePoint {
         section: AppSection.values.byName(m['section'] as String),
         at: DateTime.fromMillisecondsSinceEpoch(m['at'] as int),
         closed: m['closed'] == true,
+        process: m['process'],
       );
     } catch (_) {
       return null;
@@ -146,6 +172,7 @@ abstract final class ResumePoint {
         'playlist': here.playlist,
         'section': here.section.name,
         'at': DateTime.now().millisecondsSinceEpoch,
+        'process': process,
         if (closed) 'closed': true,
       }));
       await UserPreferences.setFocusMemory(jsonEncode(_focus));
