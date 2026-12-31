@@ -10,6 +10,7 @@ import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/navigation/app_section.dart';
 import 'package:rensi_iptv/navigation/focus_edge.dart';
+import 'package:rensi_iptv/input/input.dart';
 import 'package:rensi_iptv/navigation/guide_bridge.dart';
 import 'package:rensi_iptv/navigation/resume_point.dart';
 import 'package:rensi_iptv/navigation/mobile/section_categories.dart';
@@ -612,10 +613,40 @@ class LiveRedesignState extends State<LiveRedesign> {
         LiveGroupKind.category => g.locked ? RensiIcons.lock : null,
       };
 
+  // --- Botones del mando ----------------------------------------------------
+
+  late final Map<RensiAction, RemoteActionHandler> _remoteActions = {
+    RensiAction.listStart: (_) => _remoteJump(0),
+    RensiAction.listEnd: (_) => _remoteJump((_pager?.length ?? 0) - 1),
+    RensiAction.toggleMyList: (_) {
+      // La ficha tarda un instante en seguir al foco: manda la fila.
+      final item = _channelScope.hasFocus
+          ? _pager?.at(_channelList.current ?? 0)
+          : _detailScope.hasFocus
+              ? _detail
+              : null;
+      if (item == null) return false;
+      unawaited(_toggleFavorite(item));
+      return true;
+    },
+  };
+
+  bool _remoteJump(int index) {
+    if (!_channelScope.hasFocus || index < 0) return false;
+    _channelList.moveTo(index);
+    return true;
+  }
+
   // --- Construcción ---------------------------------------------------------
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => RemoteActionScope(
+        actions: _remoteActions,
+        onlyWithFocus: true,
+        child: _section(context),
+      );
+
+  Widget _section(BuildContext context) {
     return SectionBack(
       onBack: _onBack,
       child: SectionCategories(

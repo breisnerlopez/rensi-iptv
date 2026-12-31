@@ -16,6 +16,7 @@ import 'backup/backup_restorer.dart';
 import 'backup/device_model.dart';
 import 'backup/restore_hooks.dart';
 import 'backup/upgrade_guard.dart';
+import 'parental_service.dart';
 
 export '../repositories/prefs/pref_key.dart' show BackupDestination;
 export 'backup/backup_format.dart' show BackupFormatException, BackupHeader;
@@ -123,6 +124,8 @@ class BackupService {
       }
       final backup = await ParsedBackup.parse(
           await BackupCodec.decode(bytes, passphrase: passphrase));
+      // La copia cambia el PIN y lo que protege: hace falta el actual.
+      await ParentalService.instance.checkRestoreAllowed();
       final undo = await _saveRestorePoint();
       if (undo == null &&
           (!withoutUndo || strategy == BackupMergeStrategy.replace)) {
@@ -233,6 +236,7 @@ class BackupService {
     final report = await _exclusive(() async {
       final file = await _latestRestorePoint();
       if (file == null) return null;
+      await ParentalService.instance.checkRestoreAllowed();
       final backup = await ParsedBackup.parse(
           await BackupCodec.decode(await file.readAsBytes()));
       final report = await _run(backup, BackupMergeStrategy.replace, file);

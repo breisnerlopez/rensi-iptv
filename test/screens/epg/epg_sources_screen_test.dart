@@ -66,7 +66,7 @@ void main() {
       await server.close(force: true);
     });
     addTearDown(() => tester.runAsync(() async {
-          repo.dispose();
+          await repo.dispose();
           await tearDownGuide();
           dir.deleteSync(recursive: true);
         }));

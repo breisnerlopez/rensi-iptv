@@ -15,6 +15,7 @@ import 'package:rensi_iptv/screens/m3u/m3u_data_loader_screen.dart';
 import 'package:rensi_iptv/screens/m3u/m3u_player_screen.dart';
 import 'package:rensi_iptv/screens/m3u/new_m3u_playlist_screen.dart';
 import 'package:rensi_iptv/screens/xtream-codes/xtream_code_data_loader_screen.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/tv_home_service.dart';
@@ -176,7 +177,7 @@ class OpenWithService {
       }
       if (turn == _turn) await _homeReady();
     }
-    if (turn != _turn || !await TvHomeService.instance.appUnlocked()) return;
+    if (turn != _turn || !await _unlocked()) return;
     if (turn != _turn || !await _confirm(request) || turn != _turn) return;
 
     Uint8List? bytes;
@@ -195,13 +196,13 @@ class OpenWithService {
       playlist = !OpenWithRequest.isHls(bytes);
     }
     // Pudo bloquearse, o llegar otra petición, mientras se miraba el archivo.
-    if (!await TvHomeService.instance.appUnlocked() || turn != _turn) return;
+    if (!await _unlocked() || turn != _turn) return;
     // Cierra antes lo que haya encima: el vídeo seguiría sonando debajo.
     if (TvHomeService.instance.homeReady.value) {
       await TvHomeService.instance.backToHome();
     }
     final navigator = appNavigatorKey.currentState;
-    if (navigator == null) return;
+    if (navigator == null || AppLock.locked.value) return;
     if (playlist) {
       await navigator.push(MaterialPageRoute<void>(
         builder: (_) => NewM3uPlaylistScreen(
@@ -213,6 +214,16 @@ class OpenWithService {
       return;
     }
     await _play(navigator, request);
+  }
+
+  /// Pregunta al bloqueo directamente, sin nada que alguien deba conectar, y
+  /// ante la duda no abre.
+  static Future<bool> _unlocked() async {
+    try {
+      return await AppLock.opened();
+    } catch (_) {
+      return false;
+    }
   }
 
   /// El foco empieza en Cancelar: una pulsación de más no abre nada.

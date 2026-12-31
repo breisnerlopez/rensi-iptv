@@ -99,6 +99,7 @@ Con `"type": "m3u"` bastan `url` y `name`.
 | `--es qa_play_url 'http://…'` | reproduce una URL cualquiera, haya o no lista |
 | ↳ `--es qa_title …`, `--ez qa_live true`, `--ei qa_ms 60000` | título, en directo, posición inicial |
 | `--es qa_decoder auto` | modo de decodificador (`auto`, `hw_direct`, `software`…); **queda guardado** |
+| `--es qa_surface plano` | salida de vídeo en TV (`plano`, `textura`, `auto`); **queda guardada** y vale desde el **siguiente arranque**: la ventana se crea transparente o no antes de que corra Dart |
 | `--es qa_pref 'clave=valor,…'` | preferencias; tipo deducido, `s:` fuerza texto |
 | `--es qa_cmd pause` | `pause`, `resume`, `stop` (volver a Inicio), `state` |
 | `--es qa_cmd seek --ei qa_ms 60000` | salta a esa posición |
@@ -106,6 +107,15 @@ Con `"type": "m3u"` bastan `url` y `name`.
 ```bash
 adb shell "am start -n $A --es qa_decoder hw_direct --es qa_play_url 'http://10.0.2.2:8799/clips/c1-h264-1080p24.mp4'"
 adb shell "am broadcast -n $R --es qa_cmd state"
+```
+
+Comparar textura y plano con el mismo APK. En cada reproductor sale `RENSI_SALIDA pedida=… real=plano|textura motivo=…`
+(otra vez si un título pasa del plano a la textura):
+
+```bash
+adb shell "am start -n $A --es qa_surface plano"; sleep 4   # que dé tiempo a guardarla
+adb shell am force-stop info.breisner.rensi.iptv.qa
+adb shell "am start -n $A --es qa_play 'movie|1001'"        # logcat: RENSI_SALIDA pedida=plano real=plano
 ```
 
 Por id solo funciona con listas Xtream. `qa_play` reanuda donde se quedó, como la
@@ -188,6 +198,8 @@ Acepta cualquier usuario y clave. Películas desde el id 1001, series desde el
 - Los desbordes de diseño no se pueden detectar aquí: Flutter solo los comprueba
   en compilaciones debug (los cubren los tests de widget).
 
+- `qa_play` y `qa_play_url` no esperan al PIN de la app: con «Rensi está
+  bloqueado» abren el reproductor detrás (en pausa). Es solo de la variante QA.
 - Lo abierto con `qa_play_url` puede aparecer como «QA» en «Seguir viendo» hasta
   que Inicio se recargue; para capturas de Inicio, usa `qa_play`.
 - Con dos apps QA instaladas a la vez, filtra las balizas por aplicación:

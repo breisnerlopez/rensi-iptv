@@ -4,6 +4,7 @@ import 'package:rensi_iptv/services/backup/auto_backup.dart';
 import 'package:rensi_iptv/controllers/playlist_controller.dart';
 import 'package:rensi_iptv/input/remote_key_interceptor.dart';
 import 'package:rensi_iptv/screens/app_initializer_screen.dart';
+import 'package:rensi_iptv/screens/settings/settings_app_frame.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/download_service.dart';
@@ -22,6 +23,7 @@ import 'services/open_with_service.dart';
 import 'services/epg/epg_startup.dart';
 import 'services/tv_home_service.dart';
 import 'package:rensi_iptv/repositories/search_repository.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/assistant_search_service.dart';
 import 'widgets/cast/cast_flow.dart';
 import 'widgets/cast/cast_mini_controller.dart';
@@ -61,6 +63,8 @@ Future<void> main() async {
   DownloadService.instance.ensureListening();
   // Android TV home screen (rows + "Seguir viendo"): wire the native channel
   // and pick up a card that launched the app. No-op off Android TV.
+  // Un episodio que tardó en cargar no suena bajo el PIN de la app.
+  TvHomeService.instance.appUnlocked = AppLock.opened;
   unawaited(TvHomeService.instance.start());
   // Control parental dentro del reproductor y su «Ir a…».
   await PlayerAppLinks.install();
@@ -215,9 +219,10 @@ class MyApp extends StatelessWidget {
       // UI that doesn't need them.
       navigatorKey: appNavigatorKey,
       navigatorObservers: [if (kRensiQa) QaNavObserver()],
-      builder: (context, child) {
+      // Márgenes de pantalla y PIN de la app: alrededor de todo.
+      builder: (context, child) => SettingsAppFrame(child: Builder(builder: (context) {
         if (child == null) return const SizedBox.shrink();
-        child = TouchChrome.wrap(context, child);
+        final app = TouchChrome.wrap(context, child);
         // Mini-control global de casting: persiste sobre cualquier pantalla
         // mientras se transmite, para seguir navegando. Se auto-oculta si no
         // hay casting (y en TV, donde la app es receptora).
@@ -229,14 +234,14 @@ class MyApp extends StatelessWidget {
               // segundo plano + notificación con controles).
               const CastForegroundBridge(),
             ]);
-        if (!ResponsiveHelper.isDesktopOrTV(context)) return withCast(child);
+        if (!ResponsiveHelper.isDesktopOrTV(context)) return withCast(app);
         // Las pantallas antiguas pasan por un puente que lleva sus tamaños a la
         // escala de TV; las nuevas (RensiScreen) lo sustituyen por el suyo.
         return withCast(Theme(
           data: AppThemes.applyTvOverrides(Theme.of(context)),
-          child: RensiLegacyTextBridge(child: child),
+          child: RensiLegacyTextBridge(child: app),
         ));
-      },
+      })),
       // App completa también en Android TV (catálogo, búsqueda, live). El
       // receptor de casting no se pierde: TvReceiverHost sigue escuchando en
       // la LAN y superpone el PIN sobre cualquier pantalla. TvReceiverHome

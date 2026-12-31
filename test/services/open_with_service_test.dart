@@ -13,10 +13,11 @@ import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/navigation/mobile/share_title.dart';
 import 'package:rensi_iptv/screens/m3u/m3u_data_loader_screen.dart';
 import 'package:rensi_iptv/screens/m3u/new_m3u_playlist_screen.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/open_with_service.dart';
-import 'package:rensi_iptv/services/tv_home_service.dart';
+
 import 'package:rensi_iptv/utils/app_themes.dart';
 
 import '../navigation/nav_harness.dart';
@@ -222,18 +223,79 @@ void main() {
       expect(played.single.url, 'http://x.test/directo.m3u8');
     });
 
-    testWidgets('app bloqueada: ni pregunta hasta el PIN', (tester) async {
-      final service = TvHomeService.instance;
-      final original = service.appUnlocked;
-      addTearDown(() => service.appUnlocked = original);
-      final pin = Completer<bool>();
-      service.appUnlocked = () => pin.future;
-      await pump(tester);
-      await ask(tester, _request('http://x.test/a.mp4'));
-      expect(find.text('¿Abrir con Rensi?'), findsNothing);
-      pin.complete(true);
-      await tester.pumpAndSettle();
-      expect(find.text('¿Abrir con Rensi?'), findsOne);
+    group('app bloqueada: falla cerrado', () {
+      setUp(() => AppLock.attach(() async {}));
+      tearDown(AppLock.detach);
+
+      final question = find.text('¿Abrir con Rensi?');
+
+      for (final (what, request) in [
+        ('vídeo', _request('http://x.test/a.mp4')),
+        ('lista', _request('http://x.test/a.m3u8')),
+        ('archivo', _request('content://files/3', name: 'Casa.m3u')),
+      ]) {
+        testWidgets('$what: ni pregunta, ni lee, ni pide nada', (tester) async {
+          final played = player();
+          var reads = 0;
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+              OpenWithService.channel, (_) async {
+            reads++;
+            return null;
+          });
+          addTearDown(() => tester.binding.defaultBinaryMessenger
+              .setMockMethodCallHandler(OpenWithService.channel, null));
+          await pump(tester);
+          AppLock.set(true);
+          final hits = await net(() async {
+            await ask(tester, request);
+            await tester.pump(const Duration(minutes: 5));
+            expect(question, findsNothing);
+            // Se va sin dar el PIN: la petición se pierde.
+            AppLock.abandon();
+            await tester.pumpAndSettle();
+          });
+          expect(question, findsNothing);
+          expect(find.text('raíz'), findsOne);
+          expect(hits, isEmpty);
+          expect(played, isEmpty);
+          expect(reads, 0);
+        });
+      }
+
+      testWidgets('con el PIN dado, pregunta', (tester) async {
+        await pump(tester);
+        AppLock.set(true);
+        await ask(tester, _request('http://x.test/a.mp4'));
+        expect(question, findsNothing);
+        AppLock.set(false);
+        await tester.pumpAndSettle();
+        expect(question, findsOne);
+      });
+
+      testWidgets('si no se puede saber, no abre', (tester) async {
+        AppLock.attach(() async => throw StateError('sin almacén'));
+        await pump(tester);
+        await ask(tester, _request('http://x.test/a.mp4'));
+        expect(question, findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('se bloquea después del «sí»: no se reproduce',
+          (tester) async {
+        final played = player();
+        await pump(tester);
+        final answer = Completer<http.Response>();
+        await http.runWithClient(() async {
+          await open(tester, _request('http://x.test/directo.m3u8'));
+          AppLock.set(true);
+          answer.complete(http.Response(_hls, 200));
+          await tester.pumpAndSettle();
+          expect(played, isEmpty);
+          AppLock.abandon();
+          await tester.pumpAndSettle();
+        }, () => MockClient((_) => answer.future));
+        expect(played, isEmpty);
+      });
     });
 
     testWidgets('dos seguidas: solo queda la pregunta de la última',

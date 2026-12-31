@@ -109,14 +109,8 @@ class _RemoteListState extends State<RemoteList> {
   bool _routeCurrent = true;
   int _repeats = 0;
 
-  /// Compartido: al saltar de carril en carril manda la misma tecla mantenida.
-  static Duration _lastMove = Duration.zero;
-
   bool get _horizontal => widget.axis == Axis.horizontal;
   double _viewport = 0;
-
-  /// Como mucho 12 movimientos por segundo con la tecla mantenida.
-  static const Duration _minStep = Duration(milliseconds: 83);
 
   static final Set<LogicalKeyboardKey> _pageDown = {
     LogicalKeyboardKey.channelDown,
@@ -367,16 +361,8 @@ class _RemoteListState extends State<RemoteList> {
     } else {
       return KeyEventResult.ignored;
     }
-    if (event is KeyRepeatEvent) {
-      if (event.timeStamp > _lastMove &&
-          event.timeStamp - _lastMove < _minStep) {
-        return KeyEventResult.handled;
-      }
-      _repeats++;
-    } else {
-      _repeats = 0;
-    }
-    _lastMove = event.timeStamp;
+    if (RensiKeyPace.tooSoon(event)) return KeyEventResult.handled;
+    _repeats = event is KeyRepeatEvent ? _repeats + 1 : 0;
     if (cross) {
       widget.onCross!(direction);
       return KeyEventResult.handled;
@@ -410,6 +396,9 @@ class _RemoteListState extends State<RemoteList> {
         _viewport = _horizontal ? box.maxWidth : box.maxHeight;
         // Al volver a un grupo se abre donde se dejó, sin animación.
         _scroll ??= ScrollController(
+          // La posición la da la fila recordada. Guardada en PageStorage, un
+          // carril del Inicio heredaba la de otro.
+          keepScrollOffset: false,
           initialScrollOffset: _current == 0
               ? 0
               : _offsetFor(_current, 0).clamp(
