@@ -3,7 +3,11 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show md5, sha256;
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:rensi_iptv/repositories/prefs/copia_prefs.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/services/backup/backup_format.dart' show BackupCodec;
+import 'package:rensi_iptv/services/backup/old_backups.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
 import 'package:rensi_iptv/services/drive/drive_client.dart';
@@ -99,6 +103,9 @@ class DriveBackup {
     if (grant == null) throw const DriveException(DriveError.notConnected);
     return DriveClient(auth: auth, grant: grant, retryDelay: retryDelay);
   }
+
+  @visibleForTesting
+  Future<DriveClient> debugClient() => _client();
 
   static String _byKind(String kind) =>
       "properties has { key='${DriveBackupEntry.kindKey}' and value='$kind' } "
@@ -215,6 +222,72 @@ class DriveBackup {
     } on DriveException {
       // Se reintenta en la próxima copia.
     }
+  }
+
+  /// Copias de versiones anteriores, de cualquiera de los aparatos, que llevan a
+  /// la vista las claves de las listas. Lo dice su cabecera: se lee solo eso.
+  Future<List<DriveBackupEntry>> exposed() async {
+    final kept = await backupExposedKept.read();
+    final client = await _client();
+    final out = <DriveBackupEntry>[];
+    for (final e in await list()) {
+      if (e.encrypted || kept.contains(e.id) || _seenSafe.contains(e.id)) {
+        continue;
+      }
+      final start = await client.downloadStart(e.id, _headerBytes);
+      if (OldBackups.exposes(
+        encrypted: BackupCodec.looksEncrypted(start),
+        header: BackupCodec.peekHeader(start),
+      )) {
+        out.add(e);
+      } else {
+        _seenSafe.add(e.id);
+      }
+    }
+    return out;
+  }
+
+  final _seenSafe = <String>{};
+  static const _headerBytes = 4096;
+
+  /// Cambia [entries] por la misma copia sin claves. Devuelve cuántas no se
+  /// pudieron: esas quedan como estaban.
+  ///
+  /// Se sube otra y se borra la vieja para siempre: sustituir el contenido la
+  /// dejaría en el historial de versiones de Drive.
+  Future<int> cleanExposed(List<DriveBackupEntry> entries) async {
+    final client = await _client();
+    var failed = 0;
+    for (final e in entries) {
+      try {
+        final bytes = await OldBackups.cleaned(await download(e));
+        if (bytes == null) continue;
+        final file = await client.upload(
+          name: e.file.name,
+          bytes: bytes,
+          mimeType: 'application/json',
+          parentId: e.file.parents.firstOrNull ?? await folderIn(client),
+          properties: e.file.properties,
+          // Con la fecha de hoy pasaría por la copia más reciente.
+          modified: e.file.modified,
+        );
+        if (file.md5.isNotEmpty && file.md5 != md5.convert(bytes).toString()) {
+          await client.delete(file.id);
+          throw const DriveException(DriveError.invalidResponse, 'md5');
+        }
+        await client.delete(e.id);
+      } on DriveException catch (error) {
+        // Sin conexión o sin permiso, las demás fallarían igual.
+        if (error.error == DriveError.offline ||
+            error.error == DriveError.notConnected) {
+          rethrow;
+        }
+        failed++;
+      } on BackupFormatException {
+        failed++;
+      }
+    }
+    return failed;
   }
 
   Future<void> delete(DriveBackupEntry entry) async =>

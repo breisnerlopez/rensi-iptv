@@ -344,7 +344,8 @@ class FakeGoogleDrive {
       properties:
           (meta['properties'] as Map?)?.cast<String, String>() ?? const {},
       bytes: bytes,
-      modified: now().add(Duration(milliseconds: _seq)),
+      modified: DateTime.tryParse('${meta['modifiedTime']}') ??
+          now().add(Duration(milliseconds: _seq)),
       appCreated: true,
     );
     add(f);

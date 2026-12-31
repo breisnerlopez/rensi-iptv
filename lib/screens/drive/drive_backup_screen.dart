@@ -6,10 +6,12 @@ import 'package:rensi_iptv/design/drive_connect.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/repositories/prefs/drive_prefs.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/screens/backup/backup_widgets.dart';
 import 'package:rensi_iptv/screens/drive/drive_connect_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_passphrase.dart';
 import 'package:rensi_iptv/screens/drive/drive_restore_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_ui.dart';
+import 'package:rensi_iptv/services/backup/old_backups.dart';
 import 'package:rensi_iptv/services/drive/drive_backup.dart';
 import 'package:rensi_iptv/services/drive/drive_device.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
@@ -31,6 +33,8 @@ class DriveBackupScreen extends StatefulWidget {
 
 class _DriveBackupScreenState extends State<DriveBackupScreen> {
   DriveBackupState _state = const DriveBackupState();
+  List<DriveBackupEntry> _exposed = const [];
+  bool _looked = false;
   bool _auto = false;
   bool _encrypted = false;
   bool _working = false;
@@ -73,6 +77,41 @@ class _DriveBackupScreenState extends State<DriveBackupScreen> {
       _device = device.name;
       _loaded = true;
     });
+    if (_service.backupConnected && !_looked) {
+      _looked = true;
+      await _lookForExposed();
+    }
+  }
+
+  /// Aparte y sin esperar: pregunta a Drive por cada copia sin contraseña.
+  Future<void> _lookForExposed() async {
+    try {
+      final found = await _service.backup.exposed();
+      if (mounted) setState(() => _exposed = found);
+    } on DriveException {
+      _looked = false; // se mirará al volver
+    }
+  }
+
+  Future<void> _cleanExposed() async {
+    final l = context.loc;
+    String message;
+    var isError = true;
+    try {
+      final failed = await withBackupProgress(context, l.bak_working,
+          () => _service.backup.cleanExposed(_exposed));
+      isError = failed > 0;
+      message = isError ? l.bak_exposed_failed : l.bak_exposed_done;
+    } on DriveException catch (e) {
+      message = driveErrorText(l, e.error);
+    }
+    await _lookForExposed();
+    if (mounted) RensiToast.show(context, message, isError: isError);
+  }
+
+  Future<void> _keepExposed() async {
+    await OldBackups.keep([for (final e in _exposed) e.id]);
+    if (mounted) setState(() => _exposed = const []);
   }
 
   Future<void> _connect() async {
@@ -198,6 +237,12 @@ class _DriveBackupScreenState extends State<DriveBackupScreen> {
             ],
           ),
         ),
+        if (_exposed.isNotEmpty)
+          ExposedBackupsNotice(
+            title: l.bak_exposed_drive(_exposed.length),
+            onClean: _cleanExposed,
+            onKeep: _keepExposed,
+          ),
         RensiRowGroup(children: [
           RensiListRow(
             key: const ValueKey('f:drive-copia:ahora'),

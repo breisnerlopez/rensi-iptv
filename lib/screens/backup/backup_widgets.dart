@@ -68,6 +68,64 @@ class BackupGroup extends StatelessWidget {
       );
 }
 
+/// «N copias antiguas contienen las claves de tus listas», con lo que se puede
+/// hacer. Nada se cambia sin pulsar.
+class ExposedBackupsNotice extends StatelessWidget {
+  const ExposedBackupsNotice({
+    super.key,
+    required this.title,
+    required this.onClean,
+    required this.onKeep,
+  });
+
+  final String title;
+  final VoidCallback onClean, onKeep;
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = context.loc;
+    final c = RensiColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.only(
+              start: RensiSpace.s3, end: RensiSpace.s3, bottom: RensiSpace.s2),
+          child: Row(
+            children: [
+              Icon(RensiIcons.warning,
+                  size: RensiMetrics.of(context).iconSize, color: c.accentText),
+              const SizedBox(width: RensiSpace.s3),
+              Expanded(
+                child: Text(title,
+                    style: RensiType.of(context)
+                        .bodyLarge
+                        .copyWith(color: c.text)),
+              ),
+            ],
+          ),
+        ),
+        BackupGroup(rows: [
+          BackupRow(
+            key: const ValueKey('f:copia:limpiar'),
+            icon: RensiIcons.check,
+            title: loc.bak_exposed_clean,
+            subtitle: loc.bak_exposed_clean_sub,
+            onPressed: onClean,
+          ),
+          BackupRow(
+            key: const ValueKey('f:copia:dejar'),
+            icon: RensiIcons.close,
+            title: loc.bak_exposed_keep,
+            subtitle: loc.bak_exposed_keep_sub,
+            onPressed: onKeep,
+          ),
+        ]),
+      ],
+    );
+  }
+}
+
 /// Como `RensiListRow`, pero la explicación ocupa las líneas que necesite: aquí
 /// dice qué se pierde y qué se conserva, y no puede quedar cortada.
 class BackupRow extends StatelessWidget {

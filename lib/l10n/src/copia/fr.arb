@@ -138,5 +138,13 @@
   "bak_encrypting": "Création et chiffrement de la sauvegarde…",
   "bak_access_title": "Android va demander une autorisation",
   "bak_access_why": "Si Rensi a été réinstallé ou si ses données ont été effacées, Android traite vos sauvegardes comme celles d’une autre application. Pour les voir, il demande l’accès aux photos, à la musique ou aux fichiers multimédias. Rensi s’en sert uniquement pour chercher vos sauvegardes et ouvrir les fichiers que vous choisissez.",
-  "bak_from_file_sub": "Convient aussi aux sauvegardes d’avant la réinstallation, sans aucune autorisation. Celles de Téléchargements sont dans le dossier Rensi"
+  "bak_from_file_sub": "Convient aussi aux sauvegardes d’avant la réinstallation, sans aucune autorisation. Celles de Téléchargements sont dans le dossier Rensi",
+  "bak_exposed_title": "{count, plural, =1{1 ancienne sauvegarde contient les identifiants de vos listes} other{{count} anciennes sauvegardes contiennent les identifiants de vos listes}}",
+  "bak_exposed_drive": "{count, plural, =1{1 ancienne sauvegarde de votre Drive contient les identifiants de vos listes} other{{count} anciennes sauvegardes de votre Drive contiennent les identifiants de vos listes}}",
+  "bak_exposed_clean": "Nettoyer",
+  "bak_exposed_clean_sub": "Retire les identifiants et les comptes et garde le reste. Pour la restaurer, il faudra les saisir de nouveau",
+  "bak_exposed_keep": "Laisser",
+  "bak_exposed_keep_sub": "Quiconque ouvre ces fichiers peut voir les identifiants",
+  "bak_exposed_done": "Terminé : ces sauvegardes ne contiennent plus d’identifiants",
+  "bak_exposed_failed": "Une sauvegarde n’a pas pu être modifiée et reste telle quelle"
 }

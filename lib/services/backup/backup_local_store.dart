@@ -236,14 +236,28 @@ class LocalBackupStore {
   /// Borra una copia de la lista, con su gemela.
   Future<void> delete(LocalBackup backup) async {
     await backup.file.delete();
-    final folder = backup.file.parent;
-    final name = _name(backup.file.path);
-    final other = _name(folder.path) == twinFolder
+    try {
+      await _twinOf(backup.file).delete();
+    } on FileSystemException {/* no la tiene, o Android ya no deja */}
+  }
+
+  /// La otra mitad de una copia de Descargas: ver [twinFolder].
+  static File _twinOf(File file) {
+    final folder = file.parent;
+    final name = _name(file.path);
+    return _name(folder.path) == twinFolder
         ? File('${folder.parent.path}/${_withoutMark(name)}')
         : File('${_twins(folder).path}/$name$visibleMark');
-    try {
-      await other.delete();
-    } on FileSystemException {/* no la tiene, o Android ya no deja */}
+  }
+
+  /// Sustituye el contenido de una copia, y el de su gemela, sin cambiarle el
+  /// nombre. O queda la nueva entera o la que había.
+  Future<void> rewrite(LocalBackup backup, Uint8List bytes) async {
+    final file = backup.file, twin = _twinOf(file);
+    await _write(bytes, file.parent, _name(file.path));
+    if (await twin.exists()) {
+      await _write(bytes, twin.parent, _name(twin.path));
+    }
   }
 
   Future<void> _rotate(Directory dir) async {

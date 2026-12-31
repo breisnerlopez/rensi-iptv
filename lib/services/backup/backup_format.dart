@@ -223,6 +223,8 @@ abstract final class BackupCodec {
       return BackupHeader(
         formatVersion: 1,
         createdAt: DateTime.tryParse(date ?? ''),
+        includesSecrets:
+            !RegExp(r'"includesSecrets"\s*:\s*false').hasMatch(text),
       );
     }
     return null;

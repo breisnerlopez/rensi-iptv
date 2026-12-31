@@ -9,6 +9,7 @@ import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/repositories/prefs/copia_prefs.dart';
 import 'package:rensi_iptv/services/backup/auto_backup.dart';
 import 'package:rensi_iptv/services/backup/backup_local_store.dart';
+import 'package:rensi_iptv/services/backup/old_backups.dart';
 import 'package:rensi_iptv/services/backup/upgrade_guard.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
@@ -47,6 +48,7 @@ class BackupScreen extends StatefulWidget {
 class _BackupScreenState extends State<BackupScreen> {
   bool _loading = true;
   LocalBackup? _latest;
+  List<LocalBackup> _exposed = const [];
   DateTime? _undo;
   PreUpgradeState? _before;
   bool _auto = true;
@@ -61,8 +63,10 @@ class _BackupScreenState extends State<BackupScreen> {
 
   Future<void> _load() async {
     LocalBackup? latest;
+    var exposed = const <LocalBackup>[];
     try {
       latest = (await LocalBackupStore.instance.list()).firstOrNull;
+      exposed = await OldBackups.exposedLocal();
     } catch (_) {/* sin almacenamiento: se dirá al intentar guardar */}
     final undo = await BackupService.undoPoint();
     final before = await UpgradeGuard.available();
@@ -72,6 +76,7 @@ class _BackupScreenState extends State<BackupScreen> {
     if (!mounted) return;
     setState(() {
       _latest = latest;
+      _exposed = exposed;
       _undo = undo;
       _before = before;
       _auto = auto;
@@ -232,6 +237,22 @@ class _BackupScreenState extends State<BackupScreen> {
     if (mounted) await _load();
   }
 
+  Future<void> _cleanExposed() async {
+    final loc = context.loc;
+    final failed = await withBackupProgress(
+        context, loc.bak_working, () => OldBackups.cleanLocal(_exposed));
+    await _load();
+    if (mounted) {
+      showBackupMessage(context,
+          failed == 0 ? loc.bak_exposed_done : loc.bak_exposed_failed);
+    }
+  }
+
+  Future<void> _keepExposed() async {
+    await OldBackups.keep([for (final b in _exposed) b.file.path]);
+    await _load();
+  }
+
   Future<void> _chooseAutoPlace() async {
     final locations = await _locations();
     if (!mounted || locations.isEmpty) return;
@@ -264,6 +285,12 @@ class _BackupScreenState extends State<BackupScreen> {
                 .copyWith(color: RensiColors.of(context).text2),
           ),
         ),
+        if (_exposed.isNotEmpty)
+          ExposedBackupsNotice(
+            title: loc.bak_exposed_title(_exposed.length),
+            onClean: _cleanExposed,
+            onKeep: _keepExposed,
+          ),
         BackupGroup(
           title: loc.bak_create_section,
           rows: [

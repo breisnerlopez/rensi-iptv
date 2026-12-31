@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -23,6 +24,7 @@ import 'package:rensi_iptv/screens/drive/drive_library_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_title_screen.dart';
 import 'package:rensi_iptv/screens/settings/drive_settings_card.dart';
 import 'package:rensi_iptv/services/backup/device_model.dart';
+import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
 import 'package:rensi_iptv/services/drive/drive_backup.dart';
 import 'package:rensi_iptv/services/drive/drive_endpoints.dart';
@@ -285,6 +287,41 @@ void main() {
         expect(restarted, 0);
         await back(tester);
         expect(focused(), startsWith('f:drive-restaurar:'));
+        await finish(tester);
+      });
+
+      testWidgets('copia: avisa de las antiguas con claves y solo limpia al '
+          'pulsar', (tester) async {
+        await seedPlaylist();
+        await grantBackup();
+        late final String id;
+        await tester.runAsync(() async {
+          final client = await service.backup.debugClient();
+          id = (await client.upload(
+            name: 'rensi-backup-vieja.json',
+            bytes: await BackupService.exportBackupBytes(),
+            mimeType: 'application/json',
+            properties: const {'rensi_kind': 'backup'},
+          ))
+              .id;
+        });
+        await show(tester, DriveBackupScreen(service: service), surface);
+        final notice = find.text(
+            '1 copia antigua de tu Drive contiene las claves de tus listas');
+        await settleReal(tester, () => notice.evaluate().isNotEmpty);
+        expect(notice, findsOneWidget);
+        expect(focused(), 'f:drive-copia:ahora', reason: 'no roba el foco');
+        expect(drive.files.containsKey(id), isTrue);
+        await key(tester, _up);
+        await key(tester, _up);
+        expect(focused(), 'f:copia:limpiar');
+        await key(tester, _ok);
+        await settleReal(tester, () => notice.evaluate().isEmpty);
+        expect(notice, findsNothing);
+        expect(drive.files.containsKey(id), isFalse);
+        final left = drive.files.values
+            .singleWhere((f) => f.name == 'rensi-backup-vieja.json');
+        expect(utf8.decode(left.bytes), contains('"includesSecrets":false'));
         await finish(tester);
       });
 

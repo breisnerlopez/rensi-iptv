@@ -187,5 +187,27 @@
   "bak_encrypting": "Creating and encrypting the backup…",
   "bak_access_title": "Android will ask for a permission",
   "bak_access_why": "If Rensi was reinstalled or its data was cleared, Android treats your backups as if they belonged to another app. To see them, it asks for access to photos, music or media files. Rensi only uses it to look for your backups and open the files you choose.",
-  "bak_from_file_sub": "Also works for backups from before reinstalling, with no permission needed. Those saved in Downloads are in the Rensi folder"
+  "bak_from_file_sub": "Also works for backups from before reinstalling, with no permission needed. Those saved in Downloads are in the Rensi folder",
+  "bak_exposed_title": "{count, plural, =1{1 old backup contains the logins of your playlists} other{{count} old backups contain the logins of your playlists}}",
+  "@bak_exposed_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "bak_exposed_drive": "{count, plural, =1{1 old backup in your Drive contains the logins of your playlists} other{{count} old backups in your Drive contain the logins of your playlists}}",
+  "@bak_exposed_drive": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "bak_exposed_clean": "Clean up",
+  "bak_exposed_clean_sub": "Removes logins and accounts and keeps the rest. To restore it you will have to enter them again",
+  "bak_exposed_keep": "Leave as is",
+  "bak_exposed_keep_sub": "Anyone who opens those files can see the logins",
+  "bak_exposed_done": "Done: those backups no longer contain logins",
+  "bak_exposed_failed": "Some backup could not be changed and is still as it was"
 }
