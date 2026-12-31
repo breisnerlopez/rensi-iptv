@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/utils/credential_scrubber.dart';
 
 class PlaylistLoadingState extends StatelessWidget {
   const PlaylistLoadingState({super.key});
@@ -43,7 +44,7 @@ class PlaylistErrorState extends StatelessWidget {
   Widget build(BuildContext context) => RensiTextScale(
         child: RensiStateView.error(
           title: context.loc.error_occurred,
-          message: error,
+          message: scrubCredentials(error),
           actionLabel: context.loc.try_again,
           onAction: onRetry,
           autofocus: RensiFormFactor.of(context).isTv,

@@ -8,6 +8,7 @@ import '../../models/playlist_model.dart';
 import '../../repositories/prefs/copia_prefs.dart';
 import '../../repositories/prefs/pref_key.dart';
 import '../../repositories/prefs/prefs_registry.dart';
+import '../../security/shareable_settings.dart';
 import '../playlist_service.dart';
 import '../service_locator.dart';
 import 'backup_format.dart';
@@ -56,13 +57,17 @@ abstract final class BackupCollector {
     final prefs = await SharedPreferences.getInstance();
     if (settingsOnly) {
       return {
-        'settings': PrefsRegistry.exportValues(prefs),
+        'settings':
+            withoutEmbeddedCredentials(PrefsRegistry.exportValues(prefs)),
         'deviceSettings': await _deviceSettings(prefs),
       };
     }
     final playlists = await PlaylistService.getPlaylists();
     return {
-      'settings': PrefsRegistry.exportValues(prefs),
+      // Una guía `xmltv.php?username=…` es un ajuste, pero lleva la cuenta.
+      'settings': includeSecrets
+          ? PrefsRegistry.exportValues(prefs)
+          : withoutEmbeddedCredentials(PrefsRegistry.exportValues(prefs)),
       'deviceSettings': await _deviceSettings(prefs),
       'playlists': [
         for (final p in playlists) p.toJson(includeSecrets: includeSecrets),
