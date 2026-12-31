@@ -112,6 +112,8 @@ class UserPreferences {
     _keyTvHomeSeries,
     _keyTvHomeLive,
     _keyTvHomeWatchNext,
+    _keyCatalogMovies,
+    _keyCatalogSeries,
     _keyTvTextScale,
     _keyTvReduceMotion,
   ];
