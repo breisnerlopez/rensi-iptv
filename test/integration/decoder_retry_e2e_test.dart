@@ -16,8 +16,10 @@ void main() {
     expect(screenHasError(tester), isTrue);
 
     broken = {};
-    await until(tester, () => find.text('Intentar de Nuevo').evaluate().isNotEmpty);
-    await tester.tap(find.text('Intentar de Nuevo'));
+    // El panel de carga lo tapa hasta su siguiente refresco.
+    final retry = find.text('Intentar de Nuevo').hitTestable();
+    await until(tester, () => retry.evaluate().isNotEmpty);
+    await tester.tap(retry);
     await until(tester, () => position.inSeconds >= 2);
     expect(applied, ['software', 'hw_direct'], reason: 'vuelve al que toca');
     expect(position.inSeconds, greaterThanOrEqualTo(2));

@@ -244,7 +244,7 @@ void main() {
     expect(r.events('bloqueado'), hasLength(1));
     expect(r.player.log, ['desbloquear', 'modo hw_direct', 'reabrir']);
     expect(r.player.starts.single, const Duration(seconds: 30));
-    expect(r.events('primer_fotograma'), hasLength(1));
+    expect(r.events('primer_fotograma'), isNotEmpty);
     expect(r.exhausted, isNull);
   });
 

@@ -26,9 +26,11 @@ void main() {
     await tester.runAsync(port.mount);
     expect(port.player.state.width, 128,
         reason: 'media_kit conserva el tamaño del anterior: esa es la trampa');
-    final sample = await tester.runAsync(() => port.sample(Duration.zero));
+    DecoderSample? sample;
+    unawaited(port.sample(Duration.zero).then((s) => sample = s));
+    await until(tester, () => sample != null);
     expect(sample!.width, 0);
-    expect(sample.position, lessThan(const Duration(seconds: 10)));
+    expect(sample!.position, lessThan(const Duration(seconds: 10)));
 
     await until(tester, () => applied.contains('software'));
     expect(applied, ['software']);
