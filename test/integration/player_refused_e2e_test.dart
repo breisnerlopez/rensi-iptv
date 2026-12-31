@@ -62,12 +62,14 @@ void main() {
     ));
     final state = tester.state(find.byType(PlayerWidget)) as dynamic;
     await pumpUntil(tester, () => asked.isNotEmpty);
-    for (var i = 0; i < 90; i++) {
+    // El reloj simulado va al paso del real, que es el de libmpv: adelantado, el
+    // reintento de 1 s se cruza con una parada que aún está en marcha.
+    for (var i = 0; i < 300; i++) {
       // ignore: avoid_dynamic_calls
       if (state.hasError == true) break;
       // ignore: avoid_dynamic_calls
       expect(state.contentItem.name, 'Episodio 2');
-      await tester.pump(const Duration(seconds: 1)); // esperas de los reintentos
+      await tester.pump(const Duration(milliseconds: 250));
       await pumpReal(tester, cycles: 2, ms: 150);
     }
     expect(agents, {'libmpv'},
@@ -80,12 +82,13 @@ void main() {
     expect(find.text('Intentar de nuevo'), findsOneWidget);
 
     debugPrint('peticiones: $asked');
-    expect(asked.where((p) => p == '/ep2.mkv'), hasLength(6),
-        reason: 'la apertura y cinco reintentos');
-    final total = asked.length;
+    Iterable<String> own() => asked.where((p) => p == '/ep2.mkv');
+    expect(own(), hasLength(6), reason: 'la apertura y cinco reintentos');
     await tester.pump(const Duration(seconds: 40));
     await pumpReal(tester, cycles: 4);
-    expect(asked, hasLength(total), reason: 'y ahí se para');
+    expect(own(), hasLength(6), reason: 'y ahí se para');
+    // mpv puede pedir el siguiente antes de que se le pare, pero no pasa de él.
+    expect(asked.toSet().difference({'/ep2.mkv', '/ep3.mkv'}), isEmpty);
     await disposePlayerCleanly(tester);
-  }, timeout: const Timeout(Duration(seconds: 120)));
+  }, timeout: const Timeout(Duration(seconds: 180)));
 }
