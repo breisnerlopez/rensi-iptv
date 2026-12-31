@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 
 import '../database/database.dart';
+import '../utils/credential_scrubber.dart';
 
 class M3uSerie {
   final String playlistId;
@@ -31,7 +32,7 @@ class M3uSerie {
     return M3uSerie(
       playlistId: data.playlistId,
       seriesId: data.seriesId,
-      name: data.name,
+      name: scrubTitle(data.name),
       categoryId: data.categoryId,
       cover: data.cover,
     );
@@ -78,7 +79,7 @@ class M3uEpisode {
       seriesId: data.seriesId,
       seasonNumber: data.seasonNumber,
       episodeNumber: data.episodeNumber,
-      name: data.name,
+      name: scrubTitle(data.name),
       url: data.url,
       categoryId: data.categoryId,
       cover: data.cover,

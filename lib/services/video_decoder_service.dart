@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:rensi_iptv/utils/video_decoder_policy.dart';
 
 /// Datos del equipo (canal nativo) para elegir el decodificador automático.
@@ -27,7 +28,7 @@ class VideoDecoderService {
           await _channel.invokeMapMethod<Object?, Object?>('deviceInfo');
       if (map != null) _facts = DeviceVideoFacts.fromMap(map);
     } catch (e) {
-      debugPrint('deviceInfo failed: $e');
+      debugPrint('deviceInfo failed: ${scrubCredentials(e)}');
     }
     return _facts;
   }

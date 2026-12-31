@@ -10,6 +10,7 @@ import 'package:rensi_iptv/models/favorite.dart';
 import 'package:rensi_iptv/models/m3u_item.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/repositories/prefs/ajustes_prefs.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/app_initializer_screen.dart';
 import 'package:rensi_iptv/screens/backup/restore_flow.dart';
@@ -21,10 +22,12 @@ import 'package:rensi_iptv/screens/xtream-codes/new_xtream_code_playlist_screen.
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/backup/device_model.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:rensi_iptv/services/xtream_sign_in_check.dart';
 import 'package:rensi_iptv/widgets/playlist_card.dart';
+import 'package:rensi_iptv/widgets/tv/tv_pin_pad.dart';
 
 import '../integration/harness.dart';
 
@@ -221,6 +224,61 @@ void main() {
           await close(tester);
         });
       }
+
+      testWidgets('$where, ${type.name}: con las listas protegidas, el arranque '
+          'pide el PIN antes del formulario', (tester) async {
+        await setUpHarness(tv: tv);
+        final pin = ParentalService.instance;
+        addTearDown(pin.relock);
+        await tester.runAsync(() async {
+          await restoredElsewhere(type);
+          await pin.setPin('1234');
+          pin.relock();
+          await parentalScopePref.write(['sources']);
+          // El caso más estricto: se pide cada vez.
+          await parentalGraceMinutes.write(0);
+        });
+        surface(tester, tv);
+        await pumpScreen(tester, const AppInitializerScreen(), size: null);
+        final enter = find.text('Poner el PIN');
+        await until(tester, enter);
+        expect(form(type), findsNothing);
+        expect(find.byType(ErrorWidget), findsNothing);
+
+        Future<void> type4(String digits) async {
+          if (tv) {
+            for (final d in digits.split('')) {
+              await dpad(tester, LogicalKeyboardKey(0x30 + int.parse(d)));
+            }
+            await tester.tap(find.descendant(
+                of: find.byType(TvPinPad),
+                matching: find.bySemanticsLabel('Confirmar')));
+          } else {
+            await tester.enterText(find.byType(TextField), digits);
+            await tester.testTextInput.receiveAction(TextInputAction.done);
+          }
+        }
+
+        // Cancelar, o un PIN malo, no lo abre.
+        await tester.tap(enter);
+        await io(tester, 10);
+        await tester.binding.handlePopRoute();
+        await io(tester, 10);
+        expect(enter, findsOneWidget);
+        expect(form(type), findsNothing);
+        await tester.tap(enter);
+        await io(tester, 10);
+        await type4('9999');
+        // La comprobación corre en otro isolate y tarda.
+        await until(tester, find.text('PIN incorrecto'));
+        expect(form(type), findsNothing);
+        await type4('1234');
+        await until(tester, form(type));
+        await io(tester, 15);
+        expect(FocusManager.instance.primaryFocus?.debugLabel,
+            type == PlaylistType.m3u ? 'm3u-url' : 'xc-url');
+        await close(tester);
+      });
 
       testWidgets('$where, ${type.name}: ATRÁS lleva a las listas, y ahí se avisa',
           (tester) async {

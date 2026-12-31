@@ -53,7 +53,8 @@ void resetPlaneHookupForTests() {
   lastVideoOutput = null;
 }
 
-/// ¿Va `auto` por el plano en este aparato?
+/// ¿Va `auto` por el plano en este aparato? Son también las TV donde el
+/// decodificador por software no da imagen.
 Future<bool> planeIsDefaultHere() async =>
     isMediaTekTv(await VideoDecoderService.deviceFacts());
 
@@ -114,7 +115,10 @@ Future<PlaneAttempt> openOnPlane(
   rensi.PlayerState.videoFit.value = fit;
   try {
     final plane =
-        await MpvPlaneController.create(player, fit: fit, isLive: isLive);
+        await MpvPlaneController.create(player,
+            fit: fit,
+            isLive: isLive,
+            softwareWorks: !await planeIsDefaultHere());
     final platform = player.platform;
     if (isLive && platform is NativePlayer && !platform.disposed) {
       // En directo la app reserva 128 MiB; con el plano, en una TV de 32 bits,

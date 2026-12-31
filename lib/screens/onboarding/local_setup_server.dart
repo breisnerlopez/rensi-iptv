@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:rensi_iptv/security/lan_guard.dart';
 import 'package:rensi_iptv/services/cast/local_file_server.dart';
 
 /// Lista que alguien ha escrito en su teléfono.
@@ -193,7 +194,7 @@ class LocalSetupServer {
       onVisit,
       onCodeChanged,
     );
-    server.listen((r) => unawaited(s._handle(r)), onError: (Object _) {});
+    server.lanOnly.listen((r) => unawaited(s._handle(r)), onError: (Object _) {});
     return s;
   }
 

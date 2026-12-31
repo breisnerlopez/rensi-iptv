@@ -21,6 +21,7 @@
 /// would silently be a no-op on exactly the M3U path it is meant to protect.
 library;
 
+import 'package:rensi_iptv/security/loose_redactor.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 
 const String _mask = '***';
@@ -65,8 +66,11 @@ const Set<String> _safePathSegments = {
 /// afterwards rather than excluded from the character class, because excluding
 /// `)`/`]`/`"` truncates the match on a password that contains one and leaves
 /// its tail in the clear.
+///
+/// The lookbehind changes no match (a scheme always starts at the first letter
+/// of its run); it stops a long word from being retried at every letter.
 final RegExp _urlInText =
-    RegExp(r'[a-zA-Z][a-zA-Z0-9+.\-]*://\S+', caseSensitive: false);
+    RegExp(r'(?<![a-zA-Z])[a-zA-Z][a-zA-Z0-9+.\-]*://\S+', caseSensitive: false);
 
 /// Punctuation that is almost certainly sentence structure, not part of a URL.
 final RegExp _trailingPunctuation = RegExp(r'''[.,;:!?'"\)\]\}>]+$''');
@@ -205,6 +209,10 @@ String scrubCredentials(Object? input, {String? username, String? password}) {
     return _maskUrlSafely(url, username: user, password: pass) + tail;
   });
 
+  // Secrets with no complete URL around them: bare paths, encoded URLs, printed
+  // maps, headers.
+  text = redactLooseSecrets(text);
+
   // Literal pass — catches credentials quoted outside a URL. Only for secrets
   // long enough that replacing them cannot shred an unrelated message; a short
   // password is already covered by the structural pass inside URLs.
@@ -216,6 +224,23 @@ String scrubCredentials(Object? input, {String? username, String? password}) {
 
   return text;
 }
+
+/// [title] without the address a badly made M3U list may carry as a name. Unlike
+/// [scrubCredentials] it only touches addresses: a film may well be called
+/// "Basic Instinct" or "Token".
+String scrubTitle(String title) {
+  // Every address has one of these; a catalogue has a hundred thousand titles.
+  if (!_addressMark.hasMatch(title)) return title;
+  if (title.length > _maxScanLength) {
+    title = '${title.substring(0, _maxScanLength)}…';
+  }
+  return redactAddresses(title.replaceAllMapped(
+    _urlInText,
+    (m) => _maskUrlSafely(m[0]!),
+  ));
+}
+
+final RegExp _addressMark = RegExp('[/@%=]|:[0-9]');
 
 /// Masks a URL for display: shows *where* without showing *who*.
 String scrubUrlForDisplay(String? url) {

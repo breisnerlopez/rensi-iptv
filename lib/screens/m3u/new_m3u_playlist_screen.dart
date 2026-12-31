@@ -877,7 +877,7 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
     items = keepM3uItemIds(
       oldItems: await db.getM3uItemsByPlaylist(updated.id),
       newItems: items,
-      // Con otra clave cambian todas las direcciones: el título basta.
+      // Con otra clave cambian todas las direcciones.
       byName: true,
     );
     await db.deleteAllM3uItems(updated.id);
