@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
@@ -43,6 +45,95 @@ String playlistErrorMessage(AppLocalizations loc, String? key,
       'url_format_validate_error' => loc.url_format_validate_error,
       _ => loc.error_occurred,
     };
+
+/// La barra con flecha es del teléfono. En la TV se sale con ATRÁS, y una flecha
+/// pegada al borde solo repetía el título que ya lleva [PlaylistFormHeader].
+PreferredSizeWidget? playlistFormAppBar(BuildContext context, String title) =>
+    ResponsiveHelper.isTenFoot(context)
+        ? null
+        : AppBar(title: Text(title));
+
+/// Cabecera de los dos formularios de alta: el título (en la TV; en el teléfono
+/// ya está en la barra) y qué hacer.
+class PlaylistFormHeader extends StatelessWidget {
+  const PlaylistFormHeader({
+    super.key,
+    required this.title,
+    required this.description,
+  });
+
+  final String title, description;
+
+  @override
+  Widget build(BuildContext context) {
+    final tv = ResponsiveHelper.isTenFoot(context);
+    final t = RensiType.of(context);
+    final c = RensiColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (tv) ...[
+          Semantics(
+            header: true,
+            child: Text(title, style: t.title.copyWith(color: c.text)),
+          ),
+          const SizedBox(height: RensiSpace.s1),
+        ],
+        Text(
+          tv ? context.loc.foc_form_remote_hint : description,
+          style: t.body.copyWith(color: c.text2),
+        ),
+      ],
+    );
+  }
+}
+
+/// Botón dentro de un campo («pegar», «ver contraseña»). Con el foco lleva la
+/// placa clara de siempre: el velo gris de Material no se ve desde el sofá.
+class PlaylistFieldButton extends StatelessWidget {
+  const PlaylistFieldButton({
+    super.key,
+    required this.focusNode,
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final FocusNode focusNode;
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = RensiColors.of(context);
+    final tv = ResponsiveHelper.isTenFoot(context);
+    T? whenFocused<T>(Set<WidgetState> states, T? on, T? off) =>
+        tv && states.contains(WidgetState.focused) ? on : off;
+    return IconButton(
+      focusNode: focusNode,
+      icon: Icon(icon),
+      tooltip: tooltip,
+      onPressed: onPressed,
+      style: ButtonStyle(
+        backgroundColor: WidgetStateProperty.resolveWith(
+            (s) => whenFocused(s, c.focus, null)),
+        foregroundColor: WidgetStateProperty.resolveWith(
+            (s) => whenFocused(s, c.onFocus, c.text2)),
+      ),
+    );
+  }
+}
+
+/// Con el mando, al llegar a [submit] sube el formulario lo justo para que se
+/// lea lo que hay debajo (la información no recibe el foco: no hace nada).
+void revealBelowOnFocus(FocusNode submit) => submit.addListener(() {
+      final target = submit.context;
+      if (!submit.hasFocus || target == null) return;
+      if (!ResponsiveHelper.isTenFoot(target)) return;
+      Scrollable.ensureVisible(target,
+          alignment: 0.4, duration: const Duration(milliseconds: 200));
+    });
 
 /// Validates the form and, with a remote, takes the focus to the first field
 /// that is wrong: its message may be scrolled off the top of the panel.

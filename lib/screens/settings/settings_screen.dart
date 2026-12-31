@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -36,6 +38,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     _store.load();
+  }
+
+  bool _visible = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Ajustes sigue montado detrás de las demás secciones: el panel se consulta
+    // cada vez que se vuelve a ver.
+    final visible = TickerMode.of(context);
+    if (visible && !_visible) unawaited(_store.checkSource());
+    _visible = visible;
   }
 
   @override

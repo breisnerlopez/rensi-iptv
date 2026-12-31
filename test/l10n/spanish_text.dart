@@ -10,7 +10,7 @@ const properNames = {
   'Dolby Vision', 'Full HD', 'Wi-Fi', 'Wi‑Fi', 'Another IPTV Player', 'Client ID', 'OAuth',
   // Secciones y pantallas que el texto nombra.
   'Ajustes', 'Inicio', 'Películas', 'Series', 'Guía', 'Descargas',
-  'Diagnóstico', 'Mi lista', 'Seguir viendo', 'Control parental', 'Buscar',
+  'Diagnóstico', 'Subtítulos', 'Mi lista', 'Seguir viendo', 'Control parental', 'Buscar',
   // Teclas y botones.
   'Atrás', 'Enviar',
 };

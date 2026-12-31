@@ -1475,8 +1475,8 @@ class UserPreferences {
 
   // Cómo llega el vídeo a la pantalla en TV: 'auto' | 'plano' | 'textura' (ver
   // VideoSurfaceMode). `VideoPlaneHost.activoPara` lee esta misma clave desde
-  // Kotlin antes de que arranque Dart. Viaja en la copia: en un aparato que no
-  // sea TV no tiene efecto.
+  // Kotlin antes de que arranque Dart. La copia la guarda por modelo: en otro
+  // aparato queda inactiva.
   static Future<String> getVideoSurface() async =>
       (await SharedPreferences.getInstance()).getString(_keyVideoSurface) ??
       'auto';

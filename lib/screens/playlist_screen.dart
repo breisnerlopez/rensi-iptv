@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../controllers/playlist_controller.dart';
 import '../../models/playlist_model.dart';
+import '../../services/app_state.dart';
 import '../../services/backup_service.dart';
+import '../../repositories/user_preferences.dart';
 import '../../utils/backup_import_flow.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
 import '../../utils/responsive_helper.dart';
@@ -47,7 +49,16 @@ class _PlaylistScreenBody extends StatelessWidget {
       _initializePlaylistsIfNeeded(context);
     });
 
+    // Abierta desde Ajustes, ATRÁS vuelve allí; salvo que se haya borrado la
+    // lista que se estaba viendo: debajo ya no queda nada que enseñar.
+    final over = !(ModalRoute.of(context)?.isFirst ?? true);
+    final canReturn = over &&
+        context.select<PlaylistController, bool>((c) =>
+            !c.hasInitialized ||
+            c.playlists.any((p) => p.id == AppState.currentPlaylist?.id));
     return ConfirmExitScope(
+      always: over,
+      enabled: !canReturn,
       child: RensiScreen(
         // La TV lleva su cabecera dentro de la zona segura; el móvil, la barra.
         appBar: RensiFormFactor.of(context).isTv ? null : _buildAppBar(context),
@@ -263,6 +274,9 @@ class _PlaylistScreenBody extends StatelessWidget {
     if (confirmed != true || !context.mounted) return;
     if (!await parentalAllows(context, ParentalScope.sources)) return;
     final success = await controller.deletePlaylist(playlist.id);
+    if (success && playlist.id == AppState.currentPlaylist?.id) {
+      await UserPreferences.removeLastPlaylist();
+    }
     if (success && context.mounted) {
       RensiToast.show(context, context.loc.playlist_deleted(playlist.name),
           icon: RensiIcons.check);

@@ -30,6 +30,7 @@ class RensiListRow extends StatelessWidget {
     this.fill,
     this.reveal = const RensiReveal.minimal(),
     this.semanticValue,
+    this.subtitleLines = 1,
   });
 
   /// Interruptor: OK lo cambia.
@@ -46,7 +47,8 @@ class RensiListRow extends StatelessWidget {
     this.fill,
     this.reveal = const RensiReveal.minimal(),
     this.semanticValue,
-  })  : onPressed = onChanged == null ? null : (() => onChanged(!on)),
+  })  : subtitleLines = 1,
+        onPressed = onChanged == null ? null : (() => onChanged(!on)),
         enabled = onChanged != null,
         leading = null,
         value = null,
@@ -71,7 +73,8 @@ class RensiListRow extends StatelessWidget {
     this.fill,
     this.reveal = const RensiReveal.minimal(),
     this.semanticValue,
-  })  : enabled = onPressed != null,
+  })  : subtitleLines = 1,
+        enabled = onPressed != null,
         icon = null,
         leading = RensiRadioMark(on: on),
         trailing = null,
@@ -96,7 +99,8 @@ class RensiListRow extends StatelessWidget {
     this.focusNode,
     this.fill,
     this.reveal = const RensiReveal.minimal(),
-  })  : enabled = true,
+  })  : subtitleLines = 1,
+        enabled = true,
         semanticValue = value,
         leading = null,
         trailing = _Stepper(value: value, onStep: onStep),
@@ -122,6 +126,9 @@ class RensiListRow extends StatelessWidget {
   final String title;
   final VoidCallback? onPressed;
   final String? subtitle;
+
+  /// Más de una cuando el texto explica un fallo: cortado no sirve.
+  final int subtitleLines;
   final IconData? icon;
 
   /// En lugar de [icon]: logo, radio…
@@ -204,7 +211,7 @@ class RensiListRow extends StatelessWidget {
                         ),
                         if (subtitle != null)
                           Text(subtitle!,
-                              maxLines: 1,
+                              maxLines: subtitleLines,
                               overflow: TextOverflow.ellipsis,
                               style:
                                   t.caption.copyWith(color: tone.secondary)),

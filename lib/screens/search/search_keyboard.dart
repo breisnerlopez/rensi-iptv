@@ -127,7 +127,7 @@ class SearchQueryBox extends StatelessWidget {
           Expanded(
             child: query.isEmpty
                 ? Text(
-                    context.loc.search_placeholder,
+                    context.loc.dat_search_hint,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: t.body.copyWith(color: c.text3),

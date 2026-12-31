@@ -61,14 +61,11 @@ void main() {
         };
     final texts = read('es');
     final english = read('en');
-    // Los mira el banco de pruebas del reproductor; se cambian con él.
-    const pending = {'try_again', 'audio_track', 'video_info'};
-
-    void none(String what, RegExp re, {Set<String> except = const {}}) {
+    void none(String what, RegExp re) {
       test('sin $what', () {
         final found = [
           for (final e in texts.entries)
-            if (!except.contains(e.key) && re.hasMatch(e.value))
+            if (re.hasMatch(e.value))
               '${e.key}: ${e.value}',
         ];
         expect(found, isEmpty, reason: found.join('\n'));
@@ -86,16 +83,14 @@ void main() {
         'escribe, agrega → añade, respaldo → copia, video → vídeo)',
         RegExp(r'\b(ingresa|ingresar|agrega|agregar|agregado|respaldo|'
             r'respaldar|videos?)\b(?!\.)',
-            caseSensitive: false),
-        except: pending);
+            caseSensitive: false));
     // Mayúsculas a la inglesa: «Guardar Lista», «Seleccionar Tipo de Lista».
     test('solo el principio, las marcas y los nombres propios llevan mayúscula',
         () {
       final found = [
         for (final e in texts.entries)
-          if (!pending.contains(e.key))
-            for (final w in englishCapitals(e.value))
-              '${e.key}: ${e.value} («$w»)',
+          for (final w in englishCapitals(e.value))
+            '${e.key}: ${e.value} («$w»)',
       ];
       expect(found, isEmpty,
           reason: 'en español se escribe «Guardar lista»; si es una marca o el '

@@ -78,7 +78,7 @@ class PlaylistCard extends StatelessWidget {
                               const SizedBox(height: RensiSpace.s0),
                               Text(
                                 '${playlist.type.name.toUpperCase()} · '
-                                '${PlaylistUtils.formatDate(playlist.createdAt)}'
+                                '${PlaylistUtils.formatDate(context, playlist.createdAt)}'
                                 '${url == null ? '' : ' · $url'}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
