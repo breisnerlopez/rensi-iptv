@@ -2533,7 +2533,11 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     ];
     _winLength = window.length;
     final i = _queue!.indexWhere((m) => m.channelId == _media?.channelId);
-    if (i >= 0) _index = i;
+    if (i >= 0) {
+      _index = i;
+      // Al retomar una sesión solo se conocía el id de lo que suena.
+      if (_media!.title.isEmpty) _media = _queue![i];
+    }
     notifyListeners();
   }
 

@@ -360,15 +360,23 @@ class CastSenderChannel {
     }
   }
 
-  void ackItemEnd(String key) => _ws?.add(encodeMsg(MsgType.ack, {'k': key}));
+  /// Envío tolerante: con el socket a medio cerrar, `add` lanza. La orden se
+  /// pierde y la reconexión se encarga del resto.
+  void _send(String type, Map<String, dynamic> body) {
+    try {
+      _ws?.add(encodeMsg(type, body));
+    } catch (_) {/* cerrándose */}
+  }
+
+  void ackItemEnd(String key) => _send(MsgType.ack, {'k': key});
 
   /// Tecla del modo Mando (`up`, `down`, `left`, `right`, `ok`, `back`) o texto
   /// para el campo que tenga el foco en la TV.
   void sendRemoteKey(String key, {String? text}) =>
-      _ws?.add(encodeMsg(MsgType.remoteKey, {
+      _send(MsgType.remoteKey, {
         'k': key,
         if (text != null) 'text': text,
-      }));
+      });
 
   /// Copia de seguridad completa hacia la TV, cifrada con la clave de sesión.
   Future<void> sendConfig(List<int> backup) async {
@@ -379,15 +387,14 @@ class CastSenderChannel {
   }
 
   void sendCommand(String cmd, [Map<String, dynamic> extra = const {}]) {
-    _ws?.add(encodeMsg(MsgType.command, {'c': cmd, ...extra}));
+    _send(MsgType.command, {'c': cmd, ...extra});
   }
 
   /// Feature H (fase 5) — envía los deltas de "continuar viendo" del móvil por
   /// el canal EMPAREJADO (la TV los mezcla en `__cast__` y responde con los
   /// suyos). No-op si el socket no está listo. Best-effort: nunca lanza.
   void sendHistorySync(List<HistorySyncItem> items, {bool done = true}) {
-    _ws?.add(
-        encodeMsg(MsgType.historySync, encodeHistorySyncBody(items, done: done)));
+    _send(MsgType.historySync, encodeHistorySyncBody(items, done: done));
   }
 
   void _onMessage(dynamic data) {

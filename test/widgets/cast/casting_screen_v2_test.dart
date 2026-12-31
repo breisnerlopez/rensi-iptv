@@ -189,7 +189,8 @@ void main() {
     await t.tap(find.byIcon(Icons.play_arrow));
     expect(fake.commands.last.$1, CmdType.play);
     await t.tap(find.byIcon(Icons.skip_next));
-    expect(fake.commands.last, (CmdType.jump, {'id': 'e2'}));
+    expect(fake.commands.last.$1, CmdType.jump);
+    expect(fake.commands.last.$2['id'], 'e2');
     await t.tap(find.byIcon(Icons.skip_previous));
     expect(fake.commands.last.$1, CmdType.prev);
     expect(find.text('40%'), findsOneWidget);
@@ -207,11 +208,13 @@ void main() {
     fake.commands.clear();
     await t.tap(find.byIcon(Icons.close).last);
     await t.pump();
-    expect(fake.commands.last, (CmdType.queueRemove, {'id': 'e3'}));
+    expect(fake.commands.last.$1, CmdType.queueRemove);
+    expect(fake.commands.last.$2['id'], 'e3');
     expect(c.queue, hasLength(2));
     await t.tap(find.text('$_long 2'));
     await t.pumpAndSettle();
-    expect(fake.commands.last, (CmdType.jump, {'id': 'e2'}));
+    expect(fake.commands.last.$1, CmdType.jump);
+    expect(fake.commands.last.$2['id'], 'e2');
     expect(find.byType(CastQueueSheet), findsNothing);
   });
 

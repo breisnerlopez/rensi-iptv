@@ -63,7 +63,10 @@ class CastMiniController extends StatelessWidget {
               child: Padding(
                 padding: EdgeInsets.zero,
                 child: SizedBox(
-                  height: 64,
+                  // Crece con el tamaño de letra del sistema.
+                  height: MediaQuery.textScalerOf(context)
+                      .scale(64)
+                      .clamp(64.0, 110.0),
                   child: Column(
                     children: [
                       Expanded(

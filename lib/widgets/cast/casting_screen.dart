@@ -307,7 +307,7 @@ class _CastingScreenState extends State<CastingScreen> {
           customBorder: const CircleBorder(),
           onTap: onTap,
           child: SizedBox.square(
-            dimension: big ? 72 : 52,
+            dimension: big ? 72 : 48,
             child: Icon(icon,
                 color: !on
                     ? r.text3.withValues(alpha: 0.5)

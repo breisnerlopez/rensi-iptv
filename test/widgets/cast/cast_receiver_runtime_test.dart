@@ -80,6 +80,9 @@ void main() {
     t.view.physicalSize = const Size(1920, 1080);
     t.view.devicePixelRatio = 2;
     addTearDown(t.view.reset);
+    // En la zona real: sus sockets no deben depender del reloj falso.
+    await t.runAsync(tv.start);
+    expect(tv.port, greaterThan(0));
     await pumpScreen(
         t,
         Navigator(
@@ -97,19 +100,20 @@ void main() {
                           )))),
         ),
         size: null);
-    await live(t, () => tv.port > 0, 'el receptor arranca');
   }
 
   Future<CastSenderChannel> phone(WidgetTester t, {bool pair = true}) async {
-    final ch = CastSenderChannel()
-      ..localHello = CastHello(
-          name: 'Pixel',
-          deviceId: 'movil',
-          source: castSourceKey(url: 'http://h:80', username: 'u'));
-    await t.runAsync(() => ch.connect('127.0.0.1', tv.port));
-    if (pair) {
-      expect(await t.runAsync(() => ch.pair(tv.pin)), isTrue);
-    }
+    // Nace en la zona real: sus futuros no deben esperar al reloj falso.
+    final ch = (await t.runAsync(() async {
+      final ch = CastSenderChannel()
+        ..localHello = CastHello(
+            name: 'Pixel',
+            deviceId: 'movil',
+            source: castSourceKey(url: 'http://h:80', username: 'u'));
+      await ch.connect('127.0.0.1', tv.port);
+      if (pair) expect(await ch.pair(tv.pin), isTrue);
+      return ch;
+    }))!;
     return ch;
   }
 

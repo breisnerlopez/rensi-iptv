@@ -331,7 +331,10 @@ class CastReceiverServer {
   /// ORIGEN (ver [sendMessageTo]), porque un LOAD concurrente de otro móvil pudo
   /// mover `_activeWs` mientras se procesaba el sync → fuga cruzada.
   void sendMessage(String type, Map<String, dynamic> body) {
-    _activeWs?.add(encodeMsg(type, body));
+    // Tolerante: entre que el socket empieza a cerrarse y el aviso de cierre,
+    // `add` lanza, y esa excepción cortaba el avance de la TV a mitad.
+    final ws = _activeWs;
+    if (ws != null) sendMessageTo(ws, type, body);
   }
 
   /// Envía un mensaje a UN socket concreto (no al `_activeWs` global). Es lo que
@@ -584,10 +587,8 @@ class CastReceiverServer {
             // pequeño respiro deja salir el frame antes del cierre.
             final prev = _controllingWs;
             if (prev != null && !identical(prev, ws)) {
-              try {
-                prev.add(encodeMsg(MsgType.superseded,
-                    {if (peerInfo.name.isNotEmpty) 'by': peerInfo.name}));
-              } catch (_) {/* socket ya cerrado */}
+              sendMessageTo(prev, MsgType.superseded,
+                  {if (peerInfo.name.isNotEmpty) 'by': peerInfo.name});
               Future<void>.delayed(const Duration(milliseconds: 150), () {
                 prev.close().catchError((_) {});
               });
