@@ -32,7 +32,6 @@ import io.flutter.plugin.platform.PlatformViewFactory
  *  - `aperturas`: más de 1 = S4d, ver [SerieAperturas].
  *  - `cierre` (S0): `directo` (cerrar el reproductor sin más, como la app que
  *    falló en la TV) u `ordenado` (soltar antes decodificador y superficie).
- *  - `lecturas_sync` (S0): leer mpv desde el hilo principal, como hacía la app.
  */
 class SondaFlutterActivity : FlutterActivity() {
     private lateinit var base: SondaBase
@@ -121,7 +120,6 @@ class SondaFlutterActivity : FlutterActivity() {
                             "opciones" to base.opcionesMpv + ("mute" to if (base.muda) "yes" else "no"),
                             "serie" to SerieAperturas.pedida(intent),
                             "ordenado" to (intent.getStringExtra("cierre") == "ordenado"),
-                            "lecturasSync" to intent.getBooleanExtra("lecturas_sync", false),
                         ),
                     )
                     "abreExo" -> {
