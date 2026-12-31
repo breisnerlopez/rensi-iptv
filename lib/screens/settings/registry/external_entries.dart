@@ -12,6 +12,7 @@ import 'package:flutter/widgets.dart' show Widget;
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
 
 import 'package:rensi_iptv/screens/settings/trakt_settings_card.dart';
 import 'package:rensi_iptv/screens/settings/drive_settings_card.dart';
@@ -41,6 +42,7 @@ const awaitingConsumer = <String>{
   'show_remote_hints', // se cambia en la pantalla de Ayuda, que la aplica
   'external_player_default', // al abrir un vídeo → ExternalPlayerService
   'user_agent_global', // resolveUserAgent() en reproductor y descargas
+  'video_surface', // el plano, hasta que se apruebe en la TV
   'launch_on_boot', // parte nativa: receptor de BOOT_COMPLETED
 };
 
@@ -107,7 +109,7 @@ final externalEntries = <SettingsEntry>[
     String Function(AppLocalizations),
     Widget
   )>[
-    ('updates', 80, (loc) => loc.dia_update_title, const UpdateSettingsEntry()),
+    ('updates', 70, (loc) => loc.dia_update_title, const UpdateSettingsEntry()),
     ('diagnostics', 81, (loc) => loc.dia_title,
       const DiagnosticsSettingsEntry()),
     ('help', 82, (loc) => loc.dia_help_title, const HelpSettingsEntry()),
@@ -119,6 +121,37 @@ final externalEntries = <SettingsEntry>[
       title: title,
       builder: (_, __) => row,
     ),
+
+  prefEntry(
+    'update_check',
+    SettingDescriptor<String>.choice(
+      section: SettingSection.advanced,
+      title: (loc) => loc.dia_up_every,
+      subtitle: (loc) => loc.dia_up_every_help,
+      order: 71,
+      options: [
+        SettingOption('daily', (loc) => loc.dia_up_daily),
+        SettingOption('weekly', (loc) => loc.dia_up_weekly),
+        SettingOption('never', (loc) => loc.dia_up_never),
+      ],
+    ),
+  ),
+  ToggleEntry(
+    id: 'update_channel',
+    category: SettingsCategory.advanced,
+    order: 72,
+    title: (loc) => loc.dia_up_beta,
+    help: (loc) => loc.dia_up_beta_help,
+    // La app de pruebas nace en el canal beta y guarda el suyo aparte.
+    value: (s) => s.isQa
+        ? s.value('update_channel', 'beta') != 'stable'
+        : s.value('update_channel', 'stable') == 'beta',
+    onChanged: (_, s, on) async {
+      await UserPreferences.setUpdateChannel(on ? 'beta' : 'stable',
+          isQa: s.isQa);
+      s.refresh();
+    },
+  ),
 
   // Salida de vídeo (sonda/plano-video).
   if (_declared('video_surface'))

@@ -1,0 +1,171 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/diagnostics/diagnostics_boot.dart';
+import 'package:rensi_iptv/diagnostics/system_bridge.dart';
+import 'package:rensi_iptv/models/category.dart';
+import 'package:rensi_iptv/models/category_type.dart';
+import 'package:rensi_iptv/models/category_view_model.dart';
+import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/navigation/app_section.dart';
+import 'package:rensi_iptv/navigation/home_shell.dart';
+import 'package:rensi_iptv/redesign/home_redesign.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/screens/diagnostics/diagnostics_screen.dart';
+import 'package:rensi_iptv/screens/settings/settings_screen.dart';
+import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/drive/drive_service.dart';
+import 'package:rensi_iptv/services/trakt/trakt_service.dart';
+
+import '../screens/settings/settings_harness.dart' show letDataIn;
+import '../services/drive/drive_test_support.dart';
+import 'nav_harness.dart';
+
+const _crash = 'Rensi se cerró sin querer';
+const _setup = 'Completa tu configuración';
+
+Widget _home() => HomeShell(
+      playlist: fakePlaylist,
+      sections: AppSection.values,
+      onSearch: () {},
+      onDownloads: () {},
+      pageBuilder: (_, s) => s != AppSection.home
+          ? const SizedBox()
+          : RedesignHome(
+              movieCategories: [
+                for (var n = 0; n < 4; n++)
+                  CategoryViewModel(
+                    category: Category(
+                        categoryId: 'c$n',
+                        categoryName: 'Categoría $n',
+                        parentId: 0,
+                        playlistId: 'p1',
+                        type: CategoryType.vod),
+                    contentItems: [
+                      for (var i = 0; i < 8; i++)
+                        ContentItem('$n-$i', 'Peli $n $i', '', ContentType.vod),
+                    ],
+                  ),
+              ],
+              seriesCategories: const [],
+              onOpen: (_) {},
+              onPlay: (_) {},
+              onResume: (_) {},
+              onRemove: (_) {},
+            ),
+    );
+
+/// Los avisos dentro del Inicio de verdad, con el mando.
+void main() {
+  setUpAll(loadFonts);
+  setUp(resetNavigation);
+  setUp(() async {
+    await setUpHarness();
+    AppState.currentPlaylist = fakePlaylist;
+  });
+  tearDown(() async {
+    DiagnosticsBoot.crash.value = null;
+    DriveService.debugInstance = null;
+    await tearDownHarness();
+  });
+
+  void crashed() => DiagnosticsBoot.crash.value =
+      ExitRecord(reason: 4, time: DateTime(2026, 12, 31));
+
+  testWidgets('tras un cierre: se ve al abrir, no roba el foco y se descarta',
+      (tester) async {
+    await UserPreferences.setSetupCardDismissed(true);
+    crashed();
+    await pumpAt(tester, _home(), tv960);
+    await letDataIn(tester);
+    await shot(tester, 'nav_home_aviso_tv.png');
+    expect(find.text(_crash), findsOneWidget);
+    expect(focusedKey(), 'f:home:vod:0-0');
+    final card = tester.getRect(find.byKey(const ValueKey('f:home:vod:0-0')));
+    final last = tester.getRect(find.text('Descartar'));
+    expect(last.bottom, lessThan(card.top - 20), reason: 'no tapa la fila');
+    expect(card.bottom, lessThanOrEqualTo(540 - 24), reason: 'cabe entera');
+
+    await key(tester, kUp);
+    expect(focusedKey(), 'f:aviso:cierre:0');
+    await key(tester, kDown);
+    expect(focusedKey(), 'f:home:vod:0-0', reason: 'ABAJO vuelve a la fila');
+    await key(tester, kUp);
+    await key(tester, kLeft);
+    expect(focusedKey(), isNot(startsWith('f:aviso')), reason: 'al raíl');
+    await key(tester, kRight);
+    if (!(focusedKey() ?? '').startsWith('f:aviso')) await key(tester, kUp);
+    await key(tester, kRight);
+    expect(focusedKey(), 'f:aviso:cierre:1');
+    await key(tester, kOk);
+    await letDataIn(tester);
+    expect(find.text(_crash), findsNothing);
+    expect(focusedKey(), startsWith('f:home:vod:0-'));
+    expectFocusVisible(tester, 'tras descartar');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('más abajo deja el sitio a la franja, y al subir reaparece',
+      (tester) async {
+    crashed();
+    await pumpAt(tester, _home(), tv960);
+    await letDataIn(tester);
+    await key(tester, kDown);
+    expect(focusedKey(), 'f:home:vod:1-0');
+    expect(find.text(_crash).hitTestable(), findsNothing);
+    await key(tester, kUp, times: 2);
+    expect(find.text(_crash).hitTestable(), findsOneWidget);
+    expect(focusedKey(), 'f:aviso:cierre:0');
+  });
+
+  testWidgets('«Enviar informe» abre el diagnóstico', (tester) async {
+    crashed();
+    await pumpAt(tester, _home(), tv960);
+    await letDataIn(tester);
+    await key(tester, kUp);
+    await key(tester, kOk);
+    await letDataIn(tester);
+    expect(find.byType(DiagnosticsScreen), findsOneWidget);
+  });
+
+  testWidgets('«Completa tu configuración» lleva a Cuentas y, hecho todo, se va',
+      (tester) async {
+    // Se carga con archivos de verdad: aquí, en tiempo real.
+    TraktService.instance = null;
+    await tester.runAsync(TraktService.instance.load);
+    final drive = DriveService(auth: fakeAuth(FakeGoogleDrive()));
+    DriveService.debugInstance = drive;
+    await pumpAt(tester, _home(), tv960);
+    await letDataIn(tester);
+    await shot(tester, 'nav_home_configurar_tv.png');
+    expect(find.text(_setup), findsOneWidget);
+    await key(tester, kUp);
+    expect(focusedKey(), 'f:aviso:configurar:0');
+    await key(tester, kRight);
+    expect(focusedLabel(), 'Google Drive');
+    await key(tester, kOk);
+    await letDataIn(tester);
+    expect(find.byType(SettingsScreen), findsOneWidget);
+    expect(find.text('Cuentas'), findsWidgets);
+
+    // Allí se dan por hechas; al volver no queda nada que ofrecer.
+    await UserPreferences.setSetupCardDismissed(true);
+    await androidBack(tester);
+    await letDataIn(tester);
+    expect(find.text(_setup), findsNothing);
+    expect(focusedKey(), startsWith('f:home:vod:0-'), reason: 'foco perdido');
+    await tester.pumpWidget(const SizedBox());
+    drive.dispose();
+  });
+
+  testWidgets('teléfono: lo primero del Inicio, sin desbordes', (tester) async {
+    await setUpHarness(tv: false);
+    AppState.currentPlaylist = fakePlaylist;
+    crashed();
+    await pumpAt(tester, _home(), phone390);
+    await letDataIn(tester);
+    await shot(tester, 'nav_home_aviso_movil.png');
+    expect(find.text(_crash).hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}

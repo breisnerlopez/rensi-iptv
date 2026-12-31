@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/design/design.dart';
@@ -70,6 +71,7 @@ class _HomeRow {
 class HomeTv extends StatefulWidget {
   const HomeTv({
     super.key,
+    this.notices = const SizedBox.shrink(),
     required this.continueWatching,
     required this.episodes,
     required this.categories,
@@ -103,6 +105,10 @@ class HomeTv extends StatefulWidget {
   final void Function(CategoryViewModel)? onSeeAll;
   final VoidCallback? onSeeAllContinue;
 
+  /// Avisos de la app. Ocupan el sitio de la franja mientras se está en la
+  /// primera fila; vacíos, no se nota.
+  final Widget notices;
+
   /// Borde superior de la cabecera del carril enfocado.
   static const double anchor = 172;
 
@@ -111,8 +117,9 @@ class HomeTv extends StatefulWidget {
 }
 
 class _HomeTvState extends State<HomeTv> {
-  /// Sin franja queda una línea de 20 dp.
-  double get _top => widget.layout.strip ? 160 : 52;
+  /// Sin franja queda una línea de 20 dp. Con un aviso, lo que él mida.
+  double get _top => math.max(widget.layout.strip ? 160 : 52,
+      _noticeHeight == 0 ? 0 : 24 + _noticeHeight + 8);
   static const double _pad = HomeTv.anchor - 160;
   static const double _ring = RensiFocusSpec.ringReserve;
 
@@ -132,6 +139,13 @@ class _HomeTvState extends State<HomeTv> {
 
   List<_HomeRow> _rows = const [];
   String? _focusedRow;
+
+  double _noticeHeight = 0;
+  final FocusNode _notice = FocusNode(
+      debugLabel: 'inicio:aviso', canRequestFocus: false, skipTraversal: true);
+
+  /// En la primera fila, o en el aviso que tiene encima.
+  final ValueNotifier<bool> _atTop = ValueNotifier(true);
   bool _hasFocus = false;
 
   /// El usuario ya ha pulsado algo: el foco es suyo y no se le mueve.
@@ -165,6 +179,8 @@ class _HomeTvState extends State<HomeTv> {
     _spotTimer?.cancel();
     _scroll.dispose();
     _spotlight.dispose();
+    _notice.dispose();
+    _atTop.dispose();
     super.dispose();
   }
 
@@ -499,7 +515,36 @@ class _HomeTvState extends State<HomeTv> {
 
   void _cross(String from, int direction) {
     final i = _rows.indexWhere((r) => r.id == from);
-    if (i >= 0) _focusRow(i + direction);
+    if (i == 0 && direction < 0) {
+      _notice.traversalDescendants.firstOrNull?.requestFocus();
+    } else if (i >= 0) {
+      _focusRow(i + direction);
+    }
+  }
+
+  /// ABAJO sale del aviso a la primera fila, si no le quedan más botones.
+  KeyEventResult _onNoticeKey(FocusNode node, KeyEvent event) {
+    final from = FocusManager.instance.primaryFocus;
+    if (event is KeyUpEvent ||
+        event.logicalKey != LogicalKeyboardKey.arrowDown ||
+        from == null ||
+        node.traversalDescendants.any((n) => n.rect.top >= from.rect.bottom)) {
+      return KeyEventResult.ignored;
+    }
+    _focusRow(0);
+    return KeyEventResult.handled;
+  }
+
+  void _onNoticeSize(double height) {
+    if (!mounted || height == _noticeHeight) return;
+    setState(() => _noticeHeight = height);
+    // Se fue con el mando dentro (la última cuenta quedó conectada).
+    if (height == 0 &&
+        TickerMode.of(context) &&
+        (ModalRoute.of(context)?.isCurrent ?? true) &&
+        FocusManager.instance.primaryFocus is FocusScopeNode) {
+      _focusRow(0);
+    }
   }
 
   void _onCardFocus(String row, int index) {
@@ -510,6 +555,7 @@ class _HomeTvState extends State<HomeTv> {
         widget.playlistId, AppSection.home, '$row\n${focused.keys[index]}');
     if (_focusedRow != row) {
       _focusedRow = row;
+      _atTop.value = _rows.first.id == row;
       final i = _rows.indexWhere((r) => r.id == row);
       if (i >= 0) _anchor(i);
     }
@@ -554,9 +600,32 @@ class _HomeTvState extends State<HomeTv> {
               end: 32,
               top: 24,
               height: widget.layout.strip ? 132 : 24,
-              child: widget.layout.strip
-                  ? _ContextStrip(spotlight: _spotlight)
-                  : _ContextLine(spotlight: _spotlight),
+              child: ValueListenableBuilder(
+                valueListenable: _atTop,
+                builder: (context, atTop, _) => atTop && _noticeHeight > 0
+                    ? const SizedBox.shrink()
+                    : widget.layout.strip
+                        ? _ContextStrip(spotlight: _spotlight)
+                        : _ContextLine(spotlight: _spotlight),
+              ),
+            ),
+            PositionedDirectional(
+              start: 16,
+              end: 32,
+              top: 24,
+              child: ValueListenableBuilder(
+                valueListenable: _atTop,
+                builder: (context, atTop, child) => Offstage(
+                  offstage: !atTop,
+                  child: ExcludeFocus(excluding: !atTop, child: child!),
+                ),
+                child: Focus(
+                  focusNode: _notice,
+                  onKeyEvent: _onNoticeKey,
+                  child: _Measured(
+                      onHeight: _onNoticeSize, child: widget.notices),
+                ),
+              ),
             ),
             Positioned(
               left: 0,
@@ -638,6 +707,35 @@ class _HomeTvState extends State<HomeTv> {
         ],
       ),
     );
+  }
+}
+
+/// Dice lo que mide su hijo, tras cada cambio.
+class _Measured extends SingleChildRenderObjectWidget {
+  const _Measured({required this.onHeight, super.child});
+  final ValueChanged<double> onHeight;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderMeasured(onHeight);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderMeasured render) =>
+      render.onHeight = onHeight;
+}
+
+class _RenderMeasured extends RenderProxyBox {
+  _RenderMeasured(this.onHeight);
+  ValueChanged<double> onHeight;
+  double _last = 0;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final height = size.height;
+    if (height == _last) return;
+    _last = height;
+    WidgetsBinding.instance.addPostFrameCallback((_) => onHeight(height));
   }
 }
 

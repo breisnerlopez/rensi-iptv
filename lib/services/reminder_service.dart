@@ -33,7 +33,7 @@ class ReminderService {
     } catch (_) {
       tz.setLocalLocation(tz.UTC);
     }
-    const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const android = AndroidInitializationSettings('ic_stat_rensi');
     const settings = InitializationSettings(android: android);
     await _plugin.initialize(settings);
     _inited = true;

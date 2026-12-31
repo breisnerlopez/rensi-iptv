@@ -90,6 +90,7 @@ const _elsewhere = {
   'tv_home_watch_next': 'tarjeta de Google TV',
   'recent.searches': 'búsqueda',
   'tmdb.wishlist': 'ficha de búsqueda',
+  'tmdb.matches': 'ficha: corregir el título de TMDb',
   'backup_auto_target': 'pantalla de copia de seguridad',
   'parental_scope': 'filas parental_scope_*',
   'user_agent_source_': 'tarjeta user_agent_by_source',
@@ -105,7 +106,7 @@ const _byFlow = {
   'long_press_ms': 'sin fila',
   'seek_step_': 'sin fila',
   'video_decoder_mode_device': 'la elige sola el reproductor',
-  'update_': 'aviso de versión nueva',
+  'update_skipped_tag': 'aviso de versión nueva → Omitir',
   'remote_': 'tarjeta del mando',
   'setup_card_dismissed': 'aviso del Inicio',
   'drive_': 'tarjeta de Google Drive',
@@ -189,11 +190,10 @@ void main() {
       'tv_standalone_allowed',
       'pause_cast_on_call',
       'tv_standalone_grants',
-      'licences',
       'github',
     });
     expect(tv.difference(phone), {
-      'tv_home', 'tv_text_scale', 'remote', 'video_surface', //
+      'tv_home', 'tv_text_scale', 'remote', //
       'home_context_strip', 'zap_invert',
     });
     // Con tema claro no hay negro puro; en la TV el tema es siempre oscuro.

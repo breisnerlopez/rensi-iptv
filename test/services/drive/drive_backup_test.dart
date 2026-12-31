@@ -145,6 +145,7 @@ void main() {
     for (final k in [
       'drive_backup_state',
       'drive_sync_enabled',
+      'drive_preview',
       'drive.backup.passphrase',
     ]) {
       expect(text, isNot(contains(k)));

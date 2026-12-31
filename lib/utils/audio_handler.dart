@@ -13,6 +13,7 @@ Future<MyAudioHandler> initAudioService() async {
     config: const AudioServiceConfig(
       androidNotificationChannelId: 'info.breisner.rensi.iptv',
       androidNotificationChannelName: 'Rensi IPTV',
+      androidNotificationIcon: 'drawable/ic_stat_rensi',
       androidNotificationOngoing: false,
       androidShowNotificationBadge: true,
       androidStopForegroundOnPause: true,

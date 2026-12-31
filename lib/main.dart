@@ -16,6 +16,7 @@ import 'design/design.dart';
 import 'controllers/theme_provider.dart';
 import 'controllers/active_playlist_controller.dart';
 import 'controllers/cast_sender_controller.dart';
+import 'services/account_services.dart';
 import 'services/app_navigator.dart';
 import 'services/epg/epg_startup.dart';
 import 'services/tv_home_service.dart';
@@ -61,6 +62,8 @@ Future<void> main() async {
   // Un episodio que tardó en cargar no suena bajo el PIN de la app.
   TvHomeService.instance.appUnlocked = AppLock.opened;
   unawaited(TvHomeService.instance.start());
+  // Trakt y la copia en Google Drive.
+  startAccountServices();
   // Control parental dentro del reproductor y su «Ir a…».
   await PlayerAppLinks.install();
   RemoteKeyInterceptor.instance.install(); // botones del mando (lib/input)

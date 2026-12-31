@@ -47,6 +47,9 @@ class SettingsStore extends ChangeNotifier {
   bool tv = false;
 
   String appVersion = '';
+
+  /// La app de pruebas, que tiene su propio canal de actualizaciones.
+  bool isQa = false;
   bool hasPin = false;
   bool hasTmdbKey = false;
   bool pipSupported = false;
@@ -68,8 +71,11 @@ class SettingsStore extends ChangeNotifier {
     _prefs = await SharedPreferences.getInstance();
     _notify();
     await Future.wait([
-      _fact(() async =>
-          appVersion = (await PackageInfo.fromPlatform()).version),
+      _fact(() async {
+        final info = await PackageInfo.fromPlatform();
+        appVersion = info.version;
+        isQa = info.packageName.endsWith('.qa');
+      }),
       reloadSecurity(),
       _fact(() async =>
           hasTmdbKey = await TmdbCredentialsService.hasStoredCredential()),

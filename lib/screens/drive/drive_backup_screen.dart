@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/drive_connect.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/repositories/prefs/drive_prefs.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/drive/drive_connect_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_passphrase.dart';
@@ -34,6 +35,7 @@ class _DriveBackupScreenState extends State<DriveBackupScreen> {
   bool _encrypted = false;
   bool _working = false;
   bool _sync = false;
+  bool _preview = false;
   bool _loaded = false;
   String _device = '';
 
@@ -58,6 +60,7 @@ class _DriveBackupScreenState extends State<DriveBackupScreen> {
     final state = await _service.backup.state();
     final auto = await UserPreferences.getDriveBackupAuto();
     final sync = await UserPreferences.getDriveSyncEnabled();
+    final preview = sync || await drivePreview.read();
     final pass = await _service.auth.store.readPassphrase();
     final device = await DriveDevice.current();
     if (!mounted) return;
@@ -65,6 +68,7 @@ class _DriveBackupScreenState extends State<DriveBackupScreen> {
       _state = state;
       _auto = auto;
       _sync = sync;
+      _preview = preview;
       _encrypted = pass != null;
       _device = device.name;
       _loaded = true;
@@ -224,15 +228,24 @@ class _DriveBackupScreenState extends State<DriveBackupScreen> {
           ),
         ]),
         const SizedBox(height: RensiSpace.s4),
-        RensiRowGroup(title: l.drv_preview, children: [
+        RensiRowGroup(children: [
           RensiListRow.toggle(
-            key: const ValueKey('f:drive-copia:sincronizar'),
-            title: l.drv_sync,
-            subtitle: l.drv_sync_help,
-            icon: DriveIcons.sync,
-            on: _sync,
-            onChanged: _service.setSyncEnabled,
+            key: const ValueKey('f:drive-copia:vista-previa'),
+            title: l.drv_preview,
+            subtitle: l.aju_drive_preview_help,
+            icon: RensiIcons.warning,
+            on: _preview,
+            onChanged: _service.setPreview,
           ),
+          if (_preview)
+            RensiListRow.toggle(
+              key: const ValueKey('f:drive-copia:sincronizar'),
+              title: l.drv_sync,
+              subtitle: l.drv_sync_help,
+              icon: DriveIcons.sync,
+              on: _sync,
+              onChanged: _service.setSyncEnabled,
+            ),
           if (_sync)
             RensiListRow(
               key: const ValueKey('f:drive-copia:sincronizar-ahora'),

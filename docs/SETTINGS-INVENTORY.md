@@ -54,7 +54,6 @@ montado.
 | Ajuste | Id | TV | Teléfono | Clave | Por defecto |
 |---|---|---|---|---|---|
 | Decodificación de video | `video_decoder_mode` | sí | sí | `video_decoder_mode` | `auto` |
-| Salida de vídeo | `video_surface` | sí | no | `video_surface` | `auto` |
 | Velocidad | `playback_speed` | sí | sí | `playback_speed` | `1.0` |
 | Tamaño de la imagen | `video_fit` | sí | sí | `video_fit` | `contain` |
 | Seguir en segundo plano | `background_play` | no | sí | `background_play` | `true` |
@@ -165,10 +164,12 @@ montado.
 | Limpiar todo el historial | `clear_history` | sí | sí | — | — |
 | Desarrollador | `developer` | sí | sí | — | — |
 | Actualizaciones | `updates` | sí | sí | — | — |
+| Buscar versiones nuevas | `update_check` | sí | sí | `update_check` | `daily` |
+| Recibir versiones de prueba | `update_channel` | sí | sí | `update_channel` | `stable` |
 | Diagnóstico | `diagnostics` | sí | sí | — | — |
 | Ayuda | `help` | sí | sí | — | — |
 | Versión de la aplicación | `app_version` | sí | sí | — | — |
-| Licencias | `licences` | no | sí | — | — |
+| Acerca de Rensi y licencias | `licences` | sí | sí | — | — |
 | Apoyar en GitHub | `github` | no | sí | — | — |
 
 ### Declarados y ocultos hasta que alguien los lea
@@ -178,6 +179,7 @@ montado.
 | `show_remote_hints` | Apariencia | `true` |
 | `external_player_default` | Reproducción | `false` |
 | `user_agent_global` | Fuentes | `` |
+| `video_surface` | fila de otro flujo | `auto` |
 | `launch_on_boot` | Avanzado y acerca de | `false` |
 
 <!-- tabla generada: fin -->

@@ -21,6 +21,14 @@ const driveBackupState = PrefKey<String>(
   reason: 'cuándo subió ESTE aparato su última copia y con qué resultado',
 );
 
+/// Enseña lo que aún está a prueba. La sincronización solo se ofrece con ella.
+const drivePreview = PrefKey<bool>(
+  'drive_preview',
+  defaultValue: false,
+  scope: PrefScope.device,
+  reason: 'el aviso de que está a prueba se acepta en cada aparato',
+);
+
 const driveSyncEnabled = PrefKey<bool>(
   'drive_sync_enabled',
   defaultValue: false,
@@ -47,6 +55,7 @@ final drivePrefs = PrefsFragment(
     driveAccountLabel,
     driveFolders,
     driveBackupState,
+    drivePreview,
     driveSyncEnabled,
     driveSyncJournal,
   ],
