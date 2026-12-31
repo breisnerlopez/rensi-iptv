@@ -492,11 +492,14 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await tester.pump(const Duration(seconds: 1));
       expect(PlayerState.isPlayerActive, isFalse, reason: 'ya no está');
+      expect(PlayerState.replacing, isTrue,
+          reason: 'la vista previa no se cuela');
       expect(log, isEmpty, reason: 'pero su conexión sigue abierta');
       for (var i = 0; i < 4; i++) {
         await tester.pump(const Duration(seconds: 1));
       }
       expect(log, ['cierra', 'abre']);
+      expect(PlayerState.replacing, isFalse);
       expect(opened, isTrue);
 
       // Atascado: no se abre una segunda conexión.
