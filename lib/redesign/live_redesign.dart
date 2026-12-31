@@ -1494,10 +1494,9 @@ class LiveRedesignState extends State<LiveRedesign> {
                         const SizedBox(width: RensiSpace.s2),
                       ],
                       Expanded(
-                        child: Text(
+                        child: RensiMarquee(
                           _name(g),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          active: tone.focused,
                           style: (g.id == _group?.id ? t.bodyStrong : t.body)
                               .copyWith(color: tone.primary),
                         ),
@@ -2022,9 +2021,8 @@ class _ChannelRow extends StatelessWidget {
                     )
                   : secret
                   // De un canal con candado no se dice qué emite.
-                  ? Text(item.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                  ? RensiMarquee(item.name,
+                      active: tone.focused,
                       style: t.bodyStrong.copyWith(color: tone.primary))
                   : LiveGuideBuilder(
                       item: item,
@@ -2033,9 +2031,8 @@ class _ChannelRow extends StatelessWidget {
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(item.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                          RensiMarquee(item.name,
+                              active: tone.focused,
                               style:
                                   t.bodyStrong.copyWith(color: tone.primary)),
                           if (now != null)

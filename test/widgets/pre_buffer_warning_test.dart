@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/design/design.dart' show RensiButton;
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/widgets/pre_buffer_warning.dart';
 import 'package:rensi_iptv/widgets/tv/focus_highlight.dart';
@@ -95,26 +96,15 @@ void main() {
     expect(log, ['reintentar']);
   });
 
-  testWidgets('el botón enfocado lleva el anillo de foco de TV',
+  testWidgets('se lee a tres metros y el botón es el del sistema de diseño',
       (tester) async {
     await pump(tester, noResponse: false);
-    // El anillo solo sale al navegar con mando o teclado.
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-    await tester.pumpAndSettle();
-    Color ringOf(String text) {
-      final box = tester
-          .widgetList<DecoratedBox>(find.descendant(
-              of: find.ancestor(
-                  of: find.text(text), matching: find.byType(FocusHighlight)),
-              matching: find.byType(DecoratedBox)))
-          .first;
-      final shape = (box.decoration as ShapeDecoration).shape;
-      return (shape as OutlinedBorder).side.color;
-    }
-
-    final focused = ringOf('Reproducir ahora');
-    expect(focused.a, greaterThan(0));
-    expect(ringOf('Reintentar').a, 0);
+    final message =
+        tester.widget<Text>(find.text('Conexión demasiado lenta para esta calidad'));
+    expect(message.style!.fontSize, greaterThanOrEqualTo(18));
+    expect(find.byType(RensiButton), findsNWidgets(2));
+    expect(find.byType(ButtonStyleButton), findsNothing);
+    expect(find.byType(FocusHighlight), findsNothing, reason: 'un solo foco');
   });
 
   testWidgets('las demás teclas del mando siguen llegando al reproductor',

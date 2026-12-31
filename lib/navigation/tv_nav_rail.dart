@@ -41,7 +41,8 @@ class RailEntry {
 
 /// Raíl lateral.
 ///
-/// En TV ocupa siempre 64 dp; al recibir el foco se despliega a 240 POR ENCIMA
+/// En TV ocupa siempre lo mismo, con los iconos dentro del margen del 5 %; al
+/// recibir el foco se despliega POR ENCIMA
 /// del contenido, que no se mueve. En tableta mide 72, con rótulo bajo cada
 /// icono, y no se despliega.
 ///
@@ -72,6 +73,11 @@ class TvNavRail extends StatelessWidget {
   static const double width = RensiPanelWidth.rail;
   static const double expandedWidth = RensiPanelWidth.railExpanded;
   static const double tabletWidth = 72;
+
+  /// Del borde de la pantalla a la fila y, dentro de ella, hasta el icono: 48 dp
+  /// en total, el 5 % que un panel puede comerse.
+  static const double _tvLead = 40;
+  static const double _tvInset = 8;
 
   static const double _box = 40;
   static const double _step = 48;
@@ -138,8 +144,12 @@ class TvNavRail extends StatelessWidget {
           right: Directionality.of(context) == TextDirection.rtl,
           child: LayoutBuilder(builder: (context, box) {
             // En tableta, 4: el rótulo necesita el ancho.
-            final side = expandable ? 8.0 : 4.0;
-            final pad = EdgeInsets.fromLTRB(side, 24, side, 32);
+            const side = 4.0;
+            final pad = expandable
+                ? EdgeInsetsDirectional.fromSTEB(
+                        _tvLead, 24, wide ? 8 : 0, 32)
+                    .resolve(Directionality.of(context))
+                : const EdgeInsets.fromLTRB(side, 24, side, 32);
             final row = expandable ? _box : 56.0;
             final needed = pad.vertical +
                 RensiSpace.s5 * 2 +
@@ -149,7 +159,7 @@ class TvNavRail extends StatelessWidget {
             // desplazable, en vez de una columna que se sale.
             if (box.maxHeight < needed) {
               return SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(side, 12, side, 12),
+                padding: pad.copyWith(top: 12, bottom: 12),
                 child: Column(children: [
                   headItem,
                   ...tail,
@@ -211,9 +221,13 @@ class _RailItem extends StatelessWidget {
           final color =
               entry.selected || tone.focused ? tone.primary : tone.tertiary;
           final mark = SizedBox(
-            width: 48,
+            width: captioned ? 48 : TvNavRail._tvInset + 24,
             height: captioned ? 30 : 40,
-            child: Center(child: _mark(context, color, tone.onPlate)),
+            child: Align(
+                alignment: captioned
+                    ? Alignment.center
+                    : AlignmentDirectional.centerEnd,
+                child: _mark(context, color, tone.onPlate)),
           );
           if (captioned) {
             return SizedBox(
@@ -238,7 +252,7 @@ class _RailItem extends StatelessWidget {
             child: Row(children: [
               mark,
               if (wide) ...[
-                const SizedBox(width: 4),
+                const SizedBox(width: RensiSpace.s3),
                 Expanded(
                   child: Text(
                     entry.label,
@@ -261,8 +275,8 @@ class _RailItem extends StatelessWidget {
     if (initial == null) return Icon(entry.icon, size: 24, color: color);
     final c = RensiColors.of(context);
     return Container(
-      width: 30,
-      height: 30,
+      width: captioned ? 30 : 24,
+      height: captioned ? 30 : 24,
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: onPlate ? c.onFocusAccent : c.accentInk,

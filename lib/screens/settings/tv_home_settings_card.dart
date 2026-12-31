@@ -2,11 +2,10 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
-import 'package:rensi_iptv/redesign/rensi_settings.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/tv_home_service.dart';
-import 'package:rensi_iptv/widgets/section_title_widget.dart';
 
 /// Settings → "Pantalla de inicio de Google TV": which rows Rensi publishes on
 /// the TV home screen and whether unfinished titles feed "Seguir viendo".
@@ -155,29 +154,26 @@ class _TvHomeSettingsCardState extends State<TvHomeSettingsCard> {
   List<Widget> _row({
     required TvHomeRow row,
     required String id,
-    required IconData icon,
     required String title,
     required bool value,
     required Future<void> Function(bool) save,
     required void Function(bool) apply,
   }) =>
       [
-        const Divider(height: 1),
-        SwitchListTile(
+        RensiListRow.toggle(
           key: ValueKey('tvHome$id'),
-          secondary: Icon(icon),
-          title: Text(title),
-          subtitle: Text(_state(row)),
-          value: value,
+          title: title,
+          subtitle: _state(row),
+          on: value,
           onChanged: (v) => _set(save, v, () => apply(v), row: row),
         ),
         if (value && _canRequest && _isHidden(row))
-          ListTile(
+          RensiListRow(
             key: ValueKey('tvHomeShow$id'),
-            leading: const Icon(Icons.add_to_home_screen),
-            title: Text(context.loc.tv_home_add_row),
-            subtitle: Text(context.loc.tv_home_add_row_subtitle),
-            onTap: () => _show(row),
+            title: context.loc.tv_home_add_row,
+            subtitle: context.loc.tv_home_add_row_subtitle,
+            subtitleLines: 2,
+            onPressed: () => _show(row),
           ),
       ];
 
@@ -186,81 +182,66 @@ class _TvHomeSettingsCardState extends State<TvHomeSettingsCard> {
     if (!_supported) return const SizedBox.shrink();
     final loc = context.loc;
     final single = _launcher.singleRow;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final m = RensiMetrics.of(context);
+    return RensiRowGroup(
+      flat: true,
       children: [
-        SectionTitleWidget(title: loc.tv_home_section),
-        RensiSettingsCard(
-          child: Column(
-            children: [
-              ListTile(
-                leading: const Icon(Icons.tv),
-                title: Text(
-                  single
-                      ? loc.gtv_single_row_subtitle
-                      : loc.tv_home_section_subtitle,
-                ),
-              ),
-              ..._row(
-                row: TvHomeRow.movies,
-                id: 'Movies',
-                icon: Icons.movie_outlined,
-                title: single ? loc.tv_home_include_movies : loc.tv_home_movies,
-                value: _movies,
-                save: UserPreferences.setTvHomePublishMovies,
-                apply: (v) => _movies = v,
-              ),
-              ..._row(
-                row: TvHomeRow.series,
-                id: 'Series',
-                icon: Icons.video_library_outlined,
-                title: single ? loc.tv_home_include_series : loc.tv_home_series,
-                value: _series,
-                save: UserPreferences.setTvHomePublishSeries,
-                apply: (v) => _series = v,
-              ),
-              ..._row(
-                row: TvHomeRow.live,
-                id: 'Live',
-                icon: Icons.live_tv_outlined,
-                title: single ? loc.tv_home_include_live : loc.tv_home_live,
-                value: _live,
-                save: UserPreferences.setTvHomePublishLive,
-                apply: (v) => _live = v,
-              ),
-              const Divider(height: 1),
-              SwitchListTile(
-                key: const ValueKey('tvHomeWatchNext'),
-                secondary: const Icon(Icons.history),
-                title: Text(
-                  single ? loc.gtv_resume_in_row : loc.tv_home_watch_next,
-                ),
-                subtitle: Text(
-                  single
-                      ? loc.gtv_resume_in_row_subtitle(_resumeCards)
-                      : loc.tv_home_watch_next_subtitle,
-                ),
-                value: _watchNext,
-                onChanged: (v) => _set(
-                  UserPreferences.setTvHomeWatchNext,
-                  v,
-                  () => _watchNext = v,
-                ),
-              ),
-              const Divider(height: 1),
-              // In plain sight rather than behind a long press, which a remote
-              // control can't do on a list tile.
-              ListTile(
-                key: const ValueKey('tvHomeDiagnostics'),
-                leading: const Icon(Icons.troubleshoot),
-                title: Text(loc.tv_home_diagnostics),
-                subtitle: Text(loc.tv_home_diagnostics_subtitle),
-                onTap: _showDiagnostics,
-              ),
-            ],
+        Padding(
+          padding: EdgeInsetsDirectional.fromSTEB(
+              m.rowPadding, 0, m.rowPadding, RensiSpace.s2),
+          child: Text(
+            single ? loc.gtv_single_row_subtitle : loc.tv_home_section_subtitle,
+            style: RensiType.of(context)
+                .label
+                .copyWith(color: RensiColors.of(context).text2),
           ),
         ),
-        const SizedBox(height: 10),
+        ..._row(
+          row: TvHomeRow.movies,
+          id: 'Movies',
+          title: single ? loc.tv_home_include_movies : loc.tv_home_movies,
+          value: _movies,
+          save: UserPreferences.setTvHomePublishMovies,
+          apply: (v) => _movies = v,
+        ),
+        ..._row(
+          row: TvHomeRow.series,
+          id: 'Series',
+          title: single ? loc.tv_home_include_series : loc.tv_home_series,
+          value: _series,
+          save: UserPreferences.setTvHomePublishSeries,
+          apply: (v) => _series = v,
+        ),
+        ..._row(
+          row: TvHomeRow.live,
+          id: 'Live',
+          title: single ? loc.tv_home_include_live : loc.tv_home_live,
+          value: _live,
+          save: UserPreferences.setTvHomePublishLive,
+          apply: (v) => _live = v,
+        ),
+        RensiListRow.toggle(
+          key: const ValueKey('tvHomeWatchNext'),
+          title: single ? loc.gtv_resume_in_row : loc.tv_home_watch_next,
+          subtitle: single
+              ? loc.gtv_resume_in_row_subtitle(_resumeCards)
+              : loc.tv_home_watch_next_subtitle,
+          subtitleLines: 3,
+          on: _watchNext,
+          onChanged: (v) => _set(
+            UserPreferences.setTvHomeWatchNext,
+            v,
+            () => _watchNext = v,
+          ),
+        ),
+        // In plain sight rather than behind a long press, which a remote
+        // control can't do on a list tile.
+        RensiListRow(
+          key: const ValueKey('tvHomeDiagnostics'),
+          title: loc.tv_home_diagnostics,
+          subtitle: loc.tv_home_diagnostics_subtitle,
+          onPressed: _showDiagnostics,
+        ),
       ],
     );
   }

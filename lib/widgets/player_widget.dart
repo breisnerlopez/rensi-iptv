@@ -16,6 +16,7 @@ import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/utils/channel_order.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:rensi_iptv/utils/resume_position.dart';
+import 'package:rensi_iptv/widgets/player/opening_status.dart';
 import 'package:rensi_iptv/widgets/channel_number_overlay.dart';
 import 'package:rensi_iptv/input/player_remote_actions.dart';
 import 'package:rensi_iptv/widgets/player/controls/media_kit_controls_delegate.dart';
@@ -42,6 +43,7 @@ import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_parts.dart' show TvKeyText;
 import 'package:rensi_iptv/widgets/player/player_category_gate.dart';
 import 'package:rensi_iptv/design/rensi_tokens.dart';
+import 'package:rensi_iptv/design/rensi_typography.dart';
 import 'package:rensi_iptv/widgets/player/player_focus_guard.dart';
 import 'package:rensi_iptv/widgets/player/player_result.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_info_widget.dart';
@@ -940,6 +942,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
   Timer? _preBufferTimer;
   PreBufferMonitor? _preBuffer;
   bool _preBuffering = false;
+  // Se pidió reproducir y aún no se ha movido nada: sin esto, «Reproducir ahora»
+  // con el servidor todavía callado dejaba la pantalla en negro.
+  bool _awaitingPicture = false;
   final Stopwatch _preBufferClock = Stopwatch();
   // Estado TERMINAL del pre-buffer: el vídeo no arranca (lo decide
   // PreBufferJudge) y se muestra PreBufferWarning. Forzar play sobre un player
@@ -1005,6 +1010,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // razonable y alcanzable); vivo readahead=15 → target 4.
     _preBuffer = PreBufferMonitor(targetSecs: isLive ? 4 : 7);
     _preBuffering = true;
+    _awaitingPicture = false;
     _preBufferTooSlow = false; // nuevo pre-buffer: limpiar el estado terminal
     _preBufferNoResponse = false;
     _preBufferJudge = PreBufferJudge();
@@ -1098,7 +1104,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         case PreBufferOutcome.proceed:
           // Si la red muere al instante, el control pasa a _midPlayBuffering /
           // _vodStuckTimer / _stallTimer (red de seguridad).
-          _finishPreBuffer();
+          _finishPreBuffer(rolling: realPlayback);
         case final verdict: // terminal: aviso con acciones
           _preBufferTimer?.cancel();
           _preBufferClock.stop();
@@ -1122,13 +1128,21 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
   }
 
+  bool get _waitingForData => _midPlayBuffering || _awaitingPicture;
+
+  void _pictureArrived() {
+    if (!_awaitingPicture) return;
+    if (!_midPlayBuffering) _stopMidPlayBufferPoll();
+    if (mounted) setState(() => _awaitingPicture = false);
+  }
+
   /// Poll ligero de segundos-en-caché / velocidad mientras el stream rebufferiza
   /// A MITAD (Fix #5), para que el indicador informe sin depender del pre-buffer
   /// (que solo corre en el open inicial). Se detiene al reanudar/soltar.
   void _startMidPlayBufferPoll() {
     _midPlayBufferTimer?.cancel();
     void sample() async {
-      if (!mounted || !_midPlayBuffering) return;
+      if (!mounted || !_waitingForData) return;
       double buf = 0, spd = 0;
       final pf = _player.platform;
       if (pf is NativePlayer) {
@@ -1142,7 +1156,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
               0;
         } catch (_) {}
       }
-      if (!mounted || !_midPlayBuffering) return;
+      if (!mounted || !_waitingForData) return;
       // Repaint acotado: actualizar los campos y bombear el notifier del HUD en
       // vez de un setState que reconstruye todo el player cada 600 ms.
       _midPlayBufferedSecs = buf;
@@ -1161,12 +1175,17 @@ class _PlayerWidgetState extends State<PlayerWidget>
   }
 
   /// Reproduce: automático al alcanzar la meta de caché, o forzado por el usuario.
-  void _finishPreBuffer() {
+  /// [rolling]: el vídeo ya avanza debajo.
+  void _finishPreBuffer({bool rolling = false}) {
     _preBufferTimer?.cancel();
     _preBufferClock.stop();
     _preBufferTooSlow = false; // sale del pre-buffer: limpiar el estado terminal
     if (!_preBuffering) return;
     _preBuffering = false;
+    if (!rolling && _player.state.buffering) {
+      _awaitingPicture = true;
+      _startMidPlayBufferPoll();
+    }
     // Con la app detrás o el PIN por dar, empieza al volver.
     if (_tvInBackground || _tvAwaitingPin > 0) {
       _tvResumeOnReturn = true;
@@ -1218,59 +1237,23 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // Umbral: si sigue "Preparando…" pasado un tiempo, probablemente la TV no
     // logra abrir el stream (cuelgue silencioso, sin error) → avisar + Reintentar.
     final tooLong = secs >= 12;
-    return Container(
-      color: Colors.black,
-      alignment: Alignment.center,
-      child: Padding(
-        padding: const EdgeInsets.all(28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const CircularProgressIndicator(color: Color(0xFFD2603A)),
-            const SizedBox(height: 18),
-            Text(
-              '${loc?.prebuffer_preparing ?? 'Preparando…'}'
-              '${secs > 0 ? '  ·  ${secs}s' : ''}',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Colors.white70,
-                fontSize: AppThemes.tenFoot(context, 16),
-              ),
-            ),
-            if (tooLong) ...[
-              const SizedBox(height: 14),
-              Text(
-                'Está tardando más de lo normal. Puede que la TV no esté '
-                'logrando abrir el stream.'
-                '${_loadStage.isNotEmpty ? '  (fase: $_loadStage)' : ''}',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Colors.orangeAccent,
-                  fontSize: AppThemes.tenFoot(context, 13),
-                ),
-              ),
-              const SizedBox(height: 16),
-              TvOverlayActions(
-                returnFocusTo: _remoteFocusNode,
-                primary: (node) => FilledButton.icon(
-                  focusNode: node,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFFD2603A),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 22, vertical: 12),
-                  ),
-                  onPressed: _retryPlayback,
-                  icon: const Icon(Icons.refresh),
-                  label: Text(
-                    loc?.cast_retry ?? 'Reintentar',
-                    style: TextStyle(fontSize: AppThemes.tenFoot(context, 14)),
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
+    return PlayerOpeningStatus(
+      message: '${loc?.prebuffer_preparing ?? 'Preparando…'}'
+          '${secs > 0 ? '  ·  ${secs}s' : ''}',
+      detail: tooLong
+          ? 'Está tardando más de lo normal. Puede que la TV no esté '
+              'logrando abrir el stream.'
+              '${_loadStage.isNotEmpty ? '  (fase: $_loadStage)' : ''}'
+          : null,
+      actions: tooLong
+          ? TvOverlayActions(
+              ring: false,
+              returnFocusTo: _remoteFocusNode,
+              primary: (node) => PlayerOpeningStatus.action(
+                  loc?.cast_retry ?? 'Reintentar', _retryPlayback,
+                  node: node),
+            )
+          : null,
     );
   }
 
@@ -1280,48 +1263,20 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// de carga y desaparecía al terminar la init). Se auto-oculta al reproducir.
   Widget _buildStuckRetry(BuildContext context) {
     final loc = AppLocalizations.of(context);
-    return Container(
-      color: Colors.black,
-      alignment: Alignment.center,
-      child: Padding(
-        padding: const EdgeInsets.all(28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const CircularProgressIndicator(color: Color(0xFFD2603A)),
-            const SizedBox(height: 18),
-            Text(
-              'Está tardando más de lo normal. Puede que no se logre abrir el '
-              'stream.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Colors.orangeAccent,
-                fontSize: AppThemes.tenFoot(context, 13),
-              ),
-            ),
-            const SizedBox(height: 16),
-            TvOverlayActions(
-              returnFocusTo: _remoteFocusNode,
-              onOtherKey: _handleRemoteKey,
-              primary: (node) => FilledButton.icon(
-                focusNode: node,
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFFD2603A),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
-                ),
-                onPressed: () {
-                  setState(() => _stuckBuffering = false);
-                  _retryPlayback();
-                },
-                icon: const Icon(Icons.refresh),
-                label: Text(
-                  loc?.cast_retry ?? 'Reintentar',
-                  style: TextStyle(fontSize: AppThemes.tenFoot(context, 14)),
-                ),
-              ),
-            ),
-          ],
+    return PlayerOpeningStatus(
+      message: 'Está tardando más de lo normal. Puede que no se logre abrir el '
+          'stream.',
+      actions: TvOverlayActions(
+        ring: false,
+        returnFocusTo: _remoteFocusNode,
+        onOtherKey: _handleRemoteKey,
+        primary: (node) => PlayerOpeningStatus.action(
+          loc?.cast_retry ?? 'Reintentar',
+          () {
+            setState(() => _stuckBuffering = false);
+            _retryPlayback();
+          },
+          node: node,
         ),
       ),
     );
@@ -1359,87 +1314,55 @@ class _PlayerWidgetState extends State<PlayerWidget>
     final phase = m.phase == BufferPhase.slow && !_preBufferJudge.looksSlow
         ? BufferPhase.buffering
         : m.phase;
-    final (String status, Color color, IconData icon) = switch (phase) {
-      BufferPhase.ready => (loc.prebuffer_ready, Colors.greenAccent, Icons.check_circle),
-      BufferPhase.slow => (loc.prebuffer_slow, Colors.orangeAccent, Icons.warning_amber),
-      BufferPhase.stalled => (loc.prebuffer_stalled, Colors.redAccent, Icons.wifi_off),
-      _ => (loc.prebuffer_preparing, Colors.white70, Icons.downloading),
+    final (status, color, icon) = switch (phase) {
+      BufferPhase.ready => (
+          loc.prebuffer_ready,
+          (RensiColors c) => c.ok,
+          Icons.check_circle
+        ),
+      BufferPhase.slow => (
+          loc.prebuffer_slow,
+          (RensiColors c) => c.accentText,
+          Icons.warning_amber
+        ),
+      BufferPhase.stalled => (
+          loc.prebuffer_stalled,
+          (RensiColors c) => c.errorText,
+          Icons.wifi_off
+        ),
+      _ => (loc.prebuffer_preparing, null, Icons.downloading),
     };
     return Positioned.fill(
-      child: Container(
-        // Opaco: detrás gira el aro de carga del vídeo, justo bajo el texto.
-        color: Colors.black,
-        alignment: Alignment.center,
-        child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, color: color, size: 46),
-              const SizedBox(height: 14),
-              Text(status,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                      color: color,
-                      fontSize: AppThemes.tenFoot(context, 18),
-                      fontWeight: FontWeight.bold)),
-              const SizedBox(height: 20),
-              // Sin dato medido, un guion: "0.00 MB/s" se lee como red caída.
-              Text(
-                  m.speedBps > 0
-                      ? '${speedMbps.toStringAsFixed(2)} MB/s'
-                      : '— MB/s',
-                  style: TextStyle(
-                      color: Colors.white,
-                      fontSize: AppThemes.tenFoot(context, 15))),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: 260,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    value: m.progress,
-                    minHeight: 6,
-                    backgroundColor: Colors.white24,
-                    color: const Color(0xFFD2603A),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text('${m.bufferedSecs.toStringAsFixed(0)} s / ${m.targetSecs.toStringAsFixed(0)} s',
-                  style: TextStyle(
-                      color: Colors.white54,
-                      fontSize: AppThemes.tenFoot(context, 13))),
-              const SizedBox(height: 22),
-              // Con un solo botón las flechas no llevan a ningún sitio: en
-              // directo siguen cambiando de canal.
-              Focus(
-                canRequestFocus: false,
-                skipTraversal: true,
-                onKeyEvent: (node, event) =>
-                    contentItem.contentType == ContentType.liveStream &&
-                            _tvControls != null &&
-                            _arrowKeys.contains(event.logicalKey)
-                        ? _handleRemoteKey(node, event)
-                        : KeyEventResult.ignored,
-                child: TvOverlayActions(
-                  key: const ValueKey('preparing'),
-                  returnFocusTo: _remoteFocusNode,
-                  onOtherKey: _handleRemoteKey,
-                  primary: (node) => SizedBox(
-                    width: 260,
-                    child: FilledButton(
-                      focusNode: node,
-                      style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xFFD2603A),
-                          padding: const EdgeInsets.symmetric(vertical: 13)),
-                      onPressed: _finishPreBuffer, // "Reproducir ahora"
-                      child: Text(loc.prebuffer_play_now),
-                    ),
-                  ),
-                ),
-              ),
-            ],
+      child: PlayerOpeningStatus(
+        icon: icon,
+        color: color,
+        message: status,
+        // Sin dato medido, un guion: "0.00 MB/s" se lee como red caída.
+        detail: m.speedBps > 0
+            ? '${speedMbps.toStringAsFixed(2)} MB/s'
+            : '— MB/s',
+        progress: m.progress,
+        note: '${m.bufferedSecs.toStringAsFixed(0)} s / '
+            '${m.targetSecs.toStringAsFixed(0)} s',
+        // Con un solo botón las flechas no llevan a ningún sitio: en directo
+        // siguen cambiando de canal.
+        actions: Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onKeyEvent: (node, event) =>
+              contentItem.contentType == ContentType.liveStream &&
+                      _tvControls != null &&
+                      _arrowKeys.contains(event.logicalKey)
+                  ? _handleRemoteKey(node, event)
+                  : KeyEventResult.ignored,
+          child: TvOverlayActions(
+            key: const ValueKey('preparing'),
+            ring: false,
+            returnFocusTo: _remoteFocusNode,
+            onOtherKey: _handleRemoteKey,
+            primary: (node) => PlayerOpeningStatus.action(
+                loc.prebuffer_play_now, _finishPreBuffer,
+                node: node),
           ),
         ),
       ),
@@ -2410,6 +2333,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     setState(() {
       hasError = true;
       _preBuffering = _preBufferTooSlow = _stuckBuffering = false;
+      _awaitingPicture = false;
       // Belt-and-braces: PlayerErrorHandler already scrubs, but this
       // string goes straight to a full-screen Text().
       errorMessage = scrubCredentials(message);
@@ -2724,6 +2648,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       _preBufferTimer?.cancel();
       _preBuffering = false;
       _preBufferTooSlow = false;
+      _awaitingPicture = false;
       errorMessage = context.loc.dec_blocked;
     });
     if (_plane == null) unawaited(_offerAutoOutput());
@@ -3524,7 +3449,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // del pre-buffer se canceló y dejaba el aviso pegado sobre el vídeo — el bug
       // del receptor de cast). Un stream muerto (playing=true pero posición
       // congelada) NO dispara esto, así que conserva la terminal con Reintentar.
-      if (_preBuffering || _preBufferTooSlow) {
+      if (_preBuffering || _preBufferTooSlow || _awaitingPicture) {
         final now = DateTime.now();
         if (_lastAdvancePos != null &&
             _lastAdvanceWall != null &&
@@ -3536,10 +3461,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
           // Piso anti-flicker (igual que `minShown` del tick): en TV no bajar el
           // overlay "Preparando…" antes de 1.5s para que no parpadee. En TERMINAL
           // no aplica (ya pasaron ≥8s y se quiere que se vaya en cuanto reproduce).
+          if (_awaitingPicture) _pictureArrived();
           final minShown = !ResponsiveHelper.isTelevisionDevice ||
               _preBufferTooSlow ||
               _preBufferClock.elapsed >= const Duration(milliseconds: 1500);
-          if (minShown) _finishPreBuffer();
+          if (minShown) _finishPreBuffer(rolling: true);
         }
         _lastAdvancePos = position;
         _lastAdvanceWall = now;
@@ -3695,11 +3621,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
         if (mounted) setState(() => _midPlayBuffering = midPlay);
         if (midPlay) {
           _startMidPlayBufferPoll();
-        } else {
+        } else if (!_awaitingPicture) {
           _stopMidPlayBufferPoll();
         }
       }
       if (!buffering) {
+        _pictureArrived(); // mpv ya no espera datos: reproduce
         // Salió de un buffering legítimo: reiniciar la línea base del watchdog en
         // vivo (la posición pudo quedar quieta durante el re-buffer sin ser un
         // cuelgue de red).
@@ -5677,7 +5604,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
           ValueListenableBuilder<int>(
             valueListenable: _bufferHudTick,
             builder: (_, __, ___) => PlayerBufferingIndicator(
-              visible: _midPlayBuffering || starved,
+              visible: _waitingForData || starved,
               bufferedSecs: _midPlayBufferedSecs,
               speedBps: _midPlaySpeedBps,
               label: starved
@@ -5912,12 +5839,13 @@ class PlayerBufferingIndicator extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 12),
-                Text(
-                  label,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: AppThemes.tenFoot(context, AppThemes.labelSize),
-                    fontWeight: FontWeight.w600,
+                Flexible(
+                  child: Text(
+                    label,
+                    style: RensiType.of(context)
+                        .bodyLarge
+                        .weight(600)
+                        .copyWith(color: Colors.white),
                   ),
                 ),
                 if (bufferedSecs > 0 || speedMbps > 0) ...[
@@ -5925,10 +5853,9 @@ class PlayerBufferingIndicator extends StatelessWidget {
                   Text(
                     '${bufferedSecs.toStringAsFixed(0)}s · '
                     '${speedMbps.toStringAsFixed(2)} MB/s',
-                    style: TextStyle(
-                      color: Colors.white70,
-                      fontSize: AppThemes.tenFoot(context, 12),
-                    ),
+                    style: RensiType.of(context)
+                        .body
+                        .copyWith(color: Colors.white70),
                   ),
                 ],
               ],

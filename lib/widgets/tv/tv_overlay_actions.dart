@@ -16,11 +16,15 @@ class TvOverlayActions extends StatefulWidget {
     this.secondary,
     this.returnFocusTo,
     this.onOtherKey,
+    this.ring = true,
   });
 
   /// Recibe el nodo que debe usar el botón principal.
   final Widget Function(FocusNode focusNode) primary;
   final Widget? secondary;
+
+  /// Apagado para los botones del sistema de diseño, que ya marcan su foco.
+  final bool ring;
   final FocusNode? returnFocusTo;
 
   /// Las teclas que no son de estos botones (canal, multimedia, menú…) siguen
@@ -87,8 +91,9 @@ class _TvOverlayActionsState extends State<TvOverlayActions> {
     super.dispose();
   }
 
-  Widget _ring(Widget child) =>
-      FocusHighlight(shape: const StadiumBorder(), child: child);
+  Widget _ring(Widget child) => widget.ring
+      ? FocusHighlight(shape: const StadiumBorder(), child: child)
+      : child;
 
   @override
   Widget build(BuildContext context) => FocusScope(
