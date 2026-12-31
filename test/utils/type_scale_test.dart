@@ -54,7 +54,6 @@ const _tvSurfaceFiles = <String>[
   'lib/screens/m3u/new_m3u_playlist_screen.dart',
   'lib/widgets/playlist_states.dart',
   'lib/widgets/playlist_card.dart',
-  'lib/widgets/playlist_info_widget.dart',
   'lib/widgets/info_tile_widget.dart',
   'lib/widgets/dropdown_tile_widget.dart',
 ];

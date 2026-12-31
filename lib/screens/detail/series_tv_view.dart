@@ -676,7 +676,21 @@ class _FocusListState extends State<_FocusList> {
   }
 
   @override
-  Widget build(BuildContext context) => Focus(
+  Widget build(BuildContext context) => RemoteActionScope(
+    onlyWithFocus: true,
+    actions: {
+      RensiAction.listStart: (_) => _remoteGo(0),
+      RensiAction.listEnd: (_) => _remoteGo(widget.itemCount - 1),
+    },
+    child: _list(context),
+  );
+
+  bool _remoteGo(int index) {
+    focusIndex(index);
+    return true;
+  }
+
+  Widget _list(BuildContext context) => Focus(
     canRequestFocus: false,
     skipTraversal: true,
     onKeyEvent: _onKey,

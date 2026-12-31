@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/input/input.dart';
+import 'package:rensi_iptv/input/route_guard.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/navigation/app_section.dart';
@@ -220,6 +222,33 @@ class HomeShellState extends State<HomeShell>
 
   @override
   void showSearch() => widget.onSearch();
+
+  /// Botones del mando que llevan a una sección, desde cualquier pantalla.
+  bool _remoteGoTo(AppSection section, RemoteContextInfo info) {
+    final shell = route;
+    if (shell == null || !widget.sections.contains(section)) return false;
+    if (RouteGuard.popTo(shell, info)) goTo(section);
+    return true;
+  }
+
+  bool _remoteGuide(RemoteContextInfo info) {
+    final shell = route;
+    if (shell == null) return false;
+    if (info.context != RemoteContext.guide && RouteGuard.popTo(shell, info)) {
+      unawaited(GuideBridge.open(context));
+    }
+    return true;
+  }
+
+  late final Map<RensiAction, RemoteActionHandler> _remoteActions = {
+    RensiAction.goHome: (i) => _remoteGoTo(AppSection.home, i),
+    RensiAction.goMovies: (i) => _remoteGoTo(AppSection.movies, i),
+    RensiAction.goSeries: (i) => _remoteGoTo(AppSection.series, i),
+    RensiAction.goLive: (i) => _remoteGoTo(AppSection.live, i),
+    RensiAction.goMyList: (i) => _remoteGoTo(AppSection.myList, i),
+    RensiAction.goSettings: (i) => _remoteGoTo(AppSection.settings, i),
+    RensiAction.goGuide: _remoteGuide,
+  };
 
   /// En el teléfono Ajustes no cabe en la barra de cinco: es una pantalla.
   void _openSettingsRoute() {
@@ -492,11 +521,14 @@ class HomeShellState extends State<HomeShell>
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) unawaited(_handleBack());
       },
-      child: Focus(
-        canRequestFocus: false,
-        skipTraversal: true,
-        onKeyEvent: _onShellKey,
-        child: rail ? _withRail(context) : _phone(context),
+      child: RemoteActionScope(
+        actions: _remoteActions,
+        child: Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onKeyEvent: _onShellKey,
+          child: rail ? _withRail(context) : _phone(context),
+        ),
       ),
     );
   }
@@ -506,6 +538,7 @@ class HomeShellState extends State<HomeShell>
     final expandable = _remote;
     final width = expandable ? TvNavRail.width : TvNavRail.tabletWidth;
     final expanded = expandable && _railFocused;
+    final dim = Color.alphaBlend(c.scrim, c.bg);
     return Scaffold(
       backgroundColor: c.bg,
       body: Stack(
@@ -534,7 +567,25 @@ class HomeShellState extends State<HomeShell>
                   opacity: expanded ? 1 : 0,
                   duration: RensiMotion.resolve(
                       context, expanded ? RensiMotion.panelIn : RensiMotion.panelOut),
-                  child: ColoredBox(color: c.scrim),
+                  child: ColoredBox(
+                    color: c.scrim,
+                    // Junto al raíl abierto, opaco: lo que tapa a medias (los
+                    // recuentos del panel de categorías) asomaba suelto.
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Container(
+                        width: TvNavRail.expandedWidth - width + 72,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: AlignmentDirectional.centerStart,
+                            end: AlignmentDirectional.centerEnd,
+                            colors: [dim, dim, dim.withValues(alpha: 0)],
+                            stops: const [0, 0.92, 1],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),

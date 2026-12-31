@@ -22,6 +22,10 @@ import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/redesign/rensi_widgets.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
 import 'package:rensi_iptv/redesign/home_redesign.dart';
+import 'package:get_it/get_it.dart';
+import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/services/discovery/discovery_service.dart';
+import '../helpers/test_database.dart';
 
 final GlobalKey _boundaryKey = GlobalKey();
 
@@ -163,6 +167,10 @@ Future<void> _capture(WidgetTester tester, String file) async {
 
 void main() {
   setUpAll(() async {
+    // El Inicio consulta «Siguiente por ver»: necesita una base (vacía).
+    DiscoveryService.instance = null;
+    await GetIt.instance.reset();
+    GetIt.instance.registerSingleton<AppDatabase>(createTestDatabase());
     // ContentItem's constructor reads AppState.currentPlaylist; use an M3U
     // playlist so it takes the simple url path (no Xtream repo needed).
     AppState.currentPlaylist = Playlist(

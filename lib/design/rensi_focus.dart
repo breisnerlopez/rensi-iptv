@@ -19,6 +19,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:rensi_iptv/design/rensi_key_pace.dart';
 import 'package:rensi_iptv/design/rensi_focus_memory.dart';
 import 'package:rensi_iptv/design/rensi_tokens.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
@@ -383,25 +384,50 @@ class _SectionScope extends InheritedWidget {
 abstract final class RensiKeyRepeat {
   static int _users = 0;
   static bool _active = false;
-  static Duration _stamp = Duration.zero;
+  static KeyEvent? _event;
 
   static bool get active => _active;
 
+  /// Dónde estaba el foco al bajar OK, mientras siga apretado.
+  static FocusNode? _okOrigin;
+
   static void _attach() {
-    if (_users++ == 0) HardwareKeyboard.instance.addHandler(_onKey);
+    if (_users++ > 0) return;
+    HardwareKeyboard.instance.addHandler(_onKey);
+    FocusManager.instance.addEarlyKeyEventHandler(_onEarlyKey);
   }
 
   static void _detach() {
     if (--_users == 0) {
       HardwareKeyboard.instance.removeHandler(_onKey);
+      FocusManager.instance.removeEarlyKeyEventHandler(_onEarlyKey);
+      _okOrigin = null;
       _active = false;
     }
   }
 
   static bool _onKey(KeyEvent event) {
     _active = event is KeyRepeatEvent;
-    _stamp = event.timeStamp;
+    _event = event;
     return false;
+  }
+
+  /// Un OK mantenido solo cuenta donde empezó. Si abrió una pantalla o un menú,
+  /// sus repeticiones no pulsan lo que haya allí: los botones de Material las
+  /// aceptan y la ficha recién abierta se ponía a reproducir sola.
+  static KeyEventResult _onEarlyKey(KeyEvent event) {
+    if (!_RensiFocusableState._ok.contains(event.logicalKey)) {
+      return KeyEventResult.ignored;
+    }
+    final now = FocusManager.instance.primaryFocus;
+    if (event is KeyDownEvent) {
+      _okOrigin = now;
+    } else if (event is KeyRepeatEvent &&
+        _okOrigin != null &&
+        !identical(now, _okOrigin)) {
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 }
 
@@ -508,18 +534,10 @@ class RensiTraversalPolicy extends ReadingOrderTraversalPolicy {
     return _rejected = true;
   }
 
-  static const Duration _minStep = Duration(milliseconds: 83);
-  static Duration _lastMove = Duration.zero;
-
   @override
   bool inDirection(FocusNode currentNode, TraversalDirection direction) {
-    final now = RensiKeyRepeat._stamp;
-    if (RensiKeyRepeat.active &&
-        now > _lastMove &&
-        now - _lastMove < _minStep) {
-      return true; // demasiado pronto: se descarta la repetición
-    }
-    _lastMove = now;
+    final event = RensiKeyRepeat._event;
+    if (event != null && RensiKeyPace.tooSoon(event)) return true;
     _moving = direction;
     _rejected = false;
     try {
