@@ -65,6 +65,14 @@ class TvHomeRulesTest {
     }
 
     @Test
+    fun `a failure is retried less and less often, and not for ever`() {
+        assertEquals(
+            listOf(5L, 10L, 20L, 40L, 60L, null, null),
+            (0..6).map(TvHomeRules::retryDelayMinutes),
+        )
+    }
+
+    @Test
     fun `only the name of a poster is a poster`() {
         val name = "0123456789abcdef0123456789abcdef01234567"
         assertTrue(TvHomeRules.isPosterPath(listOf("$name.jpg")))
@@ -136,7 +144,7 @@ class TvHomeRulesTest {
         // No category is not a category.
         val without = TvHomeWithdrawal(categories = setOf("X"))
         assertFalse(without.covers(card("movie:1", category = null)))
-        assertFalse(without.forgetsRemoved)
+        assertNull(without.forgets)
     }
 
     @Test
@@ -149,7 +157,9 @@ class TvHomeRulesTest {
         // A row without cards is not on record: publishing clears it.
         assertTrue(after.rows.isEmpty())
         assertEquals(listOf("wn:b:1"), ids(after.watchNext))
-        assertTrue(withdrawal.forgetsRemoved)
+        // What was removed by hand in another playlist stays removed.
+        assertEquals("wn:a:", withdrawal.forgets)
+        assertEquals("wn:", TvHomeWithdrawal(allResume = true).forgets)
     }
 
     @Test
