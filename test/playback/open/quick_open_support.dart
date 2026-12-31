@@ -21,6 +21,9 @@ class FakeProvider {
   int maxOpen = 0; // 0 = sin límite
   bool refuse = false;
 
+  /// Rechaza lo que se pida a partir de este byte.
+  int? refuseFrom;
+
   /// Corta la conexión tras estos bytes, una vez.
   int? cutAfter;
 
@@ -34,7 +37,7 @@ class FakeProvider {
     open++;
     try {
       final bytes = files[r.uri.pathSegments.last]!;
-      if (refuse || (maxOpen > 0 && open > maxOpen)) {
+      if (refuse || from >= (refuseFrom ?? from + 1) || (maxOpen > 0 && open > maxOpen)) {
         r.response.statusCode = 403;
         return await r.response.close();
       }
