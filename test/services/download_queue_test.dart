@@ -677,17 +677,30 @@ void main() {
 
     test('la que iba al USB sigue en su archivo aunque cambie el ajuste',
         () async {
+      h.storage.units['USB'] = 50 * gb;
+      final half = '${h.dir.path}/USB/Película (1).mkv.part';
       await h.insert(
           contentId: '1',
           status: 'downloading',
           bytes: 300,
           total: 1000,
           taskId: 'df_1',
-          path: '/storage/1A2B-3C4D/x/Película (1).mkv.part');
+          path: half);
       h.service.ensureListening();
       await h.settle();
       expect(h.direct.started.single.path,
-          '/storage/1A2B-3C4D/x/Película (1).mkv');
+          half.replaceFirst('.part', ''));
+    });
+
+    test('con la unidad desconectada, lo que iba a medias la espera', () async {
+      await h.insert(
+          contentId: '1',
+          status: 'queued',
+          taskId: 'df_1',
+          path: '/storage/1A2B-3C4D/x/Película (1).mkv.part');
+      await h.settle();
+      expect(await h.statuses(), {'1': DownloadWait.storage});
+      expect(h.direct.started, isEmpty);
     });
 
     test('un motor que no confirma no bloquea la cola', () async {

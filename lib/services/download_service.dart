@@ -1121,6 +1121,11 @@ class DownloadService {
         await _finish(row, event);
         _kick();
       case DownloadFailed():
+        // Llegó tarde: ya se había dado por acabada o la pausó el usuario.
+        if (run == null &&
+            (_isFinalStatus(row.status) || row.status == 'paused')) {
+          return;
+        }
         _endRun(id);
         await _fail(row, event, run);
         _kick();
