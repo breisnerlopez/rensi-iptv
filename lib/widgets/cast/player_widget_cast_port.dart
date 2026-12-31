@@ -432,11 +432,11 @@ class PlayerWidgetCastPort implements CastPlaybackPort {
 
   @override
   void setSubtitleDelay(int ms) => unawaited(CastPlayerBridge.current.value
-      ?.setProperty('sub-delay', '${ms / 1000}'));
+      ?.write('sub-delay', '${ms / 1000}'));
 
   @override
   void setAudioDelay(int ms) => unawaited(CastPlayerBridge.current.value
-      ?.setProperty('audio-delay', '${ms / 1000}'));
+      ?.write('audio-delay', '${ms / 1000}'));
 
   @override
   void loadSubtitle(String url, String title) =>

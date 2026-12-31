@@ -14,6 +14,7 @@ import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 
 import '../../models/playlist_content_model.dart';
+import '../mpv_properties.dart';
 
 class CastPlayerBridge {
   CastPlayerBridge._(this.player, this.replaceQueue);
@@ -37,8 +38,7 @@ class CastPlayerBridge {
     if (identical(current.value?.player, player)) current.value = null;
   }
 
-  Future<void> setProperty(String name, String value) async {
-    final native = player.platform;
-    if (native is NativePlayer) await native.setProperty(name, value);
-  }
+  /// Cambia una propiedad de mpv sin bloquear la interfaz.
+  Future<void> write(String name, String value) =>
+      MpvProperties.write(player, name, value);
 }

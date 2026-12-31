@@ -18,6 +18,7 @@ import 'package:rensi_iptv/services/cast/cast_player_bridge.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol_v2.dart';
 import 'package:rensi_iptv/services/cast/cast_sender_channel.dart';
+import 'package:rensi_iptv/services/mpv_properties.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/utils/audio_handler.dart';
 import 'package:rensi_iptv/widgets/cast/cast_receiver_runtime.dart';
@@ -215,6 +216,15 @@ void main() {
       expect(players.last.state.playing, isTrue);
     }), timeout: const Timeout(Duration(seconds: 170)));
   }
+
+  testWidgets('REAL retardos', (t) => run(t, count: 1, body: (tv, phone, states, ends) async {
+    phone.sendCommand(CmdType.subDelay, {'ms': 1500});
+    phone.sendCommand(CmdType.audioDelay, {'ms': -250});
+    await pumpReal(t, cycles: 6);
+    Future<double?> read(String name) async => double.tryParse((await t.runAsync(() => MpvProperties.read(players.last, name)))!);
+    expect(await read('sub-delay'), 1.5);
+    expect(await read('audio-delay'), -0.25);
+  }), timeout: const Timeout(Duration(seconds: 170)));
 
   testWidgets('REAL ¿Sigues ahí?', (t) => run(t, count: 5, body: (tv, phone, states, ends) async {
     // Directo al reproductor: una orden del móvil contaría como alguien al mando.
