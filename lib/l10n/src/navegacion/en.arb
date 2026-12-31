@@ -1,0 +1,53 @@
+{
+  "nav_movies": "Movies",
+  "nav_series": "Series",
+  "nav_live_tv": "Live TV",
+  "nav_source_active": "Active source",
+  "nav_source_change": "Change source",
+  "nav_sources_title": "Sources",
+  "nav_source_add": "Add source",
+  "nav_source_manage": "Manage sources",
+  "nav_exit_again": "Press BACK again to exit",
+  "nav_remaining_min": "{minutes} min left",
+  "nav_remaining_h": "{hours} h {minutes} min left",
+  "nav_resume": "Resume",
+  "nav_live_favorites": "Favourites",
+  "nav_live_recents": "Recent",
+  "nav_live_all": "All channels",
+  "nav_live_now": "Now",
+  "nav_live_next": "Next",
+  "nav_live_watch": "Watch",
+  "nav_live_fav_add": "Add to favourites",
+  "nav_live_fav_remove": "Remove from favourites",
+  "nav_live_filter": "Filter channels",
+  "nav_live_results": "Results",
+  "nav_live_no_match": "No channel matches “{query}”",
+  "nav_live_fav_empty": "No favourite channels yet. Hold OK on a channel to add it.",
+  "nav_live_no_guide": "No programme information",
+  "nav_live_locked": "Protected with PIN",
+  "nav_live_unlock": "Enter PIN",
+  "@nav_remaining_min": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "@nav_remaining_h": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "@nav_live_no_match": {
+    "placeholders": {
+      "query": {
+        "type": "String"
+      }
+    }
+  }
+}

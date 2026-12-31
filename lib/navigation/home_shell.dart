@@ -172,7 +172,18 @@ class HomeShellState extends State<HomeShell> implements AppNavigationShell {
     // Tras el fotograma: la sección que entra aún está excluida del foco.
     SchedulerBinding.instance.addPostFrameCallback((_) {
       if (!mounted || section != _current) return;
-      _scope(section).requestFocus();
+      final scope = _scope(section)..requestFocus();
+      if (scope.focusedChild != null) return;
+      // Una pantalla sin `autofocus`: el foco no puede quedarse en el aire. Se
+      // le da un fotograma más por si la sección acaba de construirse.
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || section != _current || _railOwned) return;
+        if (scope.focusedChild != null || scope.context == null) return;
+        final first = FocusTraversalGroup.maybeOf(scope.context!)
+            ?.findFirstFocus(scope, ignoreCurrentFocus: true);
+        if (first != null && first != scope) first.requestFocus();
+      });
+      SchedulerBinding.instance.ensureVisualUpdate();
     });
     SchedulerBinding.instance.ensureVisualUpdate();
   }
@@ -314,9 +325,7 @@ class HomeShellState extends State<HomeShell> implements AppNavigationShell {
         canRequestFocus: false,
         skipTraversal: true,
         onKeyEvent: _onShellKey,
-        child: RensiTextScale(
-          child: rail ? _withRail(context) : _phone(context),
-        ),
+        child: rail ? _withRail(context) : _phone(context),
       ),
     );
   }
@@ -368,7 +377,7 @@ class HomeShellState extends State<HomeShell> implements AppNavigationShell {
               // cruza por donde dice este armazón.
               debugLabel: 'rail',
               onFocusChange: _onRailFocus,
-              child: TvNavRail(
+              child: RensiTextScale(child: TvNavRail(
                 head: _sourceEntry(context),
                 entries: [
                   RailEntry(
@@ -385,10 +394,16 @@ class HomeShellState extends State<HomeShell> implements AppNavigationShell {
                 expanded: expanded,
                 expandable: expandable,
                 onExit: _focusContent,
-              ),
+              )),
             ),
           ),
-          if (_exitArmed) _exitNotice(context),
+          if (_exitArmed)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: RensiSpace.s6,
+              child: RensiTextScale(child: Builder(builder: _exitNotice)),
+            ),
           if (widget.overlay != null)
             Positioned(top: 0, left: 0, right: 0, child: widget.overlay!),
         ],
@@ -422,26 +437,21 @@ class HomeShellState extends State<HomeShell> implements AppNavigationShell {
 
   Widget _exitNotice(BuildContext context) {
     final c = RensiColors.of(context);
-    return Positioned(
-      left: 0,
-      right: 0,
-      bottom: RensiSpace.s6,
-      child: Center(
-        child: Semantics(
-          liveRegion: true,
-          child: Container(
-            key: const ValueKey('exit_notice'),
-            padding: const EdgeInsets.symmetric(
-                horizontal: RensiSpace.s5, vertical: RensiSpace.s3),
-            decoration: BoxDecoration(
-              color: c.surface3,
-              borderRadius: RensiRadius.controlAll,
-              border: Border.all(color: c.hairline2),
-            ),
-            child: Text(
-              context.loc.nav_exit_again,
-              style: RensiType.of(context).bodyLarge.copyWith(color: c.text),
-            ),
+    return Center(
+      child: Semantics(
+        liveRegion: true,
+        child: Container(
+          key: const ValueKey('exit_notice'),
+          padding: const EdgeInsets.symmetric(
+              horizontal: RensiSpace.s5, vertical: RensiSpace.s3),
+          decoration: BoxDecoration(
+            color: c.surface3,
+            borderRadius: RensiRadius.controlAll,
+            border: Border.all(color: c.hairline2),
+          ),
+          child: Text(
+            context.loc.nav_exit_again,
+            style: RensiType.of(context).bodyLarge.copyWith(color: c.text),
           ),
         ),
       ),
