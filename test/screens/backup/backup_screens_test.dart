@@ -640,7 +640,8 @@ void main() {
       addTearDown(tester.view.reset);
       await pumpScreen(tester, const BackupScreen(),
           size: null, locale: locale);
-      await io(tester);
+      await until(
+          tester, () => find.byType(BackupRow).evaluate().isNotEmpty);
       expect(tester.takeException(), isNull);
       expect(find.byType(BackupRow), findsWidgets);
     });
