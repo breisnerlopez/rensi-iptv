@@ -6,6 +6,7 @@ import 'package:rensi_iptv/models/m3u_item.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/view_state.dart';
 import 'package:rensi_iptv/repositories/m3u_repository.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
@@ -142,7 +143,9 @@ class M3UHomeController extends ChangeNotifier {
       _seriesCategories.clear();
 
       var categories = await _repository.getCategories();
+      final hidden = (await UserPreferences.getHiddenCategories()).toSet();
       for (var category in categories!) {
+        if (hidden.contains(category.categoryId)) continue;
         if (category.type != CategoryType.series) {
           var m3uItems = await _repository.getM3uItemsByCategoryId(
             categoryId: category.categoryId,

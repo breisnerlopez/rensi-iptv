@@ -1,8 +1,11 @@
 import 'dart:convert';
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/input/key_bindings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
+
+import 'prefs/prefs_registry.dart';
 
 class UserPreferences {
   static const String _keyLastPlaylist = 'last_playlist';
@@ -49,13 +52,21 @@ class UserPreferences {
   // decides what a backup carries. Literal values must match those services.
   static const String _keyRecentSearches = 'recent.searches';
   static const String _keyTmdbWishlist = 'tmdb.wishlist';
+  // Remapeo del mando (lib/input): solo las diferencias con la fábrica. La tabla
+  // de teclas detectadas describe este aparato y no viaja.
+  static const String _keyRemoteBindings = 'remote_bindings_v1';
+  static const String _keyRemoteKeysSeen = 'remote_keys_seen_v1';
 
   /// Keys deliberately kept OUT of the backup because they describe THIS
   /// device/install, not the user's choices: restoring them on another device
   /// would be wrong or harmful. `test/repositories/backup_coverage_test.dart`
   /// fails if a key constant in this file is in neither this list nor
   /// [_backupKeys], so a new setting can't silently skip the backup.
-  @visibleForTesting
+  ///
+  /// New keys are better declared in `lib/repositories/prefs/<flow>_prefs.dart`;
+  /// both ways feed [PrefsRegistry], and its declaration wins when a key is in
+  /// both (that is how [_keyVideoDecoder] travels, tagged with the device
+  /// model, while staying out of [exportSettings]).
   static const List<String> deviceLocalKeys = [
     // Cast pairing identity of this device; cloning it would make two devices
     // impersonate each other on the LAN.
@@ -65,12 +76,13 @@ class UserPreferences {
     // One-shot onboarding/hint counters: per-install UX state.
     _keyOkHintCount,
     _keyTmdbOnboardingSeen,
+    // Which buttons THIS remote sends on THIS TV ("Probar mando").
+    _keyRemoteKeysSeen,
     // Dónde se quedó el foco en cada categoría: posición, no preferencia.
     _keyCatalogFocus,
   ];
 
-  /// Every key a backup carries (read-only view of the allowlist, for tests).
-  @visibleForTesting
+  /// Every key declared here that a backup carries (read-only view).
   static List<String> get backupKeys => List.unmodifiable(_backupKeys);
 
   static const List<String> _backupKeys = [
@@ -113,6 +125,7 @@ class UserPreferences {
     _keyTvHomeSeries,
     _keyTvHomeLive,
     _keyTvHomeWatchNext,
+    _keyRemoteBindings,
     _keyTraktEnabled,
     _keyTraktSyncScrobble,
     _keyTraktSyncHistory,
@@ -127,17 +140,10 @@ class UserPreferences {
     _keyVideoSurface,
   ];
 
-  static Future<Map<String, Object>> exportSettings() async {
-    final prefs = await SharedPreferences.getInstance();
-    final values = <String, Object>{};
-    for (final key in _backupKeys) {
-      final value = prefs.get(key);
-      if (value is Object) {
-        values[key] = value;
-      }
-    }
-    return values;
-  }
+  /// Every setting that travels to any device, from this file and from the
+  /// registry fragments.
+  static Future<Map<String, Object>> exportSettings() async =>
+      PrefsRegistry.exportValues(await SharedPreferences.getInstance());
 
   /// Per-key validators applied before persisting an imported value. A
   /// validator may coerce the value to a safe one, or return null to skip
@@ -222,6 +228,7 @@ class UserPreferences {
     _hiddenCategoriesKey: _stringListOrNull,
     _lockedCategoriesKey: _stringListOrNull,
     _keyRecentSearches: _stringListOrNull,
+    _keyRemoteBindings: (v) => KeyBindings.isValid(v) ? v : null,
     _keyCatalogMovies: (v) => v is String ? v : null,
     _keyCatalogSeries: (v) => v is String ? v : null,
     _keyTmdbWishlist: (v) {
@@ -234,36 +241,18 @@ class UserPreferences {
     },
   };
 
+  /// Read by [PrefsRegistry]; a key declared there may add its own check.
+  static Map<String, Object? Function(Object?)> get importValidators =>
+      _importValidators;
+
   static Object? _stringListOrNull(Object? v) =>
       v is List && v.every((item) => item is String) ? v : null;
 
-  static Future<void> importSettings(Map<String, dynamic> values) async {
-    final prefs = await SharedPreferences.getInstance();
-    for (final key in _backupKeys) {
-      if (!values.containsKey(key)) continue;
-      var value = values[key];
-
-      final validator = _importValidators[key];
-      if (validator != null) {
-        value = validator(value);
-        if (value == null) continue;
-      }
-
-      if (value is bool) {
-        await prefs.setBool(key, value);
-      } else if (value is int) {
-        await prefs.setInt(key, value);
-      } else if (value is double) {
-        await prefs.setDouble(key, value);
-      } else if (value is num) {
-        await prefs.setDouble(key, value.toDouble());
-      } else if (value is String) {
-        await prefs.setString(key, value);
-      } else if (value is List) {
-        await prefs.setStringList(key, value.map((item) => '$item').toList());
-      }
-    }
-  }
+  /// Stores the settings in [values]; unknown keys and values of the wrong
+  /// type are skipped. Restoring a whole backup goes through `BackupService`.
+  static Future<void> importSettings(Map<String, dynamic> values) async =>
+      PrefsRegistry.importValues(
+          await SharedPreferences.getInstance(), values);
 
   static Future<void> setLastPlaylist(String playlistId) async {
     final prefs = await SharedPreferences.getInstance();
@@ -758,6 +747,26 @@ class UserPreferences {
   static Future<void> setTvHomeWatchNext(bool value) async =>
       (await SharedPreferences.getInstance()).setBool(_keyTvHomeWatchNext, value);
 
+  // ── Remote control mapping (see lib/input) ─────────────────────────────────
+
+  static Future<String?> getRemoteBindings() async =>
+      _stringPref(_keyRemoteBindings);
+
+  static Future<void> setRemoteBindings(String value) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keyRemoteBindings, value);
+
+  static Future<String?> getRemoteKeysSeen() async =>
+      _stringPref(_keyRemoteKeysSeen);
+
+  static Future<void> setRemoteKeysSeen(String value) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keyRemoteKeysSeen, value);
+
+  static Future<String?> _stringPref(String key) async {
+    final value = (await SharedPreferences.getInstance()).get(key);
+    return value is String ? value : null;
+  }
   // ── Trakt (ver lib/services/trakt/) ────────────────────────────────────────
   static const String _keyTraktEnabled = 'trakt_enabled';
   static const String _keyTraktSyncScrobble = 'trakt_sync_scrobble';

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:ui' show PlatformDispatcher;
+import 'package:rensi_iptv/services/backup/auto_backup.dart';
 import 'package:rensi_iptv/controllers/playlist_controller.dart';
+import 'package:rensi_iptv/input/remote_key_interceptor.dart';
 import 'package:rensi_iptv/screens/app_initializer_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
@@ -39,6 +41,8 @@ Future<void> main() async {
   // real platform signal instead of relying on screen width alone.
   await ResponsiveHelper.initTelevisionFlag();
   await setupServiceLocator();
+  // Copia automática y recuperación de una restauración interrumpida.
+  await AutoBackup.onAppStart();
   // Tamaño de texto en TV y reducción de animaciones, antes del primer frame.
   await RensiDisplay.instance.load();
   // Rastrear descargas de background desde el arranque (capta las que
@@ -48,6 +52,7 @@ Future<void> main() async {
   // Android TV home screen (rows + "Seguir viendo"): wire the native channel
   // and pick up a card that launched the app. No-op off Android TV.
   unawaited(TvHomeService.instance.start());
+  RemoteKeyInterceptor.instance.install(); // botones del mando (lib/input)
   // Búsquedas del Asistente y Google TV, e índice de búsqueda en reposo.
   unawaited(AssistantSearchService.instance.start());
   SearchRepository.warmUpWhenIdle();

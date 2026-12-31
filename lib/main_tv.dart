@@ -23,6 +23,7 @@ import 'qa/qa_mode.dart';
 import 'qa/qa_runtime.dart';
 import 'services/app_navigator.dart';
 import 'services/app_state.dart';
+import 'services/backup/auto_backup.dart';
 import 'services/cast/tv_receiver_service.dart';
 import 'services/service_locator.dart';
 import 'utils/app_themes.dart';
@@ -36,6 +37,8 @@ Future<void> main() async {
   // exponer installErrorGuards() como API pública (hoy es @visibleForTesting).
   await ResponsiveHelper.initTelevisionFlag();
   await setupServiceLocator();
+  // Abre la misma base de datos que main.dart: también aquí, antes de nada.
+  await AutoBackup.onAppStart();
   await RensiDisplay.instance.load();
   MediaKit.ensureInitialized();
   if (kRensiQa) unawaited(QaRuntime.instance.start());
