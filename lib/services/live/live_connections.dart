@@ -24,7 +24,7 @@ abstract final class LiveConnections {
   /// Conexiones que esta app tiene abiertas ahora: el reproductor y las
   /// descargas en curso.
   static Future<int> inUse() async {
-    var n = PlayerState.isPlayerActive ? 1 : 0;
+    var n = PlayerState.isPlayerActive || PlayerState.replacing ? 1 : 0;
     try {
       final db = getIt<AppDatabase>();
       final count = countAll();
@@ -42,5 +42,6 @@ abstract final class LiveConnections {
   /// de sintonizar (`EpgPreviewController.release`).
   static Future<bool> mayPreview(Playlist playlist) async =>
       !PlayerState.isPlayerActive &&
+      !PlayerState.replacing &&
       await inUse() < (await max(playlist) ?? 1);
 }

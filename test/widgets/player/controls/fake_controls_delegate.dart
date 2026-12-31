@@ -75,6 +75,18 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
   int _index;
   int? previousIndex;
 
+  /// Identidad fija al correr la ventana ([slide]).
+  String? itemId;
+
+  /// El mismo canal pasa a otro puesto: la cola es otra ventana del grupo.
+  void slide(int index) {
+    itemId = 'item$_index';
+    _index = index;
+    revision++;
+    push();
+    itemId = null;
+  }
+
   final List<String> log = [];
 
   bool paused = false;
@@ -129,7 +141,7 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
     final episode = _kind == PlayerContentKind.episode;
     return PlayerSnapshot(
       kind: _kind,
-      itemId: 'item$_index',
+      itemId: itemId ?? 'item$_index',
       title: episode
           ? 'La serie de prueba'
           : _kind == PlayerContentKind.live
