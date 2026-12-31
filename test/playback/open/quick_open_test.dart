@@ -188,6 +188,29 @@ void main() {
     expect(provider.asked, isNot(contains(index)));
   });
 
+  test('con la red de la TV: la segunda vez el índice ya no se pide', () async {
+    // Lo medido: del principio llegan unos 80 KB antes del salto y menos de 256
+    // en total, así que esa pieza no se guarda; el índice llega hasta el último
+    // byte del archivo; y al acabar vuelve a 52.
+    provider.pace = const Duration(milliseconds: 180);
+    final url = provider.url('1.mp4');
+    Future<void> once() async {
+      final play = await openLikeMpv(QuickOpen.urlFor(url, resume: false), 52);
+      expect(await play.read(300 * 1024), film.sublist(52, 52 + 300 * 1024));
+      play.close();
+      await settle();
+    }
+
+    await once();
+    expect(provider.asked.take(2), [0, index]);
+    expect([for (final f in cache.listSync()) f.path.split('.').last], ['f'],
+        reason: 'solo el índice');
+    provider.asked.clear();
+    await once();
+    expect(provider.asked, isNot(contains(index)));
+    expect(provider.most, 1);
+  });
+
   test('si el archivo cambió, no se mezcla con lo guardado: avisa y lo olvida',
       () async {
     final url = provider.url('1.mp4');

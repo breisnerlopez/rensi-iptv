@@ -154,8 +154,11 @@ class _Proxy {
   Future<void> _load(_Title t) async {
     t.cachedHead = await cache.read(t.url, tail: false);
     t.cachedTail = await cache.read(t.url, tail: true);
-    // Piezas de versiones distintas del archivo: no se mezclan.
-    if (t.cachedHead?.total != t.cachedTail?.total && t.cachedTail != null) {
+    // Piezas de versiones distintas del archivo: no se mezclan. El índice sirve sin
+    // el principio, que con una red lenta no llega a guardarse: al abrir se
+    // comprueba que el archivo mide lo mismo.
+    final head = t.cachedHead, tail = t.cachedTail;
+    if (head != null && tail != null && head.total != tail.total) {
       t.cachedTail = null;
     }
   }
