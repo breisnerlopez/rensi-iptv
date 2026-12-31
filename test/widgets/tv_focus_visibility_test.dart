@@ -60,13 +60,13 @@ Future<void> _pumpHome(WidgetTester tester,
   );
 }
 
-/// The focused FocusHighlight as painted (scale included).
+/// The focused FocusHighlight as painted.
 Rect _focusedTile() {
   final ctx = FocusManager.instance.primaryFocus!.context!;
   RenderBox? box;
   ctx.visitAncestorElements((e) {
-    if (e.widget is AnimatedContainer) {
-      box = e.renderObject as RenderBox;
+    if (e.widget is FocusHighlight) {
+      box = e.findRenderObject() as RenderBox;
       return false;
     }
     return true;

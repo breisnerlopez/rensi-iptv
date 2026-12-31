@@ -51,21 +51,12 @@ class ResponsiveHelper {
     return math.min(w * 0.12, math.max(_tvSafe, w * overscanFraction));
   }
 
-  /// How much [FocusHighlight] grows a focused element. Kept here because the
-  /// safe-width maths below has to account for it; the two must not drift.
-  static const double focusZoom = 1.06;
+  /// Cuánto crece un elemento al enfocarse: nada. El foco de Rensi es placa o
+  /// anillo, sin zoom. Queda como constante para las cuentas que lo incluían.
+  static const double focusZoom = 1.0;
 
-  /// Widest a column of content may be on a 10-foot screen and still keep its
-  /// focus ring on the picture.
-  ///
-  /// This has to be computed, not a constant. An Android TV reports its 1080p
-  /// panel as **960×540 logical dp** (dpr 2.0 at 320 dpi) — and a 4K panel
-  /// reports the same 960 dp — so any figure written in pixel-sized numbers
-  /// silently never binds. Worse, a naive `width - 2*inset` still overflows:
-  /// [FocusHighlight] scales the focused element by [focusZoom], so a row
-  /// filling the safe area grows back out past it the moment it takes focus.
-  /// Dividing by the zoom is what actually keeps the ring inside the overscan
-  /// margin.
+  /// Ancho máximo de una columna de contenido en TV: la pantalla menos la zona
+  /// segura. Se calcula porque un panel de 1080p informa de 960 dp lógicos.
   static double tvMaxContentWidth(BuildContext context) {
     final w = MediaQuery.of(context).size.width;
     return math.max(1.0, (w - 2 * safeInset(context)) / focusZoom);

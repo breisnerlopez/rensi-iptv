@@ -18,6 +18,7 @@ class RensiArtwork extends StatelessWidget {
     this.logo = false,
     this.maxDecodeWidth = 960,
     this.imageProvider,
+    this.titleInset = 0,
   });
 
   final String? url;
@@ -38,10 +39,14 @@ class RensiArtwork extends StatelessWidget {
   /// Imagen ya resuelta (galería y tests).
   final ImageProvider? imageProvider;
 
+  /// Aire bajo el título de la carátula tipográfica (insignias, progreso).
+  final double titleInset;
+
   @override
   Widget build(BuildContext context) {
     final c = RensiColors.of(context);
-    final fallback = RensiTitleArt(title: title, compact: logo || circle);
+    final fallback = RensiTitleArt(
+        title: title, compact: logo || circle, bottomInset: titleInset);
     Widget image;
     final provider = imageProvider;
     if (provider != null) {
@@ -95,6 +100,7 @@ class RensiTitleArt extends StatelessWidget {
     required this.title,
     this.compact = false,
     this.showTitle = true,
+    this.bottomInset = 0,
   });
 
   final String title;
@@ -102,6 +108,7 @@ class RensiTitleArt extends StatelessWidget {
   /// Solo la inicial (logos, reparto, miniaturas pequeñas).
   final bool compact;
   final bool showTitle;
+  final double bottomInset;
 
   static const List<Color> tints = [
     Color(0xFF3A2219),
@@ -168,11 +175,14 @@ class RensiTitleArt extends StatelessWidget {
               PositionedDirectional(
                 start: RensiSpace.s2,
                 end: RensiSpace.s2,
-                bottom: RensiSpace.s2,
+                bottom: RensiSpace.s2 + bottomInset,
                 child: Text(
                   clean,
                   maxLines: h < 100 ? 2 : 4,
                   overflow: TextOverflow.ellipsis,
+                  // El nombre ya se lee debajo: aquí no crece hasta partirse.
+                  textScaler: MediaQuery.textScalerOf(context)
+                      .clamp(maxScaleFactor: 1.15),
                   style: nameStyle,
                 ),
               ),
