@@ -269,7 +269,7 @@ class TraktRemoteCache {
 
   /// Trakt acaba de registrar una reproducción más.
   void played(String key, DateTime at) {
-    (plays ??= {}).update(key, (n) => n + 1, ifAbsent: () => 1);
+    plays?.update(key, (n) => n + 1, ifAbsent: () => 1);
     final had = watched[key];
     if (had == null || had.isBefore(at)) watched[key] = at;
   }

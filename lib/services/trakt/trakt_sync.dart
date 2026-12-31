@@ -204,8 +204,14 @@ class TraktSync {
         showsNew ||
         act.moviesPaused != old.moviesPaused ||
         act.episodesPaused != old.episodesPaused;
-    if (moviesNew) await _pullMovies();
-    if (showsNew) await _pullShows();
+    try {
+      if (moviesNew) await _pullMovies();
+      if (showsNew) await _pullShows();
+    } catch (_) {
+      // Contadas a medias no valen: la próxima vez se bajan otra vez las dos.
+      if (uncounted) store.remote.plays = null;
+      rethrow;
+    }
     if (!playbackNew) {
       // Aunque en Trakt no haya cambiado nada, el catálogo de aquí sí pudo: los
       // títulos se buscaron quizá antes de que se cargara.
