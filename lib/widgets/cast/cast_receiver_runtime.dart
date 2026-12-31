@@ -231,6 +231,14 @@ class CastReceiverRuntime extends ChangeNotifier {
     await _loadEnabled();
     if (!_enabled && _service != null) await stop(); // lo cambió una copia
     if (_service != null) return;
+    if (!_enabled) {
+      // Apagado, Ajustes sigue enseñando los emparejados para poder olvidarlos.
+      try {
+        await _loadTrusted();
+        notifyListeners();
+      } catch (_) {/* sin almacén no hay lista que enseñar */}
+      return;
+    }
     await start(fallbackName: fallbackName);
   }
 

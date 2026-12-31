@@ -740,6 +740,19 @@ void main() {
     await t.runAsync(() => tv.start());
     expect(tv.port, 0, reason: 'apagado se queda apagado');
 
+    final reopened = CastReceiverRuntime(
+      navigator: () => nav.currentState,
+      advertise: false,
+      useTls: false,
+      preferredPort: 0,
+      background: _Hidden(),
+    );
+    await t.runAsync(reopened.ensureStarted);
+    expect(reopened.port, 0);
+    expect(reopened.trustedPhones, hasLength(1),
+        reason: 'los emparejados se siguen viendo con todo apagado');
+    reopened.dispose();
+
     await t.runAsync(() => tv.setEnabled(true));
     expect(tv.port, greaterThan(0));
     expect(hidden.service, isTrue);
