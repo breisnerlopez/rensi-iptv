@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import '../../security/lan_guard.dart';
 import '../cast/local_file_server.dart';
 
 /// Textos de la página que ve el teléfono.
@@ -140,7 +141,7 @@ class BackupLanLink {
   }
 
   void _serve(Future<void> Function(HttpRequest request) handle) {
-    _server.listen((request) async {
+    _server.lanOnly.listen((request) async {
       try {
         if (request.uri.path != uri.path) {
           await _plain(request, HttpStatus.notFound);
