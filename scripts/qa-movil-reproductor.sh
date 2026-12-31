@@ -52,6 +52,11 @@ echo "         doble toque izquierda: $b → $c"; check "doble toque a la izquie
 sh_ input swipe $((W*30/100)) $((H/2)) $((W*60/100)) $((H/2)) 600; sleep 2; d=$(pos)
 echo "         arrastre horizontal: $c → $d"; check "arrastrar en horizontal busca" more "$d" "$c"
 
+# El sistema se queda el gesto a medias: cancelar no confirma.
+sh_ "input swipe $((W*30/100)) $((H/2)) $((W*70/100)) $((H/2)) 3000 & sleep 1.5; input keyevent 3; wait"; sleep 2
+sh_ "am start -n $A" >/dev/null 2>&1; sleep 3; e=$(pos)
+echo "         INICIO a mitad de arrastre: $d → $e"; check "un arrastre cancelado no salta" [ -n "$e" -a "$d" = "$e" ]
+
 echo "== brillo y volumen"
 # Primero abajo: el volumen de partida puede estar ya al máximo.
 sh_ input swipe $((W*80/100)) $((H*35/100)) $((W*80/100)) $((H*65/100)) 600; sleep 1; v0=$(vol)
