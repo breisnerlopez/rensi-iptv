@@ -67,7 +67,8 @@ void main() {
       expect(playlists.single['username'], 'user');
       expect(playlists.single['password'], 'pass');
       expect(settings['last_playlist'], 'playlist-1');
-      expect(settings['volume'], 75.5);
+      expect(settings, isNot(contains('volume')),
+          reason: 'va aparte, con el modelo del aparato');
       expect(settings['background_play'], isFalse);
     });
 
@@ -333,7 +334,6 @@ void main() {
         'schemaVersion': 1,
         'playlists': <Map<String, dynamic>>[],
         'settings': {
-          'volume': 9999.0,
           'subtitle_font_size': -10.0,
           'subtitle_padding': 1000.0,
           'theme_mode': 'rogue', // invalid → skipped
@@ -342,7 +342,6 @@ void main() {
       await BackupService.importBytes(
         Uint8List.fromList(utf8.encode(jsonEncode(payload))),
       );
-      expect(await UserPreferences.getVolume(), 100.0);
       expect(await UserPreferences.getSubtitleFontSize(), 8.0);
       expect(await UserPreferences.getSubtitlePadding(), 96.0);
       // theme_mode invalid was skipped, so default 'system' is returned.

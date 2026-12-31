@@ -37,7 +37,7 @@ abstract final class AutoBackup {
     } catch (e) {
       debugPrint('AutoBackup: recuperación fallida: ${scrubCredentials(e)}');
     }
-    if (UpgradeGuard.failure.value != null) UpgradeNotice.schedule();
+    if (UpgradeNotice.needed) UpgradeNotice.schedule();
     _schedule(const Duration(seconds: 20));
   }
 
