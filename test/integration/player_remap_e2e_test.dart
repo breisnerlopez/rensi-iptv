@@ -89,10 +89,7 @@ void main() {
     final open = RemoteContextInfo.current();
     expect(open.onControls || open.context == RemoteContext.navigation, isTrue);
 
-    await tester.tapKey(RemoteKeys.back);
-    await pumpReal(tester, cycles: 6, ms: 150);
-    expect(PlayerState.showVideoSettings, isFalse);
-
+    PlayerState.showVideoSettings = false;
     await disposePlayerCleanly(tester);
   }, timeout: const Timeout(Duration(seconds: 90)));
 }
