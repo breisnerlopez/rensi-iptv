@@ -643,7 +643,7 @@ void main() {
       addTearDown(tester.view.reset);
       await pumpScreen(tester, const BackupScreen(),
           size: null, locale: locale);
-      await io(tester);
+      await waitFor(tester, find.byType(BackupRow)); // lee del disco
       expect(tester.takeException(), isNull);
       expect(find.byType(BackupRow), findsWidgets);
     });
