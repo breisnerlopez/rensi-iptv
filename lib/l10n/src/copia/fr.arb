@@ -124,5 +124,14 @@
   "bak_lost_title": "Certaines modifications n'ont pas été conservées",
   "bak_lost_body": "Tes données sont à jour, mais les dernières modifications de ceci n'ont pas pu être reprises : {items}. Le reste est intact. Rensi réessaiera une fois avec la prochaine version.",
   "bak_lost_file_lists": "contenu des listes chargées depuis un fichier",
-  "bak_rollback_failed": "Impossible de revenir à l'état d'avant la mise à jour. Rien n'a changé. Libère de l'espace et réessaie."
+  "bak_rollback_failed": "Impossible de revenir à l'état d'avant la mise à jour. Rien n'a changé. Libère de l'espace et réessaie.",
+  "bak_find_old": "Chercher les sauvegardes d'avant la réinstallation",
+  "bak_find_old_sub": "Android demandera une autorisation pour que Rensi puisse les lire",
+  "bak_access_denied": "Sans cette autorisation, Android empêche Rensi de les lire. Choisis à nouveau cette option pour l'accorder, ou envoie la sauvegarde depuis le téléphone.",
+  "bak_files_grant": "Autoriser",
+  "bak_files_no_access": "Sans ton autorisation, Android ne montre pas à Rensi les fichiers de cet appareil.",
+  "bak_files_none_title": "Rien à choisir ici",
+  "bak_files_none": "Rensi cherche des fichiers de ce type : {types}. Android peut masquer ceux enregistrés par d'autres applis.",
+  "bak_files_system": "Utiliser le sélecteur Android",
+  "bak_files_storage": "Cet appareil"
 }

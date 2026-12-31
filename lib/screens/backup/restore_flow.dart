@@ -14,6 +14,7 @@ import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/m3u_item.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/screens/settings/settings_app_frame.dart';
 import 'package:rensi_iptv/screens/m3u/m3u_data_loader_screen.dart';
 import 'package:rensi_iptv/screens/playlist_screen.dart';
 import 'package:rensi_iptv/services/backup/backup_collector.dart';
@@ -127,6 +128,9 @@ Future<void> restartAfterRestore(BuildContext context) async {
       orElse: () => AppThemes.defaultAccent,
     ));
   }
+  // Se leen una vez al arrancar: sin esto no cambian hasta abrir la app de nuevo.
+  await RensiDisplay.instance.load();
+  await SettingsAppFrame.reload();
   final language = await UserPreferences.getLocale();
   if (language == null || language.isEmpty) {
     await locale.clearLocale();

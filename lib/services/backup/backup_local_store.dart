@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:path_provider/path_provider.dart';
@@ -46,7 +47,8 @@ class LocalBackup {
 /// permiso de acceso a todos los archivos:
 ///
 /// - la carpeta de la app en el almacenamiento externo;
-/// - `Download/Rensi`, si el sistema deja escribir en ella;
+/// - `Download/Rensi`, si el sistema deja escribir en ella. Es la única que
+///   sobrevive a desinstalar la app o borrar sus datos (ver [visibleMark]);
 /// - la carpeta de la app en cada unidad USB o tarjeta que Android exponga.
 class LocalBackupStore {
   LocalBackupStore({
@@ -64,6 +66,21 @@ class LocalBackupStore {
 
   /// Cuántas copias automáticas se conservan.
   static const autoKept = 5;
+
+  /// Al reinstalar Rensi, sus archivos de Descargas pasan a ser «de otra app».
+  /// Con permiso, Android enseña los de audio, listas y subtítulos, pero nunca
+  /// un `.json`; y en una TV no hay selector con el que abrirlo. Por eso las
+  /// copias de esa carpeta se llaman `….json.srt`: es lo que permite volver a
+  /// encontrarlas (comprobado en Google TV 12 y 16).
+  ///
+  /// También las ven otras apps con ese permiso, así que la llevan solo las
+  /// copias nuevas cifradas o sin claves ([save]). Nunca se le pone a un archivo
+  /// que ya estuviera: las copias antiguas sin contraseña llevan las claves, y
+  /// con `.json` Android 11 y posteriores no se las enseñan a nadie.
+  static const visibleMark = '.srt';
+
+  /// La cabecera cabe de sobra en el principio del archivo.
+  static const _headerBytes = 4096;
 
   static const _folder = 'backups';
   static const _downloadFolder = 'Rensi';
@@ -149,11 +166,19 @@ class LocalBackupStore {
     bool automatic = false,
     DateTime? now,
   }) async {
-    final name = await BackupService.suggestedFileName(
+    final plain = await BackupService.suggestedFileName(
       encrypted: BackupCodec.looksEncrypted(bytes),
       automatic: automatic,
       now: now,
     );
+    final safe = BackupCodec.looksEncrypted(bytes) ||
+        BackupCodec.peekHeader(Uint8List.sublistView(
+                    bytes, 0, min(bytes.length, _headerBytes)))
+                ?.includesSecrets ==
+            false;
+    final name = location.place == BackupPlace.downloads && safe
+        ? '$plain$visibleMark'
+        : plain;
     final part = File('${location.directory.path}/$name.part');
     try {
       await part.writeAsBytes(bytes, flush: true);
@@ -196,7 +221,10 @@ class LocalBackupStore {
       RegExp(r'\d{8}-\d{6}').firstMatch(_name(path))?.group(0) ?? '';
 
   static bool _isBackupName(String path) {
-    final name = _name(path).toLowerCase();
+    var name = _name(path).toLowerCase();
+    if (name.endsWith(visibleMark)) {
+      name = name.substring(0, name.length - visibleMark.length);
+    }
     return name.endsWith('.json') || name.endsWith('.aipbak');
   }
 
@@ -228,7 +256,7 @@ class LocalBackupStore {
       final reader = await file.open();
       final Uint8List prefix;
       try {
-        prefix = await reader.read(4096);
+        prefix = await reader.read(_headerBytes);
       } finally {
         await reader.close();
       }

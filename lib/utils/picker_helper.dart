@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/screens/file_browser_screen.dart';
+import 'package:rensi_iptv/services/shared_files.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 
 /// A file the user picked through [pickFileBytes], normalised to a small
@@ -15,17 +16,20 @@ class PickedFileBytes {
   final String name;
 }
 
-/// Picks a file and returns its bytes + display name, transparently
-/// choosing the channel that actually works on the device.
+/// Si en este aparato se puede elegir un archivo cualquiera: hay selector de
+/// documentos, o el explorador propio ve todos los archivos. En la mayoría de
+/// las TV con Android 11 o posterior, ninguna de las dos cosas.
+Future<bool> hasFileChoice() async =>
+    await SharedFiles.instance.hasSystemPicker() == true ||
+    await SharedFiles.instance.seesEveryFile();
+
+/// Picks a file and returns its bytes + display name.
 ///
-/// - On TV / desktop / large landscape tablets (width >= 900 dp): pushes
-///   the in-app [FileBrowserScreen] which walks the filesystem directly
-///   via dart:io. This is the only path that works on Android-TV
-///   firmwares (Mi Box, Realtek boxes) whose stripped DocumentsUI
-///   rejects the system file picker.
-/// - Everywhere else: hands off to file_picker, configured with
-///   FileType.any + withData:true so the read happens inside the SAF
-///   callback (no READ_EXTERNAL_STORAGE needed).
+/// - En la TV, y donde no haya selector de documentos: [FileBrowserScreen], que
+///   recorre las carpetas con el mando. El selector de algunas TV existe pero no
+///   funciona, así que allí se ofrece dentro del explorador y no en su lugar.
+/// - En los demás: file_picker, con FileType.any + withData (no necesita
+///   permiso de almacenamiento).
 ///
 /// Returns null when the user cancels at either layer.
 Future<PickedFileBytes?> pickFileBytes({
@@ -33,22 +37,26 @@ Future<PickedFileBytes?> pickFileBytes({
   required String title,
   required List<String> extensions,
 }) async {
-  if (ResponsiveHelper.isDesktopOrTV(context)) {
-    final picked = await Navigator.of(context).push<File?>(
-      MaterialPageRoute(
-        builder: (_) => FileBrowserScreen(
-          title: title,
-          extensions: extensions,
-        ),
-      ),
-    );
-    if (picked == null) return null;
-    final bytes = await picked.readAsBytes();
-    final segments = picked.path.split(Platform.pathSeparator);
-    final name = segments.isEmpty ? picked.path : segments.last;
-    return PickedFileBytes(bytes: bytes, name: name);
-  }
+  final system = await SharedFiles.instance.hasSystemPicker();
+  if (!context.mounted) return null;
+  final browse = system == null || ResponsiveHelper.isTelevisionDevice
+      ? ResponsiveHelper.isDesktopOrTV(context)
+      : !system;
+  if (!browse) return _pickWithSystem();
 
+  final picked = await Navigator.of(context).push<PickedFileBytes?>(
+    MaterialPageRoute(
+      builder: (_) => FileBrowserScreen(
+        title: title,
+        extensions: extensions,
+        systemPicker: system == true ? _pickWithSystem : null,
+      ),
+    ),
+  );
+  return picked;
+}
+
+Future<PickedFileBytes?> _pickWithSystem() async {
   final result = await FilePicker.platform.pickFiles(
     type: FileType.any,
     allowMultiple: false,
@@ -60,3 +68,9 @@ Future<PickedFileBytes?> pickFileBytes({
   if (bytes == null) return null;
   return PickedFileBytes(bytes: bytes, name: file.name);
 }
+
+/// Lee [file] entero, o lanza si Android no deja.
+Future<PickedFileBytes> readPickedFile(File file) async => PickedFileBytes(
+      bytes: await file.readAsBytes(),
+      name: file.path.split(Platform.pathSeparator).last,
+    );
