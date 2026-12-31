@@ -400,7 +400,10 @@ class TraktService extends ChangeNotifier
         .on<HistoryReceived>(HistoryReceived.event)
         .listen((r) async {
       await load();
-      await store.noteForeign(r.rows);
+      final from = r.movedFrom;
+      await store.noteForeign(from == null
+          ? r.rows
+          : r.rows.where((row) => store.isForeign(from, row.at)));
     }));
     _subs.add(EventBus().on<WatchedMark>(WatchedMark.event).listen((m) async {
       try {

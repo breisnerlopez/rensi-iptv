@@ -9,6 +9,8 @@ import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/cast/cast_history_link.dart';
+import 'package:rensi_iptv/services/cast/cast_protocol.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/history_received.dart';
 import 'package:rensi_iptv/services/player_state.dart';
@@ -459,6 +461,60 @@ void main() {
       await history.saveWatchHistory(historyRow('1', 1, h.clock.value));
       await reopened.syncNow();
       expect(plays(), {'m:7003', 'm:7001'});
+    });
+
+    /// Lo que llega del otro extremo del casting.
+    Future<void> cast(String id, double f, {String? to}) async {
+      h.clock.advance(const Duration(minutes: 10));
+      await mergeAndReplyHistorySync(
+          history,
+          'movil',
+          [
+            HistorySyncItem(
+              streamId: id,
+              posMs: (6000000 * f).round(),
+              durMs: 6000000,
+              contentTypeIndex: ContentType.vod.index,
+              lastWatchedMs: h.clock.value.millisecondsSinceEpoch,
+            ),
+          ],
+          playlistId: to);
+      await _settle();
+    }
+
+    test('por casting tampoco: ni visto ni posición', () async {
+      await h.connect();
+      await h.service.start(delay: const Duration(hours: 1));
+      await seedMovie(db, '1', 'Peli 1', tmdb: 7001);
+      await seedMovie(db, '2', 'Peli 2', tmdb: 7002);
+      await cast('1', 1, to: 'p1');
+      await cast('2', .4, to: 'p1');
+      await watch('3', 7003);
+      await h.service.syncNow();
+      expect(plays(), {'m:7003'});
+      expect(writes().where((w) => w.contains('/scrobble/')), isEmpty);
+      expect(h.service.plan.isEmpty, isTrue);
+      h.clock.advance(const Duration(days: 1));
+      await history.saveWatchHistory(historyRow('1', 1, h.clock.value));
+      await h.service.syncNow();
+      expect(plays(), {'m:7003', 'm:7001'}, reason: 'vista aquí después');
+    });
+
+    test('al pasar de la partición del casting a la lista real, igual',
+        () async {
+      await h.connect();
+      await h.service.start(delay: const Duration(hours: 1));
+      await seedMovie(db, '1', 'Peli 1', tmdb: 7001);
+      await seedMovie(db, '2', 'Peli 2', tmdb: 7002);
+      await cast('1', 1);
+      // Esta sí se vio en este aparato, enviada por el teléfono.
+      h.clock.advance(const Duration(minutes: 10));
+      await history.saveWatchHistory(
+          historyRow('2', 1, h.clock.value, playlist: '__cast__:movil'));
+      await migrateCastPartition(history, 'movil', 'p1');
+      await _settle();
+      await h.service.syncNow();
+      expect(plays(), {'m:7002'});
     });
 
     test('al vincular después tampoco se ofrece enviarlo', () async {
