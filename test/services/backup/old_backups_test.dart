@@ -399,15 +399,14 @@ void main() {
           password: url == null ? pass : null,
           createdAt: DateTime(2026),
         );
-    const server = 'http://panel.example.org';
     String open(Playlist p) => BackupCollector.openName(p);
     expect(open(list('IPTV $pass')), 'IPTV •••');
     expect(open(list('$user $pass')), 'IPTV');
     expect(open(list('Casa password=abc')), 'Casa password=•••');
-    expect(open(list('$server/get.php?username=a')), 'IPTV');
+    expect(open(list('http://x.example/get.php?username=a')), 'IPTV');
     expect(
         open(list('Mía $pass',
-            url: '$server/get.php?username=$user&password=$pass')),
+            url: 'http://x.example/get.php?username=$user&password=$pass')),
         'Mía •••');
     for (final n in ['Casa', 'Deportes 2026', 'Mi lista: cine', 'TV - ñ é']) {
       expect(open(list(n)), n);
