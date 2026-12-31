@@ -553,7 +553,13 @@ void main() {
       final card = find.byType(RensiSettingsCard);
       final ring = RensiColors.of(tester.element(card)).focus;
       expect(find.descendant(of: card, matching: find.text(row)), findsOneWidget);
-      expect(card, paints..rrect()..rrect()..rrect(color: ring),
+      // Un interruptor pinta además los suyos: vale con que el anillo esté.
+      expect(
+          card,
+          paints
+            ..something((method, args) =>
+                method == #drawRRect &&
+                (args[1] as Paint).color.toARGB32() == ring.toARGB32()),
           reason: '$section: ${focusedLabel()}');
       await left(tester);
     }
