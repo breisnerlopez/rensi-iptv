@@ -24,6 +24,44 @@ class ParentalPinRequired implements Exception {
   const ParentalPinRequired();
 }
 
+/// A stay in the parental settings. Its switches ask for the PIN even within
+/// the grace period; once given (or just created) it is good for the rest of
+/// the stay, so that setting several up does not take it every time.
+///
+/// Changing or removing the PIN never uses this. It ends on leaving, on
+/// [ParentalService.relock] and after [idle] without touching anything, and it
+/// does not exist when the parent chose to be asked every time.
+class ParentalVisit {
+  static const Duration idle = Duration(minutes: 2);
+
+  final _service = ParentalService.instance;
+  DateTime? _until;
+  int _locks = 0;
+
+  /// Whether the PIN given still counts; asking extends it.
+  bool use() {
+    final until = _until;
+    if (until == null ||
+        _locks != _service.locks ||
+        !_service.clock().isBefore(until)) {
+      _until = null;
+      return false;
+    }
+    _until = _service.clock().add(idle);
+    return true;
+  }
+
+  /// The PIN has just been given or created.
+  Future<void> open() async {
+    final locks = _service.locks;
+    if (await parentalGraceMinutes.read() == 0) return;
+    _locks = locks;
+    _until = _service.clock().add(idle);
+  }
+
+  void end() => _until = null;
+}
+
 /// Parental control: a PIN (hashed, never stored in clear) that gates locked
 /// categories. The PIN is derived with PBKDF2-HMAC-SHA256 over a random salt;
 /// only a [PinHash] is kept in the OS secure storage. A successful [verifyPin]

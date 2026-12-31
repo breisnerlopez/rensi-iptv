@@ -30,6 +30,7 @@ import 'package:rensi_iptv/utils/show_loading_dialog.dart';
 import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 
 import 'category_settings_section.dart';
+import 'parental_visit_scope.dart';
 import 'settings_store.dart';
 import 'package:rensi_iptv/services/drive/drive_link.dart';
 import 'package:rensi_iptv/screens/drive/drive_library_screen.dart';
@@ -367,10 +368,12 @@ Future<void> refreshGuide(BuildContext context, SettingsStore store) async {
 
 Future<void> changePin(BuildContext context, SettingsStore store) async {
   if (store.savingPin) return;
+  final visit = ParentalVisitScope.of(context);
   if (!await confirmParentalPin(context) || !context.mounted) return;
   final pin = await showNewParentalPinDialog(context);
   if (pin == null) return;
   await store.savePin(pin);
+  if (context.mounted) await visit?.open();
   if (context.mounted) RensiToast.show(context, context.loc.aju_pin_saved);
 }
 

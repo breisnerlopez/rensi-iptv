@@ -160,6 +160,105 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  group('PIN dado en esta visita a «Control parental»', () {
+    Future<void> toggle(WidgetTester tester, String row) async {
+      await up(tester, times: 12);
+      await downTo(tester, row);
+      await ok(tester);
+      await letDataIn(tester);
+    }
+
+    void asks(bool yes, String reason) => expect(
+        find.byType(TvPinPad), yes ? findsOneWidget : findsNothing,
+        reason: reason);
+
+    /// Con el PIN ya puesto y dado una vez en la sección.
+    Future<void> given(WidgetTester tester) async {
+      await setPin(tester, '1234');
+      await pumpTv(tester, const SettingsScreen());
+      await enterSection(tester, 'Control parental');
+      await toggle(tester, 'Entrar en Ajustes');
+      asks(true, 'la primera vez se pide');
+      await typePin(tester, '1234');
+      expect(await parentalScopePref.read(), ['settings']);
+    }
+
+    testWidgets('recién creado, los interruptores no lo repiten',
+        (tester) async {
+      await pumpTv(tester, const SettingsScreen());
+      await enterSection(tester, 'Control parental');
+      await ok(tester);
+      await typePin(tester, '1234');
+      await typePin(tester, '1234');
+      for (var i = 0; i < 80 && find.text('Activado').evaluate().isEmpty; i++) {
+        await letDataIn(tester);
+      }
+      await toggle(tester, 'Entrar en Ajustes');
+      asks(false, 'se acaba de crear');
+      await toggle(tester, 'Cambiar listas o copias');
+      asks(false, 'segundo interruptor');
+      expect(await parentalScopePref.read(), ['settings', 'sources']);
+      await toggle(tester, 'Quitar PIN');
+      asks(true, 'quitarlo lo pide siempre');
+      await systemBack(tester);
+      await toggle(tester, 'PIN');
+      asks(true, 'cambiarlo lo pide siempre');
+      await systemBack(tester);
+      await tester.pump(const Duration(seconds: 10)); // el aviso de guardado
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('acaba al cambiar de sección', (tester) async {
+      await given(tester);
+      await toggle(tester, 'Cambiar listas o copias');
+      asks(false, 'misma visita');
+      await systemBack(tester);
+      expect(focusedLabel(), 'Control parental');
+      await up(tester);
+      await settle(tester);
+      await enterSection(tester, 'Control parental');
+      await toggle(tester, 'Cambiar listas o copias');
+      asks(true, 'otra visita');
+      await systemBack(tester);
+    });
+
+    testWidgets('acaba al dejar la app, al bloquear y a los dos minutos',
+        (tester) async {
+      var now = DateTime(2026, 12, 31, 20);
+      service.clock = () => now;
+      await given(tester);
+
+      now = now.add(const Duration(minutes: 1, seconds: 59));
+      await toggle(tester, 'Cambiar listas o copias');
+      asks(false, 'aún vale');
+      now = now.add(const Duration(minutes: 2));
+      await toggle(tester, 'Cambiar listas o copias');
+      asks(true, 'sin tocar nada dos minutos');
+      await typePin(tester, '1234');
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await letDataIn(tester);
+      await toggle(tester, 'Cambiar listas o copias');
+      asks(true, 'se dejó la app');
+      await typePin(tester, '1234');
+
+      service.relock();
+      await toggle(tester, 'Cambiar listas o copias');
+      asks(true, 'se bloqueó');
+      await systemBack(tester);
+    });
+
+    testWidgets('con «pedirlo siempre» no hay visita que valga',
+        (tester) async {
+      await tester.runAsync(() => parentalGraceMinutes.write(0));
+      await given(tester);
+      await toggle(tester, 'Cambiar listas o copias');
+      asks(true, 'cada vez');
+      await systemBack(tester);
+    });
+  });
+
   testWidgets('cambiar el control parental pide el PIN; ATRÁS lo deja igual',
       (tester) async {
     await setPin(tester, '1234');
