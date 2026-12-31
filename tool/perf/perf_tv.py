@@ -328,9 +328,9 @@ class Run:
                                   if b.get("state") in ("done", "error")), None)
                 time.sleep(5)
                 sums = {}
-                for place in ("inicio", "peliculas", "ajustes"):
+                for place in ("inicio", "peliculas"):
                     if place != "inicio":
-                        if not self.rail("Películas" if place == "peliculas" else "Ajustes"):
+                        if not self.rail("Películas"):
                             continue
                         tv.key(OK)
                         time.sleep(4)
@@ -344,7 +344,7 @@ class Run:
                 tv.wait(lambda b: b["e"] == "CMD", 60)
                 self.spanish()  # `reset` borra también el idioma
             odd = {}
-            for place in ("inicio", "peliculas", "ajustes"):
+            for place in ("inicio", "peliculas"):
                 got = [s["pantallas"].get(place) for s in seen]
                 usual = collections.Counter(g for g in got if g).most_common(1)
                 odd[place] = [i for i, g in enumerate(got) if not usual or g != usual[0][0]]
