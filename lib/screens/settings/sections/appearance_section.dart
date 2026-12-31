@@ -39,7 +39,12 @@ final appearanceEntries = <SettingsEntry>[
     options: [
       SettingOption(_systemLanguage, (loc) => loc.aju_language_system),
       for (final l in supportedLanguages)
-        SettingOption(l['code'] as String, (_) => l['name'] as String),
+        SettingOption(
+          l['code'] as String,
+          (loc) => reviewedLanguages.contains(l['code'])
+              ? l['name'] as String
+              : '${l['name']} · ${loc.acc_machine_translated}',
+        ),
     ],
     value: (s) => switch (s.value('locale', '') as String) {
       '' => _systemLanguage,
