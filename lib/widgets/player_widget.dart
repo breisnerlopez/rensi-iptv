@@ -266,14 +266,19 @@ class _PlayerWidgetState extends State<PlayerWidget>
   // Stream IDs of favourited channels, so the player's channel list can show
   // favourites first. Refreshed each time the list is opened.
   Set<String> _favoriteChannelIds = {};
-  // ID (not raw index) of the channel we were on before the current one, for a
-  // quick "last channel" recall. Tracked by identity so a queue/category change
-  // can't make it resolve to the wrong channel.
-  String? _previousChannelId;
+  // [PlayerLinks.recallKey] (not raw index) of the channel we were on before
+  // the current one, for a quick "last channel" recall. Tracked by identity so
+  // a queue/category change can't make it resolve to the wrong channel.
+  String? _previousChannelKey;
 
   /// Un canal que no abre: a los 10 s se vuelve al anterior, una sola vez.
   Timer? _failedChannelTimer;
   bool _wentBack = false;
+
+  /// El último canal que llegó a verse. Si luego se corta (red, proveedor), se
+  /// queda en él: no es que no abra.
+  String? _watchedChannelKey;
+  String? _tickChannelKey;
 
   /// El de la sesión pasada, para que «último canal» sirva desde el principio.
   Future<void> _recallPreviousChannel() async {
@@ -283,10 +288,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
       final key = await LiveRecents.previous(playlistId,
           current: LiveRules.keyOf(contentItem));
       final item = _queue
-          ?.where((i) => LiveRules.keyOf(i) == key)
+          ?.where((i) =>
+              LiveRules.keyOf(i) == key &&
+              (PlayerLinks.keyOf(i).$1 ?? playlistId) == playlistId)
           .firstOrNull;
       if (!mounted || item == null) return;
-      _previousChannelId ??= item.id;
+      _previousChannelKey ??= PlayerLinks.recallKey(item);
       _tvDelegate?.refresh();
     } catch (_) {
       // Sin canal anterior: se irá sabiendo al cambiar.
@@ -303,20 +310,28 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   void _backFromFailedChannel() {
     _failedChannelTimer?.cancel();
-    final failed = contentItem.id;
+    final failed = PlayerLinks.recallKey(contentItem);
     if (contentItem.contentType != ContentType.liveStream ||
-        _previousChannelId == null ||
-        _previousChannelId == failed ||
+        _previousChannelKey == null ||
+        _previousChannelKey == failed ||
+        _watchedChannelKey == failed ||
         _wentBack) {
       return;
     }
     if (_tvHidden) return;
-    _failedChannelTimer = Timer(const Duration(seconds: 10), () {
-      // Sin nadie delante no se pide otro canal: queda el error.
-      if (_tvHidden || _appHidden) return;
-      if (!mounted || !hasError || contentItem.id != failed) return;
+    bool waiting() =>
+        // Sin nadie delante no se pide otro canal: queda el error.
+        !_tvHidden &&
+        !_appHidden &&
+        mounted &&
+        hasError &&
+        PlayerLinks.recallKey(contentItem) == failed;
+    _failedChannelTimer = Timer(const Duration(seconds: 10), () async {
+      // Sin red tampoco abriría el otro. Se mira ahora: pudo irse después.
+      if (!waiting() || _offline || await isDeviceOffline()) return;
+      if (!waiting()) return;
       final to = (PlayerState.queue ?? _queue)
-              ?.indexWhere((i) => i.id == _previousChannelId) ??
+              ?.indexWhere((i) => PlayerLinks.recallKey(i) == _previousChannelKey) ??
           -1;
       if (to < 0) return;
       _wentBack = true;
@@ -547,7 +562,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       content: () => contentItem,
       queue: () => PlayerState.queue ?? _queue,
       queueIndex: () => _currentItemIndex,
-      previousChannelId: () => _previousChannelId,
+      previousChannelKey: () => _previousChannelKey,
       isSeeking: () => _seekInProgress || _pendingSeekTarget != null,
       onSeek: (target) {
         _pendingSeekTarget = target;
@@ -1874,10 +1889,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
         return;
       }
       final pos = _player.state.position.inMilliseconds;
+      final key = PlayerLinks.recallKey(contentItem);
+      // Recién cambiado, la posición aún puede ser la del canal de antes.
+      final sameChannel = key == _tickChannelKey;
+      _tickChannelKey = key;
       if (pos > _lastLivePosMs) {
         // Avanzó: todo bien, mover la línea base.
         _lastLivePosMs = pos;
         _wentBack = false;
+        if (sameChannel) _watchedChannelKey = key;
         _lastLiveAdvanceAt = DateTime.now();
       } else if (_lastLiveAdvanceAt != null &&
           DateTime.now().difference(_lastLiveAdvanceAt!) >
@@ -3681,9 +3701,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
             }
             // Capture the channel we're leaving (by ID, before reassignment) for
             // "last channel" recall — robust to the queue changing underneath.
-            final leavingId = contentItem.id.toString();
-            _previousChannelId = recallIdAfterSwitch(
-                _previousChannelId, leavingId, item.id.toString());
+            _previousChannelKey = recallIdAfterSwitch(_previousChannelKey,
+                PlayerLinks.recallKey(contentItem), PlayerLinks.recallKey(item));
             contentItem = item;
             _externalSubtitle = false;
             _queue = updatedQueue; // Queue'yu güncelle
@@ -4664,8 +4683,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
     // "Last channel" resolved by IDENTITY against the CURRENT queue, so a queue
     // change can't point it at the wrong channel — it just hides if absent.
-    final prevIdx = _previousChannelId != null
-        ? items.indexWhere((i) => i.id.toString() == _previousChannelId)
+    final prevIdx = _previousChannelKey != null
+        ? items.indexWhere(
+            (i) => PlayerLinks.recallKey(i) == _previousChannelKey)
         : -1;
 
     String overlayTitle = context.loc.select_channel;
