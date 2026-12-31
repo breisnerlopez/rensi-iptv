@@ -26,7 +26,7 @@ el compositor de hardware la escala y la procesa. Flutter pinta los controles en
    `wid`, `vo` y `vid`.
 2. **Orden de propiedades al enganchar:** `vo=null` → `wid` → `hwdec` → `vo=mediacodec_embed` → `vid=auto`.
    Al soltar: `vid=no` → `vo=null` → `wid=0`, y solo después se borra la referencia a la `Surface`. Si el
-   título no tiene audio, `hwdec=no` en vez de `vid=no`: sin ninguna pista mpv lo daría por terminado.
+   título no tiene audio: `vo=null` → `hwdec=no` → `wid=0` (sin ninguna pista mpv lo daría por terminado).
 3. **mpv suelta la superficie antes de que `surfaceDestroyed` vuelva**, y lo hace Kotlin en un hilo propio.
    Dart no puede: su hilo de interfaz es el hilo principal, el mismo que está esperando.
 4. `deinterlace` va en `no` con el plano: el filtro de mpv no lee búferes de MediaCodec.
