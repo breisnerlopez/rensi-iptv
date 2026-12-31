@@ -49,11 +49,6 @@
   "radio": 5,
   "icono": 6
  },
- "lib/redesign/search_redesign.dart": {
-  "color": 2,
-  "radio": 7,
-  "icono": 21
- },
  "lib/screens/category_detail_screen.dart": {
   "icono": 3
  },

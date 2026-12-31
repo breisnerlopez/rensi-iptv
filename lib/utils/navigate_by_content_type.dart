@@ -1,6 +1,11 @@
 import 'package:rensi_iptv/screens/m3u/series/m3u_series_screen.dart';
 import 'package:rensi_iptv/utils/get_playlist_type.dart';
+import 'package:drift/drift.dart' show BooleanExpressionOperators;
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/repositories/m3u_repository.dart';
+import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
@@ -20,8 +25,30 @@ import '../screens/series/series_screen.dart';
 ///
 /// The player's own channel list and zapping switch content without opening a
 /// route, so they call it too (see also [ParentalCategories]).
-Future<bool> parentalAllowsContent(BuildContext context, ContentItem content) =>
-    parentalAllowsCategory(context, categoryIdOf(content));
+Future<bool> parentalAllowsContent(
+    BuildContext context, ContentItem content) async {
+  final catId = categoryIdOf(content) ?? await _m3uSeriesCategory(content);
+  if (!context.mounted) return false;
+  return parentalAllowsCategory(context, catId);
+}
+
+/// Una serie M3U es una agrupación, no un archivo: no trae `m3uItem` y su
+/// categoría está en la base.
+Future<String?> _m3uSeriesCategory(ContentItem content) async {
+  final playlistId = AppState.currentPlaylist?.id;
+  if (!isM3u ||
+      content.contentType != ContentType.series ||
+      playlistId == null) {
+    return null;
+  }
+  final db = getIt<AppDatabase>();
+  final row = await (db.select(db.m3uSeries)
+        ..where((s) =>
+            s.playlistId.equals(playlistId) & s.seriesId.equals(content.id))
+        ..limit(1))
+      .getSingleOrNull();
+  return row?.categoryId;
+}
 
 /// Public parental check by category id — for the few playback entry points that
 /// push a player DIRECTLY without going through [navigateByContentType] (e.g.
@@ -66,8 +93,11 @@ Future<void> navigateByContentType(
     BuildContext context, ContentItem content) async {
   if (!await parentalAllowsContent(context, content)) return;
   if (!context.mounted) return;
+  // Un archivo suelto o un episodio se reproducen; la serie (sin `m3uItem`)
+  // abre su lista de episodios más abajo.
   if (isM3u &&
-      ((content.m3uItem != null && content.m3uItem!.groupTitle == null) ||
+      content.m3uItem != null &&
+      (content.m3uItem!.groupTitle == null ||
           content.contentType == ContentType.series)) {
     return Navigator.push<void>(
       context,
@@ -109,6 +139,7 @@ Future<void> navigateByContentType(
           ),
         );
       } else if (isM3u) {
+        AppState.m3uRepository ??= M3uRepository();
         return Navigator.push<void>(
           context,
           MaterialPageRoute(
