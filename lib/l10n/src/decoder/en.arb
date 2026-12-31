@@ -1,0 +1,17 @@
+{
+  "dec_auto_resolved": "Automatic ({mode})",
+  "@dec_auto_resolved": {
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      }
+    }
+  },
+  "dec_mode_direct": "direct hardware",
+  "dec_mode_copy": "hardware",
+  "dec_mode_software": "software",
+  "dec_no_response": "The server is taking too long to respond",
+  "dec_hw_copy": "Hardware with copy",
+  "dec_switching": "Switching video decoder…",
+  "dec_blocked": "The player stopped responding. Trying again will restart the app."
+}

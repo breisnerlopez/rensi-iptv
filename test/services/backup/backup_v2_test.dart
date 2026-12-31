@@ -317,6 +317,50 @@ void main() {
       expect(await backupOtherModels.read(), contains('Pixel 9'));
     });
 
+    test('el hw_copy de un teléfono no se impone en la TV, ni lo que aprendió',
+        () async {
+      DeviceModel.override = 'Pixel 9';
+      await UserPreferences.setVideoDecoder('hw_copy');
+      await UserPreferences.setVideoDecoderMemory('pixel', {'hevc': 'hw_copy'});
+      final fromPhone = await BackupService.exportBackupBytes();
+      expect(utf8.decode(fromPhone), isNot(contains('auto_memory')));
+
+      await env.wipe();
+      DeviceModel.override = 'Hisense 65';
+      await BackupService.importBackupBytes(fromPhone);
+      expect(await UserPreferences.getVideoDecoder(), 'auto');
+      expect(await UserPreferences.getVideoDecoderMemory('pixel'), isEmpty);
+
+      // Ni pisa lo que la TV ya tenía elegido.
+      await UserPreferences.setVideoDecoder('hw_direct');
+      await BackupService.importBackupBytes(fromPhone);
+      expect(await UserPreferences.getVideoDecoder(), 'hw_direct');
+    });
+
+    test('formato antiguo, sin etiqueta: se da por elegido en este aparato',
+        () async {
+      Future<String> restore(Map<String, Object> settings) async {
+        await env.wipe();
+        await BackupService.importBackupBytes(utf8.encode(jsonEncode({
+          'schemaVersion': 1,
+          'settings': settings,
+        })));
+        return UserPreferences.getVideoDecoder();
+      }
+
+      expect(await restore({'video_decoder_mode': 'software'}), 'software');
+      expect(await restore({'video_decoder_mode': 'hw_direct'}), 'hw_direct');
+      // Lo que no pudo salir de una versión publicada no se adopta.
+      expect(await restore({'video_decoder_mode': 'hw_copy'}), 'auto');
+      expect(await restore({'video_decoder_mode': 3}), 'auto');
+      expect(
+          await restore({
+            'video_decoder_mode': 'software',
+            'video_decoder_mode_device': 'otro',
+          }),
+          'auto');
+    });
+
     test('el modelo se compone sin repetir el fabricante', () {
       expect(DeviceModel.join('Hisense', '65A6H'), 'Hisense 65A6H');
       expect(DeviceModel.join('HISENSE', 'Hisense 65'), 'Hisense 65');

@@ -101,7 +101,7 @@
  "lib/screens/settings/general_settings_section.dart": {
   "color": 1,
   "fontSize": 1,
-  "icono": 53
+  "icono": 52
  },
  "lib/screens/settings/subtitle_settings_section.dart": {
   "color": 5,
@@ -257,10 +257,10 @@
   "color": 1
  },
  "lib/widgets/player_widget.dart": {
-  "color": 89,
+  "color": 84,
   "fontSize": 1,
   "radio": 14,
-  "icono": 29
+  "icono": 27
  },
  "lib/widgets/playlist_info_widget.dart": {
   "color": 2,

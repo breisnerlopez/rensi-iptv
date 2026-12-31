@@ -36,6 +36,7 @@ import '../../services/m3u_parser.dart';
 import '../../redesign/rensi_settings.dart';
 import '../../widgets/dropdown_tile_widget.dart';
 import '../../widgets/section_title_widget.dart';
+import '../../widgets/video_decoder_dropdown.dart';
 import '../developer_screen.dart';
 import '../downloads_screen.dart';
 import '../m3u/m3u_data_loader_screen.dart';
@@ -308,6 +309,7 @@ String _videoDecoder = 'auto';
   Future<void> _saveVideoDecoder(String? value) async {
     if (value == null) return;
     await UserPreferences.setVideoDecoder(value);
+    if (!mounted) return;
     setState(() => _videoDecoder = value);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -834,22 +836,8 @@ String _videoDecoder = 'auto';
                     // sentence beside it would have left an English user reading
                     // advice they cannot read, two rows under the language
                     // picker that promises otherwise.
-                    DropdownTileWidget<String>(
-                      icon: Icons.memory,
-                      label: context.loc.video_decoding_label,
-                      description: context.loc.video_decoding_description,
+                    VideoDecoderDropdown(
                       value: _videoDecoder,
-                      items: [
-                        DropdownMenuItem(
-                            value: 'auto',
-                            child: Text(context.loc.video_decoding_auto)),
-                        DropdownMenuItem(
-                            value: 'hw_direct',
-                            child: Text(context.loc.video_decoding_hw)),
-                        DropdownMenuItem(
-                            value: 'software',
-                            child: Text(context.loc.video_decoding_software)),
-                      ],
                       onChanged: _saveVideoDecoder,
                     ),
                     const Divider(height: 1),
