@@ -2,6 +2,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/player_tokens.dart';
+import 'package:rensi_iptv/design/rensi_tokens.dart';
 
 /// Colores que debe usar el contenido según tenga o no el foco: sobre la placa
 /// crema, texto oscuro.
@@ -13,12 +14,12 @@ class TvTone {
 
   static TvTone of(BuildContext context, {required bool focused, bool enabled = true}) {
     if (!enabled) {
-      return const TvTone(PlayerTokens.textDisabled, PlayerTokens.textDisabled,
+      return TvTone(PlayerTokens.textDisabled, PlayerTokens.textDisabled,
           PlayerTokens.textDisabled);
     }
     return focused
-        ? const TvTone(PlayerTokens.onFocus, PlayerTokens.onFocus2,
-            PlayerTokens.onFocusAccent)
+        ? TvTone(PlayerTokens.onFocus, PlayerTokens.onFocus2,
+            PlayerTokens.onFocusAccent(context))
         : TvTone(PlayerTokens.text, PlayerTokens.text2,
             PlayerTokens.accentText(context));
   }
@@ -37,7 +38,7 @@ class TvPlate extends StatelessWidget {
     this.enabled = true,
     this.semanticLabel,
     this.selected,
-    this.color = PlayerTokens.control,
+    this.color,
     this.radius = PlayerTokens.radius,
     this.shape = BoxShape.rectangle,
     this.width,
@@ -51,7 +52,7 @@ class TvPlate extends StatelessWidget {
   final Widget child;
   final VoidCallback? onTap;
   final String? semanticLabel;
-  final Color color;
+  final Color? color;
   final double radius;
   final BoxShape shape;
   final double? width;
@@ -81,7 +82,7 @@ class TvPlate extends StatelessWidget {
             color: focused
                 ? PlayerTokens.focus
                 : enabled
-                    ? color
+                    ? color ?? PlayerTokens.control
                     : PlayerTokens.controlDisabled,
             shape: shape,
             borderRadius:
@@ -122,7 +123,7 @@ class TvBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         color: color ?? PlayerTokens.control,
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: RensiRadius.badgeAll,
         border: color == null ? Border.all(color: PlayerTokens.hairline) : null,
       ),
       child: Text(text.toUpperCase(), style: PlayerTokens.badge),
@@ -149,12 +150,12 @@ class TvThumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final placeholder = ColoredBox(
-      color: const Color(0xFF332C25),
+      color: PlayerTokens.placeholder,
       child: Center(
           child: Icon(fallback, size: height * 0.5, color: PlayerTokens.text2)),
     );
     return ClipRRect(
-      borderRadius: BorderRadius.circular(6),
+      borderRadius: RensiRadius.imageAll,
       child: SizedBox(
         width: width,
         height: height,
@@ -177,14 +178,19 @@ class TvThumb extends StatelessWidget {
 
 /// «OK  Elegir» — ayuda discreta de una tecla.
 class TvKeyHint extends StatelessWidget {
-  const TvKeyHint(this.keyLabel, this.text, {super.key});
+  const TvKeyHint(this.keyLabel, this.text, {super.key}) : icons = const [];
+  const TvKeyHint.icons(this.icons, this.text, {super.key}) : keyLabel = '';
   final String keyLabel;
+  final List<IconData> icons;
   final String text;
 
   @override
   Widget build(BuildContext context) {
     return Row(mainAxisSize: MainAxisSize.min, children: [
-      Text(keyLabel, style: PlayerTokens.caption.copyWith(color: PlayerTokens.text)),
+      for (final icon in icons) Icon(icon, size: 16, color: PlayerTokens.text),
+      if (keyLabel.isNotEmpty)
+        Text(keyLabel,
+            style: PlayerTokens.caption.copyWith(color: PlayerTokens.text)),
       const SizedBox(width: 4),
       Text(text, style: PlayerTokens.caption),
     ]);

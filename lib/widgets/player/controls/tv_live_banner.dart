@@ -1,6 +1,8 @@
 // Banner del canal: qué canal es, qué emite ahora y qué viene después.
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/player_tokens.dart';
+import 'package:rensi_iptv/design/rensi_icons.dart';
+import 'package:rensi_iptv/design/rensi_tokens.dart';
 
 import 'player_controls_delegate.dart';
 import 'track_labels.dart';
@@ -52,7 +54,7 @@ class TvLiveBanner extends StatelessWidget {
             width: 72,
             height: 72,
             fit: BoxFit.contain,
-            fallback: Icons.live_tv_rounded,
+            fallback: RensiIcons.liveOn,
           ),
           const SizedBox(width: 16),
           Expanded(
@@ -71,11 +73,11 @@ class TvLiveBanner extends StatelessWidget {
                     child: Text(entry?.title ?? s.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: PlayerTokens.title),
+                        style: PlayerTokens.title(context)),
                   ),
                   if (entry?.isFavorite ?? s.isFavorite) ...[
                     const SizedBox(width: 8),
-                    const Icon(Icons.star_rounded,
+                    Icon(RensiIcons.favoriteOn,
                         size: 18, color: PlayerTokens.gold),
                   ],
                   const SizedBox(width: 12),
@@ -110,7 +112,7 @@ class TvLiveBanner extends StatelessWidget {
                       value: live.progressAt(now),
                       backgroundColor: PlayerTokens.trackRest,
                       color: PlayerTokens.accent(context),
-                      borderRadius: BorderRadius.circular(2),
+                      borderRadius: RensiRadius.fullAll,
                     ),
                   ),
                 ],

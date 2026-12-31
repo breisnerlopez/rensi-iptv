@@ -3,6 +3,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/player_tokens.dart';
+import 'package:rensi_iptv/design/rensi_icons.dart';
+import 'package:rensi_iptv/design/rensi_tokens.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 
 import 'player_controls_delegate.dart';
@@ -80,7 +82,9 @@ class _TvSidePanelState extends State<TvSidePanel> {
     _kind = p.kind;
     _index = c.panelIndex;
 
-    final wide = p.kind == TvPanelKind.channels || p.kind == TvPanelKind.episodes;
+    final wide = p.kind == TvPanelKind.channels ||
+        p.kind == TvPanelKind.episodes ||
+        p.kind == TvPanelKind.info;
     final Widget body;
     if (p.kind == TvPanelKind.info) {
       body = _StreamInfoBody(controller: c);
@@ -128,7 +132,7 @@ class _TvSidePanelState extends State<TvSidePanel> {
       alignment:
           p.startsAtLeft ? Alignment.centerLeft : Alignment.bottomRight,
       child: Padding(
-        padding: const EdgeInsets.symmetric(
+        padding: EdgeInsets.symmetric(
             horizontal: PlayerTokens.safeX, vertical: PlayerTokens.safeY),
         child: Semantics(
           scopesRoute: true,
@@ -186,9 +190,9 @@ class _PanelHeader extends StatelessWidget {
       trailing = Text('${(q ?? s.queueIndex) + 1} / ${s.queueLength}',
           style: PlayerTokens.label.copyWith(color: PlayerTokens.text2));
     } else if (panel.right != null) {
-      trailing = TvKeyHint('▶', loc.rep_subtitles);
+      trailing = TvKeyHint.icons(const [PlayerIcons.keyRight], loc.rep_subtitles);
     } else if (panel.left != null) {
-      trailing = TvKeyHint('◀', loc.rep_audio);
+      trailing = TvKeyHint.icons(const [PlayerIcons.keyLeft], loc.rep_audio);
     } else {
       trailing = null;
     }
@@ -199,7 +203,7 @@ class _PanelHeader extends StatelessWidget {
           child: Text(panel.title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: PlayerTokens.title.copyWith(fontSize: 20)),
+              style: PlayerTokens.title(context)),
         ),
         if (trailing != null) ...[const SizedBox(width: 12), trailing],
       ]),
@@ -268,7 +272,7 @@ class _PanelRow extends StatelessWidget {
           width: isChannel ? 40 : 64,
           height: isChannel ? 40 : 36,
           fit: isChannel ? BoxFit.contain : BoxFit.cover,
-          fallback: isChannel ? Icons.live_tv_rounded : Icons.movie_outlined,
+          fallback: isChannel ? RensiIcons.liveOn : RensiIcons.movies,
         ),
         const SizedBox(width: 10),
         Expanded(
@@ -290,7 +294,7 @@ class _PanelRow extends StatelessWidget {
         ),
         if (row.favorite) ...[
           const SizedBox(width: 6),
-          Icon(Icons.star_rounded,
+          Icon(RensiIcons.favoriteOn,
               size: 16, color: focused ? tone.accent : PlayerTokens.gold),
         ],
       ];
@@ -299,8 +303,8 @@ class _PanelRow extends StatelessWidget {
         if (row.kind == TvRowKind.radio) ...[
           Icon(
             row.selected
-                ? Icons.radio_button_checked_rounded
-                : Icons.radio_button_off_rounded,
+                ? PlayerIcons.radioOn
+                : PlayerIcons.radioOff,
             size: 20,
             color: row.selected ? tone.accent : tone.secondary,
           ),
@@ -322,15 +326,15 @@ class _PanelRow extends StatelessWidget {
           ),
         ),
         if (row.kind == TvRowKind.stepper) ...[
-          Icon(Icons.chevron_left_rounded, size: 18, color: tone.secondary),
+          Icon(RensiIcons.chevronStart, size: 18, color: tone.secondary),
           Text(row.detail,
               style: PlayerTokens.label
                   .copyWith(color: tone.primary, fontWeight: FontWeight.w700)),
-          Icon(Icons.chevron_right_rounded, size: 18, color: tone.secondary),
+          Icon(RensiIcons.chevronEnd, size: 18, color: tone.secondary),
         ],
         if (row.kind == TvRowKind.toggle) _Switch(on: row.selected, tone: tone, focused: focused),
         if (row.opensPanel)
-          Icon(Icons.chevron_right_rounded, size: 20, color: tone.secondary),
+          Icon(RensiIcons.chevronEnd, size: 20, color: tone.secondary),
       ];
     }
     return TvPlate(
@@ -367,8 +371,8 @@ class _Switch extends StatelessWidget {
       decoration: BoxDecoration(
         color: on
             ? (focused ? tone.accent : PlayerTokens.accent(context))
-            : (focused ? tone.secondary : const Color(0xFF332C25)),
-        borderRadius: BorderRadius.circular(10),
+            : (focused ? tone.secondary : PlayerTokens.placeholder),
+        borderRadius: RensiRadius.controlAll,
       ),
       child: Container(
         width: 14,
@@ -391,7 +395,7 @@ class _KeypadBody extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       child: Column(children: [
         Text(typed.isEmpty ? '—' : typed,
-            style: PlayerTokens.heading.copyWith(fontSize: 32, height: 1.25)),
+            style: PlayerTokens.keypadValue),
         Text(panel.hint,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -482,9 +486,13 @@ class _StreamInfoBodyState extends State<_StreamInfoBody> {
           ),
         if ((i.fps ?? 0) > 0) (loc.rep_info_fps, formatFps(i.fps!)),
         if (i.videoCodec?.isNotEmpty ?? false)
-          (loc.rep_info_video, codecLabel(i.videoCodec!)),
-        if ((i.videoBitrate ?? 0) > 0)
-          (loc.rep_info_video_bitrate, _kbps(i.videoBitrate!)),
+          (
+            loc.rep_info_video,
+            [
+              codecLabel(i.videoCodec!),
+              if ((i.videoBitrate ?? 0) > 0) _kbps(i.videoBitrate!),
+            ].join(' · ')
+          ),
         if (i.decoder != null)
           (
             loc.rep_info_decoder,
@@ -503,10 +511,15 @@ class _StreamInfoBodyState extends State<_StreamInfoBody> {
               if (channelsLabel(i.audioChannels, loc) case final ch?) ch,
             ].join(' · ')
           ),
-        if ((i.sampleRate ?? 0) > 0)
-          (loc.rep_info_sample_rate, '${(i.sampleRate! / 1000).toStringAsFixed(1)} kHz'),
-        if ((i.audioBitrate ?? 0) > 0)
-          (loc.rep_info_audio_bitrate, _kbps(i.audioBitrate!)),
+        if ((i.sampleRate ?? 0) > 0 || (i.audioBitrate ?? 0) > 0)
+          (
+            loc.rep_info_audio_bitrate,
+            [
+              if ((i.sampleRate ?? 0) > 0)
+                '${(i.sampleRate! / 1000).toStringAsFixed(1)} kHz',
+              if ((i.audioBitrate ?? 0) > 0) _kbps(i.audioBitrate!),
+            ].join(' · ')
+          ),
         if (i.bufferSeconds != null)
           (loc.rep_info_buffer, '${i.bufferSeconds!.toStringAsFixed(1)} s'),
         if ((i.downloadBytesPerSecond ?? 0) > 0)
@@ -538,18 +551,15 @@ class _StreamInfoBodyState extends State<_StreamInfoBody> {
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Expanded(
-                    flex: 5,
                     child: Text(name,
                         style: PlayerTokens.label
                             .copyWith(color: PlayerTokens.text2)),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    flex: 6,
                     child: Text(value,
                         textAlign: TextAlign.end,
-                        style: PlayerTokens.label
-                            .copyWith(fontWeight: FontWeight.w700)),
+                        style: PlayerTokens.labelStrong),
                   ),
                 ]),
               ),

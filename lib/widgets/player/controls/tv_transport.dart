@@ -1,6 +1,7 @@
 // Transporte (línea de tiempo y botones) y fichas de opciones.
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/player_tokens.dart';
+import 'package:rensi_iptv/design/rensi_icons.dart';
 
 import 'player_controls_delegate.dart';
 import 'track_labels.dart';
@@ -46,7 +47,7 @@ class TvPlayerHeader extends StatelessWidget {
               Text(s.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: PlayerTokens.title),
+                  style: PlayerTokens.title(context)),
               if (second.isNotEmpty)
                 Text(second,
                     maxLines: 1,
@@ -127,8 +128,7 @@ class TvTimeline extends StatelessWidget {
                   child: Text(formatClock(position),
                       maxLines: 1,
                       softWrap: false,
-                      style: PlayerTokens.label
-                          .copyWith(fontWeight: FontWeight.w700)),
+                      style: PlayerTokens.labelStrong),
                 ),
                 Expanded(
                   child: LayoutBuilder(
@@ -205,7 +205,7 @@ class TvTimeline extends StatelessWidget {
             child: Container(
               width: 14,
               height: 14,
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                   color: PlayerTokens.focus, shape: BoxShape.circle),
             ),
           ),
@@ -242,7 +242,7 @@ class _SeekBubble extends StatelessWidget {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Row(mainAxisSize: MainAxisSize.min, children: [
             Text(formatClock(position),
-                style: PlayerTokens.heading.copyWith(fontSize: 20)),
+                style: PlayerTokens.seekTarget),
             const SizedBox(width: 8),
             Text('$sign${formatClock(offset.abs())}',
                 style: PlayerTokens.label
@@ -290,14 +290,14 @@ class TvTransportButtons extends StatelessWidget {
     final tone = TvTone.of(context, focused: focused, enabled: enabled);
     final paused = c.snap.paused || c.snap.completed;
     final (icon, name) = switch (id) {
-      'prev' => (Icons.skip_previous_rounded, loc.rep_prev_episode),
-      'back10' => (Icons.replay_10_rounded, loc.rep_back_10),
+      'prev' => (RensiIcons.previous, loc.rep_prev_episode),
+      'back10' => (RensiIcons.back10, loc.rep_back_10),
       'play' => paused
-          ? (Icons.play_arrow_rounded, loc.rep_play)
-          : (Icons.pause_rounded, loc.rep_pause),
-      'fwd10' => (Icons.forward_10_rounded, loc.rep_forward_10),
-      'next' => (Icons.skip_next_rounded, loc.next_episode),
-      _ => (Icons.restart_alt_rounded, loc.rep_restart),
+          ? (RensiIcons.play, loc.rep_play)
+          : (RensiIcons.pause, loc.rep_pause),
+      'fwd10' => (RensiIcons.forward10, loc.rep_forward_10),
+      'next' => (RensiIcons.next, loc.next_episode),
+      _ => (RensiIcons.restart, loc.rep_restart),
     };
     final play = id == 'play';
     final size = play ? PlayerTokens.playSize : PlayerTokens.buttonSize;
@@ -374,36 +374,35 @@ class TvOptionsBar extends StatelessWidget {
     final focused = c.focusId == id;
     final tone = TvTone.of(context, focused: focused);
     final (icon, name, value) = switch (id) {
-      'audio' => (Icons.graphic_eq_rounded, loc.rep_audio, audioValue(s, loc)),
-      'subs' => (Icons.subtitles_outlined, loc.rep_subtitles, subtitleValue(s, loc)),
-      'speed' => (Icons.speed_rounded, loc.rep_speed, speedLabel(s.speed, loc)),
-      'fit' => (Icons.aspect_ratio_rounded, loc.rep_screen, fitLabel(s.fit, loc)),
+      'audio' => (RensiIcons.audio, loc.rep_audio, audioValue(s, loc)),
+      'subs' => (RensiIcons.subtitles, loc.rep_subtitles, subtitleValue(s, loc)),
+      'speed' => (RensiIcons.speed, loc.rep_speed, speedLabel(s.speed, loc)),
+      'fit' => (RensiIcons.aspect, loc.rep_screen, fitLabel(s.fit, loc)),
       'episodes' => (
-          Icons.video_library_outlined,
+          PlayerIcons.episodes,
           loc.rep_episodes,
           episodeCode(s.season, s.episode, loc).isEmpty
               ? '${s.queueIndex + 1} / ${s.queueLength}'
               : episodeCode(s.season, s.episode, loc),
         ),
       'channels' => (
-          Icons.list_rounded,
+          PlayerIcons.channelList,
           loc.rep_channels,
           '${s.queueIndex + 1} / ${s.queueLength}',
         ),
       'favorite' => (
-          s.isFavorite ? Icons.star_rounded : Icons.star_border_rounded,
+          s.isFavorite ? RensiIcons.favoriteOn : RensiIcons.favorite,
           loc.rep_favorite,
           s.isFavorite ? loc.rep_yes : loc.rep_no,
         ),
-      _ => (Icons.more_horiz_rounded, loc.rep_more, loc.rep_more_value),
+      _ => (RensiIcons.more, loc.rep_more, loc.rep_more_value),
     };
-    final small = MediaQuery.textScalerOf(context).scale(1) > 1.1;
     return TvPlate(
       key: ValueKey('f:player:opt:$id'),
       focused: focused,
       semanticLabel: '$name, $value',
       width: PlayerTokens.chipWidth,
-      height: small ? PlayerTokens.chipHeight * 1.2 : PlayerTokens.chipHeight,
+      height: PlayerTokens.chipHeight,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       onTap: () => c.activate(id),
       child: Row(children: [
@@ -418,10 +417,13 @@ class TvOptionsBar extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: PlayerTokens.caption.copyWith(color: tone.secondary)),
-              Text(value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: PlayerTokens.bodyStrong.copyWith(color: tone.primary)),
+              // El valor es lo importante de la ficha: encoge antes que cortarse.
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(value,
+                    style: PlayerTokens.bodyStrong.copyWith(color: tone.primary)),
+              ),
             ],
           ),
         ),

@@ -1,122 +1,82 @@
 // Tokens de las capas del reproductor de TV (PLAN-MAESTRO §3.2–§3.5).
 //
 // El reproductor pinta SIEMPRE sobre vídeo con la rampa oscura, sea cual sea el
-// tema de la app, y en dp reales del lienzo de TV (960×540). Solo el acento
-// sale del tema, para respetar el color que eligió el usuario.
+// tema de la app, y en dp reales del lienzo de TV (960×540). Colores, medidas y
+// letra salen del sistema de diseño; aquí solo se fija qué papel cumple cada
+// uno en el reproductor y lo que el sistema no cubre (velos, pista, botones).
 import 'package:flutter/material.dart';
-import 'package:rensi_iptv/utils/app_themes.dart';
+import 'package:rensi_iptv/design/rensi_icons.dart';
+import 'package:rensi_iptv/design/rensi_tokens.dart';
+import 'package:rensi_iptv/design/rensi_typography.dart';
 
 abstract final class PlayerTokens {
+  static final RensiColors _c = RensiColors.dark();
+  static final RensiType _t = RensiType.tv;
+
   // Color
-  static const Color text = Color(0xFFF3F1EE);
-  static const Color text2 = Color(0xFFB9B2A8);
-  static const Color textDisabled = Color(0xFF7A7067);
-  static const Color overVideo = Color(0xF517130F);
-  static const Color control = Color(0xE0221D18);
-  static const Color controlDisabled = Color(0x8C221D18);
-  static const Color hairline = Color(0x24FFFFFF);
-  static const Color focus = Color(0xFFF2EBE3);
-  static const Color onFocus = Color(0xFF14100D);
-  static const Color onFocus2 = Color(0xFF4A4038);
-  static const Color onFocusAccent = Color(0xFF8E3B22);
-  static const Color live = Color(0xFFC2412B);
-  static const Color gold = Color(0xFFD8A34A);
+  static final Color text = _c.text;
+  static final Color text2 = _c.text2;
+  static final Color textDisabled = _c.textDisabled;
+  static final Color overVideo = _c.overVideo;
+  static final Color control = _c.controlOverVideo;
+  static final Color controlDisabled = _c.controlOverVideo.withValues(alpha: 0.55);
+  static final Color placeholder = _c.surface3;
+  static final Color hairline = _c.hairline2;
+  static final Color focus = _c.focus;
+  static final Color onFocus = _c.onFocus;
+  static final Color onFocus2 = _c.onFocus2;
+  static final Color live = _c.liveInk;
+  static final Color gold = _c.gold;
+  static final Color scrimDialog = _c.scrimDialog;
   static const Color trackRest = Color(0x47FFFFFF);
   static const Color trackBuffer = Color(0x73FFFFFF);
 
-  static Color accent(BuildContext context) =>
-      Theme.of(context).extension<RensiColors>()?.accent ??
-      const Color(0xFFC75F41);
+  /// Pausa larga: casi negro, para no marcar el panel.
+  static const Color dimmed = Color(0xF2000000);
 
-  /// El acento cuando es texto. En tema claro el del tema es oscuro y no se
-  /// leería sobre vídeo: se usa el claro de la marca.
+  // Lo único que sale del tema: el acento que eligió el usuario.
+  static Color accent(BuildContext context) => RensiColors.of(context).accent;
+
+  /// El acento cuando es texto: siempre el claro, porque va sobre vídeo.
   static Color accentText(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark
-          ? Theme.of(context).extension<RensiColors>()?.accent2 ??
-              const Color(0xFFDA8A56)
-          : const Color(0xFFDA8A56);
+      RensiColors.of(context).accent2;
+  static Color onFocusAccent(BuildContext context) =>
+      RensiColors.of(context).onFocusAccent;
 
   // Medidas
-  static const double safeX = 32;
-  static const double safeY = 24;
-  static const double radius = 10;
-  static const double panelRadius = 14;
-  static const double panelWidth = 320;
-  static const double listWidth = 360;
+  static final double safeX = RensiMetrics.tv.marginH;
+  static final double safeY = RensiMetrics.tv.marginV;
+  static const double radius = RensiRadius.control;
+  static const double panelRadius = RensiRadius.container;
+  static const double panelWidth = RensiPanelWidth.playerSelector;
+  static const double listWidth = RensiPanelWidth.side;
   static const double buttonSize = 44;
   static const double playSize = 52;
   static const double chipWidth = 132;
   static const double chipHeight = 52;
 
-  static const Duration fade = Duration(milliseconds: 140);
-  static const Duration scroll = Duration(milliseconds: 160);
+  static const Duration fade = RensiMotion.fade;
 
-  // Tipografía (dp; Bricolage solo en títulos, Hanken en todo lo que cambia)
-  static const String _ui = 'Hanken Grotesk';
-  static const List<String> _fallback = ['Noto Sans', 'sans-serif'];
+  // Tipografía. Las cifras que cambian van tabulares para que no bailen.
+  static const List<FontFeature> _tabular = [FontFeature.tabularFigures()];
+  static final TextStyle heading = _ink(_t.heading, text).copyWith(fontFeatures: _tabular);
+  static final TextStyle body = _ink(_t.body, text);
+  static final TextStyle bodyStrong = _ink(_t.bodyStrong, text);
+  static final TextStyle label = _ink(_t.label, text).copyWith(fontFeatures: _tabular);
+  static final TextStyle labelStrong = label.weight(700);
+  static final TextStyle caption = _ink(_t.caption, text2);
+  static final TextStyle badge = _ink(_t.badge, text);
 
-  static const TextStyle title = TextStyle(
-    fontFamily: 'Bricolage Grotesque',
-    fontFamilyFallback: _fallback,
-    fontSize: 22,
-    height: 28 / 22,
-    fontWeight: FontWeight.w600,
-    letterSpacing: -0.22,
-    fontVariations: [FontVariation('opsz', 22), FontVariation('wdth', 100)],
-    color: text,
-  );
-  static const TextStyle heading = TextStyle(
-    fontFamily: _ui,
-    fontFamilyFallback: _fallback,
-    fontSize: 18,
-    height: 24 / 18,
-    fontWeight: FontWeight.w600,
-    fontFeatures: [FontFeature.tabularFigures()],
-    color: text,
-  );
-  static const TextStyle body = TextStyle(
-    fontFamily: _ui,
-    fontFamilyFallback: _fallback,
-    fontSize: 14,
-    height: 20 / 14,
-    fontWeight: FontWeight.w500,
-    color: text,
-  );
-  static const TextStyle bodyStrong = TextStyle(
-    fontFamily: _ui,
-    fontFamilyFallback: _fallback,
-    fontSize: 14,
-    height: 20 / 14,
-    fontWeight: FontWeight.w700,
-    color: text,
-  );
-  static const TextStyle label = TextStyle(
-    fontFamily: _ui,
-    fontFamilyFallback: _fallback,
-    fontSize: 13,
-    height: 18 / 13,
-    fontWeight: FontWeight.w500,
-    fontFeatures: [FontFeature.tabularFigures()],
-    color: text,
-  );
-  static const TextStyle caption = TextStyle(
-    fontFamily: _ui,
-    fontFamilyFallback: _fallback,
-    fontSize: 12,
-    height: 16 / 12,
-    fontWeight: FontWeight.w500,
-    letterSpacing: 0.12,
-    color: text2,
-  );
-  static const TextStyle badge = TextStyle(
-    fontFamily: _ui,
-    fontFamilyFallback: _fallback,
-    fontSize: 11,
-    height: 14 / 11,
-    fontWeight: FontWeight.w700,
-    letterSpacing: 0.66,
-    color: text,
-  );
+  /// Cifras grandes: destino del salto, teclado numérico y número de canal.
+  static final TextStyle seekTarget = heading.copyWith(fontSize: 20);
+  static final TextStyle keypadValue = heading.copyWith(fontSize: 32, height: 1.25);
+  static final TextStyle channelNumber = heading.copyWith(fontSize: 40, height: 1.1);
+
+  /// Títulos: con la letra de marca si cubre el alfabeto del idioma.
+  static TextStyle title(BuildContext context) =>
+      _ink(RensiType.of(context).title, text);
+
+  static TextStyle _ink(TextStyle s, Color c) => s.copyWith(color: c);
 
   /// Velo inferior: 80 % donde empieza el texto, 90 % bajo la línea de tiempo.
   static const LinearGradient bottomScrim = LinearGradient(
@@ -133,4 +93,22 @@ abstract final class PlayerTokens {
     stops: [0, 0.62, 1],
   );
   static const double topScrimHeight = 136;
+}
+
+/// Iconos que solo usa el reproductor de TV.
+abstract final class PlayerIcons {
+  static const IconData radioOn = Icons.radio_button_checked_rounded;
+  static const IconData radioOff = Icons.radio_button_off_rounded;
+  static const IconData skipIntro = Icons.fast_forward_rounded;
+  static const IconData channelList = Icons.list_rounded;
+
+  // Teclas en las ayudas. Son iconos y no «◀ ▶» porque Android puede pintar
+  // esos caracteres como emoji.
+  static const IconData keyUp = Icons.keyboard_arrow_up_rounded;
+  static const IconData keyDown = Icons.keyboard_arrow_down_rounded;
+  static const IconData keyLeft = Icons.keyboard_arrow_left_rounded;
+  static const IconData keyRight = Icons.keyboard_arrow_right_rounded;
+  static const IconData keyBack = Icons.keyboard_return_rounded;
+
+  static const IconData episodes = RensiIcons.series;
 }

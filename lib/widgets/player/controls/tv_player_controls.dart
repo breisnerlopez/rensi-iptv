@@ -4,6 +4,8 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/player_tokens.dart';
+import 'package:rensi_iptv/design/rensi_icons.dart';
+import 'package:rensi_iptv/design/rensi_typography.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/utils/picker_helper.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
@@ -63,7 +65,7 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
       context: context,
       builder: (dialog) => AlertDialog(
         backgroundColor: PlayerTokens.overVideo,
-        title: Text(loc.rep_subs_url, style: PlayerTokens.title),
+        title: Text(loc.rep_subs_url, style: PlayerTokens.title(context)),
         content: SizedBox(
           width: 420,
           child: TvFieldTraversal(
@@ -125,9 +127,7 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
       textDirection: TextDirection.ltr,
       // Las medidas de esta capa son dp reales de TV: no se encogen con la
       // densidad de la app, pero sí crecen (hasta 1,3×) con el tamaño de letra.
-      child: MediaQuery.withClampedTextScaling(
-        minScaleFactor: 1.0,
-        maxScaleFactor: 1.3,
+      child: RensiTextScale(
         child: DefaultTextStyle(
           style: PlayerTokens.body,
           child: ListenableBuilder(
@@ -149,7 +149,7 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
     final bars = layer == TvPlayerLayer.transport ||
         layer == TvPlayerLayer.options ||
         layer == TvPlayerLayer.banner;
-    const x = PlayerTokens.safeX;
+    final x = PlayerTokens.safeX;
     return [
       if (layer == TvPlayerLayer.pauseInfo && widget.pauseInfoBuilder != null)
         TvFadeIn(
@@ -207,7 +207,7 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
         Positioned(
           left: x,
           right: x,
-          bottom: layer == TvPlayerLayer.options ? (big ? 128 : 116) : 32,
+          bottom: layer == TvPlayerLayer.options ? 116 : 32,
           child: TvLiveBanner(controller: c),
         ),
       if (layer == TvPlayerLayer.options)
@@ -253,19 +253,19 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
     final List<Widget> hints;
     if (layer == TvPlayerLayer.options) {
       hints = [
-        if (!live) TvKeyHint('▲', loc.rep_hint_controls),
+        if (!live) TvKeyHint.icons(const [PlayerIcons.keyUp], loc.rep_hint_controls),
         TvKeyHint('OK', loc.rep_hint_change),
       ];
     } else if (live) {
       return const SizedBox.shrink();
     } else if (c.focusId == 'bar') {
       hints = [
-        TvKeyHint('◀ ▶', loc.rep_hint_seek),
+        TvKeyHint.icons(const [PlayerIcons.keyLeft, PlayerIcons.keyRight], loc.rep_hint_seek),
         TvKeyHint('OK', c.isSeeking ? loc.rep_hint_jump_now : loc.rep_hint_pause),
-        if (c.isSeeking) TvKeyHint('↩', loc.cancel),
+        if (c.isSeeking) TvKeyHint.icons(const [PlayerIcons.keyBack], loc.cancel),
       ];
     } else {
-      hints = [TvKeyHint('▼', loc.rep_hint_audio_subs)];
+      hints = [TvKeyHint.icons(const [PlayerIcons.keyDown], loc.rep_hint_audio_subs)];
     }
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
@@ -290,7 +290,7 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
         padding: const EdgeInsets.symmetric(horizontal: 18),
         onTap: () => c.activate('skip_intro'),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.fast_forward_rounded, size: 20, color: tone.primary),
+          Icon(PlayerIcons.skipIntro, size: 20, color: tone.primary),
           const SizedBox(width: 8),
           Text(c.loc.rep_skip_intro,
               style: PlayerTokens.bodyStrong.copyWith(color: tone.primary)),
@@ -318,7 +318,7 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             Text(c.numberEntry,
-                style: PlayerTokens.heading.copyWith(fontSize: 40, height: 1.1)),
+                style: PlayerTokens.channelNumber),
             Text(target?.title ?? c.loc.rep_toast_no_channel(c.numberEntry),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -351,7 +351,7 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
                 ),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   if (toast.kind == TvToastKind.favorite) ...[
-                    const Icon(Icons.star_rounded,
+                    Icon(RensiIcons.favoriteOn,
                         size: 18, color: PlayerTokens.gold),
                     const SizedBox(width: 8),
                   ],
@@ -375,12 +375,12 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
     final s = c.snap;
     return ColoredBox(
       key: const ValueKey('player_layer_dimmed'),
-      color: const Color(0xF2000000),
+      color: PlayerTokens.dimmed,
       child: Align(
         alignment: Alignment(0, DateTime.now().minute.isEven ? 0.35 : -0.35),
         child: Text(
           s.title,
-          style: PlayerTokens.title.copyWith(color: PlayerTokens.textDisabled),
+          style: PlayerTokens.title(context).copyWith(color: PlayerTokens.textDisabled),
         ),
       ),
     );
@@ -409,7 +409,7 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
 
     return ColoredBox(
       key: const ValueKey('player_layer_still_there'),
-      color: const Color(0xB8000000),
+      color: PlayerTokens.scrimDialog,
       child: Center(
         child: Container(
           width: 440,
@@ -423,7 +423,7 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(loc.rep_still_there, style: PlayerTokens.title),
+              Text(loc.rep_still_there, style: PlayerTokens.title(context)),
               const SizedBox(height: 6),
               Text(loc.rep_still_there_body(c.snap.title),
                   maxLines: 3,
@@ -498,7 +498,7 @@ class _NextEpisodeCard extends StatelessWidget {
                       url: next.imageUrl,
                       width: 96,
                       height: 54,
-                      fallback: Icons.movie_outlined,
+                      fallback: RensiIcons.movies,
                     ),
                     const SizedBox(width: 12),
                     Expanded(
