@@ -15,6 +15,9 @@ import 'package:rensi_iptv/utils/channel_order.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:rensi_iptv/utils/resume_position.dart';
 import 'package:rensi_iptv/widgets/channel_number_overlay.dart';
+import 'package:rensi_iptv/widgets/player/controls/media_kit_controls_delegate.dart';
+import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
+import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_info_widget.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_next_episode_widget.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_settings_widget.dart';
@@ -277,6 +280,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
   int? _pendingChannelIndex;
   Timer? _channelDebounceTimer;
 
+  // --- Controles de TV (lib/widgets/player/controls) ---
+  // Solo existen a 3 m (TV o navegación con cruceta): con ellos, todas las
+  // teclas y las barras son de esa capa. Null en móvil → controles táctiles.
+  MediaKitControlsDelegate? _tvDelegate;
+  TvPlayerController? _tvControls;
+  bool _tvWantsBack = false;
+
   // --- Casting (segunda pantalla) ---
   CastSenderController? _cast;
   bool _wasCasting = false;
@@ -312,6 +322,53 @@ class _PlayerWidgetState extends State<PlayerWidget>
         _cast = cast..addListener(_onCastChanged);
       }
     } catch (_) {/* sin CastSenderController en el árbol */}
+    if (_tvControls == null && ResponsiveHelper.isTenFoot(context)) {
+      _createTvControls();
+    }
+  }
+
+  void _createTvControls() {
+    final delegate = _tvDelegate = MediaKitControlsDelegate(
+      player: _player,
+      content: () => contentItem,
+      queue: () => PlayerState.queue ?? _queue,
+      queueIndex: () => _currentItemIndex,
+      previousChannelId: () => _previousChannelId,
+      isSeeking: () => _seekInProgress || _pendingSeekTarget != null,
+      onSeek: (target) {
+        _pendingSeekTarget = target;
+        _commitSeek(resume: _player.state.playing || _seekInProgress);
+      },
+      onReopen: _reopenCurrent,
+      onExit: () {
+        if (!mounted) return;
+        final nav = Navigator.of(context);
+        if (nav.canPop()) nav.pop();
+      },
+      onSubtitleStyleChanged: () {
+        if (mounted) setState(() {});
+      },
+      canRecord: () => _dvrEnabled,
+      isRecording: () => _recording,
+      onToggleRecording: () =>
+          _toggleRecording().whenComplete(() => _tvDelegate?.refresh()),
+      // El receptor de casting es quien fija estos campos.
+      isCastReceiver: widget.castMeta != null ||
+          widget.startPositionMs != null ||
+          widget.standaloneProviderId != null,
+    );
+    _tvControls = TvPlayerController(delegate: delegate)
+      ..addListener(_onTvControlsChanged);
+  }
+
+  void _onTvControlsChanged() {
+    final tv = _tvControls;
+    if (tv == null || !mounted) return;
+    PlayerState.subtitleLift.value = tv.raiseSubtitles ? 130 : 0;
+    // Solo `canPop` depende de esto: reconstruir únicamente cuando cambia.
+    if (tv.wantsBack != _tvWantsBack) {
+      setState(() => _tvWantsBack = tv.wantsBack);
+    }
   }
 
   /// Handoff de conexión: al empezar a castear se libera el stream local (evita
@@ -1585,6 +1642,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
   @override
   void dispose() {
     PlayerState.isPlayerActive = false;
+    PlayerState.subtitleLift.value = 0;
+    _tvControls?.dispose();
+    _tvDelegate?.dispose();
     // Cancel timer and save watch history one last time before disposing
     WidgetsBinding.instance.removeObserver(this);
     _watchHistoryTimer?.cancel();
@@ -1836,6 +1896,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // URL expires with the provider's retention window, so never persist it to
     // "Continue watching" (a saved resume would 404 once the window passes).
     if (contentItem.isCatchup) return;
+    // Modo incógnito de los controles de TV: esta sesión no deja rastro.
+    if (_tvDelegate?.incognito ?? false) return;
     // See the field doc on _savingHistory: a call already in flight wins: a
     // second, CONCURRENT call must not start (it would race the first's
     // still-pending null-out of _pendingWatchDuration below and double-save).
@@ -2572,6 +2634,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // up (not during load/pre-buffer/error) so it never covers the loading
         // flow. Degrades to just the title when TMDb is unconfigured/no match.
         if (ResponsiveHelper.isTelevisionDevice &&
+            _tvControls == null && // la capa de TV pinta su propia pausa
             mounted &&
             !isLoading &&
             !_preBuffering &&
@@ -2670,6 +2733,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
           // Retries exhausted / non-recoverable: show a real error screen with
           // a Retry button instead of a transient SnackBar over a black frame.
           if (!mounted) return;
+          _tvControls?.reset();
           setState(() {
             hasError = true;
             // Belt-and-braces: PlayerErrorHandler already scrubs, but this
@@ -3180,6 +3244,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// seek-feedback surface so pause/play and OK share one overlay. Works for
   /// live too (dur == 0 → the bar shows title only).
   void _revealInfoBar({Duration hold = const Duration(seconds: 3)}) {
+    final tv = _tvControls;
+    if (tv != null) return tv.reveal();
     _showSeekFeedback(_player.state.position, _player.state.duration, hold: hold);
   }
 
@@ -3340,6 +3406,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
       }
       return KeyEventResult.handled;
     }
+
+    // En TV el resto de las teclas son de la capa de controles.
+    final tv = _tvControls;
+    if (tv != null) return tv.handleKey(event);
 
     // TV pause panel: while the focus ring sits on the "Siguiente episodio"
     // button, OK skips to the next episode instead of resuming. Consume every
@@ -4045,9 +4115,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // — otherwise a root Overlay panel could be orphaned over the next screen.
       // And leaving the player (no overlay open) needs a CONFIRMING second BACK
       // within ~3s (Fix #10a): only once armed does canPop allow the pop.
-      canPop: !_anyOverlayOpen && _backExitArmed,
+      canPop: !_anyOverlayOpen && !_tvWantsBack && _backExitArmed,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
+        // Controles de TV: ATRÁS cierra primero su capa más alta. (Si la tecla
+        // ya la cerró, este «atrás» de ruta es su eco y se descarta.)
+        final tv = _tvControls;
+        if (tv != null && !_anyOverlayOpen) {
+          if (tv.consumeTrailingPop() || tv.handleBack()) return;
+        }
         // Priority: an open overlay eats BACK to close, never exits. THIS pop is
         // the close, so consume the one-shot flag too (no trailing pop follows a
         // pop we handled here → don't let it leak to the next BACK).
@@ -4289,6 +4365,24 @@ class _PlayerWidgetState extends State<PlayerWidget>
           // Transient seek progress bar (D-pad ±10s feedback).
           _buildSeekOverlay(),
 
+          // Controles de TV: transporte, opciones, selectores y avisos.
+          if (_tvControls case final tv?)
+            Positioned.fill(
+              child: TvPlayerControls(
+                controller: tv,
+                pauseInfoBuilder: contentItem.contentType ==
+                        ContentType.liveStream
+                    ? null
+                    : (_) => PauseInfoPanel(
+                          title: contentItem.name,
+                          contentType: contentItem.contentType,
+                          position: _player.state.position,
+                          duration: _player.state.duration,
+                          sentMeta: widget.castMeta,
+                        ),
+              ),
+            ),
+
           // Mid-play re-buffer indicator (Fix #5): a small informative overlay
           // when a stream that ALREADY started playing stalls to re-buffer —
           // distinct from the initial pre-buffer panel and from the
@@ -4375,7 +4469,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       bottom: 28,
       child: IgnorePointer(
         child: AnimatedOpacity(
-          opacity: _showOkHint ? 1 : 0,
+          opacity: _showOkHint && !_tvWantsBack ? 1 : 0,
           duration: const Duration(milliseconds: 250),
           child: Center(
             child: Container(
@@ -4393,7 +4487,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
                       color: Colors.white, size: 18),
                   const SizedBox(width: 10),
                   Text(
-                    context.loc.hold_ok_for_options,
+                    _tvControls == null
+                        ? context.loc.hold_ok_for_options
+                        : contentItem.contentType == ContentType.liveStream
+                            ? context.loc.rep_hint_remote_live
+                            : context.loc.rep_hint_remote,
                     style: TextStyle(
                         color: Colors.white,
                         // Same reason as movie_screen's poster title: a raw

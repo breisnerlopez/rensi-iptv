@@ -38,22 +38,32 @@ class _VideoWidgetState extends State<VideoWidget> {
   // Screen-fit, kept in sync with the reactive PlayerState.videoFit notifier so
   // the video rebuilds when the user changes it from the "screen fit" control.
   BoxFit _fit = PlayerState.videoFit.value;
+  final GlobalKey<VideoState> _videoKey = GlobalKey<VideoState>();
 
   @override
   void initState() {
     super.initState();
     PlayerState.videoFit.addListener(_onFitChanged);
+    PlayerState.subtitleLift.addListener(_onSubtitleLift);
     _loadSettings();
   }
 
   @override
   void dispose() {
     PlayerState.videoFit.removeListener(_onFitChanged);
+    PlayerState.subtitleLift.removeListener(_onSubtitleLift);
     super.dispose();
   }
 
   void _onFitChanged() {
     if (mounted) setState(() => _fit = PlayerState.videoFit.value);
+  }
+
+  /// Los subtítulos suben cuando la capa de controles de TV ocupa la parte baja.
+  void _onSubtitleLift() {
+    final base = widget.subtitleViewConfiguration.padding;
+    _videoKey.currentState?.setSubtitleViewPadding(
+        base + EdgeInsets.only(bottom: PlayerState.subtitleLift.value));
   }
 
   Future<void> _loadSettings() async {
@@ -154,6 +164,7 @@ class _VideoWidgetState extends State<VideoWidget> {
         ),
         child: Scaffold(
           body: Video(
+            key: _videoKey,
             controller: widget.controller,
             fit: _fit,
             resumeUponEnteringForegroundMode: true,
@@ -202,6 +213,7 @@ class _VideoWidgetState extends State<VideoWidget> {
           ),
           child: Scaffold(
             body: Video(
+              key: _videoKey,
               controller: widget.controller,
             fit: _fit,
               resumeUponEnteringForegroundMode: true,
@@ -212,6 +224,7 @@ class _VideoWidgetState extends State<VideoWidget> {
         );
       default:
         return Video(
+          key: _videoKey,
           controller: widget.controller,
           fit: _fit,
           controls: NoVideoControls,

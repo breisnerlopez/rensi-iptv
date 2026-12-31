@@ -110,6 +110,12 @@ class UserPreferences {
     _keyTvHomeSeries,
     _keyTvHomeLive,
     _keyTvHomeWatchNext,
+    _keyPlayerMenuDuration,
+    _keyAutoplayNext,
+    _keyNextEpisodeCard,
+    _keyStillThere,
+    _keyZapInvert,
+    _keySkipIntroBySeries,
   ];
 
   static Future<Map<String, Object>> exportSettings() async {
@@ -202,6 +208,15 @@ class UserPreferences {
     _hiddenCategoriesKey: _stringListOrNull,
     _lockedCategoriesKey: _stringListOrNull,
     _keyRecentSearches: _stringListOrNull,
+    _keyNextEpisodeCard: (v) => v is num ? v.toInt().clamp(0, 120) : null,
+    _keySkipIntroBySeries: (v) {
+      if (v is! String) return null;
+      try {
+        return jsonDecode(v) is Map ? v : null;
+      } catch (_) {
+        return null;
+      }
+    },
     _keyTmdbWishlist: (v) {
       if (v is! String) return null;
       try {
@@ -735,4 +750,68 @@ class UserPreferences {
 
   static Future<void> setTvHomeWatchNext(bool value) async =>
       (await SharedPreferences.getInstance()).setBool(_keyTvHomeWatchNext, value);
+
+  // ── Controles del reproductor en TV (lib/widgets/player/controls) ──────────
+
+  static const String _keyPlayerMenuDuration = 'player_menu_duration';
+  static const String _keyAutoplayNext = 'autoplay_next';
+  static const String _keyNextEpisodeCard = 'next_episode_card_s';
+  static const String _keyStillThere = 'still_there_enabled';
+  static const String _keyZapInvert = 'zap_invert';
+  static const String _keySkipIntroBySeries = 'skip_intro_by_series';
+
+  /// `short` / `normal` / `long` / `never`.
+  static Future<String> getPlayerMenuDuration() async =>
+      (await SharedPreferences.getInstance())
+          .getString(_keyPlayerMenuDuration) ??
+      'normal';
+
+  static Future<void> setPlayerMenuDuration(String value) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keyPlayerMenuDuration, value);
+
+  static Future<bool> getAutoplayNext() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyAutoplayNext) ?? true;
+
+  static Future<void> setAutoplayNext(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyAutoplayNext, value);
+
+  /// Segundos antes del final en que se ofrece el siguiente episodio; 0 = nunca.
+  static Future<int> getNextEpisodeCardSeconds() async =>
+      (await SharedPreferences.getInstance()).getInt(_keyNextEpisodeCard) ?? 30;
+
+  static Future<void> setNextEpisodeCardSeconds(int value) async =>
+      (await SharedPreferences.getInstance())
+          .setInt(_keyNextEpisodeCard, value);
+
+  static Future<bool> getStillThereEnabled() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyStillThere) ?? true;
+
+  static Future<void> setStillThereEnabled(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyStillThere, value);
+
+  static Future<bool> getZapInvert() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyZapInvert) ?? false;
+
+  static Future<void> setZapInvert(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyZapInvert, value);
+
+  /// Segundos de intro que se saltan, por id de serie.
+  static Future<Map<String, int>> getSkipIntroBySeries() async {
+    final raw = (await SharedPreferences.getInstance())
+        .getString(_keySkipIntroBySeries);
+    if (raw == null) return {};
+    try {
+      return {
+        for (final e in (jsonDecode(raw) as Map).entries)
+          if (e.value is num) '${e.key}': (e.value as num).toInt(),
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> setSkipIntroBySeries(Map<String, int> value) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keySkipIntroBySeries, jsonEncode(value));
 }
