@@ -110,6 +110,12 @@ class VideoPlaneHost(private val activity: Activity) :
                 call.argument<List<String>>("nombres").orEmpty(),
                 result::success,
             )
+            "registro" -> {
+                union.registro(
+                    call.argument<Number>("handle")?.toLong() ?: 0L, call.argument<String>("nivel") ?: "error",
+                )
+                result.success(null)
+            }
             "geometria" -> {
                 vista.coloca(
                     call.argument<Int>("x") ?: 0, call.argument<Int>("y") ?: 0,

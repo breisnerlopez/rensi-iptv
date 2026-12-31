@@ -6,5 +6,6 @@
   "son_surface_texture": "Kompatibel",
   "son_fallback_format": "Dieses Format nutzt den Kompatibilitätsmodus",
   "son_fallback_image_subs": "Bild-Untertitel: geringere Videoqualität",
-  "son_fallback_software": "Kein TV-Decoder für dieses Format: Wiedergabe evtl. weniger flüssig"
+  "son_fallback_software": "Kein TV-Decoder für dieses Format: Wiedergabe evtl. weniger flüssig",
+  "son_dolby_vision_colors": "Dolby Vision ohne kompatible Ebene: Farben können falsch sein"
 }
