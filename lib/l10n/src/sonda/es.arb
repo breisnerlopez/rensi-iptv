@@ -21,6 +21,6 @@
   "son_software_check": "¿Se ve bien el vídeo?",
   "son_software_check_help": "Si no contestas en {seconds} s, volverá a «Automático».",
   "son_software_check_yes": "Sí, se ve bien",
-  "son_software_check_no": "No, volver a Automático",
+  "son_software_check_no": "No, volver a «Automático»",
   "son_software_reverted": "Decodificador en «Automático»"
 }
