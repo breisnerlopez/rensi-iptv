@@ -27,3 +27,12 @@ bool isSecureService(String host) {
 /// Falso solo para `http://` hacia uno de esos servicios.
 bool isAllowedByPolicy(Uri uri) =>
     uri.scheme.toLowerCase() != 'http' || !isSecureService(uri.host);
+
+/// [url] con `https` si es de uno de esos servicios. Los paneles suelen dar las
+/// carátulas de TMDb con `http://`, y en claro cualquiera en la red vería qué
+/// títulos se miran.
+String upgradeSecureService(String url) {
+  final uri = Uri.tryParse(url);
+  if (uri == null || isAllowedByPolicy(uri)) return url;
+  return uri.replace(scheme: 'https', port: 443).toString();
+}
