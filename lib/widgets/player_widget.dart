@@ -2345,9 +2345,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   /// Último recurso con el decodificador bloqueado. En la TV vuelve al mismo
   /// título, en el punto que guarda el historial.
-  ///
-  /// Con [onlyIfResumes], solo si se podrá volver al título: nadie lo ha pedido.
-  Future<void> _restartApp({bool onlyIfResumes = false}) async {
+  Future<void> _restartApp({bool auto = false}) async {
     String? link;
     try {
       await _saveWatchHistory().timeout(const Duration(seconds: 2));
@@ -2357,8 +2355,28 @@ class _PlayerWidgetState extends State<PlayerWidget>
             .timeout(const Duration(seconds: 2));
       }
     } catch (_) {}
-    if (onlyIfResumes && (link == null || !mounted)) return;
+    if (auto && (!mounted || !await _mayRestartAlone(link))) return;
     await VideoDecoderService.restartApp(link: link);
+  }
+
+  /// ¿Puede la app reiniciarse sin que nadie lo pida? Solo si no se pierde nada:
+  /// ni el título (salvo en la TV receptora, donde quizá no haya nadie con el
+  /// mando y el móvil reconecta y lo vuelve a mandar) ni una descarga en curso.
+  Future<bool> _mayRestartAlone(String? link) async {
+    if (link == null && !_isCastReceiver) return false;
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state != null && state != AppLifecycleState.resumed) {
+      return false; // Android no deja volver a abrirse desde segundo plano
+    }
+    try {
+      final pending = await (_database.select(_database.downloads)
+            ..where((d) => d.status.isIn(const ['queued', 'downloading'])))
+          .get()
+          .timeout(const Duration(seconds: 2));
+      return pending.isEmpty && await UserPreferences.claimDecoderRestart();
+    } catch (_) {
+      return false;
+    }
   }
 
   void _onDecoderDead() {
@@ -2397,7 +2415,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
       onExhausted: (error, {required dead}) {
         if (!mounted) return;
         _onDecoderDead();
-        if (!dead) errorMessage = scrubCredentials(error);
+        if (!dead) {
+          errorMessage = scrubCredentials(error);
+        } else if (_isCastReceiver) {
+          unawaited(_restartApp(auto: true));
+        }
       },
     );
     if (started == null) {
@@ -2431,7 +2453,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // 8s (típico en algunas cajas de TV donde el primer arranque se atasca), se
       // reintenta solo — como el usuario tenía que pulsar Reintentar a mano, que
       // sí funciona. Luego, si vuelve a colgarse, aparece el botón manual a los 12s.
-      if (!_autoRetried && _loadClock.elapsed >= const Duration(seconds: 8)) {
+      // Con el decodificador atascado reintentar es reiniciar la app: eso no.
+      if (!_autoRetried &&
+          !VideoDecoderSession.processStuck &&
+          _loadClock.elapsed >= const Duration(seconds: 8)) {
         _autoRetried = true;
         t.cancel();
         _retryPlayback();
@@ -2459,17 +2484,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (!mounted || _playerDisposed) return;
     await VideoDecoderSession.previousReleased();
     if (!mounted || _playerDisposed) return;
-    if (VideoDecoderSession.processStuck) {
-      _loadTicker?.cancel();
-      _loadClock.stop();
-      _onDecoderDead();
-      unawaited(_restartApp(onlyIfResumes: true));
-      return;
-    }
-    _videoController = await _createVideoController(decoderMode);
-    if (!mounted) {
-      unawaited(_decoder?.close());
-      return;
+    // Atascado no se abre otro encima, pero aún se puede enviar a otra pantalla.
+    final stuck = VideoDecoderSession.processStuck;
+    if (!stuck) {
+      _videoController = await _createVideoController(decoderMode);
+      if (!mounted) {
+        unawaited(_decoder?.close());
+        return;
+      }
     }
 
     // Coexistencia móvil↔TV — política "el casting manda": si YA se está
@@ -2505,6 +2527,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
       _kickoffCastMeta();
       _startCastGateCountdown();
       if (!await _castGate!.future) return;
+    }
+
+    if (stuck) {
+      if (!mounted) return;
+      _loadTicker?.cancel();
+      _loadClock.stop();
+      _onDecoderDead();
+      unawaited(_restartApp(auto: true));
+      return;
     }
 
     // Picture-in-Picture: arm auto-enter on user-leave-hint and keep the

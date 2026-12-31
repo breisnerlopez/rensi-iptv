@@ -299,6 +299,24 @@ void main() {
     expect(r.exhausted, isNull);
   });
 
+  _run('los bloqueos de dos títulos no mandan todo el códec a software', (async) {
+    for (final title in ['1', '2']) {
+      final r = _Rig(async)..open(title);
+      for (var i = 0; i < 2; i++) {
+        async.elapse(const Duration(seconds: 5));
+        r.player.hung = true;
+        async.elapse(const Duration(seconds: 20));
+      }
+      expect(r.player.log, contains('modo software'));
+      expect(r.saved!.keys, isNotEmpty);
+      expect(r.saved!.keys, everyElement(startsWith('t:')));
+      r.open('otro de la cola');
+      async.elapse(const Duration(seconds: 20));
+      expect(r.player.mode, VideoDecoderMode.direct);
+      r.session.dispose();
+    }
+  });
+
   _run('mpv no revive: pantalla de error, nunca negro sin fin', (async) {
     final r = _Rig(async)..open('1');
     r.player
