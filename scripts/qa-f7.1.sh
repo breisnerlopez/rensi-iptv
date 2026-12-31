@@ -29,8 +29,10 @@ sees() { mark; order "--es qa_cmd texts"; expect "\"e\":\"TEXTS\".*($1)" 6; }
 back_to_list() { for _ in 1 2 3 4; do key atras; sleep 1.5; sees 'Filter channels|Filtrar canales' >/dev/null 2>&1 && return 0; done; return 1; }
 : >"$out/cuentas.txt"; rm -f "$out"/[0-9]*.png
 
-# En frío: la guía corta se guarda 30 min en memoria y falsearía las cuentas.
-sh_ am force-stop "$PKG"; sleep 1
+# De cero: la guía corta se guarda 30 min en memoria y la app retoma la sección
+# donde se dejó; las dos cosas falsean las cuentas. En el paquete QA compartido
+# no se borran datos: solo se cierra.
+if [ "$PKG" = info.breisner.rensi.iptv.qa ]; then sh_ am force-stop "$PKG"; else sh_ pm clear "$PKG" >/dev/null; fi; sleep 1
 mark; launch "--es qa_decoder software --es qa_seed_xtream 'http://10.0.2.2:$PORT|qa|qa|Panel vivo'"
 check "lista sembrada" expect '"e":"SEED","state":"done"' 90
 sleep 5
