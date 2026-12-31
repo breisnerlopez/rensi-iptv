@@ -1,0 +1,339 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/controllers/catalog_load.dart';
+import 'package:provider/provider.dart';
+import 'package:rensi_iptv/controllers/xtream_code_home_controller.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/models/progress_step.dart';
+import 'package:rensi_iptv/navigation/home_shell.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/screens/onboarding/first_sync_view.dart';
+import 'package:rensi_iptv/screens/xtream-codes/xtream_code_data_loader_screen.dart';
+import 'package:rensi_iptv/screens/xtream-codes/xtream_code_home_screen.dart';
+import 'package:rensi_iptv/services/app_navigator.dart';
+import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/catalog_sync.dart';
+import 'package:rensi_iptv/services/playlist_service.dart';
+
+import '../../integration/harness.dart';
+import 'support.dart';
+
+/// Panel Xtream local cuyas películas tardan lo que diga [movies].
+class _Panel {
+  late HttpServer server;
+  var movies = Completer<void>();
+  bool fail = false;
+  int movieRequests = 0;
+
+  Future<void> start() async {
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((r) async {
+      Object body;
+      switch (r.uri.queryParameters['action']) {
+        case null:
+          body = {
+            'user_info': {
+              'username': 'u', 'password': 'p', 'auth': 1, 'status': 'Active',
+              'exp_date': '1900000000', 'is_trial': '0', 'active_cons': '0',
+              'created_at': '1700000000', 'max_connections': '1',
+              'message': '', 'allowed_output_formats': ['ts'], //
+            },
+            'server_info': {
+              'url': 'h', 'port': '80', 'https_port': '443',
+              'server_protocol': 'http', 'rtmp_port': '1',
+              'timezone': 'UTC', 'timestamp_now': 1700000000,
+              'time_now': '2026-01-01 00:00:00', //
+            },
+          };
+        case 'get_live_categories' ||
+              'get_vod_categories' ||
+              'get_series_categories':
+          body = [
+            {'category_id': '1', 'category_name': 'Uno', 'parent_id': 0},
+          ];
+        case 'get_live_streams':
+          body = [
+            for (var i = 0; i < 1234; i++)
+              {
+                'num': i, 'name': 'Canal $i', 'stream_type': 'live',
+                'stream_id': i, 'stream_icon': '', 'epg_channel_id': '',
+                'category_id': '1', //
+              },
+          ];
+        case 'get_vod_streams':
+          movieRequests++;
+          await movies.future;
+          body = [
+            {
+              'num': 1, 'name': 'Peli', 'stream_id': 9001, 'stream_icon': '',
+              'category_id': '1', 'rating': '5', 'rating_5based': 2.5,
+              'container_extension': 'mp4', 'added': '1700000000', //
+            },
+          ];
+        default:
+          body = <Object>[];
+      }
+      r.response.statusCode = fail ? 500 : 200;
+      r.response.headers.contentType = ContentType.json;
+      r.response.write(jsonEncode(body));
+      await r.response.close();
+    });
+  }
+
+  Playlist get playlist => Playlist(
+    id: 'x1',
+    name: 'Casa',
+    type: PlaylistType.xtream,
+    url: 'http://127.0.0.1:${server.port}',
+    username: 'u',
+    password: 'p',
+    createdAt: DateTime(2026),
+  );
+}
+
+class _Load extends ChangeNotifier implements CatalogLoad {
+  _Load(this.counts, this.currentStep);
+  final Map<ProgressStep, int> counts;
+  @override
+  final ProgressStep currentStep;
+  @override
+  String? get errorMessage => null;
+  @override
+  String? get errorKey => null;
+  @override
+  int? countOf(ProgressStep step) => counts[step];
+  @override
+  Future<bool> loadAllData() async => true;
+}
+
+void main() {
+  late _Panel panel;
+  setUpAll(loadFonts);
+  setUp(() async {
+    await setUpHarness();
+    HttpOverrides.global = null;
+    panel = _Panel();
+  });
+  tearDown(tearDownHarness);
+
+  Future<void> until(WidgetTester tester, bool Function() test) async {
+    for (var i = 0; i < 200 && !test(); i++) {
+      await real(tester, times: 1);
+    }
+    expect(test(), isTrue);
+  }
+
+  bool shown(Finder f) => f.evaluate().isNotEmpty;
+
+  /// Vacía los temporizadores del Inicio y los del cliente HTTP.
+  Future<void> close(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    for (var i = 0; i < 4; i++) {
+      await real(tester, times: 4);
+      await tester.pump(const Duration(seconds: 30));
+    }
+  }
+
+  Future<void> open(WidgetTester tester) async {
+    await tester.runAsync(() async {
+      await panel.start();
+      await PlaylistService.savePlaylist(panel.playlist);
+    });
+    addTearDown(() => panel.server.close(force: true));
+    await pumpOn(
+      tester,
+      XtreamCodeDataLoaderScreen(playlist: panel.playlist, refreshAll: true),
+      tv: true,
+    );
+  }
+
+  testWidgets('con los canales dentro se entra ya, y el resto llega solo', (
+    tester,
+  ) async {
+    await open(tester);
+    expect(focusKey(), isNull, reason: 'aún no hay nada que explorar');
+    await until(tester, () => focusKey() == 'sync:explorar');
+    expect(find.text('1.234'), findsOneWidget);
+    expect(find.byType(XtreamCodeHomeScreen), findsNothing);
+
+    final reloaded = <String>[];
+    Future<void> home(String id) async => reloaded.add(id);
+    CatalogSync.instance.addListener(home);
+    addTearDown(() => CatalogSync.instance.removeListener(home));
+    await ok(tester);
+    await until(tester, () => shown(find.byType(XtreamCodeHomeScreen)));
+    expect(CatalogSync.instance.isRunning('x1'), isTrue);
+    expect(await UserPreferences.getLastPlaylist(), 'x1');
+    expect(await UserPreferences.getFirstSyncPending(), 'x1');
+
+    panel.movies.complete();
+    await until(tester, () => reloaded.isNotEmpty);
+    expect(reloaded, ['x1']);
+    expect(await UserPreferences.getFirstSyncPending(), '');
+    expect(CatalogSync.instance.isRunning('x1'), isFalse);
+    expect(panel.movieRequests, 1, reason: 'una sola descarga');
+    final movies = await tester.runAsync(
+      () => harnessDb.select(harnessDb.vodStreams).get(),
+    );
+    expect(movies, hasLength(1));
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
+  testWidgets('el Inicio real recarga sus filas sin moverse', (tester) async {
+    await open(tester);
+    await until(tester, () => focusKey() == 'sync:explorar');
+    await ok(tester);
+    await until(tester, () => shown(find.byType(HomeShell)));
+    final shell = tester.state(find.byType(HomeShell));
+    final home = Provider.of<XtreamCodeHomeController>(
+      tester.element(find.byType(HomeShell)),
+      listen: false,
+    );
+    expect(home.movieCategories, isEmpty);
+    panel.movies.complete();
+    await until(tester, () => home.movieCategories.isNotEmpty);
+    expect(identical(tester.state(find.byType(HomeShell)), shell), isTrue);
+    expect(panel.movieRequests, 1);
+    await close(tester);
+  });
+
+  testWidgets('al acabar en segundo plano, y al fallar, el aviso SE VE', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: appNavigatorKey,
+        locale: const Locale('es'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const Text('Inicio'),
+      ),
+    );
+    addTearDown(RensiToast.hide);
+    await tester.runAsync(() async {
+      await panel.start();
+      await PlaylistService.savePlaylist(panel.playlist);
+    });
+    addTearDown(() => panel.server.close(force: true));
+    panel.movies.complete();
+    AppState.currentPlaylist = panel.playlist;
+    for (final (fail, text) in [
+      (false, 'El catálogo ya está completo'),
+      (true, 'No se pudo completar el catálogo. Se intentará la próxima vez.'),
+    ]) {
+      panel.fail = fail;
+      await tester.runAsync(() async {
+        await UserPreferences.setFirstSyncPending('x1');
+        await CatalogSync.instance.resume(panel.playlist);
+      });
+      await until(tester, () => shown(find.text(text)));
+    }
+    RensiToast.hide();
+    await close(tester);
+  });
+
+  testWidgets('sin tocar nada acaba en Inicio, como siempre', (tester) async {
+    panel.movies.complete();
+    await open(tester);
+    await until(tester, () => shown(find.byType(XtreamCodeHomeScreen)));
+    expect(await UserPreferences.getFirstSyncPending(), '');
+    expect(await UserPreferences.getLastSync('x1'), isNotNull);
+    await close(tester);
+  });
+
+  testWidgets('si la app se cierra a medias, el siguiente arranque la acaba', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      await panel.start();
+      panel.movies.complete();
+      await PlaylistService.savePlaylist(panel.playlist);
+      await CatalogSync.instance.resume(panel.playlist);
+      expect(panel.movieRequests, 0, reason: 'nada pendiente');
+      await UserPreferences.setFirstSyncPending('x1');
+      await CatalogSync.instance.resume(panel.playlist);
+      while (CatalogSync.instance.isRunning('x1')) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(await UserPreferences.getFirstSyncPending(), '');
+      expect(panel.movieRequests, 1);
+
+      // Si falla, sigue pendiente y no cuenta como sincronizada.
+      panel.fail = true;
+      await UserPreferences.setFirstSyncPending('x1');
+      await CatalogSync.instance.resume(panel.playlist);
+      while (CatalogSync.instance.isRunning('x1')) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(await UserPreferences.getFirstSyncPending(), 'x1');
+      expect(
+        (await UserPreferences.getLastSync('x1'))!.year,
+        lessThan(2000),
+      );
+      await panel.server.close(force: true);
+    });
+  });
+
+  testWidgets('servidor caído: reintentar tiene el foco', (tester) async {
+    panel.fail = true;
+    await open(tester);
+    await until(tester, () => shown(find.byType(RensiStateView)));
+    expect(focusedLabel(), 'Reintentar');
+    panel
+      ..fail = false
+      ..movies.complete();
+    await ok(tester);
+    await until(tester, () => shown(find.byType(XtreamCodeHomeScreen)));
+    await close(tester);
+  });
+
+  for (final locale in AppLocalizations.supportedLocales) {
+    testWidgets('sin desbordes en ${locale.languageCode}', (tester) async {
+      for (final (tv, error) in [(true, null), (false, null), (true, 'x' * 90)]) {
+        await setUpHarness(tv: tv);
+        RensiDisplay.instance.debugSet(tvTextScale: 1.3);
+        addTearDown(RensiDisplay.instance.debugSet);
+        await pumpOn(
+          tester,
+          Builder(
+            key: UniqueKey(),
+            builder: (context) {
+              final loc = AppLocalizations.of(context)!;
+              return FirstSyncView(
+                load: _Load(
+                  const {ProgressStep.liveChannels: 40548},
+                  ProgressStep.movies,
+                ),
+                title: 'Una lista con un nombre bastante largo para la tele',
+                steps: [
+                  (ProgressStep.userInfo, loc.connecting),
+                  (ProgressStep.categories, loc.preparing_categories),
+                  (ProgressStep.liveChannels, loc.preparing_live_streams),
+                  (ProgressStep.movies, loc.preparing_movies),
+                  (ProgressStep.series, loc.preparing_series),
+                ],
+                errorText: error,
+                onRetry: () {},
+                onClose: () {},
+                onExplore: () {},
+              );
+            },
+          ),
+          tv: tv,
+          locale: locale,
+        );
+        expect(tester.takeException(), isNull);
+        if (tv) expectFocusVisible(tester);
+      }
+    });
+  }
+}

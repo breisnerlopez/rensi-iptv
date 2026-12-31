@@ -8,21 +8,28 @@
 //
 // Un ajuste sencillo —una preferencia y su fila— no pasa por aquí: basta con
 // `setting:` en el `PrefKey` de `lib/repositories/prefs/<flujo>_prefs.dart`.
+import 'package:flutter/widgets.dart' show Widget;
+import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
 
 import 'package:rensi_iptv/screens/settings/trakt_settings_card.dart';
 import 'package:rensi_iptv/screens/settings/drive_settings_card.dart';
 import 'package:rensi_iptv/screens/settings/remote_settings_card.dart';
-// @casting import 'package:rensi_iptv/widgets/cast/cast_settings_section.dart';
-// @casting import 'package:rensi_iptv/redesign/rensi_settings.dart';
+import 'package:rensi_iptv/widgets/cast/cast_settings_section.dart';
+import 'package:rensi_iptv/redesign/rensi_settings.dart';
 import 'package:rensi_iptv/redesign/rensi_settings.dart' as deco;
 import 'package:rensi_iptv/widgets/video_decoder_dropdown.dart';
 
+import 'package:rensi_iptv/screens/diagnostics/diagnostics_settings_entry.dart';
+import 'package:rensi_iptv/screens/help/help_screen.dart';
+import 'package:rensi_iptv/update/update_settings_entry.dart';
+
+import 'settings_category.dart';
 import 'settings_category.dart' as trakt;
 import 'settings_category.dart' as drive;
 import 'settings_category.dart' as mando;
-// @casting import 'settings_category.dart' as casting;
+import 'settings_category.dart' as casting;
 import 'settings_category.dart' as decoder;
 import 'settings_entry.dart';
 
@@ -30,7 +37,7 @@ import 'settings_entry.dart';
 /// que todavía nadie lee: enseñarlas sería ofrecer un interruptor que no hace
 /// nada. Quien conecte una borra su nombre de aquí y la fila aparece.
 const awaitingConsumer = <String>{
-  'show_remote_hints', // línea de ayuda del mando
+  'show_remote_hints', // se cambia en la pantalla de Ayuda, que la aplica
   'external_player_default', // al abrir un vídeo → ExternalPlayerService
   'user_agent_global', // resolveUserAgent() en reproductor y descargas
   'launch_on_boot', // parte nativa: receptor de BOOT_COMPLETED
@@ -67,14 +74,14 @@ final externalEntries = <SettingsEntry>[
     audience: SettingAudience.tvOnly,
     builder: (_, __) => const RemoteSettingsCard(),
   ),
-  // @casting CardEntry(
-  // @casting   id: 'casting',
-  // @casting   category: casting.SettingsCategory.casting,
-  // @casting   order: 10,
-  // @casting   title: (loc) => loc.aju_cat_casting,
-  // @casting   builder: (_, __) =>
-  // @casting       const RensiSettingsCard(child: CastSettingsSection()),
-  // @casting ),
+  CardEntry(
+    id: 'casting',
+    category: casting.SettingsCategory.casting,
+    order: 10,
+    title: (loc) => loc.aju_cat_casting,
+    builder: (_, __) =>
+        const RensiSettingsCard(child: CastSettingsSection()),
+  ),
   // Sustituye a la fila propia: dice en qué modo resuelve «Automático» aquí.
   CardEntry(
     id: 'video_decoder_mode',
@@ -90,6 +97,25 @@ final externalEntries = <SettingsEntry>[
       ),
     ),
   ),
+
+  for (final (id, order, title, row) in <(
+    String,
+    int,
+    String Function(AppLocalizations),
+    Widget
+  )>[
+    ('updates', 80, (loc) => loc.dia_update_title, const UpdateSettingsEntry()),
+    ('diagnostics', 81, (loc) => loc.dia_title,
+      const DiagnosticsSettingsEntry()),
+    ('help', 82, (loc) => loc.dia_help_title, const HelpSettingsEntry()),
+  ])
+    CardEntry(
+      id: id,
+      category: SettingsCategory.advanced,
+      order: order,
+      title: title,
+      builder: (_, __) => row,
+    ),
 
   // Salida de vídeo (sonda/plano-video).
   if (_declared('video_surface'))

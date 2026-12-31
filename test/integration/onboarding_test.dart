@@ -15,17 +15,20 @@ void main() {
     await shot(tester, 'onb_1_empty.png');
     final entry = focusedLabel();
     debugPrint('ENTRY focus=$entry');
-    expect(entry, contains('Crear'),
-        reason: 'la pantalla vacía debe autoenfocar "Crear" en TV');
+    expect(entry, 'Español',
+        reason: 'la bienvenida debe autoenfocar el idioma en uso');
 
-    // OK on the auto-focused create button.
+    await ok(tester); // Idioma.
+    await ok(tester); // Tamaño del texto.
+    await ok(tester); // Botones del mando.
+    await down(tester, times: 2); // «Escribir con el mando».
     await ok(tester);
     await tester.pumpAndSettle(const Duration(milliseconds: 600));
     await shot(tester, 'onb_2_type.png');
     final onType = tester.any(find.byType(PlaylistTypeScreen));
     debugPrint('after OK: PlaylistType=$onType focus=${focusedLabel()}');
     expect(onType, isTrue,
-        reason: 'OK en Crear debe navegar a PlaylistTypeScreen');
+        reason: 'OK en «Escribir con el mando» debe navegar a PlaylistTypeScreen');
 
     // Explore the type screen with the remote.
     await tab(tester);

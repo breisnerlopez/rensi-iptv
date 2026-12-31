@@ -54,6 +54,9 @@
          apps' channels. See TvHomePublisher.kt. -->
     <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
 
+    <!-- Actualizador (GitHub Releases): entregar el APK al instalador del sistema. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- In-app file browser (mainly for Android-TV boxes whose stripped
          DocumentsUI can't satisfy the system picker). Scoped to legacy
          storage; on API 33+ the system grants a no-op stub and the
@@ -137,6 +140,12 @@
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <data android:scheme="rensi" android:host="open"/>
+            </intent-filter>
+            <!-- rensi://update?tag=… ofrece instalar una versión (siempre pregunta). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="rensi" android:host="update"/>
             </intent-filter>
             <!-- Búsqueda desde el Asistente y Google TV. Ver AssistantSearch.kt. -->
             <intent-filter>
@@ -242,6 +251,17 @@
                 <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
             </intent-filter>
         </receiver>
+
+        <!-- Actualizador: presta el APK descargado al instalador del sistema. -->
+        <provider
+            android:name=".update.UpdateFileProvider"
+            android:authorities="${applicationId}.rensi_update"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/rensi_update_paths" />
+        </provider>
     </application>
 
     <!-- Required to query activities that can process text, see:

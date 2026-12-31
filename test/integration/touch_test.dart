@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/screens/app_initializer_screen.dart';
 import 'package:rensi_iptv/screens/playlist_type_screen.dart';
@@ -32,17 +31,20 @@ void main() {
       return tester.any(f);
     }
 
-    // Find by the button's LABEL text (version-robust; find.widgetWithIcon on a
-    // FilledButton.icon matched under Flutter 3.44 locally but not 3.35 on CI).
-    final createBtn = find.text('Crear Mi Primera Lista');
+    final language = find.text('Español');
+    expect(await waitFor(language), isTrue,
+        reason: 'la primera vez se abre la bienvenida, por el idioma');
+    await tester.tap(language.first);
+    await settle(tester);
+    final createBtn = find.text('Añadir una lista');
     expect(await waitFor(createBtn), isTrue,
-        reason: 'el estado vacío del onboarding debe mostrar el botón Crear');
+        reason: 'la bienvenida debe ofrecer añadir una lista');
     // Tap the "create" button with a real tap gesture.
     await tester.tap(createBtn.first);
     await settle(tester);
     await shot(tester, 'touch_2_type.png');
     expect(find.byType(PlaylistTypeScreen), findsOneWidget,
-        reason: 'tap en Crear debe abrir el selector de tipo');
+        reason: 'tap en «Añadir una lista» debe abrir el selector de tipo');
 
     // Tap the M3U card (wait for the type screen to settle in first).
     final m3uCard = find.text('M3U Playlist');

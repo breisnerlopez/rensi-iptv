@@ -62,7 +62,7 @@ montado.
 | Gesto de volumen | `volume_gesture` | no | sí | `volume_gesture` | `true` |
 | Gesto de avance y retroceso | `seek_gesture` | no | sí | `seek_gesture` | `true` |
 | Acelerar con presión larga | `speed_up_on_long_press` | no | sí | `speed_up_on_long_press` | `true` |
-| Avanzar o retroceder con doble toque | `seek_on_double_tap` | no | sí | `seek_on_double_tap` | `true` |
+| Doble toque para avanzar | `seek_on_double_tap` | no | sí | `seek_on_double_tap` | `true` |
 
 ### Audio y subtítulos
 
@@ -132,6 +132,7 @@ montado.
 
 | Ajuste | Id | TV | Teléfono | Clave | Por defecto |
 |---|---|---|---|---|---|
+| Enviar a la TV | `casting` | sí | sí | — | — |
 | Ver en la TV sin el móvil | `tv_standalone_allowed` | no | sí | `tv_standalone_allowed` | `false` |
 | Pausar la TV en llamadas | `pause_cast_on_call` | no | sí | `pause_cast_on_call` | `true` |
 | Televisores con tus credenciales | `tv_standalone_grants` | no | sí | — | — |
@@ -157,6 +158,9 @@ montado.
 |---|---|---|---|---|---|
 | Limpiar todo el historial | `clear_history` | sí | sí | — | — |
 | Desarrollador | `developer` | sí | sí | — | — |
+| Actualizaciones | `updates` | sí | sí | — | — |
+| Diagnóstico | `diagnostics` | sí | sí | — | — |
+| Ayuda | `help` | sí | sí | — | — |
 | Versión de la aplicación | `app_version` | sí | sí | — | — |
 | Licencias | `licences` | no | sí | — | — |
 | Apoyar en GitHub | `github` | no | sí | — | — |

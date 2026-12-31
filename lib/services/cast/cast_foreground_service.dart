@@ -42,6 +42,8 @@ class _CastTaskHandler extends TaskHandler {
 class CastFgAction {
   static const playPause = 'playpause';
   static const stop = 'stop';
+  static const previous = 'prev';
+  static const next = 'next';
 }
 
 class CastForegroundService {
@@ -49,7 +51,7 @@ class CastForegroundService {
 
   static bool _inited = false;
 
-  /// Handler de los botones de la notificación ('playpause'|'stop') → lo cablea
+  /// Handler de los botones de la notificación ([CastFgAction]) → lo cablea
   /// el bridge para rutearlos al CastSenderController.
   static void Function(String id)? onAction;
 
@@ -87,11 +89,19 @@ class CastForegroundService {
   }
 
   static List<NotificationButton> _buttons(
-          bool playing, String playLabel, String pauseLabel, String stopLabel) =>
+          bool playing, String playLabel, String pauseLabel, String stopLabel,
+          {String? previousLabel, String? nextLabel}) =>
       [
+        // Android enseña tres botones como mucho: con cola, detener queda en el
+        // mando y en el minicontrol.
+        if (previousLabel != null)
+          NotificationButton(id: CastFgAction.previous, text: previousLabel),
         NotificationButton(
             id: CastFgAction.playPause, text: playing ? pauseLabel : playLabel),
-        NotificationButton(id: CastFgAction.stop, text: stopLabel),
+        if (nextLabel != null)
+          NotificationButton(id: CastFgAction.next, text: nextLabel),
+        if (previousLabel == null || nextLabel == null)
+          NotificationButton(id: CastFgAction.stop, text: stopLabel),
       ];
 
   /// Arranca (o actualiza si ya corre) el FGS con el estado de cast actual.
@@ -103,10 +113,13 @@ class CastForegroundService {
     required String playLabel,
     required String pauseLabel,
     required String stopLabel,
+    String? previousLabel,
+    String? nextLabel,
   }) async {
     init();
     try {
-      final buttons = _buttons(playing, playLabel, pauseLabel, stopLabel);
+      final buttons = _buttons(playing, playLabel, pauseLabel, stopLabel,
+          previousLabel: previousLabel, nextLabel: nextLabel);
       if (await FlutterForegroundTask.isRunningService) {
         await FlutterForegroundTask.updateService(
           notificationTitle: title,

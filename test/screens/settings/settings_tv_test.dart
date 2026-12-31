@@ -29,6 +29,7 @@ const _sections = [
   'Apariencia',
   'Control parental',
   'Mando',
+  'Enviar a la TV',
   'Descargas',
   'Copia de seguridad',
   'Avanzado y acerca de',
@@ -206,7 +207,7 @@ void main() {
         await pumpTv(tester, const SettingsAppFrame(child: SettingsScreen()));
         SettingsAppFrame.overscan.value = margin;
         await settle(tester);
-        expect(find.byKey(mark), findsOneWidget, reason: '12 secciones');
+        expect(find.byKey(mark), findsOneWidget, reason: '13 secciones');
         if (focusedLabel() != 'Fuentes') await up(tester, times: 14);
         final seen = <String?>[focusedLabel()];
         while (true) {
@@ -224,7 +225,7 @@ void main() {
           if (focusedLabel() == seen.last) break;
           seen.add(focusedLabel());
         }
-        expect(seen, hasLength(12));
+        expect(seen, hasLength(13));
         expect(seen, containsAll(['Inicio de Google TV', 'Mando']));
         expect(seen.last, 'Avanzado y acerca de');
         expect(find.byKey(mark), findsNothing);

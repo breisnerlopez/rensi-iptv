@@ -30,25 +30,14 @@ import 'package:rensi_iptv/repositories/iptv_repository.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/series/episode_screen.dart';
 import 'package:rensi_iptv/services/app_state.dart';
-import 'package:rensi_iptv/screens/playlist_screen.dart';
-import 'package:rensi_iptv/services/cast/cast_protocol.dart';
-import 'package:rensi_iptv/services/cast/tv_receiver_service.dart';
+import 'package:rensi_iptv/screens/onboarding/welcome_screen.dart';
+import 'package:rensi_iptv/services/cast/cast_receiver_server.dart';
 import 'package:rensi_iptv/utils/audio_handler.dart';
-import 'package:rensi_iptv/widgets/cast/tv_receiver_host.dart';
+import 'package:rensi_iptv/widgets/cast/player_widget_cast_port.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
 
 import '../../integration/player_e2e_support.dart';
 import 'settings_harness.dart';
-
-/// El receptor sin red: solo lo que llega del teléfono.
-class _Phone extends Fake implements TvReceiverService {
-  final loads = StreamController<CastLoadRequest>.broadcast(sync: true);
-  final commands = StreamController<Map<String, dynamic>>.broadcast(sync: true);
-  @override
-  Stream<CastLoadRequest> get onLoad => loads.stream;
-  @override
-  Stream<Map<String, dynamic>> get onCommand => commands.stream;
-}
 
 /// El panel tarda en decir qué episodios hay.
 class _Panel extends Fake implements IptvRepository {
@@ -311,67 +300,67 @@ void main() {
   void front(WidgetTester tester) => tester.binding
       .handleAppLifecycleStateChanged(AppLifecycleState.resumed);
 
-  group('envío desde el teléfono', () {
-    late _Phone phone;
-    setUp(() {
-      phone = TvReceiverHost.debugService = _Phone();
-      GetIt.instance.registerSingleton<MyAudioHandler>(MyAudioHandler());
-    });
-    tearDown(() => TvReceiverHost.debugService = null);
+  testWidgets('un envío del teléfono en segundo plano espera al PIN',
+      (tester) async {
+    installPlayerPluginFakes(tester);
+    GetIt.instance.registerSingleton<MyAudioHandler>(MyAudioHandler());
+    await protectedApp(tester);
+    final port =
+        PlayerWidgetCastPort(navigator: () => appNavigatorKey.currentState);
+    addTearDown(port.dispose);
+    void send(String id) {
+      final load = CastLoadRequest(
+        channelId: id,
+        contentType: 'vod',
+        url: 'http://127.0.0.1:1/$id.mp4',
+        username: '',
+        password: '',
+        title: id,
+      );
+      unawaited(port.open(load, load.effectiveQueue, 0));
+    }
 
-    CastLoadRequest load(String id) => CastLoadRequest(
-          channelId: id,
-          contentType: 'vod',
-          url: 'http://127.0.0.1:1/$id.mp4',
-          username: '',
-          password: '',
-          title: id,
-        );
     Finder player() => find.byType(PlayerWidget, skipOffstage: false);
 
-    testWidgets('en segundo plano y vencido el plazo, espera al PIN',
-        (tester) async {
-      installPlayerPluginFakes(tester);
-      await seedSource(tester);
-      await setPin(tester, '1234', unlocked: true);
-      await tester.runAsync(() => parentalScopePref.write(['app']));
-      await _pumpApp(tester,
-          home: const TvReceiverHost(child: Scaffold(body: Text('inicio'))));
-      away(tester);
-      service.relock();
-      phone.loads.add(load('uno'));
-      await letDataIn(tester);
-      expect(player(), findsNothing);
-      expect(AppLock.locked.value, isTrue);
-      phone.loads.add(load('dos'));
-      front(tester);
-      await letDataIn(tester);
-      expect(player(), findsNothing);
+    // Vencido el plazo, y nadie lo ha mirado aún.
+    away(tester);
+    service.relock();
+    send('uno');
+    await letDataIn(tester);
+    expect(player(), findsNothing);
+    expect(AppLock.locked.value, isTrue);
+    send('dos');
+    front(tester);
+    await letDataIn(tester);
+    expect(player(), findsNothing);
 
-      await typePin(tester, '1234');
-      await letDataIn(tester);
-      expect(tester.widget<PlayerWidget>(player()).contentItem.name, 'dos');
+    await typePin(tester, '1234');
+    await letDataIn(tester);
+    expect(tester.widget<PlayerWidget>(player()).contentItem.name, 'dos');
 
-      // Parar bajo el bloqueo cierra el vídeo, no la app.
-      service.relock();
-      await _background(tester);
-      expect(find.text(_locked), findsOneWidget);
-      phone.commands.add({'c': CmdType.playPause});
-      await letDataIn(tester);
-      phone.commands.add({'c': CmdType.stop});
-      await letDataIn(tester);
-      expect(player(), findsNothing);
-      expect(exits, 0);
-      await systemBack(tester);
-      expect(exits, 1, reason: 'ATRÁS sigue saliendo de la app');
-      await disposePlayerCleanly(tester);
-    });
+    // Bajo el bloqueo, «reproducir» no llega y «parar» cierra el vídeo, no la
+    // app.
+    service.relock();
+    await _background(tester);
+    expect(find.text(_locked), findsOneWidget);
+    var orders = 0;
+    final sub = EventBus().on<bool>('cast_play_pause').listen((_) => orders++);
+    addTearDown(sub.cancel);
+    port.togglePlay();
+    await letDataIn(tester);
+    expect(orders, 0);
+    port.close();
+    await letDataIn(tester);
+    expect(player(), findsNothing);
+    expect(exits, 0);
+    await systemBack(tester);
+    expect(exits, 1, reason: 'ATRÁS sigue saliendo de la app');
+    await disposePlayerCleanly(tester);
   });
 
   testWidgets('de extremo a extremo: la app de verdad no enseña nada sin PIN',
       (tester) async {
-    TvReceiverHost.debugService = _Phone();
-    addTearDown(() => TvReceiverHost.debugService = null);
+    installPlayerPluginFakes(tester);
     RemoteKeyInterceptor.instance.install();
     addTearDown(RemoteKeyInterceptor.instance.uninstall);
     await setPin(tester, '1234');
@@ -391,7 +380,7 @@ void main() {
       child: const MyApp(),
     ));
     await letDataIn(tester);
-    Finder app() => find.byType(PlaylistScreen, skipOffstage: false);
+    Finder app() => find.byType(WelcomeScreen, skipOffstage: false);
     expect(find.byType(ParentalLockScreen), findsOneWidget);
     expect(app(), findsNothing);
 
@@ -404,7 +393,7 @@ void main() {
     service.relock();
     await _background(tester);
     expect(find.byType(ParentalLockScreen), findsOneWidget);
-    expect(find.byType(PlaylistScreen), findsNothing, reason: 'tapada');
+    expect(find.byType(WelcomeScreen), findsNothing, reason: 'tapada');
     // Ni un botón del mando actúa debajo (F1 abre algo en el mapa de fábrica).
     for (final key in [
       LogicalKeyboardKey.contextMenu,

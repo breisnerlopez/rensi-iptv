@@ -91,6 +91,8 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Diagnostics and self-update channel (no-op if the cached engine has it).
+        flutterEngine.plugins.add(info.breisner.rensi.iptv.update.RensiSystemPlugin())
         remoteKeys = info.breisner.rensi.iptv.input.RemoteKeyChannel(
             flutterEngine.dartExecutor.binaryMessenger,
         )
