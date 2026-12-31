@@ -1483,6 +1483,91 @@ class AppDatabase extends _$AppDatabase {
     return rows.map((row) => LiveStream.fromDriftLiveStream(row)).toList();
   }
 
+  /// The films or channels of an M3U playlist, in the order of its file: all
+  /// that such a list says about which come first. Those without a group can't
+  /// be hidden or locked.
+  Future<List<M3uItem>> getTvHomeM3uItems(String playlistId, ContentType type,
+      {int limit = 20, Set<String> excludedCategoryIds = const {}}) async {
+    final rows = await (select(m3uItems)
+          ..where((i) =>
+              i.playlistId.equals(playlistId) &
+              i.contentType.equals(type.index) &
+              i.name.isNotNull() &
+              (i.categoryId.isNull() |
+                  i.categoryId.isNotIn(excludedCategoryIds)))
+          ..orderBy([(i) => OrderingTerm.asc(i.rowId)])
+          ..limit(limit))
+        .get();
+    return rows.map(M3uItem.fromData).toList();
+  }
+
+  /// The series of an M3U playlist, with the cover of one of their episodes:
+  /// the series themselves have none. A refresh of the playlist adds them again
+  /// under a new id, so of each name only the last one counts.
+  Future<List<M3uSerie>> getTvHomeM3uSeries(String playlistId,
+      {int limit = 20, Set<String> excludedCategoryIds = const {}}) async {
+    final last = selectOnly(m3uSeries)
+      ..addColumns([m3uSeries.rowId.max()])
+      ..where(m3uSeries.playlistId.equals(playlistId))
+      ..groupBy([m3uSeries.name]);
+    final rows = await (select(m3uSeries)
+          ..where((s) =>
+              s.rowId.isInQuery(last) &
+              (s.categoryId.isNull() |
+                  s.categoryId.isNotIn(excludedCategoryIds)))
+          ..orderBy([(s) => OrderingTerm.asc(s.rowId)])
+          ..limit(limit))
+        .get();
+    return [for (final row in rows) await _withCover(M3uSerie.fromData(row))];
+  }
+
+  Future<M3uSerie?> findM3uSeries(String playlistId, String seriesId) async {
+    final row = await (select(m3uSeries)
+          ..where((s) =>
+              s.playlistId.equals(playlistId) & s.seriesId.equals(seriesId)))
+        .getSingleOrNull();
+    return row == null ? null : _withCover(M3uSerie.fromData(row));
+  }
+
+  Future<M3uSerie> _withCover(M3uSerie s) async {
+    if ((s.cover ?? '').isNotEmpty) return s;
+    final episode = await (select(m3uEpisodes)
+          ..where((e) =>
+              e.playlistId.equals(s.playlistId) &
+              e.seriesId.equals(s.seriesId) &
+              e.cover.isNotNull() &
+              e.cover.equals('').not())
+          ..limit(1))
+        .getSingleOrNull();
+    return M3uSerie(
+      playlistId: s.playlistId,
+      seriesId: s.seriesId,
+      name: s.name,
+      categoryId: s.categoryId,
+      cover: episode?.cover,
+    );
+  }
+
+  /// The latest, for the same reason as in [getTvHomeM3uSeries].
+  Future<M3uEpisode?> findM3uEpisodeByUrl(String playlistId, String url) async {
+    final row = await (select(m3uEpisodes)
+          ..where((e) => e.playlistId.equals(playlistId) & e.url.equals(url))
+          ..orderBy([(e) => OrderingTerm.desc(e.rowId)])
+          ..limit(1))
+        .getSingleOrNull();
+    return row == null ? null : M3uEpisode.fromData(row);
+  }
+
+  /// Unlike [getM3uItemsByUrlAndPlaylist], not upset by a list that has the
+  /// same address twice.
+  Future<M3uItem?> findM3uItemByUrl(String playlistId, String url) async {
+    final row = await (select(m3uItems)
+          ..where((i) => i.playlistId.equals(playlistId) & i.url.equals(url))
+          ..limit(1))
+        .getSingleOrNull();
+    return row == null ? null : M3uItem.fromData(row);
+  }
+
   /// Persist a corrected container extension after the player self-healed a
   /// stale one, so future plays of the same title don't pay the retry cost
   /// again. Best-effort: a no-op if the row is gone.

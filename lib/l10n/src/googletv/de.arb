@@ -1,0 +1,20 @@
+{
+  "tv_home_include_movies": "Filme einschließen",
+  "tv_home_include_series": "Serien einschließen",
+  "tv_home_include_live": "Live-TV einschließen",
+  "tv_home_in_row": "{count} Karten in der Rensi-Zeile",
+  "tv_home_sent_unknown": "{count} Karten gesendet · dieser Startbildschirm meldet nicht, ob er sie anzeigt",
+  "tv_home_diagnostics": "Startbildschirm-Diagnose",
+  "tv_home_diagnostics_subtitle": "Was an den Fernseher gesendet und was angenommen wurde",
+  "gtv_row_title": "Rensi · Für dich",
+  "gtv_card_resume": "Fortsetzen",
+  "gtv_card_next": "Nächste Folge",
+  "gtv_card_movie": "Film",
+  "gtv_card_series": "Serie",
+  "gtv_card_live": "Live",
+  "gtv_card_episode": "S{season} F{episode}",
+  "gtv_card_unavailable": "Dieser Titel ist nicht mehr in deiner Liste",
+  "gtv_single_row_subtitle": "Google TV zeigt pro App nur eine Reihe. Die von Rensi beginnt mit dem, was du noch nicht zu Ende gesehen hast; wähle, was danach kommt",
+  "gtv_resume_in_row": "Mit Angefangenem beginnen",
+  "gtv_resume_in_row_subtitle": "{count} in der Reihe von Rensi, mit Fortschritt. Möglicherweise zeigt Google TV sie nicht in seiner eigenen Reihe „Weiterschauen“"
+}
