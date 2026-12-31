@@ -81,7 +81,7 @@ void main() {
     final states = <CastReceiverState>[];
     final ends = <CastItemEnd>[];
     late HttpServer web;
-    late CastSenderChannel phone;
+    CastSenderChannel? phone;
 
     await t.runAsync(() async {
       web = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -132,6 +132,9 @@ void main() {
         ));
 
 
+    // Pase lo que pase: un reproductor o un servidor vivos estropean la prueba
+    // siguiente.
+    try {
     if (local) {
       AppState.currentPlaylist = await t.runAsync(() async => (await PlaylistService.getPlaylists()).first);
       nav.currentState!.push(MaterialPageRoute<void>(builder: (_) => Scaffold(body: PlayerWidget(
@@ -140,21 +143,23 @@ void main() {
       print('LOCAL suena: ${players.first.state.playing} ${players.first.state.position}');
     }
     await t.runAsync(() async {
-      phone = CastSenderChannel()..localHello = const CastHello(name: 'Pixel', deviceId: 'movil');
-      phone.onState.listen((m) => states.add(CastReceiverState.fromJson(m)));
-      phone.onItemEnd.listen((e) { ends.add(e); phone.ackItemEnd(e.key); });
-      await phone.connect('127.0.0.1', tv.port);
-      await phone.pair(tv.pin);
-      await phone.sendQueueLoad(CastLoadSpec(contentType: 'series', url: 'http://127.0.0.1:${web.port}', username: 'u', password: 'p', deviceId: 'movil', seriesId: 'S', index: 0, autoNext: autoNext,
+      final ch = phone = CastSenderChannel()..localHello = const CastHello(name: 'Pixel', deviceId: 'movil');
+      ch.onState.listen((m) => states.add(CastReceiverState.fromJson(m)));
+      ch.onItemEnd.listen((e) { ends.add(e); ch.ackItemEnd(e.key); });
+      await ch.connect('127.0.0.1', tv.port);
+      await ch.pair(tv.pin);
+      await ch.sendQueueLoad(CastLoadSpec(contentType: 'series', url: 'http://127.0.0.1:${web.port}', username: 'u', password: 'p', deviceId: 'movil', seriesId: 'S', index: 0, autoNext: autoNext,
         queue: [for (var i = 1; i <= count; i++) CastQueueItem(id: 'e$i', title: 'E$i', ext: 'mp4')]));
     });
     await pumpUntil(t, () => states.isNotEmpty && states.last.posMs > 1500, cycles: 120);
     print('CAST suena ${states.lastOrNull?.toJson()}');
-    await body(tv, phone, states, ends);
-    phone.sendCommand(CmdType.stop);
-    await pumpReal(t, cycles: 10);
-    await t.runAsync(() async { await phone.close(); await tv.stop(); await web.close(force: true); });
-    await disposePlayerCleanly(t);
+    await body(tv, phone!, states, ends);
+    } finally {
+      phone?.sendCommand(CmdType.stop);
+      await pumpReal(t, cycles: 10);
+      await t.runAsync(() async { await phone?.close(); await tv.stop(); await web.close(force: true); });
+      await disposePlayerCleanly(t);
+    }
   }
 
   for (final gap in [0, 60, 200]) {
@@ -198,10 +203,12 @@ void main() {
   /// En pausa de verdad: el motor lo dice y la posición no se mueve.
   Future<void> expectPaused(WidgetTester t, CastReceiverRuntime tv) async {
     await pumpUntil(t, () => !players.last.state.playing, cycles: 60);
+    // El último fotograma puede llegar después de decir que está en pausa.
+    await pumpReal(t, cycles: 4);
     final at = players.last.state.position;
     await pumpReal(t, cycles: 12);
     expect(players.last.state.playing, isFalse);
-    expect(players.last.state.position, at);
+    expect((players.last.state.position - at).inMilliseconds.abs(), lessThan(200));
     expect(at, lessThan(const Duration(seconds: 5)));
     expect(tv.session!.state.playing, isFalse);
     expect(tv.session!.state.errorCode, isNull);

@@ -70,6 +70,9 @@ class _Sender extends PhoneSenderService {
   _Sender(this.port);
   final int Function() port;
   static int discoveries = 0;
+
+  /// Dónde está la TV ahora mismo.
+  static String host = '127.0.0.1';
   @override
   Future<List<CastDevice>> discover(
       {Duration timeout = const Duration(seconds: 4)}) async {
@@ -77,7 +80,7 @@ class _Sender extends PhoneSenderService {
     return [
       CastDevice(
           name: 'Salón',
-          host: '127.0.0.1',
+          host: host,
           port: port(),
           tvId: 'tv-1',
           secure: false)
@@ -129,6 +132,7 @@ void main() {
     db = createTestDatabase();
     GetIt.instance.registerSingleton<AppDatabase>(db);
     _Sender.discoveries = 0;
+    _Sender.host = '127.0.0.1';
     tv = _Tv();
     await tv.server.startServer();
     c = controller();
@@ -394,6 +398,71 @@ void main() {
     expect(keys.active, isFalse);
     await _until(() => c.phase == CastPhase.idle, 'caduca');
     expect(await UserPreferences.getCastActiveSince(), isNotNull);
+  });
+
+  /// La TV cambia de dirección sin dejar de reproducir.
+  Future<void> moveTv(String ip) async {
+    final phone = tv.server.activePeer!.socket;
+    await tv.server.moveTo([InternetAddress(ip)]);
+    _Sender.host = ip;
+    unawaited(phone.close());
+  }
+
+  test('la TV cambia de dirección a mitad: el móvil la reencuentra solo',
+      () async {
+    c.dispose();
+    c = CastSenderController(
+        senderFactory: () => _Sender(() => tv.server.port),
+        reconnectBase: const Duration(milliseconds: 20));
+    await cast();
+    _Sender.discoveries = 0;
+    await moveTv('127.0.0.2');
+    await _until(() => c.isReconnecting, 'corte');
+    await _until(() => !c.isReconnecting && c.isCasting, 'la reencuentra');
+    expect(_Sender.discoveries, greaterThan(0));
+    expect(c.device!.host, '127.0.0.2');
+    expect(tv.player.log.where((l) => l.startsWith('open')), hasLength(1));
+    c.playPause();
+    await _until(() => !tv.player.playing, 'y vuelve a mandar');
+    // La próxima vez va directo a la dirección nueva.
+    expect(await UserPreferences.getCastLastTv(), contains('127.0.0.2'));
+  });
+
+  test('cambió de dirección con la app cerrada: retoma sin elegir ni código',
+      () async {
+    await cast();
+    await UserPreferences.setCastActiveSince(
+        DateTime.now().millisecondsSinceEpoch);
+    c.dispose();
+    await moveTv('127.0.0.2');
+    c = controller();
+    await c.reattach();
+    await _until(() => c.isCasting, 'retoma');
+    expect(c.device!.host, '127.0.0.2');
+  });
+
+  test('otra TV heredó la dirección: no se le manda nada', () async {
+    c.dispose();
+    c = CastSenderController(
+        senderFactory: () => _Sender(() => tv.server.port),
+        reconnectBase: const Duration(milliseconds: 20));
+    await cast();
+    final port = tv.server.port;
+    final phone = tv.server.activePeer!.socket;
+    await tv.server.moveTo([InternetAddress('127.0.0.2')]);
+    var paired = false;
+    final other = CastReceiverServer(
+        deviceName: 'Cocina',
+        pin: '123456',
+        tvId: 'tv-2',
+        onIssueToken: (_) => paired = true);
+    await other.startServer(preferredPort: port);
+    _Sender.host = '127.0.0.2';
+    unawaited(phone.close());
+    await _until(() => c.device!.host == '127.0.0.2', 'encuentra la suya');
+    expect(paired, isFalse);
+    await other.stop();
+    other.dispose();
   });
 
   test('perdida y recuperada: vuelve a mandar', () async {

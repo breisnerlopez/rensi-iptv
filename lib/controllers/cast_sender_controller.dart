@@ -28,6 +28,7 @@ import '../services/player_state.dart';
 import '../services/backup_service.dart';
 import '../services/cast/cast_device_name.dart';
 import '../services/cast/cast_events.dart';
+import '../services/cast/cast_lan_address.dart';
 import '../services/cast/cast_protocol.dart';
 import '../services/cast/cast_protocol_v2.dart';
 import '../services/cast/cast_trust_store.dart';
@@ -582,11 +583,10 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     final token = await _trust.tokenFor(tv.tvId);
     if (token == null) return false;
     final sender = _wire(_senderFactory());
+    final CastDevice at;
     try {
       sender.localHello = await _hello();
-      await sender
-          .connect(tv.host, tv.port, secure: tv.secure)
-          .timeout(const Duration(milliseconds: 1500));
+      at = await _open(sender, tv, const Duration(milliseconds: 1500));
       if (sender.tvId != tv.tvId || !await sender.resume(token)) {
         await sender.close();
         return false;
@@ -599,11 +599,39 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
       await sender.close();
       return true; // se canceló o empezó otra cosa: no seguir buscando
     }
-    _device = tv;
+    _device = at;
     _sender = sender;
     _pin = token;
     await _startPlayback();
     return true;
+  }
+
+  /// Abre el canal en la primera dirección de [tv] que conteste.
+  Future<CastDevice> _open(PhoneSenderService sender, CastDevice tv,
+      [Duration limit = const Duration(seconds: 10)]) async {
+    final host = await castReachableHost(tv.hosts, tv.port,
+        timeout: limit < const Duration(seconds: 3)
+            ? limit
+            : const Duration(seconds: 3));
+    await sender.connect(host, tv.port, secure: tv.secure).timeout(limit);
+    return tv.reachedAt(host);
+  }
+
+  /// Busca en la red la TV [tvId], esté en la dirección que esté.
+  Future<CastDevice?> _locate(String tvId) async {
+    if (tvId.isEmpty) return null;
+    final finder = _senderFactory();
+    try {
+      final found = await finder
+          .discover(timeout: const Duration(seconds: 4))
+          .timeout(const Duration(seconds: 6));
+      for (final d in found) {
+        if (d.tvId == tvId) return d;
+      }
+    } catch (_) {/* sin búsqueda: queda la dirección de siempre */} finally {
+      unawaited(finder.close().catchError((_) {}));
+    }
+    return null;
   }
 
   /// Abre el canal con la TV elegida y pasa a pedir el PIN.
@@ -613,7 +641,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     try {
       _sender = _wire(_senderFactory());
       _sender!.localHello = await _hello();
-      await _sender!.connect(device.host, device.port, secure: device.secure);
+      _device = await _open(_sender!, device);
       // ¿TV de confianza (emparejada en los últimos 7 días)? Reanudar SIN PIN.
       final tvId = _sender!.tvId;
       if (tvId != null && tvId.isNotEmpty) {
@@ -1413,6 +1441,9 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     final playlist = AppState.currentPlaylist;
     if (device == null || pin == null || media == null) return;
     if (playlist == null && !_v2) return;
+    final tvId =
+        device.tvId.isNotEmpty ? device.tvId : _sender?.tvId ?? '';
+    var tv = device;
     _reconnecting = true;
     notifyListeners();
     // La TV siguió reproduciendo mientras el socket estuvo caído: cualquier
@@ -1422,14 +1453,27 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     _awaitingResync = true;
     final gen = _sessionGen;
     for (var attempt = 0; attempt < 5 && _phase == CastPhase.casting; attempt++) {
-      await Future<void>.delayed(reconnectBase * (1 << attempt)); // 1,2,4,8,16s
+      final wait =
+          Future<void>.delayed(reconnectBase * (1 << attempt)); // 1,2,4,8,16s
+      // Si no está donde estaba, quizá cambió de dirección: es la misma TV por
+      // su identidad, y se la busca mientras se espera.
+      if (attempt > 0) tv = await _locate(tvId) ?? tv;
+      await wait;
       // Mientras esperaba terminó la sesión, y quizá ya hay otra.
       if (gen != _sessionGen) return;
       try {
         _sender = _wire(_senderFactory());
         _sender!.localHello = await _hello();
-        await _sender!.connect(device.host, device.port, secure: device.secure);
+        final at = await _open(_sender!, tv);
+        final other = _sender!.tvId ?? '';
+        if (tvId.isNotEmpty && other.isNotEmpty && other != tvId) {
+          // Otra TV heredó la dirección.
+          await _sender!.close();
+          continue;
+        }
         if (await _sender!.pair(pin)) {
+          _device = at;
+          unawaited(_rememberTv());
           _reconnecting = false;
           _setConnectionLost(false);
           // Socket NUEVO recién pareado: bump del token de sesión (invalida una
@@ -2241,6 +2285,10 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
         port: wireInt(j['port']),
         secure: wireBool(j['secure'], true),
         tvId: wireString(j['id']),
+        otherHosts: [
+          if (j['hosts'] case final List<dynamic> hosts)
+            for (final h in hosts.whereType<String>()) h
+        ],
       );
     } catch (_) {
       return null;
@@ -2255,6 +2303,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
         'id': id,
         'name': d.name,
         'host': d.host,
+        'hosts': d.otherHosts,
         'port': d.port,
         'secure': d.secure,
       }));
@@ -2808,23 +2857,31 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
         return;
       }
       final gen = _sessionGen;
-      final sender = _wire(_senderFactory())..localHello = await _hello();
-      try {
-        await sender
-            .connect(tv.host, tv.port, secure: tv.secure)
-            .timeout(const Duration(seconds: 3));
-        final ok = sender.tvId == tv.tvId && await sender.resume(token);
-        if (!ok || gen != _sessionGen || _phase != CastPhase.idle) {
-          await sender.close();
-          return;
-        }
-      } catch (_) {
-        // La TV no contesta: puede estar apagada o haber cambiado de dirección.
-        // Se conserva la marca y se prueba en la próxima apertura.
+      final hello = await _hello();
+      Future<(PhoneSenderService, CastDevice, bool)?> reach(
+          CastDevice? tv) async {
+        if (tv == null) return null;
+        final sender = _wire(_senderFactory())..localHello = hello;
+        try {
+          final at = await _open(sender, tv, const Duration(seconds: 3));
+          if (sender.tvId == tv.tvId) {
+            return (sender, at, await sender.resume(token));
+          }
+        } catch (_) {/* no está ahí */}
         unawaited(sender.close().catchError((_) {}));
+        return null;
+      }
+
+      // Si no contesta donde estaba, puede haber cambiado de dirección.
+      final reached = await reach(tv) ?? await reach(await _locate(tv.tvId));
+      // Apagada: se conserva la marca y se prueba en la próxima apertura.
+      if (reached == null) return;
+      final (sender, at, ok) = reached;
+      if (!ok || gen != _sessionGen || _phase != CastPhase.idle) {
+        await sender.close();
         return;
       }
-      _device = tv;
+      _device = at;
       _sender = sender;
       _pin = token;
       _superseded = false;

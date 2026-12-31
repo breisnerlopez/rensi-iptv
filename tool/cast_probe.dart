@@ -185,7 +185,7 @@ Future<bool> _selftest() async {
 Future<void> _receive(int port) async {
   final tv = _Tv(durationMs: 60000, pin: null); // código al azar
   await tv.server
-      .startServer(preferredPort: port, address: await castLanAddress());
+      .startServer(preferredPort: port, addresses: await castLanAddresses());
   stdout.writeln('Puerto ${tv.server.port} · código ${tv.server.pin}');
   tv.session.notices
       .listen((n) => stdout.writeln('${n.kind.name} ${n.detail}'));

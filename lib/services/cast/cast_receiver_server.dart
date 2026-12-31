@@ -311,7 +311,8 @@ class CastReceiverServer {
 
   List<int> get _certfp => tls?.fingerprint ?? const [];
 
-  HttpServer? _server;
+  /// Uno por dirección, todos en el mismo puerto.
+  final _servers = <String, HttpServer>{};
   // Destinatario por defecto de los mensajes: quien controla la reproducción o,
   // si nadie lo hace, el último emparejado. Una orden o consulta no lo mueve.
   WebSocket? _activeWs;
@@ -412,34 +413,69 @@ class CastReceiverServer {
   /// Se emite cuando un móvil abre el canal (para mostrar el PIN en la TV).
   Stream<void> get onClientConnected => _connectController.stream;
 
-  int get port => _server?.port ?? 0;
+  int get port => _servers.isEmpty ? 0 : _servers.values.first.port;
 
   /// Arranca el servidor en [preferredPort] (0 = efímero; si está ocupado cae
   /// también a uno efímero). Devuelve el puerto ligado.
   ///
-  /// [address] es la única dirección en la que escucha; sin ella, solo este
-  /// aparato puede conectar.
+  /// Escucha solo en [addresses]; sin ellas, solo este aparato puede conectar.
   Future<int> startServer(
-      {int preferredPort = 0, InternetAddress? address}) async {
-    final at = address ?? InternetAddress.loopbackIPv4;
-    try {
-      _server = await _bind(at, preferredPort);
-    } on SocketException {
-      if (preferredPort == 0) rethrow;
-      _server = await _bind(at, 0);
+      {int preferredPort = 0, List<InternetAddress>? addresses}) async {
+    final at = addresses ?? [InternetAddress.loopbackIPv4];
+    await _listenOn(at, preferredPort);
+    // El puerto de siempre está ocupado: cualquiera, pero el mismo en todas.
+    if (_portTaken && preferredPort != 0) {
+      await _listenOn(const [], 0);
+      await _listenOn(at, 0);
     }
-    _server!.listen(_handleHttpRequest);
-    // La granja llega por `adb forward`, que entra por la propia TV.
-    if (const bool.fromEnvironment('RENSI_QA') && !at.isLoopback) {
-      try {
-        _qaServer = await _bind(InternetAddress.loopbackIPv4, _server!.port)
-          ..listen(_handleHttpRequest);
-      } on SocketException {/* solo para pruebas */}
+    if (_servers.isEmpty) {
+      throw const SocketException('sin dirección en la que escuchar');
     }
-    return _server!.port;
+    return port;
   }
 
-  HttpServer? _qaServer;
+  /// Direcciones de red en las que escucha ahora.
+  List<InternetAddress> get addresses => [
+        for (final a in _wanted)
+          if (_servers.containsKey(a.address)) a
+      ];
+  List<InternetAddress> _wanted = const [];
+  bool _portTaken = false;
+
+  /// Pasa a escuchar en [to] sin tocar lo que sigue igual ni las conexiones
+  /// abiertas: enchufar el cable no corta a quien está por Wi-Fi.
+  Future<void> moveTo(List<InternetAddress> to) => _listenOn(to, port);
+
+  Future<void> _listenOn(List<InternetAddress> to, int port) async {
+    _wanted = to;
+    _portTaken = false;
+    final want = {
+      for (final a in to) a.address: a,
+      // La granja llega por `adb forward`, que entra por la propia TV.
+      if (const bool.fromEnvironment('RENSI_QA'))
+        '127.0.0.1': InternetAddress.loopbackIPv4,
+    };
+    for (final gone in {..._servers.keys}.difference(want.keys.toSet())) {
+      await _servers.remove(gone)?.close(force: true);
+    }
+    for (final MapEntry(key: ip, value: address) in want.entries) {
+      if (_servers.containsKey(ip)) continue;
+      try {
+        final server =
+            await _bind(address, _servers.isEmpty ? port : this.port);
+        // Quien abre y se va sin saludar no es un fallo del servidor.
+        server.listen(_handleHttpRequest, onError: (_) {});
+        _servers[ip] = server;
+      } on SocketException {
+        // ¿El puerto, o es que esa interfaz se acaba de ir? Entonces bastan las
+        // demás.
+        try {
+          await (await ServerSocket.bind(address, 0)).close();
+          _portTaken = true;
+        } on SocketException {/* se fue */}
+      }
+    }
+  }
 
   Future<HttpServer> _bind(InternetAddress address, int port) {
     final cert = tls;
@@ -453,11 +489,11 @@ class CastReceiverServer {
   }
 
   Future<void> stop() async {
-    final server = _server;
-    _server = null;
-    await _qaServer?.close(force: true);
-    _qaServer = null;
-    await server?.close(force: true);
+    final servers = _servers.values.toList();
+    _servers.clear();
+    for (final server in servers) {
+      await server.close(force: true);
+    }
     for (final ws in _peers.keys.toList()) {
       unawaited(ws.close().catchError((_) {}));
     }

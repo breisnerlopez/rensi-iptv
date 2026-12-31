@@ -414,7 +414,7 @@ void main() {
       advertise: false,
       useTls: false,
       preferredPort: 0,
-      lanAddress: () async => lan,
+      lanAddresses: () async => [if (lan != null) lan!],
       networkChanges: changes.stream,
     );
     await boot(t);
@@ -469,7 +469,7 @@ void main() {
       advertise: false,
       useTls: false,
       preferredPort: 0,
-      lanAddress: () async => lan,
+      lanAddresses: () async => [if (lan != null) lan!],
       networkChanges: changes.stream,
     );
     await t.runAsync(tv.start);

@@ -26,12 +26,30 @@ class CastDevice {
   /// Id estable de la TV (el del emparejamiento). '' si es una versión antigua
   /// que no lo anuncia.
   final String tvId;
+
+  /// Otras direcciones de la misma TV (cable y Wi-Fi a la vez).
+  final List<String> otherHosts;
+  List<String> get hosts => {host, ...otherHosts}.toList();
+
+  /// La misma TV, sabiendo que contesta en [host].
+  CastDevice reachedAt(String host) => host == this.host
+      ? this
+      : CastDevice(
+          name: name,
+          host: host,
+          port: port,
+          secure: secure,
+          tvId: tvId,
+          otherHosts: [for (final h in hosts) if (h != host) h],
+        );
+
   CastDevice(
       {required this.name,
       required this.host,
       required this.port,
       this.secure = true,
-      this.tvId = ''});
+      this.tvId = '',
+      this.otherHosts = const []});
 }
 
 /// LOAD v2: una cola con su punto de partida.

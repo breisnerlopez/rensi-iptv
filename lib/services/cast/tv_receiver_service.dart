@@ -34,24 +34,31 @@ class TvReceiverService extends CastReceiverServer {
 
   /// Arranca el servidor y el anuncio mDNS. Devuelve el puerto ligado.
   /// [advertise] false = solo servidor (útil en pruebas por loopback).
+  ///
+  /// Si ya escuchaba, pasa a [addresses] sin cortar a nadie y se anuncia de
+  /// nuevo.
   Future<int> start(
       {bool advertise = true,
       int preferredPort = 0,
-      InternetAddress? address}) async {
-    final bound = port != 0
-        ? port
-        : await startServer(preferredPort: preferredPort, address: address);
+      List<InternetAddress>? addresses}) async {
+    await _silence();
+    if (port != 0 && addresses != null) await moveTo(addresses);
+    if (port == 0) {
+      await startServer(preferredPort: preferredPort, addresses: addresses);
+    }
     if (advertise) {
       final broadcast = BonsoirBroadcast(
         service: BonsoirService(
           name: deviceName,
           type: kCastServiceType,
-          port: bound,
+          port: port,
           attributes: {
             'device': deviceName,
             'tls': tls != null ? '1' : '0',
             'id': tvId,
             'pv': '$kCastProtocolVersion',
+            // El sistema del teléfono resuelve una sola, y puede no ser la suya.
+            'ip': [for (final a in this.addresses.take(8)) a.address].join(','),
           },
         ),
       );
@@ -59,16 +66,20 @@ class TvReceiverService extends CastReceiverServer {
       await broadcast.ready;
       await broadcast.start();
     }
-    return bound;
+    return port;
   }
 
-  @override
-  Future<void> stop() async {
+  Future<void> _silence() async {
     final broadcast = _broadcast;
     _broadcast = null;
     try {
       await broadcast?.stop();
-    } catch (_) {/* un anuncio que no llegó a arrancar no impide cerrar */}
+    } catch (_) {/* un anuncio que no llegó a arrancar no impide seguir */}
+  }
+
+  @override
+  Future<void> stop() async {
+    await _silence();
     await super.stop();
   }
 }

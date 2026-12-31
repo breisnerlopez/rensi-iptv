@@ -39,6 +39,6 @@ class CastPlayerBridge {
   }
 
   /// Cambia una propiedad de mpv sin bloquear la interfaz.
-  Future<void> write(String name, String value) =>
+  Future<void> applyProperty(String name, String value) =>
       MpvProperties.write(player, name, value);
 }

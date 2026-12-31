@@ -125,12 +125,12 @@ class CastReceiverRuntime extends ChangeNotifier {
     this.advertise = true,
     this.useTls = true,
     this.preferredPort = kCastDefaultPort,
-    Future<InternetAddress?> Function()? lanAddress,
+    Future<List<InternetAddress>> Function()? lanAddresses,
     Stream<Object?>? networkChanges,
-  })  : _lanAddress = lanAddress ??
+  })  : _lanAddresses = lanAddresses ??
             (advertise
-                ? castLanAddress
-                : () async => InternetAddress.loopbackIPv4),
+                ? castLanAddresses
+                : () async => [InternetAddress.loopbackIPv4]),
         _networkChanges = networkChanges, _navigator = navigator ?? (() => appNavigatorKey.currentState),
         _playerBuilder = playerBuilder;
 
@@ -138,11 +138,10 @@ class CastReceiverRuntime extends ChangeNotifier {
 
   final NavigatorState? Function() _navigator;
   final CastPlayerBuilder? _playerBuilder;
-  /// Dirección de la red local en la que escuchar; null = no hay red. Sin
+  /// Direcciones de la red local en las que escuchar; vacío = no hay red. Sin
   /// anuncio (pruebas), la del propio aparato.
-  final Future<InternetAddress?> Function() _lanAddress;
+  final Future<List<InternetAddress>> Function() _lanAddresses;
   final Stream<Object?>? _networkChanges;
-  InternetAddress? _boundTo;
   StreamSubscription<Object?>? _networkSub;
   AppLifecycleListener? _lifecycle;
   Timer? _networkTimer;
@@ -266,7 +265,7 @@ class CastReceiverRuntime extends ChangeNotifier {
       _port = port;
       _session = session;
 
-      if (!await _listenOn(service, await _lanAddress())) {
+      if (!await _listenOn(service, await _lanAddresses())) {
         await _tearDown();
         return; // sin red utilizable: arranca cuando la haya
       }
@@ -298,32 +297,34 @@ class CastReceiverRuntime extends ChangeNotifier {
     return false;
   }
 
-  /// Escucha en [address] y se anuncia. false = no se pudo.
+  /// Escucha en [addresses] y se anuncia. false = no se pudo.
   ///
   /// Sin anuncio mDNS el servidor sigue valiendo por dirección, pero un teléfono
   /// no la encuentra solo: se cuenta como error a la vista.
   Future<bool> _listenOn(
-      TvReceiverService service, InternetAddress? address) async {
-    _boundTo = null;
+      TvReceiverService service, List<InternetAddress> addresses) async {
     _advertised = false;
     _address = '';
-    if (address == null) return false;
+    if (addresses.isEmpty) return false;
     try {
       await service.start(
-          advertise: advertise, preferredPort: preferredPort, address: address);
+          advertise: advertise,
+          preferredPort: preferredPort,
+          addresses: addresses);
       _advertised = advertise;
     } catch (_) {
       try {
         await service.start(
-            advertise: false, preferredPort: preferredPort, address: address);
+            advertise: false,
+            preferredPort: preferredPort,
+            addresses: addresses);
       } catch (_) {
         return false;
       }
     }
-    _boundTo = address;
-    _address = service.port == kCastDefaultPort
-        ? address.address
-        : '${address.address}:${service.port}';
+    final port = service.port == kCastDefaultPort ? '' : ':${service.port}';
+    _address =
+        [for (final a in service.addresses) '${a.address}$port'].join(' · ');
     return true;
   }
 
@@ -345,20 +346,20 @@ class CastReceiverRuntime extends ChangeNotifier {
 
   bool _rebinding = false;
 
-  /// Si la dirección local cambió, pasa a escuchar en la nueva. Lo que se esté
-  /// reproduciendo sigue; el teléfono se reengancha.
+  /// Si las direcciones locales cambiaron, pasa a escuchar en las nuevas. Lo que
+  /// se esté reproduciendo sigue; el teléfono que pierda la suya se reengancha.
   Future<void> checkNetwork() async {
     if (_starting || _rebinding) return;
     _rebinding = true;
     try {
       final service = _service;
-      final now = await _lanAddress();
+      final now = await _lanAddresses();
       if (service == null) {
-        if (now != null) await start();
+        if (now.isNotEmpty) await start();
         return;
       }
-      if (now == _boundTo) return;
-      await service.stop();
+      if (setEquals({...now}, {...service.addresses})) return;
+      if (now.isEmpty) await service.stop();
       if (!identical(service, _service)) return;
       await _listenOn(service, now);
       _setStatus(_idleStatus);
