@@ -50,6 +50,17 @@ void main() {
     expect(boot(deliberate: true).shouldEnterSafeMode, isTrue);
   });
 
+  test('«Abrir Rensi» que vuelve a colgarse no borra la cuenta', () {
+    for (var i = 0; i < 3; i++) {
+      boot();
+    }
+    boot()
+      ..markShown() // La pantalla del modo seguro.
+      ..markReopening()
+      ..markLeft(); // Se cuelga otra vez y la persona pulsa Inicio.
+    expect(boot(deliberate: true).shouldEnterSafeMode, isTrue);
+  });
+
   test('una versión nueva empieza de cero', () {
     for (var i = 0; i < 3; i++) {
       boot();

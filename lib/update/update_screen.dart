@@ -33,11 +33,15 @@ class _UpdateScreenState extends State<UpdateScreen> {
   // El botón principal cambia de texto y de función según el estado, pero es
   // siempre el mismo nodo: el mando no pierde el foco a mitad de una descarga.
   final _main = FocusNode(debugLabel: 'dia-update-main');
+  // También aquí: en modo seguro nadie más escucha la vuelta a la app tras dar
+  // el permiso de instalar.
+  late final _lifecycle = AppLifecycleListener(onResume: _updater.onResumed);
   String _every = 'daily', _channel = 'stable';
 
   @override
   void initState() {
     super.initState();
+    _lifecycle;
     unawaited(_load());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -68,6 +72,7 @@ class _UpdateScreenState extends State<UpdateScreen> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _main.dispose();
     super.dispose();
   }

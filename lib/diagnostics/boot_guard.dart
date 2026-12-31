@@ -53,6 +53,13 @@ class BootGuard {
     _save();
   }
 
+  /// Del modo seguro a la app: otra vez sin pantalla útil. Si se cuelga, cuenta.
+  void markReopening() {
+    _state['shown'] = false;
+    _state['open'] = true;
+    _save();
+  }
+
   /// Apunta un arranque nuevo. [deliberate]: Android dice que el final anterior
   /// fue a propósito (cerrada por la persona, actualizada…), así que no cuenta.
   /// Una versión distinta empieza de cero: puede traer el arreglo.

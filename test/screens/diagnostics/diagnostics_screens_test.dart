@@ -233,6 +233,33 @@ void main() {
       timeout: const Timeout(Duration(seconds: 60)),
     );
 
+    testWidgets('al volver con el permiso dado, sigue sola (también en modo '
+        'seguro, sin avisos de arranque)', (tester) async {
+      system.canInstall = false;
+      final u = make();
+      await tester.runAsync(() async {
+        await u.check();
+        await u.download();
+        await u.install();
+      });
+      await pumpOn(tester, UpdateScreen(controller: u), tv: true);
+      expect(focusedLabel(), 'Permitir instalar');
+      system.canInstall = true;
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await real(tester, times: 20);
+      expect(system.calls, contains('installApk'));
+      expect(u.stage, UpdateStage.installing);
+    });
+
     testWidgets('sin conexión: lo dice y reintenta', (tester) async {
       releases.offline = true;
       final u = make();

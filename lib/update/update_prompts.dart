@@ -19,6 +19,17 @@ abstract final class UpdatePrompts {
   /// Tras arrancar se deja respirar a la app antes de usar la red.
   static const _settle = Duration(seconds: 12);
 
+  @visibleForTesting
+  static void stop() {
+    _links?.cancel();
+    _links = null;
+    _lifecycle?.dispose();
+    _lifecycle = null;
+    _firstCheck?.cancel();
+  }
+
+  static Timer? _firstCheck;
+
   static Future<void> start() async {
     final updater = UpdateController.instance;
     final justUpdated = await updater.consumeJustUpdated();
@@ -32,7 +43,7 @@ abstract final class UpdatePrompts {
     );
     unawaited(_openLink());
     unawaited(_resumeInstall());
-    Timer(_settle, () {
+    _firstCheck = Timer(_settle, () {
       if (justUpdated) {
         _tell(
           (loc) => loc.dia_updated_to('${updater.installed?.version ?? ''}'),
@@ -85,8 +96,9 @@ abstract final class UpdatePrompts {
     final link = Uri.tryParse(
       await SystemBridge.instance.takeUpdateLink() ?? '',
     );
-    final tag = link?.queryParameters['tag'];
-    if (link == null) return;
+    // Ojo: Uri.tryParse('') no es null. Casi siempre se arranca sin enlace.
+    if (link == null || link.scheme != 'rensi' || link.host != 'update') return;
+    final tag = link.queryParameters['tag'];
     await _navigatorReady();
     unawaited(appNavigatorKey.currentState?.push(UpdateScreen.route(tag: tag)));
   }

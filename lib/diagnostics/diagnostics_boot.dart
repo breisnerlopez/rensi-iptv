@@ -80,6 +80,7 @@ abstract final class DiagnosticsBoot {
           SafeModeApp(
             onContinue: () {
               _skipSafeMode = true;
+              guard.markReopening();
               onContinue();
             },
           ),
