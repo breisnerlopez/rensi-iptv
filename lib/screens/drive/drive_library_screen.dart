@@ -1,0 +1,455 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/screens/drive/drive_folder_screen.dart';
+import 'package:rensi_iptv/screens/drive/drive_library_connect_screen.dart';
+import 'package:rensi_iptv/screens/drive/drive_player_screen.dart';
+import 'package:rensi_iptv/screens/drive/drive_title_screen.dart';
+import 'package:rensi_iptv/screens/drive/drive_ui.dart';
+import 'package:rensi_iptv/services/drive/drive_library.dart';
+import 'package:rensi_iptv/services/drive/drive_playback.dart';
+import 'package:rensi_iptv/services/drive/drive_service.dart';
+import 'package:rensi_iptv/services/event_bus.dart';
+
+enum _Section { resume, movies, series, others }
+
+/// «Google Drive» como fuente: seguir viendo, películas, series, otros vídeos
+/// y explorador de carpetas.
+class DriveLibraryScreen extends StatefulWidget {
+  const DriveLibraryScreen({super.key, required this.service, this.onPlay});
+
+  final DriveService service;
+
+  /// Sustituible en los tests.
+  final void Function(BuildContext context, DriveVideo video)? onPlay;
+
+  @override
+  State<DriveLibraryScreen> createState() => _DriveLibraryScreenState();
+}
+
+class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
+  _Section? _picked;
+  List<WatchHistory> _resume = const [];
+  StreamSubscription<void>? _historySub;
+
+  DriveService get _service => widget.service;
+  DriveLibrary get _library => _service.library;
+
+  @override
+  void initState() {
+    super.initState();
+    _service.addListener(_changed);
+    _library.addListener(_changed);
+    _historySub = EventBus()
+        .on<Object?>('history_changed')
+        .listen((_) => unawaited(_loadResume()));
+    unawaited(_start());
+  }
+
+  @override
+  void dispose() {
+    _service.removeListener(_changed);
+    _library.removeListener(_changed);
+    _historySub?.cancel();
+    super.dispose();
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _start() async {
+    await _library.load();
+    await _loadResume();
+    if (_service.libraryConnected &&
+        _library.folders.isNotEmpty &&
+        _library.isStale &&
+        !_library.isIndexing) {
+      unawaited(_library.reindex());
+    }
+  }
+
+  Future<void> _loadResume() async {
+    final rows = await DrivePlayback.continueWatching();
+    if (mounted) setState(() => _resume = rows);
+  }
+
+  Future<void> _connect() async {
+    final ok = await Navigator.of(context).push<bool>(MaterialPageRoute(
+      builder: (_) => DriveLibraryConnectScreen(service: _service),
+    ));
+    if (ok == true && mounted) {
+      if (_library.folders.isEmpty) {
+        await _chooseFolders();
+      } else {
+        await _library.reindex();
+      }
+    }
+  }
+
+  Future<void> _chooseFolders() async {
+    final chosen = await Navigator.of(context)
+        .push<List<DriveFolderRef>>(MaterialPageRoute(
+      builder: (_) => DriveFolderScreen(service: _service, pick: true),
+    ));
+    if (chosen != null) await _library.setFolders(chosen);
+  }
+
+  void _browse() => unawaited(Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) =>
+              DriveFolderScreen(service: _service, onPlay: widget.onPlay),
+        ),
+      ));
+
+  void _play(DriveVideo v) {
+    final play = widget.onPlay;
+    if (play != null) return play(context, v);
+    unawaited(openDriveVideo(context, _service, v));
+  }
+
+  void _openHistory(WatchHistory h) {
+    final id = DrivePlayback.fileIdOf(h.streamId);
+    final known = id == null ? null : _library.byId(id);
+    if (known != null) return _play(known);
+    unawaited(openDriveHistory(context, h));
+  }
+
+  void _openTitle(DriveVideo v, {DriveSeries? series}) =>
+      unawaited(Navigator.of(context).push<void>(MaterialPageRoute(
+        builder: (_) => DriveTitleScreen(
+          service: _service,
+          video: v,
+          series: series,
+          onPlay: widget.onPlay,
+        ),
+      )));
+
+  @override
+  Widget build(BuildContext context) =>
+      DrivePage(title: context.loc.drv_library_title, child: _body(context));
+
+  Widget _body(BuildContext context) {
+    final l = context.loc;
+    if (!_library.isLoaded) return const SizedBox.shrink();
+    if (!_service.libraryConnected) {
+      final again = _library.folders.isNotEmpty;
+      return RensiStateView.empty(
+        icon: RensiIcons.movies,
+        title: again ? l.drv_reconnect : l.drv_library_title,
+        message: again ? l.drv_err_reconnect : l.drv_library_intro,
+        actionLabel: again ? l.drv_reconnect : l.drv_connect_action,
+        onAction: _connect,
+      );
+    }
+    if (_library.folders.isEmpty) {
+      return RensiStateView.empty(
+        icon: Icons.folder_outlined,
+        title: l.drv_choose_folders,
+        message: l.drv_choose_folders_help,
+        actionLabel: l.drv_choose_folders,
+        onAction: _chooseFolders,
+        secondaryLabel: l.drv_browse,
+        onSecondary: _browse,
+      );
+    }
+    if (_library.videos.isEmpty && _resume.isEmpty) {
+      final p = _library.progress;
+      if (p != null) {
+        return DriveBusy(label: l.drv_indexing(p.folders, p.videos));
+      }
+      final error = _library.error;
+      if (error != null) {
+        return RensiStateView.error(
+          message: driveErrorText(l, error.error),
+          onAction: _library.reindex,
+          secondaryLabel: l.drv_choose_folders,
+          onSecondary: _chooseFolders,
+        );
+      }
+      return RensiStateView.empty(
+        title: l.drv_no_videos_title,
+        message: l.drv_no_videos_body,
+        actionLabel: l.drv_choose_folders,
+        onAction: _chooseFolders,
+        secondaryLabel: l.drv_reindex,
+        onSecondary: _library.reindex,
+      );
+    }
+    return _catalog(context);
+  }
+
+  Widget _catalog(BuildContext context) {
+    final l = context.loc;
+    final m = RensiMetrics.of(context);
+    final movies = _library.movies;
+    final series = _library.series;
+    final others = _library.others;
+    final sections = [
+      if (_resume.isNotEmpty)
+        (_Section.resume, l.drv_continue_watching, _resume.length),
+      if (movies.isNotEmpty) (_Section.movies, l.drv_movies, movies.length),
+      if (series.isNotEmpty) (_Section.series, l.drv_series, series.length),
+      if (others.isNotEmpty) (_Section.others, l.drv_others, others.length),
+    ];
+    if (sections.isEmpty) return const SizedBox.shrink();
+    final current = sections.any((s) => s.$1 == _picked)
+        ? _picked!
+        : sections.first.$1;
+
+    final content = switch (current) {
+      _Section.resume => _grid(context, 'resume', [
+          for (final h in _resume)
+            _Tile(
+              id: h.streamId,
+              title: h.title,
+              poster: h.imagePath ?? '',
+              progress: _progress(h),
+              onPressed: () => _openHistory(h),
+            ),
+        ]),
+      _Section.movies => _grid(context, 'movies', [
+          for (final v in movies)
+            _Tile(
+              id: v.id,
+              title: v.displayTitle,
+              poster: v.poster,
+              onPressed: () => _openTitle(v),
+            ),
+        ]),
+      _Section.series => _grid(context, 'series', [
+          for (final s in series)
+            _Tile(
+              id: s.key,
+              title: s.title,
+              poster: s.poster,
+              onPressed: () => _openTitle(s.episodes.first, series: s),
+            ),
+        ]),
+      _Section.others => _othersList(context, others),
+    };
+
+    final status = _library.isIndexing
+        ? l.drv_indexing(
+            _library.progress!.folders, _library.progress!.videos)
+        : _library.error != null
+            ? driveErrorText(l, _library.error!.error)
+            : null;
+
+    if (m.isTv) {
+      return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SizedBox(
+          width: RensiPanelWidth.categories + m.marginH,
+          child: RensiFocusZone(
+            exits: const {TraversalDirection.right},
+            child: RensiFocusMemory(
+              id: 'drive:secciones',
+              child: ListView(
+                padding: EdgeInsets.fromLTRB(m.marginH, 0, 0, m.marginV),
+                children: [
+                  for (final (i, s) in sections.indexed)
+                    RensiFocusMemorySlot(
+                      itemId: s.$1,
+                      child: RensiListRow(
+                        key: ValueKey('f:drive:${s.$1.name}'),
+                        title: s.$2,
+                        value: '${s.$3}',
+                        selected: s.$1 == current,
+                        autofocus: i == 0,
+                        onPressed: () => setState(() => _picked = s.$1),
+                        onFocusChange: (f) {
+                          if (f && _picked != s.$1) {
+                            setState(() => _picked = s.$1);
+                          }
+                        },
+                      ),
+                    ),
+                  const SizedBox(height: RensiSpace.s4),
+                  for (final (id, icon, label, action) in _actions(context))
+                    RensiFocusMemorySlot(
+                      itemId: id,
+                      child: RensiListRow(
+                        key: ValueKey('f:drive:$id'),
+                        title: label,
+                        icon: icon,
+                        onPressed: action,
+                      ),
+                    ),
+                  if (status != null) _statusLine(context, status),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: RensiSpace.s4),
+        Expanded(
+          child: RensiFocusZone(
+            exits: const {TraversalDirection.left},
+            child: content,
+          ),
+        ),
+      ]);
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SizedBox(
+        height: m.minTarget,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: EdgeInsets.symmetric(horizontal: m.marginH),
+          itemCount: sections.length,
+          separatorBuilder: (_, __) => const SizedBox(width: RensiSpace.s2),
+          itemBuilder: (_, i) => RensiPill(
+            key: ValueKey('f:drive:${sections[i].$1.name}'),
+            label: sections[i].$2,
+            count: '${sections[i].$3}',
+            selected: sections[i].$1 == current,
+            onPressed: () => setState(() => _picked = sections[i].$1),
+          ),
+        ),
+      ),
+      if (status != null)
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: m.marginH),
+          child: _statusLine(context, status),
+        ),
+      const SizedBox(height: RensiSpace.s3),
+      Expanded(child: content),
+      Padding(
+        padding: EdgeInsets.fromLTRB(
+            m.marginH, RensiSpace.s2, m.marginH, RensiSpace.s2),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            for (final (id, icon, label, action) in _actions(context))
+              RensiIconButton(
+                key: ValueKey('f:drive:$id'),
+                icon: icon,
+                label: label,
+                onPressed: action,
+              ),
+          ],
+        ),
+      ),
+    ]);
+  }
+
+  List<(String, IconData, String, VoidCallback)> _actions(
+          BuildContext context) =>
+      [
+        (
+          'explorar',
+          Icons.folder_open_outlined,
+          context.loc.drv_browse,
+          _browse
+        ),
+        (
+          'carpetas',
+          RensiIcons.edit,
+          context.loc.drv_choose_folders,
+          () => unawaited(_chooseFolders())
+        ),
+        (
+          'indexar',
+          RensiIcons.refresh,
+          context.loc.drv_reindex,
+          () => unawaited(_library.reindex())
+        ),
+      ];
+
+  Widget _statusLine(BuildContext context, String text) => Padding(
+        padding: const EdgeInsets.all(RensiSpace.s3),
+        child: Text(
+          text,
+          style: RensiType.of(context)
+              .label
+              .copyWith(color: RensiColors.of(context).text2),
+        ),
+      );
+
+  static double? _progress(WatchHistory h) {
+    final total = h.totalDuration?.inMilliseconds ?? 0;
+    return total <= 0 ? null : (h.watchDuration?.inMilliseconds ?? 0) / total;
+  }
+
+  Widget _grid(BuildContext context, String id, List<_Tile> tiles) {
+    final m = RensiMetrics.of(context);
+    final reserve = 2 * RensiFocusSpec.reserveOf(context);
+    final gap = m.cardGap - reserve;
+    return RensiFocusMemory(
+      id: 'drive:$id',
+      child: LayoutBuilder(builder: (context, box) {
+        final side = m.isTv ? 0.0 : m.marginH;
+        final usable = box.maxWidth - side - m.marginH;
+        final base = RensiPosterCard.sizeOf(context).width;
+        final columns = ((usable + gap) / (base + gap)).floor().clamp(2, 12);
+        final cell = (usable - gap * (columns - 1)) / columns;
+        final width = cell - reserve;
+        final size = RensiPosterCard.sizeOf(context, width: width);
+        return GridView.builder(
+          padding: EdgeInsets.fromLTRB(side, 0, m.marginH, m.marginV),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns,
+            crossAxisSpacing: gap,
+            mainAxisSpacing: m.cardGap,
+            mainAxisExtent: size.height,
+          ),
+          itemCount: tiles.length,
+          itemBuilder: (context, i) {
+            final t = tiles[i];
+            return RensiFocusMemorySlot(
+              itemId: t.id,
+              child: RensiPosterCard(
+                key: ValueKey('f:drive-titulo:${t.id}'),
+                title: t.title,
+                imageUrl: t.poster,
+                width: width,
+                progress: t.progress,
+                onPressed: t.onPressed,
+              ),
+            );
+          },
+        );
+      }),
+    );
+  }
+
+  Widget _othersList(BuildContext context, List<DriveVideo> videos) {
+    final m = RensiMetrics.of(context);
+    return RensiFocusMemory(
+      id: 'drive:others',
+      child: ListView.builder(
+        padding: EdgeInsets.fromLTRB(
+            m.isTv ? 0 : m.marginH, 0, m.marginH, m.marginV),
+        itemCount: videos.length,
+        itemBuilder: (context, i) => RensiFocusMemorySlot(
+          itemId: videos[i].id,
+          child: RensiListRow(
+            key: ValueKey('f:drive-titulo:${videos[i].id}'),
+            icon: RensiIcons.movies,
+            title: videos[i].title,
+            subtitle: driveVideoFacts(context, videos[i]),
+            onPressed: () => _play(videos[i]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Tile {
+  const _Tile({
+    required this.id,
+    required this.title,
+    required this.poster,
+    required this.onPressed,
+    this.progress,
+  });
+  final Object id;
+  final String title;
+  final String poster;
+  final double? progress;
+  final VoidCallback onPressed;
+}

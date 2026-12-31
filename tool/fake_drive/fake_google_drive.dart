@@ -75,6 +75,10 @@ class FakeGoogleDrive {
   String base = 'http://fake';
 
   final files = <String, FakeFile>{};
+  final sharedDrives = <String, String>{};
+
+  /// Identificadores compartidos por otras personas.
+  final sharedWithMe = <String>{};
   String account = 'persona@example.org';
   Duration accessLifetime = const Duration(hours: 1);
   DateTime Function() now = DateTime.now;
@@ -281,6 +285,13 @@ class FakeGoogleDrive {
         'storageQuota': {'limit': '1000', 'usage': '10'},
       });
     }
+    if (path == '/drive/v3/drives') {
+      return FakeResponse.json(200, {
+        'drives': [
+          for (final e in sharedDrives.entries) {'id': e.key, 'name': e.value}
+        ],
+      });
+    }
     if (path == '/upload/drive/v3/files') {
       final id = 'up${++_seq}';
       _uploads[id] = jsonDecode(utf8.decode(body)) as Map<String, dynamic>;
@@ -300,6 +311,9 @@ class FakeGoogleDrive {
       final prop = RegExp("key='([^']*)' and value='([^']*)'").firstMatch(query);
       final found = files.values.where((f) {
         if (!visible(f)) return false;
+        if (query.startsWith('sharedWithMe') && !sharedWithMe.contains(f.id)) {
+          return false;
+        }
         if (parents.isNotEmpty && !f.parents.any(parents.contains)) {
           return false;
         }

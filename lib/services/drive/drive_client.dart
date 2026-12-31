@@ -177,6 +177,29 @@ class DriveClient {
         orderBy: 'folder,name_natural',
       );
 
+  /// Lo que otras personas comparten con la cuenta.
+  Future<List<DriveFile>> listSharedWithMe() => listAll(
+        'sharedWithMe = true and trashed = false',
+        orderBy: 'folder,name_natural',
+      );
+
+  /// Unidades compartidas (solo cuentas de trabajo o escuela), como carpetas.
+  Future<List<DriveFile>> listSharedDrives() async {
+    final j = await _json('GET', '/drive/v3/drives', {
+      'pageSize': '100',
+      'fields': 'drives(id,name)',
+    });
+    return [
+      for (final d in (j['drives'] as List? ?? const []))
+        if (d is Map)
+          DriveFile(
+            id: '${d['id']}',
+            name: '${d['name']}',
+            mimeType: DriveFile.folderMime,
+          ),
+    ];
+  }
+
   Future<DriveFile> get(String id) async => DriveFile.fromJson(
         await _json('GET', '/drive/v3/files/${Uri.encodeComponent(id)}', {
           'fields': _fields,

@@ -1,0 +1,221 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/screens/drive/drive_ui.dart';
+import 'package:rensi_iptv/services/drive/drive_auth.dart';
+import 'package:rensi_iptv/services/drive/drive_consent_server.dart';
+import 'package:rensi_iptv/services/drive/drive_exception.dart';
+import 'package:rensi_iptv/services/drive/drive_service.dart';
+import 'package:rensi_iptv/services/drive/drive_tokens.dart';
+import 'package:rensi_iptv/utils/responsive_helper.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+/// Permiso para leer los vídeos del Drive del usuario. En TV se da desde el
+/// navegador de cualquier teléfono (QR); en el móvil, en su propio navegador.
+/// Devuelve `true` al conectar.
+class DriveLibraryConnectScreen extends StatefulWidget {
+  const DriveLibraryConnectScreen({
+    super.key,
+    required this.service,
+    this.createServer,
+    this.openBrowser,
+  });
+
+  final DriveService service;
+
+  /// Sustituibles en los tests.
+  final DriveConsentServer Function(DriveConsentTexts texts)? createServer;
+  final Future<bool> Function(Uri url)? openBrowser;
+
+  @override
+  State<DriveLibraryConnectScreen> createState() =>
+      _DriveLibraryConnectScreenState();
+}
+
+class _DriveLibraryConnectScreenState extends State<DriveLibraryConnectScreen> {
+  DriveConsentServer? _server;
+  DriveCancelToken? _waiting;
+  DriveError? _error;
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    if (ResponsiveHelper.isTenFoot(context)) unawaited(_startServer());
+  }
+
+  @override
+  void dispose() {
+    unawaited(_server?.stop());
+    _waiting?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _startServer() async {
+    final texts = driveConsentTexts(context);
+    final old = _server;
+    setState(() => _server = _error = null);
+    await old?.stop();
+    final server = widget.createServer?.call(texts) ??
+        DriveConsentServer(auth: widget.service.auth, texts: texts);
+    try {
+      await server.start();
+      if (!mounted) return await server.stop();
+      setState(() => _server = server);
+      await server.result;
+      await _done();
+    } on DriveException catch (e) {
+      _fail(e.error);
+    } catch (_) {
+      _fail(DriveError.offline);
+    }
+  }
+
+  Future<void> _startBrowser() async {
+    final cancel = DriveCancelToken();
+    setState(() {
+      _waiting = cancel;
+      _error = null;
+    });
+    try {
+      await DriveLoopbackConsent(
+        auth: widget.service.auth,
+        texts: driveConsentTexts(context),
+        openBrowser: widget.openBrowser ??
+            (url) => launchUrl(url, mode: LaunchMode.externalApplication),
+      ).run(cancel: cancel);
+      await _done();
+    } on DriveException catch (e) {
+      if (!cancel.isCancelled) _fail(e.error);
+    } catch (_) {
+      _fail(DriveError.server);
+    } finally {
+      if (mounted) setState(() => _waiting = null);
+    }
+  }
+
+  void _fail(DriveError e) {
+    if (!mounted || e == DriveError.cancelled) return;
+    setState(() => _error = e);
+  }
+
+  Future<void> _done() async {
+    await widget.service.onConnected(DriveGrant.library);
+    if (!mounted) return;
+    RensiToast.show(context, context.loc.drv_connected_toast,
+        icon: RensiIcons.check);
+    Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.loc;
+    final tv = ResponsiveHelper.isTenFoot(context);
+    final error = _error, server = _server;
+    return DrivePage(
+      title: l.drv_library_connect_title,
+      child: error != null
+          ? RensiStateView.error(
+              message: driveErrorText(l, error),
+              onAction: tv ? _startServer : _startBrowser,
+              secondaryLabel: l.drv_cancel,
+              onSecondary: () => Navigator.of(context).pop(),
+            )
+          : tv
+              ? server == null
+                  ? DriveBusy(label: l.drv_preparing)
+                  : _qrView(context, server)
+              : _phoneView(context),
+    );
+  }
+
+  Widget _qrView(BuildContext context, DriveConsentServer server) {
+    final l = context.loc;
+    final m = RensiMetrics.of(context);
+    final t = RensiType.of(context);
+    final c = RensiColors.of(context);
+    Widget step(int n, String text) => Padding(
+          padding: const EdgeInsets.only(bottom: RensiSpace.s3),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox(
+              width: 28,
+              child: Text('$n',
+                  style: t.bodyLarge.weight(700).copyWith(color: c.accentText)),
+            ),
+            Expanded(child: Text(text, style: t.bodyLarge)),
+          ]),
+        );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(m.marginH, 0, m.marginH, m.marginV),
+      child: Row(children: [
+        Expanded(
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                step(1, l.drv_library_step_scan),
+                step(2, l.drv_library_step_accept),
+                step(3, l.drv_library_step_paste),
+                Text(l.drv_library_address(server.address, server.pin),
+                    style: t.body.copyWith(color: c.text2)),
+                const SizedBox(height: RensiSpace.s3),
+                Text(l.drv_unverified_note,
+                    style: t.label.copyWith(color: c.text2)),
+                const SizedBox(height: RensiSpace.s4),
+                RensiButton(
+                  key: const ValueKey('f:drive-videos-conectar:cancelar'),
+                  label: l.drv_cancel,
+                  autofocus: true,
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: RensiSpace.s6),
+        DriveQr(data: server.qrData, size: 260),
+      ]),
+    );
+  }
+
+  Widget _phoneView(BuildContext context) {
+    final l = context.loc;
+    final m = RensiMetrics.of(context);
+    final t = RensiType.of(context);
+    final c = RensiColors.of(context);
+    final waiting = _waiting;
+    return SingleChildScrollView(
+      padding: EdgeInsets.symmetric(horizontal: m.marginH),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(l.drv_library_phone_intro, style: t.bodyLarge),
+          const SizedBox(height: RensiSpace.s3),
+          Text(l.drv_unverified_note, style: t.body.copyWith(color: c.text2)),
+          const SizedBox(height: RensiSpace.s5),
+          RensiButton.primary(
+            key: const ValueKey('f:drive-videos-conectar:google'),
+            label: l.drv_continue_with_google,
+            autofocus: true,
+            expand: true,
+            loading: waiting != null,
+            onPressed: _startBrowser,
+          ),
+          const SizedBox(height: RensiSpace.s2),
+          RensiButton(
+            key: const ValueKey('f:drive-videos-conectar:cancelar'),
+            label: l.drv_cancel,
+            expand: true,
+            onPressed: waiting != null
+                ? waiting.cancel
+                : () => Navigator.of(context).pop(),
+          ),
+        ],
+      ),
+    );
+  }
+}
