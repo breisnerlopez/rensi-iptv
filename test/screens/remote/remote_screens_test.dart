@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/diagnostics/diagnostic_log.dart';
 import 'package:rensi_iptv/input/input.dart';
+import 'package:rensi_iptv/input/remote_key_table.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/remote/remote_context_screen.dart';
 import 'package:rensi_iptv/screens/remote/remote_guide_screen.dart';
@@ -37,6 +39,22 @@ void main() {
   }
 
   group('Probar mando', () {
+    testWidgets('al salir deja la tabla en el registro de Diagnóstico',
+        (tester) async {
+      tester.useTv();
+      await setUpRemote(model: 'Hisense A');
+      await store.recordPress(
+          const RawKeyPress(
+              key: RemoteKeys.guide, keyCode: 172, scanCode: 365, down: true),
+          long: false);
+      await tester.pumpWidget(remoteApp(const RemoteTestScreen()));
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox());
+      final entry = DiagnosticLog.instance.entries
+          .lastWhere((e) => e.tag == 'Mando');
+      expect(entry.message, contains('guide (172/365) corta'));
+    });
+
     testWidgets('enseña cada botón con su nombre y su código', (tester) async {
       tester.useTv();
       await setUpRemote();
@@ -367,12 +385,14 @@ void main() {
       expect(store.bindings.hasUserChanges, isFalse);
     });
 
-    testWidgets('no ofrece acciones que nadie ejecuta', (tester) async {
+    testWidgets('ofrece las del reproductor y ninguna de otro sitio', (tester) async {
       await openKeys(tester, vod);
       await tester.focusDownTo(k('remoteByKey:guide:short'));
       await tester.tapKey(RemoteKeys.ok);
       await tester.pumpAndSettle();
-      expect(k('remoteAction:videoLooksWrong'), findsNothing);
+      expect(k('remoteAction:videoLooksWrong'), findsOneWidget);
+      expect(k('remoteAction:guideNow'), findsNothing);
+      expect(k('remoteAction:markWatched'), findsNothing);
       expect(k('remoteAction:showOptions'), findsOneWidget);
     });
 

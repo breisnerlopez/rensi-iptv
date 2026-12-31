@@ -111,4 +111,80 @@ void main() {
     await settle(t);
     expect(int.parse(focusedKey()!.split(':').last), greaterThan(20));
   });
+
+  group('OK mantenido', () {
+    const hold = Duration(milliseconds: 1200);
+
+    testWidgets('no pulsa lo que haya en la pantalla que acaba de abrir',
+        (t) async {
+      var pressed = 0;
+      await pumpAt(
+          t,
+          Builder(
+            builder: (context) => RensiFocusable(
+              key: const ValueKey('f:open'),
+              autofocus: true,
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => Scaffold(
+                    body: TextButton(
+                      autofocus: true,
+                      onPressed: () => pressed++,
+                      child: const Text('Reproducir'),
+                    ),
+                  ),
+                ),
+              ),
+              child: const Text('Abrir'),
+            ),
+          ),
+          tv960);
+      await t.pump();
+      await holdAndroidKey(t, kOk, hold);
+      await settle(t);
+      expect(find.text('Reproducir'), findsOneWidget);
+      expect(pressed, 0);
+      await key(t, kOk);
+      expect(pressed, 1, reason: 'una pulsación nueva sí cuenta');
+    });
+
+    testWidgets('en un póster del Inicio y de Mi lista: «Más opciones»',
+        (t) async {
+      late Playlist p;
+      await t.runAsync(() async => p = await seedXtreamHome(harnessDb));
+      await pumpAt(t, XtreamCodeHomeScreen(playlist: p), tv960);
+      await settle(t);
+      for (var i = 0;
+          i < 9 && !'${focusedKey()}'.startsWith('f:home:vod:');
+          i++) {
+        await key(t, kDown);
+      }
+      final card = focusedKey();
+      expect(card, startsWith('f:home:vod:'));
+      await holdAndroidKey(t, kOk, hold);
+      await settle(t);
+      expect(find.text('Añadir a Mi lista'), findsOneWidget);
+      expect(find.text('Marcar como visto'), findsOneWidget);
+      expect(focusedKey(), 'f:menu:0');
+      await shot(t, 'nav_title_menu.png');
+      await key(t, kOk);
+      await settle(t);
+      expect(focusedKey(), card, reason: 'el foco vuelve al póster');
+      expect(await t.runAsync(harnessDb.getAllFavorites), hasLength(1));
+      await t.pump(const Duration(seconds: 6));
+
+      shell(t).goTo(AppSection.myList);
+      await settle(t);
+      expect(focusedKey(), startsWith('f:list:'));
+      expect(focusedKey(), isNot(contains('chip')),
+          reason: 'se entra por el primer póster');
+      await holdAndroidKey(t, kOk, hold);
+      await settle(t);
+      expect(find.text('Quitar de Mi lista'), findsOneWidget);
+      await key(t, kOk);
+      await settle(t);
+      expect(await t.runAsync(harnessDb.getAllFavorites), isEmpty);
+      await t.pump(const Duration(seconds: 6));
+    });
+  });
 }

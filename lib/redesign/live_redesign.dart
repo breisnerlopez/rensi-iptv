@@ -10,8 +10,10 @@ import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/navigation/app_section.dart';
 import 'package:rensi_iptv/navigation/focus_edge.dart';
+import 'package:rensi_iptv/input/input.dart';
 import 'package:rensi_iptv/navigation/guide_bridge.dart';
 import 'package:rensi_iptv/navigation/resume_point.dart';
+import 'package:rensi_iptv/navigation/mobile/section_categories.dart';
 import 'package:rensi_iptv/navigation/section_back.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/screens/catalog/catalog_labels.dart';
@@ -447,6 +449,8 @@ class LiveRedesignState extends State<LiveRedesign> {
         : _favorites.where((id) => id != key).toSet());
   }
 
+  final Map<String, GlobalKey> _touchLists = {};
+
   static String _key(ContentItem item) => item.m3uItem?.id ?? item.id;
 
   bool _isFavorite(ContentItem item) => _favorites.contains(_key(item));
@@ -609,13 +613,50 @@ class LiveRedesignState extends State<LiveRedesign> {
         LiveGroupKind.category => g.locked ? RensiIcons.lock : null,
       };
 
+  // --- Botones del mando ----------------------------------------------------
+
+  late final Map<RensiAction, RemoteActionHandler> _remoteActions = {
+    RensiAction.listStart: (_) => _remoteJump(0),
+    RensiAction.listEnd: (_) => _remoteJump((_pager?.length ?? 0) - 1),
+    RensiAction.toggleMyList: (_) {
+      // La ficha tarda un instante en seguir al foco: manda la fila.
+      final item = _channelScope.hasFocus
+          ? _pager?.at(_channelList.current ?? 0)
+          : _detailScope.hasFocus
+              ? _detail
+              : null;
+      if (item == null) return false;
+      unawaited(_toggleFavorite(item));
+      return true;
+    },
+  };
+
+  bool _remoteJump(int index) {
+    if (!_channelScope.hasFocus || index < 0) return false;
+    _channelList.moveTo(index);
+    return true;
+  }
+
   // --- Construcción ---------------------------------------------------------
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => RemoteActionScope(
+        actions: _remoteActions,
+        onlyWithFocus: true,
+        child: _section(context),
+      );
+
+  Widget _section(BuildContext context) {
     return SectionBack(
       onBack: _onBack,
-      child: RensiScreen(
+      child: SectionCategories(
+        onOpen: () {
+          // Con columnas, los grupos ya están a la vista.
+          if (_groups != null && !ResponsiveHelper.useNavigationRail(context)) {
+            unawaited(_pickGroup(context));
+          }
+        },
+        child: RensiScreen(
         resizeToAvoidBottomInset: false,
         child: Focus(
           canRequestFocus: false,
@@ -632,6 +673,7 @@ class LiveRedesignState extends State<LiveRedesign> {
           );
         }),
         ),
+      ),
       ),
     );
   }
@@ -943,8 +985,13 @@ class LiveRedesignState extends State<LiveRedesign> {
     if (group == null || pager == null || pager.length == 0) {
       return _emptyPanel(context, group);
     }
-    return RemoteList(
-      key: ValueKey('channels:${group.id}'),
+    final list = RemoteList(
+      // Al tacto la fila de arriba solo la sabe la propia lista: se conserva
+      // entera al pasar de una columna a tres (girar, plegar).
+      key: touch
+          ? _touchLists.putIfAbsent(
+              group.id, () => GlobalKey(debugLabel: 'channels:${group.id}'))
+          : ValueKey('channels:${group.id}'),
       controller: _channelList,
       itemKey: group.ids == null ? null : (i) => group.ids![i],
       onMoved: _onChannelMoved,
@@ -972,6 +1019,16 @@ class LiveRedesignState extends State<LiveRedesign> {
         onPlay: widget.onPlay,
         onFavorite: _toggleFavorite,
       ),
+    );
+    if (!touch) return list;
+    // Al tacto no hay canal enfocado: el contador dice por dónde se va.
+    return NotificationListener<ScrollUpdateNotification>(
+      onNotification: (n) {
+        _position.value =
+            (n.metrics.pixels / extent).round().clamp(0, pager.length - 1);
+        return false;
+      },
+      child: list,
     );
   }
 

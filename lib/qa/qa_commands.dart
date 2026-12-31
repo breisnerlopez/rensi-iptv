@@ -145,6 +145,11 @@ List<QaCommand> parseQaIntent({
   if (extras['qa_decoder'] case final mode?) {
     out.add(QaPref('video_decoder_mode', mode));
   }
+  if (extras['qa_surface'] case final surface?) {
+    out.add(const {'plano', 'textura', 'auto'}.contains(surface)
+        ? QaPref('video_surface', surface)
+        : const QaInvalid('qa_surface: plano, textura o auto'));
+  }
 
   final refresh = _bool(extras['qa_refresh']);
   if (extras['qa_seed_xtream'] case final raw?) {

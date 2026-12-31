@@ -96,6 +96,12 @@ void main() {
       expect(list.map((c) => c.runtimeType), [QaPref, QaSeed, QaOpen]);
     });
 
+    test('salida de vídeo: plano o textura, y nada más', () {
+      final p = single<QaPref>(parseQaIntent(extras: {'qa_surface': 'plano'}));
+      expect((p.key, p.value), ('video_surface', 'plano'));
+      single<QaInvalid>(parseQaIntent(extras: {'qa_surface': 'plana'}));
+    });
+
     test('tipos e ids no válidos', () {
       single<QaInvalid>(parseQaIntent(extras: {'qa_play': 'peli|1'}));
       single<QaInvalid>(parseQaIntent(extras: {'qa_play': 'movie|'}));

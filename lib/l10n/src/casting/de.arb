@@ -113,5 +113,6 @@
   "cst_open_alone_off": "Aktiviere „Über anderen Apps einblenden“ für Rensi. Sonst muss Rensi auf dem Fernseher geöffnet sein.",
   "cst_ready_note": "Bereit zum Empfang vom Handy",
   "cst_channel_receive": "Vom Handy empfangen",
-  "cst_channel_receive_desc": "Hält den Fernseher für Handys erreichbar"
+  "cst_channel_receive_desc": "Hält den Fernseher für Handys erreichbar",
+  "cst_sent_row": "Vom Handy gesendet"
 }

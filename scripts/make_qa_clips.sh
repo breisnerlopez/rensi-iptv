@@ -9,6 +9,7 @@
 #   c3  HEVC 1080p24, AAC + AC-3 5.1, 2 subtítulos (srt, ass), mkv, 10 min
 #   c4  HEVC Main10 2160p24 SDR, mkv, 1 min
 #   c5  MPEG-TS H.264 720p50, 5 min
+#   c6  HEVC 2656x1072 23,976 píxel 80:83, 2 AAC, 2 ASS, mkv, 4 min (sonda S4e)
 set -euo pipefail
 dir=${1:?uso: make_qa_clips.sh DIR}
 ff=${FFMPEG:-ffmpeg}
@@ -50,4 +51,11 @@ make c4-hevc10-2160p24.mkv $(src 3840x2160 24 60) $(tone 440 60) \
   $h265 -pix_fmt yuv420p10le -c:a aac -ac 2
 make c5-h264-720p50.ts $(src 1280x720 50 300) $(tone 440 300) \
   $h264 -c:a aac -ac 2
+# Grano para que el flujo pese como el de una película (~8 Mb/s).
+make c6-hevc-2656x1072p24.mkv $(src 2656x1072 24000/1001 240) $(tone 440 240) $(tone 880 240) \
+  -i "$subs/s.srt" -map 0:v -map 1:a -map 2:a -map 3:s -map 3:s \
+  -vf noise=alls=12:allf=t,setsar=80/83 -c:v libx265 -preset ultrafast -b:v 8M \
+  -x265-params log-level=error -pix_fmt yuv420p -c:a aac -ac 2 -c:s ass -t 240 \
+  -metadata:s:a:0 language=spa -metadata:s:a:1 language=eng \
+  -metadata:s:s:0 language=spa -metadata:s:s:1 language=eng
 }

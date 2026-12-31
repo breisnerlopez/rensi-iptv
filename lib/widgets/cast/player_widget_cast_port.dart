@@ -13,6 +13,7 @@ import '../../models/playlist_content_model.dart';
 import '../../models/playlist_model.dart';
 import '../../models/series.dart';
 import '../../repositories/user_preferences.dart';
+import '../../services/app_lock.dart';
 import '../../services/app_state.dart';
 import '../../services/cast/cast_history_link.dart';
 import '../../services/cast/cast_playback_port.dart';
@@ -202,6 +203,11 @@ class PlayerWidgetCastPort implements CastPlaybackPort {
     final seq = ++_seq;
     if (!await background.bringToFront()) {
       if (seq == _seq) _add(const CastPortError(CastErrorCode.tvClosed));
+      return;
+    }
+    // Con la app cerrada con PIN sonaría detrás del bloqueo: espera a que se dé.
+    if (!await AppLock.opened()) {
+      if (seq == _seq) _add(const CastPortClosed());
       return;
     }
     if (seq != _seq) return;
@@ -401,8 +407,13 @@ class PlayerWidgetCastPort implements CastPlaybackPort {
   // ── Órdenes ───────────────────────────────────────────────────────────────
 
   @override
-  void jump(int index) =>
-      EventBus().emit('player_content_item_index_changed', index);
+  void jump(int index) => _ifUnlocked(
+      () => EventBus().emit('player_content_item_index_changed', index));
+
+  /// Bajo el PIN de la app el teléfono no puede devolver el sonido.
+  Future<void> _ifUnlocked(void Function() order) async {
+    if (!await AppLock.blocksPlayback()) order();
+  }
 
   @override
   bool replaceQueue(CastLoadRequest load, List<CastQueueItem> queue, int index) {
@@ -418,7 +429,8 @@ class PlayerWidgetCastPort implements CastPlaybackPort {
 
   @override
   void togglePlay() {
-    void toggle() => EventBus().emit('cast_play_pause', true);
+    void toggle() =>
+        _ifUnlocked(() => EventBus().emit('cast_play_pause', true));
     if (_playing || background.inFront) return toggle();
     // Reanudar con otra app delante sonaría sin verse: antes, Rensi delante.
     unawaited(background.bringToFront().then((ok) {
@@ -476,6 +488,8 @@ class PlayerWidgetCastPort implements CastPlaybackPort {
     // reproductor y la orden solo armaba el aviso.
     nav.popUntil((r) => identical(r, route) || r.isFirst);
     if (route.isCurrent) nav.pop();
+    // El bloqueo vigilaba esta pantalla: que vigile la que queda.
+    if (AppLock.locked.value) unawaited(AppLock.check());
   }
 
   void dispose() {

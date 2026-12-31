@@ -113,5 +113,6 @@
   "cst_open_alone_off": "Activez « Superposition aux autres applis » pour Rensi. Sinon, Rensi doit être ouvert sur la TV.",
   "cst_ready_note": "Prête à recevoir depuis le téléphone",
   "cst_channel_receive": "Recevoir depuis le téléphone",
-  "cst_channel_receive_desc": "Garde la TV disponible pour les téléphones"
+  "cst_channel_receive_desc": "Garde la TV disponible pour les téléphones",
+  "cst_sent_row": "Envoyé depuis le téléphone"
 }

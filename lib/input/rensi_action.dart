@@ -90,10 +90,8 @@ enum RensiAction {
   contextMenu(ActionGroup.browse, _browse),
   playFocused(ActionGroup.browse, _browse),
   toggleMyList(ActionGroup.browse, _all),
-  markWatched(ActionGroup.browse, {
-    RemoteContext.navigation,
-    RemoteContext.vodPlayer,
-  }),
+  // No en el reproductor: su guardado de posición la desharía al momento.
+  markWatched(ActionGroup.browse, _nav),
   pageUp(ActionGroup.browse, _browse, repeatable: true),
   pageDown(ActionGroup.browse, _browse, repeatable: true),
   listStart(ActionGroup.browse, _nav),

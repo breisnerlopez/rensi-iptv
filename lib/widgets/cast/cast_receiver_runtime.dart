@@ -22,6 +22,7 @@ import '../../models/watch_history.dart';
 import '../../repositories/iptv_repository.dart';
 import '../../repositories/user_preferences.dart';
 import '../../screens/app_initializer_screen.dart';
+import '../../services/app_lock.dart';
 import '../../services/app_navigator.dart';
 import '../../services/backup_service.dart';
 import '../../services/cast/cast_device_name.dart';
@@ -45,6 +46,7 @@ import 'cast_remote_input.dart';
 import 'cast_settings_section.dart';
 import 'cast_tv_overlays.dart';
 import 'player_widget_cast_port.dart';
+import '../parental_pin_dialog.dart';
 
 /// Live state of the LAN receiver, surfaced to the TV UI so a silent mDNS
 /// failure stops being invisible.
@@ -650,6 +652,7 @@ class CastReceiverRuntime extends ChangeNotifier {
   Future<void> _onConfig(CastConfigTransfer transfer) async {
     final service = _service, nav = _navigator();
     if (service == null || nav == null || _askingConfig) return;
+    if (!await AppLock.opened() || !nav.mounted || _askingConfig) return;
     void reply(bool ok) => service.sendMessageTo(
         transfer.peer.socket, MsgType.configResult, {'ok': ok});
     _askingConfig = true;
@@ -660,6 +663,10 @@ class CastReceiverRuntime extends ChangeNotifier {
       _askingConfig = false;
     }
     if (!accepted) return reply(false);
+    // Una configuración ajena puede traer otro PIN: antes, el de aquí.
+    if (!nav.mounted || !await parentalAllowsRestore(nav.context)) {
+      return reply(false);
+    }
     try {
       await BackupService.importBytes(Uint8List.fromList(transfer.bytes),
           strategy: BackupMergeStrategy.overwrite);

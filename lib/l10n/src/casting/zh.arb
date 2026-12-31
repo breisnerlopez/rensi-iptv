@@ -113,5 +113,6 @@
   "cst_open_alone_off": "请为 Rensi 开启“显示在其他应用上层”。否则需要在电视上保持 Rensi 打开。",
   "cst_ready_note": "可接收手机投送",
   "cst_channel_receive": "接收手机投送",
-  "cst_channel_receive_desc": "让手机随时能找到电视"
+  "cst_channel_receive_desc": "让手机随时能找到电视",
+  "cst_sent_row": "从手机投送"
 }

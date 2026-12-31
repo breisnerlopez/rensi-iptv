@@ -113,5 +113,6 @@
   "cst_open_alone_off": "Ative “Sobrepor a outras apps” para o Rensi. Sem isso, é preciso ter o Rensi aberto na TV.",
   "cst_ready_note": "Pronta para receber do telemóvel",
   "cst_channel_receive": "Receber do telemóvel",
-  "cst_channel_receive_desc": "Mantém a TV disponível para os telemóveis"
+  "cst_channel_receive_desc": "Mantém a TV disponível para os telemóveis",
+  "cst_sent_row": "Enviado do telemóvel"
 }

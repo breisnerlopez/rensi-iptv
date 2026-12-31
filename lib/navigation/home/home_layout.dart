@@ -6,9 +6,13 @@ import 'package:rensi_iptv/repositories/user_preferences.dart';
 /// fábrica.
 enum HomeBlock {
   continueWatching('continue'),
+  fromPhone('from_phone'),
+  upNext('up_next'),
+  newEpisodes('new_episodes'),
   myList('mylist'),
   recentMovies('recent_movies'),
   recentSeries('recent_series'),
+  because('because'),
   popular('popular'),
   categories('categories');
 
@@ -19,6 +23,10 @@ enum HomeBlock {
 
   String title(BuildContext context) => switch (this) {
         continueWatching => context.loc.continue_watching,
+        fromPhone => context.loc.cst_sent_row,
+        upNext => context.loc.dsc_up_next,
+        newEpisodes => context.loc.dsc_new_episodes,
+        because => context.loc.dsc_because('…'),
         myList => context.loc.nav_my_list,
         recentMovies => context.loc.nav_home_recent_movies,
         recentSeries => context.loc.nav_home_recent_series,

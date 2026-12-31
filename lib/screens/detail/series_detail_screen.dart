@@ -9,6 +9,7 @@ import 'package:rensi_iptv/database/database.dart' show Download;
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/fichas_icons.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/input/input.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
@@ -27,6 +28,8 @@ import 'package:rensi_iptv/screens/detail/series_detail_model.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
+import 'package:rensi_iptv/services/discovery/discovery_service.dart';
+import 'package:rensi_iptv/widgets/discovery/discovery_rails.dart';
 
 part 'series_tv_view.dart';
 part 'series_touch_view.dart';
@@ -94,6 +97,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
   final Map<int, Map<int, TmdbEpisodeInfo>> _tmdbSeasons = {};
 
   List<ContentItem> similar = const [];
+  RelatedTitles related = RelatedTitles.none;
   List<ContentItem> versions = const [];
 
   /// Coincidencia corregida a mano: null = automática, 0 = ninguna.
@@ -273,6 +277,18 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
       genre: d?.genre,
     );
     if (mounted) setState(() => similar = list);
+    final item = widget.contentItem;
+    final playlist = AppState.currentPlaylist?.id;
+    // «Ninguna es correcta»: no hay de quién sacar parecidos.
+    if (!mounted || playlist == null || _match == 0) return;
+    final found = await DiscoveryService.instance.relatedTo(
+      playlistId: playlist,
+      id: item.id,
+      series: true,
+      locale: Localizations.localeOf(context),
+      tmdbId: _match ?? d?.tmdbId ?? tmdb?.id,
+    );
+    if (mounted) setState(() => related = found);
   }
 
   Future<void> _loadVersions() async {
@@ -429,14 +445,16 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
       parseRating(widget.contentItem.seriesStream?.rating) ??
       ((tmdb?.voteAverage ?? 0) > 0 ? tmdb!.voteAverage : null);
 
+  int? get _year => yearIn(
+    (_fixed ? tmdb!.releaseDate : null) ??
+        detail?.releaseDate ??
+        widget.contentItem.seriesStream?.releaseDate ??
+        tmdb?.releaseDate,
+  );
+
   List<String> metaTexts() {
     final d = detail;
-    final year = yearIn(
-      (_fixed ? tmdb!.releaseDate : null) ??
-          d?.releaseDate ??
-          widget.contentItem.seriesStream?.releaseDate ??
-          tmdb?.releaseDate,
-    );
+    final year = _year;
     final seasons = d?.seasons.where((s) => !s.isSpecials).length ?? 0;
     final own =
         d?.genre ?? cleanText(widget.contentItem.seriesStream?.genre);
@@ -905,6 +923,16 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
           label: loc.fic_more_info,
           onSelected: openInfo,
         ),
+        ...shareItem(
+          year: _year,
+          series: true,
+          tmdbId: _match == 0
+              ? null
+              : _match ??
+                    d?.tmdbId ??
+                    widget.contentItem.seriesStream?.tmdbId ??
+                    tmdb?.id,
+        ),
         if (undo != null)
           DetailMenuItem(
             id: 'deshacer',
@@ -912,7 +940,10 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
             label: loc.fic_undo,
             onSelected: undoLast,
           ),
-        if (credits.isNotEmpty || similar.isNotEmpty || versions.isNotEmpty)
+        if (credits.isNotEmpty ||
+            similar.isNotEmpty ||
+            !related.isEmpty ||
+            versions.isNotEmpty)
           DetailMenuItem(
             id: 'reparto',
             icon: DetailIcons.castGroup,
@@ -982,6 +1013,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
         title: name,
         credits: credits,
         similar: similar,
+        related: related,
         versions: versions,
         onActor: openActor,
         onSimilar: openSimilar,
@@ -1013,13 +1045,34 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
   // --- Pintado ------------------------------------------------------------
 
   @override
-  Widget build(BuildContext context) => RensiScreen(
-    child: Builder(
-      builder: (context) => RensiFormFactor.of(context).isTv
-          ? _SeriesTvView(key: _tvKey, host: this)
-          : _SeriesTouchView(key: _touchKey, host: this),
+  Widget build(BuildContext context) => RemoteActionScope(
+    onlyWithFocus: true,
+    actions: {
+      RensiAction.markWatched: _remoteMarkWatched,
+      RensiAction.toggleMyList: (_) {
+        unawaited(toggleFavorite());
+        return true;
+      },
+    },
+    child: RensiScreen(
+      child: Builder(
+        builder: (context) => RensiFormFactor.of(context).isTv
+            ? _SeriesTvView(key: _tvKey, host: this)
+            : _SeriesTouchView(key: _touchKey, host: this),
+      ),
     ),
   );
+
+  /// Botón del mando: el episodio enfocado; en otro sitio de la ficha, nada.
+  bool _remoteMarkWatched(RemoteContextInfo _) {
+    final tile = FocusManager.instance.primaryFocus?.context
+        ?.findAncestorWidgetOfExactType<_EpisodeTile>();
+    if (tile == null) return false;
+    unawaited(
+      mark([tile.episode], watched: !stateOf(tile.episode).isWatched),
+    );
+    return true;
+  }
 }
 
 /// Reparto y títulos parecidos. En TV la ficha de serie no tiene sitio para
@@ -1029,6 +1082,7 @@ class _SeriesExtrasPage extends StatelessWidget {
     required this.title,
     required this.credits,
     required this.similar,
+    required this.related,
     required this.versions,
     required this.onActor,
     required this.onSimilar,
@@ -1037,6 +1091,7 @@ class _SeriesExtrasPage extends StatelessWidget {
   final String title;
   final List<TmdbCredit> credits;
   final List<ContentItem> similar, versions;
+  final RelatedTitles related;
   final ValueChanged<TmdbCredit> onActor;
   final ValueChanged<ContentItem> onSimilar;
 
@@ -1066,12 +1121,22 @@ class _SeriesExtrasPage extends StatelessWidget {
                     DetailVersionsSection(items: versions, onOpen: onSimilar),
                   if (credits.isNotEmpty)
                     DetailCastSection(credits: credits, onActor: onActor),
-                  if (similar.isNotEmpty)
-                    DetailSimilarSection(
-                      ownerId: title,
-                      title: context.loc.fic_similar,
-                      items: similar,
-                      onOpen: onSimilar,
+                  if (similar.isNotEmpty || !related.isEmpty)
+                    DetailKeys(
+                      trapVertical: false,
+                      child: RelatedRails(
+                        id: title,
+                        series: true,
+                        initial: related,
+                        fallback: similar.isEmpty
+                            ? null
+                            : DetailSimilarSection(
+                                ownerId: title,
+                                title: context.loc.fic_similar,
+                                items: similar,
+                                onOpen: onSimilar,
+                              ),
+                      ),
                     ),
                 ],
               ),

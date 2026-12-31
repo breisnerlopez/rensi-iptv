@@ -113,5 +113,6 @@
   "cst_open_alone_off": "Rensi के लिए “अन्य ऐप्स के ऊपर दिखाएँ” चालू करें। नहीं तो टीवी पर Rensi खुला होना चाहिए।",
   "cst_ready_note": "फ़ोन से पाने के लिए तैयार",
   "cst_channel_receive": "फ़ोन से पाना",
-  "cst_channel_receive_desc": "टीवी को फ़ोनों के लिए उपलब्ध रखता है"
+  "cst_channel_receive_desc": "टीवी को फ़ोनों के लिए उपलब्ध रखता है",
+  "cst_sent_row": "फ़ोन से भेजा गया"
 }
