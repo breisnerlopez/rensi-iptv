@@ -39,5 +39,9 @@
   "vivo_fav_empty": "还没有收藏频道。在频道上长按 OK 并选择“添加到收藏”。",
   "vivo_this_source": "仅此来源",
   "vivo_keys_system_note": "“电视/指南”和“Live TV”：部分电视会将其用于自带的直播功能，不会传给 Rensi。如果按下后这里没有显示，就不能用作快捷键。",
-  "vivo_preview_busy": "预览尚未释放连接，请重试。"
+  "vivo_preview_busy": "预览尚未释放连接，请重试。",
+  "vivo_conn_lost": "连接已断开，正在重试…",
+  "vivo_conn_lost_n": "连接已断开，正在重试…（第 {n} 次）",
+  "vivo_no_sound": "此直播没有声音，请尝试其他音轨。",
+  "vivo_cut_short": "播放在结束前中断。重试可从原处继续。"
 }

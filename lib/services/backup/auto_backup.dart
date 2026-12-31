@@ -8,6 +8,7 @@ import '../../utils/credential_scrubber.dart';
 import '../backup_service.dart';
 import '../player_state.dart';
 import '../playlist_service.dart';
+import 'backup_defaults.dart';
 import 'backup_local_store.dart';
 import 'upgrade_guard.dart';
 
@@ -66,7 +67,7 @@ abstract final class AutoBackup {
   static Future<BackupPlace> target() async {
     final chosen = await backupAutoTarget.readOrNull();
     if (chosen != null) return BackupPlace.values.byName(chosen);
-    return BackupPlace.downloads;
+    return BackupDefaults.place(plain: true); // nunca lleva contraseña
   }
 
   /// Devuelve true si hizo una copia. Un fallo no lanza: queda anotado en

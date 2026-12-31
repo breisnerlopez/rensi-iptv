@@ -77,7 +77,7 @@ void main() {
     await pumpScreen(tester, XtreamCodeHomeScreen(playlist: p));
     await tester.pumpAndSettle(const Duration(milliseconds: 600));
 
-    expect(find.text('Solaris (1972)'), findsWidgets,
+    expect(find.text('Solaris'), findsWidgets,
         reason: 'the row is in the database and the rail is on screen, so the '
             'home is not passing it through — which is exactly how this '
             'feature spent its whole life');
@@ -92,7 +92,7 @@ void main() {
     await pumpScreen(tester, XtreamCodeHomeScreen(playlist: p));
     await tester.pumpAndSettle(const Duration(milliseconds: 600));
 
-    expect(find.text('Stalker (1979)'), findsNothing,
+    expect(find.text('Stalker'), findsNothing,
         reason: 'watched to the credits and still being offered to continue: '
             'the query only asks that durations exist, so without the ceiling '
             'the rail fills up with things already seen');
@@ -125,7 +125,7 @@ void main() {
     await pumpScreen(tester, XtreamCodeHomeScreen(playlist: p));
     await tester.pumpAndSettle(const Duration(milliseconds: 600));
 
-    expect(find.text('Stalker (1979)'), findsWidgets,
+    expect(find.text('Stalker'), findsWidgets,
         reason: '45s watched clears the ~30s resume floor');
   });
 
@@ -142,7 +142,7 @@ void main() {
     await pumpScreen(tester, M3UHomeScreen(playlist: p));
     await tester.pumpAndSettle(const Duration(milliseconds: 600));
 
-    expect(find.text('El Espejo (1975)'), findsWidgets,
+    expect(find.text('El Espejo'), findsWidgets,
         reason: 'M3U playlists record history the same way, so leaving this '
             'home unwired makes the feature depend on which kind of list you '
             'happened to add');
@@ -187,7 +187,7 @@ void main() {
       await tester.pumpAndSettle(const Duration(milliseconds: 600));
 
       // El último: el primero es la franja de contexto, que no se pulsa.
-      final card = find.text('Nostalghia (1983)');
+      final card = find.text('Nostalghia');
       expect(card, findsWidgets,
           reason: 'precondition: the dead entry has to reach the rail before '
               'tapping it can prove anything');

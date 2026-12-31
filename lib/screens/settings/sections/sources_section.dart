@@ -77,6 +77,7 @@ final sourcesEntries = <SettingsEntry>[
     visibleWhen: (s) => s.sources.isNotEmpty,
     builder: (context, s) => RensiRowGroup(
       title: context.loc.aju_my_sources,
+      flat: true,
       children: [for (final x in s.sources) _summary(context, s, x)],
     ),
   ),
@@ -217,6 +218,7 @@ Widget _userAgents(BuildContext context, SettingsStore s) {
   final loc = context.loc;
   return RensiRowGroup(
     title: loc.aju_user_agent_by_source,
+    flat: true,
     children: [
       for (final x in s.sources)
         RensiListRow(

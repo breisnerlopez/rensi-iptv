@@ -81,3 +81,7 @@ R8 ya está activo en la versión publicada. `proguard-rules.pro` conserva lo qu
 La TV solo atiende peticiones dirigidas a una dirección numérica: un nombre en la cabecera `Host` puede ser una web de fuera que se hace pasar por ella (DNS rebinding). Si en «Conectar a una dirección» se escribe un nombre (`salon.lan`), es el teléfono quien lo resuelve y llama por la dirección (`castNumericHosts`). Un nombre que el teléfono no sabe resolver no conecta.
 
 Un dominio de proveedor sin más señas no se distingue de una web normal: el escáner solo lo ve si está en la lista privada (uno por línea; `#` comenta).
+
+## Datos de prueba
+Las direcciones y dominios de los tests son siempre de ejemplo: `algo.example`, `algo.invalid` o `algo.test`, nunca un dominio que se pueda registrar (`x.org`).
+Las IP, de documentación (`192.0.2.x`, `203.0.113.x`) o de `exampleAddresses` en `tool/secret_scan.dart`. Otra cosa hace fallar `secret_scan_test`.

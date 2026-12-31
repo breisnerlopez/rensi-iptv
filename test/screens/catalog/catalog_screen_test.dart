@@ -28,11 +28,11 @@ import 'package:rensi_iptv/services/playlist_service.dart';
 import '../../helpers/catalog_seed.dart';
 import '../../integration/harness.dart';
 
-/// Un raíl de mentira a la izquierda, como lo monta el armazón (64 dp).
+/// Un raíl de mentira a la izquierda, con el ancho del armazón.
 Widget _host(Widget child, FocusNode rail) => Scaffold(
       body: Row(children: [
         SizedBox(
-          width: 64,
+          width: RensiPanelWidth.rail,
           child: Center(
             child: TextButton(
                 focusNode: rail, onPressed: () {}, child: const Text('R')),
@@ -130,7 +130,7 @@ void main() {
             t.getRect(find.byWidget(e.widget)),
       ];
       expect(row, hasLength(7));
-      expect(row.first.left, greaterThanOrEqualTo(64));
+      expect(row.first.left, greaterThanOrEqualTo(RensiPanelWidth.rail));
       expect(row.last.right, lessThanOrEqualTo(960 - 32 + 5.01));
       expect(_key(), 'f:catalogo:0');
       expect(t.takeException(), isNull);
@@ -307,8 +307,16 @@ void main() {
 
     testWidgets('A–Z: la tira salta y ATRÁS vuelve al origen', (t) async {
       await open(t);
-      await right(t, times: 7);
+      await right(t, times: 6);
+      final art = find.descendant(
+          of: find.byKey(const ValueKey('f:catalogo:6')),
+          matching: find.byType(RensiArtwork));
+      final wide = t.getRect(art);
+      await right(t);
       expect(find.byType(CatalogLetterStrip), findsOneWidget);
+      // La última columna se aparta de la tira y luego vuelve a su sitio.
+      expect(t.getRect(art).right,
+          lessThan(t.getRect(find.byType(CatalogLetterStrip)).left));
       await down(t, times: 3);
       final c = controller(t);
       expect(c.selected.value, greaterThan(6));
@@ -316,6 +324,7 @@ void main() {
       await back(t);
       expect(find.byType(CatalogLetterStrip), findsNothing);
       expect(_key(), 'f:catalogo:6');
+      expect(t.getRect(art), wide);
       await right(t);
       await down(t, times: 2);
       await ok(t);

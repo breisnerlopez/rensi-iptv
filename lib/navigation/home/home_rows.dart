@@ -1,7 +1,10 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'dart:async';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/repositories/catalog_repository.dart';
+import 'package:rensi_iptv/utils/provider_title.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -10,6 +13,7 @@ import 'package:rensi_iptv/models/category_type.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/models/series.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/vod_streams.dart';
@@ -81,9 +85,32 @@ class HomeCategoryRows {
   final CategoryViewModel? allMovies, allSeries;
 }
 
-String homeRowTitle(BuildContext context, CategoryViewModel c) {
+List<CategoryViewModel>? _labelledRows;
+List<String> _lastLabels = const [];
+
+/// Se pide una vez por fila y dibujo: se recuerda la última lista.
+List<String> _rowLabels(List<CategoryViewModel> rows) {
+  if (!listEquals(_labelledRows, rows)) {
+    _labelledRows = rows;
+    _lastLabels = groupLabels([for (final r in rows) r.category.categoryName]);
+  }
+  return _lastLabels;
+}
+
+/// [all]: las filas que se ven a la vez, por si dos se quedaran igual.
+String homeRowTitle(
+    BuildContext context, CategoryViewModel c, List<CategoryViewModel> all) {
   if (!isAllCategorySentinel(c.category.categoryId)) {
-    return c.category.categoryName;
+    final same = [
+      for (final o in all)
+        if (o.category.type == c.category.type &&
+            !isAllCategorySentinel(o.category.categoryId))
+          o,
+    ];
+    final i = same.indexOf(c);
+    return i < 0
+        ? cleanGroupName(c.category.categoryName)
+        : _rowLabels(same)[i];
   }
   return switch (c.category.type) {
     CategoryType.vod => context.loc.view_all_movies,
@@ -95,9 +122,12 @@ String homeRowTitle(BuildContext context, CategoryViewModel c) {
 /// Lo que se sabe de un episodio a medias, para rotularlo como serie.
 @immutable
 class EpisodeLabel {
-  const EpisodeLabel(this.season, this.episode, this.series);
+  const EpisodeLabel(this.season, this.episode, this.series, {this.art});
   final int season, episode;
   final String? series;
+
+  /// Imagen apaisada de la serie, si el proveedor la da.
+  final String? art;
 }
 
 /// Pone a cada episodio de «Seguir viendo» su serie, temporada y número. El
@@ -121,9 +151,21 @@ Future<Map<String, EpisodeLabel>> loadEpisodeLabels(
           ..where((s) => s.seriesId.equals(series))
           ..limit(1))
         .getSingleOrNull();
-    out[h.streamId] = EpisodeLabel(row.season, row.episodeNum, show?.name);
+    out[h.streamId] = EpisodeLabel(row.season, row.episodeNum, show?.name,
+        art: _wideArt(h, show));
   }
   return out;
+}
+
+/// El fotograma del episodio ya es apaisado; con solo la carátula de la serie,
+/// mejor su fondo.
+String? _wideArt(WatchHistory h, SeriesStreamsData? show) {
+  final own = h.imagePath ?? '';
+  if (show == null || own.isNotEmpty && own != show.cover) return null;
+  return SeriesStream.fromDriftSeriesStream(show)
+      .backdropPath
+      ?.where((b) => b.trim().isNotEmpty)
+      .firstOrNull;
 }
 
 enum _WatchPick { resume, restart, detail, watched, remove }
@@ -300,7 +342,7 @@ double watchProgress(WatchHistory h) {
 }
 
 String watchTitle(WatchHistory h, EpisodeLabel? episode) =>
-    episode?.series ?? h.title;
+    cleanProviderTitle(episode?.series ?? h.title);
 
 /// «T1 E3 · Quedan 34 min».
 String watchCaption(BuildContext context, WatchHistory h, EpisodeLabel? e) {
@@ -321,10 +363,12 @@ String watchCaption(BuildContext context, WatchHistory h, EpisodeLabel? e) {
 String? yearOf(String? date) =>
     date == null ? null : RegExp(r'(19|20)\d\d').firstMatch(date)?.group(0);
 
-/// «Título (1999)» o «Título - 1999»: así escriben los proveedores el año de las
-/// películas, que en su lista no viene aparte.
-final RegExp _yearTail = RegExp(
-    r'\s*(?:[\(\[]|[-–|]\s)\s*((?:19|20)\d\d)\s*[\)\]]?\s*$');
+/// Lo que se lee en una tarjeta. El nombre de un canal se deja como viene: «HD»
+/// o «[Ejemplo]» distinguen un canal de otro.
+String displayName(ContentItem item) =>
+    item.contentType == ContentType.liveStream
+        ? item.name
+        : cleanProviderTitle(item.name);
 
 /// Lo que enseña la franja de contexto del elemento enfocado.
 @immutable
@@ -344,6 +388,7 @@ class HomeSpotlight {
 
   /// [ask]: se le puede preguntar a TMDb por él ([HomeFilter.isPublicItem]).
   factory HomeSpotlight.item(ContentItem item, {bool ask = true}) {
+    final live = item.contentType == ContentType.liveStream;
     final series = item.seriesStream;
     final rating = (item.vodStream?.rating ?? series?.rating ?? '').trim();
     final genre = (item.vodStream?.genre ?? series?.genre ?? '')
@@ -354,16 +399,15 @@ class HomeSpotlight {
     final art = series?.backdropPath;
     return HomeSpotlight(
       id: '${item.contentType.name}:${item.id}',
-      title: item.name.replaceFirst(_yearTail, '').trim().isEmpty
-          ? item.name
-          : item.name.replaceFirst(_yearTail, '').trim(),
+      title: displayName(item),
       rating: rating.isEmpty || double.tryParse(rating) == 0 ? null : rating,
       meta: [
         if (yearOf(series?.releaseDate) ??
-                _yearTail.firstMatch(item.name)?.group(1)
+                (live ? null : providerTitle(item.name).year?.toString())
             case final year?)
           year,
         if (genre.isNotEmpty) genre,
+        if (!live) ...providerTitle(item.name).badges,
       ],
       synopsis: plot.isEmpty ? null : plot,
       backdrop:
@@ -393,6 +437,7 @@ class HomeSpotlight {
           if ((e.genre ?? '').split(',').first.trim() case final g
               when g.isNotEmpty)
             g,
+          ...providerTitle(e.rawName).badges,
         ],
         tmdbId: tmdbId,
         series: series,

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState, Playlist;
+import 'package:rensi_iptv/design/design.dart' show RensiButton;
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
@@ -66,8 +67,8 @@ void main() {
     final native = d.player.platform! as NativePlayer;
     await tester.runAsync(() => native.setProperty('ao', 'null'));
     // El velo de arranque manda hasta que hay colchón: «Reproducir ahora».
-    final now = find.widgetWithText(FilledButton, 'Reproducir ahora');
-    if (tester.any(now)) tester.widget<FilledButton>(now).onPressed!();
+    final now = find.widgetWithText(RensiButton, 'Reproducir ahora');
+    if (tester.any(now)) tester.widget<RensiButton>(now).onPressed!();
     await pumpUntil(tester, () => d.player.state.playing);
     remoteFocus(tester)!.focusNode!.requestFocus();
     await tester.pump();

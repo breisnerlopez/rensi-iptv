@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/utils/provider_title.dart';
 import 'package:rensi_iptv/controllers/watch_history_controller.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -49,7 +50,7 @@ class DiscoveryActions {
   /// Pulsación larga en «Siguiente por ver».
   Future<void> upNextMenu(BuildContext context, UpNextItem item) async {
     final l = context.loc;
-    final choice = await showRensiMenu<int>(context, title: item.title, items: [
+    final choice = await showRensiMenu<int>(context, title: cleanProviderTitle(item.title), items: [
       if (item.episode != null)
         RensiMenuItem(value: 0, label: l.dsc_play, icon: RensiIcons.play),
       RensiMenuItem(value: 1, label: l.dsc_go_to_series, icon: RensiIcons.info),
@@ -67,7 +68,7 @@ class DiscoveryActions {
         final tv = RensiMetrics.of(context).isTv;
         RensiToast.show(
           context,
-          l.dsc_removed(item.title),
+          l.dsc_removed(cleanProviderTitle(item.title)),
           actionLabel: tv ? null : l.dsc_undo,
           onAction: tv ? null : () => service.undoDismiss(item),
         );
@@ -77,7 +78,7 @@ class DiscoveryActions {
 
   Future<void> newMenu(BuildContext context, NewEpisodesItem item) async {
     final l = context.loc;
-    final choice = await showRensiMenu<int>(context, title: item.title, items: [
+    final choice = await showRensiMenu<int>(context, title: cleanProviderTitle(item.title), items: [
       RensiMenuItem(value: 1, label: l.dsc_go_to_series, icon: RensiIcons.info),
       RensiMenuItem(value: 2, label: l.dsc_remove, icon: RensiIcons.close),
     ]);

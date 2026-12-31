@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/utils/provider_title.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -197,7 +198,7 @@ class _CategoryDetailViewState extends State<_CategoryDetailView> {
     CategoryDetailController controller,
   ) {
     final cat = controller.category.category;
-    if (!isAllCategorySentinel(cat.categoryId)) return cat.categoryName;
+    if (!isAllCategorySentinel(cat.categoryId)) return cleanGroupName(cat.categoryName);
     switch (cat.type) {
       case CategoryType.vod:
         return context.loc.view_all_movies;
