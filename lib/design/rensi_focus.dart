@@ -19,6 +19,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:rensi_iptv/design/rensi_focus_memory.dart';
 import 'package:rensi_iptv/design/rensi_tokens.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 
@@ -366,7 +367,7 @@ class RensiTraversalPolicy extends ReadingOrderTraversalPolicy {
   RensiTraversalPolicy()
       : super(requestFocusCallback: (node,
             {alignmentPolicy, alignment, duration, curve}) {
-          node.requestFocus();
+          RensiFocusMemory.redirect(node).requestFocus();
         });
 
   static const Duration _minStep = Duration(milliseconds: 83);
