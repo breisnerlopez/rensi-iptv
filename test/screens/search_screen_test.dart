@@ -235,7 +235,6 @@ void main() {
       await ok(tester);
       presses++;
       expect(find.text('FICHA 4K - Dune (2021)'), findsOneWidget);
-      debugPrint('J2 teclas: $presses');
       expect(presses, lessThanOrEqualTo(8 + 5 * 3),
           reason: 'presupuesto J2: 8 + 5 por letra');
 
@@ -572,7 +571,7 @@ void main() {
       expect(fourth.top, greaterThan(first.top), reason: 'tres por fila');
       expect(find.text('Luna 7'), findsNothing, reason: 'dos filas de muestra');
 
-      await tester.tap(find.text('Ver todo'));
+      await tester.tap(find.text('Ver todo'), warnIfMissed: false);
       await settle(tester);
       expect(find.text('Luna 7'), findsWidgets);
       await tester.tap(find.text('Luna 7').last,

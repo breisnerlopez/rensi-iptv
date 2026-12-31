@@ -101,7 +101,7 @@ class VoiceSearchService {
       (await dictate(localeTag: localeTag, prompt: prompt)).text;
 
   static final RegExp _command = RegExp(
-    r'^(?:busca(?:r|me)?|pon(?:me)?|quiero ver|search for)\s+(?=\S)',
+    r'^(?:b[uú]sca(?:r|me)?|p[oó]n(?:me)?|quiero ver|search for)\s+(?=\S)',
     caseSensitive: false,
   );
 
@@ -112,6 +112,7 @@ class VoiceSearchService {
       .trim()
       .replaceFirst(_command, '')
       .replaceFirst(RegExp(r'[.,;]+$'), '')
+      .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
 }
 
