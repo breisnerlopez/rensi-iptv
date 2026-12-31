@@ -27,12 +27,19 @@ export 'backup/backup_report.dart';
 class BackupService {
   // Una operación cada vez: la copia automática no debe leer un estado a medio
   // restaurar.
-  static Future<void> _queue = Future.value();
+  static Future<void>? _last;
 
-  static Future<T> _exclusive<T>(Future<T> Function() work) {
-    final result = _queue.then((_) => work());
-    _queue = result.then<void>((_) {}, onError: (_) {});
-    return result;
+  static Future<T> _exclusive<T>(Future<T> Function() work) async {
+    final previous = _last;
+    final done = Completer<void>();
+    final mine = _last = done.future;
+    try {
+      if (previous != null) await previous;
+      return await work();
+    } finally {
+      if (identical(_last, mine)) _last = null;
+      done.complete();
+    }
   }
 
   /// Crea la copia completa. Con [passphrase] sale cifrada. [destination]
