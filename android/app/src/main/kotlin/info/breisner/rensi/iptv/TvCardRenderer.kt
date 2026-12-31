@@ -37,8 +37,9 @@ class TvCardRenderer(private val context: Context) {
     /**
      * [cards]: `id`, `title`, `kind` (`movie`, `series`, `episode`, `live`),
      * and optionally `art` (address), `tag` and `subtitle` (texts), `progress`
-     * (0..1). Returns, per id, `uri` and `art`: whether the artwork made it
-     * within [timeoutMs] (it goes on downloading for the next call). Blocking.
+     * (0..1). Returns, per id, `uri`, `art`: whether the artwork made it within
+     * [timeoutMs], and `loading`: whether it goes on downloading for the next
+     * call. Blocking.
      */
     fun prepare(
         cards: List<Map<String, Any?>>,
@@ -56,7 +57,13 @@ class TvCardRenderer(private val context: Context) {
                 TvHomePublisher.recordError("renderCard", t)
                 source
             } ?: continue
-            out[id] = mapOf("uri" to cache.uriOf(file), "art" to (source != null))
+            val loading = source == null &&
+                (card["art"] as? String)?.let(cache::isLoading) == true
+            out[id] = mapOf(
+                "uri" to cache.uriOf(file),
+                "art" to (source != null),
+                "loading" to loading,
+            )
         }
         cache.prune()
         return out

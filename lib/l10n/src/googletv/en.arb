@@ -40,7 +40,7 @@
   "gtv_card_unavailable": "This title is no longer in your list",
   "gtv_single_row_subtitle": "Google TV shows a single row per app. Rensi's starts with what you left unfinished; choose what follows",
   "gtv_resume_in_row": "Start with what you left unfinished",
-  "gtv_resume_in_row_subtitle": "{count} in Rensi's row, with their progress. Google TV keeps its own “Continue watching” row for apps approved by Google",
+  "gtv_resume_in_row_subtitle": "{count} in Rensi's row, with their progress. Google TV may not show them in its own “Continue watching” row",
   "@gtv_resume_in_row_subtitle": {
     "placeholders": {
       "count": {

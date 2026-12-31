@@ -16,5 +16,5 @@
   "gtv_card_unavailable": "该内容已不在你的列表中",
   "gtv_single_row_subtitle": "Google TV 每个应用只显示一行。Rensi 的这一行以你未看完的内容开头；请选择后面显示什么",
   "gtv_resume_in_row": "以未看完的内容开头",
-  "gtv_resume_in_row_subtitle": "Rensi 行中有 {count} 个，并显示进度。Google TV 自己的“继续观看”行仅供 Google 批准的应用使用"
+  "gtv_resume_in_row_subtitle": "Rensi 行中有 {count} 个，并显示进度。Google TV 可能不会在自己的“继续观看”行中显示它们"
 }

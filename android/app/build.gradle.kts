@@ -121,6 +121,10 @@ flutter {
 }
 
 dependencies {
+    // The rules of the TV home screen are tested on the JVM (src/test), where
+    // Android's own org.json is only a stub.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     // Backports java.time (and other JDK 8+ APIs) so flutter_local_notifications
     // works on API 24+. Version tracked to the plugin's requirement.
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
