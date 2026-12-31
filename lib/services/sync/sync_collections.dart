@@ -12,6 +12,7 @@ import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/backup/source_references.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/history_received.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/sync/merge_rules.dart';
@@ -263,6 +264,12 @@ class HistorySync extends SyncCollection {
         }
         final existing = await service.getWatchHistory(playlistId, id);
         final series = d['s'] as String? ?? existing?.seriesId;
+        final at = sources.toLocal(r.at);
+        // Antes de guardarla: quien la vea ya sabe que no es de aquí.
+        if (existing == null ||
+            existing.lastWatched.difference(at).inSeconds != 0) {
+          HistoryReceived([(playlistId: playlistId, at: at)]).emit();
+        }
         await service.saveWatchHistory(WatchHistory(
           playlistId: playlistId,
           contentType: ContentType.values[type],
@@ -270,7 +277,7 @@ class HistorySync extends SyncCollection {
           seriesId: series,
           watchDuration: Duration(milliseconds: d['p'] as int? ?? 0),
           totalDuration: Duration(milliseconds: d['d'] as int? ?? 0),
-          lastWatched: sources.toLocal(r.at),
+          lastWatched: at,
           imagePath: d['i'] as String? ??
               existing?.imagePath ??
               await _references.image(playlistId, ContentType.values[type], id,

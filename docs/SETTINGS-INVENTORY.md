@@ -233,7 +233,7 @@ montado.
 | `catalog_*` | en el propio catálogo | catálogo |
 | `home_rows` | en el propio Inicio | navegación |
 | `remote_bindings_v1` | Mando | remapeo del mando |
-| `trakt_*` | Cuentas | Trakt |
+| `trakt_*` (con `trakt_send`, «Enviar a Trakt lo que veo») | Cuentas | Trakt |
 | `drive_*` | Cuentas | Google Drive |
 | `cast_*` | Enviar a la TV | casting |
 | `dl_*` | Descargas | descargas |
