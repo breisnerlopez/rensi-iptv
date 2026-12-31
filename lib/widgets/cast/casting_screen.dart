@@ -167,7 +167,10 @@ class _CastingScreenState extends State<CastingScreen> {
           radius: 14,
         ),
         const SizedBox(height: 16),
-        if (overline.isNotEmpty)
+        // El título de la ficha ya lleva serie y número.
+        if (overline.isNotEmpty &&
+            !(media!.seriesTitle.isNotEmpty &&
+                media.title.startsWith(media.seriesTitle)))
           Text(overline,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,

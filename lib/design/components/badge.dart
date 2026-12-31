@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/rensi_icons.dart';
 import 'package:rensi_iptv/design/rensi_tokens.dart';
 import 'package:rensi_iptv/design/rensi_typography.dart';
+import 'package:rensi_iptv/l10n/app_localizations.dart';
 
 enum _BadgeKind { neutral, accent, live, rating }
 
@@ -50,6 +51,10 @@ class RensiBadge extends StatelessWidget {
             ),
           Text(
             text.toUpperCase(),
+            // Un lector deletrea las mayúsculas y no ve la estrella.
+            semanticsLabel: _kind == _BadgeKind.rating
+                ? AppLocalizations.of(context)?.acc_rating(text) ?? text
+                : text,
             maxLines: 1,
             style: RensiType.of(context).badge.copyWith(color: fg),
           ),

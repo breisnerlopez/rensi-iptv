@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/rensi_tokens.dart';
+import 'package:rensi_iptv/l10n/app_localizations.dart';
 
 /// Barra de progreso lineal: 3 dp en tarjetas, 4 en el reproductor. Con [value]
 /// null es indeterminada (segmento del 30 % que se desplaza).
@@ -29,7 +30,8 @@ class RensiProgressBar extends StatelessWidget {
     final track =
         onImage ? Colors.black.withValues(alpha: 0.5) : c.surface3;
     return Semantics(
-      label: semanticLabel,
+      label: semanticLabel ??
+          (v == null ? AppLocalizations.of(context)?.dis_loading : null),
       value: v == null ? null : '${(v * 100).round()} %',
       child: SizedBox(
         width: width,

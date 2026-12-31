@@ -105,5 +105,14 @@
   "cst_still_yes": "Continuar a ver",
   "cst_other_version": "Outra versão",
   "cst_forget_all": "Esquecer todos",
-  "cst_trusted_note": "Os telefones emparelhados ligam-se sem código até os esquecer."
+  "cst_trusted_note": "Os telefones emparelhados ligam-se sem código até os esquecer.",
+  "cst_send_season": "Enviar a temporada para a TV",
+  "cst_err_tv_closed": "A TV não consegue abrir o vídeo sozinha. Abra o Rensi na TV e tente de novo.",
+  "cst_open_alone": "Abrir sozinha ao receber um envio",
+  "cst_open_alone_on": "Permitido: o Rensi abre mesmo que esteja noutra app",
+  "cst_open_alone_off": "Ative “Sobrepor a outras apps” para o Rensi. Sem isso, é preciso ter o Rensi aberto na TV.",
+  "cst_ready_note": "Pronta para receber do telemóvel",
+  "cst_channel_receive": "Receber do telemóvel",
+  "cst_channel_receive_desc": "Mantém a TV disponível para os telemóveis",
+  "cst_sent_row": "Enviado do telemóvel"
 }

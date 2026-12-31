@@ -1815,7 +1815,9 @@ class TvPlayerController extends ChangeNotifier {
       _autoEpisodes++;
       final last = _lastKeyAt;
       final idle = last != null && _now().difference(last) >= stillThereAfter;
+      // Recibiendo de un teléfono lo pregunta el casting, en los dos aparatos.
       if (settings.stillThere &&
+          _snap.canExitAtEnd &&
           (_autoEpisodes >= stillThereAfterEpisodes || idle)) {
         _autoEpisodes = 0;
         _lastKeyAt = _now();

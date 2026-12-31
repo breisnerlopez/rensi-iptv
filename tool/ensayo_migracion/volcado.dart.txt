@@ -1,0 +1,87 @@
+// Lo que se compara: base, ajustes, almacén seguro y PIN. Lo usan la app de
+// ensayo y el lector, así que no abre la base: recibe cómo consultarla.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+typedef Consulta = Future<List<Map<String, Object?>>> Function(String sql);
+
+const _secure = FlutterSecureStorage(
+    aOptions: AndroidOptions(encryptedSharedPreferences: true));
+const pinDeEnsayo = '4826';
+
+String resumen(Object? v) =>
+    sha256.convert(utf8.encode('$v')).toString().substring(0, 16);
+
+/// Tablas grandes: solo número de filas y resumen.
+const _catalogo = {
+  'live_streams', 'vod_streams', 'series_streams', 'm3u_items', 'epg_programs',
+};
+
+/// Con [columnas] (las que tenía la versión vieja) se comparan las mismas.
+Future<Map<String, Object?>> _tablas(
+    Consulta consulta, Map<String, dynamic>? columnas) async {
+  final out = <String, Object?>{};
+  final cols = <String, List<String>>{};
+  final names = columnas?.keys.toList() ??
+      [
+        for (final r in await consulta(
+            "SELECT name FROM sqlite_master WHERE type='table' "
+            "AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%fts%'"))
+          r['name'] as String,
+      ];
+  for (final t in names) {
+    final now = [
+      for (final c in await consulta('PRAGMA table_info("$t")'))
+        c['name'] as String,
+    ];
+    final want = (columnas?[t] as List?)?.cast<String>() ?? now;
+    cols[t] = want;
+    if (want.any((c) => !now.contains(c))) {
+      out[t] = {'falta': [for (final c in want) if (!now.contains(c)) c]};
+      continue;
+    }
+    final list = want.map((c) => '"$c"').join(',');
+    if (_catalogo.contains(t)) {
+      var acc = '';
+      var n = 0;
+      for (;;) {
+        final rows = await consulta(
+            'SELECT $list FROM "$t" ORDER BY rowid LIMIT 2000 OFFSET $n');
+        if (rows.isEmpty) break;
+        n += rows.length;
+        acc = resumen('$acc${rows}');
+      }
+      out[t] = {'filas': n, 'resumen': acc};
+    } else {
+      final rows = await consulta('SELECT $list FROM "$t"');
+      out[t] = [for (final r in rows) jsonEncode(r)]..sort();
+    }
+  }
+  return {'columnas': cols, 'tablas': out};
+}
+
+Future<Map<String, Object?>> volcar(
+    Directory dir, String anterior, Consulta consulta) async {
+  Map<String, dynamic>? cols;
+  if (anterior.isNotEmpty) {
+    final f = File('${dir.path}/$anterior.json');
+    cols = (jsonDecode(await f.readAsString())['columnas'] as Map).cast();
+  }
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.reload();
+  final secretos = await _secure.readAll();
+  final version = await consulta('PRAGMA user_version');
+  return {
+    'esquema': version.first.values.first,
+    ...await _tablas(consulta, cols),
+    'ajustes': {for (final k in prefs.getKeys()) k: prefs.get(k)},
+    'secretos': {for (final e in secretos.entries) e.key: resumen(e.value)},
+    'pin_correcto': await ParentalService.instance.verifyPin(pinDeEnsayo),
+    'pin_incorrecto': await ParentalService.instance.verifyPin('0000'),
+  };
+}

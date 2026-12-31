@@ -718,22 +718,30 @@ class CatalogRepository implements CatalogReader {
   Future<List<CatalogLetter>> letters(CatalogQuery q) async {
     final from = _from(q);
     final rows = await _run(
-      "SELECT substr(COALESCE(t.sort_name, ''), 1, 1) AS c, COUNT(*) AS n "
+      "SELECT ${CatalogRepository.initialOf('t.sort_name')} AS c, COUNT(*) AS n "
       'FROM ${from.text} GROUP BY c ORDER BY c',
       from.args,
     );
     return lettersOf(rows);
   }
 
+  /// Inicial de una clave de orden; `n~` es la Ñ ([sortNameOf]).
+  static String initialOf(String column) =>
+      "CASE WHEN substr($column, 1, 2) = 'n~' THEN 'n~' "
+      "ELSE substr(COALESCE($column, ''), 1, 1) END";
+
   /// [rows]: inicial `c` de la clave de orden y cuántos `n`, por orden.
   static List<CatalogLetter> lettersOf(List<QueryRow> rows) {
     final counts = <String, int>{'#': 0};
     for (var c = 0x41; c <= 0x5A; c++) {
       counts[String.fromCharCode(c)] = 0;
+      if (c == 0x4E) counts['Ñ'] = 0;
     }
     for (final r in rows) {
       final c = r.read<String>('c');
-      final label = c.isEmpty || c.compareTo('a') < 0 ? '#' : c.toUpperCase();
+      final label = c.isEmpty || c.compareTo('a') < 0
+          ? '#'
+          : (c == 'n~' ? 'Ñ' : c.toUpperCase());
       counts[label] = (counts[label] ?? 0) + r.read<int>('n');
     }
     final out = <CatalogLetter>[];

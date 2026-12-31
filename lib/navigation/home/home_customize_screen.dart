@@ -76,7 +76,10 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
         final m = RensiMetrics.of(context);
         return ReorderList<HomeBlock>(
           padding: padding,
-          items: layout.order,
+          items: [
+            for (final b in layout.order)
+              if (m.isTv || b != HomeBlock.fromPhone) b,
+          ],
           idOf: (b) => b.id,
           titleOf: (context, b) => b.title(context),
           onChanged: (order) => _set(_layout!.copyWith(order: order)),

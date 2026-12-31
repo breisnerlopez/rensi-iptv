@@ -331,7 +331,7 @@ void main() {
     testWidgets('sin coincidencias: parecidos y una salida', (tester) async {
       await _start(tester, seed: () => _movies(['Matrix Reloaded', 'Otra']));
       await _spell(tester, 'matriz');
-      expect(find.text('Sin resultados para "matriz"'), findsOneWidget);
+      expect(find.text('Sin resultados para «matriz»'), findsOneWidget);
       expect(find.text('Quizá buscabas'), findsOneWidget);
       await dpad(tester, LogicalKeyboardKey.mediaPlayPause);
       expect(_card(), 'Matrix Reloaded');

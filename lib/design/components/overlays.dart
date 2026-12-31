@@ -190,6 +190,7 @@ Future<T?> showRensiDialog<T>(
                   children: [
                     Semantics(
                       header: true,
+                      namesRoute: true,
                       child: Text(title,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
@@ -342,6 +343,7 @@ Future<T?> showRensiPanel<T>(
                 RensiSpace.s5, RensiSpace.s5, RensiSpace.s5, RensiSpace.s3),
             child: Semantics(
               header: true,
+              namesRoute: true,
               child: Text(title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -536,15 +538,20 @@ Future<T?> showRensiMenu<T>(
       final c = RensiColors.of(context);
       return CustomSingleChildLayout(
         delegate: _MenuLayout(anchor, m, Directionality.of(context)),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: overVideo ? c.overVideo : c.surface,
-            borderRadius: RensiRadius.containerAll,
-            border: Border.all(color: c.hairline),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(RensiSpace.s1),
-            child: rows(context),
+        child: Semantics(
+          namesRoute: title != null,
+          label: title,
+          explicitChildNodes: true,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: overVideo ? c.overVideo : c.surface,
+              borderRadius: RensiRadius.containerAll,
+              border: Border.all(color: c.hairline),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(RensiSpace.s1),
+              child: rows(context),
+            ),
           ),
         ),
       );
@@ -629,8 +636,12 @@ abstract final class RensiToast {
     );
     _entry = entry;
     overlay.insert(entry);
+    // Con lector de pantalla hace falta tiempo para oírlo y llegar al botón.
+    final slow = MediaQuery.maybeOf(context)?.accessibleNavigation ?? false;
     _timer = Timer(
-        isError ? RensiMotion.toastError : RensiMotion.toast, hide);
+        (isError ? RensiMotion.toastError : RensiMotion.toast) *
+            (slow ? 3 : 1),
+        hide);
   }
 
   static void hide() {
