@@ -72,7 +72,7 @@ void main() {
     await tester.runAsync(() async => p = await seedXtreamHome(harnessDb));
     await pumpScreen(tester, XtreamCodeHomeScreen(playlist: p), size: phone);
     await settle(tester);
-    final live = find.text('En vivo');
+    final live = find.text('TV en vivo');
     if (tester.any(live)) {
       await tester.tap(live.first, warnIfMissed: false);
       await settle(tester);
@@ -85,7 +85,7 @@ void main() {
     await tester.runAsync(() async => p = await seedXtreamHome(harnessDb));
     await pumpScreen(tester, XtreamCodeHomeScreen(playlist: p), size: phone);
     await settle(tester);
-    final cfg = find.textContaining('Ajustes');
+    final cfg = find.byTooltip('Ajustes');
     if (tester.any(cfg)) {
       await tester.tap(cfg.first, warnIfMissed: false);
       await settle(tester);

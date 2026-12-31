@@ -10,6 +10,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
 import 'package:rensi_iptv/playback/plane_view.dart';
+import 'package:rensi_iptv/services/mpv_properties.dart';
 
 const _channel = MethodChannel('info.breisner.rensi.iptv/sonda');
 
@@ -38,7 +39,6 @@ class SondaConfig {
     this.overlays = true,
     this.series = false,
     this.orderlyClose = false,
-    this.syncReads = false,
     this.options = const {},
   });
 
@@ -52,7 +52,6 @@ class SondaConfig {
         overlays: m['capas'] != false,
         series: m['serie'] == true,
         orderlyClose: m['ordenado'] == true,
-        syncReads: m['lecturasSync'] == true,
         options: (m['opciones'] as Map?)?.cast<String, String>() ?? const {},
       );
 
@@ -71,9 +70,6 @@ class SondaConfig {
 
   /// S0: soltar decodificador y superficie antes de cerrar el reproductor.
   final bool orderlyClose;
-
-  /// S0: leer mpv desde el hilo principal, como hacía la app que se bloqueó.
-  final bool syncReads;
 
   /// Opciones de mpv que cambia esta ejecución (extra `mpv`, y `mute`).
   final Map<String, String> options;
@@ -98,7 +94,6 @@ class _SondaAppState extends State<SondaApp> with WidgetsBindingObserver {
   VideoController? _texture;
   MpvPlaneController? _plane;
   final List<StreamSubscription<dynamic>> _subs = [];
-  Timer? _syncReads;
   final List<FrameTiming> _frames = [];
   bool _wasPlaying = true;
   String _status = 'Preparando…';
@@ -143,12 +138,13 @@ class _SondaAppState extends State<SondaApp> with WidgetsBindingObserver {
   Future<void> _open(String url, Duration start) async {
     final c = widget.config;
     final player = _player = Player();
-    final native = player.platform as NativePlayer;
-    await native.setProperty('cache-on-disk', 'no');
-    await native.setProperty('demuxer-max-bytes', '64MiB');
-    await native.setProperty('demuxer-max-back-bytes', '16MiB');
-    for (final e in c.options.entries) {
-      await native.setProperty(e.key, e.value);
+    for (final e in {
+      'cache-on-disk': 'no',
+      'demuxer-max-bytes': '64MiB',
+      'demuxer-max-back-bytes': '16MiB',
+      ...c.options,
+    }.entries) {
+      await MpvProperties.write(player, e.key, e.value);
     }
     _subs
       ..add(player.stream.error.listen((e) => baliza('ERROR', {'que': e})))
@@ -194,13 +190,6 @@ class _SondaAppState extends State<SondaApp> with WidgetsBindingObserver {
     setState(() => _status = 'Reproduciendo');
     await player.setPlaylistMode(PlaylistMode.single);
     await _channel.invokeMethod<void>('reproductor', await player.handle);
-    if (c.syncReads) {
-      _syncReads = Timer.periodic(const Duration(milliseconds: 500), (_) {
-        for (final p in const ['demuxer-cache-duration', 'cache-speed', 'vo-configured']) {
-          native.getProperty(p, waitForInitialization: false);
-        }
-      });
-    }
     await player.open(Media(url, start: start));
   }
 
@@ -208,7 +197,6 @@ class _SondaAppState extends State<SondaApp> with WidgetsBindingObserver {
   Future<void> _closePlayer() async {
     final player = _player;
     if (player == null) return;
-    _syncReads?.cancel();
     for (final s in _subs) {
       unawaited(s.cancel());
     }

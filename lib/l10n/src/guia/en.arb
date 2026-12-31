@@ -1,0 +1,141 @@
+{
+  "epg_today": "Today",
+  "epg_tomorrow": "Tomorrow",
+  "epg_yesterday": "Yesterday",
+  "epg_group_favorites": "Favorites",
+  "epg_group_recents": "Recent",
+  "epg_group_all": "All channels",
+  "epg_groups": "Groups",
+  "epg_no_info": "No information",
+  "epg_no_info_hint": "The guide has nothing for this channel. You can assign one from the options.",
+  "epg_channel_gone": "This channel is no longer in the playlist",
+  "epg_reminder_on": "We’ll remind you 5 minutes before",
+  "epg_reminder_off": "Reminder removed",
+  "epg_remind": "Remind me",
+  "epg_remove_reminder": "Remove reminder",
+  "epg_favorite_on": "Added to favorites",
+  "epg_favorite_off": "Removed from favorites",
+  "epg_favorite_add": "Add to favorites",
+  "epg_favorite_remove": "Remove from favorites",
+  "epg_from_start": "Watch from the start",
+  "epg_watch_channel": "Watch channel",
+  "epg_details": "Details",
+  "epg_channel_schedule": "Channel schedule",
+  "epg_schedule_empty": "No schedule for this channel",
+  "epg_assign": "Assign guide",
+  "epg_assign_search": "Search guide channels",
+  "epg_assign_auto": "Match automatically",
+  "epg_no_guide": "No guide",
+  "epg_assign_done": "Guide assigned",
+  "epg_assign_later": "Saved. The schedule will arrive with the next update.",
+  "epg_go_now": "Go to now",
+  "epg_now": "Now",
+  "epg_pick_day": "Choose day",
+  "epg_go_number": "Go to channel…",
+  "epg_go": "Go",
+  "epg_no_channel_number": "There is no channel {number}",
+  "@epg_no_channel_number": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "epg_my_reminders": "My reminders",
+  "epg_no_reminders": "No reminders",
+  "epg_no_reminders_hint": "Press OK on an upcoming programme in the guide",
+  "epg_undo": "Undo",
+  "epg_starts_in": "Starts in {minutes} min",
+  "@epg_starts_in": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "epg_starts_now": "Starting now",
+  "epg_not_now": "Not now",
+  "epg_minutes_left": "{minutes} min left",
+  "@epg_minutes_left": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "epg_keys_hint": "OK watch · Hold OK options · Left on the channel: groups",
+  "epg_load_error": "The channels could not be read",
+  "epg_no_channels": "No channels here",
+  "epg_no_channels_hint": "This playlist has no live channels. Try another source.",
+  "epg_no_favorites": "No favorite channels yet. Hold OK on a channel to add it.",
+  "epg_back": "Back",
+  "epg_view_grid": "Grid view",
+  "epg_view_list": "Now and next view",
+  "epg_options": "Options",
+  "epg_updating": "Updating the guide…",
+  "epg_updated": "Guide updated",
+  "epg_sources": "Guide sources",
+  "epg_source_panel": "Provider guide",
+  "epg_source_xmltv": "XMLTV guide",
+  "epg_source_off": "Turned off",
+  "epg_source_never": "Not downloaded yet",
+  "epg_source_status": "{count} channels · {when}",
+  "@epg_source_status": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "epg_source_use": "Use this source",
+  "epg_source_remove": "Remove source",
+  "epg_source_exists": "That source is already in the list",
+  "epg_add_source": "Add an XMLTV guide",
+  "epg_add": "Add",
+  "epg_update_now": "Update now",
+  "epg_stop_update": "Stop updating",
+  "epg_storage": "The guide takes up {size} MB",
+  "@epg_storage": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "epg_shift": "Time correction",
+  "epg_auto_refresh": "Update automatically",
+  "epg_auto_refresh_off": "Only by hand",
+  "epg_every_hours": "Every {hours} h",
+  "@epg_every_hours": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "epg_future_days": "Days ahead",
+  "epg_retention_days": "Days already aired",
+  "epg_clear": "Clear the guide",
+  "epg_clear_hint": "Deletes the downloaded schedule. Your sources and assigned channels stay.",
+  "epg_clear_confirm": "Clear",
+  "epg_cleared": "Guide cleared",
+  "epg_error_http": "The server refused the guide",
+  "epg_error_parse": "That file is not an XMLTV guide",
+  "epg_error_too_large": "The guide is too large",
+  "epg_error_url": "Enter an address that starts with http:// or https://",
+  "epg_error_network": "The guide could not be downloaded",
+  "epg_error_empty": "The server sent an empty or incomplete guide. The previous one was kept.",
+  "epg_error_storage": "Not enough free space to update the guide",
+  "epg_search": "Search programmes",
+  "epg_search_hint": "Programme title",
+  "epg_search_none": "No programmes found in the coming days",
+  "epg_search_start": "Type at least two letters",
+  "epg_preview": "Video preview",
+  "epg_preview_on": "Video preview on",
+  "epg_preview_off": "Video preview off",
+  "epg_mobile_data": "Also on mobile data",
+  "epg_mobile_data_hint": "A guide can take hundreds of MB"
+}

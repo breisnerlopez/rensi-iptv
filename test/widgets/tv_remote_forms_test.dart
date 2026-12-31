@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 import 'package:rensi_iptv/controllers/playlist_controller.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/screens/backup/backup_widgets.dart';
 import 'package:rensi_iptv/screens/playlist_form_support.dart';
 import 'package:rensi_iptv/services/xtream_sign_in_check.dart';
 import 'package:rensi_iptv/screens/m3u/new_m3u_playlist_screen.dart';
@@ -509,11 +510,24 @@ void main() {
 
     testWidgets('con un diálogo abierto ATRÁS cierra teclado y luego diálogo',
         (tester) async {
-      await openSettings(tester);
-      final tiles = find.text('Configurar PIN');
-      await tester.ensureVisible(tiles.first);
+      // El PIN ya se teclea en un panel propio: el diálogo con campo de texto que
+      // queda en Ajustes es el de la copia de seguridad.
+      await _pumpTv(
+        tester,
+        ConfirmExitScope(
+          child: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                autofocus: true,
+                onPressed: () => askBackupUrl(context),
+                child: const Text('abrir'),
+              ),
+            ),
+          ),
+        ),
+      );
       await settle(tester);
-      await tester.tap(tiles.first);
+      await ok(tester);
       await settle(tester);
       expect(find.byType(AlertDialog), findsOneWidget);
       expect(_keyboardOpen, isFalse);

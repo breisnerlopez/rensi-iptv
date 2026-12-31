@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/input/key_bindings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
+import 'prefs/drive_prefs.dart';
 import 'prefs/prefs_registry.dart';
 
 class UserPreferences {
@@ -29,10 +31,12 @@ class UserPreferences {
   static const String _keyVolumeGesture = 'volume_gesture';
   static const String _keySeekGesture = 'seek_gesture';
   static const String _keyOkHintCount = 'ok_hint_shown_count';
-  // Video decoder mode: 'auto' (default, GPU + auto-safe HW), 'hw_direct'
-  // (zero-copy mediacodec_embed — smoother on weak TV boxes but can green/black
-  // screen on some decoders), or 'software'.
+  // Video decoder mode: 'auto' (default), 'hw_direct', 'hw_copy' or 'software'.
+  // What each one means and how 'auto' decides: video_decoder_policy.dart.
   static const String _keyVideoDecoder = 'video_decoder_mode';
+  // What 'auto' learnt on this device: the mode that worked for a codec when
+  // the resolved one gave no picture.
+  static const String _keyVideoDecoderMemory = 'video_decoder_auto_memory';
   static const String _keyVideoSurface = 'video_surface';
   static const String _keySpeedUpOnLongPress = 'speed_up_on_long_press';
   static const String _keySeekOnDoubleTap = 'seek_on_double_tap';
@@ -51,6 +55,10 @@ class UserPreferences {
   // decides what a backup carries. Literal values must match those services.
   static const String _keyRecentSearches = 'recent.searches';
   static const String _keyTmdbWishlist = 'tmdb.wishlist';
+  // Remapeo del mando (lib/input): solo las diferencias con la fábrica. La tabla
+  // de teclas detectadas describe este aparato y no viaja.
+  static const String _keyRemoteBindings = 'remote_bindings_v1';
+  static const String _keyRemoteKeysSeen = 'remote_keys_seen_v1';
 
   /// Keys deliberately kept OUT of the backup because they describe THIS
   /// device/install, not the user's choices: restoring them on another device
@@ -66,13 +74,19 @@ class UserPreferences {
     // Cast pairing identity of this device; cloning it would make two devices
     // impersonate each other on the LAN.
     _keyCastDeviceId,
-    // Hardware-specific: the right decoder on a phone can green-screen a TV box.
     _keyVideoDecoder,
+    // Learnt from this device's own decoder failures: never travels.
+    _keyVideoDecoderMemory,
     // One-shot onboarding/hint counters: per-install UX state.
     _keyOkHintCount,
     _keyTmdbOnboardingSeen,
+    // Which buttons THIS remote sends on THIS TV ("Probar mando").
+    _keyRemoteKeysSeen,
     // Dónde se quedó el foco en cada categoría: posición, no preferencia.
     _keyCatalogFocus,
+    // Dónde estaba la app al morir el proceso: posición, no preferencia.
+    _keyLastSection,
+    _keyFocusMemory,
   ];
 
   /// Every key declared here that a backup carries (read-only view).
@@ -118,6 +132,16 @@ class UserPreferences {
     _keyTvHomeSeries,
     _keyTvHomeLive,
     _keyTvHomeWatchNext,
+    _keyRemoteBindings,
+    _keyCatalogMovies,
+    _keyCatalogSeries,
+    _keyTvTextScale,
+    _keyTvReduceMotion,
+    _keyStartSection,
+    _keyHomeRows,
+    _keyHomeContextStrip,
+    _keySourcesRefreshHours,
+    _keySourceOrder,
     _keyTraktEnabled,
     _keyTraktSyncScrobble,
     _keyTraktSyncHistory,
@@ -125,11 +149,14 @@ class UserPreferences {
     _keyTraktSyncWatchlist,
     _keyTraktClientIdCustom,
     _keyTraktMatches,
-    _keyCatalogMovies,
-    _keyCatalogSeries,
-    _keyTvTextScale,
-    _keyTvReduceMotion,
-    _keyVideoSurface,
+    _keyEpgSources,
+    _keyEpgOverrides,
+    _keyEpgRetentionDays,
+    _keyEpgFutureDays,
+    _keyEpgAutoRefreshHours,
+    _keyEpgPhoneList,
+    _keyEpgPreview,
+    _keyEpgMobileData,
   ];
 
   /// Every setting that travels to any device, from this file and from the
@@ -203,6 +230,30 @@ class UserPreferences {
       return null;
     },
     _keyTvReduceMotion: (v) => v is bool ? v : null,
+    _keyStartSection: (v) => v is String && startSections.contains(v) ? v : null,
+    _keyHomeContextStrip: (v) => v is bool ? v : null,
+    _keySourcesRefreshHours: (v) => v is num ? v.toInt().clamp(0, 168) : null,
+    _keyHomeRows: _stringListOrNull,
+    _keySourceOrder: _stringListOrNull,
+    // Mismo criterio que `xmltv_url`: de una copia, solo direcciones http(s).
+    _keyEpgSources: (v) => _jsonOrNull<List>(v) == null
+        ? null
+        : jsonEncode([
+            for (final s in jsonDecode(v as String) as List)
+              if (s is Map &&
+                  (s['url'] == null ||
+                      '${s['url']}'.isEmpty ||
+                      const {'http', 'https'}
+                          .contains(Uri.tryParse('${s['url']}')?.scheme)))
+                s,
+          ]),
+    _keyEpgOverrides: (v) => _jsonOrNull<Map>(v),
+    _keyEpgRetentionDays: (v) => v is num ? v.toInt().clamp(1, 14) : null,
+    _keyEpgFutureDays: (v) => v is num ? v.toInt().clamp(1, 14) : null,
+    _keyEpgAutoRefreshHours: (v) => v is num ? v.toInt().clamp(0, 168) : null,
+    _keyEpgPhoneList: (v) => v is bool ? v : null,
+    _keyEpgPreview: (v) => v is bool ? v : null,
+    _keyEpgMobileData: (v) => v is bool ? v : null,
     // A backup is user-supplied JSON: only accept an http(s) EPG source.
     _keyXmltvUrl: (v) {
       if (v is! String) return null;
@@ -220,6 +271,7 @@ class UserPreferences {
     _hiddenCategoriesKey: _stringListOrNull,
     _lockedCategoriesKey: _stringListOrNull,
     _keyRecentSearches: _stringListOrNull,
+    _keyRemoteBindings: (v) => KeyBindings.isValid(v) ? v : null,
     _keyCatalogMovies: (v) => v is String ? v : null,
     _keyCatalogSeries: (v) => v is String ? v : null,
     _keyTmdbWishlist: (v) {
@@ -235,6 +287,14 @@ class UserPreferences {
   /// Read by [PrefsRegistry]; a key declared there may add its own check.
   static Map<String, Object? Function(Object?)> get importValidators =>
       _importValidators;
+  static Object? _jsonOrNull<T>(Object? v) {
+    if (v is! String) return null;
+    try {
+      return jsonDecode(v) is T ? v : null;
+    } catch (_) {
+      return null;
+    }
+  }
 
   static Object? _stringListOrNull(Object? v) =>
       v is List && v.every((item) => item is String) ? v : null;
@@ -553,17 +613,6 @@ class UserPreferences {
     await prefs.setBool(_keySeekGesture, value);
   }
 
-  /// 'auto' (default) | 'hw_direct' | 'software'.
-  static Future<String> getVideoDecoder() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_keyVideoDecoder) ?? 'auto';
-  }
-
-  static Future<void> setVideoDecoder(String value) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyVideoDecoder, value);
-  }
-
   // Optional external XMLTV guide URL (full EPG source). Empty → use the panel's
   // per-channel short EPG only.
   static const String _keyXmltvUrl = 'xmltv_url';
@@ -738,6 +787,205 @@ class UserPreferences {
   static Future<void> setTvHomeWatchNext(bool value) async =>
       (await SharedPreferences.getInstance()).setBool(_keyTvHomeWatchNext, value);
 
+  /// 'auto' (default) | 'hw_direct' | 'hw_copy' | 'software'.
+  static Future<String> getVideoDecoder() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_keyVideoDecoder) ?? 'auto';
+  }
+
+  static Future<void> setVideoDecoder(String value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyVideoDecoder, value);
+    // Touching the setting forgets what 'auto' had learnt, so picking it again
+    // is a way back to the device default.
+    await prefs.remove(_keyVideoDecoderMemory);
+  }
+
+  /// What 'auto' learnt (see DecoderMemory) on the device identified by
+  /// [device]. Empty when it was learnt elsewhere or is unreadable.
+  static Future<Map<String, String>> getVideoDecoderMemory(
+      String device) async {
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final data = jsonDecode(prefs.getString(_keyVideoDecoderMemory) ?? '{}');
+      if (data is! Map || data['device'] != device) return {};
+      return Map<String, String>.from(data['codecs'] as Map);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> setVideoDecoderMemory(
+      String device, Map<String, String> codecs) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyVideoDecoderMemory,
+        jsonEncode({'device': device, 'codecs': codecs}));
+  }
+
+  // ── Remote control mapping (see lib/input) ─────────────────────────────────
+
+  static Future<String?> getRemoteBindings() async =>
+      _stringPref(_keyRemoteBindings);
+
+  static Future<void> setRemoteBindings(String value) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keyRemoteBindings, value);
+
+  static Future<String?> getRemoteKeysSeen() async =>
+      _stringPref(_keyRemoteKeysSeen);
+
+  static Future<void> setRemoteKeysSeen(String value) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keyRemoteKeysSeen, value);
+
+  static Future<String?> _stringPref(String key) async {
+    final value = (await SharedPreferences.getInstance()).get(key);
+    return value is String ? value : null;
+  }
+
+  // ── Google Drive (lib/services/drive) ─────────────────────────────────────
+
+  /// Ajustes que la sincronización por Drive lleva de un aparato a otro: los de
+  /// la persona. Tamaños, gestos, volumen o decodificador son del aparato.
+  static const List<String> driveSyncedKeys = [
+    _keyLocale,
+    _keyAudioTrack,
+    _keySubtitleTrack,
+    _keyThemeMode,
+    _keyAmoled,
+    _keyAccentId,
+    _keyXmltvUrl,
+  ];
+
+  // Declaradas en `prefs/drive_prefs.dart`; aquí, los nombres de siempre.
+  static Future<bool> getDriveSyncEnabled() => driveSyncEnabled.read();
+  static Future<void> setDriveSyncEnabled(bool v) => driveSyncEnabled.write(v);
+  static Future<bool> getDriveBackupAuto() => driveBackupAuto.read();
+  static Future<void> setDriveBackupAuto(bool v) => driveBackupAuto.write(v);
+  static Future<String> getDriveAccountLabel() => driveAccountLabel.read();
+  static Future<void> setDriveAccountLabel(String v) =>
+      driveAccountLabel.write(v);
+  static Future<String> getDriveFolders() => driveFolders.read();
+  static Future<void> setDriveFolders(String v) => driveFolders.write(v);
+  static Future<String> getDriveBackupState() => driveBackupState.read();
+  static Future<void> setDriveBackupState(String v) =>
+      driveBackupState.write(v);
+  // ── Presentación en TV (ver RensiDisplay, lib/design/rensi_display.dart) ───
+
+  static const String _keyTvTextScale = 'tv_text_scale';
+  static const String _keyTvReduceMotion = 'tv_reduce_motion';
+
+  /// Tamaño del texto en TV: 1,0 / 1,15 / 1,3. Null si nunca se eligió.
+  static Future<double?> getTvTextScale() async =>
+      (await SharedPreferences.getInstance()).getDouble(_keyTvTextScale);
+
+  static Future<void> setTvTextScale(double value) async =>
+      (await SharedPreferences.getInstance()).setDouble(_keyTvTextScale, value);
+
+  static Future<bool> getTvReduceMotion() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyTvReduceMotion) ??
+      false;
+
+  static Future<void> setTvReduceMotion(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyTvReduceMotion, value);
+
+  // ── Catálogo (Películas / Series) ──────────────────────────────────────────
+  // JSON con orden, filtros y última categoría de cada sección. Quien lo lee
+  // tolera cualquier cosa (CatalogSettings.decode): una copia vieja no rompe.
+  static const String _keyCatalogMovies = 'catalog_view_movies';
+  static const String _keyCatalogSeries = 'catalog_view_series';
+  static const String _keyCatalogFocus = 'catalog_focus_memory';
+
+  static Future<String?> getCatalogView({required bool series}) async =>
+      (await SharedPreferences.getInstance())
+          .getString(series ? _keyCatalogSeries : _keyCatalogMovies);
+
+  static Future<void> setCatalogView(String json,
+          {required bool series}) async =>
+      (await SharedPreferences.getInstance())
+          .setString(series ? _keyCatalogSeries : _keyCatalogMovies, json);
+
+  static Future<String?> getCatalogFocus() async =>
+      (await SharedPreferences.getInstance()).getString(_keyCatalogFocus);
+
+  static Future<void> setCatalogFocus(String json) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keyCatalogFocus, json);
+
+  // ── Navegación (ver lib/navigation/) ───────────────────────────────────────
+
+  /// Con qué se abre la app. `last` = donde se dejó; `channel` = el último canal.
+  static const String _keyStartSection = 'start_section';
+  static const List<String> startSections = [
+    'home', 'movies', 'series', 'live', 'last', 'channel', //
+  ];
+
+  /// Filas del Inicio en su orden; las escondidas llevan «-» delante.
+  static const String _keyHomeRows = 'home_rows';
+  static const String _keyHomeContextStrip = 'home_context_strip';
+
+  /// Horas entre actualizaciones del catálogo; 0 = solo a mano.
+  static const String _keySourcesRefreshHours = 'sources_refresh_h';
+
+  /// Identificadores de las listas, en el orden elegido.
+  static const String _keySourceOrder = 'source_order';
+  static const String _keyLastSection = 'last_section';
+  static const String _keyFocusMemory = 'focus_memory';
+
+  static Future<String> getStartSection() async {
+    final v =
+        (await SharedPreferences.getInstance()).getString(_keyStartSection);
+    return startSections.contains(v) ? v! : 'home';
+  }
+
+  static Future<void> setStartSection(String value) async =>
+      (await SharedPreferences.getInstance()).setString(_keyStartSection, value);
+
+  static Future<List<String>> getHomeRows() async =>
+      (await SharedPreferences.getInstance()).getStringList(_keyHomeRows) ??
+      const [];
+
+  static Future<void> setHomeRows(List<String> value) async =>
+      (await SharedPreferences.getInstance())
+          .setStringList(_keyHomeRows, value);
+
+  static Future<bool> getHomeContextStrip() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyHomeContextStrip) ??
+      true;
+
+  static Future<void> setHomeContextStrip(bool value) async =>
+      (await SharedPreferences.getInstance())
+          .setBool(_keyHomeContextStrip, value);
+
+  static Future<int> getSourcesRefreshHours() async =>
+      (await SharedPreferences.getInstance()).getInt(_keySourcesRefreshHours) ??
+      4;
+
+  static Future<List<String>> getSourceOrder() async =>
+      (await SharedPreferences.getInstance()).getStringList(_keySourceOrder) ??
+      const [];
+
+  static Future<void> setSourceOrder(List<String> value) async =>
+      (await SharedPreferences.getInstance())
+          .setStringList(_keySourceOrder, value);
+
+  /// JSON de `ResumePoint`; null = la última vez se salió a propósito.
+  static Future<String?> getLastSection() async =>
+      (await SharedPreferences.getInstance()).getString(_keyLastSection);
+
+  static Future<void> setLastSection(String? value) async {
+    final prefs = await SharedPreferences.getInstance();
+    value == null
+        ? await prefs.remove(_keyLastSection)
+        : await prefs.setString(_keyLastSection, value);
+  }
+
+  static Future<String?> getFocusMemory() async =>
+      (await SharedPreferences.getInstance()).getString(_keyFocusMemory);
+
+  static Future<void> setFocusMemory(String value) async =>
+      (await SharedPreferences.getInstance()).setString(_keyFocusMemory, value);
+
   // ── Trakt (ver lib/services/trakt/) ────────────────────────────────────────
   static const String _keyTraktEnabled = 'trakt_enabled';
   static const String _keyTraktSyncScrobble = 'trakt_sync_scrobble';
@@ -795,48 +1043,81 @@ class UserPreferences {
 
   static Future<void> setTraktMatches(String json) async =>
       (await SharedPreferences.getInstance()).setString(_keyTraktMatches, json);
+  // ── Guía EPG (ver lib/services/epg/epg_settings.dart) ──────────────────────
 
-  // ── Presentación en TV (ver RensiDisplay, lib/design/rensi_display.dart) ───
+  /// Fuentes de guía (JSON: lista de `EpgSourceConfig`).
+  static const String _keyEpgSources = 'epg_sources';
 
-  static const String _keyTvTextScale = 'tv_text_scale';
-  static const String _keyTvReduceMotion = 'tv_reduce_motion';
+  /// Asignaciones a mano (JSON: lista → clave de canal → id de la guía).
+  static const String _keyEpgOverrides = 'epg_overrides';
+  static const String _keyEpgRetentionDays = 'epg_retention_days';
+  static const String _keyEpgFutureDays = 'epg_future_days';
+  static const String _keyEpgAutoRefreshHours = 'epg_auto_refresh_h';
 
-  /// Tamaño del texto en TV: 1,0 / 1,15 / 1,3. Null si nunca se eligió.
-  static Future<double?> getTvTextScale() async =>
-      (await SharedPreferences.getInstance()).getDouble(_keyTvTextScale);
+  /// En el teléfono, la guía como lista «ahora y después» y no como rejilla.
+  static const String _keyEpgPhoneList = 'epg_phone_list';
 
-  static Future<void> setTvTextScale(double value) async =>
-      (await SharedPreferences.getInstance()).setDouble(_keyTvTextScale, value);
+  /// Vídeo del canal enfocado en la cabecera de la guía (TV). Nace APAGADO: abre
+  /// otro descodificador y falta validarlo en la TV real.
+  static const String _keyEpgPreview = 'epg_preview';
 
-  static Future<bool> getTvReduceMotion() async =>
-      (await SharedPreferences.getInstance()).getBool(_keyTvReduceMotion) ??
+  /// Actualizar la guía sola también con datos móviles.
+  static const String _keyEpgMobileData = 'epg_mobile_data';
+
+  static Future<String> getEpgSourcesJson() async =>
+      (await SharedPreferences.getInstance()).getString(_keyEpgSources) ?? '';
+
+  static Future<void> setEpgSourcesJson(String value) async =>
+      (await SharedPreferences.getInstance()).setString(_keyEpgSources, value);
+
+  static Future<String> getEpgOverridesJson() async =>
+      (await SharedPreferences.getInstance()).getString(_keyEpgOverrides) ?? '';
+
+  static Future<void> setEpgOverridesJson(String value) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keyEpgOverrides, value);
+
+  /// Días que se conserva lo ya emitido (los canales con archivo, más).
+  static Future<int> getEpgRetentionDays() async =>
+      (await SharedPreferences.getInstance()).getInt(_keyEpgRetentionDays) ?? 1;
+
+  static Future<void> setEpgRetentionDays(int value) async =>
+      (await SharedPreferences.getInstance())
+          .setInt(_keyEpgRetentionDays, value.clamp(1, 14));
+
+  static Future<int> getEpgFutureDays() async =>
+      (await SharedPreferences.getInstance()).getInt(_keyEpgFutureDays) ?? 7;
+
+  static Future<void> setEpgFutureDays(int value) async =>
+      (await SharedPreferences.getInstance())
+          .setInt(_keyEpgFutureDays, value.clamp(1, 14));
+
+  /// Horas entre actualizaciones automáticas; 0 = solo a mano.
+  static Future<int> getEpgAutoRefreshHours() async =>
+      (await SharedPreferences.getInstance()).getInt(_keyEpgAutoRefreshHours) ??
+      12;
+
+  static Future<void> setEpgAutoRefreshHours(int value) async =>
+      (await SharedPreferences.getInstance())
+          .setInt(_keyEpgAutoRefreshHours, value.clamp(0, 168));
+
+  static Future<bool> getEpgPhoneList() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyEpgPhoneList) ??
       false;
 
-  static Future<void> setTvReduceMotion(bool value) async =>
-      (await SharedPreferences.getInstance()).setBool(_keyTvReduceMotion, value);
+  static Future<void> setEpgPhoneList(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyEpgPhoneList, value);
 
-  // ── Catálogo (Películas / Series) ──────────────────────────────────────────
-  // JSON con orden, filtros y última categoría de cada sección. Quien lo lee
-  // tolera cualquier cosa (CatalogSettings.decode): una copia vieja no rompe.
-  static const String _keyCatalogMovies = 'catalog_view_movies';
-  static const String _keyCatalogSeries = 'catalog_view_series';
-  static const String _keyCatalogFocus = 'catalog_focus_memory';
+  static Future<bool> getEpgMobileData() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyEpgMobileData) ??
+      false;
 
-  static Future<String?> getCatalogView({required bool series}) async =>
-      (await SharedPreferences.getInstance())
-          .getString(series ? _keyCatalogSeries : _keyCatalogMovies);
+  static Future<void> setEpgMobileData(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyEpgMobileData, value);
 
-  static Future<void> setCatalogView(String json,
-          {required bool series}) async =>
-      (await SharedPreferences.getInstance())
-          .setString(series ? _keyCatalogSeries : _keyCatalogMovies, json);
+  static Future<bool> getEpgPreview() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyEpgPreview) ?? false;
 
-  static Future<String?> getCatalogFocus() async =>
-      (await SharedPreferences.getInstance()).getString(_keyCatalogFocus);
-
-  static Future<void> setCatalogFocus(String json) async =>
-      (await SharedPreferences.getInstance())
-          .setString(_keyCatalogFocus, json);
   // Cómo llega el vídeo a la pantalla en TV: 'auto' | 'plano' | 'textura' (ver
   // VideoSurfaceMode). `VideoPlaneHost.activoPara` lee esta misma clave desde
   // Kotlin antes de que arranque Dart. Viaja en la copia: en un aparato que no
@@ -848,4 +1129,6 @@ class UserPreferences {
   static Future<void> setVideoSurface(String value) async =>
       (await SharedPreferences.getInstance())
           .setString(_keyVideoSurface, value);
+  static Future<void> setEpgPreview(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyEpgPreview, value);
 }

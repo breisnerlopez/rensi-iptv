@@ -36,14 +36,9 @@ const driveSyncJournal = PrefKey<List<String>>(
   reason: 'bajas de este aparato aún sin sincronizar',
 );
 
-const driveSyncRestored = PrefKey<bool>(
-  'drive_sync_restored',
-  defaultValue: false,
-  scope: PrefScope.device,
-  reason: 'este aparato restauró una copia tras su última sincronización',
-);
-
-const _drive = {BackupDestination.drive};
+/// Regla única para los secretos de Drive: no salen del aparato, ni en la copia
+/// a archivo ni en la de Drive. La copia sí lleva el nombre de la cuenta, y con
+/// él se ofrece «Reconectar».
 
 final drivePrefs = PrefsFragment(
   'drive',
@@ -54,13 +49,19 @@ final drivePrefs = PrefsFragment(
     driveBackupState,
     driveSyncEnabled,
     driveSyncJournal,
-    driveSyncRestored,
   ],
   secrets: const [
-    // El permiso no se guarda en el mismo Drive que abre.
-    SecretPref('drive.tokens.',
-        family: true, isAccount: true, excludedFrom: _drive),
-    SecretPref('drive.own_client', excludedFrom: _drive),
+    SecretPref(
+      'drive.tokens.',
+      family: true,
+      scope: PrefScope.device,
+      reason: 'el permiso de Drive se da en cada aparato',
+    ),
+    SecretPref(
+      'drive.own_client',
+      scope: PrefScope.device,
+      reason: 'lleva un secreto, y solo sirve junto al permiso de ese aparato',
+    ),
     SecretPref(
       'drive.backup.passphrase',
       scope: PrefScope.device,

@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit_video/media_kit_video.dart'
     show SubtitleViewConfiguration;
+import 'package:rensi_iptv/repositories/prefs/core_prefs.dart';
+import 'package:rensi_iptv/repositories/prefs/pref_key.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/playback/plane_view.dart';
 import 'package:rensi_iptv/playback/video_surface_setting_tile.dart';
@@ -131,9 +133,10 @@ void main() {
     });
   });
 
-  test('la clave viaja en la copia y de fábrica es auto', () async {
+  test('la clave viaja en la copia por modelo de aparato y de fábrica es auto', () async {
     SharedPreferences.setMockInitialValues({});
     expect(await UserPreferences.getVideoSurface(), 'auto');
-    expect(UserPreferences.backupKeys, contains('video_surface'));
+    final key = corePrefs.keys.firstWhere((k) => k.name == 'video_surface');
+    expect(key.scope, PrefScope.backupPerModel);
   });
 }

@@ -18,13 +18,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:rensi_iptv/models/vod_streams.dart';
 import 'package:rensi_iptv/models/api_configuration_model.dart';
-import 'package:rensi_iptv/models/category.dart';
-import 'package:rensi_iptv/models/category_type.dart';
-import 'package:rensi_iptv/models/category_view_model.dart';
 import 'package:rensi_iptv/models/content_type.dart';
-import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
-import 'package:rensi_iptv/redesign/browse_redesign.dart';
+import 'package:rensi_iptv/navigation/app_section.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/redesign/home_redesign.dart';
 import 'package:rensi_iptv/redesign/list_redesign.dart';
@@ -94,26 +90,6 @@ void main() {
     await binding.takeScreenshot('${prefix}_$name');
   }
 
-  CategoryViewModel cat(String id, String name, CategoryType type, int n) =>
-      CategoryViewModel(
-        category: Category(
-            categoryId: id,
-            categoryName: name,
-            parentId: 0,
-            playlistId: 'p1',
-            type: type),
-        contentItems: [
-          for (var i = 0; i < n; i++)
-            ContentItem(
-                '$id-$i',
-                '$name $i',
-                '',
-                type == CategoryType.live
-                    ? ContentType.liveStream
-                    : ContentType.vod,
-                containerExtension: 'mp4'),
-        ],
-      );
 
   final demoPlaylist = Playlist(
     id: 'p1',
@@ -198,38 +174,26 @@ void main() {
     await capture(tester, '07_nav_rail');
   });
 
-  testWidgets('08 browse grid', (tester) async {
-    setActivePlaylist();
+  testWidgets('08 catalogue', (tester) async {
+    late Playlist p;
+    await tester.runAsync(() async => p = await seedXtreamHome(harnessDb));
     await pumpScreen(
-      tester,
-      BrowseRedesign(
-        movieCategories: [
-          cat('c1', 'Acción', CategoryType.vod, 18),
-          cat('c2', 'Drama', CategoryType.vod, 18),
-        ],
-        seriesCategories: [cat('c3', 'Series', CategoryType.series, 12)],
-        onOpen: (_) async {},
-      ),
-      size: null,
-      locale: _captureLocale,
-    );
+        tester,
+        XtreamCodeHomeScreen(
+            playlist: p, initialIndex: AppSection.movies.index),
+        size: null,
+        locale: _captureLocale);
     await settle(tester);
-    await moveFocus(tester, TraversalDirection.down, times: 2);
-    await settle(tester);
-    await capture(tester, '08_browse');
+    await capture(tester, '08_movies');
   });
 
   testWidgets('09 live', (tester) async {
-    setActivePlaylist();
+    late Playlist p;
+    await tester.runAsync(() async => p = await seedXtreamHome(harnessDb));
+    AppState.currentPlaylist = p;
     await pumpScreen(
       tester,
-      LiveRedesign(
-        liveCategories: [
-          cat('l1', 'Deportes', CategoryType.live, 14),
-          cat('l2', 'Noticias', CategoryType.live, 14),
-        ],
-        onPlay: (_) {},
-      ),
+      LiveRedesign(playlist: p, onPlay: (_) {}),
       size: null,
       locale: _captureLocale,
     );
@@ -244,7 +208,9 @@ void main() {
   // repository, the real HTTP client and the real parser against a local panel
   // (scripts/fake_panel.py) — only the provider is faked.
   testWidgets('09b live — with EPG', (tester) async {
-    setActivePlaylist();
+    late Playlist p;
+    await tester.runAsync(() async => p = await seedXtreamHome(harnessDb));
+    AppState.currentPlaylist = p;
     final service = EpgService(
       IptvRepository(
         const ApiConfig(
@@ -258,10 +224,7 @@ void main() {
     await pumpScreen(
       tester,
       LiveRedesign(
-        liveCategories: [
-          cat('l1', 'Deportes', CategoryType.live, 14),
-          cat('l2', 'Noticias', CategoryType.live, 14),
-        ],
+        playlist: p,
         onPlay: (_) {},
         epgService: service,
       ),
