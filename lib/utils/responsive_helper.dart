@@ -62,27 +62,8 @@ class ResponsiveHelper {
     return math.max(1.0, (w - 2 * safeInset(context)) / focusZoom);
   }
 
-  /// The logical width the 10-foot layout's fixed-dp sizes were tuned for. A
-  /// 1080p (and 4K) Android TV reports ~960 logical dp; a box that reports
-  /// fewer dp makes every fixed component eat a bigger share of the panel,
-  /// which reads as "everything too big / low resolution".
-  static const double tvReferenceWidth = 960.0;
-
-  /// Escalado global de texto HEREDADO (0,65) que aún aplican `main.dart` y el
-  /// arnés de tests a las pantallas sin migrar. Las nuevas lo anulan con
-  /// `RensiTextScale` / `RensiScreen` (lib/design/).
-  static const double tvBaseDensity = 0.65;
-
-  static double legacyTvTextScale(BuildContext context) {
-    if (!isDesktopOrTV(context)) return 1.0;
-    final mq = MediaQuery.of(context);
-    // Quien agrandó el texto del sistema no lo ve reducido.
-    if (mq.textScaler.scale(100) != 100) return 1.0;
-    return (tvBaseDensity * mq.size.width / tvReferenceWidth).clamp(0.55, 1.0);
-  }
-
-  /// Puente: las medidas de TV ya no se escalan. Vale 1 siempre (que es lo que
-  /// devolvía en la práctica bajo el escalador de texto global).
+  /// Puente: las medidas de TV ya no se escalan (la tipografía es explícita, ver
+  /// `RensiType`). Vale 1 mientras queden pantallas antiguas que lo llamen.
   static double tvScale(BuildContext context) => 1.0;
   static const double _tvGutter = 20;
   // 150, not 200. At 200 the grid resolved to 3 columns on a 960dp TV — Netflix,
