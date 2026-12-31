@@ -115,6 +115,12 @@ class QaTvRows extends QaCommand {
   const QaTvRows(this.on);
 }
 
+/// Escribe [text] letra a letra en el buscador, sin pantalla, y mide.
+class QaSearchProbe extends QaCommand {
+  final String text;
+  const QaSearchProbe(this.text);
+}
+
 /// Hace como si el dictado hubiera devuelto [text].
 class QaVoice extends QaCommand {
   final String text;
@@ -286,7 +292,7 @@ List<QaCommand> _parseUri(String raw) {
             'frame' => q['n'],
             'tv-rows' => q['on'],
             'locale' => q['code'],
-            'voice-result' => q['text'],
+            'voice-result' || 'search-probe' => q['text'],
             'seed-db' => [q['movies'], q['series'], q['live'], q['url']]
                 .map((v) => v ?? '')
                 .join('|'),
@@ -370,6 +376,10 @@ QaCommand _control(String raw, String? ms, [String? arg]) {
       return (arg ?? '').trim().isEmpty
           ? const QaInvalid('voice-result: falta text')
           : QaVoice(arg!);
+    case 'search-probe':
+      return (arg ?? '').trim().isEmpty
+          ? const QaInvalid('search-probe: falta text')
+          : QaSearchProbe(arg!);
     case 'seed-db':
       final p = (arg ?? '').split('|');
       int count(int i, int otherwise) =>

@@ -2,6 +2,7 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:drift/drift.dart';
 
 import '../database/database.dart';
+import '../utils/credential_scrubber.dart';
 
 class M3uItem {
   final String id;
@@ -21,24 +22,31 @@ class M3uItem {
   final ContentType contentType;
   String? categoryId;
 
+  /// Hay listas que traen la dirección, con la cuenta dentro, como nombre: aquí
+  /// se tacha, venga del archivo o de lo ya guardado, y nadie más la ve.
   M3uItem({
     required this.id,
     required this.playlistId,
     required this.url,
     required this.contentType,
-    this.name,
+    String? name,
     this.tvgId,
-    this.tvgName,
+    String? tvgName,
     this.tvgLogo,
     this.tvgUrl,
     this.tvgRec,
     this.tvgShift,
-    this.groupTitle,
-    this.groupName,
+    String? groupTitle,
+    String? groupName,
     this.userAgent,
     this.referrer,
     this.categoryId,
-  });
+  })  : name = _clean(name),
+        tvgName = _clean(tvgName),
+        groupTitle = _clean(groupTitle),
+        groupName = _clean(groupName);
+
+  static String? _clean(String? text) => text == null ? null : scrubTitle(text);
 
   @override
   String toString() {

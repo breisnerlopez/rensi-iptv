@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'connection/file_copy_stub.dart'
@@ -78,7 +79,7 @@ Future<bool> restorePreMigrationSnapshot({Directory? directory}) async {
         .writeAsString('${found.$1}', flush: true);
     return true;
   } catch (e) {
-    debugPrint('[bd] no se pudo preparar la restauración: $e');
+    debugPrint('[bd] no se pudo preparar la restauración: ${scrubCredentials(e)}');
     return false;
   }
 }
@@ -129,7 +130,7 @@ Future<bool> applyPendingRestore(File database) async {
     debugPrint('[bd] restaurado el estado anterior a la actualización');
     return true;
   } catch (e) {
-    debugPrint('[bd] la restauración no se completó: $e');
+    debugPrint('[bd] la restauración no se completó: ${scrubCredentials(e)}');
     return false;
   }
 }
@@ -193,7 +194,7 @@ Future<Directory?> snapshotBeforeUpgrade(
     await _prune(root);
     return done;
   } catch (e) {
-    debugPrint('[bd] se actualiza SIN copia previa: $e');
+    debugPrint('[bd] se actualiza SIN copia previa: ${scrubCredentials(e)}');
     try {
       // Una copia a medias solo quitaría sitio a la migración.
       if (await partial.exists()) await partial.delete(recursive: true);
@@ -233,7 +234,7 @@ Future<void> _prune(Directory root) async {
       await Directory(p.join(root.path, '$old')).delete(recursive: true);
     }
   } catch (e) {
-    debugPrint('[bd] limpieza de copias previas: $e');
+    debugPrint('[bd] limpieza de copias previas: ${scrubCredentials(e)}');
   }
 }
 

@@ -13,5 +13,18 @@
   "son_surface_restart": "需要重新启动 Rensi 才能使用电视图层。",
   "son_surface_restart_now": "立即重启",
   "son_surface_restart_later": "稍后",
-  "son_output_used": "当前视频输出"
+  "son_output_used": "当前视频输出",
+  "son_image_subs_unsupported": "此电视无法显示该字幕",
+  "son_software_discouraged": "软件（不建议在此电视上使用）",
+  "son_software_warning": "在此电视上画面可能变蓝或变黑。播放下一个视频时我们会询问画面是否正常；若无回应，将恢复为“自动”。",
+  "son_software_use_anyway": "仍然使用",
+  "son_software_check": "画面正常吗？",
+  "son_software_check_help": "{seconds} 秒内无回应将恢复为“自动”。",
+  "son_software_check_yes": "是，正常",
+  "son_software_check_no": "否，恢复自动",
+  "son_software_reverted": "解码器已设为“自动”",
+  "son_surface_texture_risk": "在此电视上，“纹理”播放部分 HEVC 视频时可能卡死。",
+  "son_plane_failed": "此电视无法显示该视频。重试将从原处重新打开。",
+  "son_texture_blocked": "播放器停止响应。使用“纹理”视频输出时此电视可能卡死；“自动”可避免。应用将重新启动。",
+  "son_texture_leave": "切换为“自动”"
 }

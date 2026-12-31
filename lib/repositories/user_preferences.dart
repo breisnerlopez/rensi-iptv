@@ -38,6 +38,7 @@ class UserPreferences {
   // What 'auto' learnt on this device: the mode that worked for a codec when
   // the resolved one gave no picture.
   static const String _keyVideoDecoderMemory = 'video_decoder_auto_memory';
+  static const String _keySoftwareDecoderOk = 'video_decoder_software_ok';
   static const String _keyDecoderRestarts = 'video_decoder_auto_restarts';
   static const String _keyVideoSurface = 'video_surface';
   static const String _keySpeedUpOnLongPress = 'speed_up_on_long_press';
@@ -83,6 +84,8 @@ class UserPreferences {
     _keyVideoDecoder,
     // Learnt from this device's own decoder failures: never travels.
     _keyVideoDecoderMemory,
+    // Confirmed by eye on this screen.
+    _keySoftwareDecoderOk,
     // When the app restarted itself over a stuck decoder: history of this device.
     _keyDecoderRestarts,
     // One-shot onboarding/hint counters: per-install UX state.
@@ -892,6 +895,13 @@ class UserPreferences {
   static Future<void> setCastVolumeKeys(bool value) async =>
       (await SharedPreferences.getInstance()).setBool(_keyCastVolumeKeys, value);
 
+  /// Este aparato acepta envíos desde los teléfonos emparejados.
+  static Future<bool> getCastReceive() async =>
+      (await SharedPreferences.getInstance()).getBool('cast_receive') ?? true;
+
+  static Future<void> setCastReceive(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool('cast_receive', value);
+
   /// La TV encadena sola el siguiente episodio de la cola.
   static Future<bool> getCastAutoNext() async =>
       (await SharedPreferences.getInstance()).getBool(_keyCastAutoNext) ?? true;
@@ -1023,6 +1033,15 @@ class UserPreferences {
     // is a way back to the device default.
     await prefs.remove(_keyVideoDecoderMemory);
   }
+
+  /// Someone saw the software decoder working on this TV (see SoftwareTrial).
+  static Future<bool> getSoftwareDecoderOk() async =>
+      (await SharedPreferences.getInstance()).getBool(_keySoftwareDecoderOk) ??
+      false;
+
+  static Future<void> setSoftwareDecoderOk(bool value) async =>
+      (await SharedPreferences.getInstance())
+          .setBool(_keySoftwareDecoderOk, value);
 
   /// What 'auto' learnt (see DecoderMemory) on the device identified by
   /// [device]. Empty when it was learnt elsewhere or is unreadable.

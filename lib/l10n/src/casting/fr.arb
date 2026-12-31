@@ -114,5 +114,6 @@
   "cst_ready_note": "Prête à recevoir depuis le téléphone",
   "cst_channel_receive": "Recevoir depuis le téléphone",
   "cst_channel_receive_desc": "Garde la TV disponible pour les téléphones",
-  "cst_sent_row": "Envoyé depuis le téléphone"
+  "cst_sent_row": "Envoyé depuis le téléphone",
+  "cst_receive_help": "Avec des téléphones associés, la TV reste disponible même si vous utilisez une autre application. Désactivé, elle ne reçoit rien."
 }

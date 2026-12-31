@@ -75,6 +75,9 @@ class PlaylistService {
     return _hydrateAll(playlists);
   }
 
+  /// Las ya leídas, con sus claves y sin esperar.
+  static Iterable<Playlist> get loaded => _hydratedCache.values;
+
   static void invalidateCache() {
     _hydratedCache.clear();
   }

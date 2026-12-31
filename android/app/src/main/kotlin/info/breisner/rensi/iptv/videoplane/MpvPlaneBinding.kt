@@ -7,6 +7,7 @@ import java.util.concurrent.Future
 
 /** Lo que hace falta de mpv y de JNI; aparte para poder probar el orden sin Android. */
 internal interface MotorPlano<S> {
+    val salida: String get() = "mediacodec_embed"
     fun valida(superficie: S): Boolean
     fun nuevaReferencia(superficie: S): Long
     fun borrarReferencia(ref: Long)
@@ -16,6 +17,8 @@ internal interface MotorPlano<S> {
 }
 
 internal object MotorMpv : MotorPlano<Surface> {
+    /** Solo la cambian las sondas QA, para probar `vo=gpu` sobre el plano. */
+    @Volatile override var salida = "mediacodec_embed"
     override fun valida(superficie: Surface) = superficie.isValid
     override fun nuevaReferencia(superficie: Surface) = MpvNativo.nuevaReferencia(superficie)
     override fun borrarReferencia(ref: Long) = MpvNativo.borrarReferencia(ref)
@@ -91,7 +94,7 @@ internal class MpvPlaneBinding<S : Any>(
             motor.propiedad(h, "vo", "null")
             val a = motor.propiedad(h, "wid", ref.toString())
             motor.propiedad(h, "hwdec", decodificador)
-            val b = motor.propiedad(h, "vo", "mediacodec_embed")
+            val b = motor.propiedad(h, "vo", motor.salida)
             val c = motor.propiedad(h, "vid", "auto")
             referencia = ref
             manejado = h

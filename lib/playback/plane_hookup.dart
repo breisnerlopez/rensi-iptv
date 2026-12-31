@@ -17,7 +17,13 @@ import 'package:rensi_iptv/utils/video_decoder_policy.dart';
 typedef PlaneLoss = ({PlaneFallbackReason reason, String codec, String profile});
 
 class PlaneAttempt {
-  const PlaneAttempt._(this.controller, this.closed, [this.lost]);
+  const PlaneAttempt._(this.controller, this.closed, [this.lost])
+      : failed = false;
+  const PlaneAttempt._failed()
+      : controller = null,
+        closed = false,
+        lost = null,
+        failed = true;
 
   /// Hay que seguir con textura, como siempre.
   static const texture = PlaneAttempt._(null, false);
@@ -29,6 +35,9 @@ class PlaneAttempt {
 
   /// Va por textura solo porque este título ya falló: el siguiente puede volver.
   final PlaneLoss? lost;
+
+  /// Tocaba el plano y no se pudo enganchar.
+  final bool failed;
 }
 
 /// Por dónde fue el último vídeo, para Diagnóstico.
@@ -53,7 +62,8 @@ void resetPlaneHookupForTests() {
   lastVideoOutput = null;
 }
 
-/// ¿Va `auto` por el plano en este aparato?
+/// ¿Va `auto` por el plano en este aparato? Son también las TV donde el
+/// decodificador por software no da imagen.
 Future<bool> planeIsDefaultHere() async =>
     isMediaTekTv(await VideoDecoderService.deviceFacts());
 
@@ -112,9 +122,19 @@ Future<PlaneAttempt> openOnPlane(
   final fit = rensi.PlayerState.videoFitFromString(
       await UserPreferences.getVideoFit());
   rensi.PlayerState.videoFit.value = fit;
+  final mediaTek = await planeIsDefaultHere();
+  Future<MpvPlaneController> attach() => MpvPlaneController.create(player,
+      fit: fit, isLive: isLive, softwareWorks: !mediaTek);
   try {
-    final plane =
-        await MpvPlaneController.create(player, fit: fit, isLive: isLive);
+    late final MpvPlaneController plane;
+    try {
+      plane = await attach();
+    } on PlaneUnavailable catch (e) {
+      // En MediaTek la textura se bloquea con HEVC: vale la pena insistir.
+      if (!mediaTek || e.closed || VideoDecoderSession.processStuck) rethrow;
+      debugPrint('RENSI_DEC reintento salida=plano motivo=enganche');
+      plane = await attach();
+    }
     final platform = player.platform;
     if (isLive && platform is NativePlayer && !platform.disposed) {
       // En directo la app reserva 128 MiB; con el plano, en una TV de 32 bits,
@@ -126,7 +146,7 @@ Future<PlaneAttempt> openOnPlane(
   } on PlaneUnavailable catch (e) {
     if (e.closed) return const PlaneAttempt._(null, true);
     logVideoOutput(mode, plane: false, reason: e.message);
-    return PlaneAttempt.texture;
+    return const PlaneAttempt._failed();
   }
 }
 

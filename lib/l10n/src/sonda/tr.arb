@@ -13,5 +13,18 @@
   "son_surface_restart": "TV katmanı için Rensi yeniden başlatılmalı.",
   "son_surface_restart_now": "Şimdi yeniden başlat",
   "son_surface_restart_later": "Daha sonra",
-  "son_output_used": "Kullanılan video çıkışı"
+  "son_output_used": "Kullanılan video çıkışı",
+  "son_image_subs_unsupported": "Bu altyazı bu TV'de gösterilemiyor",
+  "son_software_discouraged": "Yazılım (bu TV'de önerilmez)",
+  "son_software_warning": "Bu TV'de ekran mavi veya siyah kalabilir. Sonraki videoda görüntünün iyi olup olmadığını soracağız; yanıt gelmezse Otomatik'e dönülür.",
+  "son_software_use_anyway": "Yine de kullan",
+  "son_software_check": "Görüntü düzgün mü?",
+  "son_software_check_help": "{seconds} sn içinde yanıt gelmezse Otomatik'e dönülür.",
+  "son_software_check_yes": "Evet, düzgün",
+  "son_software_check_no": "Hayır, Otomatik'e dön",
+  "son_software_reverted": "Kod çözücü Otomatik'e alındı",
+  "son_surface_texture_risk": "Bu TV'de Doku bazı HEVC videolarda donabilir.",
+  "son_plane_failed": "Bu TV videoyu gösteremedi. Yeniden denerseniz kaldığınız yerden açılır.",
+  "son_texture_blocked": "Oynatıcı yanıt vermiyor. Doku video çıkışıyla bu TV donabilir; Otomatik bunu önler. Uygulama yeniden başlayacak.",
+  "son_texture_leave": "Otomatik'e geç"
 }

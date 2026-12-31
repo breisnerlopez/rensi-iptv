@@ -72,7 +72,9 @@ class _VideoSurfaceSettingTileState extends State<VideoSurfaceSettingTile> {
     return DropdownTileWidget<VideoSurfaceMode>(
       icon: Icons.tv,
       label: loc.son_surface_label,
-      description: loc.son_surface_description,
+      description: _autoPlane ?? false
+          ? '${loc.son_surface_description} ${loc.son_surface_texture_risk}'
+          : loc.son_surface_description,
       value: VideoSurfaceMode.parse(widget.value),
       items: [
         DropdownMenuItem(value: VideoSurfaceMode.auto, child: Text(auto)),
