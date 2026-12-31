@@ -112,6 +112,14 @@ class UserPreferences {
     _keyTvHomeLive,
     _keyTvHomeWatchNext,
     _keyVideoSurface,
+    _keyPlayerMenuDuration,
+    _keyAutoplayNext,
+    _keyNextEpisodeCard,
+    _keyStillThere,
+    _keyZapInvert,
+    _keySkipIntroBySeries,
+    _keyTvTextScale,
+    _keyTvReduceMotion,
   ];
 
   static Future<Map<String, Object>> exportSettings() async {
@@ -187,6 +195,11 @@ class UserPreferences {
       }
       return null;
     },
+    _keyTvTextScale: (v) {
+      if (v is num) return v.toDouble().clamp(1.0, 1.3);
+      return null;
+    },
+    _keyTvReduceMotion: (v) => v is bool ? v : null,
     // A backup is user-supplied JSON: only accept an http(s) EPG source.
     _keyXmltvUrl: (v) {
       if (v is! String) return null;
@@ -204,6 +217,15 @@ class UserPreferences {
     _hiddenCategoriesKey: _stringListOrNull,
     _lockedCategoriesKey: _stringListOrNull,
     _keyRecentSearches: _stringListOrNull,
+    _keyNextEpisodeCard: (v) => v is num ? v.toInt().clamp(0, 120) : null,
+    _keySkipIntroBySeries: (v) {
+      if (v is! String) return null;
+      try {
+        return jsonDecode(v) is Map ? v : null;
+      } catch (_) {
+        return null;
+      }
+    },
     _keyTmdbWishlist: (v) {
       if (v is! String) return null;
       try {
@@ -749,4 +771,85 @@ class UserPreferences {
   static Future<void> setVideoSurface(String value) async =>
       (await SharedPreferences.getInstance())
           .setString(_keyVideoSurface, value);
+  // ── Controles del reproductor en TV (lib/widgets/player/controls) ──────────
+
+  static const String _keyPlayerMenuDuration = 'player_menu_duration';
+  static const String _keyAutoplayNext = 'autoplay_next';
+  static const String _keyNextEpisodeCard = 'next_episode_card_s';
+  static const String _keyStillThere = 'still_there_enabled';
+  static const String _keyZapInvert = 'zap_invert';
+  static const String _keySkipIntroBySeries = 'skip_intro_by_series';
+
+  /// `short` / `normal` / `long` / `never`.
+  static Future<String> getPlayerMenuDuration() async =>
+      (await SharedPreferences.getInstance())
+          .getString(_keyPlayerMenuDuration) ??
+      'normal';
+
+  static Future<void> setPlayerMenuDuration(String value) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keyPlayerMenuDuration, value);
+
+  static Future<bool> getAutoplayNext() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyAutoplayNext) ?? true;
+
+  static Future<void> setAutoplayNext(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyAutoplayNext, value);
+
+  /// Segundos antes del final en que se ofrece el siguiente episodio; 0 = nunca.
+  static Future<int> getNextEpisodeCardSeconds() async =>
+      (await SharedPreferences.getInstance()).getInt(_keyNextEpisodeCard) ?? 30;
+
+  static Future<void> setNextEpisodeCardSeconds(int value) async =>
+      (await SharedPreferences.getInstance())
+          .setInt(_keyNextEpisodeCard, value);
+
+  static Future<bool> getStillThereEnabled() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyStillThere) ?? true;
+
+  static Future<void> setStillThereEnabled(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyStillThere, value);
+
+  static Future<bool> getZapInvert() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyZapInvert) ?? false;
+
+  static Future<void> setZapInvert(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyZapInvert, value);
+
+  /// Segundos de intro que se saltan, por id de serie.
+  static Future<Map<String, int>> getSkipIntroBySeries() async {
+    final raw = (await SharedPreferences.getInstance())
+        .getString(_keySkipIntroBySeries);
+    if (raw == null) return {};
+    try {
+      return {
+        for (final e in (jsonDecode(raw) as Map).entries)
+          if (e.value is num) '${e.key}': (e.value as num).toInt(),
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> setSkipIntroBySeries(Map<String, int> value) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keySkipIntroBySeries, jsonEncode(value));
+  // ── Presentación en TV (ver RensiDisplay, lib/design/rensi_display.dart) ───
+
+  static const String _keyTvTextScale = 'tv_text_scale';
+  static const String _keyTvReduceMotion = 'tv_reduce_motion';
+
+  /// Tamaño del texto en TV: 1,0 / 1,15 / 1,3. Null si nunca se eligió.
+  static Future<double?> getTvTextScale() async =>
+      (await SharedPreferences.getInstance()).getDouble(_keyTvTextScale);
+
+  static Future<void> setTvTextScale(double value) async =>
+      (await SharedPreferences.getInstance()).setDouble(_keyTvTextScale, value);
+
+  static Future<bool> getTvReduceMotion() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyTvReduceMotion) ??
+      false;
+
+  static Future<void> setTvReduceMotion(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyTvReduceMotion, value);
 }

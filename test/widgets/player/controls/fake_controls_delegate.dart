@@ -1,0 +1,406 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/utils/app_themes.dart';
+import 'package:rensi_iptv/widgets/player/controls/player_controls_delegate.dart';
+import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
+import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
+
+/// Reproductor de mentira: guarda el estado, aplica las órdenes como lo haría
+/// el motor y anota cada una en [log].
+class FakeControlsDelegate implements PlayerControlsDelegate {
+  FakeControlsDelegate({
+    PlayerContentKind kind = PlayerContentKind.movie,
+    this.queue = const [],
+    int index = 0,
+    Duration position = const Duration(minutes: 10),
+    Duration duration = const Duration(hours: 1, minutes: 40),
+    PlayerControlsSettings settings = const PlayerControlsSettings(),
+    bool withTracks = true,
+    bool canExitAtEnd = true,
+  })  : _kind = kind,
+        _index = index,
+        _canExit = canExitAtEnd,
+        settings = ValueNotifier(settings) {
+    if (!withTracks) {
+      audio = const [];
+      subs = const [];
+    }
+    progress = ValueNotifier(PlayerProgress(
+        position: position,
+        duration: kind == PlayerContentKind.live ? Duration.zero : duration,
+        buffered: position + const Duration(minutes: 2)));
+    snapshot = ValueNotifier(build());
+  }
+
+  factory FakeControlsDelegate.series({
+    int index = 1,
+    int count = 6,
+    Duration position = const Duration(minutes: 10),
+    Duration duration = const Duration(minutes: 50),
+    PlayerControlsSettings settings = const PlayerControlsSettings(),
+  }) =>
+      FakeControlsDelegate(
+        kind: PlayerContentKind.episode,
+        index: index,
+        position: position,
+        duration: duration,
+        settings: settings,
+        queue: [
+          for (var i = 0; i < count; i++)
+            PlayerQueueEntry(
+                index: i,
+                title: 'Capítulo ${i + 1}',
+                season: i < count ~/ 2 ? 1 : 2,
+                episode: i % (count ~/ 2) + 1),
+        ],
+      );
+
+  factory FakeControlsDelegate.live({int count = 40, int index = 5, PlayerControlsSettings settings = const PlayerControlsSettings()}) =>
+      FakeControlsDelegate(
+        kind: PlayerContentKind.live,
+        index: index,
+        settings: settings,
+        queue: [
+          for (var i = 0; i < count; i++)
+            PlayerQueueEntry(index: i, title: 'Canal ${i + 1}', isFavorite: i == 2),
+        ],
+      );
+
+  final PlayerContentKind _kind;
+  final List<PlayerQueueEntry> queue;
+  final bool _canExit;
+  int _index;
+  int? previousIndex;
+
+  final List<String> log = [];
+
+  bool paused = false;
+  bool completed = false;
+  bool favorite = false;
+  bool incognito = false;
+  String audioId = 'auto';
+  String subsId = 'no';
+  double speed = 1;
+  PlayerFit fit = PlayerFit.contain;
+  Duration audioDelay = Duration.zero;
+  Duration subtitleDelay = Duration.zero;
+  double subtitleSize = 32;
+  Duration? sleep;
+  List<PlayerProgramme> programmes = [];
+  List<PlayerTrack> audio = const [
+    PlayerTrack(id: 'auto'),
+    PlayerTrack(id: 'no'),
+    PlayerTrack(id: '1', language: 'spa', codec: 'eac3', channels: 6),
+    PlayerTrack(id: '2', language: 'eng', codec: 'aac', channels: 2),
+  ];
+  List<PlayerTrack> subs = const [
+    PlayerTrack(id: 'auto'),
+    PlayerTrack(id: 'no'),
+    PlayerTrack(id: '3', language: 'spa', codec: 'subrip'),
+    PlayerTrack(id: '4', language: 'spa', title: 'Forzados', codec: 'subrip'),
+    PlayerTrack(id: '5', language: 'eng', codec: 'subrip'),
+  ];
+
+  @override
+  late final ValueNotifier<PlayerSnapshot> snapshot;
+  @override
+  late final ValueNotifier<PlayerProgress> progress;
+  @override
+  final ValueNotifier<PlayerControlsSettings> settings;
+
+  PlayerSnapshot build() {
+    final entry = queue.isEmpty ? null : queue[_index];
+    final episode = _kind == PlayerContentKind.episode;
+    return PlayerSnapshot(
+      kind: _kind,
+      itemId: 'item$_index',
+      title: episode
+          ? 'La serie de prueba'
+          : _kind == PlayerContentKind.live
+              ? entry?.title ?? 'Canal'
+              : 'La película de prueba',
+      episodeTitle: episode ? entry!.title : '',
+      season: entry?.season,
+      episode: entry?.episode,
+      paused: paused,
+      completed: completed,
+      audioTracks: audio,
+      subtitleTracks: subs,
+      videoTracks: const [
+        PlayerTrack(id: 'auto'),
+        PlayerTrack(id: 'no'),
+        PlayerTrack(id: '1', codec: 'h264', width: 1920, height: 1080, fps: 23.976),
+      ],
+      audioTrackId: audioId,
+      subtitleTrackId: subsId,
+      videoWidth: 1920,
+      videoHeight: 1080,
+      speed: speed,
+      fit: fit,
+      audioDelay: audioDelay,
+      subtitleDelay: subtitleDelay,
+      subtitleSize: subtitleSize,
+      queueLength: queue.length,
+      queueIndex: _index,
+      previousChannelIndex: previousIndex,
+      nextEntry: episode && _index + 1 < queue.length ? queue[_index + 1] : null,
+      isFavorite: favorite,
+      canFavorite: !episode,
+      sleepRemaining: sleep,
+      incognito: incognito,
+      canOpenExternal: true,
+      canExitAtEnd: _canExit,
+      seriesId: episode ? 's1' : null,
+    );
+  }
+
+  void push() => snapshot.value = build();
+
+  void at(Duration position) => progress.value = PlayerProgress(
+      position: position,
+      duration: progress.value.duration,
+      buffered: position + const Duration(seconds: 30));
+
+  /// El motor pasó solo al siguiente elemento.
+  void autoAdvance() {
+    _index++;
+    at(Duration.zero);
+    push();
+  }
+
+  void finish() {
+    at(progress.value.duration);
+    completed = true;
+    push();
+  }
+
+  @override
+  List<PlayerQueueEntry> queueEntries() => queue;
+  @override
+  PlayerQueueEntry? queueEntryAt(int i) =>
+      i >= 0 && i < queue.length ? queue[i] : null;
+  @override
+  Future<List<PlayerProgramme>> programmesFor(int i) async {
+    log.add('epg $i');
+    return programmes;
+  }
+
+  @override
+  Future<PlayerStreamInfo> streamInfo() async => const PlayerStreamInfo(
+        width: 1920,
+        height: 1080,
+        fps: 23.976,
+        videoCodec: 'h264',
+        videoBitrate: 8200000,
+        decoder: 'mediacodec',
+        videoOutput: 'mediacodec_embed',
+        droppedFrames: 0,
+        audioCodec: 'eac3',
+        audioChannels: 6,
+        sampleRate: 48000,
+        audioBitrate: 384000,
+        bufferSeconds: 9.8,
+        downloadBytesPerSecond: 1450000,
+        container: 'matroska',
+      );
+
+  @override
+  void play() {
+    log.add('play');
+    paused = false;
+    completed = false;
+    push();
+  }
+
+  @override
+  void pause() {
+    log.add('pause');
+    paused = true;
+    push();
+  }
+
+  @override
+  void seekTo(Duration p) {
+    log.add('seek ${p.inSeconds}');
+    at(p);
+  }
+
+  @override
+  void playQueueIndex(int i) {
+    log.add('index $i');
+    if (_kind == PlayerContentKind.live) previousIndex = _index;
+    _index = i;
+    paused = false;
+    completed = false;
+    if (_kind != PlayerContentKind.live) at(Duration.zero);
+    push();
+  }
+
+  @override
+  void goLive() {
+    log.add('live');
+    paused = false;
+    push();
+  }
+
+  @override
+  void setAutoAdvance(bool enabled) => log.add('auto $enabled');
+  @override
+  void selectAudio(String id) {
+    log.add('audio $id');
+    audioId = id;
+    push();
+  }
+
+  @override
+  void selectSubtitle(String id) {
+    log.add('subs $id');
+    subsId = id;
+    push();
+  }
+
+  @override
+  void selectVideo(String id) => log.add('video $id');
+  @override
+  void loadSubtitleUrl(String url) => log.add('suburl $url');
+  @override
+  void loadSubtitleData(String data) => log.add('subdata');
+  @override
+  void setSpeed(double v) {
+    log.add('speed $v');
+    speed = v;
+    push();
+  }
+
+  @override
+  void setFit(PlayerFit f) {
+    log.add('fit ${f.name}');
+    fit = f;
+    push();
+  }
+
+  @override
+  void setAudioDelay(Duration d) {
+    log.add('adelay ${d.inMilliseconds}');
+    audioDelay = d;
+    push();
+  }
+
+  @override
+  void setSubtitleDelay(Duration d) {
+    log.add('sdelay ${d.inMilliseconds}');
+    subtitleDelay = d;
+    push();
+  }
+
+  @override
+  void setSubtitleSize(double v) {
+    log.add('ssize $v');
+    subtitleSize = v;
+    push();
+  }
+
+  @override
+  void toggleFavorite() {
+    log.add('favorite');
+    favorite = !favorite;
+    push();
+  }
+
+  @override
+  void toggleRecording() => log.add('record');
+  @override
+  void setIncognito(bool v) {
+    log.add('incognito $v');
+    incognito = v;
+    push();
+  }
+
+  @override
+  void setSleepTimer(Duration? d) {
+    log.add('sleep ${d?.inMinutes}');
+    sleep = d;
+    push();
+  }
+
+  @override
+  void openExternal() => log.add('external');
+  @override
+  void updateSettings(PlayerControlsSettings s) => settings.value = s;
+  @override
+  void exit() => log.add('exit');
+}
+
+/// Monta la capa como lo hace `PlayerWidget`: un nodo con el foco que entrega
+/// todas las teclas al controlador, en el lienzo de TV (960×540, dpr 2).
+class ControlsHarness {
+  ControlsHarness(this.tester, this.player);
+  final WidgetTester tester;
+  final FakeControlsDelegate player;
+  late final TvPlayerController c;
+  final GlobalKey boundary = GlobalKey();
+
+  static Future<ControlsHarness> pump(
+    WidgetTester tester,
+    FakeControlsDelegate player, {
+    Locale locale = const Locale('es'),
+    double textScale = 1,
+    bool pauseInfo = false,
+    Color video = const Color(0xFF5A6B70),
+    Size size = const Size(960, 540),
+  }) async {
+    tester.view
+      ..physicalSize = size * 2
+      ..devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final h = ControlsHarness(tester, player);
+    h.c = TvPlayerController(
+        delegate: player, clock: () => tester.binding.clock.now());
+    addTearDown(() {
+      if (!h._disposed) h.c.dispose();
+    });
+    await tester.pumpWidget(MaterialApp(
+      debugShowCheckedModeBanner: false,
+      locale: locale,
+      theme: AppThemes.themeFor(Brightness.dark),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(textScale)),
+        child: child!,
+      ),
+      home: Scaffold(
+        body: RepaintBoundary(
+          key: h.boundary,
+          child: Focus(
+            autofocus: true,
+            onKeyEvent: (_, e) => h.c.handleKey(e),
+            child: ColoredBox(
+              color: video,
+              child: TvPlayerControls(
+                controller: h.c,
+                pauseInfoBuilder: pauseInfo
+                    ? (_) => const Center(child: Text('SINOPSIS'))
+                    : null,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.pump();
+    return h;
+  }
+
+  bool _disposed = false;
+
+  /// Desmonta y cancela temporizadores antes de que el test termine.
+  Future<void> close() async {
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    _disposed = true;
+    c.dispose();
+  }
+}

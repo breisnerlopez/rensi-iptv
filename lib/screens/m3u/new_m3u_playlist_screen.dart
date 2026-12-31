@@ -36,6 +36,8 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
   final _nameNode = FocusNode(debugLabel: 'm3u-name');
   final _urlNode = FocusNode(debugLabel: 'm3u-url');
   final _submitNode = FocusNode(debugLabel: 'm3u-submit');
+  final _urlSourceNode = FocusNode(debugLabel: 'm3u-source-url');
+  final _fileSourceNode = FocusNode(debugLabel: 'm3u-source-file');
   bool _isUrlSource = true;
   bool _isFormValid = false;
   String? _selectedFileName;
@@ -56,6 +58,8 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
     _nameNode.dispose();
     _urlNode.dispose();
     _submitNode.dispose();
+    _urlSourceNode.dispose();
+    _fileSourceNode.dispose();
     super.dispose();
   }
 
@@ -121,8 +125,15 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
             // Without it the IME simply covers the middle of the form: the TV
             // keyboard is a large overlay and the fields ran the full width, so
             // the user could not read what they were typing.
+            //
+            // On a TV, always leave half a panel after the form: some TV
+            // keyboards never report their height, so nothing shrinks and the
+            // last fields could not scroll above them.
             padding: EdgeInsets.only(
-                bottom: MediaQuery.viewInsetsOf(context).bottom),
+                bottom: MediaQuery.viewInsetsOf(context).bottom +
+                    (ResponsiveHelper.isTenFoot(context)
+                        ? MediaQuery.sizeOf(context).height * 0.5
+                        : 0)),
             // RensiSafeColumn instead of a flat 24dp: on TV that margin sat
             // inside the 5% overscan crop, so the form's own focus rings were
             // partly off the picture.
@@ -226,15 +237,18 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
           ),
         ),
         SizedBox(height: 8),
-        TvFieldTraversal(child: TextFormField(
-          controller: _nameController,
+        TvFieldTraversal.editOnOk(
           focusNode: _nameNode,
-          // Focus the first field on every platform. On TV the IME does pop
-          // up with it, which is not ideal, but the alternative shipped worse:
-          // no autofocus left the screen with NOTHING focused, and the submit
-          // button starts disabled so it cannot take focus either — a remote
-          // user was stranded. TvFieldTraversal below is what lets the D-pad
-          // leave the field once the keyboard is dismissed.
+          // The active source, not whichever half is nearer to the caret.
+          downNode: _isUrlSource ? _urlSourceNode : _fileSourceNode,
+          builder: (context, field) => TextFormField(
+          controller: _nameController,
+          focusNode: field.focusNode,
+          readOnly: field.readOnly,
+          onTap: field.onTap,
+          onEditingComplete: field.onEditingComplete,
+          // Focus the first field on every platform. On TV this only places
+          // the ring: the keyboard waits for OK (see TvFieldTraversal).
           autofocus: true,
           textInputAction: TextInputAction.next,
           onFieldSubmitted: (_) {
@@ -299,6 +313,7 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
                     bottomLeft: Radius.circular(12),
                   ),
                   child: InkWell(
+                  focusNode: _urlSourceNode,
                   onTap: () => _onSourceTypeChanged(true),
                   child: Container(
                     padding: EdgeInsets.symmetric(vertical: 16, horizontal: 20),
@@ -352,6 +367,7 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
                     bottomRight: Radius.circular(12),
                   ),
                   child: InkWell(
+                  focusNode: _fileSourceNode,
                   onTap: () => _onSourceTypeChanged(false),
                   child: Container(
                     padding: EdgeInsets.symmetric(vertical: 16, horizontal: 20),
@@ -417,9 +433,15 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
           ),
         ),
         SizedBox(height: 8),
-        TvFieldTraversal(child: TextFormField(
-          controller: _urlController,
+        TvFieldTraversal.editOnOk(
           focusNode: _urlNode,
+          upNode: _urlSourceNode,
+          builder: (context, field) => TextFormField(
+          controller: _urlController,
+          focusNode: field.focusNode,
+          readOnly: field.readOnly,
+          onTap: field.onTap,
+          onEditingComplete: field.onEditingComplete,
           keyboardType: TextInputType.url,
           // An M3U URL carries username= and password=. Without these the IME
           // learns the credential into its dictionary and then offers it as a
@@ -429,6 +451,8 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
           enableSuggestions: false,
           textInputAction: TextInputAction.done,
           onFieldSubmitted: (_) {
+            // With a remote, "done" closes the keyboard and stays here.
+            if (ResponsiveHelper.isTenFoot(context)) return;
             _urlNode.unfocus();
             _submitNode.requestFocus();
           },
@@ -544,63 +568,71 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
     PlaylistController controller,
     ColorScheme colorScheme,
   ) {
+    final tv = ResponsiveHelper.isTenFoot(context);
     return SizedBox(
-      height: 56,
+      height: tv ? 62 : 56, // + the ring's 3dp on each side
       // F4: FilledButton toma accentInk+onAccent del tema (label ≥4.5 en los 6
       // presets); antes primary crudo daba ~3.8:1 (fallaba AA).
-      child: FilledButton(
-        focusNode: _submitNode,
-        onPressed: controller.isLoading
-            ? null
-            : (_isFormValid ? _savePlaylist : null),
-        style: FilledButton.styleFrom(
-          disabledBackgroundColor: colorScheme.onSurface.withOpacity(0.12),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+      child: FocusHighlight(
+        borderRadius: BorderRadius.circular(12),
+        child: FilledButton(
+          focusNode: _submitNode,
+          // A disabled button cannot hold focus, so with a remote it stays
+          // enabled: DOWN from the last field must always land here (pressing it
+          // early shows what is missing), and it must keep the focus while the
+          // request is in flight.
+          onPressed: controller.isLoading
+              ? (tv ? () {} : null)
+              : (_isFormValid || tv ? _savePlaylist : null),
+          style: FilledButton.styleFrom(
+            disabledBackgroundColor: colorScheme.onSurface.withOpacity(0.12),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            elevation: controller.isLoading ? 0 : 2,
           ),
-          elevation: controller.isLoading ? 0 : 2,
-        ),
-        child: controller.isLoading
-            ? Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation<Color>(
-                        colorScheme.onPrimary,
+          child: controller.isLoading
+              ? Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          colorScheme.onPrimary,
+                        ),
                       ),
                     ),
-                  ),
-                  SizedBox(width: 12),
-                  Text(
-                    context.loc.processing,
-                    style: TextStyle(fontSize: AppThemes.bodySmallSize, fontWeight: FontWeight.w600),
-                  ),
-                ],
-              )
-            : Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.save, size: 20),
-                  SizedBox(width: 8),
-                  // Flexible: the label is localised, and on a 360dp phone the
-                  // Spanish string overflowed the button by 199px — a hard
-                  // layout error, invisible in a profile build.
-                  Flexible(
-                    child: Text(
-                      context.loc.create_playlist,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style:
-                          TextStyle(fontSize: AppThemes.bodySmallSize, fontWeight: FontWeight.w600),
+                    SizedBox(width: 12),
+                    Text(
+                      context.loc.processing,
+                      style: TextStyle(fontSize: AppThemes.bodySmallSize, fontWeight: FontWeight.w600),
                     ),
-                  ),
-                ],
-              ),
+                  ],
+                )
+              : Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.save, size: 20),
+                    SizedBox(width: 8),
+                    // Flexible: the label is localised, and on a 360dp phone the
+                    // Spanish string overflowed the button by 199px — a hard
+                    // layout error, invisible in a profile build.
+                    Flexible(
+                      child: Text(
+                        context.loc.create_playlist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style:
+                            TextStyle(fontSize: AppThemes.bodySmallSize, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
+        ),
       ),
     );
   }
@@ -715,8 +747,29 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
     }
   }
 
+  /// Validates the form and, with a remote, takes the focus to the first field
+  /// that is wrong: its message may be scrolled off the top of the panel.
+  bool _validateAndFocusError() {
+    final invalid = _formKey.currentState!.validateGranularly();
+    if (invalid.isEmpty) return true;
+    if (ResponsiveHelper.isTenFoot(context)) {
+      void visit(Element element) {
+        final widget = element.widget;
+        if (widget is EditableText) {
+          widget.focusNode.requestFocus();
+        } else {
+          element.visitChildren(visit);
+        }
+      }
+
+      (invalid.first.context as Element).visitChildren(visit);
+    }
+    return false;
+  }
+
   Future<void> _savePlaylist() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_validateAndFocusError()) return;
+    if (!_isUrlSource && _selectedFileBytes == null) return;
 
     final playlistController = Provider.of<PlaylistController>(
       context,

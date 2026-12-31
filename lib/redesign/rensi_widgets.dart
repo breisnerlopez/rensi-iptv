@@ -613,14 +613,24 @@ class RensiRail extends StatelessWidget {
   final double posterWidth;
   @override
   Widget build(BuildContext context) {
+    // On TV the focused poster grows [ResponsiveHelper.focusZoom] and carries a
+    // ring, and the list clips at its own bounds. Reserve the grown size: a
+    // real 2:3 tile, the ring's 3dp padding on each side, and half the growth
+    // above and below. (1.48 + 4 was less than the resting poster.)
+    final tv = ResponsiveHelper.isDesktopOrTV(context);
+    final tile = posterWidth * 1.5 + 6;
+    final headroom =
+        tv ? (tile * (ResponsiveHelper.focusZoom - 1) / 2).ceilToDouble() + 1 : 0.0;
     return SizedBox(
-      height: height ?? posterWidth * 1.48 + 4,
+      height: height ??
+          (tv ? tile + 2 * headroom : posterWidth * 1.48 + 4),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         // Pre-build a few posters beyond the viewport so D-pad focus can jump
         // to the next tile without waiting for the scroll to catch up.
         cacheExtent: 1200,
-        padding: EdgeInsets.fromLTRB(sidePadding, 0, sidePadding, 4),
+        padding: EdgeInsets.fromLTRB(
+            sidePadding, headroom, sidePadding, tv ? headroom : 4),
         itemCount: children.length,
         separatorBuilder: (_, __) => SizedBox(width: sidePadding >= 40 ? 16 : 12),
         itemBuilder: (_, i) => children[i],

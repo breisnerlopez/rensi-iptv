@@ -104,13 +104,14 @@ void main() {
       expect(FocusManager.instance.primaryFocus, remote.focusNode,
           reason: 'el player debe tener el foco del mando');
 
-      // 2) Audio/subtitle panel is reachable by remote ("A" / mediaAudioTrack).
+      // 2) La tecla de audio abre el selector de la capa de TV.
       expect(find.text('Pista de Audio'), findsNothing);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
       await pumpReal(tester, cycles: 6, ms: 150);
-      expect(PlayerState.showVideoSettings, isTrue);
       expect(find.text('Pista de Audio'), findsOneWidget,
-          reason: 'la tecla de audio debe abrir el panel');
+          reason: 'la tecla de audio debe abrir el selector');
+      expect(PlayerState.showVideoSettings, isFalse,
+          reason: 'en TV no se abre el panel táctil');
 
       // 3) BACK closes it.
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -118,22 +119,23 @@ void main() {
       expect(find.text('Pista de Audio'), findsNothing,
           reason: 'BACK debe cerrar el panel');
 
-      // 4) Long-press OK opens it (universal route on any remote).
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
-      await tester.pump(const Duration(milliseconds: 500)); // > 450ms hold
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+      // 4) Solo con cruceta: OK enseña las opciones con Audio enfocado, OK entra.
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
       await pumpReal(tester, cycles: 6, ms: 150);
       expect(find.text('Pista de Audio'), findsOneWidget,
-          reason: 'mantener OK debe abrir el panel');
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await pumpReal(tester, cycles: 6, ms: 150);
-      expect(find.text('Pista de Audio'), findsNothing);
+          reason: 'OK, OK debe llegar al selector de audio');
 
-      // 5) Short OK = play/pause, never opens the panel.
-      await tester.sendKeyEvent(LogicalKeyboardKey.select);
-      await pumpReal(tester, cycles: 5, ms: 150);
-      expect(PlayerState.showVideoSettings, isFalse,
-          reason: 'un toque corto de OK no abre opciones');
+      // 5) ATRÁS, una capa cada vez, hasta el vídeo limpio.
+      const options = ValueKey('player_layer_options');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await pumpReal(tester, cycles: 2, ms: 150);
+      expect(find.text('Pista de Audio'), findsNothing);
+      expect(find.byKey(options), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await pumpReal(tester, cycles: 2, ms: 150);
+      expect(find.byKey(options), findsNothing);
 
       // 6) Channel switch (cambio de canales): D-pad up advances the queue.
       //    _changeChannel debounces ~350ms then reopens the new channel; the
