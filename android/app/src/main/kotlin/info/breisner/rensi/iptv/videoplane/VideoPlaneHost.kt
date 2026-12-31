@@ -38,6 +38,10 @@ class VideoPlaneHost(private val activity: Activity) :
         propia = insertar
         vista.oyente = this
         canal = MethodChannel(mensajero, CANAL).also { it.setMethodCallHandler(this) }
+        vigente = this
+        // El motor de Flutter sobrevive a la actividad: si Dart tenía un vídeo
+        // abierto en la actividad anterior, tiene que volver a pedir superficie.
+        canal?.invokeMethod("plano_nuevo", null)
         activity.application.registerActivityLifecycleCallbacks(this)
         // Lo que se ve en las bandas y en cualquier hueco sin vídeo.
         activity.window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
@@ -62,7 +66,11 @@ class VideoPlaneHost(private val activity: Activity) :
     fun cierra() {
         union.cierra()
         activity.application.unregisterActivityLifecycleCallbacks(this)
-        canal?.setMethodCallHandler(null)
+        // Una actividad nueva pudo registrar ya su canal sobre el mismo motor.
+        if (vigente === this) {
+            canal?.setMethodCallHandler(null)
+            vigente = null
+        }
         canal = null
         vista.oyente = null
         (vista.parent as? ViewGroup)?.removeView(vista)
@@ -138,6 +146,8 @@ class VideoPlaneHost(private val activity: Activity) :
     override fun onActivityDestroyed(a: Activity) {}
 
     companion object {
+        private var vigente: VideoPlaneHost? = null
+
         const val CANAL = "info.breisner.rensi.iptv/videoplane"
 
         /**

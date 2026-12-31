@@ -96,7 +96,6 @@ class _SondaAppState extends State<SondaApp> with WidgetsBindingObserver {
   Future<void> _start() async {
     final c = widget.config;
     if (c.exo) {
-      planeHoles.value++;
       await _channel.invokeMethod<void>('abreExo');
       _say('Reproduciendo');
       return;
@@ -228,25 +227,25 @@ class _SondaAppState extends State<SondaApp> with WidgetsBindingObserver {
     final tex = _texture;
     if (tex != null) return Video(controller: tex, controls: NoVideoControls);
     final plane = _plane;
-    final hole = plane == null
-        ? const SizedBox.expand()
-        : PlaneVideoView(
-            controller: plane,
-            subtitles: const SubtitleViewConfiguration(),
-          );
-    if (!widget.config.hybrid) return hole;
-    return Stack(children: [const Positioned.fill(child: _HybridPlane()), hole]);
+    if (widget.config.hybrid) return const _HybridPlane();
+    if (plane == null) {
+      return widget.config.exo ? const PlaneHole() : const SizedBox.expand();
+    }
+    return PlaneVideoView(
+      controller: plane,
+      subtitles: const SubtitleViewConfiguration(),
+    );
   }
 
   @override
   Widget build(BuildContext context) => MaterialApp(
         debugShowCheckedModeBanner: false,
-        builder: (_, child) => PlaneBackdrop(child: child!),
         home: PopScope(
           canPop: false,
           onPopInvokedWithResult: (_, __) => _close(),
           child: Scaffold(
-            backgroundColor: Colors.transparent,
+            // Negro como las pantallas reales: el hueco lo abre PlaneHole.
+            backgroundColor: Colors.black,
             body: Stack(children: [
               Positioned.fill(child: _video()),
               if (widget.config.overlays)
