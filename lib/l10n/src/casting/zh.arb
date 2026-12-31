@@ -105,5 +105,13 @@
   "cst_still_yes": "继续观看",
   "cst_other_version": "其他版本",
   "cst_forget_all": "全部忘记",
-  "cst_trusted_note": "已配对的手机无需代码即可连接，直到您将其忘记。"
+  "cst_trusted_note": "已配对的手机无需代码即可连接，直到您将其忘记。",
+  "cst_send_season": "将本季发送到电视",
+  "cst_err_tv_closed": "电视 无法自行打开视频。请在电视上打开 Rensi 后重试。",
+  "cst_open_alone": "收到投送时自动打开",
+  "cst_open_alone_on": "已允许：即使在其他应用中也会打开 Rensi",
+  "cst_open_alone_off": "请为 Rensi 开启“显示在其他应用上层”。否则需要在电视上保持 Rensi 打开。",
+  "cst_ready_note": "可接收手机投送",
+  "cst_channel_receive": "接收手机投送",
+  "cst_channel_receive_desc": "让手机随时能找到电视"
 }

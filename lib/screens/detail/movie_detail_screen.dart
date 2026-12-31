@@ -13,6 +13,7 @@ import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/screens/detail/detail_actions.dart';
+import 'package:rensi_iptv/screens/detail/detail_cast.dart';
 import 'package:rensi_iptv/screens/detail/detail_player_page.dart';
 import 'package:rensi_iptv/screens/detail/detail_rails.dart';
 import 'package:rensi_iptv/screens/detail/detail_services.dart';
@@ -289,6 +290,26 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
       final gone = await DetailServices.instance.isGone(widget.contentItem);
       if (mounted && gone) setState(() => _gone = true);
     }
+  }
+
+  Future<void> _sendToTv() async {
+    if (_gone) {
+      toast(context.loc.fic_gone_movie, error: true);
+      return;
+    }
+    final media = movieCastMedia(
+      widget.contentItem,
+      title: _movie.title,
+      meta: castMetaOf(
+        title: _movie.title,
+        plot: _movie.plot,
+        year: _movie.year,
+        tmdbId: _movie.tmdbId,
+        posterPath: _tmdb?.posterPath,
+        credits: _movie.credits,
+      ),
+    );
+    await castFromDetail(context, [media], 0);
   }
 
   Future<void> _toggleWatched() async {
@@ -856,6 +877,10 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
                     ),
                   ),
                 ),
+              ],
+              if (canCastFrom(context)) ...[
+                const SizedBox(width: 8),
+                DetailCastButton(onPressed: _sendToTv),
               ],
             ],
           ),

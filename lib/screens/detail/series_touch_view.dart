@@ -64,13 +64,27 @@ class _SeriesTouchViewState extends State<_SeriesTouchView> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (progress != null) ...[progress, const SizedBox(height: 10)],
-                RensiButton.primary(
-                  key: const ValueKey('f:ficha:reproducir'),
-                  icon: RensiIcons.play,
-                  label: host.primaryLabel,
-                  loading: host.loading,
-                  expand: true,
-                  onPressed: host.playUpNext,
+                Row(
+                  children: [
+                    Expanded(
+                      child: RensiButton.primary(
+                        key: const ValueKey('f:ficha:reproducir'),
+                        icon: RensiIcons.play,
+                        label: host.primaryLabel,
+                        loading: host.loading,
+                        expand: true,
+                        onPressed: host.playUpNext,
+                      ),
+                    ),
+                    if (canCastFrom(context)) ...[
+                      const SizedBox(width: 8),
+                      DetailCastButton(
+                        onPressed: host.upNext == null
+                            ? null
+                            : () => host.sendToTv(host.upNext!.episode),
+                      ),
+                    ],
+                  ],
                 ),
               ],
             ),

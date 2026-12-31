@@ -105,5 +105,13 @@
   "cst_still_yes": "İzlemeye devam et",
   "cst_other_version": "Başka sürüm",
   "cst_forget_all": "Tümünü unut",
-  "cst_trusted_note": "Eşleştirilen telefonlar, sen onları unutana kadar kodsuz bağlanır."
+  "cst_trusted_note": "Eşleştirilen telefonlar, sen onları unutana kadar kodsuz bağlanır.",
+  "cst_send_season": "Sezonu TV’ye gönder",
+  "cst_err_tv_closed": "TV videoyu kendiliğinden açamıyor. TV’de Rensi’yi açıp yeniden deneyin.",
+  "cst_open_alone": "Bir şey gönderilince kendiliğinden açıl",
+  "cst_open_alone_on": "İzin verildi: başka uygulamadayken de Rensi açılır",
+  "cst_open_alone_off": "Rensi için “Diğer uygulamaların üzerinde göster” iznini açın. Yoksa TV’de Rensi açık olmalıdır.",
+  "cst_ready_note": "Telefondan almaya hazır",
+  "cst_channel_receive": "Telefondan alma",
+  "cst_channel_receive_desc": "TV’yi telefonlar için erişilebilir tutar"
 }
