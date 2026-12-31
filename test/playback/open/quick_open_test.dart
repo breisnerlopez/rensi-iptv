@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -104,6 +105,63 @@ void main() {
     first.close();
   });
 
+  test('también si estaba esperando datos: ninguna lectura se corta', () async {
+    provider.pace = const Duration(milliseconds: 3); // unos 20 MB/s
+    final url = QuickOpen.urlFor(provider.url('1.mp4'), resume: false);
+    final failures = <Object>[];
+    final heard = QuickOpen.failures.listen(failures.add);
+    var cut = 0;
+    for (var i = 0; i < 8; i++) {
+      final first = await Reader.open(url, 0);
+      final all = first.read(film.length);
+      await Future<void>.delayed(Duration(milliseconds: 60 + 7 * i));
+      final second = await Reader.open(url, _mega);
+      await second.read(100);
+      second.close();
+      final got = await all
+          .timeout(const Duration(seconds: 6), onTimeout: () => Uint8List(0));
+      if (got.length != film.length) cut++;
+      first.close();
+      await settle();
+    }
+    await heard.cancel();
+    expect(cut, 0);
+    expect(failures, isEmpty);
+    expect(provider.most, 1);
+  }, timeout: const Timeout(Duration(seconds: 90)));
+
+  test('un índice guardado de 38 MB se sirve por trozos: la memoria no se dispara',
+      () async {
+    final piece = IndexPiece(4 * _mega, 42 * _mega, 'video/mp4',
+        Uint8List(38 * _mega)..setRange(4, 8, 'moov'.codeUnits));
+    expect(piece.slice(piece.start).length, IndexPiece.maxSlice);
+    expect(piece.slice(piece.end - 10).length, 10);
+
+    await IndexCache(cache).write(provider.url('1.mp4'), piece, tail: true);
+    await IndexCache(cache).write(provider.url('1.mp4'),
+        IndexPiece(0, 42 * _mega, 'video/mp4', Uint8List(100)), tail: false);
+    final socket = await Socket.connect(InternetAddress.loopbackIPv4,
+        Uri.parse(QuickOpen.urlFor(provider.url('1.mp4'), resume: true)).port);
+    int? before; // con el índice ya leído del disco
+    var got = 0, most = 0;
+    final done = Completer<void>();
+    socket.listen((bytes) {
+      got += bytes.length;
+      final now = ProcessInfo.currentRss - (before ??= ProcessInfo.currentRss);
+      if (now > most) most = now;
+      if (got > piece.bytes.length && !done.isCompleted) done.complete();
+    });
+    final path = Uri.parse(QuickOpen.urlFor(provider.url('1.mp4'), resume: true)).path;
+    socket.write('GET $path HTTP/1.1\r\nHost: x\r\n'
+        'Range: bytes=${piece.start}-\r\n\r\n');
+    await done.future.timeout(const Duration(seconds: 20));
+    socket.destroy();
+    // ignore: avoid_print
+    print('memoria: +${most ~/ _mega} MB');
+    expect(most, lessThan(90 * _mega), reason: 'de una vez pasa de 140 MB');
+    expect(provider.asked, isEmpty);
+  });
+
   test('un índice de 20 MB también se guarda: la segunda vez no se vuelve a bajar',
       () async {
     Uint8List box(int size, String kind) => Uint8List(size)
@@ -119,7 +177,9 @@ void main() {
     provider.files['1.mp4'] = film;
     final url = QuickOpen.urlFor(provider.url('1.mp4'), resume: false);
     (await openLikeMpv(url, 48)).close();
-    await Future<void>.delayed(const Duration(seconds: 1));
+    while (!cache.listSync().any((f) => f.path.endsWith('.f'))) {
+      await settle();
+    }
     provider.asked.clear();
 
     (await openLikeMpv(

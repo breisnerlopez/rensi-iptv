@@ -97,6 +97,7 @@ abstract final class QuickOpen {
             debugPrint('RENSI_ARRANQUE sirve desde=$from bytes=$bytes red=$network'
                 ' reproductor=$player caja=$box pieza=$size');
           case ('failed', final String url):
+            debugPrint('RENSI_ARRANQUE falla');
             _refusedAt = DateTime.now();
             _failures.add(QuickOpenFailure(url));
           default: // el isolate no pudo abrir el puerto o terminó
