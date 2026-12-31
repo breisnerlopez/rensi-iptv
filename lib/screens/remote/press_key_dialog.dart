@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/input/input.dart';
 import 'package:rensi_iptv/input/remote_key_capture.dart';
 import 'package:rensi_iptv/input/remote_key_table.dart';
@@ -117,7 +118,7 @@ class _PressKeyDialogState extends State<_PressKeyDialog> {
       );
     }
     return AlertDialog(
-      icon: const Icon(Icons.settings_remote, size: 40),
+      icon: const Icon(RensiIcons.remote, size: 40),
       title: Text(loc.map_press_title),
       content: Column(
         mainAxisSize: MainAxisSize.min,

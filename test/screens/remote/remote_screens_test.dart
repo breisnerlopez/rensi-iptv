@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/input/input.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/remote/remote_context_screen.dart';
@@ -344,7 +345,7 @@ void main() {
       expect(
           find.descendant(
               of: k('remoteByKey:ok:short'),
-              matching: find.byIcon(Icons.lock_outline)),
+              matching: find.byIcon(RensiIcons.lock)),
           findsOneWidget);
       await tester.tapKey(RemoteKeys.ok);
       await tester.pumpAndSettle();

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
 
@@ -23,24 +24,28 @@ abstract final class RemoteToast {
           child: Center(
             child: Semantics(
               liveRegion: true,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: const Color(0xF21B1816),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                  child: Text(
-                    text(context),
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                          color: Colors.white,
-                          fontSize: AppThemes.bodySize,
-                        ),
+              // Sobre el vídeo la superficie es oscura también en el tema claro.
+              child: RensiDarkScope(child: Builder(builder: (context) {
+                final colors = RensiColors.of(context);
+                return DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: colors.overVideo,
+                    borderRadius: RensiRadius.controlAll,
                   ),
-                ),
-              ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 20, vertical: 12),
+                    child: Text(
+                      text(context),
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                            color: colors.text,
+                            fontSize: AppThemes.bodySize,
+                          ),
+                    ),
+                  ),
+                );
+              })),
             ),
           ),
         ),

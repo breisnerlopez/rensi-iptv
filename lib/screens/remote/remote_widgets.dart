@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/redesign/rensi_widgets.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
@@ -66,14 +67,14 @@ class RemoteRow extends StatelessWidget {
       child: FocusHighlight(
         child: Material(
           color: r.surface2,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: RensiRadius.controlAll,
           clipBehavior: Clip.antiAlias,
           child: ListTile(
             autofocus: autofocus,
             focusNode: focusNode,
             selected: selected,
             // Velo suave: el del tema deja el texto secundario sin contraste.
-            focusColor: Colors.white.withValues(alpha: 0.08),
+            focusColor: RensiColors.of(context).text.withValues(alpha: 0.08),
             leading: icon == null ? null : Icon(icon, color: r.text2),
             title: Text(
               title,
@@ -92,7 +93,7 @@ class RemoteRow extends StatelessWidget {
                     style: text.bodySmall?.copyWith(color: r.text2),
                   ),
             trailing: value == null
-                ? (selected ? Icon(Icons.check, color: r.accent2) : null)
+                ? (selected ? Icon(RensiIcons.check, color: r.accent2) : null)
                 : ConstrainedBox(
                     constraints: BoxConstraints(
                       maxWidth: MediaQuery.sizeOf(context).width * 0.42,
@@ -102,10 +103,9 @@ class RemoteRow extends StatelessWidget {
                       maxLines: 2,
                       textAlign: TextAlign.end,
                       overflow: TextOverflow.ellipsis,
-                      style: text.bodyMedium?.copyWith(
-                        color: valueEmphasis ? r.accent2 : r.text2,
-                        fontWeight: valueEmphasis ? FontWeight.w700 : null,
-                      ),
+                      style: valueEmphasis
+                          ? text.bodyMedium?.weight(700).copyWith(color: r.accent2)
+                          : text.bodyMedium?.copyWith(color: r.text2),
                     ),
                   ),
             onTap: onTap,

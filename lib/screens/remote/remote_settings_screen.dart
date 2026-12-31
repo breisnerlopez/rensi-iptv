@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/design/mando_parts.dart';
 import 'package:rensi_iptv/input/input.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/screens/remote/press_key_dialog.dart';
@@ -140,7 +142,7 @@ class _RemoteSettingsScreenState extends State<RemoteSettingsScreen> {
         children: [
           RemoteRow(
             key: const ValueKey('remoteOpenTest'),
-            icon: Icons.settings_remote,
+            icon: RensiIcons.remote,
             title: loc.map_test,
             subtitle: loc.map_test_subtitle,
             autofocus: true,
@@ -148,7 +150,7 @@ class _RemoteSettingsScreenState extends State<RemoteSettingsScreen> {
           ),
           RemoteRow(
             key: const ValueKey('remoteOpenGuide'),
-            icon: Icons.menu_book_outlined,
+            icon: MandoIcons.help,
             title: loc.map_quick_guide,
             subtitle: loc.map_quick_guide_subtitle,
             onTap: () => _open(const RemoteGuideScreen()),
@@ -166,11 +168,11 @@ class _RemoteSettingsScreenState extends State<RemoteSettingsScreen> {
               return RemoteRow(
                 key: ValueKey('remoteOpen:${c.name}'),
                 icon: switch (c) {
-                  RemoteContext.vodPlayer => Icons.movie_outlined,
-                  RemoteContext.livePlayer => Icons.live_tv_outlined,
-                  RemoteContext.guide => Icons.calendar_view_week_outlined,
-                  RemoteContext.global => Icons.public,
-                  _ => Icons.grid_view_outlined,
+                  RemoteContext.vodPlayer => RensiIcons.movies,
+                  RemoteContext.livePlayer => RensiIcons.live,
+                  RemoteContext.guide => RensiIcons.guide,
+                  RemoteContext.global => MandoIcons.everywhere,
+                  _ => RensiIcons.viewGrid,
                 },
                 title: loc.remoteContext(c),
                 subtitle:
@@ -183,7 +185,7 @@ class _RemoteSettingsScreenState extends State<RemoteSettingsScreen> {
           const SizedBox(height: 14),
           RemoteRow(
             key: const ValueKey('remoteAdd'),
-            icon: Icons.add,
+            icon: RensiIcons.add,
             title: loc.map_add_button,
             subtitle: loc.map_add_button_subtitle,
             onTap: _addButton,
@@ -192,7 +194,7 @@ class _RemoteSettingsScreenState extends State<RemoteSettingsScreen> {
             if (RemoteKey.parse(l.id) case final key?)
               RemoteRow(
                 key: ValueKey('remoteLearned:${l.id}'),
-                icon: Icons.radio_button_checked,
+                icon: MandoIcons.test,
                 title: loc.remoteKey(bindings.canonical(key)),
                 subtitle: bindings.isActive(key)
                     ? loc.map_remove_button
@@ -202,7 +204,7 @@ class _RemoteSettingsScreenState extends State<RemoteSettingsScreen> {
               ),
           RemoteRow(
             key: const ValueKey('remoteResetAll'),
-            icon: Icons.settings_backup_restore,
+            icon: MandoIcons.reset,
             title: loc.map_reset_all,
             subtitle: loc.map_reset_all_subtitle,
             onTap: _resetAll,

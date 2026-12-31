@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/design/mando_parts.dart';
 import 'package:rensi_iptv/input/input.dart';
 import 'package:rensi_iptv/input/remote_toast.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -240,7 +242,7 @@ class _RemoteContextScreenState extends State<RemoteContextScreen> {
             final locked = KeyBindings.isProtected(_context, key, press);
             return RemoteRow(
               key: ValueKey('remoteByKey:${key.id}:${press.name}'),
-              icon: locked ? Icons.lock_outline : null,
+              icon: locked ? RensiIcons.lock : null,
               title: loc.remoteSlot(slot),
               subtitle: press == KeyPress.short ? status : null,
               value: loc.remoteBinding(binding),
@@ -286,7 +288,7 @@ class _RemoteContextScreenState extends State<RemoteContextScreen> {
       const SizedBox(height: 12),
       RemoteRow(
         key: const ValueKey('remoteResetContext'),
-        icon: Icons.settings_backup_restore,
+        icon: MandoIcons.reset,
         title: loc.map_reset_context,
         onTap: _resetContext,
       ),

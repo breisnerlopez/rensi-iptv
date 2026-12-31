@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/mando_parts.dart';
 import 'package:rensi_iptv/input/input.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/screens/remote/remote_labels.dart';
@@ -69,7 +70,7 @@ class RemoteActionPicker extends StatelessWidget {
           children: [
             RemoteRow(
               key: const ValueKey('remoteAction:default'),
-              icon: Icons.settings_backup_restore,
+              icon: MandoIcons.reset,
               title: loc.map_default_action(factory == RensiAction.none
                   ? loc.map_act_unset
                   : loc.remoteAction(factory)),

@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/input/input.dart';
 import 'package:rensi_iptv/input/remote_key_capture.dart';
 import 'package:rensi_iptv/input/remote_key_table.dart';
@@ -242,7 +243,7 @@ class _Details extends StatelessWidget {
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: r.surface2,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: RensiRadius.containerAll,
               border: Border.all(color: r.hairline),
             ),
             child: last == null

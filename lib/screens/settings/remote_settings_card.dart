@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/design/mando_parts.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/redesign/rensi_settings.dart';
 import 'package:rensi_iptv/screens/remote/remote_settings_screen.dart';
@@ -33,19 +35,19 @@ class RemoteSettingsCard extends StatelessWidget {
             children: [
               ListTile(
                 key: const ValueKey('settingsRemote'),
-                leading: const Icon(Icons.settings_remote),
+                leading: const Icon(RensiIcons.remote),
                 title: Text(loc.map_title),
                 subtitle: Text(loc.map_card_subtitle),
-                trailing: const Icon(Icons.chevron_right),
+                trailing: const Icon(RensiIcons.chevronEnd),
                 onTap: () => _open(context, const RemoteSettingsScreen()),
               ),
               const Divider(height: 1),
               ListTile(
                 key: const ValueKey('settingsRemoteTest'),
-                leading: const Icon(Icons.radio_button_checked),
+                leading: const Icon(MandoIcons.test),
                 title: Text(loc.map_test),
                 subtitle: Text(loc.map_test_subtitle),
-                trailing: const Icon(Icons.chevron_right),
+                trailing: const Icon(RensiIcons.chevronEnd),
                 onTap: () => _open(context, const RemoteTestScreen()),
               ),
             ],
