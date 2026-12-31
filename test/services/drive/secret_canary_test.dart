@@ -232,7 +232,34 @@ void main() {
     await storage.write(key: 'parental.pin', value: pass);
   }
 
-  test('copias locales: a mano, solo ajustes y la automática', () async {
+  test('la copia local sin contraseña lo lleva todo, a mano y automática',
+      () async {
+    await seed();
+    Future<void> expectWhole(List<int> bytes) async {
+      expect(BackupCodec.looksEncrypted(Uint8List.fromList(bytes)), isFalse);
+      final d = await BackupCodec.decode(Uint8List.fromList(bytes));
+      expect(d.header.includesSecrets, isTrue);
+      final playlists = jsonEncode(d.payload['playlists']);
+      for (final s in [host, user, pass]) {
+        expect(playlists, contains(s));
+      }
+      final secrets = d.payload['credentials'] as Map;
+      expect(secrets.keys,
+          containsAll(['trakt.tokens', 'tmdb.credential']));
+      expect(jsonEncode(d.payload['settings']), contains(mail));
+    }
+
+    await expectWhole(await BackupService.exportLocal());
+    final folder = Directory('${env.support.path}/visible')..createSync();
+    LocalBackupStore.instance = LocalBackupStore(
+        appDirectories: () async => [folder], downloadRoots: const []);
+    expect(await AutoBackup.runIfDue(now: t), isTrue);
+    final file = (await LocalBackupStore.instance.list()).single.file;
+    await expectWhole(file.readAsBytesSync());
+  });
+
+  test('lo que sale del aparato sin contraseña: copia y solo ajustes',
+      () async {
     await seed();
     final open = await inside(await BackupService.exportOutside());
     expectClean(open, 'la copia');
@@ -241,13 +268,6 @@ void main() {
     }
     expectClean(await inside(await BackupService.exportOutside(settingsOnly: true)),
         'solo ajustes');
-
-    final folder = Directory('${env.support.path}/visible')..createSync();
-    LocalBackupStore.instance = LocalBackupStore(
-        appDirectories: () async => [folder], downloadRoots: const []);
-    expect(await AutoBackup.runIfDue(now: t), isTrue);
-    final file = (await LocalBackupStore.instance.list()).single.file;
-    expectClean(await inside(file.readAsBytesSync()), 'la copia automática');
 
     // Con contraseña sí va todo, y nada se lee desde fuera.
     final locked = await BackupService.exportOutside(passphrase: 'abcd');

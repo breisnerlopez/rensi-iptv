@@ -99,6 +99,8 @@ const _elsewhere = {
   'live_locked_channels': 'En vivo → menú del canal',
   'live_list_order': 'En vivo → menú del grupo',
   'live_recent_channels': 'En vivo → Recientes',
+  'audio_delay_ms.': 'fila audio_delay_ms: una clave por equipo de sonido',
+  'subtitle_delay_by_title': 'reproductor: el retraso de cada título',
 };
 
 /// Las de otros flujos, por su prefijo: se cambian en su tarjeta o pantalla.

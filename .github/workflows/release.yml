@@ -38,10 +38,11 @@ jobs:
 
             ---
             Rensi IPTV is a fork of [bsogulcan/another-iptv-player](https://github.com/bsogulcan/another-iptv-player) — see the repository LICENSE for the dual copyright notice.
-          draft: false
+          # Nace como borrador, que nadie ve: la publica build-apks cuando ya tiene
+          # los tres APK. Un borrador no puede ser «latest»; se marca al publicar.
+          draft: true
           prerelease: false
           generateReleaseNotes: false
-          makeLatest: true
           omitBodyDuringUpdate: true
           omitNameDuringUpdate: true
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -197,15 +198,18 @@ jobs:
       - name: Remove signing material
         if: always()
         run: rm -f android/keystore.jks android/key.properties "$RUNNER_TEMP/servicios.json"
-      - name: Upload APK Release Assets
-        uses: ncipollo/release-action@v1
-        with:
-          tag: ${{ github.ref_name }}
-          artifacts: rensi-iptv-android-*-${{ github.ref_name }}.apk
-          allowUpdates: true
-          omitBodyDuringUpdate: true
-          omitNameDuringUpdate: true
-          token: ${{ secrets.GITHUB_TOKEN }}
+      # Si falta un APK o falla una subida, el paso falla y la versión sigue en borrador.
+      # Se puede repetir solo este trabajo.
+      - name: Upload APK Release Assets and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release upload "$TAG" --clobber \
+            "rensi-iptv-android-arm64-v8a-$TAG.apk" \
+            "rensi-iptv-android-armeabi-v7a-$TAG.apk" \
+            "rensi-iptv-android-x86_64-$TAG.apk"
+          gh release edit "$TAG" --draft=false --latest
 
 # build-aab RETIRADO: el App Bundle (.aab) solo hace falta para publicar en
 # Google Play; hoy la política es publicar SOLO los APK. Restaurar este job
