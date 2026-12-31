@@ -6,6 +6,7 @@ import 'package:rensi_iptv/redesign/rensi_settings.dart';
 import 'package:rensi_iptv/services/backup/backup_local_store.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/section_title_widget.dart';
+import 'package:rensi_iptv/widgets/tv/focus_highlight.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 
 /// Columna de tarjetas de las pantallas de copia: centrada, con el margen de
@@ -57,7 +58,16 @@ class BackupGroup extends StatelessWidget {
                 children: [
                   for (var i = 0; i < rows.length; i++) ...[
                     if (i > 0) const Divider(height: 1),
-                    rows[i],
+                    FocusHighlight(
+                      scale: 1,
+                      borderRadius: BorderRadius.circular(16),
+                      child: ListTileTheme.merge(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: rows[i],
+                      ),
+                    ),
                   ],
                 ],
               ),

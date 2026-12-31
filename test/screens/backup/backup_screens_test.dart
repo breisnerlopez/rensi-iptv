@@ -171,6 +171,7 @@ void main() {
       await downTo(tester, es.bak_restore);
       await downTo(tester, es.bak_auto_title);
       await downTo(tester, es.bak_auto_target);
+      await shot(tester, 'backup_foco_$where.png');
 
       await press(tester, ok); // dónde guardar la automática
       expect(find.text(es.bak_where), findsOneWidget);
