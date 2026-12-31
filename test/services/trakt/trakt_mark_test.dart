@@ -88,10 +88,10 @@ void main() {
     await series.setSeriesWatched('s', true);
     await settle();
     expect(plays(), {'m:603', ...all});
-    await movies.setMovieWatched(matrix, false);
+    await movies.setMovieWatched(matrix, false, inTrakt: true);
     await settle();
     expect(plays(), all);
-    await series.setSeriesWatched('s', false);
+    await series.setSeriesWatched('s', false, inTrakt: true);
     await settle();
     expect(plays(), isEmpty);
     await h.service.syncNow();
@@ -106,6 +106,7 @@ void main() {
         save: [if (on) for (final id in ids) seen(id)],
         delete: [if (!on) ...ids],
         change: HistoryChange.mark,
+        inTrakt: true,
       );
       await settle();
     }
@@ -124,7 +125,7 @@ void main() {
     h.server.addPlay(603, at: h.clock.value.subtract(const Duration(days: 9)));
     await connect();
     expect(await local(), {'1'});
-    await movies.setMovieWatched(matrix, false);
+    await movies.setMovieWatched(matrix, false, inTrakt: true);
     await settle();
     expect(plays(), isEmpty);
     await h.service.syncNow();
@@ -135,7 +136,7 @@ void main() {
     h.server.addPlay(603, at: h.clock.value.subtract(const Duration(days: 9)));
     await connect(send: false);
     expect(await local(), {'1'});
-    await movies.setMovieWatched(matrix, false);
+    await movies.setMovieWatched(matrix, false, inTrakt: true);
     await series.setSeriesWatched('s', true);
     await settle();
     expect(plays(), {'m:603'});
@@ -154,7 +155,8 @@ void main() {
     await connect();
     final before = (await WatchHistoryService().getWatchHistory('p1', '1'))!;
     final day = h.server.plays.single.at;
-    await detail.applyHistory(delete: ['1'], change: HistoryChange.mark);
+    await detail.applyHistory(
+        delete: ['1'], change: HistoryChange.mark, inTrakt: true);
     await settle();
     expect(plays(), isEmpty);
     await detail.applyHistory(save: [before], change: HistoryChange.undo);
@@ -195,7 +197,7 @@ void main() {
     h.server.addPlay(603, at: h.clock.value.subtract(const Duration(days: 9)));
     await connect();
     h.http.offline = true;
-    await movies.setMovieWatched(matrix, false);
+    await movies.setMovieWatched(matrix, false, inTrakt: true);
     await settle();
     expect(plays(), {'m:603'});
     h.http.offline = false;
@@ -203,5 +205,97 @@ void main() {
     await h.service.syncNow();
     expect(plays(), isEmpty);
     expect(await local(), isEmpty);
+  });
+
+  int removals() =>
+      h.server.log.where((l) => l.contains('/history/remove')).length;
+  Future<int?> asks(CatalogRepository repo) async => h.service.playsToRemove(
+      repo == movies
+          ? await movies.movieRows(matrix)
+          : await series.seriesRows('s'));
+
+  test('solo aquí: 0 borrados, nada en cola y no vuelve al sincronizar',
+      () async {
+    h.server
+      ..addPlay(603, at: DateTime(2020, 3, 4))
+      ..addPlay(603, at: DateTime(2021, 3, 4));
+    await connect();
+    expect(await asks(movies), 2);
+    await movies.setMovieWatched(matrix, false);
+    await settle();
+    expect(h.service.store.outbox, isEmpty);
+    await h.service.syncNow();
+    expect(await local(), isEmpty);
+    // Recién visto aquí: Trakt lo devuelve con la fecha redondeada.
+    await movies.setMovieWatched(matrix, true);
+    await series.setSeriesWatched('s', true);
+    await settle();
+    await series.setSeriesWatched('s', false);
+    await movies.setMovieWatched(matrix, false);
+    await settle();
+    await h.service.syncNow();
+    await h.service.syncNow();
+    expect(await local(), isEmpty);
+    expect(removals(), 0);
+    expect(plays(), {'m:603', ...all});
+    // Lo que se vea después en otro aparato, sí llega.
+    h.clock.advance(const Duration(hours: 2));
+    h.server.addPlay(603);
+    await h.service.syncNow();
+    expect(await local(), {'1'});
+  });
+
+  test('solo aquí y deshacer: Trakt no se entera de ninguna de las dos',
+      () async {
+    h.server.addPlay(603, at: DateTime(2020, 3, 4));
+    await connect();
+    final before = (await WatchHistoryService().getWatchHistory('p1', '1'))!;
+    await detail.applyHistory(delete: ['1'], change: HistoryChange.mark);
+    await settle();
+    await detail.applyHistory(save: [before], change: HistoryChange.undo);
+    await settle();
+    await h.service.syncNow();
+    expect(await local(), {'1'});
+    expect(h.server.plays, hasLength(1));
+    expect(removals(), 0);
+  });
+
+  test('cuántas reproducciones se dicen, y cuándo no hay nada que preguntar',
+      () async {
+    for (final n in [1, 2, 3]) {
+      h.server.addPlay(70523, season: 1, number: n, at: DateTime(2020, 1, n));
+    }
+    h.server.addPlay(70523, season: 1, number: 2, at: DateTime(2021));
+    await connect();
+    expect(await asks(series), 4);
+    // Una copia guardada por la versión anterior no las contaba.
+    h.service.store.remote.plays = null;
+    await h.service.syncNow();
+    expect(await asks(series), 4);
+    await movies.setMovieWatched(
+        ContentItem('9', 'Sin identificar', '', ContentType.vod), true);
+    expect(
+        await h.service.playsToRemove(await movies.movieRows(
+            ContentItem('9', 'Sin identificar', '', ContentType.vod))),
+        isNull);
+    await h.service
+        .updateSettings(() => UserPreferences.setTraktSend(false));
+    expect(await asks(series), isNull);
+    await series.setSeriesWatched('s', false, inTrakt: true);
+    await settle();
+    expect(removals(), 0, reason: 'con el envío apagado, ni pidiéndolo');
+  });
+
+  test('deshacer una marca no borra lo que otro aparato vio después',
+      () async {
+    await connect();
+    await detail.applyHistory(save: [seen('1')], change: HistoryChange.mark);
+    await settle();
+    h.clock.advance(const Duration(hours: 3));
+    h.server.addPlay(603);
+    await h.service.syncNow();
+    await detail.applyHistory(delete: ['1'], change: HistoryChange.undo);
+    await settle();
+    expect(h.server.plays, hasLength(2));
   });
 }

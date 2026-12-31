@@ -194,15 +194,24 @@ class TraktSync {
     final act = await client.lastActivities();
     final old = store.activities;
     final first = store.lastSyncAt == null;
-    final moviesNew = first || act.moviesWatched != old.moviesWatched;
-    final showsNew = first || act.episodesWatched != old.episodesWatched;
+    final uncounted = store.remote.plays == null;
+    final moviesNew =
+        first || uncounted || act.moviesWatched != old.moviesWatched;
+    final showsNew =
+        first || uncounted || act.episodesWatched != old.episodesWatched;
     final playbackNew = first ||
         moviesNew ||
         showsNew ||
         act.moviesPaused != old.moviesPaused ||
         act.episodesPaused != old.episodesPaused;
-    if (moviesNew) await _pullMovies();
-    if (showsNew) await _pullShows();
+    try {
+      if (moviesNew) await _pullMovies();
+      if (showsNew) await _pullShows();
+    } catch (_) {
+      // Contadas a medias no valen: la próxima vez se bajan otra vez las dos.
+      if (uncounted) store.remote.plays = null;
+      rethrow;
+    }
     if (!playbackNew) {
       // Aunque en Trakt no haya cambiado nada, el catálogo de aquí sí pudo: los
       // títulos se buscaron quizá antes de que se cargara.
@@ -222,8 +231,11 @@ class TraktSync {
     final list = await client.watchedMovies();
     final r = store.remote;
     r.watched.removeWhere((k, _) => k.startsWith('m:'));
+    final plays = r.plays ??= {}
+      ..removeWhere((k, _) => k.startsWith('m:'));
     for (final m in list) {
       r.watched[m.ref.key] = m.watchedAt;
+      plays[m.ref.key] = m.plays;
       r.titles[m.ref.key] = (m.ref.title, m.ref.year, m.runtimeMinutes);
     }
   }
@@ -232,10 +244,14 @@ class TraktSync {
     final list = await client.watchedShows();
     final r = store.remote;
     r.watched.removeWhere((k, _) => k.startsWith('e:'));
+    final plays = r.plays ??= {}
+      ..removeWhere((k, _) => k.startsWith('e:'));
     for (final s in list) {
       r.titles['s:${s.tmdb}'] = (s.title, s.year, s.runtimeMinutes);
       for (final e in s.episodes.entries) {
-        r.watched['e:${s.tmdb}:${e.key.$1}:${e.key.$2}'] = e.value;
+        final key = 'e:${s.tmdb}:${e.key.$1}:${e.key.$2}';
+        r.watched[key] = e.value;
+        plays[key] = s.plays[e.key] ?? 1;
       }
     }
   }
@@ -365,6 +381,9 @@ class TraktSync {
               ? options.history
               : options.progress;
           if (!wanted || store.applied[key] == _remoteStamp(key)) break;
+          // Se desmarcó aquí después de eso: no se repone, aunque Trakt lo
+          // devuelva con otra fecha (redondea) o acabe de recibirlo.
+          if (_remoteStamp(key) <= (store.unwatched[key] ?? 0)) break;
           if (entry != null) {
             if (await _write(key, action, entry: entry)) writes++;
           } else {
@@ -626,6 +645,7 @@ class TraktSync {
     final items = await TmdbWishlistService.getItems();
     String keyOf(TmdbSearchResult i) => '${i.id}|${i.mediaType.name}';
     final byKey = {for (final i in items) keyOf(i): i};
+    await store.keepForeignWishes(byKey.keys.toSet());
     final favs = await library.favorites();
     final known = store.wishFavorites;
     final local = {
@@ -728,6 +748,11 @@ class TraktSync {
       final title = byKey[k]?.title ?? favs.byKey[k]?.first.name;
       // Sin título: un favorito que hoy no se reconoce.
       if (title == null || private.contains(k) || isAdultTitle(title)) continue;
+      // Se guardó en otro aparato: contarlo a Trakt es cosa de aquel.
+      final own = byKey.containsKey(k) && !store.isForeignWish(k) ||
+          (favs.byKey[k] ?? const []).any((f) =>
+              !store.isForeignFavorite(TraktFavorites.rowKey(f), f.createdAt));
+      if (!own) continue;
       // Con la lista de Trakt llena, insistir en cada vuelta no la vacía.
       if (store.excluded.contains(k) || store.accountLimitHit) continue;
       (before.contains(k) ? up.old : up.recent).add(TraktOp(

@@ -9,6 +9,7 @@ class WatchedMark {
     this.watched = const [],
     this.unwatched = const [],
     this.undo = false,
+    this.inTrakt = false,
   });
 
   static const event = 'watched_marked';
@@ -18,6 +19,10 @@ class WatchedMark {
 
   /// Solo se deshace en Trakt lo que la marca anterior llegó a cambiar allí.
   final bool undo;
+
+  /// El usuario aceptó quitar también de Trakt lo desmarcado. Trakt borra todas
+  /// las reproducciones del título: sin su respuesta, solo se desmarca aquí.
+  final bool inTrakt;
 
   void emit() {
     if (watched.isEmpty && unwatched.isEmpty) return;

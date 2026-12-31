@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/design/design.dart';
@@ -73,6 +75,7 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
     for (final n in [..._index.values, ..._slots.values, _root, _detail]) {
       n.dispose();
     }
+    _passing?.cancel();
     _scroll.dispose();
     super.dispose();
   }
@@ -149,6 +152,13 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
   /// Entra en el detalle por donde se estuvo, o por la primera fila. Falso si
   /// no hay nada que enfocar.
   bool _enterDetail() {
+    if (_stale != null) {
+      _show();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _enterDetail();
+      });
+      return true;
+    }
     final stops = _stops(_detail);
     if (stops.isEmpty) return false;
     var target = stops.first;
@@ -171,17 +181,41 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
       _toIndex();
       return;
     }
-    _select(c);
+    _select(c, moving: true);
   }
 
-  void _select(SettingsCategory c) {
+  /// Pasando deprisa por el índice (tecla mantenida) el panel espera a que se pare:
+  /// montar uno entero en cada paso se come el cuadro. Una pulsación suelta no espera.
+  static const _settle = Duration(milliseconds: 150);
+  Timer? _passing;
+
+  /// El panel que se queda puesto mientras tanto; nulo si ya es el de [_category].
+  Widget? _stale;
+  Widget? _pane;
+
+  void _select(SettingsCategory c, {bool moving = false}) {
     if (c == _category) return;
+    final wait = moving && (_passing?.isActive ?? false);
     setState(() {
       _category = c;
       _focused = null;
+      _stale = wait ? _stale ?? _pane : null;
     });
+    _passing?.cancel();
+    _passing = Timer(_settle, _show);
+    if (!wait) _opened();
+  }
+
+  /// Monta el panel que estaba esperando.
+  void _show() {
+    if (_stale == null) return;
+    setState(() => _stale = null);
+    _opened();
+  }
+
+  void _opened() {
     if (_scroll.hasClients) _scroll.jumpTo(0);
-    _store.write(settingsLastSection.name, c.name);
+    _store.write(settingsLastSection.name, _category.name);
   }
 
   bool _isForward(LogicalKeyboardKey key) =>
@@ -263,7 +297,7 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
                 child: _indexPane(context, categories),
               ),
               const SizedBox(width: RensiSpace.s5),
-              Expanded(child: _detailPane(context)),
+              Expanded(child: _stale ?? (_pane = _detailPane(context))),
             ],
           ),
         ),

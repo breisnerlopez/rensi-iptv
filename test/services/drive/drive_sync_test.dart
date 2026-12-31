@@ -25,6 +25,7 @@ import 'package:rensi_iptv/services/history_received.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/sync/sync_journal.dart';
 import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
+import 'package:rensi_iptv/services/trakt/trakt_library.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -242,6 +243,44 @@ void main() {
     final saved =
         await WatchHistoryService().getWatchHistory('lista-movil', '7');
     expect(row.at.difference(saved!.lastWatched).inSeconds, 0);
+  });
+
+  test('«Mi lista» que llega o se quita fuera se anuncia; la propia, no',
+      () async {
+    final got = <SavedReceived>[];
+    final sub =
+        EventBus().on<SavedReceived>(SavedReceived.event).listen(got.add);
+    addTearDown(sub.cancel);
+    final faro = TmdbSearchResult.fromJson(
+        {'id': 5, 'mediaType': 'movie', 'title': 'Faro'});
+    await tv.use();
+    await source('a');
+    await favorite(tv.db, 'a', '1');
+    await TmdbWishlistService.toggle(faro);
+    await tv.run();
+    later();
+    await tv.run();
+    expect(got, isEmpty);
+    await phone.use();
+    await source('b');
+    await phone.run();
+    final saved = (await phone.db.getAllFavorites()).single;
+    final f = got.expand((r) => r.favorites).single;
+    expect(f.row, TraktFavorites.rowKey(saved));
+    expect(f.at.difference(saved.createdAt).inSeconds, 0);
+    expect(f.had, isNull);
+    expect(got.expand((r) => r.wishes), ['5|movie']);
+    got.clear();
+    later();
+    await tv.use();
+    await removeFavorite('1');
+    await TmdbWishlistService.remove(faro);
+    await tv.run();
+    later();
+    await phone.use();
+    await phone.run();
+    expect(got.expand((r) => r.goneFavorites), [TraktFavorites.rowKey(saved)]);
+    expect(got.expand((r) => r.goneWishes), ['5|movie']);
   });
 
   test('un aparato vacío recibe favoritos, Mi lista y ajustes; no fuentes',

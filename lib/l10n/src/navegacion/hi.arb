@@ -58,5 +58,6 @@
   "nav_home_customize_help": "कौन-सी पंक्तियाँ दिखें और किस क्रम में।",
   "nav_home_locked_title": "कुछ सामग्री PIN से सुरक्षित है",
   "nav_home_locked_hint": "अपनी फ़िल्में और सीरीज़ यहाँ देखने के लिए PIN दर्ज करें।",
-  "nav_settings_no_list_help": "भाषा, टेक्स्ट का आकार, टीवी पर भेजना, Drive और डायग्नोस्टिक्स"
+  "nav_settings_no_list_help": "भाषा, टेक्स्ट का आकार, टीवी पर भेजना, Drive और डायग्नोस्टिक्स",
+  "nav_home_loading": "आपकी सूची लोड हो रही है…"
 }

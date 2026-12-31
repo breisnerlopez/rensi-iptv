@@ -90,5 +90,9 @@
   "trk_held_body": "كانت بانتظار الإرسال إلى Trakt في إصدار سابق. إذا تجاهلتها فستبقى على هذا الجهاز.",
   "trk_held_discard": "تجاهل",
   "trk_list_both": "تتم مزامنتها مع قائمتك في Trakt",
-  "trk_list_receive": "على هذا الجهاز فقط. ما يحمل علامة «Trakt» موجود في قائمتك على Trakt"
+  "trk_list_receive": "على هذا الجهاز فقط. ما يحمل علامة «Trakt» موجود في قائمتك على Trakt",
+  "trk_unmark_q": "سيُزال أيضًا من سجلّ Trakt",
+  "trk_unmark_body": "{count, plural, =0{سيحذف Trakt كل المشاهدات المسجّلة لديه مع تواريخها. لن يتمكن Rensi من استعادتها كلها.} other{سيحذف Trakt كل المشاهدات مع تواريخها، وعددها وفق آخر مزامنة: {count}. لن يتمكن Rensi من استعادتها كلها.}}",
+  "trk_unmark_here": "هنا فقط",
+  "trk_unmark_both": "هنا وفي Trakt"
 }

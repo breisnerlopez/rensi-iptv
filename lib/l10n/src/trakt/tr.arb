@@ -90,5 +90,9 @@
   "trk_held_body": "Önceki bir sürümde Trakt’a gönderilmeyi bekliyorlardı. Göndermezsen bu cihazda kalmaya devam ederler.",
   "trk_held_discard": "Gönderme",
   "trk_list_both": "Trakt izleme listenle eşitleniyor",
-  "trk_list_receive": "Yalnızca bu cihazda. “Trakt” işaretliler Trakt izleme listende"
+  "trk_list_receive": "Yalnızca bu cihazda. “Trakt” işaretliler Trakt izleme listende",
+  "trk_unmark_q": "Trakt geçmişinden de kaldırılacak",
+  "trk_unmark_body": "{count, plural, =0{Trakt, kayıtlı tüm izlemeleri tarihleriyle birlikte silecek. Rensi hepsini geri getiremez.} other{Trakt tüm izlemeleri tarihleriyle birlikte silecek: son eşitlemeye göre {count}. Rensi hepsini geri getiremez.}}",
+  "trk_unmark_here": "Yalnızca burada",
+  "trk_unmark_both": "Burada ve Trakt’ta"
 }
