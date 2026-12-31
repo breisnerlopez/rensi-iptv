@@ -81,7 +81,13 @@ class _VideoSurfaceSettingTileState extends State<VideoSurfaceSettingTile> {
     return RensiListRow(
       title: loc.son_surface_label,
       value: tv ? label : null,
-      subtitle: tv ? null : label,
+      // Donde el plano es lo normal, elegir textura tiene un precio: se dice aquí.
+      subtitle: !tv
+          ? label
+          : _autoPlane ?? false
+              ? loc.son_surface_texture_risk
+              : null,
+      subtitleLines: 3,
       onPressed: () async => _save(await showRensiChoice<VideoSurfaceMode>(
           context,
           title: loc.son_surface_label,

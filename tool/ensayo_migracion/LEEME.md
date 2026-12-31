@@ -19,3 +19,12 @@ VERDE o ROJO; tablas, capturas y volcados quedan en `SALIDA`.
 
 Terminan en `.txt` porque cada una compila solo dentro del árbol de su versión. Ninguna entra en la app.
 Los volcados llevan resúmenes, no valores secretos.
+
+## Con la firma real
+
+    TELE=1 OFICIAL=<apk 2.23.0 publicado> scripts/qa-migracion.sh <serie> <apk firmado> todo tv
+
+Para el APK que se va a entregar: 2.23.0 es la publicada y el APK se instala encima tal cual, así que
+Android comprueba la firma y el código de versión de verdad. Necesita un emulador con root (imagen
+`google_apis`). Los datos los siembra 2.23.0 compilada aquí y después se pone en su sitio el APK
+publicado, conservando datos y llavero (`cambia_apk` en el guion).

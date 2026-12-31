@@ -67,23 +67,33 @@ class _TvCastSettings extends StatelessWidget {
         return RensiRowGroup(
           flat: true,
           children: [
-            RensiListRow(
-              autofocus: autofocus,
-              title: loc.cst_tv_name,
-              value: runtime.deviceName,
-              onPressed: () async {
-                final name = await _askName(context, runtime.deviceName);
-                if (name != null) await runtime.rename(name);
-              },
+            RensiListRow.toggle(
+              key: const ValueKey('cast_receive'),
+              title: loc.cst_channel_receive,
+              subtitle: loc.cst_receive_help,
+              subtitleLines: 3,
+              on: runtime.enabled,
+              onChanged: runtime.setEnabled,
             ),
-            RensiListRow(
-              title: on
-                  ? loc.cst_receiver_on(runtime.address)
-                  : loc.cst_receiver_off,
-              subtitle: on ? null : loc.cast_retry,
-              onPressed: runtime.starting ? null : runtime.start,
-            ),
-            _OpenAloneTile(runtime.background),
+            if (runtime.enabled) ...[
+              RensiListRow(
+                autofocus: autofocus,
+                title: loc.cst_tv_name,
+                value: runtime.deviceName,
+                onPressed: () async {
+                  final name = await _askName(context, runtime.deviceName);
+                  if (name != null) await runtime.rename(name);
+                },
+              ),
+              RensiListRow(
+                title: on
+                    ? loc.cst_receiver_on(runtime.address)
+                    : loc.cst_receiver_off,
+                subtitle: on ? null : loc.cast_retry,
+                onPressed: runtime.starting ? null : runtime.start,
+              ),
+              _OpenAloneTile(runtime.background),
+            ],
             _Trusted(
               title: loc.cst_trusted_phones,
               note: loc.cst_trusted_note,

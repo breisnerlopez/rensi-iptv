@@ -15,6 +15,7 @@ import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:rensi_iptv/widgets/cast/tv_receiver_host.dart'
     show castHistoryPlaylistId, mergeAndReplyHistorySync;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/test_database.dart';
 
@@ -45,6 +46,8 @@ void main() {
     late AppDatabase db;
     late WatchHistoryService svc;
     setUp(() async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues({});
       await getIt.reset();
       db = createTestDatabase();
       getIt.registerSingleton<AppDatabase>(db);

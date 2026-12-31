@@ -10,6 +10,7 @@ import 'package:rensi_iptv/design/design.dart' show RensiListRow;
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol_v2.dart';
@@ -80,6 +81,18 @@ class _LocalState extends State<PlayerWidget> {
 class _Hidden extends CastReceiverBackground {
   bool front = false, allowed = false;
   int opens = 0;
+
+  /// El servicio en primer plano está puesto.
+  bool service = false;
+  @override
+  Future<bool> keepAlive(
+          {required String title,
+          required String text,
+          required String channel,
+          required String channelDescription}) async =>
+      service = true;
+  @override
+  Future<void> release() async => service = false;
   @override
   bool get inFront => front;
   @override
@@ -703,5 +716,92 @@ void main() {
     await live(t, () => find.text('VIDEO').evaluate().isNotEmpty, 'abre');
     expect(_Player.playlistId, 'nueva');
     await shutdown(t, ch);
+  });
+
+  testWidgets('el servicio vive solo con teléfonos emparejados y la recepción '
+      'encendida', (t) async {
+    final hidden = _Hidden()..front = true;
+    tv = CastReceiverRuntime(
+      navigator: () => nav.currentState,
+      playerBuilder: (_, r) => _Player(r),
+      advertise: false,
+      useTls: false,
+      preferredPort: 0,
+      background: hidden,
+    );
+    await boot(t);
+    expect(hidden.service, isFalse, reason: 'nadie emparejado');
+    final ch = await phone(t);
+    expect(hidden.service, isTrue);
+
+    await t.runAsync(() => tv.setEnabled(false));
+    expect(hidden.service, isFalse);
+    expect(tv.port, 0, reason: 'nada a la escucha');
+    await t.runAsync(() => tv.ensureStarted());
+    await t.runAsync(() => tv.start());
+    expect(tv.port, 0, reason: 'apagado se queda apagado');
+
+    final reopened = CastReceiverRuntime(
+      navigator: () => nav.currentState,
+      advertise: false,
+      useTls: false,
+      preferredPort: 0,
+      background: _Hidden(),
+    );
+    await t.runAsync(reopened.ensureStarted);
+    expect(reopened.port, 0);
+    expect(reopened.trustedPhones, hasLength(1),
+        reason: 'los emparejados se siguen viendo con todo apagado');
+    reopened.dispose();
+
+    await t.runAsync(() => tv.setEnabled(true));
+    expect(tv.port, greaterThan(0));
+    expect(hidden.service, isTrue);
+    await t.runAsync(tv.forgetAll);
+    expect(hidden.service, isFalse);
+    await shutdown(t, ch);
+  });
+
+  testWidgets('otro teléfono emparejado no puede preguntar por lo que suena si '
+      'es de una categoría bloqueada', (t) async {
+    await PlaylistService.savePlaylist(Playlist(
+        id: 'tv',
+        name: 'TV',
+        type: PlaylistType.xtream,
+        createdAt: DateTime(2026),
+        url: 'http://h:80',
+        username: 'u',
+        password: 'p'));
+    for (final (cat, visible) in [('candado', false), ('normal', true)]) {
+      await harnessDb.customStatement('DELETE FROM series_streams');
+      await harnessDb.customStatement(
+          'INSERT INTO series_streams (series_id, name, category_id, '
+          "playlist_id) VALUES ('S', 'Serie', '$cat', 'tv')");
+      await UserPreferences.setLockedCategories(['candado']);
+      await boot(t);
+      final owner = await phone(t);
+      await t.runAsync(() => owner.sendQueueLoad(spec()));
+      await live(t, () => find.text('VIDEO').evaluate().isNotEmpty, 'abre');
+
+      final asked = <String>[], ownAsked = <String>[];
+      final other = (await t.runAsync(() async {
+        final c = CastSenderChannel()
+          ..localHello = const CastHello(name: 'Otro', deviceId: 'otro');
+        c.onQueue.listen((q) => asked.add('$q'));
+        owner.onQueue.listen((q) => ownAsked.add('$q'));
+        await c.connect('127.0.0.1', tv.port);
+        expect(await c.pair(tv.pin), isTrue);
+        return c;
+      }))!;
+      ownAsked.clear();
+      other.sendCommand(CmdType.getQueue);
+      owner.sendCommand(CmdType.getQueue);
+      await live(t, () => ownAsked.isNotEmpty, 'el dueño sí');
+      await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 300)));
+      expect(asked.join(), visible ? contains('Uno') : isEmpty);
+      await t.runAsync(other.close);
+      await shutdown(t, owner);
+    }
   });
 }

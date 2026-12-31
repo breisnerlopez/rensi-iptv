@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:rensi_iptv/controllers/playlist_controller.dart';
-import 'package:rensi_iptv/design/design.dart' show RensiButton, RensiListRow;
+import 'package:rensi_iptv/design/design.dart' show RensiButton, RensiListRow, RensiSwitchMark;
 import 'package:rensi_iptv/screens/backup/backup_widgets.dart';
 import 'package:rensi_iptv/screens/drive/drive_passphrase.dart';
 import 'package:rensi_iptv/screens/epg/epg_text_field.dart';
@@ -63,6 +63,11 @@ bool _onButton() {
   final context = node?.context;
   if (context == null || node is FocusScopeNode) return false;
   if (_focusedField() >= 0) return false;
+  // Un interruptor no abre ningún campo: OK solo lo cambiaría.
+  if (context.findAncestorWidgetOfExactType<RensiListRow>()?.trailing
+      is RensiSwitchMark) {
+    return false;
+  }
   return context.findAncestorWidgetOfExactType<RensiButton>() != null ||
       context.findAncestorWidgetOfExactType<RensiListRow>() != null ||
       context.findAncestorWidgetOfExactType<InkWell>() != null ||
