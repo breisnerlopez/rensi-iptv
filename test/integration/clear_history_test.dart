@@ -10,7 +10,7 @@ import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'harness.dart';
 import 'seed.dart';
 
-// "Limpiar todo el historial" en Ajustes es la ÚNICA forma que le queda al
+// "Borrar todo el historial" en Ajustes es la ÚNICA forma que le queda al
 // usuario de sacar su historial de visionado de la base de datos: la poda se
 // llevó la pantalla de historial, que era el único llamador de clearAllHistory.
 // En un aparato compartido —un televisor lo es por definición— eso la convierte
@@ -88,12 +88,12 @@ void main() {
   });
 }
 
-/// Ajustes → Avanzado → «Limpiar todo el historial».
+/// Ajustes → Avanzado → «Borrar todo el historial».
 Future<void> _openClear(WidgetTester tester) async {
   await pumpScreen(
       tester, const SettingsScreen(initial: SettingsCategory.advanced));
   await _letDataIn(tester);
-  final row = find.text('Limpiar todo el historial');
+  final row = find.text('Borrar todo el historial');
   await tester.ensureVisible(row);
   await settle(tester);
   await tester.tap(row);

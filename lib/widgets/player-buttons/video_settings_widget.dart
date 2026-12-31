@@ -668,8 +668,8 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
   }
 
   String _formatVideoTrack(VideoTrack track) {
-    if (track.id == 'auto') return 'Auto';
-    if (track.id == 'no') return 'Disabled';
+    if (track.id == 'auto') return context.loc.rep_auto;
+    if (track.id == 'no') return context.loc.rep_off;
 
     final parts = <String>[];
 
@@ -693,13 +693,13 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
       parts.add('${(track.bitrate! / 1000).round()} kbps');
     }
 
-    if (parts.isEmpty) return 'Track ${track.id}';
+    if (parts.isEmpty) return context.loc.rep_track_n(track.id);
     return parts.join(' • ');
   }
 
   String _formatAudioTrack(AudioTrack track) {
-    if (track.id == 'auto') return 'Auto';
-    if (track.id == 'no') return 'Disabled';
+    if (track.id == 'auto') return context.loc.rep_auto;
+    if (track.id == 'no') return context.loc.rep_off;
 
     final parts = <String>[];
 
@@ -727,13 +727,13 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
       parts.add('${(track.bitrate! / 1000).round()} kbps');
     }
 
-    if (parts.isEmpty) return 'Track ${track.id}';
+    if (parts.isEmpty) return context.loc.rep_track_n(track.id);
     return parts.join(' • ');
   }
 
   String _formatSubtitleTrack(SubtitleTrack track) {
-    if (track.id == 'auto') return 'Auto';
-    if (track.id == 'no') return 'Disabled';
+    if (track.id == 'auto') return context.loc.rep_auto;
+    if (track.id == 'no') return context.loc.rep_off;
 
     final parts = <String>[];
 
@@ -749,7 +749,7 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
       parts.add(track.codec!);
     }
 
-    if (parts.isEmpty) return 'Track ${track.id}';
+    if (parts.isEmpty) return context.loc.rep_track_n(track.id);
     return parts.join(' • ');
   }
 }

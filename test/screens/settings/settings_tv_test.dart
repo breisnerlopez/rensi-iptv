@@ -319,12 +319,12 @@ void main() {
         (tester) async {
       await pumpTv(tester, const SettingsScreen());
       await enterSection(tester, 'Audio y subtítulos');
-      await downTo(tester, 'Tamaño de fuente');
+      await downTo(tester, 'Tamaño de la letra');
       await right(tester, times: 2);
       expect(await UserPreferences.getSubtitleFontSize(), 40);
       await left(tester, times: 20);
       expect(await UserPreferences.getSubtitleFontSize(), 24);
-      expect(focusedLabel(), 'Tamaño de fuente');
+      expect(focusedLabel(), 'Tamaño de la letra');
       await down(tester);
       expect(focusedLabel(), 'Color del texto');
 
@@ -539,7 +539,7 @@ void main() {
     await seedSource(tester);
     await pumpTv(tester, const SettingsScreen());
     await enterSection(tester, 'Ayuda y acerca de');
-    await downTo(tester, 'Limpiar todo el historial');
+    await downTo(tester, 'Borrar todo el historial');
     final row = primary;
     await ok(tester);
     expect(focusedLabel(), 'Cancelar');
