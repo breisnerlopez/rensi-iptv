@@ -15,5 +15,7 @@
   "dat_live_empty_hint": "This playlist has no channels. Refresh the content in Settings or switch source.",
   "dat_live_no_recents": "The last channels you watch will appear here.",
   "dat_needs_attention": "Needs attention",
-  "dat_refresh_running": "This playlist is already updating in the background."
+  "dat_refresh_running": "This playlist is already updating in the background.",
+  "dat_play_unreachable": "The server is not responding or won’t open this content. Check your connection; if everything else works, the problem is with your provider.",
+  "dat_play_unreadable": "The video arrived damaged or in a format this device can’t read."
 }

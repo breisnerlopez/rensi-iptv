@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:rensi_iptv/services/playlist_problem.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
@@ -233,6 +234,22 @@ class _PlayerWidgetState extends State<PlayerWidget>
   bool isLoading = true;
   bool hasError = false;
   String errorMessage = '';
+
+  /// No había red cuando falló.
+  bool _offline = false;
+
+  /// Lo que se le dice a quien mira. mpv habla en inglés y para programadores;
+  /// su frase queda en el registro.
+  String _errorDetail(BuildContext context) {
+    final loc = context.loc;
+    if (errorMessage.isEmpty || errorMessage == loc.dec_blocked) {
+      return errorMessage;
+    }
+    if (_offline) return loc.dat_offline;
+    return errorMessage.contains('Failed to open')
+        ? loc.dat_play_unreachable
+        : loc.dat_play_unreadable;
+  }
   bool _wasDisconnected = false;
   bool _isFirstCheck = true;
   int _currentItemIndex = 0;
@@ -2197,7 +2214,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
           // Belt-and-braces: PlayerErrorHandler already scrubs, but this
           // string goes straight to a full-screen Text().
           errorMessage = scrubCredentials(message);
+          _offline = false;
         });
+        debugPrint('PLAYER ERROR -> $errorMessage');
+        unawaited(isDeviceOffline().then((offline) {
+          if (offline && mounted && hasError) setState(() => _offline = true);
+        }));
         _finish(message.contains('Failed to open')
             ? PlayerEnd.networkError
             : PlayerEnd.playbackError);
@@ -2496,6 +2518,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         _onDecoderDead();
         if (!dead) {
           errorMessage = scrubCredentials(error);
+          _offline = false;
         } else if (_isCastReceiver) {
           unawaited(_restartApp(auto: true));
         }
@@ -5014,19 +5037,17 @@ class _PlayerWidgetState extends State<PlayerWidget>
                 textAlign: TextAlign.center,
               ),
             ),
-            // The scrubbed technical detail stays available (support, power
-            // users) but dimmed and small, below the headline.
             if (errorMessage.isNotEmpty) ...[
               const SizedBox(height: 6),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 24),
                 child: Text(
-                  errorMessage,
+                  _errorDetail(context),
                   style: TextStyle(
-                      color: Colors.white54,
-                      fontSize: AppThemes.tenFoot(context, 10)),
+                      color: Colors.white70,
+                      fontSize: AppThemes.tenFoot(context, 14)),
                   textAlign: TextAlign.center,
-                  maxLines: 2,
+                  maxLines: 4,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
