@@ -71,8 +71,9 @@ void main() {
       for (final w in writes) {
         final names = w.names;
         if (names == null) {
-          problems.add('${w.where}: no se sabe qué clave es «${w.argument}». '
-              'Usa un PrefKey o una constante.');
+          problems.add('${w.where}: no se sabe qué clave es «${w.argument}».\n'
+              '  En ese archivo, escribe con un PrefKey (`await miClave.write(v)`) '
+              'o pon la clave en `static const _k = \'mi_clave\';`.');
           continue;
         }
         for (final name in names) {
@@ -80,8 +81,9 @@ void main() {
               ? PrefsRegistry.findSecret(name)
               : PrefsRegistry.find(name);
           if (declared == null) {
-            problems.add('${w.where}: «$name» no está declarada. Añádela a '
-                'lib/repositories/prefs/<flujo>_prefs.dart');
+            // 'prefijo$algo': la clave tiene una parte variable.
+            final family = sources[w.path]!.contains("'$name\$");
+            problems.add(_howToDeclare(w, name, family: family));
           }
         }
       }
@@ -110,6 +112,30 @@ void main() {
       expect(only("prefs.setString(uno ? 'a' : k, v);"), isNull);
     });
 
+    test('el aviso dice qué archivo editar y qué línea añadir', () {
+      String advice(String code) {
+        final w = _writesIn('lib/x.dart', code, const {}).single;
+        return _howToDeclare(w, w.names!.single, family: code.contains(r'$'));
+      }
+
+      expect(
+          advice("prefs.setBool('nueva_\$id', true);"),
+          allOf(
+            startsWith('lib/x.dart:~1: «nueva_» no está declarada'),
+            contains('lib/repositories/prefs/<tu-flujo>_prefs.dart, dentro de '
+                '`keys: [`'),
+            contains("PrefKey<bool>('nueva_', family: true, "
+                'defaultValue: false),'),
+            contains("scope: PrefScope.device, reason: '<por qué>'),"),
+          ));
+      expect(advice("prefs.setStringList('l', v);"),
+          contains("PrefKey<List<String>>('l', defaultValue: []),"));
+      expect(
+          advice("s.write(key: 'token', value: v);"),
+          allOf(contains('`secrets: [`'), contains("SecretPref('token'),"),
+              isNot(contains('backupPerModel'))));
+    });
+
     test('todo PrefKey y SecretPref del código está en un fragmento', () {
       final declaration = RegExp(
           r"(PrefKey(?:<[^>(]+>+)?|SecretPref)\(\s*'([^'$]+)'");
@@ -124,7 +150,10 @@ void main() {
         }
       });
       expect(problems, isEmpty,
-          reason: 'añade el archivo a la lista de prefs_registry.dart');
+          reason: 'En lib/repositories/prefs/<tu-flujo>_prefs.dart, añade la '
+              'variable a `keys: [` o `secrets: [` de su PrefsFragment. Si el '
+              'archivo es nuevo, impórtalo en prefs_registry.dart y añade su '
+              'fragmento a `_fragments`.');
     });
 
     test('cada <flujo>_prefs.dart está en la lista del registro', () {
@@ -134,7 +163,9 @@ void main() {
         final file = path.split('/').last;
         if (path.startsWith('lib/repositories/prefs/') &&
             file.endsWith('_prefs.dart')) {
-          expect(registry, contains("import '$file'"), reason: file);
+          expect(registry, contains("import '$file'"),
+              reason: 'En lib/repositories/prefs/prefs_registry.dart, añade '
+                  "`import '$file';` y su fragmento a `_fragments`.");
         }
       }
       final flows = PrefsRegistry.fragments.map((f) => f.flow).toList();
@@ -146,31 +177,49 @@ void main() {
     test('lo guardado fuera de las preferencias está apuntado', () {
       final writer = RegExp(r'\.(?:writeAs(?:String|Bytes)(?:Sync)?|openWrite)\('
           r'|FileMode\.(?:write|append)');
-      expect(
-        [
-          for (final MapEntry(key: path, value: source) in sources.entries)
-            if (!isQa(path) &&
-                writer.hasMatch(_code(source)) &&
-                !_files.containsKey(path))
-              path,
-        ],
-        isEmpty,
-        reason: 'escribe un archivo: si guarda algo que el usuario eligió, usa '
-            'un PrefKey o una tabla; si no, apúntalo en _files con su motivo',
-      );
+      final files = [
+        for (final MapEntry(key: path, value: source) in sources.entries)
+          if (!isQa(path) &&
+              writer.hasMatch(_code(source)) &&
+              !_files.containsKey(path))
+            path,
+      ];
+      expect(files, isEmpty,
+          reason: [
+            for (final path in files)
+              '$path escribe un archivo que la copia no lleva.\n'
+                  '  Si guarda algo que el usuario eligió: usa un PrefKey o una '
+                  'tabla.\n'
+                  '  Si no, en $_thisFile, dentro de `const _files = {`, añade:\n'
+                  "    '$path': '<qué es y por qué no viaja>',",
+          ].join('\n'));
+
       final native = RegExp(r'getSharedPreferences\(\s*([^,]+),');
-      expect(
-        [
-          for (final f in Directory('android/app/src').listSync(recursive: true))
-            if (f is File && (f.path.endsWith('.kt') || f.path.endsWith('.java')))
-              for (final m in native.allMatches(f.readAsStringSync()))
-                if (!_nativePrefs.containsKey(m[1]!.replaceAll('"', '')))
-                  '${f.path}: ${m[1]}',
-        ],
-        isEmpty,
-        reason: 'preferencias de Kotlin: la copia no las ve. Guárdalo desde '
-            'Dart o apúntalo en _nativePrefs con su motivo',
-      );
+      final kotlin = <String>[];
+      for (final f in Directory('android/app/src').listSync(recursive: true)) {
+        if (f is! File || !RegExp(r'\.(?:kt|java)$').hasMatch(f.path)) continue;
+        final code = f.readAsStringSync();
+        for (final m in native.allMatches(code)) {
+          final name = m[1]!.trim().replaceAll('"', '');
+          if (name == 'FlutterSharedPreferences') {
+            // Las de Dart, ya declaradas: leerlas no guarda nada nuevo.
+            if (code.contains('.edit(')) {
+              kotlin.add('${f.path} escribe en las preferencias de Dart, y esta '
+                  'guarda no ve con qué clave.\n'
+                  '  Escríbelas desde Dart, o usa un archivo propio con otro '
+                  'nombre y apúntalo en `_nativePrefs`.');
+            }
+          } else if (!_nativePrefs.containsKey(name)) {
+            kotlin.add('${f.path} guarda en «$name», que la copia no lleva.\n'
+                '  Si es algo que el usuario eligió: guárdalo desde Dart con un '
+                'PrefKey.\n'
+                '  Si no, en $_thisFile, dentro de `const _nativePrefs = {`, '
+                'añade:\n'
+                "    '$name': '<qué es y por qué no viaja>',");
+          }
+        }
+      }
+      expect(kotlin, isEmpty, reason: kotlin.join('\n'));
     });
 
     test('lo que no viaja dice por qué', () {
@@ -183,8 +232,11 @@ void main() {
           if (!t.scope.travels && (t.reason ?? '').isEmpty) t.name,
       ];
       expect(silent, isEmpty,
-          reason: 'declárala en lib/repositories/prefs/<flujo>_prefs.dart con '
-              'un reason que diga por qué no es una elección del usuario');
+          reason: 'No viajan y no dicen por qué: $silent.\n'
+              '  En su declaración de lib/repositories/prefs/<tu-flujo>_prefs'
+              ".dart añade `reason: '<por qué no es una elección del usuario>',`"
+              ' (si está en `UserPreferences.deviceLocalKeys`, declárala ahí '
+              'también).');
     });
 
     test('lo aprendido por un decodificador no cruza a otro aparato', () {
@@ -263,12 +315,19 @@ void main() {
     addTearDown(db.close);
     final tables = {for (final t in db.allTables) t.actualTableName: t};
     final declared = {for (final t in PrefsRegistry.tables) t.name: t};
-    expect(
-      tables.keys.toSet().difference(declared.keys.toSet()),
-      isEmpty,
-      reason: 'declara la tabla con BackupTable en '
-          'lib/repositories/prefs/<flujo>_prefs.dart',
-    );
+    final missing = tables.keys.toSet().difference(declared.keys.toSet());
+    expect(missing, isEmpty,
+        reason: [
+          for (final name in missing)
+            'Tabla «$name» sin declarar.\n'
+                '  En lib/repositories/prefs/<tu-flujo>_prefs.dart, dentro de '
+                '`tables: [`, añade una de estas:\n'
+                "    BackupTable('$name'),  // la creó el usuario: viaja\n"
+                "    BackupTable('$name', scope: PrefScope.cache, "
+                "reason: '<de dónde se vuelve a obtener>'),\n"
+                "    BackupTable('$name', scope: PrefScope.device, "
+                "reason: '<por qué es de este aparato>'),",
+        ].join('\n'));
     expect(declared.keys.toSet().difference(tables.keys.toSet()), isEmpty,
         reason: 'declaradas pero no existen');
     for (final t in declared.values.where((t) => t.keepForFilePlaylists)) {
@@ -382,6 +441,35 @@ void main() {
   });
 }
 
+const _thisFile = 'test/repositories/backup_coverage_test.dart';
+
+/// Qué archivo editar y qué línea añadir para declarar [name].
+String _howToDeclare(_Write w, String name, {required bool family}) {
+  final variable = family ? 'family: true, ' : '';
+  final (list, open) = w.secret
+      ? ('secrets', "SecretPref('$name', $variable")
+      : ('keys', "PrefKey<${w.type}>('$name', ${variable}defaultValue: "
+          '${const {
+          'String': "''",
+          'bool': 'false',
+          'int': '0',
+          'double': '0',
+          'List<String>': '[]',
+        }[w.type]}, ');
+  final travels = '${open.substring(0, open.length - 2)}),';
+  return '${w.where}: «$name» no está declarada.\n'
+      '  En lib/repositories/prefs/<tu-flujo>_prefs.dart, dentro de '
+      '`$list: [`, añade UNA de estas (ajusta el valor por defecto):\n'
+      '    $travels  // lo elige el usuario: viaja\n'
+      '${w.secret ? '' : '    ${open}scope: PrefScope.backupPerModel),'
+          '  // lo elige, pero depende de la pantalla, el sonido o el mando\n'}'
+      "    ${open}scope: PrefScope.device, reason: '<por qué>'),"
+      '  // lo aprendió o es de este aparato: no viaja\n'
+      "    ${open}scope: PrefScope.cache, reason: '<por qué>'),"
+      '  // se vuelve a obtener solo: no viaja\n'
+      '  Regla completa: lib/repositories/prefs/README.md';
+}
+
 /// Archivos que escriben por su cuenta y por qué la copia no los lleva.
 const _files = {
   'lib/services/backup_service.dart': 'instantáneas antes de restaurar',
@@ -422,8 +510,14 @@ Map<String, String> _declaredKeys(Iterable<String> sources) => {
     };
 
 class _Write {
-  _Write(this.where, this.argument, this.names, {required this.secret});
-  final String where;
+  _Write(this.path, this.line, this.argument, this.names,
+      {required this.secret, this.type = 'String'});
+  final String path;
+  final int line;
+  String get where => '$path:~$line';
+
+  /// El de `PrefKey<…>`.
+  final String type;
   final String argument;
 
   /// Claves posibles (el prefijo, si lleva una parte variable). Null si no se
@@ -436,7 +530,7 @@ class _Write {
 String _code(String source) =>
     source.replaceAll(RegExp(r'^\s*//.*$', multiLine: true), '');
 
-const _setter = r'\.set(?:String|Bool|Int|Double|StringList)\b';
+const _setter = r'\.set(StringList|String|Bool|Int|Double)\b';
 
 Iterable<_Write> _writesIn(
   String path,
@@ -444,19 +538,26 @@ Iterable<_Write> _writesIn(
   Map<String, String> keys,
 ) sync* {
   final code = _code(source);
-  _Write at(int start, String? argument, {required bool secret}) {
+  _Write at(int start, String? argument,
+      {required bool secret, String type = 'String'}) {
     final line = '\n'.allMatches(code.substring(0, start)).length + 1;
-    return _Write('$path:~$line', argument ?? '?',
+    return _Write(path, line, argument ?? '?',
         argument == null ? null : _resolve(argument, code, start, keys),
-        secret: secret);
+        secret: secret, type: type);
   }
 
   for (final m in RegExp('$_setter\\s*(\\()?').allMatches(code)) {
     // Sin paréntesis es el método guardado en una variable: a partir de ahí
     // puede escribir cualquier cosa.
     final argument =
-        m[1] == null ? null : _arguments(code, m.end).firstOrNull?.trim();
-    yield at(m.start, argument, secret: false);
+        m[2] == null ? null : _arguments(code, m.end).firstOrNull?.trim();
+    yield at(m.start, argument,
+        secret: false,
+        type: m[1] == 'StringList'
+            ? 'List<String>'
+            : m[1] == 'String'
+                ? 'String'
+                : m[1]!.toLowerCase());
   }
   for (final m in RegExp(r'\bPrefKey\.writeRaw\(').allMatches(code)) {
     yield at(m.start, _arguments(code, m.end).elementAtOrNull(1)?.trim(),
