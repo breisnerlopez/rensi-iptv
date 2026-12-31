@@ -105,8 +105,8 @@ Con `"type": "m3u"` bastan `url` y `name`.
 | `--es qa_decoder auto` | modo de decodificador (`auto`, `hw_direct`, `software`…); **queda guardado** |
 | `--es qa_surface plano` | salida de vídeo en TV (`plano`, `textura`, `auto`); **queda guardada** y vale desde el **siguiente arranque**: la ventana se crea transparente o no antes de que corra Dart |
 | `--es qa_pref 'clave=valor,…'` | preferencias; tipo deducido, `s:` fuerza texto |
-| `--es qa_pref qa_letras=true` | remedio automático de letras en blanco (apagado de fábrica; actúa también en la bienvenida); desde el siguiente arranque. Logcat: `RENSI_LETRAS rotas=…` |
-| `--es qa_pref qa_motor=skia` | motor de dibujo: `skia`, `impeller` o `auto` (Skia solo en TV MediaTek); vale desde el **siguiente arranque**. Logcat: `RENSI_NATIVE: motor=…` |
+| `--es qa_pref qa_letras=false` | remedio automático de letras en blanco: de fábrica, solo en TV MediaTek; `true` o `false` lo fuerzan desde el siguiente arranque. Logcat: `RENSI_LETRAS rotas=…` |
+| `--es qa_pref qa_motor=skia` | motor de dibujo: `skia` o `impeller` (el de fábrica); vale desde el **siguiente arranque**. Logcat: `RENSI_NATIVE: motor=…` |
 | `--es qa_cmd pause` | `pause`, `resume`, `stop` (volver a Inicio), `state` |
 | `--es qa_cmd seek --ei qa_ms 60000` | salta a esa posición |
 
@@ -137,6 +137,7 @@ app; `qa_play_url` empieza siempre en `qa_ms` (0 por defecto) y no toca el histo
 | `frame` | `240` | pausa en ese fotograma |
 | `audio-probe` | — | baliza `AUDIO`: formato del audio al entrar y al salir de mpv |
 | `glyphs` | `--ei qa_ms 4000` (opcional) | baliza `GLYPHS`: letras que el motor dejó en blanco; con ms, deja la hoja en pantalla para capturarla |
+| `glyphs-stress` | `--ei qa_ms 60000` | una tanda de letras nuevas por cuadro; baliza `GLYPHS_STRESS` con cuántas se perdieron |
 | `glyphs-heal` | igual | recrea antes la superficie de dibujo, que vacía las letras guardadas |
 | `texts`, `focusables` | — | lo que hay en pantalla, con rectángulos en dp (en una TV a 1080p, la mitad de los píxeles de la captura) |
 | `seed-db` | `películas\|series\|canales\|panel` (todo opcional) | catálogo sintético sin red; por defecto 40000, 5000 y 2900 |

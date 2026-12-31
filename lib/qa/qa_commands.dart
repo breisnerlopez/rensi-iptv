@@ -98,6 +98,12 @@ class QaGlyphs extends QaCommand {
   const QaGlyphs(this.ms, {this.heal = false});
 }
 
+/// Una tanda de letras nuevas por cuadro durante [ms] (ver QaGlyphStress).
+class QaGlyphStressRun extends QaCommand {
+  final int ms;
+  const QaGlyphStressRun(this.ms);
+}
+
 /// Pausa en un fotograma concreto.
 class QaFrame extends QaCommand {
   final int number;
@@ -361,6 +367,8 @@ QaCommand _control(String raw, String? ms, [String? arg]) {
       return arg == null || arg.isEmpty || at == null || at <= 0 || at > 60000
           ? const QaInvalid('hold: faltan tecla y ms (1-60000)')
           : QaHold(arg, at);
+    case 'glyphs-stress':
+      return QaGlyphStressRun((at ?? 60000).clamp(1000, 300000));
     case 'glyphs' || 'glyphs-heal':
       return QaGlyphs((at ?? 0).clamp(0, 20000), heal: raw == 'glyphs-heal');
     case 'frame':

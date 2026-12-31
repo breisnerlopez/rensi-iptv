@@ -47,6 +47,7 @@ import 'qa_bridge.dart';
 import 'qa_catalogue.dart';
 import 'qa_commands.dart';
 import 'qa_frame_probe.dart';
+import 'qa_glyph_stress.dart';
 import 'qa_input_probe.dart';
 import 'qa_mode.dart';
 import 'qa_nav_probe.dart';
@@ -155,6 +156,7 @@ class QaRuntime {
         QaHold(:final key, :final ms) => _hold(key, ms),
         QaFrame(:final number) => _showFrame(number),
         QaGlyphs() => _glyphs(command),
+        QaGlyphStressRun(:final ms) => _glyphStress(ms),
         QaLocale(:final code) =>
           _context().read<LocaleProvider>().setLocale(Locale(code)),
         QaTvRows(:final on) => _tvRows(on),
@@ -164,6 +166,19 @@ class QaRuntime {
       };
 
   // ----------------------------------------------------------------- letras
+
+  Future<void> _glyphStress(int ms) async {
+    final stress =
+        QaGlyphStress(scale: MediaQuery.devicePixelRatioOf(_context()));
+    await stress.run(_navigator().overlay!, Duration(milliseconds: ms));
+    _bridge.beacon('GLYPHS_STRESS', {
+      'batches': stress.batches,
+      'broken': stress.broken.length,
+      'which': stress.broken.take(60).toList(),
+      'checks': stress.checks,
+      'surfaces': stress.surfaces,
+    });
+  }
 
   Future<void> _glyphs(QaGlyphs c) async {
     if (c.heal) await refreshDrawingSurface();

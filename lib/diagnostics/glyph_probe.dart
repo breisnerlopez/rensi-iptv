@@ -1,6 +1,6 @@
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:rensi_iptv/design/rensi_typography.dart';
 
@@ -68,7 +68,8 @@ class GlyphSheet {
     picture.dispose();
     final data = await image.toByteData();
     image.dispose();
-    return data == null ? const [] : blanks(inkOf(data));
+    // Contar son dos millones de puntos: fuera del hilo de la interfaz.
+    return data == null ? const [] : blanks(await compute(inkOf, data));
   }
 
   /// Tinta (alfa) de cada casilla de una imagen RGBA de [width] píxeles de ancho.

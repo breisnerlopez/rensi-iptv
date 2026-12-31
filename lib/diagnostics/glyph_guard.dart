@@ -6,7 +6,9 @@ import 'package:rensi_iptv/diagnostics/drawing_surface.dart';
 import 'package:rensi_iptv/diagnostics/glyph_probe.dart';
 import 'package:rensi_iptv/qa/qa_mode.dart';
 import 'package:rensi_iptv/services/player_state.dart';
+import 'package:rensi_iptv/services/video_decoder_service.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
+import 'package:rensi_iptv/utils/video_decoder_policy.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Letras que el motor dejó en blanco: las detecta y las hace dibujar otra vez.
@@ -20,7 +22,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// Por eso mira dos veces por superficie de dibujo (al abrir y al volver a la app). La
 /// primera, enseguida, pide de una vez las letras más usadas: menos cuadros seguidos
 /// subiendo letras. La segunda comprueba con todo ya quieto. Recrear parpadea:
-/// nunca con vídeo, ni la segunda vez mientras se usa el mando.
+/// nunca con vídeo, ni la segunda vez mientras se usa el mando, y una vez por arranque.
+/// Fuera de esas dos miradas no hace nada en ningún cuadro.
 class GlyphGuard with WidgetsBindingObserver {
   GlyphGuard({
     required this.busy,
@@ -30,15 +33,11 @@ class GlyphGuard with WidgetsBindingObserver {
   })  : _probe = probe ?? _measure,
         _heal = heal ?? refreshDrawingSurface;
 
-  /// SIN DECIDIR: apagado hasta comparar motores en la TV. La otra salida es
-  /// `SKIA_ON_MEDIATEK` en DrawEngine.kt; al elegir una, se borra la otra.
-  static const bool enabled = false;
-
   static const Duration first = Duration(milliseconds: 700),
       settle = Duration(seconds: 4),
       quiet = Duration(seconds: 3),
       retry = Duration(seconds: 5);
-  static const int maxHeals = 2;
+  static const int maxHeals = 1;
 
   /// Hay vídeo en pantalla, o puede haberlo.
   final bool Function() busy;
@@ -51,12 +50,15 @@ class GlyphGuard with WidgetsBindingObserver {
   int _heals = 0;
   bool _running = false, _closed = false;
 
+  /// Solo en las TV MediaTek, donde se ha visto: cada mirada cuesta unas décimas.
   /// En la app QA manda la preferencia `qa_letras`.
   static Future<bool> wanted() async {
     if (!ResponsiveHelper.isTelevisionDevice) return false;
-    if (!kRensiQa) return enabled;
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.get('qa_letras') as bool? ?? enabled;
+    if (kRensiQa) {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.get('qa_letras') case final bool forced) return forced;
+    }
+    return isMediaTekTv(await VideoDecoderService.deviceFacts());
   }
 
   /// Al arrancar la app, antes del primer cuadro.
