@@ -416,37 +416,149 @@ void main() {
     await settle(t, 5000);
   });
 
-  testPlane('la posición no avanza aunque mpv contesta: también avisa',
-      (t) async {
+  /// Lo que contesta mpv reproduciendo con normalidad y `cache-pause=no`.
+  const healthy = {
+    'pause': 'no',
+    'paused-for-cache': 'no',
+    'seeking': 'no',
+    'eof-reached': 'no',
+    'demuxer-cache-duration': '9.5',
+    'container-fps': '23.976',
+    'avsync': '0.000014',
+  };
+
+  /// [seconds] segundos en los que avanzan la posición o solo el sonido.
+  Future<void> play(WidgetTester t, int seconds,
+      {bool picture = true, bool sound = true, String? avsync}) async {
+    if (avsync != null) props['avsync'] = avsync;
+    for (var i = 0; i < seconds; i++) {
+      if (sound) {
+        props['audio-pts'] =
+            '${(double.tryParse(props['audio-pts'] ?? '') ?? 16) + 1}';
+      }
+      engine.state = engine.state.copyWith(
+          playing: true,
+          buffering: false,
+          duration: const Duration(hours: 1),
+          position: engine.state.position + Duration(seconds: picture ? 1 : 0));
+      await settle(t, 1000);
+    }
+  }
+
+  Future<void> openPlaying(WidgetTester t) async {
     await open(t);
-    props.addAll({'pause': 'no', 'paused-for-cache': 'no'});
-    engine.state = engine.state.copyWith(
-        playing: true, buffering: false, position: const Duration(seconds: 16));
-    await settle(t, 16000);
-    expect(blockedScreen(), findsOneWidget);
-    // Vuelve a avanzar: el aviso se quita solo.
-    engine.state = engine.state.copyWith(position: const Duration(seconds: 17));
-    await settle(t, 3000);
-    expect(blockedScreen(), findsNothing);
-    await close(t);
+    props.addAll(healthy);
+    await play(t, 6);
+    engine.ordenes.clear();
+  }
+
+  testPlane('parado con datos: reabre una vez y, si se repite, avisa',
+      (t) async {
+    final lines = await logged(() async {
+      await openPlaying(t);
+      await play(t, 14, picture: false, sound: false);
+      expect(blockedScreen(), findsNothing);
+      expect(engine.ordenes.where((o) => o.startsWith('open')), hasLength(1));
+      await play(t, 3); // vuelve la imagen tras reabrir…
+      await play(t, 14, picture: false, sound: false); // …y se para otra vez
+      expect(find.textContaining('se ha parado'), findsOneWidget);
+      expect(blockedScreen(), findsNothing, reason: 'reintentar no reinicia');
+      await play(t, 4);
+      expect(find.textContaining('se ha parado'), findsNothing,
+          reason: 'vuelve a avanzar: el aviso se quita solo');
+      await close(t);
+    });
+    expect(lines.where((l) => l.contains('motivo=posicion')), [
+      contains('parado salida=plano accion=reabrir'),
+      contains('bloqueado salida=plano'),
+    ]);
   });
 
-  for (final (name, change) in <(String, void Function())>[
-    ('en pausa', () => props['pause'] = 'yes'),
-    ('esperando a la red', () => props['paused-for-cache'] = 'yes'),
-    ('al llegar al final', () => props['eof-reached'] = 'yes'),
-  ]) {
-    testPlane('$name la posición quieta no es un bloqueo', (t) async {
-      await open(t);
-      props['pause'] = 'no';
-      change();
-      engine.state = engine.state.copyWith(
-          playing: true, buffering: false, position: const Duration(minutes: 1));
-      await settle(t, 30000);
+  testPlane('corte de red: aviso de sin datos, nunca de bloqueo', (t) async {
+    final lines = await logged(() async {
+      await openPlaying(t);
+      props['demuxer-cache-duration'] = '0.000000';
+      await play(t, 40, picture: false, sound: false);
+      expect(find.textContaining('Sin datos'), findsOneWidget);
+      expect(find.textContaining('se ha parado'), findsNothing);
       expect(blockedScreen(), findsNothing);
+      expect(engine.ordenes, isEmpty);
+      props['demuxer-cache-duration'] = '8.0';
+      await play(t, 4);
+      expect(find.textContaining('Sin datos'), findsNothing);
+      await close(t);
+    });
+    expect(lines.where((l) => l.contains('parado') || l.contains('bloqueado')),
+        isEmpty);
+  });
+
+  for (final (name, picture, avsync) in const [
+    ('la posición se queda en el último fotograma', false, null),
+    ('mpv da el vídeo por terminado y la posición sigue al sonido', true, '0.0'),
+  ]) {
+    testPlane('sonido sin imagen a mitad ($name): reabre y luego textura',
+        (t) async {
+      await openPlaying(t);
+      await play(t, 14, picture: picture, avsync: avsync);
+      expect(engine.ordenes.where((o) => o.startsWith('open')), hasLength(1));
+      expect(find.byType(PlaneVideoView), findsOneWidget);
+      await play(t, 3, avsync: '0.000014');
+      await play(t, 14, picture: picture, avsync: avsync);
+      expect(find.byType(PlaneVideoView), findsNothing);
+      expect(find.byType(Video), findsOneWidget);
       await close(t);
     });
   }
+
+  testPlane('la imagen no llega nunca y suena: pasa a textura', (t) async {
+    await open(t);
+    props
+      ..addAll(healthy)
+      ..['vo-configured'] = ''
+      ..['video-params/w'] = '';
+    engine.state = engine.state.copyWith(
+        tracks: const Tracks(video: [VideoTrack('1', null, null)]));
+    // ignore: invalid_use_of_protected_member
+    engine.playlistController.add(engine.state.playlist.copyWith(index: 0));
+    // Vuelve a la vista el enganche: título nuevo, aún sin imagen.
+    await t.binding.defaultBinaryMessenger.handlePlatformMessage(
+        MpvPlaneController.channel.name,
+        MpvPlaneController.channel.codec.encodeMethodCall(const MethodCall(
+            'enganchado', {'handle': _handle, 'ok': true})),
+        (_) {});
+    await play(t, 14, avsync: '0.0');
+    expect(find.byType(PlaneVideoView), findsNothing);
+    expect(find.byType(Video), findsOneWidget);
+    await close(t);
+  });
+
+  testPlane('sin falsos avisos: normal, pausa, final y diapositivas', (t) async {
+    await openPlaying(t);
+    Future<void> quiet(String why) async {
+      expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty,
+          reason: why);
+      expect(find.byType(PlaneVideoView), findsOneWidget, reason: why);
+      expect(blockedScreen(), findsNothing, reason: why);
+    }
+
+    await play(t, 30);
+    await quiet('normal');
+    for (final k in ['pause', 'seeking', 'eof-reached', 'paused-for-cache']) {
+      props[k] = 'yes';
+      await play(t, 30, picture: false, sound: false);
+      await quiet(k);
+      props[k] = 'no';
+    }
+    props['container-fps'] = '0.1';
+    await play(t, 30, picture: false);
+    await quiet('diapositivas');
+    props['container-fps'] = '25';
+    engine.state =
+        engine.state.copyWith(position: const Duration(minutes: 59, seconds: 35));
+    await play(t, 20, avsync: '0.0');
+    await quiet('el vídeo acaba antes que el sonido');
+    await close(t);
+  });
 
   testPlane('respeta el ajuste de pantalla guardado', (t) async {
     rensi.PlayerState.videoFit.value = BoxFit.contain;

@@ -613,21 +613,81 @@ void main() {
       });
       final preview = await BackupService.previewBackupBytes(bytes);
       expect(preview.header.formatVersion, 1);
-      expect((preview.history, preview.favorites, preview.settings), (1, 1, 1));
+      expect((preview.history, preview.favorites, preview.settings), (1, 1, 2));
       expect(preview.invalidItems, 1);
       expect(await PlaylistService.getPlaylists(), isEmpty,
           reason: 'mirar no escribe');
 
       final report = await BackupService.importBackupBytes(bytes);
-      expect(report.ignoredKeys, unorderedEquals(['volume', 'clave_retirada']));
+      expect(report.ignoredKeys, ['clave_retirada']);
       expect(await UserPreferences.getLocale(), 'pt');
-      expect(await UserPreferences.getVolume(), 100,
-          reason: 'no dice de qué aparato era');
+      expect(await UserPreferences.getVolume(), 30);
       expect(await TmdbCredentialsService.getStoredCredential(), 'antigua');
       final fav = (await env.db.getAllFavorites()).single;
       expect(fav.updatedAt.toUtc(), DateTime.utc(2025, 1, 2));
       expect((await env.db.select(env.db.watchHistories).getSingle()).title,
           'Película');
+    });
+
+    test('una copia hecha por 2.23.0 se restaura entera', () async {
+      final file = File('test/fixtures/copia_2_23_0.json');
+      final old = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      final settings = old['settings'] as Map<String, dynamic>;
+      expect(settings, hasLength(26),
+          reason: 'todas las claves que exportaba 2.23.0');
+
+      final report =
+          await BackupService.importBackupBytes(await file.readAsBytes());
+      expect(report.ignoredKeys, isEmpty);
+      expect(report.invalidItems, 0);
+      final prefs = await SharedPreferences.getInstance();
+      expect({for (final k in settings.keys) k: prefs.get(k)}, settings);
+      expect(await UserPreferences.getVolume(), 63);
+
+      expect(await TmdbCredentialsService.getStoredCredential(),
+          (old['credentials'] as Map)['tmdb']);
+      expect(
+        {
+          for (final p in await PlaylistService.getPlaylists())
+            p.id: (p.name, '${p.type}', p.url, p.username, p.password),
+        },
+        {
+          for (final p in old['playlists'] as List)
+            p['id']: (p['name'], p['type'], p['url'], p['username'], p['password']),
+        },
+      );
+      expect(
+        {
+          for (final h in await env.db.select(env.db.watchHistories).get())
+            '${h.playlistId}/${h.streamId}': (h.watchDuration, h.totalDuration),
+        },
+        {
+          for (final h in old['watchHistory'] as List)
+            '${h['playlist_id']}/${h['stream_id']}':
+                (h['watch_duration'], h['total_duration']),
+        },
+      );
+      expect((await env.db.getAllFavorites()).map((f) => f.id).toSet(),
+          {for (final f in old['favorites'] as List) f['id']});
+    });
+
+    test('volumen y decodificador sin aparato: se dan por propios', () async {
+      Future<BackupReport> restore(Map<String, Object> settings) =>
+          BackupService.importBackupBytes(jsonBytes(
+              {'schemaVersion': 1, 'playlists': [], 'settings': settings}));
+
+      await restore({'volume': 250, 'video_decoder_mode': 'software'});
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('video_decoder_mode'), 'software');
+
+      final report =
+          await restore({'volume': 40, 'video_decoder_mode': 'hw_copy'});
+      expect(prefs.getDouble('volume'), 40);
+      expect(prefs.getString('video_decoder_mode'), 'software');
+      expect(report.ignoredKeys, ['video_decoder_mode']);
+
+      expect((await restore({'volume': 'alto'})).invalidItems, 1);
+      expect(prefs.getDouble('volume'), 40);
     });
 
     test('al reemplazar no borra ajustes que aquella versión no guardaba',

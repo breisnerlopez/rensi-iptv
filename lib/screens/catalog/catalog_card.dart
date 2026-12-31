@@ -33,7 +33,7 @@ class _CatalogCardState extends State<CatalogCard> {
   @override
   void initState() {
     super.initState();
-    _c.selected.addListener(_follow);
+    _c.settledEntry.addListener(_follow);
     _c.addListener(_follow);
     _follow();
   }
@@ -41,13 +41,14 @@ class _CatalogCardState extends State<CatalogCard> {
   @override
   void dispose() {
     _timer?.cancel();
-    _c.selected.removeListener(_follow);
+    _c.settledEntry.removeListener(_follow);
     _c.removeListener(_follow);
     super.dispose();
   }
 
   void _follow() {
-    final e = _c.entryAt(_c.selected.value);
+    if (_c.held.value) return;
+    final e = _c.entryAt(_c.settled.value);
     if (e == null || e.key == _entry?.key) return;
     void apply() {
       _entry = e;

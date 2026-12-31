@@ -2502,6 +2502,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _plane = onPlane.controller
       ?..fallback.addListener(_onPlaneFallback)
       ..blocked.addListener(_onPlaneBlocked)
+      ..reopenRequests.addListener(_onPlaneReopen)
+      ..starved.addListener(_onPlaneStarved)
       ..refusedSubtitles.addListener(_onImageSubtitlesRefused)
       ..dolbyVisionProfile.addListener(_onDolbyVision);
     if (_plane != null || VideoDecoderSession.processStuck) return false;
@@ -2525,15 +2527,30 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   bool _hadTexture = false;
 
+  void _onPlaneReopen() {
+    if (!mounted || _playerDisposed) return;
+    unawaited(_reopenCurrent(startAt: _player.state.position));
+  }
+
+  /// Sin datos: el mismo aviso que una espera a mitad, no una pantalla de error.
+  void _onPlaneStarved() {
+    if (mounted) setState(() {});
+  }
+
   void _onPlaneBlocked() {
     if (!mounted || _playerDisposed) return;
     final block = _plane?.blocked.value;
     if (block != null) {
       _onDecoderDead();
+      if (block == PlaneBlock.frozen) {
+        errorMessage = context.loc.son_playback_stopped; // aquí no se reinicia
+      }
       if (block == PlaneBlock.mute && _isCastReceiver) {
         unawaited(_restartApp(auto: true)); // quizá no haya nadie con el mando
       }
-    } else if (hasError && errorMessage == context.loc.dec_blocked) {
+    } else if (hasError &&
+        [context.loc.dec_blocked, context.loc.son_playback_stopped]
+            .contains(errorMessage)) {
       setState(() => hasError = false); // se recuperó solo
       _focusTvRemote();
     }
@@ -4947,6 +4964,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       ));
     }
 
+    final starved = _plane?.starved.value ?? false;
     return Focus(
       focusNode: _remoteFocusNode,
       autofocus: true,
@@ -5076,10 +5094,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
           ValueListenableBuilder<int>(
             valueListenable: _bufferHudTick,
             builder: (_, __, ___) => PlayerBufferingIndicator(
-              visible: _midPlayBuffering,
+              visible: _midPlayBuffering || starved,
               bufferedSecs: _midPlayBufferedSecs,
               speedBps: _midPlaySpeedBps,
-              label: context.loc.prebuffer_preparing,
+              label: starved
+                  ? context.loc.prebuffer_stalled
+                  : context.loc.prebuffer_preparing,
             ),
           ),
 

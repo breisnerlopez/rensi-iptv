@@ -33,6 +33,7 @@ import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/screens/onboarding/welcome_screen.dart';
 import 'package:rensi_iptv/services/cast/cast_receiver_server.dart';
 import 'package:rensi_iptv/utils/audio_handler.dart';
+import 'package:rensi_iptv/widgets/cast/cast_receiver_runtime.dart';
 import 'package:rensi_iptv/widgets/cast/player_widget_cast_port.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
 
@@ -409,5 +410,14 @@ void main() {
     await typePin(tester, '1234');
     expect(app(), findsOneWidget);
     expect(tester.takeException(), isNull);
+
+    // En una TV la app abre el receptor de verdad, que sobrevive a la interfaz.
+    // Según la prisa de la máquina, su servidor estaría ya escuchando o no.
+    await tester.pumpWidget(const SizedBox());
+    final receiver = CastReceiverRuntime.instance;
+    await pumpUntil(tester, () => !receiver.starting);
+    expect(receiver.starting, isFalse);
+    receiver.dispose();
+    await pumpReal(tester, cycles: 2);
   });
 }

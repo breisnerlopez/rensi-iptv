@@ -257,8 +257,10 @@ class _CatalogLetterStripState extends State<CatalogLetterStrip> {
           widget.onAccept?.call();
         }
       }
-    } else if (key == LogicalKeyboardKey.goBack ||
-        key == LogicalKeyboardKey.escape) {
+    } else if (key == LogicalKeyboardKey.escape) {
+      // El ATRÁS del mando NO se atiende aquí: en Android la pulsación cerraba la
+      // tira y, al soltarla con el foco ya en la rejilla, el sistema la repartía
+      // otra vez y abría las categorías. Llega solo como ATRÁS de sección.
       if (event is KeyDownEvent) {
         _settle?.cancel();
         _settle = null;
@@ -302,29 +304,56 @@ class _CatalogLetterStripState extends State<CatalogLetterStrip> {
                     borderRadius: RensiRadius.badgeAll,
                   ),
                   child: Center(
-                    child: Text(
-                      l.label,
-                      textScaler: TextScaler.noScaling,
-                      style: (tv ? t.label : t.badge)
-                          .weight(700)
-                          .copyWith(
-                            fontSize: math.min(tv ? 13 : 11, extent * 0.8),
-                            height: 1,
-                            color: tv && i == _index
-                                ? c.onFocus
-                                : l.count == 0
-                                ? c.textDisabled
-                                : l.label == widget.current
-                                ? c.accentText
-                                : c.text2,
-                          ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        l.label,
+                        textScaler: TextScaler.noScaling,
+                        style: (tv ? t.body : t.badge)
+                            .weight(700)
+                            .copyWith(
+                              // En TV, nunca por debajo de los 14 de `body`.
+                              fontSize: tv
+                                  ? (extent * 0.88).clamp(
+                                      t.body.fontSize!,
+                                      t.bodyLarge.fontSize!,
+                                    )
+                                  : math.min(11, extent * 0.8),
+                              height: 1,
+                              color: tv && i == _index
+                                  ? c.onFocus
+                                  : l.count == 0
+                                  ? c.textDisabled
+                                  : l.label == widget.current
+                                  ? c.accentText
+                                  : c.text2,
+                            ),
+                      ),
                     ),
                   ),
                 ),
               ),
           ],
         );
-        if (tv) return column;
+        if (tv) {
+          return Stack(
+            clipBehavior: Clip.none,
+            children: [
+              column,
+              // La letra elegida, a tamaño de sofá.
+              PositionedDirectional(
+                end: box.maxWidth + RensiSpace.s3,
+                top: ((_index + 0.5) * extent - 28).clamp(
+                  0.0,
+                  math.max(0.0, box.maxHeight - 56),
+                ),
+                child: CatalogLetterBubble(
+                  letter: widget.letters[_index].label,
+                ),
+              ),
+            ],
+          );
+        }
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onVerticalDragStart: (d) => _drag(d.localPosition.dy, extent),
