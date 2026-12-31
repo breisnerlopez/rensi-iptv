@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/input/input.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/global_search_result.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
@@ -32,6 +33,7 @@ class SearchScreen extends StatefulWidget {
     required this.onOpen,
     this.initialPerson,
     this.initialQuery,
+    this.startWithVoice = false,
   });
 
   /// Abre la ficha o el canal. Puede devolver un `Future` que termine al volver.
@@ -42,6 +44,9 @@ class SearchScreen extends StatefulWidget {
 
   /// Empieza con esto escrito (Asistente, «Buscar por nombre»).
   final String? initialQuery;
+
+  /// Empieza escuchando (botón de búsqueda por voz del mando).
+  final bool startWithVoice;
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -123,6 +128,7 @@ class _SearchScreenState extends State<SearchScreen>
         _setQuery(query);
         _goToResults = _isTv;
       }
+      if (widget.startWithVoice) unawaited(_startVoice());
     });
   }
 
@@ -628,7 +634,20 @@ class _SearchScreenState extends State<SearchScreen>
           closeDrill();
         }
       },
-      child: Focus(
+      child: RemoteActionScope(
+        onlyWithFocus: true,
+        actions: {
+          RensiAction.voiceSearch: (_) {
+            unawaited(_startVoice());
+            return true;
+          },
+        },
+        child: _root(context),
+      ),
+    );
+  }
+
+  Widget _root(BuildContext context) => Focus(
         canRequestFocus: false,
         skipTraversal: true,
         onKeyEvent: _onRootKey,
@@ -637,9 +656,7 @@ class _SearchScreenState extends State<SearchScreen>
             builder: (context) => _isTv ? _tv(context) : _touch(context),
           ),
         ),
-      ),
-    );
-  }
+      );
 
   bool get _backToAll => _fromSeeAll && _model.onlyType != null;
 

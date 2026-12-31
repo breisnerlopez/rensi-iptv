@@ -16,6 +16,7 @@ import 'package:rensi_iptv/navigation/home/home_shelves.dart';
 import 'package:rensi_iptv/navigation/home/home_tv.dart';
 import 'package:rensi_iptv/navigation/home/popular_controller.dart';
 import 'package:rensi_iptv/navigation/my_list.dart';
+import 'package:rensi_iptv/navigation/title_menu.dart';
 import 'package:rensi_iptv/redesign/home_redesign.dart';
 import 'package:rensi_iptv/redesign/rensi_widgets.dart';
 import 'package:rensi_iptv/services/discovery/discovery_service.dart';
@@ -263,13 +264,17 @@ class HomeTouch extends StatelessWidget {
           posterWidth: m.posterWidth,
           children: [
             for (final c in shelves.myList)
-              RensiPoster(
+              _LongPress(
                 key: ValueKey('mine:${c.key}'),
-                item: c.content,
-                width: m.posterWidth,
-                badge: c.fromActivePlaylist ? null : c.origin.name,
-                badgeTone: RensiBadgeTone.neutral,
-                onTap: () => onOpenMine(c),
+                onLongPress: (tile) => TitleMenu.show(tile, c.content,
+                    origin: c.origin, favoriteIds: c.favIds),
+                child: RensiPoster(
+                  item: c.content,
+                  width: m.posterWidth,
+                  badge: c.fromActivePlaylist ? null : c.origin.name,
+                  badgeTone: RensiBadgeTone.neutral,
+                  onTap: () => onOpenMine(c),
+                ),
               ),
           ],
         ),
@@ -285,8 +290,11 @@ class HomeTouch extends StatelessWidget {
           posterWidth: m.posterWidth,
           children: [
             for (final it in items.take(12))
-              RensiPoster(
-                  item: it, width: m.posterWidth, onTap: () => onOpen(it)),
+              _LongPress(
+                onLongPress: (tile) => TitleMenu.show(tile, it),
+                child: RensiPoster(
+                    item: it, width: m.posterWidth, onTap: () => onOpen(it)),
+              ),
           ],
         ),
       );
@@ -304,8 +312,11 @@ class HomeTouch extends StatelessWidget {
         posterWidth: m.posterWidth,
         children: [
           for (final it in items)
-            RensiPoster(
-                item: it, width: m.posterWidth, onTap: () => onOpen(it)),
+            _LongPress(
+              onLongPress: (tile) => TitleMenu.show(tile, it),
+              child: RensiPoster(
+                  item: it, width: m.posterWidth, onTap: () => onOpen(it)),
+            ),
         ],
       ),
     );
@@ -339,15 +350,18 @@ class HomeTouch extends StatelessWidget {
             posterWidth: m.posterWidth,
             children: [
               for (final r in popular.results)
-                RensiPoster(
+                _LongPress(
                   key: ValueKey('pop:${r.tmdb.id}|${r.tmdb.mediaType.name}'),
-                  item: PopularController.itemOf(r),
-                  width: m.posterWidth,
-                  badge: PopularController.owned(r)
-                      ? null
-                      : context.loc.search_not_in_lists,
-                  badgeTone: RensiBadgeTone.neutral,
-                  onTap: () => popular.open(context, r, onOpen),
+                  onLongPress: (tile) => popular.menu(tile, r),
+                  child: RensiPoster(
+                    item: PopularController.itemOf(r),
+                    width: m.posterWidth,
+                    badge: PopularController.owned(r)
+                        ? null
+                        : context.loc.search_not_in_lists,
+                    badgeTone: RensiBadgeTone.neutral,
+                    onTap: () => popular.open(context, r, onOpen),
+                  ),
                 ),
             ],
           ),
@@ -375,6 +389,19 @@ class HomeTouch extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// Toque largo sobre un póster: «Más opciones».
+class _LongPress extends StatelessWidget {
+  const _LongPress({super.key, required this.onLongPress, required this.child});
+  final void Function(BuildContext tile) onLongPress;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        onLongPress: () => onLongPress(context),
+        child: child,
+      );
 }
 
 /// Destacado 16:9, nunca más del 40 % del alto. Con algo a medias, lo reanuda;
