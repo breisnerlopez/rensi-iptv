@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState, Playlist;
 import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/cast/cast_player_bridge.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol.dart';
@@ -216,9 +217,9 @@ void main() {
   }
 
   testWidgets('REAL ¿Sigues ahí?', (t) => run(t, count: 5, body: (tv, phone, states, ends) async {
-    // Directo al motor: una orden del móvil contaría como alguien al mando.
+    // Directo al reproductor: una orden del móvil contaría como alguien al mando.
     for (final next in ['e2', 'e3', 'e4']) {
-      await players.last.seek(const Duration(milliseconds: 177000));
+      EventBus().emit('cast_seek', 177000);
       await pumpUntil(t, () => tv.session?.current?.id == next, cycles: 120);
       expect(tv.session?.current?.id, next);
       await pumpReal(t, cycles: 6);
