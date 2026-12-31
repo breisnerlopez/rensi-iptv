@@ -215,4 +215,41 @@ void main() {
     await expectReceiveOnly();
     expect(h.service.asksSendOff, isTrue);
   });
+
+  for (final all in [true, false]) {
+    test('en la 2.24.1 eligió «${all ? 'Enviar todo' : 'Solo lo nuevo'}» y apagó '
+        'solo los avisos: sigue enviando, sin pregunta', () async {
+      await h.connect();
+      await h.service.decideUpload(send: all);
+      SharedPreferences.setMockInitialValues({'trakt_sync_scrobble': false});
+      await h.disk
+          .write('state', (await h.disk.read('state'))!..remove('askSendOff'));
+      await reopen();
+      expect(h.service.settings.send, isTrue);
+      expect(h.service.settings.scrobble, isFalse);
+      expect(await UserPreferences.hasTraktSend(), isTrue);
+      expect(h.service.asksSendOff, isFalse);
+      h.server.log.clear();
+      await use();
+      expect(writes(), isNotEmpty);
+    });
+
+    test('todo encendido y el envío guardado (decisión: $all): ni se apaga ni '
+        'pregunta', () async {
+      await h.connect();
+      await h.service.decideUpload(send: all);
+      SharedPreferences.setMockInitialValues(
+          {'trakt_send': true, 'trakt_sync_scrobble': true});
+      await h.disk
+          .write('state', (await h.disk.read('state'))!..remove('askSendOff'));
+      for (var i = 0; i < 2; i++) {
+        await reopen();
+        expect(h.service.settings.send, isTrue);
+        expect(h.service.asksSendOff, isFalse);
+      }
+      h.server.log.clear();
+      await use();
+      expect(writes(), isNotEmpty);
+    });
+  }
 }
