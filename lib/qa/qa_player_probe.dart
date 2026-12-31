@@ -1,13 +1,12 @@
 import 'dart:async';
 
 import 'package:media_kit/media_kit.dart' hide PlayerState;
-import 'package:media_kit_video/media_kit_video.dart';
 import 'package:flutter/widgets.dart';
-import 'package:rensi_iptv/playback/plane_view.dart';
+import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/player_state.dart' as app;
-import 'package:rensi_iptv/widgets/video_widget.dart';
 
 import 'qa_bridge.dart';
+import 'qa_mpv_reader.dart';
 import 'qa_tree.dart';
 
 /// Balizas `PLAYER`. Localiza el reproductor montado buscando su vista de vídeo
@@ -24,12 +23,18 @@ class QaPlayerProbe {
   int _ticks = 0;
   Duration? _startPosition;
 
+  /// Fotograma y salida desde los que se espera ver avanzar la imagen.
+  (String, int)? _baseFrame;
+
+  /// Hay un reproductor abierto, aunque aún no (o ya no) muestre vídeo.
+  bool get busy => _view != null || app.PlayerState.isPlayerActive;
+
   /// Reproductor en pantalla, o null.
   Player? get player => _player;
   Player? _player;
 
   void start() {
-    _poll ??= Timer.periodic(const Duration(milliseconds: 200), (_) => _tick());
+    _poll ??= Timer.periodic(const Duration(milliseconds: 100), (_) => _tick());
   }
 
   void dispose() {
@@ -39,7 +44,18 @@ class QaPlayerProbe {
   }
 
   void _tick() {
-    final active = app.PlayerState.isPlayerActive;
+    _ticks++;
+    // La marca de la app no basta: si un reproductor sustituye a otro, el que
+    // se cierra la baja con el nuevo ya en pantalla. Manda la vista de vídeo.
+    if (!(_view?.mounted ?? false) || _playerOf(_view!.widget) != _player) {
+      _detach();
+      if (app.PlayerState.isPlayerActive ||
+          (_ticks % 10 == 0 &&
+              (appNavigatorKey.currentState?.canPop() ?? false))) {
+        _view = findInTree((w) => _playerOf(w) != null);
+      }
+    }
+    final active = busy;
     if (active != _active) {
       _active = active;
       if (active) {
@@ -53,37 +69,38 @@ class QaPlayerProbe {
       }
     }
     if (!active) return;
-    if (_view == null || !_view!.mounted || _playerOf(_view!) != _player) {
-      _detach();
-      _attach();
-    }
-    _ticks++;
+    if (_player == null && _view != null) _attach(_view!);
     if (!_firstFrame) {
       unawaited(_checkFirstFrame());
-    } else if (_ticks % 25 == 0) {
+    } else if (_ticks % 50 == 0) {
       unawaited(_stats('stats'));
     }
   }
 
-  /// El reproductor de la vista de vídeo, sea textura o plano nativo.
-  static Player? _playerOf(Element e) => switch (e.widget) {
-        VideoWidget(:final controller) => controller.player,
-        Video(:final controller) => controller.player,
-        PlaneVideoView(:final controller) => controller.player,
-        _ => null,
-      };
+  /// Vistas de vídeo conocidas, por nombre: así la sonda sigue compilando y
+  /// funcionando aunque cambien de archivo o de tipo de controlador (textura,
+  /// plano de hardware).
+  static const _views = {'VideoWidget', 'Video', 'PlaneVideoView'};
 
-  void _attach() {
-    final view = findInTree(
-        (w) => w is VideoWidget || w is Video || w is PlaneVideoView);
-    if (view == null) return;
-    final player = _playerOf(view)!;
-    _view = view;
+  static Player? _playerOf(Widget w) {
+    if (!_views.contains(w.runtimeType.toString())) return null;
+    try {
+      final Object? player = (w as dynamic).controller.player;
+      return player is Player ? player : null;
+    } on NoSuchMethodError {
+      return null;
+    }
+  }
+
+  void _attach(Element view) {
+    final player = _playerOf(view.widget)!;
     _player = player;
     _firstFrame = _warned = false;
     _startPosition = null;
+    _baseFrame = null;
     _subs
       ..add(player.stream.error.listen((e) => _emit('error', {'msg': e})))
+      ..add(player.stream.subtitle.listen((l) => unawaited(_onSubtitle(l))))
       ..add(player.stream.completed.where((done) => done).listen((_) => _emit('completed')))
       ..add(player.stream.buffering.listen((b) {
         if (_firstFrame) _emit(b ? 'buffering' : 'resumed');
@@ -93,10 +110,11 @@ class QaPlayerProbe {
         if (!_firstFrame) return;
         _firstFrame = _warned = false;
         _startPosition = null;
+        _baseFrame = null;
         _clock.reset();
         _emit('opening');
       }));
-    unawaited(_stats('attached'));
+    unawaited(_openReader(player));
   }
 
   void _detach() {
@@ -104,50 +122,142 @@ class QaPlayerProbe {
       unawaited(s.cancel());
     }
     _subs.clear();
+    _reader?.close();
+    _reader = null;
     _view = null;
     _player = null;
     _firstFrame = false;
   }
 
-  Future<String?> _prop(String name) async {
-    final platform = _player?.platform;
-    if (platform is! NativePlayer) return null;
-    try {
-      final v = await platform.getProperty(name);
-      return v.isEmpty ? null : v;
-    } catch (_) {
-      return null; // Cerrado entre medias, o sin valor todavía.
-    }
+  QaMpvReader? _reader;
+
+  Future<void> _openReader(Player player) async {
+    final platform = player.platform;
+    if (platform is! NativePlayer) return;
+    final handle = await platform.handle;
+    if (player != _player || platform.disposed) return;
+    final reader = await QaMpvReader.open(handle);
+    if (player != _player) return reader?.close();
+    _reader = reader;
+    await _stats('attached');
   }
 
+  /// Propiedades de mpv. Vacío si no contesta, y entonces lo dice una vez.
+  Future<Map<String, String>> _read(List<String> names) async {
+    final reader = _reader;
+    if (reader == null) return const {};
+    final was = reader.stalled;
+    final values = await reader.read(names);
+    if (values == null && !was && reader == _reader) {
+      _emit('stalled', {'posMs': _player?.state.position.inMilliseconds});
+    }
+    return values ?? const {};
+  }
+
+  /// Hay imagen cuando una salida de vídeo real presenta un fotograma NUEVO.
+  /// No basta con «salida configurada y un fotograma contado»: media_kit arranca
+  /// con `vo=null`, que también cuenta, y cambia de salida al tener superficie.
   Future<void> _checkFirstFrame() async {
-    if (_reading || _player == null) return;
+    if (_reading || _reader == null) return;
     _reading = true;
     try {
-      final player = _player;
-      // `vo-configured`: la salida de vídeo ya recibió formato; con un
-      // fotograma contado, ya se ha presentado imagen.
-      final configured = await _prop('vo-configured');
-      final frame = int.tryParse(await _prop('estimated-frame-number') ?? '') ?? 0;
+      final player = _player!;
+      final p = await _read(const [
+        'current-vo',
+        'vo-configured',
+        'seeking',
+        'estimated-frame-number',
+      ]);
+      final vo = p['current-vo'] ?? 'null';
+      final real = vo != 'null' && p['vo-configured'] == 'yes';
+      final seeking = p['seeking'] == 'yes';
+      final frame = int.tryParse(p['estimated-frame-number'] ?? '');
       if (player != _player || _firstFrame) return;
-      if (configured != 'yes' || frame < 1) {
-        // El audio avanza sin imagen: mpv no pudo abrir la salida de vídeo.
-        final position = player!.state.position;
-        if (position == Duration.zero) return;
-        // Desde la posición inicial: puede haberse abierto a mitad.
-        final from = _startPosition ??= position;
-        if (!_warned && position - from > const Duration(seconds: 5)) {
-          _warned = true;
-          await _stats('no_video');
+      if (!real || seeking || frame == null) {
+        _baseFrame = null;
+      } else if (_baseFrame case (final baseVo, final base) when baseVo == vo) {
+        if (frame > base) {
+          _firstFrame = true;
+          _ticks = 0;
+          return await _stats('first_frame');
         }
-        return;
+        if (frame < base) _baseFrame = (vo, frame);
+      } else {
+        _baseFrame = (vo, frame);
       }
-      _firstFrame = true;
-      _ticks = 0;
-      await _stats('first_frame');
+      // El audio avanza sin imagen: mpv no pudo abrir la salida de vídeo.
+      final position = player.state.position;
+      if (position == Duration.zero) return;
+      // Desde la posición inicial: puede haberse abierto a mitad.
+      final from = _startPosition ??= position;
+      if (!_warned && position - from > const Duration(seconds: 5)) {
+        _warned = true;
+        await _stats('no_video');
+      }
     } finally {
       _reading = false;
     }
+  }
+
+  /// Pausa en el fotograma [n] (los clips llevan el contador impreso).
+  /// False si el vídeo aún no tiene cadencia conocida.
+  Future<bool> showFrame(int n) async {
+    final player = _player;
+    final platform = player?.platform;
+    if (player == null || platform is! NativePlayer) return false;
+    final fps = double.tryParse((await _read(const ['container-fps']))['container-fps'] ?? '') ?? 0;
+    if (fps <= 0) return false;
+    await player.pause();
+    // mpv muestra el primer fotograma que empieza en el punto pedido o después:
+    // se pide medio fotograma antes para que un redondeo no salte al siguiente.
+    await platform.command(
+        ['seek', (n == 0 ? 0 : (n - 0.5) / fps).toStringAsFixed(6), 'absolute+exact']);
+    for (var i = 0; i < 50 && (await _read(const ['seeking']))['seeking'] != 'no'; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    await _stats('frame');
+    return true;
+  }
+
+  /// Formato del audio al entrar y al salir de mpv: dice si hubo mezcla a menos
+  /// canales o envío directo. No mide volumen por canal: el libmpv de la app no
+  /// trae ningún filtro que lo haga (`astats`, `ebur128`…).
+  Future<void> audio() async {
+    const names = {
+      'codec': 'audio-codec-name',
+      'ao': 'current-ao',
+      'filters': 'af',
+      'inChannels': 'audio-params/channels',
+      'inCount': 'audio-params/channel-count',
+      'inRate': 'audio-params/samplerate',
+      'inFormat': 'audio-params/format',
+      'outChannels': 'audio-out-params/channels',
+      'outCount': 'audio-out-params/channel-count',
+      'outRate': 'audio-out-params/samplerate',
+      'outFormat': 'audio-out-params/format',
+      'volume': 'volume',
+      'avsync': 'avsync',
+    };
+    final p = await _read(names.values.toList());
+    _bridge.beacon('AUDIO', {
+      for (final MapEntry(:key, :value) in names.entries) key: p[value],
+    });
+  }
+
+  Future<void> _onSubtitle(List<String> lines) async {
+    final text = lines.where((l) => l.trim().isNotEmpty).join(' / ');
+    if (text.isEmpty) return;
+    final p = await _read(const ['sub-start', 'time-pos']);
+    final start = double.tryParse(p['sub-start'] ?? '');
+    final shown = double.tryParse(p['time-pos'] ?? '');
+    _bridge.beacon('SUB', {
+      'startMs': start == null ? null : (start * 1000).round(),
+      'shownMs': shown == null ? null : (shown * 1000).round(),
+      'diffMs': start == null || shown == null
+          ? null
+          : ((shown - start) * 1000).round(),
+      'text': text.length > 40 ? text.substring(0, 40) : text,
+    });
   }
 
   /// Emite [state] con el decodificador y la salida que mpv usa de verdad.
@@ -157,24 +267,46 @@ class QaPlayerProbe {
     final player = _player;
     if (player == null) return const {};
     num? number(String? v) => v == null ? null : num.tryParse(v);
+    final p = await _read(const [
+      'current-vo',
+      'vo',
+      'hwdec',
+      'hwdec-current',
+      'video-format',
+      'video-codec',
+      'video-params/w',
+      'video-params/h',
+      'video-params/pixelformat',
+      'container-fps',
+      'estimated-vf-fps',
+      'estimated-frame-number',
+      'frame-drop-count',
+      'decoder-frame-drop-count',
+      'avsync',
+      'current-ao',
+      'audio-codec-name',
+      'audio-params/channel-count',
+      'audio-out-params/channel-count',
+    ]);
     return {
-      'vo': await _prop('current-vo') ?? await _prop('vo'),
-      'hwdec': await _prop('hwdec'),
-      'hwdecCurrent': await _prop('hwdec-current'),
-      'codec': await _prop('video-format'),
-      'decoder': await _prop('video-codec'),
-      'w': number(await _prop('video-params/w')),
-      'h': number(await _prop('video-params/h')),
-      'pixfmt': await _prop('video-params/pixelformat'),
-      'fps': number(await _prop('container-fps')),
-      'fpsReal': number(await _prop('estimated-vf-fps')),
-      'dropVo': number(await _prop('frame-drop-count')),
-      'dropDec': number(await _prop('decoder-frame-drop-count')),
-      'avsync': number(await _prop('avsync')),
-      'ao': await _prop('current-ao'),
-      'audio': await _prop('audio-codec-name'),
-      'chIn': number(await _prop('audio-params/channel-count')),
-      'chOut': number(await _prop('audio-out-params/channel-count')),
+      'vo': p['current-vo'] ?? p['vo'],
+      'hwdec': p['hwdec'],
+      'hwdecCurrent': p['hwdec-current'],
+      'codec': p['video-format'],
+      'decoder': p['video-codec'],
+      'w': number(p['video-params/w']),
+      'h': number(p['video-params/h']),
+      'pixfmt': p['video-params/pixelformat'],
+      'fps': number(p['container-fps']),
+      'fpsReal': number(p['estimated-vf-fps']),
+      'frame': number(p['estimated-frame-number']),
+      'dropVo': number(p['frame-drop-count']),
+      'dropDec': number(p['decoder-frame-drop-count']),
+      'avsync': number(p['avsync']),
+      'ao': p['current-ao'],
+      'audio': p['audio-codec-name'],
+      'chIn': number(p['audio-params/channel-count']),
+      'chOut': number(p['audio-out-params/channel-count']),
       'posMs': player.state.position.inMilliseconds,
       'durMs': player.state.duration.inMilliseconds,
       'playing': player.state.playing,

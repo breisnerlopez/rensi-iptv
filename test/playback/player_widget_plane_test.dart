@@ -314,13 +314,10 @@ void main() {
     await open(t);
     expect(find.byType(PlaneVideoView), findsOneWidget);
     final probe = QaPlayerProbe(QaBridge.instance)..start();
-    engine.propiedades.addAll(
-        {'vo-configured': 'yes', 'estimated-frame-number': '30'});
-    await settle(t, 6500);
-    for (final state in ['attached', 'first_frame', 'stats']) {
-      expect(lines.where((l) => l.contains('"state":"$state"')), isNotEmpty,
-          reason: state);
-    }
+    await settle(t, 1500);
+    // Lo demás (`first_frame`, `stats`) lo lee de mpv en otro isolate: aquí no hay.
+    expect(probe.player?.platform, same(engine));
+    expect(lines.where((l) => l.contains('"state":"opening"')), isNotEmpty);
     probe.dispose();
     await close(t);
   });
