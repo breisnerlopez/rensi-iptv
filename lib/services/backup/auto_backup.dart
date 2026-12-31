@@ -32,8 +32,12 @@ abstract final class AutoBackup {
     } catch (e) {
       debugPrint('AutoBackup: actualización: ${scrubCredentials(e)}');
     }
+    final mode = UpgradeGuard.failure.value?.mode;
     try {
-      await BackupService.recoverInterruptedRestore();
+      // Sobre una base en memoria se daría por hecha y se perdería.
+      if (mode == null || mode == UpgradeMode.provisional) {
+        await BackupService.recoverInterruptedRestore();
+      }
     } catch (e) {
       debugPrint('AutoBackup: recuperación fallida: ${scrubCredentials(e)}');
     }

@@ -131,6 +131,25 @@ abstract final class UpgradeGuard {
     int restorePreUpgrade = _restorePreUpgrade,
     int? build,
   }) async {
+    try {
+      await _start(restorePreUpgrade, build);
+    } catch (e) {
+      // Sin sitio ni para la carpeta: actualizar así, sin red y sin decirlo,
+      // sería lo peor. Se trata como cualquier otra falta de espacio.
+      final db = await _file(_dbName);
+      final from = _schemaOf(db) ?? 0;
+      if (failure.value != null ||
+          from <= 0 ||
+          from >= getIt<AppDatabase>().schemaVersion) {
+        rethrow;
+      }
+      await _openWithoutUpgrading(
+          db, await _file('upgrade/provisional.sqlite'), from, e,
+          untouched: true);
+    }
+  }
+
+  static Future<void> _start(int restorePreUpgrade, int? build) async {
     if (Platform.isAndroid) {
       await applyWorkaroundToOpenSqlite3OnOldAndroidVersions();
     }
