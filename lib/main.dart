@@ -20,6 +20,7 @@ import 'widgets/cast/tv_receiver_host.dart';
 import 'l10n/app_localizations.dart';
 import 'l10n/supported_languages.dart';
 import 'qa/qa_mode.dart';
+import 'qa/qa_nav_probe.dart';
 import 'qa/qa_runtime.dart';
 import 'utils/app_themes.dart';
 import 'utils/credential_scrubber.dart';
@@ -188,6 +189,7 @@ class MyApp extends StatelessWidget {
       // Material 3 look so the heavier strokes never bleed into a touch
       // UI that doesn't need them.
       navigatorKey: appNavigatorKey,
+      navigatorObservers: [if (kRensiQa) QaNavObserver()],
       builder: (context, child) {
         if (child == null) return const SizedBox.shrink();
         // Mini-control global de casting: persiste sobre cualquier pantalla
