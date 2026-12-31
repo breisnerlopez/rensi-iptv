@@ -253,7 +253,7 @@ class H(BaseHTTPRequestHandler):
             },
             {
                 "id": "%s-2" % sid,
-                "title": b64("A continuacion"),
+                "title": b64("A continuación"),
                 "description": b64(""),
                 "start_timestamp": str(stop),
                 "stop_timestamp": str(stop + 3600),

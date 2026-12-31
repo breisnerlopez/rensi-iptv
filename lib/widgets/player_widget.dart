@@ -19,6 +19,13 @@ import 'package:rensi_iptv/widgets/player/controls/media_kit_controls_delegate.d
 import 'package:rensi_iptv/widgets/player/controls/player_controls_delegate.dart' show PlayerPhase;
 import 'package:rensi_iptv/widgets/player/controls/player_links.dart';
 import 'package:rensi_iptv/widgets/player/controls/subtitle_lift.dart';
+import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
+import 'package:rensi_iptv/playback/plane_hookup.dart';
+import 'package:rensi_iptv/playback/plane_view.dart';
+import 'package:rensi_iptv/playback/video_surface_setting_tile.dart'
+    show planeFallbackMessage;
+import 'package:rensi_iptv/playback/video_surface_strategy.dart'
+    show VideoSurfaceMode;
 import 'package:rensi_iptv/widgets/player/controls/tv_panels.dart' show TvPanelKind;
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
@@ -180,6 +187,16 @@ class _PlayerWidgetState extends State<PlayerWidget>
   late Player _player;
   VideoController? _videoController;
   VideoDecoderSession? _decoder; // null fuera de Android
+
+  // Plano de vídeo de la TV (lib/playback, desactivado de fábrica). Con [_plane]
+  // no hay [_videoController] ni [_decoder]: escriben las mismas propiedades.
+  MpvPlaneController? _plane;
+  final ValueNotifier<double> _planeSubtitleLift = ValueNotifier(0);
+  Future<void> _tuning = Future.value();
+
+  // Al reabrir por subtítulos de imagen, la pista EXACTA que se acababa de
+  // elegir: la preferencia guardada solo distingue idiomas.
+  ({String content, SubtitleTrack track})? _keepSubtitle;
   late WatchHistoryService watchHistoryService;
   final MyAudioHandler _audioHandler = getIt<MyAudioHandler>();
   final AppDatabase _database = getIt<AppDatabase>();
@@ -469,6 +486,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       _tvSubtitlesUp = tv.raiseSubtitles;
       liftSubtitles(context, PlayerState.subtitleConfiguration.padding,
           _tvSubtitlesUp ? 245 : 0); // por encima del velo inferior
+      _planeSubtitleLift.value = _tvSubtitlesUp ? 245 : 0;
     }
     // Solo `canPop` depende de esto: reconstruir únicamente cuando cambia.
     if (tv.wantsBack != _tvWantsBack) {
@@ -1559,7 +1577,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         bufferSize: (isLiveStream ? 64 : 32) * 1024 * 1024,
       ),
     );
-    _tuneForPerformance();
+    _tuning = _tuneForPerformance();
     watchHistoryService = WatchHistoryService();
 
     // Experimental DVR is opt-in and live-only; load the flag without blocking.
@@ -2345,9 +2363,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   /// Último recurso con el decodificador bloqueado. En la TV vuelve al mismo
   /// título, en el punto que guarda el historial.
-  ///
-  /// Con [onlyIfResumes], solo si se podrá volver al título: nadie lo ha pedido.
-  Future<void> _restartApp({bool onlyIfResumes = false}) async {
+  Future<void> _restartApp({bool auto = false}) async {
     String? link;
     try {
       await _saveWatchHistory().timeout(const Duration(seconds: 2));
@@ -2357,8 +2373,28 @@ class _PlayerWidgetState extends State<PlayerWidget>
             .timeout(const Duration(seconds: 2));
       }
     } catch (_) {}
-    if (onlyIfResumes && (link == null || !mounted)) return;
+    if (auto && (!mounted || !await _mayRestartAlone(link))) return;
     await VideoDecoderService.restartApp(link: link);
+  }
+
+  /// ¿Puede la app reiniciarse sin que nadie lo pida? Solo si no se pierde nada:
+  /// ni el título (salvo en la TV receptora, donde quizá no haya nadie con el
+  /// mando y el móvil reconecta y lo vuelve a mandar) ni una descarga en curso.
+  Future<bool> _mayRestartAlone(String? link) async {
+    if (link == null && !_isCastReceiver) return false;
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state != null && state != AppLifecycleState.resumed) {
+      return false; // Android no deja volver a abrirse desde segundo plano
+    }
+    try {
+      final pending = await (_database.select(_database.downloads)
+            ..where((d) => d.status.isIn(const ['queued', 'downloading'])))
+          .get()
+          .timeout(const Duration(seconds: 2));
+      return pending.isEmpty && await UserPreferences.claimDecoderRestart();
+    } catch (_) {
+      return false;
+    }
   }
 
   void _onDecoderDead() {
@@ -2379,6 +2415,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// Crea el controlador de vídeo según la preferencia del usuario. En Android
   /// decide [VideoDecoderSession] (reglas en video_decoder_policy.dart).
   Future<VideoController> _createVideoController(String mode) async {
+    await MpvPlaneController.previousReleased(); // nada, si no hubo plano
     final started = await startVideoDecoderSession(
       player: _player,
       preference: mode,
@@ -2397,7 +2434,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
       onExhausted: (error, {required dead}) {
         if (!mounted) return;
         _onDecoderDead();
-        if (!dead) errorMessage = scrubCredentials(error);
+        if (!dead) {
+          errorMessage = scrubCredentials(error);
+        } else if (_isCastReceiver) {
+          unawaited(_restartApp(auto: true));
+        }
       },
     );
     if (started == null) {
@@ -2409,6 +2450,40 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
     _decoder = started.$1;
     return started.$2;
+  }
+
+  void _onDolbyVision() {
+    if (!mounted || _plane?.dolbyVisionProfile.value != 5) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text(context.loc.son_dolby_vision_colors)));
+  }
+
+  /// El plano no puede con este título: seguir donde iba, con textura.
+  Future<void> _onPlaneFallback() async {
+    final plane = _plane;
+    final reason = plane?.fallback.value;
+    if (plane == null || reason == null || !mounted || _playerDisposed) return;
+    _keepSubtitle =
+        (content: contentItem.id, track: _player.state.track.subtitle);
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text(planeFallbackMessage(context, reason))));
+    logVideoOutput(VideoSurfaceMode.plano, plane: false, reason: reason.name);
+    setState(() => _plane = null);
+    // Primero suelta la superficie; la textura escribe lo mismo.
+    await plane.dispose();
+    if (!mounted || _playerDisposed) return;
+    final mode = reason.needsSoftware
+        ? 'software'
+        : await UserPreferences.getVideoDecoder();
+    if (!mounted || _playerDisposed) return;
+    final controller = await _createVideoController(mode);
+    if (!mounted || _playerDisposed) {
+      unawaited(_decoder?.close());
+      return;
+    }
+    setState(() => _videoController = controller);
+    await MpvProperties.write(_player, 'deinterlace', 'yes');
+    await _reopenCurrent(); // reanuda en la posición actual
   }
 
   Future<void> _initializePlayer() async {
@@ -2431,7 +2506,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // 8s (típico en algunas cajas de TV donde el primer arranque se atasca), se
       // reintenta solo — como el usuario tenía que pulsar Reintentar a mano, que
       // sí funciona. Luego, si vuelve a colgarse, aparece el botón manual a los 12s.
-      if (!_autoRetried && _loadClock.elapsed >= const Duration(seconds: 8)) {
+      // Con el decodificador atascado reintentar es reiniciar la app: eso no.
+      if (!_autoRetried &&
+          !VideoDecoderSession.processStuck &&
+          _loadClock.elapsed >= const Duration(seconds: 8)) {
         _autoRetried = true;
         t.cancel();
         _retryPlayback();
@@ -2459,17 +2537,28 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (!mounted || _playerDisposed) return;
     await VideoDecoderSession.previousReleased();
     if (!mounted || _playerDisposed) return;
-    if (VideoDecoderSession.processStuck) {
-      _loadTicker?.cancel();
-      _loadClock.stop();
-      _onDecoderDead();
-      unawaited(_restartApp(onlyIfResumes: true));
-      return;
-    }
-    _videoController = await _createVideoController(decoderMode);
-    if (!mounted) {
-      unawaited(_decoder?.close());
-      return;
+    // Atascado no se abre otro encima, pero aún se puede enviar a otra pantalla.
+    final stuck = VideoDecoderSession.processStuck;
+    if (!stuck) {
+      final onPlane = await openOnPlane(
+        _player,
+        decoderMode: decoderMode,
+        fit: PlayerState.videoFit.value,
+        isLive: widget.contentItem.contentType == ContentType.liveStream,
+        tuned: _tuning,
+      );
+      // Si se cerró entre medias, `_player.dispose()` ya suelta el plano.
+      if (!mounted || _playerDisposed || onPlane.closed) return;
+      _plane = onPlane.controller
+        ?..fallback.addListener(_onPlaneFallback)
+        ..dolbyVisionProfile.addListener(_onDolbyVision);
+      if (_plane == null) {
+        _videoController = await _createVideoController(decoderMode);
+        if (!mounted) {
+          unawaited(_decoder?.close());
+          return;
+        }
+      }
     }
 
     // Coexistencia móvil↔TV — política "el casting manda": si YA se está
@@ -2505,6 +2594,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
       _kickoffCastMeta();
       _startCastGateCountdown();
       if (!await _castGate!.future) return;
+    }
+
+    if (stuck) {
+      if (!mounted) return;
+      _loadTicker?.cancel();
+      _loadClock.stop();
+      _onDecoderDead();
+      unawaited(_restartApp(auto: true));
+      return;
     }
 
     // Picture-in-Picture: arm auto-enter on user-leave-hint and keep the
@@ -2755,9 +2853,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // preferencia caía a SubtitleTrack.auto → subtítulos encendidos.
       final selectedSubtitleLanguage = await UserPreferences.getSubtitleTrack();
       if (!_externalSubtitle) {
-        await _player.setSubtitleTrack(
-          chooseInitialSubtitle(event.subtitle, selectedSubtitleLanguage),
-        );
+        final keep = _keepSubtitle;
+        final kept = keep != null && keep.content == contentItem.id
+            ? event.subtitle.where((s) => s.id == keep.track.id).firstOrNull
+            : null;
+        if (kept != null) _keepSubtitle = null;
+        await _player.setSubtitleTrack(kept ??
+            chooseInitialSubtitle(event.subtitle, selectedSubtitleLanguage));
       }
 
       // Apply the remembered playback speed.
@@ -3010,6 +3112,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       }
       debugPrint('PLAYER ERROR -> ${scrubCredentials(error)}');
       if (_decoder?.absorbs(error) ?? false) return; // ya cambia de modo
+      if (_plane?.absorbs(error) ?? false) return; // va a pasar a textura
       // Try to self-heal a stale container extension before surfacing anything.
       if (await _tryHealExtension(error)) return;
       _handlePlaybackError(error);
@@ -3412,6 +3515,26 @@ class _PlayerWidgetState extends State<PlayerWidget>
     } finally {
       _dvrBusy = false;
     }
+  }
+
+  Widget _buildVideo(BuildContext context) {
+    final plane = _plane;
+    final controller = _videoController;
+    if (plane != null) {
+      return ValueListenableBuilder<BoxFit>(
+        valueListenable: PlayerState.videoFit,
+        builder: (_, fit, __) => PlaneVideoView(
+          controller: plane,
+          subtitles: PlayerState.subtitleConfiguration,
+          fit: fit,
+          subtitleLift: _planeSubtitleLift,
+          pauseInBackground: !PlayerState.backgroundPlay,
+        ),
+      );
+    }
+    // Solo durante el cambio del plano a textura.
+    if (controller == null) return const SizedBox.expand();
+    return getVideo(context, controller, PlayerState.subtitleConfiguration);
   }
 
   /// Tune libmpv (via media_kit) for smooth IPTV playback on low-power Android
@@ -4678,11 +4801,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // episodio" cubre el salto anticipado en móvil.
       child: Stack(
         children: [
-          getVideo(
-            context,
-            _videoController!,
-            PlayerState.subtitleConfiguration,
-          ),
+          _buildVideo(context),
 
           if (widget.onFullscreen != null &&
               (Theme.of(context).platform == TargetPlatform.macOS ||

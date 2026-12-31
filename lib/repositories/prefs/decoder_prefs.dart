@@ -13,6 +13,13 @@ const decoderPrefs = PrefsFragment(
       reason: 'lo que el modo automático aprendió de los fallos de este '
           'decodificador; en otro aparato daría imagen corrupta',
     ),
+    PrefKey<List<String>>(
+      'video_decoder_auto_restarts',
+      defaultValue: [],
+      scope: PrefScope.device,
+      reason: 'cuándo se reinició sola la app en este aparato por un '
+          'decodificador atascado',
+    ),
     PrefKey<String>(
       'decoder_matrix_v1',
       defaultValue: '',

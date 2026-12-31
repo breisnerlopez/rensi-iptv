@@ -123,7 +123,9 @@ void setUpDecoderSessionTest() {
 
 /// Monta un PlayerWidget de TV. [deviceInfo] null = el canal nativo no responde.
 Future<void> playInWidget(WidgetTester tester, List<ContentItem> queue,
-    {Map<String, Object>? deviceInfo, bool waitForPicture = true, List<Object?>? restarts}) async {
+    {Map<String, Object>? deviceInfo, bool waitForPicture = true,
+    List<Object?>? restarts,
+    bool castReceiver = false}) async {
   installPlayerPluginFakes(tester);
   tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('info.breisner.rensi.iptv/pip'),
@@ -147,7 +149,10 @@ Future<void> playInWidget(WidgetTester tester, List<ContentItem> queue,
     locale: const Locale('es'),
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
-    home: Scaffold(body: PlayerWidget(contentItem: queue.first, queue: queue)),
+    home: Scaffold(body: PlayerWidget(
+            contentItem: queue.first,
+            queue: queue,
+            castReceiver: castReceiver)),
   ));
   if (waitForPicture) await until(tester, () => position > Duration.zero);
 }
