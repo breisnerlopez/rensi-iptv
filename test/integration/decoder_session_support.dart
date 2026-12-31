@@ -99,8 +99,9 @@ const hisense = <String, Object>{
   'platform': 'merak',
 };
 
-ContentItem clipItem(String id, [String? url]) =>
-    ContentItem(id, id, '', ContentType.vod)..url = url ?? clip;
+ContentItem clipItem(String id,
+        [String? url, ContentType type = ContentType.vod]) =>
+    ContentItem(id, id, '', type)..url = url ?? clip;
 
 void setUpDecoderSessionTest() {
   setUpAll(() async {

@@ -15,5 +15,7 @@
   "dat_live_empty_hint": "Diese Liste enthält keine Sender. Aktualisiere die Inhalte in den Einstellungen oder wechsle die Quelle.",
   "dat_live_no_recents": "Hier erscheinen die zuletzt gesehenen Sender.",
   "dat_needs_attention": "Prüfung nötig",
-  "dat_refresh_running": "Diese Liste wird bereits im Hintergrund aktualisiert."
+  "dat_refresh_running": "Diese Liste wird bereits im Hintergrund aktualisiert.",
+  "dat_play_unreachable": "Der Server antwortet nicht oder öffnet diesen Inhalt nicht. Prüfe die Verbindung; wenn alles andere läuft, liegt es an deinem Anbieter.",
+  "dat_play_unreadable": "Das Video kam beschädigt an oder hat ein Format, das dieses Gerät nicht lesen kann."
 }

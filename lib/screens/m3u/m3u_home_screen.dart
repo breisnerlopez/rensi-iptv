@@ -316,6 +316,7 @@ class _M3UHomeScreenState extends State<_M3uHome> {
           itemsBuilder: () =>
               collapseSeriesByLatest(resumableFrom(_history.continueWatching)),
           onResume: _resume,
+          onRemove: _history.removeHistory,
         ),
       ),
     );
