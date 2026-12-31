@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../tool/secret_scan.dart';
@@ -6,7 +8,10 @@ void main() {
   test(
     'el repositorio no lleva claves, redes de casa ni proveedores',
     () async {
-      final found = await scanTree('.');
+      final found = await scanTree(
+        '.',
+        private: privateListFromEnvironment(),
+      );
       expect(
         found,
         isEmpty,
@@ -48,6 +53,8 @@ void main() {
             'KEY-----',
         'clave privada',
       ),
+      ('sin contexto ${'0a' * 16}', 'clave hexadecimal (TMDb v3 / Trakt)'),
+      ('en mayúsculas ${'0A' * 16}', 'clave hexadecimal (TMDb v3 / Trakt)'),
       ('TMDB_KEY=${'0a' * 16}', 'clave hexadecimal (TMDb v3 / Trakt)'),
       ('trakt client_id ${'0a' * 32}', 'clave hexadecimal (TMDb v3 / Trakt)'),
       (
@@ -93,6 +100,20 @@ void main() {
     ]) {
       test(rule, () => expect(rulesIn(line), contains(rule)));
     }
+
+    test('una clave con la palabra en la línea anterior', () {
+      expect(rulesIn("'${'0a' * 32}'", previous: 'traktSecret ='), isNotEmpty);
+      expect(rulesIn("'${'0a' * 32}'", previous: 'sha256 ='), isEmpty);
+    });
+
+    test('la lista privada: dominios sueltos y comentarios', () {
+      final file = File('${Directory.systemTemp.createTempSync().path}/l.txt');
+      addTearDown(() => file.parent.deleteSync(recursive: true));
+      file.writeAsStringSync('# mis paneles\nMi-Panel.tv\n\nabc\n');
+      final list = readPrivateList(file.path);
+      expect(list, ['mi-panel.tv']);
+      expect(rulesIn('// va por mi-panel.tv', private: list), isNotEmpty);
+    });
 
     test('un texto de la lista privada, sin distinguir mayúsculas', () {
       expect(rulesIn('en Mi-Panel.tv', private: ['mi-panel.tv']), [

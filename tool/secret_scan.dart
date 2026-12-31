@@ -6,6 +6,7 @@
 //   dart tool/secret_scan.dart --historial        también lo que ya se borró
 //   dart tool/secret_scan.dart --privado ARCHIVO  además, estos textos exactos
 //                                                 (uno por línea, FUERA del repo)
+//   RENSI_SECRET_LIST=ARCHIVO …                   lo mismo, también en el test
 //
 // Sale con 1 si encuentra algo. Nunca escribe el secreto: solo dónde está. Un
 // falso positivo se marca en su línea con `secret-scan:ignore` y el motivo.
@@ -24,6 +25,9 @@ class Finding {
   String toString() => '$where:$line  $rule';
 }
 
+/// Archivo, FUERA del repo, con los dominios y textos que no deben aparecer.
+const privateListVariable = 'RENSI_SECRET_LIST';
+
 const ignoreMark = 'secret-scan:ignore';
 
 final _keys = <String, RegExp>{
@@ -41,13 +45,21 @@ final _keys = <String, RegExp>{
   'clave privada': RegExp('-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----'),
 };
 
-/// TMDb v3: 32 cifras hexadecimales. Trakt: 64. Un resumen de archivo tiene la
-/// misma forma, así que se exige que la línea hable de una clave.
+/// TMDb v3: 32 cifras hexadecimales. Se señala siempre: un MD5 legítimo se marca
+/// con [ignoreMark].
+final _tmdbKey = RegExp(
+  r'(?<![0-9a-zA-Z])(?:[0-9a-f]{32}|[0-9A-F]{32})(?![0-9a-zA-Z])',
+);
+
+/// Trakt: 64. Un SHA-256 tiene la misma forma, así que se exige que la línea, la
+/// anterior o la ruta hablen de una clave.
 final _hexKey = RegExp(
-  r'(?<![0-9a-fA-F])(?:[0-9a-f]{64}|[0-9a-f]{32})(?![0-9a-fA-F])',
+  r'(?<![0-9a-fA-F])(?:[0-9a-f]{64}|[0-9A-F]{64})(?![0-9a-fA-F])',
 );
 /// `0123…ef` repetido: la clave de los ejemplos y de las copias de prueba.
-bool _isSequence(String hex) => hex.replaceAll('0123456789abcdef', '').isEmpty;
+bool _isSequence(String hex) =>
+    hex.toLowerCase().replaceAll('0123456789abcdef', '').isEmpty ||
+    !hex.contains(RegExp('[1-9a-fA-F]')); // todo ceros
 final _aboutKeys = RegExp(
   r'tmdb|themoviedb|trakt|opensubtitles|api[_\-]?key|client[_\-]?(?:id|secret)|token|secret',
   caseSensitive: false,
@@ -154,6 +166,7 @@ String? providerUrl(String url) {
 Iterable<String> rulesIn(
   String line, {
   String path = '',
+  String previous = '',
   List<String> private = const [],
 }) sync* {
   if (line.contains(ignoreMark)) return;
@@ -161,8 +174,11 @@ Iterable<String> rulesIn(
     if (pattern.hasMatch(line)) yield name;
   }
   if (!_lockFile.hasMatch(path)) {
-    if (_hexKey.allMatches(line).any((m) => !_isSequence(m[0]!)) &&
-        (_aboutKeys.hasMatch(line) || _aboutKeys.hasMatch(path))) {
+    bool real(RegExp key) =>
+        key.allMatches(line).any((m) => !_isSequence(m[0]!));
+    if (real(_tmdbKey) ||
+        (real(_hexKey) &&
+            [line, previous, path].any(_aboutKeys.hasMatch))) {
       yield 'clave hexadecimal (TMDb v3 / Trakt)';
     }
     if (!_versionLine.hasMatch(line) &&
@@ -218,8 +234,12 @@ Future<List<Finding>> scanTree(
     }
     final text = _text(file.readAsBytesSync());
     if (text == null) continue;
+    var previous = '';
     for (final (i, line) in const LineSplitter().convert(text).indexed) {
-      for (final rule in rulesIn(line, path: path, private: private)) {
+      final rules =
+          rulesIn(line, path: path, previous: previous, private: private);
+      previous = line;
+      for (final rule in rules.toList()) {
         out.add(Finding(path, i + 1, rule));
       }
     }
@@ -274,19 +294,29 @@ Future<List<Finding>> scanHistory(
   return out;
 }
 
+/// Textos exactos y dominios sueltos (`panel.tv`), uno por línea; `#` comenta.
+List<String> readPrivateList(String path) => [
+  for (final l in File(path).readAsLinesSync())
+    // Con menos letras saldría en cualquier parte.
+    if (l.trim().length >= 5 && !l.trimLeft().startsWith('#'))
+      l.trim().toLowerCase(),
+];
+
+/// La lista de [privateListVariable]; vacía si no está puesta. Si lo está y no
+/// se puede leer, falla: callarlo daría por bueno un repositorio sin mirar.
+List<String> privateListFromEnvironment() {
+  final path = Platform.environment[privateListVariable] ?? '';
+  return path.isEmpty ? const [] : readPrivateList(path);
+}
+
 Future<void> main(List<String> args) async {
   final at = args.indexOf('--privado');
+  final fromEnv = privateListFromEnvironment();
   if (at >= 0 && at + 1 >= args.length) {
     stderr.writeln('--privado necesita un archivo');
     exit(64);
   }
-  final private = at < 0
-      ? const <String>[]
-      : [
-          for (final l in File(args[at + 1]).readAsLinesSync())
-            // Con menos letras saldría en cualquier parte.
-            if (l.trim().length >= 5) l.trim().toLowerCase(),
-        ];
+  final private = [...fromEnv, if (at >= 0) ...readPrivateList(args[at + 1])];
   final history = args.contains('--historial');
   final found = history
       ? await scanHistory('.', private: private)
