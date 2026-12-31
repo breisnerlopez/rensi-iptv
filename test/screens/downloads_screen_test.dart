@@ -1,10 +1,12 @@
 // Mi lista → Descargas y el botón de descargar, con el mando de la TV y en un
 // teléfono: foco inicial, recorrido, menús, ATRÁS, deshacer y sin red.
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
@@ -337,6 +339,35 @@ void main() {
           findsOneWidget);
       expect(find.byKey(const ValueKey('f:descargas:dl_wifi_only')),
           size == tvSurface ? findsNothing : findsOneWidget);
+      await back(tester);
+      await end(tester);
+    });
+  }
+
+  for (final (size, locale, scale) in [
+    (tvSurface, 'es', 1.3),
+    (phoneSurface, 'es', 1.0),
+    (phoneSurface, 'de', 1.3),
+  ]) {
+    testWidgets(
+        'con un solo almacenamiento dice cómo tener otro, sin cortarlo · '
+        '$size · $locale', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await open(tester, const DownloadsScreen(),
+          size: size, locale: Locale(locale));
+      await tester.tap(find.byKey(const ValueKey('f:descargas:ajustes')));
+      await flush(tester);
+      final loc = lookupAppLocalizations(Locale(locale));
+      final text = find.textContaining(loc.des_location_only);
+      expect(text, findsOneWidget);
+      expect(
+          tester
+              .renderObject<RenderParagraph>(find.descendant(
+                  of: text, matching: find.byType(RichText)))
+              .didExceedMaxLines,
+          isFalse);
+      expect(tester.takeException(), isNull);
       await back(tester);
       await end(tester);
     });

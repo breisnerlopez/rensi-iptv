@@ -116,6 +116,7 @@ montado.
 | Tema | `theme_mode` | no | sí | `theme_mode` | `dark` |
 | AMOLED (negro puro) | `amoled_enabled` | sí | sí | `amoled_enabled` | `false` |
 | Color de acento | `accent_id` | sí | sí | `accent_id` | — |
+| Personalizar Inicio | `home_customize` | sí | sí | — | — |
 | Tamaño del texto | `tv_text_scale` | sí | no | `tv_text_scale` | `1.0` |
 | Reducir animaciones | `tv_reduce_motion` | sí | sí | `tv_reduce_motion` | `false` |
 | Márgenes de pantalla | `tv_overscan` | sí | no | `tv_overscan` | `0.0` |
