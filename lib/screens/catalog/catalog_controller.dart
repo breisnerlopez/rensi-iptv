@@ -279,7 +279,7 @@ class CatalogController extends ChangeNotifier {
   final ValueNotifier<bool> held = ValueNotifier(false);
   bool get _moving => held.value;
   set moving(bool on) {
-    if (on == _moving) return;
+    if (_disposed || on == _moving) return;
     held.value = on;
     if (!on) select(selected.value);
   }

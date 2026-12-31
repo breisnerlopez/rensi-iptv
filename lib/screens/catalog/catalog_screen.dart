@@ -279,6 +279,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
   }
 
   bool _onBack() {
+    _grid.currentState?.settle();
     if (_stripOpen) {
       _closeStrip(cancel: true);
       return true;

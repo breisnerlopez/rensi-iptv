@@ -70,15 +70,26 @@ class CatalogGridState extends State<CatalogGrid> {
   int _revision = -1;
   int _repeats = 0;
 
-  /// Cruceta mantenida: la rejilla de widgets se queda quieta y oculta (con el
-  /// foco donde estaba) y [CatalogFastLayer] pinta lo que se recorre. Al soltar,
-  /// la rejilla se coloca en el destino y recupera el foco.
+  /// Cruceta mantenida: la rejilla de widgets se queda quieta y oculta y
+  /// [CatalogFastLayer] pinta lo que se recorre. El foco espera en el hueco
+  /// ([CatalogGrid.holder]): en el póster de origen, un OK sin soltar la cruceta
+  /// abriría ese y no el que se ve. Al soltar, la rejilla se coloca en el
+  /// destino y su póster recibe el foco.
   bool _held = false;
   final ValueNotifier<double> _heldOffset = ValueNotifier(0);
   Widget? _shown;
 
-  /// Por si la tecla se suelta sin avisar (se abre algo encima).
+  /// Por si la tecla se suelta sin avisar: sin repeticiones, se acabó.
+  static const Duration _heldLimit = Duration(milliseconds: 700);
   Timer? _heldTimeout;
+
+  static final Set<LogicalKeyboardKey> _okKeys = {
+    LogicalKeyboardKey.select,
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+    LogicalKeyboardKey.gameButtonA,
+    LogicalKeyboardKey.space,
+  };
 
   CatalogController get _c => widget.controller;
 
@@ -102,6 +113,12 @@ class CatalogGridState extends State<CatalogGrid> {
   @override
   void dispose() {
     _heldTimeout?.cancel();
+    if (_held) {
+      // La rejilla se va con la tecla mantenida (categoría protegida, error…).
+      // Avisar ahora reharía widgets en pleno desmontaje: justo después.
+      final c = _c;
+      scheduleMicrotask(() => c.moving = false);
+    }
     _heldOffset.dispose();
     _c.removeListener(_onController);
     _scroll?.dispose();
@@ -129,6 +146,7 @@ class CatalogGridState extends State<CatalogGrid> {
 
   /// Pone el foco en el título seleccionado, exista ya su póster o no.
   void focusSelected() {
+    if (_held) return;
     final i = _c.selected.value;
     if (_pool.request(i)) return;
     widget.holder.requestFocus();
@@ -173,11 +191,31 @@ class CatalogGridState extends State<CatalogGrid> {
       s.jumpTo(s.offset); // corta la animación de la primera pulsación
       _heldOffset.value = s.offset;
       setState(() => _held = true);
+      widget.holder.requestFocus();
     }
+    _armTimeout();
     _heldOffset.value = _offsetFor(index, _heldOffset.value);
     _c.select(index);
     final row = index - index % widget.columns;
     _c.showRange(row, math.min(row + widget.columns, _c.total) - 1);
+  }
+
+  void _armTimeout() {
+    _heldTimeout?.cancel();
+    _heldTimeout = Timer(_heldLimit, settle);
+  }
+
+  /// OK o MENU sin haber soltado la cruceta: valen para el título que se ve.
+  void _actOnSelected(CatalogEntryCallback action) {
+    settle();
+    // Su póster existe a partir del próximo cuadro; el menú se ancla a él.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final i = _c.selected.value;
+      final entry = _c.entryAt(i);
+      if (entry != null) action(_pool.nodeAt(i).context ?? context, entry);
+    });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   /// Fin de la tecla mantenida: la rejilla se pone donde se ha llegado.
@@ -234,15 +272,24 @@ class CatalogGridState extends State<CatalogGrid> {
       _ when key == endKey => (0, 1),
       _ => (0, 0),
     };
-    if (rows == 0 && cols == 0) return KeyEventResult.ignored;
+    if (rows == 0 && cols == 0) {
+      if (!_held || event is! KeyDownEvent) return KeyEventResult.ignored;
+      if (_okKeys.contains(key)) {
+        _actOnSelected(widget.onOpen);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.contextMenu) {
+        _actOnSelected(widget.onMenu);
+        return KeyEventResult.handled;
+      }
+      settle();
+      return KeyEventResult.ignored;
+    }
     final total = _c.total;
     if (total == 0) return KeyEventResult.ignored;
 
     final repeat = event is KeyRepeatEvent;
-    if (_held) {
-      _heldTimeout?.cancel();
-      _heldTimeout = Timer(const Duration(milliseconds: 700), settle);
-    }
+    if (_held) _armTimeout();
     if (RensiKeyPace.tooSoon(event)) return KeyEventResult.handled;
     if (!repeat || cols != 0) settle();
     _repeats = repeat ? _repeats + 1 : 0;
