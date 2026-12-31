@@ -89,6 +89,9 @@ class LiveRedesignState extends State<LiveRedesign> {
   ContentItem? _detail;
   Timer? _groupTimer, _detailTimer, _searchTimer;
   bool _active = true;
+
+  /// El foco ya ha entrado alguna vez: abrir otro grupo no lo arrastra.
+  bool _entered = false;
   final List<StreamSubscription<dynamic>> _subs = [];
 
   @visibleForTesting
@@ -217,6 +220,7 @@ class LiveRedesignState extends State<LiveRedesign> {
 
   /// Enfocar un grupo lo abre, pero no al pasar de largo.
   void _onGroupFocus(LiveGroup group) {
+    _entered = true;
     _groupTimer?.cancel();
     _groupTimer = Timer(LiveRedesign.groupDelay, () {
       if (mounted) _selectGroup(group);
@@ -238,6 +242,7 @@ class LiveRedesignState extends State<LiveRedesign> {
   void _onChannelFocus(int index) {
     final group = _group;
     if (group == null) return;
+    _entered = true;
     _remembered[group.id] = index;
     _detailTimer?.cancel();
     _detailTimer = Timer(LiveRedesign.detailDelay, () {
@@ -722,7 +727,7 @@ class LiveRedesignState extends State<LiveRedesign> {
       controller: _channelList,
       initialIndex:
           (_remembered[group.id] ?? 0).clamp(0, pager.length - 1),
-      autofocus: !touch,
+      autofocus: !touch && !_entered,
       itemCount: pager.length,
       itemExtent: extent,
       padding: padding,
@@ -825,9 +830,18 @@ class LiveRedesignState extends State<LiveRedesign> {
                 itemBuilder: (context, i) {
                   final g = groups[i];
                   final icon = _icon(g);
+                  final c = RensiColors.of(context);
+                  final color = g.id == _group?.id ? c.onAccent : c.text2;
                   return ChoiceChip(
                     key: ValueKey('live_chip:${g.id}'),
-                    avatar: icon == null ? null : Icon(icon, size: 18),
+                    avatar: icon == null
+                        ? null
+                        : Icon(icon, size: 18, color: color),
+                    selectedColor: c.accentInk,
+                    labelStyle: RensiType.of(context)
+                        .label
+                        .weight(600)
+                        .copyWith(color: color),
                     showCheckmark: false,
                     label: Text(_name(g)),
                     selected: g.id == _group?.id,

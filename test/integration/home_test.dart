@@ -26,13 +26,13 @@ void main() {
     debugPrint('ESPN present=${tester.any(find.text('ESPN'))}');
     debugPrint('Deportes present=${tester.any(find.text('Deportes'))}');
 
-    // 1) Hero takes initial focus (commercial TV behaviour).
-    expect(focusedInfo(), contains('Comenzar a ver'),
-        reason: 'el foco inicial debe caer en el hero, no en el rail');
+    // 1) El foco inicial cae en la primera tarjeta.
+    expect(focusedInfo(), contains('El Conjuro'),
+        reason: 'el foco inicial debe caer en el contenido, no en el rail');
 
     // 2) The side rail is reachable with LEFT.
     await left(tester);
-    bool onRail() => ['Inicio', 'Explorar', 'vivo', 'lista', 'Ajustes']
+    bool onRail() => ['Inicio', 'Películas', 'Series', 'vivo', 'lista', 'Ajustes']
         .any((s) => focusedInfo().contains(s));
     expect(onRail(), isTrue, reason: 'el rail debe alcanzarse con LEFT');
     await shot(tester, 'home_2_rail.png');
@@ -65,13 +65,15 @@ void main() {
     });
     await pumpScreen(tester, XtreamCodeHomeScreen(playlist: p));
     await settle(tester);
-    expect(focusedInfo(), contains('Comenzar a ver'),
+    expect(focusedInfo(), contains('El Conjuro'),
         reason: 'foco inicial en el contenido');
 
-    await tester.tap(find.text('Ajustes'), warnIfMissed: false);
+    await left(tester);
+    await down(tester, times: 8);
+    expect(focusedInfo(), contains('Ajustes'));
+    await ok(tester);
     await settle(tester);
-    debugPrint('tras rail→Ajustes focus=${focusedInfo()}');
-    expect(focusedInfo(), contains('Ajustes'),
-        reason: 'tras el cambio el foco debe quedarse en el rail, no perderse');
+    expect(focusedInfo(), contains('Lista de Reproducción'),
+        reason: 'OK en el raíl lleva el foco al contenido de Ajustes');
   }, timeout: const Timeout(Duration(seconds: 60)));
 }

@@ -155,14 +155,45 @@ class _LiveGuideBuilderState extends State<LiveGuideBuilder> {
 
   @override
   void dispose() {
+    _position?.removeListener(_onScroll);
     _settle?.cancel();
     _tick?.cancel();
     super.dispose();
   }
 
+  ScrollPosition? _position;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final position = Scrollable.maybeOf(context)?.position;
+    if (position == _position) return;
+    _position?.removeListener(_onScroll);
+    _position = position?..addListener(_onScroll);
+  }
+
+  /// Mientras la lista se mueve, el reloj vuelve a empezar.
+  void _onScroll() {
+    if (!_loaded) _schedule();
+  }
+
   void _schedule() {
     _settle?.cancel();
-    _settle = Timer(widget.delay, _load);
+    _settle = Timer(widget.delay, () {
+      // Construida por adelantado pero aún fuera de la vista: ya se pedirá al
+      // llegar a ella.
+      if (_onScreen) _load();
+    });
+  }
+
+  bool get _onScreen {
+    final viewport = _position?.context.notificationContext?.findRenderObject();
+    final box = context.findRenderObject();
+    if (viewport is! RenderBox || box is! RenderBox || !box.attached) {
+      return true;
+    }
+    final at = box.localToGlobal(Offset.zero, ancestor: viewport) & box.size;
+    return at.overlaps(Offset.zero & viewport.size);
   }
 
   Future<void> _load() async {

@@ -8,7 +8,7 @@ import 'package:rensi_iptv/widgets/tv/focus_highlight.dart';
 
 /// "Seguir viendo → Ver todo": the full grid of what the viewer left
 /// unfinished (already filtered by [resumableFrom] and capped at 20 by the
-/// caller, most-recent-first). Mirrors [BrowseRedesign]'s Scaffold + header +
+/// caller, most-recent-first). Mirrors the catalogue's Scaffold + header +
 /// GridView, but each cell is a landscape continue-watching thumbnail — the
 /// same [RensiKeyArt.raw] card the Home rail uses — with a per-card progress
 /// bar. The first cell autofocuses so the TV remote lands on it.

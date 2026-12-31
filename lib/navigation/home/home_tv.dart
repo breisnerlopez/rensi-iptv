@@ -115,6 +115,12 @@ class _HomeTvState extends State<HomeTv> {
   bool _touched = false;
 
   @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _update();
@@ -128,6 +134,7 @@ class _HomeTvState extends State<HomeTv> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
     _spotTimer?.cancel();
     _scroll.dispose();
     _spotlight.dispose();
@@ -347,9 +354,11 @@ class _HomeTvState extends State<HomeTv> {
     });
   }
 
-  KeyEventResult _onKey(FocusNode _, KeyEvent event) {
-    if (event is KeyDownEvent) _touched = true;
-    return KeyEventResult.ignored;
+  /// Escucha al teclado y no a un `Focus`: el carril consume las flechas y
+  /// aquí no llegarían. No consume nada.
+  bool _onKey(KeyEvent event) {
+    if (event is KeyDownEvent && _hasFocus) _touched = true;
+    return false;
   }
 
   @override
@@ -358,7 +367,6 @@ class _HomeTvState extends State<HomeTv> {
       child: Focus(
         canRequestFocus: false,
         skipTraversal: true,
-        onKeyEvent: _onKey,
         onFocusChange: (f) => _hasFocus = f,
         child: LayoutBuilder(builder: (context, box) {
           final last = _rows.isEmpty ? 0.0 : _rows.last.height;

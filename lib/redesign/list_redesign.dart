@@ -9,6 +9,7 @@ import 'package:rensi_iptv/services/global_search_service.dart';
 import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/design/design.dart' show RensiMetrics;
 import 'package:rensi_iptv/redesign/rensi_widgets.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
@@ -165,7 +166,7 @@ class _ListRedesignState extends State<ListRedesign> {
   /// playback and the watch history saved DURING it use the origin's creds — then
   /// RESTORES the active playlist once the player route pops, so Home's
   /// continue-watching reload and a favourite toggle keep targeting the right
-  /// list (mirrors browse_redesign's `_playLocalAndRestore`).
+  /// list (keeps the active playlist).
   Future<void> _openFav(_FavCard card) async {
     if (card.fromActivePlaylist) {
       await widget.onOpen(card.content);
@@ -219,7 +220,15 @@ class _ListRedesignState extends State<ListRedesign> {
     // safeInset, not a duplicated 48/20: the hand-written pair gave 20dp on
     // phones where every other screen uses 24, and did not scale with wider
     // surfaces the way the overscan margin has to.
-    final sidePad = ResponsiveHelper.safeInset(context);
+    final m = RensiMetrics.of(context);
+    // Dentro del armazón: a la izquierda ya está el raíl, y basta con 16.
+    final rail = ResponsiveHelper.useNavigationRail(context);
+    EdgeInsets pad(double top, double bottom) => EdgeInsetsDirectional.only(
+          start: rail ? 16 : m.marginH,
+          end: m.marginH,
+          top: top,
+          bottom: bottom,
+        ).resolve(Directionality.of(context));
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
@@ -234,7 +243,7 @@ class _ListRedesignState extends State<ListRedesign> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Padding(
-                  padding: EdgeInsets.fromLTRB(sidePad, 10, sidePad, 4),
+                  padding: pad(m.isTv ? m.marginV : 10, 4),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -280,7 +289,10 @@ class _ListRedesignState extends State<ListRedesign> {
                   ),
                 ),
                 Expanded(
-                  child: snap.connectionState == ConnectionState.waiting
+                  // Al releer (vuelves de una ficha y marcaste algo) la
+                  // rejilla se queda: cambiarla por un círculo perdía el foco.
+                  child: snap.connectionState == ConnectionState.waiting &&
+                          !snap.hasData
                       ? const Center(child: CircularProgressIndicator())
                       : snap.hasError
                           // Don't mask a load failure as "empty list": a user
@@ -294,9 +306,9 @@ class _ListRedesignState extends State<ListRedesign> {
                           : data.isEmpty
                           ? _empty(context)
                           : _reordering
-                          ? _buildReorder(sidePad)
+                          ? _buildReorder(pad(12, 24))
                           : GridView.builder(
-                              padding: EdgeInsets.fromLTRB(sidePad, 12, sidePad, 24),
+                              padding: pad(12, 24),
                               gridDelegate:
                                   SliverGridDelegateWithFixedCrossAxisCount(
                                 crossAxisCount: cross,
@@ -350,10 +362,10 @@ class _ListRedesignState extends State<ListRedesign> {
     );
   }
 
-  Widget _buildReorder(double sidePad) {
+  Widget _buildReorder(EdgeInsets padding) {
     final r = rensi(context);
     return ReorderableListView.builder(
-      padding: EdgeInsets.fromLTRB(sidePad, 12, sidePad, 24),
+      padding: padding,
       itemCount: _work.length,
       onReorder: _onReorder,
       itemBuilder: (context, i) {
