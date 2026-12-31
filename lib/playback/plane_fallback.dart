@@ -1,0 +1,70 @@
+/// Por qué un título no puede ir en el plano y hay que reabrirlo con textura.
+enum PlaneFallbackReason {
+  /// La superficie nativa no llegó a crearse o mpv no la aceptó.
+  surfaceUnavailable,
+
+  /// MediaCodec no admite el códec (H.264 de 10 bits, MPEG-4 ASP, VC-1…): sin
+  /// búfer de hardware no hay nada que dar al plano.
+  codecUnsupported,
+
+  /// El vídeo viene girado: `mediacodec_embed` no gira.
+  rotated,
+
+  /// Pista de subtítulos de imagen (PGS, VobSub, DVB): los pinta mpv, y en el
+  /// plano mpv no puede pintar.
+  imageSubtitles,
+}
+
+/// Foto de las propiedades de mpv que bastan para decidir.
+class PlaneSnapshot {
+  const PlaneSnapshot({
+    required this.attached,
+    required this.videoTracks,
+    required this.vid,
+    required this.hwdecCurrent,
+    this.rotate = 0,
+    this.subtitleCodec,
+  });
+
+  /// mpv tiene la superficie puesta en este momento.
+  final bool attached;
+  final int videoTracks;
+
+  /// Propiedad `vid`: un número, `auto` o `no`.
+  final String vid;
+
+  /// Propiedad `hwdec-current`: `mediacodec`, `no` o vacía (aún sin abrir).
+  final String hwdecCurrent;
+  final int rotate;
+  final String? subtitleCodec;
+}
+
+const Set<String> _imageSubtitleCodecs = {
+  'hdmv_pgs_subtitle',
+  'pgssub',
+  'dvd_subtitle',
+  'dvdsub',
+  'dvb_subtitle',
+  'dvbsub',
+  'xsub',
+};
+
+bool isImageSubtitleCodec(String? codec) =>
+    codec != null && _imageSubtitleCodecs.contains(codec.toLowerCase());
+
+/// `null` = todo bien (o todavía sin datos).
+///
+/// Mientras la superficie está suelta (`attached` falso) nunca hay motivo: ahí
+/// `vid=no` lo ha puesto Rensi, no un fallo del decodificador.
+PlaneFallbackReason? planeFallbackFor(PlaneSnapshot s) {
+  if (isImageSubtitleCodec(s.subtitleCodec)) {
+    return PlaneFallbackReason.imageSubtitles;
+  }
+  if (!s.attached || s.videoTracks == 0) return null;
+  if (s.rotate % 360 != 0) return PlaneFallbackReason.rotated;
+  // mpv quita la pista cuando ni el decodificador ni la salida se entienden.
+  if (s.vid == 'no') return PlaneFallbackReason.codecUnsupported;
+  // «no» = cayó a decodificar por software, que este `vo` no sabe pintar.
+  if (s.hwdecCurrent == 'no') return PlaneFallbackReason.codecUnsupported;
+  return null;
+}

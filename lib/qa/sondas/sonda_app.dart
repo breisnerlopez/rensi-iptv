@@ -1,0 +1,342 @@
+import 'dart:async';
+import 'dart:ui' show FramePhase, FrameTiming;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
+import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
+import 'package:rensi_iptv/playback/plane_view.dart';
+
+const _channel = MethodChannel('info.breisner.rensi.iptv/sonda');
+
+Future<void> baliza(String event, [Map<String, Object?> data = const {}]) =>
+    _channel.invokeMethod('baliza', {
+      'evento': event,
+      'datos': {for (final e in data.entries) e.key: '${e.value}'},
+    });
+
+Future<void> runSonda() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  MediaKit.ensureInitialized();
+  final config = SondaConfig.from(
+      await _channel.invokeMapMethod<String, dynamic>('config') ?? const {});
+  runApp(SondaApp(config: config));
+}
+
+class SondaConfig {
+  const SondaConfig({
+    required this.url,
+    this.texture = false,
+    this.exo = false,
+    this.hybrid = false,
+    this.hwdec = 'mediacodec',
+    this.start = Duration.zero,
+    this.overlays = true,
+  });
+
+  factory SondaConfig.from(Map<String, dynamic> m) => SondaConfig(
+        url: m['url'] as String? ?? '',
+        texture: m['textura'] == true,
+        exo: m['exo'] == true,
+        hybrid: m['hibrida'] == true,
+        hwdec: m['hwdec'] as String? ?? 'mediacodec',
+        start: Duration(milliseconds: (m['inicioMs'] as num?)?.toInt() ?? 0),
+        overlays: m['capas'] != false,
+      );
+
+  final String url;
+  final bool texture;
+  final bool exo;
+  final bool hybrid;
+  final String hwdec;
+  final Duration start;
+
+  /// `false` = Flutter no pinta nada: aísla el coste de tener capas encima.
+  final bool overlays;
+
+  String get label => texture
+      ? 'S0 · textura de Flutter'
+      : exo
+          ? 'S3b · ExoPlayer en el plano'
+          : 'S4b · mpv en el plano';
+}
+
+class SondaApp extends StatefulWidget {
+  const SondaApp({super.key, required this.config});
+  final SondaConfig config;
+
+  @override
+  State<SondaApp> createState() => _SondaAppState();
+}
+
+class _SondaAppState extends State<SondaApp> with WidgetsBindingObserver {
+  Player? _player;
+  VideoController? _texture;
+  MpvPlaneController? _plane;
+  final List<StreamSubscription<dynamic>> _subs = [];
+  final List<FrameTiming> _frames = [];
+  bool _wasPlaying = true;
+  String _status = 'Preparando…';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addTimingsCallback(_frames.addAll);
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'late') await _beat();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _start());
+  }
+
+  Future<void> _start() async {
+    final c = widget.config;
+    if (c.exo) {
+      planeHoles.value++;
+      await _channel.invokeMethod<void>('abreExo');
+      _say('Reproduciendo');
+      return;
+    }
+    final player = _player = Player();
+    final native = player.platform as NativePlayer;
+    await native.setProperty('cache-on-disk', 'no');
+    await native.setProperty('demuxer-max-bytes', '64MiB');
+    await native.setProperty('demuxer-max-back-bytes', '16MiB');
+    _subs
+      ..add(player.stream.error.listen((e) => baliza('ERROR', {'que': e})))
+      ..add(player.stream.videoParams.listen((p) {
+        if ((p.dw ?? 0) == 0) return;
+        baliza('VIDEO', {
+          'bufer': '${p.w}x${p.h}',
+          'pantalla': '${p.dw}x${p.dh}',
+          'formato': p.pixelformat,
+          'color': p.primaries,
+          'gamma': p.gamma,
+        });
+      }));
+    try {
+      if (c.texture) {
+        // Exactamente lo que hace hoy `hw_direct` en el reproductor.
+        final tex = _texture = VideoController(
+          player,
+          configuration: const VideoControllerConfiguration(
+            vo: 'mediacodec_embed',
+            hwdec: 'mediacodec',
+            androidAttachSurfaceAfterVideoParameters: false,
+          ),
+        );
+        unawaited(tex.waitUntilFirstFrameRendered.then(
+            (_) => baliza('PRIMER_FOTOGRAMA', {'pos': player.state.position})));
+      } else {
+        final plane =
+            _plane = await MpvPlaneController.create(player, hwdec: c.hwdec);
+        unawaited(plane.firstFrame.then(
+            (_) => baliza('PRIMER_FOTOGRAMA', {'pos': player.state.position})));
+        plane.fallback.addListener(
+            () => baliza('RESPALDO', {'motivo': plane.fallback.value?.name}));
+        plane.hasFrame.addListener(
+            () => baliza('IMAGEN', {'hay': plane.hasFrame.value}));
+      }
+    } on PlaneUnavailable catch (e) {
+      await baliza('ERROR', {'que': e.message});
+      _say('Sin plano: ${e.message}');
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _status = 'Reproduciendo');
+    await player.setPlaylistMode(PlaylistMode.single);
+    await player.open(Media(c.url, start: c.start));
+  }
+
+  void _say(String text) {
+    if (mounted) setState(() => _status = text);
+  }
+
+  Future<void> _beat() async {
+    final data = <String, Object?>{};
+    final native = _player?.platform;
+    if (native is NativePlayer && !native.disposed) {
+      Future<String> get(String name) =>
+          native.getProperty(name, waitForInitialization: false);
+      data.addAll({
+        'pos': await get('time-pos'),
+        'pausa': await get('pause'),
+        'vid': await get('vid'),
+        'hwdec': await get('hwdec-current'),
+        'vo': await get('current-vo'),
+        'perdidos_vo': await get('frame-drop-count'),
+        'perdidos_dec': await get('decoder-frame-drop-count'),
+        'fotograma': await get('estimated-frame-number'),
+        'avsync': await get('avsync'),
+      });
+    }
+    if (_frames.isNotEmpty) {
+      int p90(int Function(FrameTiming) of) {
+        final v = _frames.map(of).toList()..sort();
+        return v[(v.length * 0.9).floor().clamp(0, v.length - 1)];
+      }
+
+      data.addAll({
+        'ui_fotogramas': _frames.length,
+        'ui_dart_p90_us': p90((f) => f.buildDuration.inMicroseconds),
+        'ui_gpu_p90_us': p90((f) => f.rasterDuration.inMicroseconds),
+        'ui_total_p90_us': p90((f) =>
+            f.timestampInMicroseconds(FramePhase.rasterFinish) -
+            f.timestampInMicroseconds(FramePhase.vsyncStart)),
+      });
+      _frames.clear();
+    }
+    await baliza('LATIDO', data);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final player = _player;
+    if (player == null) return;
+    // Como la app en TV: al salir se pausa, al volver sigue donde estaba.
+    if (state == AppLifecycleState.hidden) {
+      _wasPlaying = player.state.playing;
+      unawaited(player.pause());
+    } else if (state == AppLifecycleState.resumed && _wasPlaying) {
+      unawaited(player.play());
+    }
+  }
+
+  Future<void> _close() async {
+    await _player?.dispose();
+    _player = null;
+    await _channel.invokeMethod<void>('termina');
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance
+      ..removeObserver(this)
+      ..removeTimingsCallback(_frames.addAll);
+    for (final s in _subs) {
+      s.cancel();
+    }
+    super.dispose();
+  }
+
+  Widget _video() {
+    final tex = _texture;
+    if (tex != null) return Video(controller: tex, controls: NoVideoControls);
+    final plane = _plane;
+    final hole = plane == null
+        ? const SizedBox.expand()
+        : PlaneVideoView(
+            controller: plane,
+            subtitles: const SubtitleViewConfiguration(),
+          );
+    if (!widget.config.hybrid) return hole;
+    return Stack(children: [const Positioned.fill(child: _HybridPlane()), hole]);
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        builder: (_, child) => PlaneBackdrop(child: child!),
+        home: PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (_, __) => _close(),
+          child: Scaffold(
+            backgroundColor: Colors.transparent,
+            body: Stack(children: [
+              Positioned.fill(child: _video()),
+              if (widget.config.overlays)
+                Positioned.fill(
+                  child: _Overlay(label: widget.config.label, status: _status),
+                ),
+            ]),
+          ),
+        ),
+      );
+}
+
+/// Composición híbrida: el vídeo entra como vista de Android dentro de la escena.
+class _HybridPlane extends StatelessWidget {
+  const _HybridPlane();
+
+  @override
+  Widget build(BuildContext context) => PlatformViewLink(
+        viewType: 'rensi/plano',
+        surfaceFactory: (_, controller) => AndroidViewSurface(
+          controller: controller as AndroidViewController,
+          gestureRecognizers: const <Factory<OneSequenceGestureRecognizer>>{},
+          hitTestBehavior: PlatformViewHitTestBehavior.transparent,
+        ),
+        onCreatePlatformView: (params) =>
+            PlatformViewsService.initExpensiveAndroidView(
+          id: params.id,
+          viewType: 'rensi/plano',
+          layoutDirection: TextDirection.ltr,
+        )
+              ..addOnPlatformViewCreatedListener(params.onPlatformViewCreated)
+              ..create(),
+      );
+}
+
+/// Lo que un transporte de verdad pondría encima: velo con transparencia, texto,
+/// y algo que se mueve sin parar (para que Flutter pinte en cada refresco).
+class _Overlay extends StatefulWidget {
+  const _Overlay({required this.label, required this.status});
+  final String label;
+  final String status;
+
+  @override
+  State<_Overlay> createState() => _OverlayState();
+}
+
+class _OverlayState extends State<_Overlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _bar = AnimationController(
+      vsync: this, duration: const Duration(seconds: 4))
+    ..repeat();
+
+  @override
+  void dispose() {
+    _bar.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(48, 32, 48, 32),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0x000B0A09), Color(0xE60B0A09)],
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(widget.label,
+                    style: const TextStyle(color: Colors.white, fontSize: 22)),
+                Text(widget.status,
+                    style:
+                        const TextStyle(color: Colors.white70, fontSize: 14)),
+                const SizedBox(height: 12),
+                AnimatedBuilder(
+                  animation: _bar,
+                  builder: (_, __) => LinearProgressIndicator(
+                    value: _bar.value,
+                    color: const Color(0xFFB34F33),
+                    backgroundColor: Colors.white24,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+}

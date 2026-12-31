@@ -31,6 +31,7 @@ class UserPreferences {
   // (zero-copy mediacodec_embed — smoother on weak TV boxes but can green/black
   // screen on some decoders), or 'software'.
   static const String _keyVideoDecoder = 'video_decoder_mode';
+  static const String _keyVideoSurface = 'video_surface';
   static const String _keySpeedUpOnLongPress = 'speed_up_on_long_press';
   static const String _keySeekOnDoubleTap = 'seek_on_double_tap';
   static const String _keyAutoPipOnHome = 'auto_pip_on_home';
@@ -110,6 +111,7 @@ class UserPreferences {
     _keyTvHomeSeries,
     _keyTvHomeLive,
     _keyTvHomeWatchNext,
+    _keyVideoSurface,
   ];
 
   static Future<Map<String, Object>> exportSettings() async {
@@ -735,4 +737,16 @@ class UserPreferences {
 
   static Future<void> setTvHomeWatchNext(bool value) async =>
       (await SharedPreferences.getInstance()).setBool(_keyTvHomeWatchNext, value);
+
+  // Cómo llega el vídeo a la pantalla en TV: 'auto' | 'plano' | 'textura' (ver
+  // VideoSurfaceMode). `VideoPlaneHost.activoPara` lee esta misma clave desde
+  // Kotlin antes de que arranque Dart. Viaja en la copia: en un aparato que no
+  // sea TV no tiene efecto.
+  static Future<String> getVideoSurface() async =>
+      (await SharedPreferences.getInstance()).getString(_keyVideoSurface) ??
+      'auto';
+
+  static Future<void> setVideoSurface(String value) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keyVideoSurface, value);
 }

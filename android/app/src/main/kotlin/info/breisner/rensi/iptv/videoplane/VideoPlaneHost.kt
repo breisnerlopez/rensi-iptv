@@ -1,0 +1,156 @@
+package info.breisner.rensi.iptv.videoplane
+
+import android.app.Activity
+import android.app.Application
+import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.os.Bundle
+import android.view.Surface
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+
+/**
+ * Pone el plano de vídeo DEBAJO de la vista de Flutter y lo gobierna por canal.
+ *
+ * Uso desde la actividad (ver `docs/PLANO-VIDEO.md`):
+ *  - `getTransparencyMode()` → transparente si [activoPara];
+ *  - `configureFlutterEngine` → [conecta]; `cleanUpFlutterEngine` → [cierra].
+ */
+class VideoPlaneHost(private val activity: Activity) :
+    MethodChannel.MethodCallHandler, VideoPlaneView.Oyente, Application.ActivityLifecycleCallbacks {
+
+    val vista = VideoPlaneView(activity)
+    private var canal: MethodChannel? = null
+    private val union = MpvPlaneBinding { evento, datos -> canal?.invokeMethod(evento, datos) }
+    private var parada = false
+
+    /**
+     * [insertar] = false cuando la vista la coloca otro (vista de plataforma de
+     * la composición híbrida).
+     */
+    fun conecta(mensajero: BinaryMessenger, insertar: Boolean = true) {
+        vista.oyente = this
+        canal = MethodChannel(mensajero, CANAL).also { it.setMethodCallHandler(this) }
+        activity.application.registerActivityLifecycleCallbacks(this)
+        // Lo que se ve en las bandas y en cualquier hueco sin vídeo.
+        activity.window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
+        if (insertar) {
+            vista.visibility = View.GONE
+            // `configureFlutterEngine` corre antes de `setContentView`, que vacía
+            // el contenedor: se espera al siguiente turno del hilo principal.
+            activity.window.decorView.post { inserta() }
+        }
+    }
+
+    private fun inserta() {
+        if (vista.parent != null || activity.isDestroyed) return
+        activity.findViewById<ViewGroup>(android.R.id.content)?.addView(
+            vista, 0,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+    }
+
+    fun cierra() {
+        union.cierra()
+        activity.application.unregisterActivityLifecycleCallbacks(this)
+        canal?.setMethodCallHandler(null)
+        canal = null
+        vista.oyente = null
+        (vista.parent as? ViewGroup)?.removeView(vista)
+    }
+
+    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "disponible" -> result.success(MpvNativo.utilizable)
+            "abrir" -> {
+                val handle = call.argument<Number>("handle")?.toLong() ?: 0L
+                if (handle == 0L || !MpvNativo.utilizable) {
+                    result.error("sin_plano", "Plano de vídeo no disponible", null)
+                    return
+                }
+                inserta()
+                vista.visibility = View.VISIBLE
+                union.asocia(handle, call.argument<String>("hwdec") ?: "mediacodec")
+                result.success(mapOf("ancho" to vista.width, "alto" to vista.height))
+            }
+            "cerrar" -> {
+                union.desasocia(call.argument<Number>("handle")?.toLong() ?: 0L)
+                vista.mantenEncendida(false)
+                vista.visibility = View.GONE
+                result.success(null)
+            }
+            "geometria" -> {
+                vista.coloca(
+                    call.argument<Int>("x") ?: 0, call.argument<Int>("y") ?: 0,
+                    call.argument<Int>("ancho") ?: 1, call.argument<Int>("alto") ?: 1,
+                )
+                result.success(null)
+            }
+            "cadencia" -> result.success(vista.cadencia((call.arguments as? Number)?.toFloat() ?: 0f))
+            "mantenerEncendida" -> {
+                vista.mantenEncendida(call.arguments == true)
+                result.success(null)
+            }
+            "muestra" -> vista.muestra { codigo, luma, huella ->
+                result.success(mapOf("codigo" to codigo, "luma" to luma, "huella" to huella))
+            }
+            else -> result.notImplemented()
+        }
+    }
+
+    override fun superficieLista(surface: Surface) {
+        if (!parada) union.superficie(surface)
+    }
+
+    override fun superficieMuere() = union.superficiePerdida()
+
+    override fun contenedorCambia(ancho: Int, alto: Int) {
+        canal?.invokeMethod("contenedor", mapOf("ancho" to ancho, "alto" to alto))
+    }
+
+    // Desenganche anticipado: al parar la actividad la Surface muere enseguida,
+    // pero no siempre (depende del fabricante). Se suelta ya y se repone al volver.
+    override fun onActivityStopped(a: Activity) {
+        if (a !== activity) return
+        parada = true
+        union.suelta("actividad_parada")
+    }
+
+    override fun onActivityStarted(a: Activity) {
+        if (a !== activity) return
+        parada = false
+        if (vista.viva) union.superficie(vista.superficie.holder.surface)
+    }
+
+    override fun onActivityCreated(a: Activity, estado: Bundle?) {}
+    override fun onActivityResumed(a: Activity) {}
+    override fun onActivityPaused(a: Activity) {}
+    override fun onActivitySaveInstanceState(a: Activity, estado: Bundle) {}
+    override fun onActivityDestroyed(a: Activity) {}
+
+    companion object {
+        const val CANAL = "info.breisner.rensi.iptv/videoplane"
+
+        /**
+         * ¿Debe esta actividad nacer con la vista de Flutter transparente? El modo
+         * se fija al crear la vista, así que se lee la preferencia desde aquí.
+         * Desactivado mientras el usuario no elija «plano de hardware».
+         */
+        fun activoPara(context: Context, esTelevision: Boolean): Boolean {
+            if (!esTelevision) return false
+            // `all` y no `getString`: una copia de seguridad manipulada podría traer
+            // otro tipo, y esto corre antes de que nada pueda avisar.
+            val valor = context
+                .getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                .all["flutter.video_surface"]
+            return valor == "plano"
+        }
+    }
+}
