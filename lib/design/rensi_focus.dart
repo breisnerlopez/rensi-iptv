@@ -19,6 +19,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:rensi_iptv/design/rensi_focus_memory.dart';
 import 'package:rensi_iptv/design/rensi_tokens.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 
@@ -366,8 +367,26 @@ class RensiTraversalPolicy extends ReadingOrderTraversalPolicy {
   RensiTraversalPolicy()
       : super(requestFocusCallback: (node,
             {alignmentPolicy, alignment, duration, curve}) {
-          node.requestFocus();
+          if (_blocked(node)) return;
+          RensiFocusMemory.redirect(node).requestFocus();
         });
+
+  /// Dirección en curso, solo mientras dura [inDirection].
+  static TraversalDirection? _moving;
+  static bool _rejected = false;
+
+  static bool _blocked(FocusNode target) {
+    final direction = _moving;
+    if (direction == null) return false;
+    final zone = RensiFocusZone._of(FocusManager.instance.primaryFocus?.context);
+    if (zone == null || zone.widget.exits.contains(direction)) return false;
+    var other = RensiFocusZone._of(target.context);
+    while (other != null) {
+      if (identical(other, zone)) return false;
+      other = RensiFocusZone._of(other.context);
+    }
+    return _rejected = true;
+  }
 
   static const Duration _minStep = Duration(milliseconds: 83);
   static Duration _lastMove = Duration.zero;
@@ -381,8 +400,47 @@ class RensiTraversalPolicy extends ReadingOrderTraversalPolicy {
       return true; // demasiado pronto: se descarta la repetición
     }
     _lastMove = now;
-    return super.inDirection(currentNode, direction);
+    _moving = direction;
+    _rejected = false;
+    try {
+      final moved = super.inDirection(currentNode, direction);
+      if (!_rejected) return moved;
+      // Flutter ya apuntó el movimiento en su historial: sin borrarlo, la
+      // siguiente pulsación contraria se perdería.
+      final scope = currentNode.nearestScope;
+      if (scope != null) invalidateScopeData(scope);
+      return true;
+    } finally {
+      _moving = null;
+    }
   }
+}
+
+/// Zona de la que la cruceta solo sale por [exits]. Úsala en columnas y paneles
+/// que conviven lado a lado: sin ella, ABAJO en el último elemento salta al
+/// panel vecino si este tiene algo más abajo.
+class RensiFocusZone extends StatefulWidget {
+  const RensiFocusZone({
+    super.key,
+    required this.child,
+    this.exits = const {TraversalDirection.left, TraversalDirection.right},
+  });
+
+  final Widget child;
+  final Set<TraversalDirection> exits;
+
+  static _RensiFocusZoneState? _of(BuildContext? context) =>
+      context != null && context.mounted
+          ? context.findAncestorStateOfType<_RensiFocusZoneState>()
+          : null;
+
+  @override
+  State<RensiFocusZone> createState() => _RensiFocusZoneState();
+}
+
+class _RensiFocusZoneState extends State<RensiFocusZone> {
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 // ---------------------------------------------------------------------------
@@ -462,6 +520,12 @@ class _FocusVisualState extends State<_FocusVisual>
       focusColor: tenFoot ? c.focus : c.accentText,
       pressed: widget.pressed,
       fill: widget.enabled ? widget.fill : null,
+      // En claro los rellenos casi no se separan del fondo: llevan filo.
+      edge: widget.enabled &&
+              widget.fill != null &&
+              c.brightness == Brightness.light
+          ? c.hairline
+          : null,
       ember: widget.selected && widget.ember
           ? (onPlate ? c.onFocusAccent : c.accent)
           : null,
@@ -501,6 +565,7 @@ class _FocusPainter extends CustomPainter {
     required this.focusColor,
     required this.pressed,
     required this.fill,
+    required this.edge,
     required this.ember,
     required this.radius,
     required this.circle,
@@ -512,7 +577,7 @@ class _FocusPainter extends CustomPainter {
   final RensiFocusKind kind;
   final bool tenFoot, pressed, circle, rtl, foreground;
   final Color focusColor;
-  final Color? fill, ember;
+  final Color? fill, edge, ember;
   final double radius;
 
   _FocusPainter asForeground() => _FocusPainter(
@@ -522,6 +587,7 @@ class _FocusPainter extends CustomPainter {
         focusColor: focusColor,
         pressed: pressed,
         fill: fill,
+        edge: edge,
         ember: ember,
         radius: radius,
         circle: circle,
@@ -542,6 +608,15 @@ class _FocusPainter extends CustomPainter {
     if (!foreground) {
       final f = fill;
       if (f != null) canvas.drawRRect(shape(0, radius), Paint()..color = f);
+      final line = edge;
+      if (line != null) {
+        canvas.drawRRect(
+          shape(0.5, radius - 0.5),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..color = line,
+        );
+      }
       if (kind == RensiFocusKind.plate && tenFoot && a > 0) {
         canvas.drawRRect(
           shape(0, radius),
@@ -588,6 +663,7 @@ class _FocusPainter extends CustomPainter {
       old.focusColor != focusColor ||
       old.pressed != pressed ||
       old.fill != fill ||
+      old.edge != edge ||
       old.ember != ember ||
       old.radius != radius ||
       old.circle != circle ||

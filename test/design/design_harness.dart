@@ -17,8 +17,15 @@ Future<void> loadDesignFonts() async {
   for (final (family, file) in [
     (RensiFonts.display, 'BricolageGrotesque.ttf'),
     (RensiFonts.ui, 'HankenGrotesk.ttf'),
+    ('MaterialIcons', null),
   ]) {
-    final bytes = File('assets/fonts/$file').readAsBytesSync();
+    // Los iconos salen de la caché de Flutter; sin ella, se pintan cuadrados.
+    final source = File(file != null
+        ? 'assets/fonts/$file'
+        : '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/'
+            'material_fonts/MaterialIcons-Regular.otf');
+    if (!source.existsSync()) continue;
+    final bytes = source.readAsBytesSync();
     await (FontLoader(family)
           ..addFont(Future.value(ByteData.sublistView(bytes))))
         .load();
