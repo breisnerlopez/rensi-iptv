@@ -50,8 +50,10 @@ class _AboutScreenState extends State<AboutScreen> {
   Future<void> _open(String title, String url) async {
     if (!RensiMetrics.of(context).isTv) {
       try {
-        if (await launchUrl(Uri.parse(url),
-            mode: LaunchMode.externalApplication)) {
+        if (await launchUrl(
+          Uri.parse(url),
+          mode: LaunchMode.externalApplication,
+        )) {
           return;
         }
       } catch (_) {
@@ -72,9 +74,9 @@ class _AboutScreenState extends State<AboutScreen> {
               url,
               textAlign: TextAlign.center,
               textDirection: TextDirection.ltr,
-              style: RensiType.of(context)
-                  .label
-                  .copyWith(color: RensiColors.of(context).text),
+              style: RensiType.of(
+                context,
+              ).label.copyWith(color: RensiColors.of(context).text),
             ),
           ),
         ],
@@ -96,9 +98,9 @@ class _AboutScreenState extends State<AboutScreen> {
         subtitle: loc.mar_licenses_help,
         chevron: true,
         autofocus: true,
-        onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const LicensesScreen()),
-        ),
+        onPressed: () => Navigator.of(
+          context,
+        ).push(MaterialPageRoute<void>(builder: (_) => const LicensesScreen())),
       ),
       for (final (key, icon, title, help, url) in [
         (
@@ -106,21 +108,21 @@ class _AboutScreenState extends State<AboutScreen> {
           RensiIcons.person,
           loc.mar_origin,
           loc.mar_origin_help,
-          RensiLinks.origin
+          RensiLinks.origin,
         ),
         (
           'codigo',
           RensiIcons.share,
           loc.mar_source,
           loc.mar_source_help,
-          RensiLinks.source
+          RensiLinks.source,
         ),
         (
           'privacidad',
           RensiIcons.lock,
           loc.mar_privacy,
           loc.mar_privacy_help,
-          RensiLinks.privacy
+          RensiLinks.privacy,
         ),
       ])
         RensiListRow(
@@ -141,9 +143,7 @@ class _AboutScreenState extends State<AboutScreen> {
             children: [
               SizedBox(width: 352, child: SingleChildScrollView(child: brand)),
               const SizedBox(width: RensiSpace.s6),
-              Expanded(
-                child: ListView(children: rows),
-              ),
+              Expanded(child: ListView(children: rows)),
             ],
           ),
         ),
@@ -187,15 +187,23 @@ class _Brand extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         ExcludeSemantics(
-          child: Image.asset('assets/logo_foreground.png',
-              width: 80, height: 80, filterQuality: FilterQuality.medium),
+          child: Image.asset(
+            'assets/logo_foreground.png',
+            width: 80,
+            height: 80,
+            filterQuality: FilterQuality.medium,
+          ),
         ),
         const SizedBox(height: RensiSpace.s3),
-        Text(kRensiQa ? 'Rensi QA' : 'Rensi IPTV',
-            style: t.title.copyWith(color: c.text)),
+        Text(
+          kRensiQa ? 'Rensi QA' : 'Rensi IPTV',
+          style: t.title.copyWith(color: c.text),
+        ),
         if (version.isNotEmpty)
-          Text(loc.mar_version(version),
-              style: t.body.copyWith(color: c.text2)),
+          Text(
+            loc.mar_version(version),
+            style: t.body.copyWith(color: c.text2),
+          ),
         const SizedBox(height: RensiSpace.s4),
         Text(loc.mar_no_content, style: t.bodyLarge.copyWith(color: c.text)),
         for (final notice in [loc.mar_tmdb_notice, loc.mar_trakt_notice])

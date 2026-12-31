@@ -33,11 +33,11 @@ class LegalComponent {
 
   /// Lo primero que se lee en su página.
   String get header => [
-        [name, if (version.isNotEmpty) version].join(' '),
-        'License: $license',
-        'Source code: $source',
-        if (note.isNotEmpty) note,
-      ].join('\n\n');
+    [name, if (version.isNotEmpty) version].join(' '),
+    'License: $license',
+    'Source code: $source',
+    if (note.isNotEmpty) note,
+  ].join('\n\n');
 }
 
 const _dir = 'assets/licencias';
@@ -58,7 +58,8 @@ const legalComponents = <LegalComponent>[
     name: 'mpv (libmpv)',
     version: '0.36.0-549-g78d43740f5',
     license: 'LGPL-2.1-or-later',
-    source: 'https://github.com/mpv-player/mpv/tree/'
+    source:
+        'https://github.com/mpv-player/mpv/tree/'
         '78d43740f52db817d98bcf24fb30a76ab6fa13ff',
     texts: ['$_dir/LGPL-2.1.txt'],
     note: _lgplNote,
@@ -133,7 +134,8 @@ const legalComponents = <LegalComponent>[
     license: 'Apache-2.0',
     source: 'https://github.com/androidx/androidx',
     texts: ['$_dir/Apache-2.0.txt'],
-    note: 'Also under this license: Media3, Guava, Gson, Okio, Tink, ReLinker '
+    note:
+        'Also under this license: Media3, Guava, Gson, Okio, Tink, ReLinker '
         'and Kotlin coroutines.',
   ),
   LegalComponent(
@@ -160,10 +162,9 @@ void registerRensiLicenses() {
   LicenseRegistry.addLicense(() async* {
     for (final c in legalComponents) {
       final texts = [for (final t in c.texts) await rootBundle.loadString(t)];
-      yield LicenseEntryWithLineBreaks(
-        [c.name],
-        [c.header, ...texts].join('\n\n'),
-      );
+      yield LicenseEntryWithLineBreaks([
+        c.name,
+      ], [c.header, ...texts].join('\n\n'));
     }
   });
 }

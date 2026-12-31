@@ -47,8 +47,10 @@ class _LicenseTextScreenState extends State<LicenseTextScreen> {
     // El alto total de una lista perezosa es una estimación: se avanza por
     // pasos y el final lo pone la propia lista.
     _scroll.animateTo(
-      (p.pixels + way * p.viewportDimension * 0.8)
-          .clamp(p.minScrollExtent, p.maxScrollExtent),
+      (p.pixels + way * p.viewportDimension * 0.8).clamp(
+        p.minScrollExtent,
+        p.maxScrollExtent,
+      ),
       duration: event is KeyRepeatEvent
           ? const Duration(milliseconds: 60)
           : RensiMotion.scroll,
@@ -62,80 +64,93 @@ class _LicenseTextScreenState extends State<LicenseTextScreen> {
     final m = RensiMetrics.of(context);
     return RensiScreen(
       appBar: m.isTv ? null : AppBar(title: Text(widget.package.name)),
-      child: Builder(builder: (context) {
-        final c = RensiColors.of(context);
-        final t = RensiType.of(context);
-        return Focus(
-          autofocus: true,
-          onKeyEvent: _onKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (m.isTv)
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                      m.marginH, m.marginV, m.marginH, RensiSpace.s3),
-                  child: Text(
-                    widget.package.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.title.copyWith(color: c.text),
-                  ),
-                ),
-              Expanded(
-                child: Scrollbar(
-                  controller: _scroll,
-                  thumbVisibility: m.isTv,
-                  child: ListView.builder(
-                    controller: _scroll,
+      child: Builder(
+        builder: (context) {
+          final c = RensiColors.of(context);
+          final t = RensiType.of(context);
+          return Focus(
+            autofocus: true,
+            onKeyEvent: _onKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (m.isTv)
+                  Padding(
                     padding: EdgeInsets.fromLTRB(
-                        m.marginH, 0, m.marginH, m.marginV + RensiSpace.s4),
-                    itemCount: _paragraphs.length,
-                    itemBuilder: (context, i) {
-                      final p = _paragraphs[i];
-                      if (p == null) {
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(
-                              vertical: RensiSpace.s4),
-                          child: ColoredBox(
-                            color: c.hairline2,
-                            child: const SizedBox(height: 1),
-                          ),
-                        );
-                      }
-                      final centered =
-                          p.indent == LicenseParagraph.centeredIndent;
-                      return Align(
-                        alignment: centered
-                            ? Alignment.center
-                            : AlignmentDirectional.centerStart,
-                        child: Padding(
-                          // Los textos legales están en inglés en todos los
-                          // idiomas de la app.
-                          padding: EdgeInsets.only(
-                            bottom: RensiSpace.s3,
-                            left: centered ? 0 : p.indent * RensiSpace.s4,
-                          ),
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 720),
-                            child: Text(
-                              p.text,
-                              textDirection: TextDirection.ltr,
-                              textAlign:
-                                  centered ? TextAlign.center : TextAlign.left,
-                              style: t.body.copyWith(color: c.text2),
+                      m.marginH,
+                      m.marginV,
+                      m.marginH,
+                      RensiSpace.s3,
+                    ),
+                    child: Text(
+                      widget.package.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.title.copyWith(color: c.text),
+                    ),
+                  ),
+                Expanded(
+                  child: Scrollbar(
+                    controller: _scroll,
+                    thumbVisibility: m.isTv,
+                    child: ListView.builder(
+                      controller: _scroll,
+                      padding: EdgeInsets.fromLTRB(
+                        m.marginH,
+                        0,
+                        m.marginH,
+                        m.marginV + RensiSpace.s4,
+                      ),
+                      itemCount: _paragraphs.length,
+                      itemBuilder: (context, i) {
+                        final p = _paragraphs[i];
+                        if (p == null) {
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: RensiSpace.s4,
+                            ),
+                            child: ColoredBox(
+                              color: c.hairline2,
+                              child: const SizedBox(height: 1),
+                            ),
+                          );
+                        }
+                        final centered =
+                            p.indent == LicenseParagraph.centeredIndent;
+                        return Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Padding(
+                            // Los textos legales están en inglés en todos los
+                            // idiomas de la app.
+                            padding: EdgeInsets.only(
+                              bottom: RensiSpace.s3,
+                              left: centered ? 0 : p.indent * RensiSpace.s4,
+                            ),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 720),
+                              child: SizedBox(
+                                width: centered ? double.infinity : null,
+                                child: Text(
+                                  p.text,
+                                  textDirection: TextDirection.ltr,
+                                  textAlign: centered
+                                      ? TextAlign.center
+                                      : TextAlign.left,
+                                  style: t.body.copyWith(color: c.text2),
+                                ),
+                              ),
                             ),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-        );
-      }),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 }
