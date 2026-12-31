@@ -84,6 +84,18 @@ class FavoritesRepository {
     EventBus().emit('favorites_changed', null);
   }
 
+  /// Quita filas de favoritos de cualquier lista, y lo anota para que Drive no
+  /// las devuelva desde otro aparato.
+  Future<void> removeByIds(Iterable<String> ids) async {
+    final gone = ids.toSet();
+    for (final f in await _database.getAllFavoritesAcrossPlaylists()) {
+      if (!gone.contains(f.id)) continue;
+      await SyncJournal.favoriteRemoved(f);
+      await _database.deleteFavorite(f.id);
+    }
+    EventBus().emit('favorites_changed', null);
+  }
+
   Future<bool> isFavorite(
     String streamId,
     ContentType contentType, {

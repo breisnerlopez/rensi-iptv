@@ -49,5 +49,11 @@
   "nav_list_none": "Rien de ce type dans votre liste",
   "nav_show": "Afficher",
   "nav_hide": "Masquer",
-  "nav_order_done": "Terminé"
+  "nav_order_done": "Terminé",
+  "nav_saved_titles": "{count, plural, =1{1 titre enregistré} other{{count} titres enregistrés}}",
+  "nav_list_clear": "Vider cette liste",
+  "nav_list_clear_confirm": "{count, plural, =1{1 titre sera retiré de Ma liste.} other{{count} titres seront retirés de Ma liste.}}",
+  "nav_move_first": "Placer au début",
+  "nav_go_to_detail": "Voir la fiche",
+  "nav_home_customize_help": "Quelles rangées s'affichent et dans quel ordre."
 }

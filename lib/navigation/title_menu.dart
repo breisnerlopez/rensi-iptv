@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -10,10 +9,9 @@ import 'package:rensi_iptv/repositories/catalog_repository.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
-import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
 
-enum _Pick { list, watched }
+enum _Pick { list, watched, first }
 
 /// «Más opciones» de un título fuera del catálogo (OK mantenido, MENU o toque
 /// largo): Mi lista y visto. Lo mismo que ofrece la rejilla del catálogo.
@@ -22,12 +20,14 @@ abstract final class TitleMenu {
 
   /// [origin] es la lista del título; null = la activa. [favoriteIds]: si ya
   /// está en Mi lista, TODAS sus filas (el mismo título puede estar guardado
-  /// desde dos listas, y quitar una sola lo dejaría a la vista).
+  /// desde dos listas, y quitar una sola lo dejaría a la vista). [onMoveFirst]:
+  /// ofrece «Mover al principio».
   static Future<void> show(
     BuildContext tile,
     ContentItem item, {
     Playlist? origin,
     List<String>? favoriteIds,
+    Future<void> Function()? onMoveFirst,
   }) =>
       _once(() async {
         final playlist = origin ?? AppState.currentPlaylist;
@@ -65,16 +65,19 @@ abstract final class TitleMenu {
               icon: watched ? RensiIcons.watchedOn : RensiIcons.watched,
               value: _Pick.watched,
             ),
+          if (onMoveFirst != null)
+            RensiMenuItem(
+              label: loc.nav_move_first,
+              icon: RensiIcons.sort,
+              value: _Pick.first,
+            ),
         ]);
         if (pick == null) return;
         var ok = true;
         try {
           switch (pick) {
             case _Pick.list when favoriteIds != null:
-              for (final id in favoriteIds) {
-                await getIt<AppDatabase>().deleteFavorite(id);
-              }
-              EventBus().emit('favorites_changed', null);
+              await favorites.removeByIds(favoriteIds);
             case _Pick.list:
               await _as(playlist, () => favorites.toggleFavorite(item));
             case _Pick.watched:
@@ -84,6 +87,9 @@ abstract final class TitleMenu {
                 await catalog!.setMovieWatched(item, !watched);
               }
               EventBus().emit('history_changed', null);
+            case _Pick.first:
+              await onMoveFirst!();
+              return; // se ve en la propia lista
           }
         } catch (_) {
           ok = false;
@@ -99,6 +105,7 @@ abstract final class TitleMenu {
                     _Pick.watched => watched
                         ? loc.cat_toast_unwatched
                         : loc.cat_toast_watched,
+                    _Pick.first => '',
                   });
       });
 

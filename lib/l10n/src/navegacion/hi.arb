@@ -49,5 +49,11 @@
   "nav_list_none": "आपकी सूची में इस तरह का कुछ नहीं है",
   "nav_show": "दिखाएँ",
   "nav_hide": "छिपाएँ",
-  "nav_order_done": "हो गया"
+  "nav_order_done": "हो गया",
+  "nav_saved_titles": "{count, plural, =1{1 सहेजा गया शीर्षक} other{{count} सहेजे गए शीर्षक}}",
+  "nav_list_clear": "यह सूची खाली करें",
+  "nav_list_clear_confirm": "{count, plural, =1{मेरी सूची से 1 शीर्षक हटाया जाएगा।} other{मेरी सूची से {count} शीर्षक हटाए जाएंगे।}}",
+  "nav_move_first": "सबसे ऊपर ले जाएं",
+  "nav_go_to_detail": "विवरण पर जाएं",
+  "nav_home_customize_help": "कौन-सी पंक्तियाँ दिखें और किस क्रम में।"
 }

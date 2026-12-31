@@ -49,5 +49,11 @@
   "nav_list_none": "Listenizde bu türden bir şey yok",
   "nav_show": "Göster",
   "nav_hide": "Gizle",
-  "nav_order_done": "Bitti"
+  "nav_order_done": "Bitti",
+  "nav_saved_titles": "{count} kayıtlı içerik",
+  "nav_list_clear": "Bu listeyi boşalt",
+  "nav_list_clear_confirm": "{count} içerik Listem'den kaldırılacak.",
+  "nav_move_first": "En başa taşı",
+  "nav_go_to_detail": "Ayrıntılara git",
+  "nav_home_customize_help": "Hangi satırların hangi sırayla görüneceği."
 }

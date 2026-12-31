@@ -49,5 +49,11 @@
   "nav_list_none": "No hay nada de este tipo en tu lista",
   "nav_show": "Mostrar",
   "nav_hide": "Ocultar",
-  "nav_order_done": "Listo"
+  "nav_order_done": "Listo",
+  "nav_saved_titles": "{count, plural, =1{1 título guardado} other{{count} títulos guardados}}",
+  "nav_list_clear": "Vaciar esta lista",
+  "nav_list_clear_confirm": "{count, plural, =1{Se quitará 1 título de Mi lista.} other{Se quitarán {count} títulos de Mi lista.}}",
+  "nav_move_first": "Mover al principio",
+  "nav_go_to_detail": "Ir a la ficha",
+  "nav_home_customize_help": "Qué filas salen y en qué orden."
 }

@@ -49,5 +49,11 @@
   "nav_list_none": "你的列表中没有此类内容",
   "nav_show": "显示",
   "nav_hide": "隐藏",
-  "nav_order_done": "完成"
+  "nav_order_done": "完成",
+  "nav_saved_titles": "已保存 {count} 个内容",
+  "nav_list_clear": "清空此列表",
+  "nav_list_clear_confirm": "将从我的列表中移除 {count} 个内容。",
+  "nav_move_first": "移到最前",
+  "nav_go_to_detail": "查看详情",
+  "nav_home_customize_help": "显示哪些栏目以及顺序。"
 }

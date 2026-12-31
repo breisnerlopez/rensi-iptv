@@ -107,6 +107,62 @@ class _ListRedesignState extends State<ListRedesign> {
           for (final id in c.favIds) id: i,
       });
 
+  Future<void> _moveFirst(List<MyListCard> cards, MyListCard card) async {
+    await _saveOrder([
+      card,
+      for (final c in cards)
+        if (c.key != card.key) c,
+    ]);
+    EventBus().emit('favorites_changed', null);
+  }
+
+  /// Lo que el filtro deja a la vista.
+  (List<MyListCard>, List<TmdbSearchResult>) _visible(MyListData data) {
+    final type = _filter;
+    return (
+      [
+        for (final f in data.favorites)
+          if (type == null || f.content.contentType == type) f,
+      ],
+      [
+        for (final w in data.wishlist)
+          if (type == null || MyList.typeOf(w) == type) w,
+      ],
+    );
+  }
+
+  /// Vacía lo que se está viendo, y solo eso.
+  Future<void> _clear(MyListData data) async {
+    final loc = context.loc;
+    final (mine, wishes) = _visible(data);
+    final ok = await showRensiDialog<bool>(
+      context,
+      title: loc.nav_list_clear,
+      message: loc.nav_list_clear_confirm(mine.length + wishes.length),
+      actions: [
+        RensiDialogAction(label: loc.cancel, value: false, autofocus: true),
+        RensiDialogAction(
+          label: loc.remove,
+          value: true,
+          style: RensiButtonStyle.destructive,
+        ),
+      ],
+    );
+    if (ok != true) return;
+    try {
+      await FavoritesRepository().removeByIds([
+        for (final f in mine) ...f.favIds,
+      ]);
+      for (final w in wishes) {
+        await TmdbWishlistService.remove(w);
+      }
+    } catch (_) {
+      if (mounted) {
+        RensiToast.show(context, loc.cat_toast_failed, isError: true);
+      }
+    }
+  }
+
   void _openTmdb(TmdbSearchResult t) => SearchDetailSheet.show(
     context,
     result: GlobalSearchResult(
@@ -195,7 +251,9 @@ class _ListRedesignState extends State<ListRedesign> {
                   ),
                 ),
                 Text(
-                  context.loc.saved_titles_count(data.length),
+                  context.loc.nav_saved_titles(
+                    _visible(data).$1.length + _visible(data).$2.length,
+                  ),
                   style: t.label.copyWith(color: c.text2),
                 ),
               ],
@@ -241,12 +299,21 @@ class _ListRedesignState extends State<ListRedesign> {
           _chip(
             context,
             'downloads',
-            loc.downloads_title,
+            downloadsEntryTitle(context),
             () => Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => const DownloadsScreen()),
             ),
             icon: RensiIcons.download,
           ),
+          if (_visible(data) case (final mine, final wishes)
+              when mine.isNotEmpty || wishes.isNotEmpty)
+            _chip(
+              context,
+              'clear',
+              loc.nav_list_clear,
+              () => unawaited(_clear(data)),
+              icon: RensiIcons.delete,
+            ),
         ],
       ),
     );
@@ -288,15 +355,7 @@ class _ListRedesignState extends State<ListRedesign> {
   }
 
   Widget _grid(BuildContext context, MyListData data) {
-    final type = _filter;
-    final mine = [
-      for (final f in data.favorites)
-        if (type == null || f.content.contentType == type) f,
-    ];
-    final wishes = [
-      for (final w in data.wishlist)
-        if (type == null || MyList.typeOf(w) == type) w,
-    ];
+    final (mine, wishes) = _visible(data);
     final m = RensiMetrics.of(context);
     if (mine.isEmpty && wishes.isEmpty) {
       return Center(
@@ -360,6 +419,9 @@ class _ListRedesignState extends State<ListRedesign> {
                           own.content,
                           origin: own.origin,
                           favoriteIds: own.favIds,
+                          onMoveFirst: i == 0
+                              ? null
+                              : () => _moveFirst(data.favorites, own),
                         ),
                 ),
               ),

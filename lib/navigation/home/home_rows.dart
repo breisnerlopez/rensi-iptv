@@ -3,19 +3,29 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/all_category_sentinel.dart';
 import 'package:rensi_iptv/models/category_type.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/vod_streams.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/navigation/home/home_layout.dart';
+import 'package:rensi_iptv/repositories/catalog_repository.dart'
+    show CatalogEntry;
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/discovery/discovery_service.dart';
+import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/tmdb_service.dart';
+import 'package:rensi_iptv/services/watch_history_service.dart';
+import 'package:rensi_iptv/screens/detail/detail_player_page.dart'
+    show openDetailPlayer;
+import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
 
 /// Los carriles de categorías del Inicio, sin vacíos y en su orden: «Todas las
 /// películas», «Todas las series» y luego las categorías del proveedor. Sin
@@ -115,6 +125,128 @@ Future<Map<String, EpisodeLabel>> loadEpisodeLabels(
   return out;
 }
 
+enum _WatchPick { resume, restart, detail, watched, remove }
+
+/// «Más opciones» de una tarjeta de «Seguir viendo» (OK mantenido, MENU o toque
+/// largo). [onRemove] la quita, ya confirmado.
+Future<void> showWatchMenu(
+  BuildContext tile,
+  WatchHistory h, {
+  required String title,
+  required VoidCallback onResume,
+  required VoidCallback onRemove,
+}) async {
+  final loc = tile.loc;
+  // La tarjeta puede desaparecer con el menú abierto (llega otro historial).
+  final navigator = Navigator.of(tile);
+  final item = await _titleOf(h);
+  if (!tile.mounted) return;
+  final movie = h.contentType == ContentType.vod;
+  final pick = await showRensiMenu<_WatchPick>(tile, title: title, items: [
+    RensiMenuItem(
+        label: loc.nav_resume,
+        icon: RensiIcons.play,
+        value: _WatchPick.resume),
+    // De un episodio, en su ficha: aquí no está la cola de la temporada.
+    if (movie && item != null)
+      RensiMenuItem(
+          label: loc.fic_from_start,
+          icon: RensiIcons.restart,
+          value: _WatchPick.restart),
+    if (item != null)
+      RensiMenuItem(
+          label: loc.nav_go_to_detail,
+          icon: RensiIcons.info,
+          value: _WatchPick.detail),
+    RensiMenuItem(
+        label: loc.cat_mark_watched,
+        icon: RensiIcons.watched,
+        value: _WatchPick.watched),
+    RensiMenuItem(
+        label: loc.remove_from_history,
+        icon: RensiIcons.close,
+        value: _WatchPick.remove),
+  ]);
+  final context = navigator.context;
+  if (pick == null || !context.mounted) return;
+  switch (pick) {
+    case _WatchPick.resume:
+      onResume();
+    case _WatchPick.restart:
+      if (!await parentalAllowsContent(context, item!) || !context.mounted) {
+        return;
+      }
+      await openDetailPlayer(context,
+          item: item, queue: [item], fromStart: true);
+      EventBus().emit('history_changed', null);
+    case _WatchPick.detail:
+      await navigateByContentType(context, item!);
+      EventBus().emit('history_changed', null);
+    case _WatchPick.watched:
+      var ok = true;
+      try {
+        await WatchHistoryService().saveWatchHistory(WatchHistory(
+          playlistId: h.playlistId,
+          contentType: h.contentType,
+          streamId: h.streamId,
+          seriesId: h.seriesId,
+          watchDuration: h.totalDuration,
+          totalDuration: h.totalDuration,
+          lastWatched: DateTime.now(),
+          imagePath: h.imagePath,
+          title: h.title,
+          containerExtension: h.containerExtension,
+          providerId: h.providerId,
+        ));
+        EventBus().emit('history_changed', null);
+      } catch (_) {
+        ok = false;
+      }
+      if (context.mounted) {
+        RensiToast.show(navigator.overlay!.context,
+            ok ? loc.cat_toast_watched : loc.cat_toast_failed,
+            isError: !ok);
+      }
+    case _WatchPick.remove:
+      if (await confirmRemoveFromHistory(context)) onRemove();
+  }
+}
+
+/// La película o la serie de [h] en la lista activa; null si ya no está.
+Future<ContentItem?> _titleOf(WatchHistory h) async {
+  final playlist = AppState.currentPlaylist;
+  if (playlist == null || playlist.id != h.playlistId) return null;
+  try {
+    final db = getIt<AppDatabase>();
+    final series = h.contentType == ContentType.series;
+    if (playlist.type == PlaylistType.m3u) {
+      if (series) return null; // su historial no dice de qué serie es
+      final m = await db.getM3uItemsByIdAndPlaylist(playlist.id, h.streamId);
+      return m == null
+          ? null
+          : ContentItem(m.url, m.name ?? h.title, m.tvgLogo ?? '',
+              ContentType.vod,
+              m3uItem: m);
+    }
+    if (series) {
+      final s = h.seriesId == null
+          ? null
+          : await db.findSeriesById(h.seriesId!, playlist.id);
+      return s == null
+          ? null
+          : ContentItem(s.seriesId, s.name, s.cover ?? '', ContentType.series,
+              seriesStream: s);
+    }
+    final m = await db.findMovieById(h.streamId, playlist.id);
+    return m == null
+        ? null
+        : ContentItem(m.streamId, m.name, m.streamIcon, ContentType.vod,
+            containerExtension: m.containerExtension, vodStream: m);
+  } catch (_) {
+    return null; // sin su fila se ofrece lo básico
+  }
+}
+
 /// Pregunta antes de quitar algo de «Seguir viendo».
 Future<bool> confirmRemoveFromHistory(BuildContext context) async {
   final ok = await showDialog<bool>(
@@ -182,7 +314,9 @@ class HomeSpotlight {
     this.synopsis,
     this.backdrop,
     this.tmdbId,
+    this.series = false,
     this.movie,
+    this.lookup,
   });
 
   factory HomeSpotlight.item(ContentItem item) {
@@ -210,44 +344,144 @@ class HomeSpotlight {
       synopsis: plot.isEmpty ? null : plot,
       backdrop:
           art != null && art.isNotEmpty && art.first.isNotEmpty ? art.first : null,
-      tmdbId: item.contentType == ContentType.vod ? item.tmdbId : null,
+      tmdbId: item.contentType == ContentType.liveStream ? null : item.tmdbId,
+      series: item.contentType == ContentType.series,
       movie: item.vodStream,
     );
+  }
+
+  /// Un título del catálogo del que solo se tiene lo justo para su tarjeta. El
+  /// resto se lee de la base ([resolve]) cuando el foco se para en él.
+  factory HomeSpotlight.entry(
+    CatalogEntry e, {
+    required bool series,
+    int? tmdbId,
+    required Future<ContentItem?> Function() resolve,
+  }) =>
+      HomeSpotlight(
+        id: e.key,
+        title: e.title,
+        rating: (e.rating ?? 0) > 0 ? '${e.rating}' : null,
+        meta: [
+          if (e.year != null) '${e.year}',
+          if ((e.genre ?? '').split(',').first.trim() case final g
+              when g.isNotEmpty)
+            g,
+        ],
+        tmdbId: tmdbId,
+        series: series,
+        lookup: _once(() async {
+          final item = await resolve();
+          return item == null ? null : HomeSpotlight.item(item);
+        }),
+      );
+
+  /// La franja y el fondo preguntan cada uno por su cuenta: se lee una vez.
+  static Future<HomeSpotlight?> Function() _once(
+      Future<HomeSpotlight?> Function() load) {
+    Future<HomeSpotlight?>? running;
+    return () => running ??= load().catchError((Object _) => null);
   }
 
   final String id, title;
   final String? rating, synopsis, backdrop;
   final List<String> meta;
 
-  /// Película con ficha de TMDb: de ahí salen sinopsis y fondo si faltan.
+  /// Título con ficha de TMDb: de ahí salen sinopsis y fondo si faltan.
   final int? tmdbId;
+  final bool series;
 
   /// Película de un panel Xtream, que también da la ficha.
   final VodStream? movie;
 
+  /// Lo demás que ya está guardado en el aparato. Nunca falla ni usa la red.
+  final Future<HomeSpotlight?> Function()? lookup;
+
+  /// Lo de aquí manda; [found] solo rellena.
+  HomeSpotlight completedBy(HomeSpotlight found) => HomeSpotlight(
+        id: id,
+        title: title,
+        rating: rating ?? found.rating,
+        meta: meta.isEmpty ? found.meta : meta,
+        synopsis: synopsis ?? found.synopsis,
+        backdrop: backdrop ?? found.backdrop,
+        tmdbId: tmdbId ?? found.tmdbId,
+        series: series,
+        movie: movie ?? found.movie,
+      );
+
   HomeSpotlight withDetail(
-          {String? synopsis, String? backdrop, int? tmdbId}) =>
+          {String? synopsis,
+          String? backdrop,
+          int? tmdbId,
+          List<String> meta = const []}) =>
       HomeSpotlight(
         id: id,
         title: title,
         rating: rating,
-        meta: meta,
+        meta: this.meta.isEmpty ? meta : this.meta,
         synopsis: this.synopsis ?? synopsis,
         backdrop: this.backdrop ?? backdrop,
         tmdbId: this.tmdbId ?? tmdbId,
+        series: series,
         movie: movie,
       );
 }
 
-/// Sinopsis y fondo de una película: las listas no los traen. Primero TMDb (en
+/// Lo guardado de la película o la serie de [h]. Si su categoría está oculta,
+/// protegida o es de adultos, sin id de TMDb: no se le pregunta por ella.
+Future<HomeSpotlight?> spotlightOfWatched(WatchHistory h) async {
+  final db = getIt<AppDatabase>();
+  final HomeSpotlight found;
+  final String? category;
+  final series = h.contentType == ContentType.series;
+  if (series) {
+    final s = h.seriesId == null
+        ? null
+        : await db.findSeriesById(h.seriesId!, h.playlistId);
+    if (s == null) return null;
+    final plot = (s.plot ?? '').trim();
+    final art = s.backdropPath?.firstOrNull ?? '';
+    category = s.categoryId;
+    found = HomeSpotlight(
+      id: '',
+      title: s.name,
+      synopsis: plot.isEmpty ? null : plot,
+      backdrop: art.isEmpty ? null : art,
+      tmdbId: s.tmdbId,
+      series: true,
+    );
+  } else {
+    final m = await db.findMovieById(h.streamId, h.playlistId);
+    if (m == null) return null;
+    category = m.categoryId;
+    found = HomeSpotlight(id: '', title: m.name, tmdbId: m.tmdbId, movie: m);
+  }
+  if (found.tmdbId == null) return found;
+  final scope = await DiscoveryService.instance.scope();
+  return scope.isPublic(h.playlistId, category, series: series)
+      ? found
+      : HomeSpotlight(
+          id: '',
+          title: found.title,
+          synopsis: found.synopsis,
+          backdrop: found.backdrop,
+          movie: found.movie,
+        );
+}
+
+/// Sinopsis y fondo de una película o serie: las listas no los traen. Primero TMDb (en
 /// el idioma del usuario; su servicio ya recuerda cada ficha) y, si no basta, el
 /// panel.
 ///
 /// Al proveedor se le molesta lo menos posible: una petición a la vez, con el
 /// foco quieto un segundo, y se recuerda también que no tiene datos.
 class MovieDetail {
-  const MovieDetail(this.synopsis, this.backdrop);
+  const MovieDetail(this.synopsis, this.backdrop, [this.meta = const []]);
   final String? synopsis, backdrop;
+
+  /// Año y género, por si el proveedor no los da.
+  final List<String> meta;
 
   /// Con los 250 ms que tarda en cambiar la franja, un segundo de foco quieto.
   static const Duration panelDelay = Duration(milliseconds: 750);
@@ -266,6 +500,7 @@ class MovieDetail {
   @visibleForTesting
   static void forget() {
     _known.clear();
+    _asking.clear();
     _busy = null;
     _failures = 0;
     _pausedUntil = null;
@@ -277,14 +512,29 @@ class MovieDetail {
   static MovieDetail? known(HomeSpotlight s) =>
       s.movie == null ? null : _known[_key(s.movie!)]?.$1;
 
-  static Future<MovieDetail?> fromTmdb(HomeSpotlight s, Locale locale) async {
+  @visibleForTesting
+  static TmdbService Function() tmdb = TmdbService.new;
+
+  /// Las que están en camino: la franja y el fondo piden lo mismo a la vez.
+  static final Map<String, Future<MovieDetail?>> _asking = {};
+
+  static Future<MovieDetail?> fromTmdb(HomeSpotlight s, Locale locale) {
     final id = s.tmdbId ?? 0;
-    if (id <= 0) return null;
+    if (id <= 0) return Future.value();
+    final type = s.series ? TmdbMediaType.tv : TmdbMediaType.movie;
+    final key = '${type.name}|$id|$locale';
+    return _asking[key] ??= _fromTmdb(id, type, locale)
+        .whenComplete(() => _asking.remove(key));
+  }
+
+  static Future<MovieDetail?> _fromTmdb(
+      int id, TmdbMediaType type, Locale locale) async {
     try {
-      final d = await TmdbService()
-          .detail(id, TmdbMediaType.movie, locale: locale);
-      return MovieDetail(_text(d.overview),
-          _text(d.backdropPath) == null ? null : d.backdropUrl);
+      final d = await tmdb().detail(id, type, locale: locale);
+      return MovieDetail(
+          _text(d.overview),
+          _text(d.backdropPath) == null ? null : d.backdropUrl,
+          [?yearOf(d.releaseDate), ?d.genres.firstOrNull]);
     } catch (_) {
       return null; // Sin clave o sin red: queda el panel.
     }

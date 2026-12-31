@@ -177,6 +177,17 @@ class _RedesignHomeState extends State<RedesignHome> {
     if (ok && mounted) widget.onRemove(h);
   }
 
+  void _watchMenu(BuildContext tile, WatchHistory h) =>
+      unawaited(showWatchMenu(
+        tile,
+        h,
+        title: watchTitle(h, _episodes[h.streamId]),
+        onResume: () => widget.onResume(h),
+        onRemove: () {
+          if (mounted) widget.onRemove(h);
+        },
+      ));
+
   @override
   Widget build(BuildContext context) {
     final categories =
@@ -215,6 +226,7 @@ class _RedesignHomeState extends State<RedesignHome> {
         onOpenMine: _openMine,
         onResume: widget.onResume,
         onRemove: _confirmRemove,
+        onMenu: _watchMenu,
         onOpen: widget.onOpen,
         onSeeAll: widget.onSeeAll,
         onSeeAllContinue: widget.onSeeAllContinue,
@@ -236,7 +248,7 @@ class _RedesignHomeState extends State<RedesignHome> {
       onCustomize: _customize,
       onOpenMine: _openMine,
       onResume: widget.onResume,
-      onRemove: _confirmRemove,
+      onMenu: _watchMenu,
       onOpen: widget.onOpen,
       onPlay: widget.onPlay,
       onSearch: widget.onSearch,
