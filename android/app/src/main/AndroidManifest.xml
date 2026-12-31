@@ -87,6 +87,11 @@
         android:name="android.hardware.microphone"
         android:required="false" />
 
+    <!-- Gesto de atrás predictivo: con targetSdk 36 ya viene activado en Android 16
+         o posterior. NO se fuerza con enableOnBackInvokedCallback="true" en los
+         anteriores: con él, Android 13-15 deja de entregar la tecla ATRÁS a la
+         app, y en una TV eso rompe el ATRÁS mantenido y su reasignación. El
+         atributo no se puede poner solo para teléfonos. -->
     <application
         android:label="${appLabel}"
         android:name="${applicationName}"
@@ -157,6 +162,52 @@
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <data android:scheme="rensi" android:host="search"/>
+            </intent-filter>
+            <!-- «Abrir con Rensi»: listas M3U y vídeos de otras apps. Ver
+                 OpenWith.kt. Con tipo MIME, para que un .txt no ofrezca Rensi. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="content"/>
+                <data android:scheme="file"/>
+                <data android:scheme="http"/>
+                <data android:scheme="https"/>
+                <data android:mimeType="audio/x-mpegurl"/>
+                <data android:mimeType="audio/mpegurl"/>
+                <data android:mimeType="audio/x-mpegURL"/>
+                <data android:mimeType="application/x-mpegurl"/>
+                <data android:mimeType="application/x-mpegURL"/>
+                <data android:mimeType="application/mpegurl"/>
+                <data android:mimeType="application/vnd.apple.mpegurl"/>
+                <data android:mimeType="application/vnd.apple.mpegURL"/>
+                <data android:mimeType="video/*"/>
+            </intent-filter>
+            <!-- Exploradores de archivos y enlaces que no dicen el tipo: por la
+                 extensión. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="content"/>
+                <data android:scheme="file"/>
+                <data android:scheme="http"/>
+                <data android:scheme="https"/>
+                <data android:host="*"/>
+                <data android:pathPattern=".*\\.m3u"/>
+                <data android:pathPattern=".*\\.m3u8"/>
+            </intent-filter>
+            <!-- Lo mismo, con el tipo genérico que ponen muchos exploradores. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="content"/>
+                <data android:scheme="file"/>
+                <data android:host="*"/>
+                <data android:mimeType="application/octet-stream"/>
+                <data android:mimeType="text/plain"/>
+                <data android:pathPattern=".*\\.m3u"/>
+                <data android:pathPattern=".*\\.m3u8"/>
             </intent-filter>
             <meta-data
                 android:name="android.app.searchable"
