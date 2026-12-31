@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/database/connection/file_copy_native.dart';
 import 'package:rensi_iptv/database/pre_upgrade_snapshot.dart';
+import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/catalog_repository.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -156,6 +157,51 @@ void main() {
     expect(read((d) => d.userVersion), AppDatabase.currentSchema);
     expect(read(schema)['m3u_series'], contains('sort_name TEXT 0'));
   });
+
+  for (final from in [18, 19]) {
+    test('$from -> 20: lo visto antes de la marca sigue visto, y se puede poner',
+        () async {
+      buildV18("INSERT INTO watch_histories SELECT playlist_id, content_type, "
+          "'media', series_id, 600000, total_duration, last_watched, image_path, "
+          'title, container_extension, provider_id FROM watch_histories;');
+      if (from == 19) {
+        // El 19 no tocó esta tabla: es la del 18 con las claves del catálogo.
+        final columns = read(schema)['watch_histories'];
+        await migrate();
+        read((d) => d
+          ..execute('ALTER TABLE watch_histories DROP COLUMN watched_at')
+          ..execute('PRAGMA user_version = 19'));
+        expect(read(schema)['watch_histories'], columns);
+      }
+      final before = read((d) => d
+          .select('SELECT * FROM watch_histories ORDER BY stream_id')
+          .rows
+          .toString());
+      await migrate();
+      // Segunda vuelta: una actualización cortada antes de apuntar la versión.
+      read((d) => d.execute('PRAGMA user_version = $from'));
+      await migrate();
+      expect(read((d) => d.userVersion), 20);
+
+      final db = openDb();
+      final rows = {
+        for (final r in await db.select(db.watchHistories).get())
+          r.streamId: WatchHistory.fromDrift(r),
+      };
+      expect(rows.values.map((h) => h.watchedAt), everyElement(isNull));
+      expect(rows['m4']!.isWatched, isTrue);
+      expect(rows['media']!.isWatched, isFalse);
+      await db.customStatement('UPDATE watch_histories SET watched_at = NULL');
+      await db.close();
+      expect(
+          read((d) => [
+                for (final r in d.select(
+                    'SELECT * FROM watch_histories ORDER BY stream_id').rows)
+                  r.sublist(0, 11),
+              ].toString()),
+          before);
+    });
+  }
 
   test('el registro de esquemas acaba en la versión del código', () {
     final last =

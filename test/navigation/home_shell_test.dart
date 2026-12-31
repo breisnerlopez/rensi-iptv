@@ -355,6 +355,15 @@ void main() {
       expect(shell(tester).current, AppSection.live);
       expect(focusedKey(), 'f:live:00');
 
+      // La tecla Live TV en una película; sin historial se queda en la sección.
+      shell(tester).goTo(AppSection.home);
+      await tester.pumpAndSettle();
+      await apila();
+      PlayerLinks.openSection!(PlayerDestination.lastChannel);
+      await tester.pumpAndSettle();
+      expect(find.text('ficha', skipOffstage: false), findsNothing);
+      expect(shell(tester).current, AppSection.live);
+
       await apila();
       PlayerLinks.openSection!(PlayerDestination.search);
       await tester.pumpAndSettle();

@@ -1,6 +1,8 @@
 // El enganche en el PlayerWidget REAL, con el motor falso de caracterización:
 // las teclas llegan a la capa, la capa manda en el motor, ATRÁS se entiende con
 // la ruta y en el teléfono no aparece nada de esto.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +12,7 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
@@ -349,6 +352,35 @@ void main() {
     await b.pulsa(Tecla.menu);
     expect(b.capas().where((c) => c.startsWith('lista')), isEmpty);
     expect(b.controlesTv!.controller.focusId, isNotEmpty);
+  });
+
+  testReproductor('bajo el PIN de la app no suena ni se reabre nada', (b) async {
+    addTearDown(() {
+      AppLock.detach();
+      b.t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    });
+    await b.abre(pelicula());
+    AppLock.attach(() async => AppLock.set(true));
+    for (final s in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      if (s == AppLifecycleState.resumed) unawaited(AppLock.check());
+      b.t.binding.handleAppLifecycleStateChanged(s);
+      await b.asienta();
+    }
+    b.motor.ordenes.clear();
+    // «Preparando…» termina con el PIN en pantalla.
+    await b.quitaPrebufer();
+    expect(b.motor.ordenes.where((o) => o.startsWith('play')), isEmpty);
+    expect(b.motor.ordenes.where((o) => o.startsWith('open')), isEmpty);
+    AppLock.set(false);
+    await b.asienta();
+    expect(b.motor.state.playing, isTrue);
   });
 
   testReproductor('un ATRÁS sale también mientras se prepara', (b) async {

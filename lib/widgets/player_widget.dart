@@ -353,6 +353,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   bool _tvEngineReady = false; // el motor ya admite que se creen los controles
   bool _tvInBackground = false; // INICIO: en TV nada suena detrás del lanzador
   bool _tvResumeOnReturn = false;
+  int _tvAwaitingPin = 0; // de vuelta, pero con el PIN de la app por dar
   bool _tvReopenOnReturn = false; // detrás quedó parado: no basta con `play`
 
   /// El usuario cargó un subtítulo propio (archivo, dirección o búsqueda): el
@@ -1042,7 +1043,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _preBufferTooSlow = false; // sale del pre-buffer: limpiar el estado terminal
     if (!_preBuffering) return;
     _preBuffering = false;
-    _player.play();
+    // Con la app detrás o el PIN por dar, empieza al volver.
+    if (_tvInBackground || _tvAwaitingPin > 0) {
+      _tvResumeOnReturn = true;
+    } else {
+      _player.play();
+    }
     if (mounted) setState(() {});
     unawaited(_maybeShowOkHint());
   }
@@ -2189,7 +2195,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // true SOLO tras pasar las guardas de arriba (si retornáramos antes, el flag
     // quedaría atascado en true y bloquearía todo reopen futuro).
     // Detrás del lanzador no se ocupa la conexión: se reabrirá al volver.
-    if (_tvInBackground) {
+    // Ni bajo el PIN: se reabrirá al darlo.
+    if (_tvInBackground || _tvAwaitingPin > 0) {
       _tvResumeOnReturn = _tvReopenOnReturn = true;
       return;
     }
@@ -3398,6 +3405,17 @@ class _PlayerWidgetState extends State<PlayerWidget>
         _tvInBackground = false;
         _tvControls?.inBackground = false;
         if (!_tvResumeOnReturn || _playerDisposed) break;
+        // Con «Abrir Rensi» protegido se sigue después del PIN. Mientras tanto
+        // pudo volver a irse, o cerrarse el reproductor.
+        _tvAwaitingPin++;
+        final opened = await AppLock.opened();
+        _tvAwaitingPin--;
+        if (!opened ||
+            _tvInBackground ||
+            !_tvResumeOnReturn ||
+            _playerDisposed) {
+          break;
+        }
         _tvResumeOnReturn = false;
         final reopen = _tvReopenOnReturn;
         _tvReopenOnReturn = false;
@@ -3493,6 +3511,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
   Widget _buildVideo(BuildContext context) {
     final plane = _plane;
     final controller = _videoController;
+    // En la TV reanuda didChangeAppLifecycleState, tras el PIN.
+    final resumeOnReturn =
+        !ResponsiveHelper.isTelevisionDevice || _isCastReceiver;
     if (plane != null) {
       return ValueListenableBuilder<BoxFit>(
         valueListenable: PlayerState.videoFit,
@@ -3502,12 +3523,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
           fit: fit,
           subtitleLift: _planeSubtitleLift,
           pauseInBackground: !PlayerState.backgroundPlay,
+          resumeOnReturn: resumeOnReturn,
         ),
       );
     }
     // Solo durante el cambio del plano a textura.
     if (controller == null) return const SizedBox.expand();
-    return getVideo(context, controller, PlayerState.subtitleConfiguration);
+    return getVideo(context, controller, PlayerState.subtitleConfiguration,
+        resumeOnReturn: resumeOnReturn);
   }
 
   /// Tune libmpv (via media_kit) for smooth IPTV playback on low-power Android

@@ -646,6 +646,8 @@ void main() {
       expect(h.c.focusId, 'goto_live');
       await send(t, [down, ok]);
       expect(d.log.last, 'goto movies');
+      await send(t, [LogicalKeyboardKey.tv]);
+      expect(d.log.last, 'goto lastChannel');
       await send(t, [back]);
       h.c.activate('more_video_mode');
       await t.pump(s(0.1));
