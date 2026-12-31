@@ -821,6 +821,7 @@ void main() {
       testPlane('«Software» elegido: pregunta a los 8 s; $name', (t) async {
         const extra = {'video_decoder_mode': 'software'};
         await open(t, surface: '', facts: mediaTek, extra: extra);
+        await announce(t, film(1920, 1080, const []));
         expect(find.byType(Video), findsOneWidget);
         await play(t, 5);
         expect(find.byType(AlertDialog), findsNothing);
@@ -846,6 +847,19 @@ void main() {
         await close(t);
       });
     }
+
+    testPlane('«Software» con solo audio: no hay imagen por la que preguntar',
+        (t) async {
+      await open(t,
+          surface: '',
+          facts: mediaTek,
+          extra: {'video_decoder_mode': 'software'});
+      await announce(t, const Tracks(audio: [AudioTrack('1', null, null)]));
+      await play(t, 30);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(await UserPreferences.getVideoDecoder(), 'software');
+      await close(t);
+    });
 
     testPlane('en otro chip «Software» no pregunta', (t) async {
       await open(t,
@@ -887,7 +901,7 @@ void main() {
       expect(find.byType(PlaneVideoView), findsNothing);
       expect(find.textContaining('no ha podido mostrar el vídeo'),
           findsOneWidget);
-      expect(engine.ordenes, contains('pausa'), reason: 'que no siga sonando');
+      expect(engine.ordenes.last, 'stop', reason: 'que no siga sonando');
       native.clear();
       await t.tap(find.text('Intentar de nuevo'));
       await settle(t, 4000);
@@ -913,6 +927,99 @@ void main() {
       });
       expect(lines, contains(contains('reintento salida=plano')));
       expect(lines.where((l) => l.contains('agotado')), isEmpty);
+    });
+
+    /// Nunca sonido sin imagen: o plano, o el error a la vista.
+    void neverBlind() {
+      final failed = find.text('Intentar de nuevo').evaluate().isNotEmpty;
+      final stopped = !engine.ordenes.reversed
+          .takeWhile((o) => o != 'stop')
+          .any((o) => o.startsWith('open') || o == 'play');
+      expect(find.byType(PlaneVideoView).evaluate().isNotEmpty ||
+          failed && stopped, isTrue,
+          reason: 'error=$failed ordenes=${engine.ordenes}');
+    }
+
+    Future<void> failLive(WidgetTester t) async {
+      await play(t, 16);
+      await play(t, 24, picture: false);
+      await play(t, 14);
+      await play(t, 24, picture: false);
+      expect(find.textContaining('no ha podido mostrar'), findsOneWidget);
+    }
+
+    for (final (name, wait) in const [
+      ('se reelige', null),
+      ('A→B→A rápido', 100),
+      ('A→B→A despacio', 6000),
+    ]) {
+      testPlane('canal HEVC agotado, $name: vuelve al plano', (t) async {
+        final q = canales();
+        await start(t, 'hevc', item: q.first, queue: q);
+        await failLive(t);
+        neverBlind();
+        if (wait != null) {
+          EventBus().emit('player_content_item_index_changed', 1);
+          await settle(t, wait);
+          if (wait > 1000) {
+            await announce(t, video('hevc'));
+            neverBlind();
+          }
+        }
+        native.clear();
+        EventBus().emit('player_content_item_index_changed', 0);
+        await settle(t, 5000);
+        await announce(t, video('hevc'));
+        await play(t, 6);
+        neverBlind();
+        expect(find.byType(PlaneVideoView), findsOneWidget);
+        expect(engine.ordenes.lastWhere((o) => o.startsWith('open')),
+            contains('canal1'));
+        // Vuelve a tener su reintento antes del error.
+        props['vid'] = 'no';
+        await settle(t, 2500);
+        props['vid'] = '1';
+        await settle(t, 4000);
+        expect(find.byType(PlaneVideoView), findsOneWidget);
+        await close(t);
+      });
+    }
+
+    testPlane('episodio HEVC agotado y reelegido: plano y por donde iba',
+        (t) async {
+      final eps = episodios();
+      await start(t, 'hevc', item: eps.first, queue: eps);
+      engine.state =
+          engine.state.copyWith(position: const Duration(minutes: 40));
+      // ignore: invalid_use_of_protected_member
+      engine.positionController.add(const Duration(minutes: 40));
+      await stallTwice(t);
+      expect(find.textContaining('no ha podido mostrar'), findsOneWidget);
+      neverBlind();
+      engine.state = engine.state.copyWith(position: Duration.zero);
+      engine.ordenes.clear();
+      EventBus().emit('player_content_item_index_changed', 0);
+      await settle(t, 5000);
+      neverBlind();
+      expect(find.byType(PlaneVideoView), findsOneWidget);
+      expect(engine.ordenes.firstWhere((o) => o.startsWith('open')),
+          contains('@240'));
+      await close(t);
+    });
+
+    testPlane('el reintento por el plano no pierde la posición', (t) async {
+      await start(t, 'hevc');
+      // ignore: invalid_use_of_protected_member
+      engine.positionController.add(const Duration(minutes: 40));
+      await settle(t, 200);
+      // mpv ha cerrado el archivo: ya dice cero.
+      engine.state = engine.state.copyWith(position: Duration.zero);
+      engine.ordenes.clear();
+      props['vid'] = 'no';
+      await settle(t, 5000);
+      expect(engine.ordenes.where((o) => o.startsWith('open')).first,
+          contains('@2400s'));
+      await close(t);
     });
 
     testPlane('H.264: el respaldo a textura sigue', (t) async {

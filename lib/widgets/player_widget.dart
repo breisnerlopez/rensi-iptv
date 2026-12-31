@@ -2307,9 +2307,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // Quien reabra tras un fallo del plano necesita antes por dónde sacarlo.
     if (_planeFailed) {
       _planeFailed = false;
-      _planeLost = null;
       _planeRetried = null;
-      return _remountOutput(startAt ?? _player.state.position);
+      return _remountOutput(startAt);
     }
     _reopenInProgress = true;
     try {
@@ -2737,7 +2736,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
               hasError ||
               _anyOverlayOpen ||
               !(ModalRoute.of(context)?.isCurrent ?? true) ||
-              !_player.state.playing
+              !_player.state.playing ||
+              !_player.state.tracks.video.any((v) =>
+                  v.id != 'auto' &&
+                  v.id != 'no' &&
+                  v.image != true &&
+                  v.albumart != true)
           ? null
           : _player.state.position,
       ask: () async => mounted && await askIfPictureIsFine(context),
@@ -2749,7 +2753,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     await UserPreferences.setVideoDecoder('auto');
     if (!mounted || _playerDisposed) return;
     _showNotice(context.loc.son_software_reverted);
-    await _remountOutput(_player.state.position);
+    await _remountOutput();
   }
 
   void _showNotice(String text) {
@@ -2783,19 +2787,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
     if (_planeLost != was || !mounted || _playerDisposed) return;
     _planeLost = null;
-    if (_planeFailed) {
-      // El aviso era del título anterior.
-      setState(() => _planeFailed = hasError = false);
-      _focusTvRemote();
-    }
     final list = _player.state.playlist;
     final start =
         list.medias.isEmpty ? null : list.medias[list.index].start;
     await _remountOutput(start ?? Duration.zero);
   }
 
-  /// Vuelve a elegir por dónde sale el vídeo, desde cero, y reabre en [start].
-  Future<void> _remountOutput(Duration start) async {
+  /// Vuelve a elegir por dónde sale el vídeo, desde cero, y reabre en [start] (o
+  /// donde iba).
+  Future<void> _remountOutput([Duration? start]) async {
     final decoder = _decoder;
     final plane = _plane;
     _decoder = null;
@@ -2824,6 +2824,17 @@ class _PlayerWidgetState extends State<PlayerWidget>
   bool get _textureBlocks =>
       _softwareBroken && const {'hevc', 'h265'}.contains(_videoCodec);
 
+  /// Por dónde iba. mpv vuelve a cero al cerrar el archivo, y si no llegó a dar
+  /// imagen vale el punto en que se pidió abrir.
+  Duration get _resumePoint {
+    final at = _player.state.position;
+    if (at > Duration.zero) return at;
+    final list = _player.state.playlist;
+    return _lastGoodPosition ??
+        list.medias.elementAtOrNull(list.index)?.start ??
+        Duration.zero;
+  }
+
   String? _planeRetried; // título con el que ya se insistió
   bool _planeFailed = false; // en pantalla de error por el plano
   bool _planeMissing = false; // se fue a textura porque no se pudo enganchar
@@ -2835,7 +2846,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
     _planeRetried = contentItem.id;
     debugPrint('RENSI_DEC reintento salida=plano motivo=${reason.name}');
-    await _remountOutput(_player.state.position);
+    await _remountOutput(_resumePoint);
   }
 
   /// Ni el plano ni nada que ofrecer: se para y se deja «Reintentar».
@@ -2853,17 +2864,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
       _planeFailed = hasError = true;
       isLoading = _preBuffering = _preBufferTooSlow = _stuckBuffering = false;
       errorMessage = context.loc.son_plane_failed;
-      // El título siguiente vuelve a empezar por el plano.
-      _planeLost = (
-        content: contentItem.id,
-        loss: (
-          reason: PlaneFallbackReason.noPicture,
-          codec: _videoCodec,
-          profile: ''
-        )
-      );
+      _planeLost = null;
     });
-    unawaited(_unlessDisposed(_player.pause));
+    // Parado del todo, no en pausa: sin salida, lo que se abriera sonaría sin
+    // verse. Con el motor retenido, reintentar, zapear o reelegir pasan por
+    // [_reopenCurrent], que antes monta el plano.
+    _held = true;
+    _heldStart = _resumePoint;
+    unawaited(_unlessDisposed(_player.stop));
     await plane?.close();
     await decoder?.close();
     if (!mounted || _playerDisposed) return;
@@ -3609,6 +3617,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // Fresh item → fresh extension-heal budget (no-op on a heal reopen, which
       // keeps the same id).
       _resetHealStateIfContentChanged();
+      if (_planeRetried != contentItem.id) _planeRetried = null;
 
       // --- INSERTION 2: QUEUE CHANGE SETTER ---
       PlayerState.currentContent = contentItem;
@@ -3721,7 +3730,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
               setState(() => hasError = false);
               _focusTvRemote();
             }
-            await _player.open(Playlist([Media(item.url)]), play: true);
+            _planeRetried = null; // elegido de nuevo: otra oportunidad
+            _planeFailed
+                ? await _reopenCurrent()
+                : await _player.open(Playlist([Media(item.url)]), play: true);
             // Cambio de canal en vivo: reiniciar la línea base del watchdog para no
             // arrastrar la posición del canal anterior.
             _resetLiveWatchdogBaseline();
@@ -3748,11 +3760,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
             final item = _queue?.elementAtOrNull(index);
             if (item == null) return;
             _errorHandler.reset();
+            // Reelegir el que falló es otro intento: sigue por donde iba.
+            final again = _planeFailed && item.id == contentItem.id;
             _currentItemIndex = index;
             contentItem = item;
-            _lastGoodPosition = null;
-            _pendingWatchDuration = null;
-            _heldStart = Duration.zero;
+            if (!again) {
+              _lastGoodPosition = null;
+              _pendingWatchDuration = null;
+              _heldStart = Duration.zero;
+            }
             if (hasError && mounted) setState(() => hasError = false);
             await _reopenCurrent();
           }

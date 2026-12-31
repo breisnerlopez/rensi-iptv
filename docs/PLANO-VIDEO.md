@@ -77,6 +77,8 @@ el compositor de hardware la escala y la procesa. Flutter pinta los controles en
 15. **En TV MediaTek, HEVC nunca cae a textura:** se bloquea y el rescate no lo recupera (2 de 8 aperturas en la TV). Si el
     plano falla, se insiste una vez y después sale un error con «Intentar de nuevo»; el título siguiente vuelve al plano.
     H.264 sí cae a textura. Si se bloquea con «Textura» puesta a mano, el aviso ofrece pasar a «Automática».
+    Con el error a la vista mpv queda parado (`_held`): zapear, reelegir o reintentar montan antes el plano y
+    vuelven a tener su reintento. Nunca sonido sin imagen.
 
 ## Pruebas
 
