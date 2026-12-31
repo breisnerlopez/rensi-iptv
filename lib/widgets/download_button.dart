@@ -1,22 +1,20 @@
-// Botón de descarga offline para una ficha de VOD o de un episodio de serie.
-// Se coloca en las pantallas de detalle. Pinta: icono de descargar (nada
-// encolado), progreso mientras descarga/pausa, o "disponible offline" cuando
-// ya está completa.
+// Botón de descarga de una película o un episodio: descargar → anillo de
+// progreso (pausar, cancelar) → descargada (ver sin conexión, eliminar).
 //
-// Refleja el estado con una consulta PUNTUAL (findByContentId) que se refresca
-// en cada acción del propio botón, NO con un `watch()` Drift vivo: una consulta
-// Drift perpetuamente abierta sobre NativeDatabase cuelga `boundary.toImage`
-// bajo `runAsync` en los widget tests de captura. La progresión en vivo
-// (barra que avanza sola) vive en DownloadsScreen, que no se captura.
+// Lee la tabla de forma puntual cada vez que el servicio avisa de un cambio, NO
+// con un `watch()` de Drift: una consulta perpetuamente abierta cuelga
+// `boundary.toImage` bajo `runAsync` en los tests de captura.
 import 'package:flutter/material.dart';
 
-import '../l10n/localization_extension.dart';
 import '../database/database.dart';
+import '../design/design.dart';
+import '../l10n/localization_extension.dart';
 import '../models/content_type.dart';
 import '../models/playlist_content_model.dart';
-import '../services/app_state.dart';
+import '../repositories/prefs/descargas_prefs.dart';
+import '../screens/downloads/download_menu.dart';
+import '../screens/downloads/download_texts.dart';
 import '../services/download_service.dart';
-import '../utils/connectivity_helper.dart';
 
 class DownloadButton extends StatefulWidget {
   const DownloadButton({super.key, required this.item});
@@ -28,153 +26,205 @@ class DownloadButton extends StatefulWidget {
 }
 
 class _DownloadButtonState extends State<DownloadButton> {
-  Future<Download?>? _future;
-  // Evita reentrancia: un doble-tap no debe apilar dos diálogos de confirmación
-  // ni encolar dos veces (enqueue no es atómico: check-then-insert).
-  bool _enqueuing = false;
+  final _service = DownloadService.instance;
+  Download? _row;
+  bool _offered = false;
+  // Un doble toque no debe apilar dos diálogos.
+  bool _busy = false;
+  bool _loading = false, _loadAgain = false;
 
   ContentItem get item => widget.item;
 
-  bool get _supported =>
-      item.contentType == ContentType.vod ||
-      item.contentType == ContentType.series;
+  bool get _supported => item.contentType != ContentType.liveStream;
 
   @override
   void initState() {
     super.initState();
-    if (_supported) _refresh();
+    if (!_supported) return;
+    _service.revision.addListener(_load);
+    _load();
   }
 
   @override
-  void didUpdateWidget(DownloadButton oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.item.id != item.id) _refresh();
+  void didUpdateWidget(DownloadButton old) {
+    super.didUpdateWidget(old);
+    if (_supported && old.item.id != item.id) _load();
   }
 
-  void _refresh() {
-    if (!_supported) return;
-    setState(() {
-      _future = DownloadService.instance.findByContentId(item.id);
-    });
+  @override
+  void dispose() {
+    _service.revision.removeListener(_load);
+    super.dispose();
   }
 
-  Future<void> _enqueue() async {
-    if (_enqueuing) return; // reentrancia: doble-tap en vuelo
-    _enqueuing = true;
+  Future<void> _load() async {
+    if (_loading) {
+      _loadAgain = true;
+      return;
+    }
+    _loading = true;
     try {
-      // En datos móviles una descarga puede consumir bastante (VOD de 1+ GB): no
-      // bloquear, pero pedir confirmación explícita. En Wi‑Fi/Ethernet arranca
-      // directo. Conservador: solo pregunta cuando la red es exclusivamente
-      // celular (ver ConnectivityHelper), nunca ante ambigüedad.
-      if (await ConnectivityHelper.isCellularOnly()) {
+      do {
+        _loadAgain = false;
+        final id = DownloadRequest.fromItem(item).contentId;
+        final row = await _service.findByContentId(id);
+        final offered = _offered || await _service.isOffered();
         if (!mounted) return;
-        final proceed = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: Text(ctx.loc.download_on_cellular_title),
-            content: Text(ctx.loc.download_on_cellular_body),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: Text(ctx.loc.cancel),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: Text(ctx.loc.download_anyway),
-              ),
-            ],
-          ),
-        );
-        if (proceed != true) return;
-      }
-      final playlistId = AppState.currentPlaylist?.id ?? '';
-      final contentType =
-          item.contentType == ContentType.series ? 'series' : 'vod';
-      await DownloadService.instance.enqueue(
-        contentId: item.id,
-        contentType: contentType,
-        title: item.name,
-        imagePath: item.imagePath,
-        ext: item.containerExtension,
-        url: item.url,
-        playlistId: playlistId,
-      );
-      if (mounted) _refresh();
+        if (row != _row || offered != _offered) {
+          setState(() {
+            _row = row;
+            _offered = offered;
+          });
+        }
+      } while (_loadAgain);
     } finally {
-      _enqueuing = false;
+      _loading = false;
+    }
+  }
+
+  Future<void> _press(BuildContext context) async {
+    if (_busy) return;
+    _busy = true;
+    try {
+      final row = _row;
+      if (row == null) {
+        await enqueueDownload(context, item);
+      } else {
+        await showDownloadMenu(context, row);
+      }
+    } finally {
+      _busy = false;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!_supported) return const SizedBox.shrink();
-
-    return FutureBuilder<Download?>(
-      future: _future,
-      builder: (context, snapshot) {
-        final row = snapshot.data;
-        if (row == null) {
-          return IconButton(
-            tooltip: context.loc.download_for_offline,
-            icon: const Icon(Icons.download_outlined),
-            onPressed: _enqueue,
-          );
-        }
-        switch (row.status) {
-          case 'complete':
-            return IconButton(
-              tooltip: context.loc.download_available_offline,
-              icon: const Icon(Icons.download_done, color: Colors.green),
-              onPressed: null,
-            );
-          case 'failed':
-            return IconButton(
-              tooltip: context.loc.download_failed_retry,
-              icon: const Icon(Icons.error_outline, color: Colors.redAccent),
-              onPressed: () async {
-                await DownloadService.instance.delete(row.id);
-                await _enqueue();
-              },
-            );
-          case 'paused':
-            return IconButton(
-              tooltip: context.loc.download_resume,
-              icon: const Icon(Icons.play_circle_outline),
-              onPressed: () async {
-                await DownloadService.instance.resume(row.id);
-                if (mounted) _refresh();
-              },
-            );
-          case 'queued':
-          case 'downloading':
-          default:
-            final total = row.totalBytes;
-            final progress = (total != null && total > 0)
-                ? row.bytesDownloaded / total
-                : null;
-            return IconButton(
-              tooltip: context.loc.download_pause,
-              icon: SizedBox(
-                width: 24,
-                height: 24,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    CircularProgressIndicator(
-                      value: progress,
-                      strokeWidth: 2,
-                    ),
-                    const Icon(Icons.pause, size: 14),
-                  ],
-                ),
-              ),
-              onPressed: () async {
-                await DownloadService.instance.pause(row.id);
-                if (mounted) _refresh();
-              },
-            );
-        }
-      },
+    final row = _row;
+    if (!_supported || (row == null && !_offered)) {
+      return const SizedBox.shrink();
+    }
+    final loc = context.loc;
+    final label = switch (row?.status) {
+      null => loc.download_for_offline,
+      'complete' => loc.download_available_offline,
+      _ => downloadStatusText(loc, row!),
+    };
+    return Tooltip(
+      message: label,
+      child: Builder(
+        // El menú se abre al lado de este elemento.
+        builder: (context) => RensiFocusable(
+          key: const ValueKey('f:descargar'),
+          onPressed: () => _press(context),
+          semanticLabel: label,
+          showEmber: false,
+          circle: true,
+          child: SizedBox.square(
+            dimension: RensiMetrics.of(context).buttonHeight,
+            child: Center(child: DownloadMark(row: row)),
+          ),
+        ),
+      ),
     );
   }
+}
+
+/// El dibujo del estado de una descarga: icono o anillo de progreso.
+class DownloadMark extends StatelessWidget {
+  const DownloadMark({super.key, required this.row});
+
+  /// Null = sin descargar.
+  final Download? row;
+
+  @override
+  Widget build(BuildContext context) {
+    final tone = RensiTone.of(context);
+    final size = RensiMetrics.of(context).iconSize;
+    Icon icon(IconData data, Color color, {double? at}) =>
+        Icon(data, size: at ?? size, color: color);
+    final d = row;
+    switch (d?.status) {
+      case null:
+        return icon(RensiIcons.download, tone.primary);
+      case 'complete':
+        return icon(RensiIcons.downloadDone, tone.accent);
+      case 'failed':
+        final c = RensiColors.of(context);
+        return icon(
+            RensiIcons.error, tone.onPlate ? c.errorInk : c.errorText);
+    }
+    return SizedBox.square(
+      dimension: size + 4,
+      child: Stack(
+        alignment: Alignment.center,
+        fit: StackFit.expand,
+        children: [
+          CircularProgressIndicator(
+            // En cola no gira: no está pasando nada.
+            value: downloadFraction(d!) ??
+                (d.status == 'downloading' ? null : 0),
+            strokeWidth: 2.5,
+            color: tone.accent,
+            backgroundColor: tone.tertiary.withValues(alpha: 0.35),
+          ),
+          icon(
+            d.status == 'paused' ? RensiIcons.play : RensiIcons.pause,
+            tone.primary,
+            at: size * 0.6,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Encola la descarga de [item]; falso si no entró (el usuario se echó atrás o
+/// no es un archivo).
+Future<bool> enqueueDownload(BuildContext context, ContentItem item) async =>
+    (await enqueueDownloads(context, [item]) ?? 0) > 0;
+
+/// Encola [items] (una temporada) y devuelve cuántos entraron; null si el
+/// usuario se echó atrás. No espera al proveedor.
+Future<int?> enqueueDownloads(
+  BuildContext context,
+  List<ContentItem> items,
+) async {
+  final service = DownloadService.instance;
+  var anyNetwork = false;
+  if (await service.network() == DownloadNetwork.mobile &&
+      await dlWifiOnly.read()) {
+    if (!context.mounted) return null;
+    final choice = await _askMobileData(context);
+    if (choice == null) return null;
+    anyNetwork = choice;
+  }
+  final batch = await service.enqueueAll(
+    [for (final item in items) DownloadRequest.fromItem(item)],
+    anyNetwork: anyNetwork,
+  );
+  if (batch.added == 0 && batch.unsupported > 0 && context.mounted) {
+    RensiToast.show(context, context.loc.des_err_unsupported, isError: true);
+  }
+  return batch.added;
+}
+
+/// Verdadero = bajar ya con datos; falso = esperar al Wi‑Fi; null = nada.
+Future<bool?> _askMobileData(BuildContext context) {
+  final loc = context.loc;
+  return showRensiDialog<bool?>(
+    context,
+    title: loc.download_on_cellular_title,
+    message: loc.des_mobile_body,
+    actions: [
+      RensiDialogAction(
+        label: loc.des_wait_for_wifi,
+        value: false,
+        style: RensiButtonStyle.primary,
+        autofocus: true,
+      ),
+      RensiDialogAction(label: loc.des_use_mobile, value: true),
+      RensiDialogAction(
+          label: loc.cancel, value: null, style: RensiButtonStyle.text),
+    ],
+  );
 }
