@@ -115,7 +115,7 @@ void main() {
       await down(tester, times: 4);
       await tester.pumpAndSettle();
       expect(_focus, 'xc-submit');
-      final info = tester.getRect(find.textContaining('se almacenan'));
+      final info = tester.getRect(find.textContaining('se guardan de forma'));
       expect(info.bottom, lessThanOrEqualTo(540 - 27));
       await down(tester);
       expect(_focus, 'xc-submit');
