@@ -124,7 +124,11 @@ lock() { sh_ "content call --uri $TV --method lock --arg '$1'" >/dev/null; sh_ a
 cat_of() { curl -s "http://127.0.0.1:$PORT/player_api.php?username=q&password=q&action=$1" |
   python3 -c "import json,sys; print(next(str(r['category_id']) for r in json.load(sys.stdin) if str(r['$2'])=='$3'))"; }
 SC=$(cat_of get_series series_id 5001)
-lock "[\"$SC\"]"; launch
+lock "[\"$SC\"]"
+# Una app parada a la fuerza no tiene trabajos: se repone con la otra vía (-f 32: aunque esté parada).
+sh_ "am broadcast -f 32 -a android.media.tv.action.INITIALIZE_PROGRAMS -n $PKG/info.breisner.rensi.iptv.TvHomeInitReceiver" >/dev/null
+until_ 30 hasnt wn: && ok "sin abrir la app, al reponer ya se respeta el bloqueo" || bad "se repone lo bloqueado"
+launch
 until_ 60 hasnt wn: && ok "bloqueada la categoría $SC, su episodio sale de la fila" || bad "sigue publicado: $(ids preview_program | grep ^wn:)"
 LOCKED=$(curl -s "http://127.0.0.1:$PORT/player_api.php?username=q&password=q&action=get_series" |
   python3 -c "import json,sys; print('\n'.join('series:%s' % r['series_id'] for r in json.load(sys.stdin) if str(r['category_id'])=='$SC'))")

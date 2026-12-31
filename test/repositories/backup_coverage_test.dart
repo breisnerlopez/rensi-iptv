@@ -198,6 +198,8 @@ void main() {
       final kotlin = <String>[];
       for (final f in Directory('android/app/src').listSync(recursive: true)) {
         if (f is! File || !RegExp(r'\.(?:kt|java)$').hasMatch(f.path)) continue;
+        // Como en Dart: lo de la variante QA no llega a la app publicada.
+        if (f.path.contains('/src/qa/')) continue;
         final code = f.readAsStringSync();
         for (final m in native.allMatches(code)) {
           final name = m[1]!.trim().replaceAll('"', '');
