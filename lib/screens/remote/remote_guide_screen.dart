@@ -36,7 +36,9 @@ class _RemoteGuideScreenState extends State<RemoteGuideScreen> {
     return [
       for (final c in _contexts)
         if (bindings.actionOf(c, slot.key, slot.press) case final a
-            when a != RensiAction.none && a != RensiAction.system)
+            when a != RensiAction.none &&
+                a != RensiAction.system &&
+                RemoteActions.isAvailable(a))
           '${loc.remoteContext(c)}: ${loc.remoteAction(a)}',
     ].join('\n');
   }

@@ -170,10 +170,13 @@ class RemoteKeyCapture {
     if (event is KeyDownEvent) _held.add(event.physicalKey);
     if (event is KeyUpEvent) _held.remove(event.physicalKey);
     if (!_native) {
+      final code = RemoteKey.androidCodeOf(event.logicalKey);
+      final scan = RemoteKey.scanCodeOf(event.physicalKey);
       listener(RawKeyPress(
         key: key,
-        keyCode: RemoteKey.androidCodeOf(event.logicalKey),
-        scanCode: RemoteKey.scanCodeOf(event.physicalKey),
+        keyCode: code,
+        // Sin código de exploración, Flutter repite ahí el KEYCODE.
+        scanCode: scan == code ? null : scan,
         down: event is! KeyUpEvent,
         repeatCount: event is KeyRepeatEvent ? 1 : 0,
         androidName: event.logicalKey.debugName ?? '',

@@ -435,7 +435,7 @@ void main() {
       store.assign(
           vod, RemoteKeys.star, KeyPress.short, RensiAction.sleepTimer);
       await openOver(tester, const RemoteSettingsScreen());
-      expect(find.text('1 cambiados'), findsOneWidget);
+      expect(find.text('Cambios: 1'), findsOneWidget);
       await tester.focusDownTo(k('remoteResetAll'));
       await tester.tapKey(RemoteKeys.ok);
       await tester.pumpAndSettle();
@@ -443,7 +443,7 @@ void main() {
       await tester.tapKey(RemoteKeys.ok);
       await tester.pumpAndSettle();
       expect(store.bindings.hasUserChanges, isFalse);
-      expect(find.text('1 cambiados'), findsNothing);
+      expect(find.text('Cambios: 1'), findsNothing);
     });
   });
 

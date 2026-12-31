@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:rensi_iptv/input/input.dart';
 import 'package:rensi_iptv/input/remote_toast.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/redesign/rensi_widgets.dart';
 import 'package:rensi_iptv/screens/remote/press_key_dialog.dart';
 import 'package:rensi_iptv/screens/remote/remote_action_picker.dart';
 import 'package:rensi_iptv/screens/remote/remote_labels.dart';
@@ -267,12 +268,14 @@ class _RemoteContextScreenState extends State<RemoteContextScreen> {
               key: const ValueKey('remoteTabAction'),
               autofocus: true,
               label: Text(loc.map_by_action),
+              labelStyle: _byAction ? TextStyle(color: rensi(context).onAccent) : null,
               selected: _byAction,
               onSelected: (_) => setState(() => _byAction = true),
             ),
             ChoiceChip(
               key: const ValueKey('remoteTabKey'),
               label: Text(loc.map_by_button),
+              labelStyle: _byAction ? null : TextStyle(color: rensi(context).onAccent),
               selected: !_byAction,
               onSelected: (_) => setState(() => _byAction = false),
             ),

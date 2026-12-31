@@ -15,7 +15,7 @@
   "map_reset": "Redefinir",
   "map_reset_context": "Redefinir esta seção",
   "map_emergency_hint": "Se o controle parar de responder como esperado, mantenha VOLTAR pressionado por 5 segundos: todos os botões retornam à ação original.",
-  "map_changed": "{count} alterados",
+  "map_changed": "Alterações: {count}",
   "map_unchanged": "Configurações originais",
   "map_ctx_global": "Em todo lugar",
   "map_ctx_navigation": "Menus e catálogo",

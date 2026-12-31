@@ -15,7 +15,7 @@
   "map_reset": "Reset",
   "map_reset_context": "Reset this section",
   "map_emergency_hint": "If the remote stops responding as expected, hold BACK for 5 seconds: every button returns to its original action.",
-  "map_changed": "{count} changed",
+  "map_changed": "Changes: {count}",
   "map_unchanged": "Original settings",
   "map_ctx_global": "Everywhere",
   "map_ctx_navigation": "Menus and catalogue",

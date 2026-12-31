@@ -15,7 +15,7 @@
   "map_reset": "Réinitialiser",
   "map_reset_context": "Réinitialiser cette section",
   "map_emergency_hint": "Si la télécommande ne répond plus comme prévu, maintenez le bouton RETOUR enfoncé pendant 5 secondes : chaque bouton revient à son action d’origine.",
-  "map_changed": "{count} modifiés",
+  "map_changed": "Modifications : {count}",
   "map_unchanged": "Paramètres d’origine",
   "map_ctx_global": "Partout",
   "map_ctx_navigation": "Menus et catalogue",

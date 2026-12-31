@@ -76,13 +76,14 @@ extension RemoteLabels on AppLocalizations {
         RensiAction.exitApp => map_act_exit,
       };
 
-  /// Los rótulos impresos en el mando (OK, MENU, CH ▲) no se traducen.
+  /// Los rótulos impresos en el mando (OK, MENU, CH) no se
+  /// traducen. CH con + y −: las tipografías de la app no tienen ▲▼.
   String remoteKey(RemoteKey key) => switch (key.id) {
         'ok' => 'OK',
         'menu' => 'MENU',
         'liveTv' => 'Live TV',
-        'channelUp' => 'CH ▲',
-        'channelDown' => 'CH ▼',
+        'channelUp' => 'CH +',
+        'channelDown' => 'CH −',
         'keypad' => '123',
         'netflix' => 'Netflix',
         'youtube' => 'YouTube',

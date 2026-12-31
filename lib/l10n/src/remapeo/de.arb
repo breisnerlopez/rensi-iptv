@@ -15,7 +15,7 @@
   "map_reset": "Zurücksetzen",
   "map_reset_context": "Diesen Bereich zurücksetzen",
   "map_emergency_hint": "Wenn die Fernbedienung nicht wie erwartet reagiert, halte ZURÜCK 5 Sekunden lang gedrückt: Jede Taste kehrt zu ihrer ursprünglichen Aktion zurück.",
-  "map_changed": "{count} geändert",
+  "map_changed": "Änderungen: {count}",
   "map_unchanged": "Originale Einstellungen",
   "map_ctx_global": "Überall",
   "map_ctx_navigation": "Menüs und Katalog",

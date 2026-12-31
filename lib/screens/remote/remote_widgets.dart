@@ -73,6 +73,8 @@ class RemoteRow extends StatelessWidget {
             autofocus: autofocus,
             focusNode: focusNode,
             selected: selected,
+            // Velo suave: el del tema deja el texto secundario sin contraste.
+            focusColor: Colors.white.withValues(alpha: 0.08),
             leading: icon == null ? null : Icon(icon, color: r.text2),
             title: Text(
               title,

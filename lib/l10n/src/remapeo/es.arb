@@ -15,7 +15,7 @@
   "map_reset": "Restablecer",
   "map_reset_context": "Restablecer este apartado",
   "map_emergency_hint": "Si el mando deja de responder como esperas, mantén ATRÁS 5 segundos: todos los botones vuelven a su acción original.",
-  "map_changed": "{count} cambiados",
+  "map_changed": "Cambios: {count}",
   "map_unchanged": "Valores originales",
   "map_ctx_global": "En todas partes",
   "map_ctx_navigation": "Menús y catálogo",
