@@ -17,13 +17,15 @@ import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
 
-typedef StartSetupServer = Future<LocalSetupServer> Function({
-  required SetupPageTexts texts,
-  required Future<String?> Function(SetupRequest) onPlaylist,
-  required Future<String?> Function(Uint8List bytes, String password) onBackup,
-  void Function()? onVisit,
-  void Function(String code)? onCodeChanged,
-});
+typedef StartSetupServer =
+    Future<LocalSetupServer> Function({
+      required SetupPageTexts texts,
+      required Future<String?> Function(SetupRequest) onPlaylist,
+      required Future<String?> Function(Uint8List bytes, String password)
+      onBackup,
+      void Function()? onVisit,
+      void Function(String code)? onCodeChanged,
+    });
 
 /// «Configurar con el teléfono»: QR y dirección de una página que sirve la
 /// propia TV. Se cierra devolviendo la lista que hay que abrir.
@@ -123,8 +125,10 @@ class _PhoneSetupScreenState extends State<PhoneSetupScreen> {
       if (!mounted) return unawaited(server.close());
       // Variante de pruebas: el guion rellena el formulario sin leer la imagen.
       if (const bool.fromEnvironment('RENSI_QA')) {
-        debugPrint('RENSI_QA {"ev":"SETUP","code":"${server.code}",'
-            '"port":${server.port}}');
+        debugPrint(
+          'RENSI_QA {"ev":"SETUP","code":"${server.code}",'
+          '"port":${server.port}}',
+        );
       }
       setState(() => _server = server);
       _patience = Timer(widget.patience, () {
@@ -176,10 +180,14 @@ class _PhoneSetupScreenState extends State<PhoneSetupScreen> {
   Future<String?> _restore(Uint8List bytes, String password) async {
     if (_finished) return null;
     try {
-      await BackupService.importBytes(bytes,
-          passphrase: password.isEmpty ? null : password);
+      await BackupService.importBytes(
+        bytes,
+        passphrase: password.isEmpty ? null : password,
+      );
     } on BackupFormatException catch (e) {
-      return e.code.startsWith('backup_passphrase') ? 'backup_password' : 'file';
+      return e.code.startsWith('backup_passphrase')
+          ? 'backup_password'
+          : 'file';
     } catch (_) {
       return 'file';
     }
@@ -210,16 +218,19 @@ class _PhoneSetupScreenState extends State<PhoneSetupScreen> {
                 onSecondary: () => Navigator.of(context).pop(),
               )
             : server == null
-                ? Center(
-                    child: RensiLoadingDots(
-                        color: RensiColors.of(context).text2))
-                : _content(context, server, m),
+            ? Center(
+                child: RensiLoadingDots(color: RensiColors.of(context).text2),
+              )
+            : _content(context, server, m),
       ),
     );
   }
 
   Widget _content(
-      BuildContext context, LocalSetupServer server, RensiMetrics m) {
+    BuildContext context,
+    LocalSetupServer server,
+    RensiMetrics m,
+  ) {
     final loc = context.loc;
     final t = RensiType.of(context);
     final c = RensiColors.of(context);
@@ -238,9 +249,11 @@ class _PhoneSetupScreenState extends State<PhoneSetupScreen> {
         const SizedBox(height: RensiSpace.s3),
         Text(loc.dia_phone_step2, style: body),
         const SizedBox(height: RensiSpace.s1),
-        Text('${server.uri}',
-            textDirection: TextDirection.ltr,
-            style: t.heading.copyWith(color: c.text)),
+        Text(
+          '${server.uri}',
+          textDirection: TextDirection.ltr,
+          style: t.heading.copyWith(color: c.text),
+        ),
         const SizedBox(height: RensiSpace.s4),
         Text(loc.dia_phone_code, style: body),
         const SizedBox(height: RensiSpace.s2),
@@ -252,10 +265,9 @@ class _PhoneSetupScreenState extends State<PhoneSetupScreen> {
             _visited
                 ? loc.dia_phone_connected
                 : _slow
-                    ? loc.dia_phone_slow
-                    : loc.dia_phone_waiting,
-            style: t.body
-                .copyWith(color: _visited ? c.accentText : c.text2),
+                ? loc.dia_phone_slow
+                : loc.dia_phone_waiting,
+            style: t.body.copyWith(color: _visited ? c.accentText : c.text2),
           ),
         ),
         const SizedBox(height: RensiSpace.s4),
@@ -281,11 +293,13 @@ class _PhoneSetupScreenState extends State<PhoneSetupScreen> {
                   ],
                 ),
               )
-            : Column(children: [
-                qr,
-                const SizedBox(height: RensiSpace.s5),
-                steps,
-              ]),
+            : Column(
+                children: [
+                  qr,
+                  const SizedBox(height: RensiSpace.s5),
+                  steps,
+                ],
+              ),
       ),
     );
   }
@@ -300,9 +314,11 @@ Future<void> applyRestoredAppearance(BuildContext context) async {
   await theme.setTheme(await UserPreferences.getThemeMode());
   await theme.setAmoled(await UserPreferences.getAmoled());
   final accent = await UserPreferences.getAccentId();
-  await theme.setAccent(AppThemes.accents.firstWhere(
-    (a) => a.id == accent,
-    orElse: () => AppThemes.defaultAccent,
-  ));
+  await theme.setAccent(
+    AppThemes.accents.firstWhere(
+      (a) => a.id == accent,
+      orElse: () => AppThemes.defaultAccent,
+    ),
+  );
   await RensiDisplay.instance.load();
 }

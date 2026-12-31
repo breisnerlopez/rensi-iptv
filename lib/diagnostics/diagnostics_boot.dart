@@ -34,37 +34,47 @@ abstract final class DiagnosticsBoot {
   /// Último cierre inesperado del que aún no se ha avisado, o null.
   static final ValueNotifier<ExitRecord?> crash = ValueNotifier(null);
 
-  static Future<bool> start({required FutureOr<void> Function() onContinue}) async {
+  static Future<bool> start({
+    required FutureOr<void> Function() onContinue,
+  }) async {
     WidgetsFlutterBinding.ensureInitialized();
     captureErrors(DiagnosticLog.instance);
     try {
       final support = await getApplicationSupportDirectory();
       final dir = Directory('${support.path}/diagnostics');
-      final guard = _guard = BootGuard(File('${dir.path}/arranque.json'))..load();
+      final guard = _guard = BootGuard(File('${dir.path}/arranque.json'))
+        ..load();
       DiagnosticLog.instance
         ..mask = SensitiveMask(salt: guard.salt)
         ..attach(dir);
       if (!_skipSafeMode) {
         // Preguntar a Android solo si hay sospecha: así un arranque normal no
         // espera al canal nativo.
-        final deliberate = guard.previousUnfinished &&
+        final deliberate =
+            guard.previousUnfinished &&
             ((await SystemBridge.instance.exitReasons())
                     .firstOrNull
                     ?.isDeliberate ??
                 false);
         guard.begin(version: await _version(), deliberate: deliberate);
       }
-      DiagnosticLog.instance.info('app',
-          'arranque ${await _version()} fallidos=${guard.failures}');
+      DiagnosticLog.instance.info(
+        'app',
+        'arranque ${await _version()} fallidos=${guard.failures}',
+      );
       PlaybackRecorder.instance.start(File('${dir.path}/ultima.json'));
       _watchLifecycle();
 
       if (guard.shouldEnterSafeMode && !_skipSafeMode) {
         DiagnosticLog.instance.warning('app', 'modo seguro');
-        runApp(SafeModeApp(onContinue: () {
-          _skipSafeMode = true;
-          onContinue();
-        }));
+        runApp(
+          SafeModeApp(
+            onContinue: () {
+              _skipSafeMode = true;
+              onContinue();
+            },
+          ),
+        );
         return true;
       }
       _healthyTimer?.cancel();
@@ -92,13 +102,15 @@ abstract final class DiagnosticsBoot {
   }
 
   static void _watchLifecycle() {
-    _lifecycle ??= AppLifecycleListener(onStateChange: (state) {
-      if (state == AppLifecycleState.paused ||
-          state == AppLifecycleState.detached) {
-        _guard?.markLeft(); // Salió la persona: no es un arranque fallido.
-        DiagnosticLog.instance.flush();
-      }
-    });
+    _lifecycle ??= AppLifecycleListener(
+      onStateChange: (state) {
+        if (state == AppLifecycleState.paused ||
+            state == AppLifecycleState.detached) {
+          _guard?.markLeft(); // Salió la persona: no es un arranque fallido.
+          DiagnosticLog.instance.flush();
+        }
+      },
+    );
   }
 
   /// Lo que puede esperar a que se vea la primera pantalla.
@@ -136,10 +148,11 @@ abstract final class DiagnosticsBoot {
     try {
       for (final p in await PlaylistService.getPlaylists()) {
         DiagnosticLog.instance.mask.learn(
-            url: p.url,
-            username: p.username,
-            password: p.password,
-            name: p.name);
+          url: p.url,
+          username: p.username,
+          password: p.password,
+          name: p.name,
+        );
       }
     } catch (_) {
       // Sin base de datos queda el tachado por estructura.
@@ -154,11 +167,14 @@ abstract final class DiagnosticsBoot {
   static void captureErrors(DiagnosticLog log) {
     final flutter = FlutterError.onError;
     FlutterError.onError = (details) {
-      _once(() => log.error(
+      _once(
+        () => log.error(
           'flutter',
           '${details.exceptionAsString()}'
               '${details.library == null ? '' : ' [${details.library}]'}',
-          details.stack));
+          details.stack,
+        ),
+      );
       _quiet(() => flutter?.call(details));
     };
     final platform = PlatformDispatcher.instance.onError;
@@ -180,6 +196,20 @@ abstract final class DiagnosticsBoot {
   /// Verdadero mientras se reparte un error ya apuntado: los manejadores
   /// anteriores lo imprimen, y no debe entrar dos veces.
   static bool _inside = false;
+
+  /// Suelta temporizadores y archivos (tests).
+  @visibleForTesting
+  static void debugReset() {
+    _healthyTimer?.cancel();
+    _healthyTimer = null;
+    _lifecycle?.dispose();
+    _lifecycle = null;
+    _guard = null;
+    _skipSafeMode = false;
+    _capturing = false;
+    PlaybackRecorder.instance.stop();
+    DiagnosticLog.instance.detach();
+  }
 
   static void _once(void Function() record) {
     if (!_inside) record();

@@ -36,13 +36,17 @@ class _ExportPanelState extends State<ExportPanel> {
   @override
   void initState() {
     super.initState();
-    unawaited(_bridge.exportTargets().then((t) {
-      if (mounted) setState(() => _targets = t);
-    }));
+    unawaited(
+      _bridge.exportTargets().then((t) {
+        if (mounted) setState(() => _targets = t);
+      }),
+    );
   }
 
-  DiagnosticReport _report() =>
-      DiagnosticReport(widget.data.value ?? const DiagnosticData(), context.loc);
+  DiagnosticReport _report() => DiagnosticReport(
+    widget.data.value ?? const DiagnosticData(),
+    context.loc,
+  );
 
   Uint8List _bytes() =>
       Uint8List.fromList(_report().toBytes(DiagnosticLog.instance.mask));
@@ -82,10 +86,12 @@ class _ExportPanelState extends State<ExportPanel> {
     }
     if (mounted) {
       final loc = context.loc;
-      await showQrDialog(context,
-          title: loc.dia_export_phone,
-          body: loc.dia_export_phone_body,
-          data: '${link.uri}');
+      await showQrDialog(
+        context,
+        title: loc.dia_export_phone,
+        body: loc.dia_export_phone_body,
+        data: '${link.uri}',
+      );
     }
     await link.close();
   }
@@ -93,21 +99,27 @@ class _ExportPanelState extends State<ExportPanel> {
   Future<void> _github() {
     final loc = context.loc;
     final url = _report().githubIssue(DiagnosticLog.instance.mask);
-    return showQrDialog(context,
-        title: loc.dia_export_github,
-        body: loc.dia_export_github_body,
-        data: '$url',
-        showAddress: false);
+    return showQrDialog(
+      context,
+      title: loc.dia_export_github,
+      body: loc.dia_export_github_body,
+      data: '$url',
+      showAddress: false,
+    );
   }
 
   Future<void> _share() async {
     final loc = context.loc;
     try {
-      await SharePlus.instance.share(ShareParams(
-        files: [XFile.fromData(_bytes(), mimeType: 'text/plain', name: _name)],
-        fileNameOverrides: [_name],
-        subject: 'Rensi IPTV — ${loc.dia_title}',
-      ));
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [
+            XFile.fromData(_bytes(), mimeType: 'text/plain', name: _name),
+          ],
+          fileNameOverrides: [_name],
+          subject: 'Rensi IPTV — ${loc.dia_title}',
+        ),
+      );
     } catch (_) {
       if (mounted) {
         RensiToast.show(context, loc.dia_export_failed, isError: true);
@@ -130,9 +142,15 @@ class _ExportPanelState extends State<ExportPanel> {
           children: [
             Padding(
               padding: EdgeInsets.fromLTRB(
-                  m.rowPadding, 0, m.rowPadding, RensiSpace.s4),
-              child: Text(loc.dia_export_privacy,
-                  style: t.body.copyWith(color: c.text2)),
+                m.rowPadding,
+                0,
+                m.rowPadding,
+                RensiSpace.s4,
+              ),
+              child: Text(
+                loc.dia_export_privacy,
+                style: t.body.copyWith(color: c.text2),
+              ),
             ),
             if (!m.isTv)
               RensiListRow(
@@ -182,27 +200,30 @@ Future<void> showQrDialog(
   required String body,
   required String data,
   bool showAddress = true,
-}) =>
-    showRensiDialog<void>(
-      context,
-      title: title,
-      content: Builder(builder: (context) {
-        final t = RensiType.of(context);
-        final c = RensiColors.of(context);
-        return Column(
-          children: [
-            Text(body, style: t.body.copyWith(color: c.text2)),
-            const SizedBox(height: RensiSpace.s4),
-            RensiQr(data, size: 220),
-            if (showAddress) ...[
-              const SizedBox(height: RensiSpace.s3),
-              Text(data,
-                  textDirection: TextDirection.ltr,
-                  textAlign: TextAlign.center,
-                  style: t.bodyStrong),
-            ],
+}) => showRensiDialog<void>(
+  context,
+  title: title,
+  content: Builder(
+    builder: (context) {
+      final t = RensiType.of(context);
+      final c = RensiColors.of(context);
+      return Column(
+        children: [
+          Text(body, style: t.body.copyWith(color: c.text2)),
+          const SizedBox(height: RensiSpace.s4),
+          RensiQr(data, size: 220),
+          if (showAddress) ...[
+            const SizedBox(height: RensiSpace.s3),
+            Text(
+              data,
+              textDirection: TextDirection.ltr,
+              textAlign: TextAlign.center,
+              style: t.bodyStrong,
+            ),
           ],
-        );
-      }),
-      actions: [RensiDialogAction(label: context.loc.dis_close, value: null)],
-    );
+        ],
+      );
+    },
+  ),
+  actions: [RensiDialogAction(label: context.loc.dis_close, value: null)],
+);

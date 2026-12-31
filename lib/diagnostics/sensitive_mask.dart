@@ -35,28 +35,38 @@ class SensitiveMask {
   /// Esquemas cuyo «servidor» no es una máquina.
   static const _localSchemes = {'rensi', 'package', 'asset', 'dart', 'content'};
 
-  static const _media = 'mkv|mp4|m4v|avi|mov|ts|m2ts|webm|mpg|mpeg|flv|wmv|'
+  static const _media =
+      'mkv|mp4|m4v|avi|mov|ts|m2ts|webm|mpg|mpeg|flv|wmv|'
       'm3u8?|srt|ass|vtt|mp3|aac|json|aipbak';
 
   static final _url = RegExp(
-      r'''([a-zA-Z][a-zA-Z0-9+.\-]*)://(\*\*\*@)?(\[[^\]\s]+\]|[^/:\s?#'")\],;]+)''');
+    r'''([a-zA-Z][a-zA-Z0-9+.\-]*)://(\*\*\*@)?(\[[^\]\s]+\]|[^/:\s?#'")\],;]+)''',
+  );
   static final _lookup = RegExp(
-      r'''(host lookup: '|address = |host: ?|Host: ?)([^\s',)]+)''');
+    r'''(host lookup: '|address = |host: ?|Host: ?)([^\s',)]+)''',
+  );
   static final _assignment = RegExp(
-      r'''\b(user(?:name)?|pass(?:word|wd|phrase)?|pwd|pin|token|access_token|'''
-      r'''refresh_token|client_secret|api_?key|authorization|cookie|mac)'''
-      r'''(["']?\s*[:=]\s*["']?)(?:(?:bearer|basic)\s+)?([^\s"',;&}\]]+)''',
-      caseSensitive: false);
-  static final _bearer =
-      RegExp(r'\b(bearer|basic)\s+[A-Za-z0-9._~+/=\-]{8,}', caseSensitive: false);
+    r'''\b(user(?:name)?|pass(?:word|wd|phrase)?|pwd|pin|token|access_token|'''
+    r'''refresh_token|client_secret|api_?key|authorization|cookie|mac)'''
+    r'''(["']?\s*[:=]\s*["']?)(?:(?:bearer|basic)\s+)?([^\s"',;&}\]]+)''',
+    caseSensitive: false,
+  );
+  static final _bearer = RegExp(
+    r'\b(bearer|basic)\s+[A-Za-z0-9._~+/=\-]{8,}',
+    caseSensitive: false,
+  );
   static final _email = RegExp(r'\b[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+\b');
   static final _ipv4 = RegExp(
-      r'(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}'
-      r'(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.]*\d)');
+    r'(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}'
+    r'(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.]*\d)',
+  );
   static final _mac = RegExp(r'\b(?:[0-9a-fA-F]{2}[:\-]){5}[0-9a-fA-F]{2}\b');
   static final _filePath = RegExp(
-      r'''(/(?:[^/\n'"]+/)+)([^/\n'"]+)\.(''' '$_media' r''')\b''',
-      caseSensitive: false);
+    r'''(/(?:[^/\n'"]+/)+)([^/\n'"]+)\.('''
+    '$_media'
+    r''')\b''',
+    caseSensitive: false,
+  );
 
   /// Datos de una lista guardada, para tacharlos aparezcan donde aparezcan.
   void learn({String? url, String? username, String? password, String? name}) {
@@ -102,8 +112,8 @@ class SensitiveMask {
     for (final host in _hosts) {
       s = _literal(s, host, alias(host));
     }
-    for (final secret in _secrets.toList()
-      ..sort((a, b) => b.length.compareTo(a.length))) {
+    for (final secret
+        in _secrets.toList()..sort((a, b) => b.length.compareTo(a.length))) {
       s = _literal(s, secret, '***');
     }
     return s
@@ -112,14 +122,20 @@ class SensitiveMask {
         .replaceAll(_email, '***@***')
         .replaceAll(_mac, '**:**:**')
         .replaceAllMapped(
-            _ipv4, (m) => _publicHosts.contains(m[0]) ? m[0]! : '*.*.*.*')
+          _ipv4,
+          (m) => _publicHosts.contains(m[0]) ? m[0]! : '*.*.*.*',
+        )
         .replaceAllMapped(_filePath, (m) => '${m[1]}***.${m[3]}');
   }
 
   /// Solo como palabra suelta: un usuario «live» no debe tachar «liveStream».
   static String _literal(String text, String secret, String mask) =>
       text.replaceAll(
-          RegExp('(?<![\\p{L}\\p{N}])${RegExp.escape(secret)}(?![\\p{L}\\p{N}])',
-              caseSensitive: false, unicode: true),
-          mask);
+        RegExp(
+          '(?<![\\p{L}\\p{N}])${RegExp.escape(secret)}(?![\\p{L}\\p{N}])',
+          caseSensitive: false,
+          unicode: true,
+        ),
+        mask,
+      );
 }

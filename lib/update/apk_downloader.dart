@@ -84,7 +84,7 @@ class ApkDownloader {
 
     if (asset.size == 0 || have < asset.size) {
       // Un corte a mitad se reintenta solo, desde donde iba.
-      for (var attempt = 0;; attempt++) {
+      for (var attempt = 0; ; attempt++) {
         final before = part.existsSync() ? part.lengthSync() : 0;
         try {
           await _fetch(asset, part, onProgress);
@@ -108,8 +108,11 @@ class ApkDownloader {
     return part.renameSync(fileFor(asset).path);
   }
 
-  Future<void> _fetch(ReleaseAsset asset, File part,
-      void Function(int, int)? onProgress) async {
+  Future<void> _fetch(
+    ReleaseAsset asset,
+    File part,
+    void Function(int, int)? onProgress,
+  ) async {
     final have = part.existsSync() ? part.lengthSync() : 0;
     final request = http.Request('GET', asset.url)
       ..headers['User-Agent'] = 'Rensi-IPTV'
@@ -124,9 +127,12 @@ class ApkDownloader {
     }
     final resumed = response.statusCode == 206;
     if (!resumed && response.statusCode != 200) {
-      if (response.statusCode == 416) part.deleteSync(); // Trozo que ya no vale.
+      if (response.statusCode == 416)
+        part.deleteSync(); // Trozo que ya no vale.
       throw DownloadException(
-          DownloadFailure.network, 'http ${response.statusCode}');
+        DownloadFailure.network,
+        'http ${response.statusCode}',
+      );
     }
     // Un 200 a una petición parcial trae el archivo entero desde el principio.
     var received = resumed ? have : 0;
@@ -173,8 +179,9 @@ class ApkDownloader {
     return await _sha256Of(file.path) == expected;
   }
 
-  static Future<String> _sha256Of(String path) => Isolate.run(() async =>
-      (await sha256.bind(File(path).openRead()).first).toString());
+  static Future<String> _sha256Of(String path) => Isolate.run(
+    () async => (await sha256.bind(File(path).openRead()).first).toString(),
+  );
 
   /// Restos de otras versiones: cada uno son 40 MB.
   void _removeOthers({required String keep}) {

@@ -78,12 +78,14 @@ class StorageInspector {
     await _deleteContents(Directory('${support.path}/updates'));
   }
 
-  static Stream<FileSystemEntity> _list(Directory dir, {bool recursive = true}) =>
-      dir.existsSync()
-          ? dir
-              .list(recursive: recursive, followLinks: false)
-              .handleError((Object _) {})
-          : const Stream.empty();
+  static Stream<FileSystemEntity> _list(
+    Directory dir, {
+    bool recursive = true,
+  }) => dir.existsSync()
+      ? dir
+            .list(recursive: recursive, followLinks: false)
+            .handleError((Object _) {})
+      : const Stream.empty();
 
   static Future<int> _size(File f) async {
     try {

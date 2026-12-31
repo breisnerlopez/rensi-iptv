@@ -55,8 +55,9 @@ class _UpdateScreenState extends State<UpdateScreen> {
   Future<void> _load() async {
     final every = await UserPreferences.getUpdateCheck();
     final app = await _updater.loadInstalled();
-    final channel =
-        await UserPreferences.getUpdateChannel(isQa: app?.isQa ?? false);
+    final channel = await UserPreferences.getUpdateChannel(
+      isQa: app?.isQa ?? false,
+    );
     if (mounted) {
       setState(() {
         _every = every;
@@ -91,15 +92,20 @@ class _UpdateScreenState extends State<UpdateScreen> {
   Future<void> _toggleBeta(bool on) async {
     final value = on ? 'beta' : 'stable';
     setState(() => _channel = value);
-    await UserPreferences.setUpdateChannel(value,
-        isQa: _updater.installed?.isQa ?? false);
+    await UserPreferences.setUpdateChannel(
+      value,
+      isQa: _updater.installed?.isQa ?? false,
+    );
     await _updater.check();
   }
 
   Future<void> _permission() async {
     if (!await _updater.openPermission() && mounted) {
-      RensiToast.show(context, context.loc.dia_up_no_permission_screen,
-          isError: true);
+      RensiToast.show(
+        context,
+        context.loc.dia_up_no_permission_screen,
+        isError: true,
+      );
     }
   }
 
@@ -107,25 +113,25 @@ class _UpdateScreenState extends State<UpdateScreen> {
     final loc = context.loc;
     return switch (_updater.stage) {
       UpdateStage.available => (
-          loc.dia_up_download,
-          RensiIcons.download,
-          _updater.download
-        ),
+        loc.dia_up_download,
+        RensiIcons.download,
+        _updater.download,
+      ),
       UpdateStage.downloading => (
-          loc.dis_cancel,
-          RensiIcons.close,
-          _updater.cancelDownload
-        ),
+        loc.dis_cancel,
+        RensiIcons.close,
+        _updater.cancelDownload,
+      ),
       UpdateStage.ready => (
-          loc.dia_up_install,
-          RensiIcons.downloadDone,
-          _updater.install
-        ),
+        loc.dia_up_install,
+        RensiIcons.downloadDone,
+        _updater.install,
+      ),
       UpdateStage.needsPermission => (
-          loc.dia_up_allow,
-          RensiIcons.unlock,
-          _permission
-        ),
+        loc.dia_up_allow,
+        RensiIcons.unlock,
+        _permission,
+      ),
       UpdateStage.failed => (loc.dis_retry, RensiIcons.refresh, _updater.retry),
       _ => (loc.dia_up_check, RensiIcons.refresh, _updater.check),
     };
@@ -134,21 +140,29 @@ class _UpdateScreenState extends State<UpdateScreen> {
   String _status() {
     final loc = context.loc;
     final r = _updater.release;
-    final decimal = NumberFormat.decimalPattern(loc.localeName).symbols.DECIMAL_SEP;
+    final decimal = NumberFormat.decimalPattern(
+      loc.localeName,
+    ).symbols.DECIMAL_SEP;
     String size(int n) => formatBytes(n, decimal: decimal);
     return switch (_updater.stage) {
       UpdateStage.idle || UpdateStage.checking => loc.dia_up_checking,
       UpdateStage.upToDate => loc.dia_up_to_date,
       UpdateStage.available => loc.dia_up_available(
-          '${r?.version ?? ''}', size(_updater.asset?.size ?? 0)),
-      UpdateStage.downloading =>
-        loc.dia_up_downloading(size(_updater.received), size(_updater.total)),
+        '${r?.version ?? ''}',
+        size(_updater.asset?.size ?? 0),
+      ),
+      UpdateStage.downloading => loc.dia_up_downloading(
+        size(_updater.received),
+        size(_updater.total),
+      ),
       UpdateStage.verifying => loc.dia_up_verifying,
       UpdateStage.ready => loc.dia_up_ready('${r?.version ?? ''}'),
       UpdateStage.needsPermission => loc.dia_up_permission,
       UpdateStage.installing => loc.dia_up_installing,
       UpdateStage.failed => updateProblemText(
-          loc, _updater.problem ?? UpdateProblem.server),
+        loc,
+        _updater.problem ?? UpdateProblem.server,
+      ),
     };
   }
 
@@ -186,8 +200,7 @@ class _UpdateScreenState extends State<UpdateScreen> {
     final waiting = switch (stage) {
       UpdateStage.checking ||
       UpdateStage.verifying ||
-      UpdateStage.installing =>
-        true,
+      UpdateStage.installing => true,
       _ => false,
     };
     final offering = switch (stage) {
@@ -196,8 +209,7 @@ class _UpdateScreenState extends State<UpdateScreen> {
       UpdateStage.verifying ||
       UpdateStage.ready ||
       UpdateStage.needsPermission ||
-      UpdateStage.installing =>
-        true,
+      UpdateStage.installing => true,
       _ => false,
     };
     final app = _updater.installed;
@@ -210,26 +222,32 @@ class _UpdateScreenState extends State<UpdateScreen> {
           const SizedBox(height: RensiSpace.s1),
         ],
         if (app != null)
-          Text(loc.dia_up_installed('${app.version}', '${app.build}'),
-              style: t.label.copyWith(color: c.text2)),
+          Text(
+            loc.dia_up_installed('${app.version}', '${app.build}'),
+            style: t.label.copyWith(color: c.text2),
+          ),
         const SizedBox(height: RensiSpace.s4),
         Semantics(
           liveRegion: true,
-          child: Text(_status(),
-              style: t.bodyLarge
-                  .copyWith(color: failed ? c.errorText : c.text)),
+          child: Text(
+            _status(),
+            style: t.bodyLarge.copyWith(color: failed ? c.errorText : c.text),
+          ),
         ),
         if (failed && _updater.problemDetail != null)
-          Text(_updater.problemDetail!,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: t.caption.copyWith(color: c.text2)),
+          Text(
+            _updater.problemDetail!,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: t.caption.copyWith(color: c.text2),
+          ),
         if (stage == UpdateStage.downloading ||
             stage == UpdateStage.verifying) ...[
           const SizedBox(height: RensiSpace.s3),
           RensiProgressBar(
-              value: stage == UpdateStage.verifying ? null : _updater.progress,
-              height: 6),
+            value: stage == UpdateStage.verifying ? null : _updater.progress,
+            height: 6,
+          ),
         ],
         const SizedBox(height: RensiSpace.s4),
         Wrap(
@@ -256,7 +274,8 @@ class _UpdateScreenState extends State<UpdateScreen> {
               ),
           ],
         ),
-        if (failed && _needsAdb(_updater.problem) &&
+        if (failed &&
+            _needsAdb(_updater.problem) &&
             _updater.release != null) ...[
           const SizedBox(height: RensiSpace.s4),
           RensiReadable(
@@ -304,7 +323,10 @@ class _UpdateScreenState extends State<UpdateScreen> {
 }
 
 /// «Novedades» de la versión recién instalada.
-Future<void> showWhatsNew(BuildContext context, {UpdateController? updater}) async {
+Future<void> showWhatsNew(
+  BuildContext context, {
+  UpdateController? updater,
+}) async {
   final u = updater ?? UpdateController.instance;
   final notes = await u.installedNotes();
   u.dismissWhatsNew();

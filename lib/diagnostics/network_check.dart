@@ -54,8 +54,11 @@ class NetworkCheck {
   final int maxBytes;
 
   static Future<void> _connect(String host, int port) async {
-    final socket =
-        await Socket.connect(host, port, timeout: const Duration(seconds: 5));
+    final socket = await Socket.connect(
+      host,
+      port,
+      timeout: const Duration(seconds: 5),
+    );
     socket.destroy();
   }
 
@@ -66,7 +69,9 @@ class NetworkCheck {
     Uri? sample,
     void Function(double mbps)? onProgress,
   }) async {
-    final port = server.hasPort ? server.port : (server.scheme == 'https' ? 443 : 80);
+    final port = server.hasPort
+        ? server.port
+        : (server.scheme == 'https' ? 443 : 80);
     final times = <int>[];
     for (var i = 0; i < 4; i++) {
       final watch = Stopwatch()..start();
@@ -94,13 +99,15 @@ class NetworkCheck {
     try {
       final request = http.Request('GET', sample)
         ..headers['Range'] = 'bytes=0-${maxBytes - 1}';
-      final response =
-          await client.send(request).timeout(const Duration(seconds: 12));
+      final response = await client
+          .send(request)
+          .timeout(const Duration(seconds: 12));
       if (response.statusCode >= 400) {
         return NetworkCheckResult(
-            latencyMs: latency,
-            jitterMs: jitter,
-            failure: 'http ${response.statusCode}');
+          latencyMs: latency,
+          jitterMs: jitter,
+          failure: 'http ${response.statusCode}',
+        );
       }
       // Desde el primer dato: el tiempo de apertura no es ancho de banda.
       final watch = Stopwatch();
@@ -108,27 +115,34 @@ class NetworkCheck {
       final timer = Timer(maxDuration, () {
         if (!done.isCompleted) done.complete();
       });
-      final sub = response.stream.listen((chunk) {
-        if (!watch.isRunning) {
-          watch.start();
-          return;
-        }
-        bytes += chunk.length;
-        final ms = watch.elapsedMilliseconds;
-        if (ms > 0) onProgress?.call(bytes * 8 / ms / 1000);
-        if (bytes >= maxBytes && !done.isCompleted) done.complete();
-      }, onDone: () {
-        if (!done.isCompleted) done.complete();
-      }, onError: (Object _) {
-        if (!done.isCompleted) done.complete();
-      });
+      final sub = response.stream.listen(
+        (chunk) {
+          if (!watch.isRunning) {
+            watch.start();
+            return;
+          }
+          bytes += chunk.length;
+          final ms = watch.elapsedMilliseconds;
+          if (ms > 0) onProgress?.call(bytes * 8 / ms / 1000);
+          if (bytes >= maxBytes && !done.isCompleted) done.complete();
+        },
+        onDone: () {
+          if (!done.isCompleted) done.complete();
+        },
+        onError: (Object _) {
+          if (!done.isCompleted) done.complete();
+        },
+      );
       await done.future;
       timer.cancel();
       unawaited(sub.cancel());
       final ms = watch.elapsedMilliseconds;
       if (bytes == 0 || ms == 0) {
         return NetworkCheckResult(
-            latencyMs: latency, jitterMs: jitter, failure: 'empty');
+          latencyMs: latency,
+          jitterMs: jitter,
+          failure: 'empty',
+        );
       }
       return NetworkCheckResult(
         latencyMs: latency,
@@ -138,10 +152,16 @@ class NetworkCheck {
       );
     } on TimeoutException {
       return NetworkCheckResult(
-          latencyMs: latency, jitterMs: jitter, failure: 'timeout');
+        latencyMs: latency,
+        jitterMs: jitter,
+        failure: 'timeout',
+      );
     } catch (_) {
       return NetworkCheckResult(
-          latencyMs: latency, jitterMs: jitter, failure: 'download');
+        latencyMs: latency,
+        jitterMs: jitter,
+        failure: 'download',
+      );
     } finally {
       client.close();
     }

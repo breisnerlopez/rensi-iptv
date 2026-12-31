@@ -41,7 +41,10 @@ class SetupRequest {
         ).toString();
       }
     }
-    if (xtream && user.isEmpty && pass.isEmpty && uri != null &&
+    if (xtream &&
+        user.isEmpty &&
+        pass.isEmpty &&
+        uri != null &&
         RegExp(r'\.m3u8?$').hasMatch(uri.path)) {
       xtream = false;
     }
@@ -60,6 +63,7 @@ class SetupRequest {
     final uri = Uri.tryParse(url);
     if (uri == null ||
         uri.host.isEmpty ||
+        uri.host.contains('%') ||
         !(uri.isScheme('http') || uri.isScheme('https'))) {
       return 'url';
     }
@@ -94,8 +98,21 @@ class SetupPageTexts {
 
   final String language;
   final bool rtl;
-  final String title, intro, code, addList, name, url, username, password, m3u,
-      send, restore, backupPassword, chooseFile, working, done;
+  final String title,
+      intro,
+      code,
+      addList,
+      name,
+      url,
+      username,
+      password,
+      m3u,
+      send,
+      restore,
+      backupPassword,
+      chooseFile,
+      working,
+      done;
 
   /// Clave de error → mensaje. `other` es la de los demás.
   final Map<String, String> errors;
@@ -108,9 +125,15 @@ class SetupPageTexts {
 /// Pide un código de cuatro cifras que solo se ve en la TV. Al quinto intento
 /// fallido se cambia, para que no se pueda ir probando.
 class LocalSetupServer {
-  LocalSetupServer._(this._server, this._host, this.texts, this.onPlaylist,
-      this.onBackup, this.onVisit, this.onCodeChanged)
-      : _code = _newCode();
+  LocalSetupServer._(
+    this._server,
+    this._host,
+    this.texts,
+    this.onPlaylist,
+    this.onBackup,
+    this.onVisit,
+    this.onCodeChanged,
+  ) : _code = _newCode();
 
   static const maxBackupBytes = 50 * 1024 * 1024;
 
@@ -143,7 +166,8 @@ class LocalSetupServer {
   static Future<LocalSetupServer> start({
     required SetupPageTexts texts,
     required Future<String?> Function(SetupRequest) onPlaylist,
-    required Future<String?> Function(Uint8List bytes, String password) onBackup,
+    required Future<String?> Function(Uint8List bytes, String password)
+    onBackup,
     void Function()? onVisit,
     void Function(String code)? onCodeChanged,
     InternetAddress? address,
@@ -159,7 +183,14 @@ class LocalSetupServer {
       server = await HttpServer.bind(bind, 0);
     }
     final s = LocalSetupServer._(
-        server, host, texts, onPlaylist, onBackup, onVisit, onCodeChanged);
+      server,
+      host,
+      texts,
+      onPlaylist,
+      onBackup,
+      onVisit,
+      onCodeChanged,
+    );
     server.listen((r) => unawaited(s._handle(r)), onError: (Object _) {});
     return s;
   }
@@ -174,9 +205,11 @@ class LocalSetupServer {
         request.response.headers
           ..contentType = ContentType.html
           ..set(HttpHeaders.cacheControlHeader, 'no-store')
-          ..set('content-security-policy',
-              "default-src 'none'; style-src 'unsafe-inline'; "
-              "script-src 'unsafe-inline'; connect-src 'self'")
+          ..set(
+            'content-security-policy',
+            "default-src 'none'; style-src 'unsafe-inline'; "
+                "script-src 'unsafe-inline'; connect-src 'self'",
+          )
           ..set('x-frame-options', 'DENY');
         request.response.write(_page(texts));
         await request.response.close();
@@ -198,17 +231,22 @@ class LocalSetupServer {
           }
           if (body.isEmpty) return _json(request, HttpStatus.ok, 'file');
           final password = Uri.decodeComponent(
-              request.headers.value('x-clave') ?? '');
+            request.headers.value('x-clave') ?? '',
+          );
           return _json(request, HttpStatus.ok, await onBackup(body, password));
         }
         final body = await _read(request, 64 * 1024);
         if (body == null) {
           return _json(request, HttpStatus.requestEntityTooLarge, 'other');
         }
-        final form = SetupRequest.fromForm(Uri.splitQueryString(
-            utf8.decode(body, allowMalformed: true)));
-        return _json(request, HttpStatus.ok,
-            form.invalidField ?? await onPlaylist(form));
+        final form = SetupRequest.fromForm(
+          Uri.splitQueryString(utf8.decode(body, allowMalformed: true)),
+        );
+        return _json(
+          request,
+          HttpStatus.ok,
+          form.invalidField ?? await onPlaylist(form),
+        );
       } finally {
         _busy = false;
       }

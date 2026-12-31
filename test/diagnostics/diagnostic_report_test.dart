@@ -41,7 +41,11 @@ const deviceFixture = <String, Object?>{
       'name': 'c2.mtk.hevc', 'mime': 'video/hevc', 'hardware': true,
       'maxW': 4096, 'maxH': 2176, //
     },
-    {'name': 'c2.android.vp9', 'mime': 'video/x-vnd.on2.vp9', 'hardware': false},
+    {
+      'name': 'c2.android.vp9',
+      'mime': 'video/x-vnd.on2.vp9',
+      'hardware': false,
+    },
   ],
   'storage': {'free': 200000000, 'total': 8000000000},
   'network': {'transport': 'wifi', 'validated': true, 'linkDownKbps': 120000},
@@ -56,35 +60,36 @@ void main() {
   });
 
   DiagnosticData data() => DiagnosticData(
-        device: deviceFixture,
-        lists: [
-          ListStats(
-            id: '1',
-            name: 'Proveedor Secreto',
-            type: PlaylistType.xtream,
-            movies: 40000,
-            series: 5000,
-            channels: 2900,
-            status: 'Active',
-            maxConnections: '1',
-            expires: DateTime(2026, 12, 1),
-          ),
-        ],
-        exits: [
-          ExitRecord(
-              reason: 5,
-              time: DateTime(2026, 12, 31, 10),
-              description: 'crash en http://h.example/live/u/p/1.ts'),
-        ],
-        playback: PlaybackSummary(startedAt: now)
-          ..seconds = 60
-          ..rebuffers = 4
-          ..props.addAll({
-            'video-params/w': '1920', 'video-params/h': '1080',
-            'estimated-vf-fps': '23.976', 'frame-drop-count': '100',
-            'hwdec-current': 'mediacodec', 'current-vo': 'mediacodec_embed', //
-          }),
-      );
+    device: deviceFixture,
+    lists: [
+      ListStats(
+        id: '1',
+        name: 'Proveedor Secreto',
+        type: PlaylistType.xtream,
+        movies: 40000,
+        series: 5000,
+        channels: 2900,
+        status: 'Active',
+        maxConnections: '1',
+        expires: DateTime(2026, 12, 1),
+      ),
+    ],
+    exits: [
+      ExitRecord(
+        reason: 5,
+        time: DateTime(2026, 12, 31, 10),
+        description: 'crash en http://h.example/live/u/p/1.ts',
+      ),
+    ],
+    playback: PlaybackSummary(startedAt: now)
+      ..seconds = 60
+      ..rebuffers = 4
+      ..props.addAll({
+        'video-params/w': '1920', 'video-params/h': '1080',
+        'estimated-vf-fps': '23.976', 'frame-drop-count': '100',
+        'hwdec-current': 'mediacodec', 'current-vo': 'mediacodec_embed', //
+      }),
+  );
 
   String valueOf(DiagnosticReport r, DiagSection s, String label) =>
       r.rows(s).firstWhere((x) => x.label == label).value;
@@ -105,24 +110,37 @@ void main() {
   test('datos del aparato, la pantalla y el vídeo', () {
     final r = DiagnosticReport(data(), loc, now: now);
     expect(valueOf(r, DiagSection.device, loc.dia_chip), 'merak · mt5896');
-    expect(valueOf(r, DiagSection.video, loc.dia_screen_mode),
-        '3840×2160 59,9 Hz');
+    expect(
+      valueOf(r, DiagSection.video, loc.dia_screen_mode),
+      '3840×2160 59,9 Hz',
+    );
     expect(valueOf(r, DiagSection.video, 'HDR'), 'HDR10 · HLG');
     expect(valueOf(r, DiagSection.video, 'HEVC'), 'Por hardware · 4096×2176');
     expect(valueOf(r, DiagSection.video, 'VP9'), loc.dia_codec_software);
     expect(valueOf(r, DiagSection.video, 'AV1'), loc.dia_codec_none);
-    expect(valueOf(r, DiagSection.video, loc.dia_decoder_used),
-        'mediacodec · mediacodec_embed');
-    expect(valueOf(r, DiagSection.lists, loc.dia_list_content),
-        '40.000 películas · 5000 series · 2900 canales');
+    expect(
+      valueOf(r, DiagSection.video, loc.dia_decoder_used),
+      'mediacodec · mediacodec_embed',
+    );
+    expect(
+      valueOf(r, DiagSection.lists, loc.dia_list_content),
+      '40.000 películas · 5.000 series · 2.900 canales',
+    );
   });
 
   test('el informe exportado no lleva nombres, servidores ni claves', () {
     final mask = SensitiveMask()..learn(name: 'Proveedor Secreto');
-    final text = DiagnosticReport(data(), loc, now: now).toText(mask, log: [
-      LogEntry(now, LogLevel.error, 'player',
-          'Proveedor Secreto: http://h.example/live/usuario/clave/1.ts'),
-    ]);
+    final text = DiagnosticReport(data(), loc, now: now).toText(
+      mask,
+      log: [
+        LogEntry(
+          now,
+          LogLevel.error,
+          'player',
+          'Proveedor Secreto: http://h.example/live/usuario/clave/1.ts',
+        ),
+      ],
+    );
     for (final secret in [
       'Secreto', 'h.example', 'usuario/', 'clave/', //
     ]) {
@@ -136,10 +154,15 @@ void main() {
   });
 
   test('el informe de GitHub cabe en un QR y no lleva datos de listas', () {
-    final uri = DiagnosticReport(data(), loc, now: now)
-        .githubIssue(SensitiveMask()..learn(name: 'Proveedor Secreto'));
-    expect('$uri', startsWith(
-        'https://github.com/breisnerlopez/rensi-iptv/issues/new?'));
+    final uri = DiagnosticReport(
+      data(),
+      loc,
+      now: now,
+    ).githubIssue(SensitiveMask()..learn(name: 'Proveedor Secreto'));
+    expect(
+      '$uri',
+      startsWith('https://github.com/breisnerlopez/rensi-iptv/issues/new?'),
+    );
     expect('$uri'.length, lessThan(1500));
     expect(uri.queryParameters['labels'], 'crash-report');
     expect(uri.queryParameters['body'], contains('Hisense'));
@@ -166,13 +189,14 @@ void main() {
     final db = createTestDatabase();
     addTearDown(db.close);
     final p = Playlist(
-        id: 'p1',
-        name: 'L',
-        type: PlaylistType.xtream,
-        url: 'http://h.example:80',
-        username: 'u',
-        password: 'c',
-        createdAt: now);
+      id: 'p1',
+      name: 'L',
+      type: PlaylistType.xtream,
+      url: 'http://h.example:80',
+      username: 'u',
+      password: 'c',
+      createdAt: now,
+    );
     await db.insertPlaylist(p);
     final reader = ListStatsReader(db);
     expect((await reader.read(p)).isEmpty, isTrue);

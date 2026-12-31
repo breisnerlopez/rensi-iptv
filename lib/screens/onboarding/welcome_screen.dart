@@ -59,13 +59,14 @@ class _WelcomeGateState extends State<WelcomeGate> {
 
   @override
   Widget build(BuildContext context) => switch (_hasLists) {
-        null => RensiScreen(
-            child: Center(
-                child: RensiLoadingDots(
-                    color: RensiColors.of(context).text2))),
-        true => const PlaylistScreen(),
-        false => WelcomeScreen(onlySource: _done),
-      };
+    null => RensiScreen(
+      child: Center(
+        child: RensiLoadingDots(color: RensiColors.of(context).text2),
+      ),
+    ),
+    true => const PlaylistScreen(),
+    false => WelcomeScreen(onlySource: _done),
+  };
 }
 
 enum _Step { language, textSize, remote, source }
@@ -92,10 +93,9 @@ class WelcomeScreen extends StatefulWidget {
 class _WelcomeScreenState extends State<WelcomeScreen> {
   late _Step _step = widget.onlySource ? _Step.source : _Step.language;
 
-  List<_Step> _steps(BuildContext context) =>
-      RensiFormFactor.of(context).isTv
-          ? _Step.values
-          : const [_Step.language, _Step.source];
+  List<_Step> _steps(BuildContext context) => RensiFormFactor.of(context).isTv
+      ? _Step.values
+      : const [_Step.language, _Step.source];
 
   void _next() {
     final steps = _steps(context);
@@ -112,8 +112,9 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   }
 
   Future<void> _withPhone() async {
-    final playlist = await Navigator.of(context).push<Playlist>(
-        MaterialPageRoute(builder: (_) => widget.phoneSetup()));
+    final playlist = await Navigator.of(
+      context,
+    ).push<Playlist>(MaterialPageRoute(builder: (_) => widget.phoneSetup()));
     if (playlist != null && mounted) await openNewPlaylist(context, playlist);
   }
 
@@ -124,11 +125,15 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
       title: loc.dia_restore,
       items: [
         RensiMenuItem(
-            label: loc.dia_restore_file,
-            value: 'file',
-            icon: RensiIcons.downloadDone),
+          label: loc.dia_restore_file,
+          value: 'file',
+          icon: RensiIcons.downloadDone,
+        ),
         RensiMenuItem(
-            label: loc.dia_restore_url, value: 'url', icon: RensiIcons.source),
+          label: loc.dia_restore_url,
+          value: 'url',
+          icon: RensiIcons.source,
+        ),
       ],
     );
     if (source == null || !mounted) return;
@@ -143,37 +148,44 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     final last = await UserPreferences.getLastPlaylist();
     if (!mounted) return;
     await openNewPlaylist(
-        context, all.firstWhere((p) => p.id == last, orElse: () => all.first));
+      context,
+      all.firstWhere((p) => p.id == last, orElse: () => all.first),
+    );
   }
 
-  void _type() => Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const PlaylistTypeScreen()));
+  void _type() => Navigator.of(
+    context,
+  ).push(MaterialPageRoute<void>(builder: (_) => const PlaylistTypeScreen()));
 
   @override
   Widget build(BuildContext context) {
     final first = widget.onlySource || _step == _Step.language;
-    return ConfirmExitScope(
-      child: PopScope<Object?>(
-        // En el primer paso manda ConfirmExitScope (TV) o el sistema (móvil).
-        canPop: first,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && !first) _back();
-        },
-        child: RensiScreen(
-          child: SafeArea(
-            child: KeyedSubtree(
-              key: ValueKey(_step),
-              child: switch (_step) {
-                _Step.language => _LanguageStep(onDone: _next),
-                _Step.textSize => _TextSizeStep(onDone: _next),
-                _Step.remote => _RemoteStep(onDone: _next),
-                _Step.source => _SourceStep(
-                    onPhone: _withPhone, onRestore: _restore, onType: _type),
-              },
+    final content = RensiScreen(
+      child: SafeArea(
+        child: KeyedSubtree(
+          key: ValueKey(_step),
+          child: switch (_step) {
+            _Step.language => _LanguageStep(onDone: _next),
+            _Step.textSize => _TextSizeStep(onDone: _next),
+            _Step.remote => _RemoteStep(onDone: _next),
+            _Step.source => _SourceStep(
+              onPhone: _withPhone,
+              onRestore: _restore,
+              onType: _type,
             ),
-          ),
+          },
         ),
       ),
+    );
+    // Uno u otro, nunca los dos: un ATRÁS vetado avisa a todos los PopScope de
+    // la ruta, y además de retroceder preguntaría si salir.
+    if (first) return ConfirmExitScope(child: content);
+    return PopScope<Object?>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _back();
+      },
+      child: content,
     );
   }
 }
@@ -188,12 +200,14 @@ Future<void> openNewPlaylist(BuildContext context, Playlist playlist) async {
   final navigator = Navigator.of(context, rootNavigator: true);
   var open = true;
   unawaited(
-      showLoadingDialog(context, loc.loading_m3u).then((_) => open = false));
+    showLoadingDialog(context, loc.loading_m3u).then((_) => open = false),
+  );
   var items = const <M3uItem>[];
   try {
-    items = await compute(M3uParser.parseM3uUrl,
-            {'id': playlist.id, 'url': playlist.url ?? ''})
-        .timeout(const Duration(seconds: 45));
+    items = await compute(M3uParser.parseM3uUrl, {
+      'id': playlist.id,
+      'url': playlist.url ?? '',
+    }).timeout(const Duration(seconds: 45));
   } catch (_) {
     // Se cuenta abajo, igual que una lista vacía.
   } finally {
@@ -208,8 +222,11 @@ Future<void> openNewPlaylist(BuildContext context, Playlist playlist) async {
   }
   await UserPreferences.setLastPlaylist(playlist.id);
   if (!context.mounted) return;
-  await Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
-      builder: (_) => M3uDataLoaderScreen(playlist: playlist, m3uItems: items)));
+  await Navigator.of(context).pushReplacement(
+    MaterialPageRoute<void>(
+      builder: (_) => M3uDataLoaderScreen(playlist: playlist, m3uItems: items),
+    ),
+  );
 }
 
 /// Marca y explicación a un lado, opciones al otro; en el móvil, en columna.
@@ -234,15 +251,22 @@ class _StepLayout extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Image.asset('assets/logo_foreground.png',
-            width: tv ? 88 : 72, height: tv ? 88 : 72, cacheWidth: 264),
+        Image.asset(
+          'assets/logo_foreground.png',
+          width: tv ? 88 : 72,
+          height: tv ? 88 : 72,
+          cacheWidth: 264,
+        ),
         const SizedBox(height: RensiSpace.s4),
         Semantics(
-            header: true,
-            child: Text(title,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                style: t.display.copyWith(color: c.text))),
+          header: true,
+          child: Text(
+            title,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: t.display.copyWith(color: c.text),
+          ),
+        ),
         const SizedBox(height: RensiSpace.s3),
         Text(body, style: t.bodyLarge.copyWith(color: c.text2)),
         if (footnote != null) ...[
@@ -254,7 +278,11 @@ class _StepLayout extends StatelessWidget {
     if (!tv && MediaQuery.sizeOf(context).width < 720) {
       return ListView(
         padding: m.screenPadding.add(const EdgeInsets.only(top: RensiSpace.s6)),
-        children: [intro, const SizedBox(height: RensiSpace.s6), child],
+        children: [
+          intro,
+          const SizedBox(height: RensiSpace.s6),
+          child,
+        ],
       );
     }
     return Padding(
@@ -303,9 +331,9 @@ class _LanguageStep extends StatelessWidget {
               autofocus: i == 0,
               onPressed: () async {
                 if (i > 0) {
-                  await context
-                      .read<LocaleProvider>()
-                      .setLocale(Locale(l['code'] as String));
+                  await context.read<LocaleProvider>().setLocale(
+                    Locale(l['code'] as String),
+                  );
                 }
                 onDone();
               },
@@ -326,11 +354,7 @@ class _TextSizeStep extends StatelessWidget {
     final t = RensiType.of(context);
     final c = RensiColors.of(context);
     final display = RensiDisplay.instance;
-    final names = [
-      loc.dia_text_normal,
-      loc.dia_text_large,
-      loc.dia_text_huge,
-    ];
+    final names = [loc.dia_text_normal, loc.dia_text_large, loc.dia_text_huge];
     return ListenableBuilder(
       listenable: display,
       builder: (context, _) => _StepLayout(
@@ -349,7 +373,8 @@ class _TextSizeStep extends StatelessWidget {
                 onFocusChange: (f) {
                   if (f && display.tvTextScale != scale) {
                     WidgetsBinding.instance.addPostFrameCallback(
-                        (_) => unawaited(display.setTvTextScale(scale)));
+                      (_) => unawaited(display.setTvTextScale(scale)),
+                    );
                   }
                 },
                 onPressed: () async {
@@ -358,8 +383,7 @@ class _TextSizeStep extends StatelessWidget {
                 },
               ),
             const SizedBox(height: RensiSpace.s4),
-            Text(loc.dia_text_sample,
-                style: t.body.copyWith(color: c.text2)),
+            Text(loc.dia_text_sample, style: t.body.copyWith(color: c.text2)),
           ],
         ),
       ),

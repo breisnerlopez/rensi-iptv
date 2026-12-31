@@ -10,12 +10,16 @@ import 'package:rensi_iptv/screens/onboarding/local_setup_server.dart';
 ///
 /// Un panel contesta a una contraseña mala con HTTP 200 y `auth: 0`: hay que
 /// leer la respuesta.
-Future<String?> checkXtreamAccount(SetupRequest r,
-    {http.Client? client, Duration timeout = const Duration(seconds: 20)}) async {
+Future<String?> checkXtreamAccount(
+  SetupRequest r, {
+  http.Client? client,
+  Duration timeout = const Duration(seconds: 20),
+}) async {
   final c = client ?? http.Client();
   try {
     final uri = Uri.parse('${r.url}/player_api.php').replace(
-        queryParameters: {'username': r.username, 'password': r.password});
+      queryParameters: {'username': r.username, 'password': r.password},
+    );
     final http.Response response;
     try {
       response = await c.get(uri).timeout(timeout);

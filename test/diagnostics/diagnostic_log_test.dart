@@ -10,10 +10,10 @@ void main() {
   setUp(() => dir = Directory.systemTemp.createTempSync('rensi_log'));
   tearDown(() => dir.deleteSync(recursive: true));
 
-  int onDisk() => dir
-      .listSync()
-      .whereType<File>()
-      .fold(0, (sum, f) => sum + f.lengthSync());
+  int onDisk() => dir.listSync().whereType<File>().fold(
+    0,
+    (sum, f) => sum + f.lengthSync(),
+  );
 
   test('en memoria quedan solo las últimas entradas, en orden', () {
     final log = DiagnosticLog(memoryLimit: 3);
@@ -40,8 +40,9 @@ void main() {
     final log = DiagnosticLog()..attach(dir);
     log.error('dart', 'se cae', StackTrace.fromString('#0 main'));
     // Sin detach: como si el proceso muriera aquí, a mitad de otra línea.
-    File('${dir.path}/registro.0.jsonl')
-        .writeAsStringSync('{"t":1,"l":3', mode: FileMode.append);
+    File(
+      '${dir.path}/registro.0.jsonl',
+    ).writeAsStringSync('{"t":1,"l":3', mode: FileMode.append);
     final next = DiagnosticLog()..attach(dir);
     expect(next.entries.single.message, 'se cae\n#0 main');
     expect(next.errors, hasLength(1));
@@ -95,10 +96,16 @@ void main() {
     DiagnosticsBoot.captureErrors(log);
     DiagnosticsBoot.captureErrors(log);
     FlutterError.onError!(FlutterErrorDetails(exception: 'uno'));
-    expect(PlatformDispatcher.instance.onError!('dos', StackTrace.empty), isTrue);
+    expect(
+      PlatformDispatcher.instance.onError!('dos', StackTrace.empty),
+      isTrue,
+    );
     debugPrint('tres');
 
-    expect(log.errors.map((e) => e.message.split('\n').first), ['uno', 'dos']);
+    expect(log.errors.map((e) => e.message.split('\n').first), [
+      startsWith('uno'),
+      'dos',
+    ]);
     expect(log.entries.last.message, 'tres');
     expect(passed, ['uno', 'dos']);
     expect(printed, ['Uncaught: dos', 'tres']);

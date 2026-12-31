@@ -29,18 +29,18 @@ void main() {
     int code = 1071,
     bool qa = false,
     String feed = '',
-  }) =>
-      UpdateController(
-        client: fake.client,
-        directory: () async => Directory('${dir.path}/u'),
-        installed: () async => InstalledApp(
-            packageName: 'info.breisner.rensi.iptv${qa ? '.qa' : ''}',
-            version: AppVersion.tryParse(version)!,
-            versionCode: code),
-        now: () => now,
-        feed: feed,
-        supported: true,
-      );
+  }) => UpdateController(
+    client: fake.client,
+    directory: () async => Directory('${dir.path}/u'),
+    installed: () async => InstalledApp(
+      packageName: 'info.breisner.rensi.iptv${qa ? '.qa' : ''}',
+      version: AppVersion.tryParse(version)!,
+      versionCode: code,
+    ),
+    now: () => now,
+    feed: feed,
+    supported: true,
+  );
 
   test('de encontrarla a tenerla instalando', () async {
     final u = make();
@@ -134,7 +134,9 @@ void main() {
   });
 
   test('ninguna versión para este procesador', () async {
-    system.device = {'abis': ['riscv64']};
+    system.device = {
+      'abis': ['riscv64'],
+    };
     final u = make();
     await u.check();
     expect(u.problem, UpdateProblem.noApk);
@@ -165,27 +167,30 @@ void main() {
 
     test('un reloj que estaba adelantado no la bloquea', () async {
       await UserPreferences.setUpdateLastCheck(
-          now.add(const Duration(days: 400)));
+        now.add(const Duration(days: 400)),
+      );
       expect(await make().checkIfDue(), isTrue);
     });
 
-    test('una versión omitida no se vuelve a avisar; la siguiente, sí',
-        () async {
-      final u = make();
-      await u.checkIfDue();
-      await u.skip();
-      expect(u.hasUpdate, isFalse);
-      now = now.add(const Duration(days: 2));
-      expect(await u.checkIfDue(), isFalse);
-      // A mano se sigue ofreciendo.
-      await u.check();
-      expect(u.stage, UpdateStage.available);
-      await u.skip();
-      fake.add('v2.25.0');
-      now = now.add(const Duration(days: 2));
-      expect(await u.checkIfDue(), isTrue);
-      expect(u.release!.tag, 'v2.25.0');
-    });
+    test(
+      'una versión omitida no se vuelve a avisar; la siguiente, sí',
+      () async {
+        final u = make();
+        await u.checkIfDue();
+        await u.skip();
+        expect(u.hasUpdate, isFalse);
+        now = now.add(const Duration(days: 2));
+        expect(await u.checkIfDue(), isFalse);
+        // A mano se sigue ofreciendo.
+        await u.check();
+        expect(u.stage, UpdateStage.available);
+        await u.skip();
+        fake.add('v2.25.0');
+        now = now.add(const Duration(days: 2));
+        expect(await u.checkIfDue(), isTrue);
+        expect(u.release!.tag, 'v2.25.0');
+      },
+    );
   });
 
   group('variante QA', () {
@@ -201,7 +206,11 @@ void main() {
       fake.add('v2.24.0', build: 260123002);
       const feed = 'http://127.0.0.1:8799/releases-falsas';
       final u = make(
-          version: '2.24.0-qa', code: 260123001, qa: true, feed: feed);
+        version: '2.24.0-qa',
+        code: 260123001,
+        qa: true,
+        feed: feed,
+      );
       await u.check();
       expect(u.stage, UpdateStage.available);
       expect('${fake.requests.first.url}', startsWith('$feed/releases?'));
@@ -234,7 +243,9 @@ void main() {
     expect(await u.consumeJustUpdated(), isTrue);
     expect(u.justUpdated, isTrue);
     expect(Directory('${dir.path}/u').existsSync(), isFalse);
-    expect(await make(version: '2.24.0', code: 1072).consumeJustUpdated(),
-        isFalse);
+    expect(
+      await make(version: '2.24.0', code: 1072).consumeJustUpdated(),
+      isFalse,
+    );
   });
 }

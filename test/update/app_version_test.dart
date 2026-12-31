@@ -11,8 +11,11 @@ void main() {
       '3.0.0', '10.0.0', //
     ];
     for (var i = 0; i + 1 < ordered.length; i++) {
-      expect(v(ordered[i + 1]) > v(ordered[i]), isTrue,
-          reason: '${ordered[i + 1]} > ${ordered[i]}');
+      expect(
+        v(ordered[i + 1]) > v(ordered[i]),
+        isTrue,
+        reason: '${ordered[i + 1]} > ${ordered[i]}',
+      );
       expect(v(ordered[i]) > v(ordered[i + 1]), isFalse);
     }
   });
@@ -34,7 +37,10 @@ void main() {
 
   test('número de compilación con APK por procesador y en la variante QA', () {
     InstalledApp app(String package, int code) => InstalledApp(
-        packageName: package, version: v('2.23.0'), versionCode: code);
+      packageName: package,
+      version: v('2.23.0'),
+      versionCode: code,
+    );
     expect(app('info.breisner.rensi.iptv', 1071).build, 71);
     expect(app('info.breisner.rensi.iptv', 2071).build, 71);
     expect(app('info.breisner.rensi.iptv', 71).build, 71);

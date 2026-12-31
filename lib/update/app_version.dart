@@ -13,7 +13,8 @@ class AppVersion implements Comparable<AppVersion> {
   bool get isPrerelease => pre.isNotEmpty;
 
   static final _format = RegExp(
-      r'^v?(\d{1,6})\.(\d{1,6})(?:\.(\d{1,6}))?(?:-([0-9A-Za-z.\-]+))?(?:\+.*)?$');
+    r'^v?(\d{1,6})\.(\d{1,6})(?:\.(\d{1,6}))?(?:-([0-9A-Za-z.\-]+))?(?:\+.*)?$',
+  );
 
   /// Null si [text] no es una versión.
   static AppVersion? tryParse(String text) {
@@ -21,8 +22,12 @@ class AppVersion implements Comparable<AppVersion> {
     if (m == null) return null;
     // `-qa` es el sufijo de la variante de pruebas, no una prerelease.
     final suffix = (m[4] ?? '').replaceAll(RegExp(r'(^|-)qa$'), '');
-    return AppVersion(int.parse(m[1]!), int.parse(m[2]!),
-        int.parse(m[3] ?? '0'), suffix.isEmpty ? const [] : suffix.split('.'));
+    return AppVersion(
+      int.parse(m[1]!),
+      int.parse(m[2]!),
+      int.parse(m[3] ?? '0'),
+      suffix.isEmpty ? const [] : suffix.split('.'),
+    );
   }
 
   @override
@@ -43,10 +48,10 @@ class AppVersion implements Comparable<AppVersion> {
       final c = a != null && b != null
           ? a.compareTo(b)
           : a != null
-              ? -1 // Los números van antes que las palabras (SemVer).
-              : b != null
-                  ? 1
-                  : pre[i].compareTo(other.pre[i]);
+          ? -1 // Los números van antes que las palabras (SemVer).
+          : b != null
+          ? 1
+          : pre[i].compareTo(other.pre[i]);
       if (c != 0) return c;
     }
     return pre.length.compareTo(other.pre.length);

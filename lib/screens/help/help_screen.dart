@@ -25,16 +25,13 @@ class HelpScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final loc = context.loc;
     Widget texts(List<(String?, String)> parts, [Widget? after]) => Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final (heading, text) in parts)
-              RensiReadable(text, heading: heading),
-            if (after != null) ...[
-              const SizedBox(height: RensiSpace.s3),
-              after,
-            ],
-          ],
-        );
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (heading, text) in parts)
+          RensiReadable(text, heading: heading),
+        if (after != null) ...[const SizedBox(height: RensiSpace.s3), after],
+      ],
+    );
     return RensiSectionsScreen(
       title: loc.dia_help_title,
       initial: topic?.name,
@@ -78,8 +75,9 @@ class HelpScreen extends StatelessWidget {
                 key: const ValueKey('f:ayuda:diagnostico'),
                 label: loc.dia_help_open_diag,
                 icon: RensiIcons.speed,
-                onPressed: () => Navigator.of(context)
-                    .push(DiagnosticsScreen.route(initial: 'network')),
+                onPressed: () => Navigator.of(
+                  context,
+                ).push(DiagnosticsScreen.route(initial: 'network')),
               ),
             ),
           ),
@@ -115,10 +113,9 @@ class HelpScreen extends StatelessWidget {
           id: HelpTopic.more.name,
           icon: RensiIcons.info,
           title: loc.dia_help_more,
-          builder: (_) => texts(
-            [(null, loc.dia_help_more_a1)],
-            const Center(child: RensiQr(helpUrl, size: 220)),
-          ),
+          builder: (_) => texts([
+            (null, loc.dia_help_more_a1),
+          ], const Center(child: RensiQr(helpUrl, size: 220))),
         ),
       ],
     );
@@ -203,15 +200,17 @@ class _ButtonGroup extends StatelessWidget {
                   decoration: BoxDecoration(
                     border: BorderDirectional(
                       start: BorderSide(
-                          width: 3,
-                          color: Focus.of(context).hasPrimaryFocus
-                              ? c.focus
-                              : Colors.transparent),
+                        width: 3,
+                        color: Focus.of(context).hasPrimaryFocus
+                            ? c.focus
+                            : Colors.transparent,
+                      ),
                     ),
                   ),
                   child: Padding(
                     padding: const EdgeInsetsDirectional.only(
-                        start: RensiSpace.s3),
+                      start: RensiSpace.s3,
+                    ),
                     child: RemoteButtonLine(b),
                   ),
                 ),
@@ -228,11 +227,11 @@ class HelpSettingsEntry extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => RensiListRow(
-        key: const ValueKey('f:ajustes:ayuda'),
-        icon: RensiIcons.info,
-        title: context.loc.dia_help_title,
-        subtitle: context.loc.dia_help_entry_help,
-        chevron: true,
-        onPressed: () => Navigator.of(context).push(HelpScreen.route()),
-      );
+    key: const ValueKey('f:ajustes:ayuda'),
+    icon: RensiIcons.info,
+    title: context.loc.dia_help_title,
+    subtitle: context.loc.dia_help_entry_help,
+    chevron: true,
+    onPressed: () => Navigator.of(context).push(HelpScreen.route()),
+  );
 }

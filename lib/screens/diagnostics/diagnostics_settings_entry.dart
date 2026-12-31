@@ -9,12 +9,11 @@ class DiagnosticsSettingsEntry extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => RensiListRow(
-        key: const ValueKey('f:ajustes:diagnostico'),
-        icon: RensiIcons.info,
-        title: context.loc.dia_title,
-        subtitle: context.loc.dia_entry_help,
-        chevron: true,
-        onPressed: () =>
-            Navigator.of(context).push(DiagnosticsScreen.route()),
-      );
+    key: const ValueKey('f:ajustes:diagnostico'),
+    icon: RensiIcons.info,
+    title: context.loc.dia_title,
+    subtitle: context.loc.dia_entry_help,
+    chevron: true,
+    onPressed: () => Navigator.of(context).push(DiagnosticsScreen.route()),
+  );
 }

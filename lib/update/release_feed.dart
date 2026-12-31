@@ -47,7 +47,8 @@ class AppRelease {
       publishedAt: DateTime.tryParse(j['published_at'] as String? ?? ''),
       assets: [
         for (final a in j['assets'] as List<dynamic>? ?? const [])
-          if (a is Map<String, dynamic> && (a['state'] ?? 'uploaded') == 'uploaded')
+          if (a is Map<String, dynamic> &&
+              (a['state'] ?? 'uploaded') == 'uploaded')
             ReleaseAsset(
               name: a['name'] as String? ?? '',
               url: Uri.parse(a['browser_download_url'] as String? ?? ''),
@@ -59,8 +60,9 @@ class AppRelease {
   }
 
   static String? _sha(Object? digest) {
-    final m = RegExp(r'^(?:sha256:)?([0-9a-fA-F]{64})$')
-        .firstMatch(digest is String ? digest : '');
+    final m = RegExp(
+      r'^(?:sha256:)?([0-9a-fA-F]{64})$',
+    ).firstMatch(digest is String ? digest : '');
     return m?[1]!.toLowerCase();
   }
 
@@ -75,14 +77,14 @@ class AppRelease {
   final DateTime? publishedAt;
 
   AppRelease withBuild(int? build) => AppRelease(
-        tag: tag,
-        version: version,
-        assets: assets,
-        notes: notes,
-        prerelease: prerelease,
-        build: build,
-        publishedAt: publishedAt,
-      );
+    tag: tag,
+    version: version,
+    assets: assets,
+    notes: notes,
+    prerelease: prerelease,
+    build: build,
+    publishedAt: publishedAt,
+  );
 
   ReleaseAsset? get manifest =>
       assets.where((a) => a.name == 'version.json').firstOrNull;
@@ -95,8 +97,9 @@ class AppRelease {
     return n != null && n > app.build;
   }
 
-  static final _abi =
-      RegExp(r'(?:^|[-_.])(arm64-v8a|armeabi-v7a|x86_64|x86)(?=[-_.])');
+  static final _abi = RegExp(
+    r'(?:^|[-_.])(arm64-v8a|armeabi-v7a|x86_64|x86)(?=[-_.])',
+  );
 
   /// El APK para un aparato con [abis], en su orden de preferencia
   /// (`Build.SUPPORTED_ABIS`). Uno sin procesador en el nombre vale para todos.
@@ -118,15 +121,18 @@ class FeedException implements Exception {
   final FeedError error;
   final String? detail;
   @override
-  String toString() => 'FeedException(${error.name}${detail == null ? '' : ' $detail'})';
+  String toString() =>
+      'FeedException(${error.name}${detail == null ? '' : ' $detail'})';
 }
 
 /// Versiones publicadas en GitHub. API pública, sin cuenta ni token: solo se
 /// envía el nombre de la app como `User-Agent` (GitHub lo exige).
 class ReleaseFeed {
   ReleaseFeed({http.Client? client, Uri? base})
-      : _client = client ?? http.Client(),
-        base = base ?? Uri.parse('https://api.github.com/repos/breisnerlopez/rensi-iptv');
+    : _client = client ?? http.Client(),
+      base =
+          base ??
+          Uri.parse('https://api.github.com/repos/breisnerlopez/rensi-iptv');
 
   final http.Client _client;
 
@@ -140,8 +146,9 @@ class ReleaseFeed {
   };
 
   Uri _uri(String path, [Map<String, String>? query]) => base.replace(
-      path: '${base.path.replaceAll(RegExp(r'/$'), '')}/$path',
-      queryParameters: query);
+    path: '${base.path.replaceAll(RegExp(r'/$'), '')}/$path',
+    queryParameters: query,
+  );
 
   Future<Object?> _json(Uri uri) async {
     final http.Response r;

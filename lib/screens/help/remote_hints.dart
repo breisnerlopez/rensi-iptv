@@ -14,9 +14,9 @@ class RemoteHints extends ChangeNotifier {
   Future<void>? _loading;
 
   Future<void> _load() => _loading ??= () async {
-        _enabled = await UserPreferences.getShowRemoteHints();
-        _counts = await UserPreferences.getRemoteHintCounts();
-      }();
+    _enabled = await UserPreferences.getShowRemoteHints();
+    _counts = await UserPreferences.getRemoteHintCounts();
+  }();
 
   /// Verdadero si toca enseñar [id], y lo cuenta como enseñada.
   Future<bool> claim(String id, {int max = 3}) async {
@@ -49,7 +49,12 @@ class RemoteHints extends ChangeNotifier {
 /// Línea de ayuda para el pie de una pantalla de TV. No recibe el foco, no
 /// ocupa sitio cuando ya se aprendió y no aparece en el móvil.
 class RemoteHintLine extends StatefulWidget {
-  const RemoteHintLine({super.key, required this.id, required this.text, this.max = 3});
+  const RemoteHintLine({
+    super.key,
+    required this.id,
+    required this.text,
+    this.max = 3,
+  });
 
   /// Qué enseña: `long_press_ok`, `player_down`…
   final String id;
@@ -68,9 +73,11 @@ class _RemoteHintLineState extends State<RemoteHintLine> {
     super.didChangeDependencies();
     if (_asked || !RensiFormFactor.of(context).isTv) return;
     _asked = true;
-    unawaited(RemoteHints.instance.claim(widget.id, max: widget.max).then((v) {
-      if (mounted && v) setState(() => _show = true);
-    }));
+    unawaited(
+      RemoteHints.instance.claim(widget.id, max: widget.max).then((v) {
+        if (mounted && v) setState(() => _show = true);
+      }),
+    );
   }
 
   @override
@@ -83,8 +90,10 @@ class _RemoteHintLineState extends State<RemoteHintLine> {
         Icon(RensiIcons.info, size: 16, color: c.text2),
         const SizedBox(width: RensiSpace.s2),
         Flexible(
-          child: Text(widget.text,
-              style: RensiType.of(context).label.copyWith(color: c.text2)),
+          child: Text(
+            widget.text,
+            style: RensiType.of(context).label.copyWith(color: c.text2),
+          ),
         ),
       ],
     );

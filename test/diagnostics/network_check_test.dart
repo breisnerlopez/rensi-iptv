@@ -33,8 +33,11 @@ void main() {
 
   test('mide latencia y velocidad con una sola descarga', () async {
     final progress = <double>[];
-    final r = await NetworkCheck().run(at('/'),
-        sample: at('/movie/u/p/1.mkv'), onProgress: progress.add);
+    final r = await NetworkCheck().run(
+      at('/'),
+      sample: at('/movie/u/p/1.mkv'),
+      onProgress: progress.add,
+    );
     expect(r.failure, isNull);
     expect(r.latencyMs, lessThan(1000));
     expect(r.mbps, greaterThan(0));
@@ -43,12 +46,14 @@ void main() {
   });
 
   test('no pasa del límite de datos ni de tiempo', () async {
-    final r = await NetworkCheck(maxBytes: 500000)
-        .run(at('/'), sample: at('/a.ts'));
+    final r = await NetworkCheck(
+      maxBytes: 500000,
+    ).run(at('/'), sample: at('/a.ts'));
     expect(r.bytes, lessThan(1500000));
     final watch = Stopwatch()..start();
-    await NetworkCheck(maxDuration: const Duration(milliseconds: 60))
-        .run(at('/'), sample: at('/a.ts'));
+    await NetworkCheck(
+      maxDuration: const Duration(milliseconds: 60),
+    ).run(at('/'), sample: at('/a.ts'));
     expect(watch.elapsedMilliseconds, lessThan(3000));
   });
 
@@ -58,8 +63,8 @@ void main() {
     expect(refused.failure, 'http 403');
     expect(refused.latencyMs, isNotNull);
     final gone = await NetworkCheck(
-            connect: (_, __) async => throw const SocketException('x'))
-        .run(at('/'), sample: at('/a.ts'));
+      connect: (_, __) async => throw const SocketException('x'),
+    ).run(at('/'), sample: at('/a.ts'));
     expect(gone.failure, 'unreachable');
   });
 

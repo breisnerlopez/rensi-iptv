@@ -60,12 +60,12 @@ class UpdateController extends ChangeNotifier {
     this.now = DateTime.now,
     String feed = const String.fromEnvironment('RENSI_UPDATE_FEED'),
     bool? supported,
-  })  : _bridge = bridge ?? SystemBridge.instance,
-        _client = client ?? http.Client.new,
-        _directory = directory ?? _defaultDirectory,
-        _readInstalled = installed ?? _defaultInstalled,
-        _feedOverride = feed,
-        _supported = supported ?? (!kIsWeb && Platform.isAndroid);
+  }) : _bridge = bridge ?? SystemBridge.instance,
+       _client = client ?? http.Client.new,
+       _directory = directory ?? _defaultDirectory,
+       _readInstalled = installed ?? _defaultInstalled,
+       _feedOverride = feed,
+       _supported = supported ?? (!kIsWeb && Platform.isAndroid);
 
   static final UpdateController instance = UpdateController();
 
@@ -102,13 +102,12 @@ class UpdateController extends ChangeNotifier {
   StreamSubscription<dynamic>? _installSub;
 
   bool get busy => switch (_stage) {
-        UpdateStage.checking ||
-        UpdateStage.downloading ||
-        UpdateStage.verifying ||
-        UpdateStage.installing =>
-          true,
-        _ => false,
-      };
+    UpdateStage.checking ||
+    UpdateStage.downloading ||
+    UpdateStage.verifying ||
+    UpdateStage.installing => true,
+    _ => false,
+  };
 
   /// Hay versión nueva que ofrecer (también si ya se está bajando).
   bool get hasUpdate => release != null && _stage != UpdateStage.upToDate;
@@ -136,8 +135,10 @@ class UpdateController extends ChangeNotifier {
     this.problem = problem;
     problemDetail = detail;
     if (problem != null) {
-      DiagnosticLog.instance
-          .warning('update', '${problem.name} ${detail ?? ''}');
+      DiagnosticLog.instance.warning(
+        'update',
+        '${problem.name} ${detail ?? ''}',
+      );
     }
     notifyListeners();
   }
@@ -172,8 +173,7 @@ class UpdateController extends ChangeNotifier {
         lastCheck = now();
         await UserPreferences.setUpdateLastCheck(lastCheck!);
         if (r == null || !r.isNewerThan(app)) return null;
-        if (silent &&
-            r.tag == await UserPreferences.getUpdateSkippedTag()) {
+        if (silent && r.tag == await UserPreferences.getUpdateSkippedTag()) {
           return null;
         }
         return r;
@@ -215,21 +215,19 @@ class UpdateController extends ChangeNotifier {
       }
       final abis = (await _bridge.deviceReport())['abis'];
       final asset = found.apkFor(
-          abis is List ? abis.whereType<String>().toList() : const []);
+        abis is List ? abis.whereType<String>().toList() : const [],
+      );
       if (asset == null) return fail(UpdateProblem.noApk, found.tag);
       release = found;
       _asset = asset;
       _apk = await ApkDownloader(dir: await _directory()).ready(asset);
       _to(_apk == null ? UpdateStage.available : UpdateStage.ready);
     } on FeedException catch (e) {
-      fail(
-        switch (e.error) {
-          FeedError.offline => UpdateProblem.offline,
-          FeedError.rateLimited => UpdateProblem.rateLimited,
-          _ => UpdateProblem.server,
-        },
-        e.detail,
-      );
+      fail(switch (e.error) {
+        FeedError.offline => UpdateProblem.offline,
+        FeedError.rateLimited => UpdateProblem.rateLimited,
+        _ => UpdateProblem.server,
+      }, e.detail);
     } catch (e) {
       fail(UpdateProblem.server, '${e.runtimeType}');
     } finally {
@@ -297,10 +295,10 @@ class UpdateController extends ChangeNotifier {
         final wrong = check['readable'] != true
             ? UpdateProblem.corrupt
             : check['samePackage'] != true
-                ? UpdateProblem.wrongApp
-                : check['sameSignature'] == false
-                    ? UpdateProblem.wrongSignature
-                    : null;
+            ? UpdateProblem.wrongApp
+            : check['sameSignature'] == false
+            ? UpdateProblem.wrongSignature
+            : null;
         if (wrong != null) {
           file.deleteSync();
           return _to(UpdateStage.failed, problem: wrong);
@@ -314,16 +312,19 @@ class UpdateController extends ChangeNotifier {
       _to(
         UpdateStage.failed,
         problem: switch (e.failure) {
-          DownloadFailure.noSpace || DownloadFailure.disk =>
-            UpdateProblem.noSpace,
+          DownloadFailure.noSpace ||
+          DownloadFailure.disk => UpdateProblem.noSpace,
           DownloadFailure.corrupt => UpdateProblem.corrupt,
           DownloadFailure.network => UpdateProblem.download,
         },
         detail: e.detail,
       );
     } catch (e) {
-      _to(UpdateStage.failed,
-          problem: UpdateProblem.download, detail: '${e.runtimeType}');
+      _to(
+        UpdateStage.failed,
+        problem: UpdateProblem.download,
+        detail: '${e.runtimeType}',
+      );
     } finally {
       _downloader = null;
       client.close();
@@ -351,12 +352,17 @@ class UpdateController extends ChangeNotifier {
         case 'aborted':
           _to(UpdateStage.ready);
         case 'storage':
-          _to(UpdateStage.failed,
-              problem: UpdateProblem.noSpace, detail: e.message);
+          _to(
+            UpdateStage.failed,
+            problem: UpdateProblem.noSpace,
+            detail: e.message,
+          );
         default:
-          _to(UpdateStage.failed,
-              problem: UpdateProblem.rejected,
-              detail: e.message ?? e.status);
+          _to(
+            UpdateStage.failed,
+            problem: UpdateProblem.rejected,
+            detail: e.message ?? e.status,
+          );
       }
     });
     if (!await _bridge.installApk(apk.path) &&
@@ -381,15 +387,13 @@ class UpdateController extends ChangeNotifier {
 
   /// Volver a empezar tras un fallo.
   Future<void> retry() => switch (problem) {
-        UpdateProblem.download ||
-        UpdateProblem.corrupt ||
-        UpdateProblem.noSpace when release != null =>
-          _retryFrom(download),
-        UpdateProblem.rejected ||
-        UpdateProblem.noInstaller when _apk != null =>
-          _retryFrom(install),
-        _ => check(),
-      };
+    UpdateProblem.download ||
+    UpdateProblem.corrupt ||
+    UpdateProblem.noSpace when release != null => _retryFrom(download),
+    UpdateProblem.rejected ||
+    UpdateProblem.noInstaller when _apk != null => _retryFrom(install),
+    _ => check(),
+  };
 
   Future<void> _retryFrom(Future<void> Function() step) {
     _stage = UpdateStage.available;

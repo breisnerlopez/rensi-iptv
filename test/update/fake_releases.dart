@@ -10,7 +10,7 @@ import 'package:http/testing.dart';
 /// reanudación y cortes a voluntad.
 class FakeReleases {
   FakeReleases({List<int>? apk})
-      : apk = apk ?? List.generate(300000, (i) => i * 7 % 251);
+    : apk = apk ?? List.generate(300000, (i) => i * 7 % 251);
 
   final List<int> apk;
   final List<Map<String, dynamic>> releases = [];
@@ -30,52 +30,53 @@ class FakeReleases {
     String? digest,
     List<String> abis = const ['arm64-v8a', 'armeabi-v7a', 'x86_64'],
     String notes = 'Notas',
-  }) =>
-      releases.add({
-        'tag_name': tag,
-        'draft': draft,
-        'prerelease': prerelease,
-        'body': notes,
-        'published_at': '2026-12-31T00:00:00Z',
-        'assets': [
-          for (final abi in abis)
-            {
-              'name': 'rensi-iptv-android-$abi-$tag.apk',
-              'size': apk.length,
-              'state': 'uploaded',
-              'digest': digest ?? 'sha256:${sha256.convert(apk)}',
-              'browser_download_url': 'https://dl.example/$tag/$abi.apk',
-            },
-          if (build != null)
-            {
-              'name': 'version.json',
-              'size': 20,
-              'state': 'uploaded',
-              'browser_download_url': 'https://dl.example/$tag/$build.json',
-            },
-        ],
-      });
+  }) => releases.add({
+    'tag_name': tag,
+    'draft': draft,
+    'prerelease': prerelease,
+    'body': notes,
+    'published_at': '2026-12-31T00:00:00Z',
+    'assets': [
+      for (final abi in abis)
+        {
+          'name': 'rensi-iptv-android-$abi-$tag.apk',
+          'size': apk.length,
+          'state': 'uploaded',
+          'digest': digest ?? 'sha256:${sha256.convert(apk)}',
+          'browser_download_url': 'https://dl.example/$tag/$abi.apk',
+        },
+      if (build != null)
+        {
+          'name': 'version.json',
+          'size': 20,
+          'state': 'uploaded',
+          'browser_download_url': 'https://dl.example/$tag/$build.json',
+        },
+    ],
+  });
 
   http.Client client() => MockClient.streaming((request, _) async {
-        requests.add(request);
-        if (offline) throw http.ClientException('sin red');
-        final path = request.url.path;
-        http.StreamedResponse json(Object? body) => http.StreamedResponse(
-            Stream.value(utf8.encode(jsonEncode(body))), status ?? 200,
-            headers: responseHeaders);
-        if (path.endsWith('.apk')) return _download(request);
-        if (path.endsWith('.json')) {
-          return json({'build': int.parse(path.split('/').last.split('.').first)});
-        }
-        if (path.contains('/releases/tags/')) {
-          final tag = path.split('/').last;
-          final found = releases.where((r) => r['tag_name'] == tag).firstOrNull;
-          return found == null
-              ? http.StreamedResponse(const Stream.empty(), 404)
-              : json(found);
-        }
-        return json(releases);
-      });
+    requests.add(request);
+    if (offline) throw http.ClientException('sin red');
+    final path = request.url.path;
+    http.StreamedResponse json(Object? body) => http.StreamedResponse(
+      Stream.value(utf8.encode(jsonEncode(body))),
+      status ?? 200,
+      headers: responseHeaders,
+    );
+    if (path.endsWith('.apk')) return _download(request);
+    if (path.endsWith('.json')) {
+      return json({'build': int.parse(path.split('/').last.split('.').first)});
+    }
+    if (path.contains('/releases/tags/')) {
+      final tag = path.split('/').last;
+      final found = releases.where((r) => r['tag_name'] == tag).firstOrNull;
+      return found == null
+          ? http.StreamedResponse(const Stream.empty(), 404)
+          : json(found);
+    }
+    return json(releases);
+  });
 
   http.StreamedResponse _download(http.BaseRequest request) {
     final range = request.headers['Range'];
@@ -92,8 +93,11 @@ class FakeReleases {
       if (cut != null) throw http.ClientException('cortado');
     }
 
-    return http.StreamedResponse(body(), from > 0 ? 206 : 200,
-        contentLength: rest.length);
+    return http.StreamedResponse(
+      body(),
+      from > 0 ? 206 : 200,
+      contentLength: rest.length,
+    );
   }
 }
 
@@ -108,7 +112,8 @@ class FakeSystem {
         'verifyApk' => verify,
         'canInstall' => canInstall,
         'openInstallPermission' => permissionScreen,
-        'installApk' => installs ? 'session' : throw PlatformException(code: 'x'),
+        'installApk' =>
+          installs ? 'session' : throw PlatformException(code: 'x'),
         'freeBytes' => freeBytes,
         'takeUpdateLink' => link,
         'exportTargets' => targets,
@@ -143,8 +148,9 @@ class FakeSystem {
   Future<void> installer(String status, [String? message]) =>
       messenger.handlePlatformMessage(
         channel.name,
-        const StandardMethodCodec().encodeMethodCall(MethodCall(
-            'onInstallStatus', {'status': status, 'message': message})),
+        const StandardMethodCodec().encodeMethodCall(
+          MethodCall('onInstallStatus', {'status': status, 'message': message}),
+        ),
         (_) {},
       );
 

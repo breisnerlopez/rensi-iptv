@@ -44,38 +44,45 @@ class ListStatsReader {
     if (!GetIt.instance.isRegistered<AppDatabase>()) return const [];
     final reader = ListStatsReader(GetIt.instance<AppDatabase>());
     return [
-      for (final p in await PlaylistService.getPlaylists()) await reader.read(p),
+      for (final p in await PlaylistService.getPlaylists())
+        await reader.read(p),
     ];
   }
 
   // Cada consulta por separado: si una tabla cambia, el resto del informe vale.
   Future<QueryRow?> _row(String sql, String id) async {
     try {
-      return await _db.customSelect(sql,
-          variables: [Variable.withString(id)]).getSingleOrNull();
+      return await _db
+          .customSelect(sql, variables: [Variable.withString(id)])
+          .getSingleOrNull();
     } catch (_) {
       return null;
     }
   }
 
   Future<int?> _count(String table, String id, [String extra = '']) async =>
-      (await _row('SELECT COUNT(*) AS n FROM $table WHERE playlist_id = ?$extra',
-              id))
-          ?.read<int>('n');
+      (await _row(
+        'SELECT COUNT(*) AS n FROM $table WHERE playlist_id = ?$extra',
+        id,
+      ))?.read<int>('n');
 
   Future<ListStats> read(Playlist p) async {
     final m3u = p.type == PlaylistType.m3u;
     final sync = await _row(
-        'SELECT MAX(${m3u ? 'updated_at' : 'created_at'}) AS t '
-        'FROM ${m3u ? 'm3u_items' : 'categories'} WHERE playlist_id = ?',
-        p.id);
+      'SELECT MAX(${m3u ? 'updated_at' : 'created_at'}) AS t '
+      'FROM ${m3u ? 'm3u_items' : 'categories'} WHERE playlist_id = ?',
+      p.id,
+    );
     final account = m3u
         ? null
         : await _row(
             'SELECT status, exp_date, active_cons, max_connections '
             'FROM user_infos WHERE playlist_id = ? ORDER BY id DESC LIMIT 1',
-            p.id);
-    final expires = int.tryParse(account?.readNullable<String>('exp_date') ?? '');
+            p.id,
+          );
+    final expires = int.tryParse(
+      account?.readNullable<String>('exp_date') ?? '',
+    );
     return ListStats(
       id: p.id,
       name: p.name,
@@ -103,18 +110,22 @@ class ListStatsReader {
   Future<Uri?> sampleUrl(Playlist p) async {
     if (p.type == PlaylistType.m3u) {
       final row = await _row(
-          'SELECT url FROM m3u_items WHERE playlist_id = ? '
-          'ORDER BY content_type = 1 DESC LIMIT 1',
-          p.id);
+        'SELECT url FROM m3u_items WHERE playlist_id = ? '
+        'ORDER BY content_type = 1 DESC LIMIT 1',
+        p.id,
+      );
       return Uri.tryParse(row?.read<String>('url') ?? '');
     }
     final row = await _row(
-        'SELECT stream_id, container_extension FROM vod_streams '
-        'WHERE playlist_id = ? LIMIT 1',
-        p.id);
+      'SELECT stream_id, container_extension FROM vod_streams '
+      'WHERE playlist_id = ? LIMIT 1',
+      p.id,
+    );
     if (row == null || p.url == null) return null;
     final ext = row.read<String>('container_extension');
-    return Uri.tryParse('${p.url}/movie/${p.username}/${p.password}/'
-        '${row.read<String>('stream_id')}${ext.isEmpty ? '' : '.$ext'}');
+    return Uri.tryParse(
+      '${p.url}/movie/${p.username}/${p.password}/'
+      '${row.read<String>('stream_id')}${ext.isEmpty ? '' : '.$ext'}',
+    );
   }
 }

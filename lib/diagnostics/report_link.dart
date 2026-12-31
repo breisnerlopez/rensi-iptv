@@ -16,16 +16,22 @@ class ReportLink {
   final HttpServer _server;
   final Uri uri;
 
-  static Future<ReportLink> open(Uint8List bytes, String fileName,
-      {InternetAddress? address}) async {
+  static Future<ReportLink> open(
+    Uint8List bytes,
+    String fileName, {
+    InternetAddress? address,
+  }) async {
     final host = address?.address ?? await LocalFileServer().lanIp();
     if (host == null) throw const SocketException('sin red local');
     final server = await HttpServer.bind(address ?? InternetAddress.anyIPv4, 0);
     final random = Random.secure();
-    final token = base64Url
-        .encode(List.generate(9, (_) => random.nextInt(256)));
-    final link = ReportLink._(server,
-        Uri(scheme: 'http', host: host, port: server.port, path: '/$token'));
+    final token = base64Url.encode(
+      List.generate(9, (_) => random.nextInt(256)),
+    );
+    final link = ReportLink._(
+      server,
+      Uri(scheme: 'http', host: host, port: server.port, path: '/$token'),
+    );
     server.listen((request) async {
       try {
         final response = request.response;

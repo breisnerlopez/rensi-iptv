@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:rensi_iptv/design/design.dart';
 
@@ -49,7 +50,10 @@ class _RensiSectionsScreenState extends State<RensiSectionsScreen> {
   late String _selected = widget.initial ?? widget.sections.first.id;
   final Map<String, FocusNode> _nodes = {};
   final _pane = FocusNode(
-      debugLabel: 'dia-pane', canRequestFocus: false, skipTraversal: true);
+    debugLabel: 'dia-pane',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
   final _scroll = ScrollController();
   bool _cameFromPane = false, _paneFocused = false;
 
@@ -99,11 +103,24 @@ class _RensiSectionsScreenState extends State<RensiSectionsScreen> {
     }
   }
 
+  /// Hacia el contenido se entra siempre por el principio, no por lo que caiga
+  /// a la altura de la fila del índice.
+  KeyEventResult _onIndexKey(FocusNode node, KeyEvent event) {
+    final towardsPane = Directionality.of(context) == TextDirection.ltr
+        ? LogicalKeyboardKey.arrowRight
+        : LogicalKeyboardKey.arrowLeft;
+    if (event is KeyUpEvent || event.logicalKey != towardsPane) {
+      return KeyEventResult.ignored;
+    }
+    _enterPane();
+    return KeyEventResult.handled;
+  }
+
   void _openPage(RensiSection s) => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => _SectionPage(title: s.title, builder: s.builder),
-        ),
-      );
+    MaterialPageRoute<void>(
+      builder: (_) => _SectionPage(title: s.title, builder: s.builder),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -113,24 +130,24 @@ class _RensiSectionsScreenState extends State<RensiSectionsScreen> {
   }
 
   Widget _narrow(BuildContext context, RensiMetrics m) => RensiScreen(
-        appBar: AppBar(title: Text(widget.title)),
-        child: SafeArea(
-          child: ListView(
-            padding: m.screenPadding,
-            children: [
-              for (final s in widget.sections)
-                RensiListRow(
-                  key: ValueKey('f:seccion:${s.id}'),
-                  icon: s.icon,
-                  title: s.title,
-                  subtitle: s.subtitle,
-                  chevron: true,
-                  onPressed: () => _openPage(s),
-                ),
-            ],
-          ),
-        ),
-      );
+    appBar: AppBar(title: Text(widget.title)),
+    child: SafeArea(
+      child: ListView(
+        padding: m.screenPadding,
+        children: [
+          for (final s in widget.sections)
+            RensiListRow(
+              key: ValueKey('f:seccion:${s.id}'),
+              icon: s.icon,
+              title: s.title,
+              subtitle: s.subtitle,
+              chevron: true,
+              onPressed: () => _openPage(s),
+            ),
+        ],
+      ),
+    ),
+  );
 
   Widget _wide(BuildContext context, RensiMetrics m) {
     final t = RensiType.of(context);
@@ -145,52 +162,65 @@ class _RensiSectionsScreenState extends State<RensiSectionsScreen> {
         child: SafeArea(
           child: Padding(
             padding: EdgeInsetsDirectional.only(
-                start: m.marginH, end: m.marginH, top: m.marginV),
+              start: m.marginH,
+              end: m.marginH,
+              top: m.marginV,
+            ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 SizedBox(
                   width: RensiPanelWidth.settingsIndex,
-                  child: RensiFocusZone(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (m.isTv)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: RensiSpace.s4),
-                            child: Semantics(
-                              header: true,
-                              child: Text(widget.title,
+                  child: Focus(
+                    canRequestFocus: false,
+                    skipTraversal: true,
+                    onKeyEvent: _onIndexKey,
+                    child: RensiFocusZone(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (m.isTv)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                bottom: RensiSpace.s4,
+                              ),
+                              child: Semantics(
+                                header: true,
+                                child: Text(
+                                  widget.title,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: t.title),
+                                  style: t.title,
+                                ),
+                              ),
+                            ),
+                          Expanded(
+                            child: ListView(
+                              padding: EdgeInsets.only(bottom: m.marginV),
+                              children: [
+                                for (final s in widget.sections)
+                                  RensiListRow(
+                                    key: ValueKey('f:seccion:${s.id}'),
+                                    focusNode: _node(s.id),
+                                    autofocus: s.id == _selected,
+                                    icon: s.icon,
+                                    title: s.title,
+                                    selected: s.id == _selected,
+                                    onFocusChange: (f) =>
+                                        _onIndexFocus(s.id, f),
+                                    onPressed: () {
+                                      _select(s.id);
+                                      WidgetsBinding.instance
+                                          .addPostFrameCallback((_) {
+                                            if (mounted) _enterPane();
+                                          });
+                                    },
+                                  ),
+                              ],
                             ),
                           ),
-                        Expanded(
-                          child: ListView(
-                            padding: EdgeInsets.only(bottom: m.marginV),
-                            children: [
-                              for (final s in widget.sections)
-                                RensiListRow(
-                                  key: ValueKey('f:seccion:${s.id}'),
-                                  focusNode: _node(s.id),
-                                  autofocus: s.id == _selected,
-                                  icon: s.icon,
-                                  title: s.title,
-                                  selected: s.id == _selected,
-                                  onFocusChange: (f) => _onIndexFocus(s.id, f),
-                                  onPressed: () {
-                                    _select(s.id);
-                                    WidgetsBinding.instance
-                                        .addPostFrameCallback((_) {
-                                      if (mounted) _enterPane();
-                                    });
-                                  },
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -277,39 +307,49 @@ class RensiInfoRow extends StatelessWidget {
         constraints: BoxConstraints(minHeight: m.isTv ? 36 : 48),
         child: Padding(
           padding: EdgeInsets.symmetric(
-              horizontal: m.rowPadding, vertical: RensiSpace.s1),
-          child: Builder(builder: (context) {
-            final tone = RensiTone.of(context);
-            final bad = tone.onPlate ? c.errorInk : c.errorText;
-            return ExcludeSemantics(
-              child: Row(
-                children: [
-                  if (warning)
-                    Padding(
-                      padding:
-                          const EdgeInsetsDirectional.only(end: RensiSpace.s2),
-                      child: Icon(RensiIcons.warning, size: 18, color: bad),
+            horizontal: m.rowPadding,
+            vertical: RensiSpace.s1,
+          ),
+          child: Builder(
+            builder: (context) {
+              final tone = RensiTone.of(context);
+              final bad = tone.onPlate ? c.errorInk : c.errorText;
+              return ExcludeSemantics(
+                child: Row(
+                  children: [
+                    if (warning)
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(
+                          end: RensiSpace.s2,
+                        ),
+                        child: Icon(RensiIcons.warning, size: 18, color: bad),
+                      ),
+                    Expanded(
+                      flex: 2,
+                      child: Text(
+                        label,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.body.copyWith(color: tone.secondary),
+                      ),
                     ),
-                  Expanded(
-                    flex: 2,
-                    child: Text(label,
+                    const SizedBox(width: RensiSpace.s3),
+                    Expanded(
+                      flex: 3,
+                      child: Text(
+                        value,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: t.body.copyWith(color: tone.secondary)),
-                  ),
-                  const SizedBox(width: RensiSpace.s3),
-                  Expanded(
-                    flex: 3,
-                    child: Text(value,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.bodyStrong
-                            .copyWith(color: warning ? bad : tone.primary)),
-                  ),
-                ],
-              ),
-            );
-          }),
+                        style: t.bodyStrong.copyWith(
+                          color: warning ? bad : tone.primary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
         ),
       ),
     );
@@ -329,7 +369,9 @@ class RensiReadable extends StatelessWidget {
     final c = RensiColors.of(context);
     final content = Padding(
       padding: EdgeInsets.symmetric(
-          horizontal: m.isTv ? m.rowPadding : 0, vertical: RensiSpace.s2),
+        horizontal: m.isTv ? m.rowPadding : 0,
+        vertical: RensiSpace.s2,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -347,23 +389,29 @@ class RensiReadable extends StatelessWidget {
     return Focus(
       onFocusChange: (f) {
         if (f) {
-          Scrollable.ensureVisible(context,
-              alignment: 0.3,
-              duration: RensiMotion.resolve(context, RensiMotion.scroll));
+          Scrollable.ensureVisible(
+            context,
+            alignment: 0.3,
+            duration: RensiMotion.resolve(context, RensiMotion.scroll),
+          );
         }
       },
-      child: Builder(builder: (context) {
-        final focused = Focus.of(context).hasPrimaryFocus;
-        return DecoratedBox(
-          decoration: BoxDecoration(
-            border: BorderDirectional(
-              start: BorderSide(
-                  width: 3, color: focused ? c.focus : Colors.transparent),
+      child: Builder(
+        builder: (context) {
+          final focused = Focus.of(context).hasPrimaryFocus;
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              border: BorderDirectional(
+                start: BorderSide(
+                  width: 3,
+                  color: focused ? c.focus : Colors.transparent,
+                ),
+              ),
             ),
-          ),
-          child: content,
-        );
-      }),
+            child: content,
+          );
+        },
+      ),
     );
   }
 }
@@ -379,20 +427,26 @@ class RensiQr extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = RensiColors.dark();
     final code = QrCode.fromData(
-        data: data, errorCorrectLevel: QrErrorCorrectLevel.L);
+      data: data,
+      errorCorrectLevel: QrErrorCorrectLevel.L,
+    );
     final module = size / (code.moduleCount + 8);
     return Container(
       width: size,
       height: size,
       padding: EdgeInsets.all(module * 4),
-      decoration:
-          BoxDecoration(color: c.focus, borderRadius: RensiRadius.imageAll),
+      decoration: BoxDecoration(
+        color: c.focus,
+        borderRadius: RensiRadius.imageAll,
+      ),
       child: QrImageView.withQr(
         qr: code,
         padding: EdgeInsets.zero,
         eyeStyle: QrEyeStyle(eyeShape: QrEyeShape.square, color: c.bg),
         dataModuleStyle: QrDataModuleStyle(
-            dataModuleShape: QrDataModuleShape.square, color: c.bg),
+          dataModuleShape: QrDataModuleShape.square,
+          color: c.bg,
+        ),
       ),
     );
   }
@@ -421,7 +475,9 @@ class RensiCodeBoxes extends StatelessWidget {
               margin: const EdgeInsetsDirectional.only(end: RensiSpace.s2),
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                  color: c.surface2, borderRadius: RensiRadius.controlAll),
+                color: c.surface2,
+                borderRadius: RensiRadius.controlAll,
+              ),
               child: Text(digit, style: t.title.copyWith(color: c.text)),
             ),
         ],

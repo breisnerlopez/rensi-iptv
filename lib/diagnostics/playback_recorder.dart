@@ -11,20 +11,26 @@ import 'package:rensi_iptv/widgets/video_widget.dart';
 
 /// Datos técnicos de una reproducción. Sin título ni dirección, a propósito.
 class PlaybackSummary {
-  PlaybackSummary({DateTime? startedAt}) : startedAt = startedAt ?? DateTime.now();
+  PlaybackSummary({DateTime? startedAt})
+    : startedAt = startedAt ?? DateTime.now();
 
-  factory PlaybackSummary.fromJson(Map<String, dynamic> j) => PlaybackSummary(
-        startedAt:
-            DateTime.fromMillisecondsSinceEpoch((j['at'] as num?)?.toInt() ?? 0),
-      )
+  factory PlaybackSummary.fromJson(Map<String, dynamic> j) =>
+      PlaybackSummary(
+          startedAt: DateTime.fromMillisecondsSinceEpoch(
+            (j['at'] as num?)?.toInt() ?? 0,
+          ),
+        )
         ..kind = j['kind'] as String?
         ..seconds = (j['seconds'] as num?)?.toInt() ?? 0
         ..firstFrameMs = (j['firstFrameMs'] as num?)?.toInt()
         ..rebuffers = (j['rebuffers'] as num?)?.toInt() ?? 0
         ..rebufferMs = (j['rebufferMs'] as num?)?.toInt() ?? 0
         ..errors = (j['errors'] as num?)?.toInt() ?? 0
-        ..props.addAll((j['props'] as Map<String, dynamic>? ?? const {})
-            .map((k, v) => MapEntry(k, '$v')));
+        ..props.addAll(
+          (j['props'] as Map<String, dynamic>? ?? const {}).map(
+            (k, v) => MapEntry(k, '$v'),
+          ),
+        );
 
   final DateTime startedAt;
 
@@ -38,15 +44,15 @@ class PlaybackSummary {
   final Map<String, String> props = {};
 
   Map<String, dynamic> toJson() => {
-        'at': startedAt.millisecondsSinceEpoch,
-        'kind': kind,
-        'seconds': seconds,
-        'firstFrameMs': firstFrameMs,
-        'rebuffers': rebuffers,
-        'rebufferMs': rebufferMs,
-        'errors': errors,
-        'props': props,
-      };
+    'at': startedAt.millisecondsSinceEpoch,
+    'kind': kind,
+    'seconds': seconds,
+    'firstFrameMs': firstFrameMs,
+    'rebuffers': rebuffers,
+    'rebufferMs': rebufferMs,
+    'errors': errors,
+    'props': props,
+  };
 
   num? _n(String key) => num.tryParse(props[key] ?? '');
 
@@ -55,7 +61,8 @@ class PlaybackSummary {
     return w == null || h == null ? null : '$w×$h';
   }
 
-  double? get fps => (_n('estimated-vf-fps') ?? _n('container-fps'))?.toDouble();
+  double? get fps =>
+      (_n('estimated-vf-fps') ?? _n('container-fps'))?.toDouble();
 
   int? get droppedFrames {
     final vo = _n('frame-drop-count'), dec = _n('decoder-frame-drop-count');
@@ -102,7 +109,8 @@ class PlaybackRecorder {
     _file = file;
     try {
       _last = PlaybackSummary.fromJson(
-          jsonDecode(file.readAsStringSync()) as Map<String, dynamic>);
+        jsonDecode(file.readAsStringSync()) as Map<String, dynamic>,
+      );
     } catch (_) {
       // Aún no se ha reproducido nada en este aparato.
     }
@@ -154,35 +162,44 @@ class PlaybackRecorder {
     _player = player;
     _begin(kind);
     _subs
-      ..add(player.stream.error.listen((e) {
-        _current?.errors++;
-        _log.error('player', e);
-      }))
-      ..add(player.stream.position.listen((p) {
-        final now = _current;
-        if (now == null || now.firstFrameMs != null || p <= Duration.zero) return;
-        now.firstFrameMs = _opening.elapsedMilliseconds;
-        unawaited(_sample());
-      }))
-      ..add(player.stream.buffering.listen((buffering) {
-        final now = _current;
-        if (now?.firstFrameMs == null) return;
-        if (buffering) {
-          now!.rebuffers++;
-          _stall
-            ..reset()
-            ..start();
-        } else if (_stall.isRunning) {
-          _stall.stop();
-          now!.rebufferMs += _stall.elapsedMilliseconds;
-        }
-      }))
+      ..add(
+        player.stream.error.listen((e) {
+          _current?.errors++;
+          _log.error('player', e);
+        }),
+      )
+      ..add(
+        player.stream.position.listen((p) {
+          final now = _current;
+          if (now == null || now.firstFrameMs != null || p <= Duration.zero)
+            return;
+          now.firstFrameMs = _opening.elapsedMilliseconds;
+          unawaited(_sample());
+        }),
+      )
+      ..add(
+        player.stream.buffering.listen((buffering) {
+          final now = _current;
+          if (now?.firstFrameMs == null) return;
+          if (buffering) {
+            now!.rebuffers++;
+            _stall
+              ..reset()
+              ..start();
+          } else if (_stall.isRunning) {
+            _stall.stop();
+            now!.rebufferMs += _stall.elapsedMilliseconds;
+          }
+        }),
+      )
       // Otro capítulo u otro canal sin cerrar el reproductor: empieza otra.
-      ..add(player.stream.playlist.skip(1).listen((_) {
-        if (_current?.firstFrameMs == null) return;
-        _finish();
-        _begin(app.PlayerState.currentContent?.contentType.name);
-      }));
+      ..add(
+        player.stream.playlist.skip(1).listen((_) {
+          if (_current?.firstFrameMs == null) return;
+          _finish();
+          _begin(app.PlayerState.currentContent?.contentType.name);
+        }),
+      );
   }
 
   void _begin(String? kind) {
@@ -223,13 +240,14 @@ class PlaybackRecorder {
     if (done == null) return;
     _last = done;
     _log.info(
-        'player',
-        'fin ${done.kind ?? '-'} ${done.seconds}s ${done.resolution ?? '-'} '
-        'hwdec=${done.props['hwdec-current'] ?? '-'} '
-        'vo=${done.props['current-vo'] ?? '-'} '
-        'inicio=${done.firstFrameMs ?? '-'}ms '
-        'perdidos=${done.droppedFrames ?? '-'} '
-        'pausas=${done.rebuffers}/${done.rebufferMs}ms errores=${done.errors}');
+      'player',
+      'fin ${done.kind ?? '-'} ${done.seconds}s ${done.resolution ?? '-'} '
+          'hwdec=${done.props['hwdec-current'] ?? '-'} '
+          'vo=${done.props['current-vo'] ?? '-'} '
+          'inicio=${done.firstFrameMs ?? '-'}ms '
+          'perdidos=${done.droppedFrames ?? '-'} '
+          'pausas=${done.rebuffers}/${done.rebufferMs}ms errores=${done.errors}',
+    );
     try {
       _file?.writeAsStringSync(jsonEncode(done.toJson()));
     } catch (_) {}

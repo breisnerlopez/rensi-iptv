@@ -20,11 +20,11 @@ class LogEntry {
   final String message;
 
   String toJsonLine() => jsonEncode({
-        't': time.millisecondsSinceEpoch,
-        'l': level.index,
-        'g': tag,
-        'm': message,
-      });
+    't': time.millisecondsSinceEpoch,
+    'l': level.index,
+    'g': tag,
+    'm': message,
+  });
 
   /// Null si la línea está cortada (la app murió escribiéndola).
   static LogEntry? tryParse(String line) {
@@ -78,8 +78,10 @@ class DiagnosticLog extends ChangeNotifier {
   /// De la más antigua a la más reciente.
   List<LogEntry> get entries => List.unmodifiable(_entries);
 
-  List<LogEntry> get errors =>
-      [for (final e in _entries) if (e.level == LogLevel.error) e];
+  List<LogEntry> get errors => [
+    for (final e in _entries)
+      if (e.level == LogLevel.error) e,
+  ];
 
   File _file(int n) => File('${_dir!.path}/registro.$n.jsonl');
 
@@ -93,8 +95,7 @@ class DiagnosticLog extends ChangeNotifier {
         final file = _file(n);
         if (!file.existsSync()) continue;
         if (n == 0) _size = file.lengthSync();
-        before.addAll(
-            _tail(file).map(LogEntry.tryParse).whereType<LogEntry>());
+        before.addAll(_tail(file).map(LogEntry.tryParse).whereType<LogEntry>());
       }
       final now = _entries.toList();
       _entries
@@ -118,7 +119,8 @@ class DiagnosticLog extends ChangeNotifier {
       final length = raf.lengthSync();
       if (length > bytes) raf.setPositionSync(length - bytes);
       return const LineSplitter().convert(
-          utf8.decode(raf.readSync(bytes), allowMalformed: true));
+        utf8.decode(raf.readSync(bytes), allowMalformed: true),
+      );
     } finally {
       raf.closeSync();
     }
@@ -129,9 +131,10 @@ class DiagnosticLog extends ChangeNotifier {
   void warning(String tag, Object? message) =>
       add(LogLevel.warning, tag, message);
   void error(String tag, Object? message, [StackTrace? stack]) => add(
-      LogLevel.error,
-      tag,
-      stack == null ? message : '$message\n${_shortStack(stack)}');
+    LogLevel.error,
+    tag,
+    stack == null ? message : '$message\n${_shortStack(stack)}',
+  );
 
   static String _shortStack(StackTrace stack) =>
       stack.toString().trim().split('\n').take(25).join('\n');

@@ -23,16 +23,19 @@ abstract final class UpdatePrompts {
     final updater = UpdateController.instance;
     final justUpdated = await updater.consumeJustUpdated();
     _links ??= SystemBridge.instance.updateLinks.listen((_) => _openLink());
-    _lifecycle ??= AppLifecycleListener(onResume: () {
-      unawaited(updater.onResumed());
-      // Una TV casi nunca cierra la app: se mira también al volver a ella.
-      unawaited(_checkAndTell());
-    });
+    _lifecycle ??= AppLifecycleListener(
+      onResume: () {
+        unawaited(updater.onResumed());
+        // Una TV casi nunca cierra la app: se mira también al volver a ella.
+        unawaited(_checkAndTell());
+      },
+    );
     unawaited(_openLink());
     Timer(_settle, () {
       if (justUpdated) {
-        _tell((loc) =>
-            loc.dia_updated_to('${updater.installed?.version ?? ''}'));
+        _tell(
+          (loc) => loc.dia_updated_to('${updater.installed?.version ?? ''}'),
+        );
       }
       unawaited(_checkAndTell());
     });
@@ -63,14 +66,15 @@ abstract final class UpdatePrompts {
   }
 
   static Future<void> _openLink() async {
-    final link = Uri.tryParse(await SystemBridge.instance.takeUpdateLink() ?? '');
+    final link = Uri.tryParse(
+      await SystemBridge.instance.takeUpdateLink() ?? '',
+    );
     final tag = link?.queryParameters['tag'];
     if (link == null) return;
     // La app puede estar aún pintando su primera pantalla.
     for (var i = 0; i < 40 && appNavigatorKey.currentState == null; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 250));
     }
-    unawaited(appNavigatorKey.currentState
-        ?.push(UpdateScreen.route(tag: tag)));
+    unawaited(appNavigatorKey.currentState?.push(UpdateScreen.route(tag: tag)));
   }
 }

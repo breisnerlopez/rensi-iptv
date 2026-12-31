@@ -34,14 +34,14 @@ class _SafeModeAppState extends State<SafeModeApp> {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'Rensi IPTV',
-        debugShowCheckedModeBanner: false,
-        locale: _locale,
-        supportedLocales: AppLocalizations.supportedLocales,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        theme: AppThemes.darkTheme,
-        home: SafeModeScreen(onContinue: widget.onContinue),
-      );
+    title: 'Rensi IPTV',
+    debugShowCheckedModeBanner: false,
+    locale: _locale,
+    supportedLocales: AppLocalizations.supportedLocales,
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    theme: AppThemes.darkTheme,
+    home: SafeModeScreen(onContinue: widget.onContinue),
+  );
 }
 
 class SafeModeScreen extends StatefulWidget {
@@ -67,20 +67,25 @@ class _SafeModeScreenState extends State<SafeModeScreen> {
     if (mounted) setState(() => _done.add(id));
   }
 
-  Widget _option(String id, IconData icon, String title, String help,
-          Future<void> Function() action) =>
-      RensiListRow(
-        key: ValueKey('f:seguro:$id'),
-        icon: icon,
-        title: title,
-        subtitle: help,
-        trailing: _done.contains(id)
-            ? Builder(
-                builder: (context) => Icon(RensiIcons.check,
-                    color: RensiTone.of(context).accent))
-            : null,
-        onPressed: () => _fix(id, action),
-      );
+  Widget _option(
+    String id,
+    IconData icon,
+    String title,
+    String help,
+    Future<void> Function() action,
+  ) => RensiListRow(
+    key: ValueKey('f:seguro:$id'),
+    icon: icon,
+    title: title,
+    subtitle: help,
+    trailing: _done.contains(id)
+        ? Builder(
+            builder: (context) =>
+                Icon(RensiIcons.check, color: RensiTone.of(context).accent),
+          )
+        : null,
+    onPressed: () => _fix(id, action),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -106,8 +111,10 @@ class _SafeModeScreenState extends State<SafeModeScreen> {
                   children: [
                     Text(loc.dia_safe_title, style: t.title),
                     const SizedBox(height: RensiSpace.s2),
-                    Text(loc.dia_safe_body,
-                        style: t.bodyLarge.copyWith(color: c.text2)),
+                    Text(
+                      loc.dia_safe_body,
+                      style: t.bodyLarge.copyWith(color: c.text2),
+                    ),
                     const SizedBox(height: RensiSpace.s4),
                     RensiButton.primary(
                       key: const ValueKey('f:seguro:abrir'),
@@ -120,23 +127,30 @@ class _SafeModeScreenState extends State<SafeModeScreen> {
                     RensiRowGroup(
                       title: loc.dia_safe_try,
                       children: [
-                        _option('cache', RensiIcons.delete, loc.dia_safe_cache,
-                            loc.dia_safe_cache_help, () async {
-                          await storage.clearImages();
-                          await storage.clearTmdb();
-                        }),
                         _option(
-                            'lista',
-                            RensiIcons.source,
-                            loc.dia_safe_list,
-                            loc.dia_safe_list_help,
-                            UserPreferences.removeLastPlaylist),
+                          'cache',
+                          RensiIcons.delete,
+                          loc.dia_safe_cache,
+                          loc.dia_safe_cache_help,
+                          () async {
+                            await storage.clearImages();
+                            await storage.clearTmdb();
+                          },
+                        ),
                         _option(
-                            'video',
-                            RensiIcons.quality,
-                            loc.dia_safe_decoder,
-                            loc.dia_safe_decoder_help,
-                            () => UserPreferences.setVideoDecoder('auto')),
+                          'lista',
+                          RensiIcons.source,
+                          loc.dia_safe_list,
+                          loc.dia_safe_list_help,
+                          UserPreferences.removeLastPlaylist,
+                        ),
+                        _option(
+                          'video',
+                          RensiIcons.quality,
+                          loc.dia_safe_decoder,
+                          loc.dia_safe_decoder_help,
+                          () => UserPreferences.setVideoDecoder('auto'),
+                        ),
                         RensiListRow(
                           key: const ValueKey('f:seguro:actualizar'),
                           icon: RensiIcons.refresh,
@@ -152,8 +166,9 @@ class _SafeModeScreenState extends State<SafeModeScreen> {
                           title: loc.dia_title,
                           subtitle: loc.dia_safe_report_help,
                           chevron: true,
-                          onPressed: () => Navigator.of(context)
-                              .push(DiagnosticsScreen.route(initial: 'export')),
+                          onPressed: () => Navigator.of(
+                            context,
+                          ).push(DiagnosticsScreen.route(initial: 'export')),
                         ),
                       ],
                     ),

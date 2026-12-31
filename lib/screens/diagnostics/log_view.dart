@@ -53,9 +53,10 @@ class _LogViewState extends State<LogView> {
       actions: [
         RensiDialogAction(label: loc.dis_cancel, value: false),
         RensiDialogAction(
-            label: loc.dia_log_clear,
-            value: true,
-            style: RensiButtonStyle.destructive),
+          label: loc.dia_log_clear,
+          value: true,
+          style: RensiButtonStyle.destructive,
+        ),
       ],
     );
     if (yes == true) _log.clear();
@@ -102,8 +103,10 @@ class _LogViewState extends State<LogView> {
         if (all.isEmpty)
           Padding(
             padding: EdgeInsets.symmetric(horizontal: m.rowPadding),
-            child: Text(_onlyErrors ? loc.dia_log_no_errors : loc.dia_log_empty,
-                style: t.bodyLarge.copyWith(color: c.text2)),
+            child: Text(
+              _onlyErrors ? loc.dia_log_no_errors : loc.dia_log_empty,
+              style: t.bodyLarge.copyWith(color: c.text2),
+            ),
           ),
         for (final e in all.take(_shown))
           RensiFocusable(
@@ -115,26 +118,34 @@ class _LogViewState extends State<LogView> {
             ),
             child: Padding(
               padding: EdgeInsets.symmetric(
-                  horizontal: m.rowPadding, vertical: RensiSpace.s2),
-              child: Builder(builder: (context) {
-                final tone = RensiTone.of(context);
-                final alert = switch (e.level) {
-                  LogLevel.error => tone.onPlate ? c.errorInk : c.errorText,
-                  LogLevel.warning => tone.gold,
-                  _ => tone.secondary,
-                };
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('${time.format(e.time)} · ${e.tag}',
-                        style: t.caption.copyWith(color: alert)),
-                    Text(e.message.split('\n').first,
+                horizontal: m.rowPadding,
+                vertical: RensiSpace.s2,
+              ),
+              child: Builder(
+                builder: (context) {
+                  final tone = RensiTone.of(context);
+                  final alert = switch (e.level) {
+                    LogLevel.error => tone.onPlate ? c.errorInk : c.errorText,
+                    LogLevel.warning => tone.gold,
+                    _ => tone.secondary,
+                  };
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${time.format(e.time)} · ${e.tag}',
+                        style: t.caption.copyWith(color: alert),
+                      ),
+                      Text(
+                        e.message.split('\n').first,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: t.body.copyWith(color: tone.primary)),
-                  ],
-                );
-              }),
+                        style: t.body.copyWith(color: tone.primary),
+                      ),
+                    ],
+                  );
+                },
+              ),
             ),
           ),
         if (all.length > _shown)

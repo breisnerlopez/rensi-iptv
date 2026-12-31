@@ -33,8 +33,10 @@ class BootGuard {
     }
     if (salt.isEmpty) {
       final r = Random.secure();
-      _state['salt'] =
-          List.generate(12, (_) => r.nextInt(36).toRadixString(36)).join();
+      _state['salt'] = List.generate(
+        12,
+        (_) => r.nextInt(36).toRadixString(36),
+      ).join();
     }
   }
 

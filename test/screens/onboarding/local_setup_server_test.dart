@@ -9,10 +9,23 @@ import 'package:rensi_iptv/screens/onboarding/account_check.dart';
 import 'package:rensi_iptv/screens/onboarding/local_setup_server.dart';
 
 const pageTexts = SetupPageTexts(
-  language: 'es', rtl: false, title: 'Título </script><b>', intro: 'i',
-  code: 'c', addList: 'a', name: 'n', url: 'u', username: 'us',
-  password: 'pa', m3u: 'm', send: 'e', restore: 'r', backupPassword: 'bp',
-  chooseFile: 'f', working: 'w', done: '</script>',
+  language: 'es',
+  rtl: false,
+  title: 'Título </script><b>',
+  intro: 'i',
+  code: 'c',
+  addList: 'a',
+  name: 'n',
+  url: 'u',
+  username: 'us',
+  password: 'pa',
+  m3u: 'm',
+  send: 'e',
+  restore: 'r',
+  backupPassword: 'bp',
+  chooseFile: 'f',
+  working: 'w',
+  done: '</script>',
   errors: {'other': 'o'}, //
 );
 
@@ -48,13 +61,20 @@ void main() {
   });
   tearDown(() => server.close());
 
-  Future<(int, String?)> send(String path, Object body,
-      {String? code, Map<String, String> headers = const {}}) async {
-    final r = await http.post(server.uri.replace(path: path),
-        headers: {'x-codigo': code ?? server.code, ...headers}, body: body);
+  Future<(int, String?)> send(
+    String path,
+    Object body, {
+    String? code,
+    Map<String, String> headers = const {},
+  }) async {
+    final r = await http.post(
+      server.uri.replace(path: path),
+      headers: {'x-codigo': code ?? server.code, ...headers},
+      body: body,
+    );
     return (
       r.statusCode,
-      (jsonDecode(r.body) as Map<String, dynamic>)['error'] as String?
+      (jsonDecode(r.body) as Map<String, dynamic>)['error'] as String?,
     );
   }
 
@@ -113,7 +133,10 @@ void main() {
     expect(codes, [server.code]);
     // Puede repetirse por azar (1 entre 10 000): lo que importa es el aviso.
     if (server.code != old) {
-      expect((await send('/lista', const <String, String>{}, code: old)).$1, 403);
+      expect(
+        (await send('/lista', const <String, String>{}, code: old)).$1,
+        403,
+      );
     }
   });
 
@@ -121,14 +144,18 @@ void main() {
     expect((await send('/lista', {'url': 'no vale'})).$2, 'url');
     expect((await send('/lista', {'url': 'ftp://a.b'})).$2, 'url');
     expect((await send('/lista', {'url': 'http://a.b'})).$2, 'username');
-    expect((await send('/lista', {'url': 'http://a.b', 'username': 'u'})).$2,
-        'password');
+    expect(
+      (await send('/lista', {'url': 'http://a.b', 'username': 'u'})).$2,
+      'password',
+    );
     expect(lists, isEmpty);
   });
 
   test('subir una copia, con contraseña', () async {
-    expect(await send('/copia', 'contenido', headers: {'x-clave': 'cl%C3%A1ve'}),
-        (200, null));
+    expect(
+      await send('/copia', 'contenido', headers: {'x-clave': 'cl%C3%A1ve'}),
+      (200, null),
+    );
     expect(backups, [(9, 'cláve')]);
     expect((await send('/copia', '')).$2, 'file');
   });
@@ -142,7 +169,9 @@ void main() {
         SetupRequest.fromForm({'url': url, 'type': type});
 
     test('una dirección get.php es una cuenta Xtream', () {
-      final r = form('http://p.example:80/get.php?username=ana&password=x1&type=m3u');
+      final r = form(
+        'http://p.example:80/get.php?username=ana&password=x1&type=m3u',
+      );
       expect(r.isXtream, isTrue);
       expect(r.url, 'http://p.example:80'.replaceAll(':80', ''));
       expect(r.username, 'ana');
@@ -164,15 +193,21 @@ void main() {
 
   group('comprobar la cuenta', () {
     Future<String?> check(int status, Object body) => checkXtreamAccount(
-          const SetupRequest(
-              isXtream: true, name: 'n', url: 'http://a.b',
-              username: 'u', password: 'p'),
-          client: MockClient((_) async =>
-              http.Response(body is String ? body : jsonEncode(body), status)),
-        );
+      const SetupRequest(
+        isXtream: true,
+        name: 'n',
+        url: 'http://a.b',
+        username: 'u',
+        password: 'p',
+      ),
+      client: MockClient(
+        (_) async =>
+            http.Response(body is String ? body : jsonEncode(body), status),
+      ),
+    );
     Map<String, Object> user(Object auth, String status) => {
-          'user_info': {'auth': auth, 'status': status},
-        };
+      'user_info': {'auth': auth, 'status': status},
+    };
 
     test('cada fallo con su motivo', () async {
       expect(await check(200, user(1, 'Active')), isNull);
@@ -187,14 +222,20 @@ void main() {
 
     test('no responde', () async {
       Future<String?> run(MockClientHandler h) => checkXtreamAccount(
-          const SetupRequest(isXtream: true, name: 'n', url: 'http://a.b'),
-          client: MockClient(h),
-          timeout: const Duration(milliseconds: 30));
+        const SetupRequest(isXtream: true, name: 'n', url: 'http://a.b'),
+        client: MockClient(h),
+        timeout: const Duration(milliseconds: 30),
+      );
       expect(await run((_) => throw http.ClientException('x')), 'unreachable');
       expect(
-          await run((_) => Future.delayed(
-              const Duration(milliseconds: 200), () => http.Response('', 200))),
-          'timeout');
+        await run(
+          (_) => Future.delayed(
+            const Duration(milliseconds: 200),
+            () => http.Response('', 200),
+          ),
+        ),
+        'timeout',
+      );
     });
   });
 }

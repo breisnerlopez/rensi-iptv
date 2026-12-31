@@ -23,7 +23,8 @@ class DiagnosticsScreen extends StatefulWidget {
   final String? initial;
 
   static Route<void> route({String? initial}) => MaterialPageRoute<void>(
-      builder: (_) => DiagnosticsScreen(initial: initial));
+    builder: (_) => DiagnosticsScreen(initial: initial),
+  );
 
   @override
   State<DiagnosticsScreen> createState() => _DiagnosticsScreenState();
@@ -62,9 +63,11 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
     if (_busy.value) return;
     _busy.value = true;
     _speed.value = null;
-    final result = await _collector.testNetwork(onProgress: (v) {
-      if (mounted) _speed.value = v;
-    });
+    final result = await _collector.testNetwork(
+      onProgress: (v) {
+        if (mounted) _speed.value = v;
+      },
+    );
     if (!mounted) return;
     _network = result;
     await _load();
@@ -95,8 +98,9 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
           if (data == null) {
             return Padding(
               padding: const EdgeInsets.all(RensiSpace.s5),
-              child: Center(child: RensiLoadingDots(
-                  color: RensiColors.of(context).text2)),
+              child: Center(
+                child: RensiLoadingDots(color: RensiColors.of(context).text2),
+              ),
             );
           }
           final report = DiagnosticReport(data, context.loc);
@@ -128,8 +132,10 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
         children: [
           Padding(
             padding: const EdgeInsets.only(bottom: RensiSpace.s3),
-            child: Text(loc.dia_net_explain,
-                style: t.body.copyWith(color: c.text2)),
+            child: Text(
+              loc.dia_net_explain,
+              style: t.body.copyWith(color: c.text2),
+            ),
           ),
           ListenableBuilder(
             listenable: Listenable.merge([_busy, _speed]),
@@ -147,10 +153,11 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                 if (_busy.value) ...[
                   const SizedBox(width: RensiSpace.s4),
                   Text(
-                      _speed.value == null
-                          ? loc.dia_net_testing
-                          : '${report.number(_speed.value!.round())} Mb/s',
-                      style: t.bodyStrong),
+                    _speed.value == null
+                        ? loc.dia_net_testing
+                        : '${report.number(_speed.value!.round())} Mb/s',
+                    style: t.bodyStrong,
+                  ),
                 ],
               ],
             ),

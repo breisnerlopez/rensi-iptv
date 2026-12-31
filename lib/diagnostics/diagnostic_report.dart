@@ -41,18 +41,26 @@ class DiagnosticData {
   final String nativeLog;
 
   Map<String, Object?> section(String key) => switch (device[key]) {
-        final Map<String, Object?> m => m,
-        _ => const {},
-      };
+    final Map<String, Object?> m => m,
+    _ => const {},
+  };
 
   List<Object?> list(Map<String, Object?> from, String key) =>
-      switch (from[key]) { final List<Object?> l => l, _ => const [] };
+      switch (from[key]) {
+        final List<Object?> l => l,
+        _ => const [],
+      };
 }
 
 /// Una línea del diagnóstico. [bad] la resalta: es lo que hay que mirar.
 @immutable
 class DiagRow {
-  const DiagRow(this.label, this.value, {this.bad = false, this.private = false});
+  const DiagRow(
+    this.label,
+    this.value, {
+    this.bad = false,
+    this.private = false,
+  });
   final String label, value;
   final bool bad;
 
@@ -66,7 +74,7 @@ enum DiagSection { summary, device, video, network, lists, storage, exits }
 /// exporta. Los dos salen de aquí, así que siempre dicen lo mismo.
 class DiagnosticReport {
   DiagnosticReport(this.data, this.loc, {DateTime? now})
-      : now = now ?? DateTime.now();
+    : now = now ?? DateTime.now();
 
   final DiagnosticData data;
   final AppLocalizations loc;
@@ -88,24 +96,24 @@ class DiagnosticReport {
   String _yesNo(Object? v) => v == true ? loc.dia_yes : loc.dia_no;
 
   String title(DiagSection s) => switch (s) {
-        DiagSection.summary => loc.dia_sec_summary,
-        DiagSection.device => loc.dia_sec_device,
-        DiagSection.video => loc.dia_sec_video,
-        DiagSection.network => loc.dia_sec_network,
-        DiagSection.lists => loc.dia_sec_lists,
-        DiagSection.storage => loc.dia_sec_storage,
-        DiagSection.exits => loc.dia_sec_exits,
-      };
+    DiagSection.summary => loc.dia_sec_summary,
+    DiagSection.device => loc.dia_sec_device,
+    DiagSection.video => loc.dia_sec_video,
+    DiagSection.network => loc.dia_sec_network,
+    DiagSection.lists => loc.dia_sec_lists,
+    DiagSection.storage => loc.dia_sec_storage,
+    DiagSection.exits => loc.dia_sec_exits,
+  };
 
   List<DiagRow> rows(DiagSection s) => switch (s) {
-        DiagSection.summary => _summary(),
-        DiagSection.device => _device(),
-        DiagSection.video => _video(),
-        DiagSection.network => _network(),
-        DiagSection.lists => _lists(),
-        DiagSection.storage => _storage(),
-        DiagSection.exits => _exits(),
-      };
+    DiagSection.summary => _summary(),
+    DiagSection.device => _device(),
+    DiagSection.video => _video(),
+    DiagSection.network => _network(),
+    DiagSection.lists => _lists(),
+    DiagSection.storage => _storage(),
+    DiagSection.exits => _exits(),
+  };
 
   String get appVersion {
     final a = data.app;
@@ -157,10 +165,14 @@ class DiagnosticReport {
       if (deviceName.isNotEmpty) DiagRow(loc.dia_model, deviceName),
       DiagRow('Android', _android),
       if (data.section('app')['lastUpdate'] case final num t)
-        DiagRow(loc.dia_installed_on,
-            dateTime(DateTime.fromMillisecondsSinceEpoch(t.toInt()))),
-      DiagRow(loc.dia_recent_errors,
-          number(DiagnosticLog.instance.errors.length)),
+        DiagRow(
+          loc.dia_installed_on,
+          dateTime(DateTime.fromMillisecondsSinceEpoch(t.toInt())),
+        ),
+      DiagRow(
+        loc.dia_recent_errors,
+        number(DiagnosticLog.instance.errors.length),
+      ),
     ];
   }
 
@@ -175,7 +187,11 @@ class DiagnosticReport {
       DiagRow(loc.dia_process, d['process64'] == true ? '64 bit' : '32 bit'),
       DiagRow(loc.dia_cores, '${d['cores'] ?? '—'}'),
       DiagRow(loc.dia_memory_total, bytes(m['total'])),
-      DiagRow(loc.dia_memory_free, bytes(m['available']), bad: m['low'] == true),
+      DiagRow(
+        loc.dia_memory_free,
+        bytes(m['available']),
+        bad: m['low'] == true,
+      ),
       DiagRow(loc.dia_memory_app, bytes(m['appPss'])),
       DiagRow(loc.dia_memory_low_device, _yesNo(m['lowRamDevice'])),
     ];
@@ -185,7 +201,8 @@ class DiagnosticReport {
     if (raw is! Map<String, Object?>) return '—';
     final hz = raw['hz'];
     return '${raw['w']}×${raw['h']} '
-        '${hz is num ? '${_oneDecimal(hz)} Hz' : ''}'.trim();
+            '${hz is num ? '${_oneDecimal(hz)} Hz' : ''}'
+        .trim();
   }
 
   static const _videoMimes = {
@@ -200,20 +217,27 @@ class DiagnosticReport {
     final p = data.playback;
     final props = p?.props ?? const <String, String>{};
     final dropped = p?.droppedFrames;
-    final codecs = data.list(data.device, 'codecs').whereType<Map<String, Object?>>();
+    final codecs = data
+        .list(data.device, 'codecs')
+        .whereType<Map<String, Object?>>();
     return [
       if (display.isNotEmpty) ...[
         DiagRow(loc.dia_screen_mode, _mode(display['mode'])),
-        DiagRow(loc.dia_screen_modes,
-            _join({for (final m in data.list(display, 'modes')) _mode(m)})),
         DiagRow(
-            loc.dia_ui_size,
-            '${display['uiWidth']}×${display['uiHeight']} · '
-            '${display['densityDpi']} dpi'),
-        DiagRow('HDR',
-            data.list(display, 'hdr').isEmpty
-                ? loc.dia_no
-                : _join(data.list(display, 'hdr'))),
+          loc.dia_screen_modes,
+          _join({for (final m in data.list(display, 'modes')) _mode(m)}),
+        ),
+        DiagRow(
+          loc.dia_ui_size,
+          '${display['uiWidth']}×${display['uiHeight']} · '
+          '${display['densityDpi']} dpi',
+        ),
+        DiagRow(
+          'HDR',
+          data.list(display, 'hdr').isEmpty
+              ? loc.dia_no
+              : _join(data.list(display, 'hdr')),
+        ),
       ],
       DiagRow(loc.dia_decoder_setting, switch (data.decoderPreference) {
         'auto' => loc.dia_decoder_auto,
@@ -225,33 +249,48 @@ class DiagnosticReport {
       if (p == null)
         DiagRow(loc.dia_last_playback, loc.dia_never_played)
       else ...[
-        DiagRow(loc.dia_last_playback,
-            _join([dateTime(p.startedAt), _duration(p.seconds)])),
-        DiagRow(loc.dia_decoder_used,
-            _join([props['hwdec-current'], props['current-vo']])),
         DiagRow(
-            loc.dia_video_stream,
-            _join([
-              p.resolution,
-              if (p.fps != null) '${_oneDecimal(p.fps!)} fps',
-              props['video-format'],
-              props['video-params/pixelformat'],
-            ])),
+          loc.dia_last_playback,
+          _join([dateTime(p.startedAt), _duration(p.seconds)]),
+        ),
         DiagRow(
-            loc.dia_audio_stream,
-            _join([
-              props['audio-codec-name'],
-              if (props['audio-params/channel-count'] != null)
-                '${props['audio-params/channel-count']}ch',
-              props['current-ao'],
-            ])),
-        DiagRow(loc.dia_dropped, number(dropped),
-            bad: p.seconds >= 30 && (dropped ?? 0) > p.seconds),
-        DiagRow(loc.dia_start_time,
-            p.firstFrameMs == null ? '—' : '${_oneDecimal(p.firstFrameMs! / 1000)} s'),
-        DiagRow(loc.dia_rebuffers,
-            '${p.rebuffers} · ${_oneDecimal(p.rebufferMs / 1000)} s',
-            bad: p.rebuffers >= 3),
+          loc.dia_decoder_used,
+          _join([props['hwdec-current'], props['current-vo']]),
+        ),
+        DiagRow(
+          loc.dia_video_stream,
+          _join([
+            p.resolution,
+            if (p.fps != null) '${_oneDecimal(p.fps!)} fps',
+            props['video-format'],
+            props['video-params/pixelformat'],
+          ]),
+        ),
+        DiagRow(
+          loc.dia_audio_stream,
+          _join([
+            props['audio-codec-name'],
+            if (props['audio-params/channel-count'] != null)
+              '${props['audio-params/channel-count']}ch',
+            props['current-ao'],
+          ]),
+        ),
+        DiagRow(
+          loc.dia_dropped,
+          number(dropped),
+          bad: p.seconds >= 30 && (dropped ?? 0) > p.seconds,
+        ),
+        DiagRow(
+          loc.dia_start_time,
+          p.firstFrameMs == null
+              ? '—'
+              : '${_oneDecimal(p.firstFrameMs! / 1000)} s',
+        ),
+        DiagRow(
+          loc.dia_rebuffers,
+          '${p.rebuffers} · ${_oneDecimal(p.rebufferMs / 1000)} s',
+          bad: p.rebuffers >= 3,
+        ),
         if (p.bufferSeconds != null)
           DiagRow(loc.dia_buffer, '${_oneDecimal(p.bufferSeconds!)} s'),
         if (p.errors > 0)
@@ -271,8 +310,9 @@ class DiagnosticReport {
     if (found.isEmpty) return loc.dia_codec_none;
     final hw = found.where((c) => c['hardware'] == true).toList();
     if (hw.isEmpty) return loc.dia_codec_software;
-    final best = hw.reduce((a, b) =>
-        (a['maxW'] as num? ?? 0) >= (b['maxW'] as num? ?? 0) ? a : b);
+    final best = hw.reduce(
+      (a, b) => (a['maxW'] as num? ?? 0) >= (b['maxW'] as num? ?? 0) ? a : b,
+    );
     return _join([
       loc.dia_codec_hardware,
       if (best['maxW'] != null) '${best['maxW']}×${best['maxH']}',
@@ -284,28 +324,29 @@ class DiagnosticReport {
     return d.inHours > 0
         ? '${d.inHours} h ${d.inMinutes % 60} min'
         : d.inMinutes > 0
-            ? '${d.inMinutes} min'
-            : '$seconds s';
+        ? '${d.inMinutes} min'
+        : '$seconds s';
   }
 
   String speedText(NetworkCheckResult r) => switch (r.verdict) {
-        SpeedVerdict.uhd => loc.dia_speed_uhd,
-        SpeedVerdict.fullHd => loc.dia_speed_fhd,
-        SpeedVerdict.hd => loc.dia_speed_hd,
-        SpeedVerdict.sd => loc.dia_speed_sd,
-        SpeedVerdict.slow => loc.dia_speed_slow,
-        null => '—',
-      };
+    SpeedVerdict.uhd => loc.dia_speed_uhd,
+    SpeedVerdict.fullHd => loc.dia_speed_fhd,
+    SpeedVerdict.hd => loc.dia_speed_hd,
+    SpeedVerdict.sd => loc.dia_speed_sd,
+    SpeedVerdict.slow => loc.dia_speed_slow,
+    null => '—',
+  };
 
   String failureText(String failure) => switch (failure) {
-        'unreachable' => loc.dia_net_unreachable,
-        'timeout' => loc.dia_net_timeout,
-        'noList' => loc.dia_net_no_list,
-        'playing' => loc.dia_net_playing,
-        final f when f.startsWith('http ') =>
-          loc.dia_net_http(f.substring('http '.length)),
-        _ => loc.dia_net_failed,
-      };
+    'unreachable' => loc.dia_net_unreachable,
+    'timeout' => loc.dia_net_timeout,
+    'noList' => loc.dia_net_no_list,
+    'playing' => loc.dia_net_playing,
+    final f when f.startsWith('http ') => loc.dia_net_http(
+      f.substring('http '.length),
+    ),
+    _ => loc.dia_net_failed,
+  };
 
   List<DiagRow> _network() {
     final n = data.section('network');
@@ -313,32 +354,40 @@ class DiagnosticReport {
     final kbps = n['linkDownKbps'];
     return [
       if (n.isNotEmpty) ...[
-        DiagRow(
-            loc.dia_connection,
-            switch (n['transport']) {
-              'ethernet' => loc.dia_net_cable,
-              'wifi' => 'Wi-Fi',
-              'mobile' => loc.dia_net_mobile,
-              'none' => loc.dia_net_none,
-              _ => loc.dia_net_other,
-            },
-            bad: n['transport'] == 'none'),
+        DiagRow(loc.dia_connection, switch (n['transport']) {
+          'ethernet' => loc.dia_net_cable,
+          'wifi' => 'Wi-Fi',
+          'mobile' => loc.dia_net_mobile,
+          'none' => loc.dia_net_none,
+          _ => loc.dia_net_other,
+        }, bad: n['transport'] == 'none'),
         if (n['transport'] != 'none') ...[
-          DiagRow(loc.dia_internet, _yesNo(n['validated']),
-              bad: n['validated'] == false),
+          DiagRow(
+            loc.dia_internet,
+            _yesNo(n['validated']),
+            bad: n['validated'] == false,
+          ),
           DiagRow('VPN', _yesNo(n['vpn'])),
           if (kbps is num && kbps > 0)
-            DiagRow(loc.dia_link_speed, '${number((kbps / 1000).round())} Mb/s'),
+            DiagRow(
+              loc.dia_link_speed,
+              '${number((kbps / 1000).round())} Mb/s',
+            ),
         ],
       ],
       if (r != null) ...[
         if (r.latencyMs != null)
-          DiagRow(loc.dia_latency, '${r.latencyMs} ms (±${r.jitterMs ?? 0})',
-              bad: r.latencyMs! > 300),
+          DiagRow(
+            loc.dia_latency,
+            '${r.latencyMs} ms (±${r.jitterMs ?? 0})',
+            bad: r.latencyMs! > 300,
+          ),
         if (r.mbps != null)
-          DiagRow(loc.dia_speed,
-              '${_oneDecimal(r.mbps!)} Mb/s · ${speedText(r)}',
-              bad: r.verdict == SpeedVerdict.slow),
+          DiagRow(
+            loc.dia_speed,
+            '${_oneDecimal(r.mbps!)} Mb/s · ${speedText(r)}',
+            bad: r.verdict == SpeedVerdict.slow,
+          ),
         if (r.failure != null)
           DiagRow(loc.dia_test_result, failureText(r.failure!), bad: true),
       ],
@@ -352,26 +401,39 @@ class DiagnosticReport {
     return [
       for (final (i, l) in data.lists.indexed) ...[
         DiagRow(loc.dia_list_n(i + 1), l.name, private: true),
-        DiagRow(loc.dia_list_type(i + 1),
-            l.type == PlaylistType.xtream ? 'Xtream' : 'M3U'),
         DiagRow(
-            loc.dia_list_content,
-            loc.dia_list_counts(
-                number(l.movies), number(l.series), number(l.channels)),
-            bad: l.isEmpty),
+          loc.dia_list_type(i + 1),
+          l.type == PlaylistType.xtream ? 'Xtream' : 'M3U',
+        ),
+        DiagRow(
+          loc.dia_list_content,
+          loc.dia_list_counts(
+            number(l.movies),
+            number(l.series),
+            number(l.channels),
+          ),
+          bad: l.isEmpty,
+        ),
         DiagRow(loc.dia_list_synced, dateTime(l.lastSync)),
         if (l.status != null)
-          DiagRow(loc.dia_list_account,
-              _join([
-                l.status,
-                if (l.maxConnections != null)
-                  loc.dia_list_connections(
-                      l.activeConnections ?? '0', l.maxConnections!),
-              ]),
-              bad: l.status!.toLowerCase() != 'active'),
+          DiagRow(
+            loc.dia_list_account,
+            _join([
+              l.status,
+              if (l.maxConnections != null)
+                loc.dia_list_connections(
+                  l.activeConnections ?? '0',
+                  l.maxConnections!,
+                ),
+            ]),
+            bad: l.status!.toLowerCase() != 'active',
+          ),
         if (l.expires != null)
-          DiagRow(loc.dia_list_expires, _date.format(l.expires!),
-              bad: l.isExpired(now)),
+          DiagRow(
+            loc.dia_list_expires,
+            _date.format(l.expires!),
+            bad: l.isExpired(now),
+          ),
       ],
     ];
   }
@@ -380,9 +442,12 @@ class DiagnosticReport {
     final s = data.storage;
     final free = data.section('storage')['free'];
     return [
-      if (free is num) DiagRow(loc.dia_storage_free,
+      if (free is num)
+        DiagRow(
+          loc.dia_storage_free,
           '${bytes(free)} / ${bytes(data.section('storage')['total'])}',
-          bad: free < 300 * 1000 * 1000),
+          bad: free < 300 * 1000 * 1000,
+        ),
       if (s != null) ...[
         DiagRow(loc.dia_storage_images, bytes(s.images)),
         DiagRow(loc.dia_storage_tmdb, number(s.tmdbEntries)),
@@ -395,23 +460,24 @@ class DiagnosticReport {
   }
 
   String exitText(ExitRecord e) => switch (e.reason) {
-        3 => loc.dia_exit_memory,
-        4 || 5 || 7 => loc.dia_exit_crash,
-        6 => loc.dia_exit_anr,
-        10 || 11 => loc.dia_exit_user,
-        15 || 16 => loc.dia_exit_updated,
-        1 => loc.dia_exit_normal,
-        _ => loc.dia_exit_system,
-      };
+    3 => loc.dia_exit_memory,
+    4 || 5 || 7 => loc.dia_exit_crash,
+    6 => loc.dia_exit_anr,
+    10 || 11 => loc.dia_exit_user,
+    15 || 16 => loc.dia_exit_updated,
+    1 => loc.dia_exit_normal,
+    _ => loc.dia_exit_system,
+  };
 
   List<DiagRow> _exits() => data.exits.isEmpty
       ? [DiagRow(loc.dia_sec_exits, loc.dia_exits_none)]
       : [
           for (final e in data.exits)
             DiagRow(
-                dateTime(e.time),
-                _join([exitText(e), e.name, if (e.pss > 0) bytes(e.pss)]),
-                bad: e.isCrash || e.reason == 3),
+              dateTime(e.time),
+              _join([exitText(e), e.name, if (e.pss > 0) bytes(e.pss)]),
+              bad: e.isCrash || e.reason == 3,
+            ),
         ];
 
   /// Informe completo en texto. Pasa entero por [mask] aunque el registro ya
@@ -423,7 +489,8 @@ class DiagnosticReport {
     for (final s in DiagSection.values) {
       out.writeln('\n## ${title(s)}');
       for (final r in rows(s)) {
-        if (!r.private) out.writeln('${r.bad ? '! ' : '  '}${r.label}: ${r.value}');
+        if (!r.private)
+          out.writeln('${r.bad ? '! ' : '  '}${r.label}: ${r.value}');
       }
     }
     final traces = data.exits.where((e) => e.trace != null || e.isCrash);
@@ -455,22 +522,25 @@ class DiagnosticReport {
     String cut(String s, int n) => s.length <= n ? s : '${s.substring(0, n)}…';
     final body = StringBuffer()
       ..writeln('Rensi $appVersion')
-      ..writeln('$deviceName · Android $_android · '
-          '${_join(data.list(d, 'abis').take(1))}');
+      ..writeln(
+        '$deviceName · Android $_android · '
+        '${_join(data.list(d, 'abis').take(1))}',
+      );
     if (p != null) {
-      body.writeln(_join([
-        p.props['hwdec-current'],
-        p.props['current-vo'],
-        p.resolution,
-        p.props['video-format'],
-      ]));
+      body.writeln(
+        _join([
+          p.props['hwdec-current'],
+          p.props['current-vo'],
+          p.resolution,
+          p.props['video-format'],
+        ]),
+      );
     }
     if (crash != null) {
       body.writeln('${crash.name} ${crash.time.toUtc().toIso8601String()}');
     }
     if (error != null) {
-      body.writeln(cut(
-          error.message.split('\n').take(4).join('\n'), 280));
+      body.writeln(cut(error.message.split('\n').take(4).join('\n'), 280));
     }
     return Uri.https('github.com', '/breisnerlopez/rensi-iptv/issues/new', {
       'labels': 'crash-report',

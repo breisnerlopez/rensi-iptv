@@ -17,14 +17,15 @@ class ExitRecord {
   });
 
   factory ExitRecord.fromMap(Map<Object?, Object?> m) => ExitRecord(
-        reason: (m['reason'] as num?)?.toInt() ?? 0,
-        time: DateTime.fromMillisecondsSinceEpoch(
-            (m['time'] as num?)?.toInt() ?? 0),
-        status: (m['status'] as num?)?.toInt() ?? 0,
-        pss: (m['pss'] as num?)?.toInt() ?? 0,
-        description: m['description'] as String?,
-        trace: m['trace'] as String?,
-      );
+    reason: (m['reason'] as num?)?.toInt() ?? 0,
+    time: DateTime.fromMillisecondsSinceEpoch(
+      (m['time'] as num?)?.toInt() ?? 0,
+    ),
+    status: (m['status'] as num?)?.toInt() ?? 0,
+    pss: (m['pss'] as num?)?.toInt() ?? 0,
+    description: m['description'] as String?,
+    trace: m['trace'] as String?,
+  );
 
   /// Constantes `ApplicationExitInfo.REASON_*`.
   final int reason;
@@ -96,7 +97,7 @@ class SystemBridge {
   }
 
   Future<T?> _call<T>(String method, [Object? arguments]) async {
-    for (var attempt = 0;; attempt++) {
+    for (var attempt = 0; ; attempt++) {
       try {
         return await _channel.invokeMethod<T>(method, arguments);
       } on MissingPluginException {
@@ -115,30 +116,29 @@ class SystemBridge {
   }
 
   static Map<String, Object?> _typed(Map<Object?, Object?> m) => {
-        for (final e in m.entries)
-          '${e.key}': switch (e.value) {
-            final Map<Object?, Object?> v => _typed(v),
-            final List<Object?> v => [
-                for (final x in v)
-                  x is Map<Object?, Object?> ? _typed(x) : x,
-              ],
-            final v => v,
-          },
-      };
+    for (final e in m.entries)
+      '${e.key}': switch (e.value) {
+        final Map<Object?, Object?> v => _typed(v),
+        final List<Object?> v => [
+          for (final x in v) x is Map<Object?, Object?> ? _typed(x) : x,
+        ],
+        final v => v,
+      },
+  };
 
   Future<List<ExitRecord>> exitReasons() async => [
-        for (final m in await _call<List<Object?>>('exitReasons') ?? const [])
-          if (m is Map<Object?, Object?>) ExitRecord.fromMap(m),
-      ];
+    for (final m in await _call<List<Object?>>('exitReasons') ?? const [])
+      if (m is Map<Object?, Object?>) ExitRecord.fromMap(m),
+  ];
 
   /// Excepción de Java que cerró la app la última vez. Solo se entrega una vez.
   Future<String?> takeCrash() => _call<String>('takeCrash');
 
   Future<String> nativeLog() async => await _call<String>('nativeLog') ?? '';
 
-  Future<List<({String id, bool usb, String? label})>> exportTargets() async => [
-        for (final m
-            in await _call<List<Object?>>('exportTargets') ?? const [])
+  Future<List<({String id, bool usb, String? label})>> exportTargets() async =>
+      [
+        for (final m in await _call<List<Object?>>('exportTargets') ?? const [])
           if (m is Map<Object?, Object?>)
             (
               id: m['id'] as String,
@@ -149,8 +149,11 @@ class SystemBridge {
 
   /// Ruta donde quedó, o null si no se pudo guardar.
   Future<String?> saveReport(String target, String name, Uint8List bytes) =>
-      _call<String>(
-          'saveReport', {'target': target, 'name': name, 'bytes': bytes});
+      _call<String>('saveReport', {
+        'target': target,
+        'name': name,
+        'bytes': bytes,
+      });
 
   Future<int?> freeBytes(String path) => _call<int>('freeBytes', path);
 

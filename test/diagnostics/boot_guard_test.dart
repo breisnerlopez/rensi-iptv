@@ -5,8 +5,11 @@ import 'package:rensi_iptv/diagnostics/boot_guard.dart';
 
 void main() {
   late File file;
-  setUp(() => file = File(
-      '${Directory.systemTemp.createTempSync('rensi_boot').path}/a/b.json'));
+  setUp(
+    () => file = File(
+      '${Directory.systemTemp.createTempSync('rensi_boot').path}/a/b.json',
+    ),
+  );
 
   BootGuard boot({String version = '1', bool deliberate = false}) =>
       BootGuard(file)

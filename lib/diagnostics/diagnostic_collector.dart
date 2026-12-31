@@ -16,8 +16,8 @@ import 'package:rensi_iptv/update/update_controller.dart';
 /// lo único que usa la red es [testNetwork], y solo cuando se pide.
 class DiagnosticCollector {
   DiagnosticCollector({SystemBridge? bridge, NetworkCheck? network})
-      : _bridge = bridge ?? SystemBridge.instance,
-        _network = network ?? NetworkCheck();
+    : _bridge = bridge ?? SystemBridge.instance,
+      _network = network ?? NetworkCheck();
 
   final SystemBridge _bridge;
   final NetworkCheck _network;
@@ -46,19 +46,22 @@ class DiagnosticCollector {
     );
   }
 
-  Future<NetworkCheckResult> testNetwork(
-      {void Function(double mbps)? onProgress}) async {
+  Future<NetworkCheckResult> testNetwork({
+    void Function(double mbps)? onProgress,
+  }) async {
     // La cuenta puede admitir una sola conexión: no se le quita al vídeo.
     if (app.PlayerState.isPlayerActive) {
       return const NetworkCheckResult(failure: 'playing');
     }
-    final playlist = AppState.currentPlaylist ??
+    final playlist =
+        AppState.currentPlaylist ??
         (await _safe(PlaylistService.getPlaylists, const [])).firstOrNull;
     final sample = playlist == null
         ? null
         : await _safe(
             () => ListStatsReader(getIt<AppDatabase>()).sampleUrl(playlist),
-            null);
+            null,
+          );
     final server = Uri.tryParse(playlist?.url ?? '');
     // Una lista M3U puede vivir en un sitio y sus vídeos en otro.
     final target = sample != null && sample.host.isNotEmpty ? sample : server;

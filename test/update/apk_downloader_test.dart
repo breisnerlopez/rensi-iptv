@@ -10,22 +10,29 @@ void main() {
   late Directory dir;
   late FakeReleases fake;
   setUp(() {
-    dir = Directory('${Directory.systemTemp.createTempSync('rensi_apk').path}/u');
+    dir = Directory(
+      '${Directory.systemTemp.createTempSync('rensi_apk').path}/u',
+    );
     fake = FakeReleases()..add('v2.24.0');
   });
 
   ReleaseAsset asset() =>
       AppRelease.fromJson(fake.releases.first)!.apkFor(['armeabi-v7a'])!;
   ApkDownloader downloader({int free = 1 << 40}) => ApkDownloader(
-      dir: dir, client: fake.client(), freeBytes: (_) async => free);
+    dir: dir,
+    client: fake.client(),
+    freeBytes: (_) async => free,
+  );
 
-  Matcher failsWith(DownloadFailure f) => throwsA(
-      isA<DownloadException>().having((e) => e.failure, 'failure', f));
+  Matcher failsWith(DownloadFailure f) =>
+      throwsA(isA<DownloadException>().having((e) => e.failure, 'failure', f));
 
   test('baja, avisa del avance y comprueba', () async {
     final seen = <int>[];
-    final file = await downloader()
-        .download(asset(), onProgress: (r, t) => seen.add(r * 100 ~/ t));
+    final file = await downloader().download(
+      asset(),
+      onProgress: (r, t) => seen.add(r * 100 ~/ t),
+    );
     expect(file.readAsBytesSync(), fake.apk);
     expect(seen.first, 0);
     expect(seen.last, 100);
@@ -39,14 +46,19 @@ void main() {
     fake.cuts.addAll([100000, 50000]);
     final file = await downloader().download(asset());
     expect(file.readAsBytesSync(), fake.apk);
-    expect(fake.requests.map((r) => r.headers['Range']),
-        [null, 'bytes=100000-', 'bytes=150000-']);
+    expect(fake.requests.map((r) => r.headers['Range']), [
+      null,
+      'bytes=100000-',
+      'bytes=150000-',
+    ]);
   });
 
   test('sin red acaba fallando, y la siguiente vez sigue', () async {
     fake.cuts.addAll([100000, 0, 0, 0, 0]);
     await expectLater(
-        downloader().download(asset()), failsWith(DownloadFailure.network));
+      downloader().download(asset()),
+      failsWith(DownloadFailure.network),
+    );
     fake
       ..cuts.clear()
       ..requests.clear();
@@ -67,25 +79,35 @@ void main() {
     fake.releases.clear();
     fake.add('v2.24.0', digest: 'sha256:${'0' * 64}');
     await expectLater(
-        downloader().download(asset()), failsWith(DownloadFailure.corrupt));
+      downloader().download(asset()),
+      failsWith(DownloadFailure.corrupt),
+    );
     expect(dir.listSync(), isEmpty);
   });
 
   test('sin espacio ni siquiera empieza', () async {
-    await expectLater(downloader(free: 1000).download(asset()),
-        failsWith(DownloadFailure.noSpace));
+    await expectLater(
+      downloader(free: 1000).download(asset()),
+      failsWith(DownloadFailure.noSpace),
+    );
     expect(fake.requests, isEmpty);
   });
 
   test('cancelar conserva lo bajado', () async {
     final d = downloader();
     await expectLater(
-        d.download(asset(), onProgress: (r, _) {
+      d.download(
+        asset(),
+        onProgress: (r, _) {
           if (r >= 100000) d.cancel();
-        }),
-        throwsA(isA<DownloadCancelled>()));
-    expect(File('${d.fileFor(asset()).path}.part').lengthSync(),
-        greaterThanOrEqualTo(100000));
+        },
+      ),
+      throwsA(isA<DownloadCancelled>()),
+    );
+    expect(
+      File('${d.fileFor(asset()).path}.part').lengthSync(),
+      greaterThanOrEqualTo(100000),
+    );
   });
 
   test('borra los restos de otras versiones', () async {
