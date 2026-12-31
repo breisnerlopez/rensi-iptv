@@ -1,0 +1,11 @@
+{
+  "tv_home_single_row_subtitle": "Rensi 的卡片显示在同一行中；请选择其中包含的内容",
+  "tv_home_include_movies": "包含电影",
+  "tv_home_include_series": "包含剧集",
+  "tv_home_include_live": "包含电视直播",
+  "tv_home_in_row": "Rensi 行中有 {count} 张卡片",
+  "tv_home_sent_unknown": "已发送 {count} 张卡片 · 此主屏幕不会告知是否显示",
+  "tv_home_watch_next_google": "Rensi 会发送您未看完的内容，但是否显示由 Google TV 决定，未经 Google 批准的应用可能不会显示",
+  "tv_home_diagnostics": "主屏幕诊断",
+  "tv_home_diagnostics_subtitle": "发送到电视的内容以及电视接受的内容"
+}

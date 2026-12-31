@@ -1,0 +1,11 @@
+{
+  "tv_home_single_row_subtitle": "Les cartes de Rensi apparaissent dans une seule rangée ; choisissez ce qu'elle contient",
+  "tv_home_include_movies": "Inclure les films",
+  "tv_home_include_series": "Inclure les séries",
+  "tv_home_include_live": "Inclure la TV en direct",
+  "tv_home_in_row": "{count} cartes dans la rangée de Rensi",
+  "tv_home_sent_unknown": "{count} cartes envoyées · cet écran d'accueil n'indique pas s'il les affiche",
+  "tv_home_watch_next_google": "Rensi envoie les titres non terminés, mais Google TV décide de les afficher et peut ignorer les applis non approuvées par Google",
+  "tv_home_diagnostics": "Diagnostic de l'écran d'accueil",
+  "tv_home_diagnostics_subtitle": "Ce qui a été envoyé à la TV et ce qu'elle a accepté"
+}

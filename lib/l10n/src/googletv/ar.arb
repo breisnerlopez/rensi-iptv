@@ -1,0 +1,11 @@
+{
+  "tv_home_single_row_subtitle": "تظهر بطاقات Rensi في صف واحد؛ اختر ما يتضمنه",
+  "tv_home_include_movies": "تضمين الأفلام",
+  "tv_home_include_series": "تضمين المسلسلات",
+  "tv_home_include_live": "تضمين البث المباشر",
+  "tv_home_in_row": "{count} بطاقة في صف Rensi",
+  "tv_home_sent_unknown": "تم إرسال {count} بطاقة · هذه الشاشة لا توضح ما إذا كانت تعرضها",
+  "tv_home_watch_next_google": "يرسل Rensi ما لم تكمل مشاهدته، لكن Google TV يقرر عرضه وقد يستبعد التطبيقات التي لم تعتمدها Google",
+  "tv_home_diagnostics": "تشخيص الشاشة الرئيسية",
+  "tv_home_diagnostics_subtitle": "ما أُرسل إلى التلفزيون وما قبله"
+}
