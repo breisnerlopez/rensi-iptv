@@ -324,7 +324,7 @@ class _PanelRow extends StatelessWidget {
                 ? PlayerIcons.radioOn
                 : row.enabled
                     ? PlayerIcons.radioOff
-                    : Icons.block,
+                    : RensiIcons.close,
             size: 20,
             color: row.selected ? tone.accent : tone.secondary,
           ),

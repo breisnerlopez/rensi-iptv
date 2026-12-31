@@ -228,7 +228,7 @@ DecoderChoice chooseDecoder({
   bool forTexture = false,
 }) {
   if (forTexture && !mpvPaintsOnTexture(facts)) {
-    return const DecoderChoice(VideoDecoderMode.direct, 'tv_mediatek_textura');
+    return const DecoderChoice(VideoDecoderMode.direct, 'tv_mediatek');
   }
   final copyBroken = isCopyBackBroken(facts);
   final manual = VideoDecoderMode.fromId(preference);

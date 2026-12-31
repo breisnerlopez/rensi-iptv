@@ -854,7 +854,9 @@ class _TrackItemState extends State<_TrackItem> {
                   fontWeight: (widget.isSelected || _focused)
                       ? FontWeight.w600
                       : FontWeight.normal,
-                  color: widget.onTap == null ? Colors.grey : textColor,
+                  color: widget.onTap == null
+                      ? textColor.withOpacity(0.6)
+                      : textColor,
                 ),
               ),
             ),
