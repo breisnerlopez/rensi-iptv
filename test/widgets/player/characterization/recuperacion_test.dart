@@ -21,6 +21,25 @@ const _s = Duration(seconds: 1);
 void main() {
   setUpAll(PlayerBench.prepara);
 
+  // mpv lee `start` de la lista del motor al cargar cada archivo.
+  testReproductor('zapeo rápido: ningún canal se abre con un salto', (b) async {
+    await directoReproduciendo(b);
+    for (var i = 0; i < 6; i++) {
+      await b.pulsa(Tecla.canalMas);
+      // Aviso rezagado del canal anterior, con el nuevo ya pedido. El guardado
+      // va como mucho una vez por segundo REAL.
+      await b.esperaReal(const Duration(milliseconds: 1050));
+      b.motor.emitePosicion(_s * (100 + i));
+      await b.asienta();
+      expect(b.motor.state.playlist.medias.single.start, isNull);
+      b.motor.emiteError('Cannot seek in this stream.');
+      b.motor.emiteError("You can force it with '--force-seekable=yes'.");
+      await b.asienta();
+      expect(b.capas(), isNot(contains('error')));
+    }
+    expect(b.motor.ordenes.where((o) => o.contains('@')), isEmpty);
+  });
+
   group('un trozo que no se descodifica', () {
     const audio = 'Error decoding audio.';
 

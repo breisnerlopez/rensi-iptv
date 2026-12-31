@@ -3301,7 +3301,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
         Playlist([
           Media(
             contentItem.url,
-            start: Duration(milliseconds: _resumeMsFor(watchHistory)),
+            start: contentItem.contentType == ContentType.liveStream
+                ? null
+                : Duration(milliseconds: _resumeMsFor(watchHistory)),
           ),
         ]),
         play: true,
@@ -3548,7 +3550,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // Keep the resume position fresh, but never index past the current
         // playlist length (guards against RangeError during open/reset).
         final medias = _player.state.playlist.medias;
-        if (currentItemIndex >= 0 && currentItemIndex < medias.length) {
+        // En directo no: mpv usa esta misma lista al cargar, y el canal recién
+        // pedido se abriría con un salto que no admite («Cannot seek»).
+        if (contentItem.contentType != ContentType.liveStream &&
+            currentItemIndex >= 0 &&
+            currentItemIndex < medias.length) {
           medias[currentItemIndex] = Media(contentItem.url, start: position);
         }
         // Debounce: guarda el historial ~5s tras la última actualización.
