@@ -64,7 +64,6 @@ class RemoteRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: FocusHighlight(
-        scale: 1,
         child: Material(
           color: r.surface2,
           borderRadius: BorderRadius.circular(10),
