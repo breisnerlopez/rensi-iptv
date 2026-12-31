@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:rensi_iptv/qa/qa_ffmpeg_quiet.dart';
+import 'package:rensi_iptv/qa/qa_mode.dart';
+import 'package:rensi_iptv/repositories/prefs/qa_prefs.dart';
 import 'package:rensi_iptv/services/playlist_problem.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
@@ -4262,11 +4265,20 @@ class _PlayerWidgetState extends State<PlayerWidget>
         resumeOnReturn: resumeOnReturn);
   }
 
+  /// Solo en la app de pruebas: [qaLavf].
+  static String _qaLavf = '';
+
   /// Tune libmpv (via media_kit) for smooth IPTV playback on low-power Android
   /// TV boxes (e.g. Amlogic Mi Box). NOTE: `hwdec`/`vo` are intentionally NOT set
   /// here: VideoDecoderSession owns them, and the AndroidVideoController writes
   /// them AFTER this runs.
   Future<void> _tuneForPerformance() async {
+    var quiet = false;
+    if (kRensiQa) {
+      final more = (await qaLavf.read()).split('+');
+      quiet = more.remove('callado');
+      _qaLavf = [for (final o in more) if (o.isNotEmpty) ',$o'].join();
+    }
     if (_player.platform is NativePlayer) {
       final isLive =
           widget.contentItem.contentType == ContentType.liveStream;
@@ -4303,7 +4315,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         set(
             'demuxer-lavf-o',
             'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,'
-                'reconnect_delay_max=5');
+                'reconnect_delay_max=5$_qaLavf');
         // DESENTRELAZADO: mucho contenido IPTV es ENTRELAZADO (1080i/576i) y sin
         // desentrelazar se ve con microcortes/"peine" — justo el síntoma de
         // "algunos formatos cortan". mpv solo desentrelaza los frames MARCADOS
@@ -4311,6 +4323,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // PROGRESIVO no se toca ni se suaviza.
         set('deinterlace', 'yes');
         await Future.wait(sent);
+        if (quiet) quietFfmpeg();
       } catch (_) {
         // Best-effort; defaults are fine if a property is unsupported.
       }
