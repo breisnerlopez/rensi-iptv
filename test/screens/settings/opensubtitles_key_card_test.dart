@@ -17,6 +17,8 @@ void main() {
         size: null);
     expect(find.text('Quitar la clave'), findsNothing);
     final field = find.byKey(const ValueKey('opensubtitles_key_field'));
+    await tester.tap(field); // en TV, el campo se edita tras OK
+    await settle(tester);
     await tester.enterText(field, '  clave-de-prueba ');
     await tester.tap(find.byType(FilledButton));
     await settle(tester);
