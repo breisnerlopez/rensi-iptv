@@ -316,7 +316,7 @@ void main() {
         await seedPlaylist();
         await grantBackup();
         await show(tester, DriveBackupScreen(service: service), surface);
-        final warning = find.textContaining('Sin contraseña, la copia solo lleva');
+        final warning = find.textContaining('Sin contraseña, la copia lleva ajustes, favoritos');
         expect(warning, findsOneWidget);
         expect(await UserPreferences.getDriveBackupAuto(), isFalse);
         await tester

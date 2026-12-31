@@ -8,6 +8,7 @@ import '../../models/playlist_model.dart';
 import '../../repositories/prefs/copia_prefs.dart';
 import '../../repositories/prefs/pref_key.dart';
 import '../../repositories/prefs/prefs_registry.dart';
+import '../../utils/playlist_secrets.dart';
 import '../playlist_service.dart';
 import '../service_locator.dart';
 import 'backup_format.dart';
@@ -70,8 +71,6 @@ abstract final class BackupCollector {
       'playlists': [
         for (final p in playlists) p.toJson(includeSecrets: includeSecrets),
       ],
-      // Sin secretos la copia es para dársela a otra persona: tampoco lleva
-      // los hábitos de uso (historial, favoritos) ni las cuentas.
       if (includeSecrets) 'credentials': await _credentials(destination),
     };
   }
@@ -79,8 +78,28 @@ abstract final class BackupCollector {
   static const _withAddresses = ['xmltv_url', 'epg_sources'];
 
   /// Las tablas que viajan, por trozos.
-  static Stream<RowPage> pages() async* {
+  ///
+  /// Sin [includeSecrets] van sin las direcciones que llevan las credenciales de
+  /// una lista (con ellas se cae la fila, si no se entiende sin ese dato) y sin
+  /// el catálogo de las listas de archivo, que está hecho de ellas.
+  static Stream<RowPage> pages({bool includeSecrets = true}) async* {
     final tables = BackupTables(getIt<AppDatabase>());
+    if (!includeSecrets) {
+      final secrets = PlaylistSecrets(await PlaylistService.getPlaylists());
+      for (final name in tables.travelling) {
+        await for (final page in tables.pages(name)) {
+          yield (
+            table: name,
+            rows: [
+              for (final row in page.rows)
+                if (tables.without(name, row, secrets.isIn) case final clean?)
+                  clean,
+            ],
+          );
+        }
+      }
+      return;
+    }
     for (final name in tables.travelling) {
       yield* tables.pages(name);
     }

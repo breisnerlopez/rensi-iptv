@@ -68,6 +68,19 @@ class BackupTables {
     }
   }
 
+  /// [row] sin los textos en los que [hides] encuentra algo, o null si alguno es
+  /// obligatorio.
+  SqlRow? without(String table, SqlRow row, bool Function(String) hides) {
+    final out = Map.of(row);
+    for (final column in _byName[table]!.$columns) {
+      final value = row[column.name];
+      if (value is! String || !hides(value)) continue;
+      if (!column.$nullable) return null;
+      out[column.name] = null;
+    }
+    return out;
+  }
+
   static String _marks(int count) => List.filled(count, '?').join(',');
 
   /// Solo las columnas que existen, o null si a la fila le falta parte de su

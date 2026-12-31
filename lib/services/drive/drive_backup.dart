@@ -133,8 +133,9 @@ class DriveBackup {
       final bytes = await BackupService.exportBackupBytes(
         passphrase: passphrase,
         destination: BackupDestination.drive,
-        // Sin cifrar no salen claves, cuentas, PIN ni hábitos.
+        // Sin cifrar no salen claves, cuentas ni PIN.
         includeSecrets: passphrase != null,
+        includeActivity: true,
         automatic: automatic,
       );
       // Se cuenta lo que se va a subir, que además queda así comprobado.

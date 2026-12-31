@@ -190,5 +190,5 @@
   "aju_start_channel": "Son kanal",
   "aju_double_tap": "Çift dokunarak atla",
   "aju_drive_preview_help": "Deneme aşamasındaki özellikler: hata verebilir veya diğer cihazlarında değişiklik yapabilir. Önce yedek al",
-  "aju_drive_no_password": "Parola olmadan yedekte yalnızca ayarlar ve kaynaklarınızın adları bulunur. Giriş bilgileri, hesaplar, PIN, favoriler ve geçmiş yalnızca parolayla korursanız yedeklenir."
+  "aju_drive_no_password": "Parola olmadan yedekte ayarlar, favoriler, geçmiş ve kaynaklarınızın adları bulunur. Kaynakların giriş bilgileri, hesaplar ve PIN yalnızca parolayla korursanız yedeklenir."
 }

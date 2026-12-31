@@ -51,12 +51,15 @@ class BackupService {
   }
 
   /// Crea la copia completa. Con [passphrase] sale cifrada. [destination]
-  /// deja fuera los secretos que no deben ir a ese destino. Con [settingsOnly]
+  /// deja fuera los secretos que no deben ir a ese destino. Sin
+  /// [includeSecrets], el historial y los favoritos solo van si se pide con
+  /// [includeActivity]. Con [settingsOnly]
   /// lleva solo los ajustes: ni listas, ni cuentas, ni historial.
   static Future<Uint8List> exportBackupBytes({
     String? passphrase,
     BackupDestination destination = BackupDestination.file,
     bool includeSecrets = true,
+    bool? includeActivity,
     bool settingsOnly = false,
     bool automatic = false,
   }) =>
@@ -64,6 +67,7 @@ class BackupService {
             passphrase: passphrase,
             destination: destination,
             includeSecrets: includeSecrets,
+            includeActivity: includeActivity,
             settingsOnly: settingsOnly,
             automatic: automatic,
           ));
@@ -72,6 +76,7 @@ class BackupService {
     String? passphrase,
     BackupDestination destination = BackupDestination.file,
     bool includeSecrets = true,
+    bool? includeActivity,
     bool settingsOnly = false,
     bool automatic = false,
   }) async =>
@@ -86,8 +91,8 @@ class BackupService {
           settingsOnly: settingsOnly,
           destination: destination,
         ),
-        pages: includeSecrets && !settingsOnly
-            ? BackupCollector.pages()
+        pages: (includeActivity ?? includeSecrets) && !settingsOnly
+            ? BackupCollector.pages(includeSecrets: includeSecrets)
             : const Stream.empty(),
         passphrase: passphrase,
       );
