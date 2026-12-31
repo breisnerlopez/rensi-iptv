@@ -1,6 +1,15 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:provider/provider.dart';
+import 'package:rensi_iptv/controllers/playlist_controller.dart';
+import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/screens/playlist_form_support.dart';
+import 'package:rensi_iptv/services/xtream_sign_in_check.dart';
 import 'package:rensi_iptv/screens/m3u/new_m3u_playlist_screen.dart';
 import 'package:rensi_iptv/screens/settings/general_settings_section.dart';
 import 'package:rensi_iptv/screens/xtream-codes/new_xtream_code_playlist_screen.dart';
@@ -244,7 +253,162 @@ void main() {
     });
   });
 
+  group('Alta Xtream: envío y errores', () {
+    tearDown(() => XtreamSignInCheck.debugGet = null);
+
+    /// Rellena los campos como lo haría el teclado y deja el foco en Guardar.
+    Future<void> fill(WidgetTester tester, {String url = 'tv.example:8080/'})
+        async {
+      await _pumpTv(tester, const NewXtreamCodePlaylistScreen());
+      for (final text in [url, 'usuario', 'secreto']) {
+        await down(tester);
+        await ok(tester);
+        tester.testTextInput.enterText(text);
+        await _systemBack(tester);
+      }
+      await down(tester);
+      expect(_focus, 'xc-submit');
+    }
+
+    void visible(WidgetTester tester, Finder finder) {
+      expect(finder, findsOneWidget);
+      final rect = tester.getRect(finder);
+      expect(rect.top, greaterThan(72));
+      expect(rect.bottom, lessThan(540 - 27));
+    }
+
+    for (final (name, body, code, field, message) in [
+      ('contraseña mala', '{"user_info":{"auth":0}}', 200, 'xc-username',
+        'rechazó'),
+      ('403', '', 403, 'xc-username', 'rechazó'),
+      ('cuenta caducada', '{"user_info":{"auth":1,"status":"Expired"}}', 200,
+        'xc-username', 'caducado'),
+      ('no es un panel', '<html>', 200, 'xc-url', 'no es un panel'),
+    ]) {
+      testWidgets('$name: mensaje en el campo culpable, con el foco',
+          (tester) async {
+        XtreamSignInCheck.debugGet = (_) async => http.Response(body, code);
+        await fill(tester);
+        await ok(tester);
+        expect(_focus, field);
+        visible(tester, find.textContaining(message));
+        expect(_keyboardOpen, isFalse);
+
+        // Las flechas salen de aquí, no de por donde se pasó antes de Guardar.
+        await up(tester);
+        expect(_focus, field == 'xc-url' ? 'xc-name' : 'xc-url');
+        await down(tester);
+        expect(_focus, field);
+
+        // Corregirlo retira la queja.
+        await ok(tester);
+        tester.testTextInput.enterText('otro.example');
+        await settle(tester);
+        expect(find.textContaining(message), findsNothing);
+      });
+    }
+
+    testWidgets('servidor inalcanzable y sin respuesta', (tester) async {
+      XtreamSignInCheck.debugGet =
+          (_) => throw const SocketException('no route');
+      await fill(tester);
+      await ok(tester);
+      expect(_focus, 'xc-url');
+      visible(tester, find.textContaining('No se puede conectar'));
+
+      XtreamSignInCheck.debugGet = (_) => throw TimeoutException('t');
+      await down(tester, times: 3);
+      await ok(tester);
+      expect(_focus, 'xc-url');
+      visible(tester, find.textContaining('tardó demasiado'));
+    });
+
+    testWidgets('un error del servidor se ve y se puede enfocar',
+        (tester) async {
+      XtreamSignInCheck.debugGet = (_) async => http.Response('', 503);
+      await fill(tester);
+      await ok(tester);
+      expect(_focus, 'xc-submit', reason: 'para reintentar');
+      visible(tester, find.textContaining('503'));
+      await down(tester);
+      expect(focusedLabel(), 'Ocurrió un error');
+      await up(tester);
+      expect(_focus, 'xc-submit');
+    });
+
+    testWidgets('OK repetido mientras comprueba no lanza otra petición',
+        (tester) async {
+      final pending = Completer<http.Response>();
+      final uris = <Uri>[];
+      XtreamSignInCheck.debugGet = (uri) {
+        uris.add(uri);
+        return pending.future;
+      };
+      await fill(tester);
+      for (var i = 0; i < 3; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(uris, hasLength(1));
+      expect(uris.single.toString(),
+          startsWith('http://tv.example:8080/player_api.php?'),
+          reason: 'sin esquema y con barra final también vale');
+      expect(_focus, 'xc-submit', reason: 'no pierde el foco');
+      expect(find.text('Comprobando el servidor…'), findsOneWidget);
+      pending.complete(http.Response('', 500));
+      await settle(tester);
+      expect(find.text('Comprobando el servidor…'), findsNothing);
+    });
+
+    testWidgets('nombre repetido: lo dice en el nombre', (tester) async {
+      XtreamSignInCheck.debugGet = (_) async =>
+          http.Response('{"user_info":{"auth":1,"status":"Active"}}', 200);
+      await fill(tester);
+      final context = tester.element(find.byType(NewXtreamCodePlaylistScreen));
+      final controller = context.read<PlaylistController>();
+      await tester.runAsync(() => controller.createPlaylist(
+          name: 'Playlist-1', type: PlaylistType.m3u, url: 'http://a.b'));
+      await settle(tester);
+      await ok(tester);
+      expect(_focus, 'xc-name');
+      visible(tester, find.text('Ya existe una lista con este nombre'));
+      expect(controller.error, isNull,
+          reason: 'si queda ahí, sustituye a la pantalla de listas');
+    });
+
+    test('el nombre propuesto no choca con los existentes', () {
+      Playlist named(String name) => Playlist(
+          id: name,
+          name: name,
+          type: PlaylistType.m3u,
+          createdAt: DateTime(2026));
+      expect(suggestPlaylistName('Playlist-', []), 'Playlist-1');
+      expect(
+          suggestPlaylistName(
+              'Playlist-', [named('playlist-1'), named('Playlist-2')]),
+          'Playlist-3');
+    });
+  });
+
   group('Formulario M3U', () {
+    testWidgets('origen archivo: Crear sin archivo lleva al selector',
+        (tester) async {
+      await _pumpTv(tester, const NewM3uPlaylistScreen());
+      await down(tester);
+      await right(tester);
+      expect(focusedLabel(), 'Archivo');
+      await ok(tester);
+      await down(tester);
+      expect(_focus, 'm3u-file');
+      await down(tester);
+      expect(_focus, 'm3u-submit');
+      await ok(tester);
+      expect(_focus, 'm3u-file');
+      await up(tester, times: 2);
+      expect(_focus, 'm3u-name');
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('recorrido completo sin abrir el teclado', (tester) async {
       await _pumpTv(tester, const NewM3uPlaylistScreen());
       expect(_focus, 'm3u-name');

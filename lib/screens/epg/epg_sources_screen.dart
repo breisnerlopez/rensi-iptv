@@ -41,6 +41,7 @@ class _EpgSourcesScreenState extends State<EpgSourcesScreen> {
   List<EpgSourceConfig>? _sources;
   Map<String, EpgSourceStatus> _status = const {};
   Map<String, Playlist> _playlists = const {};
+  bool _mobileData = false;
   int _hours = 12, _retention = 1, _future = 7, _bytes = 0;
   String? _error;
 
@@ -79,6 +80,7 @@ class _EpgSourcesScreenState extends State<EpgSourcesScreen> {
       bytes = await _repo.sizeOnDisk();
     } catch (_) {}
     final hours = await UserPreferences.getEpgAutoRefreshHours();
+    final mobileData = await UserPreferences.getEpgMobileData();
     final retention = await UserPreferences.getEpgRetentionDays();
     final future = await UserPreferences.getEpgFutureDays();
     if (!mounted) return;
@@ -88,6 +90,7 @@ class _EpgSourcesScreenState extends State<EpgSourcesScreen> {
       _status = status;
       _bytes = bytes;
       _hours = hours;
+      _mobileData = mobileData;
       _retention = retention;
       _future = future;
     });
@@ -303,6 +306,17 @@ class _EpgSourcesScreenState extends State<EpgSourcesScreen> {
                       icon: GuiaIcons.now,
                       onPressed: _pickHours,
                     ),
+                    if (!m.isTv)
+                      RensiListRow.toggle(
+                        key: const ValueKey('f:fuentes:datos'),
+                        title: loc.epg_mobile_data,
+                        subtitle: loc.epg_mobile_data_hint,
+                        on: _mobileData,
+                        onChanged: (on) async {
+                          await UserPreferences.setEpgMobileData(on);
+                          await _load();
+                        },
+                      ),
                     RensiListRow.stepper(
                       key: const ValueKey('f:fuentes:futuro'),
                       title: loc.epg_future_days,

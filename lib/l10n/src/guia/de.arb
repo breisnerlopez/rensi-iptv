@@ -90,5 +90,7 @@
   "epg_search_start": "Gib mindestens zwei Buchstaben ein",
   "epg_preview": "Videovorschau",
   "epg_preview_on": "Videovorschau an",
-  "epg_preview_off": "Videovorschau aus"
+  "epg_preview_off": "Videovorschau aus",
+  "epg_mobile_data": "Auch über mobile Daten",
+  "epg_mobile_data_hint": "Ein Programm kann Hunderte MB verbrauchen"
 }

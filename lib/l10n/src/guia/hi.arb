@@ -90,5 +90,7 @@
   "epg_search_start": "कम से कम दो अक्षर लिखें",
   "epg_preview": "वीडियो झलक",
   "epg_preview_on": "वीडियो झलक चालू",
-  "epg_preview_off": "वीडियो झलक बंद"
+  "epg_preview_off": "वीडियो झलक बंद",
+  "epg_mobile_data": "मोबाइल डेटा पर भी",
+  "epg_mobile_data_hint": "एक गाइड सैकड़ों MB ले सकती है"
 }

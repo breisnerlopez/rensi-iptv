@@ -17,6 +17,7 @@ import 'package:flutter/services.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/epg_refresh_service.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
+import 'package:rensi_iptv/widgets/dispose_with_dialog.dart';
 import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 import 'package:rensi_iptv/controllers/watch_history_controller.dart';
 import 'package:provider/provider.dart';
@@ -41,7 +42,9 @@ import '../m3u/m3u_data_loader_screen.dart';
 import '../playlist_screen.dart';
 import '../xtream-codes/xtream_code_data_loader_screen.dart';
 import 'category_settings_section.dart';
+import 'package:rensi_iptv/widgets/tv/focus_highlight.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
+import 'package:rensi_iptv/widgets/tv/tv_page_focus.dart';
 
 final controller = XtreamCodeHomeController(true);
 
@@ -145,6 +148,7 @@ String _videoDecoder = 'auto';
       final pauseCastOnCall = await UserPreferences.getPauseCastOnCall();
       final standaloneGrants = await StandaloneConsentStore.listGranted();
       final playlistNames = await _loadPlaylistNames();
+      if (!mounted) return;
       setState(() {
         _prefAudioLang =
             _audioLangOptions.contains(prefAudio) ? prefAudio : 'auto';
@@ -175,6 +179,7 @@ String _videoDecoder = 'auto';
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _isLoading = false;
       });
@@ -335,7 +340,7 @@ String _videoDecoder = 'auto';
       if (!await showParentalPinDialog(context)) return;
     }
     if (!mounted) return;
-    final newPin = await _promptNewPin();
+    final newPin = await showNewParentalPinDialog(context);
     if (newPin == null) return;
     await svc.setPin(newPin);
     if (!mounted) return;
@@ -371,84 +376,6 @@ String _videoDecoder = 'auto';
     await ParentalService.instance.clearPin();
     if (!mounted) return;
     setState(() => _hasParentalPin = false);
-  }
-
-  /// Prompt a new PIN twice; returns it only if ≥4 digits and both match.
-  Future<String?> _promptNewPin() {
-    final c1 = TextEditingController();
-    final c2 = TextEditingController();
-    return showDialog<String>(
-      context: context,
-      builder: (ctx) {
-        String? err;
-        return _DisposeWithDialog(
-          disposables: [c1, c2],
-          child: StatefulBuilder(
-          builder: (ctx, setLocal) => AlertDialog(
-            // The keyboard leaves half a panel on TV.
-            scrollable: true,
-            title: Text(context.loc.parental_set_pin),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TvFieldTraversal.editOnOk(
-                    builder: (context, field) => TextField(
-                    controller: c1,
-                    autofocus: true,
-                    focusNode: field.focusNode,
-                    readOnly: field.readOnly,
-                    onTap: field.onTap,
-                    onEditingComplete: field.onEditingComplete,
-                    obscureText: true,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: InputDecoration(
-                      labelText: context.loc.parental_pin_hint,
-                      prefixIcon: Icon(Icons.lock_outline,
-                          color: Theme.of(context).colorScheme.primary),
-                    ),
-                  ),
-                ),
-                TvFieldTraversal.editOnOk(
-                    builder: (context, field) => TextField(
-                    controller: c2,
-                    focusNode: field.focusNode,
-                    readOnly: field.readOnly,
-                    onTap: field.onTap,
-                    onEditingComplete: field.onEditingComplete,
-                    obscureText: true,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: InputDecoration(
-                        labelText: context.loc.parental_enter_pin,
-                        prefixIcon: Icon(Icons.lock_outline,
-                            color: Theme.of(context).colorScheme.primary),
-                        errorText: err),
-                  ),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: Text(context.loc.cancel)),
-              FilledButton(
-                onPressed: () {
-                  final p1 = c1.text.trim();
-                  if (p1.length < 4 || p1 != c2.text.trim()) {
-                    setLocal(() => err = context.loc.parental_wrong_pin);
-                    return;
-                  }
-                  Navigator.pop(ctx, p1);
-                },
-                child: Text(context.loc.confirm),
-              ),
-            ],
-          ),
-          ),
-        );
-      },
-    );
   }
 
   Future<void> _confirmClearHistory() async {
@@ -560,7 +487,7 @@ String _videoDecoder = 'auto';
     return showDialog<String?>(
       context: context,
       builder: (dialogContext) {
-        return _DisposeWithDialog(
+        return DisposeWithDialog(
           disposables: [controller, confirmController, confirmNode],
           child: StatefulBuilder(
           builder: (statefulContext, setLocal) {
@@ -678,7 +605,9 @@ String _videoDecoder = 'auto';
     final themeProvider = Provider.of<ThemeProvider>(context);
     return _isLoading
         ? const Center(child: CircularProgressIndicator())
-        : Column(
+        : TvPageFocus(
+            autofocus: true,
+            child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // Group 1 — Playlists / account & content: switch playlist,
@@ -817,9 +746,12 @@ String _videoDecoder = 'auto';
                                 const SizedBox(height: 8),
                                 Align(
                                   alignment: Alignment.centerRight,
-                                  child: FilledButton(
-                                    onPressed: _saveTmdbCredential,
-                                    child: Text(context.loc.save),
+                                  child: FocusHighlight(
+                                    shape: const StadiumBorder(),
+                                    child: FilledButton(
+                                      onPressed: _saveTmdbCredential,
+                                      child: Text(context.loc.save),
+                                    ),
                                   ),
                                 ),
                               ],
@@ -866,8 +798,15 @@ String _videoDecoder = 'auto';
                       const SizedBox(height: 10),
                       Align(
                         alignment: Alignment.centerRight,
-                        child: FilledButton.icon(
-                          onPressed: _refreshingEpg ? null : _saveAndRefreshEpg,
+                        child: FocusHighlight(
+                          shape: const StadiumBorder(),
+                          child: FilledButton.icon(
+                          // Re-entry is guarded inside; a disabled button
+                          // would drop the focus on a television.
+                          onPressed: _refreshingEpg &&
+                                  !ResponsiveHelper.isTenFoot(context)
+                              ? null
+                              : _saveAndRefreshEpg,
                           icon: _refreshingEpg
                               ? const SizedBox(
                                   width: 16,
@@ -876,6 +815,7 @@ String _videoDecoder = 'auto';
                                       strokeWidth: 2))
                               : const Icon(Icons.refresh),
                           label: Text(context.loc.epg_refresh),
+                        ),
                         ),
                       ),
                     ],
@@ -994,8 +934,11 @@ String _videoDecoder = 'auto';
                         );
                       },
                     ),
-                    if (Theme.of(context).platform == TargetPlatform.android ||
-                        Theme.of(context).platform == TargetPlatform.iOS) ...[
+                    // Touch gestures: meaningless without a touch screen.
+                    if (!ResponsiveHelper.isTenFoot(context) &&
+                        (Theme.of(context).platform == TargetPlatform.android ||
+                            Theme.of(context).platform ==
+                                TargetPlatform.iOS)) ...[
                       const Divider(height: 1),
                       SwitchListTile(
                         secondary: const Icon(Icons.brightness_6),
@@ -1135,12 +1078,17 @@ String _videoDecoder = 'auto';
                               _playlistNames[g.providerId] ?? g.providerId),
                           subtitle:
                               Text(context.loc.tv_standalone_revoke_action),
-                          trailing: IconButton(
-                            icon: const Icon(Icons.delete_outline),
-                            tooltip: context.loc.tv_standalone_revoke_action,
-                            onPressed: () => _forgetStandaloneGrant(
-                                g.tvId, g.providerId),
-                          ),
+                          // Same action as the row: with a remote it would be
+                          // a second, redundant focus stop.
+                          trailing: ResponsiveHelper.isTenFoot(context)
+                              ? const Icon(Icons.delete_outline)
+                              : IconButton(
+                                  icon: const Icon(Icons.delete_outline),
+                                  tooltip:
+                                      context.loc.tv_standalone_revoke_action,
+                                  onPressed: () => _forgetStandaloneGrant(
+                                      g.tvId, g.providerId),
+                                ),
                           onTap: () =>
                               _forgetStandaloneGrant(g.tvId, g.providerId),
                         ),
@@ -1347,11 +1295,20 @@ String _videoDecoder = 'auto';
                         final url = Uri.parse(
                           'https://github.com/breisnerlopez/rensi-iptv',
                         );
-                        if (await canLaunchUrl(url)) {
-                          await launchUrl(
-                            url,
-                            mode: LaunchMode.externalApplication,
-                          );
+                        final messenger = ScaffoldMessenger.of(context);
+                        var opened = false;
+                        try {
+                          opened = await canLaunchUrl(url) &&
+                              await launchUrl(
+                                url,
+                                mode: LaunchMode.externalApplication,
+                              );
+                        } catch (_) {}
+                        // Most televisions have no browser: show the address
+                        // instead of doing nothing.
+                        if (!opened) {
+                          messenger.showSnackBar(
+                              SnackBar(content: Text(url.toString())));
                         }
                       },
                     ),
@@ -1359,6 +1316,7 @@ String _videoDecoder = 'auto';
                 ),
               ),
             ],
+          ),
           );
   }
 
@@ -1462,33 +1420,6 @@ String _videoDecoder = 'auto';
   }
 }
 
-/// Disposes a dialog's controllers and focus nodes once it is unmounted.
-///
-/// Doing it when `showDialog` completes is too early: the fields stay mounted,
-/// and keep using them, for the whole closing transition.
-class _DisposeWithDialog extends StatefulWidget {
-  const _DisposeWithDialog({required this.disposables, required this.child});
-
-  final List<ChangeNotifier> disposables;
-  final Widget child;
-
-  @override
-  State<_DisposeWithDialog> createState() => _DisposeWithDialogState();
-}
-
-class _DisposeWithDialogState extends State<_DisposeWithDialog> {
-  @override
-  void dispose() {
-    super.dispose();
-    for (final d in widget.disposables) {
-      d.dispose();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.child;
-}
-
 /// F4 — muestra de un preset de acento: un círculo relleno del color, con un
 /// anillo + check cuando está seleccionado. Tappable para elegirlo.
 class _AccentSwatch extends StatelessWidget {
@@ -1508,7 +1439,9 @@ class _AccentSwatch extends StatelessWidget {
       selected: selected,
       button: true,
       label: accent.id,
-      child: InkResponse(
+      child: FocusHighlight(
+        shape: const CircleBorder(),
+        child: InkResponse(
         onTap: onTap,
         radius: 28,
         child: Container(
@@ -1528,6 +1461,7 @@ class _AccentSwatch extends StatelessWidget {
               ? Icon(Icons.check, size: 20, color: accent.onAccent)
               : null,
         ),
+      ),
       ),
     );
   }

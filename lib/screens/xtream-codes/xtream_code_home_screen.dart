@@ -35,6 +35,7 @@ import 'package:rensi_iptv/redesign/live_redesign.dart';
 import 'package:rensi_iptv/redesign/search_redesign.dart';
 import 'package:rensi_iptv/screens/downloads_screen.dart';
 import 'package:rensi_iptv/widgets/tv/navigation_models.dart';
+import 'package:rensi_iptv/services/epg/epg_panel.dart';
 import 'package:rensi_iptv/services/epg_service.dart';
 
 class XtreamCodeHomeScreen extends StatefulWidget {
@@ -221,7 +222,8 @@ class _XtreamCodeHomeScreenState extends State<XtreamCodeHomeScreen>
     // within a provider, so carrying entries across would show one panel's
     // schedule on another's channels. A test asserted this guarantee while
     // production never exercised it.
-    _epgService = EpgService(repository.getShortEpg)..invalidate();
+    _epgService = EpgPanel.of(widget.playlist)?.service ??
+        (EpgService(repository.getShortEpg)..invalidate());
     // After the playlist is in AppState: the controller reads it to scope the
     // query, and reading it earlier returns the previous playlist's history.
     // The load is async and the rail is built from a plain getter, so without

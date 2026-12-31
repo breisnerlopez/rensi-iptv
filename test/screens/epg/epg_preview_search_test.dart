@@ -2,12 +2,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/epg/epg_grid.dart';
 import 'package:rensi_iptv/screens/epg/epg_guide_screen.dart';
 import 'package:rensi_iptv/screens/epg/epg_preview.dart';
 import 'package:rensi_iptv/screens/epg/epg_reminders.dart';
 import 'package:rensi_iptv/services/epg/epg_models.dart';
 import 'package:rensi_iptv/services/player_state.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../design/design_harness.dart';
 import 'guide_support.dart';
@@ -45,10 +47,12 @@ void main() {
     }
   }
 
-  Future<void> open(WidgetTester tester, {Size surface = tvSurface}) async {
+  Future<void> open(WidgetTester tester,
+      {Size surface = tvSurface, bool preview = true}) async {
     log = [];
     queries = [];
     await tester.runAsync(setUpGuide);
+    await UserPreferences.setEpgPreview(preview);
     addTearDown(() => tester.runAsync(tearDownGuide));
     addTearDown(() => tester.pumpWidget(const SizedBox()));
     await pumpDesign(
@@ -74,6 +78,15 @@ void main() {
   }
 
   group('vista previa', () {
+    testWidgets('nace apagada', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      expect(await UserPreferences.getEpgPreview(), isFalse);
+      await open(tester, preview: false);
+      await settle(tester, 2000);
+      expect(log, isEmpty);
+      expect(find.text('VIDEO'), findsNothing);
+    });
+
     testWidgets('solo al parar, uno cada vez y fuera antes de sintonizar',
         (tester) async {
       await open(tester);
@@ -162,7 +175,8 @@ void main() {
     await push(const Text('opciones del reproductor'));
     expect(PlayerState.isPlayerActive, isTrue);
     var done = false;
-    EpgReminderAlerts.closeActivePlayer(key.currentState!)
+    EpgReminderAlerts.closeActivePlayer(key.currentState!,
+            isPlayer: (w) => w is _Playing)
         .then((_) => done = true);
     for (var i = 0; i < 40 && !done; i++) {
       await tester.pump(const Duration(milliseconds: 50));

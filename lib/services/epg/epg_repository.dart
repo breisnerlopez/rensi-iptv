@@ -252,7 +252,7 @@ class EpgRepository implements EpgStore {
   Future<bool> importLegacy(
       String sourceId,
       Future<List<(String, int, int, String, String?)>> Function() read,
-      {int? now}) async {
+      {int? now, String signature = ''}) async {
     var rows = await read();
     if (rows.isEmpty || !await _run<bool>(_qLegacyBegin(sourceId))) {
       return false;
@@ -261,7 +261,8 @@ class EpgRepository implements EpgStore {
       await _run<Object?>(_qLegacyAdd(rows));
       rows = await read();
     }
-    await _run<Object?>(_qLegacyEnd(now ?? epgSeconds(DateTime.now())));
+    await _run<Object?>(_qLegacyEnd(
+        now ?? epgSeconds(DateTime.now()), signature));
     return true;
   }
 
@@ -273,8 +274,10 @@ class EpgRepository implements EpgStore {
         db.legacyAdd(rows);
         return null;
       };
-  static Object? Function(EpgDatabase) _qLegacyEnd(int now) => (db) {
-        db.legacyEnd(now);
+  static Object? Function(EpgDatabase) _qLegacyEnd(
+          int now, String signature) =>
+      (db) {
+        db.legacyEnd(now, signature);
         return null;
       };
 

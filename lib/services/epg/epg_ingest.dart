@@ -189,6 +189,16 @@ class EpgIngestJob {
   }
 }
 
+/// Huella de la dirección de una guía: dice si dos descargas son de la misma, sin
+/// guardar la dirección (puede llevar la contraseña).
+String epgAddress(String url) {
+  var h = 7;
+  for (final c in url.trim().codeUnits) {
+    h = 0x1FFFFFFF & (h * 33 ^ c);
+  }
+  return '$h';
+}
+
 class _Ingest {
   _Ingest(this.request, this.report);
 
@@ -254,7 +264,9 @@ class _Ingest {
     try {
       _abandon();
       _db.sweep(); // antes de apuntar: con el disco lleno, deja sitio
-      if (e.code != 'cancelled') {
+      if (e.code == 'cancelled') {
+        _db.markCancelled(_src);
+      } else {
         _db.markFailure(_src, e.code, retryAfter: e.retryAfter);
       }
     } on SqliteException {
@@ -303,15 +315,13 @@ class _Ingest {
   /// `dirección.filtro`: la primera mitad dice si es la misma guía; la segunda,
   /// si se filtró para los mismos canales.
   String get _signature {
-    var h = 7;
+    var h = 0;
     void mix(String s) {
       for (var i = 0; i < s.length; i++) {
         h = 0x1FFFFFFF & (h * 33 ^ s.codeUnitAt(i));
       }
     }
 
-    mix(request.url);
-    final address = h;
     h = request.futureDays * 31 + request.retentionDays;
     for (final p in request.playlists) {
       mix(p.id);
@@ -328,7 +338,7 @@ class _Ingest {
         mix(e.value);
       }
     }
-    return '$address.$h';
+    return '${epgAddress(request.url)}.$h';
   }
 
   /// La guía trae algo por emitir, le sirva o no a esta lista.
@@ -638,30 +648,9 @@ class _Ingest {
       parser.add(data);
     }
 
-    void Function(List<int>)? write;
-    void Function() finish = () {};
-    // La firma puede llegar repartida entre los primeros trozos.
-    final head = BytesBuilder();
+    // Dos vueltas: hay servidores que comprimen al vuelo un .gz.
+    final unpack = _Unpack(feed, 2);
     var received = 0, sinceReport = 0, sinceSample = 0;
-
-    void choose() {
-      final h = head.takeBytes();
-      bool starts(List<int> magic) =>
-          h.length >= magic.length &&
-          Iterable<int>.generate(magic.length).every((i) => h[i] == magic[i]);
-      if (starts(const [0x1F, 0x8B])) {
-        final sink = gzip.decoder.startChunkedConversion(_Feed(feed));
-        write = sink.add;
-        finish = sink.close;
-      } else if (starts(const [0xFD, 0x37, 0x7A, 0x58, 0x5A])) {
-        final xz = XzDecoder(feed);
-        write = xz.add;
-        finish = xz.close;
-      } else {
-        write = feed;
-      }
-      write!(h);
-    }
 
     try {
       // `await for` detiene la descarga mientras se analiza cada trozo: la red
@@ -669,13 +658,7 @@ class _Ingest {
       await for (final chunk in input.stream.timeout(_stall)) {
         _check();
         received += chunk.length;
-        if (write == null) {
-          head.add(chunk);
-          if (head.length < 6) continue;
-          choose();
-        } else {
-          write!(chunk);
-        }
+        unpack.add(chunk);
         sinceReport += chunk.length;
         sinceSample += chunk.length;
         if (sinceSample > 1 << 20) {
@@ -690,8 +673,7 @@ class _Ingest {
           await Future<void>.delayed(Duration.zero);
         }
       }
-      if (write == null) choose();
-      finish();
+      unpack.close();
     } on EpgIngestException {
       rethrow;
     } on FormatException {
@@ -714,6 +696,56 @@ class _Input {
   final Stream<List<int>> stream;
   final int length;
   final String? etag, modified;
+}
+
+/// Descomprime según la firma del contenido, no según lo que diga el servidor.
+class _Unpack {
+  _Unpack(this.out, this.depth);
+  final void Function(List<int>) out;
+
+  /// Capas de compresión que aún se admiten.
+  final int depth;
+
+  void Function(List<int>)? _write;
+  void Function() _finish = () {};
+
+  /// La firma puede llegar repartida entre los primeros trozos.
+  final BytesBuilder _head = BytesBuilder();
+
+  void add(List<int> chunk) {
+    final write = _write;
+    if (write != null) return write(chunk);
+    _head.add(chunk);
+    if (_head.length >= 6) _choose();
+  }
+
+  void close() {
+    if (_write == null) _choose();
+    _finish();
+  }
+
+  void _choose() {
+    final h = _head.takeBytes();
+    bool starts(List<int> magic) =>
+        h.length >= magic.length &&
+        Iterable<int>.generate(magic.length).every((i) => h[i] == magic[i]);
+    if (depth > 0 && starts(const [0x1F, 0x8B])) {
+      final inner = _Unpack(out, depth - 1);
+      final sink = gzip.decoder.startChunkedConversion(_Feed(inner.add));
+      _write = sink.add;
+      _finish = () {
+        sink.close();
+        inner.close();
+      };
+    } else if (depth > 0 && starts(const [0xFD, 0x37, 0x7A, 0x58, 0x5A])) {
+      final xz = XzDecoder(out);
+      _write = xz.add;
+      _finish = xz.close;
+    } else {
+      _write = out;
+    }
+    _write!(h);
+  }
 }
 
 class _Feed extends ByteConversionSink {

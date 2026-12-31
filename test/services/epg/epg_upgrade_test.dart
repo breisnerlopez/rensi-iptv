@@ -35,7 +35,8 @@ void main() {
     service = EpgRefreshService(guideDb,
         repository: repo,
         playlistById: (_) async => null,
-        isPlaying: () => false);
+        isPlaying: () => false,
+        isUnmetered: () async => true);
     xml = File('${dir.path}/g.xml');
     writeXmltv(xml,
         channels: 5,
@@ -100,7 +101,8 @@ void main() {
 
   test('el arranque la migra y descarga la nueva solo', () async {
     service.startSchedule(() => guidePlaylist,
-        initialDelay: const Duration(milliseconds: 300));
+        initialDelay: const Duration(milliseconds: 300),
+        settle: Duration.zero);
     await Future<void>.delayed(const Duration(milliseconds: 250));
     final until = DateTime.now().add(const Duration(seconds: 20));
     var seen = await schedule();
@@ -123,6 +125,38 @@ void main() {
     expect((await schedule()).first.title, 'Antiguo 1-0');
     expect(await guideDb.getEpgForChannel('canal1.es', guidePlaylist.id),
         isNotEmpty);
+  });
+
+  test('la primera descarga no puede borrar casi toda la guía migrada',
+      () async {
+    await guideDb.replaceEpgForPlaylist(guidePlaylist.id, [
+      for (var i = 1; i <= 5; i++)
+        for (var h = 0; h < 18; h++)
+          EpgProgramsCompanion.insert(
+            channelId: 'canal$i.es',
+            playlistId: guidePlaylist.id,
+            start: now.add(Duration(hours: h)),
+            stop: now.add(Duration(hours: h + 1)),
+            title: 'Antiguo $i-$h',
+          ),
+    ]);
+    String prog(String ch) =>
+        '<programme channel="$ch" start="${xmltvTime(epgSeconds(now))}" '
+        'stop="${xmltvTime(epgSeconds(now) + 3600)}"><title>x</title></programme>';
+    for (final bad in [
+      '<tv>${prog('ajeno.fr')}</tv>',
+      '<tv>${prog('canal1.es')}</tv>',
+    ]) {
+      xml.writeAsStringSync(bad);
+      await expectLater(
+          service.refreshAll(guidePlaylist),
+          throwsA(isA<EpgRefreshException>()));
+      expect(await schedule(), hasLength(18), reason: bad);
+    }
+    // Otra dirección es lo que el usuario ha pedido: manda.
+    await service.refreshFromXmltv(
+        'http://127.0.0.1:${server.port}/otra.xml', guidePlaylist.id);
+    expect((await schedule()).single.title, 'x');
   });
 
   test('«Limpiar guía» no la resucita', () async {

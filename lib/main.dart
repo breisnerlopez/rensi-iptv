@@ -19,6 +19,9 @@ import 'widgets/cast/cast_mini_controller.dart';
 import 'widgets/cast/tv_receiver_host.dart';
 import 'l10n/app_localizations.dart';
 import 'l10n/supported_languages.dart';
+import 'qa/qa_mode.dart';
+import 'qa/qa_nav_probe.dart';
+import 'qa/qa_runtime.dart';
 import 'utils/app_themes.dart';
 import 'utils/credential_scrubber.dart';
 import 'utils/responsive_helper.dart';
@@ -46,6 +49,8 @@ Future<void> main() async {
   unawaited(TvHomeService.instance.start());
   // Guía: refresco programado y avisos de recordatorios.
   startEpgBackground();
+  // Variante QA (docs/QA.md): constante falsa en la app real, se elimina.
+  if (kRensiQa) unawaited(QaRuntime.instance.start());
   runApp(
     MultiProvider(
       providers: [
@@ -169,7 +174,7 @@ class MyApp extends StatelessWidget {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      title: 'Rensi IPTV',
+      title: kRensiQa ? 'Rensi QA' : 'Rensi IPTV',
       // F4 — reconstruye los temas con el acento elegido (reactivo, como amoled).
       theme: AppThemes.themeFor(Brightness.light, accent: themeProvider.accent),
       darkTheme: AppThemes.themeFor(Brightness.dark,
@@ -184,6 +189,7 @@ class MyApp extends StatelessWidget {
       // Material 3 look so the heavier strokes never bleed into a touch
       // UI that doesn't need them.
       navigatorKey: appNavigatorKey,
+      navigatorObservers: [if (kRensiQa) QaNavObserver()],
       builder: (context, child) {
         if (child == null) return const SizedBox.shrink();
         // Mini-control global de casting: persiste sobre cualquier pantalla
@@ -209,7 +215,11 @@ class MyApp extends StatelessWidget {
       // receptor de casting no se pierde: TvReceiverHost sigue escuchando en
       // la LAN y superpone el PIN sobre cualquier pantalla. TvReceiverHome
       // (modo solo-receptor) queda disponible pero ya no es la portada.
-      home: TvReceiverHost(child: AppInitializerScreen()),
+      home: TvReceiverHost(
+        // Nombre propio en la red: la app QA convive con la real en la TV.
+        deviceName: kRensiQa ? 'Rensi QA' : 'Rensi TV',
+        child: AppInitializerScreen(),
+      ),
       debugShowCheckedModeBanner: false,
     );
   }

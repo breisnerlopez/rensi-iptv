@@ -140,7 +140,9 @@ class MediaKitPreviewPlayer implements EpgPreviewPlayer {
         ('sid', 'no'),
       ]) {
         try {
-          await platform.setProperty(k, v);
+          // Orden asíncrona: `setProperty` y `getProperty` paran el hilo de la
+          // interfaz hasta que mpv responde, y en la TV congelan la app.
+          await platform.command(['set', k, v]);
         } catch (_) {}
       }
     }

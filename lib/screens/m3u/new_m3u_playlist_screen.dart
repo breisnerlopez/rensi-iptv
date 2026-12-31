@@ -9,12 +9,13 @@ import 'package:rensi_iptv/utils/picker_helper.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/widgets/tv/focus_highlight.dart';
-import 'package:media_kit_video/media_kit_video_controls/src/controls/methods/video_state.dart';
 import 'package:provider/provider.dart';
 import '../../../../controllers/playlist_controller.dart';
 import '../../models/m3u_item.dart';
 import '../../utils/show_loading_dialog.dart';
+import 'package:rensi_iptv/screens/playlist_form_support.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
+import 'package:rensi_iptv/widgets/tv/tv_page_focus.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/redesign/rensi_widgets.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
@@ -28,7 +29,7 @@ class NewM3uPlaylistScreen extends StatefulWidget {
 
 class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController(text: 'M3U Playlist-1');
+  final _nameController = TextEditingController();
   final _urlController = TextEditingController();
   // Focus nodes drive D-pad / IME-next navigation between fields and the
   // submit button. Without them a TV remote cannot move from one field to
@@ -38,15 +39,28 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
   final _submitNode = FocusNode(debugLabel: 'm3u-submit');
   final _urlSourceNode = FocusNode(debugLabel: 'm3u-source-url');
   final _fileSourceNode = FocusNode(debugLabel: 'm3u-source-file');
+  final _filePickNode = FocusNode(debugLabel: 'm3u-file');
   bool _isUrlSource = true;
   bool _isFormValid = false;
   String? _selectedFileName;
   Uint8List? _selectedFileBytes;
-  bool isLoading = false;
+  bool _submitting = false;
+
+  /// Kept here and not in the shared PlaylistController, whose error replaces
+  /// the whole playlist list when the viewer goes back.
+  String? _nameError;
+  String? _formError;
+
+  void _onEdited(String _) {
+    if (_nameError == null && _formError == null) return;
+    setState(() => _nameError = _formError = null);
+  }
 
   @override
   void initState() {
     super.initState();
+    _nameController.text = suggestPlaylistName(
+        'M3U Playlist-', context.read<PlaylistController>().playlists);
     _nameController.addListener(_validateForm);
     _urlController.addListener(_validateForm);
   }
@@ -60,6 +74,7 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
     _submitNode.dispose();
     _urlSourceNode.dispose();
     _fileSourceNode.dispose();
+    _filePickNode.dispose();
     super.dispose();
   }
 
@@ -151,11 +166,6 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (isLoading)
-                    Container(
-                      color: Colors.black.withOpacity(0.5),
-                      child: Center(child: CircularProgressIndicator()),
-                    ),
                   _buildHeader(colorScheme),
                   SizedBox(height: 32),
                   _buildPlaylistNameField(colorScheme),
@@ -167,12 +177,15 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
                       : _buildFilePickerField(colorScheme),
                   SizedBox(height: 32),
                   _buildSaveButton(controller, colorScheme),
-                  if (controller.error != null) ...[
+                  if (_formError != null) ...[
                     SizedBox(height: 20),
-                    _buildErrorCard(controller.error!, colorScheme),
+                    PlaylistFormErrorCard(
+                      title: context.loc.error_occurred_title,
+                      message: _formError!,
+                    ),
                   ],
                   SizedBox(height: 20),
-                  _buildInfoCard(colorScheme),
+                  TvReadable(child: _buildInfoCard(colorScheme)),
                 ],
               ),
             ),
@@ -220,6 +233,14 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
             color: colorScheme.onSurface.withOpacity(0.7),
           ),
         ),
+        if (ResponsiveHelper.isTenFoot(context))
+          Text(
+            context.loc.foc_form_remote_hint,
+            style: TextStyle(
+              fontSize: AppThemes.bodySmallSize,
+              color: colorScheme.onSurface.withValues(alpha: 0.7),
+            ),
+          ),
       ],
     );
   }
@@ -247,6 +268,7 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
           readOnly: field.readOnly,
           onTap: field.onTap,
           onEditingComplete: field.onEditingComplete,
+          onChanged: _onEdited,
           // Focus the first field on every platform. On TV this only places
           // the ring: the keyboard waits for OK (see TvFieldTraversal).
           autofocus: true,
@@ -255,10 +277,12 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
             if (_isUrlSource) {
               _urlNode.requestFocus();
             } else {
-              _submitNode.requestFocus();
+              _filePickNode.requestFocus();
             }
           },
           decoration: InputDecoration(
+            errorText: _nameError,
+            errorMaxLines: 2,
             hintText: context.loc.playlist_name_hint,
             prefixIcon: Icon(Icons.playlist_add, color: colorScheme.primary),
             border: OutlineInputBorder(
@@ -442,6 +466,7 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
           readOnly: field.readOnly,
           onTap: field.onTap,
           onEditingComplete: field.onEditingComplete,
+          onChanged: _onEdited,
           keyboardType: TextInputType.url,
           // An M3U URL carries username= and password=. Without these the IME
           // learns the credential into its dictionary and then offers it as a
@@ -479,8 +504,8 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
             // `dominio.com:8080`) so a non-technical user pasting a host without
             // scheme is accepted instead of hard-rejected. _savePlaylist applies
             // the same normalization, so what validates is what gets used.
-            final uri = Uri.tryParse(_normalizeM3uUrl(value));
-            if (uri == null || !uri.hasScheme || !uri.hasAuthority) {
+            final uri = Uri.tryParse(withHttpScheme(value));
+            if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
               return context.loc.url_format_error;
             }
 
@@ -511,6 +536,7 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
         FocusHighlight(
           borderRadius: BorderRadius.circular(12),
           child: InkWell(
+          focusNode: _filePickNode,
           onTap: _pickFile,
           borderRadius: BorderRadius.circular(12),
           child: Container(
@@ -569,6 +595,7 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
     ColorScheme colorScheme,
   ) {
     final tv = ResponsiveHelper.isTenFoot(context);
+    final busy = _submitting || controller.isLoading;
     return SizedBox(
       height: tv ? 62 : 56, // + the ring's 3dp on each side
       // F4: FilledButton toma accentInk+onAccent del tema (label ≥4.5 en los 6
@@ -581,7 +608,7 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
           // enabled: DOWN from the last field must always land here (pressing it
           // early shows what is missing), and it must keep the focus while the
           // request is in flight.
-          onPressed: controller.isLoading
+          onPressed: busy
               ? (tv ? () {} : null)
               : (_isFormValid || tv ? _savePlaylist : null),
           style: FilledButton.styleFrom(
@@ -589,9 +616,9 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
             ),
-            elevation: controller.isLoading ? 0 : 2,
+            elevation: busy ? 0 : 2,
           ),
-          child: controller.isLoading
+          child: busy
               ? Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -637,45 +664,6 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
     );
   }
 
-  Widget _buildErrorCard(String error, ColorScheme colorScheme) {
-    return Container(
-      padding: EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: colorScheme.errorContainer,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colorScheme.error),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.error_outline, color: colorScheme.error),
-          SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  context.loc.error_occurred_title,
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: colorScheme.onErrorContainer,
-                  ),
-                ),
-                SizedBox(height: 4),
-                Text(
-                  error,
-                  style: TextStyle(
-                    color: colorScheme.onErrorContainer,
-                    fontSize: AppThemes.labelSize,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildInfoCard(ColorScheme colorScheme) {
     return Container(
       padding: EdgeInsets.all(16),
@@ -714,16 +702,6 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
     );
   }
 
-  /// Prepend `http://` when the user pasted a bare host (`dominio.com:8080`):
-  /// the parser rejects anything without an http/https scheme, and a non-technical
-  /// user pasting a bare host would otherwise get a hard "invalid scheme" failure.
-  String _normalizeM3uUrl(String raw) {
-    final s = raw.trim();
-    if (s.isEmpty) return s;
-    if (!s.contains('://')) return 'http://$s';
-    return s;
-  }
-
   /// Map an [M3uParseException] code to the localized message so the error card
   /// says WHY it failed (bad URL / HTTP 404 / too large / offline) instead of a
   /// generic "M3U Error". Takes [loc] (captured before the await) rather than
@@ -747,29 +725,24 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
     }
   }
 
-  /// Validates the form and, with a remote, takes the focus to the first field
-  /// that is wrong: its message may be scrolled off the top of the panel.
-  bool _validateAndFocusError() {
-    final invalid = _formKey.currentState!.validateGranularly();
-    if (invalid.isEmpty) return true;
-    if (ResponsiveHelper.isTenFoot(context)) {
-      void visit(Element element) {
-        final widget = element.widget;
-        if (widget is EditableText) {
-          widget.focusNode.requestFocus();
-        } else {
-          element.visitChildren(visit);
-        }
-      }
-
-      (invalid.first.context as Element).visitChildren(visit);
+  Future<void> _savePlaylist() async {
+    if (_submitting) return;
+    setState(() => _nameError = _formError = null);
+    if (!validateAndFocusError(context, _formKey)) return;
+    if (!_isUrlSource && _selectedFileBytes == null) {
+      // The message is already under the picker; take the remote to it.
+      if (ResponsiveHelper.isTenFoot(context)) focusAfresh(_filePickNode);
+      return;
     }
-    return false;
+    setState(() => _submitting = true);
+    try {
+      await _createAndLoad();
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
-  Future<void> _savePlaylist() async {
-    if (!_validateAndFocusError()) return;
-    if (!_isUrlSource && _selectedFileBytes == null) return;
+  Future<void> _createAndLoad() async {
 
     final playlistController = Provider.of<PlaylistController>(
       context,
@@ -787,7 +760,7 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
     playlistController.clearError();
 
     final sourceUrl =
-        _isUrlSource ? _normalizeM3uUrl(_urlController.text) : _selectedFileName;
+        _isUrlSource ? withHttpScheme(_urlController.text) : _selectedFileName;
 
     final playlist = await playlistController.createPlaylist(
       name: _nameController.text.trim(),
@@ -795,10 +768,23 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
       url: sourceUrl,
     );
 
+    final errorKey = playlistController.errorKey;
+    if (playlist == null) playlistController.clearError();
     if (!mounted) return;
     if (playlist == null) {
-      // Don't leave the user tapping "Guardar" with nothing happening.
-      playlistController.setError(loc.error_occurred);
+      // Say what went wrong, where it can be fixed.
+      final message = playlistErrorMessage(loc, errorKey);
+      final duplicate = errorKey == 'playlist_name_already_exists';
+      setState(() {
+        if (duplicate) {
+          _nameError = message;
+        } else {
+          _formError = message;
+        }
+      });
+      if (duplicate && ResponsiveHelper.isTenFoot(context)) {
+        focusAfresh(_nameNode);
+      }
       return;
     }
 
@@ -815,7 +801,7 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
       if (_isUrlSource) {
         // Never log the playlist URL: M3U/Xtream get.php URLs embed
         // username/password in the query string. sourceUrl is non-null in the
-        // URL branch (it came from _normalizeM3uUrl); type the map as
+        // URL branch (it came from withHttpScheme); type the map as
         // <String,String> so compute() infers the right callback signature.
         final params = <String, String>{'id': playlist.id, 'url': sourceUrl!};
         // .timeout bounds a panel that accepts the connection but never sends a
@@ -846,8 +832,8 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
     }
 
     if (errorMsg != null || m3uItems.isEmpty) {
-      playlistController.setError(errorMsg ?? loc.m3u_error);
       await playlistController.deletePlaylist(playlist.id);
+      if (mounted) setState(() => _formError = errorMsg ?? loc.m3u_error);
       return;
     }
 

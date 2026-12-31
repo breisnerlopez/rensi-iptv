@@ -1,22 +1,35 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:io' show Platform;
+import 'dart:math' show min;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
+import 'package:provider/provider.dart';
+import 'package:rensi_iptv/controllers/active_playlist_controller.dart';
 import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/live_stream.dart';
+import 'package:rensi_iptv/models/m3u_item.dart';
+import 'package:rensi_iptv/models/m3u_series.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/series.dart';
 import 'package:rensi_iptv/models/vod_streams.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/screens/m3u/m3u_home_screen.dart';
+import 'package:rensi_iptv/screens/m3u/series/m3u_episode_screen.dart';
+import 'package:rensi_iptv/screens/m3u/series/m3u_series_screen.dart';
+import 'package:rensi_iptv/screens/series/episode_screen.dart';
+import 'package:rensi_iptv/screens/xtream-codes/xtream_code_home_screen.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/player_state.dart';
+import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
@@ -29,9 +42,13 @@ import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
 class TvHomeLink {
   final String playlistId;
 
-  /// `movie`, `series` or `live`.
+  /// `movie`, `series`, `episode` or `live`.
   final String type;
   final String id;
+
+  /// The show an `episode` belongs to: what is opened if the episode itself
+  /// can't be found any more.
+  final String? seriesId;
 
   /// Start playing straight away (Watch Next) instead of opening the detail.
   final bool play;
@@ -40,10 +57,11 @@ class TvHomeLink {
     required this.playlistId,
     required this.type,
     required this.id,
+    this.seriesId,
     this.play = false,
   });
 
-  static const types = {'movie', 'series', 'live'};
+  static const types = {'movie', 'series', 'episode', 'live'};
 
   String toUri() => Uri(
         scheme: 'rensi',
@@ -52,6 +70,7 @@ class TvHomeLink {
           'p': playlistId,
           't': type,
           'id': id,
+          if (seriesId != null) 's': seriesId,
           if (play) 'play': '1',
         },
       ).toString();
@@ -66,7 +85,84 @@ class TvHomeLink {
     final p = q['p'], t = q['t'], id = q['id'];
     if (p == null || p.isEmpty || id == null || id.isEmpty) return null;
     if (t == null || !types.contains(t)) return null;
-    return TvHomeLink(playlistId: p, type: t, id: id, play: q['play'] == '1');
+    final s = q['s'];
+    return TvHomeLink(
+      playlistId: p,
+      type: t,
+      id: id,
+      seriesId: s == null || s.isEmpty ? null : s,
+      play: q['play'] == '1',
+    );
+  }
+}
+
+/// How the home app of the TV treats what Rensi publishes.
+enum TvHomeLauncher {
+  /// Google TV (launcherx): shows a single row per app, titled with the app's
+  /// name, never marks it as shown and has no "add this row?" dialog.
+  googleTv,
+
+  /// The classic Android TV launcher: a row per channel, the first one shown
+  /// on its own and the rest after the user accepts the system dialog. The only
+  /// one whose "shown" mark can be believed when it says no.
+  androidTv,
+
+  /// Any other home app. Most show every row but none has to say so.
+  other;
+
+  static TvHomeLauncher fromPackage(String? package) => switch (package) {
+        'com.google.android.apps.tv.launcherx' => googleTv,
+        'com.google.android.tvlauncher' => androidTv,
+        _ => other,
+      };
+
+  /// All the content goes in one row instead of a row per type.
+  ///
+  /// It also starts with what the user was watching: Google TV fills its own
+  /// "Seguir viendo" from Google's servers and only with the apps they accept,
+  /// so what a sideloaded app adds to the system's Watch Next is probably not
+  /// shown.
+  bool get singleRow => this == googleTv;
+}
+
+/// A title to go on with: [history] itself or, when that episode was watched to
+/// the end, the one after it ([next]).
+@immutable
+class TvHomeResume {
+  final WatchHistory history;
+  final bool next;
+  const TvHomeResume(this.history, {this.next = false});
+}
+
+/// Texts drawn on the cards or shown with them, in the app's language.
+@immutable
+class TvHomeTexts {
+  final AppLocalizations loc;
+  const TvHomeTexts(this.loc);
+
+  /// The app's current language; Spanish, its default, before there is a UI.
+  static TvHomeTexts current() {
+    final context = appNavigatorKey.currentContext;
+    final loc = context == null
+        ? null
+        : Localizations.of<AppLocalizations>(context, AppLocalizations);
+    return TvHomeTexts(loc ?? lookupAppLocalizations(const Locale('es')));
+  }
+
+  String tagOf(Map<String, Object?> card) => switch (card) {
+        {'next': true} => loc.gtv_card_next,
+        {'positionMs': _} => loc.gtv_card_resume,
+        {'type': 'series'} => loc.gtv_card_series,
+        {'type': 'live'} => loc.gtv_card_live,
+        _ => loc.gtv_card_movie,
+      };
+
+  String subtitleOf(Map<String, Object?> card) {
+    final season = card['season'], episode = card['episode'];
+    return [
+      if (season is int && episode is int) loc.gtv_card_episode(season, episode),
+      if (card['episodeTitle'] case final String title) title,
+    ].join(' · ');
   }
 }
 
@@ -76,14 +172,29 @@ class TvHomePayloads {
   static const maxCards = 20;
   static const maxWatchNext = 10;
 
-  /// Empty unless [url] is safe to hand to the launcher. Some panels serve
+  /// Google TV takes no more than this many per app.
+  static const maxWatchNextGoogleTv = 5;
+
+  /// How many places of the single row go to titles left unfinished…
+  static const maxResume = 6;
+
+  /// …and how many to live channels when films and series could fill the rest.
+  static const maxLiveInMix = 4;
+
+  /// What the ids of those unfinished titles start with, before the colon.
+  static const resumeIdPrefix = 'wn';
+
+  /// Empty unless [url] is safe to hand to the launcher, and of any use to it
+  /// (it can't load `http://`). Some panels serve
   /// artwork from URLs that embed the subscription (`http://user:pass@host/…`
   /// or `…/images/<user>/<pass>/…`), and the launcher both stores and fetches
   /// the poster: a card without art is better than a leaked credential.
   static String safePoster(String? url, Playlist playlist) {
     if (url == null || url.isEmpty) return '';
     final uri = Uri.tryParse(url);
-    if (uri == null || !uri.hasScheme || uri.userInfo.isNotEmpty) return '';
+    if (uri == null || !uri.isScheme('https') || uri.userInfo.isNotEmpty) {
+      return '';
+    }
     // Compare both spellings: a credential with reserved characters travels
     // percent-encoded.
     final raw = '${uri.path}?${uri.query}';
@@ -91,7 +202,14 @@ class TvHomePayloads {
     try {
       decoded = Uri.decodeFull(raw);
     } catch (_) {}
-    for (final secret in [playlist.username, playlist.password]) {
+    // An M3U playlist has them in its own address, if anywhere.
+    final source = Uri.tryParse(playlist.url ?? '')?.queryParameters;
+    for (final secret in [
+      playlist.username,
+      playlist.password,
+      source?['username'],
+      source?['password'],
+    ]) {
       if (secret == null || secret.isEmpty) continue;
       if (raw.contains(secret) ||
           decoded.contains(secret) ||
@@ -102,11 +220,74 @@ class TvHomePayloads {
     return url;
   }
 
+  /// Key of the original artwork address in a card. It only travels to the
+  /// app's own poster cache and is taken off before the card is published
+  /// ([withArt]), so unlike `poster` it may carry the subscription.
+  static const artKey = 'art';
+
+  static String? _art(String? url) {
+    final uri = Uri.tryParse(url ?? '');
+    return uri != null && (uri.isScheme('http') || uri.isScheme('https'))
+        ? url
+        : null;
+  }
+
+  /// [cards] ready to publish: the poster becomes the `content://` address of
+  /// the image the app made for the card, by card id in [images].
+  static List<Map<String, Object?>> withArt(
+    List<Map<String, Object?>> cards,
+    Map<String, String> images,
+  ) =>
+      [
+        for (final card in cards)
+          {
+            for (final e in card.entries)
+              if (e.key != artKey) e.key: e.value,
+            'poster': images[card['id']] ?? card['poster'],
+          },
+      ];
+
+  /// One row for the launchers that show a single one: what the user was
+  /// watching ([resume]), then the newest films and series alternating, and a
+  /// few channels at the end. A list that runs out leaves its places to the
+  /// others, and a title being watched is not repeated as new.
+  static List<Map<String, Object?>> combined({
+    List<Map<String, Object?>> resume = const [],
+    required List<Map<String, Object?>> movies,
+    required List<Map<String, Object?>> series,
+    required List<Map<String, Object?>> live,
+  }) {
+    final first = resume.take(maxResume).toList();
+    final shown = {for (final card in first) card['about']};
+    final lists = [
+      for (final list in [movies, series])
+        [for (final card in list) if (!shown.contains(card['id'])) card],
+    ];
+    final free = maxCards - first.length;
+    final vod = lists[0].length + lists[1].length;
+    final liveCount = [
+      live.length,
+      // The reserved places, or all that films and series leave empty.
+      vod >= free - maxLiveInMix ? maxLiveInMix : free - vod,
+    ].reduce(min);
+    final vodCount = min(vod, free - liveCount);
+    final mixed = <Map<String, Object?>>[];
+    for (var i = 0; mixed.length < vodCount; i++) {
+      for (final list in lists) {
+        if (i < list.length && mixed.length < vodCount) mixed.add(list[i]);
+      }
+    }
+    return [...first, ...mixed, ...live.take(liveCount)];
+  }
+
   static Map<String, Object?> movie(VodStream v, Playlist playlist) => {
         'id': 'movie:${v.streamId}',
         'type': 'movie',
+        'playlist': playlist.id,
+        'category': v.categoryId,
         'title': v.name,
         'poster': safePoster(v.streamIcon, playlist),
+        artKey: _art(v.streamIcon),
         'link': TvHomeLink(
           playlistId: playlist.id,
           type: 'movie',
@@ -117,8 +298,11 @@ class TvHomePayloads {
   static Map<String, Object?> series(SeriesStream s, Playlist playlist) => {
         'id': 'series:${s.seriesId}',
         'type': 'series',
+        'playlist': playlist.id,
+        'category': s.categoryId,
         'title': s.name,
         'poster': safePoster(s.cover, playlist),
+        artKey: _art(s.cover),
         if ((s.plot ?? '').isNotEmpty) 'description': s.plot,
         'link': TvHomeLink(
           playlistId: playlist.id,
@@ -130,8 +314,11 @@ class TvHomePayloads {
   static Map<String, Object?> live(LiveStream l, Playlist playlist) => {
         'id': 'live:${l.streamId}',
         'type': 'live',
+        'playlist': playlist.id,
+        'category': l.categoryId,
         'title': l.name,
         'poster': safePoster(l.streamIcon, playlist),
+        artKey: _art(l.streamIcon),
         'link': TvHomeLink(
           playlistId: playlist.id,
           type: 'live',
@@ -139,44 +326,156 @@ class TvHomePayloads {
         ).toUri(),
       };
 
-  /// What "Seguir viendo" may show, newest first and uncapped: the same rules
-  /// as the in-app rail (resumable only, one card per series). The caller
-  /// still has to drop the titles of hidden/locked categories before capping.
-  static List<WatchHistory> watchNextCandidates(List<WatchHistory> history) => [
-        for (final h in collapseSeriesByLatest(resumableFrom(history)))
-          // A series row without its series id can't be reopened from outside.
-          if (h.contentType != ContentType.series ||
-              (h.seriesId != null && h.seriesId!.isNotEmpty))
-            h,
-      ];
-
-  static Map<String, Object?> watchNextCard(WatchHistory h, Playlist playlist) {
-    final isSeries = h.contentType == ContentType.series;
+  /// A film or a channel of an M3U playlist.
+  static Map<String, Object?> m3u(M3uItem item, Playlist playlist) {
+    final type = item.contentType == ContentType.vod ? 'movie' : 'live';
     return {
-      'id': 'wn:${h.playlistId}:${h.streamId}',
-      'type': isSeries ? 'episode' : 'movie',
-      'title': h.title,
-      'poster': safePoster(h.imagePath, playlist),
-      'positionMs': h.watchDuration?.inMilliseconds ?? 0,
-      'durationMs': h.totalDuration?.inMilliseconds ?? 0,
-      'lastEngagementMs': h.lastWatched.millisecondsSinceEpoch,
-      'link': TvHomeLink(
-        playlistId: h.playlistId,
-        type: isSeries ? 'series' : 'movie',
-        id: isSeries ? h.seriesId! : h.streamId,
-        play: !isSeries,
-      ).toUri(),
+      'id': '$type:${item.id}',
+      'type': type,
+      'playlist': playlist.id,
+      'category': item.categoryId,
+      'title': item.name ?? '',
+      'poster': safePoster(item.tvgLogo, playlist),
+      artKey: _art(item.tvgLogo),
+      'link': TvHomeLink(playlistId: playlist.id, type: type, id: item.id)
+          .toUri(),
     };
   }
 
-  static List<Map<String, Object?>> watchNext(
-    List<WatchHistory> history,
-    Playlist playlist,
-  ) =>
-      watchNextCandidates(
-        history,
-      ).take(maxWatchNext).map((h) => watchNextCard(h, playlist)).toList();
+  static Map<String, Object?> m3uSeries(M3uSerie s, Playlist playlist) => {
+        'id': 'series:${s.seriesId}',
+        'type': 'series',
+        'playlist': playlist.id,
+        'category': s.categoryId,
+        'title': s.name,
+        'poster': safePoster(s.cover, playlist),
+        artKey: _art(s.cover),
+        'link': TvHomeLink(
+          playlistId: playlist.id,
+          type: 'series',
+          id: s.seriesId,
+        ).toUri(),
+      };
+
+  /// The episodes of an M3U playlist have no id but their address, which may
+  /// hold the subscription: in links and cards they go by their number.
+  static String m3uEpisodeId(M3uEpisode e) =>
+      '${e.seasonNumber}.${e.episodeNumber}';
+
+  static List<M3uEpisode> inOrder(List<M3uEpisode> episodes) => [...episodes]
+    ..sort((a, b) {
+      final season = a.seasonNumber.compareTo(b.seasonNumber);
+      return season != 0 ? season : a.episodeNumber.compareTo(b.episodeNumber);
+    });
+
+  /// What "Seguir viendo" may show, newest first and uncapped: the titles the
+  /// in-app rail offers (same limits, one card per series) plus, for a series
+  /// whose last episode was watched to the end, the next one. The caller still
+  /// has to find that episode and to drop hidden/locked categories, and only
+  /// then cap.
+  static List<TvHomeResume> watchNextCandidates(List<WatchHistory> history) {
+    final resumable = Set<WatchHistory>.identity()
+      ..addAll(resumableFrom(history));
+    final seenSeries = <String>{};
+    final out = <TvHomeResume>[];
+    for (final h in history) {
+      final isSeries = h.contentType == ContentType.series;
+      final seriesId = h.seriesId ?? '';
+      // A series row without its series id can't be reopened from outside.
+      if (isSeries && (seriesId.isEmpty || seenSeries.contains(seriesId))) {
+        continue;
+      }
+      final resume = resumable.contains(h);
+      // Neither unfinished nor finished: opened by accident.
+      if (!resume && !(isSeries && _isFinished(h))) continue;
+      if (isSeries) seenSeries.add(seriesId);
+      out.add(TvHomeResume(h, next: !resume));
+    }
+    return out;
+  }
+
+  /// The other side of the ceiling in [resumableFrom].
+  static bool _isFinished(WatchHistory h) {
+    final total = h.totalDuration?.inSeconds ?? 0;
+    return total > 0 && (h.watchDuration?.inSeconds ?? 0) / total >= 0.95;
+  }
+
+  /// The one after [episodeId]; [episodes] in the order they are watched.
+  static T? episodeAfter<T>(
+    List<T> episodes,
+    String episodeId,
+    String Function(T) idOf,
+  ) {
+    final i = episodes.indexWhere((e) => idOf(e) == episodeId);
+    return i < 0 || i + 1 >= episodes.length ? null : episodes[i + 1];
+  }
+
+  /// [show] and [episode] complete an episode's card: Google asks for the name
+  /// of the show as title, plus season and episode numbers. With [next],
+  /// [episode] is not the one in [h] but the one that follows, unwatched.
+  /// [id] is that of the title when the history knows it by another.
+  static Map<String, Object?> watchNextCard(
+    WatchHistory h,
+    Playlist playlist, {
+    TvHomeShow? show,
+    TvHomeEpisode? episode,
+    String? id,
+    String? category,
+    bool next = false,
+  }) {
+    assert(!next || episode != null);
+    final isSeries = h.contentType == ContentType.series;
+    final name = show?.name.trim() ?? '';
+    final image = _art(show?.cover) ?? h.imagePath;
+    final streamId = episode?.id ?? id ?? h.streamId;
+    final seriesId = show?.id ?? h.seriesId;
+    final title = next ? episode!.title : h.title;
+    return {
+      'id': '$resumeIdPrefix:${h.playlistId}:'
+          // Only unique within its show.
+          '${episode?.numbered == true ? '$seriesId:' : ''}$streamId',
+      'type': isSeries ? 'episode' : 'movie',
+      'playlist': h.playlistId,
+      'category': show?.category ?? category,
+      'title': name.isEmpty ? title : name,
+      if (name.isNotEmpty) 'episodeTitle': title,
+      if (episode != null) 'season': episode.season,
+      if (episode != null) 'episode': episode.number,
+      'poster': safePoster(image, playlist),
+      artKey: _art(image),
+      if (next) 'next': true,
+      if (!next) 'positionMs': h.watchDuration?.inMilliseconds ?? 0,
+      if (!next) 'durationMs': h.totalDuration?.inMilliseconds ?? 0,
+      'lastEngagementMs': h.lastWatched.millisecondsSinceEpoch,
+      // The catalogue card of the same title, see [combined].
+      'about': isSeries ? 'series:$seriesId' : 'movie:$streamId',
+      'link': TvHomeLink(
+        playlistId: h.playlistId,
+        type: isSeries ? 'episode' : 'movie',
+        id: streamId,
+        seriesId: isSeries ? seriesId : null,
+        play: true,
+      ).toUri(),
+    };
+  }
 }
+
+/// A show and one of its episodes, from an Xtream or an M3U catalogue.
+typedef TvHomeShow = ({
+  String id,
+  String name,
+  String? cover,
+  String? category,
+});
+typedef TvHomeEpisode = ({
+  String id,
+  String title,
+  int season,
+  int number,
+
+  /// [id] is its number, see [TvHomePayloads.m3uEpisodeId].
+  bool numbered,
+});
 
 /// The rows Rensi can publish, with the stable key the launcher knows them by.
 enum TvHomeRow {
@@ -186,6 +485,18 @@ enum TvHomeRow {
 
   final String key;
   const TvHomeRow(this.key);
+
+  /// The row that holds every type together (see [TvHomeLauncher.singleRow]).
+  static const combinedKey = 'rensi.home';
+
+  static final List<String> keys = [for (final row in values) row.key];
+
+  /// The type of its cards, as in [TvHomeLink.types].
+  String get cardType => switch (this) {
+        movies => 'movie',
+        series => 'series',
+        live => 'live',
+      };
 }
 
 /// Publishes Rensi's rows and "Seguir viendo" on the Android TV / Google TV
@@ -213,14 +524,55 @@ class TvHomeService {
   _ResumeObserver? _resumeObserver;
   bool? _supported;
 
-  /// Row titles, set by the UI layer so they follow the app language.
+  /// Further tries for the artwork that was still downloading.
+  Timer? _artRetry;
+  int _artRetries = 0;
+  static const _artRetryDelays = [
+    Duration(seconds: 40),
+    Duration(minutes: 3),
+    // Past the time a failed download is remembered (TvPosterProvider.kt).
+    Duration(minutes: 11),
+  ];
+
+  /// While something plays its position is saved every few seconds; the
+  /// launcher is told at most this often, and always when playback ends or the
+  /// app is left, which is when somebody can see it.
+  static const _playbackInterval = Duration(minutes: 5);
+  Timer? _playbackSync;
+  DateTime? _lastPlaybackSync;
+
+  /// HOME was pressed or the TV is going to sleep: the process, or the engine
+  /// (after BACK), may not be there in two seconds.
+  bool _away = false;
+
+  /// Goes up with every [_withdraw]: what a sync under way had already read may
+  /// include what was just taken off.
+  int _withdrawals = 0;
+
+  /// A sync failed; repeated when the app comes back.
+  bool _failed = false;
+
+  /// Cards pressed, one after another; only the last one is opened.
+  int _linkTurn = 0;
+  Future<void> _opening = Future.value();
+
+  // What the last runs did, for [diagnostics]. No titles, no addresses.
+  int _historyEvents = 0;
+  Map<String, Object?> _lastRows = const {};
+  Map<String, Object?> _lastWatchNext = const {};
+  String? _lastError;
+
+  /// Row titles, in the app's language.
   String Function(TvHomeRow row) rowTitle = _defaultTitle;
 
-  static String _defaultTitle(TvHomeRow row) => switch (row) {
-        TvHomeRow.movies => 'Rensi · Películas',
-        TvHomeRow.series => 'Rensi · Series',
-        TvHomeRow.live => 'Rensi · TV en vivo',
-      };
+  static String _defaultTitle(TvHomeRow row) {
+    final loc = TvHomeTexts.current().loc;
+    return switch (row) {
+      TvHomeRow.movies => loc.tv_home_row_movies,
+      TvHomeRow.series => loc.tv_home_row_series,
+      TvHomeRow.live => loc.tv_home_row_live,
+    };
+  }
 
   /// Playback of a received cast or of a download swaps a throw-away playlist
   /// (`__cast__…`, `__offline__`) into [AppState.currentPlaylist] and restores
@@ -228,6 +580,10 @@ class TvHomeService {
   /// the TV should show, so nothing is published or removed while it is set.
   static bool isTemporaryPlaylist(Playlist playlist) =>
       playlist.id.startsWith('__');
+
+  /// The row of [TvHomeLauncher.singleRow]. Google TV titles it with the name of
+  /// the app and ignores this one.
+  static String _singleRowTitle(TvHomeTexts texts) => texts.loc.gtv_row_title;
 
   Future<bool> isSupported() async {
     if (_supported != null) return _supported!;
@@ -254,22 +610,116 @@ class TvHomeService {
     // BACK, a card relaunches the Activity into this same isolate and start()
     // does not run again, so the link is also collected on every resume. The
     // native side hands each link out once.
-    final observer = _resumeObserver = _ResumeObserver(_takePendingLink);
+    final observer = _resumeObserver =
+        _ResumeObserver(onResumed: _onAppResumed, onLeft: _onAppLeft);
     WidgetsBinding.instance.addObserver(observer);
     // Watching only moves "Seguir viendo" (the player reports every ~20 s);
     // the rows change when the catalogue does.
     _subs.add(
       EventBus()
           .on<dynamic>('history_changed')
-          .listen((_) => scheduleSync(rows: false)),
+          .listen((_) {
+        _historyEvents++;
+        _onHistoryChanged();
+      }),
     );
     _subs.add(
       EventBus()
           .on<dynamic>('catalogue_changed')
-          .listen((_) => scheduleSync(watchNext: false)),
+          .listen((_) {
+        _artRetries = 0;
+        scheduleSync(watchNext: false);
+      }),
     );
     await _takePendingLink();
   }
+
+  void _onHistoryChanged() {
+    if (_supported != true) return;
+    final last = _lastPlaybackSync;
+    final wait = !PlayerState.isPlayerActive || last == null
+        ? Duration.zero
+        : _playbackInterval - DateTime.now().difference(last);
+    if (wait <= Duration.zero) {
+      _syncPlayback();
+    } else {
+      _playbackSync ??= Timer(wait, _syncPlayback);
+    }
+  }
+
+  void _syncPlayback({Duration delay = const Duration(seconds: 2)}) {
+    _playbackSync?.cancel();
+    _playbackSync = null;
+    _lastPlaybackSync = PlayerState.isPlayerActive ? DateTime.now() : null;
+    scheduleSync(rows: false, delay: delay);
+  }
+
+  /// The position the player saves right now must not wait, nor anything that
+  /// was already waiting.
+  void _onAppLeft() {
+    _away = true;
+    _lastPlaybackSync = null;
+    if (_playbackSync != null) _syncPlayback();
+    if (_debounce?.isActive ?? false) scheduleSync(rows: false, watchNext: false);
+  }
+
+  Future<void> _onAppResumed() async {
+    _away = false;
+    if (_failed) scheduleSync();
+    await _takePendingLink();
+  }
+
+  /// A category was hidden, locked or given back. What may no longer be shown
+  /// leaves the home screen at once and natively, not with the next sync: that
+  /// one needs the app to stay open for a moment, this one does not.
+  Future<void> categoriesChanged() async {
+    if (_supported != true) return;
+    final excluded = await _excludedCategories();
+    if (excluded.isNotEmpty) await _withdraw({'categories': [...excluded]});
+    scheduleSync();
+  }
+
+  /// History was deleted: all of it, or just [one] title.
+  Future<void> historyDeleted([WatchHistory? one]) async {
+    if (_supported != true) return;
+    await _withdraw(
+      one == null
+          ? {'allResume': true}
+          : {
+              'resume': [
+                '${TvHomePayloads.resumeIdPrefix}:'
+                    '${one.playlistId}:${one.streamId}',
+                if (one.contentType == ContentType.series)
+                  'series:${one.seriesId}',
+              ],
+            },
+    );
+    // What comes next: an older episode, or the title among the new ones.
+    scheduleSync();
+  }
+
+  /// A playlist was deleted, whether or not it is the one published. No sync:
+  /// the home of the next playlist does it.
+  Future<void> playlistDeleted(String playlistId) async {
+    if (!await isSupported()) return;
+    if (_pendingLink?.playlistId == playlistId) _pendingLink = null;
+    await _withdraw({'playlist': playlistId});
+  }
+
+  Future<void> _withdraw(Map<String, Object?> what) async {
+    _withdrawals++;
+    try {
+      await channel.invokeMethod('withdraw', what);
+    } catch (e) {
+      // It is on record natively and will be tried again there.
+      _lastError = '${_now()} withdraw ${_describe(e)}';
+    }
+  }
+
+  static Future<Set<String>> _excludedCategories() async => {
+        ...await UserPreferences.getHiddenCategories(),
+        ...await UserPreferences.getLockedCategories(),
+      };
 
   Future<void> _takePendingLink() async {
     try {
@@ -292,7 +742,7 @@ class TvHomeService {
     final link = _pendingLink;
     if (link != null) {
       _pendingLink = null;
-      unawaited(_open(link));
+      unawaited(_openSafely(link));
     }
   }
 
@@ -302,6 +752,11 @@ class TvHomeService {
     if (!identical(_homeOwner, owner)) return;
     _homeOwner = null;
     _debounce?.cancel();
+    _artRetry?.cancel();
+    _artRetry = null;
+    _artRetries = 0;
+    _playbackSync?.cancel();
+    _playbackSync = null;
     _dueRows = _dueWatchNext = false;
   }
 
@@ -309,7 +764,7 @@ class TvHomeService {
     final link = TvHomeLink.tryParse(raw);
     if (link == null) return;
     if (_homeOwner != null) {
-      unawaited(_open(link));
+      unawaited(_openSafely(link));
     } else {
       _pendingLink = link;
     }
@@ -326,7 +781,7 @@ class TvHomeService {
     _dueRows |= rows;
     _dueWatchNext |= watchNext;
     _debounce?.cancel();
-    _debounce = Timer(delay, () {
+    _debounce = Timer(_away ? const Duration(milliseconds: 200) : delay, () {
       final r = _dueRows, w = _dueWatchNext;
       _dueRows = _dueWatchNext = false;
       unawaited(sync(rows: r, watchNext: w));
@@ -351,9 +806,13 @@ class TvHomeService {
       _syncing = true;
     }
     try {
-      return await _sync(rows: rows, watchNext: watchNext);
-    } catch (_) {
+      final result = await _sync(rows: rows, watchNext: watchNext);
+      _failed = false;
+      return result;
+    } catch (e) {
+      _failed = true;
       // A launcher row must never break the app.
+      _lastError = '${_now()} ${_describe(e)}';
       return const {};
     } finally {
       if (_waiting.isEmpty) {
@@ -378,128 +837,332 @@ class TvHomeService {
         isTemporaryPlaylist(playlist)) {
       return const {};
     }
-    // Only Xtream catalogues live in the tables these rows read; an M3U
-    // playlist publishes nothing, so what the previous playlist left is
-    // emptied rather than kept pointing at content that is not on screen.
-    final hasCatalogue = playlist.type == PlaylistType.xtream;
-
     // Hidden and PIN-locked categories never reach the launcher.
-    final excluded = <String>{
-      ...await UserPreferences.getHiddenCategories(),
-      ...await UserPreferences.getLockedCategories(),
-    };
-    final db = getIt<AppDatabase>();
-    final result = <String, int>{};
+    final withdrawals = _withdrawals;
+    final excluded = await _excludedCategories();
+    final catalogue = _Catalogue.of(playlist, excluded);
+    final launcher = TvHomeLauncher.fromPackage(
+      await channel.invokeMethod<String>('launcher'),
+    );
+    // What is being watched opens the single row: both change together.
+    final withRows = rows || launcher.singleRow;
+    final resume = watchNext || launcher.singleRow
+        ? await _resumeCards(catalogue)
+        : const <Map<String, Object?>>[];
+    final items = [
+      ...resume.take(
+        launcher.singleRow
+            ? TvHomePayloads.maxWatchNextGoogleTv
+            : TvHomePayloads.maxWatchNext,
+      ),
+    ];
+    final plan = withRows ? await _planRows(catalogue, launcher, resume) : null;
 
-    if (rows) {
-      final want = {
-        TvHomeRow.movies: await UserPreferences.getTvHomePublishMovies(),
-        TvHomeRow.series: await UserPreferences.getTvHomePublishSeries(),
-        TvHomeRow.live: await UserPreferences.getTvHomePublishLive(),
-      };
-      final skip = excluded.toList();
-      for (final row in TvHomeRow.values) {
-        result[row.key] = 0;
-        // The launcher row itself is only deleted when the user switched it
-        // off. A row that is re-created starts hidden again and needs a new
-        // confirmation from the user, so "nothing to show right now" empties
-        // it instead (an empty row is not displayed).
-        if (want[row] != true) {
-          await channel.invokeMethod('removeChannel', {'key': row.key});
-          continue;
+    // Published right away with the artwork at hand (first Watch Next, because
+    // Google asks for it within 5 s of leaving the player) and again when the
+    // rest arrives.
+    final result = <String, int>{};
+    var pending = false;
+    Map<String, String>? nextImages, rowImages;
+    for (var round = 0; round < _artRounds; round++) {
+      final wait = _away ? Duration.zero : _artRound;
+      pending = false;
+      var loading = false;
+      if (watchNext) {
+        // The system draws its own bar, tag and title.
+        final art = await _prepareArt(items, launcher, wait, plain: true);
+        loading |= art.loading;
+        if (!mapEquals(art.images, nextImages)) {
+          if (withdrawals != _withdrawals ||
+              !await _isCurrent(playlist, excluded)) {
+            return result;
+          }
+          nextImages = art.images;
+          result['watchNext'] = await _writeWatchNext(items, art.images);
         }
-        var programs = const <Map<String, Object?>>[];
-        if (hasCatalogue) {
-          final id = playlist.id;
-          const n = TvHomePayloads.maxCards;
-          programs = switch (row) {
-            TvHomeRow.movies => (await db.getTvHomeMovies(
-                id,
-                limit: n,
-                excludedCategoryIds: skip,
-              ))
-                  .map((v) => TvHomePayloads.movie(v, playlist))
-                  .toList(),
-            TvHomeRow.series => (await db.getTvHomeSeries(
-                id,
-                limit: n,
-                excludedCategoryIds: skip,
-              ))
-                  .map((s) => TvHomePayloads.series(s, playlist))
-                  .toList(),
-            TvHomeRow.live => (await db.getTvHomeLive(
-                id,
-                limit: n,
-                excludedCategoryIds: skip,
-              ))
-                  .map((l) => TvHomePayloads.live(l, playlist))
-                  .toList(),
+      }
+      if (plan != null) {
+        // Only the artwork of what is really published is downloaded.
+        final art = await _prepareArt(plan.published, launcher, wait);
+        loading |= art.loading;
+        pending = art.pending;
+        if (!mapEquals(art.images, rowImages)) {
+          if (withdrawals != _withdrawals ||
+              !await _isCurrent(playlist, excluded)) {
+            return result;
+          }
+          rowImages = art.images;
+          result.addAll(await _writeRows(plan, launcher, art.images));
+          _lastRows = {
+            'at': _now(),
+            'launcher': launcher.name,
+            'published': {...result}..remove('watchNext'),
+            'images': art.images.length,
+            'withoutArt': art.missing,
           };
         }
-        if (programs.isEmpty) {
-          await channel.invokeMethod('clearChannel', {'key': row.key});
-        } else {
-          result[row.key] = (await channel.invokeMethod<int>('syncChannel', {
-                'key': row.key,
-                'name': rowTitle(row),
-                'appLink': 'rensi://open',
-                'programs': programs,
-              })) ??
-              0;
-        }
       }
+      // Whoever waits in line has something newer to say than an image.
+      if (!loading || _away || _waiting.isNotEmpty) break;
     }
-
-    if (watchNext) {
-      final enabled = await UserPreferences.getTvHomeWatchNext();
-      final items = <Map<String, Object?>>[];
-      if (hasCatalogue && enabled) {
-        final history = await WatchHistoryService().getContinueWatching(
-          playlist.id,
-        );
-        for (final h in TvHomePayloads.watchNextCandidates(history)) {
-          if (!await _mayPublish(db, h, excluded)) continue;
-          items.add(TvHomePayloads.watchNextCard(h, playlist));
-          if (items.length >= TvHomePayloads.maxWatchNext) break;
-        }
-      }
-      result['watchNext'] = (await channel.invokeMethod<int>('syncWatchNext', {
-            'items': items,
-            // Switched off: forget everything, including the entries the user
-            // removed by hand on the launcher (kept otherwise, see native).
-            'purge': !enabled,
-          })) ??
-          0;
+    if (pending) {
+      _retryArt();
+    } else if (plan != null) {
+      _artRetries = 0;
     }
     return result;
   }
 
-  /// A watched title goes to "Seguir viendo" only if its category may be shown:
-  /// the history row does not carry the category, so it is read from the
-  /// catalogue. A title that left the catalogue is dropped too — its card
-  /// could not be opened anyway.
-  Future<bool> _mayPublish(
-    AppDatabase db,
-    WatchHistory h,
-    Set<String> excluded,
+  /// About 15 s for the artwork, in steps so as not to keep others waiting.
+  static const _artRounds = 10;
+  static const _artRound = Duration(milliseconds: 1500);
+
+  /// Whether what was read for [playlist] and [excluded] may still be published:
+  /// a category can be locked, or the playlist changed, while artwork downloads.
+  /// Whoever does that also asks for a new sync.
+  Future<bool> _isCurrent(Playlist playlist, Set<String> excluded) async =>
+      _homeOwner != null &&
+      AppState.currentPlaylist?.id == playlist.id &&
+      setEquals(excluded, await _excludedCategories());
+
+  Future<_RowsPlan> _planRows(
+    _Catalogue catalogue,
+    TvHomeLauncher launcher,
+    List<Map<String, Object?>> resume,
   ) async {
-    final String? category;
-    if (h.contentType == ContentType.series) {
-      final s = await db.findSeriesById(h.seriesId!, h.playlistId);
-      if (s == null) return false;
-      category = s.categoryId;
-    } else {
-      final v = await db.findMovieById(h.streamId, h.playlistId);
-      if (v == null) return false;
-      category = v.categoryId;
+    final want = {
+      TvHomeRow.movies: await UserPreferences.getTvHomePublishMovies(),
+      TvHomeRow.series: await UserPreferences.getTvHomePublishSeries(),
+      TvHomeRow.live: await UserPreferences.getTvHomePublishLive(),
+    };
+    final cards = {
+      for (final row in TvHomeRow.values)
+        row: want[row] == true
+            ? await catalogue.cards(row, TvHomePayloads.maxCards)
+            : const <Map<String, Object?>>[],
+    };
+    final mixed = launcher.singleRow
+        ? TvHomePayloads.combined(
+            resume: resume,
+            movies: cards[TvHomeRow.movies]!,
+            series: cards[TvHomeRow.series]!,
+            live: cards[TvHomeRow.live]!,
+          )
+        : null;
+    return _RowsPlan(want: want, cards: cards, mixed: mixed);
+  }
+
+  Future<Map<String, int>> _writeRows(
+    _RowsPlan plan,
+    TvHomeLauncher launcher,
+    Map<String, String> images,
+  ) async {
+    final result = <String, int>{};
+    final mixed = plan.mixed;
+    if (mixed != null) {
+      // Never deleted, not even with every switch off: it is the app's default
+      // row, the only one shown without asking, and once deleted it does not
+      // come back on its own. Empty, it is not displayed.
+      if (mixed.isEmpty) {
+        await channel.invokeMethod('clearChannel', {
+          'key': TvHomeRow.combinedKey,
+          'replaces': TvHomeRow.keys,
+        });
+      } else {
+        result[TvHomeRow.combinedKey] = await _publish(
+          TvHomeRow.combinedKey,
+          _singleRowTitle(TvHomeTexts.current()),
+          TvHomePayloads.withArt(mixed, images),
+          replaces: TvHomeRow.keys,
+        );
+      }
+      for (final row in TvHomeRow.values) {
+        result[row.key] = mixed
+            .where((c) => '${c['id']}'.startsWith('${row.cardType}:'))
+            .length;
+      }
+      return result;
     }
-    return category == null || !excluded.contains(category);
+    for (final row in TvHomeRow.values) {
+      final cards = plan.cards[row]!;
+      result[row.key] = 0;
+      // The launcher row itself is only deleted when the user switched it off.
+      // A row that is re-created starts hidden again and needs a new
+      // confirmation from the user, so "nothing to show right now" empties it
+      // instead (an empty row is not displayed).
+      if (plan.want[row] != true) {
+        await channel.invokeMethod('removeChannel', {'key': row.key});
+      } else if (cards.isEmpty) {
+        await channel.invokeMethod('clearChannel', {'key': row.key});
+      } else {
+        result[row.key] = await _publish(
+          row.key,
+          rowTitle(row),
+          TvHomePayloads.withArt(cards, images),
+          replaces: const [TvHomeRow.combinedKey],
+        );
+      }
+    }
+    // Left over from another launcher and not taken over by any row above.
+    if (plan.cards.values.every((c) => c.isEmpty)) {
+      await channel.invokeMethod('clearChannel', {
+        'key': TvHomeRow.combinedKey,
+      });
+    }
+    return result;
+  }
+
+  Future<int> _publish(
+    String key,
+    String name,
+    List<Map<String, Object?>> programs, {
+    required List<String> replaces,
+  }) async =>
+      (await channel.invokeMethod<int>('syncChannel', {
+        'key': key,
+        'name': name,
+        'appLink': 'rensi://open',
+        'programs': programs,
+        'replaces': replaces,
+      })) ??
+      0;
+
+  /// The titles to go on with, empty when the user switched that off.
+  Future<List<Map<String, Object?>>> _resumeCards(_Catalogue catalogue) async {
+    final items = <Map<String, Object?>>[];
+    final enabled = await UserPreferences.getTvHomeWatchNext();
+    var watched = 0, resumable = 0, dropped = 0;
+    if (enabled) {
+      final history = await catalogue.linkedToShows(
+        await WatchHistoryService().getContinueWatching(catalogue.playlist.id),
+      );
+      final candidates = TvHomePayloads.watchNextCandidates(history);
+      watched = history.length;
+      resumable = candidates.length;
+      for (final c in candidates) {
+        final card = await catalogue.resumeCard(c);
+        if (card == null) {
+          dropped++;
+          continue;
+        }
+        items.add(card);
+        if (items.length >= TvHomePayloads.maxWatchNext) break;
+      }
+    }
+    _lastWatchNext = {
+      'at': _now(),
+      'enabled': enabled,
+      'history': watched,
+      'resumable': resumable,
+      'excluded': dropped,
+      'sent': [for (final i in items) i['id']],
+    };
+    return items;
+  }
+
+  Future<int> _writeWatchNext(
+    List<Map<String, Object?>> items,
+    Map<String, String> images,
+  ) async {
+    final written = (await channel.invokeMethod<int>('syncWatchNext', {
+          'items': TvHomePayloads.withArt(items, images),
+          // Switched off: forget everything, including the entries the user
+          // removed by hand on the launcher (kept otherwise, see native).
+          'purge': !await UserPreferences.getTvHomeWatchNext(),
+        })) ??
+        0;
+    _lastWatchNext = {..._lastWatchNext, 'written': written};
+    return written;
+  }
+
+  /// Has the native side make the image of each of [cards]: its artwork,
+  /// downloaded by the app because the launcher can't be trusted to load it,
+  /// or its title when there is none (see TvCardRenderer.kt). Returns card id →
+  /// `content://` address, whether some artwork is missing that could still
+  /// come, and whether it is on its way right now.
+  Future<
+      ({
+        Map<String, String> images,
+        bool pending,
+        bool loading,
+        int missing,
+      })> _prepareArt(
+    List<Map<String, Object?>> cards,
+    TvHomeLauncher launcher,
+    Duration timeout, {
+    bool plain = false,
+  }) async {
+    const none = (
+      images: <String, String>{},
+      pending: false,
+      loading: false,
+      missing: 0,
+    );
+    if (cards.isEmpty) return none;
+    final texts = TvHomeTexts.current();
+    try {
+      final made = await channel.invokeMapMethod<String, Object?>(
+        'prepareCards',
+        {
+          // Google TV crops everything to 16:9: a poster needs a card around it.
+          'wide': launcher.singleRow,
+          'timeoutMs': timeout.inMilliseconds,
+          'cards': [
+            for (final c in cards)
+              {
+                'id': c['id'],
+                'kind': c['type'],
+                'title': c['title'],
+                'art': c[TvHomePayloads.artKey],
+                if (!plain) ...{
+                  'tag': texts.tagOf(c),
+                  'subtitle': texts.subtitleOf(c),
+                  'progress': _progressOf(c),
+                },
+              },
+          ],
+        },
+      );
+      if (made == null) return none;
+      bool hasArt(Object? id) => (made[id] as Map?)?['art'] == true;
+      return (
+        images: {
+          for (final e in made.entries)
+            if ((e.value as Map?)?['uri'] case final String uri) e.key: uri,
+        },
+        pending: cards.any(
+          (c) => c[TvHomePayloads.artKey] != null && !hasArt(c['id']),
+        ),
+        loading: made.values.any((v) => (v as Map?)?['loading'] == true),
+        missing: cards.where((c) => !hasArt(c['id'])).length,
+      );
+    } catch (e) {
+      // Cards without art are still cards.
+      _lastError = '${_now()} prepareCards ${_describe(e)}';
+      return none;
+    }
+  }
+
+  static double _progressOf(Map<String, Object?> card) {
+    final total = card['durationMs'], position = card['positionMs'];
+    if (total is! int || position is! int || total <= 0) return 0;
+    return position / total;
+  }
+
+  /// Artwork that keeps failing waits for the next refresh of the catalogue.
+  void _retryArt() {
+    if (_artRetry != null || _artRetries >= _artRetryDelays.length) return;
+    _artRetry = Timer(_artRetryDelays[_artRetries++], () {
+      _artRetry = null;
+      scheduleSync(watchNext: false);
+    });
   }
 
   /// Asks the TV to show [row] on its home screen. Only the first row of an
-  /// app is shown without asking; for the others the system puts up an "add
+  /// app is shown without asking; for the others the launcher puts up an "add
   /// this channel?" dialog, which is why this must follow a user action. True
-  /// when the row ends up visible.
+  /// when the row ends up visible. Of no use on Google TV, which has no such
+  /// dialog.
   Future<bool> requestRowVisible(TvHomeRow row) async {
     if (!await isSupported()) return false;
     try {
@@ -513,7 +1176,10 @@ class TvHomeService {
   }
 
   /// What the launcher currently holds: `channels` (row → card count),
-  /// `browsable` (row → whether the TV actually shows it) and `watchNext`.
+  /// `cards` (row → card count per type), `browsable` (row → the launcher's
+  /// "shown" mark, only meaningful on [TvHomeLauncher.androidTv]), `watchNext`,
+  /// the `launcher` package and `requestHandler`; the rest is for
+  /// [diagnostics]. See TvHomePublisher.status.
   Future<Map<String, dynamic>> status() async {
     if (!await isSupported()) return const {'supported': false};
     try {
@@ -524,59 +1190,292 @@ class TvHomeService {
     }
   }
 
-  Future<void> _open(TvHomeLink link) async {
-    final context = appNavigatorKey.currentContext;
+  static String _now() => DateTime.now().toIso8601String().split('.').first;
+
+  /// Class (and native class) only: messages can carry addresses.
+  static String _describe(Object e) => e is PlatformException
+      ? 'PlatformException(${e.message ?? e.code})'
+      : '${e.runtimeType}';
+
+  /// Everything needed to tell why something is not on the home screen, by
+  /// section: the native [status] plus what this side did. Meant to be read on
+  /// the TV itself, where `adb shell content query` returns nothing (the shell
+  /// may not read other packages' listings).
+  Future<Map<String, Object?>> diagnostics() async {
+    final native = await status();
     final playlist = AppState.currentPlaylist;
-    // Cards are published for the active playlist; a card from another one
-    // (stale launcher cache) just leaves the app open on its home.
-    if (context == null || playlist == null || playlist.id != link.playlistId) {
-      return;
+    return {
+      'app': {
+        'homeOnScreen': _homeOwner != null,
+        'playlist': playlist?.type.name,
+        'temporaryPlaylist': playlist != null && isTemporaryPlaylist(playlist),
+        'historyEvents': _historyEvents,
+        'lastError': _lastError,
+      },
+      'lastRowsSync': _lastRows,
+      'lastWatchNextSync': _lastWatchNext,
+      ...native,
+    };
+  }
+
+  /// One at a time, or two quick presses would stack two screens. The last one
+  /// wins: those before it are dropped, or closed if already open.
+  Future<void> _openSafely(TvHomeLink link) {
+    final turn = ++_linkTurn;
+    // Also closes a PIN dialog the previous one may be waiting for.
+    _popToHome();
+    return _opening = _opening.then((_) async {
+      if (turn == _linkTurn) await _openOrTell(link);
+    });
+  }
+
+  /// Opening a card must never fail in silence: the user pressed OK on it.
+  Future<void> _openOrTell(TvHomeLink link) async {
+    try {
+      if (await _open(link)) return;
+    } catch (e) {
+      _lastError = '${_now()} open ${_describe(e)}';
     }
+    final context = appNavigatorKey.currentContext;
+    if (context == null || !context.mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text(TvHomeTexts.current().loc.gtv_card_unavailable)),
+    );
+  }
+
+  /// Leaves the player, and whatever else is on top of the home, before a card
+  /// is opened: stacked on it, the old video would go on sounding underneath.
+  /// Completes once the player has let go of the shared audio session, which it
+  /// does when its route has finished leaving.
+  Future<void> _backToHome() async {
+    _popToHome();
+    for (var i = 0; i < 40 && PlayerState.isPlayerActive; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+  }
+
+  void _popToHome() {
+    final owner = _homeOwner;
+    final home = owner is State && owner.mounted
+        ? ModalRoute.of(owner.context)
+        : null;
+    appNavigatorKey.currentState
+        ?.popUntil((route) => route == home || route.isFirst);
+  }
+
+  /// False when the content is not there any more.
+  Future<bool> _open(TvHomeLink link) async {
+    // Also gives back the user's playlist, which a received cast or a download
+    // replaces while it plays.
+    await _backToHome();
+    var context = appNavigatorKey.currentContext;
+    final playlist = AppState.currentPlaylist;
+    if (context == null || !context.mounted || playlist == null) return false;
+    if (playlist.id != link.playlistId) return _switchAndOpen(context, link);
+
     final db = getIt<AppDatabase>();
-    ContentItem? item;
-    switch (link.type) {
+    if (playlist.type == PlaylistType.m3u) return _openM3u(db, link, playlist);
+    if (link.type == 'episode') return _openEpisode(db, link, playlist);
+    final item = await _itemOf(db, link.type, link.id, playlist.id);
+    context = appNavigatorKey.currentContext;
+    if (item == null || context == null || !context.mounted) return false;
+    // Both go through the parental PIN gate. Not awaited: they complete when
+    // the user leaves the screen they open.
+    unawaited(
+      link.play
+          ? playByContentType(context, item)
+          : navigateByContentType(context, item),
+    );
+    return true;
+  }
+
+  /// A card published for a playlist that is no longer the active one (the
+  /// launcher shows its own copy for a while): the playlist is switched, and
+  /// its home opens the card.
+  Future<bool> _switchAndOpen(BuildContext context, TvHomeLink link) async {
+    final playlist = await PlaylistService.getPlaylistById(link.playlistId);
+    if (playlist == null) return false;
+    if (!context.mounted) return false;
+    await context.read<ActivePlaylistController>().selectPlaylist(playlist);
+    _pendingLink = link;
+    unawaited(
+      appNavigatorKey.currentState?.pushAndRemoveUntil(
+        MaterialPageRoute<void>(
+          builder: (_) => playlist.type == PlaylistType.m3u
+              ? M3UHomeScreen(playlist: playlist)
+              : XtreamCodeHomeScreen(playlist: playlist),
+        ),
+        (route) => false,
+      ),
+    );
+    return true;
+  }
+
+  /// Plays an episode from where it was left, with the rest of the show queued
+  /// after it. From the local catalogue: no request to the panel in between.
+  Future<bool> _openEpisode(
+    AppDatabase db,
+    TvHomeLink link,
+    Playlist playlist,
+  ) async {
+    final seriesId = link.seriesId;
+    if (seriesId == null) return false;
+    final series = await db.findSeriesById(seriesId, playlist.id);
+    if (series == null) return false;
+    final episodes = await db.getEpisodesBySeriesId(seriesId, playlist.id);
+    final i = episodes.indexWhere((e) => e.episodeId == link.id);
+    final context = appNavigatorKey.currentContext;
+    if (context == null || !context.mounted) return false;
+    if (i < 0) {
+      // Its show is the next best thing.
+      final item = await _itemOf(db, 'series', seriesId, playlist.id);
+      if (item == null || !context.mounted) return false;
+      unawaited(navigateByContentType(context, item));
+      return true;
+    }
+    final episode = episodes[i];
+    // Pushed directly, so the parental gate is up to us.
+    if (!await parentalAllowsCategory(context, series.categoryId)) return true;
+    if (!context.mounted) return true;
+    unawaited(
+      Navigator.push<void>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => EpisodeScreen(
+            seriesInfo: null,
+            seasons: const [],
+            episodes: episodes,
+            contentItem: ContentItem(
+              episode.episodeId,
+              episode.title,
+              episode.movieImage ?? series.cover ?? '',
+              ContentType.series,
+              containerExtension: episode.containerExtension,
+              season: episode.season,
+              seriesId: seriesId,
+            ),
+          ),
+        ),
+      ),
+    );
+    return true;
+  }
+
+  Future<bool> _openM3u(
+    AppDatabase db,
+    TvHomeLink link,
+    Playlist playlist,
+  ) async {
+    BuildContext? context;
+    if (link.type == 'movie' || link.type == 'live') {
+      final m = await db.getM3uItemsByIdAndPlaylist(playlist.id, link.id);
+      context = appNavigatorKey.currentContext;
+      if (m == null || context == null || !context.mounted) return false;
+      final item = ContentItem(
+        m.url,
+        m.name ?? '',
+        m.tvgLogo ?? '',
+        m.contentType,
+        m3uItem: m,
+      );
+      unawaited(
+        link.play
+            ? playByContentType(context, item)
+            : navigateByContentType(context, item),
+      );
+      return true;
+    }
+    // A show, or an episode of it.
+    final id = link.type == 'episode' ? link.seriesId : link.id;
+    final series = id == null ? null : await db.findM3uSeries(playlist.id, id);
+    if (series == null) return false;
+    final episodes = TvHomePayloads.inOrder(
+      await db.getM3uEpisodesBySeriesId(playlist.id, series.seriesId),
+    );
+    final i = link.type == 'episode'
+        ? episodes.indexWhere((e) => TvHomePayloads.m3uEpisodeId(e) == link.id)
+        : -1;
+    context = appNavigatorKey.currentContext;
+    if (context == null || !context.mounted) return false;
+    // Pushed directly, so the parental gate is up to us.
+    if (!await parentalAllowsCategory(context, series.categoryId)) return true;
+    if (!context.mounted) return true;
+    unawaited(
+      Navigator.push<void>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => i < 0
+              ? M3uSeriesScreen(
+                  contentItem: ContentItem(
+                    series.seriesId,
+                    series.name,
+                    series.cover ?? '',
+                    ContentType.series,
+                  ),
+                )
+              : M3uEpisodeScreen(
+                  seasons: [...{for (final e in episodes) e.seasonNumber}],
+                  episodes: episodes,
+                  // By address, as in the queue the screen makes: that is how
+                  // the player finds where to start, and the saved position.
+                  contentItem: ContentItem(
+                    episodes[i].url,
+                    episodes[i].name,
+                    episodes[i].cover ?? series.cover ?? '',
+                    ContentType.series,
+                    season: episodes[i].seasonNumber,
+                    seriesId: series.seriesId,
+                  ),
+                ),
+        ),
+      ),
+    );
+    return true;
+  }
+
+  Future<ContentItem?> _itemOf(
+    AppDatabase db,
+    String type,
+    String id,
+    String playlistId,
+  ) async {
+    switch (type) {
       case 'movie':
-        final v = await db.findMovieById(link.id, playlist.id);
-        if (v != null) {
-          item = ContentItem(
-            v.streamId,
-            v.name,
-            v.streamIcon,
-            ContentType.vod,
-            containerExtension: v.containerExtension,
-            vodStream: v,
-          );
-        }
+        final v = await db.findMovieById(id, playlistId);
+        return v == null
+            ? null
+            : ContentItem(
+                v.streamId,
+                v.name,
+                v.streamIcon,
+                ContentType.vod,
+                containerExtension: v.containerExtension,
+                vodStream: v,
+              );
       case 'series':
-        final s = await db.findSeriesById(link.id, playlist.id);
-        if (s != null) {
-          item = ContentItem(
-            s.seriesId,
-            s.name,
-            s.cover ?? '',
-            ContentType.series,
-            seriesStream: s,
-          );
-        }
+        final s = await db.findSeriesById(id, playlistId);
+        return s == null
+            ? null
+            : ContentItem(
+                s.seriesId,
+                s.name,
+                s.cover ?? '',
+                ContentType.series,
+                seriesStream: s,
+              );
       case 'live':
-        final l = await db.findLiveStreamById(link.id, playlist.id);
-        if (l != null) {
-          item = ContentItem(
-            l.streamId,
-            l.name,
-            l.streamIcon,
-            ContentType.liveStream,
-            liveStream: l,
-          );
-        }
+        final l = await db.findLiveStreamById(id, playlistId);
+        return l == null
+            ? null
+            : ContentItem(
+                l.streamId,
+                l.name,
+                l.streamIcon,
+                ContentType.liveStream,
+                liveStream: l,
+              );
     }
-    if (item == null || !context.mounted) return;
-    // Both go through the parental PIN gate.
-    if (link.play) {
-      await playByContentType(context, item);
-    } else {
-      await navigateByContentType(context, item);
-    }
+    return null;
   }
 
   @visibleForTesting
@@ -585,6 +1484,18 @@ class TvHomeService {
     _homeOwner = null;
     _pendingLink = null;
     _debounce?.cancel();
+    _artRetry?.cancel();
+    _artRetry = null;
+    _artRetries = 0;
+    _playbackSync?.cancel();
+    _playbackSync = null;
+    _lastPlaybackSync = null;
+    _away = _failed = false;
+    _linkTurn = 0;
+    _opening = Future.value();
+    _historyEvents = 0;
+    _lastRows = _lastWatchNext = const {};
+    _lastError = null;
     _dueRows = _dueWatchNext = false;
     _syncing = false;
     _waiting.clear();
@@ -611,11 +1522,256 @@ class TvHomeService {
 }
 
 class _ResumeObserver with WidgetsBindingObserver {
-  _ResumeObserver(this.onResumed);
+  _ResumeObserver({required this.onResumed, required this.onLeft});
   final Future<void> Function() onResumed;
+  final void Function() onLeft;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(onResumed());
+    if (state == AppLifecycleState.resumed) {
+      unawaited(onResumed());
+    } else {
+      onLeft();
+    }
+  }
+}
+
+/// The rows of one sync, before their images are known.
+class _RowsPlan {
+  const _RowsPlan({required this.want, required this.cards, this.mixed});
+  final Map<TvHomeRow, bool> want;
+  final Map<TvHomeRow, List<Map<String, Object?>>> cards;
+
+  /// The only row, for [TvHomeLauncher.singleRow].
+  final List<Map<String, Object?>>? mixed;
+
+  List<Map<String, Object?>> get published =>
+      mixed ?? [for (final c in cards.values) ...c];
+}
+
+/// Where the cards come from: the local copy of the playlist's catalogue,
+/// without the categories the user hid or locked.
+sealed class _Catalogue {
+  _Catalogue(this.playlist, this.excluded);
+
+  factory _Catalogue.of(Playlist playlist, Set<String> excluded) =>
+      playlist.type == PlaylistType.m3u
+          ? _M3uCatalogue(playlist, excluded)
+          : _XtreamCatalogue(playlist, excluded);
+
+  final Playlist playlist;
+  final Set<String> excluded;
+  final db = getIt<AppDatabase>();
+
+  Future<List<Map<String, Object?>>> cards(TvHomeRow row, int limit);
+
+  /// [history] with every episode tied to its show.
+  Future<List<WatchHistory>> linkedToShows(List<WatchHistory> history) async =>
+      history;
+
+  /// The "Seguir viendo" card of [resume], or null if there is no episode left
+  /// to watch or its category may not be shown (the history row does not carry
+  /// it, so it is read from the catalogue). A title that left the catalogue is
+  /// dropped too: its card could not be opened anyway.
+  Future<Map<String, Object?>?> resumeCard(TvHomeResume resume);
+}
+
+class _XtreamCatalogue extends _Catalogue {
+  _XtreamCatalogue(super.playlist, super.excluded);
+
+  @override
+  Future<List<Map<String, Object?>>> cards(TvHomeRow row, int limit) async {
+    final id = playlist.id, skip = excluded.toList();
+    return switch (row) {
+      TvHomeRow.movies => [
+          for (final v in await db.getTvHomeMovies(
+            id,
+            limit: limit,
+            excludedCategoryIds: skip,
+          ))
+            TvHomePayloads.movie(v, playlist),
+        ],
+      TvHomeRow.series => [
+          for (final s in await db.getTvHomeSeries(
+            id,
+            limit: limit,
+            excludedCategoryIds: skip,
+          ))
+            TvHomePayloads.series(s, playlist),
+        ],
+      TvHomeRow.live => [
+          for (final l in await db.getTvHomeLive(
+            id,
+            limit: limit,
+            excludedCategoryIds: skip,
+          ))
+            TvHomePayloads.live(l, playlist),
+        ],
+    };
+  }
+
+  static TvHomeEpisode _episode(EpisodesData e) => (
+        id: e.episodeId,
+        title: e.title,
+        season: e.season,
+        number: e.episodeNum,
+        numbered: false,
+      );
+
+  @override
+  Future<Map<String, Object?>?> resumeCard(TvHomeResume resume) async {
+    final h = resume.history;
+    if (h.contentType != ContentType.series) {
+      final v = await db.findMovieById(h.streamId, h.playlistId);
+      if (v == null || excluded.contains(v.categoryId)) return null;
+      return TvHomePayloads.watchNextCard(h, playlist, category: v.categoryId);
+    }
+    final s = await db.findSeriesById(h.seriesId!, h.playlistId);
+    if (s == null || excluded.contains(s.categoryId)) return null;
+    EpisodesData? episode;
+    if (resume.next) {
+      episode = TvHomePayloads.episodeAfter(
+        await db.getEpisodesBySeriesId(h.seriesId!, h.playlistId),
+        h.streamId,
+        (e) => e.episodeId,
+      );
+      if (episode == null) return null;
+    } else {
+      try {
+        episode = await db.findEpisodesById(h.streamId, h.playlistId);
+      } catch (_) {
+        // Listed twice by the panel: go without the numbers.
+      }
+    }
+    return TvHomePayloads.watchNextCard(
+      h,
+      playlist,
+      show: (
+        id: s.seriesId,
+        name: s.name,
+        cover: s.cover,
+        category: s.categoryId,
+      ),
+      episode: episode == null ? null : _episode(episode),
+      next: resume.next,
+    );
+  }
+}
+
+class _M3uCatalogue extends _Catalogue {
+  _M3uCatalogue(super.playlist, super.excluded);
+
+  @override
+  Future<List<Map<String, Object?>>> cards(TvHomeRow row, int limit) async {
+    if (row == TvHomeRow.series) {
+      return [
+        for (final s in await db.getTvHomeM3uSeries(
+          playlist.id,
+          limit: limit,
+          excludedCategoryIds: excluded,
+        ))
+          TvHomePayloads.m3uSeries(s, playlist),
+      ];
+    }
+    return [
+      for (final item in await db.getTvHomeM3uItems(
+        playlist.id,
+        row == TvHomeRow.movies ? ContentType.vod : ContentType.liveStream,
+        limit: limit,
+        excludedCategoryIds: excluded,
+      ))
+        TvHomePayloads.m3u(item, playlist),
+    ];
+  }
+
+  /// The item of a history row, which the player saves under its id or, when it
+  /// comes from a queue, under its address.
+  Future<M3uItem?> _itemOf(WatchHistory h) => h.streamId.contains('://')
+      ? db.findM3uItemByUrl(h.playlistId, h.streamId)
+      : db.getM3uItemsByIdAndPlaylist(h.playlistId, h.streamId);
+
+  /// How far back to look: tying an episode to its show takes two queries.
+  static const _maxHistory = 60;
+
+  /// The episode each history row is about, by [linkedToShows].
+  final _episodes = Map<WatchHistory, M3uEpisode>.identity();
+
+  @override
+  Future<List<WatchHistory>> linkedToShows(List<WatchHistory> history) async {
+    final out = <WatchHistory>[];
+    for (final h in history.take(_maxHistory)) {
+      if (h.contentType != ContentType.series) {
+        out.add(h);
+        continue;
+      }
+      final url = h.streamId.contains('://')
+          ? h.streamId
+          : (await _itemOf(h))?.url;
+      final episode =
+          url == null ? null : await db.findM3uEpisodeByUrl(h.playlistId, url);
+      if (episode == null) continue;
+      final linked = WatchHistory(
+        playlistId: h.playlistId,
+        contentType: h.contentType,
+        streamId: h.streamId,
+        seriesId: episode.seriesId,
+        watchDuration: h.watchDuration,
+        totalDuration: h.totalDuration,
+        lastWatched: h.lastWatched,
+        imagePath: h.imagePath,
+        title: h.title,
+      );
+      _episodes[linked] = episode;
+      out.add(linked);
+    }
+    return out;
+  }
+
+  @override
+  Future<Map<String, Object?>?> resumeCard(TvHomeResume resume) async {
+    final h = resume.history;
+    if (h.contentType != ContentType.series) {
+      final item = await _itemOf(h);
+      if (item == null || excluded.contains(item.categoryId)) return null;
+      return TvHomePayloads.watchNextCard(
+        h,
+        playlist,
+        id: item.id,
+        category: item.categoryId,
+      );
+    }
+    var episode = _episodes[h];
+    final s = await db.findM3uSeries(h.playlistId, h.seriesId!);
+    if (episode == null || s == null || excluded.contains(s.categoryId)) {
+      return null;
+    }
+    if (resume.next) {
+      episode = TvHomePayloads.episodeAfter(
+        TvHomePayloads.inOrder(
+          await db.getM3uEpisodesBySeriesId(h.playlistId, s.seriesId),
+        ),
+        TvHomePayloads.m3uEpisodeId(episode),
+        TvHomePayloads.m3uEpisodeId,
+      );
+      if (episode == null) return null;
+    }
+    return TvHomePayloads.watchNextCard(
+      h,
+      playlist,
+      show: (
+        id: s.seriesId,
+        name: s.name,
+        cover: s.cover ?? episode.cover,
+        category: s.categoryId,
+      ),
+      episode: (
+        id: TvHomePayloads.m3uEpisodeId(episode),
+        title: episode.name,
+        season: episode.seasonNumber,
+        number: episode.episodeNumber,
+        numbered: true,
+      ),
+      next: resume.next,
+    );
   }
 }

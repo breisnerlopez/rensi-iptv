@@ -24,7 +24,7 @@ class EpgDatabase {
 
   final Database _db;
 
-  static const int _version = 2;
+  static const int _version = 3;
 
   static EpgDatabase open(String path) {
     var db = _tryOpen(path);
@@ -80,7 +80,7 @@ class EpgDatabase {
 CREATE TABLE IF NOT EXISTS sources(
   id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, gen INT NOT NULL DEFAULT 0,
   last_ok INT, last_try INT, retry_after INT, error TEXT,
-  fails INT NOT NULL DEFAULT 0,
+  fails INT NOT NULL DEFAULT 0, cancels INT NOT NULL DEFAULT 0,
   etag TEXT, modified TEXT, signature TEXT NOT NULL DEFAULT '',
   channels INT NOT NULL DEFAULT 0, matched INT NOT NULL DEFAULT 0,
   programmes INT NOT NULL DEFAULT 0);
@@ -323,6 +323,7 @@ WHERE l.playlist = ? AND l.key = ?''', [playlist, key]);
           retryAfter: time(r['retry_after']),
           error: r['error'] as String?,
           failures: r['fails'] as int,
+          cancels: r['cancels'] as int,
           channels: r['channels'] as int,
           matched: r['matched'] as int,
           programmes: r['programmes'] as int,
@@ -448,10 +449,13 @@ JOIN sources s ON s.id = c.src AND s.gen = c.gen'''))
       'WHERE id = ?',
       [code, retryAfter, src]);
 
+  void markCancelled(int src) => _db
+      .execute('UPDATE sources SET cancels = cancels + 1 WHERE id = ?', [src]);
+
   /// La guía no ha cambiado en el servidor (304).
   void markUnchanged(int src, int at) => _db.execute(
       'UPDATE sources SET last_ok = ?, error = NULL, retry_after = NULL, '
-      'fails = 0 '
+      'fails = 0, cancels = 0 '
       'WHERE id = ?',
       [at, src]);
 
@@ -713,12 +717,13 @@ WHERE ch = ?2 AND start >= ?3 AND stop > ?4''');
   }
 
   /// La activa SIN fecha de descarga: la fuente queda pendiente de actualizar.
-  void legacyEnd(int now) {
+  /// [signature] dice de qué dirección era, para juzgar la primera descarga.
+  void legacyEnd(int now, String signature) {
     activate(_legacySrc, 1,
         at: now,
         channels: _legacyRows.length,
         programmes: countProgrammes(_legacySrc, 1),
-        signature: '');
+        signature: signature);
     _db.execute('UPDATE sources SET last_ok = NULL WHERE id = ?', [_legacySrc]);
     _legacyRows.clear();
     _known.clear();
@@ -738,7 +743,7 @@ WHERE ch IN (SELECT id FROM channels WHERE src = ? AND gen = ?)''',
       String? modified}) {
     _db.execute('''
 UPDATE sources SET gen = ?, last_ok = ?, error = NULL, retry_after = NULL,
-  fails = 0,
+  fails = 0, cancels = 0,
   channels = ?, programmes = ?, signature = ?, etag = ?, modified = ?
 WHERE id = ?''',
         [gen, at, channels, programmes, signature, etag, modified, src]);

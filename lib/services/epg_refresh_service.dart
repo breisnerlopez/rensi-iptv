@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/foundation.dart';
 import 'package:rensi_iptv/database/database.dart';
@@ -14,6 +15,7 @@ import 'package:rensi_iptv/services/epg/epg_settings.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
+import 'package:rensi_iptv/utils/responsive_helper.dart';
 
 /// Downloads an external XMLTV guide and stores it as the playlist's full EPG.
 /// Best-effort and degradation-friendly: any failure (no URL, network, bad XML)
@@ -49,9 +51,11 @@ class EpgRefreshService {
     EpgRepository? repository,
     Future<Playlist?> Function(String id)? playlistById,
     bool Function()? isPlaying,
+    Future<bool> Function()? isUnmetered,
   })  : _repo = repository ?? EpgRepository.instance,
         _playlistById = playlistById ?? PlaylistService.getPlaylistById,
-        _isPlaying = isPlaying ?? (() => PlayerState.isPlayerActive);
+        _isPlaying = isPlaying ?? (() => PlayerState.isPlayerActive),
+        _isUnmetered = isUnmetered ?? _onWifi;
 
   static EpgRefreshService? _instance;
   static EpgRefreshService get instance =>
@@ -63,6 +67,31 @@ class EpgRefreshService {
   /// Lista CON credenciales (la guía del panel las lleva en la URL).
   final Future<Playlist?> Function(String id) _playlistById;
   final bool Function() _isPlaying;
+  final Future<bool> Function() _isUnmetered;
+
+  /// Wi-Fi o cable. Sin poder saberlo (o solo VPN), en la TV se da por buena y en
+  /// el teléfono no: una guía pesa cientos de MB y nadie la ha pedido.
+  static Future<bool> _onWifi() async {
+    try {
+      return unmetered(
+          await Connectivity()
+              .checkConnectivity()
+              .timeout(const Duration(seconds: 2)),
+          tv: ResponsiveHelper.isTelevisionDevice);
+    } catch (_) {
+      return ResponsiveHelper.isTelevisionDevice;
+    }
+  }
+
+  @visibleForTesting
+  static bool unmetered(List<ConnectivityResult> on, {required bool tv}) =>
+      on.contains(ConnectivityResult.wifi) ||
+      on.contains(ConnectivityResult.ethernet) ||
+      (tv && !on.contains(ConnectivityResult.mobile));
+
+  /// ¿Se puede bajar ahora sin que lo pidan?
+  Future<bool> _networkAllows() async =>
+      await UserPreferences.getEpgMobileData() || await _isUnmetered();
 
   static final ValueNotifier<EpgRefreshState> state =
       ValueNotifier(EpgRefreshState.idle);
@@ -169,7 +198,7 @@ class EpgRefreshService {
             r.readNullable<String>('description'),
           ),
       ];
-    });
+    }, signature: '${epgAddress(await UserPreferences.getXmltvUrl())}.');
     if (done) await relinkAll();
   }
 
@@ -221,16 +250,31 @@ class EpgRefreshService {
   static const Duration afterCancel = Duration(minutes: 10);
   static const Duration maxWait = Duration(hours: 16);
 
+  /// Tras tantas descargas cortadas seguidas, solo se vuelve a intentar con el
+  /// aparato en reposo: cada corte tira lo bajado, y quien va saltando de canal
+  /// no la dejaría acabar nunca.
+  static const int maxRestarts = 3;
+  static const Duration idle = Duration(minutes: 30);
+
+  /// Última vez que se vio un vídeo en marcha.
+  DateTime? _playedAt;
+
   /// ¿Toca pedir esta fuente sin que nadie lo haya pedido?
   @visibleForTesting
-  static bool isDue(EpgSourceStatus? s, DateTime now, int everyHours) {
+  static bool isDue(EpgSourceStatus? s, DateTime now, int everyHours,
+      {DateTime? playedAt}) {
     if (everyHours <= 0) return false;
     if (s == null) return true;
     if (s.retryAfter?.isAfter(now) ?? false) return false;
     final tried = s.lastAttempt;
     if (tried != null) {
-      final wait = s.error == null
-          ? afterCancel
+      if (s.cancels >= maxRestarts &&
+          playedAt != null &&
+          now.difference(playedAt).abs() < idle) {
+        return false;
+      }
+      final wait = s.error == null || s.cancels > 0
+          ? afterCancel * (1 << (s.cancels - 1).clamp(0, 4))
           : afterFailure * (1 << (s.failures - 1).clamp(0, 4));
       assert(wait <= maxWait);
       // Un reloj que retrocede no puede dejar la guía parada.
@@ -248,15 +292,21 @@ class EpgRefreshService {
   /// Actualiza lo que toque para [playlist]. No hace nada durante la
   /// reproducción. Devuelve el código del último fallo, o null.
   Future<String?> refreshDue(Playlist playlist) async {
-    if (_isPlaying() || state.value.running) return null;
+    if (_isPlaying()) {
+      _playedAt = DateTime.now();
+      return null;
+    }
+    if (state.value.running) return null;
     final hours = await UserPreferences.getEpgAutoRefreshHours();
-    if (hours <= 0) return null;
+    if (hours <= 0 || !await _networkAllows()) return null;
     String? failure;
     final status = {for (final s in await _repo.statuses()) s.sourceId: s};
     for (final s in await sources()) {
       if (!s.enabled || !s.servesPlaylist(playlist.id)) continue;
       if (_isPlaying()) return failure;
-      if (!isDue(status[s.id], DateTime.now(), hours)) continue;
+      if (!isDue(status[s.id], DateTime.now(), hours, playedAt: _playedAt)) {
+        continue;
+      }
       try {
         await refreshSource(s, automatic: true);
       } on EpgRefreshException catch (e) {
@@ -336,8 +386,16 @@ class EpgRefreshService {
       if (automatic) {
         // Nunca durante la reproducción: descargar y escribir compite con el
         // vídeo por la red y por una memoria que en la TV no sobra.
-        guard = Timer.periodic(const Duration(seconds: 2), (_) {
-          if (_isPlaying()) job.cancel();
+        guard = Timer.periodic(const Duration(seconds: 2), (t) {
+          if (_isPlaying()) {
+            _playedAt = DateTime.now();
+            job.cancel();
+          } else if (t.tick % 5 == 0) {
+            // Se salió del Wi-Fi a mitad.
+            unawaited(_networkAllows().then((ok) {
+              if (!ok) job.cancel();
+            }));
+          }
         });
       }
       final result = await job.result;
@@ -398,7 +456,8 @@ class EpgRefreshService {
   /// la app abierta, lo comprueba cada [every]. [active] da la lista en uso.
   void startSchedule(Playlist? Function() active,
       {Duration initialDelay = const Duration(seconds: 20),
-      Duration every = const Duration(minutes: 5)}) {
+      Duration every = const Duration(minutes: 5),
+      Duration settle = const Duration(seconds: 5)}) {
     _ticker?.cancel();
     final generation = ++_schedule;
     var first = true;
@@ -411,7 +470,7 @@ class EpgRefreshService {
       // Aún se está eligiendo o cargando la lista.
       if (p == null) return again(const Duration(seconds: 5), check);
       try {
-        if (!_isPlaying()) await ensureLinked(p);
+        if (!_isPlaying() && await _catalogueChanged(p)) await ensureLinked(p);
       } catch (_) {
         // La base estará ocupada: en la próxima vuelta.
       }
@@ -424,7 +483,29 @@ class EpgRefreshService {
       });
     }
 
-    again(Duration.zero, check);
+    // Un respiro: al arrancar, Inicio está leyendo la misma base.
+    again(settle, check);
+  }
+
+  String? _seenCatalogue;
+
+  /// ¿Han cambiado los canales desde la última vuelta? Lo cuenta SQLite: leer
+  /// 2.900 canales cada cinco minutos para nada se nota en la TV.
+  Future<bool> _catalogueChanged(Playlist p) async {
+    final row = await _db.customSelect(
+      p.type == PlaylistType.xtream
+          ? 'SELECT count(*) AS n, max(rowid) AS r, '
+              'total(length(name) + length(epg_channel_id)) AS t '
+              'FROM live_streams WHERE playlist_id = ?'
+          : 'SELECT count(*) AS n, max(rowid) AS r, '
+              "total(length(coalesce(name, '')) + length(coalesce(tvg_id, ''))) "
+              'AS t FROM m3u_items WHERE playlist_id = ?',
+      variables: [Variable<String>(p.id)],
+    ).getSingle();
+    final now = '${p.id} ${row.data}';
+    if (now == _seenCatalogue) return false;
+    _seenCatalogue = now;
+    return true;
   }
 
   int _schedule = 0;

@@ -1,0 +1,17 @@
+{
+  "foc_signin_bad_credentials": "El proveedor rechazó este usuario o contraseña. Revisa ambos.",
+  "foc_signin_unreachable": "No se puede conectar con este servidor. Revisa la dirección y el puerto.",
+  "foc_signin_timeout": "El servidor tardó demasiado en responder. Revisa la dirección o vuelve a intentarlo.",
+  "foc_signin_expired": "Esta cuenta ha caducado. Renuévala con tu proveedor.",
+  "foc_signin_disabled": "Tu proveedor ha desactivado esta cuenta.",
+  "foc_signin_not_panel": "El servidor respondió, pero no es un panel Xtream Codes. Revisa la dirección.",
+  "foc_signin_http_error": "El servidor respondió con el error {code}. Inténtalo más tarde.",
+  "foc_checking_server": "Comprobando el servidor…",
+  "foc_pin_new": "Elige un PIN de al menos {min} dígitos",
+  "foc_pin_repeat": "Repite el PIN",
+  "foc_pin_too_short": "El PIN necesita al menos {min} dígitos",
+  "foc_pin_mismatch": "Los PIN no coinciden. Empieza de nuevo.",
+  "foc_pin_wait": "Demasiados intentos. Espera {seconds} s.",
+  "foc_xtream_title": "Lista Xtream Codes",
+  "foc_form_remote_hint": "Pulsa OK en un campo para escribir y ATRÁS para cerrar el teclado."
+}

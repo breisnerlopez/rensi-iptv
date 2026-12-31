@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:rensi_iptv/services/epg/single_byte_charsets.dart';
+
 /// One parsed XMLTV programme (a guide entry for a channel over a time window).
 class XmltvProgramme {
   final String channelId;
@@ -159,8 +161,8 @@ class XmltvStreamParser {
   /// Destino del texto en curso, o null si no interesa.
   XmltvText? _sink;
 
-  /// Codificación de un byte por carácter (ISO-8859-1, Windows-1252).
-  bool _latin = false;
+  /// Codificación declarada de un byte por carácter; null = UTF-8.
+  List<int>? _charset;
   int _utf16 = 0; // 1 = LE, 2 = BE
   int _odd = -1;
   int _surrogate = 0;
@@ -344,11 +346,7 @@ class XmltvStreamParser {
     if (_utf16 != 0) return;
     final s = String.fromCharCodes(b, from, to).toLowerCase();
     final m = RegExp('encoding\\s*=\\s*["\']([^"\']+)').firstMatch(s);
-    final e = m?.group(1) ?? '';
-    _latin = e.startsWith('iso-8859') ||
-        e.startsWith('latin') ||
-        e.startsWith('windows-125') ||
-        e.startsWith('cp125');
+    _charset = singleByteCharset(m?.group(1) ?? '');
   }
 
   void _open(Uint8List b, int from, int to, bool selfClosing) {
@@ -482,22 +480,40 @@ class XmltvStreamParser {
   }
 
   void _raw(XmltvText out, Uint8List b, int from, int to) {
-    if (!_latin) {
+    final table = _charset ?? (_notUtf8(b, from, to) ? windows1252 : null);
+    if (table == null) {
       out.addRange(b, from, to);
       return;
     }
     for (var i = from; i < to; i++) {
       final x = b[i];
-      out.addRune(x >= 0x80 && x < 0xA0 ? _cp1252[x - 0x80] : x);
+      out.addRune(x < 0x80 ? x : table[x - 0x80]);
     }
   }
 
-  static const List<int> _cp1252 = [
-    0x20AC, 0x81, 0x201A, 0x192, 0x201E, 0x2026, 0x2020, 0x2021, //
-    0x2C6, 0x2030, 0x160, 0x2039, 0x152, 0x8D, 0x17D, 0x8F,
-    0x90, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
-    0x2DC, 0x2122, 0x161, 0x203A, 0x153, 0x9D, 0x17E, 0x178,
-  ];
+  /// No declara nada (o dice UTF-8) pero trae Latin-1: bytes altos sueltos y
+  /// ninguna secuencia UTF-8 buena. Con una buena, es UTF-8 con algo roto.
+  static bool _notUtf8(Uint8List b, int from, int to) {
+    var bad = false;
+    for (var i = from; i < to; i++) {
+      final x = b[i];
+      if (x < 0x80) continue;
+      final more = x >= 0xC2 && x < 0xE0
+          ? 1
+          : x >= 0xE0 && x < 0xF0
+              ? 2
+              : x >= 0xF0 && x < 0xF5
+                  ? 3
+                  : 0;
+      var n = 0;
+      while (n < more && i + n + 1 < to && b[i + n + 1] & 0xC0 == 0x80) {
+        n++;
+      }
+      if (more > 0 && n == more) return false;
+      bad = true;
+    }
+    return bad;
+  }
 
   static int? _entity(Uint8List b, int from, int to) {
     if (from >= to) return null;

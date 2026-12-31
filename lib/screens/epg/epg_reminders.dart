@@ -16,6 +16,7 @@ import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/reminder_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
+import 'package:rensi_iptv/widgets/player_widget.dart';
 
 /// «Mis recordatorios» en un panel.
 Future<void> showEpgReminders(BuildContext context) => showRensiPanel<void>(
@@ -222,14 +223,28 @@ abstract final class EpgReminderAlerts {
   /// audios y dos conexiones con el proveedor. Lo de debajo se conserva: ATRÁS
   /// vuelve a la ficha desde la que se veía la película.
   @visibleForTesting
-  static Future<void> closeActivePlayer(NavigatorState navigator) async {
-    while (PlayerState.isPlayerActive && navigator.mounted) {
-      if (!navigator.canPop()) return;
-      navigator.pop();
-      // El reproductor se da de baja al terminar la transición.
-      for (var i = 0; i < 12 && PlayerState.isPlayerActive; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 50));
+  static Future<void> closeActivePlayer(NavigatorState navigator,
+      {bool Function(Widget w)? isPlayer}) async {
+    if (!PlayerState.isPlayerActive) return;
+    // La ruta del reproductor, esté o no debajo de otras.
+    ModalRoute<Object?>? route;
+    void visit(Element e) {
+      if (isPlayer?.call(e.widget) ?? e.widget is PlayerWidget) {
+        route = ModalRoute.of(e);
+      } else {
+        e.visitChildElements(visit);
       }
+    }
+
+    navigator.context.visitChildElements(visit);
+    final r = route;
+    if (r == null || r.isFirst || r.navigator != navigator) return;
+    navigator
+      ..popUntil((x) => x == r)
+      ..pop();
+    // Se da de baja al terminar la transición; en una TV lenta, más tarde.
+    for (var i = 0; i < 100 && PlayerState.isPlayerActive; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
     }
   }
 }

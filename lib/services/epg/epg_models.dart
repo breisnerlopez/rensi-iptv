@@ -235,6 +235,7 @@ class EpgSourceStatus {
     this.retryAfter,
     this.error,
     this.failures = 0,
+    this.cancels = 0,
     this.channels = 0,
     this.matched = 0,
     this.programmes = 0,
@@ -249,6 +250,9 @@ class EpgSourceStatus {
 
   /// Fallos seguidos: cuantos más, más se espera para volver a preguntar.
   final int failures;
+
+  /// Descargas cortadas seguidas (alguien se puso a ver algo).
+  final int cancels;
 
   /// Canales que declara la guía y, de ellos, los que casan con la lista.
   final int channels, matched;

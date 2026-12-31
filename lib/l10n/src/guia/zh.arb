@@ -90,5 +90,7 @@
   "epg_search_start": "请至少输入两个字符",
   "epg_preview": "视频预览",
   "epg_preview_on": "视频预览已开启",
-  "epg_preview_off": "视频预览已关闭"
+  "epg_preview_off": "视频预览已关闭",
+  "epg_mobile_data": "也使用移动数据",
+  "epg_mobile_data_hint": "指南可能消耗数百 MB"
 }

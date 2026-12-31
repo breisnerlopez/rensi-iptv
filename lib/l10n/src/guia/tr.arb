@@ -90,5 +90,7 @@
   "epg_search_start": "En az iki harf yazın",
   "epg_preview": "Video önizleme",
   "epg_preview_on": "Video önizleme açık",
-  "epg_preview_off": "Video önizleme kapalı"
+  "epg_preview_off": "Video önizleme kapalı",
+  "epg_mobile_data": "Mobil veriyle de",
+  "epg_mobile_data_hint": "Bir rehber yüzlerce MB kullanabilir"
 }

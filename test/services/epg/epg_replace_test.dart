@@ -144,6 +144,36 @@ void main() {
     expect(await serve(good, free: 500 << 20), isNull);
   });
 
+  test('codificaciones de un byte, Latin-1 sin declarar y gzip doble', () async {
+    Future<String> title(List<int> bytes, String? encoding,
+        {bool twice = false}) async {
+      if (File(db).existsSync()) EpgDatabase.deleteFiles(db);
+      final around = '<tv>${prog(1, noon, '@')}</tv>'.split('@');
+      var body = [
+        ...ascii.encode(
+            '${encoding == null ? '' : '<?xml version="1.0" encoding="$encoding"?>'}'
+            '${around[0]}'),
+        ...bytes,
+        ...ascii.encode(around[1]),
+      ];
+      if (twice) body = gzip.encode(gzip.encode(body));
+      final f = File('${dir.path}/c')..writeAsBytesSync(body);
+      await EpgIngestJob.start(
+          ingestRequest(db, f.uri.toString(), [channel(1)])).result;
+      return titles('1', noon).single;
+    }
+
+    expect(await title([0xCF, 0xE5, 0xF0, 0xE2, 0xFB, 0xE9], 'windows-1251'),
+        'Первый');
+    expect(await title([0xBF, 0xD5, 0xE0], 'ISO-8859-5'), 'Пер');
+    expect(await title([0xDE, 0xFD, 0xF0], 'iso-8859-9'), 'Şığ');
+    expect(await title([0xB1, 0xEA], 'iso-8859-2'), 'ąę');
+    expect(await title([0x80, 0xF1], 'iso-8859-1'), '€ñ');
+    expect(await title(latin1.encode('España'), null), 'España');
+    expect(await title(utf8.encode('España 日本'), null), 'España 日本');
+    expect(await title(utf8.encode('Ñu'), 'utf-8', twice: true), 'Ñu');
+  });
+
   test('quitar una fuente devuelve el disco, por partes', () async {
     final big = File('${dir.path}/big.xml');
     writeXmltv(big, channels: 300, from: noon, hours: 72);

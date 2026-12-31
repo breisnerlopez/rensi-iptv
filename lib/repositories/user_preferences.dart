@@ -110,6 +110,13 @@ class UserPreferences {
     _keyTvHomeSeries,
     _keyTvHomeLive,
     _keyTvHomeWatchNext,
+    _keyTraktEnabled,
+    _keyTraktSyncScrobble,
+    _keyTraktSyncHistory,
+    _keyTraktSyncProgress,
+    _keyTraktSyncWatchlist,
+    _keyTraktClientIdCustom,
+    _keyTraktMatches,
     _keyTvTextScale,
     _keyTvReduceMotion,
     _keyEpgSources,
@@ -119,6 +126,7 @@ class UserPreferences {
     _keyEpgAutoRefreshHours,
     _keyEpgPhoneList,
     _keyEpgPreview,
+    _keyEpgMobileData,
   ];
 
   static Future<Map<String, Object>> exportSettings() async {
@@ -217,6 +225,7 @@ class UserPreferences {
     _keyEpgAutoRefreshHours: (v) => v is num ? v.toInt().clamp(0, 168) : null,
     _keyEpgPhoneList: (v) => v is bool ? v : null,
     _keyEpgPreview: (v) => v is bool ? v : null,
+    _keyEpgMobileData: (v) => v is bool ? v : null,
     // A backup is user-supplied JSON: only accept an http(s) EPG source.
     _keyXmltvUrl: (v) {
       if (v is! String) return null;
@@ -777,6 +786,63 @@ class UserPreferences {
   static Future<void> setTvHomeWatchNext(bool value) async =>
       (await SharedPreferences.getInstance()).setBool(_keyTvHomeWatchNext, value);
 
+  // ── Trakt (ver lib/services/trakt/) ────────────────────────────────────────
+  static const String _keyTraktEnabled = 'trakt_enabled';
+  static const String _keyTraktSyncScrobble = 'trakt_sync_scrobble';
+  static const String _keyTraktSyncHistory = 'trakt_sync_history';
+  static const String _keyTraktSyncProgress = 'trakt_sync_progress';
+  static const String _keyTraktSyncWatchlist = 'trakt_sync_watchlist';
+  static const String _keyTraktClientIdCustom = 'trakt_client_id_custom';
+  static const String _keyTraktMatches = 'trakt_matches';
+
+  // Lectura tolerante: una copia editada a mano puede traer otro tipo.
+  static Future<bool> _traktFlag(String key) async =>
+      (await SharedPreferences.getInstance()).get(key) != false;
+
+  static Future<void> _setTraktFlag(String key, bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(key, value);
+
+  static Future<bool> getTraktEnabled() => _traktFlag(_keyTraktEnabled);
+  static Future<void> setTraktEnabled(bool v) =>
+      _setTraktFlag(_keyTraktEnabled, v);
+
+  static Future<bool> getTraktSyncScrobble() =>
+      _traktFlag(_keyTraktSyncScrobble);
+  static Future<void> setTraktSyncScrobble(bool v) =>
+      _setTraktFlag(_keyTraktSyncScrobble, v);
+
+  static Future<bool> getTraktSyncHistory() => _traktFlag(_keyTraktSyncHistory);
+  static Future<void> setTraktSyncHistory(bool v) =>
+      _setTraktFlag(_keyTraktSyncHistory, v);
+
+  static Future<bool> getTraktSyncProgress() =>
+      _traktFlag(_keyTraktSyncProgress);
+  static Future<void> setTraktSyncProgress(bool v) =>
+      _setTraktFlag(_keyTraktSyncProgress, v);
+
+  static Future<bool> getTraktSyncWatchlist() =>
+      _traktFlag(_keyTraktSyncWatchlist);
+  static Future<void> setTraktSyncWatchlist(bool v) =>
+      _setTraktFlag(_keyTraktSyncWatchlist, v);
+
+  static Future<String> getTraktClientIdCustom() async {
+    final v =
+        (await SharedPreferences.getInstance()).get(_keyTraktClientIdCustom);
+    return v is String ? v.trim() : '';
+  }
+
+  static Future<void> setTraktClientIdCustom(String v) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keyTraktClientIdCustom, v.trim());
+
+  /// Títulos emparejados a mano, en JSON.
+  static Future<String> getTraktMatches() async {
+    final v = (await SharedPreferences.getInstance()).get(_keyTraktMatches);
+    return v is String ? v : '';
+  }
+
+  static Future<void> setTraktMatches(String json) async =>
+      (await SharedPreferences.getInstance()).setString(_keyTraktMatches, json);
   // ── Presentación en TV (ver RensiDisplay, lib/design/rensi_display.dart) ───
 
   static const String _keyTvTextScale = 'tv_text_scale';
@@ -810,8 +876,12 @@ class UserPreferences {
   /// En el teléfono, la guía como lista «ahora y después» y no como rejilla.
   static const String _keyEpgPhoneList = 'epg_phone_list';
 
-  /// Vídeo del canal enfocado en la cabecera de la guía (TV).
+  /// Vídeo del canal enfocado en la cabecera de la guía (TV). Nace APAGADO: abre
+  /// otro descodificador y falta validarlo en la TV real.
   static const String _keyEpgPreview = 'epg_preview';
+
+  /// Actualizar la guía sola también con datos móviles.
+  static const String _keyEpgMobileData = 'epg_mobile_data';
 
   static Future<String> getEpgSourcesJson() async =>
       (await SharedPreferences.getInstance()).getString(_keyEpgSources) ?? '';
@@ -857,8 +927,15 @@ class UserPreferences {
   static Future<void> setEpgPhoneList(bool value) async =>
       (await SharedPreferences.getInstance()).setBool(_keyEpgPhoneList, value);
 
+  static Future<bool> getEpgMobileData() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyEpgMobileData) ??
+      false;
+
+  static Future<void> setEpgMobileData(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyEpgMobileData, value);
+
   static Future<bool> getEpgPreview() async =>
-      (await SharedPreferences.getInstance()).getBool(_keyEpgPreview) ?? true;
+      (await SharedPreferences.getInstance()).getBool(_keyEpgPreview) ?? false;
 
   static Future<void> setEpgPreview(bool value) async =>
       (await SharedPreferences.getInstance()).setBool(_keyEpgPreview, value);

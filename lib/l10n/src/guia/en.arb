@@ -135,5 +135,7 @@
   "epg_search_start": "Type at least two letters",
   "epg_preview": "Video preview",
   "epg_preview_on": "Video preview on",
-  "epg_preview_off": "Video preview off"
+  "epg_preview_off": "Video preview off",
+  "epg_mobile_data": "Also on mobile data",
+  "epg_mobile_data_hint": "A guide can take hundreds of MB"
 }

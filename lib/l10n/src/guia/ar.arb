@@ -90,5 +90,7 @@
   "epg_search_start": "اكتب حرفين على الأقل",
   "epg_preview": "معاينة الفيديو",
   "epg_preview_on": "تم تشغيل المعاينة",
-  "epg_preview_off": "تم إيقاف المعاينة"
+  "epg_preview_off": "تم إيقاف المعاينة",
+  "epg_mobile_data": "أيضًا عبر بيانات الجوال",
+  "epg_mobile_data_hint": "قد يستهلك الدليل مئات الميغابايت"
 }

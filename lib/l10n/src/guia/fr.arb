@@ -90,5 +90,7 @@
   "epg_search_start": "Saisissez au moins deux lettres",
   "epg_preview": "Aperçu vidéo",
   "epg_preview_on": "Aperçu vidéo activé",
-  "epg_preview_off": "Aperçu vidéo désactivé"
+  "epg_preview_off": "Aperçu vidéo désactivé",
+  "epg_mobile_data": "Aussi avec les données mobiles",
+  "epg_mobile_data_hint": "Un guide peut consommer des centaines de Mo"
 }

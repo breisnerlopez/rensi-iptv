@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/models/epg_entry.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
@@ -56,6 +57,22 @@ void main() {
               retry: const Duration(minutes: 5))),
           isFalse);
     });
+    test('cortes seguidos: espera doble y, al tercero, solo en reposo', () {
+      bool cut(int n, Duration ago, {Duration? played}) =>
+          EpgRefreshService.isDue(
+              EpgSourceStatus(
+                  sourceId: 's', cancels: n, lastAttempt: now.subtract(ago)),
+              now,
+              12,
+              playedAt: played == null ? null : now.subtract(played));
+      expect(cut(1, const Duration(minutes: 11)), isTrue);
+      expect(cut(2, const Duration(minutes: 11)), isFalse);
+      expect(cut(2, const Duration(minutes: 21)), isTrue);
+      expect(cut(9, const Duration(minutes: 161)), isTrue);
+      const hour = Duration(hours: 1);
+      expect(cut(3, hour, played: const Duration(minutes: 5)), isFalse);
+      expect(cut(3, hour, played: const Duration(minutes: 31)), isTrue);
+    });
     test('un reloj que retrocede no la deja parada', () {
       expect(due(status(ok: const Duration(hours: -100))), isTrue);
     });
@@ -67,12 +84,13 @@ void main() {
     late EpgRepository repo;
     late EpgRefreshService service;
     late File guide;
-    var requests = 0, playing = false;
+    var requests = 0, playing = false, wifi = true;
     Completer<void>? stall;
 
     setUp(() async {
       requests = 0;
       playing = false;
+      wifi = true;
       stall = null;
       await setUpGuide(channels: 5);
       loadTestSqlite();
@@ -101,7 +119,8 @@ void main() {
       service = EpgRefreshService(guideDb,
           repository: repo,
           playlistById: (_) async => guidePlaylist,
-          isPlaying: () => playing);
+          isPlaying: () => playing,
+          isUnmetered: () async => wifi);
       // La del panel no tiene dirección en estos tests.
       for (final s in await service.sources()) {
         await service.updateSource(s.copyWith(enabled: false));
@@ -141,6 +160,34 @@ void main() {
       expect(requests, 1);
     });
 
+    test('sola, solo por Wi-Fi o cable; a mano o con permiso, siempre',
+        () async {
+      final source = await service.addSource(url());
+      wifi = false;
+      await service.refreshDue(guidePlaylist);
+      expect(requests, 0);
+      expect(await UserPreferences.getEpgMobileData(), isFalse);
+      await UserPreferences.setEpgMobileData(true);
+      await service.refreshDue(guidePlaylist);
+      expect(requests, 1);
+      await UserPreferences.setEpgMobileData(false);
+      await service.refreshSource(source!);
+      expect(requests, 2);
+    });
+
+    test('qué red vale', () {
+      bool ok(List<ConnectivityResult> on, {bool tv = false}) =>
+          EpgRefreshService.unmetered(on, tv: tv);
+      expect(ok([ConnectivityResult.wifi]), isTrue);
+      expect(ok([ConnectivityResult.vpn, ConnectivityResult.wifi]), isTrue);
+      expect(ok([ConnectivityResult.ethernet]), isTrue);
+      expect(ok([ConnectivityResult.mobile]), isFalse);
+      expect(ok([ConnectivityResult.mobile, ConnectivityResult.vpn]), isFalse);
+      expect(ok([ConnectivityResult.vpn]), isFalse);
+      expect(ok([ConnectivityResult.other], tv: true), isTrue);
+      expect(ok([ConnectivityResult.mobile], tv: true), isFalse);
+    });
+
     test('si empieza la reproducción a mitad, se retira', () async {
       stall = Completer();
       await service.addSource(url());
@@ -151,6 +198,9 @@ void main() {
       playing = true;
       await run.timeout(const Duration(seconds: 20));
       expect(EpgRefreshService.state.value.running, isFalse);
+      final s = (await repo.statuses()).singleWhere((s) => s.lastAttempt != null);
+      expect(s.cancels, 1);
+      expect(s.error, isNull);
     });
 
     test('asignar a mano cambia lo que se emite, y quitarlo lo devuelve',

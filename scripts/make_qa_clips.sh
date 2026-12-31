@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Clips sintéticos para `fake_panel.py --clips DIR` (carta con contador y tono).
+# Sin red ni contenido ajeno. Los clips no se suben al repo.
+#
+#   scripts/make_qa_clips.sh DIR        # FFMPEG=/ruta/ffmpeg si no está en PATH
+#
+#   c1  H.264 1080p24, 2 pistas AAC, mp4, 10 min
+#   c2  H.264 1722x720, mp4, 3 min
+#   c3  HEVC 1080p24, AAC + AC-3 5.1, 2 subtítulos (srt, ass), mkv, 10 min
+#   c4  HEVC Main10 2160p24 SDR, mkv, 1 min
+#   c5  MPEG-TS H.264 720p50, 5 min
+set -euo pipefail
+dir=${1:?uso: make_qa_clips.sh DIR}
+ff=${FFMPEG:-ffmpeg}
+mkdir -p "$dir"
+
+src() { echo "-f lavfi -i testsrc2=size=$1:rate=$2:duration=$3"; }
+tone() { echo "-f lavfi -i sine=frequency=$1:duration=$2:sample_rate=48000"; }
+make() {
+  local name=$1; shift
+  [ -s "$dir/$name" ] && { echo "ya existe $name"; return; }
+  # Temporal con la misma extensión: ffmpeg deduce de ella el contenedor.
+  "$ff" -y -nostdin -loglevel error "$@" "$dir/.tmp-$name"
+  mv "$dir/.tmp-$name" "$dir/$name"
+  echo "hecho $name"
+}
+h264="-c:v libx264 -preset veryfast -crf 24 -pix_fmt yuv420p -g 48"
+h265="-c:v libx265 -preset ultrafast -crf 28 -x265-params log-level=error"
+
+subs=$(mktemp -d); trap 'rm -rf "$subs"' EXIT
+for i in $(seq 0 119); do
+  s=$((i * 5)); e=$((s + 4))
+  printf '%d\n00:%02d:%02d,000 --> 00:%02d:%02d,000\nSubtítulo %d · ñ á ¿?\n\n' \
+    $((i + 1)) $((s / 60)) $((s % 60)) $((e / 60)) $((e % 60)) $((i + 1))
+done >"$subs/s.srt"
+
+# shellcheck disable=SC2046,SC2086  # las opciones van sin comillas a propósito
+{
+make c1-h264-1080p24.mp4 $(src 1920x1080 24 600) $(tone 440 600) $(tone 880 600) \
+  -map 0:v -map 1:a -map 2:a $h264 -c:a aac -ac 2 \
+  -metadata:s:a:0 language=spa -metadata:s:a:1 language=eng -movflags +faststart
+make c2-h264-720p24.mp4 $(src 1722x720 24 180) $(tone 440 180) \
+  $h264 -c:a aac -ac 2 -movflags +faststart
+make c3-hevc-1080p24.mkv $(src 1920x1080 24 600) $(tone 440 600) $(tone 880 600) \
+  -i "$subs/s.srt" -map 0:v -map 1:a -map 2:a -map 3:s -map 3:s $h265 -pix_fmt yuv420p \
+  -c:a:0 aac -ac:a:0 2 -c:a:1 ac3 -ac:a:1 6 -c:s:0 srt -c:s:1 ass \
+  -metadata:s:a:0 language=spa -metadata:s:a:1 language=eng \
+  -metadata:s:s:0 language=spa -metadata:s:s:1 language=eng
+make c4-hevc10-2160p24.mkv $(src 3840x2160 24 60) $(tone 440 60) \
+  $h265 -pix_fmt yuv420p10le -c:a aac -ac 2
+make c5-h264-720p50.ts $(src 1280x720 50 300) $(tone 440 300) \
+  $h264 -c:a aac -ac 2
+}

@@ -74,7 +74,7 @@ class _EpgSearchScreenState extends State<EpgSearchScreen> {
       setState(() => _found = [
             for (final h in hits)
               if (_byKey[h.channelKey] case final c?) (c, h.programme),
-          ]);
+          ].take(100).toList());
     });
   }
 

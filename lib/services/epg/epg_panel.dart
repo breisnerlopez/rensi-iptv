@@ -28,6 +28,10 @@ class EpgPanel {
   final Playlist playlist;
   final EpgService _short, _full;
 
+  /// El servicio de la guía corta, para quien pregunta por su cuenta (En vivo):
+  /// así la caché y los límites son los mismos en toda la app.
+  EpgService get service => _short;
+
   static EpgPanel? _current;
 
   /// El de la lista activa, o null si no es Xtream. Uno solo por lista: la

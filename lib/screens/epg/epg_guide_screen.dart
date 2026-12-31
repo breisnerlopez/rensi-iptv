@@ -129,7 +129,7 @@ class _EpgGuideScreenState extends State<EpgGuideScreen> {
       (widget.store != null
           ? null
           : (q) => EpgRepository.instance
-              .search(q, playlistId: _playlist.id, limit: 100));
+              .search(q, playlistId: _playlist.id, limit: 600)); // luego se quitan ocultos y bloqueados
 
   final FocusNode _grid = FocusNode(debugLabel: 'epg:rejilla');
   final FocusScopeNode _groups = FocusScopeNode(debugLabel: 'epg:grupos');

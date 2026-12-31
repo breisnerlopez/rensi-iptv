@@ -90,5 +90,7 @@
   "epg_search_start": "Escribe al menos dos letras",
   "epg_preview": "Vista previa en vídeo",
   "epg_preview_on": "Vista previa activada",
-  "epg_preview_off": "Vista previa desactivada"
+  "epg_preview_off": "Vista previa desactivada",
+  "epg_mobile_data": "También con datos móviles",
+  "epg_mobile_data_hint": "Una guía puede gastar cientos de MB"
 }
