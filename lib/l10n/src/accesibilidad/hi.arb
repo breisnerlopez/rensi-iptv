@@ -1,0 +1,9 @@
+{
+  "acc_progress": "{percent}% देखा गया",
+  "acc_rating": "रेटिंग {rating}",
+  "acc_machine_translated": "मशीनी अनुवाद",
+  "acc_machine_translated_help": "अभी किसी ने इसकी समीक्षा नहीं की है। GitHub पर सुधारों का स्वागत है।",
+  "acc_no_name": "बिना नाम",
+  "acc_reminders_channel": "कार्यक्रम रिमाइंडर",
+  "acc_reminders_channel_help": "आपके चुने कार्यक्रम के शुरू होने से पहले सूचित करता है"
+}

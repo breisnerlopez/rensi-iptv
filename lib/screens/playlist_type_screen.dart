@@ -42,7 +42,7 @@ class PlaylistTypeScreen extends StatelessWidget {
       ),
       _TypeChoice(
         key: const ValueKey('f:tipo:m3u'),
-        title: 'M3U Playlist',
+        title: context.loc.m3u_playlist,
         support: context.loc.m3u_playlist_title,
         icon: RensiIcons.source,
         onPressed: () => open(const NewM3uPlaylistScreen()),

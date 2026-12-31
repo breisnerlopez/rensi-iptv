@@ -27,7 +27,17 @@ String suggestPlaylistName(String prefix, Iterable<Playlist> existing) {
 }
 
 /// Message for an error key set by `PlaylistController`.
-String playlistErrorMessage(AppLocalizations loc, String? key) => switch (key) {
+String playlistErrorMessage(AppLocalizations loc, String? key,
+        [String? detail]) =>
+    switch (key) {
+      'playlist_load_failed' when detail != null =>
+        loc.playlist_load_failed(detail),
+      'playlist_save_failed' when detail != null =>
+        loc.playlist_save_failed(detail),
+      'playlist_update_failed' when detail != null =>
+        loc.playlist_update_failed(detail),
+      'playlist_delete_failed' when detail != null =>
+        loc.playlist_delete_failed(detail),
       'playlist_name_already_exists' => loc.playlist_name_already_exists,
       'playlist_name_min_2' => loc.playlist_name_min_2,
       'url_format_validate_error' => loc.url_format_validate_error,

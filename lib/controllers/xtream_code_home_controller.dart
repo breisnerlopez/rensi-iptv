@@ -214,13 +214,13 @@ class XtreamCodeHomeController extends ChangeNotifier {
   String getPageTitle(BuildContext context) {
     switch (currentIndex) {
       case 0:
-        return 'Inicio';
+        return context.loc.nav_home;
       case 1:
-        return 'Explorar';
+        return context.loc.nav_browse;
       case 2:
         return context.loc.live_streams;
       case 3:
-        return 'Mi lista';
+        return context.loc.nav_my_list;
       case 4:
         return context.loc.settings;
       default:

@@ -1,0 +1,9 @@
+{
+  "acc_progress": "%{percent} izlendi",
+  "acc_rating": "puan {rating}",
+  "acc_machine_translated": "Makine çevirisi",
+  "acc_machine_translated_help": "Henüz kimse gözden geçirmedi. Düzeltmelerinizi GitHub'da bekliyoruz.",
+  "acc_no_name": "Adsız",
+  "acc_reminders_channel": "Program hatırlatıcıları",
+  "acc_reminders_channel_help": "İşaretlediğiniz bir program başlamadan önce haber verir"
+}

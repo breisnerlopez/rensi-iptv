@@ -14,7 +14,6 @@ import 'package:rensi_iptv/utils/credential_scrubber.dart';
 class M3UHomeController extends ChangeNotifier {
   late PageController _pageController;
   final M3uRepository _repository = AppState.m3uRepository!;
-  String? _errorMessage;
   ViewState _viewState = ViewState.idle;
 
   int _currentIndex = 0;
@@ -51,7 +50,9 @@ class M3UHomeController extends ChangeNotifier {
 
   ViewState get viewState => _viewState;
 
-  String? get errorMessage => _errorMessage;
+  /// Siempre null: el detalle va al registro y la pantalla pone su propio texto,
+  /// en el idioma de la app.
+  String? get errorMessage => null;
 
   /// Retry after a load failure: clears the error state and re-runs the load.
   Future<void> retry() async {
@@ -108,9 +109,6 @@ class M3UHomeController extends ChangeNotifier {
 
   void _setViewState(ViewState state) {
     _viewState = state;
-    if (state != ViewState.error) {
-      _errorMessage = null;
-    }
     notifyListeners();
   }
 
@@ -125,7 +123,8 @@ class M3UHomeController extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
     } catch (e) {
-      _errorMessage = 'M3U items cannot loaded: ${scrubCredentials(e)}';
+      // La pantalla enseña su propio texto, en el idioma de la app.
+      debugPrint('M3UHomeController: elementos: ${scrubCredentials(e)}');
       _setViewState(ViewState.error);
       _isLoading = false;
     }
@@ -209,7 +208,7 @@ class M3UHomeController extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
     } catch (e) {
-      _errorMessage = 'Kategoriler yüklenemedi: ${scrubCredentials(e)}';
+      debugPrint('M3UHomeController: categorías: ${scrubCredentials(e)}');
       _setViewState(ViewState.error);
       _isLoading = false;
     }

@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/a11y/active_localizations.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/api_configuration_model.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -40,7 +41,7 @@ class FavoritesRepository {
     );
 
     if (isAlreadyFavorite) {
-      throw Exception('Bu içerik zaten favorilerde');
+      throw Exception('el elemento ya está en favoritos');
     }
 
     final favorite = Favorite(
@@ -74,7 +75,7 @@ class FavoritesRepository {
           f.streamId == streamId &&
           f.contentType == contentType &&
           f.episodeId == episodeId,
-      orElse: () => throw Exception('Favori bulunamadı'),
+      orElse: () => throw Exception('favorito no encontrado'),
     );
 
     await _database.deleteFavorite(favorite.id);
@@ -307,7 +308,7 @@ class FavoritesRepository {
                 playlist,
                 () => ContentItem(
                   m3uItem.url,
-                  m3uItem.name ?? 'NO NAME',
+                  m3uItem.name ?? activeLocalizations().acc_no_name,
                   m3uItem.tvgLogo ?? '',
                   ContentType.liveStream,
                   m3uItem: m3uItem,
@@ -318,7 +319,7 @@ class FavoritesRepository {
                 playlist,
                 () => ContentItem(
                   m3uItem.url,
-                  m3uItem.name ?? 'NO NAME',
+                  m3uItem.name ?? activeLocalizations().acc_no_name,
                   m3uItem.tvgLogo ?? '',
                   ContentType.vod,
                   m3uItem: m3uItem,

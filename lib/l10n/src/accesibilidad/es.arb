@@ -1,0 +1,9 @@
+{
+  "acc_progress": "visto al {percent} %",
+  "acc_rating": "nota {rating}",
+  "acc_machine_translated": "Traducción automática",
+  "acc_machine_translated_help": "Aún no la ha revisado nadie. Las correcciones son bienvenidas en GitHub.",
+  "acc_no_name": "Sin nombre",
+  "acc_reminders_channel": "Recordatorios de programas",
+  "acc_reminders_channel_help": "Avisa antes de que empiece un programa que marcaste"
+}

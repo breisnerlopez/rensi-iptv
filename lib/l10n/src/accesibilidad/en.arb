@@ -1,0 +1,23 @@
+{
+  "acc_progress": "{percent}% watched",
+  "@acc_progress": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "acc_rating": "rating {rating}",
+  "@acc_rating": {
+    "placeholders": {
+      "rating": {
+        "type": "String"
+      }
+    }
+  },
+  "acc_machine_translated": "Machine translation",
+  "acc_machine_translated_help": "No one has reviewed it yet. Corrections are welcome on GitHub.",
+  "acc_no_name": "No name",
+  "acc_reminders_channel": "Programme reminders",
+  "acc_reminders_channel_help": "Notifies you before a programme you marked begins"
+}

@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/a11y/active_localizations.dart';
 import 'package:rensi_iptv/models/all_category_sentinel.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -22,7 +23,7 @@ class ContentService {
           return await _fetchM3uContent(category.category.type, categoryId);
       }
     } catch (e) {
-      throw Exception('İçerik yüklenirken hata oluştu: ${scrubCredentials(e)}');
+      throw Exception('error al cargar el contenido: ${scrubCredentials(e)}');
     }
   }
 
@@ -69,7 +70,7 @@ class ContentService {
             ContentType.liveStream,
             liveStream: item,
           ),
-          'Canlı kanallar yüklenirken hata',
+          'canales en vivo',
         );
       case CategoryType.vod:
         return await _fetchGenericContent(
@@ -83,7 +84,7 @@ class ContentService {
             containerExtension: item.containerExtension,
             vodStream: item,
           ),
-          'Filmler yüklenirken hata',
+          'películas',
         );
       case CategoryType.series:
         return await _fetchGenericContent(
@@ -96,7 +97,7 @@ class ContentService {
             ContentType.series,
             seriesStream: item,
           ),
-          'Diziler yüklenirken hata',
+          'series',
         );
     }
   }
@@ -116,12 +117,12 @@ class ContentService {
           ContentType.liveStream,
           (item) => ContentItem(
             item.url,
-            item.name ?? 'NO NAME',
+            item.name ?? activeLocalizations().acc_no_name,
             item.tvgLogo ?? '',
             ContentType.liveStream,
             m3uItem: item,
           ),
-          'M3U canlı kanallar yüklenirken hata',
+          'canales M3U',
         );
       case CategoryType.vod:
         return await _fetchGenericContent(
@@ -132,12 +133,12 @@ class ContentService {
           ContentType.vod,
           (item) => ContentItem(
             item.url,
-            item.name ?? 'NO NAME',
+            item.name ?? activeLocalizations().acc_no_name,
             item.tvgLogo ?? '',
             ContentType.vod,
             m3uItem: item,
           ),
-          'M3U filmler yüklenirken hata',
+          'películas M3U',
         );
       case CategoryType.series:
         return await _fetchGenericContent(
@@ -145,7 +146,7 @@ class ContentService {
           ContentType.series,
           (item) =>
               ContentItem(item.seriesId, item.name, '', ContentType.series),
-          'M3U diziler yüklenirken hata',
+          'series M3U',
         );
     }
   }

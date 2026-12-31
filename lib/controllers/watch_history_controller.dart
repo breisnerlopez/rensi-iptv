@@ -58,7 +58,7 @@ class WatchHistoryController extends ChangeNotifier {
 
 
   Future<void> loadWatchHistory() async {
-    debugPrint('WatchHistoryController: loadWatchHistory başladı');
+    debugPrint('WatchHistoryController: loadWatchHistory');
     _setLoading(true);
     _clearError();
 
@@ -69,8 +69,8 @@ class WatchHistoryController extends ChangeNotifier {
     // atomic from the UI's point of view.
 
     if (AppState.currentPlaylist == null) {
-      debugPrint('WatchHistoryController: Aktif playlist bulunamadı');
-      _setError('Aktif playlist bulunamadı');
+      debugPrint('WatchHistoryController: no hay lista activa');
+      _setError('no hay lista activa');
       _setLoading(false);
       return;
     }
@@ -88,7 +88,7 @@ class WatchHistoryController extends ChangeNotifier {
 
       _setLoading(false);
     } catch (e) {
-      _setError('İzleme geçmişi yüklenirken hata oluştu: ${scrubCredentials(e)}');
+      _setError('error al cargar el historial: ${scrubCredentials(e)}');
       _setLoading(false);
     }
   }
@@ -115,7 +115,7 @@ class WatchHistoryController extends ChangeNotifier {
       }
       return true;
     } catch (e) {
-      _setError('Video oynatılırken hata oluştu: ${scrubCredentials(e)}');
+      _setError('error al reproducir: ${scrubCredentials(e)}');
       return false;
     }
   }
@@ -130,7 +130,7 @@ class WatchHistoryController extends ChangeNotifier {
       unawaited(TvHomeService.instance.historyDeleted(history));
       await loadWatchHistory();
     } catch (e) {
-      _setError('Hata oluştu: ${scrubCredentials(e)}');
+      _setError('error: ${scrubCredentials(e)}');
     }
   }
 
@@ -145,7 +145,7 @@ class WatchHistoryController extends ChangeNotifier {
       // Rethrow after recording: the caller shows a confirmation, and
       // confirming a deletion that did not happen is the worst outcome on the
       // one privacy surface this screen has.
-      _setError('Hata oluştu: ${scrubCredentials(e)}');
+      _setError('error: ${scrubCredentials(e)}');
       rethrow;
     }
   }

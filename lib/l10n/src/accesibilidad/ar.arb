@@ -1,0 +1,9 @@
+{
+  "acc_progress": "تمت مشاهدة {percent}%",
+  "acc_rating": "التقييم {rating}",
+  "acc_machine_translated": "ترجمة آلية",
+  "acc_machine_translated_help": "لم يراجعها أحد بعد. نرحّب بالتصحيحات على GitHub.",
+  "acc_no_name": "بلا اسم",
+  "acc_reminders_channel": "تذكيرات البرامج",
+  "acc_reminders_channel_help": "ينبّهك قبل بدء برنامج حدّدته"
+}

@@ -1,0 +1,9 @@
+{
+  "acc_progress": "zu {percent} % angesehen",
+  "acc_rating": "Bewertung {rating}",
+  "acc_machine_translated": "Maschinelle Übersetzung",
+  "acc_machine_translated_help": "Noch von niemandem geprüft. Korrekturen sind auf GitHub willkommen.",
+  "acc_no_name": "Ohne Namen",
+  "acc_reminders_channel": "Sendungserinnerungen",
+  "acc_reminders_channel_help": "Benachrichtigt dich, bevor eine vorgemerkte Sendung beginnt"
+}
