@@ -484,12 +484,15 @@ const _files = {
   'lib/diagnostics/diagnostic_log.dart': 'registro de este aparato',
   'lib/diagnostics/playback_recorder.dart': 'registro de este aparato',
   'lib/update/apk_downloader.dart': 'instalador descargado',
+  'lib/update/release_feed.dart': 'última respuesta de GitHub',
   'lib/services/drive/drive_library.dart':
       'índice de vídeos de Drive: se vuelve a crear',
   'lib/services/drive/drive_sync.dart':
       'qué se sincronizó desde este aparato; se olvida al restaurar',
   'lib/services/trakt/trakt_store.dart':
       'cola y estado de Trakt de este aparato: se vuelve a sincronizar',
+  'lib/services/subtitles/subtitle_store.dart':
+      'subtítulos descargados: se vuelven a buscar',
   'lib/screens/remote/remote_test_screen.dart':
       'resultado de la prueba del mando, para enviarlo',
 };
@@ -497,6 +500,8 @@ const _files = {
 /// Archivos de SharedPreferences que escribe el código nativo.
 const _nativePrefs = {
   'tvhome_posters': 'carteles ya preparados para el Inicio de Google TV',
+  'FlutterSharedPreferences':
+      'las de Dart: el buscador del sistema solo lee las categorías ocultas',
   'tvhome_retry': 'reintentos pendientes de publicar en el Inicio de este '
       'aparato; se ponen a cero al abrir la app',
 };

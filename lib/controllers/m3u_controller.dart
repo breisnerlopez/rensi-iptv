@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/controllers/catalog_load.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/database/database.dart'
     hide M3uEpisodes, M3uSeries;
@@ -16,7 +17,7 @@ import '../models/category_with_content_type.dart';
 import '../models/m3u_series.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
 
-class M3uController extends ChangeNotifier {
+class M3uController extends ChangeNotifier implements CatalogLoad {
   final String playlistId;
   final List<M3uItem> m3uItems;
   final AppDatabase appDatabase = getIt<AppDatabase>();
@@ -59,11 +60,38 @@ class M3uController extends ChangeNotifier {
 
   bool get isLoading => _isLoading;
 
+  @override
   String? get errorMessage => _errorMessage;
 
+  @override
   String? get errorKey => _errorKey;
 
+  @override
   ProgressStep get currentStep => _currentStep;
+
+  @override
+  int? countOf(ProgressStep step) => switch (step) {
+        ProgressStep.liveChannels => _stored.contains(step) ? _liveChannels?.length : null,
+        ProgressStep.movies => _stored.contains(step) ? _movies?.length : null,
+        ProgressStep.series => _stored.contains(step) ? _series?.length : null,
+        _ => null,
+      };
+
+  /// Pasos cuyos títulos ya están en la base de datos.
+  final Set<ProgressStep> _stored = {};
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  // La descarga puede terminar después de cerrarse su pantalla.
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
 
   void _setLoading(bool loading) {
     _isLoading = loading;
@@ -228,6 +256,8 @@ class M3uController extends ChangeNotifier {
 
       await appDatabase.insertM3uItems(_liveChannels!);
 
+      _stored.add(ProgressStep.liveChannels);
+      notifyListeners();
       return true;
     } catch (e) {
       _setError(
@@ -255,6 +285,8 @@ class M3uController extends ChangeNotifier {
 
       await appDatabase.insertM3uItems(_movies!);
 
+      _stored.add(ProgressStep.movies);
+      notifyListeners();
       return true;
     } catch (e) {
       _setError('preparing_movies_exception_2', 'preparing_movies_exception_2');
@@ -320,6 +352,8 @@ class M3uController extends ChangeNotifier {
         });
       }
 
+      _stored.add(ProgressStep.series);
+      notifyListeners();
       return true;
     } catch (e) {
       _setError('preparing_series_exception_2', 'preparing_series_exception_2');
@@ -327,6 +361,7 @@ class M3uController extends ChangeNotifier {
     }
   }
 
+  @override
   Future<bool> loadAllData() async {
     _setLoading(true);
 

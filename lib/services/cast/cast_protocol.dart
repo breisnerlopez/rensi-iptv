@@ -25,6 +25,8 @@ class MsgType {
   static const pairChallenge = 'pair_challenge'; // TV -> móvil: {salt, nonce}
   static const pairProof = 'pair_proof'; // móvil -> TV: {proof}
   static const pairResult = 'pair_result'; // TV -> móvil: {ok}
+  /// móvil -> TV, sin emparejar: alguien está escribiendo el código.
+  static const pairWait = 'pair_wait';
   // móvil -> TV: reproducir contenido. Campos OPCIONALES del cuerpo del LOAD
   // (feature H — reproducción standalone de la TV): `standalone` (bool) y `pid`
   // (String = id de la playlist del móvil, opaco, NO derivado de las
@@ -56,6 +58,35 @@ class MsgType {
   /// [HistorySyncItem] / [historySyncShouldWrite].
   static const historySync = 'hist_sync';
   static const error = 'error';
+
+  // ── Protocolo v2 (ver cast_protocol_v2.dart). Un extremo v1 ignora los tipos
+  // que no conoce, así que enviarlos de más nunca rompe nada.
+
+  /// Ambos sentidos, justo tras emparejar: versión, capacidades y nombre. Sin
+  /// `hello` del otro extremo la sesión es v1.
+  static const hello = 'hello';
+
+  /// TV → móvil: cambió el elemento en reproducción (por quien sea).
+  static const item = 'item';
+
+  /// TV → móvil: terminó o se dejó un elemento, con su posición final. Se
+  /// reintenta al reconectar hasta recibir [ack].
+  static const itemEnd = 'item_end';
+
+  /// Móvil → TV: confirma un [itemEnd] por su clave `k`.
+  static const ack = 'ack';
+
+  /// TV → móvil: la cola entera (respuesta a `get_queue` y tras cada edición).
+  static const queue = 'queue';
+
+  /// Móvil → TV: tecla o texto del modo Mando.
+  static const remoteKey = 'key';
+
+  /// Móvil → TV: copia de seguridad completa, cifrada con la clave de sesión.
+  static const config = 'config';
+
+  /// TV → móvil: resultado de [config].
+  static const configResult = 'config_result';
 }
 
 /// Comandos de control remoto (payload de MsgType.command → campo `c`).
@@ -76,6 +107,24 @@ class CmdType {
   /// pending-wipe y lo envía la próxima vez que se conecta a esa TV, para que el
   /// borrado ocurra DE VERDAD en la TV (no solo el consentimiento del móvil).
   static const wipeStandalone = 'wipe_standalone';
+
+  // ── Protocolo v2. Solo se envían a una TV que se anunció v2.
+  static const play = 'play';
+  static const pause = 'pause';
+  static const next = 'next';
+  static const prev = 'prev';
+  static const jump = 'jump'; // + 'id' (y 'qi' de respaldo)
+  static const queueAppend = 'queue_append'; // + 'q' cifrado
+  static const queueInsert = 'queue_insert'; // + 'q' cifrado y 'at'
+  static const queueRemove = 'queue_remove'; // + 'id'
+  static const getQueue = 'get_queue';
+  static const getState = 'get_state';
+  static const autoNext = 'auto_next'; // + 'on'
+  static const subExt = 'sub_ext'; // + 'url' y 'title'
+  static const subDelay = 'sub_delay'; // + 'ms'
+  static const audioDelay = 'audio_delay'; // + 'ms'
+  static const rate = 'rate'; // + 'x'
+  static const stillThere = 'still_there'; // + 'on' (false = detener)
 }
 
 /// String tolerante: cualquier valor no-String del wire → ''. El `meta` viene de
@@ -149,12 +198,16 @@ class CastMeta {
   /// receptor mantiene su degradado (nunca se cae a una URL cruda del proveedor).
   final String? posterPath;
 
+  /// Id de TMDb de la película o de la serie; null si no se conoce.
+  final int? tmdbId;
+
   const CastMeta({
     this.overview = '',
     this.cast = const [],
     this.title = '',
     this.year,
     this.posterPath,
+    this.tmdbId,
   });
 
   /// Sin nada que mostrar (ni sinopsis ni reparto ni póster): el emisor NO
@@ -180,6 +233,7 @@ class CastMeta {
         if (title.isNotEmpty) 'title': title,
         if (year != null) 'year': year,
         if (posterPath != null && posterPath!.isNotEmpty) 'poster': posterPath,
+        if (tmdbId != null) 'tmdb': tmdbId,
       };
 
   /// DEFENSIVO: todo cast del wire es tolerante (fallback), los miembros no-Map se
@@ -213,6 +267,7 @@ class CastMeta {
       title: _wireString(j['title']),
       year: j['year'] is num ? (j['year'] as num).toInt() : null,
       posterPath: poster.isEmpty ? null : poster,
+      tmdbId: j['tmdb'] is num ? (j['tmdb'] as num).toInt() : null,
     );
   }
 }
@@ -435,6 +490,29 @@ class CastCrypto {
     );
     final clear = await _aes.decrypt(box, secretKey: key);
     return jsonDecode(utf8.decode(clear)) as Map<String, dynamic>;
+  }
+
+  /// Igual que [encryptJson] para un bloque de bytes ya serializado.
+  static Future<Map<String, String>> encryptBytes(
+      SecretKey key, List<int> data) async {
+    final box = await _aes.encrypt(data, secretKey: key);
+    return {
+      'n': base64.encode(box.nonce),
+      'ct': base64.encode(box.cipherText),
+      'm': base64.encode(box.mac.bytes),
+    };
+  }
+
+  static Future<List<int>> decryptBytes(
+      SecretKey key, Map<String, dynamic> enc) {
+    return _aes.decrypt(
+      SecretBox(
+        base64.decode(enc['ct'] as String),
+        nonce: base64.decode(enc['n'] as String),
+        mac: Mac(base64.decode(enc['m'] as String)),
+      ),
+      secretKey: key,
+    );
   }
 
   static bool _constantTimeEquals(String a, String b) {
