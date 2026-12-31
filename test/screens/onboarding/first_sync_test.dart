@@ -260,16 +260,12 @@ void main() {
     await pumpOn(tester, const AppInitializerScreen(), tv: true);
   }
 
-  testWidgets('arranque tras actualizar: cargando hasta leer lo guardado', (
+  testWidgets('arranque tras actualizar: nunca se da por vacía sin leer lo guardado', (
     tester,
   ) async {
     await boot(tester, stored: true);
-    var seen = false;
-    await watch(tester, () {
-      seen = seen || shown(find.text(loading));
-      return shown(find.byType(HomeTv));
-    });
-    expect(seen, isTrue, reason: 'mientras tanto se dice que carga');
+    // Con las filas saliendo según llegan, «cargando» puede no llegar a verse.
+    await watch(tester, () => shown(find.byType(HomeTv)));
     await real(tester);
     expect(focusKey(), startsWith('home:'), reason: 'el foco acaba en Inicio');
     expect(tester.takeException(), isNull);

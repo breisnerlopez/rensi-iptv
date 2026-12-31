@@ -1882,6 +1882,19 @@ class AppDatabase extends _$AppDatabase {
     return rows.map((row) => SeriesStream.fromDriftSeriesStream(row)).toList();
   }
 
+  /// Las [limit] series añadidas más recientemente, ordenadas y cortadas en SQL.
+  Future<List<SeriesStream>> getRecentSeriesStreamsByPlaylistId(
+      String playlistId,
+      {int limit = 10}) async {
+    final rows = await (select(seriesStreams)
+          ..where((ss) => ss.playlistId.equals(playlistId))
+          ..orderBy([(ss) => OrderingTerm.desc(ss.addedAt)])
+          ..limit(limit))
+        .get();
+
+    return rows.map((row) => SeriesStream.fromDriftSeriesStream(row)).toList();
+  }
+
   Future<List<SeriesStream>> getSeriesStreamsByCategoryAndPlaylistId({
     required String categoryId,
     required String playlistId,

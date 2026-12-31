@@ -230,7 +230,7 @@ void main() {
         text: 'Found Dolby Vision config record: profile 5 level 6'));
     await wait();
     expect(c.dolbyVisionProfile.value, 5);
-    expect(levels().last, 'error');
+    expect(levels().last, 'warn');
     await player.dispose();
   });
 

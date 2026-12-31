@@ -82,6 +82,7 @@ class SeriesDetail {
   SeriesDetail({
     required this.id,
     required this.name,
+    String? query,
     required this.seasons,
     this.plot,
     this.cast,
@@ -95,10 +96,13 @@ class SeriesDetail {
     this.categoryId,
     this.episodeRunTime,
     this.tmdbId,
-  });
+  }) : query = query ?? name;
 
   final String id;
   final String name;
+
+  /// Con qué nombre se busca en TMDb.
+  final String query;
 
   /// Ordenadas por número; los especiales (temporada 0), al final.
   final List<SeasonView> seasons;

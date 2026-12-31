@@ -126,6 +126,8 @@ void main() {
         ('NF | Una Serie', 'Una Serie'),
         ('EXYU | Una Serie (2020)', 'Una Serie'),
         ('WWE | RAW', 'WWE | RAW'),
+        // Como siempre: la estrella solo se quita de lo que se enseña.
+        ('★ Una Serie ★ (2020)', 'Una Serie ★'),
       ]) {
         final item = ContentItem('serie1', raw, '', ContentType.series);
         final s = _with(null);

@@ -295,7 +295,8 @@ class MpvPlaneController {
   void _newEpoch() {
     _epoch++;
     _suspicious = 0;
-    _still = _noPicture = _healthy = 0;
+    _still = _frozen = _noPicture = _healthy = 0;
+    _lastPicture = null;
     _grace = _isLive ? _liveGrace : 0;
     hasFrame.value = false;
   }
@@ -445,11 +446,15 @@ class MpvPlaneController {
   static const _maxMissed = 3;
   static const _maxStill = 5;
   static const _maxNoPicture = 4;
+
+  /// Latidos con la misma imagen en la superficie y la posición avanzando (30 s).
+  static const _maxFrozen = 15;
   Timer? _pulseTimer;
   bool _awaitingPulse = false;
   int _missed = 0;
   int _still = 0;
   int _noPicture = 0;
+  int _frozen = 0;
 
   /// Latidos de margen tras cada enganche en directo: no se puede saltar, y la
   /// imagen espera al siguiente fotograma clave (los hay cada 14 s).
@@ -490,9 +495,13 @@ class MpvPlaneController {
   ///  - parado con datos: lo mismo con datos por delante;
   ///  - imagen perdida: `audio-pts` avanza y la posición no, porque la lleva el
   ///    último fotograma. Si mpv llega a dar el vídeo por terminado, la posición
-  ///    pasa a seguir al sonido y `avsync` queda en 0 exacto.
+  ///    pasa a seguir al sonido y `avsync` queda en 0. Eso solo es un indicio: un
+  ///    vídeo sano también se lee «-0.000000» sin parar tras un salto (mpv redondea a
+  ///    seis decimales). Lo decide si cambia la imagen de la superficie
+  ///    ([_pictureStill]), con más margen porque hay escenas quietas.
   /// `estimated-frame-number` no sirve: mpv lo calcula a partir de la posición.
   Future<void> _beat() async {
+    final epoch = _epoch;
     final p = await _read(const [
       'pause',
       'paused-for-cache',
@@ -523,7 +532,7 @@ class MpvPlaneController {
         ![p['paused-for-cache'], p['seeking'], p['eof-reached']]
             .contains('yes');
     if (!shouldAdvance) {
-      _still = _noPicture = _dry = 0;
+      _still = _frozen = _noPicture = _dry = 0;
       starved.value = false;
       return;
     }
@@ -539,33 +548,58 @@ class MpvPlaneController {
     final ending = s.duration > Duration.zero &&
         s.duration - s.position < const Duration(seconds: 30);
     // Un pase de diapositivas tarda más que esto en cambiar de fotograma.
-    final slow = (double.tryParse(p['container-fps'] ?? '') ?? 25) < 1;
-    final pictureLost = heard &&
-        !ending &&
-        !slow &&
-        (!moved || double.tryParse(p['avsync'] ?? '') == 0);
+    // Solo si el archivo lo declara: muchos no dicen su cadencia (vacía o 0).
+    final fps = double.tryParse(p['container-fps'] ?? '') ?? 0;
+    final slow = fps > 0 && fps < 1;
+    final suspect = heard && !ending && !slow;
+    final unsynced =
+        suspect && moved && double.tryParse(p['avsync'] ?? '') == 0;
+    if (!unsynced) _lastPicture = null;
+    final still = unsynced && await _pictureStill();
+    if (_disposed || epoch != _epoch) return;
+    _frozen = still ? _frozen + 1 : 0;
+    final pictureLost = suspect && !moved;
     // Parado del todo: en directo lo reabre ya el vigilante del reproductor.
     final stopped = !_isLive && !moved && !heard;
     final cache = double.tryParse(p['demuxer-cache-duration'] ?? '') ?? 0;
     _dry = stopped && cache < 1 ? _dry + 1 : 0;
     starved.value = _dry >= 2;
     _still = pictureLost || stopped && cache >= 1 ? _still + 1 : 0;
-    _healthy = moved && !pictureLost ? _healthy + 1 : 0;
+    _healthy = moved && !still ? _healthy + 1 : 0;
     if (_healthy >= _healthyBeats) _reopened = false;
-    if (_still < _maxStill) return;
+    if (_still < _maxStill && _frozen < _maxFrozen) return;
+    final noPicture = pictureLost || still;
     if (!_reopened) {
       _reopened = true;
-      _still = 0;
+      _still = _frozen = 0;
       debugPrint('RENSI_DEC parado salida=plano accion=reabrir'
-          ' motivo=${pictureLost ? 'sin_imagen' : 'posicion'}'
+          ' motivo=${noPicture ? 'sin_imagen' : 'posicion'}'
           ' cache=${cache.toStringAsFixed(1)}'
           ' pos=${s.position.inMilliseconds}');
       reopenRequests.value++;
     } else {
-      _loseTitle(pictureLost
+      _loseTitle(noPicture
           ? PlaneFallbackReason.noPicture
           : PlaneFallbackReason.stalled);
     }
+  }
+
+  String? _lastPicture;
+
+  /// ¿Sigue en la superficie la misma imagen que en el latido anterior? En el
+  /// primero, sin nada con que comparar, sí: hacen falta [_maxFrozen] seguidos. Si no
+  /// se puede mirar, no: ante la duda no se reabre.
+  Future<bool> _pictureStill() async {
+    String? now;
+    try {
+      final s = await sample().timeout(const Duration(seconds: 1));
+      if (s.code == 0) now = s.hash;
+    } catch (_) {
+      // Sin muestra.
+    }
+    final still = now != null && (_lastPicture == null || _lastPicture == now);
+    _lastPicture = now;
+    return still;
   }
 
   bool get _hasVideo => player.state.tracks.video.any((t) =>
@@ -607,7 +641,7 @@ class MpvPlaneController {
         !tracks.video.any((t) => real(t.id)) &&
             tracks.audio.any((t) => real(t.id))) {
       _watch?.cancel();
-      _logLevel('error');
+      _logLevel('warn');
       return;
     }
     final epoch = _epoch;
@@ -625,7 +659,7 @@ class MpvPlaneController {
         (state.playing ? state.position > Duration.zero : true)) {
       hasFrame.value = true;
       if (!_firstFrame.isCompleted) _firstFrame.complete();
-      _logLevel('error');
+      _logLevel('warn');
       // La superficie nueva no recuerda la cadencia que tenía la anterior.
       unawaited(_applyFrameRate());
     }
