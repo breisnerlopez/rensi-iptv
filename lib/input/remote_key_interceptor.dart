@@ -41,6 +41,19 @@ class RemoteKeyInterceptor with WidgetsBindingObserver {
   final Map<PhysicalKeyboardKey, _Press> _presses = {};
   Timer? _emergencyTimer;
 
+  /// Desde Android 16 el sistema ejecuta ATRÁS (`popRoute`) aunque la aplicación
+  /// haya consumido la tecla. Estos campos recuerdan si la pulsación en curso, o
+  /// la recién soltada, ya hizo aquí lo suyo: su eco se descarta. En versiones
+  /// anteriores no llega ningún eco y no cambian nada.
+  static const Duration backEcho = Duration(milliseconds: 400);
+  bool _backHeld = false;
+  bool _backUsed = false;
+  DateTime? _backReleased;
+  int _ownPops = 0;
+
+  @visibleForTesting
+  DateTime Function() now = DateTime.now;
+
   KeyBindings get _bindings => RemoteBindingsStore.instance.bindings;
 
   void install() {
@@ -57,6 +70,7 @@ class RemoteKeyInterceptor with WidgetsBindingObserver {
     if (!_installed) return;
     _installed = false;
     _cancelAll();
+    now = DateTime.now;
     WidgetsBinding.instance.removeObserver(this);
     FocusManager.instance.removeEarlyKeyEventHandler(_early);
     FocusManager.instance.removeLateKeyEventHandler(_late);
@@ -68,7 +82,35 @@ class RemoteKeyInterceptor with WidgetsBindingObserver {
     if (state != AppLifecycleState.resumed) _cancelAll();
   }
 
+  @override
+  Future<bool> didPopRoute() async {
+    if (_ownPops > 0) {
+      _ownPops--;
+      return false;
+    }
+    if (!_backUsed) return false;
+    final released = _backReleased;
+    final echo =
+        _backHeld || (released != null && now().difference(released) < backEcho);
+    // Un solo eco por pulsación: el siguiente «atrás» es del usuario (gesto).
+    _backUsed = false;
+    return echo;
+  }
+
+  void _trackBack(KeyEvent event) {
+    if (event is KeyDownEvent) {
+      _backHeld = true;
+      _backReleased = null;
+      _backUsed = RemoteKeyCapture.instance.isActive;
+    } else if (event is KeyUpEvent) {
+      _backHeld = false;
+      _backReleased = now();
+    }
+  }
+
   void _cancelAll() {
+    _backHeld = _backUsed = false;
+    _ownPops = 0;
     _emergencyTimer?.cancel();
     _emergencyTimer = null;
     for (final p in _presses.values) {
@@ -81,18 +123,23 @@ class RemoteKeyInterceptor with WidgetsBindingObserver {
 
   KeyEventResult _early(KeyEvent event) {
     final key = _bindings.canonical(RemoteKey.fromEvent(event));
-    if (key == RemoteKeys.back) _watchEmergency(event);
+    if (key == RemoteKeys.back) {
+      _watchEmergency(event);
+      _trackBack(event);
+    }
     if (RemoteKeyCapture.instance.isActive ||
         RemoteKeyCapture.instance.isDraining) {
       return KeyEventResult.ignored;
     }
 
     if (event is KeyDownEvent) {
+      unawaited(RemoteBindingsStore.instance.refreshIfChanged());
       _presses.remove(event.physicalKey)?.cancel();
       final info = RemoteContextInfo.current();
       if (info.context == RemoteContext.text) return KeyEventResult.ignored;
       final locked = info.onControls && key.group == KeyGroup.core;
       if (!locked && _bindings.isCustomized(info.context, key)) {
+        if (key == RemoteKeys.back) _backUsed = true;
         final press = _Press(this, key, info, event);
         _presses[event.physicalKey] = press..begin();
         return KeyEventResult.handled;
@@ -172,7 +219,8 @@ class RemoteKeyInterceptor with WidgetsBindingObserver {
   }
 
   /// ATRÁS que ningún widget consumió: el mismo mensaje que manda Android.
-  static void systemBack() {
+  void systemBack() {
+    _ownPops++;
     ui.channelBuffers.push(
       SystemChannels.navigation.name,
       SystemChannels.navigation.codec
@@ -213,10 +261,13 @@ class _Press {
 
   /// «Ignorar» elegido por el usuario también es una acción larga: mantener no
   /// debe disparar la corta.
-  bool get _hasLong {
+  /// Una de fábrica que hoy no ejecuta nadie no cuenta: se comería la corta.
+  late final bool _hasLong = () {
     final long = _of(KeyPress.long);
-    return long.action != RensiAction.none || long.isUser;
-  }
+    return long.isUser ||
+        RemoteActions.canRunDirectly(long.action, info) ||
+        (!unclaimed && RemoteActions.syntheticKeyOf(long.action) != null);
+  }();
 
   void begin() {
     if (_hasLong) {
@@ -241,7 +292,9 @@ class _Press {
     if (_streaming != null) {
       if (!short.isUser ||
           short.action.repeatable ||
-          short.action == RensiAction.activate) {
+          // Los reproductores miden ellos el OK mantenido; repetirlo abriría y
+          // cerraría sus opciones.
+          (short.action == RensiAction.activate && !info.context.isPlayer)) {
         RemoteKeyInterceptor.dispatch(KeyRepeatEvent(
           physicalKey: down.physicalKey,
           logicalKey: _streaming!,
@@ -272,6 +325,7 @@ class _Press {
     if (_fired) return;
     _fired = true;
     cancel();
+    if (key == RemoteKeys.back) owner._backUsed = true;
     _perform(_of(KeyPress.long).action, held: false);
   }
 
@@ -282,7 +336,7 @@ class _Press {
       final original = RemoteKeys.logicalOf(key) ?? down.logicalKey;
       if (_send(original, held: held)) return;
       if (key == RemoteKeys.back) {
-        RemoteKeyInterceptor.systemBack();
+        owner.systemBack();
       } else {
         RemoteActions.runDirectly(short.action, info);
       }
@@ -299,7 +353,7 @@ class _Press {
     if (synthetic != null) {
       final used = _send(synthetic, held: held);
       if (!used && action == RensiAction.back) {
-        RemoteKeyInterceptor.systemBack();
+        owner.systemBack();
       }
       return;
     }

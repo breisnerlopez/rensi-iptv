@@ -7,6 +7,7 @@ import 'package:rensi_iptv/controllers/watch_history_controller.dart';
 import 'package:rensi_iptv/input/remote_context.dart';
 import 'package:rensi_iptv/input/remote_toast.dart';
 import 'package:rensi_iptv/input/rensi_action.dart';
+import 'package:rensi_iptv/input/route_guard.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
@@ -51,9 +52,7 @@ BuiltinAction _emit(
     BuiltinAction(available, (_) => EventBus().emit(event, data));
 
 final Map<RensiAction, BuiltinAction> builtinActions = {
-  RensiAction.goHome: BuiltinAction(_always, (_) {
-    appNavigatorKey.currentState?.popUntil((r) => r.isFirst);
-  }),
+  RensiAction.goHome: BuiltinAction(_always, RouteGuard.popToHome),
   RensiAction.exitApp: BuiltinAction(_always, (_) => SystemNavigator.pop()),
   RensiAction.goSearch: BuiltinAction(_playlist, _openSearch),
   RensiAction.resumeLast: BuiltinAction(_playlist, (i) => _playFromHistory(i)),
@@ -158,11 +157,12 @@ void _say(String Function(BuildContext) text) => RemoteToast.show(text);
 
 /// Cierra el reproductor y todo lo que tenga encima, sin pedir confirmación.
 void _closePlayer(RemoteContextInfo info) {
-  final owner = info.owner;
-  if (!info.context.isPlayer || owner == null || !owner.mounted) return;
-  final route = ModalRoute.of(owner);
+  final route = info.playerRoute;
   final navigator = route?.navigator;
-  if (route == null || navigator == null || route.isFirst) return;
+  // Con la ruta ya saliendo, `popUntil` no la encontraría y se cerraría Inicio.
+  if (route == null || navigator == null || !route.isActive || route.isFirst) {
+    return;
+  }
   navigator.popUntil((r) => r == route || r.isFirst);
   navigator.pop();
 }

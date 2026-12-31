@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:rensi_iptv/input/builtin_actions.dart';
 import 'package:rensi_iptv/input/remote_context.dart';
 import 'package:rensi_iptv/input/rensi_action.dart';
+import 'package:rensi_iptv/input/route_guard.dart';
 
 /// Devuelve true si ha hecho algo con la acción.
 typedef RemoteActionHandler = bool Function(RemoteContextInfo info);
@@ -70,8 +71,13 @@ abstract final class RemoteActions {
       _handlers.containsKey(action) ||
       (builtinActions[action]?.available(info) ?? false);
 
-  /// Ejecuta por las vías 1 y 2. False si nadie la atiende.
+  /// Ejecuta por las vías 1 y 2. False si nadie la atiende. Una acción que
+  /// cambiaría de pantalla durante un aviso bloqueante se da por atendida sin
+  /// hacer nada.
   static bool runDirectly(RensiAction action, RemoteContextInfo info) {
+    if (canRunDirectly(action, info) && RouteGuard.blocks(action, info)) {
+      return true;
+    }
     for (final h in [...?_handlers[action]?.reversed]) {
       if (h(info)) return true;
     }
