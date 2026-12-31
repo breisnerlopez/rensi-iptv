@@ -230,10 +230,16 @@ class RensiListRow extends StatelessWidget {
                     ),
                   ),
                 if (trailing != null)
-                  Padding(
-                    padding:
-                        const EdgeInsetsDirectional.only(start: RensiSpace.s3),
-                    child: trailing,
+                  ConstrainedBox(
+                    // Un ajuste con valor largo («Automático (recomendado)») se
+                    // corta con «…»; en móvil sus flechas ya ocupan 96.
+                    constraints: BoxConstraints(
+                        maxWidth: box.maxWidth * (m.isTv ? 0.5 : 0.6)),
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                          start: RensiSpace.s3),
+                      child: trailing,
+                    ),
                   ),
                 if (chevron)
                   Icon(RensiIcons.chevronEnd,
@@ -269,13 +275,17 @@ class _Stepper extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         arrow(RensiIcons.chevronStart, -1),
-        ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 48),
-          child: ExcludeSemantics(
-            child: Text(value,
-                textAlign: TextAlign.center,
-                style: (m.isTv ? t.label : t.body)
-                    .copyWith(color: tone.secondary)),
+        Flexible(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 48),
+            child: ExcludeSemantics(
+              child: Text(value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: (m.isTv ? t.label : t.body)
+                      .copyWith(color: tone.secondary)),
+            ),
           ),
         ),
         arrow(RensiIcons.chevronEnd, 1),

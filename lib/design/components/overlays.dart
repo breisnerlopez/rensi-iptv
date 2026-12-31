@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:rensi_iptv/design/components/buttons.dart';
 import 'package:rensi_iptv/design/components/list_row.dart';
 import 'package:rensi_iptv/design/rensi_focus.dart';
@@ -22,6 +23,7 @@ Widget _surface(Widget child, {required bool overVideo}) {
           builder: (context) => DefaultTextStyle.merge(
             style: RensiType.of(context)
                 .body
+                .heritable
                 .copyWith(color: RensiColors.of(context).text),
             child: child,
           ),
@@ -177,7 +179,10 @@ Future<T?> showRensiDialog<T>(
                 borderRadius: RensiRadius.containerAll,
                 border: Border.all(color: c.hairline),
               ),
-              child: Padding(
+              child: _DialogScroll(
+                // Un [content] con foco propio se recorre foco a foco.
+                enabled: content == null,
+                builder: (scroll) => Padding(
                 padding: const EdgeInsets.all(RensiSpace.s5),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -192,6 +197,7 @@ Future<T?> showRensiDialog<T>(
                     ),
                     Flexible(
                       child: SingleChildScrollView(
+                        controller: scroll,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           mainAxisSize: MainAxisSize.min,
@@ -232,13 +238,63 @@ Future<T?> showRensiDialog<T>(
                     ),
                   ],
                 ),
-              ),
+              )),
             ),
           ),
         ),
       );
     },
   );
+}
+
+/// ARRIBA y ABAJO desplazan el mensaje mientras quede algo oculto; después, la
+/// tecla sigue su camino. Sin esto, un mensaje largo no se podría leer: el foco
+/// vive en los botones y el texto no lo recibe.
+class _DialogScroll extends StatefulWidget {
+  const _DialogScroll({required this.enabled, required this.builder});
+  final bool enabled;
+  final Widget Function(ScrollController) builder;
+  @override
+  State<_DialogScroll> createState() => _DialogScrollState();
+}
+
+class _DialogScrollState extends State<_DialogScroll> {
+  static const double _step = 88;
+  final ScrollController _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  KeyEventResult _onKey(FocusNode _, KeyEvent event) {
+    final sign = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowUp => -1,
+      LogicalKeyboardKey.arrowDown => 1,
+      _ => 0,
+    };
+    if (!widget.enabled ||
+        sign == 0 ||
+        event is KeyUpEvent ||
+        !_scroll.hasClients) {
+      return KeyEventResult.ignored;
+    }
+    final p = _scroll.position;
+    final to = (p.pixels + sign * _step)
+        .clamp(p.minScrollExtent, p.maxScrollExtent);
+    if ((to - p.pixels).abs() < 0.5) return KeyEventResult.ignored;
+    p.jumpTo(to);
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _onKey,
+        child: widget.builder(_scroll),
+      );
 }
 
 // ---------------------------------------------------------------------------
@@ -443,8 +499,10 @@ Future<T?> showRensiMenu<T>(
   bool overVideo = false,
 }) {
   final m = RensiMetrics.of(context);
-  final first = math.max(
-      0, items.indexWhere((i) => i.enabled && !i.destructive));
+  // La primera que no destruye; si no hay, la primera que admite foco: sin foco
+  // el mando se queda sin menú.
+  var first = items.indexWhere((i) => i.enabled && !i.destructive);
+  if (first < 0) first = items.indexWhere((i) => i.enabled);
   Widget rows(BuildContext context) => ListView(
         shrinkWrap: true,
         padding: EdgeInsets.zero,
