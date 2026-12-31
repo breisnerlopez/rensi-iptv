@@ -213,6 +213,7 @@
   "fic_empty_body": "Your provider hasn’t published any for this series.",
   "fic_loading": "Loading",
   "fic_trailer_failed": "Couldn’t open the trailer",
+  "fic_cast_similar": "Cast and more like this",
   "fic_h_m": "{h} h {m} min",
   "@fic_h_m": {
     "placeholders": {

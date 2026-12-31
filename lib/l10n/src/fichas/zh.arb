@@ -74,6 +74,7 @@
   "fic_empty_body": "您的提供商尚未发布本剧的任何剧集。",
   "fic_loading": "加载中",
   "fic_trailer_failed": "无法打开预告片",
+  "fic_cast_similar": "演员与相似内容",
   "fic_h_m": "{h} 小时 {m} 分",
   "fic_h": "{h} 小时",
   "fic_m": "{m} 分钟"

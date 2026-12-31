@@ -200,7 +200,7 @@ class DetailServices {
       final episodes = await _db.getEpisodesBySeriesId(item.id, p.id);
       if (episodes.isEmpty) return null;
       final info = await _db.getSeriesInfo(item.id, p.id);
-      return _xtreamSeries(item, info, episodes,
+      return seriesFromParts(item, info, episodes,
           tmdbId: item.seriesStream?.tmdbId);
     } catch (e) {
       debugPrint('Serie en caché: ${scrubCredentials(e)}');
@@ -215,11 +215,12 @@ class DetailServices {
     if (isM3u) return cachedSeries(item);
     final response = await _repository()?.getSeriesInfo(item.id);
     if (response == null) return null;
-    return _xtreamSeries(item, response.seriesInfo, response.episodes,
+    return seriesFromParts(item, response.seriesInfo, response.episodes,
         tmdbId: response.tmdbId ?? item.seriesStream?.tmdbId);
   }
 
-  SeriesDetail _xtreamSeries(
+  /// Ficha a partir de lo que guarda la base de datos de una serie de Xtream.
+  SeriesDetail seriesFromParts(
     ContentItem item,
     SeriesInfosData? info,
     List<EpisodesData> episodes, {

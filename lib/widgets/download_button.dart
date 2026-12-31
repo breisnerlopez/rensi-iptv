@@ -62,44 +62,7 @@ class _DownloadButtonState extends State<DownloadButton> {
     if (_enqueuing) return; // reentrancia: doble-tap en vuelo
     _enqueuing = true;
     try {
-      // En datos móviles una descarga puede consumir bastante (VOD de 1+ GB): no
-      // bloquear, pero pedir confirmación explícita. En Wi‑Fi/Ethernet arranca
-      // directo. Conservador: solo pregunta cuando la red es exclusivamente
-      // celular (ver ConnectivityHelper), nunca ante ambigüedad.
-      if (await ConnectivityHelper.isCellularOnly()) {
-        if (!mounted) return;
-        final proceed = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: Text(ctx.loc.download_on_cellular_title),
-            content: Text(ctx.loc.download_on_cellular_body),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: Text(ctx.loc.cancel),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: Text(ctx.loc.download_anyway),
-              ),
-            ],
-          ),
-        );
-        if (proceed != true) return;
-      }
-      final playlistId = AppState.currentPlaylist?.id ?? '';
-      final contentType =
-          item.contentType == ContentType.series ? 'series' : 'vod';
-      await DownloadService.instance.enqueue(
-        contentId: item.id,
-        contentType: contentType,
-        title: item.name,
-        imagePath: item.imagePath,
-        ext: item.containerExtension,
-        url: item.url,
-        playlistId: playlistId,
-      );
-      if (mounted) _refresh();
+      if (await enqueueDownload(context, item) && mounted) _refresh();
     } finally {
       _enqueuing = false;
     }
@@ -177,4 +140,44 @@ class _DownloadButtonState extends State<DownloadButton> {
       },
     );
   }
+}
+
+/// Encola la descarga de [item]; false si el usuario la canceló.
+///
+/// En datos móviles una descarga puede consumir bastante (VOD de 1+ GB): no se
+/// bloquea, pero se pide confirmación explícita. En Wi‑Fi/Ethernet arranca
+/// directo. Conservador: solo pregunta cuando la red es exclusivamente celular
+/// (ver ConnectivityHelper), nunca ante ambigüedad.
+Future<bool> enqueueDownload(BuildContext context, ContentItem item) async {
+  if (await ConnectivityHelper.isCellularOnly()) {
+    if (!context.mounted) return false;
+    final proceed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(ctx.loc.download_on_cellular_title),
+        content: Text(ctx.loc.download_on_cellular_body),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(ctx.loc.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(ctx.loc.download_anyway),
+          ),
+        ],
+      ),
+    );
+    if (proceed != true) return false;
+  }
+  await DownloadService.instance.enqueue(
+    contentId: item.id,
+    contentType: item.contentType == ContentType.series ? 'series' : 'vod',
+    title: item.name,
+    imagePath: item.imagePath,
+    ext: item.containerExtension,
+    url: item.url,
+    playlistId: AppState.currentPlaylist?.id ?? '',
+  );
+  return true;
 }

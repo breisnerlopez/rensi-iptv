@@ -74,6 +74,7 @@
   "fic_empty_body": "Tu proveedor no ha publicado ninguno de esta serie.",
   "fic_loading": "Cargando",
   "fic_trailer_failed": "No se pudo abrir el tráiler",
+  "fic_cast_similar": "Reparto y títulos parecidos",
   "fic_h_m": "{h} h {m} min",
   "fic_h": "{h} h",
   "fic_m": "{m} min"

@@ -74,6 +74,7 @@
   "fic_empty_body": "Votre fournisseur n’en a publié aucun pour cette série.",
   "fic_loading": "Chargement",
   "fic_trailer_failed": "Impossible d’ouvrir la bande-annonce",
+  "fic_cast_similar": "Distribution et titres similaires",
   "fic_h_m": "{h} h {m} min",
   "fic_h": "{h} h",
   "fic_m": "{m} min"

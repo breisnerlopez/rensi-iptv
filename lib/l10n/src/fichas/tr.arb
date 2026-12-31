@@ -74,6 +74,7 @@
   "fic_empty_body": "Sağlayıcınız bu dizi için bölüm yayımlamadı.",
   "fic_loading": "Yükleniyor",
   "fic_trailer_failed": "Fragman açılamadı",
+  "fic_cast_similar": "Oyuncular ve benzerleri",
   "fic_h_m": "{h} sa {m} dk",
   "fic_h": "{h} sa",
   "fic_m": "{m} dk"
