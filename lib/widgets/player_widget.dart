@@ -29,6 +29,7 @@ import 'package:rensi_iptv/services/cast/cast_protocol.dart';
 import 'package:rensi_iptv/services/tmdb_cast_resolver.dart';
 import 'package:rensi_iptv/utils/pre_buffer_monitor.dart';
 import 'package:rensi_iptv/utils/pre_buffer_verdict.dart';
+import 'package:rensi_iptv/services/mpv_properties.dart';
 import 'package:rensi_iptv/services/video_decoder_session.dart';
 import 'package:rensi_iptv/widgets/pre_buffer_warning.dart';
 import 'package:rensi_iptv/widgets/tv/tv_overlay_actions.dart';
@@ -806,8 +807,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     final pf = _player.platform;
     if (pf is! NativePlayer) return null;
     try {
-      return double.tryParse(await pf
-          .getProperty(name)
+      return double.tryParse(await MpvProperties.read(_player, name)
           .timeout(const Duration(seconds: 1), onTimeout: () => ''));
     } catch (_) {
       return null;
@@ -826,9 +826,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
       if (pf is NativePlayer) {
         try {
           buf = double.tryParse(
-                  await pf.getProperty('demuxer-cache-duration')) ??
+                  await MpvProperties.read(
+                      _player, 'demuxer-cache-duration')) ??
               0;
-          spd = double.tryParse(await pf.getProperty('cache-speed')) ?? 0;
+          spd = double.tryParse(
+                  await MpvProperties.read(_player, 'cache-speed')) ??
+              0;
         } catch (_) {}
       }
       if (!mounted || !_midPlayBuffering) return;
@@ -1649,6 +1652,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
         await DvrService.instance.stop(_player);
       } catch (_) {}
     }
+    // Primero el decodificador y la Surface; luego el reproductor.
+    await _decoder?.close();
     await _player.dispose();
   }
 
@@ -2116,7 +2121,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (!mounted || _playerDisposed) return;
     _videoController = await _createVideoController(decoderMode);
     if (!mounted) {
-      _decoder?.dispose();
+      unawaited(_decoder?.close());
       return;
     }
 

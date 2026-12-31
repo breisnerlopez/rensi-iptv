@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/services/mpv_properties.dart';
 import 'package:rensi_iptv/services/video_decoder_service.dart';
 import 'package:rensi_iptv/utils/video_decoder_policy.dart';
 
@@ -41,6 +42,13 @@ abstract class DecoderPort {
 
   /// Reabre el título actual en [start] (en vivo se ignora).
   Future<void> reopen(Duration start);
+
+  /// Suelta decodificador y Surface. Hay que llamarlo antes de cerrar el
+  /// reproductor.
+  Future<void> release();
+
+  /// Número de reproductor desde que arrancó la app.
+  int get number;
 }
 
 class OpenedMedia {
@@ -76,6 +84,15 @@ class VideoDecoderSession {
 
   /// La del reproductor que está en pantalla, si hay.
   static VideoDecoderSession? current;
+
+  /// Reproductores que aún no han soltado el decodificador.
+  static int _alive = 0;
+  static Future<void> _closing = Future.value();
+
+  /// Espera a que el reproductor anterior suelte el decodificador.
+  static Future<void> previousReleased() => _closing
+      .timeout(const Duration(seconds: 3), onTimeout: () {})
+      .catchError((_) {});
 
   final DecoderPort port;
   final DeviceVideoFacts? facts;
@@ -138,6 +155,7 @@ class VideoDecoderSession {
 
   void start() {
     current = this;
+    log('RENSI_DEC crear n=${port.number} vivos=${++_alive}');
     _subs
       ..add(port.opened.listen(_onOpened))
       ..add(port.tracksChanged.listen((_) => unawaited(_onTracks())))
@@ -153,6 +171,27 @@ class VideoDecoderSession {
       s.cancel();
     }
     if (identical(current, this)) current = null;
+  }
+
+  /// Cierra la sesión y suelta el decodificador. Después ya se puede cerrar el
+  /// reproductor. No lanza y está acotado en el tiempo.
+  Future<void> close() => _closed ??= _close();
+  Future<void>? _closed;
+
+  Future<void> _close() {
+    final previous = _closing;
+    dispose();
+    return _closing = () async {
+      final clock = Stopwatch()..start();
+      try {
+        await port.release().timeout(const Duration(seconds: 3));
+      } catch (e) {
+        log('RENSI_DEC soltar_fallido n=${port.number} ${e.runtimeType}');
+      }
+      log('RENSI_DEC soltar n=${port.number} vivos=${--_alive}'
+          ' ms=${clock.elapsedMilliseconds}');
+      await previous;
+    }();
   }
 
   DecoderFallbackPlan _newPlan(VideoDecoderMode m) =>
@@ -470,6 +509,13 @@ class MediaKitDecoderPort implements DecoderPort {
       // media_kit lee la configuración en el siguiente fotograma, no aquí.
       : controller = VideoController(player, configuration: configuration);
 
+  static int _created = 0;
+
+  /// Número de reproductor desde que arrancó la app (para los registros).
+  @override
+  final int number = ++_created;
+  void Function(String line) log = debugPrint;
+
   final Player player;
   final SwitchableVideoConfiguration configuration;
   final VideoController controller;
@@ -502,10 +548,7 @@ class MediaKitDecoderPort implements DecoderPort {
   String get videoCodec => _videoTracks.firstOrNull?.codec ?? '';
 
   @override
-  Future<String> property(String name) async {
-    final p = player.platform;
-    return p is NativePlayer ? p.getProperty(name) : '';
-  }
+  Future<String> property(String name) => MpvProperties.read(player, name);
 
   @override
   Duration get lastPosition => player.state.position;
@@ -537,17 +580,85 @@ class MediaKitDecoderPort implements DecoderPort {
   @override
   Future<void> applyMode(VideoDecoderMode mode) async {
     configuration.mode = mode;
-    final p = player.platform;
-    if (p is! NativePlayer) return;
-    final native = await controller.platform.future;
-    await p.setProperty('vid', 'no');
-    await p.setProperty('hwdec', configuration.effectiveHwdec);
-    // AndroidVideoController no se exporta. Su widListener vuelve a montar la
-    // salida con configuration.vo, en el orden que exige la Surface (con wid=0 el
-    // vo tiene que ser null) y sin pisarse con un cambio de Surface en curso.
+    await controller.platform.future;
+    await _set('vid', 'no');
+    await _set('hwdec', configuration.effectiveHwdec);
+    await _mountOutput(restorePosition: false);
+    await _set('vid', 'auto');
+  }
+
+  static const _timeout = Duration(seconds: 5);
+
+  Future<void> _set(String name, String value) =>
+      MpvProperties.write(player, name, value)
+          .timeout(_timeout, onTimeout: () {});
+
+  // AndroidVideoController no se exporta: se usa como dynamic.
+  dynamic _android;
+
+  /// Se queda con el montaje de la Surface, que media_kit hace con llamadas
+  /// síncronas a mpv (ver [MpvProperties]).
+  Future<void> takeOverSurface() async {
+    final dynamic android;
+    try {
+      android = await controller.platform.future.timeout(_timeout);
+    } catch (e) {
+      log('RENSI_DEC superficie_fallida n=$number ${e.runtimeType}');
+      return;
+    }
     // ignore: avoid_dynamic_calls
-    await (native as dynamic).widListener();
-    await p.setProperty('vid', 'auto');
+    android.wid.removeListener(android.widListener);
+    // ignore: avoid_dynamic_calls
+    android.wid.addListener(_onSurfaceChanged);
+    _android = android;
+    // ignore: avoid_dynamic_calls
+    if (android.wid.value != null) _onSurfaceChanged();
+  }
+
+  void _onSurfaceChanged() {
+    log('RENSI_DEC superficie n=$number montada=${_wid != '0'}');
+    unawaited(_mountOutput(restorePosition: true));
+  }
+
+  // ignore: avoid_dynamic_calls
+  String get _wid => (_android?.wid.value as int?)?.toString() ?? '0';
+
+  /// Lo mismo que `AndroidVideoController.widListener`, sin bloquear: con wid=0
+  /// el vo tiene que ser null, y android-surface-size va antes que vo.
+  Future<void> _mountOutput({required bool restorePosition}) async {
+    final dynamic android = _android;
+    if (android == null) return;
+    // ignore: avoid_dynamic_calls
+    await android.lock.synchronized(() async {
+      if (_released) return;
+      final wid = _wid;
+      // ignore: avoid_dynamic_calls
+      final rect = android.rect.value as Rect?;
+      final size = '${rect?.width.toInt() ?? 1}x${rect?.height.toInt() ?? 1}';
+      await _set('vo', 'null');
+      await _set('android-surface-size', size);
+      await _set('wid', wid);
+      await _set('vo', wid == '0' ? 'null' : configuration.vo!);
+      if (!restorePosition) return;
+      if (configuration.mode == VideoDecoderMode.direct) {
+        await _set('vid', wid == '0' ? 'no' : 'auto');
+      }
+      if (!_released) await player.seek(player.state.position);
+    });
+  }
+
+  bool _released = false;
+
+  /// Suelta el decodificador y después la Surface, en ese orden, antes de cerrar
+  /// el reproductor. Hay televisores con un solo decodificador de video: el
+  /// siguiente título no puede abrirse hasta que este lo deje libre.
+  @override
+  Future<void> release() async {
+    if (_released) return;
+    _released = true;
+    await _set('vid', 'no');
+    await _set('vo', 'null');
+    await _set('wid', '0');
   }
 
   @override
@@ -607,6 +718,8 @@ Future<(VideoDecoderSession, VideoController)?> startVideoDecoderSession({
     onExhausted: onExhausted,
   );
   port.configuration.mode = session.mode;
+  await VideoDecoderSession.previousReleased();
+  if (debugPort == null) await port.takeOverSurface();
   session.start();
   return (session, port.controller);
 }

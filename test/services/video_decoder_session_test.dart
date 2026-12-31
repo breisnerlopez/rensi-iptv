@@ -76,6 +76,11 @@ class _FakePlayer implements DecoderPort {
           ? (mode == VideoDecoderMode.software ? 'no' : 'mediacodec')
           : '');
   @override
+  int get number => 1;
+  Completer<void>? releasing;
+  @override
+  Future<void> release() async => releasing?.future;
+  @override
   Duration get lastPosition => _frozen;
   @override
   Future<DecoderSample> sample(Duration at) async {
