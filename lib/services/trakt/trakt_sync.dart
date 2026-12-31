@@ -2,6 +2,7 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
+import 'package:rensi_iptv/repositories/prefs/drive_prefs.dart';
 import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:rensi_iptv/utils/adult_content.dart';
@@ -674,6 +675,14 @@ class TraktSync {
     final before = store.wishBefore ??= {...local};
     // Los favoritos de antes de que contaran no suben sin permiso.
     if (known == null) before.addAll(favs.byKey.keys);
+    // Lo que aún no está en Trakt pudo llegar de otro aparato antes de que se
+    // señalara: con la sincronización de Drive encendida, se pregunta.
+    if (!store.savedOriginKnown) {
+      if (await driveSyncEnabled.read()) {
+        before.addAll(local.difference(store.wishBase));
+      }
+      store.savedOriginKnown = true;
+    }
     // Callados mientras sigan como estaban: si después se quita y se vuelve a
     // añadir con el envío encendido, eso ya es algo nuevo.
     store.mutedAdds.retainAll(local);
@@ -705,6 +714,9 @@ class TraktSync {
       local: local,
       remote: there,
     );
+
+    // Vuelve desde Trakt: quitarlo aquí después ya es cosa de este aparato.
+    store.mutedRemovals.removeAll(m.addLocal);
 
     for (final k in m.removeLocal) {
       if (byKey[k] case final item?) await TmdbWishlistService.remove(item);
