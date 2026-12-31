@@ -1,14 +1,17 @@
 {
   "son_surface_label": "Video output",
-  "son_surface_description": "TV video plane: the picture goes through your TV's own image engine. Takes effect the next time you open Rensi.",
+  "son_surface_description": "TV plane: smoother, using your TV's own picture engine. Texture: use it if the picture fails. Applies from the next video.",
   "son_surface_auto": "Automatic",
-  "son_surface_plane": "TV video plane",
-  "son_surface_texture": "Compatible",
+  "son_surface_plane": "TV plane",
+  "son_surface_texture": "Texture",
   "son_fallback_format": "This format uses compatibility mode",
   "son_fallback_image_subs": "Image subtitles: reduced video quality",
   "son_fallback_software": "Your TV has no decoder for this format: playback may be less smooth",
   "son_dolby_vision_colors": "Dolby Vision without a compatible layer: colours may look wrong",
   "son_image_subs_skipped": "This title's subtitles are images. You can turn them on under Subtitles, with lower video quality",
   "son_image_subs_too_big": "This TV can't show image subtitles at this resolution",
-  "son_playback_stopped": "Playback has stopped. Retrying will reopen it where you left off."
+  "son_surface_restart": "Rensi needs to restart to use the TV plane.",
+  "son_surface_restart_now": "Restart now",
+  "son_surface_restart_later": "Later",
+  "son_output_used": "Video output in use"
 }

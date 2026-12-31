@@ -13,6 +13,7 @@ import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
 
+import 'package:rensi_iptv/playback/video_surface_setting_tile.dart';
 import 'package:rensi_iptv/screens/settings/trakt_settings_card.dart';
 import 'package:rensi_iptv/screens/settings/drive_settings_card.dart';
 import 'package:rensi_iptv/screens/settings/remote_settings_card.dart';
@@ -41,7 +42,6 @@ const awaitingConsumer = <String>{
   'show_remote_hints', // se cambia en la pantalla de Ayuda, que la aplica
   'external_player_default', // al abrir un vídeo → ExternalPlayerService
   'user_agent_global', // resolveUserAgent() en reproductor y descargas
-  'video_surface', // el plano, apagado hasta que se apruebe en la TV
   'launch_on_boot', // parte nativa: receptor de BOOT_COMPLETED
 };
 
@@ -121,24 +121,20 @@ final externalEntries = <SettingsEntry>[
       builder: (_, __) => row,
     ),
 
-  // Salida de vídeo (sonda/plano-video).
-  if (_declared('video_surface'))
-    prefEntry(
-      'video_surface',
-      SettingDescriptor<String>.choice(
-        section: SettingSection.playback,
-        title: (loc) => loc.aju_surface,
-        subtitle: (loc) => loc.aju_surface_help,
-        order: 12,
-        audience: SettingAudience.tvOnly,
-        options: [
-          SettingOption('auto', (loc) => loc.video_decoding_auto),
-          SettingOption('plano', (loc) => loc.aju_surface_plane),
-          SettingOption('textura', (loc) => loc.aju_surface_texture),
-        ],
+  // Salida de vídeo: dice qué resuelve «Automática» aquí y ofrece reiniciar.
+  CardEntry(
+    id: 'video_surface',
+    category: SettingsCategory.playback,
+    order: 12,
+    title: (loc) => loc.aju_surface,
+    audience: SettingAudience.tvOnly,
+    builder: (_, store) => RensiSettingsCard(
+      child: VideoSurfaceSettingTile(
+        value: store.value('video_surface', 'auto') as String,
+        onChanged: (v) => store.write('video_surface', v),
       ),
-      fallback: 'auto',
     ),
+  ),
 
   // Controles del reproductor (feat/reproductor-mando).
   if (_declared('player_menu_duration'))

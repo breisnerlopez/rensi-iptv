@@ -124,6 +124,12 @@ bool _isMediaTek(DeviceVideoFacts f) {
   });
 }
 
+/// ¿Es una TV MediaTek reconocida? De fábrica el vídeo va por el plano de hardware
+/// solo en ellas. Al revés que en [isCopyBackBroken], ante la duda es que no: en
+/// otros chips el plano no se ha probado. La repite `MediaTekTv.kt`.
+bool isMediaTekTv(DeviceVideoFacts? facts) =>
+    facts != null && facts.isTelevision && _isMediaTek(facts);
+
 bool _isEmulator(DeviceVideoFacts f) =>
     const {'ranchu', 'goldfish', 'cutf_cvm'}.contains(f.hardware.toLowerCase());
 

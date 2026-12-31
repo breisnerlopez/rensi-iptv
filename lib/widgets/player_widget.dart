@@ -2346,7 +2346,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// User-triggered retry from the error screen.
   void _retryPlayback() {
     if ((_decoder?.isDead ?? false) ||
-        _plane?.blocked.value == PlaneBlock.mute ||
+        (_plane?.blocked.value ?? false) ||
         VideoDecoderSession.processStuck) {
       unawaited(_restartApp());
       return;
@@ -2539,18 +2539,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   void _onPlaneBlocked() {
     if (!mounted || _playerDisposed) return;
-    final block = _plane?.blocked.value;
-    if (block != null) {
+    if (_plane?.blocked.value ?? false) {
       _onDecoderDead();
-      if (block == PlaneBlock.frozen) {
-        errorMessage = context.loc.son_playback_stopped; // aquí no se reinicia
-      }
-      if (block == PlaneBlock.mute && _isCastReceiver) {
+      if (_isCastReceiver) {
         unawaited(_restartApp(auto: true)); // quizá no haya nadie con el mando
       }
-    } else if (hasError &&
-        [context.loc.dec_blocked, context.loc.son_playback_stopped]
-            .contains(errorMessage)) {
+    } else if (hasError && errorMessage == context.loc.dec_blocked) {
       setState(() => hasError = false); // se recuperó solo
       _focusTvRemote();
     }
@@ -2620,7 +2614,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         (content: contentItem.id, track: _player.state.track.subtitle);
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         SnackBar(content: Text(planeFallbackMessage(context, reason))));
-    logVideoOutput(VideoSurfaceMode.plano, plane: false, reason: reason.name);
+    unawaited(planeFailed(reason, titleKey: _decoderTitleKey));
     final codec = _videoCodec;
     _planeLost = (
       content: contentItem.id,

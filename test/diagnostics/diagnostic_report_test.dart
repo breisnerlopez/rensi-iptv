@@ -102,6 +102,7 @@ void main() {
         'video-params/w': '1920', 'video-params/h': '1080',
         'estimated-vf-fps': '23.976', 'frame-drop-count': '100',
         'hwdec-current': 'mediacodec', 'current-vo': 'mediacodec_embed', //
+        'rensi-output': 'plano (auto)',
       }),
   );
 
@@ -136,6 +137,7 @@ void main() {
       valueOf(r, DiagSection.video, loc.dia_decoder_used),
       'mediacodec · mediacodec_embed',
     );
+    expect(valueOf(r, DiagSection.video, loc.son_output_used), 'plano (auto)');
     expect(
       valueOf(r, DiagSection.lists, loc.dia_list_content),
       '40.000 películas · 5.000 series · 2.900 canales',

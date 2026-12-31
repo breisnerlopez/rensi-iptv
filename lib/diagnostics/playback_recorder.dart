@@ -8,6 +8,8 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:rensi_iptv/diagnostics/diagnostic_log.dart';
 import 'package:rensi_iptv/services/mpv_properties.dart';
 import 'package:rensi_iptv/services/player_state.dart' as app;
+import 'package:rensi_iptv/playback/plane_hookup.dart';
+import 'package:rensi_iptv/playback/plane_view.dart';
 import 'package:rensi_iptv/widgets/video_widget.dart';
 
 /// Datos técnicos de una reproducción. Sin título ni dirección, a propósito.
@@ -150,6 +152,7 @@ class PlaybackRecorder {
       found = switch (e.widget) {
         VideoWidget(:final controller) => controller.player,
         Video(:final controller) => controller.player,
+        PlaneVideoView(:final controller) => controller.player,
         _ => null,
       };
       if (found == null) e.visitChildren(visit);
@@ -220,6 +223,10 @@ class PlaybackRecorder {
     // Si mpv no contesta, no se le amontonan más preguntas.
     if (player == null || summary == null || _sampling == summary) return;
     _sampling = summary;
+    if (lastVideoOutput case final out?) {
+      summary.props['rensi-output'] = '${out.plane ? 'plano' : 'textura'}'
+          ' (${out.mode.name}${out.reason.isEmpty ? '' : ', ${out.reason}'})';
+    }
     try {
       for (final name in properties) {
         if (_player != player || _current != summary) return;

@@ -1,0 +1,13 @@
+# ¿MediaTek?|SOC_MANUFACTURER|HARDWARE|BOARD|ro.board.platform|SOC_MODEL
+# La leen el test de Dart (plane_default_test) y el de Kotlin (MediaTekTvTest).
+si|Mediatek|mt5896|his9618|merak|MT9689
+si||mt5896|||
+si||||merak|
+si||||mt8695|
+si||||| MT9638
+no|Amlogic|amlogic|ohm|ohm|S905X4
+no|Realtek|rtd1319|hank|kentucky|
+no|QTI|qcom|sm8250|kona|SM8250
+no|Google|ranchu|goldfish_x86_64||
+no||marmt5|smt5||
+no|||||

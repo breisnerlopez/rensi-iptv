@@ -75,7 +75,7 @@ void main() {
       bool available = true,
       String decoder = 'auto',
       bool needsTexture = false,
-      bool autoUsesPlane = kAutoUsesPlane,
+      bool autoUsesPlane = false,
     }) =>
         resolveVideoSurface(
           mode: mode,
@@ -87,8 +87,7 @@ void main() {
           autoUsesPlane: autoUsesPlane,
         );
 
-    test('de fábrica (auto) sigue en textura', () {
-      expect(kAutoUsesPlane, isFalse);
+    test('automática: textura salvo que el aparato diga otra cosa', () {
       expect(VideoSurfaceMode.parse(null), VideoSurfaceMode.auto);
       expect(pick(mode: VideoSurfaceMode.auto), VideoSurfaceStrategy.texture);
     });

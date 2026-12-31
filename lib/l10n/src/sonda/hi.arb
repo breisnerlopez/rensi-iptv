@@ -1,14 +1,17 @@
 {
   "son_surface_label": "वीडियो आउटपुट",
-  "son_surface_description": "टीवी वीडियो प्लेन: तस्वीर आपके टीवी के अपने इमेज इंजन से होकर जाती है। Rensi दोबारा खोलने पर लागू होगा।",
+  "son_surface_description": "TV परत: ज़्यादा सहज, आपके TV के पिक्चर इंजन के साथ। टेक्सचर: चित्र बिगड़े तो इस्तेमाल करें। अगले वीडियो से लागू।",
   "son_surface_auto": "स्वचालित",
-  "son_surface_plane": "टीवी वीडियो प्लेन",
-  "son_surface_texture": "संगत",
+  "son_surface_plane": "TV परत",
+  "son_surface_texture": "टेक्सचर",
   "son_fallback_format": "यह फ़ॉर्मैट संगतता मोड इस्तेमाल करता है",
   "son_fallback_image_subs": "इमेज सबटाइटल: वीडियो की गुणवत्ता कम",
   "son_fallback_software": "TV में इस फ़ॉर्मैट का डिकोडर नहीं है: वीडियो कम सहज चल सकता है",
   "son_dolby_vision_colors": "संगत मोड के बिना Dolby Vision: रंग गलत दिख सकते हैं",
   "son_image_subs_skipped": "इस शीर्षक के उपशीर्षक चित्र हैं। आप उन्हें उपशीर्षक में चालू कर सकते हैं, पर वीडियो की गुणवत्ता घटेगी",
   "son_image_subs_too_big": "यह TV इस रिज़ॉल्यूशन पर चित्र उपशीर्षक नहीं दिखा सकता",
-  "son_playback_stopped": "प्लेबैक रुक गया है। दोबारा कोशिश करने पर वहीं से फिर खुलेगा।"
+  "son_surface_restart": "TV परत के लिए Rensi को फिर से शुरू करना होगा।",
+  "son_surface_restart_now": "अभी फिर से शुरू करें",
+  "son_surface_restart_later": "बाद में",
+  "son_output_used": "इस्तेमाल हो रहा वीडियो आउटपुट"
 }

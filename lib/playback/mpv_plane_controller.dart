@@ -23,15 +23,6 @@ class PlaneUnavailable implements Exception {
   String toString() => 'PlaneUnavailable: $message';
 }
 
-/// El vídeo se ha parado y no es por la red ni por el usuario.
-enum PlaneBlock {
-  /// mpv no contesta: solo reiniciar el proceso libera el decodificador.
-  mute,
-
-  /// mpv contesta y tiene datos, pero nada avanza, tampoco tras reabrir.
-  frozen,
-}
-
 /// Lleva el vídeo de un [Player] a la `SurfaceView` nativa que hay debajo de
 /// Flutter. Sustituye a `VideoController` de media_kit, que no puede convivir con
 /// él: reescribe `wid`, `vo` y `vid` por su cuenta y pisaría la superficie.
@@ -68,14 +59,15 @@ class MpvPlaneController {
   /// compatible: ni el plano ni la textura le dan los colores correctos.
   final ValueNotifier<int?> dolbyVisionProfile = ValueNotifier(null);
 
-  /// Bloqueo en curso; vuelve a `null` si el vídeo se recupera solo.
-  final ValueNotifier<PlaneBlock?> blocked = ValueNotifier(null);
+  /// mpv no contesta: solo reiniciar el proceso libera el decodificador. Vuelve a
+  /// `false` si se recupera solo.
+  final ValueNotifier<bool> blocked = ValueNotifier(false);
 
   /// Se han acabado los datos (corte de red): no es un bloqueo, vuelve solo.
   final ValueNotifier<bool> starved = ValueNotifier(false);
 
   /// Sube cuando hay que reabrir el título donde iba: se paró teniendo datos. Una
-  /// vez por título; si se repite, [blocked] o [fallback].
+  /// vez por título; si se repite, [fallback].
   final ValueNotifier<int> reopenRequests = ValueNotifier(0);
   String? _uri;
   bool _reopened = false;
@@ -302,7 +294,6 @@ class MpvPlaneController {
         starved.value = false;
         _codecError = false;
         codecProfile = '';
-        if (blocked.value == PlaneBlock.frozen) blocked.value = null;
         dolbyVisionProfile.value = null;
         _newEpoch();
         _logLevel('v');
@@ -433,7 +424,7 @@ class MpvPlaneController {
     if (!_inForeground) {
       _missed = 0;
     } else if (++_missed >= _maxMissed) {
-      _setBlocked(PlaneBlock.mute);
+      _setBlocked(true);
     }
   }
 
@@ -458,6 +449,7 @@ class MpvPlaneController {
     ]);
     if (_disposed) return;
     _missed = 0;
+    _setBlocked(false);
     final s = player.state;
     final audio = double.tryParse(p['audio-pts'] ?? '');
     final heard =
@@ -477,12 +469,12 @@ class MpvPlaneController {
     if (!shouldAdvance) {
       _still = _noPicture = _dry = 0;
       starved.value = false;
-      return _setBlocked(null);
+      return;
     }
     if (!hasFrame.value) {
       _noPicture = _hasVideo && (heard || moved) ? _noPicture + 1 : 0;
-      if (_noPicture >= _maxNoPicture) _loseTitle();
-      return _setBlocked(null);
+      if (_noPicture >= _maxNoPicture) _loseTitle(PlaneFallbackReason.noPicture);
+      return;
     }
     final ending = s.duration > Duration.zero &&
         s.duration - s.position < const Duration(seconds: 30);
@@ -498,11 +490,7 @@ class MpvPlaneController {
     _dry = stopped && cache < 1 ? _dry + 1 : 0;
     starved.value = _dry >= 2;
     _still = pictureLost || stopped && cache >= 1 ? _still + 1 : 0;
-    if (_still < _maxStill) {
-      if (_still == 0) _setBlocked(null);
-      return;
-    }
-    if (blocked.value != null) return;
+    if (_still < _maxStill) return;
     if (!_reopened) {
       _reopened = true;
       _still = 0;
@@ -511,30 +499,29 @@ class MpvPlaneController {
           ' cache=${cache.toStringAsFixed(1)}'
           ' pos=${s.position.inMilliseconds}');
       reopenRequests.value++;
-    } else if (pictureLost) {
-      _loseTitle();
     } else {
-      _setBlocked(PlaneBlock.frozen);
+      _loseTitle(pictureLost
+          ? PlaneFallbackReason.noPicture
+          : PlaneFallbackReason.stalled);
     }
   }
 
   bool get _hasVideo => player.state.tracks.video.any((t) =>
       t.id != 'auto' && t.id != 'no' && t.image != true && t.albumart != true);
 
-  void _loseTitle() {
-    debugPrint('RENSI_DEC respaldo salida=plano motivo=sin_imagen'
+  void _loseTitle(PlaneFallbackReason reason) {
+    debugPrint('RENSI_DEC respaldo salida=plano motivo=${reason.name}'
         ' pos=${player.state.position.inMilliseconds}');
-    _requestFallback(PlaneFallbackReason.noPicture);
+    _requestFallback(reason);
   }
 
-  void _setBlocked(PlaneBlock? now) {
+  void _setBlocked(bool now) {
     if (blocked.value == now) return;
     blocked.value = now;
-    debugPrint(now == null
-        ? 'RENSI_DEC desbloqueo salida=plano ok=true'
-        : 'RENSI_DEC bloqueado salida=plano'
-            ' motivo=${now == PlaneBlock.mute ? 'mpv_mudo' : 'posicion'}'
-            ' pos=${player.state.position.inMilliseconds}');
+    debugPrint(now
+        ? 'RENSI_DEC bloqueado salida=plano motivo=mpv_mudo'
+            ' pos=${player.state.position.inMilliseconds}'
+        : 'RENSI_DEC desbloqueo salida=plano ok=true');
   }
 
   /// ¿Admite este título los subtítulos de imagen? Sin saber el tamaño, sí.

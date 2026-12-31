@@ -13,6 +13,7 @@ import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
+import 'package:rensi_iptv/playback/plane_hookup.dart';
 import 'package:rensi_iptv/playback/plane_view.dart';
 import 'package:rensi_iptv/qa/qa_bridge.dart';
 import 'package:rensi_iptv/qa/qa_player_probe.dart';
@@ -20,6 +21,7 @@ import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/player_state.dart' as rensi;
+import 'package:rensi_iptv/services/video_decoder_service.dart';
 import 'package:rensi_iptv/services/video_decoder_session.dart';
 import 'package:rensi_iptv/utils/audio_handler.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
@@ -102,6 +104,8 @@ void main() {
   tearDown(tearDownHarness);
   tearDown(VideoDecoderSession.resetForTests);
   tearDown(MpvPlaneController.resetForTests);
+  tearDown(resetPlaneHookupForTests);
+  tearDown(VideoDecoderService.resetForTests);
 
   Future<void> settle(WidgetTester t, [int ms = 600]) async {
     for (var i = 0; i < ms ~/ 50; i++) {
@@ -115,6 +119,8 @@ void main() {
       ContentItem? item,
       List<ContentItem>? queue,
       Map<String, Object> extra = const {},
+      Map<String, Object>? facts,
+      bool available = true,
       int settleMs = 6000}) async {
     await setUpHarness(prefs: {
       'ok_hint_shown_count': 4,
@@ -142,12 +148,21 @@ void main() {
     m.setMockStreamHandler(
         const EventChannel('dev.fluttercommunity.plus/connectivity_status'),
         MockStreamHandler.inline(onListen: (_, __) {}));
+    if (facts != null) {
+      m.setMockMethodCallHandler(
+          const MethodChannel('info.breisner.rensi.iptv/pip'),
+          (c) async => switch (c.method) {
+                'deviceInfo' => facts,
+                'isTelevision' => tv,
+                _ => null,
+              });
+    }
     const codec = StandardMethodCodec();
     m.setMockMethodCallHandler(MpvPlaneController.channel, (c) async {
       native.add(c);
       switch (c.method) {
         case 'disponible':
-          return true;
+          return available;
         case 'abrir':
           if (answers) {
             scheduleMicrotask(() => m.handlePlatformMessage(
@@ -452,26 +467,54 @@ void main() {
     engine.ordenes.clear();
   }
 
-  testPlane('parado con datos: reabre una vez y, si se repite, avisa',
+  testPlane('parado con datos: reabre una vez y, si se repite, textura',
       (t) async {
     final lines = await logged(() async {
       await openPlaying(t);
       await play(t, 14, picture: false, sound: false);
-      expect(blockedScreen(), findsNothing);
       expect(engine.ordenes.where((o) => o.startsWith('open')), hasLength(1));
+      expect(find.byType(PlaneVideoView), findsOneWidget);
       await play(t, 3); // vuelve la imagen tras reabrir…
       await play(t, 14, picture: false, sound: false); // …y se para otra vez
-      expect(find.textContaining('se ha parado'), findsOneWidget);
-      expect(blockedScreen(), findsNothing, reason: 'reintentar no reinicia');
-      await play(t, 4);
-      expect(find.textContaining('se ha parado'), findsNothing,
-          reason: 'vuelve a avanzar: el aviso se quita solo');
+      expect(find.byType(Video), findsOneWidget);
+      expect(blockedScreen(), findsNothing);
+      expect(lastVideoOutput?.reason, 'stalled');
       await close(t);
     });
-    expect(lines.where((l) => l.contains('motivo=posicion')), [
-      contains('parado salida=plano accion=reabrir'),
-      contains('bloqueado salida=plano'),
-    ]);
+    expect(lines, contains(contains('parado salida=plano accion=reabrir')));
+    expect(lines, contains(contains('respaldo salida=plano motivo=stalled')));
+    // El mismo título, en la misma sesión: directo a textura.
+    await open(t);
+    expect(names(), isNot(contains('abrir')));
+    expect(find.byType(Video), findsOneWidget);
+    expect(lastVideoOutput?.reason, 'titulo');
+    await close(t);
+  });
+
+  const mediaTek = {'isTelevision': true, 'socManufacturer': 'Mediatek'};
+  const amlogic = {'isTelevision': true, 'socManufacturer': 'Amlogic'};
+  for (final (name, surface, chip, plane) in const [
+    ('automática en MediaTek: plano', '', mediaTek, true),
+    ('automática en otro chip: textura', '', amlogic, false),
+    ('«Textura» en MediaTek: textura', 'textura', mediaTek, false),
+    ('«Plano» en otro chip: plano', 'plano', amlogic, true),
+  ]) {
+    testPlane(name, (t) async {
+      await open(t, surface: surface, facts: chip);
+      expect(find.byType(PlaneVideoView),
+          plane ? findsOneWidget : findsNothing);
+      expect(find.byType(Video), plane ? findsNothing : findsOneWidget);
+      expect(lastVideoOutput?.plane, plane);
+      expect(lastVideoOutput?.mode.name, surface.isEmpty ? 'auto' : surface);
+      await close(t);
+    });
+  }
+
+  testPlane('automática en MediaTek con la ventana opaca: textura', (t) async {
+    await open(t, surface: '', facts: mediaTek, available: false);
+    expect(find.byType(Video), findsOneWidget);
+    expect(lastVideoOutput?.reason, 'no_disponible');
+    await close(t);
   });
 
   testPlane('corte de red: aviso de sin datos, nunca de bloqueo', (t) async {

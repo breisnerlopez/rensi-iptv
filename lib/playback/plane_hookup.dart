@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
+import 'package:rensi_iptv/playback/plane_fallback.dart';
 import 'package:rensi_iptv/playback/video_surface_strategy.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/player_state.dart' as rensi;
@@ -24,9 +25,35 @@ class PlaneAttempt {
   final bool closed;
 }
 
+/// Por dónde fue el último vídeo, para Diagnóstico.
+class VideoOutputStatus {
+  const VideoOutputStatus(this.mode, {required this.plane, this.reason = ''});
+  final VideoSurfaceMode mode;
+  final bool plane;
+
+  /// Por qué va por textura (vacío con el plano).
+  final String reason;
+}
+
+VideoOutputStatus? lastVideoOutput;
+
+/// Títulos en los que el plano falló desde que arrancó la app: van directos a
+/// textura, sin repetir la espera.
+final Set<String> _planeFailed = {};
+
+@visibleForTesting
+void resetPlaneHookupForTests() {
+  _planeFailed.clear();
+  lastVideoOutput = null;
+}
+
+/// ¿Va `auto` por el plano en este aparato?
+Future<bool> planeIsDefaultHere() async =>
+    isMediaTekTv(await VideoDecoderService.deviceFacts());
+
 /// Lleva [player] al plano si el ajuste, el aparato y el decodificador lo
-/// permiten. Con el ajuste de fábrica devuelve textura sin tocar el reproductor
-/// ni preguntar al lado nativo.
+/// permiten. Si no, devuelve textura sin tocar el reproductor ni preguntar al
+/// lado nativo.
 Future<PlaneAttempt> openOnPlane(
   Player player, {
   required String decoderMode,
@@ -36,6 +63,8 @@ Future<PlaneAttempt> openOnPlane(
 }) async {
   if (!ResponsiveHelper.isTelevisionDevice) return PlaneAttempt.texture;
   final mode = await loadVideoSurfaceMode();
+  // En directo no se recuerda por canal: un fallo suelto lo condenaría.
+  final failed = !isLive && _planeFailed.contains(titleKey);
   final wanted = resolveVideoSurface(
     mode: mode,
     isTelevision: true,
@@ -44,9 +73,14 @@ Future<PlaneAttempt> openOnPlane(
     decoderMode: mode == VideoSurfaceMode.textura
         ? decoderMode
         : await _decoderFor(decoderMode, isLive ? '' : titleKey),
+    titleNeedsTexture: failed,
+    autoUsesPlane:
+        mode == VideoSurfaceMode.auto && await planeIsDefaultHere(),
   );
   if (wanted == VideoSurfaceStrategy.texture) {
-    logVideoOutput(mode, plane: false, reason: 'ajuste');
+    logVideoOutput(mode,
+        plane: false,
+        reason: failed ? 'titulo' : 'ajuste');
     return PlaneAttempt.texture;
   }
   // También sin el plano nativo si el ajuste se cambió con la app ya abierta.
@@ -99,6 +133,18 @@ Future<String> _decoderFor(String preference, String titleKey) async {
   return choice.reason == 'emulador' ? 'auto' : choice.mode.id;
 }
 
+/// El plano falló con [titleKey] por [reason]. Los subtítulos de imagen no cuentan:
+/// los eligió el usuario y puede quitarlos.
+Future<void> planeFailed(PlaneFallbackReason reason,
+    {required String titleKey}) async {
+  if (reason != PlaneFallbackReason.imageSubtitles &&
+      reason != PlaneFallbackReason.surfaceUnavailable) {
+    _planeFailed.add(titleKey);
+  }
+  logVideoOutput(await loadVideoSurfaceMode(),
+      plane: false, reason: reason.name);
+}
+
 /// Recuerda que [titleKey] no puede ir por hardware, para no fallar en cada
 /// apertura. Solo si la tabla de códecs lo confirma: un fallo pasajero no debe
 /// condenar el título a software.
@@ -120,7 +166,9 @@ Future<void> rememberPlaneFailure(
 /// Línea `RENSI_SALIDA` de logcat, también en release: qué se pidió y por dónde
 /// va de verdad el vídeo. Sin títulos ni direcciones.
 void logVideoOutput(VideoSurfaceMode mode,
-        {required bool plane, String reason = ''}) =>
-    debugPrint('RENSI_SALIDA pedida=${mode.name}'
+    {required bool plane, String reason = ''}) {
+  lastVideoOutput = VideoOutputStatus(mode, plane: plane, reason: reason);
+  debugPrint('RENSI_SALIDA pedida=${mode.name}'
         ' real=${plane ? 'plano' : 'textura'}'
         '${reason.isEmpty ? '' : ' motivo=${reason.replaceAll(' ', '_')}'}');
+}

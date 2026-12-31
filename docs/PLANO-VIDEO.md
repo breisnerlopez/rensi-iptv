@@ -1,7 +1,10 @@
 # Vídeo en el plano de hardware de la TV
 
-Estado: construido y **desactivado de fábrica** (`video_surface = auto`, que hoy equivale a `textura`).
-Se activa cuando las sondas pasen en una TV real; el emulador no sirve para juzgarlo.
+Estado: `video_surface = auto` usa el plano **solo en TV MediaTek** (`isMediaTekTv` en Dart y `MediaTekTv` en Kotlin, con
+la misma tabla de prueba); en el resto, textura. Ajustes › Reproducción › «Salida de vídeo» lo cambia. La ventana
+nace opaca o transparente según el ajuste: pasar a «Plano» puede pedir reiniciar la app; volver a «Textura», no.
+Si el plano falla con un título, ese título sigue en textura hasta que se cierre la app (`RENSI_SALIDA … motivo=`).
+Diagnóstico enseña la salida real del último vídeo.
 
 ## Qué es
 
@@ -45,13 +48,13 @@ el compositor de hardware la escala y la procesa. Flutter pinta los controles en
 
 10. Dolby Vision perfil 5: se detecta en MP4 y TS (no en MKV) y solo se avisa; ninguna salida de esta mpv da sus colores.
 11. **Vigilancia durante todo el título** (`MpvPlaneController.blocked`), un latido cada 2 s: tres sin respuesta =
-    `mute` (solo reiniciar el proceso libera el códec; `RENSI_DEC bloqueado salida=plano motivo=mpv_mudo`).
+    mpv mudo (solo reiniciar el proceso libera el códec; `RENSI_DEC bloqueado salida=plano motivo=mpv_mudo`).
     Con mpv contestando se mira qué avanza:
 
     | Posición | `audio-pts` | `demuxer-cache-duration` | Es | Qué hace |
     |---|---|---|---|---|
     | quieta | quieto | menos de 1 s | corte de red | aviso «Sin datos»; vuelve solo |
-    | quieta | quieto | 1 s o más | parado con datos | a los 10 s reabre; si se repite, `frozen` y aviso |
+    | quieta | quieto | 1 s o más | parado con datos | a los 10 s reabre; si se repite, textura |
     | quieta, o avanza con `avsync` en 0 exacto | avanza | da igual | imagen perdida | a los 10 s reabre; si se repite, textura |
     | avanza, sin primera imagen | avanza | da igual | no llega la imagen | a los 8 s, textura |
 
