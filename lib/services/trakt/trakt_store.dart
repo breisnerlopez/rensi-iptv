@@ -1,0 +1,486 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path_provider/path_provider.dart';
+
+import 'trakt_client.dart';
+import 'trakt_models.dart';
+
+/// Dónde se guarda el estado de Trakt. Hoy son dos archivos JSON en la carpeta
+/// de soporte; cuando exista la migración de la base de datos (tablas
+/// `trakt_outbox` y `trakt_unmatched`) basta otra implementación.
+abstract class TraktStorage {
+  Future<Map<String, dynamic>?> read(String name);
+  Future<void> write(String name, Map<String, dynamic>? value);
+}
+
+class FileTraktStorage implements TraktStorage {
+  FileTraktStorage({Future<Directory> Function()? directory})
+      : _directory = directory ?? getApplicationSupportDirectory;
+
+  final Future<Directory> Function() _directory;
+
+  Future<File> _file(String name) async =>
+      File('${(await _directory()).path}/trakt_$name.json');
+
+  @override
+  Future<Map<String, dynamic>?> read(String name) async {
+    try {
+      final f = await _file(name);
+      if (!await f.exists()) return null;
+      final v = jsonDecode(await f.readAsString());
+      return v is Map<String, dynamic> ? v : null;
+    } catch (_) {
+      return null; // archivo dañado: se vuelve a sincronizar desde cero
+    }
+  }
+
+  @override
+  Future<void> write(String name, Map<String, dynamic>? value) async {
+    final f = await _file(name);
+    if (value == null) {
+      if (await f.exists()) await f.delete();
+      return;
+    }
+    // Escribir aparte y renombrar: un corte de luz deja el archivo anterior.
+    final tmp = File('${f.path}.tmp');
+    await tmp.writeAsString(jsonEncode(value), flush: true);
+    await tmp.rename(f.path);
+  }
+}
+
+class MemoryTraktStorage implements TraktStorage {
+  final Map<String, String> data = {};
+
+  @override
+  Future<Map<String, dynamic>?> read(String name) async {
+    final raw = data[name];
+    return raw == null ? null : jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  @override
+  Future<void> write(String name, Map<String, dynamic>? value) async {
+    value == null ? data.remove(name) : data[name] = jsonEncode(value);
+  }
+}
+
+enum TraktOpType { history, pause, historyRemove, wishAdd, wishRemove }
+
+/// Una escritura pendiente de llegar a Trakt.
+class TraktOp {
+  TraktOp({
+    required this.type,
+    required this.target,
+    required this.at,
+    this.title = '',
+    this.year,
+    this.progress = 0,
+    this.bulk = false,
+    this.ambiguous = false,
+  });
+
+  final TraktOpType type;
+
+  /// Clave de [TraktRef], o clave de deseo (`603|movie`).
+  final String target;
+  final String title;
+  final int? year;
+
+  /// Cuándo se vio (historial) o cuándo se dejó (posición).
+  final DateTime at;
+  final double progress;
+
+  /// Viene de una sincronización y no de algo recién visto: cuenta para el
+  /// tope del primer día.
+  final bool bulk;
+
+  /// Ya se intentó y no se sabe si Trakt lo guardó: comprobar antes de repetir.
+  bool ambiguous;
+
+  TraktRef? get ref => TraktRef.fromKey(target, title: title, year: year);
+
+  Map<String, dynamic> toJson() => {
+        'op': type.name,
+        'k': target,
+        't': title,
+        if (year != null) 'y': year,
+        'at': at.millisecondsSinceEpoch,
+        if (progress > 0) 'p': progress,
+        if (bulk) 'b': true,
+        if (ambiguous) 'a': true,
+      };
+
+  static TraktOp? fromJson(Object? j) {
+    if (j is! Map) return null;
+    final type = TraktOpType.values.asNameMap()[j['op']];
+    if (type == null || j['k'] is! String || j['at'] is! int) return null;
+    return TraktOp(
+      type: type,
+      target: j['k'] as String,
+      title: j['t'] is String ? j['t'] as String : '',
+      year: j['y'] is int ? j['y'] as int : null,
+      at: DateTime.fromMillisecondsSinceEpoch(j['at'] as int),
+      progress: j['p'] is num ? (j['p'] as num).toDouble() : 0,
+      bulk: j['b'] == true,
+      ambiguous: j['a'] == true,
+    );
+  }
+}
+
+/// Una reproducción que Rensi añadió a Trakt (para no repetirla y para poder
+/// deshacerla).
+class TraktSent {
+  TraktSent({
+    required this.key,
+    required this.title,
+    required this.watchedAt,
+    required this.session,
+    this.historyId,
+  });
+  final String key;
+  final String title;
+  final DateTime watchedAt;
+
+  /// Envío al que pertenece: «Deshacer» actúa sobre el último.
+  final int session;
+  final int? historyId;
+
+  Map<String, dynamic> toJson() => {
+        'k': key,
+        't': title,
+        'at': watchedAt.millisecondsSinceEpoch,
+        's': session,
+        if (historyId != null) 'id': historyId,
+      };
+
+  static TraktSent? fromJson(Object? j) {
+    if (j is! Map || j['k'] is! String || j['at'] is! int) return null;
+    return TraktSent(
+      key: j['k'] as String,
+      title: j['t'] is String ? j['t'] as String : '',
+      watchedAt: DateTime.fromMillisecondsSinceEpoch(j['at'] as int),
+      session: j['s'] is int ? j['s'] as int : 0,
+      historyId: j['id'] is int ? j['id'] as int : null,
+    );
+  }
+}
+
+/// Título local sin id de TMDb.
+class TraktUnmatched {
+  const TraktUnmatched({
+    required this.link,
+    required this.isShow,
+    required this.title,
+    this.year,
+    this.count = 1,
+  });
+
+  /// Identifica el título en este aparato (ver [traktLinkKey]).
+  final String link;
+  final bool isShow;
+  final String title;
+  final int? year;
+
+  /// Reproducciones locales afectadas.
+  final int count;
+
+  Map<String, dynamic> toJson() => {
+        'l': link,
+        's': isShow,
+        't': title,
+        if (year != null) 'y': year,
+        'n': count,
+      };
+
+  static TraktUnmatched? fromJson(Object? j) {
+    if (j is! Map || j['l'] is! String) return null;
+    return TraktUnmatched(
+      link: j['l'] as String,
+      isShow: j['s'] == true,
+      title: '${j['t'] ?? ''}',
+      year: j['y'] is int ? j['y'] as int : null,
+      count: j['n'] is int ? j['n'] as int : 1,
+    );
+  }
+}
+
+/// `m|<lista>|<película>` o `s|<lista>|<serie>`.
+String traktLinkKey({
+  required bool isShow,
+  required String playlistId,
+  required String id,
+}) =>
+    '${isShow ? 's' : 'm'}|$playlistId|$id';
+
+/// Correspondencia fijada a mano ([auto] = false) o deducida por título y año.
+class TraktLink {
+  const TraktLink(this.tmdb, this.title, this.year, {this.auto = false});
+  final int tmdb;
+  final String title;
+  final int? year;
+
+  /// Deducida: vale para traer vistos, nunca para subirlos.
+  final bool auto;
+
+  Map<String, dynamic> toJson() => {
+        'id': tmdb,
+        't': title,
+        if (year != null) 'y': year,
+        if (auto) 'a': true,
+      };
+
+  static TraktLink? fromJson(Object? j) {
+    if (j is! Map || j['id'] is! int) return null;
+    return TraktLink(
+      j['id'] as int,
+      '${j['t'] ?? ''}',
+      j['y'] is int ? j['y'] as int : null,
+      auto: j['a'] == true,
+    );
+  }
+}
+
+/// Qué hacer con lo que ya estaba en este aparato al conectar la cuenta.
+enum TraktUploadDecision { pending, send, downloadOnly }
+
+/// Lo que Trakt tiene, tal como se bajó la última vez.
+class TraktRemoteCache {
+  final Map<String, DateTime> watched = {};
+  final Map<String, TraktPlayback> playback = {};
+
+  /// `m:603` / `s:1399` → título, año y duración (para emparejar y mostrar).
+  final Map<String, (String, int?, int?)> titles = {};
+
+  static String titleKey(TraktRef r) =>
+      r.kind == TraktKind.movie ? 'm:${r.tmdb}' : 's:${r.tmdb}';
+
+  TraktRef? refFor(String key) {
+    final bare = TraktRef.fromKey(key);
+    if (bare == null) return null;
+    final t = titles[titleKey(bare)];
+    return TraktRef.fromKey(key, title: t?.$1 ?? '', year: t?.$2);
+  }
+
+  int? runtimeOf(TraktRef r) =>
+      playback[r.key]?.runtimeMinutes ?? titles[titleKey(r)]?.$3;
+
+  Map<String, dynamic> toJson() => {
+        'watched': {
+          for (final e in watched.entries) e.key: e.value.millisecondsSinceEpoch,
+        },
+        'playback': {
+          for (final e in playback.entries)
+            e.key: [
+              e.value.progress,
+              e.value.pausedAt.millisecondsSinceEpoch,
+              e.value.runtimeMinutes,
+            ],
+        },
+        'titles': {
+          for (final e in titles.entries)
+            e.key: [e.value.$1, e.value.$2, e.value.$3],
+        },
+      };
+
+  void loadJson(Map<String, dynamic>? j) {
+    watched.clear();
+    playback.clear();
+    titles.clear();
+    if (j == null) return;
+    final w = j['watched'], p = j['playback'], t = j['titles'];
+    if (t is Map) {
+      for (final e in t.entries) {
+        final v = e.value;
+        if (v is List && v.length == 3) {
+          titles['${e.key}'] = ('${v[0] ?? ''}', v[1] as int?, v[2] as int?);
+        }
+      }
+    }
+    if (w is Map) {
+      for (final e in w.entries) {
+        if (e.value is int) {
+          watched['${e.key}'] =
+              DateTime.fromMillisecondsSinceEpoch(e.value as int);
+        }
+      }
+    }
+    if (p is Map) {
+      for (final e in p.entries) {
+        final v = e.value;
+        final ref = refFor('${e.key}');
+        if (ref == null || v is! List || v.length != 3) continue;
+        playback[ref.key] = TraktPlayback(
+          ref: ref,
+          progress: (v[0] as num).toDouble(),
+          pausedAt: DateTime.fromMillisecondsSinceEpoch(v[1] as int),
+          runtimeMinutes: v[2] as int?,
+        );
+      }
+    }
+  }
+}
+
+/// Estado persistente completo de la integración.
+class TraktStore {
+  TraktStore(this._storage);
+
+  final TraktStorage _storage;
+  static const maxOutbox = 500;
+  static const _maxSent = 2000;
+
+  // Cuenta y ritmo.
+  String username = '';
+  DateTime? connectedAt;
+  DateTime? lastSyncAt;
+  bool needsReconnect = false;
+  bool accountLimitHit = false;
+  TraktActivities activities = const TraktActivities();
+  TraktUploadDecision decision = TraktUploadDecision.pending;
+  DateTime? firstUploadAt;
+  int firstDayUploads = 0;
+  int session = 0;
+
+  final List<TraktOp> outbox = [];
+  final List<TraktSent> sent = [];
+  final List<TraktUnmatched> unmatched = [];
+  final Map<String, TraktLink> links = {};
+  final Set<String> ignored = {};
+
+  /// Títulos que el usuario desmarcó en la vista previa: nunca se envían.
+  final Set<String> excluded = {};
+  final Set<String> wishBase = {};
+
+  // Copia de lo que hay en Trakt.
+  final TraktRemoteCache remote = TraktRemoteCache();
+
+  /// Clave → último instante remoto ya volcado al historial local. Evita que
+  /// lo que el usuario borra del historial reaparezca en la siguiente vuelta.
+  final Map<String, int> applied = {};
+
+  Future<void> load() async {
+    final s = await _storage.read('state') ?? const <String, dynamic>{};
+    final c = await _storage.read('cache');
+    DateTime? date(String k) => s[k] is int
+        ? DateTime.fromMillisecondsSinceEpoch(s[k] as int)
+        : null;
+    List<Object?> list(String k) => s[k] is List ? s[k] as List : const [];
+    Map<String, dynamic> map(Object? v) =>
+        v is Map<String, dynamic> ? v : const {};
+
+    username = s['username'] is String ? s['username'] as String : '';
+    connectedAt = date('connectedAt');
+    lastSyncAt = date('lastSyncAt');
+    needsReconnect = s['needsReconnect'] == true;
+    accountLimitHit = s['accountLimitHit'] == true;
+    activities = TraktActivities.fromJson(s['activities']);
+    decision = TraktUploadDecision.values.asNameMap()[s['decision']] ??
+        TraktUploadDecision.pending;
+    firstUploadAt = date('firstUploadAt');
+    firstDayUploads =
+        s['firstDayUploads'] is int ? s['firstDayUploads'] as int : 0;
+    session = s['session'] is int ? s['session'] as int : 0;
+    outbox
+      ..clear()
+      ..addAll(list('outbox').map(TraktOp.fromJson).nonNulls);
+    sent
+      ..clear()
+      ..addAll(list('sent').map(TraktSent.fromJson).nonNulls);
+    unmatched
+      ..clear()
+      ..addAll(list('unmatched').map(TraktUnmatched.fromJson).nonNulls);
+    links.clear();
+    for (final e in map(s['links']).entries) {
+      final l = TraktLink.fromJson(e.value);
+      if (l != null) links[e.key] = l;
+    }
+    ignored
+      ..clear()
+      ..addAll(list('ignored').whereType<String>());
+    excluded
+      ..clear()
+      ..addAll(list('excluded').whereType<String>());
+    wishBase
+      ..clear()
+      ..addAll(list('wishBase').whereType<String>());
+
+    remote.loadJson(c == null ? null : map(c['remote']));
+    applied.clear();
+    for (final e in map(c?['applied']).entries) {
+      if (e.value is int) applied[e.key] = e.value as int;
+    }
+  }
+
+  Future<void> _saving = Future.value();
+
+  Future<void> _write(String name, Map<String, dynamic>? Function() value) =>
+      _saving = _saving.then((_) => _storage.write(name, value())).catchError(
+            (_) {}, // sin espacio en disco: se reintenta en el próximo cambio
+          );
+
+  /// Estado pequeño (cola, cuenta). Se guarda en cada cambio.
+  Future<void> save() => _write('state', () {
+        if (sent.length > _maxSent) {
+          sent.removeRange(0, sent.length - _maxSent);
+        }
+        return {
+          'username': username,
+          'connectedAt': connectedAt?.millisecondsSinceEpoch,
+          'lastSyncAt': lastSyncAt?.millisecondsSinceEpoch,
+          'needsReconnect': needsReconnect,
+          'accountLimitHit': accountLimitHit,
+          'activities': activities.toJson(),
+          'decision': decision.name,
+          'firstUploadAt': firstUploadAt?.millisecondsSinceEpoch,
+          'firstDayUploads': firstDayUploads,
+          'session': session,
+          'outbox': [for (final o in outbox) o.toJson()],
+          'sent': [for (final o in sent) o.toJson()],
+          'unmatched': [for (final o in unmatched) o.toJson()],
+          'links': {for (final e in links.entries) e.key: e.value.toJson()},
+          'ignored': ignored.toList(),
+          'excluded': excluded.toList(),
+          'wishBase': wishBase.toList(),
+        };
+      });
+
+  /// Copia de Trakt (puede pesar cientos de KB): solo tras sincronizar.
+  Future<void> saveCache() => _write(
+        'cache',
+        () => {'remote': remote.toJson(), 'applied': applied},
+      );
+
+  /// Olvida la cuenta y conserva las correspondencias hechas a mano, que
+  /// describen las listas del usuario y no la cuenta.
+  Future<void> clearAccount() async {
+    username = '';
+    connectedAt = null;
+    lastSyncAt = null;
+    needsReconnect = false;
+    accountLimitHit = false;
+    activities = const TraktActivities();
+    decision = TraktUploadDecision.pending;
+    firstUploadAt = null;
+    firstDayUploads = 0;
+    outbox.clear();
+    sent.clear();
+    unmatched.clear();
+    links.removeWhere((_, l) => l.auto);
+    excluded.clear();
+    wishBase.clear();
+    remote.loadJson(null);
+    applied.clear();
+    await save();
+    await _write('cache', () => null);
+    await _saving;
+  }
+
+  /// ¿Rensi ya mandó este visto (o uno del mismo título en las 12 h
+  /// anteriores o posteriores)? Cubre el hueco entre enviar algo y que Trakt
+  /// lo devuelva en la siguiente lectura.
+  bool alreadySent(String key, DateTime at) => sent.any(
+        (s) =>
+            s.key == key &&
+            s.watchedAt.difference(at).abs() < const Duration(hours: 12),
+      );
+}
