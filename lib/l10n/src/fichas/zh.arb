@@ -100,5 +100,6 @@
   "fic_download_confirm": "{count,plural, =1{下载 1 集？} other{下载 {count} 集？}}",
   "fic_download_confirm_body": "将逐集下载，可能占用大量空间。已有的会跳过。",
   "fic_download_queued": "{count,plural, =1{已添加 1 集到下载} other{已添加 {count} 集到下载}}",
-  "fic_download_have_all": "整季已在下载中"
+  "fic_download_have_all": "整季已在下载中",
+  "fic_download_preparing": "正在准备下载…"
 }

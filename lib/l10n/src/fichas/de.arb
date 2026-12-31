@@ -100,5 +100,6 @@
   "fic_download_confirm": "{count,plural, =1{1 Folge herunterladen?} other{{count} Folgen herunterladen?}}",
   "fic_download_confirm_body": "Sie werden nacheinander geladen und können viel Platz brauchen. Vorhandene werden übersprungen.",
   "fic_download_queued": "{count,plural, =1{1 Folge zu Downloads hinzugefügt} other{{count} Folgen zu Downloads hinzugefügt}}",
-  "fic_download_have_all": "Die ganze Staffel ist bereits in Downloads"
+  "fic_download_have_all": "Die ganze Staffel ist bereits in Downloads",
+  "fic_download_preparing": "Downloads werden vorbereitet…"
 }

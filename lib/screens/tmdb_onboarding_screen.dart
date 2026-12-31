@@ -48,7 +48,16 @@ class _TmdbOnboardingScreenState extends State<TmdbOnboardingScreen> {
     final r = rensi(context);
     final loc = context.loc;
     final tv = ResponsiveHelper.isDesktopOrTV(context);
-    return Scaffold(
+    final remote = ResponsiveHelper.isTenFoot(context);
+    // BACK is an answer too: "not now". Left to the system it closed the app
+    // and the question came back on every launch.
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop || TvFieldTraversal.ownsBack) return;
+        _finish(save: false);
+      },
+      child: Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
         child: RensiSafeColumn(
@@ -89,7 +98,10 @@ class _TmdbOnboardingScreenState extends State<TmdbOnboardingScreen> {
                     TvFieldTraversal(
                       child: TextField(
                         controller: _controller,
-                        autofocus: false,
+                        // With a remote this only places the ring: the
+                        // keyboard waits for OK (see TvFieldTraversal).
+                        autofocus: remote,
+                        textInputAction: TextInputAction.done,
                         enabled: !_saving,
                         obscureText: true,
                         decoration: InputDecoration(
@@ -106,7 +118,7 @@ class _TmdbOnboardingScreenState extends State<TmdbOnboardingScreen> {
                     FocusHighlight(
                       borderRadius: BorderRadius.circular(20),
                       child: FilledButton.icon(
-                        autofocus: tv,
+                        autofocus: tv && !remote,
                         onPressed:
                             _saving ? null : () => _finish(save: true),
                         icon: const Icon(Icons.check),
@@ -135,6 +147,7 @@ class _TmdbOnboardingScreenState extends State<TmdbOnboardingScreen> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

@@ -100,5 +100,6 @@
   "fic_download_confirm": "{count,plural, =1{Télécharger 1 épisode ?} other{Télécharger {count} épisodes ?}}",
   "fic_download_confirm_body": "Ils sont téléchargés un par un et peuvent prendre beaucoup de place. Ceux que vous avez déjà sont ignorés.",
   "fic_download_queued": "{count,plural, =1{1 épisode ajouté aux téléchargements} other{{count} épisodes ajoutés aux téléchargements}}",
-  "fic_download_have_all": "Toute la saison est déjà dans les téléchargements"
+  "fic_download_have_all": "Toute la saison est déjà dans les téléchargements",
+  "fic_download_preparing": "Préparation des téléchargements…"
 }

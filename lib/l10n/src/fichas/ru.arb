@@ -100,5 +100,6 @@
   "fic_download_confirm": "{count,plural, =1{Скачать 1 серию?} other{Скачать серий: {count}?}}",
   "fic_download_confirm_body": "Они скачиваются по одному и могут занять много места. Уже скачанные пропускаются.",
   "fic_download_queued": "{count,plural, =1{1 серия добавлена в загрузки} other{Добавлено в загрузки серий: {count}}}",
-  "fic_download_have_all": "Весь сезон уже в загрузках"
+  "fic_download_have_all": "Весь сезон уже в загрузках",
+  "fic_download_preparing": "Подготовка загрузок…"
 }

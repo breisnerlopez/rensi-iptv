@@ -25,8 +25,18 @@ class WatchState {
 
   factory WatchState.of(WatchHistory? h) {
     if (h == null) return none;
-    final position = h.watchDuration ?? Duration.zero;
-    final total = h.totalDuration ?? Duration.zero;
+    return WatchState.at(
+      h.watchDuration ?? Duration.zero,
+      h.totalDuration ?? Duration.zero,
+      lastWatched: h.lastWatched,
+    );
+  }
+
+  factory WatchState.at(
+    Duration position,
+    Duration total, {
+    DateTime? lastWatched,
+  }) {
     final fraction = total.inMilliseconds <= 0
         ? 0.0
         : position.inMilliseconds / total.inMilliseconds;
@@ -47,7 +57,7 @@ class WatchState {
       status: status,
       position: position,
       total: total,
-      lastWatched: h.lastWatched,
+      lastWatched: lastWatched,
     );
   }
 

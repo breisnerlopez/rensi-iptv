@@ -100,5 +100,6 @@
   "fic_download_confirm": "{count,plural, =1{تنزيل حلقة واحدة؟} other{تنزيل {count} من الحلقات؟}}",
   "fic_download_confirm_body": "تُنزَّل واحدة تلو الأخرى وقد تشغل مساحة كبيرة. تُتخطى الحلقات الموجودة لديك.",
   "fic_download_queued": "{count,plural, =1{أُضيفت حلقة إلى التنزيلات} other{أُضيفت {count} من الحلقات إلى التنزيلات}}",
-  "fic_download_have_all": "لديك الموسم كاملًا في التنزيلات"
+  "fic_download_have_all": "لديك الموسم كاملًا في التنزيلات",
+  "fic_download_preparing": "جارٍ تحضير التنزيلات…"
 }

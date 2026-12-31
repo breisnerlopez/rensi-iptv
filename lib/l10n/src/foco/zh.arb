@@ -1,0 +1,17 @@
+{
+  "foc_signin_bad_credentials": "服务商拒绝了此用户名或密码，请检查。",
+  "foc_signin_unreachable": "无法连接到该服务器，请检查地址和端口。",
+  "foc_signin_timeout": "服务器响应超时，请检查地址或重试。",
+  "foc_signin_expired": "此账户已过期，请向服务商续费。",
+  "foc_signin_disabled": "服务商已停用此账户。",
+  "foc_signin_not_panel": "服务器有响应，但不是 Xtream Codes 面板，请检查地址。",
+  "foc_signin_http_error": "服务器返回错误 {code}，请稍后重试。",
+  "foc_checking_server": "正在检查服务器…",
+  "foc_pin_new": "请设置至少 {min} 位数字的 PIN",
+  "foc_pin_repeat": "再次输入 PIN",
+  "foc_pin_too_short": "PIN 至少需要 {min} 位数字",
+  "foc_pin_mismatch": "两次输入的 PIN 不一致，请重新开始。",
+  "foc_pin_wait": "尝试次数过多，请等待 {seconds} 秒。",
+  "foc_xtream_title": "Xtream Codes 播放列表",
+  "foc_form_remote_hint": "在输入框上按“确定”键开始输入，按“返回”键关闭键盘。"
+}

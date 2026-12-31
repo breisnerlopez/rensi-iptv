@@ -1,0 +1,45 @@
+{
+  "foc_signin_bad_credentials": "The provider rejected this username or password. Check both.",
+  "foc_signin_unreachable": "Can't reach this server. Check the address and port.",
+  "foc_signin_timeout": "The server took too long to answer. Check the address or try again.",
+  "foc_signin_expired": "This account has expired. Renew it with your provider.",
+  "foc_signin_disabled": "Your provider has disabled this account.",
+  "foc_signin_not_panel": "The server answered, but it is not an Xtream Codes panel. Check the address.",
+  "foc_signin_http_error": "The server answered with error {code}. Try again later.",
+  "foc_checking_server": "Checking the server…",
+  "foc_pin_new": "Choose a PIN of at least {min} digits",
+  "foc_pin_repeat": "Repeat the PIN",
+  "foc_pin_too_short": "The PIN needs at least {min} digits",
+  "foc_pin_mismatch": "The PINs do not match. Start again.",
+  "foc_pin_wait": "Too many attempts. Wait {seconds} s.",
+  "foc_xtream_title": "Xtream Codes playlist",
+  "foc_form_remote_hint": "Press OK on a field to type and BACK to close the keyboard.",
+  "@foc_signin_http_error": {
+    "placeholders": {
+      "code": {
+        "type": "int"
+      }
+    }
+  },
+  "@foc_pin_new": {
+    "placeholders": {
+      "min": {
+        "type": "int"
+      }
+    }
+  },
+  "@foc_pin_too_short": {
+    "placeholders": {
+      "min": {
+        "type": "int"
+      }
+    }
+  },
+  "@foc_pin_wait": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  }
+}

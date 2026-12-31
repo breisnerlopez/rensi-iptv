@@ -100,5 +100,6 @@
   "fic_download_confirm": "{count,plural, =1{1 एपिसोड डाउनलोड करें?} other{{count} एपिसोड डाउनलोड करें?}}",
   "fic_download_confirm_body": "ये एक-एक करके डाउनलोड होते हैं और काफ़ी जगह ले सकते हैं। जो पहले से हैं वे छोड़ दिए जाते हैं।",
   "fic_download_queued": "{count,plural, =1{1 एपिसोड डाउनलोड में जोड़ा गया} other{{count} एपिसोड डाउनलोड में जोड़े गए}}",
-  "fic_download_have_all": "पूरा सीज़न पहले से डाउनलोड में है"
+  "fic_download_have_all": "पूरा सीज़न पहले से डाउनलोड में है",
+  "fic_download_preparing": "डाउनलोड तैयार हो रहे हैं…"
 }

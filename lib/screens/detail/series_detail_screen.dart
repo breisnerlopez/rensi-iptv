@@ -554,6 +554,8 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
       confirm: loc.fic_download,
     );
     if (!ok || !mounted) return;
+    // Se consulta el tamaño de cada uno: en una temporada larga, tarda.
+    toast(loc.fic_download_preparing);
     try {
       final added = await DetailServices.instance.downloadAll(context, pending);
       if (added == null || !mounted) return;

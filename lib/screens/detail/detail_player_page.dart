@@ -84,6 +84,10 @@ class _DetailPlayerPageState extends State<DetailPlayerPage> {
   late ContentItem _item = widget.item;
   bool _ready = false;
   bool _wasPlaying = false;
+
+  /// Último latido con imagen de lo que suena. El historial va hasta 20 s por
+  /// detrás: no sirve para saber si se llegó al final.
+  PlaybackBeat? _last;
   bool _asking = false;
   bool _closing = false;
   Duration? _start;
@@ -109,6 +113,7 @@ class _DetailPlayerPageState extends State<DetailPlayerPage> {
       if (e is ContentItem &&
           e.contentType != ContentType.liveStream &&
           ids.contains(e.id)) {
+        if (_outcome.lastId != e.id) _last = null;
         _outcome.lastId = e.id;
       }
     });
@@ -165,6 +170,7 @@ class _DetailPlayerPageState extends State<DetailPlayerPage> {
   void _onBeat(PlaybackBeat b) {
     if (b.position > Duration.zero) {
       _outcome.started = true;
+      _last = b;
     } else {
       _outcome.started ??= false;
     }
@@ -190,12 +196,25 @@ class _DetailPlayerPageState extends State<DetailPlayerPage> {
     final item = widget.queue.isEmpty ? widget.item : widget.queue.last;
     final row = await _history(item);
     if (!mounted || _asking || _closing) return;
-    final state = WatchState.of(row);
+    final state = _stateAtEnd(item, row);
     if (DateTime.now().difference(_openedAt) < DetailPlayerPage.minWatch) {
       return;
     }
+    if (state == null) return; // Sin saber dónde paró no se afirma un corte.
     if (state.isWatched) return _close();
     await _offerResume(item, state);
+  }
+
+  /// Dónde estaba el vídeo al pararse, según el reproductor. El historial solo
+  /// aporta la duración si falta, o confirma que se había visto.
+  WatchState? _stateAtEnd(ContentItem item, WatchHistory? row) {
+    final beat = _last;
+    final saved = WatchState.of(row);
+    final total = beat?.duration ?? row?.totalDuration ?? item.duration;
+    if (beat == null || total == null || total <= Duration.zero) {
+      return saved.isWatched ? saved : null;
+    }
+    return WatchState.at(beat.position, total);
   }
 
   void _close() {
@@ -231,7 +250,8 @@ class _DetailPlayerPageState extends State<DetailPlayerPage> {
     if (!resume) return _close();
     setState(() {
       _item = item;
-      _start = state.startOverride;
+      _start = state.position;
+      _last = null;
       _attempt++;
     });
   }

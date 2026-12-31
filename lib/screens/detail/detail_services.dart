@@ -190,7 +190,7 @@ class DetailServices {
       final id =
           categoryId ??
           item.seriesStream?.categoryId ??
-          (isM3u ? await _m3uSeriesCategory(item.id) : null);
+          (isM3u ? await m3uSeriesCategory(item.id) : null);
       if (id == null || id.isEmpty) return const [];
       final List<ContentItem> pool;
       if (isXtreamCode) {
@@ -226,7 +226,7 @@ class DetailServices {
   ContentItem _m3uSeriesItem(M3uSerie s) =>
       ContentItem(s.seriesId, s.name, s.cover ?? '', ContentType.series);
 
-  Future<String?> _m3uSeriesCategory(String seriesId) async =>
+  Future<String?> m3uSeriesCategory(String seriesId) async =>
       (await (_db.select(_db.m3uSeries)
                 ..where(
                   (t) =>

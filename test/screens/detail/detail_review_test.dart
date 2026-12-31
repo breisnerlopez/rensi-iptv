@@ -4,12 +4,17 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/detail/detail_player_page.dart';
 import 'package:rensi_iptv/screens/detail/detail_services.dart';
 import 'package:rensi_iptv/screens/detail/detail_widgets.dart';
 import 'package:rensi_iptv/screens/movies/movie_screen.dart';
 import 'package:rensi_iptv/screens/series/series_screen.dart';
+import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 
 import 'detail_harness.dart';
@@ -183,15 +188,17 @@ void main() {
         FakeServices(info: movieInfo)..rows['m1'] = seen('m1', 40, 125),
       );
       await key(tester, okKey);
+      s.beats.add(_beat(2410, total: 7500)); // el historial va por detrás
       EventBus().emit('cast_player_completed', 'm1');
       await calm(tester);
       await shot(tester, 'fichas/reproductor_corte.png');
       expect(find.text('Se cortó la reproducción'), findsOneWidget);
-      expect(focusedLabel(), 'Reanudar desde 40:00');
+      expect(focusedLabel(), 'Reanudar desde 40:10');
       await key(tester, okKey);
       expect(find.text('Se cortó la reproducción'), findsNothing);
       expect(s.played.length, greaterThan(1));
-      expect(s.played.last.start, isNull, reason: 'reanuda con el historial');
+      expect(s.played.last.start, const Duration(seconds: 2410));
+      s.beats.add(_beat(2415, total: 7500));
 
       EventBus().emit('cast_player_completed', 'm1');
       await calm(tester);
@@ -209,6 +216,18 @@ void main() {
       await calm(tester);
       expect(focusKey(), _play);
       expect(find.text('Volver a ver'), findsOneWidget);
+    });
+
+    testWidgets('sin saber dónde paró, no afirma un corte', (tester) async {
+      await movie(
+        tester,
+        FakeServices(info: movieInfo)..rows['m1'] = seen('m1', 40, 125),
+      );
+      await key(tester, okKey);
+      EventBus().emit('cast_player_completed', 'm1');
+      await calm(tester);
+      expect(find.text('REPRODUCTOR'), findsOneWidget);
+      expect(find.text('Se cortó la reproducción'), findsNothing);
     });
 
     testWidgets('en el teléfono también se cierra al acabar, no al pausar', (
@@ -363,6 +382,8 @@ void main() {
       expect(focusKey(), 'f:coincidencia:automatica');
       await key(tester, okKey);
       expect(s.manual, isEmpty);
+      expect(s.tmdbIds.last, isNull, reason: 'busca otra vez por título');
+      expect(s.persisted, isEmpty, reason: 'nada manual en el catálogo');
       expect(focusKey(), 'f:ficha:mas');
     });
 
@@ -394,6 +415,44 @@ void main() {
     expect(focusKey(), 'f:ficha:version:v2');
     expect(find.text('VOSE'), findsWidgets);
     expectFocusVisible();
+  });
+
+  testWidgets('serie M3U: otra versión de una categoría bloqueada pide el PIN', (
+    tester,
+  ) async {
+    ContentItem m3u(String id) =>
+        ContentItem(id, 'La costa', '', ContentType.series);
+    final s = FakeServices(cached: seriesDetail({1: 3}))
+      ..versions = [m3u('libre'), m3u('cerrada')]
+      ..categories = {'libre': 'a', 'cerrada': 'b'};
+    await setUpDetail(s, tv: true);
+    AppState.currentPlaylist = Playlist(
+      id: 'lista',
+      name: 'M3U',
+      type: PlaylistType.m3u,
+      createdAt: DateTime(2026),
+    );
+    await UserPreferences.setLockedCategories(['b']);
+    await openDetail(tester, SeriesScreen(contentItem: seriesItem()));
+    await key(tester, izquierda);
+    while (focusKey() != 'f:ficha:mas') {
+      await key(tester, focusKey() == _play ? abajo : derecha);
+    }
+    await key(tester, okKey);
+    await key(tester, abajo);
+    await key(tester, okKey);
+    expect(focusKey(), 'f:ficha:version:libre');
+    final before = find.byType(SeriesScreen, skipOffstage: false);
+    final open = before.evaluate().length;
+    await key(tester, derecha);
+    await key(tester, okKey);
+    expect(before.evaluate(), hasLength(open), reason: 'espera el PIN');
+    expect(focusKey(), isNot('f:ficha:version:cerrada'));
+    await atras(tester);
+    expect(before.evaluate(), hasLength(open));
+    await key(tester, izquierda);
+    await key(tester, okKey);
+    expect(before.evaluate(), hasLength(open + 1));
   });
 
   group('serie', () {

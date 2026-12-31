@@ -60,6 +60,8 @@ class FakeServices extends DetailServices {
   /// Ids que el proveedor ya no tiene.
   final Set<String> missing = {};
   int goneChecks = 0;
+  final List<int> persisted = [];
+  Map<String, String> categories = const {};
   final beats = StreamController<PlaybackBeat>.broadcast(sync: true);
 
   /// Mientras no se complete, `fetchSeries`/`vodInfo` siguen cargando.
@@ -79,7 +81,11 @@ class FakeServices extends DetailServices {
   }
 
   @override
-  Future<void> persistMovieTmdbId(ContentItem item, int tmdbId) async {}
+  Future<void> persistMovieTmdbId(ContentItem item, int tmdbId) async =>
+      persisted.add(tmdbId);
+  @override
+  Future<String?> m3uSeriesCategory(String seriesId) async =>
+      categories[seriesId];
   @override
   Future<List<ContentItem>> similarMovies(
     ContentItem item, {

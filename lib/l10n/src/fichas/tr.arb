@@ -100,5 +100,6 @@
   "fic_download_confirm": "{count,plural, =1{1 bölüm indirilsin mi?} other{{count} bölüm indirilsin mi?}}",
   "fic_download_confirm_body": "Tek tek indirilir ve çok yer kaplayabilir. Sende olanlar atlanır.",
   "fic_download_queued": "{count,plural, =1{1 bölüm indirmelere eklendi} other{{count} bölüm indirmelere eklendi}}",
-  "fic_download_have_all": "Tüm sezon zaten indirmelerde"
+  "fic_download_have_all": "Tüm sezon zaten indirmelerde",
+  "fic_download_preparing": "İndirmeler hazırlanıyor…"
 }

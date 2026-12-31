@@ -115,8 +115,20 @@ class _FixMatchState extends State<_FixMatch> {
 
   void _choose(int? id) => Navigator.of(context).pop(MatchChoice(id));
 
+  void _closeKeyboard() {
+    setState(() => _typing = false);
+    _focusAfterFrame(_search);
+  }
+
+  /// ATRÁS en el teclado vuelve a los candidatos; en ellos, cierra el panel.
   @override
-  Widget build(BuildContext context) => _typing ? _keyboard() : _list();
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_typing,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop && _typing) _closeKeyboard();
+    },
+    child: _typing ? _keyboard() : _list(),
+  );
 
   Widget _list() {
     final loc = context.loc;

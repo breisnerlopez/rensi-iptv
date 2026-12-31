@@ -1,0 +1,17 @@
+{
+  "foc_signin_bad_credentials": "प्रदाता ने यह उपयोगकर्ता नाम या पासवर्ड अस्वीकार किया। दोनों जाँचें।",
+  "foc_signin_unreachable": "इस सर्वर से कनेक्ट नहीं हो सका। पता और पोर्ट जाँचें।",
+  "foc_signin_timeout": "सर्वर ने जवाब देने में बहुत समय लिया। पता जाँचें या फिर कोशिश करें।",
+  "foc_signin_expired": "यह खाता समाप्त हो चुका है। अपने प्रदाता से इसे नवीनीकृत करें।",
+  "foc_signin_disabled": "आपके प्रदाता ने यह खाता बंद कर दिया है।",
+  "foc_signin_not_panel": "सर्वर ने जवाब दिया, लेकिन यह Xtream Codes पैनल नहीं है। पता जाँचें।",
+  "foc_signin_http_error": "सर्वर ने त्रुटि {code} दी। बाद में कोशिश करें।",
+  "foc_checking_server": "सर्वर की जाँच हो रही है…",
+  "foc_pin_new": "कम से कम {min} अंकों का PIN चुनें",
+  "foc_pin_repeat": "PIN दोहराएँ",
+  "foc_pin_too_short": "PIN में कम से कम {min} अंक होने चाहिए",
+  "foc_pin_mismatch": "PIN मेल नहीं खाते। फिर से शुरू करें।",
+  "foc_pin_wait": "बहुत अधिक प्रयास। {seconds} से. प्रतीक्षा करें।",
+  "foc_xtream_title": "Xtream Codes प्लेलिस्ट",
+  "foc_form_remote_hint": "लिखने के लिए फ़ील्ड पर OK दबाएँ और कीबोर्ड बंद करने के लिए BACK।"
+}

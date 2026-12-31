@@ -305,5 +305,6 @@
       }
     }
   },
-  "fic_download_have_all": "You already have the whole season in downloads"
+  "fic_download_have_all": "You already have the whole season in downloads",
+  "fic_download_preparing": "Preparing downloads…"
 }

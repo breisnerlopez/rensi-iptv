@@ -205,6 +205,8 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
     _rebuildMovie();
   }
 
+  /// La elección vive solo en las preferencias. Escrita además en el catálogo,
+  /// «Volver a la automática» la encontraría allí y seguiría mandando.
   Future<void> _fixMatch() async {
     if (!await fixMatch(TmdbMediaType.movie, _tmdb?.id)) return;
     setState(() {
@@ -213,12 +215,6 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
     });
     if (!mounted) return;
     await _loadDetails(Localizations.localeOf(context));
-    final id = _match ?? 0;
-    if (id > 0) {
-      unawaited(
-        DetailServices.instance.persistMovieTmdbId(widget.contentItem, id),
-      );
-    }
   }
 
   Future<void> _loadVersions() async {

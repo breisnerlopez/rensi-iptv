@@ -150,16 +150,20 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
     ),
   );
 
-  void openSimilar(ContentItem item) {
-    // Una serie M3U no trae su `m3uItem` y el enrutador la trataría como un
-    // archivo. Es de la misma categoría que esta, ya autorizada.
-    if (isM3u && item.contentType == ContentType.series) {
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => SeriesScreen(contentItem: item)),
-      );
-      return;
+  /// Abre un título parecido u otra versión, con el mismo control parental que
+  /// cualquier otra entrada.
+  Future<void> openSimilar(ContentItem item) async {
+    if (!isM3u || item.contentType != ContentType.series) {
+      return navigateByContentType(context, item);
     }
-    navigateByContentType(context, item);
+    // Una serie M3U no trae su `m3uItem`: el enrutador la trataría como un
+    // archivo y no sabría su categoría, que está en la base.
+    final category = await DetailServices.instance.m3uSeriesCategory(item.id);
+    if (!mounted || !await parentalAllowsCategory(context, category)) return;
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => SeriesScreen(contentItem: item)),
+    );
   }
 
   /// Cambia el historial, guarda cómo deshacerlo y avisa.
