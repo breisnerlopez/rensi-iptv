@@ -3366,7 +3366,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // si la pide el usuario, nunca por el idioma guardado.
         final plane = _plane;
         final initial = chooseInitialSubtitle(
-            plane == null && !_refusesImageSubs
+            plane?.imageSubtitles != null ||
+                    plane == null && !_refusesImageSubs
                 ? event.subtitle
                 : [
                     for (final s in event.subtitle)
@@ -3374,6 +3375,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
                   ],
             selectedSubtitleLanguage);
         if (kept == null &&
+            plane?.imageSubtitles == null &&
             (plane != null || _refusesImageSubs) &&
             initial == SubtitleTrack.no() &&
             _imageSubsNoticeFor != contentItem.id &&

@@ -6,6 +6,7 @@ import 'package:flutter/painting.dart' show BoxFit;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:media_kit/media_kit.dart';
+import 'package:rensi_iptv/playback/image_subtitles.dart';
 import 'package:rensi_iptv/playback/plane_fallback.dart';
 import 'package:rensi_iptv/playback/plane_geometry.dart';
 import 'package:rensi_iptv/services/video_decoder_session.dart';
@@ -77,6 +78,12 @@ class MpvPlaneController {
 
   /// Sube cada vez que se rechaza una pista de imagen elegida por el usuario.
   final ValueNotifier<int> refusedSubtitles = ValueNotifier(0);
+
+  /// Con el motor propio, quien pinta los subtítulos de imagen sobre el plano. Con
+  /// el de media_kit es `null` y esas pistas se rechazan o pasan a software.
+  final ImageSubtitles? imageSubtitles =
+      ImageSubtitles.available ? ImageSubtitles() : null;
+  String? _imageCodec;
 
   /// Perfil del códec del título, si mpv llegó a decirlo.
   String codecProfile = '';
@@ -318,7 +325,31 @@ class MpvPlaneController {
         final m = _dolbyVision.firstMatch(l.text);
         if (m != null) dolbyVisionProfile.value = int.parse(m[1]!);
       }))
-      ..add(player.stream.track.listen((_) => _startWatch()));
+      ..add(player.stream.track.listen((t) {
+        _followSubtitle(t.subtitle.codec);
+        _startWatch();
+      }));
+  }
+
+  /// Enciende o apaga la capa de subtítulos de imagen según la pista elegida.
+  void _followSubtitle(String? codec) {
+    final images = imageSubtitles;
+    if (images == null || _disposed) return;
+    final wanted = isImageSubtitleCodec(codec) ? codec!.toLowerCase() : null;
+    if (wanted == _imageCodec) return;
+    _imageCodec = wanted;
+    // Los de Blu-ray se colocan sobre la pantalla entera, franjas incluidas; los
+    // de TDT y DVD, sobre el vídeo.
+    final pgs = wanted == 'hdmv_pgs_subtitle' || wanted == 'pgssub';
+    // media_kit tiene apagado el dibujo de subtítulos de mpv: con él apagado no
+    // hay imágenes que exportar. Como orden, que no espera al núcleo.
+    for (final (name, on) in [
+      ('stretch-image-subs-to-screen', pgs),
+      ('sub-visibility', wanted != null),
+    ]) {
+      unawaited(_native.command(['set', name, on ? 'yes' : 'no']));
+    }
+    wanted == null ? images.stop() : images.start(_handle);
   }
 
   static final _dolbyVision =
@@ -551,6 +582,7 @@ class MpvPlaneController {
 
   /// ¿Admite este título los subtítulos de imagen? Sin saber el tamaño, sí.
   bool get canShowImageSubtitles {
+    if (imageSubtitles != null) return true;
     if (!softwareWorks) return false;
     var pixels = _video.width * _video.height;
     for (final t in player.state.tracks.video) {
@@ -599,7 +631,7 @@ class MpvPlaneController {
       vid: p['vid'] ?? '',
       hwdecCurrent: hasFrame.value ? p['hwdec-current'] ?? '' : '',
       rotate: int.tryParse(p['video-params/rotate'] ?? '') ?? 0,
-      subtitleCodec: sub.codec,
+      subtitleCodec: imageSubtitles == null ? sub.codec : null,
       codecErrorWithoutFrame: _codecError && !hasFrame.value,
     ));
     if (reason != PlaneFallbackReason.imageSubtitles) _refused = null;
@@ -650,6 +682,7 @@ class MpvPlaneController {
 
   Future<void> _close() async {
     _disposed = true;
+    imageSubtitles?.dispose();
     _watch?.cancel();
     _pulseTimer?.cancel();
     if (!_attachedOnce.isCompleted) {

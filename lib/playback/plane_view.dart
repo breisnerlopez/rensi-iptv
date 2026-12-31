@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:media_kit_video/media_kit_video.dart'
     show SubtitleViewConfiguration;
+import 'package:rensi_iptv/playback/image_subtitles.dart';
 import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
 
 /// Abre el hueco por el que se ve el plano: borra (pone transparente) lo que
@@ -110,6 +111,9 @@ class _PlaneVideoViewState extends State<PlaneVideoView>
         fit: StackFit.expand,
         children: [
           const PlaneHole(),
+          if (widget.controller.imageSubtitles case final images?)
+            ImageSubtitleView(
+                picture: images.picture, lift: widget.subtitleLift),
           ValueListenableBuilder<double>(
             valueListenable: widget.subtitleLift ?? _noLift,
             builder: (_, lift, child) => Padding(
