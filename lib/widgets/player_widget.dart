@@ -24,6 +24,9 @@ import 'package:rensi_iptv/widgets/player/controls/subtitle_lift.dart';
 import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
 import 'package:rensi_iptv/playback/plane_fallback.dart';
 import 'package:rensi_iptv/playback/plane_hookup.dart';
+import 'package:rensi_iptv/playback/software_trial.dart';
+import 'package:rensi_iptv/utils/video_decoder_policy.dart'
+    show VideoDecoderMode;
 import 'package:rensi_iptv/playback/plane_view.dart';
 import 'package:rensi_iptv/playback/video_surface_setting_tile.dart'
     show planeFallbackMessage;
@@ -1646,6 +1649,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     );
     if (widget.castReceiver) CastPlayerBridge.attach(_player);
     _tuning = _tuneForPerformance();
+    unawaited(planeIsDefaultHere().then((v) => _softwareBroken = v));
     watchHistoryService = WatchHistoryService();
 
     // Experimental DVR is opt-in and live-only; load the flag without blocking.
@@ -1932,6 +1936,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   Future<void> _disposePlayer() async {
     if (_playerDisposed) return;
     _playerDisposed = true;
+    _softwareTrial?.cancel();
     _decoder?.dispose();
     // Cubre el camino AppLifecycleState.detached (no pasa por State.dispose):
     // un seek diferido no debe dispararse sobre un player ya liberado.
@@ -2561,6 +2566,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
       reopen: (start) => _reopenCurrent(startAt: start),
       onFallback: () {
         if (!mounted) return;
+        // El software ni siquiera llegó a dar imagen: que no se repita.
+        if (_softwareTrial != null) {
+          _softwareTrial?.cancel();
+          unawaited(UserPreferences.setVideoDecoder('auto'));
+        }
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
           content: Text(context.loc.dec_switching),
           duration: const Duration(seconds: 2),
@@ -2633,6 +2643,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
     if (again) await _decoder?.port.applyMode(_decoder!.mode);
     _videoController = controller;
+    unawaited(_watchSoftware());
     return !mounted || _playerDisposed;
   }
 
@@ -2661,8 +2672,52 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
   }
 
-  void _onImageSubtitlesRefused() =>
-      _showNotice(context.loc.son_image_subs_too_big);
+  void _onImageSubtitlesRefused() => _showNotice(_imageSubsRefusal(context));
+
+  String _imageSubsRefusal(BuildContext context) => _plane?.softwareWorks ?? false
+      ? context.loc.son_image_subs_too_big
+      : context.loc.son_image_subs_unsupported;
+
+  /// TV donde el decodificador por software no da imagen.
+  bool _softwareBroken = false;
+
+  /// Por textura y con hardware, mpv tampoco puede pintar subtítulos de imagen:
+  /// aquí se quedarían elegidos y sin verse.
+  bool get _refusesImageSubs =>
+      _softwareBroken &&
+      _plane == null &&
+      _decoder?.mode != VideoDecoderMode.software;
+
+  SoftwareTrial? _softwareTrial;
+
+  /// Solo si lo eligió el usuario: en un respaldo no hay otra cosa que ofrecer.
+  Future<void> _watchSoftware() async {
+    _softwareTrial?.cancel();
+    _softwareTrial = null;
+    if (!await SoftwareTrial.isNeeded(await UserPreferences.getVideoDecoder()) ||
+        !mounted ||
+        _playerDisposed) {
+      return;
+    }
+    _softwareTrial = SoftwareTrial(
+      playing: () => _tvInBackground ||
+              hasError ||
+              _anyOverlayOpen ||
+              !(ModalRoute.of(context)?.isCurrent ?? true) ||
+              !_player.state.playing
+          ? null
+          : _player.state.position,
+      ask: () async => mounted && await askIfPictureIsFine(context),
+      revert: _leaveSoftware,
+    )..start();
+  }
+
+  Future<void> _leaveSoftware() async {
+    await UserPreferences.setVideoDecoder('auto');
+    if (!mounted || _playerDisposed) return;
+    _showNotice(context.loc.son_software_reverted);
+    await _remountOutput(_player.state.position);
+  }
 
   void _showNotice(String text) {
     if (!mounted) return;
@@ -2698,6 +2753,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
     final list = _player.state.playlist;
     final start =
         list.medias.isEmpty ? null : list.medias[list.index].start;
+    await _remountOutput(start ?? Duration.zero);
+  }
+
+  /// Vuelve a elegir por dónde sale el vídeo, desde cero, y reabre en [start].
+  Future<void> _remountOutput(Duration start) async {
     final decoder = _decoder;
     _decoder = null;
     setState(() => _videoController = null);
@@ -2707,7 +2767,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (await _mountOutput(await UserPreferences.getVideoDecoder())) return;
     if (VideoDecoderSession.processStuck) return _onDecoderDead();
     setState(() {});
-    await _reopenCurrent(startAt: start ?? Duration.zero);
+    await _reopenCurrent(startAt: start);
   }
 
   String get _videoCodec =>
@@ -3033,7 +3093,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
                 connectivity == ConnectivityResult.ethernet,
           );
         } catch (e) {
-          debugPrint('checkConnectivity failed, assuming online: $e');
+          debugPrint('checkConnectivity failed, assuming online: ${scrubCredentials(e)}');
           hasConnection = true;
         }
         _isFirstCheck = false;
@@ -3114,7 +3174,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // si la pide el usuario, nunca por el idioma guardado.
         final plane = _plane;
         final initial = chooseInitialSubtitle(
-            plane == null
+            plane == null && !_refusesImageSubs
                 ? event.subtitle
                 : [
                     for (final s in event.subtitle)
@@ -3122,16 +3182,16 @@ class _PlayerWidgetState extends State<PlayerWidget>
                   ],
             selectedSubtitleLanguage);
         if (kept == null &&
-            plane != null &&
+            (plane != null || _refusesImageSubs) &&
             initial == SubtitleTrack.no() &&
             _imageSubsNoticeFor != contentItem.id &&
             chooseInitialSubtitle(event.subtitle, selectedSubtitleLanguage) !=
                 SubtitleTrack.no() &&
             mounted) {
           _imageSubsNoticeFor = contentItem.id;
-          _showNotice(plane.canShowImageSubtitles
+          _showNotice(plane?.canShowImageSubtitles ?? false
               ? context.loc.son_image_subs_skipped
-              : context.loc.son_image_subs_too_big);
+              : _imageSubsRefusal(context));
         }
         await _player.setSubtitleTrack(kept ?? initial);
       }
@@ -3147,6 +3207,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
       PlayerState.selectedVideo = _player.state.track.video;
       PlayerState.selectedAudio = _player.state.track.audio;
       PlayerState.selectedSubtitle = _player.state.track.subtitle;
+
+      if (_refusesImageSubs &&
+          isImageSubtitleCodec(_player.state.track.subtitle.codec)) {
+        _onImageSubtitlesRefused();
+        await _player.setSubtitleTrack(SubtitleTrack.no());
+        return;
+      }
 
       // Track değişikliğini bildir
       EventBus().emit('player_track_changed', null);

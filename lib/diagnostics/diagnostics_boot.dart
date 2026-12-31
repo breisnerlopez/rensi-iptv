@@ -16,6 +16,7 @@ import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/diagnostics/safe_mode_screen.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/update/update_prompts.dart';
+import 'package:rensi_iptv/utils/credential_scrubber.dart';
 
 /// Puesta en marcha del diagnóstico. Es lo primero que hace `main()`:
 ///
@@ -210,7 +211,12 @@ abstract final class DiagnosticsBoot {
     final print = debugPrint;
     debugPrint = (String? message, {int? wrapWidth}) {
       if (!_inside && message != null) log.debug('app', message);
-      print(message, wrapWidth: wrapWidth);
+      // Lo que un sitio olvidara tachar tampoco llega a logcat. En QA se deja
+      // tal cual: sus guiones leen estas líneas.
+      print(
+        kRensiQa || message == null ? message : scrubCredentials(message),
+        wrapWidth: wrapWidth,
+      );
     };
   }
 

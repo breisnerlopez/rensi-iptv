@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +17,7 @@ import 'package:rensi_iptv/widgets/confirm_exit_scope.dart';
 import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 import 'package:rensi_iptv/widgets/tv/tv_page_focus.dart';
+import 'package:rensi_iptv/widgets/tv/tv_pin_pad.dart';
 
 import '../integration/harness.dart';
 import '../integration/seed.dart';
@@ -234,6 +237,83 @@ void main() {
       await verify();
       expect(find.byType(AlertDialog), findsNothing);
       expect(result, isTrue);
+    });
+  });
+
+  group('PIN cancelado mientras se comprueba', () {
+    /// Raíz → pantalla → diálogo con el PIN bueno tecleado y comprobándose.
+    Future<(NavigatorState, List<bool>)> checking(WidgetTester tester) async {
+      await tester.runAsync(() => ParentalService.instance.setPin('4321'));
+      ParentalService.instance.relock();
+      final results = <bool>[];
+      await _pumpTv(tester, const Scaffold(body: Text('raíz')));
+      final nav = Navigator.of(tester.element(find.text('raíz')));
+      unawaited(nav.push(MaterialPageRoute<void>(
+          builder: (_) => _launcher((c) async =>
+              results.add(await showParentalPinDialog(c))))));
+      await settle(tester);
+      await ok(tester);
+      for (final d in '4321'.split('')) {
+        await dpad(tester, LogicalKeyboardKey(0x30 + int.parse(d)));
+      }
+      await tester.tap(find.descendant(
+          of: find.byType(TvPinPad),
+          matching: find.bySemanticsLabel('Confirmar')));
+      await tester.pump();
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      return (nav, results);
+    }
+
+    testWidgets('no cierra la pantalla de debajo ni desbloquea',
+        (tester) async {
+      final (nav, results) = await checking(tester);
+      nav.pop(false); // Cancelar o ATRÁS
+      // Sin avanzar la animación: el diálogo sigue montado cuando llega.
+      for (var i = 0; i < 40; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump();
+      }
+      await settle(tester);
+      expect(results, [false]);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('abrir'), findsOneWidget);
+      expect(ParentalService.instance.isUnlocked, isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('con otra pantalla encima, el acierto no la cierra',
+        (tester) async {
+      final (nav, results) = await checking(tester);
+      unawaited(nav.push(MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('encima')))));
+      for (var i = 0; i < 40; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(find.text('encima'), findsOneWidget);
+      expect(results, isEmpty);
+      expect(ParentalService.instance.isUnlocked, isFalse);
+      nav.pop();
+      await settle(tester);
+      expect(find.byType(AlertDialog), findsOneWidget, reason: 'sigue pidiendo');
+    });
+
+    testWidgets('bloquear mientras tanto manda sobre el acierto',
+        (tester) async {
+      final (_, results) = await checking(tester);
+      ParentalService.instance.relock();
+      for (var i = 0; i < 40; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump();
+      }
+      expect(results, isEmpty);
+      expect(find.text('PIN incorrecto'), findsNothing);
+      expect(ParentalService.instance.isUnlocked, isFalse);
+      await _systemBack(tester);
+      expect(results, [false]);
     });
   });
 

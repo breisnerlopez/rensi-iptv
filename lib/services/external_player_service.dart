@@ -15,13 +15,18 @@ class ExternalPlayerService {
     if (!isSupported) {
       throw UnsupportedError('External player is Android-only');
     }
-    final intent = AndroidIntent(
-      action: 'action_view',
-      data: Uri.encodeFull(url),
-      type: 'video/*',
-      // 'title' is the extra VLC/MX read for the on-screen title.
-      arguments: <String, dynamic>{if (title != null && title.isNotEmpty) 'title': title},
-    );
-    await intent.launch();
+    await intentFor(url, title: title).launch();
   }
+
+  /// The address goes in `data` and nowhere else: Android shortens it in its own
+  /// logs, which it does not do with the extras.
+  @visibleForTesting
+  static AndroidIntent intentFor(String url, {String? title}) =>
+      AndroidIntent(
+        action: 'action_view',
+        data: Uri.encodeFull(url),
+        type: 'video/*',
+        // 'title' is the extra VLC/MX read for the on-screen title.
+        arguments: <String, dynamic>{if (title != null && title.isNotEmpty) 'title': title},
+      );
 }

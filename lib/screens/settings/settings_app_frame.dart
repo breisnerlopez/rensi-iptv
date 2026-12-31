@@ -201,6 +201,8 @@ class _LeaveApp extends PopEntry<Object?> {
 /// Se marcha sin dar el PIN.
 void leaveLockedApp() {
   AppLock.abandon();
+  // Un PIN a medio comprobar ya no abre.
+  ParentalService.instance.relock();
   unawaited(SystemNavigator.pop());
 }
 

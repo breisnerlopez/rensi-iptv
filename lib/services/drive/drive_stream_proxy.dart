@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
 
+import 'package:rensi_iptv/security/lan_guard.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
 
 /// Entrega un token válido; `rejected` es el que Google acaba de rechazar.
@@ -245,7 +246,7 @@ class _LanShare {
           for (var i = 0; i < 16; i++)
             random.nextInt(256).toRadixString(16).padLeft(2, '0'),
         ].join();
-        server.listen(_serve, onError: (_) {});
+        server.lanOnly.listen(_serve, onError: (_) {});
       } catch (_) {
         return null;
       }

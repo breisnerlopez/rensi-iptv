@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Bundle
 import android.view.Surface
 import info.breisner.rensi.iptv.videoplane.Baliza
+import info.breisner.rensi.iptv.videoplane.MotorMpv
 import info.breisner.rensi.iptv.videoplane.MpvNativo
 import info.breisner.rensi.iptv.videoplane.VideoPlaneView
 import info.breisner.rensi.iptv.videoplane.uneConMpv
@@ -35,6 +36,7 @@ class SondaMpvActivity : Activity(), VideoPlaneView.Oyente, Reproductor {
         vista.oyente = this
         setContentView(vista)
         base = SondaBase(this, "S4a", vista)
+        MotorMpv.salida = intent.getStringExtra("vo") ?: "mediacodec_embed"
         val url = base.url() ?: return finish()
         if (SerieAperturas.pedida(intent)) {
             serie = SerieAperturas(intent, this, { vista.superficie }).also { it.empieza() }

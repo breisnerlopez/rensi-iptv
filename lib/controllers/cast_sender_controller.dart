@@ -21,6 +21,7 @@ import '../models/playlist_model.dart';
 import '../models/watch_history.dart';
 import '../repositories/user_preferences.dart';
 import '../utils/connectivity_helper.dart';
+import '../utils/credential_scrubber.dart';
 import 'package:rensi_iptv/utils/resume_position.dart';
 import '../services/app_state.dart';
 import '../services/service_locator.dart';
@@ -567,7 +568,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
         _set(CastPhase.devicesFound);
       }
     } catch (e) {
-      _set(CastPhase.error, error: e.toString());
+      _set(CastPhase.error, error: scrubCredentials(e));
     }
   }
 
@@ -611,7 +612,8 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
   /// Abre el canal en la primera dirección de [tv] que conteste.
   Future<CastDevice> _open(PhoneSenderService sender, CastDevice tv,
       [Duration limit = const Duration(seconds: 10)]) async {
-    final host = await castReachableHost(tv.hosts, tv.port,
+    final host = await castReachableHost(
+        await castNumericHosts(tv.hosts), tv.port,
         timeout: limit < const Duration(seconds: 3)
             ? limit
             : const Duration(seconds: 3));
@@ -656,7 +658,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
       }
       _set(CastPhase.pairing);
     } catch (e) {
-      _set(CastPhase.error, error: e.toString());
+      _set(CastPhase.error, error: scrubCredentials(e));
     }
   }
 
@@ -682,7 +684,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
       }
       await _startPlayback();
     } catch (e) {
-      _set(CastPhase.error, error: e.toString());
+      _set(CastPhase.error, error: scrubCredentials(e));
     }
   }
 
@@ -943,7 +945,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     try {
       lanUrl = await server.serve(filePath);
     } catch (e) {
-      _set(CastPhase.error, error: e.toString());
+      _set(CastPhase.error, error: scrubCredentials(e));
       return;
     }
     // El caso celular ya se cortó arriba; lanIp() cubre el resto (modo avión /
