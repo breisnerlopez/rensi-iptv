@@ -3,6 +3,7 @@
 // seek ramp (Fix #6) and the reconnect resume anchor (Fix #4). No Player needed.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState;
+import 'package:rensi_iptv/services/subtitles/subtitle_choice.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
 
 void main() {
@@ -13,20 +14,20 @@ void main() {
     ];
 
     test('sin preferencia (auto) → apagados', () {
-      expect(chooseInitialSubtitle(subs, 'auto').id, SubtitleTrack.no().id);
+      expect(chooseSubtitle(tracks: subs, preferred: 'auto').id, SubtitleTrack.no().id);
     });
     test('preferencia vacía / null → apagados', () {
-      expect(chooseInitialSubtitle(subs, '').id, SubtitleTrack.no().id);
-      expect(chooseInitialSubtitle(subs, 'null').id, SubtitleTrack.no().id);
+      expect(chooseSubtitle(tracks: subs, preferred: '').id, SubtitleTrack.no().id);
+      expect(chooseSubtitle(tracks: subs, preferred: 'null').id, SubtitleTrack.no().id);
     });
     test("'off' explícito → apagados", () {
-      expect(chooseInitialSubtitle(subs, 'off').id, SubtitleTrack.no().id);
+      expect(chooseSubtitle(tracks: subs, preferred: 'off').id, SubtitleTrack.no().id);
     });
     test('preferencia explícita que existe → esa pista', () {
-      expect(chooseInitialSubtitle(subs, 'eng').id, 's2');
+      expect(chooseSubtitle(tracks: subs, preferred: 'eng').id, 's2');
     });
     test('preferencia explícita SIN pista → sigue apagado (nunca auto-on)', () {
-      expect(chooseInitialSubtitle(subs, 'fra').id, SubtitleTrack.no().id);
+      expect(chooseSubtitle(tracks: subs, preferred: 'fra').id, SubtitleTrack.no().id);
     });
   });
 
