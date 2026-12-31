@@ -130,8 +130,21 @@ class MainActivity : AudioServiceActivity() {
                     // Último recurso si el decodificador se queda bloqueado: solo
                     // terminar el proceso lo libera.
                     "restartApp" -> {
-                        startActivity(android.content.Intent.makeRestartActivityTask(componentName))
+                        val again = Intent.makeRestartActivityTask(componentName)
+                        // Con un enlace rensi://open, la app vuelve a ese título.
+                        (call.arguments as? String)?.let {
+                            again.action = Intent.ACTION_VIEW
+                            again.data = android.net.Uri.parse(it)
+                        }
+                        startActivity(again)
                         Runtime.getRuntime().exit(0)
+                    }
+                    "videoImages" -> try {
+                        result.success(
+                            VideoImages.inspect(
+                                flutterEngine.renderer, call.arguments == true))
+                    } catch (e: Exception) {
+                        result.error("videoImages", e.toString(), null)
                     }
                     "setAutoEnter" -> {
                         autoPipEnabled = (call.arguments as? Boolean) ?: false

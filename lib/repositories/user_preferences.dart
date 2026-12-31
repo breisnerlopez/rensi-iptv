@@ -38,6 +38,7 @@ class UserPreferences {
   // What 'auto' learnt on this device: the mode that worked for a codec when
   // the resolved one gave no picture.
   static const String _keyVideoDecoderMemory = 'video_decoder_auto_memory';
+  static const String _keyDecoderRestarts = 'video_decoder_auto_restarts';
   static const String _keyVideoSurface = 'video_surface';
   static const String _keySpeedUpOnLongPress = 'speed_up_on_long_press';
   static const String _keySeekOnDoubleTap = 'seek_on_double_tap';
@@ -82,6 +83,8 @@ class UserPreferences {
     _keyVideoDecoder,
     // Learnt from this device's own decoder failures: never travels.
     _keyVideoDecoderMemory,
+    // When the app restarted itself over a stuck decoder: history of this device.
+    _keyDecoderRestarts,
     // One-shot onboarding/hint counters: per-install UX state.
     _keyOkHintCount,
     _keyTmdbOnboardingSeen,
@@ -1040,6 +1043,25 @@ class UserPreferences {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyVideoDecoderMemory,
         jsonEncode({'device': device, 'codecs': codecs}));
+  }
+
+  /// True if the app may restart itself over a stuck decoder, and counts it. At
+  /// most twice every ten minutes, so it can never end up in a restart loop.
+  static Future<bool> claimDecoderRestart({DateTime? now}) async {
+    const window = Duration(minutes: 10);
+    final at = now ?? DateTime.now();
+    final prefs = await SharedPreferences.getInstance();
+    final recent = [
+      for (final s in prefs.getStringList(_keyDecoderRestarts) ?? <String>[])
+        if (DateTime.fromMillisecondsSinceEpoch(int.tryParse(s) ?? 0)
+                .difference(at)
+                .abs() <
+            window)
+          s,
+    ];
+    if (recent.length >= 2) return false;
+    return prefs.setStringList(
+        _keyDecoderRestarts, [...recent, '${at.millisecondsSinceEpoch}']);
   }
 
   // ── Remote control mapping (see lib/input) ─────────────────────────────────

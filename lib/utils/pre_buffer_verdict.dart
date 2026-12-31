@@ -44,7 +44,11 @@ class PreBufferJudge {
 
   /// La velocidad MEDIDA hasta ahora no alcanza para este título. Que la caché
   /// tarde en crecer no basta: en la TV el video ya la consume mientras se llena.
+  /// Y los primeros segundos no cuentan: leer la cabecera y colocarse en la
+  /// posición son peticiones sueltas, y la media sale ridícula con buena red.
   bool get looksSlow =>
+      _openSince != null &&
+      _lastReadable - _openSince! >= maxWait &&
       _speedCount >= _minSpeedSamples && _speedSum / _speedCount < _required;
 
   /// [bufferedSecs]/[speedBps] null = mpv no pudo dar la métrica.
