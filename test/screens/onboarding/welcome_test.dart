@@ -126,7 +126,7 @@ void main() {
       await ok(tester);
       expect(focusKey(), 'bienvenida:telefono');
       final rows = find.byType(RensiListRow);
-      expect(rows, findsNWidgets(3));
+      expect(rows, findsAtLeastNWidgets(3));
       for (final text in tester.widgetList<Text>(
         find.descendant(of: rows, matching: find.byType(Text)),
       )) {

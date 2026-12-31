@@ -543,6 +543,8 @@ class _SourceStep extends StatelessWidget {
       icon: RensiIcons.settings,
       title: loc.nav_settings,
       subtitle: loc.nav_settings_no_list_help,
+      largeSubtitle: true,
+      subtitleLines: 2,
       chevron: true,
       onPressed: onSettings,
     );
