@@ -117,6 +117,8 @@ class UserPreferences {
     _keyTraktSyncWatchlist,
     _keyTraktClientIdCustom,
     _keyTraktMatches,
+    _keyTvTextScale,
+    _keyTvReduceMotion,
   ];
 
   static Future<Map<String, Object>> exportSettings() async {
@@ -192,6 +194,11 @@ class UserPreferences {
       }
       return null;
     },
+    _keyTvTextScale: (v) {
+      if (v is num) return v.toDouble().clamp(1.0, 1.3);
+      return null;
+    },
+    _keyTvReduceMotion: (v) => v is bool ? v : null,
     // A backup is user-supplied JSON: only accept an http(s) EPG source.
     _keyXmltvUrl: (v) {
       if (v is! String) return null;
@@ -800,4 +807,22 @@ class UserPreferences {
 
   static Future<void> setTraktMatches(String json) async =>
       (await SharedPreferences.getInstance()).setString(_keyTraktMatches, json);
+  // ── Presentación en TV (ver RensiDisplay, lib/design/rensi_display.dart) ───
+
+  static const String _keyTvTextScale = 'tv_text_scale';
+  static const String _keyTvReduceMotion = 'tv_reduce_motion';
+
+  /// Tamaño del texto en TV: 1,0 / 1,15 / 1,3. Null si nunca se eligió.
+  static Future<double?> getTvTextScale() async =>
+      (await SharedPreferences.getInstance()).getDouble(_keyTvTextScale);
+
+  static Future<void> setTvTextScale(double value) async =>
+      (await SharedPreferences.getInstance()).setDouble(_keyTvTextScale, value);
+
+  static Future<bool> getTvReduceMotion() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyTvReduceMotion) ??
+      false;
+
+  static Future<void> setTvReduceMotion(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyTvReduceMotion, value);
 }
