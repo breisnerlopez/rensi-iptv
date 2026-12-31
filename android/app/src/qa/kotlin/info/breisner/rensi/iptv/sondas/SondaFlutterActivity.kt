@@ -1,11 +1,11 @@
 package info.breisner.rensi.iptv.sondas
 
 import android.content.Context
+import android.graphics.Rect
 import android.os.Bundle
 import android.view.View
 import info.breisner.rensi.iptv.videoplane.Baliza
 import info.breisner.rensi.iptv.videoplane.VideoPlaneHost
-import info.breisner.rensi.iptv.videoplane.VideoPlaneView
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.android.FlutterSurfaceView
 import io.flutter.embedding.android.RenderMode
@@ -29,13 +29,19 @@ import io.flutter.plugin.platform.PlatformViewFactory
  *      `textura`     Flutter dibujado dentro de la ventana (TextureView);
  *      `hibrida`     Flutter opaco y el vídeo como vista de plataforma.
  *  - `impeller`: `false` para pintar con Skia.
+ *  - `aperturas`: más de 1 = S4d, ver [SerieAperturas].
+ *  - `cierre` (S0): `directo` (cerrar el reproductor sin más, como la app que
+ *    falló en la TV) u `ordenado` (soltar antes decodificador y superficie).
+ *  - `lecturas_sync` (S0): leer mpv desde el hilo principal, como hacía la app.
  */
 class SondaFlutterActivity : FlutterActivity() {
     private lateinit var base: SondaBase
     private var plano: VideoPlaneHost? = null
-    private var vistaExo: VideoPlaneView? = null
     private var exo: ExoEnPlano? = null
     private var canal: MethodChannel? = null
+    private val lector = LectorMpv()
+    private var serie: SerieAperturas? = null
+    private var vistaFlutter: FlutterSurfaceView? = null
 
     private val porTextura get() = intent.getStringExtra("ruta") == "textura"
     private val conExo get() = intent.getStringExtra("motor") == "exo"
@@ -60,6 +66,7 @@ class SondaFlutterActivity : FlutterActivity() {
     }
 
     override fun onFlutterSurfaceViewCreated(vista: FlutterSurfaceView) {
+        vistaFlutter = vista
         if (transparente && modo == "intermedia") {
             // El orden «encima de todo» que pone Flutter gana si no se retira.
             vista.setZOrderOnTop(false)
@@ -74,7 +81,7 @@ class SondaFlutterActivity : FlutterActivity() {
             plano = VideoPlaneHost(this).also { p ->
                 p.conecta(mensajero, insertar = modo != "hibrida")
                 if (conExo) {
-                    exo = ExoEnPlano(this, p.vista)
+                    if (!SerieAperturas.pedida(intent)) exo = ExoEnPlano(this, p.vista)
                     p.vista.visibility = View.VISIBLE
                 }
                 if (modo == "hibrida") {
@@ -111,10 +118,30 @@ class SondaFlutterActivity : FlutterActivity() {
                             "hwdec" to (intent.getStringExtra("hwdec") ?: "mediacodec"),
                             "inicioMs" to intent.getLongExtra("inicio_ms", 0),
                             "capas" to intent.getBooleanExtra("capas", true),
+                            "serie" to SerieAperturas.pedida(intent),
+                            "ordenado" to (intent.getStringExtra("cierre") == "ordenado"),
+                            "lecturasSync" to intent.getBooleanExtra("lecturas_sync", false),
                         ),
                     )
                     "abreExo" -> {
                         exo?.abre(base.url() ?: "", intent.getLongExtra("inicio_ms", 0))
+                        resultado.success(null)
+                    }
+                    // Dart: «el reproductor en uso es este» (0 = ninguno). Contesta
+                    // cuando ya no queda ninguna lectura sobre el anterior.
+                    "reproductor" -> {
+                        val h = (llamada.arguments as Number).toLong()
+                        if (h != 0L) lector.usa(h)
+                        resultado.success(h != 0L || lector.suelta())
+                    }
+                    "lista" -> {
+                        empiezaSerie()
+                        resultado.success(null)
+                    }
+                    "latido" -> {
+                        val datos = llamada.arguments<Map<String, Any?>>().orEmpty()
+                        if (conExo) Baliza.emite("INTERFAZ", *datos.map { it.key to it.value }.toTypedArray())
+                        else lector.late(datos)
                         resultado.success(null)
                     }
                     "baliza" -> {
@@ -139,8 +166,44 @@ class SondaFlutterActivity : FlutterActivity() {
         }
     }
 
+    private fun empiezaSerie() {
+        val p = plano?.vista
+        serie = if (p == null) {
+            // Sin plano no hay superficie de vídeo: se mira la de Flutter, solo la
+            // parte sin textos ni barra en movimiento.
+            val m = resources.displayMetrics
+            SerieAperturas(
+                intent, EnDart(), { vistaFlutter }, Rect(0, 0, m.widthPixels, m.heightPixels * 6 / 10),
+            )
+        } else {
+            SerieAperturas(intent, if (conExo) ExoRepetido(this, p) else EnDart(), { p.superficie })
+        }.also { it.empieza() }
+    }
+
+    /** El reproductor vive en Dart (media_kit); aquí solo se le dan órdenes. */
+    private inner class EnDart : Reproductor {
+        override fun abre(url: String, inicioMs: Long, listo: () -> Unit) =
+            pide("abre", mapOf("url" to url, "inicioMs" to inicioMs), listo)
+
+        override fun cierra(listo: () -> Unit) = pide("cierra", null, listo)
+
+        override fun posicionMs(): Long? =
+            lector.lee("time-pos")?.get("time-pos")?.toDoubleOrNull()?.let { (it * 1000).toLong() }
+
+        private fun pide(que: String, datos: Any?, listo: () -> Unit) {
+            canal?.invokeMethod(que, datos, object : MethodChannel.Result {
+                override fun success(r: Any?) = listo()
+                override fun error(c: String, m: String?, d: Any?) {
+                    Baliza.emite("ERROR", "que" to "$que: $m")
+                }
+                override fun notImplemented() = Baliza.emite("ERROR", "que" to "$que sin atender")
+            })
+        }
+    }
+
     override fun cleanUpFlutterEngine(motor: FlutterEngine) {
         base.para()
+        serie?.para()
         exo?.cierra()
         plano?.cierra()
         canal?.setMethodCallHandler(null)

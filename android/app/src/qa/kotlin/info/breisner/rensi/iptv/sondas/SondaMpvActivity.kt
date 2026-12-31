@@ -13,17 +13,21 @@ import kotlin.math.roundToInt
 /**
  * S4a · mpv sobre SurfaceView, sin Flutter en el proceso de pintado. Aísla el
  * motor: si S3 va por el plano de vídeo y esta no, el problema es de mpv.
+ * Con el extra `aperturas` repite el ciclo completo en el mismo proceso (S4d).
  */
-class SondaMpvActivity : Activity(), VideoPlaneView.Oyente {
+class SondaMpvActivity : Activity(), VideoPlaneView.Oyente, Reproductor {
     private lateinit var base: SondaBase
     private lateinit var vista: VideoPlaneView
     private val union = MpvPlaneBinding { evento, _ -> if (evento == "enganchado") alVolver() }
+    private val lector = LectorMpv()
+    private var serie: SerieAperturas? = null
     private var mpv = 0L
-    private var veces = 0
+    private var eventos: Thread? = null
+    private var enganches = 0
     private var ancho = 0
     private var alto = 0
 
-    @Volatile private var viva = true
+    @Volatile private var viva = false
 
     override fun onCreate(estado: Bundle?) {
         super.onCreate(estado)
@@ -32,10 +36,22 @@ class SondaMpvActivity : Activity(), VideoPlaneView.Oyente {
         setContentView(vista)
         base = SondaBase(this, "S4a", vista)
         val url = base.url() ?: return finish()
+        if (SerieAperturas.pedida(intent)) {
+            serie = SerieAperturas(intent, this, { vista.superficie }).also { it.empieza() }
+        } else {
+            abre(url, intent.getLongExtra("inicio_ms", 0)) {}
+        }
+        base.late(lector::late)
+    }
+
+    override fun posicionMs(): Long? =
+        lector.lee("time-pos")?.get("time-pos")?.toDoubleOrNull()?.let { (it * 1000).toLong() }
+
+    override fun abre(url: String, inicioMs: Long, listo: () -> Unit) {
         mpv = MpvNativo.crear()
         if (mpv == 0L) {
             Baliza.emite("ERROR", "que" to "libmpv no disponible")
-            return finish()
+            return
         }
         // Los mismos valores que fija media_kit, para medir lo que usará la app.
         mapOf(
@@ -45,7 +61,7 @@ class SondaMpvActivity : Activity(), VideoPlaneView.Oyente {
             "demuxer-max-bytes" to "64MiB", "demuxer-max-back-bytes" to "16MiB",
             "hwdec-codecs" to "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1",
             "sub-visibility" to "no", "loop-file" to "inf",
-            "start" to (intent.getLongExtra("inicio_ms", 0) / 1000.0).toString(),
+            "start" to (inicioMs / 1000.0).toString(),
         ).forEach { (n, v) ->
             val r = MpvNativo.opcion(mpv, n, v)
             if (r < 0) Baliza.emite("AVISO", "opcion" to n, "codigo" to r)
@@ -54,14 +70,34 @@ class SondaMpvActivity : Activity(), VideoPlaneView.Oyente {
         Baliza.emite("MPV", "inicializa" to r, "version" to MpvNativo.texto(mpv, "mpv-version"))
         MpvNativo.observar(mpv, "video-params/dw")
         MpvNativo.observar(mpv, "hwdec-current")
-        escucha(mpv)
+        enganches = 0
+        viva = true
+        eventos = escucha(mpv)
+        lector.usa(mpv)
         union.asocia(mpv, intent.getStringExtra("hwdec") ?: "mediacodec")
         MpvNativo.orden(mpv, arrayOf("loadfile", url))
         vista.mantenEncendida(true)
-        base.late(::late)
+        listo()
     }
 
-    private fun escucha(h: Long) = thread(name = "sonda-mpv") {
+    /** Suelta superficie y decodificador, y destruye mpv; en ese orden. */
+    override fun cierra(listo: () -> Unit) {
+        val hilo = eventos
+        lector.late()
+        val libre = lector.suelta()
+        union.desasocia(mpv)
+        mpv = 0L
+        eventos = null
+        if (!libre) return // sin `listo`: la serie lo cuenta como cierre colgado
+        viva = false
+        // Destruir puede tardar (cierra la red): fuera del hilo principal.
+        thread(name = "sonda-cierre") {
+            hilo?.join()
+            listo()
+        }
+    }
+
+    private fun escucha(h: Long): Thread = thread(name = "sonda-mpv") {
         while (viva) {
             val bytes = MpvNativo.esperar(h, 0.5) ?: continue
             val (id, a, b) = (bytes.toString(Charsets.UTF_8) + "\u001f\u001f").split('\u001f')
@@ -105,21 +141,7 @@ class SondaMpvActivity : Activity(), VideoPlaneView.Oyente {
     }
 
     private fun alVolver() {
-        if (veces++ > 0 && mpv != 0L) MpvNativo.orden(mpv, arrayOf("seek", "0", "relative+exact"))
-    }
-
-    private fun late() {
-        val h = mpv
-        if (h == 0L) return
-        Baliza.emite(
-            "LATIDO", "pos" to MpvNativo.texto(h, "time-pos"), "pausa" to MpvNativo.texto(h, "pause"),
-            "vid" to MpvNativo.texto(h, "vid"), "hwdec" to MpvNativo.texto(h, "hwdec-current"),
-            "vo" to MpvNativo.texto(h, "current-vo"),
-            "perdidos_vo" to MpvNativo.texto(h, "frame-drop-count"),
-            "perdidos_dec" to MpvNativo.texto(h, "decoder-frame-drop-count"),
-            "fotograma" to MpvNativo.texto(h, "estimated-frame-number"),
-            "avsync" to MpvNativo.texto(h, "avsync"),
-        )
+        if (enganches++ > 0 && mpv != 0L) MpvNativo.orden(mpv, arrayOf("seek", "0", "relative+exact"))
     }
 
     override fun superficieLista(surface: Surface) = union.superficie(surface)
@@ -140,9 +162,11 @@ class SondaMpvActivity : Activity(), VideoPlaneView.Oyente {
 
     override fun onDestroy() {
         base.para()
-        union.cierra() // suelta la superficie antes de que el hilo destruya mpv
-        mpv = 0L
-        viva = false
+        serie?.para()
+        cierra {}
+        // La superficie puede morir después de esto: ya no hay a quién avisar.
+        vista.oyente = null
+        union.cierra()
         Baliza.emite("FIN")
         super.onDestroy()
     }
