@@ -2,7 +2,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
