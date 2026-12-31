@@ -8,3 +8,8 @@ target_compile_options(rensi_mpv PRIVATE -Wall -Wextra -Werror -O2 -fvisibility=
 target_link_libraries(rensi_mpv dl)
 # Páginas de 16 KB (exigido por Android 15+ en 64 bits).
 target_link_options(rensi_mpv PRIVATE -Wl,-z,max-page-size=16384)
+
+# Clave de las copias con contraseña. La abre Dart (`backup_kdf.dart`).
+add_library(rensi_kdf SHARED rensi_kdf.c)
+target_compile_options(rensi_kdf PRIVATE -Wall -Wextra -Werror -O3 -fvisibility=hidden)
+target_link_options(rensi_kdf PRIVATE -Wl,-z,max-page-size=16384)

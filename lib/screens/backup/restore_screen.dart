@@ -7,6 +7,7 @@ import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/services/backup/backup_local_store.dart';
 import 'package:rensi_iptv/services/shared_files.dart';
 import 'package:rensi_iptv/utils/picker_helper.dart';
+import 'package:rensi_iptv/utils/responsive_helper.dart';
 
 import 'backup_widgets.dart';
 import 'lan_link_dialog.dart';
@@ -24,6 +25,10 @@ class _RestoreScreenState extends State<RestoreScreen> {
   List<LocalBackup>? _found;
   FileAccess _access = FileAccess.granted;
   bool _canPick = false;
+
+  /// Hay un selector de Android que funciona: con él se abre cualquier copia
+  /// sin dar ningún permiso.
+  bool _systemPicks = false;
   late final AppLifecycleListener _lifecycle;
 
   @override
@@ -49,6 +54,8 @@ class _RestoreScreenState extends State<RestoreScreen> {
     } catch (_) {/* sin almacenamiento: quedan las otras formas */}
     final files = SharedFiles.instance;
     final canPick = await hasFileChoice();
+    final systemPicks = !ResponsiveHelper.isTelevisionDevice &&
+        await files.hasSystemPicker() == true;
     var access = await files.access();
     // Android no dice que ya no va a preguntar hasta que se le pide.
     if (access == FileAccess.askable && _access == FileAccess.blocked) {
@@ -59,6 +66,7 @@ class _RestoreScreenState extends State<RestoreScreen> {
       _found = found;
       _access = access;
       _canPick = canPick;
+      _systemPicks = systemPicks;
     });
   }
 
@@ -72,6 +80,21 @@ class _RestoreScreenState extends State<RestoreScreen> {
       }
       return;
     }
+    // Android lo pide por un nombre que no hace pensar en copias.
+    final go = await showRensiDialog<bool>(
+      context,
+      title: context.loc.bak_access_title,
+      message: context.loc.bak_access_why,
+      actions: [
+        RensiDialogAction(
+          label: context.loc.bak_continue,
+          value: true,
+          autofocus: true,
+        ),
+        RensiDialogAction(label: context.loc.cancel, value: false),
+      ],
+    );
+    if (go != true || !mounted) return;
     final access = await files.request();
     if (!mounted) return;
     if (access != FileAccess.granted) {
@@ -93,7 +116,7 @@ class _RestoreScreenState extends State<RestoreScreen> {
       final deleted = await reviewBackup(
         context,
         bytes,
-        onDelete: backup.file.delete,
+        onDelete: () => LocalBackupStore.instance.delete(backup),
       );
       if (deleted) await _load();
     } catch (_) {
@@ -153,7 +176,16 @@ class _RestoreScreenState extends State<RestoreScreen> {
                 chevron: true,
                 onPressed: () => _openLocal(backup),
               ),
-            if (_access != FileAccess.granted)
+            if (_systemPicks)
+              BackupRow(
+                autofocus: found.isEmpty,
+                icon: CopiaIcons.folder,
+                title: loc.bak_from_file,
+                subtitle: loc.bak_from_file_sub,
+                chevron: true,
+                onPressed: _fromFile,
+              )
+            else if (_access != FileAccess.granted)
               BackupRow(
                 autofocus: found.isEmpty,
                 icon: RensiIcons.search,
@@ -167,14 +199,16 @@ class _RestoreScreenState extends State<RestoreScreen> {
           title: loc.bak_other_sources,
           rows: [
             BackupRow(
-              autofocus: found.isEmpty && _access == FileAccess.granted,
+              autofocus: found.isEmpty &&
+                  _access == FileAccess.granted &&
+                  !_systemPicks,
               icon: CopiaIcons.phone,
               title: loc.bak_from_phone,
               subtitle: loc.bak_to_phone_subtitle,
               chevron: true,
               onPressed: _fromPhone,
             ),
-            if (_canPick)
+            if (_canPick && !_systemPicks)
               BackupRow(
                 icon: CopiaIcons.folder,
                 title: loc.bak_from_file,

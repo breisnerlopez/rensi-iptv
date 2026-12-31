@@ -73,6 +73,9 @@ class MpvPlaneController {
   String? _uri;
   bool _reopened = false;
 
+  /// Ya se intentó recuperar este título reabriéndolo.
+  bool get reopened => _reopened;
+
   /// Sube cada vez que se rechaza una pista de imagen elegida por el usuario.
   final ValueNotifier<int> refusedSubtitles = ValueNotifier(0);
 

@@ -114,5 +114,6 @@
   "cst_ready_note": "Telefondan almaya hazır",
   "cst_channel_receive": "Telefondan alma",
   "cst_channel_receive_desc": "TV’yi telefonlar için erişilebilir tutar",
-  "cst_sent_row": "Telefondan gönderilenler"
+  "cst_sent_row": "Telefondan gönderilenler",
+  "cst_receive_help": "Eşleştirilmiş telefon varsa başka uygulama kullanırken de TV erişilebilir kalır. Kapalıyken hiçbir şey almaz."
 }

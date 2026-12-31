@@ -752,8 +752,11 @@ void main() {
         'tras un episodio que falló, el siguiente vuelve al plano'
         '${reopened ? ' también si se reabrió el reproductor' : ''}', (t) async {
       final eps = episodios();
+      // Con HEVC en MediaTek no hay textura a la que caer.
+      const h264 = Tracks(
+          video: [VideoTrack('1', null, null, w: 1920, h: 1080, codec: 'h264')]);
       await open(t, surface: '', facts: mediaTek, item: eps[0], queue: eps);
-      await announce(t, film(1920, 1080, const []));
+      await announce(t, h264);
       props.addAll(healthy);
       await play(t, 6);
       await play(t, 14, picture: false);
@@ -764,13 +767,13 @@ void main() {
         await close(t);
         await open(t, surface: '', facts: mediaTek, item: eps[0], queue: eps);
         expect(lastVideoOutput?.reason, 'titulo');
-        await announce(t, film(1920, 1080, const []));
+        await announce(t, h264);
         expect(find.byType(Video), findsOneWidget, reason: 'el mismo título');
       }
       native.clear();
       EventBus().emit('player_content_item_index_changed', 1);
       await settle(t, 1500);
-      await announce(t, film(1920, 1080, const []));
+      await announce(t, h264);
       await settle(t, 4000);
       expect(names(), contains('abrir'));
       expect(find.byType(PlaneVideoView), findsOneWidget);
@@ -818,6 +821,7 @@ void main() {
       testPlane('«Software» elegido: pregunta a los 8 s; $name', (t) async {
         const extra = {'video_decoder_mode': 'software'};
         await open(t, surface: '', facts: mediaTek, extra: extra);
+        await announce(t, film(1920, 1080, const []));
         expect(find.byType(Video), findsOneWidget);
         await play(t, 5);
         expect(find.byType(AlertDialog), findsNothing);
@@ -844,6 +848,19 @@ void main() {
       });
     }
 
+    testPlane('«Software» con solo audio: no hay imagen por la que preguntar',
+        (t) async {
+      await open(t,
+          surface: '',
+          facts: mediaTek,
+          extra: {'video_decoder_mode': 'software'});
+      await announce(t, const Tracks(audio: [AudioTrack('1', null, null)]));
+      await play(t, 30);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(await UserPreferences.getVideoDecoder(), 'software');
+      await close(t);
+    });
+
     testPlane('en otro chip «Software» no pregunta', (t) async {
       await open(t,
           surface: '',
@@ -851,6 +868,270 @@ void main() {
           extra: {'video_decoder_mode': 'software'});
       await play(t, 14);
       expect(find.byType(AlertDialog), findsNothing);
+      await close(t);
+    });
+  });
+
+  group('TV MediaTek: la textura se bloquea con HEVC', () {
+    Tracks video(String codec) =>
+        Tracks(video: [VideoTrack('1', null, null, w: 1920, h: 1080, codec: codec)]);
+
+    Future<void> start(WidgetTester t, String codec,
+        {String surface = '', ContentItem? item, List<ContentItem>? queue}) async {
+      await open(t,
+          surface: surface, facts: mediaTek, item: item, queue: queue);
+      await announce(t, video(codec));
+      props.addAll(healthy);
+      await play(t, 6);
+    }
+
+    /// Se para, se reabre, vuelve y se para otra vez.
+    Future<void> stallTwice(WidgetTester t) async {
+      await play(t, 14, picture: false, sound: false);
+      await play(t, 3);
+      await play(t, 14, picture: false, sound: false);
+    }
+
+    testPlane('HEVC que se para dos veces: error con «Intentar de nuevo»',
+        (t) async {
+      final eps = episodios();
+      await start(t, 'hevc', item: eps.first, queue: eps);
+      await stallTwice(t);
+      expect(find.byType(Video), findsNothing);
+      expect(find.byType(PlaneVideoView), findsNothing);
+      expect(find.textContaining('no ha podido mostrar el vídeo'),
+          findsOneWidget);
+      expect(engine.ordenes.last, 'stop', reason: 'que no siga sonando');
+      native.clear();
+      await t.tap(find.text('Intentar de nuevo'));
+      await settle(t, 4000);
+      expect(names(), contains('abrir'));
+      expect(find.byType(PlaneVideoView), findsOneWidget);
+      expect(find.textContaining('no ha podido mostrar'), findsNothing);
+      await close(t);
+    });
+
+    testPlane('HEVC sin imagen de entrada: insiste una vez por el plano',
+        (t) async {
+      final lines = await logged(() async {
+        await start(t, 'hevc');
+        engine.state = engine.state.copyWith(tracks: video('hevc'));
+        props['vid'] = 'no';
+        await settle(t, 2500);
+        expect(find.byType(Video), findsNothing);
+        props['vid'] = '1';
+        await settle(t, 4000);
+        expect(find.byType(PlaneVideoView), findsOneWidget);
+        expect(find.textContaining('no ha podido mostrar'), findsNothing);
+        await close(t);
+      });
+      expect(lines, contains(contains('reintento salida=plano')));
+      expect(lines.where((l) => l.contains('agotado')), isEmpty);
+    });
+
+    /// Nunca sonido sin imagen: o plano, o el error a la vista.
+    void neverBlind() {
+      final failed = find.text('Intentar de nuevo').evaluate().isNotEmpty;
+      final stopped = !engine.ordenes.reversed
+          .takeWhile((o) => o != 'stop')
+          .any((o) => o.startsWith('open') || o == 'play');
+      expect(find.byType(PlaneVideoView).evaluate().isNotEmpty ||
+          failed && stopped, isTrue,
+          reason: 'error=$failed ordenes=${engine.ordenes}');
+    }
+
+    Future<void> failLive(WidgetTester t) async {
+      await play(t, 16);
+      await play(t, 24, picture: false);
+      await play(t, 14);
+      await play(t, 24, picture: false);
+      expect(find.textContaining('no ha podido mostrar'), findsOneWidget);
+    }
+
+    for (final (name, wait) in const [
+      ('se reelige', null),
+      ('A→B→A rápido', 100),
+      ('A→B→A despacio', 6000),
+    ]) {
+      testPlane('canal HEVC agotado, $name: vuelve al plano', (t) async {
+        final q = canales();
+        await start(t, 'hevc', item: q.first, queue: q);
+        await failLive(t);
+        neverBlind();
+        if (wait != null) {
+          EventBus().emit('player_content_item_index_changed', 1);
+          await settle(t, wait);
+          if (wait > 1000) {
+            await announce(t, video('hevc'));
+            neverBlind();
+          }
+        }
+        native.clear();
+        EventBus().emit('player_content_item_index_changed', 0);
+        await settle(t, 5000);
+        await announce(t, video('hevc'));
+        await play(t, 6);
+        neverBlind();
+        expect(find.byType(PlaneVideoView), findsOneWidget);
+        expect(engine.ordenes.lastWhere((o) => o.startsWith('open')),
+            contains('canal1'));
+        // Vuelve a tener su reintento antes del error.
+        props['vid'] = 'no';
+        await settle(t, 2500);
+        props['vid'] = '1';
+        await settle(t, 4000);
+        expect(find.byType(PlaneVideoView), findsOneWidget);
+        await close(t);
+      });
+    }
+
+    testPlane('directo HEVC agotado: ni «play» de fuera ni INICIO lo reanudan',
+        (t) async {
+      Future<void> life(List<AppLifecycleState> states) async {
+        for (final s in states) {
+          t.binding.handleAppLifecycleStateChanged(s);
+          await settle(t, 500);
+        }
+      }
+
+      Future<void> home() => life(const [
+            AppLifecycleState.inactive,
+            AppLifecycleState.hidden,
+            AppLifecycleState.paused,
+          ]);
+      Future<void> back() => life(const [
+            AppLifecycleState.hidden,
+            AppLifecycleState.inactive,
+            AppLifecycleState.resumed,
+          ]);
+      void silent(String when) {
+        expect(find.text('Intentar de nuevo'), findsOneWidget, reason: when);
+        expect(engine.state.playing, isFalse, reason: when);
+        expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty,
+            reason: when);
+      }
+
+      final q = canales();
+      await start(t, 'hevc', item: q.first, queue: q);
+      await failLive(t);
+      engine.ordenes.clear();
+      // La sesión de medios (Bluetooth, asistente) va directa al motor.
+      await engine.play();
+      await settle(t, 500);
+      silent('play');
+      await settle(t, 30000);
+      silent('vigilante del directo');
+      engine.emiteCompletado(true);
+      await settle(t, 500);
+      silent('fin de archivo');
+      await engine.play();
+      await home();
+      await engine.play();
+      await settle(t, 500);
+      await back();
+      await settle(t, 5000);
+      silent('INICIO y volver');
+      // «Intentar de nuevo» sigue sirviendo, y quita el error.
+      await t.tap(find.text('Intentar de nuevo'));
+      await settle(t, 5000);
+      expect(find.byType(PlaneVideoView), findsOneWidget);
+      expect(find.text('Intentar de nuevo'), findsNothing);
+      expect(engine.state.playing, isTrue);
+      await close(t);
+    });
+
+    testPlane('episodio HEVC agotado y reelegido: plano y por donde iba',
+        (t) async {
+      final eps = episodios();
+      await start(t, 'hevc', item: eps.first, queue: eps);
+      engine.state =
+          engine.state.copyWith(position: const Duration(minutes: 40));
+      // ignore: invalid_use_of_protected_member
+      engine.positionController.add(const Duration(minutes: 40));
+      await stallTwice(t);
+      expect(find.textContaining('no ha podido mostrar'), findsOneWidget);
+      neverBlind();
+      engine.state = engine.state.copyWith(position: Duration.zero);
+      engine.ordenes.clear();
+      EventBus().emit('player_content_item_index_changed', 0);
+      await settle(t, 5000);
+      neverBlind();
+      expect(find.byType(PlaneVideoView), findsOneWidget);
+      expect(engine.ordenes.firstWhere((o) => o.startsWith('open')),
+          contains('@240'));
+      await close(t);
+    });
+
+    testPlane('el reintento por el plano no pierde la posición', (t) async {
+      await start(t, 'hevc');
+      // ignore: invalid_use_of_protected_member
+      engine.positionController.add(const Duration(minutes: 40));
+      await settle(t, 200);
+      // mpv ha cerrado el archivo: ya dice cero.
+      engine.state = engine.state.copyWith(position: Duration.zero);
+      engine.ordenes.clear();
+      props['vid'] = 'no';
+      await settle(t, 5000);
+      expect(engine.ordenes.where((o) => o.startsWith('open')).first,
+          contains('@2400s'));
+      await close(t);
+    });
+
+    testPlane('H.264: el respaldo a textura sigue', (t) async {
+      await start(t, 'h264');
+      await stallTwice(t);
+      expect(find.byType(Video), findsOneWidget);
+      expect(find.textContaining('no ha podido mostrar'), findsNothing);
+      await close(t);
+    });
+
+    testPlane('el siguiente a un HEVC que falló vuelve a abrirse en el plano',
+        (t) async {
+      final eps = episodios();
+      await start(t, 'hevc', item: eps.first, queue: eps);
+      await stallTwice(t);
+      native.clear();
+      EventBus().emit('player_content_item_index_changed', 1);
+      await settle(t, 1500);
+      await announce(t, video('hevc'));
+      await settle(t, 4000);
+      expect(names(), contains('abrir'));
+      expect(find.byType(PlaneVideoView), findsOneWidget);
+      expect(find.textContaining('no ha podido mostrar'), findsNothing);
+      await close(t);
+    });
+
+    for (final (name, surface, chip, offered) in const [
+      ('con «Textura» puesta en MediaTek', 'textura', mediaTek, true),
+      ('en automático', '', mediaTek, false),
+      ('con «Textura» en otro chip', 'textura', amlogic, false),
+    ]) {
+      testPlane('bloqueado sin remedio $name: '
+          '${offered ? 'ofrece' : 'no ofrece'} «Automática»', (t) async {
+        unawaited(VideoDecoderSession.trackClose(Completer<void>().future,
+            output: 'prueba', limit: Duration.zero));
+        await t.pump(const Duration(milliseconds: 10));
+        expect(VideoDecoderSession.processStuck, isTrue);
+        await open(t, surface: surface, facts: chip);
+        final change = find.text('Cambiar a «Automática»');
+        expect(change, offered ? findsOneWidget : findsNothing);
+        expect(find.text('Intentar de nuevo'), findsOneWidget);
+        if (offered) {
+          await t.tap(change);
+          await settle(t, 3000);
+          expect(await UserPreferences.getVideoSurface(), 'auto');
+        }
+        await close(t);
+      });
+    }
+
+    testPlane('en otro chip, HEVC cae a textura como siempre', (t) async {
+      await open(t, facts: amlogic);
+      await announce(t, video('hevc'));
+      props.addAll(healthy);
+      await play(t, 6);
+      await stallTwice(t);
+      expect(find.byType(Video), findsOneWidget);
       await close(t);
     });
   });
