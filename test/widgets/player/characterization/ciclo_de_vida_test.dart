@@ -66,7 +66,7 @@ void main() {
       await b.abre(e[1], cola: e);
       expect(b.motor.ordenes.first, 'open ep2.mkv [2/4]');
       expect(
-          b.motor.state.playlist.medias.map((m) => m.start?.inMinutes).toList(),
+          b.motor.state.playlist.medias.map((m) => m.start?.inMinutes ?? 0).toList(),
           [0, 0, 5, 0]);
     });
 
