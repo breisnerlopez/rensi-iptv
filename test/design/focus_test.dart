@@ -204,28 +204,21 @@ void main() {
     }
   });
 
-  testWidgets('RensiTextScale anula el 0,65 heredado y aplica el ajuste',
+  testWidgets('RensiTextScale anula el puente heredado y aplica el ajuste',
       (tester) async {
     addTearDown(RensiDisplay.instance.debugSet);
     double sizeOf(String text) =>
         tester.renderObject<RenderBox>(find.text(text)).size.height;
-    Widget legacy(Widget child) => Builder(
-          builder: (c) => MediaQuery(
-            data: MediaQuery.of(c)
-                .copyWith(textScaler: const TextScaler.linear(0.65)),
-            child: child,
-          ),
-        );
     const style = TextStyle(fontSize: 20, height: 1);
     await pumpDesign(
         tester,
-        legacy(const Column(children: [
+        const RensiLegacyTextBridge(child: Column(children: [
           Text('viejo', style: style),
           RensiTextScale(
               child: RensiTextScale(child: Text('nuevo', style: style))),
         ])),
         raw: true);
-    expect(sizeOf('viejo'), 13);
+    expect(sizeOf('viejo'), 16);
     expect(sizeOf('nuevo'), 20);
     RensiDisplay.instance.debugSet(tvTextScale: 1.3);
     await tester.pump();

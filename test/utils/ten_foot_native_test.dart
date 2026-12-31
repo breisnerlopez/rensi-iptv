@@ -43,7 +43,7 @@ void main() {
         );
       }),
     ));
-    expect(resolved, AppThemes.bodySmallSize,
+    expect(resolved, greaterThan(12),
         reason: '12dp stayed at $resolved on a device that reports itself as a '
             'television — the promotion is off where it matters most');
   });

@@ -9,6 +9,7 @@
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/rensi_display.dart';
 import 'package:rensi_iptv/design/rensi_tokens.dart';
+import 'package:rensi_iptv/utils/responsive_helper.dart';
 
 /// Familias tipográficas empaquetadas.
 abstract final class RensiFonts {
@@ -65,21 +66,23 @@ class RensiType {
 
   /// Todos, con su nombre (galería y tests).
   Map<String, TextStyle> get all => {
-        'display': display,
-        'title': title,
-        'heading': heading,
-        'bodyLarge': bodyLarge,
-        'body': body,
-        'bodyStrong': bodyStrong,
-        'label': label,
-        'caption': caption,
-        'badge': badge,
-      };
+    'display': display,
+    'title': title,
+    'heading': heading,
+    'bodyLarge': bodyLarge,
+    'body': body,
+    'bodyStrong': bodyStrong,
+    'label': label,
+    'caption': caption,
+    'badge': badge,
+  };
 
   static RensiType of(BuildContext context) {
     final locale = Localizations.maybeLocaleOf(context);
-    return forFactor(RensiFormFactor.of(context),
-        languageCode: locale?.languageCode);
+    return forFactor(
+      RensiFormFactor.of(context),
+      languageCode: locale?.languageCode,
+    );
   }
 
   static RensiType forFactor(RensiFormFactor factor, {String? languageCode}) {
@@ -89,7 +92,9 @@ class RensiType {
       RensiFormFactor.tablet => tablet,
     };
     // Bricolage solo cubre el alfabeto latino.
-    return _systemTitles.contains(languageCode) ? base._withSystemTitles() : base;
+    return _systemTitles.contains(languageCode)
+        ? base._withSystemTitles()
+        : base;
   }
 
   static const Set<String> _systemTitles = {'ru', 'ar', 'hi', 'zh'};
@@ -132,14 +137,14 @@ class RensiType {
 
   RensiType _withSystemTitles() {
     TextStyle system(TextStyle s) => TextStyle(
-          inherit: s.inherit,
-          fontSize: s.fontSize,
-          height: s.height,
-          leadingDistribution: s.leadingDistribution,
-          fontWeight: FontWeight.w700,
-          fontFamily: RensiFonts.fallback.last,
-          fontFamilyFallback: RensiFonts.fallback,
-        );
+      inherit: s.inherit,
+      fontSize: s.fontSize,
+      height: s.height,
+      leadingDistribution: s.leadingDistribution,
+      fontWeight: FontWeight.w700,
+      fontFamily: RensiFonts.fallback.last,
+      fontFamilyFallback: RensiFonts.fallback,
+    );
     return RensiType._(
       display: system(display),
       title: system(title),
@@ -153,31 +158,37 @@ class RensiType {
     );
   }
 
-  static TextStyle _display(double size, double line, int weight,
-          {double tracking = 0}) =>
-      TextStyle(
-        fontFamily: RensiFonts.display,
-        fontFamilyFallback: RensiFonts.fallback,
-        fontSize: size,
-        height: line / size,
-        leadingDistribution: TextLeadingDistribution.even,
-        letterSpacing: tracking * size,
-        fontWeight: _weight(weight),
-        fontVariations: rensiDisplayAxes(size, weight),
-      );
+  static TextStyle _display(
+    double size,
+    double line,
+    int weight, {
+    double tracking = 0,
+  }) => TextStyle(
+    fontFamily: RensiFonts.display,
+    fontFamilyFallback: RensiFonts.fallback,
+    fontSize: size,
+    height: line / size,
+    leadingDistribution: TextLeadingDistribution.even,
+    letterSpacing: tracking * size,
+    fontWeight: _weight(weight),
+    fontVariations: rensiDisplayAxes(size, weight),
+  );
 
-  static TextStyle _ui(double size, double line, int weight,
-          {double tracking = 0}) =>
-      TextStyle(
-        fontFamily: RensiFonts.ui,
-        fontFamilyFallback: RensiFonts.fallback,
-        fontSize: size,
-        height: line / size,
-        leadingDistribution: TextLeadingDistribution.even,
-        letterSpacing: tracking * size,
-        fontWeight: _weight(weight),
-        fontVariations: [FontVariation('wght', weight.toDouble())],
-      );
+  static TextStyle _ui(
+    double size,
+    double line,
+    int weight, {
+    double tracking = 0,
+  }) => TextStyle(
+    fontFamily: RensiFonts.ui,
+    fontFamilyFallback: RensiFonts.fallback,
+    fontSize: size,
+    height: line / size,
+    leadingDistribution: TextLeadingDistribution.even,
+    letterSpacing: tracking * size,
+    fontWeight: _weight(weight),
+    fontVariations: [FontVariation('wght', weight.toDouble())],
+  );
 }
 
 FontWeight _weight(int w) => FontWeight.values[(w ~/ 100 - 1).clamp(0, 8)];
@@ -185,26 +196,26 @@ FontWeight _weight(int w) => FontWeight.values[(w ~/ 100 - 1).clamp(0, 8)];
 /// Ejes variables de Bricolage para [size]. Sin `opsz` la fuente se pinta
 /// siempre con el corte óptico de 96, demasiado apretado para 22 dp.
 List<FontVariation> rensiDisplayAxes(double size, int weight) => [
-      FontVariation('opsz', size.clamp(12, 96).toDouble()),
-      const FontVariation('wdth', 100),
-      FontVariation('wght', weight.toDouble()),
-    ];
+  FontVariation('opsz', size.clamp(12, 96).toDouble()),
+  const FontVariation('wdth', 100),
+  FontVariation('wght', weight.toDouble()),
+];
 
 extension RensiTextStyleX on TextStyle {
   /// Cambia el grosor en los dos sitios que importan: `fontWeight` y el eje
   /// `wght` de la fuente variable (cambiar solo el primero no basta).
   TextStyle weight(int w) => copyWith(
-        fontWeight: _weight(w),
-        fontVariations: [
-          for (final v in fontVariations ?? const <FontVariation>[])
-            if (v.axis != 'wght') v,
-          FontVariation('wght', w.toDouble()),
-        ],
-      );
+    fontWeight: _weight(w),
+    fontVariations: [
+      for (final v in fontVariations ?? const <FontVariation>[])
+        if (v.axis != 'wght') v,
+      FontVariation('wght', w.toDouble()),
+    ],
+  );
 }
 
-/// Pone el tamaño de texto CORRECTO bajo este punto, sin el antiguo escalado
-/// global de TV (0,65): un `fontSize: 16` mide 16 dp.
+/// Pone el tamaño de texto CORRECTO bajo este punto, sin el puente de las
+/// pantallas antiguas ([RensiLegacyTextScaler]): un `fontSize: 16` mide 16 dp.
 ///
 /// Aplica encima lo que eligió el usuario: en TV, sistema × «Tamaño del texto»,
 /// entre 1,0 y 1,3; en móvil, el tamaño del sistema entre 0,85 y 1,3.
@@ -224,8 +235,9 @@ class RensiTextScale extends StatelessWidget {
       builder: (context, _) {
         final inherited = MediaQuery.textScalerOf(context);
         return MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: _resolve(context, inherited)),
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: _resolve(context, inherited)),
           child: _RensiTextScaleApplied(child: child),
         );
       },
@@ -233,14 +245,100 @@ class RensiTextScale extends StatelessWidget {
   }
 
   static TextScaler _resolve(BuildContext context, TextScaler inherited) {
+    if (inherited is RensiLegacyTextScaler) {
+      return TextScaler.linear(inherited.userFactor);
+    }
     if (!RensiFormFactor.of(context).isTv) {
       return inherited.clamp(minScaleFactor: 0.85, maxScaleFactor: 1.3);
     }
-    // Menos de 1 en TV solo puede ser el antiguo escalado global: se anula.
-    final system = inherited.scale(100) / 100;
-    final factor =
-        (system < 1 ? 1.0 : system) * RensiDisplay.instance.tvTextScale;
-    return TextScaler.linear(factor.clamp(1.0, 1.3));
+    return TextScaler.linear(rensiTvUserTextFactor(inherited));
+  }
+}
+
+/// Lo que el usuario eligió para el texto en TV: sistema × ajuste propio,
+/// entre 1,0 y 1,3.
+double rensiTvUserTextFactor(TextScaler system) {
+  final s = system.scale(100) / 100;
+  return ((s < 1 ? 1.0 : s) * RensiDisplay.instance.tvTextScale).clamp(
+    1.0,
+    1.3,
+  );
+}
+
+/// PUENTE para las pantallas de TV anteriores al sistema de diseño.
+///
+/// Escribieron sus tamaños para un lienzo mayor (52, 36, 28, 22, 18, 16, 14) y
+/// un multiplicador global de 0,65 los dejaba en 9–12 dp, ilegibles a 3 m. En
+/// vez de multiplicar, cada tamaño cae en el escalón de [RensiType.tv] que
+/// cumple el mismo papel, y nada necesario baja de 13. Es monótono: conserva la
+/// jerarquía que escribió cada pantalla.
+///
+/// Las pantallas nuevas no lo notan: [RensiTextScale] lo sustituye por el
+/// factor del usuario.
+@immutable
+class RensiLegacyTextScaler extends TextScaler {
+  const RensiLegacyTextScaler({this.userFactor = 1});
+
+  final double userFactor;
+
+  static double step(double authored) {
+    if (authored < 6) return authored; // medidas sueltas, no texto
+    if (authored <= 11) return 11;
+    if (authored <= 12) return 12;
+    if (authored <= 17) return 13;
+    if (authored <= 19) return 14;
+    if (authored <= 22) return 16;
+    if (authored <= 27) return 18;
+    if (authored <= 36) return 22;
+    if (authored <= 52) return 32;
+    return authored * 32 / 52;
+  }
+
+  @override
+  double scale(double fontSize) => step(fontSize) * userFactor;
+
+  @override
+  // ignore: deprecated_member_use
+  double get textScaleFactor => scale(14) / 14;
+
+  @override
+  bool operator ==(Object other) =>
+      other is RensiLegacyTextScaler && other.userFactor == userFactor;
+
+  @override
+  int get hashCode => userFactor.hashCode;
+}
+
+/// Aplica [RensiLegacyTextScaler] bajo `MaterialApp.builder` en TV. Cuando
+/// todas las pantallas usen `RensiScreen`, se cambia por [RensiTextScale].
+class RensiLegacyTextBridge extends StatelessWidget {
+  const RensiLegacyTextBridge({super.key, required this.child});
+
+  final Widget child;
+
+  /// ¿El texto de aquí abajo pasa por el puente?
+  static bool activeIn(BuildContext context) =>
+      MediaQuery.maybeTextScalerOf(context) is RensiLegacyTextScaler;
+
+  @override
+  Widget build(BuildContext context) {
+    // Un teléfono apaisado también pasa de 900 dp de ancho, pero sus tamaños ya
+    // son de móvil. Las tabletas anchas sí usan la maquetación de TV.
+    if (!ResponsiveHelper.isTenFoot(context) &&
+        MediaQuery.sizeOf(context).shortestSide < 600) {
+      return child;
+    }
+    return ListenableBuilder(
+      listenable: RensiDisplay.instance,
+      builder: (context, _) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+          textScaler: RensiLegacyTextScaler(
+            userFactor: rensiTvUserTextFactor(MediaQuery.textScalerOf(context)),
+          ),
+        ),
+        child: child,
+      ),
+    );
   }
 }
 
