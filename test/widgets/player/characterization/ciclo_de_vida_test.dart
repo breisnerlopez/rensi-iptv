@@ -158,6 +158,16 @@ void main() {
       expect(b.capas(), isEmpty);
     });
 
+    testReproductor('el avance automático también descarta el salto pendiente',
+        (b) async {
+      final e = episodios();
+      await b.reproduce(e[0], cola: e);
+      await b.pulsa(Tecla.der);
+      b.motor.avanzaSolo(1);
+      await b.avanza(_s);
+      expect(b.motor.ordenes, isEmpty);
+    });
+
     testReproductor('zapping seguido: solo se abre el último', (b) async {
       await directoReproduciendo(b);
       await b.pulsa(Tecla.canalMas);
