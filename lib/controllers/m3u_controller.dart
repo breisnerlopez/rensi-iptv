@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/database/database.dart'
     hide M3uEpisodes, M3uSeries;
 import 'package:rensi_iptv/models/category.dart';
@@ -5,6 +6,7 @@ import 'package:rensi_iptv/models/category_type.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/m3u_item.dart';
 import 'package:rensi_iptv/models/progress_step.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/m3u_parser.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:collection/collection.dart';
@@ -34,6 +36,7 @@ class M3uController extends ChangeNotifier {
   List<M3uItem>? _movies;
   List<M3uItem>? _series;
   List<Category>? _categories;
+  Map<(CategoryType, String), String> _knownCategoryIds = const {};
 
   bool _isLoading = false;
   String? _errorMessage;
@@ -111,6 +114,12 @@ class M3uController extends ChangeNotifier {
 
       if (_allChannels == null) return false;
       _groupedChannels = _groupChannels(_allChannels!);
+      // Same id after a refresh: hidden and PIN-locked categories are kept by
+      // id, and used to come back visible and unlocked.
+      final known = await appDatabase.getAllCategoriesByPlaylist(playlistId);
+      _knownCategoryIds = await _mergeCategories([
+        for (final list in known.values) ...list,
+      ]);
 
       _categories = [
         ..._generateCategories(
@@ -130,7 +139,10 @@ class M3uController extends ChangeNotifier {
         ),
       ];
 
-      await appDatabase.insertCategories(_categories!);
+      await appDatabase.transaction(() async {
+        await appDatabase.deleteAllCategoriesByPlaylist(playlistId);
+        await appDatabase.insertCategories(_categories!);
+      });
 
       notifyListeners();
       return true;
@@ -143,6 +155,42 @@ class M3uController extends ChangeNotifier {
     }
   }
 
+  /// The id to keep of each category. Older versions added all of them again in
+  /// every refresh, so there may be several: what was hidden or locked under
+  /// any of them stays so.
+  Future<Map<(CategoryType, String), String>> _mergeCategories(
+    List<Category> stored,
+  ) async {
+    final ids = <(CategoryType, String), List<String>>{};
+    for (final c in stored) {
+      (ids[(c.type, c.categoryName)] ??= []).add(c.categoryId);
+    }
+    for (final list in ids.values) {
+      list.sort();
+    }
+    Future<void> carry(
+      Future<List<String>> Function() read,
+      Future<void> Function(List<String>) write,
+    ) async {
+      final marked = (await read()).toSet();
+      final more = {
+        for (final list in ids.values)
+          if (list.any(marked.contains)) list.first,
+      }.difference(marked);
+      if (more.isNotEmpty) await write([...marked, ...more]);
+    }
+
+    await carry(
+      UserPreferences.getHiddenCategories,
+      UserPreferences.setHiddenCategories,
+    );
+    await carry(
+      UserPreferences.getLockedCategories,
+      UserPreferences.setLockedCategories,
+    );
+    return ids.map((key, list) => MapEntry(key, list.first));
+  }
+
   List<Category> _generateCategories({
     required ContentType contentType,
     required CategoryType categoryType,
@@ -152,7 +200,8 @@ class M3uController extends ChangeNotifier {
         .where((x) => x.contentType == contentType)
         .map(
           (x) => Category(
-            categoryId: uuid.v4(),
+            categoryId: _knownCategoryIds[(categoryType, x.categoryName)] ??
+                uuid.v4(),
             categoryName: x.categoryName,
             type: categoryType,
             parentId: 0,
@@ -240,32 +289,35 @@ class M3uController extends ChangeNotifier {
 
       if (m3uTempSeries.isNotEmpty) {
         var grouped = groupByName(m3uTempSeries);
-        var m3uSeries = convertToSeriesStreams(playlistId, grouped);
+        // A refresh used to add every show again under a new id, next to the
+        // old one: listed twice, and favourites and history left behind.
+        final merge = await appDatabase.planM3uSeriesMerge(playlistId);
+        final known = merge.kept;
+        var m3uSeries = convertToSeriesStreams(playlistId, grouped, known);
+        final idOf = {for (final s in m3uSeries) s.name: s.seriesId};
         var m3uEpisodes = m3uTempSeries.map((x) {
           return M3uEpisode(
             playlistId: playlistId,
-            seriesId: m3uSeries.firstWhere((series) {
-              return series.name == x.name;
-            }).seriesId,
+            seriesId: idOf[x.name]!,
             seasonNumber: x.seasonNumber,
             episodeNumber: x.episodeNumber,
-            name: x.m3uItem.name!,
+            name: x.m3uItem.name ?? x.m3uItem.tvgName ?? x.name,
             url: x.m3uItem.url,
             cover: x.m3uItem.tvgLogo,
           );
         }).toList();
 
-        await appDatabase.insertM3uSeries(
-          m3uSeries.map((x) {
-            return x.toCompanion();
-          }).toList(),
-        );
-
-        await appDatabase.insertM3uEpisodes(
-          m3uEpisodes.map((x) {
-            return x.toCompanion();
-          }).toList(),
-        );
+        await appDatabase.transaction(() async {
+          await appDatabase.deleteM3uSeriesByPlaylistId(playlistId);
+          await appDatabase.deleteM3uEpisodesByPlaylistId(playlistId);
+          await appDatabase.insertM3uSeries(
+            m3uSeries.map((x) => x.toCompanion()).toList(),
+          );
+          await appDatabase.insertM3uEpisodes(
+            m3uEpisodes.map((x) => x.toCompanion()).toList(),
+          );
+          await appDatabase.moveM3uSeriesReferences(playlistId, merge.moved);
+        });
       }
 
       return true;
@@ -307,6 +359,9 @@ class M3uController extends ChangeNotifier {
     success &= await loadSeries();
 
     _setLoading(false);
+    // Como en Xtream: catálogo, filas de la TV e índice de búsqueda se ponen al
+    // día sin esperar a que alguien abra su pantalla.
+    if (success) EventBus().emit('catalogue_changed', null);
     return success;
   }
 
@@ -397,8 +452,9 @@ class M3uController extends ChangeNotifier {
 
   List<M3uSerie> convertToSeriesStreams(
     String playlistId,
-    Map<String, List<M3uTempSeries>> grouped,
-  ) {
+    Map<String, List<M3uTempSeries>> grouped, [
+    Map<String, String> knownIds = const {},
+  ]) {
     List<M3uSerie> result = [];
 
     grouped.forEach((name, episodes) {
@@ -409,7 +465,7 @@ class M3uController extends ChangeNotifier {
           playlistId: playlistId,
           categoryId: first.m3uItem.categoryId,
           name: name,
-          seriesId: uuid.v4(),
+          seriesId: knownIds[name] ?? uuid.v4(),
         ),
       );
     });

@@ -370,7 +370,6 @@ void main() {
   _run('TV sin datos del equipo: directo → software, nunca copia', (async) {
     final r = _Rig(async,
         facts: const DeviceVideoFacts(isTelevision: true),
-        preference: 'hw_copy',
         good: {VideoDecoderMode.copy, VideoDecoderMode.software});
     expect(r.session.mode, VideoDecoderMode.direct);
     r.open('1');

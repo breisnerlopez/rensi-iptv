@@ -13,6 +13,7 @@ import 'package:sqlite3/sqlite3.dart';
 import 'package:sqlite3_flutter_libs/sqlite3_flutter_libs.dart';
 
 import 'connect.dart';
+import 'sqlite_setup.dart';
 
 @internal
 bool hasConfiguredSqlite = false;
@@ -129,7 +130,10 @@ QueryExecutor driftDatabase({
         }
       }
 
-      return NativeDatabase.createBackgroundConnection(await databaseFile());
+      return NativeDatabase.createBackgroundConnection(
+        await databaseFile(),
+        setup: configureConnection,
+      );
     }),
   );
 }
@@ -149,7 +153,7 @@ void _isolateEntrypoint(_EntrypointMessage message) {
   )) {
     final controlPortName = isolateControlPortName(message.name);
     final server = DriftIsolate.inCurrent(
-      () => NativeDatabase(File(message.path)),
+      () => NativeDatabase(File(message.path), setup: configureConnection),
       port: connections,
       beforeShutdown: () {
         IsolateNameServer.removePortNameMapping(portName(message.name));

@@ -1275,6 +1275,8 @@ class AppDatabase extends _$AppDatabase {
             categoryId: Value(liveStream.categoryId),
             epgChannelId: Value(liveStream.epgChannelId),
             playlistId: Value(liveStream.playlistId ?? ''),
+            tvArchive: Value(liveStream.tvArchive),
+            tvArchiveDuration: Value(liveStream.tvArchiveDuration),
             channelNumber: Value(liveStream.number),
           ),
         )
@@ -1358,6 +1360,108 @@ class AppDatabase extends _$AppDatabase {
     await (delete(
       m3uSeries,
     )..where((tbl) => tbl.playlistId.equals(playlistId))).go();
+  }
+
+  /// Which id each M3U series keeps in a refresh, by name, and which others are
+  /// [moved] to it: older versions added every series again under a new id. The
+  /// one kept is the one the user has marked, else the one last watched, else
+  /// the newest, which is the one the lists showed.
+  Future<({Map<String, String> kept, Map<String, String> moved})>
+      planM3uSeriesMerge(String playlistId) async {
+    final rows = await (select(m3uSeries)
+          ..where((s) => s.playlistId.equals(playlistId))
+          ..orderBy([(s) => OrderingTerm.asc(s.rowId)]))
+        .get();
+    final marked = {
+      for (final f in await (select(favorites)
+            ..where((f) =>
+                f.playlistId.equals(playlistId) &
+                f.contentType.equals(ContentType.series.index)))
+          .get())
+        f.streamId,
+    };
+    final watched = {
+      for (final h in await (select(watchHistories)
+            ..where((h) =>
+                h.playlistId.equals(playlistId) & h.seriesId.isNotNull()))
+          .get())
+        h.seriesId!: h.lastWatched.millisecondsSinceEpoch,
+    };
+    final byName = <String, List<String>>{};
+    for (final s in rows) {
+      (byName[s.name] ??= []).add(s.seriesId);
+    }
+    final kept = <String, String>{}, moved = <String, String>{};
+    byName.forEach((name, ids) {
+      var best = ids.first;
+      (int, int) rank(String id) => (marked.contains(id) ? 1 : 0, watched[id] ?? 0);
+      for (final id in ids.skip(1)) {
+        final a = rank(id), b = rank(best);
+        if (a.$1 > b.$1 || (a.$1 == b.$1 && a.$2 >= b.$2)) best = id;
+      }
+      kept[name] = best;
+      for (final id in ids) {
+        if (id != best) moved[id] = best;
+      }
+    });
+    return (kept: kept, moved: moved);
+  }
+
+  /// Points favourites and history at the ids that stay.
+  Future<void> moveM3uSeriesReferences(
+    String playlistId,
+    Map<String, String> moved,
+  ) async {
+    if (moved.isEmpty) return;
+    final own = await (select(favorites)
+          ..where((f) =>
+              f.playlistId.equals(playlistId) &
+              f.contentType.equals(ContentType.series.index))
+          ..orderBy([(f) => OrderingTerm.asc(f.createdAt)]))
+        .get();
+    final seen = {for (final f in own) if (!moved.containsKey(f.streamId)) f.streamId};
+    for (final f in own) {
+      final to = moved[f.streamId];
+      if (to == null) continue;
+      if (seen.add(to)) {
+        await (update(favorites)..where((t) => t.id.equals(f.id)))
+            .write(FavoritesCompanion(streamId: Value(to)));
+      } else {
+        // Marked under both: one is enough.
+        await (delete(favorites)..where((t) => t.id.equals(f.id))).go();
+      }
+    }
+    final history = await (selectOnly(watchHistories, distinct: true)
+          ..addColumns([watchHistories.seriesId])
+          ..where(watchHistories.playlistId.equals(playlistId) &
+              watchHistories.seriesId.isNotNull()))
+        .map((r) => r.read(watchHistories.seriesId)!)
+        .get();
+    for (final id in history) {
+      final to = moved[id];
+      if (to == null) continue;
+      await (update(watchHistories)
+            ..where((h) =>
+                h.playlistId.equals(playlistId) & h.seriesId.equals(id)))
+          .write(WatchHistoriesCompanion(seriesId: Value(to)));
+    }
+  }
+
+  /// Whether [playlistId] has anything in [table] (of a category [type]).
+  Future<bool> hasCatalogueRows(
+    TableInfo table,
+    String playlistId, {
+    CategoryType? type,
+  }) async {
+    final row = await customSelect(
+      'SELECT 1 FROM ${table.actualTableName} WHERE playlist_id = ?'
+      '${type == null ? '' : ' AND type = ?'} LIMIT 1',
+      variables: [
+        Variable.withString(playlistId),
+        if (type != null) Variable.withString(type.value),
+      ],
+    ).getSingleOrNull();
+    return row != null;
   }
 
   Future<void> deleteM3uEpisodesByPlaylistId(String playlistId) async {
@@ -1816,7 +1920,9 @@ class AppDatabase extends _$AppDatabase {
     return (select(seriesInfos)..where(
           (tbl) =>
               tbl.seriesId.equals(seriesId) & tbl.playlistId.equals(playlistId),
-        ))
+        )
+          // Written twice by two loads at once, it would throw for ever.
+          ..limit(1))
         .getSingleOrNull();
   }
 
@@ -1883,7 +1989,9 @@ class AppDatabase extends _$AppDatabase {
           (tbl) =>
               tbl.playlistId.equals(playlistId) &
               tbl.episodeId.equals(episodeId),
-        ))
+        )
+          // Written twice by two loads at once, it would throw for ever.
+          ..limit(1))
         .getSingleOrNull();
   }
 

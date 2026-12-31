@@ -34,7 +34,7 @@ object TvHomeThreads {
  * [TvHomePublisher] plus a record on disk of what should be published
  * ([TvHomeSnapshot]). The record is written *before* the provider, so whatever
  * is interrupted (the process killed, a provider that fails) is finished by the
- * next [republish]: a few minutes later after a failure, every six hours, or
+ * next [republish]: some minutes later after a failure, every six hours, or
  * when the launcher asks for it.
  *
  * That needs neither Flutter nor the network: what Rensi publishes only changes
@@ -78,14 +78,15 @@ class TvHomeKeeper(private val context: Context) {
             // which cards these are. All of them go; the next sync fills in.
             return keeping({ it }) {
                 for (key in TvHomeRules.ROW_KEYS) publisher.clearChannel(key)
-                publisher.syncWatchNext(emptyList(), withdrawal.forgetsRemoved)
+                withdrawal.forgets?.let(publisher::forgetRemovedResume)
+                publisher.syncWatchNext(emptyList(), purge = withdrawal.allResume)
                 true
             }
         }
         val after = before.without(withdrawal)
         return keeping({ after }) {
-            if (withdrawal.forgetsRemoved) publisher.forgetRemovedResume()
-            publish(after, purge = withdrawal.forgetsRemoved && after.watchNext.isEmpty())
+            withdrawal.forgets?.let(publisher::forgetRemovedResume)
+            publish(after, purge = withdrawal.allResume)
             true
         }
     }
@@ -98,6 +99,7 @@ class TvHomeKeeper(private val context: Context) {
         TvPosterCache(context).keep(cards.mapNotNull { it["poster"] as? String })
         return keeping({ snapshot }) {
             publish(snapshot, purge = false)
+            TvHomeJobService.settled(context)
             true
         }
     }
@@ -112,7 +114,14 @@ class TvHomeKeeper(private val context: Context) {
 
     private fun <T> keeping(change: (TvHomeSnapshot) -> TvHomeSnapshot, write: () -> T): T {
         if (publisher.isSupported()) {
-            save(change(load() ?: TvHomeSnapshot()))
+            try {
+                save(change(load() ?: TvHomeSnapshot()))
+            } catch (t: java.io.IOException) {
+                // A full disk must not keep on screen what has to leave it. The
+                // old record goes too: it would bring that back.
+                file.delete()
+                TvHomePublisher.recordError("record", t)
+            }
             TvHomeJobService.schedule(context)
         }
         try {
@@ -143,11 +152,15 @@ class TvHomeKeeper(private val context: Context) {
     }
 }
 
-/** Runs [TvHomeKeeper.republish] every six hours, and soon after a failure. */
+/**
+ * Runs [TvHomeKeeper.republish] every six hours, and soon after a failure, less
+ * and less often ([TvHomeRules.retryDelayMinutes]).
+ */
 class TvHomeJobService : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         val app = applicationContext
         TvHomeThreads.provider.execute {
+            if (params.jobId == RETRY_ID) retryStarted(app)
             try {
                 TvHomeKeeper(app).republish()
             } catch (t: Throwable) {
@@ -166,7 +179,6 @@ class TvHomeJobService : JobService() {
         private const val PERIODIC_ID = 0x54560001
         private const val RETRY_ID = 0x54560002
         private const val EVERY_MS = 6L * 60 * 60 * 1000
-        private const val RETRY_MS = 5L * 60 * 1000
 
         fun schedule(context: Context) = guarded(context) { jobs ->
             // Scheduling it again would start the six hours over.
@@ -180,14 +192,43 @@ class TvHomeJobService : JobService() {
             }
         }
 
+        /** One retry at a time, however many writes fail meanwhile. */
         fun scheduleRetry(context: Context) = guarded(context) { jobs ->
-            jobs.schedule(
-                JobInfo.Builder(RETRY_ID, ComponentName(context, TvHomeJobService::class.java))
-                    .setMinimumLatency(RETRY_MS)
-                    .setOverrideDeadline(2 * RETRY_MS)
-                    .build(),
-            )
+            val failed = retries(context).getInt(FAILED, 0)
+            val wait = TvHomeRules.retryDelayMinutes(failed)?.let { it * 60 * 1000 }
+            if (wait != null && retries(context).getInt(SCHEDULED, -1) != failed) {
+                val job = JobInfo.Builder(RETRY_ID, ComponentName(context, TvHomeJobService::class.java))
+                    .setMinimumLatency(wait)
+                    .setOverrideDeadline(2 * wait)
+                    .build()
+                if (jobs.schedule(job) == JobScheduler.RESULT_SUCCESS) {
+                    retries(context).edit().putInt(SCHEDULED, failed).apply()
+                }
+            }
         }
+
+        /** Everything was written: nothing to retry, nor failures to count. */
+        fun settled(context: Context) = guarded(context) { jobs ->
+            if (retries(context).all.isNotEmpty()) {
+                retries(context).edit().clear().apply()
+                jobs.cancel(RETRY_ID)
+            }
+        }
+
+        /** The user opened the app: worth trying from the start again. */
+        fun appOpened(context: Context) = settled(context)
+
+        // Counted before trying: a retry that kills the process counts too.
+        private fun retryStarted(context: Context) {
+            val store = retries(context)
+            store.edit().putInt(FAILED, store.getInt(FAILED, 0) + 1).commit()
+        }
+
+        private fun retries(context: Context) =
+            context.getSharedPreferences("tvhome_retry", Context.MODE_PRIVATE)
+
+        private const val FAILED = "failed"
+        private const val SCHEDULED = "scheduled"
 
         private fun guarded(context: Context, work: (JobScheduler) -> Unit) {
             try {

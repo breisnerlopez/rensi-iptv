@@ -1,9 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
 int safeInt(dynamic value) {
   if (value == null) return 0;
   if (value is int) return value;
-  if (value is double) return value.toInt();
+  if (value is double) return value.isFinite ? value.toInt() : 0;
+  if (value is bool) return value ? 1 : 0;
   if (value is String) {
     final trimmed = value.trim();
     if (trimmed.isEmpty) return 0;
@@ -30,12 +33,9 @@ double? safeDouble(dynamic value) {
     final trimmed = value.trim();
     if (trimmed.isEmpty) return null;
 
-    try {
-      return double.parse(trimmed);
-    } catch (e) {
-      debugPrint('Double parsing error for value: "$value" - ${scrubCredentials(e)}');
-      return null;
-    }
+    // Quiet: a catalogue may have 40,000 films rated "N/A".
+    return double.tryParse(trimmed) ??
+        double.tryParse(trimmed.replaceFirst(',', '.'));
   }
 
   try {
@@ -63,6 +63,12 @@ bool safeBool(dynamic value) {
 String safeString(dynamic value) {
   if (value == null) return '';
   if (value is String) return value.trim();
+  // PHP sends an empty array for "nothing", and some panels a list where
+  // others send text with commas (cast, genre).
+  if (value is List) {
+    return value.map(safeString).where((v) => v.isNotEmpty).join(', ');
+  }
+  if (value is Map) return '';
   return value.toString().trim();
 }
 
@@ -96,26 +102,36 @@ DateTime? safeDateTime(dynamic value) {
       if (raw.length == 4 && n >= 1000 && n <= 9999) {
         return DateTime(n);
       }
-      return DateTime.fromMillisecondsSinceEpoch(n * 1000);
+      // Some panels count milliseconds.
+      return DateTime.fromMillisecondsSinceEpoch(
+        n > 100000000000 ? n : n * 1000,
+      );
     }
     return DateTime.tryParse(raw);
   }
   return null;
 }
 
+/// The images of a `backdrop_path`: a list, a single address, or a list written
+/// as text.
+List<String> safeBackdropPaths(dynamic value) {
+  var raw = value;
+  if (raw is String && raw.trim().startsWith('[')) {
+    try {
+      raw = json.decode(raw);
+    } catch (_) {
+      return const [];
+    }
+  }
+  if (raw is Map) raw = raw.values.toList();
+  if (raw is! List) raw = [raw];
+  return [
+    for (final item in raw)
+      if (item is String && item.trim().isNotEmpty) item.trim(),
+  ];
+}
+
 String? getFirstBackdropPath(dynamic backdropPath) {
-  if (backdropPath == null) return null;
-
-  if (backdropPath is List && backdropPath.isNotEmpty) {
-    final first = backdropPath[0];
-    final safeFirst = safeString(first);
-    return safeFirst.isEmpty ? null : safeFirst;
-  }
-
-  if (backdropPath is String) {
-    final safe = safeString(backdropPath);
-    return safe.isEmpty ? null : safe;
-  }
-
-  return null;
+  final paths = safeBackdropPaths(backdropPath);
+  return paths.isEmpty ? null : paths.first;
 }

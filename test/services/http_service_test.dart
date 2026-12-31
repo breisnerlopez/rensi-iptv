@@ -33,17 +33,11 @@ void main() {
 
     test('throws TimeoutException when request exceeds timeout', () async {
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      unawaited(
-        server.first.then((request) async {
-          await Future<void>.delayed(const Duration(milliseconds: 200));
-          request.response
-            ..statusCode = HttpStatus.ok
-            ..write('late')
-            ..close();
-        }),
-      );
+      // Never answers. Not `server.first`: when the time runs out before the
+      // connection arrives, closing the server makes it fail with no element.
+      server.listen((_) {});
 
-      expect(
+      await expectLater(
         () => HttpService.get(
           Uri.parse('http://${server.address.host}:${server.port}/slow'),
           timeout: const Duration(milliseconds: 20),

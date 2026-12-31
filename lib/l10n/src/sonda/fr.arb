@@ -1,0 +1,11 @@
+{
+  "son_surface_label": "Sortie vidéo",
+  "son_surface_description": "Plan vidéo du téléviseur : l’image passe par le moteur d’image de votre téléviseur. Prend effet à la prochaine ouverture de Rensi.",
+  "son_surface_auto": "Automatique",
+  "son_surface_plane": "Plan vidéo du téléviseur",
+  "son_surface_texture": "Compatible",
+  "son_fallback_format": "Ce format utilise le mode compatible",
+  "son_fallback_image_subs": "Sous-titres image : qualité vidéo réduite",
+  "son_fallback_software": "Format sans décodeur sur la TV : lecture peut-être moins fluide",
+  "son_dolby_vision_colors": "Dolby Vision sans mode compatible : les couleurs peuvent être fausses"
+}

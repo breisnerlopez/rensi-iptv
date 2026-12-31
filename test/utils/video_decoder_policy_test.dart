@@ -93,13 +93,11 @@ void main() {
   group('preferencia y memoria', () {
     VideoDecoderMode choose(DeviceVideoFacts facts,
             {String pref = 'auto',
-            String device = '',
             String codec = 'h264',
             VideoDecoderMode? learned}) =>
         chooseDecoder(
                 facts: facts,
                 preference: pref,
-                preferenceDevice: device,
                 codec: codec,
                 learned: learned)
             .mode;
@@ -110,24 +108,8 @@ void main() {
       expect(choose(phone, pref: 'hw_direct'), direct);
       expect(choose(amlogic, pref: 'hw_copy'), copy);
     });
-    test('hw_copy en TV MediaTek solo si se eligió en ella', () {
-      expect(choose(hisense, pref: 'hw_copy', device: hisense.deviceId), copy);
-      expect(choose(hisense, pref: 'hw_copy', device: phone.deviceId), direct);
-      expect(choose(hisense, pref: 'hw_copy'), direct);
-      expect(choose(const DeviceVideoFacts(isTelevision: true), pref: 'hw_copy'),
-          direct);
-    });
-    test('lo elegido en otro equipo cuenta como automático', () {
-      expect(choose(phone, pref: 'hw_direct', device: hisense.deviceId), copy);
-      expect(choose(phone, pref: 'software', device: hisense.deviceId), copy);
-      expect(choose(hisense, pref: 'software', device: phone.deviceId), direct);
-      expect(choose(phone, pref: 'hw_direct', device: phone.deviceId), direct);
-    });
-    test('la elección sobrevive a actualizar el sistema', () {
-      const before = DeviceVideoFacts(hardware: 'qcom', sdk: 30);
-      const after = DeviceVideoFacts(hardware: 'qcom', sdk: 31);
-      expect(after.deviceId, before.deviceId);
-      expect(after.fingerprint, isNot(before.fingerprint));
+    test('hw_copy a mano se respeta también en una TV MediaTek', () {
+      expect(choose(hisense, pref: 'hw_copy'), copy);
     });
     test('directo a mano con un códec imposible → software', () {
       expect(choose(hisense, pref: 'hw_direct', codec: 'vc1'), software);

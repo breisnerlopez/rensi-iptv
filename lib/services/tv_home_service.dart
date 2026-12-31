@@ -32,6 +32,7 @@ import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
+import 'package:rensi_iptv/utils/adult_content.dart';
 import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
 
 /// What a home-screen card points at. Travels as `rensi://open?p=…&t=…&id=…`.
@@ -515,6 +516,9 @@ class TvHomeService {
   /// flag: switching playlist mounts the new home *before* the old one is
   /// disposed, and a plain flag would be switched off by the outgoing screen.
   Object? _homeOwner;
+
+  /// Hay un Inicio en pantalla y se puede navegar (en cualquier plataforma).
+  final ValueNotifier<bool> homeReady = ValueNotifier(false);
   TvHomeLink? _pendingLink;
   Timer? _debounce;
   bool _dueRows = false, _dueWatchNext = false;
@@ -631,6 +635,12 @@ class TvHomeService {
         scheduleSync(watchNext: false);
       }),
     );
+    // It may bring hidden or locked categories.
+    _subs.add(
+      EventBus()
+          .on<dynamic>('backup_restored')
+          .listen((_) => unawaited(categoriesChanged())),
+    );
     await _takePendingLink();
   }
 
@@ -685,17 +695,29 @@ class TvHomeService {
     await _withdraw(
       one == null
           ? {'allResume': true}
-          : {
-              'resume': [
-                '${TvHomePayloads.resumeIdPrefix}:'
-                    '${one.playlistId}:${one.streamId}',
-                if (one.contentType == ContentType.series)
-                  'series:${one.seriesId}',
-              ],
-            },
+          : {'resume': await _resumeKeys(one)},
     );
     // What comes next: an older episode, or the title among the new ones.
     scheduleSync();
+  }
+
+  /// What the card of [h] may be known by, as its `id` or its `about`.
+  static Future<List<String>> _resumeKeys(WatchHistory h) async {
+    final playlist = AppState.currentPlaylist;
+    final own = [
+      '${TvHomePayloads.resumeIdPrefix}:${h.playlistId}:${h.streamId}',
+      if (h.contentType == ContentType.series && h.seriesId != null)
+        'series:${h.seriesId}',
+    ];
+    if (playlist == null || playlist.id != h.playlistId) return own;
+    try {
+      return [
+        ...own,
+        ...await _Catalogue.of(playlist, const {}).otherResumeKeys(h),
+      ];
+    } catch (_) {
+      return own;
+    }
   }
 
   /// A playlist was deleted, whether or not it is the one published. No sync:
@@ -716,10 +738,21 @@ class TvHomeService {
     }
   }
 
-  static Future<Set<String>> _excludedCategories() async => {
-        ...await UserPreferences.getHiddenCategories(),
-        ...await UserPreferences.getLockedCategories(),
-      };
+  /// Hidden, behind the PIN, or for adults by its name: whoever walks past the
+  /// TV sees its home screen, and nobody has asked for those to be there.
+  static Future<Set<String>> _excludedCategories() async {
+    final playlist = AppState.currentPlaylist;
+    final all = playlist == null
+        ? null
+        : await getIt<AppDatabase>().getAllCategoriesByPlaylist(playlist.id);
+    return {
+      ...await UserPreferences.getHiddenCategories(),
+      ...await UserPreferences.getLockedCategories(),
+      for (final list in [...?all?.values])
+        for (final c in list)
+          if (isAdultCategory(c.categoryName)) c.categoryId,
+    };
+  }
 
   Future<void> _takePendingLink() async {
     try {
@@ -732,6 +765,7 @@ class TvHomeService {
   /// [owner] identifies that screen and is what [onHomeGone] must be given.
   void onHomeReady(Object owner) {
     _homeOwner = owner;
+    homeReady.value = true;
     // Ask first, schedule after: off Android TV no timer is ever created (a
     // pending timer would also fail every widget test that mounts the home).
     unawaited(
@@ -751,6 +785,7 @@ class TvHomeService {
   void onHomeGone(Object owner) {
     if (!identical(_homeOwner, owner)) return;
     _homeOwner = null;
+    homeReady.value = false;
     _debounce?.cancel();
     _artRetry?.cancel();
     _artRetry = null;
@@ -837,7 +872,7 @@ class TvHomeService {
         isTemporaryPlaylist(playlist)) {
       return const {};
     }
-    // Hidden and PIN-locked categories never reach the launcher.
+    // Hidden, PIN-locked and adult categories never reach the launcher.
     final withdrawals = _withdrawals;
     final excluded = await _excludedCategories();
     final catalogue = _Catalogue.of(playlist, excluded);
@@ -938,7 +973,7 @@ class TvHomeService {
     final cards = {
       for (final row in TvHomeRow.values)
         row: want[row] == true
-            ? await catalogue.cards(row, TvHomePayloads.maxCards)
+            ? await _presentable(catalogue, row)
             : const <Map<String, Object?>>[],
     };
     final mixed = launcher.singleRow
@@ -950,6 +985,19 @@ class TvHomeService {
           )
         : null;
     return _RowsPlan(want: want, cards: cards, mixed: mixed);
+  }
+
+  /// The cards of [row]. A playlist without groups only has the titles to tell
+  /// what is for adults, so those are left out too.
+  static Future<List<Map<String, Object?>>> _presentable(
+    _Catalogue catalogue,
+    TvHomeRow row,
+  ) async {
+    const max = TvHomePayloads.maxCards;
+    return [
+      for (final card in await catalogue.cards(row, 3 * max))
+        if (!isAdultTitle('${card['title']}')) card,
+    ].take(max).toList();
   }
 
   Future<Map<String, int>> _writeRows(
@@ -1041,7 +1089,7 @@ class TvHomeService {
       resumable = candidates.length;
       for (final c in candidates) {
         final card = await catalogue.resumeCard(c);
-        if (card == null) {
+        if (card == null || isAdultTitle('${card['title']}')) {
           dropped++;
           continue;
         }
@@ -1253,6 +1301,10 @@ class TvHomeService {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
   }
+
+  /// Para otras entradas de fuera de la app (el Asistente): lo mismo que hace
+  /// una tarjeta antes de abrirse.
+  Future<void> backToHome() => _backToHome();
 
   void _popToHome() {
     final owner = _homeOwner;
@@ -1550,7 +1602,7 @@ class _RowsPlan {
 }
 
 /// Where the cards come from: the local copy of the playlist's catalogue,
-/// without the categories the user hid or locked.
+/// without the categories that may not be shown.
 sealed class _Catalogue {
   _Catalogue(this.playlist, this.excluded);
 
@@ -1574,6 +1626,9 @@ sealed class _Catalogue {
   /// it, so it is read from the catalogue). A title that left the catalogue is
   /// dropped too: its card could not be opened anyway.
   Future<Map<String, Object?>?> resumeCard(TvHomeResume resume);
+
+  /// Other names of the card of [h], when it is not called like its history.
+  Future<List<String>> otherResumeKeys(WatchHistory h) async => const [];
 }
 
 class _XtreamCatalogue extends _Catalogue {
@@ -1689,6 +1744,20 @@ class _M3uCatalogue extends _Catalogue {
   Future<M3uItem?> _itemOf(WatchHistory h) => h.streamId.contains('://')
       ? db.findM3uItemByUrl(h.playlistId, h.streamId)
       : db.getM3uItemsByIdAndPlaylist(h.playlistId, h.streamId);
+
+  @override
+  Future<List<String>> otherResumeKeys(WatchHistory h) async {
+    final item = await _itemOf(h);
+    if (h.contentType != ContentType.series) {
+      return [
+        if (item != null)
+          '${TvHomePayloads.resumeIdPrefix}:${h.playlistId}:${item.id}',
+      ];
+    }
+    final url = item?.url ?? h.streamId;
+    final episode = await db.findM3uEpisodeByUrl(h.playlistId, url);
+    return [if (episode != null) 'series:${episode.seriesId}'];
+  }
 
   /// How far back to look: tying an episode to its show takes two queries.
   static const _maxHistory = 60;

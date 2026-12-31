@@ -1,0 +1,71 @@
+import 'pref_key.dart';
+
+/// Claves, secretos y tablas del flujo «drive».
+/// Cómo se añade uno: lib/repositories/prefs/README.md
+
+/// Copia automática en Drive. Encendida por defecto: solo actúa cuando el
+/// usuario ya conectó su cuenta.
+const driveBackupAuto = PrefKey<bool>('drive_backup_auto', defaultValue: true);
+
+/// Cuenta conectada la última vez, para ofrecer «Reconectar ‹cuenta›».
+const driveAccountLabel =
+    PrefKey<String>('drive_account_label', defaultValue: '');
+
+/// Carpetas de vídeos elegidas: JSON `[{"id": …, "name": …}]`.
+const driveFolders = PrefKey<String>('drive_folders', defaultValue: '');
+
+const driveBackupState = PrefKey<String>(
+  'drive_backup_state',
+  defaultValue: '',
+  scope: PrefScope.device,
+  reason: 'cuándo subió ESTE aparato su última copia y con qué resultado',
+);
+
+const driveSyncEnabled = PrefKey<bool>(
+  'drive_sync_enabled',
+  defaultValue: false,
+  scope: PrefScope.device,
+  reason: 'vista previa: restaurar una copia no debe encenderla en otro aparato',
+);
+
+/// Bajas hechas por el usuario pendientes de contar a sus otros aparatos.
+const driveSyncJournal = PrefKey<List<String>>(
+  'drive_sync_journal',
+  defaultValue: [],
+  scope: PrefScope.device,
+  reason: 'bajas de este aparato aún sin sincronizar',
+);
+
+/// Regla única para los secretos de Drive: no salen del aparato, ni en la copia
+/// a archivo ni en la de Drive. La copia sí lleva el nombre de la cuenta, y con
+/// él se ofrece «Reconectar».
+
+final drivePrefs = PrefsFragment(
+  'drive',
+  keys: [
+    driveBackupAuto,
+    driveAccountLabel,
+    driveFolders,
+    driveBackupState,
+    driveSyncEnabled,
+    driveSyncJournal,
+  ],
+  secrets: const [
+    SecretPref(
+      'drive.tokens.',
+      family: true,
+      scope: PrefScope.device,
+      reason: 'el permiso de Drive se da en cada aparato',
+    ),
+    SecretPref(
+      'drive.own_client',
+      scope: PrefScope.device,
+      reason: 'lleva un secreto, y solo sirve junto al permiso de ese aparato',
+    ),
+    SecretPref(
+      'drive.backup.passphrase',
+      scope: PrefScope.device,
+      reason: 'dentro de una copia sin cifrar dejaría abiertas las demás',
+    ),
+  ],
+);

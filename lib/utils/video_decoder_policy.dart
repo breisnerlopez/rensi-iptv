@@ -101,11 +101,6 @@ class DeviceVideoFacts {
       '$hardware$board$platform$socManufacturer$socModel'.isNotEmpty ||
       decoders.isNotEmpty;
 
-  /// El aparato, sin la versión del sistema: acompaña a lo que elige el usuario,
-  /// que debe sobrevivir a una actualización. '' si no se sabe.
-  String get deviceId =>
-      isKnown ? [hardware, board, platform, socModel].join('|') : '';
-
   /// Identifica el equipo para la memoria del modo automático: si las
   /// preferencias aparecen en otro aparato (copia de seguridad de Android), lo
   /// aprendido allí no aplica aquí. Incluye la versión de Android: un firmware
@@ -197,29 +192,20 @@ const List<String> videoDecoderPreferences = [
 
 /// Qué modo usar. Determinista: solo depende de sus argumentos.
 ///
-/// [preference] es el ajuste del usuario; [preferenceDevice], el equipo donde lo
-/// eligió (`deviceId`; '' = no se sabe). La preferencia viaja en la copia de
-/// seguridad, pero lo que sirve en una TV no sirve en un teléfono ni al revés:
-/// elegida en otro equipo cuenta como automático. La copia a memoria, donde se
-/// sabe que falla, exige además constancia de que se eligió ahí.
+/// [preference] es el ajuste del usuario, siempre elegido en este aparato: la
+/// copia de seguridad lo lleva por modelo y en otro queda inactivo.
 DecoderChoice chooseDecoder({
   required DeviceVideoFacts? facts,
   String preference = 'auto',
-  String preferenceDevice = '',
   String codec = '',
   String profile = '',
   VideoDecoderMode? learned,
 }) {
   final copyBroken = isCopyBackBroken(facts);
   final manual = VideoDecoderMode.fromId(preference);
-  final device = facts?.deviceId ?? '';
-  final foreign = manual != null &&
-      (device.isNotEmpty && preferenceDevice.isNotEmpty
-          ? preferenceDevice != device
-          : manual == VideoDecoderMode.copy && copyBroken);
 
   final DecoderChoice base;
-  if (manual != null && !foreign) {
+  if (manual != null) {
     base = DecoderChoice(manual, 'usuario');
   } else if (facts != null && _isEmulator(facts)) {
     return const DecoderChoice(VideoDecoderMode.software, 'emulador');
@@ -231,11 +217,7 @@ DecoderChoice chooseDecoder({
   } else {
     base = DecoderChoice(
         VideoDecoderMode.direct,
-        foreign
-            ? 'elegido_en_otro_equipo'
-            : copyBroken
-                ? 'tv_mediatek'
-                : 'tv');
+        copyBroken ? 'tv_mediatek' : 'tv');
   }
   if (base.mode == VideoDecoderMode.direct &&
       !canDecodeInHardware(facts, codec, profile)) {

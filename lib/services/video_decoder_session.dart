@@ -80,7 +80,6 @@ class VideoDecoderSession {
     required this.titleKey,
     required this.isLive,
     this.preference = 'auto',
-    this.preferenceDevice = '',
     DecoderMemory? memory,
     this.saveMemory,
     this.onFallback,
@@ -114,7 +113,6 @@ class VideoDecoderSession {
   /// En vivo no se recuerda por canal: un fallo suelto lo condenaría al software.
   final bool Function() isLive;
   final String preference;
-  final String preferenceDevice;
   final DecoderMemory memory;
   final Future<void> Function(DecoderMemory memory)? saveMemory;
 
@@ -282,7 +280,6 @@ class VideoDecoderSession {
   DecoderChoice _choose() => chooseDecoder(
         facts: facts,
         preference: preference,
-        preferenceDevice: preferenceDevice,
         codec: _codec,
         profile: _profile,
         learned: memory.modeFor(
@@ -836,11 +833,8 @@ Future<(VideoDecoderSession, VideoController)?> startVideoDecoderSession({
   // Sin respuesta del canal se sigue sabiendo si es una TV, que es lo que decide.
   final facts = await VideoDecoderService.deviceFacts() ??
       DeviceVideoFacts(isTelevision: isTelevision);
-  var preferenceDevice = '';
   var memory = <String, String>{};
   try {
-    preferenceDevice = await UserPreferences.getVideoDecoderDevice()
-        .timeout(const Duration(seconds: 2));
     // Sin saber qué equipo es, ni se usa lo aprendido ni se pisa.
     if (facts.isKnown) {
       memory = await UserPreferences.getVideoDecoderMemory(facts.fingerprint)
@@ -854,7 +848,6 @@ Future<(VideoDecoderSession, VideoController)?> startVideoDecoderSession({
     port: port,
     facts: facts,
     preference: preference,
-    preferenceDevice: preferenceDevice,
     memory: DecoderMemory(memory),
     saveMemory: facts.isKnown
         ? (m) =>

@@ -1,7 +1,7 @@
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/screens/settings/subtitle_settings_section.dart';
 import 'package:rensi_iptv/screens/settings/tv_home_settings_card.dart';
-import 'package:rensi_iptv/services/backup_service.dart';
+import 'package:rensi_iptv/screens/backup/backup_screen.dart';
 import 'package:rensi_iptv/services/pip_service.dart';
 import 'package:rensi_iptv/services/recent_searches_service.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
@@ -427,37 +427,7 @@ String _videoDecoder = 'auto';
     );
   }
 
-  Future<void> _exportBackup() async {
-    final passphrase = await _askPassphrase(
-      title: context.loc.backup_passphrase_title,
-      subtitle: context.loc.backup_passphrase_subtitle,
-      requireConfirm: true,
-    );
-    // Returns null when the user cancels the dialog. An empty string means
-    // "export without encryption" and is still a valid choice.
-    if (passphrase == null) return;
-
-    try {
-      final exported = await BackupService.exportToFile(
-        passphrase: passphrase.isEmpty ? null : passphrase,
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            exported
-                ? context.loc.export_success
-                : context.loc.export_cancelled,
-          ),
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.loc.export_failed)));
-    }
-  }
+  Future<void> _exportBackup() => openBackupScreen(context);
 
   Future<void> _importBackup() async {
     final result = await runBackupImportFlow(context);
@@ -475,6 +445,7 @@ String _videoDecoder = 'auto';
     }
   }
 
+  // ignore: unused_element
   Future<String?> _askPassphrase({
     required String title,
     required String subtitle,

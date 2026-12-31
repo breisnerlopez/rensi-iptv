@@ -111,6 +111,7 @@ class PlaylistController extends ChangeNotifier {
     String? username,
     String? password,
   }) async {
+    await _reloadForNameCheck();
     if (!_validateInput(name, type, url, username, password)) {
       return null;
     }
@@ -178,6 +179,7 @@ class PlaylistController extends ChangeNotifier {
     _clearError();
 
     try {
+      await _reloadForNameCheck();
       if (_isDuplicateName(updatedPlaylist)) {
         _setError('playlist_name_already_exists');
         return false;
@@ -310,6 +312,18 @@ class PlaylistController extends ChangeNotifier {
     }
 
     return true;
+  }
+
+  /// There is more than one controller (the playlists screen has its own), and
+  /// none hears what another did: a name was refused as taken after its playlist
+  /// had been deleted, and accepted twice if created elsewhere.
+  Future<void> _reloadForNameCheck() async {
+    try {
+      _playlists = await PlaylistService.getPlaylists();
+      _sortPlaylists();
+    } catch (_) {
+      // With what is known; saving reports its own error.
+    }
   }
 
   bool _isDuplicateName(Playlist playlist) {
