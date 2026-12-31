@@ -641,7 +641,7 @@ class MpvPlaneController {
         !tracks.video.any((t) => real(t.id)) &&
             tracks.audio.any((t) => real(t.id))) {
       _watch?.cancel();
-      _logLevel('error');
+      _logLevel('warn');
       return;
     }
     final epoch = _epoch;
@@ -659,7 +659,7 @@ class MpvPlaneController {
         (state.playing ? state.position > Duration.zero : true)) {
       hasFrame.value = true;
       if (!_firstFrame.isCompleted) _firstFrame.complete();
-      _logLevel('error');
+      _logLevel('warn');
       // La superficie nueva no recuerda la cadencia que tenía la anterior.
       unawaited(_applyFrameRate());
     }
