@@ -68,7 +68,7 @@ class AppThemes {
       secondaryContainer: surface2,
       onSecondaryContainer: text,
       tertiary: rensi.gold,
-      onTertiary: const Color(0xFF1B1813),
+      onTertiary: isDark ? const Color(0xFF1B1813) : Colors.white,
       error: rensi.error,
       onError: Colors.white,
       surface: surface,
