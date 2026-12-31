@@ -60,7 +60,15 @@ void main() {
     ));
     final state = tester.state(find.byType(PlayerWidget)) as dynamic;
     await pumpUntil(tester, () => asked.isNotEmpty);
-    for (var i = 0; i < 90; i++) {
+    // El límite es de tiempo real: los reintentos esperan con el reloj de pega,
+    // pero cada rechazo lo cuenta mpv a su ritmo.
+    final clock = Stopwatch()..start();
+    final trace = <String>[];
+    for (var i = 0, seen = 0; clock.elapsed.inSeconds < 75; i++) {
+      if (asked.length != seen) {
+        seen = asked.length;
+        trace.add('$i@${clock.elapsedMilliseconds}ms ${asked.last}');
+      }
       // ignore: avoid_dynamic_calls
       if (state.hasError == true) break;
       // ignore: avoid_dynamic_calls
@@ -69,12 +77,12 @@ void main() {
       await pumpReal(tester, cycles: 2, ms: 150);
     }
     // ignore: avoid_dynamic_calls
-    expect(state.hasError, isTrue, reason: 'el rechazo tiene que verse');
+    expect(state.hasError, isTrue, reason: 'el rechazo tiene que verse; peticiones: $trace');
     // ignore: avoid_dynamic_calls
     expect(state.contentItem.name, 'Episodio 2');
     expect(find.text('Intentar de Nuevo'), findsOneWidget);
 
-    debugPrint('peticiones: $asked');
+    debugPrint('peticiones: $trace, error a ${clock.elapsedMilliseconds} ms');
     expect(asked.where((p) => p == '/ep2.mkv'), hasLength(6),
         reason: 'la apertura y cinco reintentos');
     final total = asked.length;
@@ -82,5 +90,5 @@ void main() {
     await pumpReal(tester, cycles: 4);
     expect(asked, hasLength(total), reason: 'y ahí se para');
     await disposePlayerCleanly(tester);
-  }, timeout: const Timeout(Duration(seconds: 120)));
+  }, timeout: const Timeout(Duration(seconds: 150)));
 }
