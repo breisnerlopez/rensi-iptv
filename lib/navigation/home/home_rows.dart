@@ -115,6 +115,29 @@ Future<Map<String, EpisodeLabel>> loadEpisodeLabels(
   return out;
 }
 
+/// Pregunta antes de quitar algo de «Seguir viendo».
+Future<bool> confirmRemoveFromHistory(BuildContext context) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(context.loc.remove_from_history),
+      content: Text(context.loc.remove_from_history_confirmation),
+      actions: [
+        TextButton(
+          autofocus: true,
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text(context.loc.cancel),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: Text(context.loc.remove),
+        ),
+      ],
+    ),
+  );
+  return ok ?? false;
+}
+
 double watchProgress(WatchHistory h) {
   final total = h.totalDuration?.inSeconds ?? 0;
   final done = h.watchDuration?.inSeconds ?? 0;

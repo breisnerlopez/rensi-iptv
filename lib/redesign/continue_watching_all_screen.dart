@@ -14,6 +14,7 @@ class ContinueWatchingAllScreen extends StatefulWidget {
     required this.listenable,
     required this.itemsBuilder,
     required this.onResume,
+    required this.onRemove,
   });
 
   /// El controlador del historial: al reanudar o retirar algo, la rejilla se
@@ -23,6 +24,9 @@ class ContinueWatchingAllScreen extends StatefulWidget {
   /// La lista ya filtrada y ordenada, recalculada en cada aviso.
   final List<WatchHistory> Function() itemsBuilder;
   final void Function(WatchHistory) onResume;
+
+  /// Quitar de «Seguir viendo», ya confirmado.
+  final void Function(WatchHistory) onRemove;
 
   @override
   State<ContinueWatchingAllScreen> createState() =>
@@ -45,6 +49,10 @@ class _ContinueWatchingAllScreenState extends State<ContinueWatchingAllScreen> {
     } catch (_) {
       // Solo son rótulos: queda el título del historial.
     }
+  }
+
+  Future<void> _confirmRemove(WatchHistory h) async {
+    if (await confirmRemoveFromHistory(context) && mounted) widget.onRemove(h);
   }
 
   @override
@@ -143,6 +151,7 @@ class _ContinueWatchingAllScreenState extends State<ContinueWatchingAllScreen> {
               focusNode: node,
               kind: RensiFocusKind.ring,
               onPressed: () => widget.onResume(h),
+              onLongPress: () => _confirmRemove(h),
               semanticLabel: '$title, $caption',
               footer: ExcludeSemantics(
                 child: WatchLabel(

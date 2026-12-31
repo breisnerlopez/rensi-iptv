@@ -372,6 +372,7 @@ class _XtreamCodeHomeScreenState extends State<_XtreamHome>
           itemsBuilder: () =>
               collapseSeriesByLatest(resumableFrom(_history.continueWatching)),
           onResume: _resume,
+          onRemove: _history.removeHistory,
         ),
       ),
     );

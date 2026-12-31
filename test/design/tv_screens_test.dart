@@ -94,6 +94,7 @@ void main() {
           listenable: ValueNotifier(0),
           itemsBuilder: () => [for (var i = 0; i < 9; i++) watched(i)],
           onResume: (_) {},
+          onRemove: (_) {},
         ),
     'mi-lista': (_) => Scaffold(body: ListRedesign(onOpen: (_) async {})),
     'buscar': (_) => Scaffold(body: SearchRedesign(onOpen: (_) {})),

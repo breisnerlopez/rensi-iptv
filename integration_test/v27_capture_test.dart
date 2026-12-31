@@ -146,6 +146,7 @@ void main() {
         listenable: ValueNotifier<int>(0),
         itemsBuilder: () => items,
         onResume: (_) {},
+        onRemove: (_) {},
       ),
     ));
     // A short real dwell so the network posters have a chance to decode.
