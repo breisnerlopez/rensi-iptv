@@ -1,0 +1,4 @@
+{
+  "dp5_filter_wishlist": "الرغبات",
+  "dp5_saved_titles": "{count, plural, =1{عنوان واحد محفوظ} =2{عنوانان محفوظان} few{{count} عناوين محفوظة} many{{count} عنوانًا محفوظًا} other{{count} عنوان محفوظ}}"
+}

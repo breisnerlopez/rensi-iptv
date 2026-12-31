@@ -252,6 +252,7 @@ class HomeTouch extends StatelessWidget {
                 child: ExcludeSemantics(
                   child: WatchThumbnail(
                       entry: h,
+                      wideArt: e?.art,
                       width: m.landscapeWidth,
                       height: m.landscapeHeight),
                 ),
@@ -514,7 +515,7 @@ class _HeroState extends State<_Hero> {
     final loc = context.loc;
     final info = item == null ? null : HomeSpotlight.item(item);
     final title =
-        resume != null ? watchTitle(resume, widget.episode) : item!.name;
+        resume != null ? watchTitle(resume, widget.episode) : displayName(item!);
     final caption = resume != null
         ? watchCaption(context, resume, widget.episode)
         : [if (info!.rating != null) '★ ${info.rating}', ...info.meta]
@@ -526,11 +527,12 @@ class _HeroState extends State<_Hero> {
         if (item != null)
           _HeroArt(item: item)
         else
-          RensiKeyArt.raw(
-            seed: resume!.streamId,
+          RensiArtwork(
+            url: widget.episode?.art ?? resume!.imagePath,
             title: title,
-            imagePath: resume.imagePath ?? '',
-            titleScale: 0,
+            radius: 0,
+            framed: true,
+            compactFallback: true,
           ),
         DecoratedBox(
           decoration: BoxDecoration(

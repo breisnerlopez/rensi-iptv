@@ -7,8 +7,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:rensi_iptv/utils/provider_title.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
@@ -21,7 +23,6 @@ import 'package:rensi_iptv/navigation/my_list.dart';
 import 'package:rensi_iptv/navigation/title_menu.dart';
 import 'package:rensi_iptv/navigation/resume_point.dart';
 import 'package:rensi_iptv/redesign/home_redesign.dart';
-import 'package:rensi_iptv/redesign/rensi_widgets.dart' show RensiKeyArt;
 import 'package:rensi_iptv/screens/catalog/catalog_labels.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/discovery/discovery_labels.dart';
@@ -437,7 +438,7 @@ class _HomeTvState extends State<HomeTv> {
         keys: [for (final i in items) i.id],
         spotlight: (n) => HomeSpotlight(
           id: 'dsc:${items[n].id}',
-          title: items[n].title,
+          title: cleanProviderTitle(items[n].title),
           meta: DiscoveryLabels.details(context.loc, items[n],
               source: !items[n].isFrom(AppState.currentPlaylist)),
           synopsis: items[n].episode?.title,
@@ -465,7 +466,7 @@ class _HomeTvState extends State<HomeTv> {
         keys: [for (final i in items) i.id],
         spotlight: (n) => HomeSpotlight(
           id: 'dsc:${items[n].id}',
-          title: items[n].title,
+          title: cleanProviderTitle(items[n].title),
           meta: [DiscoveryLabels.newEpisodes(context.loc, items[n])],
           backdrop: items[n].version.backdrop,
         ),
@@ -484,11 +485,11 @@ class _HomeTvState extends State<HomeTv> {
         for (final row in widget.discovery.because)
           _HomeRow(
             id: 'because:${row.id}',
-            title: context.loc.dsc_because(row.seed),
+            title: context.loc.dsc_because(cleanProviderTitle(row.seed)),
             cards: _posterRow,
             keys: [for (final e in row.items) e.key],
             spotlight: (n) =>
-                HomeSpotlight(id: row.items[n].key, title: row.items[n].title),
+                HomeSpotlight.entry(row.items[n]),
             build: (context, node, n) => DiscoveryPosterCard(
               key: ValueKey('f:home:because:${row.items[n].key}'),
               entry: row.items[n],
@@ -1165,6 +1166,7 @@ class _PosterCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final live = item.contentType == ContentType.liveStream;
     final rating = double.tryParse(
         item.vodStream?.rating ?? item.seriesStream?.rating ?? '');
     return RensiPosterCard(
@@ -1172,12 +1174,13 @@ class _PosterCard extends StatelessWidget {
       focusNode: node,
       width: RensiMetrics.tv.posterWidth,
       reveal: const RensiReveal.none(),
-      title: item.name,
+      title: displayName(item),
+      logo: live,
       imageUrl: item.imagePath.isEmpty ? null : item.imagePath,
       rating: rating == null || rating <= 0
           ? null
           : CatalogLabels(context, series: false).rating(rating),
-      badge: badge,
+      badge: badge ?? (live ? null : cardBadge(item.name)),
       onPressed: onTap,
       onLongPress: () => onMenu(context),
     );
@@ -1219,6 +1222,7 @@ class _ContinueCard extends StatelessWidget {
       child: ExcludeSemantics(
         child: WatchThumbnail(
           entry: entry,
+          wideArt: episode?.art,
           width: m.landscapeWidth,
           height: m.landscapeHeight,
         ),
@@ -1230,9 +1234,16 @@ class _ContinueCard extends StatelessWidget {
 /// Miniatura 16:9 de algo a medias, con su barra de progreso.
 class WatchThumbnail extends StatelessWidget {
   const WatchThumbnail(
-      {super.key, required this.entry, required this.width, required this.height});
+      {super.key,
+      required this.entry,
+      required this.width,
+      required this.height,
+      this.wideArt});
 
   final WatchHistory entry;
+
+  /// Imagen apaisada, si hay una mejor que la del historial.
+  final String? wideArt;
   final double width, height;
 
   @override
@@ -1244,11 +1255,12 @@ class WatchThumbnail extends StatelessWidget {
         width: width,
         height: height,
         child: Stack(fit: StackFit.expand, children: [
-          RensiKeyArt.raw(
-            seed: entry.streamId,
-            title: entry.title,
-            imagePath: entry.imagePath ?? '',
-            titleScale: 0,
+          RensiArtwork(
+            url: wideArt ?? entry.imagePath,
+            title: cleanProviderTitle(entry.title),
+            framed: true,
+            // El nombre ya va debajo.
+            compactFallback: true,
           ),
           Positioned(
             left: 0,

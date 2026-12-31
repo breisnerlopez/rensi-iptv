@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:rensi_iptv/navigation/home/home_rows.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -195,7 +196,7 @@ class _ListRedesignState extends State<ListRedesign> {
                   ),
                 ),
                 Text(
-                  context.loc.saved_titles_count(data.length),
+                  context.loc.dp5_saved_titles(data.length),
                   style: t.label.copyWith(color: c.text2),
                 ),
               ],
@@ -342,7 +343,8 @@ class _ListRedesignState extends State<ListRedesign> {
                 key: ValueKey('f:list:${own?.key ?? 'tmdb:${wish!.id}'}'),
                 focusNode: node,
                 width: poster,
-                title: own?.content.name ?? wish!.title,
+                title: own == null ? wish!.title : displayName(own.content),
+                logo: own?.content.contentType == ContentType.liveStream,
                 imageUrl: image.isEmpty ? null : image,
                 badge: own == null
                     ? context.loc.search_saved

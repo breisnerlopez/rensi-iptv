@@ -103,13 +103,57 @@ void main() {
   tearDown(tearDownHarness);
 
   group('Inicio en TV 960×540', () {
+    for (final (name, size) in [('TV', tv960), ('móvil', phone390)]) {
+      testWidgets('$name: los nombres del proveedor salen limpios',
+          (tester) async {
+        await pumpAt(
+            tester,
+            HomeShell(
+              playlist: fakePlaylist,
+              sections: AppSection.values,
+              onSearch: () {},
+              onDownloads: () {},
+              pageBuilder: (_, s) => s != AppSection.home
+                  ? const SizedBox()
+                  : RedesignHome(
+                      movieCategories: [
+                        CategoryViewModel(
+                          category: Category(
+                              categoryId: 'c',
+                              categoryName: '★VOD-EJEMPLOS★',
+                              parentId: 0,
+                              playlistId: 'p1',
+                              type: CategoryType.vod),
+                          contentItems: [
+                            ContentItem('1', 'La Muestra [60 FPS] (DUAL) (2024)',
+                                '', ContentType.vod),
+                          ],
+                        ),
+                      ],
+                      seriesCategories: const [],
+                      onOpen: (_) {},
+                      onPlay: (_) {},
+                      onResume: (_) {},
+                      onRemove: (_) {},
+                    ),
+            ),
+            size);
+        expect(find.text('La Muestra'), findsWidgets);
+        expect(find.text('EJEMPLOS'), findsWidgets);
+        for (final raw in ['★', 'DUAL)', '[60', '(2024']) {
+          expect(find.textContaining(raw), findsNothing, reason: raw);
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     testWidgets('«Seguir viendo» entero, el foco en él y asoma el siguiente',
         (tester) async {
       await pumpAt(tester, const _Host(), tv960);
       await shot(tester, 'nav_home_tv.png');
       expect(focusedKey(), 'f:home:continue:h0');
       final first = _card(tester, 'f:home:continue:h0');
-      expect(first.left, closeTo(75, 1), reason: 'imagen en x=80 + anillo');
+      expect(first.left, closeTo(83, 1), reason: 'imagen en x=88 + anillo');
       expect(first.top, greaterThan(190));
       expect(first.bottom, lessThan(420));
       final fourth = _card(tester, 'f:home:continue:h3');

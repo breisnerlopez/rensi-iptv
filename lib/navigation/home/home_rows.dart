@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/repositories/catalog_repository.dart';
+import 'package:rensi_iptv/utils/provider_title.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/all_category_sentinel.dart';
@@ -9,6 +11,7 @@ import 'package:rensi_iptv/models/category_type.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/models/series.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/vod_streams.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
@@ -72,7 +75,7 @@ class HomeCategoryRows {
 
 String homeRowTitle(BuildContext context, CategoryViewModel c) {
   if (!isAllCategorySentinel(c.category.categoryId)) {
-    return c.category.categoryName;
+    return cleanGroupName(c.category.categoryName);
   }
   return switch (c.category.type) {
     CategoryType.vod => context.loc.view_all_movies,
@@ -84,9 +87,12 @@ String homeRowTitle(BuildContext context, CategoryViewModel c) {
 /// Lo que se sabe de un episodio a medias, para rotularlo como serie.
 @immutable
 class EpisodeLabel {
-  const EpisodeLabel(this.season, this.episode, this.series);
+  const EpisodeLabel(this.season, this.episode, this.series, {this.art});
   final int season, episode;
   final String? series;
+
+  /// Imagen apaisada de la serie, si el proveedor la da.
+  final String? art;
 }
 
 /// Pone a cada episodio de «Seguir viendo» su serie, temporada y número. El
@@ -110,9 +116,21 @@ Future<Map<String, EpisodeLabel>> loadEpisodeLabels(
           ..where((s) => s.seriesId.equals(series))
           ..limit(1))
         .getSingleOrNull();
-    out[h.streamId] = EpisodeLabel(row.season, row.episodeNum, show?.name);
+    out[h.streamId] = EpisodeLabel(row.season, row.episodeNum, show?.name,
+        art: _wideArt(h, show));
   }
   return out;
+}
+
+/// El fotograma del episodio ya es apaisado; con solo la carátula de la serie,
+/// mejor su fondo.
+String? _wideArt(WatchHistory h, SeriesStreamsData? show) {
+  final own = h.imagePath ?? '';
+  if (show == null || own.isNotEmpty && own != show.cover) return null;
+  return SeriesStream.fromDriftSeriesStream(show)
+      .backdropPath
+      ?.where((b) => b.trim().isNotEmpty)
+      .firstOrNull;
 }
 
 /// Pregunta antes de quitar algo de «Seguir viendo».
@@ -145,7 +163,7 @@ double watchProgress(WatchHistory h) {
 }
 
 String watchTitle(WatchHistory h, EpisodeLabel? episode) =>
-    episode?.series ?? h.title;
+    cleanProviderTitle(episode?.series ?? h.title);
 
 /// «T1 E3 · Quedan 34 min».
 String watchCaption(BuildContext context, WatchHistory h, EpisodeLabel? e) {
@@ -166,10 +184,12 @@ String watchCaption(BuildContext context, WatchHistory h, EpisodeLabel? e) {
 String? yearOf(String? date) =>
     date == null ? null : RegExp(r'(19|20)\d\d').firstMatch(date)?.group(0);
 
-/// «Título (1999)» o «Título - 1999»: así escriben los proveedores el año de las
-/// películas, que en su lista no viene aparte.
-final RegExp _yearTail = RegExp(
-    r'\s*(?:[\(\[]|[-–|]\s)\s*((?:19|20)\d\d)\s*[\)\]]?\s*$');
+/// Lo que se lee en una tarjeta. El nombre de un canal se deja como viene: «HD»
+/// o «[Ejemplo]» distinguen un canal de otro.
+String displayName(ContentItem item) =>
+    item.contentType == ContentType.liveStream
+        ? item.name
+        : cleanProviderTitle(item.name);
 
 /// Lo que enseña la franja de contexto del elemento enfocado.
 @immutable
@@ -186,6 +206,7 @@ class HomeSpotlight {
   });
 
   factory HomeSpotlight.item(ContentItem item) {
+    final live = item.contentType == ContentType.liveStream;
     final series = item.seriesStream;
     final rating = (item.vodStream?.rating ?? series?.rating ?? '').trim();
     final genre = (item.vodStream?.genre ?? series?.genre ?? '')
@@ -196,22 +217,36 @@ class HomeSpotlight {
     final art = series?.backdropPath;
     return HomeSpotlight(
       id: '${item.contentType.name}:${item.id}',
-      title: item.name.replaceFirst(_yearTail, '').trim().isEmpty
-          ? item.name
-          : item.name.replaceFirst(_yearTail, '').trim(),
+      title: displayName(item),
       rating: rating.isEmpty || double.tryParse(rating) == 0 ? null : rating,
       meta: [
         if (yearOf(series?.releaseDate) ??
-                _yearTail.firstMatch(item.name)?.group(1)
+                (live ? null : providerTitle(item.name).year?.toString())
             case final year?)
           year,
         if (genre.isNotEmpty) genre,
+        if (!live) ...providerTitle(item.name).badges,
       ],
       synopsis: plot.isEmpty ? null : plot,
       backdrop:
           art != null && art.isNotEmpty && art.first.isNotEmpty ? art.first : null,
       tmdbId: item.contentType == ContentType.vod ? item.tmdbId : null,
       movie: item.vodStream,
+    );
+  }
+
+  /// Un título del catálogo («Porque viste…»).
+  factory HomeSpotlight.entry(CatalogEntry e) {
+    final genre = (e.genre ?? '').split(',').first.trim();
+    return HomeSpotlight(
+      id: e.key,
+      title: e.title,
+      rating: e.rating == null ? null : '${e.rating}',
+      meta: [
+        if (e.year != null) '${e.year}',
+        if (genre.isNotEmpty) genre,
+        ...providerTitle(e.rawName).badges,
+      ],
     );
   }
 
