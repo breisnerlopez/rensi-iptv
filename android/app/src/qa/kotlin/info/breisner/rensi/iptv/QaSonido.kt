@@ -348,7 +348,7 @@ class QaCapturaService : Service() {
             @Suppress("DEPRECATION")
             val datos = intent.getParcelableExtra<Intent>("datos")!!
             val p = getSystemService(MediaProjectionManager::class.java)
-                .getMediaProjection(intent.getIntExtra("codigo", 0), datos)
+                .getMediaProjection(intent.getIntExtra("codigo", 0), datos)!!
             p.registerCallback(
                 object : MediaProjection.Callback() {
                     override fun onStop() {
