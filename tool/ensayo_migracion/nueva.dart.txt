@@ -1,0 +1,25 @@
+import 'dart:io';
+
+import 'package:rensi_iptv/services/backup_service.dart';
+
+Future<Object?> ordenPropia(String orden, String arg, Directory dir) async {
+  switch (orden) {
+    case 'importar': // <archivo> [clave]
+      final [archivo, ...clave] = arg.split(' ');
+      final r = await BackupService.importBackupBytes(
+        await File('${dir.path}/$archivo').readAsBytes(),
+        passphrase: clave.isEmpty ? null : clave.first,
+      );
+      return {
+        'listas_creadas': r.created,
+        'ajustes': r.settings,
+        'cuentas': r.accounts,
+        'historial': r.history,
+        'favoritos': r.favorites,
+        'claves_ignoradas': r.ignoredKeys,
+        'invalidos': r.invalidItems,
+        'esperan_otro_modelo': r.waitingForModels,
+      };
+  }
+  throw ArgumentError(orden);
+}

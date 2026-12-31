@@ -1,0 +1,32 @@
+// Se instala encima del APK ensayado y lee lo que dejó, sea cual sea su
+// esquema: abre la base a pelo, sin el código de la app, que la migraría.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/widgets.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:rensi_iptv/ensayo_volcado.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const SizedBox());
+  final dir = Directory('${(await getExternalStorageDirectory())!.path}/ensayo');
+  Object? r;
+  try {
+    final db = sqlite3.open(
+        '${(await getApplicationSupportDirectory()).path}/rensi-iptv.sqlite',
+        mode: OpenMode.readWrite);
+    r = {
+      'integridad': db.select('PRAGMA integrity_check').first.values.first,
+      ...await volcar(dir, 'antes', (sql) async =>
+          [for (final row in db.select(sql)) Map<String, Object?>.of(row)]),
+    };
+    db.dispose();
+  } catch (e, s) {
+    r = {'error': '$e', 'pila': '$s'.split('\n').take(8).toList()};
+  }
+  final tmp = File('${dir.path}/lectura.tmp');
+  await tmp.writeAsString(jsonEncode(r), flush: true);
+  await tmp.rename('${dir.path}/lectura.json');
+}
