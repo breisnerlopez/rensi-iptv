@@ -13,6 +13,7 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/playback/open/index_ahead.dart';
 import 'package:rensi_iptv/screens/detail/detail_actions.dart';
 import 'package:rensi_iptv/screens/detail/detail_cast.dart';
 import 'package:rensi_iptv/screens/detail/detail_player_page.dart';
@@ -57,6 +58,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
   static const Size _posterSize = Size(240, 360);
 
   final _primary = FocusNode(debugLabel: 'ficha:principal');
+  late final IndexAhead _ahead;
   final _playRow = FocusNode(
     debugLabel: 'ficha:reproducción',
     canRequestFocus: false,
@@ -101,6 +103,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
   void initState() {
     super.initState();
     initDetailActions();
+    _ahead = IndexAhead(_primary, () => _gone ? null : widget.contentItem.url);
     _loadHistory();
     _loadDownload();
     _historySub = EventBus()
@@ -121,6 +124,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
     disposeDetailActions();
     _historySub?.cancel();
     _downloadPoll?.cancel();
+    _ahead.dispose();
     _primary.dispose();
     _playRow.dispose();
     _actionRow.dispose();

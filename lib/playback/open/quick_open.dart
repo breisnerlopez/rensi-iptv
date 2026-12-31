@@ -96,6 +96,8 @@ abstract final class QuickOpen {
             ):
             debugPrint('RENSI_ARRANQUE sirve desde=$from bytes=$bytes red=$network'
                 ' reproductor=$player caja=$box pieza=$size');
+          case ('ahead', final int bytes, final int ms, final bool whole):
+            debugPrint('RENSI_ARRANQUE adelanta bytes=$bytes ms=$ms entero=$whole');
           case ('failed', final String url):
             _refusedAt = DateTime.now();
             _failures.add(QuickOpenFailure(url));
@@ -127,6 +129,32 @@ abstract final class QuickOpen {
     return local;
   }
 
+  /// Baja el índice de [url] antes de que se reproduzca; vuelve al acabar. Solo MP4: un MKV ya
+  /// abre en una petición. Quién y cuándo puede pedirlo: `IndexAhead`.
+  static Future<void> ahead(String url) async {
+    await ready();
+    final server = _server;
+    if (server == null || !const {'mp4', 'm4v', 'mov'}.contains(_extension(url))) {
+      return;
+    }
+    final done = ReceivePort();
+    server.send(
+        ('ahead', _ids[url] ??= _ids.length + 1, url, 'libmpv', done.sendPort));
+    // Se corta sola: cada paso tiene su propio límite.
+    await done.first.timeout(const Duration(minutes: 2), onTimeout: () {});
+    done.close();
+  }
+
+  /// Vuelve con la conexión de [ahead] ya cerrada.
+  static Future<void> stopAhead() async {
+    final server = _server;
+    if (server == null) return;
+    final done = ReceivePort();
+    server.send(('stop', done.sendPort));
+    await done.first.timeout(const Duration(milliseconds: 300), onTimeout: () {});
+    done.close();
+  }
+
   /// La dirección del proveedor a partir de la que tiene el reproductor.
   static String original(String url) => _urls[url] ?? url;
 
@@ -145,6 +173,9 @@ abstract final class QuickOpen {
     }
     return null;
   }
+
+  @visibleForTesting
+  static void refused() => _refusedAt = DateTime.now();
 
   @visibleForTesting
   static void fail(String url) => _failures.add(QuickOpenFailure(url));

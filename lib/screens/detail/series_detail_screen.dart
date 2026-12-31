@@ -15,6 +15,7 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/playback/open/index_ahead.dart';
 import 'package:rensi_iptv/screens/detail/detail_actions.dart';
 import 'package:rensi_iptv/screens/detail/detail_cast.dart';
 import 'package:rensi_iptv/screens/detail/detail_player_page.dart';

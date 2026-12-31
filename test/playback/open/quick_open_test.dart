@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -104,6 +105,91 @@ void main() {
     first.close();
   });
 
+  group('índice adelantado', () {
+    test('al reproducir ya está: solo se pide la película, y nunca dos a la vez',
+        () async {
+      final url = provider.url('1.mp4');
+      await QuickOpen.ahead(url);
+      expect(provider.asked, [0, isNot(index), index],
+          reason: 'el principio, el relleno que hay tras los datos y el índice');
+      await settle();
+      expect((provider.most, provider.open), (1, 0));
+      provider.asked.clear();
+
+      final play = await openLikeMpv(QuickOpen.urlFor(url, resume: false), 48);
+      expect(await play.read(3 * _mega), film.sublist(48, 48 + 3 * _mega));
+      expect(provider.asked, isNot(contains(index)));
+      expect(provider.most, 1);
+      play.close();
+    });
+
+    test('reproducir a mitad: se corta antes, y lo bajado sirve', () async {
+      // Un índice que tarda: 20 MB a 64 KB cada 4 ms.
+      final moov = Uint8List(20 * _mega)
+        ..buffer.asByteData().setUint32(0, 20 * _mega)
+        ..setRange(4, 8, 'moov'.codeUnits);
+      film = Uint8List.fromList([...film.sublist(0, index), ...moov]);
+      provider
+        ..files['1.mp4'] = film
+        ..maxOpen = 1
+        ..pace = const Duration(milliseconds: 4);
+      final url = provider.url('1.mp4');
+      final ahead = QuickOpen.ahead(url);
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      expect(provider.asked.last, index);
+
+      final play = await openLikeMpv(QuickOpen.urlFor(url, resume: false), 48);
+      await ahead;
+      expect(await play.read(_mega), film.sublist(48, 48 + _mega));
+      expect(provider.most, 1);
+      expect(provider.refused, 0, reason: 'cuenta de una sola conexión');
+      expect(provider.asked.where((a) => a == index), hasLength(1));
+      expect(provider.asked.where((a) => a > index), hasLength(1),
+          reason: 'el índice sigue por donde se cortó');
+      play.close();
+    });
+
+    test('al salir de la ficha vuelve con la conexión cerrada', () async {
+      provider.latency = const Duration(milliseconds: 500);
+      unawaited(QuickOpen.ahead(provider.url('1.mp4')));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(provider.open, 1);
+      await QuickOpen.stopAhead();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(provider.open, 0);
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect(provider.asked, [0], reason: 'no sigue con la segunda');
+    });
+
+    test('con algo abriéndose no pide nada, y un rechazo no se repite', () async {
+      final play = await openLikeMpv(
+          QuickOpen.urlFor(provider.url('1.mp4'), resume: false), 48);
+      await play.read(100);
+      await settle(); // la continuación
+      final before = provider.asked.length;
+      provider.files['3.mp4'] = film;
+      await QuickOpen.ahead(provider.url('3.mp4'));
+      expect(provider.asked, hasLength(before));
+      play.close();
+      await settle();
+
+      provider.refuse = true;
+      await QuickOpen.ahead(provider.url('3.mp4'));
+      await settle();
+      expect(QuickOpen.providerFailed, isTrue);
+      final refused = provider.refused;
+      await QuickOpen.ahead(provider.url('3.mp4'));
+      expect(provider.refused, refused);
+    });
+
+    test('un MKV o un canal no se adelantan', () async {
+      provider.files['4.mkv'] = film;
+      await QuickOpen.ahead(provider.url('4.mkv'));
+      await QuickOpen.ahead(provider.url('2.ts'));
+      expect(provider.asked, isEmpty);
+    });
+  });
+
   test('un índice de 20 MB también se guarda: la segunda vez no se vuelve a bajar',
       () async {
     Uint8List box(int size, String kind) => Uint8List(size)
@@ -119,7 +205,9 @@ void main() {
     provider.files['1.mp4'] = film;
     final url = QuickOpen.urlFor(provider.url('1.mp4'), resume: false);
     (await openLikeMpv(url, 48)).close();
-    await Future<void>.delayed(const Duration(seconds: 1));
+    while (!cache.listSync().any((f) => f.path.endsWith('.f'))) {
+      await settle();
+    }
     provider.asked.clear();
 
     (await openLikeMpv(
@@ -228,6 +316,23 @@ void main() {
     expect(provider.asked, [11 * _mega, 2 * _mega, 10 * _mega]);
     expect(provider.most, 1);
     play.close();
+  });
+
+  test('dónde está el índice, según lo primero que se ve', () {
+    Uint8List boxes(List<(int, String)> all) => Uint8List.fromList([
+          for (final (size, kind) in all) ...[
+            ...(ByteData(4)..setUint32(0, size)).buffer.asUint8List(),
+            ...kind.codeUnits,
+            if (size < 100) ...Uint8List(size - 8),
+          ],
+          ...Uint8List(16),
+        ]);
+    expect(farIndex(boxes([(32, 'ftyp'), (8, 'free'), (5000, 'mdat')]), 9000, 0), 5040);
+    expect(farIndex(boxes([(32, 'ftyp'), (5000, 'moov')]), 9000, 0), isNull);
+    expect(farIndex(boxes([(32, 'ftyp'), (8968, 'mdat')]), 9000, 0), isNull);
+    expect(farIndex(boxes([(500, 'free')]), 9000, 5040), 5540);
+    expect(farIndex(boxes([(500, 'moov')]), 9000, 5040), isNull);
+    expect(farIndex(Uint8List(64), 9000, 0), isNull);
   });
 
   test('solo películas y episodios con índice; el resto, dirección de siempre', () {

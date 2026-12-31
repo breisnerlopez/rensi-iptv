@@ -17,6 +17,7 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
   static const _page = 6;
 
   final _primary = FocusNode(debugLabel: 'ficha:principal');
+  late final IndexAhead _ahead;
   final _info = FocusNode(
     debugLabel: 'ficha:info',
     canRequestFocus: false,
@@ -42,6 +43,12 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
   @override
   void initState() {
     super.initState();
+    _ahead = IndexAhead(_primary, () {
+      final next = host.upNext?.episode;
+      return next == null
+          ? null
+          : episodeItem(context.loc, '', host.view(next)).url;
+    });
     _afterFrame(_land);
   }
 
@@ -54,6 +61,7 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
   @override
   void dispose() {
     _seasonDelay?.cancel();
+    _ahead.dispose();
     _primary.dispose();
     _info.dispose();
     _side.dispose();
