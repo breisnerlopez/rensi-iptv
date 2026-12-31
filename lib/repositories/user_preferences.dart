@@ -115,8 +115,6 @@ class UserPreferences {
     _keyTvHomeSeries,
     _keyTvHomeLive,
     _keyTvHomeWatchNext,
-    _keyTvTextScale,
-    _keyTvReduceMotion,
     _keyTraktEnabled,
     _keyTraktSyncScrobble,
     _keyTraktSyncHistory,
@@ -124,6 +122,8 @@ class UserPreferences {
     _keyTraktSyncWatchlist,
     _keyTraktClientIdCustom,
     _keyTraktMatches,
+    _keyTvTextScale,
+    _keyTvReduceMotion,
   ];
 
   static Future<Map<String, Object>> exportSettings() async {
@@ -782,25 +782,6 @@ class UserPreferences {
   static Future<void> setTvHomeWatchNext(bool value) async =>
       (await SharedPreferences.getInstance()).setBool(_keyTvHomeWatchNext, value);
 
-  // ── Presentación en TV (ver RensiDisplay, lib/design/rensi_display.dart) ───
-
-  static const String _keyTvTextScale = 'tv_text_scale';
-  static const String _keyTvReduceMotion = 'tv_reduce_motion';
-
-  /// Tamaño del texto en TV: 1,0 / 1,15 / 1,3. Null si nunca se eligió.
-  static Future<double?> getTvTextScale() async =>
-      (await SharedPreferences.getInstance()).getDouble(_keyTvTextScale);
-
-  static Future<void> setTvTextScale(double value) async =>
-      (await SharedPreferences.getInstance()).setDouble(_keyTvTextScale, value);
-
-  static Future<bool> getTvReduceMotion() async =>
-      (await SharedPreferences.getInstance()).getBool(_keyTvReduceMotion) ??
-      false;
-
-  static Future<void> setTvReduceMotion(bool value) async =>
-      (await SharedPreferences.getInstance()).setBool(_keyTvReduceMotion, value);
-
   // ── Trakt (ver lib/services/trakt/) ────────────────────────────────────────
   static const String _keyTraktEnabled = 'trakt_enabled';
   static const String _keyTraktSyncScrobble = 'trakt_sync_scrobble';
@@ -858,4 +839,22 @@ class UserPreferences {
 
   static Future<void> setTraktMatches(String json) async =>
       (await SharedPreferences.getInstance()).setString(_keyTraktMatches, json);
+  // ── Presentación en TV (ver RensiDisplay, lib/design/rensi_display.dart) ───
+
+  static const String _keyTvTextScale = 'tv_text_scale';
+  static const String _keyTvReduceMotion = 'tv_reduce_motion';
+
+  /// Tamaño del texto en TV: 1,0 / 1,15 / 1,3. Null si nunca se eligió.
+  static Future<double?> getTvTextScale() async =>
+      (await SharedPreferences.getInstance()).getDouble(_keyTvTextScale);
+
+  static Future<void> setTvTextScale(double value) async =>
+      (await SharedPreferences.getInstance()).setDouble(_keyTvTextScale, value);
+
+  static Future<bool> getTvReduceMotion() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyTvReduceMotion) ??
+      false;
+
+  static Future<void> setTvReduceMotion(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyTvReduceMotion, value);
 }

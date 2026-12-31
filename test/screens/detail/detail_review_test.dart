@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -433,6 +434,8 @@ void main() {
       createdAt: DateTime(2026),
     );
     await UserPreferences.setLockedCategories(['b']);
+    FlutterSecureStorage.setMockInitialValues({'parental.pin': 'c2Fs:aGFzaA=='});
+    addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
     await openDetail(tester, SeriesScreen(contentItem: seriesItem()));
     await key(tester, izquierda);
     while (focusKey() != 'f:ficha:mas') {
