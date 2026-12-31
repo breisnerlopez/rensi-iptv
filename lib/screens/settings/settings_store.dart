@@ -15,6 +15,7 @@ import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/cast/standalone_consent_store.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/pip_service.dart';
+import 'package:rensi_iptv/services/playlist_problem.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/tmdb_credentials_service.dart';
 import 'package:rensi_iptv/services/tv_home_service.dart';
@@ -56,8 +57,11 @@ class SettingsStore extends ChangeNotifier {
   List<({String tvId, String providerId})> grants = const [];
   ApiResponse? account;
 
-  /// Ya se preguntó por la cuenta: sin [account], no hay conexión.
-  bool accountKnown = false;
+  /// Qué le pasa AHORA al panel de la lista activa. [account] sale de la base de
+  /// datos: dice cuándo caduca la cuenta, no que haya conexión.
+  PlaylistProblem? sourceProblem;
+  bool sourceChecked = false;
+  int _sourceTurn = 0;
   bool epgRefreshing = false;
 
   bool get ready => _prefs != null;
@@ -79,14 +83,22 @@ class SettingsStore extends ChangeNotifier {
           tvHomeSupported = await TvHomeService.instance.isSupported()),
       _fact(() async => grants = await StandaloneConsentStore.listGranted()),
       _fact(() async => sources = await _loadSources()),
-      _fact(() async {
-        try {
-          account = await AppState.xtreamCodeRepository?.getPlayerInfo();
-        } finally {
-          accountKnown = true;
-        }
-      }),
+      _fact(() async =>
+          account = await AppState.xtreamCodeRepository?.getPlayerInfo()),
     ]);
+  }
+
+  /// Pregunta al panel de la lista activa si contesta.
+  Future<void> checkSource() async {
+    final source = activeSource;
+    if (source == null || source.type != PlaylistType.xtream) return;
+    final turn = ++_sourceTurn;
+    await _fact(() async {
+      final problem = await findPlaylistProblem(source);
+      if (turn != _sourceTurn) return;
+      sourceProblem = problem;
+      sourceChecked = true;
+    });
   }
 
   /// PIN y alcance del control parental.

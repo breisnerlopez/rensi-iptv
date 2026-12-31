@@ -17,7 +17,7 @@ List<RemoteButtonHelp> essentialButtons(AppLocalizations loc) => [
   RemoteButtonHelp(
     loc.dia_key_arrows,
     loc.dia_do_arrows,
-    icon: RensiIcons.viewGrid,
+    icon: RensiIcons.dpad,
   ),
   RemoteButtonHelp('OK', loc.dia_do_ok),
   RemoteButtonHelp(loc.dia_key_ok_hold, loc.dia_do_ok_hold),

@@ -167,6 +167,7 @@ void main() {
     AppState.currentPlaylist = await seedSource(tester);
     final store = SettingsStore();
     await tester.runAsync(store.load);
+    await tester.runAsync(store.checkSource);
     store
       ..hasPin = true
       ..hasTmdbKey = true

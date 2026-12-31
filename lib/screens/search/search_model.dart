@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
+import 'package:rensi_iptv/database/title_cleaner.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/global_search_result.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
@@ -22,10 +23,15 @@ class SearchSection {
     this.items = const [],
     this.hasMore = false,
     this.total,
-  });
+    int? read,
+  }) : _read = read;
 
   final List<LocalContentMatch> items;
   final bool hasMore;
+
+  /// Filas leídas de la base: más que [items] si una obra está en varias listas.
+  int get read => _read ?? items.length;
+  final int? _read;
 
   /// Total de coincidencias, cuando ya se ha contado.
   final int? total;
@@ -50,6 +56,38 @@ class SearchDrill {
   final String? genre;
 
   String get title => person?.name ?? company?.name ?? genre!;
+}
+
+/// Una tarjeta por obra, como en el catálogo: la misma copia (título, año,
+/// calidad e idioma) en dos listas sale una vez, de la primera. Lo que una lista
+/// repite dentro de sí misma se deja; los canales también: «La 1» de cada
+/// proveedor es una emisión distinta y su tarjeta dice de cuál.
+List<LocalContentMatch> mergeSources(Iterable<LocalContentMatch> found) {
+  final owner = <String, String>{};
+  return [
+    for (final m in found)
+      if (m.content.contentType == ContentType.liveStream ||
+          owner.putIfAbsent(_workKey(m), () => m.playlist.id) == m.playlist.id)
+        m,
+  ];
+}
+
+String _workKey(LocalContentMatch m) {
+  final name = m.content.name;
+  final keys = deriveKeys(CatalogRaw(
+      name: name, releaseDate: m.content.seriesStream?.releaseDate));
+  final upper = name.toUpperCase();
+  return [
+    m.content.contentType.name,
+    foldText(keys.title),
+    keys.year,
+    keys.quality,
+    keys.lang,
+    for (final x in const [
+      'HDR', '60FPS', '3D', 'DUAL', 'LAT', 'CAST', 'SUB', 'VOS', //
+    ])
+      if (upper.contains(x)) x,
+  ].join('|');
 }
 
 /// El estado de la búsqueda, sin nada de interfaz.
@@ -335,11 +373,12 @@ class SearchModel extends ChangeNotifier {
           q,
           type: type,
           playlistId: source,
-          limit: keep ? math.max(size, before.items.length) : size,
+          limit: keep ? math.max(size, before.read) : size,
         );
         if (_localDirty || _disposed) return;
         next[type] = SearchSection(
-          items: page.items,
+          items: mergeSources(page.items),
+          read: page.items.length,
           hasMore: page.hasMore,
           total: keep && page.hasMore ? before.total : null,
         );
@@ -361,6 +400,7 @@ class SearchModel extends ChangeNotifier {
     _similar = similar;
     _answered = q;
     _notify();
+    _settleRecent();
     unawaited(_count(q, source));
   }
 
@@ -379,7 +419,11 @@ class SearchModel extends ChangeNotifier {
       final s = _sections[type]!;
       if (s.items.isEmpty) continue;
       _sections[type] =
-          SearchSection(items: s.items, hasMore: s.hasMore, total: totals[type]);
+          SearchSection(
+              items: s.items,
+              read: s.read,
+              hasMore: s.hasMore,
+              total: totals[type]);
     }
     _notify();
   }
@@ -395,18 +439,19 @@ class SearchModel extends ChangeNotifier {
         q,
         type: type,
         playlistId: _source?.id,
-        offset: current.items.length,
+        offset: current.read,
         limit: _gridPage,
       );
       // Si entretanto cambió la consulta, esta página ya no pega aquí.
       if (_disposed || !identical(_sections[type]!.items, current.items)) return;
       final known = {for (final m in current.items) m.dedupKey};
       _sections[type] = SearchSection(
-        items: [
+        items: mergeSources([
           ...current.items,
           for (final m in page.items)
             if (known.add(m.dedupKey)) m,
-        ],
+        ]),
+        read: current.read + page.items.length,
         hasMore: page.hasMore,
         total: _sections[type]!.total,
       );
@@ -499,6 +544,7 @@ class SearchModel extends ChangeNotifier {
     _remoteFailure = found.tmdbFailure;
     _remotePending = false;
     _notify();
+    _settleRecent();
   }
 
   Future<TmdbFailure?> _failureOf(Future<void> Function() body) async {
@@ -637,6 +683,30 @@ class SearchModel extends ChangeNotifier {
   Future<void> remember([String? value]) async {
     await RecentSearchesService.record(value ?? _query);
     await _loadRecent();
+  }
+
+  /// Dictada o confirmada con el teclado: se guarda solo si encuentra algo. Una
+  /// búsqueda sin resultados en Recientes no lleva a ninguna parte.
+  void rememberIfFound(String value) {
+    _recentCandidate = value.trim();
+    _settleRecent();
+  }
+
+  String? _recentCandidate;
+
+  void _settleRecent() {
+    final value = _recentCandidate;
+    if (value == null) return;
+    if (value != _query.trim()) {
+      _recentCandidate = null;
+    } else if (_answered == value &&
+        (hasLocal ||
+            _otherTitles.isNotEmpty ||
+            _discover.isNotEmpty ||
+            _people.isNotEmpty)) {
+      _recentCandidate = null;
+      unawaited(remember(value));
+    }
   }
 
   Future<void> forget(String value) async {

@@ -16,10 +16,18 @@ import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 /// when the back stack is empty (PlaylistScreen, M3UHomeScreen,
 /// XtreamCodeHomeScreen).
 class ConfirmExitScope extends StatelessWidget {
-  const ConfirmExitScope({super.key, required this.child, this.always = false});
+  const ConfirmExitScope({
+    super.key,
+    required this.child,
+    this.always = false,
+    this.enabled = true,
+  });
 
   /// También en el teléfono: para pantallas que no conviene cerrar a medias.
   final bool always;
+
+  /// Falso mientras debajo haya algo a lo que volver: ATRÁS vuelve.
+  final bool enabled;
 
   final Widget child;
 
@@ -32,7 +40,7 @@ class ConfirmExitScope extends StatelessWidget {
       // the case where this widget sits at the root of the navigator
       // stack and the framework would otherwise route Back to
       // SystemNavigator.pop.
-      canPop: false,
+      canPop: !enabled,
       onPopInvokedWithResult: (didPop, result) async {
         if (didPop) return;
         // A vetoed pop is reported to EVERY PopScope of the route, not just to

@@ -17,7 +17,7 @@ void main() {
 
     broken = {};
     // El panel de carga lo tapa hasta su siguiente refresco.
-    final retry = find.text('Intentar de Nuevo').hitTestable();
+    final retry = find.text('Intentar de nuevo').hitTestable();
     await until(tester, () => retry.evaluate().isNotEmpty);
     await tester.tap(retry);
     await until(tester, () => position.inSeconds >= 2);

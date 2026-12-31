@@ -49,6 +49,5 @@
   "nav_list_none": "Listenizde bu türden bir şey yok",
   "nav_show": "Göster",
   "nav_hide": "Gizle",
-  "nav_order_done": "Bitti",
-  "nav_refresh_offline": "Sağlayıcına bağlanılamadı. Kayıtlı kataloğun hâlâ kullanılabilir."
+  "nav_order_done": "Bitti"
 }

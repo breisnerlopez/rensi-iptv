@@ -155,9 +155,10 @@ class _RestorePreviewScreenState extends State<RestorePreviewScreen> {
     final loc = context.loc;
     final p = widget.preview;
     final onlySettings = p.header.settingsOnly;
+    final device = backupDeviceName(p.header.deviceModel ?? '');
     final facts = <(String, String)>[
       (loc.bak_date, date == null ? loc.bak_unknown : backupDate(context, date)),
-      (loc.bak_device, p.header.deviceModel ?? loc.bak_unknown),
+      (loc.bak_device, device.isEmpty ? loc.bak_unknown : device),
       (loc.bak_version, p.header.appVersion ?? loc.bak_unknown),
       if (!onlySettings)
         (

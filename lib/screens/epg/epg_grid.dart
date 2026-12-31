@@ -681,14 +681,8 @@ class EpgRowPainter extends CustomPainter {
         }
       }
     }
-    // Línea de «ahora», partida entre filas a propósito: cada una pinta la suya.
-    // Va debajo de los títulos para no tacharlos.
     final x = (now - controller.viewStart.value) * metrics.perSecond;
-    if (x >= 0 && x <= size.width) {
-      canvas.drawRect(
-          Rect.fromLTWH(rtl ? size.width - x - 1 : x - 1, 0, 2, size.height),
-          fill..color = colors.accentText);
-    }
+    Rect? crossed; // el título que hay donde cae «ahora»
     for (final cell in cells) {
       final rect = _rect(cell, size);
       final focused = cursor != null && cell.contains(cursor!);
@@ -724,10 +718,27 @@ class EpgRowPainter extends CustomPainter {
       final text = texts.get(p?.title ?? noInfo, room,
           (focused ? style.weight(700) : style).copyWith(color: color), scaler,
           rtl ? TextDirection.rtl : TextDirection.ltr);
-      text.paint(
-          canvas,
-          Offset(rtl ? rect.right - 10 - text.width : rect.left + 10,
-              (size.height - text.height) / 2));
+      final at = Offset(rtl ? rect.right - 10 - text.width : rect.left + 10,
+          (size.height - text.height) / 2);
+      text.paint(canvas, at);
+      final box = at & text.size;
+      final nowX = rtl ? size.width - x : x;
+      if (box.left - 2 <= nowX && nowX <= box.right + 2) crossed = box;
+    }
+    // Línea de «ahora», partida entre filas a propósito: cada una pinta la suya.
+    // Donde hay un título se interrumpe: ni lo tacha ni pasa por detrás.
+    if (x >= 0 && x <= size.width) {
+      fill.color = colors.accentText;
+      final left = rtl ? size.width - x - 1 : x - 1;
+      final gap = crossed;
+      if (gap == null) {
+        canvas.drawRect(Rect.fromLTWH(left, 0, 2, size.height), fill);
+      } else {
+        canvas
+          ..drawRect(Rect.fromLTRB(left, 0, left + 2, gap.top), fill)
+          ..drawRect(
+              Rect.fromLTRB(left, gap.bottom, left + 2, size.height), fill);
+      }
     }
   }
 

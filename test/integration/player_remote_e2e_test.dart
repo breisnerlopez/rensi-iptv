@@ -112,10 +112,10 @@ void main() {
       }
 
       // 2) La tecla de audio abre el selector de la capa de TV.
-      expect(find.text('Pista de Audio'), findsNothing);
+      expect(find.text('Pista de audio'), findsNothing);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
       await pumpReal(tester, cycles: 6, ms: 150);
-      expect(find.text('Pista de Audio'), findsOneWidget,
+      expect(find.text('Pista de audio'), findsOneWidget,
           reason: 'la tecla de audio debe abrir el selector');
       expect(PlayerState.showVideoSettings, isFalse,
           reason: 'en TV no se abre el panel táctil');
@@ -123,7 +123,7 @@ void main() {
       // 3) BACK closes it.
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await pumpReal(tester, cycles: 6, ms: 150);
-      expect(find.text('Pista de Audio'), findsNothing,
+      expect(find.text('Pista de audio'), findsNothing,
           reason: 'BACK debe cerrar el panel');
 
       // 4) Solo con cruceta: OK enseña las opciones con Audio enfocado, OK entra.
@@ -131,14 +131,14 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       await pumpReal(tester, cycles: 6, ms: 150);
-      expect(find.text('Pista de Audio'), findsOneWidget,
+      expect(find.text('Pista de audio'), findsOneWidget,
           reason: 'OK, OK debe llegar al selector de audio');
 
       // 5) ATRÁS, una capa cada vez, hasta el vídeo limpio.
       const options = ValueKey('player_layer_options');
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await pumpReal(tester, cycles: 2, ms: 150);
-      expect(find.text('Pista de Audio'), findsNothing);
+      expect(find.text('Pista de audio'), findsNothing);
       expect(find.byKey(options), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await pumpReal(tester, cycles: 2, ms: 150);
