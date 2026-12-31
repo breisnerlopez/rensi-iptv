@@ -187,5 +187,5 @@
   "bak_encrypting": "Creating and encrypting the backup…",
   "bak_access_title": "Android will ask for a permission",
   "bak_access_why": "If Rensi was reinstalled or its data was cleared, Android treats your backups as if they belonged to another app. To see them, it asks for access to photos, music or media files. Rensi only uses it to look for your backups and open the files you choose.",
-  "bak_from_file_sub": "Also works for backups from before reinstalling. They are in Downloads, in the Rensi folder; no permission needed"
+  "bak_from_file_sub": "Also works for backups from before reinstalling, with no permission needed. Those saved in Downloads are in the Rensi folder"
 }

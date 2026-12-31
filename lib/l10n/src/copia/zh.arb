@@ -138,5 +138,5 @@
   "bak_encrypting": "正在创建并加密备份…",
   "bak_access_title": "Android 将请求权限",
   "bak_access_why": "如果 Rensi 被重新安装或数据被清除，Android 会把你的备份当作其他应用的文件。要查看它们，Android 会请求访问照片、音乐或媒体文件。Rensi 仅用它来查找你的备份并打开你选择的文件。",
-  "bak_from_file_sub": "也适用于重新安装前的备份。它们在“下载”的 Rensi 文件夹中，无需任何权限"
+  "bak_from_file_sub": "也适用于重新安装前的备份，无需任何权限。保存在“下载”中的备份位于 Rensi 文件夹"
 }
