@@ -339,16 +339,11 @@ class MpvPlaneController {
     if (wanted == _imageCodec) return;
     _imageCodec = wanted;
     // Los de Blu-ray se colocan sobre la pantalla entera, franjas incluidas; los
-    // de TDT y DVD, sobre el vídeo.
+    // de TDT y DVD, sobre el vídeo. Como orden, que no espera al núcleo. Que mpv
+    // los dibuje (`sub-visibility`) lo enciende `CinemaSession`.
     final pgs = wanted == 'hdmv_pgs_subtitle' || wanted == 'pgssub';
-    // media_kit tiene apagado el dibujo de subtítulos de mpv: con él apagado no
-    // hay imágenes que exportar. Como orden, que no espera al núcleo.
-    for (final (name, on) in [
-      ('stretch-image-subs-to-screen', pgs),
-      ('sub-visibility', wanted != null),
-    ]) {
-      unawaited(_native.command(['set', name, on ? 'yes' : 'no']));
-    }
+    unawaited(_native.command(
+        ['set', 'stretch-image-subs-to-screen', pgs ? 'yes' : 'no']));
     wanted == null ? images.stop() : images.start(_handle);
   }
 

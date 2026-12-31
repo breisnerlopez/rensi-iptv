@@ -7,5 +7,16 @@
   "mov_open_play": "Будет воспроизведено «{name}».",
   "mov_open_add": "Откроется добавление нового списка с «{name}».",
   "mov_open_either": "«{name}» откроется как видео или как новый список — в зависимости от содержимого.",
-  "mov_open_confirm": "Открыть"
+  "mov_open_confirm": "Открыть",
+  "mov_player_lock": "Заблокировать экран",
+  "mov_player_unlock": "Разблокировать",
+  "mov_player_locked": "Экран заблокирован",
+  "mov_player_pip": "Картинка в картинке",
+  "mov_player_rotate": "Повернуть экран",
+  "mov_player_show_controls": "Показать управление",
+  "mov_player_hide_controls": "Скрыть управление",
+  "mov_player_rewind": "Назад на {seconds} с",
+  "mov_player_forward": "Вперёд на {seconds} с",
+  "mov_player_hint": "Двойное касание: перемотка · Проведите: позиция, яркость и громкость · Разведите пальцы: заполнить",
+  "mov_player_hint_live": "Проведите: яркость и громкость · Разведите пальцы: заполнить"
 }

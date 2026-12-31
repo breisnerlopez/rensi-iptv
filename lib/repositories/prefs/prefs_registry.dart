@@ -9,6 +9,7 @@ import 'ajustes_prefs.dart';
 import 'busqueda_prefs.dart';
 import 'casting_prefs.dart';
 import 'catalogo_prefs.dart';
+import 'cine_prefs.dart';
 import 'controles_prefs.dart';
 import 'copia_prefs.dart';
 import 'core_prefs.dart';
@@ -22,6 +23,7 @@ import 'fichas_prefs.dart';
 import 'filas_prefs.dart';
 import 'foco_prefs.dart';
 import 'guia_prefs.dart';
+import 'movil_prefs.dart';
 import 'nav_prefs.dart';
 import 'pref_key.dart';
 import 'qa_prefs.dart';
@@ -48,6 +50,7 @@ abstract final class PrefsRegistry {
     busquedaPrefs,
     castingPrefs,
     catalogoPrefs,
+    cinePrefs,
     controlesPrefs,
     copiaPrefs,
     decoderPrefs,
@@ -60,6 +63,7 @@ abstract final class PrefsRegistry {
     filasPrefs,
     focoPrefs,
     guiaPrefs,
+    movilPrefs,
     navPrefs,
     qaPrefs,
     remapeoPrefs,

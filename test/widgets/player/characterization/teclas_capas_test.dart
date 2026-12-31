@@ -63,8 +63,8 @@ dos        | sí | - | selector episodes(item_1)+numero 2 | mando | ▶
 
   // ATRÁS vuelve a las opciones; MENU cierra todo.
   tabla('panel de pistas', panelDePistas, '''
-arriba     | sí | - | selector audio(audio_delay) | mando | ▶
-abajo      | sí | - | selector audio(audio_delay) | mando | ▶
+arriba     | sí | - | selector audio(audio_dialogue) | mando | ▶
+abajo      | sí | - | selector audio(audio_night) | mando | ▶
 izq        | sí | - | selector audio(audio_delay) | mando | ▶
 der        | sí | - | selector audio(audio_delay) | mando | ▶
 ok         | sí | - | selector audio(audio_delay) | mando | ▶
@@ -72,7 +72,7 @@ okLargo    | sí | - | selector audio(audio_delay) | mando | ▶
 atras      | sí | - | opciones(audio) | mando | ▶
 menu       | sí | - | - | mando | ▶
 canalMas   | sí | - | selector audio(audio_delay) | mando | ▶
-canalMenos | sí | - | selector audio(audio_delay) | mando | ▶
+canalMenos | sí | - | selector audio(audio_dialogue) | mando | ▶
 guia       | sí | - | - | mando | ▶
 playPausa  | sí | pausa | selector audio(audio_delay) | mando | ⏸
 play       | sí | play | selector audio(audio_delay) | mando | ▶

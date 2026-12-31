@@ -3,14 +3,15 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
+import 'package:rensi_iptv/utils/subtitle_configuration.dart';
 
 import '../registry/settings_category.dart';
 import '../registry/settings_entry.dart';
 import '../settings_actions.dart';
 import '../settings_store.dart';
+import 'cinema_section.dart';
 
 const _section = SettingSection.audioSubtitles;
-
 
 final List<SettingOption<String>> _languages = [
   SettingOption('spa', (loc) => loc.aju_lang_spa),
@@ -55,6 +56,8 @@ const subtitleStyleKeys = [
   'subtitle_background_color',
   'subtitle_font_weight',
   'subtitle_text_align',
+  'subtitle_outline',
+  'subtitle_position',
 ];
 
 SettingsEntry _slider(String name, SettingText title, int order, double min,
@@ -101,6 +104,32 @@ final subtitleEntries = <SettingsEntry>[
       ],
     ),
   ),
+  prefEntry(
+    'subtitle_track_second',
+    SettingDescriptor<String>.choice(
+      section: _section,
+      title: (loc) => loc.cin_second_language,
+      subtitle: (loc) => loc.cin_second_language_help,
+      order: 21,
+      options: [
+        SettingOption('none', (loc) => loc.cin_none),
+        ..._languages,
+      ],
+    ),
+    enabledWhen: (s) =>
+        !const {'auto', 'off', 'null'}.contains(s.value('subtitle_track', 'auto')),
+  ),
+  prefEntry(
+    'subtitle_forced',
+    SettingDescriptor.toggle(
+      section: _section,
+      title: (loc) => loc.cin_forced,
+      subtitle: (loc) => loc.cin_forced_help,
+      order: 22,
+    ),
+    enabledWhen: (s) => s.value('subtitle_track', 'auto') != 'off',
+  ),
+  subtitlePresetEntry(subtitleStyleKeys),
   CardEntry(
     id: 'subtitle_preview',
     category: SettingsCategory.audioSubtitles,
@@ -132,6 +161,35 @@ final subtitleEntries = <SettingsEntry>[
     ),
     group: (loc) => loc.aju_group_style,
     swatch: (v) => Color(v as int),
+  ),
+  prefEntry(
+    'subtitle_outline',
+    SettingDescriptor<int>.choice(
+      section: _section,
+      title: (loc) => loc.cin_subs_outline,
+      subtitle: (loc) => loc.cin_subs_outline_help,
+      order: 42,
+      options: [
+        SettingOption(0, (loc) => loc.cin_outline_none),
+        SettingOption(1, (loc) => loc.cin_outline_thin),
+        SettingOption(2, (loc) => loc.cin_outline_thick),
+      ],
+    ),
+    group: (loc) => loc.aju_group_style,
+  ),
+  prefEntry(
+    'subtitle_position',
+    SettingDescriptor<int>.slider(
+      section: _section,
+      title: (loc) => loc.cin_subs_position,
+      subtitle: (loc) => loc.aju_stepper_help,
+      order: 42,
+      min: 0,
+      max: 40,
+      step: 5,
+    ),
+    group: (loc) => loc.aju_group_style,
+    format: (_, v) => '${v.round()} %',
   ),
   prefEntry(
     'subtitle_font_weight',
@@ -205,9 +263,10 @@ class SubtitlePreview extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         width: double.infinity,
         height: 88,
-        alignment: Alignment.center,
+        alignment: Alignment.bottomCenter,
         clipBehavior: Clip.hardEdge,
-        padding: EdgeInsets.all(_of<double>('subtitle_padding') / 3),
+        padding: EdgeInsets.all(_of<double>('subtitle_padding') / 3) +
+            EdgeInsets.only(bottom: 88 * _of<int>('subtitle_position') / 100),
         decoration: BoxDecoration(
           // Como el vídeo: oscuro también con el tema claro.
           color: RensiColors.dark().bg,
@@ -229,6 +288,8 @@ class SubtitlePreview extends StatelessWidget {
               wordSpacing: _of<double>('subtitle_word_spacing'),
               color: Color(_of<int>('subtitle_text_color')),
               backgroundColor: Color(_of<int>('subtitle_background_color')),
+              shadows: subtitleOutline(_of<int>('subtitle_outline'),
+                  Color(_of<int>('subtitle_text_color'))),
               fontWeight:
                   FontWeight.values[_of<int>('subtitle_font_weight')],
             ),

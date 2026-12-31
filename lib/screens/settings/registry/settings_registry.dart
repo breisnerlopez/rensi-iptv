@@ -3,6 +3,7 @@ import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 
 import '../sections/advanced_section.dart';
 import '../sections/appearance_section.dart';
+import '../sections/cinema_section.dart';
 import '../sections/live_section.dart';
 import '../sections/parental_section.dart';
 import '../sections/playback_section.dart';
@@ -46,6 +47,7 @@ abstract final class SettingsRegistry {
     for (final e in [
       ...sourcesEntries,
       ...playbackEntries,
+      ...cinemaEntries,
       ...subtitleEntries,
       ...liveEntries,
       ...appearanceEntries,

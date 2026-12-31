@@ -69,7 +69,10 @@ class SettingsEntryList extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: RensiSpace.s2),
           child: row,
         );
-      } else if (!m.isTv && e.help != null) {
+      } else if (!m.isTv &&
+          e.help != null &&
+          // Habla de las teclas del mando: al tacto están las flechas.
+          e.help!(loc) != loc.aju_stepper_help) {
         row = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,

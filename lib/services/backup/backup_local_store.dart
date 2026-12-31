@@ -78,10 +78,9 @@ class LocalBackupStore {
   /// gemela en esta subcarpeta, terminada en [visibleMark]. En la lista las dos
   /// son una.
   ///
-  /// A la gemela también la ven otras apps con ese permiso: solo la tienen las
-  /// copias nuevas cifradas o sin claves ([save]). Nunca se le hace a un archivo
-  /// que ya estuviera: las antiguas sin contraseña llevan las claves, y con
-  /// `.json` Android 11 y posteriores no se las enseñan a nadie.
+  /// A la gemela también la ven otras apps con ese permiso, y sin contraseña
+  /// lleva las claves: las pantallas lo dicen. Solo se hace al guardar una copia
+  /// nueva ([save]), nunca a un archivo que ya estuviera.
   static const twinFolder = 'Para reinstalar';
 
   /// También acaban así, sin gemela, las copias de Descargas de las versiones de
@@ -183,7 +182,6 @@ class LocalBackupStore {
     final file = await _write(bytes, location.directory, name);
     if (automatic) await _rotate(location.directory);
     if (location.place == BackupPlace.downloads &&
-        _safeInSight(bytes) &&
         await _needsTwin()) {
       try {
         final twins = await _twins(location.directory).create();
@@ -199,13 +197,6 @@ class LocalBackupStore {
 
   static Directory _twins(Directory folder) =>
       Directory('${folder.path}/$twinFolder');
-
-  static bool _safeInSight(Uint8List bytes) =>
-      BackupCodec.looksEncrypted(bytes) ||
-      BackupCodec.peekHeader(Uint8List.sublistView(
-                  bytes, 0, min(bytes.length, _headerBytes)))
-              ?.includesSecrets ==
-          false;
 
   /// En una TV, aunque diga tener selector: algunos no funcionan.
   static Future<bool> _needsTwin() async {
@@ -250,18 +241,6 @@ class LocalBackupStore {
         : File('${_twins(folder).path}/$name$visibleMark');
   }
 
-  /// Sustituye el contenido de una copia, y el de su gemela, sin cambiarle el
-  /// nombre. O queda la nueva entera o la que había.
-  Future<void> rewrite(LocalBackup backup, Uint8List bytes) async {
-    final file = backup.file, twin = _twinOf(file);
-    // La gemela primero: si se corta en medio, la otra sigue diciendo que queda
-    // algo por hacer.
-    if (await twin.exists()) {
-      await _write(bytes, twin.parent, _name(twin.path));
-    }
-    await _write(bytes, file.parent, _name(file.path));
-  }
-
   Future<void> _rotate(Directory dir) async {
     final autos = await dir
         .list()
@@ -303,37 +282,6 @@ class LocalBackupStore {
       for (final root in _downloadRoots)
         (BackupPlace.downloads, Directory(root)),
     ];
-    return _collect(folders);
-  }
-
-  /// Como [list], mirando también donde ahora no se puede escribir, y con los
-  /// archivos de copia que no se pueden leer o están rotos desde la cabecera.
-  Future<(List<LocalBackup>, List<File>)> inspectAll() async {
-    final dirs = await _appDirectories();
-    final folders = <(BackupPlace, Directory)>[
-      for (var i = 0; i < dirs.length; i++)
-        (
-          i == 0 ? BackupPlace.app : BackupPlace.usb,
-          Directory('${dirs[i].path}/$_folder'),
-        ),
-      for (final root in _downloadRoots) ...[
-        (BackupPlace.downloads, Directory('$root/$_downloadFolder')),
-        (BackupPlace.downloads, _twins(Directory('$root/$_downloadFolder'))),
-        (BackupPlace.downloads, Directory(root)),
-      ],
-    ];
-    final unreadable = <File>[];
-    final found = await _collect(folders, unreadable);
-    return (found, unreadable);
-  }
-
-  /// Los nombres que pone Rensi: en Descargas hay `.json` de cualquiera.
-  static bool _isOurName(String path) => _name(path).startsWith('rensi-backup');
-
-  Future<List<LocalBackup>> _collect(
-    List<(BackupPlace, Directory)> folders, [
-    List<File>? unreadable,
-  ]) async {
     final out = <LocalBackup>[];
     final seen = <String>{};
     for (final (place, dir) in folders) {
@@ -343,10 +291,7 @@ class LocalBackupStore {
           final twin = _name(dir.path) == twinFolder;
           if (twin && seen.contains(_withoutMark(_name(entity.path)))) continue;
           final backup = await _inspect(entity, place);
-          if (backup == null) {
-            if (_isOurName(entity.path)) unreadable?.add(entity);
-            continue;
-          }
+          if (backup == null) continue;
           out.add(backup);
           if (place == BackupPlace.downloads) seen.add(_name(entity.path));
         }
