@@ -16,5 +16,5 @@
   "gtv_card_unavailable": "Bu içerik artık listenizde yok",
   "gtv_single_row_subtitle": "Google TV her uygulama için tek satır gösterir. Rensi'nin satırı yarım bıraktıklarınızla başlar; ardından ne geleceğini seçin",
   "gtv_resume_in_row": "Yarım bıraktıklarınızla başla",
-  "gtv_resume_in_row_subtitle": "Rensi satırında {count} içerik, ilerlemesiyle. Google TV kendi “İzlemeye devam et” satırını Google'ın onayladığı uygulamalara ayırır"
+  "gtv_resume_in_row_subtitle": "Rensi satırında {count} içerik, ilerlemesiyle. Google TV bunları kendi “İzlemeye devam et” satırında göstermeyebilir"
 }

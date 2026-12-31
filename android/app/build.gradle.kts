@@ -82,4 +82,8 @@ dependencies {
     // Android TV / Google TV home screen: preview channels (rows) and the
     // "Watch Next" row. See TvHomePublisher.kt.
     implementation("androidx.tvprovider:tvprovider:1.0.0")
+    // The rules of the TV home screen are tested on the JVM (src/test), where
+    // Android's own org.json is only a stub.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

@@ -2,21 +2,28 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/controllers/watch_history_controller.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/live_stream.dart';
+import 'package:rensi_iptv/models/m3u_item.dart';
+import 'package:rensi_iptv/models/m3u_series.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/series.dart';
 import 'package:rensi_iptv/models/vod_streams.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/repositories/m3u_repository.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/screens/m3u/series/m3u_series_screen.dart';
 import 'package:rensi_iptv/screens/settings/tv_home_settings_card.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/player_state.dart';
+import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/tv_home_service.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
@@ -333,6 +340,7 @@ void main() {
           return ((call.arguments as Map)['items'] as List).length;
         case 'removeChannel':
         case 'clearChannel':
+        case 'withdraw':
           return true;
         case 'launcher':
           return launcher;
@@ -524,24 +532,139 @@ void main() {
       expect(writes(), isEmpty);
     });
 
-    test('an M3U playlist empties the rows but keeps them', () async {
-      await WatchHistoryService().saveWatchHistory(_wh('new', title: 'Film'));
-      await UserPreferences.setTvHomePublishLive(false);
-      AppState.currentPlaylist = _playlist(type: PlaylistType.m3u);
-      final result = await TvHomeService.instance.sync();
-      expect(result.values.every((n) => n == 0), isTrue);
-      expect(sent().where((m) => m == 'syncChannel'), isEmpty);
-      expect(
-        calls
-            .where((c) => c.method == 'clearChannel')
-            .map((c) => (c.arguments as Map)['key']),
-        // The last one: what another launcher may have left behind.
-        ['rensi.movies', 'rensi.series', 'rensi.home'],
-      );
-      // Deleting is reserved for the row the user switched off.
-      expect(argsOf('removeChannel')['key'], 'rensi.live');
-      expect(argsOf('syncWatchNext')['items'], isEmpty);
-      expect(argsOf('syncWatchNext')['purge'], isFalse);
+    group('an M3U playlist', () {
+      const base = 'https://host/user1/pass1';
+      M3uItem item(
+        String id,
+        ContentType type, {
+        String cat = 'g1',
+        String? url,
+      }) =>
+          M3uItem(
+            id: id,
+            playlistId: _pl,
+            url: url ?? '$base/$id.mkv',
+            contentType: type,
+            name: 'M3U $id',
+            tvgLogo: 'https://img/$id.png',
+            groupTitle: 'Group',
+            categoryId: cat,
+          );
+
+      setUp(() async {
+        AppState.currentPlaylist = Playlist(
+          id: _pl,
+          name: 'M3U',
+          type: PlaylistType.m3u,
+          url: 'https://host/get.php?username=user1&password=pass1',
+          createdAt: DateTime.utc(2026),
+        );
+        await db.insertM3uItems([
+          item('m1', ContentType.vod),
+          item('m2', ContentType.vod),
+          item('mx', ContentType.vod, cat: 'X'),
+          item('c1', ContentType.liveStream),
+          for (final e in ['e1', 'e2', 'e3']) item(e, ContentType.series),
+        ]);
+        await db.insertM3uSeries([
+          // Left by an earlier import of the same list.
+          for (final id in ['old-uuid', 'show-uuid'])
+            M3uSerie(
+              playlistId: _pl,
+              seriesId: id,
+              name: 'The show',
+              categoryId: 'g1',
+            ).toCompanion(),
+        ]);
+        await db.insertM3uEpisodes([
+          for (final (id, season, n) in [
+            ('e2', 1, 10),
+            ('e1', 1, 9),
+            ('e3', 2, 1),
+          ])
+            M3uEpisode(
+              playlistId: _pl,
+              seriesId: 'show-uuid',
+              seasonNumber: season,
+              episodeNumber: n,
+              name: 'Chapter $id',
+              url: '$base/$id.mkv',
+              cover: 'https://img/show.png',
+            ).toCompanion(),
+        ]);
+      });
+
+      /// Everything sent, for looking for what must not be in it. Artwork
+      /// addresses go to the app's own cache and are looked at elsewhere.
+      String published() => [
+            for (final c in calls)
+              if (c.method.startsWith('sync')) '${c.arguments}',
+          ].join();
+
+      test('fills the rows, in the order of the file', () async {
+        await UserPreferences.setLockedCategories(['X']);
+        launcher = 'com.google.android.apps.tv.launcherx';
+        final result = await TvHomeService.instance.sync();
+        expect(
+          programsOf('rensi.home').map((p) => p['id']),
+          ['movie:m1', 'series:show-uuid', 'movie:m2', 'live:c1'],
+        );
+        expect(result['rensi.movies'], 2);
+        expect(drawn()['series:show-uuid']!['art'], 'https://img/show.png');
+        expect(published(), isNot(contains('pass1')));
+        expect(published(), isNot(contains('host')));
+      });
+
+      test('goes on with films and episodes, without their address', () async {
+        final history = WatchHistoryService();
+        await history.saveWatchHistory(_wh('m1', minute: 1, title: 'By id'));
+        // What the player saves for anything that comes from a queue.
+        await history.saveWatchHistory(
+          _wh('$base/m2.mkv', minute: 2, title: 'By address'),
+        );
+        await history.saveWatchHistory(
+          _wh(
+            '$base/e1.mkv',
+            type: ContentType.series,
+            seriesId: 'show-uuid',
+            minute: 3,
+            title: 'Chapter e1',
+          ),
+        );
+        await TvHomeService.instance.sync();
+        final items = [
+          for (final i in argsOf('syncWatchNext')['items'] as List) i as Map,
+        ];
+        expect(items.map((i) => i['id']), [
+          'wn:$_pl:show-uuid:1.9',
+          'wn:$_pl:m2',
+          'wn:$_pl:m1',
+        ]);
+        expect(items[0]['title'], 'The show');
+        expect((items[0]['season'], items[0]['episode']), (1, 9));
+        expect(items[1]['about'], 'movie:m2');
+        final link = TvHomeLink.tryParse(items[0]['link'] as String)!;
+        expect((link.type, link.id, link.seriesId, link.play),
+            ('episode', '1.9', 'show-uuid', true));
+        expect(published(), isNot(contains('pass1')));
+
+        // Finished: the next one by number, not by place in the list.
+        calls.clear();
+        await history.saveWatchHistory(
+          _wh(
+            // Saved by its id, and with no show, when resumed from the home.
+            'e2',
+            type: ContentType.series,
+            watchedMs: 5900000,
+            minute: 9,
+          ),
+        );
+        await TvHomeService.instance.sync();
+        final next = (argsOf('syncWatchNext')['items'] as List).first as Map;
+        expect(next['id'], 'wn:$_pl:show-uuid:2.1');
+        expect(next['next'], isTrue);
+        expect(next['episodeTitle'], 'Chapter e3');
+      });
     });
 
     test('a row with nothing to show is emptied, not deleted', () async {
@@ -933,6 +1056,149 @@ void main() {
       binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     });
 
+    group('what must leave the home screen', () {
+      Iterable<Map<String, dynamic>> withdrawn() => calls
+          .where((c) => c.method == 'withdraw')
+          .map((c) => Map<String, dynamic>.from(c.arguments as Map));
+
+      setUp(() async {
+        launcher = 'com.google.android.apps.tv.launcherx';
+        final history = WatchHistoryService();
+        await history.saveWatchHistory(_wh('new', minute: 9, title: 'Film'));
+        await history.saveWatchHistory(_wh('old', minute: 8, title: 'Older'));
+        await TvHomeService.instance.sync();
+        expect(programsOf('rensi.home').first['id'], 'wn:$_pl:new');
+        calls.clear();
+      });
+
+      test('deleting the history, before it is confirmed', () async {
+        await WatchHistoryController().clearAllHistory();
+        expect(withdrawn(), [
+          {'allResume': true},
+        ]);
+        await Future<void>.delayed(const Duration(milliseconds: 2500));
+        expect(argsOf('syncWatchNext')['items'], isEmpty);
+        expect(
+          programsOf('rensi.home').map((p) => p['id']),
+          everyElement(isNot(startsWith('wn:'))),
+        );
+      });
+
+      test('removing one title', () async {
+        await WatchHistoryController().removeHistory(_wh('new'));
+        expect(withdrawn().single['resume'], ['wn:$_pl:new']);
+        await Future<void>.delayed(const Duration(milliseconds: 2500));
+        final ids = programsOf('rensi.home').map((p) => p['id']);
+        expect(ids.first, 'wn:$_pl:old');
+        expect(ids, contains('movie:new'));
+      });
+
+      test('locking a category, without waiting for the sync', () async {
+        await UserPreferences.setLockedCategories(['X']);
+        await UserPreferences.setHiddenCategories(['H']);
+        await TvHomeService.instance.categoriesChanged();
+        // Already done, with the app closing this very moment.
+        expect(sent(), ['withdraw']);
+        expect(withdrawn().single['categories'], unorderedEquals(['X', 'H']));
+        for (final p in [
+          TvHomePayloads.movie(_vod('1', cat: 'X'), _playlist()),
+          TvHomePayloads.series(_series('1', cat: 'X'), _playlist()),
+          TvHomePayloads.live(_live('1', cat: 'X'), _playlist()),
+        ]) {
+          expect((p['category'], p['playlist']), ('X', _pl));
+        }
+      });
+
+      test('a category locked while the artwork downloads is not published',
+          () async {
+        messenger.setMockMethodCallHandler(TvHomeService.channel, (call) async {
+          final out = await answer(call);
+          if (call.method == 'prepareCards') {
+            await UserPreferences.setLockedCategories(['X']);
+          }
+          return out;
+        });
+        await TvHomeService.instance.sync();
+        expect(writes(), isEmpty);
+        // The one that locking asks for.
+        await TvHomeService.instance.sync();
+        expect(
+          programsOf('rensi.home').map((p) => p['id']),
+          isNot(contains('movie:adult')),
+        );
+      });
+
+      test('deleting the playlist, with no home on screen', () async {
+        FlutterSecureStorage.setMockInitialValues({});
+        TvHomeService.instance.homeOwnerForTest = null;
+        await PlaylistService.deletePlaylist(_pl);
+        expect(sent(), ['withdraw']);
+        expect(withdrawn().single, {'playlist': _pl});
+      });
+    });
+
+    test('what failed is published when the app comes back', () async {
+      await TvHomeService.instance.start();
+      messenger.setMockMethodCallHandler(TvHomeService.channel, (call) async {
+        throw PlatformException(code: 'tvhome');
+      });
+      expect(await TvHomeService.instance.sync(), isEmpty);
+      messenger.setMockMethodCallHandler(TvHomeService.channel, answer);
+      calls.clear();
+      final binding = TestWidgetsFlutterBinding.instance;
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await Future<void>.delayed(const Duration(milliseconds: 2500));
+      expect(writes(), contains('syncWatchNext'));
+      expect(writes(), contains('syncChannel'));
+
+      // Only then: coming back is not a reason to write.
+      calls.clear();
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await Future<void>.delayed(const Duration(milliseconds: 2500));
+      expect(writes(), isEmpty);
+    });
+
+    test('leaving the app does not wait for the usual delay', () async {
+      await TvHomeService.instance.start();
+      calls.clear();
+      TvHomeService.instance.scheduleSync(rows: false);
+      final binding = TestWidgetsFlutterBinding.instance;
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(writes(), ['syncWatchNext']);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    });
+
+    test('the row does not wait for artwork, which is added as it comes',
+        () async {
+      launcher = 'com.google.android.apps.tv.launcherx';
+      var rounds = 0;
+      messenger.setMockMethodCallHandler(TvHomeService.channel, (call) async {
+        final out = await answer(call);
+        if (call.method != 'prepareCards') return out;
+        final ready = ++rounds > 2;
+        return {
+          for (final e in (out! as Map).entries)
+            e.key: ready
+                ? e.value
+                : {'uri': 'content://title', 'art': false, 'loading': true},
+        };
+      });
+      await TvHomeService.instance.sync(watchNext: false);
+      final posters = [
+        for (final c in calls)
+          if (c.method == 'syncChannel')
+            (((c.arguments as Map)['programs'] as List).first as Map)['poster'],
+      ];
+      // The round in which nothing new came is not written.
+      expect(posters, [
+        'content://title',
+        'content://app.tvhome.posters/adult.jpg',
+      ]);
+    });
+
     test('a native failure does not throw', () async {
       messenger.setMockMethodCallHandler(TvHomeService.channel, (call) async {
         throw PlatformException(code: 'tvhome');
@@ -1076,6 +1342,84 @@ void main() {
         await tester.pumpAndSettle(const Duration(seconds: 1));
       },
     );
+
+    testWidgets('of two cards pressed in a row only the last one is opened', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final m3u = _playlist(type: PlaylistType.m3u);
+      AppState.currentPlaylist = m3u;
+      await tester.runAsync(() async {
+        await getIt.reset();
+        final db = createTestDatabase();
+        getIt.registerSingleton<AppDatabase>(db);
+        AppState.m3uRepository = M3uRepository();
+        for (final id in ['one', 'two']) {
+          await db.insertM3uSeries([
+            M3uSerie(playlistId: _pl, seriesId: id, name: 'Show $id')
+                .toCompanion(),
+          ]);
+          await db.insertM3uEpisodes([
+            M3uEpisode(
+              playlistId: _pl,
+              seriesId: id,
+              seasonNumber: 1,
+              episodeNumber: 1,
+              name: 'Ep',
+              url: 'https://host/$id',
+            ).toCompanion(),
+          ]);
+        }
+        await TvHomeService.instance.start();
+      });
+      addTearDown(() async {
+        AppState.currentPlaylist = null;
+        AppState.m3uRepository = null;
+        await tester.runAsync(() async {
+          await getIt<AppDatabase>().close();
+          await getIt.reset();
+        });
+      });
+      TvHomeService.instance.supportedForTest = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: appNavigatorKey,
+          theme: AppThemes.darkTheme,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const _FakeHome(),
+        ),
+      );
+      await tester.pump();
+      for (final id in ['one', 'two']) {
+        await tester.runAsync(
+          () => messenger.handlePlatformMessage(
+            TvHomeService.channel.name,
+            TvHomeService.channel.codec.encodeMethodCall(
+              MethodCall(
+                'onLink',
+                TvHomeLink(playlistId: _pl, type: 'series', id: id).toUri(),
+              ),
+            ),
+            (_) {},
+          ),
+        );
+      }
+      for (var i = 0; i < 15; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(
+        tester
+            .widgetList<M3uSeriesScreen>(
+              find.byType(M3uSeriesScreen, skipOffstage: false),
+            )
+            .map((w) => w.contentItem.name),
+        ['Show two'],
+      );
+    });
 
     test('after a reset no resume observer is left behind', () async {
       await TvHomeService.instance.start();

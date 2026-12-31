@@ -16,5 +16,5 @@
   "gtv_card_unavailable": "Este título ya no está en tu lista",
   "gtv_single_row_subtitle": "Google TV muestra una sola fila por aplicación. La de Rensi empieza por lo que dejaste a medias; elige qué va después",
   "gtv_resume_in_row": "Empezar por lo que dejaste a medias",
-  "gtv_resume_in_row_subtitle": "{count} en la fila de Rensi, con su avance. Google TV reserva su propia fila «Seguir viendo» a las aplicaciones que aprueba Google"
+  "gtv_resume_in_row_subtitle": "{count} en la fila de Rensi, con su avance. Es posible que Google TV no los muestre en su propia fila «Seguir viendo»"
 }

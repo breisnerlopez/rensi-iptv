@@ -14,6 +14,7 @@ import androidx.tvprovider.media.tv.ChannelLogoUtils
 import androidx.tvprovider.media.tv.PreviewProgram
 import androidx.tvprovider.media.tv.TvContractCompat
 import androidx.tvprovider.media.tv.WatchNextProgram
+import info.breisner.rensi.iptv.TvHomeRules.CardAction
 
 /**
  * Publishes Rensi's content on the Android TV / Google TV home screen:
@@ -80,17 +81,10 @@ class TvHomePublisher(private val context: Context) {
     ): Int {
         if (!isSupported()) return 0
         val resolver = context.contentResolver
-        val rows = ownChannels()
-        // Besides those it replaces: rows left by older versions, which nobody
-        // would ever update again, and accidental copies of this one.
-        val replaced = rows.filter { it.key != key && (it.key in replaces || it.key !in ROW_KEYS) }
-        // The visible one if any, else the oldest (= the app's default row).
-        val adopted = if (rows.any { it.key == key }) {
-            null
-        } else {
-            replaced.sortedBy { it.id }.let { l -> l.firstOrNull { it.browsable } ?: l.firstOrNull() }
-        }
-        var channelId = rows.firstOrNull { it.key == key }?.id ?: adopted?.id
+        val choice = TvHomeRules.chooseRow(
+            ownChannels().map { TvHomeRules.Row(it.id, it.key, it.browsable) }, key, replaces,
+        )
+        var channelId = choice.target
         val values = Channel.Builder()
             .setType(TvContractCompat.Channels.TYPE_PREVIEW)
             .setDisplayName(name)
@@ -122,10 +116,8 @@ class TvHomePublisher(private val context: Context) {
         } else {
             resolver.update(TvContractCompat.buildChannelUri(channelId), values, null, null)
         }
-        for (row in replaced + rows.filter { it.key == key }) {
-            if (row.id != channelId) {
-                resolver.delete(TvContractCompat.buildChannelUri(row.id), null, null)
-            }
+        for (id in choice.delete) {
+            resolver.delete(TvContractCompat.buildChannelUri(id), null, null)
         }
 
         return syncPrograms(channelId, programs)
@@ -186,15 +178,24 @@ class TvHomePublisher(private val context: Context) {
                 CARD_FORMAT, title, link, type, poster, weight, engaged, p["description"],
                 p["episodeTitle"], p["season"], p["episode"], p["positionMs"], p["durationMs"],
             ).hashCode().toLong()
-            var current = existing.remove(id)
-            if (current != null && !current.browsable) {
-                if (engaged <= current.engaged) continue
-                resolver.delete(previewUri(current.rowId), null, null)
-                current = null
-            }
-            if (current != null && current.signature == signature) {
-                published++
-                continue
+            val current = existing.remove(id)
+            val action = TvHomeRules.cardAction(
+                exists = current != null,
+                browsable = current?.browsable ?: false,
+                storedEngaged = current?.engaged ?: 0L,
+                engaged = engaged,
+                same = current?.signature == signature,
+            )
+            when (action) {
+                CardAction.STAY_REMOVED -> continue
+                CardAction.UNCHANGED -> {
+                    published++
+                    continue
+                }
+                CardAction.REPLACE -> current?.let {
+                    resolver.delete(previewUri(it.rowId), null, null)
+                }
+                else -> {}
             }
             val builder = PreviewProgram.Builder()
                 .setChannelId(channelId)
@@ -226,7 +227,7 @@ class TvHomePublisher(private val context: Context) {
             // One rejected card must not take the rest of the row with it.
             try {
                 val values = builder.build().toContentValues()
-                val written = if (current != null) {
+                val written = if (current != null && action == CardAction.UPDATE) {
                     resolver.update(previewUri(current.rowId), values, null, null) > 0
                 } else {
                     resolver.insert(TvContractCompat.PreviewPrograms.CONTENT_URI, values) != null
@@ -268,6 +269,35 @@ class TvHomePublisher(private val context: Context) {
             )
         }
         return rows.isNotEmpty()
+    }
+
+    /**
+     * Forgets the titles left unfinished that the user removed from the rows on
+     * the launcher: the marks that keep them away (see [syncPrograms]) hold
+     * their names, which must go with the history. The ones in Watch Next go
+     * when it is purged.
+     */
+    fun forgetRemovedResume() {
+        val resolver = context.contentResolver
+        for (row in ownChannels()) {
+            val gone = ArrayList<Long>()
+            resolver.query(
+                TvContractCompat.buildPreviewProgramsUriForChannel(row.id),
+                arrayOf(
+                    TvContractCompat.PreviewPrograms._ID,
+                    TvContractCompat.PreviewPrograms.COLUMN_INTERNAL_PROVIDER_ID,
+                    TvContractCompat.PreviewPrograms.COLUMN_BROWSABLE,
+                ),
+                null, null, null,
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val resume = c.getString(1)
+                        ?.startsWith(TvHomeWithdrawal.RESUME_PREFIX) == true
+                    if (resume && c.getInt(2) == 0) gone.add(c.getLong(0))
+                }
+            }
+            for (id in gone) resolver.delete(previewUri(id), null, null)
+        }
     }
 
     /**
@@ -368,22 +398,30 @@ class TvHomePublisher(private val context: Context) {
             val engaged = (p["lastEngagementMs"] as? Number)?.toLong()
                 ?: System.currentTimeMillis()
             val current = existing.remove(id)
-            if (current != null && !current.browsable) {
-                // Removed by the user and not watched since: stays removed.
-                if (engaged <= current.engaged) {
+            val poster = posterOf(p)
+            val action = TvHomeRules.cardAction(
+                exists = current != null,
+                browsable = current?.browsable ?: false,
+                storedEngaged = current?.engaged ?: 0L,
+                engaged = engaged,
+                // Only the title just watched is rewritten (Google's guideline).
+                same = current != null && engaged == current.engaged &&
+                    current.poster == poster?.toString() && current.contentId == id,
+            )
+            when (action) {
+                CardAction.STAY_REMOVED -> {
                     outcome[id] = "removedByUser"
                     continue
                 }
-                resolver.delete(watchNextUri(current.rowId), null, null)
-            }
-            val poster = posterOf(p)
-            // Only the title just watched is rewritten (Google's guideline).
-            if (current != null && current.browsable && engaged == current.engaged &&
-                current.poster == poster?.toString() && current.contentId == id
-            ) {
-                outcome[id] = "unchanged"
-                published++
-                continue
+                CardAction.UNCHANGED -> {
+                    outcome[id] = "unchanged"
+                    published++
+                    continue
+                }
+                CardAction.REPLACE -> current?.let {
+                    resolver.delete(watchNextUri(it.rowId), null, null)
+                }
+                else -> {}
             }
             val builder = WatchNextProgram.Builder()
                 .setType(previewType(type))
@@ -415,7 +453,7 @@ class TvHomePublisher(private val context: Context) {
             }
             val values = builder.build().toContentValues()
             try {
-                val update = current != null && current.browsable
+                val update = action == CardAction.UPDATE
                 val written = if (current != null && update) {
                     resolver.update(watchNextUri(current.rowId), values, null, null) > 0
                 } else {
@@ -451,7 +489,7 @@ class TvHomePublisher(private val context: Context) {
      *  - `channels`, `browsable`, `cards`: per row key, the number of cards, the
      *    launcher's mark (see [isChannelBrowsable]) and the cards per type;
      *  - `watchNext`: entries the user has not removed; `watchNextRows`: all of
-     *    them with their fields; `watchNextResult`: what the last sync did;
+     *    them with their fields except the title (the report can be shared); `watchNextResult`: what the last sync did;
      *  - `errors`: last failure per operation; `posters`: the image cache.
      */
     fun status(): Map<String, Any?> {
@@ -524,7 +562,6 @@ class TvHomePublisher(private val context: Context) {
             arrayOf(
                 TvContractCompat.WatchNextPrograms._ID,
                 TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID,
-                TvContractCompat.WatchNextPrograms.COLUMN_TITLE,
                 TvContractCompat.WatchNextPrograms.COLUMN_BROWSABLE,
                 TvContractCompat.WatchNextPrograms.COLUMN_TYPE,
                 TvContractCompat.WatchNextPrograms.COLUMN_WATCH_NEXT_TYPE,
@@ -541,15 +578,14 @@ class TvHomePublisher(private val context: Context) {
                     mapOf(
                         "id" to c.getLong(0),
                         "key" to c.getString(1),
-                        "title" to c.getString(2),
-                        "browsable" to (c.getInt(3) != 0),
-                        "type" to c.getInt(4),
-                        "watchNextType" to c.getInt(5),
-                        "lastEngagementMs" to c.getLong(6),
-                        "positionMs" to c.getLong(7),
-                        "durationMs" to c.getLong(8),
-                        "poster" to posterScheme(c.getString(9)),
-                        "intent" to !c.getString(10).isNullOrEmpty(),
+                        "browsable" to (c.getInt(2) != 0),
+                        "type" to c.getInt(3),
+                        "watchNextType" to c.getInt(4),
+                        "lastEngagementMs" to c.getLong(5),
+                        "positionMs" to c.getLong(6),
+                        "durationMs" to c.getLong(7),
+                        "poster" to posterScheme(c.getString(8)),
+                        "intent" to !c.getString(9).isNullOrEmpty(),
                     ),
                 )
             }
@@ -649,9 +685,6 @@ class TvHomePublisher(private val context: Context) {
     companion object {
         const val GOOGLE_TV_LAUNCHER = "com.google.android.apps.tv.launcherx"
         const val ANDROID_TV_LAUNCHER = "com.google.android.tvlauncher"
-
-        /** The rows this version publishes (see TvHomeRow in Dart). */
-        private val ROW_KEYS = setOf("rensi.home", "rensi.movies", "rensi.series", "rensi.live")
 
         /** Raise to have every card rewritten when what is stored changes. */
         private const val CARD_FORMAT = 1

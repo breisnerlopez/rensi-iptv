@@ -16,5 +16,5 @@
   "gtv_card_unavailable": "Ce titre n’est plus dans votre liste",
   "gtv_single_row_subtitle": "Google TV affiche une seule rangée par application. Celle de Rensi commence par ce que vous n’avez pas terminé ; choisissez la suite",
   "gtv_resume_in_row": "Commencer par ce qui n’est pas terminé",
-  "gtv_resume_in_row_subtitle": "{count} dans la rangée de Rensi, avec leur progression. Google TV réserve sa propre rangée « Continuer à regarder » aux applications approuvées par Google"
+  "gtv_resume_in_row_subtitle": "{count} dans la rangée de Rensi, avec leur progression. Il est possible que Google TV ne les affiche pas dans sa propre rangée « Continuer à regarder »"
 }
