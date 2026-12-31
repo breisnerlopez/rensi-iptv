@@ -4,10 +4,12 @@ import 'dart:io';
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart' show Player;
 import 'package:provider/provider.dart';
 import 'package:rensi_iptv/controllers/active_playlist_controller.dart';
 import 'package:rensi_iptv/controllers/iptv_controller.dart';
+import 'package:rensi_iptv/controllers/locale_provider.dart';
 import 'package:rensi_iptv/controllers/m3u_controller.dart';
 import 'package:rensi_iptv/controllers/playlist_controller.dart';
 import 'package:rensi_iptv/database/database.dart';
@@ -17,6 +19,7 @@ import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/repositories/iptv_repository.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/screens/app_initializer_screen.dart';
 import 'package:rensi_iptv/screens/m3u/m3u_data_loader_screen.dart';
 import 'package:rensi_iptv/screens/m3u/m3u_home_screen.dart';
 import 'package:rensi_iptv/screens/playlist_screen.dart';
@@ -29,16 +32,22 @@ import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/m3u_parser.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
+import 'package:rensi_iptv/services/tv_home_service.dart';
+import 'package:rensi_iptv/services/voice_search_service.dart';
 import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'qa_bridge.dart';
+import 'qa_catalogue.dart';
 import 'qa_commands.dart';
+import 'qa_frame_probe.dart';
 import 'qa_input_probe.dart';
 import 'qa_mode.dart';
+import 'qa_nav_probe.dart';
 import 'qa_player_probe.dart';
+import 'qa_screen_dump.dart';
 import 'qa_tree.dart';
 
 class _QaError implements Exception {
@@ -54,11 +63,14 @@ class QaRuntime {
   static final QaRuntime instance = QaRuntime._();
 
   static const _keySeedDone = 'qa_seed_file_done';
+  static const _keyKeep = 'qa_keep_playlist';
   static const _tempPlaylistId = '__qa__';
 
   final QaBridge _bridge = QaBridge.instance;
   late final QaPlayerProbe _player = QaPlayerProbe(_bridge);
   late final QaInputProbe _input = QaInputProbe(_bridge);
+  late final QaFrameProbe _frames = QaFrameProbe(_bridge);
+  String? _externalDir;
   bool _started = false;
 
   /// Las órdenes se ejecutan de una en una y en orden de llegada.
@@ -76,8 +88,10 @@ class QaRuntime {
     QaBridge.channel.setMethodCallHandler((call) async {
       if (call.method == 'wake') _drain();
     });
+    await _quietByDefault();
     _player.start();
     _input.start();
+    _frames.start();
     _bridge.beacon('READY', {
       'build': kRensiQaBuild,
       'pkg': info['pkg'],
@@ -87,13 +101,14 @@ class QaRuntime {
       'tv': ResponsiveHelper.isTelevisionDevice,
       'ms': info['uptimeMs'],
     });
-    await _readSeedFile(info['externalDir'] as String?);
+    _externalDir = info['externalDir'] as String?;
     _drain();
     unawaited(_announceHome());
   }
 
   void _drain() {
     unawaited(() async {
+      await _readSeedFile();
       for (final intent in await _bridge.take()) {
         parseQaIntent(extras: intent.extras, uri: intent.uri).forEach(enqueue);
       }
@@ -127,34 +142,59 @@ class QaRuntime {
             QaAction.resume => _needPlayer().play(),
             QaAction.stop => _backToHome(),
             QaAction.state => _state(),
+            QaAction.reset => _reset(),
+            QaAction.keep => _keepPlaylist(),
+            QaAction.texts => _dump('TEXTS', QaScreenDump.texts()),
+            QaAction.audio => _audioProbe(),
+            QaAction.focusables => _dump('FOCUSABLES', QaScreenDump.focusables()),
           },
+        QaHold(:final key, :final ms) => _hold(key, ms),
+        QaFrame(:final number) => _showFrame(number),
+        QaLocale(:final code) =>
+          _context().read<LocaleProvider>().setLocale(Locale(code)),
+        QaTvRows(:final on) => _tvRows(on),
+        QaVoice(:final text) => _voice(text),
+        QaSeedDb() => _seedDb(command),
       };
 
   // ---------------------------------------------------------------- siembra
 
-  /// `qa-seed.json` en la carpeta externa de la app. Se borra tras leerlo (lleva
-  /// credenciales); si el sistema no deja, se recuerda para no repetirlo.
-  Future<void> _readSeedFile(String? dir) async {
-    if (dir == null) return;
-    final file = File('$dir/qa-seed.json');
+  bool _readingFile = false;
+
+  /// `qa-seed.json` en la carpeta externa de la app. Se mira al arrancar y cada
+  /// vez que la app vuelve al frente, y se borra SIEMPRE tras leerlo: lleva
+  /// credenciales. Solo si el sistema no deja borrarlo se recuerda su huella,
+  /// para no repetir la misma siembra en cada vuelta.
+  Future<void> _readSeedFile() async {
+    final dir = _externalDir;
+    if (dir == null || _readingFile) return;
+    _readingFile = true;
     try {
+      final file = File('$dir/qa-seed.json');
       if (!await file.exists()) return;
+      final text = await file.readAsString();
+      final stamp = '${text.length}-${(await file.lastModified()).millisecondsSinceEpoch}';
       final prefs = await SharedPreferences.getInstance();
-      final stamp = '${(await file.lastModified()).millisecondsSinceEpoch}';
-      if (prefs.getString(_keySeedDone) == stamp) return;
-      final commands = parseQaSeedFile(await file.readAsString());
-      await prefs.setString(_keySeedDone, stamp);
+      final repeated = prefs.getString(_keySeedDone) == stamp;
       try {
         await file.delete();
+        await prefs.remove(_keySeedDone);
       } on FileSystemException {
-        // Queda en disco; la marca de arriba evita repetir la siembra.
+        await prefs.setString(_keySeedDone, stamp);
+        _bridge.beacon('SEED', {
+          'state': 'file_kept',
+          'error': 'no se pudo borrar qa-seed.json: bórralo por adb',
+        });
+        if (repeated) return;
       }
-      commands.forEach(enqueue);
+      parseQaSeedFile(text).forEach(enqueue);
     } on FileSystemException catch (e) {
       _bridge.beacon('SEED', {
         'state': 'error',
         'error': 'qa-seed.json ilegible (errno ${e.osError?.errorCode})',
       });
+    } finally {
+      _readingFile = false;
     }
   }
 
@@ -204,6 +244,60 @@ class QaRuntime {
       report('done', await _counts(playlist));
     } catch (e) {
       report('error', {'error': e is _QaError ? e.reason : '$e'});
+      rethrow;
+    }
+  }
+
+  /// Catálogo sintético, sin red. Escribirlo de nuevo sustituye al anterior.
+  Future<void> _seedDb(QaSeedDb c) async {
+    final clock = Stopwatch()..start();
+    _bridge.beacon('SEED', {'state': 'start', 'type': 'db', 'ms': 0});
+    try {
+      await _waitSettled();
+      await _backToHome();
+      await UserPreferences.setTmdbOnboardingSeen(true);
+      final playlist = await _findOrCreate(QaSeed(
+        xtream: true,
+        url: c.url,
+        username: 'qa-db',
+        password: 'qa-db',
+        name: 'Catálogo sintético',
+      ));
+      final db = getIt<AppDatabase>();
+      await db.deleteVodStreamsByPlaylistId(playlist.id);
+      await db.deleteSeriesStreamsByPlaylistId(playlist.id);
+      await db.deleteLiveStreamsByPlaylistId(playlist.id);
+      await db.deleteAllCategoriesByPlaylist(playlist.id);
+      await db.deleteWatchHistoryByPlaylistId(playlist.id);
+      await QaCatalogue.write(db, playlist, c);
+      // Recién sincronizado: que no lo sustituya el refresco en segundo plano.
+      await UserPreferences.setLastSync(playlist.id, DateTime.now());
+      final context = _context();
+      if (!context.mounted) throw const _QaError('sin interfaz');
+      await context.read<ActivePlaylistController>().selectPlaylist(playlist);
+      _bridge.beacon('SEED',
+          {'state': 'loading', 'type': 'db', 'ms': clock.elapsedMilliseconds});
+      // La lista ya podía estar en pantalla con el catálogo anterior: se espera
+      // a la pantalla nueva, no a cualquiera de esa lista.
+      final home = XtreamCodeHomeScreen(playlist: playlist);
+      unawaited(_navigator().pushAndRemoveUntil<void>(
+        MaterialPageRoute(builder: (_) => home),
+        (_) => false,
+      ));
+      await _until(() => findInTree((w) => identical(w, home)) != null,
+          const Duration(minutes: 2), 'no se llegó a Inicio');
+      _bridge.beacon('SEED', {
+        'state': 'done',
+        'type': 'db',
+        'ms': clock.elapsedMilliseconds,
+        ...await _counts(playlist),
+      });
+    } catch (e) {
+      _bridge.beacon('SEED', {
+        'state': 'error',
+        'type': 'db',
+        'error': e is _QaError ? e.reason : '$e',
+      });
       rethrow;
     }
   }
@@ -375,6 +469,124 @@ class QaRuntime {
 
   // ------------------------------------------------------------------ otros
 
+  Future<void> _hold(String key, int ms) async {
+    if (!await _bridge.hold(key, ms)) throw const _QaError('tecla desconocida');
+  }
+
+  Future<void> _showFrame(int n) async {
+    _needPlayer();
+    if (!await _player.showFrame(n)) throw const _QaError('no hay vídeo');
+  }
+
+  Future<void> _audioProbe() {
+    _needPlayer();
+    return _player.audio();
+  }
+
+  Future<void> _dump(String event, List<Map<String, Object?>> items) async {
+    // logcat corta las líneas a 4 KB.
+    const perLine = 8;
+    final parts = (items.length / perLine).ceil();
+    for (var i = 0; i < parts; i++) {
+      _bridge.beacon(event, {
+        'part': '${i + 1}/$parts',
+        'route': QaNavObserver.current,
+        'items': items.skip(i * perLine).take(perLine).toList(),
+      });
+    }
+    if (parts == 0) _bridge.beacon(event, {'part': '0/0'});
+  }
+
+  static const _rowKeys = [
+    'tv_home_publish_movies',
+    'tv_home_publish_series',
+    'tv_home_publish_live',
+    'tv_home_watch_next',
+  ];
+
+  /// La app QA no publica en el inicio de la TV del dueño salvo que se pida.
+  Future<void> _quietByDefault() async {
+    final prefs = await SharedPreferences.getInstance();
+    for (final key in _rowKeys) {
+      if (!prefs.containsKey(key)) await prefs.setBool(key, false);
+    }
+  }
+
+  Future<void> _tvRows(bool on) async {
+    final prefs = await SharedPreferences.getInstance();
+    for (final key in _rowKeys) {
+      await prefs.setBool(key, on);
+    }
+    await _waitHome();
+    final published = await TvHomeService.instance.sync();
+    _bridge.beacon('ROWS', {
+      'on': on,
+      'supported': await TvHomeService.instance.isSupported(),
+      'published': published,
+      'status': await TvHomeService.instance.status(),
+    });
+  }
+
+  Future<void> _voice(String text) async {
+    try {
+      // `inject` llega con feat/busqueda; hasta entonces la orden lo dice.
+      await (voiceSearchService as dynamic).inject(text);
+    } on NoSuchMethodError {
+      throw const _QaError('esta compilación no admite voice-result');
+    }
+  }
+
+  /// Marca la lista activa para que `reset` no la borre.
+  Future<void> _keepPlaylist() async {
+    final id = AppState.currentPlaylist?.id;
+    if (id == null) throw const _QaError('no hay lista activa');
+    await (await SharedPreferences.getInstance()).setString(_keyKeep, id);
+  }
+
+  /// Deja la app como recién instalada, salvo la lista marcada con `keep`.
+  Future<void> _reset() async {
+    await _waitSettled();
+    await _backToHome();
+    // Directo al canal nativo: `sync` no hace nada sin una lista en pantalla.
+    const tv = MethodChannel('info.breisner.rensi.iptv/tvhome');
+    try {
+      for (final row in TvHomeRow.values) {
+        await tv.invokeMethod<Object?>('removeChannel', {'key': row.key});
+      }
+      await tv.invokeMethod<Object?>(
+          'syncWatchNext', {'items': const <Object>[], 'purge': true});
+    } on PlatformException {
+      // Sin proveedor de TV no hay filas que retirar.
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final keep = prefs.getString(_keyKeep);
+    for (final p in await PlaylistService.getPlaylists()) {
+      if (p.id != keep) await PlaylistService.deletePlaylist(p.id);
+    }
+    if (keep == null) {
+      final db = getIt<AppDatabase>();
+      await db.transaction(() async {
+        for (final table in db.allTables) {
+          await db.delete(table).go();
+        }
+      });
+    }
+    await prefs.clear();
+    if (keep != null) {
+      await prefs.setString(_keyKeep, keep);
+      await UserPreferences.setLastPlaylist(keep);
+    }
+    await UserPreferences.setTmdbOnboardingSeen(true);
+    await _quietByDefault();
+    PlaylistService.invalidateCache();
+    AppState.currentPlaylist = null;
+    unawaited(_navigator().pushAndRemoveUntil<void>(
+      MaterialPageRoute(builder: (_) => const AppInitializerScreen()),
+      (_) => false,
+    ));
+    await _waitSettled();
+  }
+
   Future<void> _setPref(QaPref c) async {
     final prefs = await SharedPreferences.getInstance();
     // Si la clave ya existe manda su tipo: escribir otro rompería su lectura.
@@ -399,9 +611,24 @@ class QaRuntime {
       'type': playlist?.type.name,
       if (playlist != null && playlist.id != _tempPlaylistId)
         ...await _counts(playlist),
+      'screen': QaNavObserver.current,
+      'prefsHash': await _prefsHash(),
       'focus': QaInputProbe.describe(FocusManager.instance.primaryFocus),
       if (_player.player != null) 'player': await _player.snapshot(),
     });
+  }
+
+  /// Huella de las preferencias, para comparar antes y después (copias, saltos
+  /// de versión). FNV-1a: la de Dart cambia entre ejecuciones.
+  Future<String> _prefsHash() async {
+    final prefs = await SharedPreferences.getInstance();
+    var hash = 0x811c9dc5;
+    for (final key in prefs.getKeys().toList()..sort()) {
+      for (final unit in '$key=${prefs.get(key)};'.codeUnits) {
+        hash = ((hash ^ unit) * 0x01000193) & 0xffffffff;
+      }
+    }
+    return hash.toRadixString(16).padLeft(8, '0');
   }
 
   Player _needPlayer() =>
@@ -419,7 +646,7 @@ class QaRuntime {
     _navigator().popUntil((route) => route.isFirst);
     _restorePlaylist();
     // Deja que el reproductor saliente se desmonte y suelte el decodificador.
-    for (var i = 0; i < 50 && _player.player != null; i++) {
+    for (var i = 0; i < 50 && _player.busy; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
   }

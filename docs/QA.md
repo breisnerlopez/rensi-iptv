@@ -50,6 +50,8 @@ R=$P/info.breisner.rensi.iptv.QaCommandReceiver
   también la shell del dispositivo, y `|` o `&` sin proteger la romperían.
 - `am start` trae la app al frente; `am broadcast -n $R …`, con los mismos extras,
   no la mueve (útil para pausar o consultar), pero la app debe estar ya abierta.
+- Se pueden encadenar órdenes sin matar el proceso, también después de salir de la
+  app con ATRÁS y volver a abrirla (la app emite entonces un `READY` nuevo).
 - Los enlaces `rensi://qa/…` van **siempre** con `-p $P`. Android escribe el
   enlace entero en logcat: con credenciales reales usa el archivo, no un enlace.
 - Un mismo intent puede llevar varias órdenes; se ejecutan en este orden:
@@ -71,10 +73,11 @@ adb shell "am start -n $A --es qa_seed_xtream '…' --ez qa_refresh true"
 ```
 
 Con credenciales reales, por archivo. La carpeta existe tras abrir la app una vez;
-el archivo se lee en el siguiente arranque en frío y se borra:
+el archivo se lee al arrancar o al volver la app al frente, y se borra siempre
+(si el sistema no dejara, la baliza `SEED` lo dice: `file_kept`):
 
 ```bash
-adb shell am start -W -n $A; adb shell am force-stop $P
+adb shell am start -W -n $A
 adb push qa-seed.json /sdcard/Android/data/$P/files/qa-seed.json
 adb shell am start -n $A
 ```
@@ -108,10 +111,32 @@ adb shell "am broadcast -n $R --es qa_cmd state"
 Por id solo funciona con listas Xtream. `qa_play` reanuda donde se quedó, como la
 app; `qa_play_url` empieza siempre en `qa_ms` (0 por defecto) y no toca el historial.
 
+### Resto de órdenes
+
+`--es qa_cmd <orden>`, con el argumento en `--es qa_arg '…'`:
+
+| Orden | Argumento | Efecto |
+|---|---|---|
+| `hold` | tecla (`20` o `DPAD_DOWN`) y `--ei qa_ms 3000` | tecla mantenida: repite a los 500 ms y después cada 50. `CMD` llega al soltarla |
+| `frame` | `240` | pausa en ese fotograma |
+| `audio-probe` | — | baliza `AUDIO`: formato del audio al entrar y al salir de mpv |
+| `texts`, `focusables` | — | lo que hay en pantalla, con rectángulos en dp (en una TV a 1080p, la mitad de los píxeles de la captura) |
+| `seed-db` | `películas\|series\|canales\|panel` (todo opcional) | catálogo sintético sin red; por defecto 40000, 5000 y 2900 |
+| `tv-rows` | `1` / `0` | publica o retira las filas de Google TV y «Seguir viendo»; responde `ROWS` |
+| `locale` | `es` | cambia el idioma |
+| `voice-result` | texto | como si se hubiera dictado (necesita `VoiceSearchService.inject`; si falta, `CMD` da error) |
+| `keep` | — | marca la lista activa para que `reset` la conserve |
+| `reset` | — | borra listas, historial, ajustes y filas; el idioma y el tema en memoria cambian al reiniciar |
+
+**La app QA no publica filas en la TV por defecto**: hay que pedirlo con `tv-rows`.
+Solo funciona con una lista Xtream en Inicio.
+
 Las mismas órdenes como enlace: `rensi://qa/play?url=…&title=&live=1&ms=`,
 `play?type=movie&id=`, `play?type=episode&id=&s=&e=`, `open?type=&id=`,
 `add-playlist?url=&user=&pass=&name=&refresh=1` (sin `user`, M3U), `set-pref?k=&v=`,
-`pause`, `resume`, `seek?ms=`, `stop`, `state`. Los valores van codificados (`%3A%2F%2F`).
+`pause`, `resume`, `seek?ms=`, `stop`, `state`, `hold?key=&ms=`, `frame?n=`,
+`audio-probe`, `texts`, `focusables`, `seed-db?movies=&series=&live=&url=`,
+`tv-rows?on=`, `locale?code=`, `voice-result?text=`, `keep`, `reset`. Los valores van codificados (`%3A%2F%2F`).
 
 ## Balizas
 
@@ -124,15 +149,26 @@ sin usuario ni clave.
 | `SEED` | `state`: `start`, `saved`, `loading`, `done` (con recuentos) o `error` |
 | `HOME` | primera vez que se ve Inicio, con los recuentos del catálogo |
 | `PLAYER` | `state`: `opening`, `attached`, `first_frame`, `stats` (cada 5 s), `buffering`, `resumed`, `no_video`, `error`, `completed`, `closed` |
-| `KEY` | tecla recibida por Flutter: `type`, `key`, `code` |
-| `FOCUS` | nuevo foco: `text`, `rect` [x, y, ancho, alto] en dp, `route`, `ms` desde la última tecla |
-| `STATE` | respuesta a `qa_cmd state`: Inicio, lista, recuentos, foco y reproductor |
+| `KEY` | tecla recibida por Flutter: `type`, `key`, `code`. Dentro de un campo de texto los caracteres salen como `texto` |
+| `FOCUS` | nuevo foco: `text`, `rect` [x, y, ancho, alto] en dp, `ms` desde la última tecla |
+| `NAV` | pantalla abierta o cerrada: `op`, `route`, `current` |
+| `SUB` | subtítulo de texto: `startMs`, `shownMs`, `diffMs`, `text` (los de mapa de bits no pasan por aquí) |
+| `AUDIO` | respuesta a `audio-probe`: códec, canales, frecuencia y formato de entrada y salida. No mide volumen por canal: el libmpv de la app no trae filtros para ello |
+| `FRAME` | cada 5 s si se pintó algo: cuadros `n`, `late` (>16,7 ms) y p50/p90/p99 de `build` y `raster` en ms |
+| `MEM` | cada 30 s: memoria residente, en MB |
+| `ERROR` | excepción de Flutter |
+| `TEXTS`, `FOCUSABLES` | a petición, en partes de 8 elementos |
+| `ROWS` | respuesta a `tv-rows`: lo publicado y lo que guarda el lanzador |
+| `STATE` | respuesta a `qa_cmd state`: pantalla, lista, recuentos, foco, reproductor y `prefsHash` |
 | `CMD` | resultado de cada orden |
 
 `PLAYER` incluye lo que mpv usa **de verdad**, no lo pedido: `vo`, `hwdec`
 (pedido), `hwdecCurrent` (en uso; `no` es software), `codec`, `w`, `h`, `pixfmt`,
 `fps`, `fpsReal`, `dropVo`, `dropDec`, `avsync`, `ao`, `audio`, `chIn`, `chOut`,
-`posMs`, `durMs`. `no_video` significa que el sonido avanza y no hay imagen.
+`posMs`, `durMs`. `first_frame` solo sale cuando una salida de vídeo real (no
+`null`) ha presentado un fotograma nuevo; se mide cada 100 ms. `stalled`: mpv
+lleva 2 s sin contestar (la sonda lee desde otro isolate, así que no congela la
+app). `no_video` significa que el sonido avanza y no hay imagen.
 
 ## Panel falso y clips
 
@@ -147,7 +183,17 @@ Acepta cualquier usuario y clave. Películas desde el id 1001, series desde el
 1002 → `c2`…). El emulador llega por `10.0.2.2`; en un dispositivo real,
 `adb reverse tcp:8799 tcp:8799` y `http://127.0.0.1:8799`.
 
-## Límites del emulador
+## Límites
+
+- Los desbordes de diseño no se pueden detectar aquí: Flutter solo los comprueba
+  en compilaciones debug (los cubren los tests de widget).
+
+- Lo abierto con `qa_play_url` puede aparecer como «QA» en «Seguir viendo» hasta
+  que Inicio se recargue; para capturas de Inicio, usa `qa_play`.
+- Con dos apps QA instaladas a la vez, filtra las balizas por aplicación:
+  `adb logcat --uid=<uid> -s RENSI_QA`.
+
+### Del emulador
 
 - En la imagen Google TV API 36 con render por software, mpv no consigue abrir la
   salida `gpu` (`eglCreateContext … EGL_BAD_ATTRIBUTE`): con el decodificador

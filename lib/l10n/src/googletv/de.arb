@@ -16,5 +16,5 @@
   "gtv_card_unavailable": "Dieser Titel ist nicht mehr in deiner Liste",
   "gtv_single_row_subtitle": "Google TV zeigt pro App nur eine Reihe. Die von Rensi beginnt mit dem, was du noch nicht zu Ende gesehen hast; wähle, was danach kommt",
   "gtv_resume_in_row": "Mit Angefangenem beginnen",
-  "gtv_resume_in_row_subtitle": "{count} in der Reihe von Rensi, mit Fortschritt. Google TV reserviert seine eigene Reihe „Weiterschauen“ für von Google zugelassene Apps"
+  "gtv_resume_in_row_subtitle": "{count} in der Reihe von Rensi, mit Fortschritt. Möglicherweise zeigt Google TV sie nicht in seiner eigenen Reihe „Weiterschauen“"
 }
