@@ -51,24 +51,26 @@ final _mapEntry = RegExp(
     '((?:[{,]\\s*|["\'])$_names["\']?\\s*:\\s*)$_value',
     caseSensitive: false);
 
-/// Cabeceras de autorización.
+/// Cabeceras de autorización: lo que siga, sea lo que sea, hasta que acabe el
+/// valor. Las de tipo Digest llevan comas dentro.
 final _header = RegExp(
   r'\b((?:proxy-)?authorization["' "'" r']?\s*[:=]\s*["' "'" r']?)'
-  r'(?:(?:bearer|basic)\s+)?[\w.~+/=\-]{6,}',
+  r'(?:digest\s[^\r\n}]+|[^\r\n,;}"' "'" r']+)',
   caseSensitive: false,
 );
 
 /// `Basic …` y `Bearer …` sin la cabecera delante. «Basic Instinct» es una
 /// película y «Basic channels» una frase: decide [_looksLikeToken].
 final _looseHeader = RegExp(
-  r'\b(basic|bearer)(\s+)([\w.~+/=\-]{8,})',
+  r'\b(basic|bearer)(\s+)([\w.~+/=\-]{6,})',
   caseSensitive: false,
 );
 
-/// Lo que tiene forma de testigo: `usuario:clave` en base64, un UUID o hexadecimal
-/// largo, letras y cifras revueltas, o un trozo largo que no es una palabra.
+/// Ante la duda, sí: basta una cifra o un signo de base64 o JWT. Sin ellos,
+/// `usuario:clave` en base64 o un trozo largo que no es una palabra.
 bool _looksLikeToken(String value) {
   final text = value.replaceFirst(RegExp(r'[.\-]+$'), '');
+  if (text.length >= 6 && RegExp(r'[\d+/=_.~]').hasMatch(text)) return true;
   try {
     final plain = utf8.decode(base64.decode(base64.normalize(text)));
     if (plain.contains(':') && !plain.contains(RegExp(r'[\x00-\x1f]'))) {
@@ -77,12 +79,8 @@ bool _looksLikeToken(String value) {
   } on FormatException {
     // No es base64 de un texto.
   }
-  if (RegExp(r'^[0-9a-fA-F\-]{32,}$').hasMatch(text)) return true;
-  if (RegExp(r'[a-zA-Z]\d+[a-zA-Z]').hasMatch(text)) return true;
-  return text.split(RegExp(r'[.\-/]')).any((part) =>
-      part.length >= 24 ||
-      (part.length >= 12 && RegExp(r'(?=.*\d).*[a-z][A-Z]').hasMatch(part)) ||
-      (part.length >= 16 && RegExp(r'\d|[a-z][A-Z]').hasMatch(part)));
+  return text.length >= 24 ||
+      (text.length >= 16 && RegExp('[a-z][A-Z]').hasMatch(text));
 }
 
 /// `panel.tv/USUARIO/CLAVE/1.ts` y `panel.tv:8080/…`. Más exigente que
