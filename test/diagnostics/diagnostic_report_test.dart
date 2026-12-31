@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'dart:ui';
 
 import 'package:drift/drift.dart' show Variable;
@@ -52,6 +54,18 @@ const deviceFixture = <String, Object?>{
 };
 
 void main() {
+  test('el diagnóstico no lee mpv en el hilo de la interfaz', () {
+    // `getProperty` es síncrona: con el decodificador atascado, ANR.
+    for (final f in Directory('lib/diagnostics').listSync(recursive: true)) {
+      if (f is! File) continue;
+      expect(
+        f.readAsStringSync(),
+        isNot(matches(RegExp(r'\.getProperty\('))),
+        reason: f.path,
+      );
+    }
+  });
+
   late AppLocalizations loc;
   final now = DateTime(2026, 12, 31, 12);
   setUpAll(() async {

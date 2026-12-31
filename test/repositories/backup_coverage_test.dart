@@ -392,6 +392,8 @@ const _files = {
 /// Archivos de SharedPreferences que escribe el código nativo.
 const _nativePrefs = {
   'tvhome_posters': 'carteles ya preparados para el Inicio de Google TV',
+  'FlutterSharedPreferences':
+      'las de Dart: el buscador del sistema solo lee las categorías ocultas',
 };
 
 /// Variable → clave de cada `x = PrefKey('…')` o `SecretPref('…')` del código.

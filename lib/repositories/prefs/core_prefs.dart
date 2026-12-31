@@ -86,6 +86,14 @@ final corePrefs = PrefsFragment(
       scope: PrefScope.cache,
       reason: 'fecha del catálogo guardado aquí, que no viaja',
     ),
+    const PrefKey<bool>(
+      'empty_answer:',
+      defaultValue: false,
+      family: true,
+      scope: PrefScope.cache,
+      reason: 'el servidor contestó vacío una vez: solo vale hasta la próxima '
+          'sincronización',
+    ),
     // ── Otros servicios ─────────────────────────────────────────────────────
     const PrefKey<List<String>>('recent.searches', defaultValue: []),
     PrefKey<String>(
