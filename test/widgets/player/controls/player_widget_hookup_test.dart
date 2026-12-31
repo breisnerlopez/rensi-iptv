@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit_video/media_kit_video.dart' show SubtitleView;
+import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
 
 import '../../../helpers/player/player_bench.dart';
@@ -101,6 +102,18 @@ void main() {
     await b.pulsa(Tecla.abajo);
     await b.pulsa(Tecla.ok);
     expect(b.motor.ordenes.join(' '), contains('canal3.ts'));
+  });
+
+  testReproductor('el evento de la lista abre el selector, no la lista antigua',
+      (b) async {
+    final cola = episodios();
+    await b.reproduce(cola[1], cola: cola);
+    await b.emite('toggle_channel_list', true);
+    expect(find.byKey(const ValueKey('f:player:item_1')), findsOneWidget);
+    expect(PlayerState.showChannelList, isFalse);
+    await b.pulsa(Tecla.atras);
+    expect(find.byKey(const ValueKey('f:player:item_1')), findsNothing);
+    expect(b.fuera, isFalse);
   });
 
   testReproductor('los subtítulos suben con la barra y vuelven a su sitio',

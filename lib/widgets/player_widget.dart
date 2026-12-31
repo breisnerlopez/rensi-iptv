@@ -17,6 +17,7 @@ import 'package:rensi_iptv/utils/resume_position.dart';
 import 'package:rensi_iptv/widgets/channel_number_overlay.dart';
 import 'package:rensi_iptv/widgets/player/controls/media_kit_controls_delegate.dart';
 import 'package:rensi_iptv/widgets/player/controls/subtitle_lift.dart';
+import 'package:rensi_iptv/widgets/player/controls/tv_panels.dart' show TvPanelKind;
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_info_widget.dart';
@@ -2882,6 +2883,16 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // Kanal listesi göster/gizle event'i (stored so it can be cancelled).
     _toggleChannelListSub =
         EventBus().on<bool>('toggle_channel_list').listen((bool show) {
+      final tv = _tvControls;
+      if (tv != null) {
+        // En TV la lista es un selector de la capa de controles.
+        if (show) {
+          tv.openPanel(contentItem.contentType == ContentType.liveStream
+              ? TvPanelKind.channels
+              : TvPanelKind.episodes);
+        }
+        return;
+      }
       if (mounted) {
         setState(() {
           _showChannelList = show;
