@@ -3803,6 +3803,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Your TV will ask you to confirm'**
   String get tv_home_add_row_subtitle;
+
+  /// No description provided for @video_decoding_auto_resolved.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic ({mode})'**
+  String video_decoding_auto_resolved(String mode);
+
+  /// No description provided for @video_decoding_mode_direct.
+  ///
+  /// In en, this message translates to:
+  /// **'direct hardware'**
+  String get video_decoding_mode_direct;
+
+  /// No description provided for @video_decoding_mode_copy.
+  ///
+  /// In en, this message translates to:
+  /// **'hardware'**
+  String get video_decoding_mode_copy;
+
+  /// No description provided for @video_decoding_mode_software.
+  ///
+  /// In en, this message translates to:
+  /// **'software'**
+  String get video_decoding_mode_software;
+
+  /// No description provided for @prebuffer_no_response.
+  ///
+  /// In en, this message translates to:
+  /// **'The server is taking too long to respond'**
+  String get prebuffer_no_response;
 }
 
 class _AppLocalizationsDelegate

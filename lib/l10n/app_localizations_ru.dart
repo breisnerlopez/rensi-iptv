@@ -2014,4 +2014,21 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get tv_home_add_row_subtitle => 'Телевизор попросит подтверждение';
+
+  @override
+  String video_decoding_auto_resolved(String mode) {
+    return 'Авто ($mode)';
+  }
+
+  @override
+  String get video_decoding_mode_direct => 'аппаратное напрямую';
+
+  @override
+  String get video_decoding_mode_copy => 'аппаратное';
+
+  @override
+  String get video_decoding_mode_software => 'программное';
+
+  @override
+  String get prebuffer_no_response => 'Сервер слишком долго не отвечает';
 }

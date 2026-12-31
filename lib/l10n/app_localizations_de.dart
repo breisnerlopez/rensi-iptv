@@ -2036,4 +2036,22 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get tv_home_add_row_subtitle =>
       'Dein Fernseher bittet dich um Bestätigung';
+
+  @override
+  String video_decoding_auto_resolved(String mode) {
+    return 'Automatisch ($mode)';
+  }
+
+  @override
+  String get video_decoding_mode_direct => 'Hardware direkt';
+
+  @override
+  String get video_decoding_mode_copy => 'Hardware';
+
+  @override
+  String get video_decoding_mode_software => 'Software';
+
+  @override
+  String get prebuffer_no_response =>
+      'Der Server braucht zu lange für eine Antwort';
 }

@@ -2005,4 +2005,22 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tv_home_add_row_subtitle => 'Your TV will ask you to confirm';
+
+  @override
+  String video_decoding_auto_resolved(String mode) {
+    return 'Automatic ($mode)';
+  }
+
+  @override
+  String get video_decoding_mode_direct => 'direct hardware';
+
+  @override
+  String get video_decoding_mode_copy => 'hardware';
+
+  @override
+  String get video_decoding_mode_software => 'software';
+
+  @override
+  String get prebuffer_no_response =>
+      'The server is taking too long to respond';
 }

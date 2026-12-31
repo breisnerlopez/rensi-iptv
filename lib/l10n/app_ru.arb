@@ -760,5 +760,17 @@
   "tv_home_not_published": "Не опубликовано",
   "tv_home_published_hidden": "{count} карточек · пока нет на главном экране",
   "tv_home_add_row": "Показать этот ряд на главном экране",
-  "tv_home_add_row_subtitle": "Телевизор попросит подтверждение"
+  "tv_home_add_row_subtitle": "Телевизор попросит подтверждение",
+  "video_decoding_auto_resolved": "Авто ({mode})",
+  "@video_decoding_auto_resolved": {
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      }
+    }
+  },
+  "video_decoding_mode_direct": "аппаратное напрямую",
+  "video_decoding_mode_copy": "аппаратное",
+  "video_decoding_mode_software": "программное",
+  "prebuffer_no_response": "Сервер слишком долго не отвечает"
 }

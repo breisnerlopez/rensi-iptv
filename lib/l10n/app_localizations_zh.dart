@@ -1941,4 +1941,21 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get tv_home_add_row_subtitle => '电视会请您确认';
+
+  @override
+  String video_decoding_auto_resolved(String mode) {
+    return '自动（$mode）';
+  }
+
+  @override
+  String get video_decoding_mode_direct => '硬件直连';
+
+  @override
+  String get video_decoding_mode_copy => '硬件';
+
+  @override
+  String get video_decoding_mode_software => '软件';
+
+  @override
+  String get prebuffer_no_response => '服务器响应时间过长';
 }

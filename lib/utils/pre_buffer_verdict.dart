@@ -1,0 +1,97 @@
+// Qué hacer con el overlay "Preparando…" en cada tick del pre-buffer. Puro.
+//
+// Mientras mpv ABRE el stream (DNS, conexión, espera del servidor, sondeo del
+// contenedor, salto a la posición de reanudación) no existe demuxer y sus
+// propiedades de caché no se pueden leer. Eso no dice nada de la velocidad: la
+// conexión solo se puede juzgar desde que el demuxer entrega métricas.
+
+enum PreBufferOutcome {
+  wait, // seguir mostrando "Preparando…"
+  proceed, // bajar el overlay y dejar reproducir
+  slowConnection, // medido: entra dato, pero menos del que pide el video
+  noResponse, // el stream no llegó a abrirse
+}
+
+class PreBufferJudge {
+  PreBufferJudge({
+    this.maxWait = const Duration(seconds: 8),
+    this.openTimeout = const Duration(seconds: 25),
+  });
+
+  /// Tope de espera con colchón parcial, y tiempo mínimo MIDIENDO antes de poder
+  /// culpar a la conexión.
+  final Duration maxWait;
+
+  /// Tope sin que el stream llegue a abrirse.
+  final Duration openTimeout;
+
+  /// Caudal mínimo si no se conoce el bitrate del título (4 Mbit/s).
+  static const double defaultRequiredBps = 500 * 1000;
+
+  static const double _usableSecs = 0.05;
+
+  Duration? _openSince; // primera lectura válida
+  Duration _lastReadable = Duration.zero;
+  double _speedSum = 0;
+  int _speedCount = 0;
+  int _slowStreak = 0;
+
+  /// [bufferedSecs]/[speedBps] null = mpv no pudo dar la métrica.
+  PreBufferOutcome tick({
+    required Duration elapsed,
+    required double? bufferedSecs,
+    required double? speedBps,
+    required bool realPlayback,
+    required bool ready,
+    required bool stalled,
+    bool minShown = true,
+    double? requiredBps,
+  }) {
+    if (realPlayback) {
+      _slowStreak = 0;
+      return minShown ? PreBufferOutcome.proceed : PreBufferOutcome.wait;
+    }
+
+    if (bufferedSecs == null && speedBps == null) {
+      _slowStreak = 0;
+      return elapsed - _lastReadable >= openTimeout
+          ? PreBufferOutcome.noResponse
+          : PreBufferOutcome.wait;
+    }
+
+    _lastReadable = elapsed;
+    _openSince ??= elapsed;
+    if (speedBps != null) {
+      _speedSum += speedBps;
+      _speedCount++;
+    }
+
+    if ((ready && minShown) || stalled) return PreBufferOutcome.proceed;
+    if ((bufferedSecs ?? 0) > _usableSecs) {
+      _slowStreak = 0;
+      return elapsed >= maxWait
+          ? PreBufferOutcome.proceed
+          : PreBufferOutcome.wait;
+    }
+    if (elapsed - _openSince! < maxWait) return PreBufferOutcome.wait;
+
+    final speed = _speedCount == 0 ? 0.0 : _speedSum / _speedCount;
+    if (speed >= (requiredBps ?? defaultRequiredBps)) {
+      // Entra dato de sobra: lo que retrasa el arranque no es la conexión.
+      return PreBufferOutcome.proceed;
+    }
+    // Dos ticks seguidos: una lectura vacía aislada no basta.
+    return ++_slowStreak >= 2
+        ? PreBufferOutcome.slowConnection
+        : PreBufferOutcome.wait;
+  }
+}
+
+/// Bitrate medio del archivo en bytes/s, o null si no se puede saber (en vivo).
+double? averageBytesPerSecond(double? fileSize, double? durationSecs) =>
+    fileSize == null ||
+            durationSecs == null ||
+            fileSize <= 0 ||
+            durationSecs <= 0
+        ? null
+        : fileSize / durationSecs;

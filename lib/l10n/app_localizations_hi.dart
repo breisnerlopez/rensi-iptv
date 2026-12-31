@@ -2011,4 +2011,21 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get tv_home_add_row_subtitle => 'आपका टीवी पुष्टि करने के लिए कहेगा';
+
+  @override
+  String video_decoding_auto_resolved(String mode) {
+    return 'स्वचालित ($mode)';
+  }
+
+  @override
+  String get video_decoding_mode_direct => 'डायरेक्ट हार्डवेयर';
+
+  @override
+  String get video_decoding_mode_copy => 'हार्डवेयर';
+
+  @override
+  String get video_decoding_mode_software => 'सॉफ़्टवेयर';
+
+  @override
+  String get prebuffer_no_response => 'सर्वर जवाब देने में बहुत समय ले रहा है';
 }

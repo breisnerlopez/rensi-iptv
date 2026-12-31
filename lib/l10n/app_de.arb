@@ -760,5 +760,17 @@
   "tv_home_not_published": "Nicht veröffentlicht",
   "tv_home_published_hidden": "{count} Karten · noch nicht auf dem Startbildschirm",
   "tv_home_add_row": "Diese Reihe auf dem Startbildschirm anzeigen",
-  "tv_home_add_row_subtitle": "Dein Fernseher bittet dich um Bestätigung"
+  "tv_home_add_row_subtitle": "Dein Fernseher bittet dich um Bestätigung",
+  "video_decoding_auto_resolved": "Automatisch ({mode})",
+  "@video_decoding_auto_resolved": {
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      }
+    }
+  },
+  "video_decoding_mode_direct": "Hardware direkt",
+  "video_decoding_mode_copy": "Hardware",
+  "video_decoding_mode_software": "Software",
+  "prebuffer_no_response": "Der Server braucht zu lange für eine Antwort"
 }

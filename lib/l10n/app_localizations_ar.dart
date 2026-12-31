@@ -2002,4 +2002,21 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get tv_home_add_row_subtitle => 'سيطلب منك التلفزيون التأكيد';
+
+  @override
+  String video_decoding_auto_resolved(String mode) {
+    return 'تلقائي ($mode)';
+  }
+
+  @override
+  String get video_decoding_mode_direct => 'عتاد مباشر';
+
+  @override
+  String get video_decoding_mode_copy => 'عتاد';
+
+  @override
+  String get video_decoding_mode_software => 'برمجي';
+
+  @override
+  String get prebuffer_no_response => 'يستغرق الخادم وقتًا طويلاً للرد';
 }

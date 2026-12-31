@@ -86,6 +86,7 @@ class MainActivity : AudioServiceActivity() {
                 when (call.method) {
                     "isAvailable" -> result.success(isPipSupported())
                     "isTelevision" -> result.success(isTelevision())
+                    "deviceInfo" -> result.success(deviceInfo())
                     "setAutoEnter" -> {
                         autoPipEnabled = (call.arguments as? Boolean) ?: false
                         result.success(null)
@@ -533,6 +534,30 @@ class MainActivity : AudioServiceActivity() {
         return packageManager.hasSystemFeature(
             android.content.pm.PackageManager.FEATURE_LEANBACK
         ) || packageManager.hasSystemFeature("android.hardware.type.television")
+    }
+
+    // Hardware facts Dart uses to pick the video decoder (some SoCs only decode
+    // correctly to a Surface). The rule itself lives in video_decoder_policy.dart.
+    private fun deviceInfo(): Map<String, Any?> {
+        val hasSoc = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        return mapOf(
+            "isTelevision" to isTelevision(),
+            "hardware" to Build.HARDWARE,
+            "board" to Build.BOARD,
+            "platform" to systemProperty("ro.board.platform"),
+            "socManufacturer" to if (hasSoc) Build.SOC_MANUFACTURER else "",
+            "socModel" to if (hasSoc) Build.SOC_MODEL else "",
+            "abis" to Build.SUPPORTED_ABIS.toList(),
+        )
+    }
+
+    // SystemProperties is a hidden API: "" when reflection is blocked.
+    private fun systemProperty(name: String): String = try {
+        Class.forName("android.os.SystemProperties")
+            .getMethod("get", String::class.java)
+            .invoke(null, name) as? String ?: ""
+    } catch (_: Throwable) {
+        ""
     }
 
     private fun isPipSupported(): Boolean {

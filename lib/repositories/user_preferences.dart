@@ -27,10 +27,14 @@ class UserPreferences {
   static const String _keyVolumeGesture = 'volume_gesture';
   static const String _keySeekGesture = 'seek_gesture';
   static const String _keyOkHintCount = 'ok_hint_shown_count';
-  // Video decoder mode: 'auto' (default, GPU + auto-safe HW), 'hw_direct'
+  // Video decoder mode: 'auto' (default, picked per device: see
+  // video_decoder_policy.dart), 'hw_direct'
   // (zero-copy mediacodec_embed — smoother on weak TV boxes but can green/black
   // screen on some decoders), or 'software'.
   static const String _keyVideoDecoder = 'video_decoder_mode';
+  // What 'auto' learnt on this device: the mode that worked for a codec when
+  // the resolved one gave no picture.
+  static const String _keyVideoDecoderMemory = 'video_decoder_auto_memory';
   static const String _keySpeedUpOnLongPress = 'speed_up_on_long_press';
   static const String _keySeekOnDoubleTap = 'seek_on_double_tap';
   static const String _keyAutoPipOnHome = 'auto_pip_on_home';
@@ -61,6 +65,8 @@ class UserPreferences {
     _keyCastDeviceId,
     // Hardware-specific: the right decoder on a phone can green-screen a TV box.
     _keyVideoDecoder,
+    // Same reason: learnt from this device's own decoder failures.
+    _keyVideoDecoderMemory,
     // One-shot onboarding/hint counters: per-install UX state.
     _keyOkHintCount,
     _keyTmdbOnboardingSeen,
@@ -560,6 +566,30 @@ class UserPreferences {
   static Future<void> setVideoDecoder(String value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyVideoDecoder, value);
+    // Touching the setting forgets what 'auto' had learnt, so picking it again
+    // is a way back to the device default.
+    await prefs.remove(_keyVideoDecoderMemory);
+  }
+
+  /// Codec → decoder mode learnt by 'auto' on the device identified by
+  /// [device]. Empty when it was learnt elsewhere or is unreadable.
+  static Future<Map<String, String>> getVideoDecoderMemory(
+      String device) async {
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final data = jsonDecode(prefs.getString(_keyVideoDecoderMemory) ?? '{}');
+      if (data is! Map || data['device'] != device) return {};
+      return Map<String, String>.from(data['codecs'] as Map);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> setVideoDecoderMemory(
+      String device, Map<String, String> codecs) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyVideoDecoderMemory,
+        jsonEncode({'device': device, 'codecs': codecs}));
   }
 
   // Optional external XMLTV guide URL (full EPG source). Empty → use the panel's

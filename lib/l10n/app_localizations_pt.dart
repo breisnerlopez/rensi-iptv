@@ -2018,4 +2018,22 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get tv_home_add_row_subtitle => 'A TV vai pedir que você confirme';
+
+  @override
+  String video_decoding_auto_resolved(String mode) {
+    return 'Automático ($mode)';
+  }
+
+  @override
+  String get video_decoding_mode_direct => 'hardware direto';
+
+  @override
+  String get video_decoding_mode_copy => 'hardware';
+
+  @override
+  String get video_decoding_mode_software => 'software';
+
+  @override
+  String get prebuffer_no_response =>
+      'O servidor está demorando para responder';
 }

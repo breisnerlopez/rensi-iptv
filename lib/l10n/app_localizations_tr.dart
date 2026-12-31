@@ -2010,4 +2010,21 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get tv_home_add_row_subtitle => 'TV\'niz onaylamanızı isteyecek';
+
+  @override
+  String video_decoding_auto_resolved(String mode) {
+    return 'Otomatik ($mode)';
+  }
+
+  @override
+  String get video_decoding_mode_direct => 'doğrudan donanım';
+
+  @override
+  String get video_decoding_mode_copy => 'donanım';
+
+  @override
+  String get video_decoding_mode_software => 'yazılım';
+
+  @override
+  String get prebuffer_no_response => 'Sunucunun yanıt vermesi uzun sürüyor';
 }
