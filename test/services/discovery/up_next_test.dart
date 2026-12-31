@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/discovery/discovery_library.dart';
 import 'package:rensi_iptv/services/discovery/discovery_service.dart';
+import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 
 import 'discovery_harness.dart';
@@ -418,6 +419,28 @@ void main() {
       d.now = d.now.add(const Duration(days: 1));
       await d.watch('s', 1, 2, ago: 0);
       expect(await only(), '1x3 next');
+    });
+
+    test('se rehace sola mientras alguien mira; si no, al volver', () async {
+      await d.series('s', 'Dark', seasons: {1: [1, 2, 3, 4]});
+      await d.watch('s', 1, 1);
+      void listener() {}
+      d.service.addListener(listener);
+      await d.service.start();
+      expect(code(d.service.upNext.single), '1x2 next');
+      await d.watch('s', 1, 2, ago: 0);
+      EventBus().emit('history_changed', null);
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      expect(code(d.service.upNext.single), '1x3 next');
+
+      d.service.removeListener(listener);
+      d.now = d.now.add(const Duration(hours: 1));
+      await d.watch('s', 1, 3, ago: 0);
+      EventBus().emit('history_changed', null);
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      expect(code(d.service.upNext.single), '1x3 next');
+      await d.service.start();
+      expect(code(d.service.upNext.single), '1x4 next');
     });
 
     test('no repite lo que ya está en «Seguir viendo»', () async {

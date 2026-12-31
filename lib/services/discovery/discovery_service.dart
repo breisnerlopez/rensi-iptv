@@ -206,6 +206,8 @@ class DiscoveryService extends ChangeNotifier {
     if (_disposed) return;
     _stale = true;
     _debounce?.cancel();
+    // Sin nadie mirando, [start] o [refreshIfStale] lo harán al volver.
+    if (!hasListeners) return;
     _debounce = Timer(after, () {
       // El reproductor guarda su avance cada pocos segundos. Nadie mira el
       // Inicio mientras tanto, y la TV necesita la CPU para el vídeo.
@@ -220,6 +222,12 @@ class DiscoveryService extends ChangeNotifier {
     if (_stale || !_ready || _scopeKey != await _currentScopeKey()) {
       await refresh();
     }
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    if (!_disposed && !hasListeners) _debounce?.cancel();
   }
 
   @override
