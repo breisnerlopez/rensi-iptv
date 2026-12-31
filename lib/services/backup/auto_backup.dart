@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../../repositories/prefs/copia_prefs.dart';
 import '../../screens/backup/upgrade_notice.dart';
 import '../../utils/credential_scrubber.dart';
+import '../../utils/responsive_helper.dart';
 import '../backup_service.dart';
 import '../player_state.dart';
 import '../playlist_service.dart';
@@ -60,6 +61,16 @@ abstract final class AutoBackup {
   @visibleForTesting
   static void debugCancel() => _timer?.cancel();
 
+  /// Dónde se guarda. Sin elegirlo, en la TV va a Descargas, que sigue ahí al
+  /// reinstalar: allí no hay forma cómoda de sacar la copia de la app.
+  static Future<BackupPlace> target() async {
+    final chosen = await backupAutoTarget.readOrNull();
+    if (chosen != null) return BackupPlace.values.byName(chosen);
+    return ResponsiveHelper.isTelevisionDevice
+        ? BackupPlace.downloads
+        : BackupPlace.app;
+  }
+
   /// Devuelve true si hizo una copia. Un fallo no lanza: queda anotado en
   /// [backupLastFailed] y se reintenta en el siguiente arranque.
   static Future<bool> runIfDue({DateTime? now}) async {
@@ -75,7 +86,7 @@ abstract final class AutoBackup {
       if ((await PlaylistService.getPlaylists()).isEmpty) return false;
 
       final store = LocalBackupStore.instance;
-      final location = await store.locationFor(await backupAutoTarget.read());
+      final location = await store.locationFor((await target()).name);
       if (location == null) throw StateError('ningún sitio donde escribir');
       await store.save(
         await BackupService.exportOutside(automatic: true),

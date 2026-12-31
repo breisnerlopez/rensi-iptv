@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/services/live/live_zap_queue.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/input/input.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -435,11 +437,19 @@ class _SearchScreenState extends State<SearchScreen>
     _field.unfocus();
     _model.service.openLocalMatch(match);
     _borrowedPlaylist = match.playlist;
+    if (match.content.contentType == ContentType.liveStream) {
+      // CH± recorre los resultados, no la categoría del canal.
+      LiveZapQueue.openingFromChannels([
+        for (final m in _model.section(ContentType.liveStream).items)
+          (m.playlist, m.content.m3uItem?.id ?? m.content.id),
+      ]);
+    }
     // Las pantallas pasan `(it) => navigateByContentType(…)`: el tipo dice
     // `void`, pero el valor es el futuro que termina al volver.
     final Object? opened = (widget.onOpen as dynamic)(match.content);
     if (opened is Future) {
       unawaited(opened.whenComplete(() {
+        LiveZapQueue.openingFrom(null);
         if (mounted) _returnPlaylist();
       }));
     }
@@ -452,7 +462,13 @@ class _SearchScreenState extends State<SearchScreen>
     final active = _activePlaylist;
     _borrowedPlaylist = null;
     if (borrowed == null || active == null || borrowed.id == active.id) return;
-    if (AppState.currentPlaylist?.id != borrowed.id) return;
+    final now = AppState.currentPlaylist;
+    // Con el zapeo se puede haber pasado a un canal de otra de las listas.
+    if (now == null ||
+        now.id != borrowed.id &&
+            !(LiveZapQueue.current?.reaches(now) ?? false)) {
+      return;
+    }
     _model.service.repointTo(active);
   }
 

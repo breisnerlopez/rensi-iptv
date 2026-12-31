@@ -51,6 +51,7 @@ void main() {
     debugPrint('ESPN present after switch=${tester.any(find.text('ESPN'))}');
     expect(tester.any(find.text('ESPN')), isTrue,
         reason: 'cambiar a En vivo debe mostrar canales sembrados');
+    await leaveLive(tester);
   }, timeout: const Timeout(Duration(seconds: 60)));
 
   testWidgets('Ajustes se alcanza desde el rail y el foco no se pierde',

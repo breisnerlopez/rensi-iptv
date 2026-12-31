@@ -144,6 +144,7 @@ void main() {
       // lista sigue disponible tras reiniciar.
       expect(tester.any(find.text('El Conjuro')), isTrue,
           reason: 'el contenido de la lista sigue disponible tras reiniciar');
+      await leaveLive(tester);
     },
     timeout: const Timeout(Duration(seconds: 120)),
   );

@@ -78,6 +78,7 @@ void main() {
       await settle(tester);
     }
     await shot(tester, 'mobile_4_live.png');
+    await leaveLive(tester);
   }, timeout: const Timeout(Duration(seconds: 60)));
 
   testWidgets('Móvil: pestaña Ajustes', (tester) async {

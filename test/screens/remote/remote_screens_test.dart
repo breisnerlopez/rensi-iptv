@@ -472,6 +472,39 @@ void main() {
     tester.useTv();
     await setUpRemote();
     await openOver(tester, const RemoteGuideScreen());
+    // Muchas TV se quedan estos dos: no se prometen hasta verlos llegar.
+    expect(find.text('TV/guía'), findsNothing);
+    await tester.tapKey(RemoteKeys.down);
+    await tester.tapKey(RemoteKeys.down);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('«TV/guía» y «Live TV»: Probar mando avisa de que son de la TV',
+      (tester) async {
+    tester.useTv();
+    await setUpRemote();
+    await openOver(tester, const RemoteTestScreen());
+    expect(k('remoteTestTvOwned'), findsOneWidget);
+    for (final key in RemoteKeys.tvOwned) {
+      await store.recordPress(RawKeyPress(
+          key: key, keyCode: key.code, scanCode: null, down: true),
+          long: false);
+    }
+    await tester.pump();
+    expect(k('remoteTestTvOwned'), findsNothing, reason: 'aquí sí llegan');
+  });
+
+  testWidgets('Guía rápida: si «TV/guía» llega, se enseña', (tester) async {
+    tester.useTv();
+    await setUpRemote();
+    await store.recordPress(
+        RawKeyPress(
+            key: RemoteKeys.guide,
+            keyCode: RemoteKeys.guide.code,
+            scanCode: null,
+            down: true),
+        long: false);
+    await openOver(tester, const RemoteGuideScreen());
     expect(find.text('TV/guía'), findsOneWidget);
     expect(find.textContaining('Viendo películas y series: Elegir audio'),
         findsOneWidget);

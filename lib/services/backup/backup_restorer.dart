@@ -23,6 +23,7 @@ import 'backup_format.dart';
 import 'backup_report.dart';
 import 'backup_tables.dart';
 import 'device_model.dart';
+import 'same_account.dart';
 import 'source_references.dart';
 
 /// Contenido de una copia ya validado: todo lo que se escribe pasó por aquí.
@@ -316,6 +317,11 @@ class BackupRestorer {
 
   List<Download> _orphans = const [];
 
+  /// Listas de la copia que aquí ya están dadas de alta con otro id (se
+  /// volvieron a añadir a mano). Se queda el de aquí y todo lo que la copia
+  /// dice de ellas pasa a él: si no, la lista saldría dos veces.
+  IdRemap _ids = const IdRemap({});
+
   Future<BackupReport> run() async {
     final prefs = await SharedPreferences.getInstance();
     PlaylistService.invalidateCache();
@@ -323,10 +329,16 @@ class BackupRestorer {
       for (final p in await PlaylistService.getPlaylists()) p.id: p,
     };
 
+    _ids = IdRemap.between(backup.playlists, local.values,
+        open: !backup.header.includesSecrets);
+    final playlists = [
+      for (final p in backup.playlists) p.copyWith(id: _ids.id(p.id)),
+    ];
+
     final create = <Playlist>[];
     final update = <Playlist>[];
     var skipped = 0;
-    for (final playlist in backup.playlists) {
+    for (final playlist in playlists) {
       final existing = local[playlist.id];
       if (existing == null) {
         create.add(playlist);
@@ -343,7 +355,7 @@ class BackupRestorer {
               ));
       }
     }
-    final incoming = {for (final p in backup.playlists) p.id};
+    final incoming = {for (final p in playlists) p.id};
     final remove = _replace && backup.header.includesSecrets
         ? local.keys.where((id) => !incoming.contains(id)).toList()
         : const <String>[];
@@ -381,7 +393,8 @@ class BackupRestorer {
         debugStep?.call('playlists');
 
         for (final entry in backup.tables.entries) {
-          rows[entry.key] = await _applyTable(entry.key, entry.value);
+          rows[entry.key] = await _applyTable(
+              entry.key, [for (final row in entry.value) _ids.row(row)]);
           debugStep?.call(entry.key);
         }
         await _applyCatalogues([...create, ...update]);
@@ -428,7 +441,11 @@ class BackupRestorer {
   Future<void> finish() => _deleteFiles(_orphans);
 
   Future<int> _applyPrefs(SharedPreferences prefs) async {
-    final values = {...backup.settings, ...?backup.ownModelSettings};
+    final values = {
+      for (final e in backup.settings.entries)
+        _ids.settingName(e.key): _ids.settingValue(e.value),
+      ...?backup.ownModelSettings,
+    };
     if (_keepLocal) values.removeWhere((name, _) => prefs.containsKey(name));
 
     final drop = <String>[];
@@ -588,7 +605,8 @@ class BackupRestorer {
   /// Null si la copia no traía recordatorios.
   Future<int?> _scheduleReminders() async {
     final incoming = {
-      for (final r in backup.tables['reminders'] ?? const <SqlRow>[]) r['id'],
+      for (final r in backup.tables['reminders'] ?? const <SqlRow>[])
+        _ids.row(r)['id'],
     };
     if (incoming.isEmpty) return null;
     var active = 0;

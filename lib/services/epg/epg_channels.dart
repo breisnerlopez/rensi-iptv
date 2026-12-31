@@ -6,6 +6,7 @@ import 'package:rensi_iptv/models/m3u_item.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/services/epg/epg_models.dart';
+import 'package:rensi_iptv/services/live/m3u_catchup.dart';
 
 /// Canales en directo de una lista, en versión ligera y en el orden del
 /// proveedor. Lee solo las columnas que usa la guía.
@@ -24,7 +25,7 @@ class EpgChannels {
     final rows = await (_db.selectOnly(t)
           ..addColumns([
             t.streamId, t.name, t.epgChannelId, t.streamIcon, t.categoryId, //
-            t.tvArchive, t.tvArchiveDuration,
+            t.tvArchive, t.tvArchiveDuration, t.channelNumber,
           ])
           ..where(t.playlistId.equals(playlistId))
           ..orderBy([_rowOrder]))
@@ -41,7 +42,10 @@ class EpgChannels {
           archiveDays: (r.read(t.tvArchive) ?? 0) > 0
               ? r.read(t.tvArchiveDuration) ?? 0
               : 0,
-          number: i + 1,
+          number: switch (r.read(t.channelNumber)) {
+            final n? when n != 0 => n,
+            _ => i + 1,
+          },
         ),
     ];
   }
@@ -50,7 +54,7 @@ class EpgChannels {
     final t = _db.m3uItems;
     final rows = await (_db.selectOnly(t)
           ..addColumns(
-              [t.id, t.name, t.tvgId, t.tvgLogo, t.categoryId, t.tvgShift])
+              [t.id, t.name, t.tvgId, t.tvgLogo, t.categoryId, t.tvgShift, t.tvgRec])
           ..where(t.playlistId.equals(playlistId) &
               t.contentType.equals(ContentType.liveStream.index))
           ..orderBy([_rowOrder]))
@@ -64,8 +68,9 @@ class EpgChannels {
           guideId: r.read(t.tvgId) ?? '',
           logo: r.read(t.tvgLogo) ?? '',
           category: r.read(t.categoryId),
+          archiveDays: M3uCatchup.decode(r.read(t.tvgRec))?.days ?? 0,
           shiftSeconds: _hours(r.read(t.tvgShift)),
-          number: i + 1,
+          number: M3uCatchup.numberOf(r.read(t.tvgRec)) ?? i + 1,
         ),
     ];
   }

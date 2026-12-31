@@ -241,7 +241,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('favoritos y recientes son grupos; OK mantenido añade',
+    testWidgets('favoritos y recientes son grupos; el menú añade',
         (tester) async {
       await tester.runAsync(() async {
         await _seed(harnessDb);
@@ -262,6 +262,12 @@ void main() {
       await tester.sendKeyUpEvent(kOk);
       await settle(tester);
       expect(played, isEmpty, reason: 'OK mantenido no reproduce');
+      // Abre el menú del canal: «Ver» y, debajo, «Añadir a favoritos».
+      expect(find.text('Añadir a favoritos'), findsWidgets);
+      await key(tester, kDown);
+      await key(tester, kOk);
+      await settle(tester);
+      expect(focusedKey(), 'f:live:channel:2', reason: 'vuelve a su fila');
       await key(tester, kLeft);
       await key(tester, kUp, times: 2);
       expect(focusedKey(), 'f:live:group:favorites');

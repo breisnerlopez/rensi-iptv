@@ -11,6 +11,8 @@ abstract final class CopiaIcons {
   static const IconData qr = Icons.qr_code_2;
   static const IconData undo = Icons.undo;
   static const IconData folder = Icons.folder_outlined;
+  static const IconData folderUp = Icons.drive_folder_upload_outlined;
+  static const IconData file = Icons.insert_drive_file_outlined;
   static const IconData usb = Icons.usb;
   static const IconData phone = Icons.phone_android;
   static const IconData link = Icons.link;
