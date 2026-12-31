@@ -59,7 +59,7 @@ class CatalogKeys {
 }
 
 /// Por debajo de este tamaño no compensa (ni en tests conviene) un isolate.
-const int _isolateThreshold = 1500;
+const int _isolateThreshold = 200;
 
 Future<List<CatalogKeys>> deriveCatalogKeys(List<CatalogRaw> rows) async =>
     rows.length < _isolateThreshold ? _deriveAll(rows) : compute(_deriveAll, rows);
@@ -120,6 +120,20 @@ const Map<String, String> _lang = {
   'tr': 'TR', 'ru': 'RU', 'pl': 'PL', 'nl': 'NL', 'mx': 'LAT',
 };
 
+/// Países y plataformas que abren el nombre («US - », «NETFLIX | »). Solo como
+/// prefijo separado y en MAYÚSCULAS: «Max» o «Prime» también son títulos.
+const Map<String, String> _origin = {
+  'us': 'EN', 'usa': 'EN', 'uk': 'EN', 'ca': '', 'au': 'EN', 'in': '',
+  'ie': 'EN', 'co': 'LAT', 'cl': 'LAT', 'pe': 'LAT', 'la': 'LAT', 'arg': 'LAT',
+  'ex-yu': '', 'exyu': '', 'gr': '', 'ro': '', 'se': '', 'dk': '', 'no': '',
+  'fi': '', 'al': '', 'bg': '', 'hu': '', 'cz': '', 'hr': '', 'rs': '',
+  'be': '', 'ch': '', 'at': 'DE', 'jp': '', 'kr': '', 'cn': '', 'ir': '',
+  'ptbr': 'PT', 'pt-br': 'PT', 'ita': 'IT', 'ger': 'DE', 'fra': 'FR',
+  'netflix': '', 'nf': '', 'amazon': '', 'amz': '', 'prime': '', 'hbo': '',
+  'max': '', 'disney': '', 'd': '', 'dsnp': '', 'apple': '', 'atv': '',
+  'hulu': '', 'paramount': '', 'peacock': '', 'starz': '', 'tv': '',
+};
+
 /// Idiomas que en MAYÚSCULAS y sueltos al final son claramente una marca. Los
 /// códigos de dos letras quedan fuera salvo tras otra marca.
 const Set<String> _trailingLang = {
@@ -128,15 +142,19 @@ const Set<String> _trailingLang = {
 };
 
 /// «IT - Capítulo dos» es una película; con guion no se trata como idioma.
-const Set<String> _notADashPrefix = {'it', 'de', 'ts', 'cam', 'web', 'audio'};
+const Set<String> _notADashPrefix = {
+  'it', 'ts', 'cam', 'web', 'audio', 'no', 'in', 'at', 'se', 'la', 'd', 'tv', //
+  'max', 'prime',
+};
 
 final RegExp _spaces = RegExp(r'\s+');
-final RegExp _pipes = RegExp(r'[|┃│▎❘｜]');
+// Barras y viñetas que los proveedores usan de separador.
+final RegExp _pipes = RegExp(r'[|┃│▎❘｜•●★☆▶►»]');
 final RegExp _group = RegExp(r'[\(\[\{]([^\(\)\[\]\{\}]*)[\)\]\}]');
 final RegExp _yearOnly = RegExp(r'^\s*((?:19|20)\d{2})\s*$');
 final RegExp _tailYear = RegExp(r'\s[-–]\s*((?:19|20)\d{2})\s*$');
 final RegExp _top = RegExp(r'^top\s*\d+\s*[-–:.|]\s*', caseSensitive: false);
-final RegExp _dashPrefix = RegExp(r'^([\p{L}\p{N}+ ]{2,14}?)\s*(?:[-–]\s|:\s)\s*(?=\S)',
+final RegExp _dashPrefix = RegExp(r'^([\p{L}\p{N}+\- ]{2,14}?)\s*(?:[-–]\s|:\s)\s*(?=\S)',
     unicode: true);
 // Emojis, viñetas y cajas delante del título; conserva «¿», «¡» y «#».
 final RegExp _leadingJunk = RegExp(r'^[^\p{L}\p{N}¿¡#(\[{]+', unicode: true);
@@ -158,7 +176,8 @@ class _Clean {
         quality = q;
       }
     }
-    lang ??= _lang[k];
+    final l = _lang[k] ?? _origin[k];
+    if (l != null && l.isNotEmpty) lang ??= l;
   }
 }
 
@@ -169,12 +188,39 @@ bool _isTag(String token) {
       _lang.containsKey(k);
 }
 
+bool _isPrefixTag(String token) =>
+    _isTag(token) || _origin.containsKey(token.toLowerCase());
+
+/// «4K-ES» son dos marcas; «EX-YU» y «WEB-DL», una.
+Iterable<String> _prefixTokens(String s) sync* {
+  for (final t in _tokens(s)) {
+    if (_isPrefixTag(t)) {
+      yield t;
+    } else {
+      yield* t.split('-').where((x) => x.isNotEmpty);
+    }
+  }
+}
+
+/// «Coco.2017.1080p.WEB-DL»: nombre de archivo. Los puntos son espacios y el
+/// año (o la primera marca técnica) cierra el título.
+String _fromFileName(String s) {
+  if (s.contains(' ') || '.'.allMatches(s).length < 2) return s;
+  final parts = s.split('.').where((t) => t.isNotEmpty).toList();
+  final end = parts.indexWhere(
+      (t) => _strongQuality.containsKey(t.toLowerCase()), 1);
+  if (end < 1) return s;
+  final year = _yearOnly.hasMatch(parts[end - 1]) && end > 1;
+  final title = parts.take(year ? end - 1 : end).join(' ');
+  return [title, if (year) '(${parts[end - 1]})', ...parts.skip(end)].join(' ');
+}
+
 List<String> _tokens(String s) =>
     s.split(_tokenSplit).where((t) => t.isNotEmpty).toList();
 
 _Clean _clean(String raw) {
   final out = _Clean();
-  var s = raw.trim().replaceAll(_spaces, ' ');
+  var s = _fromFileName(raw.trim()).replaceAll(_spaces, ' ');
   if (s.isEmpty) return out;
   final original = s;
 
@@ -205,10 +251,14 @@ _Clean _clean(String raw) {
     }
     final pipe = _pipes.firstMatch(s);
     if (pipe != null && pipe.start > 0 && pipe.start <= 14) {
-      final head = _tokens(s.substring(0, pipe.start));
+      final text = s.substring(0, pipe.start).trim();
+      final head = _prefixTokens(text).toList();
       final rest = s.substring(pipe.end).trim();
-      final short = head.length == 1 && head.first.length <= 4;
-      if (rest.isNotEmpty && (short || head.every(_isTag))) {
+      // Un código corto en mayúsculas es del proveedor aunque no se conozca.
+      final short = text.length <= 6 &&
+          !text.contains(' ') &&
+          text == text.toUpperCase();
+      if (rest.isNotEmpty && (short || head.every(_isPrefixTag))) {
         head.forEach(out.take);
         s = rest;
         continue;
@@ -216,10 +266,10 @@ _Clean _clean(String raw) {
     }
     final dash = _dashPrefix.firstMatch(s);
     if (dash != null) {
-      final head = _tokens(dash[1]!);
+      final head = _prefixTokens(dash[1]!).toList();
       if (head.isNotEmpty &&
           head.every((t) =>
-              _isTag(t) &&
+              _isPrefixTag(t) &&
               t == t.toUpperCase() &&
               !_notADashPrefix.contains(t.toLowerCase()))) {
         head.forEach(out.take);
@@ -254,8 +304,10 @@ _Clean _clean(String raw) {
       if (_strongQuality.containsKey(k) && k != '1080') return true;
       if (!_isTag(k)) return false;
       if (stripped) return t == t.toUpperCase();
-      return !shouting &&
-          t == t.toUpperCase() &&
+      // Con todo el nombre en mayúsculas solo «HD» es inequívoco: «EL CAM» y
+      // «SUB» pueden ser el título.
+      if (shouting) return k == 'hd';
+      return t == t.toUpperCase() &&
           (_weakQuality.containsKey(k) || _trailingLang.contains(k));
     }
 
