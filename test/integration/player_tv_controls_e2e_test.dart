@@ -114,6 +114,16 @@ void main() {
     // Con «Auto», la ficha sabe qué pista eligió el motor.
     expect(d.snapshot.value.resolvedAudioId, '1');
 
+    // Un subtítulo propio (archivo, dirección o búsqueda) se queda puesto: el
+    // aviso de pistas nuevas que provoca no lo devuelve a «Desactivados».
+    d.loadSubtitleData('1\n00:00:00,000 --> 00:01:00,000\nHola\n');
+    await pumpReal(tester, cycles: 15, ms: 100);
+    expect(await prop('sid'), isNot('no'));
+    expect(d.snapshot.value.subtitleTrackId, isNot('no'));
+    d.selectSubtitle('no');
+    await pumpReal(tester, cycles: 6, ms: 100);
+    expect(await prop('sid'), 'no');
+
     await disposePlayerCleanly(tester);
   }, timeout: const Timeout(Duration(seconds: 90)));
 }

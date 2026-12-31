@@ -31,6 +31,9 @@ enum PlayerAction {
   toggleFavorite,
   streamInfo,
   exit,
+
+  /// Cierra el vídeo y abre TV en vivo.
+  goToLive,
 }
 
 /// Acción de pulsación corta y, si la hay, la de mantener.
@@ -108,6 +111,7 @@ final Map<LogicalKeyboardKey, PlayerKeyBinding> _vod = {
   LogicalKeyboardKey.mediaTrackNext: const PlayerKeyBinding(PlayerAction.nextItem),
   LogicalKeyboardKey.mediaTrackPrevious: const PlayerKeyBinding(PlayerAction.previousItem),
   LogicalKeyboardKey.guide: const PlayerKeyBinding(PlayerAction.audioPicker),
+  LogicalKeyboardKey.tv: const PlayerKeyBinding(PlayerAction.goToLive),
   LogicalKeyboardKey.info: const PlayerKeyBinding(PlayerAction.showTransport,
       hold: PlayerAction.streamInfo),
 };
@@ -131,6 +135,13 @@ final Map<LogicalKeyboardKey, PlayerKeyBinding> _live = {
   LogicalKeyboardKey.info: const PlayerKeyBinding(PlayerAction.showOptions,
       hold: PlayerAction.streamInfo),
 };
+
+/// Teclas con acción en ese contexto (la prueba de la tabla exige una fila por
+/// cada una).
+Set<LogicalKeyboardKey> boundKeys(PlayerKeyContext context) => {
+      ..._common.keys,
+      ...(context == PlayerKeyContext.live ? _live : _vod).keys,
+    };
 
 /// Tabla por defecto (PLAN §4.3, leída con el mando del dueño).
 PlayerKeyBinding? defaultPlayerKeyResolver(

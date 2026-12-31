@@ -4,6 +4,7 @@ import 'package:rensi_iptv/screens/settings/tv_home_settings_card.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/pip_service.dart';
 import 'package:rensi_iptv/services/recent_searches_service.dart';
+import 'package:rensi_iptv/screens/settings/opensubtitles_key_card.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/tmdb_credentials_service.dart';
@@ -883,23 +884,28 @@ String _videoDecoder = 'auto';
                 ),
               ),
               const SizedBox(height: 10),
+              const OpenSubtitlesKeyCard(),
+              const SizedBox(height: 10),
               // Group 2 — Playback: decoder, audio/subtitle tracks, speed,
               // resume-in-background/PiP, and touch gestures.
               SectionTitleWidget(title: context.loc.player_settings),
               RensiSettingsCard(
                 child: Column(
                   children: [
-                    SwitchListTile(
-                      secondary: const Icon(Icons.play_circle_outline),
-                      title: Text(context.loc.continue_on_background),
-                      subtitle: Text(
-                        context.loc.continue_on_background_description,
+                    // En TV, INICIO siempre pausa: no hay nada que elegir.
+                    if (!ResponsiveHelper.isTelevisionDevice)
+                      SwitchListTile(
+                        secondary: const Icon(Icons.play_circle_outline),
+                        title: Text(context.loc.continue_on_background),
+                        subtitle: Text(
+                          context.loc.continue_on_background_description,
+                        ),
+                        value: _backgroundPlayEnabled,
+                        onChanged: _saveBackgroundPlaySetting,
                       ),
-                      value: _backgroundPlayEnabled,
-                      onChanged: _saveBackgroundPlaySetting,
-                    ),
                     if (_pipSupported) ...[
-                      const Divider(height: 1),
+                      if (!ResponsiveHelper.isTelevisionDevice)
+                        const Divider(height: 1),
                       SwitchListTile(
                         secondary: const Icon(Icons.picture_in_picture_alt),
                         title: Text(context.loc.auto_pip_on_home),
@@ -908,7 +914,8 @@ String _videoDecoder = 'auto';
                         onChanged: _saveAutoPipSetting,
                       ),
                     ],
-                    const Divider(height: 1),
+                    if (!ResponsiveHelper.isTelevisionDevice || _pipSupported)
+                      const Divider(height: 1),
                     // The option labels are values, not advice. They used to
                     // carry their own parentheticals — "Automático
                     // (recomendado)", "Hardware directo (experimental)" — which

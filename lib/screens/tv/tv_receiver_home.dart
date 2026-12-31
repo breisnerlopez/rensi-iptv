@@ -263,6 +263,7 @@ class _TvReceiverHomeState extends State<TvReceiverHome> {
                 // desde el principio). PlayerWidget trata este override como
                 // AUTORITATIVO (ver su `_resumeMsFor`), y sólo aplica al episodio
                 // ACTUAL: los siguientes de la cola arrancan en 0.
+                castReceiver: true,
                 startPositionMs: history.watchDuration?.inMilliseconds ?? 0,
                 // Re-persistir providerId + containerExtension al guardar el
                 // avance: el historial `__cast__` se upsertea por

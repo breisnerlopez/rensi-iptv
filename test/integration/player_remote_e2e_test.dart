@@ -104,6 +104,13 @@ void main() {
       expect(FocusManager.instance.primaryFocus, remote.focusNode,
           reason: 'el player debe tener el foco del mando');
 
+      // Con el velo «Preparando…» delante solo valen OK (empezar ya) y ATRÁS.
+      if (find.text('Reproducir ahora').evaluate().isNotEmpty) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await pumpReal(tester, cycles: 2, ms: 150);
+        expect(find.text('Reproducir ahora'), findsNothing);
+      }
+
       // 2) La tecla de audio abre el selector de la capa de TV.
       expect(find.text('Pista de Audio'), findsNothing);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyA);

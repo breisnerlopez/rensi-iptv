@@ -29,7 +29,10 @@ import 'package:rensi_iptv/utils/app_themes.dart';
 import 'package:rensi_iptv/utils/audio_handler.dart';
 import 'package:rensi_iptv/widgets/cast/pause_info_panel.dart';
 import 'package:rensi_iptv/widgets/channel_number_overlay.dart';
+import 'package:rensi_iptv/widgets/player/player_result.dart';
 import 'package:rensi_iptv/widgets/player-buttons/back_button_widget.dart';
+import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
+import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
 import 'package:wakelock_plus/wakelock_plus.dart' as wl;
 
@@ -172,6 +175,14 @@ class PlayerBench {
   final bool tv;
   final FakePlayer motor = FakePlayer();
 
+  /// Se pasan al `PlayerWidget`; hay que fijarlos antes de abrir.
+  bool receptor = false;
+  ValueChanged<PlayerResult>? alAcabar;
+
+  /// Abre con `Route<PlayerResult>`; lo que devuelve queda en [devuelto].
+  bool rutaTipada = false;
+  Object? devuelto;
+
   MockStreamHandlerEventSink? _red;
 
   /// Notifica un cambio de red: `wifi`, `mobile`, `none`…
@@ -238,15 +249,8 @@ class PlayerBench {
     addTearDown(() => m.setMockStreamHandler(red, null));
   }
 
-  /// Abre el reproductor desde una pantalla «INICIO» y espera a que termine la
-  /// carga. NO quita el velo de pre-búfer: ver [quitaPrebufer].
-  Future<void> abre(
-    ContentItem item, {
-    List<ContentItem>? cola,
-    int? desdeMs,
-    bool esperaCarga = true,
-  }) async {
-    await t.pumpWidget(MaterialApp(
+  /// La app alrededor de [home], con el tema y los textos de verdad.
+  Widget app(Widget home) => MaterialApp(
       locale: const Locale('es'),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
@@ -256,19 +260,36 @@ class PlayerBench {
               data: AppThemes.applyTvOverrides(Theme.of(context)),
               child: child!)
           : child!,
-      home: Builder(
+      home: home,
+      );
+
+  /// Abre el reproductor desde una pantalla «INICIO» y espera a que termine la
+  /// carga. NO quita el velo de pre-búfer: ver [quitaPrebufer].
+  Future<void> abre(
+    ContentItem item, {
+    List<ContentItem>? cola,
+    int? desdeMs,
+    bool esperaCarga = true,
+  }) async {
+    await t.pumpWidget(app(
+      Builder(
         builder: (context) => Scaffold(
           body: Center(
             child: TextButton(
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => Scaffold(
+              onPressed: () async {
+                Widget pantalla(BuildContext _) => Scaffold(
                   body: PlayerWidget(
                     contentItem: item,
                     queue: cola,
                     startPositionMs: desdeMs,
+                    castReceiver: receptor,
+                    onFinished: alAcabar,
                   ),
-                ),
-              )),
+                );
+                devuelto = await Navigator.of(context).push<Object?>(rutaTipada
+                    ? MaterialPageRoute<PlayerResult>(builder: pantalla)
+                    : MaterialPageRoute<Object?>(builder: pantalla));
+              },
               child: const Text('INICIO'),
             ),
           ),
@@ -378,6 +399,12 @@ class PlayerBench {
 
   static Finder get miniBarra => find.byWidgetPredicate(_esMiniBarra);
 
+  /// La capa de controles de TV, si está montada.
+  TvPlayerControls? get controlesTv {
+    final f = find.byType(TvPlayerControls);
+    return t.any(f) ? t.widget<TvPlayerControls>(f.first) : null;
+  }
+
   /// Capas visibles, de abajo arriba, con nombre corto.
   List<String> capas() {
     bool texto(String s) => t.any(find.text(s));
@@ -402,7 +429,13 @@ class PlayerBench {
         of: find.byType(ChannelNumberOverlay), matching: find.byType(Text));
     if (t.any(numero)) out.add('numero ${t.widget<Text>(numero.first).data}');
     final pista = find.ancestor(
-        of: find.text('Mantén OK para audio y subtítulos'),
+        of: find.byWidgetPredicate((w) =>
+            w is Text &&
+            const {
+              'Mantén OK para audio y subtítulos', // móvil
+              'OK pausa · ◀︎ ▶︎ saltar · ▼ audio y subtítulos',
+              'OK opciones · ▲ ▼ canal · ◀︎ lista de canales',
+            }.contains(w.data)),
         matching: find.byType(AnimatedOpacity));
     if (t.any(pista) && t.widget<AnimatedOpacity>(pista.first).opacity == 1) {
       out.add('pista-ok');
@@ -415,9 +448,38 @@ class PlayerBench {
     }
     final cuenta = find.byWidgetPredicate((w) =>
         w is Text && RegExp(r'^\d+ / \d+$').hasMatch(w.data ?? ''));
-    if (t.any(cuenta)) out.add('lista ${t.widget<Text>(cuenta.first).data}');
-    if (texto('Pista de Audio')) out.add('ajustes');
+    if (controlesTv == null && t.any(cuenta)) {
+      out.add('lista ${t.widget<Text>(cuenta.first).data}');
+    }
+    if (PlayerState.showVideoSettings && texto('Pista de Audio')) {
+      out.add('ajustes');
+    }
     if (texto('Información del Video')) out.add('info');
+    final tv = controlesTv;
+    if (tv != null) {
+      // Capa de controles de TV: su nombre y, entre paréntesis, el foco lógico
+      // (el de Flutter no se mueve del mando).
+      final c = tv.controller;
+      final capa = switch (c.layer) {
+        TvPlayerLayer.none => null,
+        TvPlayerLayer.transport => 'transporte',
+        TvPlayerLayer.banner => 'banner',
+        TvPlayerLayer.options => 'opciones',
+        TvPlayerLayer.panel => 'selector ${c.panelKind!.name}',
+        TvPlayerLayer.pauseInfo => 'sinopsis',
+        TvPlayerLayer.dimmed => 'atenuado',
+        TvPlayerLayer.stillThere => 'sigues-ahi',
+      };
+      final foco = c.focusId == null ? '' : '(${c.focusId})';
+      if (capa != null) {
+        out.add('$capa$foco');
+      } else if (c.prompt != TvPlayerPrompt.none) {
+        out.add('aviso-${c.prompt.name}$foco');
+      }
+      if (c.numberEntry.isNotEmpty) out.add('numero ${c.numberEntry}');
+      if (c.toast != null) out.add('«${c.toast!.text}»');
+      return out;
+    }
     if (texto('Pulsa atrás de nuevo para salir')) out.add('aviso-salir');
     return out;
   }

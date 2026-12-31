@@ -20,6 +20,8 @@ enum TvPanelKind {
   skipIntro,
   menuDuration,
   keypad,
+  goTo,
+  onlineSubs,
 }
 
 enum TvRowKind {
@@ -118,20 +120,26 @@ class TvPanelData {
   /// Siguiente fila con foco desde [from]. Las listas de hasta 12 opciones dan
   /// la vuelta; las largas, no.
   int move(int from, int delta, {required bool wrap}) {
-    final focusable = [
-      for (var i = 0; i < rows.length; i++)
-        if (rows[i].focusable) i,
-    ];
-    if (focusable.isEmpty) return from;
-    var at = focusable.indexOf(from);
-    if (at < 0) return focusable.first;
-    at += delta;
-    if (wrap && focusable.length <= 12) {
-      at %= focusable.length;
-    } else {
-      at = at.clamp(0, focusable.length - 1);
+    // Paso a paso, sin recorrer la lista entera: puede tener miles de canales.
+    final dir = delta.sign;
+    var at = from;
+    for (var left = delta.abs(); left > 0; left--) {
+      final next = _nextFocusable(at + dir, dir);
+      if (next < 0) break;
+      at = next;
     }
-    return focusable[at];
+    if (at != from || !wrap || rows.length > 30) return at;
+    final count = rows.where((r) => r.focusable).length;
+    if (count > 12) return at;
+    final other = _nextFocusable(dir > 0 ? 0 : rows.length - 1, dir);
+    return other < 0 ? at : other;
+  }
+
+  int _nextFocusable(int from, int dir) {
+    for (var i = from; i >= 0 && i < rows.length; i += dir) {
+      if (rows[i].focusable) return i;
+    }
+    return -1;
   }
 }
 
@@ -182,7 +190,8 @@ TvPanelData buildTvPanel(TvPanelKind kind, TvPlayerController c) {
               id: 'audio_auto',
               kind: TvRowKind.radio,
               label: loc.rep_auto,
-              detail: resolved == null
+              // Con otra pista elegida no se sabe cuál pondría «Automático».
+              detail: resolved == null || !auto
                   ? ''
                   : trackLabel(resolved, loc, ordinal: tracks.indexOf(resolved) + 1),
               selected: auto,
@@ -252,6 +261,13 @@ TvPanelData buildTvPanel(TvPanelKind kind, TvPlayerController c) {
               onOk: () {},
             ),
           TvPanelRow(id: 'h_load', kind: TvRowKind.header, label: loc.rep_subs_load),
+          if (d.onlineSubtitles != null)
+            TvPanelRow(
+              id: 'subs_online',
+              label: loc.rep_subs_online,
+              opensPanel: true,
+              onOk: c.openOnlineSubtitles,
+            ),
           TvPanelRow(
             id: 'subs_file',
             label: loc.rep_subs_file,
@@ -325,6 +341,20 @@ TvPanelData buildTvPanel(TvPanelKind kind, TvPlayerController c) {
           opensPanel: true,
           onOk: () => c.openPanel(TvPanelKind.info),
         ),
+        if (d.canTryVideoMode)
+          TvPanelRow(
+            id: 'more_video_mode',
+            label: loc.rep_video_bad,
+            detail: loc.rep_video_bad_help,
+            onOk: c.tryVideoMode,
+          ),
+        if (d.canGoTo)
+          TvPanelRow(
+            id: 'more_goto',
+            label: loc.rep_go_to,
+            opensPanel: true,
+            onOk: () => c.openPanel(TvPanelKind.goTo),
+          ),
         TvPanelRow(
           id: 'more_sleep',
           label: loc.rep_sleep,
@@ -402,6 +432,14 @@ TvPanelData buildTvPanel(TvPanelKind kind, TvPlayerController c) {
           opensPanel: true,
           onOk: () => c.openPanel(TvPanelKind.menuDuration),
         ),
+        TvPanelRow(
+          id: 'more_confirm_exit',
+          kind: TvRowKind.toggle,
+          label: loc.rep_confirm_exit,
+          selected: set.confirmExit,
+          onOk: () =>
+              d.updateSettings(set.copyWith(confirmExit: !set.confirmExit)),
+        ),
         if (s.canOpenExternal)
           TvPanelRow(
             id: 'more_external',
@@ -423,6 +461,49 @@ TvPanelData buildTvPanel(TvPanelKind kind, TvPlayerController c) {
               onOk: () => d.selectVideo(t.id),
             ),
       ]);
+
+    case TvPanelKind.goTo:
+      TvPanelRow go(PlayerDestination to, String label) => TvPanelRow(
+          id: 'goto_${to.name}', label: label, onOk: () => d.goTo(to));
+      return TvPanelData(kind: kind, title: loc.rep_go_to, rows: [
+        go(PlayerDestination.live, loc.rep_go_live),
+        go(PlayerDestination.movies, loc.rep_go_movies),
+        go(PlayerDestination.series, loc.rep_go_series),
+        go(PlayerDestination.search, loc.rep_go_search),
+      ]);
+
+    case TvPanelKind.onlineSubs:
+      final results = c.onlineResults;
+      final error = c.onlineError;
+      final left = d.onlineSubtitles?.remaining;
+      return TvPanelData(
+        kind: kind,
+        title: loc.rep_subs_online,
+        emptyText: results == null
+            ? loc.rep_online_searching
+            : error != null
+                ? c.onlineErrorText(error)
+                : loc.rep_online_none,
+        hint: left == null ? loc.rep_online_daily : loc.rep_online_left('$left'),
+        rows: [
+          for (final r in results ?? const <OnlineSubtitle>[])
+            TvPanelRow(
+              id: 'online_${r.fileId}',
+              label: languageName(r.language) ?? r.language,
+              detail: [
+                if (c.onlineLoading == r.fileId)
+                  loc.rep_online_downloading
+                else ...[
+                  if (r.saved) loc.rep_online_saved,
+                  if (r.hearingImpaired) 'SDH',
+                  if (r.aiTranslated) loc.rep_online_ai,
+                  if (r.release.isNotEmpty) r.release,
+                ],
+              ].join(' · '),
+              onOk: () => c.pickOnlineSubtitle(r),
+            ),
+        ],
+      );
 
     case TvPanelKind.sleep:
       return TvPanelData(kind: kind, title: loc.rep_sleep, rows: [
@@ -534,16 +615,14 @@ TvPanelData buildTvPanel(TvPanelKind kind, TvPlayerController c) {
     case TvPanelKind.keypad:
       final typed = c.keypad;
       final target = int.tryParse(typed);
-      final entry = target == null || target < 1 || target > s.queueLength
-          ? null
-          : d.queueEntryAt(target - 1);
+      final entry = c.entryForNumber(target);
       TvPanelRow k(String id, String label, void Function() onOk) => TvPanelRow(
           id: 'key_$id', label: label, kind: TvRowKind.keypad, onOk: onOk);
       return TvPanelData(
         kind: kind,
         title: loc.rep_go_to_channel,
         columns: 3,
-        hint: entry?.title ?? loc.rep_channel_range('${s.queueLength}'),
+        hint: entry?.title ?? loc.rep_channel_range('${_lastNumber(d, s)}'),
         focus: 4,
         rows: [
           for (var n = 1; n <= 9; n++) k('$n', '$n', () => c.typeKeypad('$n')),
@@ -555,6 +634,15 @@ TvPanelData buildTvPanel(TvPanelKind kind, TvPlayerController c) {
         ],
       );
   }
+}
+
+/// El número más alto que se puede teclear.
+int _lastNumber(PlayerControlsDelegate d, PlayerSnapshot s) {
+  var last = 0;
+  for (final e in d.queueEntries()) {
+    if (e.displayNumber > last) last = e.displayNumber;
+  }
+  return last == 0 ? s.queueLength : last;
 }
 
 String _cardName(int seconds, TvPlayerController c) =>
@@ -584,7 +672,7 @@ TvPanelData _queuePanel(TvPanelKind kind, TvPlayerController c) {
           id: 'last_channel',
           kind: TvRowKind.entry,
           label: e.title,
-          detail: '${previous + 1}',
+          detail: '${e.displayNumber}',
           imageUrl: e.imageUrl,
           favorite: e.isFavorite,
           onOk: () => c.playFromList(previous),
@@ -608,7 +696,7 @@ TvPanelData _queuePanel(TvPanelKind kind, TvPlayerController c) {
       id: 'item_${e.index}',
       kind: TvRowKind.entry,
       label: e.title.isEmpty ? loc.rep_episode_n('${e.episode ?? e.index + 1}') : e.title,
-      detail: '${channels ? e.index + 1 : e.episode ?? e.index + 1}',
+      detail: '${channels ? e.displayNumber : e.episode ?? e.index + 1}',
       selected: e.index == s.queueIndex,
       queueIndex: e.index,
       imageUrl: e.imageUrl,
