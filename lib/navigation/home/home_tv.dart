@@ -84,6 +84,7 @@ class HomeTv extends StatefulWidget {
     required this.categories,
     required this.popular,
     required this.shelves,
+    required this.sent,
     required this.discovery,
     this.layout = const HomeLayout(),
     this.playlistId = '',
@@ -102,6 +103,7 @@ class HomeTv extends StatefulWidget {
   final List<CategoryViewModel> categories;
   final PopularController popular;
   final HomeShelves shelves;
+  final CastHistoryStore sent;
   final DiscoveryService discovery;
   final HomeLayout layout;
   final String playlistId;
@@ -173,12 +175,10 @@ class _HomeTvState extends State<HomeTv> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
-    _sent
-      ..addListener(_onSent)
-      ..load();
+    _sent.addListener(_onSent);
   }
 
-  final CastHistoryStore _sent = CastHistoryStore();
+  late final CastHistoryStore _sent = widget.sent;
   void _onSent() => setState(_update);
 
   @override
@@ -199,7 +199,7 @@ class _HomeTvState extends State<HomeTv> {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
-    _sent.dispose();
+    _sent.removeListener(_onSent);
     _spotTimer?.cancel();
     _scroll.dispose();
     _spotlight.dispose();
