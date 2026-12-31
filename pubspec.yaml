@@ -106,6 +106,7 @@ dev_dependencies:
 
   build: any
   mockito: ^5.4.6
+  fake_async: any
 flutter:
   uses-material-design: true
   generate: true

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/design/design.dart';
@@ -116,7 +118,7 @@ class _CategorySettingsScreenState extends State<CategorySettingsScreen> {
     await UserPreferences.setHiddenCategories(_hidden.toList());
     await UserPreferences.setLockedCategories(_locked.toList());
     // Lo oculto o bloqueado tampoco sale en el inicio de Google TV.
-    TvHomeService.instance.scheduleSync();
+    unawaited(TvHomeService.instance.categoriesChanged());
     // Sin PIN, el candado no cierra nada: hay que decirlo.
     if ((locked ?? false) &&
         !await ParentalService.instance.hasPin() &&
