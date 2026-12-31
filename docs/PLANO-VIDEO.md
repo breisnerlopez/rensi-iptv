@@ -65,8 +65,8 @@ Compilar: `rensi-qa-build <árbol> sonda -- -Ptarget=lib/qa/sondas/main_sondas.d
 | S4b mpv bajo Flutter | `SondaFlutterActivity` | `--es modo superficie\|intermedia\|textura\|hibrida`, `--ez impeller false` |
 
 **S4d, varias aperturas en el mismo proceso** (S0, S3, S3b, S4a, S4b): `--ei aperturas N`, `--es url2 '<URL>'`,
-`--el inicio2_ms N`, `--ei apertura_ms N`, `--ei entre_ms N`. En S0, `--es cierre directo|ordenado` y
-`--ez lecturas_sync true`. Balizas `APERTURA`, `APERTURA_RESULTADO`, `CERRADO`, `CIERRE_COLGADO`,
+`--el inicio2_ms N`, `--ei apertura_ms N`, `--ei entre_ms N`. En S0, `--es cierre directo|ordenado`
+(`lecturas_sync` solo existe hasta el APK 914fc479f0: `lib/` ya no admite lecturas síncronas de mpv). Balizas `APERTURA`, `APERTURA_RESULTADO`, `CERRADO`, `CIERRE_COLGADO`,
 `HILO_PRINCIPAL_BLOQUEADO`, `SERIE_FIN`.
 
 Van **mudas** salvo `--ez sonido true`. Opciones de mpv: `--es mpv 'opcion=valor;opcion=valor'`.
