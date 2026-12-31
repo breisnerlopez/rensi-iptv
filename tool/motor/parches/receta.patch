@@ -1,0 +1,120 @@
+diff --git a/buildscripts/build.sh b/buildscripts/build.sh
+index 33282bd..84a1910 100755
+--- a/buildscripts/build.sh
++++ b/buildscripts/build.sh
+@@ -40,6 +40,11 @@ loadarch () {
+ 		export ndk_triple=x86_64-linux-android
+ 		cc_triple=$ndk_triple$apilvl
+ 		prefix_name=x86_64
++	elif [ "$1" == "host" ]; then
++		export ndk_suffix=-host
++		export ndk_triple=x86_64-linux-gnu
++		cc_triple=
++		prefix_name=host
+ 	else
+ 		echo "Invalid architecture"
+ 		exit 1
+@@ -56,6 +61,10 @@ loadarch () {
+ 	export LDFLAGS="-Wl,-O1,--icf=safe -Wl,-z,max-page-size=16384"
+ 	export AR=llvm-ar
+ 	export RANLIB=llvm-ranlib
++	if [ "$1" == "host" ]; then
++		export CC=gcc CXX=g++ AR=ar RANLIB=ranlib
++		unset LDFLAGS
++	fi
+ }
+ 
+ setup_prefix () {
+@@ -72,6 +81,8 @@ setup_prefix () {
+ 
+ 	local cpu_family=${ndk_triple%%-*}
+ 	[ "$cpu_family" == "i686" ] && cpu_family=x86
++	local system=android
++	[ "$prefix_name" == "host" ] && system=linux
+ 
+ 	# meson wants to be spoonfed this file, so create it ahead of time
+ 	# also define: release build, static libs and no source downloads at runtime(!!!)
+@@ -83,14 +94,14 @@ wrap_mode = 'nodownload'
+ [binaries]
+ c = '$CC'
+ cpp = '$CXX'
+-ar = 'llvm-ar'
++ar = '$AR'
+ nm = 'llvm-nm'
+ strip = 'llvm-strip'
+ pkg-config = 'pkg-config'
+ [host_machine]
+-system = 'android'
++system = '$system'
+ cpu_family = '$cpu_family'
+-cpu = '${CC%%-*}'
++cpu = '$cpu_family'
+ endian = 'little'
+ CROSSFILE
+ }
+@@ -112,7 +123,7 @@ build () {
+ 	printf >&2 '\e[1;34m%s\e[m\n' "Building $1..."
+ 	pushd deps/$1
+ 	BUILDSCRIPT=../../scripts/$1.sh
+- 	sudo chmod +x $BUILDSCRIPT
++	chmod +x $BUILDSCRIPT
+ 	[ $cleanbuild -eq 1 ] && $BUILDSCRIPT clean
+     $BUILDSCRIPT build
+     popd
+diff --git a/buildscripts/flavors/default.sh b/buildscripts/flavors/default.sh
+index 5968d5d..0f0520c 100644
+--- a/buildscripts/flavors/default.sh
++++ b/buildscripts/flavors/default.sh
+@@ -23,8 +23,12 @@ cpu=armv7-a
+ cpuflags=
+ [[ "$ndk_triple" == "arm"* ]] && cpuflags="$cpuflags -mfpu=neon -mcpu=cortex-a8"
+ 
++target=(--target-os=android --enable-cross-compile --cross-prefix=$ndk_triple- --ar=$AR --cc=$CC --ranlib=$RANLIB
++	--enable-jni --enable-mediacodec)
++[ "$ndk_suffix" == "-host" ] && target=(--cc=$CC --enable-pic --disable-inline-asm)
++
+ ../configure \
+-	--target-os=android --enable-cross-compile --cross-prefix=$ndk_triple- --ar=$AR --cc=$CC --ranlib=$RANLIB \
++	"${target[@]}" \
+ 	--arch=${ndk_triple%%-*} --cpu=$cpu --pkg-config=pkg-config \
+ 	--extra-cflags="-I$prefix_dir/include $cpuflags" --extra-ldflags="-L$prefix_dir/lib" \
+ 	\
+@@ -53,9 +57,7 @@ cpuflags=
+ 	--disable-gray \
+ 	--disable-swscale-alpha \
+ 	\
+-	--enable-jni \
+ 	--enable-bsfs \
+-	--enable-mediacodec \
+ 	\
+ 	--disable-dxva2 \
+ 	--disable-vaapi \
+@@ -253,6 +255,7 @@ cpuflags=
+ 	--enable-encoder=jpegls \
+ 	\
+ 	--enable-network \
++	$RENSI_FFMPEG
+ 
+ make -j$cores
+ make DESTDIR="$prefix_dir" install
+diff --git a/buildscripts/include/path.sh b/buildscripts/include/path.sh
+index 5b9839e..ed17b10 100755
+--- a/buildscripts/include/path.sh
++++ b/buildscripts/include/path.sh
+@@ -12,7 +12,7 @@ if [ "$os" == "mac" ]; then
+ 	export INSTALL=`which ginstall`
+ 	export SED=gsed
+ else
+-	[ -z "$cores" ] && cores=$(grep -c ^processor /proc/cpuinfo)
++	cores=${NUCLEOS:-$(nproc)}
+ fi
+ cores=${cores:-4}
+ 
+@@ -24,6 +24,7 @@ if [ -n "$ndk_triple" ]; then
+ fi
+ 
+ toolchain=$(echo "$DIR/sdk/android-sdk-linux/ndk/$v_ndk/toolchains/llvm/prebuilt/"*)
++[ "$ndk_suffix" == "-host" ] ||
+ export PATH="$toolchain/bin:$DIR/sdk/android-sdk-linux/ndk/$v_ndk:$DIR/sdk/bin:$PATH"
+ export ANDROID_HOME="$DIR/sdk/android-sdk-$os"
+ unset ANDROID_SDK_ROOT ANDROID_NDK_ROOT

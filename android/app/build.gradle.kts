@@ -131,6 +131,26 @@ rootProject.subprojects {
     }
 }
 
+// Motor propio (tool/motor/), apagado de fábrica: -PrensiMotor=<…>/salida o
+// RENSI_MOTOR cambian la libmpv de media_kit por la compilada allí, con el mismo
+// nombre de archivo para que no haya dos. Va junto con
+// --dart-define=RENSI_MOTOR_PROPIO=true.
+qaSetting("rensiMotor", "RENSI_MOTOR")?.let { salida ->
+    rootProject.subprojects {
+        if (name != "media_kit_libs_android_video") return@subprojects
+        // La receta descarga sus .jar al configurarse; aquí ya están.
+        afterEvaluate {
+            val destino = layout.buildDirectory.dir("output").get().asFile
+            listOf("armeabi-v7a", "arm64-v8a", "x86_64").forEach { abi ->
+                file("$salida/$abi/rensi-$abi.jar")
+                    .copyTo(File(destino, "default-$abi.jar"), overwrite = true)
+            }
+            // No hay motor propio para esta arquitectura: mejor sin ella que mezclada.
+            File(destino, "default-x86.jar").delete()
+        }
+    }
+}
+
 flutter {
     source = "../.."
 }
