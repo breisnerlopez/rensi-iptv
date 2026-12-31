@@ -30,10 +30,12 @@ void main() {
 
     // No cerramos el HttpClient tras cada request: eso cortaría la conexión
     // antes de terminar de leer el body. Se cierra una sola vez en tearDown.
-    Future<HttpClientResponse> request(int port, {String? range}) async {
-      final req = await client.getUrl(
-        Uri.parse('http://${InternetAddress.loopbackIPv4.address}:$port/f'),
-      );
+    // Por el bucle local: la dirección de esta máquina puede no ser privada.
+    Uri local(String url) =>
+        Uri.parse(url).replace(host: InternetAddress.loopbackIPv4.address);
+
+    Future<HttpClientResponse> request(String url, {String? range}) async {
+      final req = await client.getUrl(local(url));
       if (range != null) {
         req.headers.set(HttpHeaders.rangeHeader, range);
       }
@@ -43,9 +45,8 @@ void main() {
     test('GET completo devuelve todos los bytes con 200 y Accept-Ranges',
         () async {
       final url = await server.serve(tmpFile.path);
-      final port = Uri.parse(url).port;
 
-      final response = await request(port);
+      final response = await request(url);
       final body = await response.fold<List<int>>(
           <int>[], (acc, chunk) => acc..addAll(chunk));
 
@@ -59,9 +60,8 @@ void main() {
     test('Range bytes=5-9 devuelve 206 con esos bytes exactos y Content-Range',
         () async {
       final url = await server.serve(tmpFile.path);
-      final port = Uri.parse(url).port;
 
-      final response = await request(port, range: 'bytes=5-9');
+      final response = await request(url, range: 'bytes=5-9');
       final body = await response.fold<List<int>>(
           <int>[], (acc, chunk) => acc..addAll(chunk));
 
@@ -74,9 +74,8 @@ void main() {
 
     test('Range fuera de rango devuelve 416', () async {
       final url = await server.serve(tmpFile.path);
-      final port = Uri.parse(url).port;
 
-      final response = await request(port, range: 'bytes=1000-2000');
+      final response = await request(url, range: 'bytes=1000-2000');
       // Se drena el body (vacío) para no dejar el socket colgado.
       await response.drain<void>();
 
@@ -87,11 +86,10 @@ void main() {
 
     test('HEAD devuelve headers sin cuerpo', () async {
       final url = await server.serve(tmpFile.path);
-      final port = Uri.parse(url).port;
 
       final headClient = HttpClient();
       final req = await headClient.headUrl(
-        Uri.parse('http://${InternetAddress.loopbackIPv4.address}:$port/f'),
+        local(url),
       );
       final response = await req.close();
       final body = await response.fold<List<int>>(
@@ -114,22 +112,32 @@ void main() {
       expect(await server.addFile(sub.path), extra);
       expect(await server.addFile(tmpFile.path), video);
       for (final (url, size) in [(video, 20), (extra, 4)]) {
-        final res = await (await client.getUrl(Uri.parse(url))).close();
+        final res = await (await client.getUrl(local(url))).close();
         final body = await res.fold<int>(0, (n, part) => n + part.length);
         expect((res.statusCode, body), (200, size));
       }
-      final other = await (await client.getUrl(Uri.parse('$video/9'))).close();
+      final other = await (await client.getUrl(local('$video/9'))).close();
       expect(other.statusCode, 404);
       await other.drain<void>();
     });
 
+    test('la ruta es al azar y cambia cada vez: no vale adivinar /f', () async {
+      final first = await server.serve(tmpFile.path);
+      final guess = Uri.parse(first).replace(path: '/f').toString();
+      final res = await request(guess);
+      expect(res.statusCode, HttpStatus.notFound);
+      await res.drain<void>();
+      final second = await server.serve(tmpFile.path);
+      expect(Uri.parse(second).path, isNot(Uri.parse(first).path));
+      expect(Uri.parse(first).pathSegments.first.length, greaterThan(12));
+    });
+
     test('stop() cierra el server y deja de responder', () async {
       final url = await server.serve(tmpFile.path);
-      final port = Uri.parse(url).port;
       await server.stop();
 
       expect(
-        () => request(port),
+        () => request(url),
         throwsA(isA<SocketException>()),
       );
     });

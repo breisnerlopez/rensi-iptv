@@ -93,10 +93,11 @@ void main() {
     expect(PinHash.tryParse(now.encode())!.iterations, 5);
     expect(PinHash.tryParse(now.encode())!.matches('1234'), isTrue);
     expect(PinHash.tryParse(now.encode())!.matches('1235'), isFalse);
-    expect(PinHash.tryParse('c2Fs:aGFzaA==')!.iterations, PinCost.legacy);
+    final hash = base64Encode(List.filled(32, 1));
+    expect(PinHash.tryParse('c2Fs:$hash')!.iterations, PinCost.legacy);
     for (final bad in [
-      '', 'x', 'c2Fs:', 'c2Fs:%%', 'c2Fs:aGFzaA==:', 'c2Fs:aGFzaA==:0', //
-      'c2Fs:aGFzaA==:-3', 'c2Fs:aGFzaA==:999999999', 'c2Fs:aGFzaA==:5:5',
+      '', 'x', 'c2Fs:', 'c2Fs:%%', 'c2Fs:aGFzaA==', 'c2Fs:aGFzaA==:20000', 'c2Fs:$hash:', 'c2Fs:$hash:0', //
+      'c2Fs:$hash:-3', 'c2Fs:$hash:999999999', 'c2Fs:$hash:5:5',
     ]) {
       expect(PinHash.tryParse(bad), isNull, reason: bad);
     }
@@ -127,6 +128,27 @@ void main() {
       expect(await service.verifyPin('0000'), isFalse);
       expect(await service.verifyPin('1234'), isTrue);
       expect(await stored(), raw, reason: 'solo se migra una vez');
+    });
+
+    test('un coste por debajo del mínimo se sube al primer acierto', () async {
+      await storage.write(
+          key: 'parental.pin', value: PinHash.of('1234', iterations: 1).encode());
+      expect(await service.verifyPin('1234'), isTrue);
+      expect(PinHash.tryParse((await stored())!)!.iterations,
+          greaterThanOrEqualTo(PinCost.min));
+      service.relock();
+      expect(await service.verifyPin('1234'), isTrue);
+    });
+
+    test('una comprobación cancelada no abre; fallarla sí cuenta', () async {
+      await service.setPin('1234');
+      service.relock();
+      expect(await service.verifyPin('1234', cancelled: () => true), isFalse);
+      expect(service.isUnlocked, isFalse);
+      for (var i = 0; i < ParentalService.maxAttempts; i++) {
+        await service.verifyPin('0000', cancelled: () => true);
+      }
+      expect(await service.blockedFor(), greaterThan(Duration.zero));
     });
 
     test('la copia admite los dos formatos', () async {
