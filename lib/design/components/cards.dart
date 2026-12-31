@@ -129,7 +129,11 @@ class RensiPosterCard extends StatelessWidget {
           favorite: favorite,
           progress: progress,
           child: RensiArtwork(
-              url: imageUrl, imageProvider: imageProvider, title: title),
+            url: imageUrl,
+            imageProvider: imageProvider,
+            title: title,
+            titleInset: rating != null ? 26 : (progress != null ? 8 : 0),
+          ),
         ),
       ),
     );
@@ -245,6 +249,7 @@ class RensiLandscapeCard extends StatelessWidget {
             imageProvider: imageProvider,
             title: title,
             logo: logo,
+            titleInset: progress != null ? 8 : 0,
           ),
         ),
       ),
