@@ -21,6 +21,8 @@ import 'package:rensi_iptv/widgets/player/controls/subtitle_lift.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_panels.dart' show TvPanelKind;
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
+import 'package:rensi_iptv/widgets/player/player_category_gate.dart';
+import 'package:rensi_iptv/widgets/player/player_result.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_info_widget.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_next_episode_widget.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_settings_widget.dart';
@@ -74,12 +76,10 @@ class PlayerWidget extends StatefulWidget {
   /// reproducción normal → comportamiento de siempre.
   final CastMeta? castMeta;
 
-  /// Posición (ms) desde la que reanudar, cuando la conoce QUIEN monta el player
-  /// pero NO está en el historial local — hoy solo el receptor de casting en la
-  /// TV (le llega en el LOAD del móvil; la TV no tiene el "continuar viendo" del
-  /// teléfono). Es AUTORITATIVO: se usa TAL CUAL como ancla de resume del ítem
-  /// actual, sin compararlo con el historial local de la TV. Null → resume normal
-  /// (solo historial). Ver _resumeMsFor.
+  /// Posición (ms) desde la que empezar el ítem actual, cuando la decide QUIEN
+  /// monta el player: 0 es «desde el principio», aunque haya historial. Es
+  /// AUTORITATIVO: se usa TAL CUAL, sin compararlo con el historial local.
+  /// Null → resume normal (solo historial). Ver _resumeMsFor.
   final int? startPositionMs;
 
   /// Feature H — providerId (id de playlist Xtream del móvil) para guardar en la
@@ -90,6 +90,15 @@ class PlayerWidget extends StatefulWidget {
   /// reproducción no-standalone → la fila conserva ambas columnas en null, igual
   /// que siempre.
   final String? standaloneProviderId;
+
+  /// Este reproductor muestra lo que envió un móvil: sin serie ni favoritos
+  /// locales, y sin cerrarse solo al acabar. No se deduce de ningún otro campo.
+  final bool castReceiver;
+
+  /// Una vez por final: terminó el último de la cola, se cortó o falló, o el
+  /// usuario salió. Tras un corte el reproductor sigue abierto; si la
+  /// reproducción se recupera, puede volver a llamarse.
+  final ValueChanged<PlayerResult>? onFinished;
 
   const PlayerWidget({
     super.key,
@@ -102,6 +111,8 @@ class PlayerWidget extends StatefulWidget {
     this.castMeta,
     this.startPositionMs,
     this.standaloneProviderId,
+    this.castReceiver = false,
+    this.onFinished,
   });
 
   @override
@@ -298,11 +309,37 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// aviso de pistas nuevas que provoca no debe volver a la preferencia.
   bool _externalSubtitle = false;
 
-  /// Este reproductor muestra lo que envía un móvil (fija estos campos).
-  bool get _isCastReceiver =>
-      widget.castMeta != null ||
-      widget.startPositionMs != null ||
-      widget.standaloneProviderId != null;
+  bool get _isCastReceiver => widget.castReceiver;
+
+  /// Final ya avisado con [PlayerWidget.onFinished]; null mientras se ve.
+  PlayerEnd? _end;
+
+  /// Hay una pregunta de control parental abierta por un cambio de canal.
+  bool _askingCategory = false;
+
+  PlayerResult _result(PlayerEnd end) => PlayerResult(
+        end: end,
+        item: contentItem,
+        position: _lastGoodPosition ?? Duration.zero,
+        duration: _player.state.duration,
+      );
+
+  void _finish(PlayerEnd end) {
+    if (_end != null) return;
+    _end = end;
+    widget.onFinished?.call(_result(end));
+  }
+
+  void _popPlayer() {
+    final nav = Navigator.of(context);
+    if (!nav.canPop()) return;
+    // Un valor tipado solo cabe en una ruta que lo espere.
+    if (ModalRoute.of(context) is Route<PlayerResult>) {
+      nav.pop(_result(_end ?? PlayerEnd.closedByUser));
+    } else {
+      nav.pop();
+    }
+  }
 
   // --- Casting (segunda pantalla) ---
   CastSenderController? _cast;
@@ -372,8 +409,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         if (!mounted) return;
         // Ya saliendo (o con algo encima), otro `pop` cerraría lo de debajo.
         if (ModalRoute.of(context)?.isCurrent != true) return;
-        final nav = Navigator.of(context);
-        if (nav.canPop()) nav.pop();
+        _popPlayer();
       },
       currentPhase: () => hasError
           ? PlayerPhase.error
@@ -1486,6 +1522,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     WidgetsBinding.instance.addObserver(this);
     contentItem = widget.contentItem;
     _queue = widget.queue;
+    PlayerCategoryGate.enter(PlayerCategoryGate.categoryOf(widget.contentItem));
 
     // --- INSERTION 1: INITIAL CONTENT SET ---
     PlayerState.currentContent = widget.contentItem;
@@ -1908,8 +1945,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
   }
 
   /// Ancla de resume (ms) del ítem actual. Cuando quien monta el player trae un
-  /// override [PlayerWidget.startPositionMs] (hoy SOLO el receptor de cast: le
-  /// llega en el LOAD la posición REAL del móvil), ese valor es AUTORITATIVO y se
+  /// override [PlayerWidget.startPositionMs] (el receptor de cast, con la posición
+  /// REAL del móvil, o una ficha con «Desde el principio»), ese valor es AUTORITATIVO y se
   /// usa TAL CUAL — NO se compara con el historial local de la TV. Si no, un
   /// rewatch o un cast previo que avanzó más dejaría en la TV un historial mayor
   /// para el mismo streamId y arrancaría cerca del final, ignorando el punto que
@@ -1934,6 +1971,54 @@ class _PlayerWidgetState extends State<PlayerWidget>
     );
   }
 
+  /// Al saltar de episodio, guarda por dónde iba el que se deja. No pasa por
+  /// [_saveWatchHistory]: tras su espera borraría lo pendiente del nuevo, y un
+  /// guardado en curso haría que este se perdiera.
+  void _saveOutgoingEpisode(ContentItem next) {
+    final item = contentItem;
+    if (next.id == item.id) return; // reapertura del mismo, no un salto
+    _watchHistoryTimer?.cancel();
+    final watched = _lastGoodPosition ?? _pendingWatchDuration;
+    final total = _pendingTotalDuration;
+    if (watched == null ||
+        total == null || // ya guardado y sin avance desde entonces
+        watched < _minMeaningfulPosition ||
+        AppState.currentPlaylist == null ||
+        item.isCatchup ||
+        (_tvDelegate?.incognito ?? false)) {
+      return;
+    }
+    unawaited(watchHistoryService
+        .saveWatchHistory(_historyRow(item, watched, total))
+        .then((_) => EventBus().emit('history_changed', null))
+        .catchError((Object e) {
+      debugPrint('Error saving watch history: ${scrubCredentials(e)}');
+    }));
+  }
+
+  WatchHistory _historyRow(ContentItem item, Duration? watched, Duration? total) =>
+      WatchHistory(
+        playlistId: AppState.currentPlaylist!.id,
+        contentType: item.contentType,
+        streamId: isXtreamCode ? item.id : item.m3uItem?.id ?? item.id,
+        lastWatched: DateTime.now(),
+        title: item.name,
+        imagePath: item.imagePath,
+        totalDuration: total,
+        watchDuration: watched,
+        // Los episodios del camino local no llevan seriesStream; usan el
+        // seriesId propio del ContentItem (poblado desde las pantallas de
+        // episodios) para vincular el historial a la serie. El cast standalone
+        // sí inyecta seriesStream, que tiene prioridad.
+        seriesId: item.seriesStream?.seriesId ?? item.seriesId,
+        // Feature H — solo en un cast STANDALONE (widget.standaloneProviderId
+        // no-null) se persisten estas dos columnas para el replay de fase 4;
+        // en toda otra reproducción quedan null, como siempre.
+        providerId: widget.standaloneProviderId,
+        containerExtension:
+            widget.standaloneProviderId != null ? item.containerExtension : null,
+      );
+
   Future<void> _saveWatchHistory({bool ignoreMounted = false}) async {
     // In dispose the State is already unmounted, so allow an explicit
     // ignoreMounted to still flush the final position.
@@ -1952,30 +2037,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
     try {
       await watchHistoryService.saveWatchHistory(
-        WatchHistory(
-          playlistId: AppState.currentPlaylist!.id,
-          contentType: contentItem.contentType,
-          streamId: isXtreamCode
-              ? contentItem.id
-              : contentItem.m3uItem?.id ?? contentItem.id,
-          lastWatched: DateTime.now(),
-          title: contentItem.name,
-          imagePath: contentItem.imagePath,
-          totalDuration: _pendingTotalDuration,
-          watchDuration: _pendingWatchDuration,
-          // Los episodios del camino local no llevan seriesStream; usan el
-          // seriesId propio del ContentItem (poblado desde las pantallas de
-          // episodios) para vincular el historial a la serie. El cast standalone
-          // sí inyecta seriesStream, que tiene prioridad.
-          seriesId: contentItem.seriesStream?.seriesId ?? contentItem.seriesId,
-          // Feature H — solo en un cast STANDALONE (widget.standaloneProviderId
-          // no-null) se persisten estas dos columnas para el replay de fase 4;
-          // en toda otra reproducción quedan null, como siempre.
-          providerId: widget.standaloneProviderId,
-          containerExtension: widget.standaloneProviderId != null
-              ? contentItem.containerExtension
-              : null,
-        ),
+        _historyRow(contentItem, _pendingWatchDuration, _pendingTotalDuration),
       );
       // Borrar-al-ver: si este contenido es una descarga offline y se alcanzó
       // el umbral de "visto" (política conservadora: requiere duración fiable),
@@ -2655,6 +2717,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         EventBus().emit('cast_player_playing', playing);
       }
       if (playing) {
+        if (!_player.state.completed) _end = null;
         WakelockPlus.enable();
         // Reanudó (p. ej. tras una pausa): reiniciar la línea base del watchdog en
         // vivo para no contar el tiempo pausado como "sin avanzar".
@@ -2801,6 +2864,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
             // string goes straight to a full-screen Text().
             errorMessage = scrubCredentials(message);
           });
+          _finish(message.contains('Failed to open')
+              ? PlayerEnd.networkError
+              : PlayerEnd.playbackError);
         },
         isLive: contentItem.contentType == ContentType.liveStream,
       );
@@ -2826,6 +2892,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // haría que _reopenCurrent reanudara el episodio NUEVO en la posición del
       // ANTERIOR (p. ej. min 40 del ep1 → seek a 40min en ep2) y guardara esa
       // posición como historial del ep2. El nuevo episodio arranca en 0.
+      _saveOutgoingEpisode(_queue?[playlist.index] ?? widget.contentItem);
       _lastGoodPosition = null;
       _pendingWatchDuration = null;
       _lastResumeSync = null; // throttle "frío" para el nuevo episodio
@@ -2875,6 +2942,18 @@ class _PlayerWidgetState extends State<PlayerWidget>
       if (completed && ResponsiveHelper.isTelevisionDevice) {
         EventBus().emit('cast_player_completed', contentItem.id.toString());
       }
+      final total = _player.state.duration;
+      if (!completed) {
+        _end = null; // vuelve a haber algo que ver
+      } else if (total > Duration.zero) {
+        // Un corte de red también se anuncia como «terminado».
+        final atEnd = (_lastGoodPosition ?? Duration.zero) >= total * 0.95;
+        if (!atEnd) {
+          _finish(PlayerEnd.networkError);
+        } else if (!_hasNextEpisode) {
+          _finish(PlayerEnd.completed);
+        }
+      }
     });
 
     contentItemIndexChangedSubscription = EventBus()
@@ -2890,6 +2969,21 @@ class _PlayerWidgetState extends State<PlayerWidget>
             if (updatedQueue == null || index >= updatedQueue.length) return;
 
             final item = updatedQueue[index];
+            final category = PlayerCategoryGate.categoryOf(item);
+            if (PlayerCategoryGate.access(category) != CategoryAccess.open) {
+              if (_askingCategory) return;
+              _askingCategory = true;
+              final allowed =
+                  await PlayerCategoryGate.request(context, category);
+              _askingCategory = false;
+              if (!mounted) return;
+              if (!allowed) {
+                _tvControls?.channelRefused();
+                return;
+              }
+            } else {
+              PlayerCategoryGate.enter(category);
+            }
             // Capture the channel we're leaving (by ID, before reassignment) for
             // "last channel" recall — robust to the queue changing underneath.
             final leavingId = contentItem.id.toString();
@@ -4224,13 +4318,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // saldría del vídeo. Decide el callback, y sale con UNA pulsación.
       canPop: _tvControls == null && !_anyOverlayOpen && _backExitArmed,
       onPopInvokedWithResult: (didPop, result) {
-        if (didPop) return;
+        if (didPop) return _finish(PlayerEnd.closedByUser);
         // Controles de TV: ATRÁS cierra primero su capa más alta. (Si la tecla
         // ya la cerró, este «atrás» de ruta es su eco y se descarta.)
         final tv = _tvControls;
         if (tv != null && !_anyOverlayOpen) {
           if (tv.consumeTrailingPop() || tv.handleBack()) return;
-          if (tv.confirmExit()) Navigator.of(context).pop();
+          if (tv.confirmExit()) _popPlayer();
           return;
         }
         // Priority: an open overlay eats BACK to close, never exits. THIS pop is

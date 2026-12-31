@@ -453,6 +453,10 @@ abstract class PlayerControlsDelegate {
   /// El elemento de la posición [queueIndex] de la cola real.
   PlayerQueueEntry? queueEntryAt(int queueIndex);
 
+  /// Falso si el control parental oculta su categoría: ni sale en la lista ni se
+  /// llega a él cambiando de canal.
+  bool showsQueueIndex(int queueIndex);
+
   /// Posición en la cola del canal (o episodio) con ese número.
   int? queueIndexOfNumber(int number);
 

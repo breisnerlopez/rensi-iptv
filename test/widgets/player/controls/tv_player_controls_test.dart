@@ -758,6 +758,14 @@ void main() {
       expect(d.log.where((x) => x.startsWith('index')), ['index 8']);
     });
 
+    run('un canal oculto no se alcanza cambiando de canal',
+        FakeControlsDelegate.live, (t, h, d) async {
+      d.hiddenIndexes.addAll({6, 7});
+      await send(t, [up]);
+      await t.pump(s(0.4));
+      expect(d.log, contains('index 8'));
+    });
+
     run('da la vuelta del último al primero',
         () => FakeControlsDelegate.live(count: 10, index: 9), (t, h, d) async {
       await send(t, [up]);

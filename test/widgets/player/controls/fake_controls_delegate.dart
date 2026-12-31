@@ -204,6 +204,10 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
 
   /// Veces que se pidió la lista entera.
   int listRequests = 0;
+  final Set<int> hiddenIndexes = {};
+  @override
+  bool showsQueueIndex(int queueIndex) => !hiddenIndexes.contains(queueIndex);
+
   @override
   int? queueIndexOfNumber(int number) {
     for (final e in queue) {

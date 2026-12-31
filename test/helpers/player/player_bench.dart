@@ -29,6 +29,7 @@ import 'package:rensi_iptv/utils/app_themes.dart';
 import 'package:rensi_iptv/utils/audio_handler.dart';
 import 'package:rensi_iptv/widgets/cast/pause_info_panel.dart';
 import 'package:rensi_iptv/widgets/channel_number_overlay.dart';
+import 'package:rensi_iptv/widgets/player/player_result.dart';
 import 'package:rensi_iptv/widgets/player-buttons/back_button_widget.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
@@ -174,6 +175,14 @@ class PlayerBench {
   final bool tv;
   final FakePlayer motor = FakePlayer();
 
+  /// Se pasan al `PlayerWidget`; hay que fijarlos antes de abrir.
+  bool receptor = false;
+  ValueChanged<PlayerResult>? alAcabar;
+
+  /// Abre con `Route<PlayerResult>`; lo que devuelve queda en [devuelto].
+  bool rutaTipada = false;
+  Object? devuelto;
+
   MockStreamHandlerEventSink? _red;
 
   /// Notifica un cambio de red: `wifi`, `mobile`, `none`…
@@ -240,15 +249,8 @@ class PlayerBench {
     addTearDown(() => m.setMockStreamHandler(red, null));
   }
 
-  /// Abre el reproductor desde una pantalla «INICIO» y espera a que termine la
-  /// carga. NO quita el velo de pre-búfer: ver [quitaPrebufer].
-  Future<void> abre(
-    ContentItem item, {
-    List<ContentItem>? cola,
-    int? desdeMs,
-    bool esperaCarga = true,
-  }) async {
-    await t.pumpWidget(MaterialApp(
+  /// La app alrededor de [home], con el tema y los textos de verdad.
+  Widget app(Widget home) => MaterialApp(
       locale: const Locale('es'),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
@@ -258,19 +260,36 @@ class PlayerBench {
               data: AppThemes.applyTvOverrides(Theme.of(context)),
               child: child!)
           : child!,
-      home: Builder(
+      home: home,
+      );
+
+  /// Abre el reproductor desde una pantalla «INICIO» y espera a que termine la
+  /// carga. NO quita el velo de pre-búfer: ver [quitaPrebufer].
+  Future<void> abre(
+    ContentItem item, {
+    List<ContentItem>? cola,
+    int? desdeMs,
+    bool esperaCarga = true,
+  }) async {
+    await t.pumpWidget(app(
+      Builder(
         builder: (context) => Scaffold(
           body: Center(
             child: TextButton(
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => Scaffold(
+              onPressed: () async {
+                Widget pantalla(BuildContext _) => Scaffold(
                   body: PlayerWidget(
                     contentItem: item,
                     queue: cola,
                     startPositionMs: desdeMs,
+                    castReceiver: receptor,
+                    onFinished: alAcabar,
                   ),
-                ),
-              )),
+                );
+                devuelto = await Navigator.of(context).push<Object?>(rutaTipada
+                    ? MaterialPageRoute<PlayerResult>(builder: pantalla)
+                    : MaterialPageRoute<Object?>(builder: pantalla));
+              },
               child: const Text('INICIO'),
             ),
           ),

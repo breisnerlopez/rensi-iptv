@@ -1081,7 +1081,12 @@ class TvPlayerController extends ChangeNotifier {
       return;
     }
     if (!_moveAllowed(repeat)) return;
-    _goToChannel((bannerIndex + direction) % n, wait: true);
+    var next = bannerIndex;
+    for (var i = 0; i < n; i++) {
+      next = (next + direction) % n;
+      if (delegate.showsQueueIndex(next)) break;
+    }
+    _goToChannel(next, wait: true);
   }
 
   void _lastChannel() {
@@ -1091,6 +1096,14 @@ class TvPlayerController extends ChangeNotifier {
       return;
     }
     _goToChannel(i);
+  }
+
+  /// El control parental no dejó pasar: se sigue en el canal que había.
+  void channelRefused() {
+    _zapTimer?.cancel();
+    _pendingChannel = null;
+    _expectedChange = false;
+    _notify();
   }
 
   void _goToChannel(int index, {bool wait = false}) {

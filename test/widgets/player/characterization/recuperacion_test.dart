@@ -34,10 +34,9 @@ void main() {
       expect(b.foco(), 'Intentar de Nuevo');
     });
 
-    // Defecto actual, con pérdida de datos: reabrir pone la posición del motor a
-    // 0 y ese 0 cuenta como avance. Si el intento no llega a cargar en 5 s, el
-    // historial («Continuar viendo») queda en 0:00.
-    testReproductor('un reintento fallido pone a 0 la posición guardada',
+    // Reabrir pone la posición del motor a 0; ese 0 no es avance y no debe borrar
+    // «Continuar viendo».
+    testReproductor('un reintento fallido conserva la posición guardada',
         (b) async {
       final p = pelicula();
       await b.reproduce(p);
@@ -48,7 +47,7 @@ void main() {
       await b.esperaReal(const Duration(milliseconds: 1100));
       b.motor.emiteError('Failed to open http://panel.invalid/pelicula.mkv.');
       await b.avanza(_s * 7);
-      expect((await b.historial(p))?.watchDuration, Duration.zero);
+      expect((await b.historial(p))?.watchDuration, const Duration(minutes: 10));
     });
 
     testReproductor('directo: reabre sin posición', (b) async {

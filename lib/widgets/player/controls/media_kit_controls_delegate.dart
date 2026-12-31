@@ -36,6 +36,7 @@ import 'package:rensi_iptv/utils/get_playlist_type.dart';
 import 'package:rensi_iptv/utils/subtitle_configuration.dart';
 
 import 'player_controls_delegate.dart';
+import '../player_category_gate.dart';
 import 'player_links.dart';
 import 'track_labels.dart';
 
@@ -348,7 +349,21 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   }
 
   @override
+  bool showsQueueIndex(int queueIndex) {
+    final q = queue();
+    return q == null ||
+        queueIndex < 0 ||
+        queueIndex >= q.length ||
+        PlayerCategoryGate.shows(q[queueIndex]);
+  }
+
+  @override
   int? queueIndexOfNumber(int n) {
+    final i = _indexOfNumber(n);
+    return i != null && showsQueueIndex(i) ? i : null;
+  }
+
+  int? _indexOfNumber(int n) {
     final q = queue();
     if (q == null) return null;
     _indexOf(content(), q);
@@ -441,7 +456,7 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
     return _entries ??= content().contentType == ContentType.liveStream
         ? [
             for (final o in orderFavoritesFirst(q, _favorites))
-              _entry(o.item, o.queueIndex),
+              if (PlayerCategoryGate.shows(o.item)) _entry(o.item, o.queueIndex),
           ]
         : [for (var i = 0; i < q.length; i++) _entry(q[i], i)];
   }

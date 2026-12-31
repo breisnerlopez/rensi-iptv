@@ -135,16 +135,18 @@ void main() {
       expect(b.motor.ordenes, isEmpty, reason: 'lo hace la lista nativa');
     });
 
-    // Defecto actual: al saltar se descarta la posición pendiente sin guardarla;
-    // solo queda lo que guardó antes el temporizador de 5 o de 20 s.
-    testReproductor('saltar de episodio NO guarda la posición del que se deja',
+    testReproductor('saltar de episodio guarda la posición del que se deja',
         (b) async {
       final e = episodios();
       await b.reproduce(e[0], cola: e);
       await b.emite('player_content_item_index_changed', 1);
       expect(b.motor.ordenes, ['jump 2/3']);
       await b.avanza(_s * 6);
-      expect(await b.historial(e[0]), isNull);
+      final h = await b.historial(e[0]);
+      expect(h?.watchDuration, const Duration(minutes: 10));
+      expect(h?.totalDuration, const Duration(hours: 1));
+      expect((await b.historial(e[1]))?.watchDuration,
+          isNot(const Duration(minutes: 10)));
     });
 
     testReproductor('cambiar de episodio descarta un salto pendiente',
