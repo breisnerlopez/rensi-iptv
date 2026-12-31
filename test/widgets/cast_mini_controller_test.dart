@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/controllers/cast_sender_controller.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
@@ -96,7 +97,7 @@ void main() {
     // error widgets), y siguen presentes ambos controles. Tras iniciar el cast
     // la TV reproduce → el botón muestra PAUSA (MOV-M3: el icono ahora refleja
     // el estado real en vez de ser siempre play_arrow).
-    expect(find.byIcon(Icons.pause), findsOneWidget);
+    expect(find.byIcon(RensiIcons.pause), findsOneWidget);
     expect(find.byIcon(Icons.stop), findsOneWidget);
   });
 

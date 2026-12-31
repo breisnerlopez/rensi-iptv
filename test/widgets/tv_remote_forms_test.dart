@@ -481,7 +481,8 @@ void main() {
         if (onField()) fields.add(now!);
         last = now;
       }
-      expect(fields, hasLength(2), reason: 'token de TMDb y URL de XMLTV');
+      expect(fields, hasLength(3),
+          reason: 'token de TMDb, URL de XMLTV y clave de OpenSubtitles');
       // Y de vuelta.
       for (var i = 0; i < 12; i++) {
         await up(tester);

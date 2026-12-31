@@ -100,7 +100,9 @@ void main() {
       if (onRail()) await right(tester);
       expect(focusedLabel(), 'Listas de reproducción');
 
-      await down(tester, times: 7);
+      // El octavo es un botón. En el séptimo (la clave de OpenSubtitles), como en
+      // todo campo de texto, IZQUIERDA es del campo y no lleva al riel.
+      await down(tester, times: 8);
       final visited = _primary;
       await left(tester);
       expect(onRail(), isTrue);
@@ -162,7 +164,11 @@ void main() {
 
     testWidgets('en TV no hay gestos táctiles', (tester) async {
       await _pumpTv(tester, page());
-      expect(find.byIcon(Icons.play_circle_outline), findsOneWidget);
+      // La página está pintada, y en TV sin «Continuar en segundo plano».
+      expect(find.text('Subtítulos en línea', skipOffstage: false),
+          findsOneWidget);
+      expect(find.byIcon(Icons.play_circle_outline, skipOffstage: false),
+          findsNothing);
       for (final icon in [
         Icons.brightness_6,
         Icons.volume_up,

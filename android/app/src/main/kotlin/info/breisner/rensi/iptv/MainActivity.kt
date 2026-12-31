@@ -192,7 +192,7 @@ class MainActivity : AudioServiceActivity() {
                             },
                         )
                         "syncChannel", "removeChannel", "clearChannel", "syncWatchNext",
-                        "withdraw", "status", "launcher" ->
+                        "withdraw", "playlistOpened", "status", "launcher" ->
                             runTvHome(call.method, result) {
                                 when (call.method) {
                                     "syncChannel" -> tvKeeper.syncChannel(
@@ -217,6 +217,8 @@ class MainActivity : AudioServiceActivity() {
                                             ?: emptyList(),
                                         call.argument<Boolean>("purge") ?: false,
                                     )
+                                    "playlistOpened" ->
+                                        tvKeeper.playlistOpened(call.argument<String>("playlist") ?: "")
                                     "withdraw" -> tvKeeper.withdraw(
                                         TvHomeWithdrawal(
                                             categories = call.argument<List<String>>("categories")

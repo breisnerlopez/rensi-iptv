@@ -1426,6 +1426,30 @@ void main() {
         );
       });
 
+      test('stops what was being published', () async {
+        // Row by row, and the playlist is left after the first one.
+        launcher = 'com.google.android.tvlauncher';
+        messenger.setMockMethodCallHandler(TvHomeService.channel, (call) async {
+          final out = await answer(call);
+          if (call.method == 'syncChannel') {
+            unawaited(TvHomeService.instance.playlistDeleted(_pl));
+          }
+          return out;
+        });
+        await TvHomeService.instance.sync();
+        await pumpEventQueue();
+        expect(sent().where((m) => m == 'syncChannel'), hasLength(1));
+        expect(sent().last, 'withdraw');
+      });
+
+      test('an open playlist is welcome again, before its cards', () async {
+        TvHomeService.instance.onHomeReady(home);
+        await Future<void>.delayed(const Duration(milliseconds: 2500));
+        expect(sent().first, 'playlistOpened');
+        expect(calls.first.arguments, {'playlist': _pl});
+        expect(sent(), contains('syncChannel'));
+      });
+
       test('leaving the playlist to choose another', () async {
         final service = TvHomeService.instance;
         // A refresh: the home goes, the playlist stays.
@@ -1739,6 +1763,12 @@ void main() {
       late AppDatabase db;
       final pushed = <Route<dynamic>>[];
 
+      /// One screen, the player's: nothing left to press.
+      T player<T extends Widget>() => pushed
+          .whereType<MaterialPageRoute<void>>()
+          .single
+          .builder(appNavigatorKey.currentContext!) as T;
+
       Future<T> open<T extends Widget>(
         WidgetTester tester,
         Playlist playlist,
@@ -1782,14 +1812,15 @@ void main() {
                 .encodeMethodCall(MethodCall('onLink', link.toUri())),
             (_) {},
           );
-          for (var i = 0; i < 100 && pushed.isEmpty; i++) {
+          for (var i = 0;
+              i < 100 && !pushed.any((r) => r is MaterialPageRoute<void>);
+              i++) {
             await Future<void>.delayed(const Duration(milliseconds: 20));
           }
         });
-        // One screen, the player's: nothing left to press.
-        final route = pushed.single as MaterialPageRoute<void>;
-        return route.builder(appNavigatorKey.currentContext!) as T;
+        return player<T>();
       }
+
 
       EpisodesCompanion episode(String id, int n) => EpisodesCompanion.insert(
             seriesId: 's1',
@@ -1807,6 +1838,19 @@ void main() {
         seriesId: 's1',
         play: true,
       );
+
+      Future<void> wait() =>
+          Future<void>.delayed(const Duration(milliseconds: 200));
+
+      Future<void> send(WidgetTester tester) => tester.runAsync(() async {
+            await messenger.handlePlatformMessage(
+              TvHomeService.channel.name,
+              TvHomeService.channel.codec
+                  .encodeMethodCall(MethodCall('onLink', link.toUri())),
+              (_) {},
+            );
+            await wait();
+          });
 
       testWidgets('from an Xtream list', (tester) async {
         final screen = await open<EpisodeScreen>(
@@ -1844,6 +1888,130 @@ void main() {
         );
         expect(panel.asked, ['s1']);
         expect(screen.contentItem.id, 'ep2');
+      });
+
+      group('that has to be asked for', () {
+        late Completer<List<EpisodesData>> answer;
+        late _FakePanel panel;
+
+        final ready = EpisodesData(
+          id: 1,
+          seriesId: 's1',
+          playlistId: _pl,
+          episodeId: 'ep2',
+          episodeNum: 2,
+          title: 'Chapter 2',
+          season: 1,
+        );
+
+        /// Presses the card and stays waiting for the panel.
+        Future<void> press(WidgetTester tester) async {
+          SharedPreferences.setMockInitialValues({});
+          pushed.clear();
+          answer = Completer();
+          panel = _FakePanel()..read = () => answer.future;
+          AppState.currentPlaylist = _playlist();
+          AppState.xtreamCodeRepository = panel;
+          await tester.runAsync(() async {
+            await getIt.reset();
+            db = createTestDatabase();
+            getIt.registerSingleton<AppDatabase>(db);
+            await db.insertSeriesStreams([_series('s1')]);
+            await TvHomeService.instance.start();
+          });
+          addTearDown(() async {
+            AppState.currentPlaylist = null;
+            AppState.xtreamCodeRepository = null;
+            await tester.runAsync(() async {
+              await db.close();
+              await getIt.reset();
+            });
+          });
+          TvHomeService.instance.supportedForTest = false;
+          await tester.pumpWidget(
+            MaterialApp(
+              navigatorKey: appNavigatorKey,
+              navigatorObservers: [_Pushes(pushed)],
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: const _FakeHome(),
+            ),
+          );
+          await tester.pump();
+          pushed.clear();
+          await send(tester);
+          await tester.pump();
+        }
+
+        bool playing() => pushed.any((r) => r is MaterialPageRoute<void>);
+
+        testWidgets('says that it is loading, and then plays', (tester) async {
+          await press(tester);
+          expect(find.byType(CircularProgressIndicator), findsOneWidget);
+          expect(playing(), isFalse);
+          await tester.runAsync(() async {
+            answer.complete([ready]);
+            await wait();
+          });
+          expect(player<EpisodeScreen>().contentItem.id, 'ep2');
+        });
+
+        testWidgets('waits for the app to be unlocked again', (tester) async {
+          for (final unlocks in [true, false]) {
+            await press(tester);
+            final pin = Completer<bool>();
+            TvHomeService.instance.appUnlocked = () => pin.future;
+            lifecycle(AppLifecycleState.paused);
+            lifecycle(AppLifecycleState.resumed);
+            await tester.runAsync(() async {
+              answer.complete([ready]);
+              await wait();
+            });
+            expect(playing(), isFalse, reason: 'under the lock');
+            await tester.runAsync(() async {
+              pin.complete(unlocks);
+              await wait();
+            });
+            expect(playing(), unlocks);
+            TvHomeService.instance.resetForTest();
+            TvHomeService.instance.supportedForTest = true;
+            await tester.pumpWidget(const SizedBox());
+          }
+        });
+
+        testWidgets('is forgotten if the user goes back or leaves',
+            (tester) async {
+          for (final leave in <void Function()>[
+            () => appNavigatorKey.currentState!.pop(),
+            () => lifecycle(AppLifecycleState.paused),
+          ]) {
+            await press(tester);
+            leave();
+            await tester.runAsync(() async {
+              answer.complete([ready]);
+              await wait();
+            });
+            expect(playing(), isFalse);
+            lifecycle(AppLifecycleState.resumed);
+            await tester.pump();
+            expect(find.byType(CircularProgressIndicator), findsNothing);
+            expect(find.byType(SnackBar), findsNothing);
+            TvHomeService.instance.resetForTest();
+            TvHomeService.instance.supportedForTest = true;
+            await tester.pumpWidget(const SizedBox());
+          }
+        });
+
+        testWidgets('is not asked for again and again', (tester) async {
+          await press(tester);
+          await tester.runAsync(() async {
+            answer.complete([]);
+            await wait();
+          });
+          await send(tester);
+          await send(tester);
+          expect(panel.asked, ['s1']);
+        });
       });
 
       testWidgets('from an M3U list', (tester) async {

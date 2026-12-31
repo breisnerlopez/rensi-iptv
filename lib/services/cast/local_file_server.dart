@@ -2,7 +2,8 @@
 // la LAN: el móvil sirve el archivo en /f (con soporte de Range para que el
 // player pueda hacer seek) y la TV lo reproduce por URL, sin usar Internet.
 //
-// Un solo archivo activo a la vez: cada `serve()` cierra el server anterior.
+// `serve()` empieza de cero con un archivo en /f; `addFile()` suma otros al
+// mismo servidor (la cola de una serie descargada, un subtítulo).
 import 'dart:async';
 import 'dart:io';
 
@@ -16,8 +17,7 @@ class _ByteRange {
 
 class LocalFileServer {
   HttpServer? _server;
-  File? _file;
-  int? _length;
+  final Map<String, File> _files = {}; // ruta de la URL → archivo
   StreamSubscription<HttpRequest>? _sub;
 
   /// Levanta el server y sirve [filePath] en `/f`. Devuelve la URL LAN que
@@ -34,9 +34,32 @@ class LocalFileServer {
       throw FileSystemException('El archivo no existe', filePath);
     }
 
-    _file = file;
-    _length = await file.length();
+    await _start();
+    _files['/f'] = file;
+    return _urlFor('/f');
+  }
 
+  /// Publica un archivo más sin tocar los que ya se sirven y devuelve su URL.
+  Future<String> addFile(String filePath) async {
+    final file = File(filePath);
+    if (!await file.exists()) {
+      throw FileSystemException('El archivo no existe', filePath);
+    }
+    if (_server == null) await _start();
+    for (final e in _files.entries) {
+      if (e.value.path == filePath) return _urlFor(e.key);
+    }
+    final path = '/f/${_files.length}';
+    _files[path] = file;
+    return _urlFor(path);
+  }
+
+  Future<String> _urlFor(String path) async {
+    final ip = await lanIp() ?? InternetAddress.loopbackIPv4.address;
+    return 'http://$ip:${_server!.port}$path';
+  }
+
+  Future<void> _start() async {
     final server = await HttpServer.bind(InternetAddress.anyIPv4, 0);
     _server = server;
     _sub = server.listen(
@@ -54,9 +77,6 @@ class LocalFileServer {
       onError: (_) {},
       cancelOnError: false,
     );
-
-    final ip = await lanIp() ?? InternetAddress.loopbackIPv4.address;
-    return 'http://$ip:${server.port}/f';
   }
 
   /// IP LAN (Wi-Fi u otra interfaz no-loopback) del dispositivo, o null si no
@@ -81,35 +101,28 @@ class LocalFileServer {
     return null;
   }
 
-  /// Cierra el server (si había uno) y suelta la referencia al archivo.
+  /// Cierra el server (si había uno) y deja de servir todo.
   Future<void> stop() async {
     await _sub?.cancel();
     _sub = null;
     final server = _server;
     _server = null;
-    _file = null;
-    _length = null;
+    _files.clear();
     if (server != null) {
       await server.close(force: true);
     }
   }
 
   Future<void> _handle(HttpRequest request) async {
-    final file = _file;
-    final length = _length;
+    final file = _files[request.uri.path];
     final response = request.response;
 
-    if (file == null || length == null) {
+    if (file == null) {
       response.statusCode = HttpStatus.notFound;
       await response.close();
       return;
     }
-
-    if (request.uri.path != '/f') {
-      response.statusCode = HttpStatus.notFound;
-      await response.close();
-      return;
-    }
+    final length = await file.length();
 
     if (request.method != 'GET' && request.method != 'HEAD') {
       response.headers.set(HttpHeaders.allowHeader, 'GET, HEAD');

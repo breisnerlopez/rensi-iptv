@@ -6,6 +6,7 @@
 // Las credenciales del proveedor salen de la playlist activa (hidratada con
 // secretos) y viajan cifradas por el canal de control; nunca a un backend.
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
@@ -15,6 +16,7 @@ import '../services/app_navigator.dart';
 import '../services/call_state_service.dart';
 import '../services/hardware_volume_service.dart';
 import '../models/content_type.dart';
+import '../models/m3u_item.dart';
 import '../models/playlist_model.dart';
 import '../models/watch_history.dart';
 import '../repositories/user_preferences.dart';
@@ -22,8 +24,15 @@ import '../utils/connectivity_helper.dart';
 import '../services/app_state.dart';
 import '../services/service_locator.dart';
 import '../services/event_bus.dart';
+import '../services/player_state.dart';
+import '../services/backup_service.dart';
+import '../services/cast/cast_device_name.dart';
+import '../services/cast/cast_events.dart';
+import '../services/cast/cast_lan_address.dart';
 import '../services/cast/cast_protocol.dart';
+import '../services/cast/cast_protocol_v2.dart';
 import '../services/cast/cast_trust_store.dart';
+import '../services/cast/cast_versions.dart';
 import '../services/cast/local_file_server.dart';
 import '../services/cast/phone_sender_service.dart';
 import '../services/cast/standalone_consent_store.dart';
@@ -57,6 +66,7 @@ enum CastPhase {
   devicesFound, // hay TVs; el usuario elige
   connecting, // abriendo el canal con la TV elegida
   pairing, // esperando/validando el PIN
+  connected, // emparejado sin nada en reproducción (modo Mando)
   casting, // reproduciendo en la TV; el móvil es control
   error,
 }
@@ -109,6 +119,15 @@ class CastMedia {
   // caso de stream (contentType 'series') ni el de una PELÍCULA descargada
   // (queue null → no avanza). Un archivo suelto lo deja en false.
   final bool isDownloadedSeries;
+
+  // Datos para la cola: «T1 E3», la serie y la duración si se conoce.
+  final int? season;
+  final int? episode;
+  final String seriesTitle;
+  final int durationMs;
+
+  /// URL completa, para listas M3U. Vacía = se resuelve al enviar.
+  final String url;
   const CastMedia({
     required this.channelId,
     required this.contentType,
@@ -122,7 +141,50 @@ class CastMedia {
     this.startPositionMs = 0,
     this.localFilePath,
     this.isDownloadedSeries = false,
+    this.season,
+    this.episode,
+    this.seriesTitle = '',
+    this.durationMs = 0,
+    this.url = '',
   });
+
+  bool get isSeries => contentType == 'series' || isDownloadedSeries;
+
+  /// Un elemento de la cola que cuenta la TV.
+  factory CastMedia.fromQueueItem(CastQueueItem it,
+          {required String contentType, String? seriesId, CastMeta? meta}) =>
+      CastMedia(
+        channelId: it.id,
+        contentType: contentType,
+        title: it.title,
+        ext: it.ext,
+        imagePath: it.image,
+        seriesId: seriesId,
+        historyId: it.historyKey,
+        season: it.season,
+        episode: it.episode,
+        seriesTitle: it.seriesTitle,
+        durationMs: it.durationMs,
+        meta: meta,
+      );
+}
+
+/// Mensajes puntuales para el usuario del móvil.
+enum CastMessageKind { superseded, configAccepted, configRejected }
+
+class CastMessage {
+  final CastMessageKind kind;
+  final String device;
+  final String by;
+  const CastMessage(this.kind, {this.device = '', this.by = ''});
+}
+
+/// Lo necesario para seguir en el teléfono lo que sonaba en la TV.
+class CastHandback {
+  final List<CastMedia> queue;
+  final int index;
+  final int positionMs;
+  const CastHandback(this.queue, this.index, this.positionMs);
 }
 
 /// Una pista (audio o subtítulo) que la TV reporta, para el selector del móvil.
@@ -130,13 +192,32 @@ class CastTrack {
   final String id;
   final String label;
   final bool selected;
-  const CastTrack({required this.id, required this.label, required this.selected});
+  final String lang;
+  final String codec;
+  final int channels;
+  final bool forced;
+  const CastTrack({
+    required this.id,
+    required this.label,
+    required this.selected,
+    this.lang = '',
+    this.codec = '',
+    this.channels = 0,
+    this.forced = false,
+  });
 
-  factory CastTrack.fromJson(Map<String, dynamic> j) => CastTrack(
-        id: j['id'] as String? ?? '',
-        label: j['label'] as String? ?? '',
-        selected: j['sel'] == true,
-      );
+  factory CastTrack.fromJson(Map<String, dynamic> j) {
+    final t = CastTrackInfo.fromJson(j);
+    return CastTrack(
+      id: t.id,
+      label: t.label,
+      selected: t.selected,
+      lang: t.lang,
+      codec: t.codec,
+      channels: t.channels,
+      forced: t.forced,
+    );
+  }
 }
 
 class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
@@ -145,6 +226,8 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     CastTrustStore trustStore = const CastTrustStore(),
     HardwareVolumeService? hwVolume,
     CallStateService? callState,
+    this.lostExpiry = const Duration(minutes: 5),
+    this.reconnectBase = const Duration(seconds: 1),
   })  : _senderFactory = senderFactory ?? PhoneSenderService.new,
         _trust = trustStore,
         _hwVolume = hwVolume ?? HardwareVolumeService.instance,
@@ -158,6 +241,12 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     // hasta que el sistema emita eventos: no hace nada fuera de una sesión viva.
     WidgetsBinding.instance.addObserver(this);
   }
+
+  /// Sin poder alcanzar la TV, cuánto se sigue ofreciendo «Reintentar».
+  final Duration lostExpiry;
+
+  /// Primera espera al reconectar; cada intento la dobla (5 intentos).
+  final Duration reconnectBase;
 
   final PhoneSenderService Function() _senderFactory;
   final CastTrustStore _trust;
@@ -334,7 +423,9 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
   bool get canCastNextEpisode =>
       _phase == CastPhase.casting &&
       !_reconnecting &&
-      _isSeriesCast &&
+      !_connectionLost &&
+      (_isSeriesCast || _v2) &&
+      !isLive &&
       _queue != null &&
       _index >= 0 &&
       _index + 1 < _queue!.length;
@@ -348,12 +439,40 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
   /// true tras un intento de PIN fallido (para que la UI marque el campo).
   bool get wrongPin => _wrongPin;
 
-  bool get isCasting => _phase == CastPhase.casting;
+  /// Se está enviando y la TV responde. Con la conexión perdida es false: el
+  /// teléfono vuelve a poder reproducir y nadie retiene servicio ni teclas.
+  bool get isCasting => _phase == CastPhase.casting && !_connectionLost;
+
+  /// Hay un envío, aunque ahora no se alcance la TV.
+  bool get hasSession => _phase == CastPhase.casting;
 
   /// Intended playback state of the TV, so the mini-controller / casting screen
   /// can show pause vs play. Optimistically flipped by [playPause] and corrected
   /// by the TV's own `state` messages.
   bool get isTvPlaying => _tvPlaying;
+
+  /// Se deja de insistir, pero la TV puede seguir: conservar la marca con la que
+  /// [reattach] se vuelve a enganchar.
+  bool _keepMark = false;
+  Timer? _lostTimer;
+
+  void _setConnectionLost(bool lost) {
+    _lostTimer?.cancel();
+    if (lost) {
+      _lostTimer = Timer(lostExpiry, () async {
+        if (!_connectionLost) return;
+        _keepMark = true;
+        await _teardownSilently();
+        _keepMark = false;
+      });
+    }
+    if (lost == _connectionLost) return;
+    _connectionLost = lost;
+    // Sin TV que las reciba, las teclas de volumen vuelven a ser del teléfono.
+    _hwVolume.setCastingActive(!lost && hasSession && _volumeKeys);
+    if (lost) _stopCallWatch();
+    if (!lost && hasSession) unawaited(_maybeStartCallWatch());
+  }
 
   void _set(CastPhase p, {String? error}) {
     final wasCasting = _phase == CastPhase.casting;
@@ -363,7 +482,8 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     // volume keys exactly when casting starts/stops. Best-effort no-op off-device.
     final nowCasting = p == CastPhase.casting;
     if (nowCasting != wasCasting) {
-      _hwVolume.setCastingActive(nowCasting);
+      _hwVolume.setCastingActive(nowCasting && _volumeKeys);
+      if (!nowCasting && !_keepMark) unawaited(_markSession(false));
       if (nowCasting) {
         // La TV arranca reproduciendo tras el LOAD; empieza a vigilar llamadas.
         _tvPlaying = true;
@@ -391,9 +511,12 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     _index = index;
     _wrongPin = false;
     _superseded = false; // un cast nuevo puede volver a reconectar
+    _triedVersions.clear();
     _pausedForCall = false; // F2: cast nuevo arranca sin estado de llamada
     _resumePendingAfterReconnect = false;
     _tvAuthoritative = false; // FIX-2: latch por-sesión (posible TV distinta)
+    _resetV2();
+    await _loadPrefs();
     _cancelResync(); // un cast nuevo no debe arrastrar un reenganche pendiente
     // Sesión nueva: invalida cualquier sonda de liveness de una sesión anterior
     // (una que aún no venció NO debe forzar una reconexión sobre ESTE cast).
@@ -407,18 +530,37 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
       _set(CastPhase.error, error: 'no_wifi');
       return;
     }
+    await _findAndConnect();
+  }
+
+  /// Busca TVs y conecta. Sin preguntar cuando la elección es evidente: la única
+  /// emparejada (primero directamente a su última dirección, sin buscar) o la
+  /// única encontrada. [ask] obliga a elegir («Cambiar de TV»).
+  Future<void> _findAndConnect({bool ask = false}) async {
     _set(CastPhase.discovering);
     try {
+      final last = await _lastTv();
+      // Sin una TV anterior no hay nada que atajar: el almacén seguro ni se toca.
+      final known = last == null ? const <TrustedTv>[] : await _trustedTvs();
+      _trustedIds = {for (final t in known) t.tvId};
+      final onlyTrusted = known.length == 1 && last?.tvId == known.single.tvId;
+      if (!ask && onlyTrusted && await _connectKnown(last!)) return;
+
       final finder = _senderFactory();
       _devices = await finder.discover(timeout: const Duration(seconds: 4));
       await finder.close();
+      if (_phase != CastPhase.discovering) return; // cancelado mientras tanto
       if (_devices.isEmpty) {
         _set(CastPhase.error, error: 'no_devices');
         return;
       }
-      // Con un solo dispositivo, conectar directo; con varios, que elija.
-      if (_devices.length == 1) {
+      _devices = [..._devices]..sort((a, b) =>
+          _deviceRank(a, last).compareTo(_deviceRank(b, last)));
+      final trusted = _devices.where(isTrusted).toList();
+      if (!ask && _devices.length == 1) {
         await connectTo(_devices.first);
+      } else if (!ask && trusted.length == 1) {
+        await connectTo(trusted.single);
       } else {
         _set(CastPhase.devicesFound);
       }
@@ -427,20 +569,79 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// La última usada primero, luego las emparejadas y luego el resto.
+  int _deviceRank(CastDevice d, CastDevice? last) =>
+      d.tvId.isNotEmpty && d.tvId == last?.tvId
+          ? 0
+          : isTrusted(d)
+              ? 1
+              : 2;
+
+  /// Conecta a la última TV sin buscarla. false = no contestó en su sitio.
+  Future<bool> _connectKnown(CastDevice tv) async {
+    final gen = _sessionGen;
+    final token = await _trust.tokenFor(tv.tvId);
+    if (token == null) return false;
+    final sender = _wire(_senderFactory());
+    final CastDevice at;
+    try {
+      sender.localHello = await _hello();
+      at = await _open(sender, tv, const Duration(milliseconds: 1500));
+      if (sender.tvId != tv.tvId || !await sender.resume(token)) {
+        await sender.close();
+        return false;
+      }
+    } catch (_) {
+      unawaited(sender.close().catchError((_) {}));
+      return false;
+    }
+    if (gen != _sessionGen || _phase != CastPhase.discovering) {
+      await sender.close();
+      return true; // se canceló o empezó otra cosa: no seguir buscando
+    }
+    _device = at;
+    _sender = sender;
+    _pin = token;
+    await _startPlayback();
+    return true;
+  }
+
+  /// Abre el canal en la primera dirección de [tv] que conteste.
+  Future<CastDevice> _open(PhoneSenderService sender, CastDevice tv,
+      [Duration limit = const Duration(seconds: 10)]) async {
+    final host = await castReachableHost(tv.hosts, tv.port,
+        timeout: limit < const Duration(seconds: 3)
+            ? limit
+            : const Duration(seconds: 3));
+    await sender.connect(host, tv.port, secure: tv.secure).timeout(limit);
+    return tv.reachedAt(host);
+  }
+
+  /// Busca en la red la TV [tvId], esté en la dirección que esté.
+  Future<CastDevice?> _locate(String tvId) async {
+    if (tvId.isEmpty) return null;
+    final finder = _senderFactory();
+    try {
+      final found = await finder
+          .discover(timeout: const Duration(seconds: 4))
+          .timeout(const Duration(seconds: 6));
+      for (final d in found) {
+        if (d.tvId == tvId) return d;
+      }
+    } catch (_) {/* sin búsqueda: queda la dirección de siempre */} finally {
+      unawaited(finder.close().catchError((_) {}));
+    }
+    return null;
+  }
+
   /// Abre el canal con la TV elegida y pasa a pedir el PIN.
   Future<void> connectTo(CastDevice device) async {
     _device = device;
     _set(CastPhase.connecting);
     try {
-      _sender = _senderFactory()
-        ..onDisconnected = _onDisconnected
-        ..onEnded = _onEnded
-        ..onCompleted = _onCompleted
-        ..onSuperseded = _onSuperseded;
-      _sender!.onTracks.listen(_onTracks);
-      _sender!.onState.listen(_onState);
-      _sender!.onHistorySync.listen(_onHistorySync);
-      await _sender!.connect(device.host, device.port, secure: device.secure);
+      _sender = _wire(_senderFactory());
+      _sender!.localHello = await _hello();
+      _device = await _open(_sender!, device);
       // ¿TV de confianza (emparejada en los últimos 7 días)? Reanudar SIN PIN.
       final tvId = _sender!.tvId;
       if (tvId != null && tvId.isNotEmpty) {
@@ -473,7 +674,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
       final tvId = _sender!.tvId;
       final token = _sender!.issuedToken;
       if (tvId != null && tvId.isNotEmpty && token != null) {
-        await _trust.save(tvId, token);
+        await _trust.save(tvId, token, name: _device?.name ?? '');
         _pin = token; // futuras reconexiones/sesiones reautentican con el token
       }
       await _startPlayback();
@@ -483,6 +684,15 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _startPlayback() async {
+    _v2 = _sender?.isV2 ?? false;
+    _caps = _sender?.peerHello?.caps ?? const {};
+    unawaited(_rememberTv());
+    if (_media == null) {
+      // Solo se quería el mando (o la configuración). Si la TV ya reproducía
+      // algo nuestro, se retoma.
+      if (!_adoptSession()) _set(CastPhase.connected);
+      return;
+    }
     // Feature H — emparejados con esta TV: descargar cualquier borrado de
     // credenciales pendiente (revocado mientras estábamos desconectados) ANTES
     // del LOAD. Best-effort y no bloqueante: nunca debe impedir castear.
@@ -492,6 +702,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
       return;
     }
     _set(CastPhase.casting);
+    unawaited(_markSession(true));
     // Feature H (fase 5) — tras emparejar/reanudar, sincronizar "continuar
     // viendo" con la TV (una sola vez por conexión). Best-effort y no bloqueante.
     unawaited(_syncHistory());
@@ -509,7 +720,9 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     // reenganche pendiente para que su fallback no dispare un re-LOAD duplicado
     // más tarde sobre un contenido que ya cambió.
     _cancelResync();
+    if (_v2) return _sendQueueLoad(media, resumeOverrideMs: resumeOverrideMs);
     final local = _localUrl;
+    var contentType = media.contentType;
     final String url, user, pass;
     if (local != null) {
       // Archivo local servido por LAN: la URL ES el media, sin credenciales.
@@ -519,9 +732,20 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     } else {
       final playlist = AppState.currentPlaylist;
       if (playlist == null) return false;
-      url = playlist.url ?? '';
-      user = playlist.username ?? '';
-      pass = playlist.password ?? '';
+      final direct = playlist.type == PlaylistType.m3u
+          ? await _directUrl(media, playlist.id)
+          : '';
+      if (direct.isNotEmpty) {
+        // Una TV v1 solo sabe armar URL de Xtream; como 'file' reproduce la URL
+        // tal cual.
+        url = direct;
+        user = pass = '';
+        contentType = 'file';
+      } else {
+        url = playlist.url ?? '';
+        user = playlist.username ?? '';
+        pass = playlist.password ?? '';
+      }
     }
     // Feature H — ¿debe este LOAD pedir a la TV que persista las credenciales
     // para reproducción standalone? Solo si (permiso maestro) ∧ (consentimiento
@@ -538,7 +762,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     } catch (_) {/* sin prefs → sin partición (compat. hacia atrás) */}
     await _sender!.sendLoad(
       channelId: media.channelId,
-      contentType: media.contentType,
+      contentType: contentType,
       url: url,
       username: user,
       password: pass,
@@ -678,7 +902,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
       final h = await WatchHistoryService()
           .getWatchHistory(playlistId, streamId)
           .timeout(const Duration(seconds: 4), onTimeout: () => null);
-      return h?.watchDuration?.inMilliseconds ?? 0;
+      return _resumable(h);
     } catch (_) {
       return 0; // sin BD (p. ej. tests que solo montan el controlador) → 0
     }
@@ -763,7 +987,10 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     // No tocar durante _reconnect: `_phase` sigue `casting` pero `_sender`
     // apunta a un socket muerto en pleno backoff → un `_sendLoad` ahora
     // lanzaría. No-op seguro; el usuario reintenta cuando la sesión estabilice.
-    if (_phase != CastPhase.casting || _sender == null || _reconnecting) {
+    if (_phase != CastPhase.casting ||
+        _sender == null ||
+        _reconnecting ||
+        _connectionLost) {
       return false;
     }
     // Un re-LOAD de stream normal suelta cualquier archivo local previo: el
@@ -776,6 +1003,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     _media = media;
     _queue = queue;
     _index = index;
+    _startedEmitted = false;
     _audioTracks = const [];
     _subtitleTracks = const [];
     // Cortar el arrastre de posición del título anterior (la TV arranca el nuevo
@@ -892,6 +1120,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
   /// la UI de cast desaparecen solos al no estar ya en `casting`.
   void _onSuperseded() {
     if (_phase == CastPhase.idle) return;
+    _say(CastMessageKind.superseded, by: _sender?.supersededBy ?? '');
     _superseded = true;
     // Bloquea SÍNCRONAMENTE que el cierre de socket que sigue dispare _reconnect
     // (mismo patrón que _onEnded; el teardown es async y aún no puso idle).
@@ -920,6 +1149,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     _lastPos = 0;
     _lastDur = 0;
     _cancelResync();
+    _resetV2();
     // Fin de sesión (cesión a otro dispositivo): invalida cualquier sonda viva.
     _sessionGen++;
     _cancelLivenessProbe();
@@ -950,6 +1180,13 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     if (_phase != CastPhase.casting) return;
     final media = _media;
     if (media == null) return;
+    // La TV v2 encadena sola: esto solo dice que se agotó su cola.
+    if (_v2) {
+      _tvPlaying = false;
+      notifyListeners();
+      return;
+    }
+    _emitEvent(CastEventType.completed);
     // Avanza en dos casos: una serie por STREAM (contentType 'series') o una
     // serie DESCARGADA (contentType 'file' + isDownloadedSeries). NO avanza en
     // VOD por stream ni en una película descargada (esos llegan con queue null o
@@ -1065,6 +1302,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
   void _commitAdvance(int i, CastMedia next) {
     _index = i;
     _media = next;
+    _startedEmitted = false;
     _audioTracks = const [];
     _subtitleTracks = const [];
     _lastPos = 0;
@@ -1104,7 +1342,16 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
   /// casting (ver [_verifyLivenessOnResume]). No hace nada fuera de una sesión.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _verifyLivenessOnResume();
+    if (state != AppLifecycleState.resumed) return;
+    // Con algo reproduciéndose aquí, volver a la TV lo cortaría.
+    if (PlayerState.isPlayerActive && !isCasting) return;
+    if (_connectionLost) {
+      retryConnection();
+    } else if (_phase == CastPhase.idle) {
+      unawaited(reattach());
+    } else {
+      _verifyLivenessOnResume();
+    }
   }
 
   /// Registra que llegó CUALQUIER mensaje de la TV (state/tracks/historySync):
@@ -1138,6 +1385,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     if (_phase != CastPhase.casting ||
         _reconnecting ||
         _superseded ||
+        _connectionLost ||
         _sender == null ||
         _awaitingLivenessPong) {
       return;
@@ -1191,27 +1439,43 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     if (_superseded) return; // cedido a otro dispositivo: no reconectar
     final device = _device, pin = _pin, media = _media;
     final playlist = AppState.currentPlaylist;
-    if (device == null || pin == null || media == null || playlist == null) return;
+    if (device == null || pin == null || media == null) return;
+    if (playlist == null && !_v2) return;
+    final tvId =
+        device.tvId.isNotEmpty ? device.tvId : _sender?.tvId ?? '';
+    var tv = device;
     _reconnecting = true;
+    notifyListeners();
     // La TV siguió reproduciendo mientras el socket estuvo caído: cualquier
     // `state` que llegue tras reengancharnos lo confirma y cancela la
     // recuperación por re-LOAD. Se arma ANTES de conectar para no perder un
     // `state` que la TV eco de inmediato al reconectar (evita la carrera).
     _awaitingResync = true;
+    final gen = _sessionGen;
     for (var attempt = 0; attempt < 5 && _phase == CastPhase.casting; attempt++) {
-      await Future<void>.delayed(Duration(seconds: 1 << attempt)); // 1,2,4,8,16s
+      final wait =
+          Future<void>.delayed(reconnectBase * (1 << attempt)); // 1,2,4,8,16s
+      // Si no está donde estaba, quizá cambió de dirección: es la misma TV por
+      // su identidad, y se la busca mientras se espera.
+      if (attempt > 0) tv = await _locate(tvId) ?? tv;
+      await wait;
+      // Mientras esperaba terminó la sesión, y quizá ya hay otra.
+      if (gen != _sessionGen) return;
       try {
-        _sender = _senderFactory()
-          ..onDisconnected = _onDisconnected
-          ..onEnded = _onEnded
-          ..onCompleted = _onCompleted
-          ..onSuperseded = _onSuperseded;
-        _sender!.onTracks.listen(_onTracks);
-        _sender!.onState.listen(_onState);
-        _sender!.onHistorySync.listen(_onHistorySync);
-        await _sender!.connect(device.host, device.port, secure: device.secure);
+        _sender = _wire(_senderFactory());
+        _sender!.localHello = await _hello();
+        final at = await _open(_sender!, tv);
+        final other = _sender!.tvId ?? '';
+        if (tvId.isNotEmpty && other.isNotEmpty && other != tvId) {
+          // Otra TV heredó la dirección.
+          await _sender!.close();
+          continue;
+        }
         if (await _sender!.pair(pin)) {
+          _device = at;
+          unawaited(_rememberTv());
           _reconnecting = false;
+          _setConnectionLost(false);
           // Socket NUEVO recién pareado: bump del token de sesión (invalida una
           // sonda de liveness vieja que aún esperara — evita la reconexión
           // fantasma en que el pingInterval reconecta ANTES de que venza la sonda)
@@ -1222,6 +1486,10 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
           // pleno backoff): no re-enganchar ni armar el fallback.
           if (_phase != CastPhase.casting) {
             _cancelResync();
+            return;
+          }
+          if (_v2) {
+            unawaited(_resumeV2());
             return;
           }
           // Canal de control recuperado. NO reenviar LOAD a ciegas: eso reinicia
@@ -1252,6 +1520,12 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     // Agotados los reintentos sin recuperar el control: la TV se fue de verdad.
     // No dejar el móvil colgado en "casting" (mini-control fantasma / círculo de
     // carga infinito): terminar limpio.
+    if (_v2 && _phase == CastPhase.casting) {
+      // Una TV v2 sigue con su cola: se dice, y se ofrece reintentar.
+      _setConnectionLost(true);
+      notifyListeners();
+      return;
+    }
     if (_phase == CastPhase.casting) await stopCasting();
   }
 
@@ -1282,8 +1556,14 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     // (mismo hazard que zap/seek/castNext). No voltear el icono ni mandar: el
     // toggle óptimista mentiría (el icono cambia pero la TV no reacciona) hasta el
     // próximo `state`. No-op seguro; al re-sincronizar el botón vuelve a funcionar.
-    if (_reconnecting) return;
-    _sender!.sendCommand(CmdType.playPause);
+    if (_reconnecting || _connectionLost) return;
+    // Con una TV v2 la orden es explícita: si los dos lados discrepan, un
+    // conmutador haría lo contrario de lo que enseña el botón.
+    _sender!.sendCommand(!_v2
+        ? CmdType.playPause
+        : _tvPlaying
+            ? CmdType.pause
+            : CmdType.play);
     // Rastrear el estado INTENCIONADO de la TV: playPause es un toggle, así que
     // pauseForCall/resumeAfterCall necesitan saber si estaba reproduciendo para
     // no dar el toggle equivocado. Un `state` posterior lo corrige si drifta.
@@ -1353,7 +1633,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     // colgado sobre una sesión que aún no estabiliza).
     if (_reconnecting) return;
     if (_pausedForCall || !_tvPlaying) return;
-    _sender!.sendCommand(CmdType.playPause);
+    _sender!.sendCommand(_v2 ? CmdType.pause : CmdType.playPause);
     _tvPlaying = false;
     _pausedForCall = true;
   }
@@ -1373,7 +1653,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     }
     _pausedForCall = false;
     if (_phase != CastPhase.casting || _sender == null) return;
-    _sender!.sendCommand(CmdType.playPause);
+    _sender!.sendCommand(_v2 ? CmdType.play : CmdType.playPause);
     _tvPlaying = true;
   }
 
@@ -1391,6 +1671,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     if (_phase != CastPhase.casting || _sender == null || _reconnecting) return;
     final next = _index + dir;
     if (next < 0 || next >= q.length) return;
+    if (_v2) return playAt(next);
     _index = next;
     _media = q[next];
     _audioTracks = const [];
@@ -1414,6 +1695,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     final q = _queue;
     final media = _media;
     if (media == null || q == null || _index + 1 >= q.length) return;
+    if (_v2) return playAt(_index + 1);
     final isSeries = media.contentType == 'series' || media.isDownloadedSeries;
     if (!isSeries) return;
     final nextIndex = _index + 1;
@@ -1566,7 +1848,10 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     // 'state' final del episodio saliente (pos≈dur) podía llegar tras el swap de
     // _media y escribirse bajo el streamId del ENTRANTE (marcándolo ~100% visto).
     final id = msg['id'] as String?;
-    if (id != null && _media != null && id != _media!.channelId) return;
+    if (id != null && _media != null && id != _media!.channelId) {
+      if (!_v2 || !_followTo(id)) return;
+    }
+    if (_v2) _applyV2State(msg);
     // Reenganche confirmado: un `state` de la TV para el contenido actual prueba
     // que la sesión sobrevivió a la caída de socket y la TV SIGUE reproduciéndolo
     // → cancelar la recuperación por re-LOAD (ver [_reconnect]). Debe correr para
@@ -1582,6 +1867,10 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
       _tvAuthoritative = true;
       if (_tvPlaying != authPlaying) {
         _tvPlaying = authPlaying;
+        if (_lastPos > 0) {
+          _emitEvent(
+              authPlaying ? CastEventType.resumed : CastEventType.paused);
+        }
         notifyListeners();
       }
     }
@@ -1628,6 +1917,11 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     // un eco en tránsito no debe pelear con el dedo. Notifica para que el slider
     // de scrub refleje el avance de la TV (barato: el `state` llega ~cada 5s).
     _lastDur = dur;
+    if (!_startedEmitted) {
+      _startedEmitted = true;
+      if (!_v2) _playId = 'v1-${DateTime.now().microsecondsSinceEpoch}';
+      _emitEvent(CastEventType.started, posMs: pos);
+    }
     if (!_draggingPosition) {
       _lastPos = pos;
       notifyListeners();
@@ -1639,12 +1933,14 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     }
     _lastHistoryWrite = now;
     _writeHistory(pos, dur);
+    _emitEvent(CastEventType.progress);
   }
 
   /// Persiste un WatchHistory con la posición/duración conocidas del cast.
   /// Nunca deja que un fallo de BD rompa el casting.
-  Future<void> _writeHistory(int posMs, int durMs) async {
-    final media = _media;
+  Future<void> _writeHistory(int posMs, int durMs,
+      {CastMedia? of, DateTime? at}) async {
+    final media = of ?? _media;
     if (media == null) return;
     // Un archivo local no tiene ancla de catálogo (playlistId '') y su id puede
     // colisionar con la PK {playlist, streamId} del historial real de OTRO
@@ -1680,7 +1976,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
           seriesId: media.seriesId,
           watchDuration: Duration(milliseconds: posMs),
           totalDuration: Duration(milliseconds: durMs),
-          lastWatched: DateTime.now(),
+          lastWatched: at ?? DateTime.now(),
           imagePath: media.imagePath,
           title: media.title,
         ),
@@ -1736,9 +2032,11 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     // (así un título casi terminado se registra con su progreso real).
     if (_lastPos > 0 && _lastDur > 0) {
       await _writeHistory(_lastPos, _lastDur);
+      if (!_v2 && _media != null) _emitEvent(CastEventType.stopped);
     }
     final sender = _sender;
-    sender?.sendCommand(CmdType.stop);
+    // Sin sesión de reproducción (modo Mando) no hay nada que detener en la TV.
+    if (_phase != CastPhase.connected) sender?.sendCommand(CmdType.stop);
     // Pasar a idle YA: la UI (mini-control) refleja el stop al instante, sin
     // esperar al teardown del socket. El _sender se conserva en una local para
     // cerrarlo en segundo plano tras dejar salir el frame 'stop'.
@@ -1763,6 +2061,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     _pausedForCall = false;
     _resumePendingAfterReconnect = false;
     _cancelResync();
+    _resetV2();
     // Fin de sesión: invalida cualquier sonda de liveness en vuelo, para que un
     // stop seguido de un nuevo cast dentro de la ventana no herede la sonda vieja.
     _sessionGen++;
@@ -1779,6 +2078,976 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  // ── Protocolo v2: la TV es la dueña de la cola ────────────────────────────
+  // Todo lo de aquí solo actúa contra una TV que se anunció v2; con una v1 el
+  // controlador se comporta como siempre.
+
+  /// La TV de esta sesión habla v2. Se conserva durante la reconexión, cuando
+  /// aún no hay saludo nuevo.
+  bool _v2 = false;
+  bool get isV2 => _v2;
+  Set<String> _caps = const {};
+  bool can(String cap) => _v2 && _caps.contains(cap);
+
+  /// La cola completa vive en [_queue]; la TV tiene el tramo que empieza en
+  /// [_winStart] y mide [_winLength]. El resto se le añade al acercarse al final.
+  int _winStart = 0;
+  int _winLength = 0;
+
+  /// Último LOAD enviado que la TV aún no confirmó: mientras tanto se ignora el
+  /// estado del contenido anterior.
+  String? _loadingId;
+
+  bool _connectionLost = false;
+
+  /// Se agotaron los reintentos; la TV sigue por su cuenta.
+  bool get connectionLost => _connectionLost;
+  bool get isReconnecting => _reconnecting;
+
+  bool _buffering = false;
+  bool get isBuffering => _buffering;
+  int _bufferedMs = 0;
+  int get bufferedMs => _bufferedMs;
+  double _rate = 1;
+  double get rate => _rate;
+  int _subDelayMs = 0;
+  int get subtitleDelayMs => _subDelayMs;
+  int _audioDelayMs = 0;
+  int get audioDelayMs => _audioDelayMs;
+  bool _autoNext = true;
+  bool get autoNext => _autoNext;
+
+  /// Código [CastErrorCode] si la TV no puede reproducir lo actual.
+  String? _tvError;
+  String? get tvError => _tvError;
+
+  /// Visionado en curso y si lo registra la TV en Trakt (lo decide ella).
+  String _playId = '';
+  bool _tvReports = false;
+
+  bool _asking = false;
+
+  /// La TV está en pausa preguntando «¿Sigues ahí?».
+  bool get isAsking => _asking && isCasting;
+
+  /// Contesta por la TV. false = detener.
+  void answerStillThere(bool goOn) {
+    if (!isAsking) return;
+    _asking = false;
+    notifyListeners();
+    _sender?.sendCommand(CmdType.stillThere, {'on': goOn});
+  }
+
+  CastMedia? _otherVersion;
+  final Set<String> _triedVersions = {};
+
+  /// El mismo título con otro enlace, si lo actual falló y lo hay.
+  CastMedia? get otherVersion => _tvError == null ? null : _otherVersion;
+
+  Future<void> _lookForVersion() async {
+    final media = _media;
+    if (media == null || _localUrl != null) return;
+    CastMedia? found;
+    try {
+      found = await findOtherVersion(
+        getIt<AppDatabase>(),
+        media,
+        playlistId: _playlistIdOf(media),
+        tried: _triedVersions,
+        startPositionMs: _lastPos,
+      ).timeout(const Duration(seconds: 4), onTimeout: () => null);
+    } catch (_) {/* sin BD: no se ofrece */}
+    if (_media?.channelId != media.channelId || found == null) return;
+    _otherVersion = found;
+    notifyListeners();
+  }
+
+  Future<void> tryOtherVersion() async {
+    final next = otherVersion, media = _media;
+    if (next == null || media == null) return;
+    _triedVersions.add(media.channelId);
+    _otherVersion = null;
+    // Un episodio llega con la cola de SU serie: la arma el envío.
+    await castNext(next);
+  }
+
+  bool _volumeKeys = true;
+  bool _startedEmitted = false;
+  final Set<String> _seenEnds = {};
+  Set<String> _trustedIds = const {};
+
+  final _messages = StreamController<CastMessage>.broadcast();
+  Stream<CastMessage> get messages => _messages.stream;
+
+  List<CastMedia> get queue => List.unmodifiable(_queue ?? const []);
+  int get queueIndex => _index;
+  bool get hasQueue => (_queue?.length ?? 0) > 1;
+
+  /// Hay anterior. Con una TV v2 «anterior» en el primero reinicia el elemento.
+  bool get canCastPrevious =>
+      _phase == CastPhase.casting &&
+      !_reconnecting &&
+      !_connectionLost &&
+      !isLive &&
+      (_v2 || (_isSeriesCast && _index > 0 && hasQueue));
+
+  /// Lo que suena sale de este teléfono: si se apaga, se corta.
+  bool get isSendingLocalFile => _localUrl != null;
+
+  bool isTrusted(CastDevice d) =>
+      d.tvId.isNotEmpty && _trustedIds.contains(d.tvId);
+
+  void _resetV2() {
+    _v2 = false;
+    _caps = const {};
+    _winStart = 0;
+    _winLength = 0;
+    _resumeAtMs = 0;
+    _loadingId = null;
+    _lostTimer?.cancel();
+    _connectionLost = false;
+    _playId = '';
+    _tvReports = false;
+    _asking = false;
+    _otherVersion = null;
+    _buffering = false;
+    _bufferedMs = 0;
+    _rate = 1;
+    _subDelayMs = 0;
+    _audioDelayMs = 0;
+    _tvError = null;
+    _startedEmitted = false;
+  }
+
+  void _say(CastMessageKind kind, {String by = ''}) {
+    if (!_messages.isClosed) {
+      _messages.add(CastMessage(kind, device: _device?.name ?? '', by: by));
+    }
+  }
+
+  Future<void> _loadPrefs() async {
+    try {
+      _volumeKeys = await UserPreferences.getCastVolumeKeys();
+      _autoNext = await UserPreferences.getCastAutoNext();
+    } catch (_) {/* sin preferencias: los valores por defecto */}
+  }
+
+  PhoneSenderService _wire(PhoneSenderService s) {
+    s
+      ..onDisconnected = _onDisconnected
+      ..onEnded = _onEnded
+      ..onCompleted = _onCompleted
+      ..onSuperseded = _onSuperseded;
+    s.onTracks.listen(_onTracks);
+    s.onState.listen(_onState);
+    s.onHistorySync.listen(_onHistorySync);
+    s.onItem.listen(_onItem);
+    s.onQueue.listen(_onQueue);
+    s.onItemEnd.listen((e) => _onItemEnd(s, e));
+    s.onConfigResult.listen((m) => _say(wireBool(m['ok'])
+        ? CastMessageKind.configAccepted
+        : CastMessageKind.configRejected));
+    return s;
+  }
+
+  Future<CastHello?> _hello() async {
+    try {
+      final playlist = AppState.currentPlaylist;
+      return CastHello(
+        name: await CastDeviceName.model(),
+        deviceId: await UserPreferences.getCastDeviceId(),
+        trakt: CastTrakt.connected,
+        source: castSourceKey(url: playlist?.url, username: playlist?.username),
+      );
+    } catch (_) {
+      return null; // sin identidad no hay v2: la sesión será v1
+    }
+  }
+
+  // ── TV conocidas ──────────────────────────────────────────────────────────
+
+  Future<List<TrustedTv>> _trustedTvs() async {
+    try {
+      return await _trust.all();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<CastDevice?> _lastTv() async {
+    try {
+      final raw = await UserPreferences.getCastLastTv();
+      if (raw == null) return null;
+      final j = jsonDecode(raw) as Map<String, dynamic>;
+      return CastDevice(
+        name: wireString(j['name']),
+        host: wireString(j['host']),
+        port: wireInt(j['port']),
+        secure: wireBool(j['secure'], true),
+        tvId: wireString(j['id']),
+        otherHosts: [
+          if (j['hosts'] case final List<dynamic> hosts)
+            for (final h in hosts.whereType<String>()) h
+        ],
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _rememberTv() async {
+    final d = _device, id = _sender?.tvId ?? '';
+    if (d == null || id.isEmpty) return;
+    try {
+      await UserPreferences.setCastLastTv(jsonEncode({
+        'id': id,
+        'name': d.name,
+        'host': d.host,
+        'hosts': d.otherHosts,
+        'port': d.port,
+        'secure': d.secure,
+      }));
+    } catch (_) {/* solo es un atajo */}
+  }
+
+  Future<void> _markSession(bool active) async {
+    try {
+      await UserPreferences.setCastActiveSince(
+          active ? DateTime.now().millisecondsSinceEpoch : null);
+    } catch (_) {/* sin preferencias: no se podrá retomar tras un cierre */}
+  }
+
+  /// Conecta a la dirección que muestra la TV en Ajustes («192.168.1.50» o
+  /// «192.168.1.50:41000»). false si no es una dirección.
+  bool connectToAddress(String text) {
+    final uri = Uri.tryParse('tcp://${text.trim()}');
+    if (uri == null || uri.host.isEmpty || uri.path.isNotEmpty) return false;
+    if (!RegExp(r'^[\w.-]+$').hasMatch(uri.host)) return false;
+    unawaited(connectTo(CastDevice(
+      name: uri.host,
+      host: uri.host,
+      port: uri.hasPort ? uri.port : kCastDefaultPort,
+    )));
+    return true;
+  }
+
+  /// Vuelve a la lista de TVs para enviar lo mismo a otra.
+  Future<void> chooseAnotherTv() async {
+    final media = _media, queue = _queue, index = _index;
+    final pos = _lastPos, local = _localUrl, path = _localFilePath;
+    if (media == null) return;
+    if (local == null) {
+      await stopCasting();
+    } else {
+      // El servidor de archivos se vuelve a levantar para la nueva TV.
+      await stopCasting();
+      await castLocalFile(
+          filePath: path!,
+          contentId: media.channelId,
+          title: media.title,
+          ext: media.ext,
+          imagePath: media.imagePath,
+          queue: queue,
+          index: index);
+      return;
+    }
+    _media = media;
+    _queue = queue;
+    _index = index;
+    _resumeAtMs = pos;
+    _superseded = false;
+    await _loadPrefs();
+    await _findAndConnect(ask: true);
+  }
+
+  int _resumeAtMs = 0;
+
+  /// Empareja sin enviar nada, para el modo Mando o la configuración.
+  Future<void> connectOnly() async {
+    if (_phase == CastPhase.connected || _phase == CastPhase.casting) return;
+    _media = null;
+    _queue = null;
+    _index = 0;
+    _superseded = false;
+    _wrongPin = false;
+    _sessionGen++;
+    _resetV2();
+    if (await ConnectivityHelper.isCellularOnly()) {
+      _set(CastPhase.error, error: 'no_wifi');
+      return;
+    }
+    await _findAndConnect();
+  }
+
+  // ── LOAD con cola ─────────────────────────────────────────────────────────
+
+  Future<bool> _sendQueueLoad(CastMedia media, {int? resumeOverrideMs}) async {
+    final sender = _sender;
+    if (sender == null) return false;
+    final local = _localUrl != null;
+    final playlist = AppState.currentPlaylist;
+    if (playlist == null && !local) return false;
+    if (!local) await _completeSeriesQueue(media);
+
+    final all = _queue ?? [media];
+    final at = all.indexWhere((m) => m.channelId == media.channelId);
+    final index = at < 0 ? 0 : at;
+    final source = at < 0 ? [media] : all;
+    // Algo por detrás para «anterior» y el resto por delante.
+    final start = source.length <= kCastMaxQueue
+        ? 0
+        : (index - 40).clamp(0, source.length - 1);
+    final window = source.skip(start).take(kCastMaxQueue).toList();
+    final items = await _queueItems(window, playlist);
+    if (!identical(sender, _sender)) return false; // se detuvo mientras tanto
+
+    final forced = resumeOverrideMs ?? (_resumeAtMs > 0 ? _resumeAtMs : null);
+    _resumeAtMs = 0;
+    final (pos, age) = await _startPoint(media, forced);
+    final standalonePid = await _resolveStandalonePid(media, isLocal: local);
+    var deviceId = '', audio = '', sub = '';
+    try {
+      deviceId = await UserPreferences.getCastDeviceId();
+      audio = await UserPreferences.getAudioTrack();
+      sub = await UserPreferences.getSubtitleTrack();
+    } catch (_) {/* sin preferencias: decide la TV */}
+    String lang(String v) => v == 'auto' ? '' : v;
+
+    final m3u = playlist?.type == PlaylistType.m3u;
+    if (_queue != null) _index = index;
+    _winStart = start;
+    _winLength = window.length;
+    _loadingId = media.channelId;
+    _buffering = true;
+    _tvError = null;
+    _startedEmitted = false;
+    await sender.sendQueueLoad(CastLoadSpec(
+      contentType: media.contentType,
+      url: local || m3u ? '' : (playlist?.url ?? ''),
+      username: local || m3u ? '' : (playlist?.username ?? ''),
+      password: local || m3u ? '' : (playlist?.password ?? ''),
+      queue: items,
+      index: index - start,
+      title: media.title,
+      meta: media.meta,
+      startPositionMs: pos,
+      positionAgeMs: age,
+      autoNext: _autoNext,
+      audioLang: lang(audio),
+      subtitleLang: lang(sub),
+      standalone: standalonePid != null,
+      providerId: standalonePid ?? '',
+      deviceId: deviceId,
+      seriesId: media.seriesId ?? '',
+      source: local
+          ? ''
+          : castSourceKey(url: playlist?.url, username: playlist?.username),
+    ));
+    notifyListeners();
+    return true;
+  }
+
+  Future<List<CastQueueItem>> _queueItems(
+      List<CastMedia> medias, Playlist? playlist) async {
+    final m3u = playlist?.type == PlaylistType.m3u;
+    final out = <CastQueueItem>[];
+    for (final m in medias) {
+      var url = m.url;
+      final path = m.localFilePath;
+      if (path != null) {
+        try {
+          url = await (_fileServer ??= LocalFileServer()).addFile(path);
+        } catch (_) {
+          continue; // borrado entretanto: se queda fuera de la cola
+        }
+      } else if (_localUrl != null) {
+        url = _localUrl!;
+      } else if (url.isEmpty && m3u) {
+        url = await _directUrl(m, playlist!.id);
+      }
+      out.add(CastQueueItem(
+        id: m.channelId,
+        historyId: m.historyId,
+        title: m.title,
+        seriesTitle: m.seriesTitle,
+        ext: m.ext,
+        season: m.season,
+        episode: m.episode,
+        durationMs: m.durationMs,
+        image: m.imagePath,
+        url: url,
+      ));
+    }
+    return out;
+  }
+
+  /// URL de un elemento M3U: la que traiga, su id si ya es una URL, o la de la
+  /// base de datos.
+  Future<String> _directUrl(CastMedia m, String playlistId) async {
+    if (m.url.isNotEmpty) return m.url;
+    if (m.channelId.startsWith('http')) return m.channelId;
+    for (final it in AppState.m3uItems ?? const <M3uItem>[]) {
+      if (it.id == m.channelId) return it.url;
+    }
+    try {
+      final row = await getIt<AppDatabase>()
+          .getM3uItemsByIdAndPlaylist(playlistId, m.channelId)
+          .timeout(const Duration(seconds: 4));
+      return row?.url ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// Desde dónde y con qué antigüedad (ms) arrancar.
+  Future<(int, int)> _startPoint(CastMedia media, int? forced) async {
+    if (media.contentType == 'live') return (0, -1);
+    if (forced != null && forced > 0) return (forced, 0);
+    if (media.startPositionMs > 0) return (media.startPositionMs, 0);
+    if (media.contentType == 'file') return (0, -1);
+    final h = await _historyOf(media);
+    if (h == null) return (0, -1);
+    final age = DateTime.now().difference(h.lastWatched).inMilliseconds;
+    return (_resumable(h), age < 0 ? 0 : age);
+  }
+
+  Future<WatchHistory?> _historyOf(CastMedia media) async {
+    final playlistId = _playlistIdOf(media);
+    final streamId =
+        media.historyId.isNotEmpty ? media.historyId : media.channelId;
+    if (playlistId.isEmpty || streamId.isEmpty) return null;
+    try {
+      return await WatchHistoryService()
+          .getWatchHistory(playlistId, streamId)
+          .timeout(const Duration(seconds: 4), onTimeout: () => null);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String _playlistIdOf(CastMedia media) => media.playlistId.isNotEmpty
+      ? media.playlistId
+      : (AppState.currentPlaylist?.id ?? '');
+
+  /// Posición para reanudar. Algo ya visto entero vuelve a empezar: arrancar a
+  /// segundos del final lo daría por terminado al instante.
+  static int _resumable(WatchHistory? h) {
+    final pos = h?.watchDuration?.inMilliseconds ?? 0;
+    final dur = h?.totalDuration?.inMilliseconds ?? 0;
+    return dur > 0 && pos >= dur * 0.95 ? 0 : pos;
+  }
+
+  /// Un episodio viaja siempre con su serie: el resto de la temporada y las
+  /// siguientes, aunque quien lo envió no pasara la cola o pasara una parte.
+  Future<void> _completeSeriesQueue(CastMedia media) async {
+    if (media.contentType != 'series' || media.localFilePath != null) return;
+    final playlistId = _playlistIdOf(media);
+    if (playlistId.isEmpty) return;
+    try {
+      final db = getIt<AppDatabase>();
+      const limit = Duration(seconds: 4);
+      final seriesId = media.seriesId ??
+          (await db.findEpisodesById(media.channelId, playlistId).timeout(limit))
+              ?.seriesId;
+      if (seriesId == null) return;
+      final eps =
+          await db.getEpisodesBySeriesId(seriesId, playlistId).timeout(limit);
+      final at = eps.indexWhere((e) => e.episodeId == media.channelId);
+      final q = _queue;
+      if (at < 0) return;
+      // Una cola con cosas ajenas a la serie la armó el usuario: se respeta.
+      final ids = {for (final e in eps) e.episodeId};
+      if (q != null && q.any((m) => !ids.contains(m.channelId))) return;
+      final previous = {for (final m in q ?? const <CastMedia>[]) m.channelId: m};
+      _queue = [
+        for (final e in eps)
+          CastMedia(
+            channelId: e.episodeId,
+            contentType: 'series',
+            title: previous[e.episodeId]?.title ?? e.title,
+            ext: e.containerExtension ?? '',
+            imagePath: (e.movieImage ?? '').isNotEmpty
+                ? e.movieImage!
+                : media.imagePath,
+            playlistId: playlistId,
+            seriesId: seriesId,
+            historyId: e.episodeId,
+            meta: media.meta,
+            season: e.season,
+            episode: e.episodeNum,
+            seriesTitle: media.seriesTitle.isNotEmpty
+                ? media.seriesTitle
+                : (media.meta?.title ?? ''),
+            durationMs: (e.durationSecs ?? 0) * 1000,
+          )
+      ];
+      _index = at;
+      _media = _queue![at];
+    } catch (_) {/* sin BD: se envía lo que haya */}
+  }
+
+  // ── Lo que cuenta la TV ───────────────────────────────────────────────────
+
+  void _applyV2State(Map<String, dynamic> msg) {
+    final s = CastReceiverState.fromJson(msg);
+    if (s.itemId == _loadingId) _loadingId = null;
+    if (s.caps != null) _caps = s.caps!;
+    final changed = s.buffering != _buffering ||
+        s.rate != _rate ||
+        s.subDelayMs != _subDelayMs ||
+        s.audioDelayMs != _audioDelayMs ||
+        s.autoNext != _autoNext ||
+        s.asking != _asking ||
+        s.errorCode != _tvError;
+    final failed = s.errorCode != null && _tvError == null;
+    _buffering = s.buffering;
+    _bufferedMs = s.bufferedMs;
+    _rate = s.rate;
+    _subDelayMs = s.subDelayMs;
+    _audioDelayMs = s.audioDelayMs;
+    _autoNext = s.autoNext;
+    _tvError = s.errorCode;
+    _playId = s.playId;
+    _tvReports = s.tvReports;
+    _asking = s.asking;
+    if (failed) {
+      _otherVersion = null;
+      unawaited(_lookForVersion());
+    }
+    if (changed) notifyListeners();
+  }
+
+  /// La TV está en otro elemento de la cola: seguirla. false si es un tic del
+  /// contenido anterior a un LOAD nuestro, o algo que no conocemos.
+  bool _followTo(String id) {
+    if (_loadingId != null) return false;
+    final i = _queue?.indexWhere((m) => m.channelId == id) ?? -1;
+    if (i < 0) {
+      _sender?.sendCommand(CmdType.getQueue);
+      return false;
+    }
+    _enterItem(i, _queue![i]);
+    return true;
+  }
+
+  void _enterItem(int i, CastMedia media) {
+    _index = i;
+    _media = media;
+    _audioTracks = const [];
+    _subtitleTracks = const [];
+    _lastPos = 0;
+    _lastDur = 0;
+    _lastHistoryWrite = null;
+    _tvError = null;
+    _startedEmitted = false;
+    notifyListeners();
+    unawaited(_appendTail());
+  }
+
+  void _onItem(Map<String, dynamic> msg) {
+    _markTvInbound();
+    if (!_v2 || _phase != CastPhase.casting) return;
+    final it = CastQueueItem.fromJson(msg);
+    if (_loadingId != null && it.id != _loadingId) return;
+    _loadingId = null;
+    if (it.id == _media?.channelId && (_media?.title.isNotEmpty ?? false)) {
+      unawaited(_appendTail());
+      return;
+    }
+    final i = _queue?.indexWhere((m) => m.channelId == it.id) ?? -1;
+    if (i >= 0) {
+      _enterItem(i, _queue![i]);
+      return;
+    }
+    final sid = wireString(msg['sid']);
+    _enterItem(
+        0,
+        CastMedia.fromQueueItem(it,
+            contentType: wireString(msg['ct']),
+            seriesId: sid.isEmpty ? null : sid));
+    _sender?.sendCommand(CmdType.getQueue);
+  }
+
+  /// La cola de la TV cambió (o la pedimos al retomar una sesión).
+  void _onQueue(Map<String, dynamic> msg) {
+    _markTvInbound();
+    if (!_v2 || _phase != CastPhase.casting) return;
+    final items = parseCastQueue(msg['items'], max: kCastMaxQueueTotal);
+    if (items.isEmpty) return;
+    final old = _queue ?? const <CastMedia>[];
+    final known = {for (final m in old) m.channelId: m};
+    final window = [
+      for (final it in items)
+        known[it.id] ??
+            CastMedia.fromQueueItem(it,
+                contentType: _media?.contentType ?? 'vod',
+                seriesId: _media?.seriesId,
+                meta: _media?.meta)
+    ];
+    // Lo que aún no se le había enviado va detrás.
+    final sent = _winStart + _winLength;
+    final tail = sent < old.length ? old.sublist(sent) : const <CastMedia>[];
+    final head = old.take(_winStart).toList();
+    final ids = {for (final m in window) m.channelId};
+    _queue = [
+      ...head,
+      ...window,
+      ...tail.where((m) => !ids.contains(m.channelId)),
+    ];
+    _winLength = window.length;
+    final i = _queue!.indexWhere((m) => m.channelId == _media?.channelId);
+    if (i >= 0) {
+      _index = i;
+      // Al retomar una sesión solo se conocía el id de lo que suena.
+      if (_media!.title.isEmpty) _media = _queue![i];
+    }
+    notifyListeners();
+  }
+
+  /// Cerca del final de lo que tiene la TV, se le añade el tramo siguiente.
+  Future<void> _appendTail() async {
+    final q = _queue, sender = _sender;
+    if (!_v2 || q == null || sender == null || _reconnecting) return;
+    final sent = _winStart + _winLength;
+    if (sent >= q.length || _index < sent - 2) return;
+    final part = q.skip(sent).take(kCastMaxQueue).toList();
+    _winLength += part.length;
+    try {
+      await sender.sendQueueItems(CmdType.queueAppend,
+          await _queueItems(part, AppState.currentPlaylist));
+    } catch (_) {
+      _winLength -= part.length; // socket caído: se reintenta en el siguiente
+    }
+  }
+
+  /// Cierre de un elemento en la TV, quizá de hace rato: escribe el historial
+  /// que este móvil no pudo ver y lo cuenta una sola vez.
+  void _onItemEnd(PhoneSenderService from, CastItemEnd e) {
+    _markTvInbound();
+    from.ackItemEnd(e.key);
+    if (e.key.isEmpty || !_seenEnds.add(e.key)) return;
+    final at = DateTime.now().subtract(Duration(milliseconds: e.agoMs));
+    CastMedia? media;
+    for (final m in _queue ?? const <CastMedia>[]) {
+      if (m.channelId == e.item.id) media = m;
+    }
+    media ??= CastMedia.fromQueueItem(e.item,
+        contentType: e.contentType,
+        seriesId: e.seriesId.isEmpty ? null : e.seriesId);
+    unawaited(_writeHistory(e.posMs, e.durMs, of: media, at: at));
+    CastEvents.emit(CastPlaybackEvent(
+      type: e.partial
+          ? CastEventType.paused
+          : e.completed
+              ? CastEventType.completed
+              : CastEventType.stopped,
+      playId: e.playId,
+      role: CastRole.phone,
+      reportsToTrakt: !e.tvReports,
+      item: e.item,
+      contentType: e.contentType,
+      seriesId: e.seriesId,
+      playlistId: _playlistIdOf(media),
+      tmdbId: media.meta?.tmdbId,
+      year: media.meta?.year,
+      posMs: e.posMs,
+      durMs: e.durMs,
+      watchedAt: at,
+    ));
+  }
+
+  /// Evento de lo que se está viendo, desde el lado del teléfono.
+  void _emitEvent(CastEventType type, {int? posMs}) {
+    final m = _media;
+    if (m == null) return;
+    CastEvents.emit(CastPlaybackEvent(
+      type: type,
+      playId: _playId,
+      role: CastRole.phone,
+      reportsToTrakt: !_tvReports,
+      item: CastQueueItem(
+        id: m.channelId,
+        historyId: m.historyId,
+        title: m.title,
+        seriesTitle: m.seriesTitle,
+        season: m.season,
+        episode: m.episode,
+        image: m.imagePath,
+      ),
+      contentType: m.contentType,
+      seriesId: m.seriesId ?? '',
+      playlistId: _playlistIdOf(m),
+      tmdbId: m.meta?.tmdbId,
+      year: m.meta?.year,
+      posMs: posMs ?? _lastPos,
+      durMs: _lastDur,
+      watchedAt: DateTime.now(),
+    ));
+  }
+
+  // ── Reconexión y retomar ──────────────────────────────────────────────────
+
+  /// El canal volvió: si la TV sigue con nuestra sesión ya nos está mandando el
+  /// estado; si no, se terminó sin nosotros y hay que salir del modo casting.
+  Future<void> _resumeV2() async {
+    final sender = _sender, gen = _sessionGen;
+    if (_resumePendingAfterReconnect) {
+      _resumePendingAfterReconnect = false;
+      resumeAfterCall();
+    }
+    notifyListeners();
+    final ours = sender?.peerHello?.session != null &&
+        sender!.peerHello!.session!.ownerDeviceId ==
+            sender.localHello?.deviceId;
+    if (ours) {
+      _cancelResync();
+      unawaited(_syncHistory());
+      return;
+    }
+    await _syncHistory();
+    // Margen para recibir los cierres pendientes antes de colgar.
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    if (gen != _sessionGen || !identical(sender, _sender)) return;
+    await _teardownSilently();
+  }
+
+  void retryConnection() {
+    if (!_connectionLost || _reconnecting) return;
+    unawaited(_reconnect());
+  }
+
+  /// Deja el control sin parar la TV.
+  Future<void> disconnect() => _teardownSilently();
+
+  /// Si al conectar resulta que la TV reproduce algo que envió este móvil, pasa
+  /// a controlarlo.
+  bool _adoptSession() {
+    final s = _sender, session = s?.peerHello?.session;
+    if (s == null || session == null) return false;
+    if (session.ownerDeviceId.isEmpty ||
+        session.ownerDeviceId != s.localHello?.deviceId) {
+      return false;
+    }
+    _media = CastMedia(
+        channelId: session.itemId, contentType: session.contentType, title: '');
+    _queue = null;
+    _index = 0;
+    _loadingId = null;
+    _set(CastPhase.casting);
+    s
+      ..sendCommand(CmdType.getQueue)
+      ..sendCommand(CmdType.getState)
+      ..sendCommand(CmdType.getTracks);
+    unawaited(_syncHistory());
+    return true;
+  }
+
+  /// Al abrir la app: si quedó una sesión sin cerrar (el sistema mató el
+  /// proceso), vuelve a engancharse a la TV en silencio.
+  Future<void> reattach() async {
+    if (_phase != CastPhase.idle) return;
+    try {
+      final since = await UserPreferences.getCastActiveSince();
+      if (since == null) return;
+      final age = DateTime.now().millisecondsSinceEpoch - since;
+      final tv = await _lastTv();
+      final token = tv == null ? null : await _trust.tokenFor(tv.tvId);
+      if (tv == null || token == null || age > 12 * 3600 * 1000) {
+        await _markSession(false);
+        return;
+      }
+      final gen = _sessionGen;
+      final hello = await _hello();
+      Future<(PhoneSenderService, CastDevice, bool)?> reach(
+          CastDevice? tv) async {
+        if (tv == null) return null;
+        final sender = _wire(_senderFactory())..localHello = hello;
+        try {
+          final at = await _open(sender, tv, const Duration(seconds: 3));
+          if (sender.tvId == tv.tvId) {
+            return (sender, at, await sender.resume(token));
+          }
+        } catch (_) {/* no está ahí */}
+        unawaited(sender.close().catchError((_) {}));
+        return null;
+      }
+
+      // Si no contesta donde estaba, puede haber cambiado de dirección.
+      final reached = await reach(tv) ?? await reach(await _locate(tv.tvId));
+      // Apagada: se conserva la marca y se prueba en la próxima apertura.
+      if (reached == null) return;
+      final (sender, at, ok) = reached;
+      if (!ok || gen != _sessionGen || _phase != CastPhase.idle) {
+        await sender.close();
+        return;
+      }
+      _device = at;
+      _sender = sender;
+      _pin = token;
+      _superseded = false;
+      _resetV2();
+      _v2 = sender.isV2;
+      _caps = sender.peerHello?.caps ?? const {};
+      await _loadPrefs();
+      if (_adoptSession()) {
+        unawaited(_markSession(true));
+        return;
+      }
+      // Ya terminó: basta con recoger lo que se vio.
+      await _syncHistory();
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      if (gen == _sessionGen && _phase == CastPhase.idle) {
+        await _teardownSilently();
+      }
+      await _markSession(false);
+    } catch (_) {/* retomar es una comodidad: nunca estorba al arranque */}
+  }
+
+  // ── Mando ─────────────────────────────────────────────────────────────────
+
+  /// Salta al elemento [i] de la cola.
+  Future<void> playAt(int i) async {
+    final q = _queue, sender = _sender;
+    if (q == null || i < 0 || i >= q.length || sender == null) return;
+    if (_phase != CastPhase.casting || _reconnecting || _connectionLost) return;
+    final target = q[i];
+    if (_v2 && i >= _winStart && i < _winStart + _winLength) {
+      // No se adelanta nada en pantalla: lo hará el `item` de la TV.
+      sender.sendCommand(CmdType.jump, {'id': target.channelId});
+      return;
+    }
+    if (!_v2 && target.isDownloadedSeries && target.localFilePath != null) {
+      return _advanceLocalSeries(i, target);
+    }
+    _commitAdvance(i, target);
+    try {
+      await _sendLoad();
+    } catch (_) {/* el socket cayó: la reconexión reenvía este elemento */}
+  }
+
+  Future<void> castPrevious() async {
+    if (!canCastPrevious) return;
+    if (_index > 0 && hasQueue) return playAt(_index - 1);
+    _sender?.sendCommand(CmdType.prev);
+  }
+
+  /// Salta [seconds] respecto a la posición actual.
+  void seekBy(int seconds) {
+    if (!canScrub || _reconnecting || _connectionLost) return;
+    final to = (_lastPos + seconds * 1000).clamp(0, _lastDur);
+    _lastPos = to;
+    notifyListeners();
+    seekTo(Duration(milliseconds: to));
+  }
+
+  void setRate(double x) => _sender?.sendCommand(CmdType.rate, {'x': x});
+  void setSubtitleDelay(int ms) =>
+      _sender?.sendCommand(CmdType.subDelay, {'ms': ms});
+  void setAudioDelay(int ms) =>
+      _sender?.sendCommand(CmdType.audioDelay, {'ms': ms});
+
+  Future<void> setAutoNext(bool on) async {
+    _autoNext = on;
+    notifyListeners();
+    if (_v2) _sender?.sendCommand(CmdType.autoNext, {'on': on});
+    try {
+      await UserPreferences.setCastAutoNext(on);
+    } catch (_) {/* vale para esta sesión */}
+  }
+
+  /// Reintenta lo que la TV no pudo reproducir.
+  void retryPlayback() {
+    if (_tvError == null) return;
+    _tvError = null;
+    _buffering = true;
+    notifyListeners();
+    _sender?.sendCommand(CmdType.play);
+  }
+
+  /// Añade al final de la cola (o justo después de lo actual con [next]).
+  Future<bool> addToQueue(List<CastMedia> medias, {bool next = false}) async {
+    final sender = _sender;
+    if (!_v2 || sender == null || _phase != CastPhase.casting) return false;
+    if (_reconnecting || _connectionLost || _localUrl != null) return false;
+    final q = _queue ??= [_media!];
+    final known = {for (final m in q) m.channelId};
+    final add = [
+      for (final m in medias)
+        if (known.add(m.channelId)) m
+    ];
+    if (add.isEmpty) return true;
+    if (_winLength == 0) _winLength = 1;
+    final at = next ? _index + 1 : _winStart + _winLength;
+    _queue = [...q]..insertAll(at, add);
+    _winLength += add.length;
+    notifyListeners();
+    try {
+      await sender.sendQueueItems(CmdType.queueInsert,
+          await _queueItems(add, AppState.currentPlaylist),
+          at: at - _winStart);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void removeFromQueue(int i) {
+    final q = _queue;
+    if (!_v2 || q == null || i < 0 || i >= q.length || i == _index) return;
+    final media = q[i];
+    final inWindow = i >= _winStart && i < _winStart + _winLength;
+    _queue = [...q]..removeAt(i);
+    if (i < _index) _index--;
+    if (i < _winStart) _winStart--;
+    if (inWindow) {
+      _winLength--;
+      _sender?.sendCommand(CmdType.queueRemove, {'id': media.channelId});
+    }
+    notifyListeners();
+  }
+
+  /// Envía a la TV un subtítulo guardado en el teléfono.
+  Future<bool> loadSubtitleFile(String path) async {
+    if (!can(CastCap.subExt)) return false;
+    try {
+      final server = _fileServer ??= LocalFileServer();
+      final url = await server.addFile(path);
+      if (await server.lanIp() == null) return false;
+      _sender!.sendCommand(CmdType.subExt,
+          {'url': url, 'title': path.split(RegExp(r'[/\\]')).last});
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void sendRemoteKey(String key, {String? text}) =>
+      _sender?.sendRemoteKey(key, text: text);
+
+  /// Envía listas, ajustes, favoritos e historial. La TV pregunta antes de
+  /// aceptarlo; el resultado llega por [messages].
+  Future<bool> sendConfiguration() async {
+    final sender = _sender;
+    if (sender == null || !(_caps.contains(CastCap.config))) return false;
+    try {
+      await sender.sendConfig(await BackupService.exportBytes());
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// «Seguir viendo aquí»: detiene la TV y devuelve lo que hay que abrir en el
+  /// teléfono, en la misma posición.
+  Future<CastHandback?> takeBack() async {
+    final media = _media;
+    if (media == null) return null;
+    final back =
+        CastHandback(_queue ?? [media], _queue == null ? 0 : _index, _lastPos);
+    await stopCasting();
+    return back;
+  }
+
   /// Cancela un flujo a medias (descubrimiento/pairing) sin dejar sockets abiertos.
   Future<void> cancel() => stopCasting();
 
@@ -1786,9 +3055,11 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _livenessTimer?.cancel();
+    _lostTimer?.cancel();
     _volumeDebounce?.cancel();
     _resyncTimer?.cancel();
     _callSub?.cancel();
+    _messages.close();
     _removeVolumeToast();
     _volumeToastValue.dispose();
     // Release the hardware-key hook if we owned it (avoid a dangling closure to
