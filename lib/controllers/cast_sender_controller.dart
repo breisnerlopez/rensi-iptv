@@ -612,7 +612,8 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
   /// Abre el canal en la primera dirección de [tv] que conteste.
   Future<CastDevice> _open(PhoneSenderService sender, CastDevice tv,
       [Duration limit = const Duration(seconds: 10)]) async {
-    final host = await castReachableHost(tv.hosts, tv.port,
+    final host = await castReachableHost(
+        await castNumericHosts(tv.hosts), tv.port,
         timeout: limit < const Duration(seconds: 3)
             ? limit
             : const Duration(seconds: 3));
