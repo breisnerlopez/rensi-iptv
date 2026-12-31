@@ -62,6 +62,10 @@ class _SearchScreenState extends State<SearchScreen>
   FocusNode? _lastKey;
   FocusNode? _lastResult;
 
+  /// Se salió de los resultados a propósito. Si no, y el foco aparece en una
+  /// tecla, es que Flutter lo devolvió allí al desaparecer la tarjeta.
+  bool _leftResults = true;
+
   /// Tarjeta del último resultado enfocado, para reencontrarla si la lista se
   /// rehace debajo.
   Key? _lastResultKey;
@@ -184,25 +188,32 @@ class _SearchScreenState extends State<SearchScreen>
       if (!mounted) return;
       if (_goToResults) {
         _tryGoToResults();
-      } else if (hadFocus &&
-          !_resultsColumn.hasFocus &&
-          !_keyboardColumn.hasFocus &&
-          _routeIsCurrent) {
-        // La tarjeta enfocada desapareció (llegó TMDb, se quitó un reciente).
-        // Se vuelve a la misma si sigue ahí; si no, a la más cercana.
-        final same =
-            key == null ? null : SearchColumn.withKey(_resultsColumn, key);
-        final near = same ??
-            (spot == null
-                ? null
-                : SearchColumn.nearestResult(_resultsColumn, spot));
-        if (near != null) {
-          near.requestFocus();
-        } else if (!_enterResults()) {
-          _focusKeyboard();
-        }
+      } else if (hadFocus) {
+        // En una microtarea: si en este mismo fotograma se acaba de pedir el
+        // foco para una tarjeta, todavía no consta.
+        scheduleMicrotask(() => _rescueFocus(key, spot));
       }
     });
+  }
+
+  /// La tarjeta enfocada desapareció (cambió el catálogo, llegó TMDb, se quitó
+  /// un reciente): se vuelve a la misma si sigue ahí; si no, a la más cercana.
+  void _rescueFocus(Key? key, Rect? spot) {
+    if (!mounted ||
+        _resultsColumn.hasFocus ||
+        _leftResults ||
+        !_routeIsCurrent) {
+      return;
+    }
+    final target = (key == null
+            ? null
+            : SearchColumn.withKey(_resultsColumn, key)) ??
+        (spot == null ? null : SearchColumn.nearestResult(_resultsColumn, spot));
+    if (target != null) {
+      target.requestFocus();
+    } else if (!_enterResults()) {
+      _focusKeyboard();
+    }
   }
 
   bool _isOnTop() => mounted && _routeIsCurrent;
@@ -378,6 +389,7 @@ class _SearchScreenState extends State<SearchScreen>
       n.context?.findAncestorWidgetOfExactType<_FilterBar>() != null;
 
   void _focusKeyboard() {
+    _leftResults = true;
     final target = _usable(_lastKey, _keyboardColumn)
         ? _lastKey
         : SearchColumn.focusables(_keyboardColumn).firstOrNull;
@@ -698,6 +710,7 @@ class _SearchScreenState extends State<SearchScreen>
             isFixed: _isFilter,
             child: _RememberFocus(
               onFocus: (n) {
+                _leftResults = false;
                 if (_isFilter(n)) return;
                 _lastResult = n;
                 _lastResultKey = n.context
