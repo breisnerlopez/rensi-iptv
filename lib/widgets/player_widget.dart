@@ -5495,8 +5495,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
           if (_dvrEnabled &&
               contentItem.contentType == ContentType.liveStream)
             Positioned(
-              top: 8,
-              left: 8,
+              // En táctil, debajo de la flecha de volver y fuera de la muesca.
+              top: ResponsiveHelper.isTenFoot(context)
+                  ? 8
+                  : MediaQuery.paddingOf(context).top + 72,
+              left: 8 +
+                  (ResponsiveHelper.isTenFoot(context)
+                      ? 0
+                      : MediaQuery.paddingOf(context).left),
               child: IconButton(
                 onPressed: _toggleRecording,
                 tooltip: _recording ? context.loc.dvr_stop : context.loc.dvr_record,

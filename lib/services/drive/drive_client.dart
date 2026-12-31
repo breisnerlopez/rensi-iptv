@@ -249,12 +249,15 @@ class DriveClient {
     required String mimeType,
     String? parentId,
     Map<String, String> properties = const {},
+    DateTime? modified,
   }) =>
       _upload('POST', '/upload/drive/v3/files', bytes, mimeType, {
         'name': name,
         'mimeType': mimeType,
         if (parentId != null) 'parents': [parentId],
         'properties': properties,
+        if (modified != null)
+          'modifiedTime': modified.toUtc().toIso8601String(),
       });
 
   /// Sustituye el contenido de un archivo de Rensi; nombre y marcas siguen.
@@ -380,6 +383,20 @@ class DriveClient {
       }),
       timeout: _transferTimeout,
       maxBytes: maxBytes,
+    );
+    return r.bodyBytes;
+  }
+
+  /// Los primeros [bytes] de un archivo.
+  Future<Uint8List> downloadStart(String id, int bytes) async {
+    final r = await _send(
+      'GET',
+      auth.config.api('/drive/v3/files/${Uri.encodeComponent(id)}', {
+        'alt': 'media',
+        'supportsAllDrives': 'true',
+      }),
+      headers: {'range': 'bytes=0-${bytes - 1}'},
+      maxBytes: 50 << 20, // un intermediario puede no hacer caso del rango
     );
     return r.bodyBytes;
   }

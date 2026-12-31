@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/widgets/player/mobile/touch_panel.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -90,7 +91,8 @@ class _VideoSettingsWidgetState extends State<VideoSettingsWidget> {
     }
 
     final screenWidth = MediaQuery.of(overlayContext).size.width;
-    final panelWidth = (screenWidth / 3).clamp(200.0, 400.0);
+    final panelWidth = playerPanelWidth(overlayContext,
+        tv: (screenWidth / 3).clamp(200.0, 400.0));
 
     _globalOverlayEntry = OverlayEntry(
       opaque: false,
@@ -245,7 +247,9 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
             }
             return KeyEventResult.ignored;
           },
-          child: Align(
+          child: TouchPanelDismiss(
+            onClose: widget.onClose,
+            child: Align(
             alignment: Alignment.centerRight,
             child: Material(
               color: backgroundColor,
@@ -263,9 +267,10 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
                     ),
                   ],
                 ),
-                child: _buildMainSettings(context),
+                child: TouchPanelSafeArea(child: _buildMainSettings(context)),
               ),
             ),
+          ),
           ),
         ),
       ),

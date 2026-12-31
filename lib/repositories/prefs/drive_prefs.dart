@@ -9,10 +9,12 @@ const driveBackupAuto = PrefKey<bool>('drive_backup_auto', defaultValue: false);
 
 /// Cuenta conectada la última vez, para ofrecer «Reconectar ‹cuenta›».
 const driveAccountLabel =
-    PrefKey<String>('drive_account_label', defaultValue: '');
+    PrefKey<String>('drive_account_label', defaultValue: '', isAccount: true);
 
-/// Carpetas de vídeos elegidas: JSON `[{"id": …, "name": …}]`.
-const driveFolders = PrefKey<String>('drive_folders', defaultValue: '');
+/// Carpetas de vídeos elegidas: JSON `[{"id": …, "name": …}]`. Son de la cuenta:
+/// llevan sus identificadores y los nombres que les puso su dueño.
+const driveFolders =
+    PrefKey<String>('drive_folders', defaultValue: '', isAccount: true);
 
 const driveBackupState = PrefKey<String>(
   'drive_backup_state',
@@ -45,8 +47,8 @@ const driveSyncJournal = PrefKey<List<String>>(
 );
 
 /// Regla única para los secretos de Drive: no salen del aparato, ni en la copia
-/// a archivo ni en la de Drive. La copia sí lleva el nombre de la cuenta, y con
-/// él se ofrece «Reconectar».
+/// a archivo ni en la de Drive. La copia CON contraseña sí lleva el nombre de la
+/// cuenta, y con él se ofrece «Reconectar».
 
 final drivePrefs = PrefsFragment(
   'drive',

@@ -39,6 +39,24 @@ const backupLastFailed = PrefKey<bool>(
   reason: 'resultado de la última copia en este aparato',
 );
 
+/// Si ya se limpiaron las copias automáticas de versiones anteriores
+/// (`OldBackups.cleanAutomatic`).
+const backupOldCleaned = PrefKey<bool>(
+  'backup_old_cleaned',
+  defaultValue: false,
+  scope: PrefScope.device,
+  reason: 'se revisan las copias que hay en este aparato',
+);
+
+/// Copias con claves de las que el usuario dijo «Dejar»: por su ruta aquí o por
+/// su id en Drive.
+const backupExposedKept = PrefKey<List<String>>(
+  'backup_exposed_kept',
+  defaultValue: [],
+  scope: PrefScope.device,
+  reason: 'respuestas sobre los archivos de este aparato',
+);
+
 /// Ajustes de otros modelos de aparato recibidos en una copia, a la espera de
 /// volver a uno de ellos: `{modelo: {clave: valor}}`.
 const backupOtherModels = PrefKey<String>(
@@ -89,6 +107,8 @@ final copiaPrefs = PrefsFragment(
     backupAutoTarget,
     backupLastAt,
     backupLastFailed,
+    backupOldCleaned,
+    backupExposedKept,
     backupOtherModels,
     backupRestoredAt,
     backupRestoreHandled,

@@ -8,6 +8,7 @@ import 'package:rensi_iptv/models/favorite.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/backup/source_references.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
@@ -446,7 +447,9 @@ class SettingsSync extends SyncCollection {
     final all = await UserPreferences.exportSettings();
     return SyncContents({
       for (final k in UserPreferences.driveSyncedKeys)
-        if (all[k] case final v? when SourcePrivacy.setting(v) != null)
+        if (all[k] case final v?
+            when SourcePrivacy.setting(v) != null &&
+                !(PrefsRegistry.find(k)?.isAccount ?? false))
           k: (at: null, data: {'v': v}),
     });
   }
