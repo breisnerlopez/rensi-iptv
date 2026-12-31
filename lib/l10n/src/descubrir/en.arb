@@ -1,0 +1,143 @@
+{
+  "@@locale": "en",
+  "dsc_up_next": "Up next",
+  "dsc_new_episodes": "New episodes",
+  "dsc_because": "Because you watched {title}",
+  "@dsc_because": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "dsc_similar": "Similar in your library",
+  "dsc_saga": "Saga",
+  "dsc_saga_count": "{have} of {total} in your library",
+  "@dsc_saga_count": {
+    "placeholders": {
+      "have": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "dsc_episode_code": "S{s} E{e}",
+  "@dsc_episode_code": {
+    "placeholders": {
+      "s": {
+        "type": "int"
+      },
+      "e": {
+        "type": "int"
+      }
+    }
+  },
+  "dsc_special": "Special {e}",
+  "@dsc_special": {
+    "placeholders": {
+      "e": {
+        "type": "int"
+      }
+    }
+  },
+  "dsc_next": "Next · {code}",
+  "@dsc_next": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "dsc_new_season": "New season · {code}",
+  "@dsc_new_season": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "dsc_continue": "Continue · {code}",
+  "@dsc_continue": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "dsc_rewatch": "Watch again · {code}",
+  "@dsc_rewatch": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "dsc_open_after": "You left off after {code}",
+  "@dsc_open_after": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "dsc_open_unknown": "Continue the series",
+  "dsc_episodes_left": "{n, plural, =1{1 more after this} other{{n} more after this}}",
+  "@dsc_episodes_left": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "dsc_new_count": "{n, plural, =1{New · {code}} other{{n} new · from {code}}}",
+  "@dsc_new_count": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "dsc_updated": "Updated · open to see what is new",
+  "dsc_remove": "Remove from this row",
+  "dsc_go_to_series": "Go to the series",
+  "dsc_play": "Play",
+  "dsc_removed": "{title} removed",
+  "@dsc_removed": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "dsc_undo": "Undo",
+  "dsc_gone": "No longer available in your sources",
+  "dsc_notify_offer": "Notify me",
+  "dsc_notify_on": "We will let you know about new episodes",
+  "dsc_notify_denied": "Notifications are turned off for Rensi in Android settings",
+  "dsc_notify_title": "New episode of {title}",
+  "@dsc_notify_title": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "dsc_notify_updated": "The series was updated. Open it to see the episodes.",
+  "dsc_notify_episodes": "{n, plural, =1{{code} is available} other{{n} episodes, from {code}}}",
+  "@dsc_notify_episodes": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "dsc_empty_up_next": "When you start a series, its next episode will appear here."
+}

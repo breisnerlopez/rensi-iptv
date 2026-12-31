@@ -123,6 +123,8 @@ class UserPreferences {
     _keyCatalogSeries,
     _keyTvTextScale,
     _keyTvReduceMotion,
+    _keyDiscoveryDismissed,
+    _keyDiscoveryNotify,
   ];
 
   static Future<Map<String, Object>> exportSettings() async {
@@ -203,6 +205,8 @@ class UserPreferences {
       return null;
     },
     _keyTvReduceMotion: (v) => v is bool ? v : null,
+    _keyDiscoveryDismissed: (v) => v is String ? v : null,
+    _keyDiscoveryNotify: (v) => v is bool ? v : null,
     // A backup is user-supplied JSON: only accept an http(s) EPG source.
     _keyXmltvUrl: (v) {
       if (v is! String) return null;
@@ -854,4 +858,29 @@ class UserPreferences {
   static Future<void> setCatalogFocus(String json) async =>
       (await SharedPreferences.getInstance())
           .setString(_keyCatalogFocus, json);
+
+  // ── Descubrimiento ─────────────────────────────────────────────────────────
+  static const String _keyDiscoveryDismissed = 'discovery_dismissed';
+  static const String _keyDiscoveryNotify = 'discovery_notify_episodes';
+
+  /// Series quitadas de «Siguiente por ver»: JSON obra → cuándo.
+  static Future<String> getDiscoveryDismissed() async {
+    final v =
+        (await SharedPreferences.getInstance()).get(_keyDiscoveryDismissed);
+    return v is String ? v : '';
+  }
+
+  static Future<void> setDiscoveryDismissed(String json) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keyDiscoveryDismissed, json);
+
+  /// Avisar de episodios nuevos (móvil). Null: aún no se ha preguntado.
+  static Future<bool?> getDiscoveryNotify() async {
+    final v = (await SharedPreferences.getInstance()).get(_keyDiscoveryNotify);
+    return v is bool ? v : null;
+  }
+
+  static Future<void> setDiscoveryNotify(bool value) async =>
+      (await SharedPreferences.getInstance())
+          .setBool(_keyDiscoveryNotify, value);
 }
