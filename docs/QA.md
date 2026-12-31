@@ -104,8 +104,9 @@ Con `"type": "m3u"` bastan `url` y `name`.
 | `--es qa_decoder auto` | modo de decodificador (`auto`, `hw_direct`, `software`…); **queda guardado** |
 | `--es qa_surface plano` | salida de vídeo en TV (`plano`, `textura`, `auto`); **queda guardada** y vale desde el **siguiente arranque**: la ventana se crea transparente o no antes de que corra Dart |
 | `--es qa_pref 'clave=valor,…'` | preferencias; tipo deducido, `s:` fuerza texto |
-| `--es qa_pref qa_letras=false` | remedio automático de letras en blanco (de fábrica, solo en TV MediaTek); `true` o `false` lo fuerzan desde el siguiente arranque. Logcat: `RENSI_LETRAS sanas`, `detectado`, `curado` o `sin-curar` |
-| `--es qa_pref qa_letras_rotas=true` | cada arranque empieza con la hoja de control rota, para ver actuar el remedio |
+| `--es qa_pref qa_letras=false` | remedio automático de letras en blanco (de fábrica, solo en TV MediaTek); `true` o `false` lo fuerzan desde el siguiente arranque, y `s:aviso` detecta sin recrear. Logcat: `RENSI_LETRAS sanas`, `detectado`, `curado` o `sin-curar` |
+| `--es qa_pref qa_letras_rotas=true` | cada arranque empieza con la hoja de control rota, para ver actuar el remedio; no toca lo que guarda el motor |
+| `--es qa_pref qa_letras_perder=400` | el motor pierde **de verdad** las letras que suba en los primeros 400 ms de cada arranque: faltan en pantalla. Con `0`, solo deja listo `glyphs-lose`. Logcat: `RENSI_QA_LETRAS: enganche=2` |
 | `--es qa_pref qa_motor=skia` | motor de dibujo: `skia` o `impeller` (el de fábrica); vale desde el **siguiente arranque**. Logcat: `RENSI_NATIVE: motor=…` |
 | `--es qa_cmd pause` | `pause`, `resume`, `stop` (volver a Inicio), `state` |
 | `--es qa_cmd seek --ei qa_ms 60000` | salta a esa posición |
@@ -138,6 +139,7 @@ app; `qa_play_url` empieza siempre en `qa_ms` (0 por defecto) y no toca el histo
 | `audio-probe` | — | baliza `AUDIO`: formato del audio al entrar y al salir de mpv |
 | `glyphs` | `--ei qa_ms 4000` (opcional) | baliza `GLYPHS`: letras que el motor dejó en blanco; con ms, deja la hoja en pantalla para capturarla |
 | `glyphs-stress` | `--ei qa_ms 60000` | una tanda de letras nuevas por cuadro; baliza `GLYPHS_STRESS` con cuántas se perdieron |
+| `glyphs-lose` | `--ei qa_ms 1500` y tamaño del texto (`1.15`) | con `qa_letras_perder` puesta: pierde de verdad las letras nuevas durante ese tiempo y cambia el tamaño del texto, que **queda guardado**, para que las haya; baliza `GLYPHS_LOST` |
 | `glyphs-break` | — | rompe la hoja de control: el remedio debe detectarlo y curarlo (una vez por arranque) |
 | `glyphs-heal` | igual | recrea antes la superficie de dibujo, que vacía las letras guardadas |
 | `texts`, `focusables` | — | lo que hay en pantalla, con rectángulos en dp (en una TV a 1080p, la mitad de los píxeles de la captura) |

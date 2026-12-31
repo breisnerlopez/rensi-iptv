@@ -103,6 +103,14 @@ class QaGlyphsBreak extends QaCommand {
   const QaGlyphsBreak();
 }
 
+/// Pierde de verdad las letras nuevas durante [ms] y cambia el tamaño del texto a
+/// [scale] para que las haya (ver `rensi_qa_glyphs.c`).
+class QaGlyphsLose extends QaCommand {
+  final int ms;
+  final double scale;
+  const QaGlyphsLose(this.ms, this.scale);
+}
+
 /// Una tanda de letras nuevas por cuadro durante [ms] (ver QaGlyphStress).
 class QaGlyphStressRun extends QaCommand {
   final int ms;
@@ -374,6 +382,8 @@ QaCommand _control(String raw, String? ms, [String? arg]) {
           : QaHold(arg, at);
     case 'glyphs-stress':
       return QaGlyphStressRun((at ?? 60000).clamp(1000, 300000));
+    case 'glyphs-lose':
+      return QaGlyphsLose((at ?? 1500).clamp(0, 3000), double.tryParse(arg ?? '') ?? 1.15);
     case 'glyphs-break':
       return const QaGlyphsBreak();
     case 'glyphs' || 'glyphs-heal':

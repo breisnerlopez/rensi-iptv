@@ -1,7 +1,10 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/design/rensi_display.dart';
 import 'package:rensi_iptv/diagnostics/glyph_guard.dart';
+import 'package:rensi_iptv/diagnostics/glyph_probe.dart';
+import 'package:rensi_iptv/utils/video_decoder_policy.dart';
 
 void main() {
   late int probes, heals;
@@ -9,16 +12,17 @@ void main() {
   late List<List<String>> answers;
   const sick = ['bodyStrong:c'];
 
-  Future<GlyphGuard> guard(WidgetTester t) async {
+  Future<GlyphGuard> guard(WidgetTester t, {bool onlyWarn = false}) async {
     final g = GlyphGuard(
       busy: () => busy,
-      probe: () async =>
-          answers.length > 1 ? answers.removeAt(0) : answers.single,
+      probe: (_) async => GlyphLook(
+          answers.length > 1 ? answers.removeAt(0) : answers.single, 'ms=1'),
       heal: () async {
         heals++;
         return true;
       },
       onProbe: () => probes++,
+      onlyWarn: onlyWarn,
     )..start();
     await t.pumpWidget(const SizedBox());
     return g;
@@ -73,17 +77,80 @@ void main() {
     g.dispose();
   });
 
-  testWidgets('si no se curan, no parpadea sin fin', (t) async {
+  testWidgets('si no se curan, parpadea dos veces como mucho y separadas', (t) async {
     answers = [sick];
     final g = await guard(t);
-    for (var i = 0; i < 6; i++) {
+    Future<void> comeBack() async {
       g.didChangeAppLifecycleState(AppLifecycleState.resumed);
       await t.pump(GlyphGuard.first);
       await t.pump(GlyphGuard.settle);
       await t.pump();
     }
+
+    for (var i = 0; i < 6; i++) {
+      await comeBack();
+    }
+    expect(heals, 1);
+    await t.pump(GlyphGuard.healEvery);
+    for (var i = 0; i < 6; i++) {
+      await comeBack();
+    }
+    expect(heals, 2);
+    await t.pump(GlyphGuard.healEvery);
+    await comeBack();
     expect(heals, GlyphGuard.maxHeals);
     g.dispose();
+  });
+
+  testWidgets('se rompen más tarde: mira al cargar una lista, al volver a Inicio '
+      '(una vez por minuto) y al cambiar el tamaño del texto', (t) async {
+    addTearDown(() => RensiDisplay.instance.debugSet());
+    final g = await guard(t);
+    await t.pump(GlyphGuard.first);
+    await t.pump(GlyphGuard.settle);
+    expect(probes, 2);
+
+    g.lookSoon();
+    await t.pump(GlyphGuard.settle);
+    expect(probes, 3);
+
+    for (var i = 0; i < 4; i++) {
+      g.backHome();
+      await t.pump(const Duration(seconds: 10));
+    }
+    expect(probes, 4);
+    await t.pump(GlyphGuard.homeEvery);
+    g.backHome();
+    await t.pump(GlyphGuard.settle);
+    expect(probes, 5);
+
+    answers = [sick, const []];
+    RensiDisplay.instance.debugSet(tvTextScale: 1.15);
+    await t.pump(GlyphGuard.settle);
+    await t.pump();
+    expect((probes, heals), (6, 1));
+    g.dispose();
+  });
+
+  testWidgets('en solo aviso no recrea nada', (t) async {
+    answers = [sick];
+    final g = await guard(t, onlyWarn: true);
+    await t.pump(GlyphGuard.first);
+    await t.pump(GlyphGuard.settle);
+    expect((probes, heals), (2, 0));
+    g.dispose();
+  });
+
+  test('solo en TV con chip MediaTek', () {
+    DeviceVideoFacts facts({bool tv = true, String platform = 'mt9689'}) =>
+        DeviceVideoFacts(isTelevision: tv, platform: platform, hardware: platform);
+    bool on(DeviceVideoFacts? f, {bool tv = true}) =>
+        GlyphGuard.affects(f, television: tv);
+    expect(on(facts()), isTrue);
+    expect(on(facts(platform: 'amlogic')), isFalse);
+    expect(on(facts(tv: false), tv: false), isFalse);
+    expect(on(facts(), tv: false), isFalse);
+    expect(on(null), isFalse);
   });
 
   testWidgets('con vídeo, nunca', (t) async {

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart' show Player;
 import 'package:provider/provider.dart';
 import 'package:rensi_iptv/diagnostics/drawing_surface.dart';
+import 'package:rensi_iptv/design/rensi_display.dart';
 import 'package:rensi_iptv/diagnostics/glyph_guard.dart';
 import 'package:rensi_iptv/diagnostics/glyph_probe.dart';
 import 'package:rensi_iptv/controllers/active_playlist_controller.dart';
@@ -158,6 +159,7 @@ class QaRuntime {
         QaFrame(:final number) => _showFrame(number),
         QaGlyphs() => _glyphs(command),
         QaGlyphsBreak() => _breakGlyphs(),
+        QaGlyphsLose() => _loseGlyphs(command),
         QaGlyphStressRun(:final ms) => _glyphStress(ms),
         QaLocale(:final code) =>
           _context().read<LocaleProvider>().setLocale(Locale(code)),
@@ -182,6 +184,18 @@ class QaRuntime {
     });
   }
 
+  Future<Map<String, Object?>?> _lost() =>
+      QaBridge.channel.invokeMapMethod<String, Object?>('lostGlyphs');
+
+  Future<void> _loseGlyphs(QaGlyphsLose c) async {
+    if (await QaBridge.channel.invokeMethod<bool>('loseGlyphs', c.ms) != true) {
+      throw const _QaError('sin enganche: qa_letras_perder=0 y reabrir');
+    }
+    await RensiDisplay.instance.setTvTextScale(c.scale);
+    await Future<void>.delayed(Duration(milliseconds: c.ms));
+    _bridge.beacon('GLYPHS_LOST', {...?await _lost()});
+  }
+
   Future<void> _breakGlyphs() async {
     if (!GlyphGuard.breakForQa()) {
       throw const _QaError('remedio apagado: qa_letras=true y reabrir');
@@ -190,22 +204,14 @@ class QaRuntime {
 
   Future<void> _glyphs(QaGlyphs c) async {
     if (c.heal) await refreshDrawingSurface();
-    final context = _context();
-    if (!context.mounted) throw const _QaError('sin interfaz');
-    final sheet = GlyphSheet(
-      scale: MediaQuery.devicePixelRatioOf(context),
-      textScaler: MediaQuery.textScalerOf(context),
-    );
-    final clock = Stopwatch()..start();
-    final broken = await sheet.broken();
+    final sheet = GlyphGuard.sheet();
+    final seen = (await sheet.look())!;
     _bridge.beacon('GLYPHS', {
-      'broken': broken.length,
-      'which': broken.join(' '),
-      'ms': clock.elapsedMilliseconds,
-      'columns': GlyphSheet.columns,
-      'cell': [GlyphSheet.cellWidth, GlyphSheet.cellHeight],
-      'cells': GlyphSheet.cells,
+      'broken': seen.broken.length,
+      'which': seen.broken.join(' '),
+      'cost': seen.cost,
       'healed': c.heal,
+      ...?await _lost(),
     });
     if (c.ms == 0) return;
     final entry = OverlayEntry(

@@ -108,6 +108,7 @@ android {
             applicationIdSuffix = ".qa"
             versionNameSuffix = "-qa"
             manifestPlaceholders["appLabel"] = "Rensi QA"
+            externalNativeBuild { cmake { arguments("-DRENSI_QA=ON") } }
         }
     }
 }

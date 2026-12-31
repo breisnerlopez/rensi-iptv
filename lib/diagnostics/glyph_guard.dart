@@ -2,12 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:rensi_iptv/design/rensi_display.dart';
+import 'package:rensi_iptv/design/rensi_typography.dart';
 import 'package:rensi_iptv/diagnostics/drawing_surface.dart';
 import 'package:rensi_iptv/diagnostics/glyph_probe.dart';
 import 'package:rensi_iptv/qa/qa_mode.dart';
 import 'package:rensi_iptv/services/downloads/download_playback.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/video_decoder_service.dart';
+import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/utils/video_decoder_policy.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -20,16 +23,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// visto, que falte entera la tanda de un cuadro y sin ningún error, pero no está
 /// confirmado.
 ///
-/// Por eso mira dos veces por superficie de dibujo (al abrir y al volver a la app). La
-/// primera, enseguida, pide de una vez las letras más usadas: menos cuadros seguidos
-/// subiendo letras. La segunda comprueba con todo ya quieto. Recrear parpadea:
-/// nunca con vídeo, ni la segunda vez mientras se usa el mando, y una vez por arranque.
-/// Fuera de esas dos miradas no hace nada en ningún cuadro.
+/// Mira cuando hay letras nuevas o una superficie nueva, nunca en cada cuadro:
+///  - al abrir y al volver a la app, enseguida y otra vez con todo ya quieto;
+///  - con todo quieto, al terminar de cargar una lista, al volver a Inicio (como mucho
+///    una vez por minuto) y al cambiar el idioma o el tamaño del texto.
+/// Nunca con vídeo. Recrear parpadea: dos veces por arranque como mucho, separadas.
 class GlyphGuard with WidgetsBindingObserver {
   GlyphGuard({
     required this.busy,
-    Future<List<String>> Function()? probe,
+    Future<GlyphLook?> Function(bool Function() stop)? probe,
     Future<bool> Function()? heal,
+    this.onlyWarn = false,
     @visibleForTesting this.onProbe,
   })  : _probe = probe ?? _measure,
         _heal = heal ?? refreshDrawingSurface;
@@ -37,46 +41,70 @@ class GlyphGuard with WidgetsBindingObserver {
   static const Duration first = Duration(milliseconds: 700),
       settle = Duration(seconds: 4),
       quiet = Duration(seconds: 3),
-      retry = Duration(seconds: 5);
-  static const int maxHeals = 1;
+      retry = Duration(seconds: 5),
+      homeEvery = Duration(minutes: 1),
+      healEvery = Duration(minutes: 10);
+  static const int maxHeals = 2;
 
   /// Hay vídeo en pantalla, o puede haberlo.
   final bool Function() busy;
-  final Future<List<String>> Function() _probe;
+
+  /// Detecta y avisa, sin recrear (QA: para fotografiar el fallo).
+  final bool onlyWarn;
+  final Future<GlyphLook?> Function(bool Function() stop) _probe;
   final Future<bool> Function() _heal;
   final VoidCallback? onProbe;
 
-  Timer? _timer;
-  Timer? _sinceKey;
+  Timer? _timer, _sinceKey, _sinceHome, _sinceHeal;
   int _heals = 0;
   bool _running = false, _closed = false;
 
-  /// Solo en las TV MediaTek, donde se ha visto: cada mirada cuesta unas décimas.
-  /// En la app QA manda la preferencia `qa_letras`.
-  static Future<bool> wanted() async {
-    if (!ResponsiveHelper.isTelevisionDevice) return false;
-    if (kRensiQa) {
-      final prefs = await SharedPreferences.getInstance();
-      if (prefs.get('qa_letras') case final bool forced) return forced;
-    }
-    return isMediaTekTv(await VideoDecoderService.deviceFacts());
-  }
+  /// Superficie recién creada: queda la mirada de enseguida.
+  bool _early = false;
 
-  /// Al arrancar la app, antes del primer cuadro.
-  static Future<void> install() async {
-    if (!await wanted()) return;
-    if (kRensiQa) {
-      final prefs = await SharedPreferences.getInstance();
-      GlyphSheet.sabotaged = prefs.get('qa_letras_rotas') == true;
-    }
-    (_installed = GlyphGuard(busy: _video)).start();
-  }
+  /// Pidieron mirar mientras ya se estaba mirando.
+  bool _pending = false;
 
   static GlyphGuard? _installed;
 
-  /// El reproductor (también en pausa o en ventana) o la vista previa de la guía.
+  /// Solo en las TV MediaTek, donde se ha visto.
+  @visibleForTesting
+  static bool affects(DeviceVideoFacts? facts, {required bool television}) =>
+      television && facts != null && isMediaTekTv(facts);
+
+  /// Al arrancar la app, antes del primer cuadro. En QA manda la preferencia
+  /// `qa_letras`: `true`, `false` o `aviso`.
+  static Future<void> install() async {
+    final television = ResponsiveHelper.isTelevisionDevice;
+    Object? forced;
+    if (kRensiQa) {
+      final prefs = await SharedPreferences.getInstance();
+      forced = prefs.get('qa_letras');
+      GlyphSheet.sabotaged = prefs.get('qa_letras_rotas') == true;
+    }
+    final on = switch (forced) {
+      final bool b => b,
+      'aviso' => true,
+      _ => television &&
+          affects(await VideoDecoderService.deviceFacts(),
+              television: television),
+    };
+    if (!on) return;
+    (_installed = GlyphGuard(busy: _video, onlyWarn: forced == 'aviso')).start();
+  }
+
+  /// El reproductor (también en pausa, en ventana o cambiando de título) o la vista
+  /// previa de la guía.
   static bool _video() =>
-      PlayerState.isPlayerActive || sideConnections.isNotEmpty;
+      PlayerState.isPlayerActive ||
+      PlayerState.replacing ||
+      sideConnections.isNotEmpty;
+
+  /// Para `navigatorObservers`: ve cuándo se estrena o se recupera la portada.
+  static final NavigatorObserver observer = _Homecoming();
+
+  /// Hay letras nuevas en pantalla (otro idioma): conviene mirar cuando pare.
+  static void newLetters() => _installed?.lookSoon();
 
   /// QA: rompe la hoja de control y vuelve a mirar, como al volver a la app. Falso si
   /// el remedio no está puesto.
@@ -90,6 +118,7 @@ class GlyphGuard with WidgetsBindingObserver {
 
   void start() {
     HardwareKeyboard.instance.addHandler(_onKey);
+    RensiDisplay.instance.addListener(lookSoon);
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _surfaceIsNew());
   }
@@ -99,11 +128,27 @@ class GlyphGuard with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) _surfaceIsNew();
   }
 
-  bool _early = false;
+  @override
+  void didChangeTextScaleFactor() => lookSoon();
 
   void _surfaceIsNew() {
     _early = true;
     _again(first);
+  }
+
+  /// Mira cuando todo esté quieto.
+  void lookSoon() {
+    if (_running) _pending = true;
+    // Con la de enseguida pendiente ya hay otra detrás.
+    if (_running || _early) return;
+    _again(settle);
+  }
+
+  /// De vuelta en la portada.
+  void backHome() {
+    if (_closed || (_sinceHome?.isActive ?? false)) return;
+    _sinceHome = Timer(homeEvery, () {});
+    lookSoon();
   }
 
   void _again(Duration wait) {
@@ -125,53 +170,96 @@ class GlyphGuard with WidgetsBindingObserver {
     if (_wait) return _again(retry);
     _running = true;
     onProbe?.call();
+    var unfinished = false;
     try {
-      final clock = Stopwatch()..start();
-      final broken = await _probe();
-      if (broken.isEmpty) {
-        debugPrint('RENSI_LETRAS sanas ms=${clock.elapsedMilliseconds}');
-        return;
-      }
-      debugPrint('RENSI_LETRAS detectado n=${broken.length} '
-          'letras=${broken.take(12).join(',')} ms=${clock.elapsedMilliseconds}');
-      if (_heals >= maxHeals) {
-        debugPrint('RENSI_LETRAS sin-curar motivo=ya-recreada');
-        return;
-      }
+      final seen = await _probe(() => _closed || busy());
       if (_closed) return;
-      if (_wait) return _again(retry);
-      _heals++;
-      clock.reset();
-      final done = await _heal();
-      final took = clock.elapsedMilliseconds;
-      final left = (await _probe()).length;
-      debugPrint(done && left == 0
-          ? 'RENSI_LETRAS curado ms=$took'
-          : 'RENSI_LETRAS sin-curar recreada=$done quedan=$left');
+      if (seen == null) {
+        unfinished = true;
+      } else if (seen.broken.isEmpty) {
+        debugPrint('RENSI_LETRAS sanas ${seen.cost}');
+      } else {
+        debugPrint('RENSI_LETRAS detectado n=${seen.broken.length} '
+            'letras=${seen.broken.take(12).join(',')} ${seen.cost}');
+        unfinished = !await _cure();
+      }
     } catch (e) {
       debugPrint('RENSI_LETRAS sin comprobar: ${e.runtimeType}');
     } finally {
       _running = false;
-      if (_early) {
-        _early = false;
+      if (unfinished) {
+        _again(retry);
+      } else if (_early || _pending) {
+        _early = _pending = false;
         _again(settle);
       }
     }
   }
 
+  /// Falso si no era el momento y hay que volver a intentarlo.
+  Future<bool> _cure() async {
+    if (onlyWarn || _heals >= maxHeals || (_sinceHeal?.isActive ?? false)) {
+      debugPrint('RENSI_LETRAS sin-curar '
+          'motivo=${onlyWarn ? 'solo-aviso' : 'ya-recreada'}');
+      return true;
+    }
+    if (_wait) return false;
+    _heals++;
+    _sinceHeal = Timer(healEvery, () {});
+    final clock = Stopwatch()..start();
+    final done = await _heal();
+    final took = clock.elapsedMilliseconds;
+    final left = await _probe(() => _closed || busy());
+    debugPrint(switch (left?.broken.length) {
+      null => 'RENSI_LETRAS recreada=$done sin comprobar: hay vídeo',
+      0 when done => 'RENSI_LETRAS curado ms=$took',
+      final n => 'RENSI_LETRAS sin-curar recreada=$done quedan=$n',
+    });
+    return true;
+  }
+
   void dispose() {
     _closed = true;
-    _timer?.cancel();
-    _sinceKey?.cancel();
+    for (final t in [_timer, _sinceKey, _sinceHome, _sinceHeal]) {
+      t?.cancel();
+    }
     HardwareKeyboard.instance.removeHandler(_onKey);
+    RensiDisplay.instance.removeListener(lookSoon);
     WidgetsBinding.instance.removeObserver(this);
   }
 
-  static Future<List<String>> _measure() {
+  /// La hoja con las letras que pinta la app ahora mismo.
+  static GlyphSheet sheet() {
     final view = WidgetsBinding.instance.platformDispatcher.views.first;
+    final context = appNavigatorKey.currentContext;
     return GlyphSheet(
       scale: view.devicePixelRatio,
-      textScaler: MediaQueryData.fromView(view).textScaler,
-    ).broken();
+      textScaler: TextScaler.linear(
+          rensiTvUserTextFactor(MediaQueryData.fromView(view).textScaler)),
+      languageCode: context == null
+          ? null
+          : Localizations.maybeLocaleOf(context)?.languageCode,
+    );
+  }
+
+  static Future<GlyphLook?> _measure(bool Function() stop) =>
+      sheet().look(stop: stop);
+}
+
+/// Una lista recién cargada estrena portada; una ficha cerrada la recupera.
+class _Homecoming extends NavigatorObserver {
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    // Al cargar una lista se vacía la pila después de poner la portada.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (route.isActive && route.isFirst) GlyphGuard.newLetters();
+    });
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (previousRoute is PageRoute && previousRoute.isFirst) {
+      GlyphGuard._installed?.backHome();
+    }
   }
 }

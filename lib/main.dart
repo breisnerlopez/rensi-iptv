@@ -223,7 +223,10 @@ class MyApp extends StatelessWidget {
       // Material 3 look so the heavier strokes never bleed into a touch
       // UI that doesn't need them.
       navigatorKey: appNavigatorKey,
-      navigatorObservers: [if (kRensiQa) QaNavObserver()],
+      navigatorObservers: [
+        GlyphGuard.observer,
+        if (kRensiQa) QaNavObserver(),
+      ],
       // Márgenes de pantalla y PIN de la app: alrededor de todo.
       builder: (context, child) => SettingsAppFrame(child: Builder(builder: (context) {
         if (child == null) return const SizedBox.shrink();
