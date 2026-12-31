@@ -371,7 +371,7 @@ void main() {
       await tester.focusDownTo(k('remoteByKey:guide:short'));
       await tester.tapKey(RemoteKeys.ok);
       await tester.pumpAndSettle();
-      expect(k('remoteAction:statistics'), findsNothing);
+      expect(k('remoteAction:videoLooksWrong'), findsNothing);
       expect(k('remoteAction:showOptions'), findsOneWidget);
     });
 
