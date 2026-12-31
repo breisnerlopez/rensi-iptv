@@ -104,5 +104,28 @@
       }
     }
   },
-  "nav_settings_no_list_help": "Language, text size, casting, Drive and diagnostics"
+  "nav_saved_titles": "{count, plural, =1{1 saved title} other{{count} saved titles}}",
+  "@nav_saved_titles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "nav_list_clear": "Empty this list",
+  "nav_list_clear_confirm": "{count, plural, =1{1 title will be removed from My list.} other{{count} titles will be removed from My list.}}",
+  "@nav_list_clear_confirm": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "nav_move_first": "Move to the top",
+  "nav_go_to_detail": "Go to details",
+  "nav_home_customize_help": "Which rows appear and in what order.",
+  "nav_home_locked_title": "Some content is protected with a PIN",
+  "nav_home_locked_hint": "Enter the PIN to see your movies and series here.",
+  "nav_settings_no_list_help": "Language, text size, casting, Drive and diagnostics",
+  "nav_home_loading": "Loading your playlist…"
 }

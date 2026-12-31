@@ -23,6 +23,9 @@ class TouchDevice {
   Future<double?> brightness() => _call<double>('getBrightness');
   Future<double?> volume() => _call<double>('getVolume');
 
+  /// Si hay una pantalla táctil conectada; null si no se sabe.
+  Future<bool?> hasTouchscreen() => _call<bool>('hasTouchscreen');
+
   Future<void> setBrightness(double v) =>
       _call<void>('setBrightness', v.clamp(0.01, 1.0));
 

@@ -302,6 +302,9 @@ class _XtreamCodeHomeScreenState extends State<_XtreamHome>
           onSearch: _openSearch,
           onSeeAll: _navigateToCategoryDetail,
           onSeeAllContinue: _navigateToContinueAll,
+          loading: controller.isPending,
+          failed: controller.hasFailed,
+          onRetry: controller.refreshInBackground,
           continueWatching:
               collapseSeriesByLatest(resumableFrom(_history.continueWatching)),
           onResume: _resume,

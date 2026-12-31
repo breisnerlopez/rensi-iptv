@@ -8,7 +8,9 @@ import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/diagnostics/diagnostics_screen.dart';
 import 'package:rensi_iptv/screens/tmdb_onboarding_screen.dart';
+import 'package:rensi_iptv/screens/trakt/trakt_connect_screen.dart';
 import 'package:rensi_iptv/services/tmdb_credentials_service.dart';
+import 'package:rensi_iptv/services/trakt/trakt_service.dart';
 import 'package:rensi_iptv/update/update_controller.dart';
 import 'package:rensi_iptv/update/update_screen.dart';
 
@@ -29,7 +31,8 @@ class SetupTask {
   final Widget Function(BuildContext context) open;
 }
 
-/// El aviso del Inicio, uno como mucho y por este orden: Rensi se cerró, hay
+/// El aviso del Inicio, uno como mucho y por este orden: Rensi se cerró,
+/// Trakt cerró la sesión, vistos de Trakt pendientes de una versión anterior,
 /// versión nueva, novedades, y «Completa tu configuración». Sin nada que decir
 /// no ocupa sitio.
 class HomeNotices extends StatefulWidget {
@@ -37,6 +40,7 @@ class HomeNotices extends StatefulWidget {
     super.key,
     this.tasks = const [],
     this.updater,
+    this.trakt,
     this.padding,
   });
 
@@ -44,6 +48,7 @@ class HomeNotices extends StatefulWidget {
   /// TMDb ya viene puesta.
   final List<SetupTask> tasks;
   final UpdateController? updater;
+  final TraktService? trakt;
 
   /// Alrededor de la tarjeta; por defecto, los márgenes de la pantalla.
   final EdgeInsetsGeometry? padding;
@@ -54,9 +59,13 @@ class HomeNotices extends StatefulWidget {
 
 class _HomeNoticesState extends State<HomeNotices> {
   late final _updater = widget.updater ?? UpdateController.instance;
+  late final _trakt = widget.trakt ?? TraktService.instance;
   List<SetupTask> _pending = const [];
   bool _dismissed = true;
   bool _visible = false;
+
+  /// Hasta volver a abrir la app; en Ajustes sigue a la vista.
+  bool _reconnectHidden = false;
 
   @override
   void didChangeDependencies() {
@@ -122,7 +131,7 @@ class _HomeNoticesState extends State<HomeNotices> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([DiagnosticsBoot.crash, _updater]),
+    listenable: Listenable.merge([DiagnosticsBoot.crash, _updater, _trakt]),
     builder: (context, _) {
       final loc = context.loc;
       if (DiagnosticsBoot.crash.value != null) {
@@ -145,6 +154,50 @@ class _HomeNoticesState extends State<HomeNotices> {
               },
             ),
             (loc.dia_dismiss, () => _closing(DiagnosticsBoot.dismissCrash)),
+          ],
+        );
+      }
+      if (_trakt.status == TraktStatus.needsReconnect && !_reconnectHidden) {
+        return _NoticeCard(
+          padding: widget.padding,
+          id: 'trakt_sesion',
+          icon: RensiIcons.warning,
+          title: loc.trk_title,
+          body: loc.trk_reconnect_sub,
+          actions: [
+            (
+              loc.trk_reconnect,
+              () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => SettingsGate(
+                    child: TraktConnectScreen(service: _trakt),
+                  ),
+                ),
+              ),
+            ),
+            (
+              loc.dia_dismiss,
+              () => _closing(() => setState(() => _reconnectHidden = true)),
+            ),
+          ],
+        );
+      }
+      if (_trakt.isConnected && _trakt.heldCount > 0) {
+        return _NoticeCard(
+          padding: widget.padding,
+          id: 'trakt',
+          icon: RensiIcons.history,
+          title: loc.trk_held_q(_trakt.heldCount),
+          body: loc.trk_held_body,
+          actions: [
+            (
+              loc.trk_held_discard,
+              () => _closing(() => _trakt.answerHeld(send: false)),
+            ),
+            (
+              loc.trk_review_send,
+              () => _closing(() => _trakt.answerHeld(send: true)),
+            ),
           ],
         );
       }

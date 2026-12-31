@@ -122,7 +122,7 @@ class PopularController extends ChangeNotifier {
     final overview = r.tmdb.overview?.trim() ?? '';
     return base.withDetail(
       synopsis: overview.isEmpty ? null : overview,
-      tmdbId: r.tmdb.mediaType == TmdbMediaType.movie ? r.tmdb.id : null,
+      tmdbId: r.tmdb.id,
     );
   }
 

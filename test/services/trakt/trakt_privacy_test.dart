@@ -144,7 +144,7 @@ void main() {
       expect(sent(), isEmpty);
     });
 
-    test('incógnito a mitad: ni visto ni pausa, aunque se quite', () async {
+    test('incógnito a mitad: se retira «viendo ahora» y nada más, aunque se quite', () async {
       await seedMovie(db, 'x1', 'Pública', tmdb: 603);
       await h.connect();
       await watch('x1', midway: () {
@@ -152,7 +152,8 @@ void main() {
         PlayerState.incognito.value = false;
       });
       expect(plays(), isEmpty);
-      expect(sent().where((l) => !l.contains('/scrobble/start')), isEmpty);
+      expect(sent(), ['POST /scrobble/start', 'POST /scrobble/pause']);
+      expect(h.server.watchingNow, isEmpty);
     });
   });
 
@@ -202,7 +203,8 @@ void main() {
       await seedMovie(db, 'x1', 'Pública', tmdb: 603);
       await play(private: (m) => m > 60);
       expect(plays(), isEmpty);
-      expect(sent().where((l) => !l.contains('/scrobble/start')), isEmpty);
+      expect(sent(), ['POST /scrobble/start', 'POST /scrobble/pause']);
+      expect(h.server.watchingNow, isEmpty);
     });
 
     test('bloqueada en el teléfono: tampoco, aunque la TV no lo sepa',

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -67,9 +69,20 @@ class _ContinueWatchingAllScreenState extends State<ContinueWatchingAllScreen> {
     if (await confirmRemoveFromHistory(context) && mounted) widget.onRemove(h);
   }
 
-  Future<void> _menu(BuildContext card, WatchHistory h) async {
+  Future<void> _menu(BuildContext card, WatchHistory h, String title) async {
     final settings = widget.onSettings;
-    if (settings == null) return _confirmRemove(h);
+    if (settings == null) {
+      return showWatchMenu(
+        card,
+        h,
+        title: title,
+        onResume: () => widget.onResume(h),
+        onRemove: () {
+          if (mounted) widget.onRemove(h);
+        },
+      );
+    }
+    // Lo enviado desde un teléfono, sin lista: no hay ficha que abrir.
     final open = await showRensiMenu<bool>(card, items: [
       RensiMenuItem(
           label: context.loc.nav_settings,
@@ -186,12 +199,13 @@ class _ContinueWatchingAllScreenState extends State<ContinueWatchingAllScreen> {
           final caption = watchCaption(context, h, e);
           return Align(
             alignment: AlignmentDirectional.topStart,
-            child: RensiFocusable(
+            child: Builder(
+              builder: (tile) => RensiFocusable(
               key: ValueKey('f:continue_all:${h.seriesId ?? h.streamId}'),
               focusNode: node,
               kind: RensiFocusKind.ring,
               onPressed: () => widget.onResume(h),
-              onLongPress: () => _menu(context, h),
+              onLongPress: () => _menu(tile, h, title),
               semanticLabel: '$title, $caption',
               footer: ExcludeSemantics(
                 child: WatchLabel(
@@ -201,7 +215,7 @@ class _ContinueWatchingAllScreenState extends State<ContinueWatchingAllScreen> {
                 child: WatchThumbnail(
                     entry: h, width: card, height: card * 9 / 16),
               ),
-            ),
+            )),
           );
         },
       );
