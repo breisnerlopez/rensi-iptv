@@ -52,5 +52,13 @@
   "cat_syncing_hint": "Os títulos aparecerão aqui sozinhos",
   "cat_indexing": "Organizando o catálogo… {percent}%",
   "cat_locked": "Categoria protegida",
-  "cat_unlock": "Digitar PIN"
+  "cat_unlock": "Digitar PIN",
+  "cat_source": "Fonte",
+  "cat_all_sources": "Todas as fontes",
+  "cat_view_card": "Exibir com detalhes",
+  "cat_view_grid": "Exibição compacta",
+  "cat_clear_history": "Limpar histórico",
+  "cat_clear_history_body": "O progresso e as marcas de visto desta seção serão apagados. Não é possível desfazer.",
+  "cat_toast_history_cleared": "Histórico limpo",
+  "cat_pending": "{count} por ver"
 }

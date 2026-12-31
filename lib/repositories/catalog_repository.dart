@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:rensi_iptv/database/title_cleaner.dart';
 import 'package:rensi_iptv/database/database.dart';
@@ -6,6 +8,7 @@ import 'package:rensi_iptv/models/m3u_item.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 
 /// Qué parte del catálogo se está viendo: las entradas fijas del panel o una
@@ -131,7 +134,13 @@ class CatalogQuery {
     this.sort = CatalogSort.name,
     this.filter = CatalogFilter.none,
     this.excludedCategoryIds = const {},
+    this.provisional = false,
   });
+
+  /// Hay filas antiguas sin claves: se ordena por lo que sí está completo (la
+  /// lista del proveedor) y no se filtra. Con el orden por nombre, cada lote
+  /// relleno cambiaría de sitio lo que se está viendo.
+  final bool provisional;
 
   final CatalogScope scope;
   final CatalogSort sort;
@@ -144,13 +153,23 @@ class CatalogQuery {
       scope.type == CatalogScopeType.recent ? CatalogSort.added : sort;
 
   bool get isAlphabetical =>
-      scope.isSortable && effectiveSort == CatalogSort.name;
+      !provisional && scope.isSortable && effectiveSort == CatalogSort.name;
+
+  /// Identidad de la consulta, para reutilizar un resultado ya preparado.
+  String get key => jsonEncode([
+        scope.key,
+        effectiveSort.name,
+        filter.toJson(),
+        excludedCategoryIds.toList()..sort(),
+        provisional,
+      ]);
 }
 
 /// Lo justo para pintar un póster y su línea de datos. La fila completa
 /// (sinopsis, reparto…) solo se lee al abrir la ficha.
 class CatalogEntry {
   CatalogEntry({
+    required this.playlist,
     required this.id,
     required this.rawName,
     required this.title,
@@ -163,7 +182,11 @@ class CatalogEntry {
     this.lang,
   });
 
+  final Playlist playlist;
   final String id;
+
+  /// Único también al mezclar fuentes.
+  String get key => '${playlist.id}|$id';
   final String rawName;
   final String title;
   final String image;
@@ -179,6 +202,9 @@ class CatalogEntry {
 
   /// 0–1 cuando está empezada; null si no.
   double? progress;
+
+  /// Episodios que faltan en una serie empezada; null si no se sabe.
+  int? pending;
 }
 
 class CatalogCategory {
@@ -283,6 +309,30 @@ const _m3uSeries = _Source(
   episodes: 'm3u_episodes',
 );
 
+/// Lo que la pantalla necesita de un catálogo, venga de una fuente
+/// ([CatalogRepository]) o de todas (`UnifiedCatalog`).
+abstract interface class CatalogReader {
+  bool get canSortByAdded;
+  bool get canSortByRating;
+
+  Future<int> count(CatalogQuery q);
+
+  /// Se va a recorrer [q]: el momento de preparar lo que haga falta.
+  Future<void> prepare(CatalogQuery q);
+
+  /// Lo preparado ya no vale (se sincronizó la lista, cambió el historial).
+  void invalidate();
+  Future<List<CatalogEntry>> page(CatalogQuery q,
+      {required int offset, required int limit});
+  Future<List<CatalogLetter>> letters(CatalogQuery q);
+
+  /// Posición del título con esa [CatalogEntry.key], o null si ya no está.
+  Future<int?> indexOf(CatalogQuery q, String key);
+  Future<List<CatalogCategory>> categories(Set<String> excluded);
+  Future<CatalogFacets> facets(Set<String> excluded);
+  Future<void> dispose();
+}
+
 /// Consultas del catálogo de Películas y Series: paginadas, con recuentos y
 /// salto por letra resueltos en SQL. Nunca devuelve más de una página de filas.
 ///
@@ -291,7 +341,7 @@ const _m3uSeries = _Source(
 /// (letra, posición recordada, tecla mantenida) y un cursor no lo da; recorrer
 /// 40 000 entradas de índice cuesta milisegundos
 /// (`test/repositories/catalog_repository_test.dart` lo mide).
-class CatalogRepository {
+class CatalogRepository implements CatalogReader {
   CatalogRepository({
     required this.playlist,
     required this.series,
@@ -309,8 +359,17 @@ class CatalogRepository {
   String get _pid => playlist.id;
   ContentType get _type => series ? ContentType.series : ContentType.vod;
 
+  @override
   bool get canSortByAdded => _src.added != null;
+  @override
   bool get canSortByRating => _src.rating != null;
+
+  @override
+  Future<void> prepare(CatalogQuery q) async {}
+  @override
+  void invalidate() {}
+  @override
+  Future<void> dispose() async {}
 
   // Condiciones de historial; los umbrales son los de [resumableFrom].
   static const _seen = 'total_duration > 0 '
@@ -367,7 +426,7 @@ class CatalogRepository {
         );
       }
     }
-    _addFilter(sql, q.filter);
+    if (!q.provisional) _addFilter(sql, q.filter);
     return sql;
   }
 
@@ -423,6 +482,12 @@ class CatalogRepository {
       case CatalogScopeType.category:
         break;
     }
+    if (q.provisional) {
+      // La fecha de las películas ya venía; la de las series es una clave.
+      return q.scope.type == CatalogScopeType.recent && !series && canSortByAdded
+          ? 't.${_src.added} DESC, t.rowid'
+          : 't.rowid';
+    }
     const tail = 't.sort_name, t.category_id, t.rowid';
     return switch (q.effectiveSort) {
       CatalogSort.name => tail,
@@ -448,6 +513,28 @@ class CatalogRepository {
           a is int ? Variable.withInt(a) : Variable.withString(a as String),
       ]).get();
 
+  /// Las filas de [q] con lo justo para mezclarlas con las de otras fuentes.
+  /// `k` identifica la obra: el id de TMDb o, sin él, título limpio y año.
+  (String, List<Object>) unifiedRows(CatalogQuery q, int source) {
+    final from = _from(q);
+    final byName = "'n:' || COALESCE(t.sort_name, t.name) || ':' || "
+        "COALESCE(t.release_year, '')";
+    final key = playlist.type == PlaylistType.m3u
+        ? byName
+        : "CASE WHEN t.tmdb_id > 0 THEN 't:' || t.tmdb_id ELSE $byName END";
+    final personal = q.scope.isPersonal;
+    return (
+      'SELECT $source AS src, t.${_src.id} AS id, t.rowid AS rid, '
+          't.sort_name AS name, t.release_year AS year, '
+          '${_src.added == null ? 'NULL' : 't.${_src.added}'} AS added, '
+          '${_src.rating == null ? 'NULL' : 't.${_src.rating}'} AS rating, '
+          '${q.scope.type == CatalogScopeType.myList ? 'p.so' : 'NULL'} AS so, '
+          '${personal ? 'p.at' : 'NULL'} AS at, $key AS k FROM ${from.text}',
+      from.args,
+    );
+  }
+
+  @override
   Future<int> count(CatalogQuery q) async {
     final from = _from(q);
     final rows = await _run('SELECT COUNT(*) AS n FROM ${from.text}', from.args);
@@ -475,16 +562,34 @@ class CatalogRepository {
     );
   }
 
+  @override
   Future<List<CatalogEntry>> page(CatalogQuery q,
       {required int offset, required int limit}) async {
     final (sql, args) = pageSql(q, offset: offset, limit: limit);
-    final rows = await _run(sql, args);
+    return _entries(await _run(sql, args));
+  }
+
+  /// Los títulos [ids], por id; los que ya no estén, faltan.
+  Future<Map<String, CatalogEntry>> entriesById(List<String> ids) async {
+    if (ids.isEmpty) return const {};
+    final type =
+        _src.contentType == null ? '' : 'AND t.content_type = ${_src.contentType} ';
+    final rows = await _run(
+      'SELECT $_columns FROM ${_src.table} t WHERE t.playlist_id = ? $type'
+      'AND t.${_src.id} IN (${_marks(ids.length)})',
+      [_pid, ...ids],
+    );
+    return {for (final e in await _entries(rows)) e.id: e};
+  }
+
+  Future<List<CatalogEntry>> _entries(List<QueryRow> rows) async {
     final entries = <CatalogEntry>[];
     final hist = <String, List<CatalogEntry>>{};
     final fav = <String, List<CatalogEntry>>{};
     for (final r in rows) {
       final name = r.readNullable<String>('name') ?? '';
       final e = CatalogEntry(
+        playlist: playlist,
         id: r.read<String>('id'),
         rawName: name,
         title: r.readNullable<String>('clean_title') ?? name,
@@ -555,6 +660,7 @@ class CatalogRepository {
         e.watched = n > 0 && done >= n;
         // Empezada aunque no se haya terminado ningún episodio.
         if (!e.watched) e.progress = n > 0 ? (done / n).clamp(0.05, 1) : 0.05;
+        if (n > done) e.pending = n - done;
       }
     }
   }
@@ -564,6 +670,7 @@ class CatalogRepository {
   ///
   /// `#` reúne cifras y signos (van delante de la A); los alfabetos no latinos
   /// aparecen tras la Z con su propia inicial.
+  @override
   Future<List<CatalogLetter>> letters(CatalogQuery q) async {
     final from = _from(q);
     final rows = await _run(
@@ -571,6 +678,11 @@ class CatalogRepository {
       'FROM ${from.text} GROUP BY c ORDER BY c',
       from.args,
     );
+    return lettersOf(rows);
+  }
+
+  /// [rows]: inicial `c` de la clave de orden y cuántos `n`, por orden.
+  static List<CatalogLetter> lettersOf(List<QueryRow> rows) {
     final counts = <String, int>{'#': 0};
     for (var c = 0x41; c <= 0x5A; c++) {
       counts[String.fromCharCode(c)] = 0;
@@ -589,9 +701,11 @@ class CatalogRepository {
     return out;
   }
 
-  /// Posición de [id] en la consulta, o null si ya no está. Ordena todo el
-  /// ámbito: se usa solo al restaurar una posición que se movió.
-  Future<int?> indexOf(CatalogQuery q, String id) async {
+  /// Ordena todo el ámbito: se usa solo al restaurar una posición que se movió.
+  @override
+  Future<int?> indexOf(CatalogQuery q, String key) async {
+    if (!key.startsWith('$_pid|')) return null;
+    final id = key.substring(_pid.length + 1);
     final from = _from(q);
     final rows = await _run(
       'SELECT i FROM (SELECT t.${_src.id} AS id, '
@@ -603,6 +717,7 @@ class CatalogRepository {
   }
 
   /// Categorías con contenido, en el orden del proveedor.
+  @override
   Future<List<CatalogCategory>> categories(Set<String> excluded) async {
     final not = excluded.isEmpty
         ? ''
@@ -625,16 +740,22 @@ class CatalogRepository {
     ];
   }
 
-  /// Géneros y décadas presentes, para el panel de filtros.
-  Future<CatalogFacets> facets() async {
-    final type =
-        _src.contentType == null ? '' : ' AND content_type = ${_src.contentType}';
+  /// Géneros y décadas presentes, para el panel de filtros. Los de categorías
+  /// ocultas o protegidas no se enseñan.
+  @override
+  Future<CatalogFacets> facets(Set<String> excluded) async {
+    final visible = excluded.isEmpty
+        ? ''
+        : ' AND (category_id IS NULL OR category_id NOT IN '
+            '(${_marks(excluded.length)}))';
+    final type = '${_src.contentType == null ? '' : ' AND content_type = '
+        '${_src.contentType}'}$visible';
     final genres = <String, (String, int)>{};
     if (_src.genre != null) {
       final rows = await _run(
         'SELECT ${_src.genre} AS g, COUNT(*) AS n FROM ${_src.table} '
-        'WHERE playlist_id = ? AND genre_key IS NOT NULL GROUP BY g',
-        [_pid],
+        'WHERE playlist_id = ? AND genre_key IS NOT NULL$type GROUP BY g',
+        [_pid, ...excluded],
       );
       for (final r in rows) {
         final n = r.read<int>('n');
@@ -649,7 +770,7 @@ class CatalogRepository {
     final decades = await _run(
       'SELECT DISTINCT (release_year / 10) * 10 AS d FROM ${_src.table} '
       'WHERE playlist_id = ?$type AND release_year IS NOT NULL ORDER BY d DESC',
-      [_pid],
+      [_pid, ...excluded],
     );
     final sorted = genres.entries.toList()
       ..sort((a, b) => b.value.$2.compareTo(a.value.$2));
@@ -664,24 +785,54 @@ class CatalogRepository {
   Future<ContentItem?> resolve(CatalogEntry e) async {
     if (playlist.type == PlaylistType.m3u) {
       if (series) {
-        return ContentItem(e.id, e.rawName, e.image, ContentType.series);
+        return _build(() =>
+            ContentItem(e.id, e.rawName, e.image, ContentType.series));
       }
       final M3uItem? item = await _db.getM3uItemsByUrlAndPlaylist(_pid, e.id);
       if (item == null) return null;
-      return ContentItem(item.url, item.name ?? '', item.tvgLogo ?? '',
-          ContentType.vod, m3uItem: item);
+      return _build(() => ContentItem(item.url, item.name ?? '',
+          item.tvgLogo ?? '', ContentType.vod, m3uItem: item));
     }
     if (series) {
       final s = await _db.findSeriesById(e.id, _pid);
       if (s == null) return null;
-      return ContentItem(s.seriesId, s.name, s.cover ?? '', ContentType.series,
-          seriesStream: s);
+      return _build(() => ContentItem(
+          s.seriesId, s.name, s.cover ?? '', ContentType.series,
+          seriesStream: s));
     }
     final m = await _db.findMovieById(e.id, _pid);
     if (m == null) return null;
-    return ContentItem(m.streamId, m.name, m.streamIcon, ContentType.vod,
-        containerExtension: m.containerExtension, vodStream: m);
+    return _build(() => ContentItem(
+        m.streamId, m.name, m.streamIcon, ContentType.vod,
+        containerExtension: m.containerExtension, vodStream: m));
   }
+
+  /// [ContentItem] calcula su URL con la lista activa: se construye con la suya.
+  /// Todo ocurre en el mismo tick, así que nadie más ve el cambio.
+  ContentItem _build(ContentItem Function() make) {
+    final active = AppState.currentPlaylist;
+    AppState.currentPlaylist = playlist;
+    try {
+      return make();
+    } finally {
+      AppState.currentPlaylist = active;
+    }
+  }
+
+  /// Sinopsis y fondo que ya están guardados (las listas solo los traen para
+  /// las series).
+  Future<(String?, String?)> plotOf(CatalogEntry e) async {
+    if (!series || playlist.type != PlaylistType.xtream) return (null, null);
+    final s = await _db.findSeriesById(e.id, _pid);
+    return (s?.plot, s?.backdropPath?.firstOrNull);
+  }
+
+  /// Borra el historial de esta sección (películas o series) en esta fuente.
+  Future<void> clearHistory() => _db.customUpdate(
+        'DELETE FROM watch_histories WHERE playlist_id = ? AND content_type = ?',
+        variables: [Variable.withString(_pid), Variable.withInt(_type.index)],
+        updates: {_db.watchHistories},
+      );
 
   // ------------------------------------------------------------------ Visto
 
@@ -800,26 +951,43 @@ class CatalogRepository {
 
   /// Calcula las claves de las filas antiguas por lotes. Reanudable: lo hecho
   /// queda hecho aunque se cierre la app a mitad.
+  ///
+  /// Mientras se calcula un lote, una sincronización puede borrar la tabla y
+  /// volver a llenarla, y SQLite reutiliza los `rowid`. Por eso cada escritura
+  /// exige que la fila siga sin clave (las sincronizadas ya la traen) y con el
+  /// mismo nombre del que se calculó.
   Future<void> backfill({
     required int total,
     void Function(double progress)? onProgress,
     bool Function()? isCancelled,
     int batchSize = 2000,
   }) async {
+    final xtream = playlist.type == PlaylistType.xtream;
+    final extra = !xtream
+        ? ''
+        : series
+            ? ', genre, rating, rating5based, release_date, last_modified'
+            : ', genre, rating, rating5based';
+    final sets = 'sort_name = ?, clean_title = ?, release_year = ?, '
+        'quality_tag = ?, lang_tag = ?'
+        '${xtream ? ', rating_value = ?, genre_key = ?' : ''}'
+        '${xtream && series ? ', added_at = ?' : ''}';
     var done = 0;
+    var after = 0;
     while (isCancelled?.call() != true) {
-      final xtream = playlist.type == PlaylistType.xtream;
-      final extra = !xtream
-          ? ''
-          : series
-              ? ', genre, rating, rating5based, release_date, last_modified'
-              : ', genre, rating, rating5based';
       final rows = await _run(
         'SELECT rowid AS rid, name$extra FROM ${_src.table} '
-        'WHERE playlist_id = ? AND sort_name IS NULL LIMIT ?',
-        [_pid, batchSize],
+        'WHERE playlist_id = ? AND sort_name IS NULL AND rowid > ? '
+        'ORDER BY rowid LIMIT ?',
+        [_pid, after, batchSize],
       );
-      if (rows.isEmpty) return;
+      if (rows.isEmpty) {
+        // Una sincronización pudo dejar filas por debajo del cursor.
+        if (after == 0) return;
+        after = 0;
+        continue;
+      }
+      after = rows.last.read<int>('rid');
       final keys = await deriveCatalogKeys([
         for (final r in rows)
           CatalogRaw(
@@ -835,28 +1003,32 @@ class CatalogRepository {
                 : null,
           ),
       ]);
-      final sets = 'sort_name = ?, clean_title = ?, release_year = ?, '
-          'quality_tag = ?, lang_tag = ?'
-          '${xtream ? ', rating_value = ?, genre_key = ?' : ''}'
-          '${xtream && series ? ', added_at = ?' : ''}';
-      await _db.batch((b) {
-        for (final (i, r) in rows.indexed) {
-          final k = keys[i];
-          b.customStatement(
-            'UPDATE ${_src.table} SET $sets WHERE rowid = ?',
-            [
-              k.sortName, k.title, k.year, k.quality, k.lang, //
-              if (xtream) ...[k.rating, k.genreKey],
-              if (xtream && series) k.addedAt,
-              r.read<int>('rid'),
-            ],
-          );
-        }
-      });
+      // Escrituras cortas: entre una y otra pasan las consultas de la rejilla.
+      for (var i = 0; i < rows.length; i += _writeChunk) {
+        if (isCancelled?.call() == true) return;
+        await _db.batch((b) {
+          for (var j = i; j < rows.length && j < i + _writeChunk; j++) {
+            final k = keys[j];
+            b.customStatement(
+              'UPDATE ${_src.table} SET $sets '
+              'WHERE rowid = ? AND sort_name IS NULL AND name IS ?',
+              [
+                k.sortName, k.title, k.year, k.quality, k.lang, //
+                if (xtream) ...[k.rating, k.genreKey],
+                if (xtream && series) k.addedAt,
+                rows[j].read<int>('rid'),
+                rows[j].readNullable<String>('name'),
+              ],
+            );
+          }
+        });
+      }
       done += rows.length;
       onProgress?.call(total <= 0 ? 1 : (done / total).clamp(0, 1));
     }
   }
+
+  static const _writeChunk = 500;
 }
 
 class _Sql {

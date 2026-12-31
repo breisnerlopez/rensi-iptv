@@ -52,5 +52,13 @@
   "cat_syncing_hint": "Die Titel erscheinen hier von selbst",
   "cat_indexing": "Katalog wird sortiert … {percent} %",
   "cat_locked": "Geschützte Kategorie",
-  "cat_unlock": "PIN eingeben"
+  "cat_unlock": "PIN eingeben",
+  "cat_source": "Quelle",
+  "cat_all_sources": "Alle Quellen",
+  "cat_view_card": "Ansicht mit Details",
+  "cat_view_grid": "Kompakte Ansicht",
+  "cat_clear_history": "Verlauf löschen",
+  "cat_clear_history_body": "Fortschritt und Gesehen-Markierungen in diesem Bereich werden gelöscht. Das lässt sich nicht rückgängig machen.",
+  "cat_toast_history_cleared": "Verlauf gelöscht",
+  "cat_pending": "{count} offen"
 }
