@@ -73,7 +73,7 @@ void main() {
     expect(focusedInfo(), contains('Ajustes'));
     await ok(tester);
     await settle(tester);
-    expect(focusedInfo(), contains('Listas de reproducción'),
+    expect(focusedInfo(), contains('Fuentes'),
         reason: 'OK en el raíl lleva el foco al contenido de Ajustes');
   }, timeout: const Timeout(Duration(seconds: 60)));
 }

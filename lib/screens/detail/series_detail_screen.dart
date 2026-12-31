@@ -27,6 +27,8 @@ import 'package:rensi_iptv/screens/detail/series_detail_model.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
+import 'package:rensi_iptv/services/discovery/discovery_service.dart';
+import 'package:rensi_iptv/widgets/discovery/discovery_rails.dart';
 
 part 'series_tv_view.dart';
 part 'series_touch_view.dart';
@@ -94,6 +96,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
   final Map<int, Map<int, TmdbEpisodeInfo>> _tmdbSeasons = {};
 
   List<ContentItem> similar = const [];
+  RelatedTitles related = RelatedTitles.none;
   List<ContentItem> versions = const [];
 
   /// Coincidencia corregida a mano: null = automática, 0 = ninguna.
@@ -273,6 +276,18 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
       genre: d?.genre,
     );
     if (mounted) setState(() => similar = list);
+    final item = widget.contentItem;
+    final playlist = AppState.currentPlaylist?.id;
+    // «Ninguna es correcta»: no hay de quién sacar parecidos.
+    if (!mounted || playlist == null || _match == 0) return;
+    final found = await DiscoveryService.instance.relatedTo(
+      playlistId: playlist,
+      id: item.id,
+      series: true,
+      locale: Localizations.localeOf(context),
+      tmdbId: _match ?? d?.tmdbId ?? tmdb?.id,
+    );
+    if (mounted) setState(() => related = found);
   }
 
   Future<void> _loadVersions() async {
@@ -860,7 +875,10 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
             label: loc.fic_undo,
             onSelected: undoLast,
           ),
-        if (credits.isNotEmpty || similar.isNotEmpty || versions.isNotEmpty)
+        if (credits.isNotEmpty ||
+            similar.isNotEmpty ||
+            !related.isEmpty ||
+            versions.isNotEmpty)
           DetailMenuItem(
             id: 'reparto',
             icon: DetailIcons.castGroup,
@@ -930,6 +948,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
         title: name,
         credits: credits,
         similar: similar,
+        related: related,
         versions: versions,
         onActor: openActor,
         onSimilar: openSimilar,
@@ -998,6 +1017,7 @@ class _SeriesExtrasPage extends StatelessWidget {
     required this.title,
     required this.credits,
     required this.similar,
+    required this.related,
     required this.versions,
     required this.onActor,
     required this.onSimilar,
@@ -1006,6 +1026,7 @@ class _SeriesExtrasPage extends StatelessWidget {
   final String title;
   final List<TmdbCredit> credits;
   final List<ContentItem> similar, versions;
+  final RelatedTitles related;
   final ValueChanged<TmdbCredit> onActor;
   final ValueChanged<ContentItem> onSimilar;
 
@@ -1035,12 +1056,22 @@ class _SeriesExtrasPage extends StatelessWidget {
                     DetailVersionsSection(items: versions, onOpen: onSimilar),
                   if (credits.isNotEmpty)
                     DetailCastSection(credits: credits, onActor: onActor),
-                  if (similar.isNotEmpty)
-                    DetailSimilarSection(
-                      ownerId: title,
-                      title: context.loc.fic_similar,
-                      items: similar,
-                      onOpen: onSimilar,
+                  if (similar.isNotEmpty || !related.isEmpty)
+                    DetailKeys(
+                      trapVertical: false,
+                      child: RelatedRails(
+                        id: title,
+                        series: true,
+                        initial: related,
+                        fallback: similar.isEmpty
+                            ? null
+                            : DetailSimilarSection(
+                                ownerId: title,
+                                title: context.loc.fic_similar,
+                                items: similar,
+                                onOpen: onSimilar,
+                              ),
+                      ),
                     ),
                 ],
               ),

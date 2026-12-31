@@ -45,6 +45,7 @@ import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol.dart';
 import 'package:rensi_iptv/services/tmdb_cast_resolver.dart';
 import 'package:rensi_iptv/utils/pre_buffer_monitor.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/utils/pre_buffer_verdict.dart';
 import 'package:rensi_iptv/services/mpv_properties.dart';
 import 'package:rensi_iptv/services/video_decoder_service.dart';
@@ -145,6 +146,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   StreamSubscription? _externalSubDataSubscription;
   StreamSubscription? _playbackSpeedSubscription;
   StreamSubscription? _castPlayPauseSubscription;
+  StreamSubscription<bool>? _pauseSubscription;
   StreamSubscription? _castSetVolumeSubscription;
   StreamSubscription? _castSeekSubscription;
   Duration? _seekPos;
@@ -1622,6 +1624,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
       _revealInfoBar();
     });
 
+    // El bloqueo con PIN tapa la app entera: aquí debajo no debe seguir sonando.
+    _pauseSubscription = EventBus()
+        .on<bool>('player_pause')
+        .listen((_) => _player.pause());
+
     // Cast: el móvil movió el slider de volumen del sheet de control; aplicar
     // en el player receptor (la TV). Escala 0-100 (igual que UserPreferences).
     _castSetVolumeSubscription =
@@ -1787,6 +1794,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _externalSubDataSubscription?.cancel();
     _playbackSpeedSubscription?.cancel();
     _castPlayPauseSubscription?.cancel();
+    _pauseSubscription?.cancel();
     _castSetVolumeSubscription?.cancel();
     _castSeekSubscription?.cancel();
     _seekHideTimer?.cancel();
@@ -2893,6 +2901,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // Keep the screen on while actually playing; release it on pause/stop so
     // we don't hold the wakelock in the background.
     _playingSubscription = _player.stream.playing.listen((playing) {
+      // Arranque quien arranque (reconexión, siguiente episodio, una orden de
+      // fuera): con la app cerrada con PIN no suena nada.
+      if (playing && AppLock.locked.value) unawaited(_player.pause());
       // FIX-2: la TV receptora reenvía su estado play/pausa REAL al móvil (junto
       // al 'cast_player_position'), para que el emisor no lo tenga que INFERIR por
       // el avance de la posición (que en pausa se congela y no distingue bien).
