@@ -600,6 +600,7 @@ class CastReceiverRuntime extends ChangeNotifier {
       final code = pin;
       if (nav == null || code.isEmpty) return;
       _setStatus(ReceiverStatus.pairing);
+      unawaited(background.bringToFront()); // el código hay que verlo
       // Con cualquier vídeo en marcha, o si acaban de cerrarlo: una tarjeta que
       // no tapa ni quita el foco.
       final closed = _pinClosedAt;
