@@ -1,12 +1,14 @@
+import 'dart:io';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/database/database.dart' show DownloadsCompanion;
 import 'package:rensi_iptv/input/input.dart';
 import 'package:rensi_iptv/models/api_configuration_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
-import 'package:rensi_iptv/repositories/catalog_repository.dart';
 import 'package:rensi_iptv/repositories/iptv_repository.dart';
 import 'package:rensi_iptv/screens/about/about_screen.dart';
 import 'package:rensi_iptv/screens/app_initializer_screen.dart';
@@ -29,14 +31,19 @@ import 'package:rensi_iptv/screens/remote/remote_guide_screen.dart';
 import 'package:rensi_iptv/screens/remote/remote_settings_screen.dart';
 import 'package:rensi_iptv/screens/search/search_screen.dart';
 import 'package:rensi_iptv/screens/series/series_screen.dart';
+import 'package:rensi_iptv/screens/settings/settings_screen.dart';
 import 'package:rensi_iptv/screens/tmdb_onboarding_screen.dart';
 import 'package:rensi_iptv/screens/trakt/trakt_connect_screen.dart';
 import 'package:rensi_iptv/screens/tv/tv_receiver_home.dart';
 import 'package:rensi_iptv/screens/xtream-codes/new_xtream_code_playlist_screen.dart';
 import 'package:rensi_iptv/screens/xtream-codes/xtream_code_home_screen.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/backup/backup_local_store.dart';
+import 'package:rensi_iptv/services/epg_refresh_service.dart';
+import 'package:rensi_iptv/services/epg/epg_repository.dart';
 import 'package:rensi_iptv/update/update_screen.dart';
 
+import '../services/epg/epg_test_support.dart' show loadTestSqlite;
 import '../integration/harness.dart';
 import '../integration/seed.dart';
 import '../screens/detail/detail_harness.dart'
@@ -67,6 +74,8 @@ final Map<String, ScreenBuilder> walkedScreens = {
   'en-vivo': (p) => XtreamCodeHomeScreen(playlist: p, initialIndex: 3),
   'mi-lista': (p) => XtreamCodeHomeScreen(playlist: p, initialIndex: 4),
   'ajustes': (p) => XtreamCodeHomeScreen(playlist: p, initialIndex: 5),
+  for (final c in SettingsCategory.values)
+    'ajustes-${c.name}': (_) => SettingsScreen(initial: c),
   'buscar': (_) => Scaffold(body: SearchScreen(onOpen: (_) {})),
   'pelicula': (_) => MovieScreen(contentItem: movieItem()),
   'serie': (_) => SeriesScreen(contentItem: seriesItem()),
@@ -78,13 +87,23 @@ final Map<String, ScreenBuilder> walkedScreens = {
   'actualizaciones': (_) => const UpdateScreen(),
   'acerca-de': (_) => const AboutScreen(version: '3.0.0'),
   'desarrollador': (_) => const DeveloperScreen(),
-  'guia-fuentes': (_) => const EpgSourcesScreen(),
+  'guia-fuentes': (_) {
+    final repo = EpgRepository(
+        path: '${_scratch.path}/epg.db', setup: loadTestSqlite);
+    return EpgSourcesScreen(
+        repository: repo,
+        service: EpgRefreshService(harnessDb,
+            repository: repo, playlistById: (_) async => null));
+  },
   'mando': (_) => const RemoteSettingsScreen(),
   'mando-guia': (_) => const RemoteGuideScreen(),
   'mando-reproductor': (_) =>
       const RemoteContextScreen(remoteContext: RemoteContext.vodPlayer),
   'trakt': (_) => const TraktConnectScreen(),
 };
+
+/// Carpeta de usar y tirar de la pantalla que se está recorriendo.
+late Directory _scratch;
 
 /// Lo que pasó al recorrer una pantalla.
 class Walk {
@@ -101,13 +120,15 @@ class Walk {
   final Set<FocusNode> visited = {};
 }
 
-/// Abre [name], recorre lo que haya con la cruceta y anota los desbordes.
+/// Abre [name] (o [screen]), recorre lo que haya con la cruceta y anota los desbordes.
 Future<Walk> walkScreen(
   WidgetTester tester,
   String name, {
   required Locale locale,
   double textScale = 1,
   int steps = 14,
+  ScreenBuilder? screen,
+  VoidCallback? onReady,
 }) async {
   final walk = Walk();
   final detail = name == 'pelicula' || name == 'serie';
@@ -124,6 +145,12 @@ Future<Walk> walkScreen(
   } else {
     await setUpHarness();
   }
+  _scratch = Directory.systemTemp.createTempSync('rensi_a11y');
+  LocalBackupStore.instance = LocalBackupStore(
+    appDirectories: () async => [_scratch],
+    downloadRoots: const [],
+    freeSpace: (_) async => 5000000000,
+  );
   final previous = FlutterError.onError;
   FlutterError.onError = (d) {
     final text = d.exceptionAsString().split('\n').first;
@@ -153,14 +180,18 @@ Future<Walk> walkScreen(
       );
       if (name == 'descargas') await _seedDownloads(playlist.id);
     });
-    await pumpScreen(tester, walkedScreens[name]!(playlist),
+    await pumpScreen(tester, (screen ?? walkedScreens[name]!)(playlist),
         size: null, locale: locale);
     // La base de datos responde en tiempo real, no en el del test.
-    for (var i = 0; i < 4; i++) {
+    for (var i = 0; i < 100; i++) {
       await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 40)));
       await tester.pump(const Duration(milliseconds: 100));
+      if (i >= 3 && FocusManager.instance.primaryFocus is! FocusScopeNode) {
+        break;
+      }
     }
+    onReady?.call();
     _visit(tester, walk);
     // Baja hasta el fondo y, de paso, entra en las filas.
     final into = Directionality.of(tester.element(find.byType(Scaffold).first)) ==
@@ -177,11 +208,13 @@ Future<Walk> walkScreen(
   } finally {
     // Desmontar cancela los temporizadores de cada pantalla.
     await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 8));
+    await tester.pump(const Duration(seconds: 31));
     FlutterError.onError = previous;
     semantics.dispose();
     tester.view.reset();
     tester.platformDispatcher.clearTextScaleFactorTestValue();
+    LocalBackupStore.instance = LocalBackupStore();
+    _scratch.deleteSync(recursive: true);
     await (detail ? tearDownDetail() : tearDownHarness());
   }
   return walk;
@@ -196,10 +229,16 @@ void _visit(WidgetTester tester, Walk walk) {
   final context = node?.context;
   if (node == null || context == null || node is FocusScopeNode) return;
   if (!walk.visited.add(node)) return;
-  final data = tester
-      .getSemantics(find.byElementPredicate((e) => e == context))
-      .getSemanticsData();
-  final spoken = '${data.label}${data.value}${data.hint}${data.tooltip}'.trim();
+  // Sin etiqueta propia, el lector dice la de lo que hay dentro.
+  final spoken = StringBuffer();
+  bool read(SemanticsNode n) {
+    final d = n.getSemanticsData();
+    spoken.write('${d.label}${d.value}${d.hint}${d.tooltip}'.trim());
+    if (spoken.isEmpty) n.visitChildren(read);
+    return spoken.isEmpty;
+  }
+
+  read(tester.getSemantics(find.byElementPredicate((e) => e == context)));
   if (spoken.isNotEmpty) return;
   final where = <String>[];
   context.visitAncestorElements((e) {
