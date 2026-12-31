@@ -40,7 +40,7 @@ class UpNextRule {
       return at == null
           ? null
           : UpNextItem(
-              kind: UpNextKind.open,
+              kind: UpNextAction.open,
               work: work,
               version: work.main,
               lastActivity: at,
@@ -61,7 +61,7 @@ class UpNextRule {
     }
 
     UpNextItem item(
-      UpNextKind kind,
+      UpNextAction kind,
       SourceEpisode e, {
       EpisodeEvidence? state,
     }) =>
@@ -80,7 +80,7 @@ class UpNextRule {
     // Ninguna copia tiene sus episodios descargados.
     if (work.episodes.values.every((l) => l.isEmpty)) {
       return UpNextItem(
-        kind: UpNextKind.open,
+        kind: UpNextAction.open,
         work: work,
         version: work.main,
         last: last.key,
@@ -93,7 +93,7 @@ class UpNextRule {
     if (last.value.status == EpisodeStatus.inProgress) {
       for (final v in versions) {
         final e = _find(work, v, last.key);
-        if (e != null) return item(UpNextKind.resume, e, state: last.value);
+        if (e != null) return item(UpNextAction.resume, e, state: last.value);
       }
       // A medias en otro aparato y aquí no está: saltar al siguiente sería
       // destriparle lo que le falta por ver.
@@ -116,8 +116,8 @@ class UpNextRule {
     if (best != null) {
       final s = work.states[best.key];
       return s?.status == EpisodeStatus.inProgress
-          ? item(UpNextKind.resume, best, state: s)
-          : item(UpNextKind.next, best);
+          ? item(UpNextAction.resume, best, state: s)
+          : item(UpNextAction.next, best);
     }
     // Todo lo de detrás está visto. ¿La está viendo otra vez?
     for (final v in consistent) {
@@ -126,7 +126,7 @@ class UpNextRule {
           .firstOrNull;
       final before = e == null ? null : work.states[e.key]?.at;
       if (before != null && last.value.at.difference(before) > _rewatchGap) {
-        return item(UpNextKind.rewatch, e!);
+        return item(UpNextAction.rewatch, e!);
       }
     }
     return null;
@@ -137,7 +137,7 @@ class UpNextRule {
       final e = _regular(work, v).firstOrNull;
       if (e == null) continue;
       return UpNextItem(
-        kind: UpNextKind.next,
+        kind: UpNextAction.next,
         work: work,
         version: v,
         episode: e,

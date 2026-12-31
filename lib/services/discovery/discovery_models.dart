@@ -218,7 +218,7 @@ class SeriesWork {
       ];
 }
 
-enum UpNextKind {
+enum UpNextAction {
   /// Se quedó a medias.
   resume,
 
@@ -248,13 +248,13 @@ class UpNextItem {
     this.isNew = false,
   });
 
-  final UpNextKind kind;
+  final UpNextAction kind;
   final SeriesWork work;
 
   /// Fuente de la que se va a reproducir.
   final SeriesVersion version;
 
-  /// Null solo en [UpNextKind.open].
+  /// Null solo en [UpNextAction.open].
   final SourceEpisode? episode;
 
   /// Último episodio visto, si se conoce su número.
@@ -281,7 +281,7 @@ class UpNextItem {
   String? get cover => _filled(version.cover);
 
   double? get progress =>
-      kind == UpNextKind.resume && state != null ? state!.fraction : null;
+      kind == UpNextAction.resume && state != null ? state!.fraction : null;
 
   bool isFrom(Playlist? active) => version.playlist.id == active?.id;
 
@@ -297,7 +297,7 @@ class UpNextItem {
       seriesId: version.id,
       title: e.title.isEmpty ? version.title : e.title,
       imagePath: image,
-      watchDuration: kind == UpNextKind.resume ? resumePosition : null,
+      watchDuration: kind == UpNextAction.resume ? resumePosition : null,
       totalDuration: total,
       lastWatched: state?.at ?? lastActivity,
     );
@@ -306,7 +306,7 @@ class UpNextItem {
   /// Dónde seguir. Trakt solo da un porcentaje: se aplica a la duración.
   Duration? get resumePosition {
     final s = state;
-    if (kind != UpNextKind.resume || s == null) return null;
+    if (kind != UpNextAction.resume || s == null) return null;
     if (s.position > Duration.zero) return s.position;
     final total = episode?.duration;
     return total == null ? null : total * s.fraction;

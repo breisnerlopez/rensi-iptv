@@ -102,13 +102,13 @@ void main() {
   SeriesWork work(SeriesVersion v) => SeriesWork(versions: [v], episodes: const {}, states: const {});
 
   UpNextItem next(String title,
-      {UpNextKind kind = UpNextKind.next, int season = 1, int number = 4}) {
+      {UpNextAction kind = UpNextAction.next, int season = 1, int number = 4}) {
     final v = version(title, title);
     return UpNextItem(
       kind: kind,
       work: work(v),
       version: v,
-      episode: kind == UpNextKind.open
+      episode: kind == UpNextAction.open
           ? null
           : SourceEpisode(
               version: v,
@@ -119,7 +119,7 @@ void main() {
       last: (1, 3),
       lastActivity: at,
       remaining: 2,
-      state: kind == UpNextKind.resume
+      state: kind == UpNextAction.resume
           ? EpisodeEvidence.local(
               position: const Duration(minutes: 20),
               total: const Duration(minutes: 50),
@@ -170,8 +170,8 @@ void main() {
           next('Dark'),
           next('Una serie con un nombre larguísimo que no cabe en la tarjeta',
               season: 2, number: 1),
-          next('A medias', kind: UpNextKind.resume, number: 3),
-          next('Sin episodios', kind: UpNextKind.open),
+          next('A medias', kind: UpNextAction.resume, number: 3),
+          next('Sin episodios', kind: UpNextAction.open),
         ]
         ..fresh = [
           fresh('Nueva', [(1, 5)]),
@@ -197,7 +197,7 @@ void main() {
   }
 
   testWidgets('la que está en «Seguir viendo» no se repite', (t) async {
-    s.next = [next('Dark'), next('A medias', kind: UpNextKind.resume)];
+    s.next = [next('Dark'), next('A medias', kind: UpNextAction.resume)];
     await pumpDesign(t, home(), surface: tabletSurface);
     expect(find.byType(UpNextCard), findsOneWidget);
     expect(find.text('Dark'), findsWidgets);

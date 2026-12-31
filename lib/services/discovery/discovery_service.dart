@@ -148,7 +148,7 @@ class DiscoveryService extends ChangeNotifier {
   List<UpNextItem> upNextRow({bool besideContinueWatching = true}) => [
         for (final i in upNext)
           if (!besideContinueWatching ||
-              i.kind != UpNextKind.resume ||
+              i.kind != UpNextAction.resume ||
               i.state?.origin == EvidenceOrigin.trakt ||
               !i.isFrom(AppState.currentPlaylist))
             i,
@@ -391,7 +391,7 @@ class DiscoveryService extends ChangeNotifier {
       for (final w in await library.works(part, s, trakt, claimed: claimed)) {
         final item = UpNextRule.decide(w, now: now);
         if (item == null || _isDismissed(item)) continue;
-        if (item.kind == UpNextKind.open && !await _worthOpening(item, now)) {
+        if (item.kind == UpNextAction.open && !await _worthOpening(item, now)) {
           continue;
         }
         out.add(item);
@@ -424,7 +424,7 @@ class DiscoveryService extends ChangeNotifier {
   Future<bool> _verifyOpen(List<UpNextItem> items) async {
     final ids = [
       for (final i in items)
-        if (i.kind == UpNextKind.open && i.version.tmdb != null)
+        if (i.kind == UpNextAction.open && i.version.tmdb != null)
           if (!_verified.contains(i.version.tmdb)) i.version.tmdb!,
     ];
     if (ids.isEmpty || !await tmdb.isAvailable) return false;
@@ -494,7 +494,7 @@ class DiscoveryService extends ChangeNotifier {
   Future<void> preparePlayback(UpNextItem item) async {
     final h = item.toWatchHistory();
     final s = item.state;
-    if (h == null || s == null || item.kind != UpNextKind.resume) return;
+    if (h == null || s == null || item.kind != UpNextAction.resume) return;
     if (s.versionKey == item.version.key) return; // ya está en su sitio
     final position = item.resumePosition, total = h.totalDuration;
     if (position == null || total == null || total <= Duration.zero) return;

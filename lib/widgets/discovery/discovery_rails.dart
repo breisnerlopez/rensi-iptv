@@ -34,7 +34,7 @@ class UpNextCard extends StatelessWidget {
       imageUrl: item.image,
       badge: item.version.label,
       isNew: item.isNew,
-      progress: item.kind == UpNextKind.resume ? item.progress : null,
+      progress: item.kind == UpNextAction.resume ? item.progress : null,
       width: width,
       focusNode: focusNode,
       reveal: reveal,

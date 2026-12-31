@@ -113,6 +113,19 @@ void main() {
       expect(d.notifier.shown, isEmpty);
     });
 
+    test('mirar con la lista a medio descargar no lo vuelve todo nuevo',
+        () async {
+      await d.loadM3u('m', {'Dark': {1: [1, 2, 3, 4, 5, 6]}});
+      await d.afterCatalogueChange();
+      await d.service.dismissNew(d.service.newEpisodes.single);
+      await d.loadM3u('m', {'Dark': {1: [6]}});
+      expect(await d.afterCatalogueChange(), isEmpty);
+      await d.loadM3u('m', {});
+      expect(await d.afterCatalogueChange(), isEmpty);
+      await d.loadM3u('m', {'Dark': {1: [1, 2, 3, 4, 5, 6]}});
+      expect(await d.afterCatalogueChange(), isEmpty);
+    });
+
     test('la lista cambió de numeración: se empieza de nuevo', () async {
       await d.loadM3u('m', {'Dark': {1: [1, 2, 3, 4]}});
       await d.afterCatalogueChange();

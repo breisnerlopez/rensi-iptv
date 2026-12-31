@@ -16,9 +16,9 @@ abstract final class DiscoveryLabels {
     }
     final c = code(l, e.key);
     return switch (i.kind) {
-      UpNextKind.resume => l.dsc_continue(c),
-      UpNextKind.rewatch => l.dsc_rewatch(c),
-      UpNextKind.next || UpNextKind.open =>
+      UpNextAction.resume => l.dsc_continue(c),
+      UpNextAction.rewatch => l.dsc_rewatch(c),
+      UpNextAction.next || UpNextAction.open =>
         i.last != null && e.season > i.last!.$1 && i.last!.$1 > 0
             ? l.dsc_new_season(c)
             : l.dsc_next(c),

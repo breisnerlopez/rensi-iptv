@@ -234,6 +234,9 @@ class NewEpisodesTracker {
           // puede comparar. Se empieza de nuevo.
           final renumbered = s.keys != null &&
               s.keys!.length > 2 &&
+              // Con muchos menos no es otra numeración: es una lista a medio
+              // descargar, y al completarse parecería todo nuevo.
+              current.length * 2 >= s.keys!.length &&
               s.keys!.where(current.contains).length * 2 < s.keys!.length;
           if (fresh.isNotEmpty && !renumbered) {
             exact = true;
