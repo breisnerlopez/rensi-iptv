@@ -6,7 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 /// Trinquete de literales: fuera de `lib/design/` no se escriben colores,
 /// tamaños de letra, radios ni iconos a mano. Lo que ya existía está contado en
 /// `literal_baseline.json`, por archivo, y solo puede BAJAR; un archivo nuevo
-/// empieza en cero.
+/// empieza en cero. También vigila `copyWith(fontWeight:)` y las animaciones
+/// caras.
 ///
 /// Tras limpiar un archivo, baja su cuenta con:
 ///   UPDATE_LITERALS=1 flutter test test/design/literals_test.dart
@@ -20,6 +21,11 @@ final Map<String, RegExp> _rules = {
   'fontSize': RegExp(r'\bfontSize:\s*[0-9]'),
   'radio': RegExp(r'\b(?:BorderRadius|Radius)\.circular\(\s*[0-9]'),
   'icono': RegExp(r'(?<!\w)Icons\.'),
+  // En las fuentes variables no cambia el dibujo: `estilo.weight(700)`.
+  'peso': RegExp(r'\.copyWith\((?:[^()]|\([^()]*\))*\bfontWeight:'),
+  // Caras en una TV modesta: el foco de Rensi solo repinta.
+  'animación': RegExp(r'\b(?:AnimatedContainer|AnimatedScale|BackdropFilter)\(|'
+      r'\bImageFilter\.blur\('),
 };
 
 Map<String, Map<String, int>> _scan() {
@@ -72,6 +78,21 @@ void main() {
             '(import package:rensi_iptv/design/design.dart):\n'
             '${worse.join('\n')}');
 
+    // La cuenta también tiene que BAJAR cuando se limpia: si no, se podría volver
+    // a ensuciar hasta la cifra antigua.
+    if (!Platform.environment.containsKey('UPDATE_LITERALS')) {
+      final stale = [
+        for (final MapEntry(key: path, value: counts) in base.entries)
+          for (final MapEntry(key: rule, value: was) in counts.entries)
+            if ((now[path]?[rule] ?? 0) < was)
+              '$path · $rule: $was → ${now[path]?[rule] ?? 0}',
+      ];
+      expect(stale, isEmpty,
+          reason: '¡bien, hay menos literales! Apúntalo con '
+              'UPDATE_LITERALS=1 flutter test test/design/literals_test.dart:\n'
+              '${stale.join('\n')}');
+    }
+
     if (!file.existsSync() ||
         Platform.environment.containsKey('UPDATE_LITERALS')) {
       file.writeAsStringSync(
@@ -89,6 +110,15 @@ void main() {
     expect(_rules['radio']!.hasMatch('BorderRadius.circular(12)'), isTrue);
     expect(_rules['icono']!.hasMatch('Icon(Icons.add)'), isTrue);
     expect(_rules['icono']!.hasMatch('RensiIcons.add'), isFalse);
+    expect(
+        _rules['peso']!.hasMatch(
+            't.body.copyWith(color: c.of(x), fontWeight: FontWeight.w700)'),
+        isTrue);
+    expect(_rules['peso']!.hasMatch('t.body.weight(700).copyWith(color: x)'),
+        isFalse);
+    expect(_rules['peso']!.hasMatch('TextStyle(fontWeight: FontWeight.w700)'),
+        isFalse);
+    expect(_rules['animación']!.hasMatch('AnimatedScale(scale: 1)'), isTrue);
   });
 
   test('sin animaciones caras en el sistema de diseño', () {

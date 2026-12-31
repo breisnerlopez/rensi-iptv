@@ -201,7 +201,22 @@ List<FontVariation> rensiDisplayAxes(double size, int weight) => [
   FontVariation('wght', weight.toDouble()),
 ];
 
+extension RensiFontAxesX on List<FontVariation> {
+  /// Los mismos ejes sin `wght`, para estilos que otros HEREDAN: el eje heredado
+  /// ganaría al `fontWeight` de quien los hereda.
+  List<FontVariation> get withoutWeight => [
+    for (final v in this)
+      if (v.axis != 'wght') v,
+  ];
+}
+
 extension RensiTextStyleX on TextStyle {
+  /// Este estilo para un `DefaultTextStyle` (ver [RensiFontAxesX.withoutWeight]).
+  TextStyle get heritable => copyWith(
+    fontVariations: (fontVariations ?? const <FontVariation>[]).withoutWeight,
+  );
+
+
   /// Cambia el grosor en los dos sitios que importan: `fontWeight` y el eje
   /// `wght` de la fuente variable (cambiar solo el primero no basta).
   TextStyle weight(int w) => copyWith(
@@ -309,7 +324,8 @@ class RensiLegacyTextScaler extends TextScaler {
   int get hashCode => userFactor.hashCode;
 }
 
-/// Aplica [RensiLegacyTextScaler] bajo `MaterialApp.builder` en TV. Cuando
+/// Aplica [RensiLegacyTextScaler] bajo `MaterialApp.builder` en TV; en teléfono
+/// y tableta manda el tamaño de texto del sistema, sin límites. Cuando
 /// todas las pantallas usen `RensiScreen`, se cambia por [RensiTextScale].
 class RensiLegacyTextBridge extends StatelessWidget {
   const RensiLegacyTextBridge({super.key, required this.child});
@@ -322,12 +338,7 @@ class RensiLegacyTextBridge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Un teléfono apaisado también pasa de 900 dp de ancho, pero sus tamaños ya
-    // son de móvil. Las tabletas anchas sí usan la maquetación de TV.
-    if (!ResponsiveHelper.isTenFoot(context) &&
-        MediaQuery.sizeOf(context).shortestSide < 600) {
-      return child;
-    }
+    if (!ResponsiveHelper.isTenFoot(context)) return child;
     return ListenableBuilder(
       listenable: RensiDisplay.instance,
       builder: (context, _) => MediaQuery(
