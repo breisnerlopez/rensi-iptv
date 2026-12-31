@@ -11,6 +11,7 @@ import 'package:rensi_iptv/services/backup/auto_backup.dart';
 import 'package:rensi_iptv/services/backup/backup_local_store.dart';
 import 'package:rensi_iptv/services/backup/upgrade_guard.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
+import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -79,9 +80,11 @@ class _BackupScreenState extends State<BackupScreen> {
   }
 
   Future<String?> _askPassword() async {
-    final accounts = await BackupService.hasAccounts();
+    // Sin ella no van las claves de las listas ni las cuentas.
+    final secrets = await BackupService.hasAccounts() ||
+        (await PlaylistService.getPlaylists()).isNotEmpty;
     if (!mounted) return null;
-    return askNewBackupPassword(context, recommended: accounts);
+    return askNewBackupPassword(context, recommended: secrets);
   }
 
   /// Contraseña y bytes de una copia nueva, o null si se cancela o falla.
@@ -92,7 +95,7 @@ class _BackupScreenState extends State<BackupScreen> {
     return withBackupProgress(
       context,
       context.loc.bak_working,
-      () => BackupService.exportBackupBytes(
+      () => BackupService.exportOutside(
         passphrase: password,
         settingsOnly: settingsOnly,
       ),

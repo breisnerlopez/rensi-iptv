@@ -35,6 +35,10 @@ class CastPlaybackEvent {
   final String playId;
   final CastRole role;
   final bool reportsToTrakt;
+
+  /// La TV está en incógnito, o el título es de una categoría que allí está
+  /// oculta, bloqueada o es de adultos: no lo registra ninguno de los dos.
+  final bool private;
   final CastQueueItem item;
   final String contentType; // 'live' | 'vod' | 'series' | 'file'
   final String seriesId;
@@ -54,6 +58,7 @@ class CastPlaybackEvent {
     required this.playId,
     required this.role,
     required this.reportsToTrakt,
+    this.private = false,
     required this.item,
     required this.contentType,
     this.seriesId = '',

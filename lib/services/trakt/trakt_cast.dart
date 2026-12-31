@@ -21,6 +21,7 @@ class TraktCastEvent {
     required this.reports,
     required this.onThisDevice,
     this.title = '',
+    this.private = false,
   });
   final TraktCastEventType type;
 
@@ -44,6 +45,9 @@ class TraktCastEvent {
   /// Se reproduce aquí (TV) o en el otro aparato (teléfono).
   final bool onThisDevice;
   final String title;
+
+  /// El otro aparato pide que no se registre: ni aquí ni allí.
+  final bool private;
 }
 
 /// Lo que Trakt necesita del casting, sin depender de él.
@@ -123,7 +127,10 @@ class CastAwarePlaybackEvents implements PlaybackEvents {
       'series' => ContentType.series,
       _ => null, // directo o archivo suelto
     };
-    if (!e.reports || type == null || e.playlistId.isEmpty) return;
+    final private =
+        e.private || (e.onThisDevice && PlayerState.incognito.value);
+    // Lo privado se avisa aunque registre el otro: aquí pudo empezar a contarse.
+    if (!e.reports && !private || type == null || e.playlistId.isEmpty) return;
     _out.add(PlaybackEvent(
       switch (e.type) {
         TraktCastEventType.started => PlaybackEventType.started,
@@ -137,7 +144,7 @@ class CastAwarePlaybackEvents implements PlaybackEvents {
         streamId: e.streamId,
         type: type,
         title: e.title,
-        private: e.onThisDevice && PlayerState.incognito.value,
+        private: private,
       ),
       position: e.position,
       duration: e.duration,

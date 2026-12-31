@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:rensi_iptv/design/rensi_tokens.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/tv/focus_highlight.dart';
@@ -478,7 +479,16 @@ class _TvFieldTraversalState extends State<TvFieldTraversal>
           ),
           child: ExcludeFocus(
             excluding: !_editing,
-            child: AbsorbPointer(absorbing: !_editing, child: child),
+            child: AbsorbPointer(
+              absorbing: !_editing,
+              // El anillo va por dentro del borde: que no pise el texto ni el
+              // contador.
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: RensiSpace.s2, vertical: RensiSpace.s1),
+                child: child,
+              ),
+            ),
           ),
         ),
       ),

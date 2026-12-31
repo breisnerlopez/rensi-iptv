@@ -78,7 +78,7 @@ abstract final class AutoBackup {
       final location = await store.locationFor(await backupAutoTarget.read());
       if (location == null) throw StateError('ningún sitio donde escribir');
       await store.save(
-        await BackupService.exportBackupBytes(automatic: true),
+        await BackupService.exportOutside(automatic: true),
         location,
         automatic: true,
         now: time,

@@ -410,6 +410,31 @@ class TraktLibrary {
     }
   }
 
+  /// ¿No debe contarse fuera? Para lo recibido por casting: aquí un episodio
+  /// puede no estar cargado aún, pero su serie sí.
+  Future<bool> isPrivate({
+    required String playlistId,
+    required String streamId,
+    required ContentType type,
+    String seriesId = '',
+    String title = '',
+  }) async {
+    if (isAdultTitle(title)) return true;
+    if (playlistId.isEmpty) return false;
+    if (seriesId.isNotEmpty) {
+      final s = (await _seriesById(playlistId, {seriesId}))[seriesId];
+      if (s != null) {
+        final privacy = await TraktPrivacy.load(_db);
+        if (privacy.hides(playlistId, s.$4, isShow: true, title: s.$1)) {
+          return true;
+        }
+      }
+    }
+    final id = await identify(
+        playlistId: playlistId, streamId: streamId, type: type);
+    return id?.private ?? false;
+  }
+
   /// Cuáles de estos títulos (`603|movie`, `1399|tv`) solo están aquí en sitios
   /// privados. Con otra copia a la vista, el título no delata nada.
   Future<Set<String>> privateTitles(Set<String> wishKeys) async {

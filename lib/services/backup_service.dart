@@ -51,12 +51,15 @@ class BackupService {
   }
 
   /// Crea la copia completa. Con [passphrase] sale cifrada. [destination]
-  /// deja fuera los secretos que no deben ir a ese destino. Con [settingsOnly]
+  /// deja fuera los secretos que no deben ir a ese destino. Sin
+  /// [includeSecrets], el historial y los favoritos solo van si se pide con
+  /// [includeActivity]. Con [settingsOnly]
   /// lleva solo los ajustes: ni listas, ni cuentas, ni historial.
   static Future<Uint8List> exportBackupBytes({
     String? passphrase,
     BackupDestination destination = BackupDestination.file,
     bool includeSecrets = true,
+    bool? includeActivity,
     bool settingsOnly = false,
     bool automatic = false,
   }) =>
@@ -64,14 +67,34 @@ class BackupService {
             passphrase: passphrase,
             destination: destination,
             includeSecrets: includeSecrets,
+            includeActivity: includeActivity,
             settingsOnly: settingsOnly,
             automatic: automatic,
           ));
+
+  /// Una copia que sale de Rensi: a una carpeta que otros ven, a Drive, a otro
+  /// aparato. Sin [passphrase] no lleva claves, cuentas, PIN ni una sola
+  /// dirección de las fuentes; sí ajustes, favoritos e historial.
+  static Future<Uint8List> exportOutside({
+    String? passphrase,
+    BackupDestination destination = BackupDestination.file,
+    bool settingsOnly = false,
+    bool automatic = false,
+  }) =>
+      exportBackupBytes(
+        passphrase: passphrase,
+        destination: destination,
+        includeSecrets: passphrase != null && passphrase.isNotEmpty,
+        includeActivity: true,
+        settingsOnly: settingsOnly,
+        automatic: automatic,
+      );
 
   static Future<Uint8List> _export({
     String? passphrase,
     BackupDestination destination = BackupDestination.file,
     bool includeSecrets = true,
+    bool? includeActivity,
     bool settingsOnly = false,
     bool automatic = false,
   }) async =>
@@ -86,8 +109,8 @@ class BackupService {
           settingsOnly: settingsOnly,
           destination: destination,
         ),
-        pages: includeSecrets && !settingsOnly
-            ? BackupCollector.pages()
+        pages: (includeActivity ?? includeSecrets) && !settingsOnly
+            ? BackupCollector.pages(includeSecrets: includeSecrets)
             : const Stream.empty(),
         passphrase: passphrase,
       );
@@ -325,12 +348,8 @@ class BackupService {
   /// usuario lo cierra.
   static Future<bool> exportToFile({
     String? passphrase,
-    bool includeSecrets = true,
   }) async {
-    final bytes = await exportBackupBytes(
-      passphrase: passphrase,
-      includeSecrets: includeSecrets,
-    );
+    final bytes = await exportOutside(passphrase: passphrase);
     // Same FileType.any rationale as the import picker — the SAF picker on
     // some Android TV firmwares (Mi Box, certain Realtek boxes) rejects
     // the MIME-constrained intent and would otherwise throw here.
