@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/input/input.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/global_search_result.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
@@ -15,7 +16,7 @@ import 'package:rensi_iptv/screens/search/search_focus.dart';
 import 'package:rensi_iptv/screens/search/search_keyboard.dart';
 import 'package:rensi_iptv/screens/search/search_model.dart';
 import 'package:rensi_iptv/screens/search/search_results.dart';
-import 'package:rensi_iptv/screens/settings/general_settings_section.dart';
+import 'package:rensi_iptv/screens/search/tmdb_key_screen.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/voice_search_service.dart';
 
@@ -32,6 +33,7 @@ class SearchScreen extends StatefulWidget {
     required this.onOpen,
     this.initialPerson,
     this.initialQuery,
+    this.startWithVoice = false,
   });
 
   /// Abre la ficha o el canal. Puede devolver un `Future` que termine al volver.
@@ -42,6 +44,9 @@ class SearchScreen extends StatefulWidget {
 
   /// Empieza con esto escrito (Asistente, «Buscar por nombre»).
   final String? initialQuery;
+
+  /// Empieza escuchando (botón de búsqueda por voz del mando).
+  final bool startWithVoice;
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -121,8 +126,10 @@ class _SearchScreenState extends State<SearchScreen>
         openDrill(SearchDrill.person(person), const ValueKey('inicial'));
       } else if (query.isNotEmpty) {
         _setQuery(query);
+        _typed = false;
         _goToResults = _isTv;
       }
+      if (widget.startWithVoice) unawaited(_startVoice());
     });
   }
 
@@ -238,7 +245,11 @@ class _SearchScreenState extends State<SearchScreen>
 
   // --- Escribir --------------------------------------------------------------
 
+  /// Lo buscado se escribió aquí; no llegó puesto desde otra pantalla.
+  bool _typed = false;
+
   void _setQuery(String value) {
+    _typed = true;
     if (_text.text != value) {
       _text.value = TextEditingValue(
         text: value,
@@ -353,7 +364,7 @@ class _SearchScreenState extends State<SearchScreen>
     if (!mounted) return;
     if (_editing) _stopEditing(goToResults: false);
     _setQuery(text);
-    unawaited(_model.remember(text));
+    _model.rememberIfFound(text);
     if (_isTv) {
       _goToResults = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -584,13 +595,14 @@ class _SearchScreenState extends State<SearchScreen>
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
+  /// La clave de TMDb se pide aquí mismo: en Ajustes había que buscarla entre
+  /// treinta opciones.
   @override
-  void openSettings() {
-    // GeneralSettingsWidget es una sección, no una pantalla: necesita su propio
-    // armazón con desplazamiento.
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const _SettingsHostScreen()),
+  void openSettings() async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(builder: (_) => const TmdbKeyScreen()),
     );
+    if (saved == true && mounted) _model.retry();
   }
 
   Future<void> _chooseSource() async {
@@ -615,6 +627,7 @@ class _SearchScreenState extends State<SearchScreen>
     final drillIsRoute = _enteredByPerson && _model.drill != null;
     return PopScope(
       canPop: !_editing &&
+          !_keepsQuery &&
           !_backToAll &&
           (_model.drill == null || drillIsRoute),
       onPopInvokedWithResult: (popped, _) {
@@ -624,11 +637,31 @@ class _SearchScreenState extends State<SearchScreen>
           _stopEditing(goToResults: false);
         } else if (_model.drill == null && _backToAll) {
           showFilter(SearchFilter.all);
+        } else if (_model.drill == null && _keepsQuery) {
+          // Con el mando, escribir cuesta: ATRÁS vuelve antes a lo escrito.
+          if (_resultsColumn.hasFocus) {
+            _focusKeyboard();
+          } else {
+            Navigator.of(context).pop();
+          }
         } else {
           closeDrill();
         }
       },
-      child: Focus(
+      child: RemoteActionScope(
+        onlyWithFocus: true,
+        actions: {
+          RensiAction.voiceSearch: (_) {
+            unawaited(_startVoice());
+            return true;
+          },
+        },
+        child: _root(context),
+      ),
+    );
+  }
+
+  Widget _root(BuildContext context) => Focus(
         canRequestFocus: false,
         skipTraversal: true,
         onKeyEvent: _onRootKey,
@@ -637,9 +670,10 @@ class _SearchScreenState extends State<SearchScreen>
             builder: (context) => _isTv ? _tv(context) : _touch(context),
           ),
         ),
-      ),
-    );
-  }
+      );
+
+  /// TV, con algo escrito: ATRÁS desde los resultados va al teclado.
+  bool get _keepsQuery => _isTv && _typed && _model.query.trim().isNotEmpty;
 
   bool get _backToAll => _fromSeeAll && _model.onlyType != null;
 
@@ -854,7 +888,7 @@ class _SearchScreenState extends State<SearchScreen>
                             widget.initialQuery == null,
                         textInputAction: TextInputAction.search,
                         onChanged: _setQuery,
-                        onSubmitted: (v) => _model.remember(v),
+                        onSubmitted: _model.rememberIfFound,
                         style: t.bodyLarge.copyWith(color: c.text),
                         cursorColor: c.accent,
                         decoration: InputDecoration(
@@ -964,7 +998,9 @@ class _FilterBar extends StatelessWidget {
         : m.minTarget;
     return SizedBox(
       height: height,
-      child: SingleChildScrollView(
+      child: _EdgeFade(
+        width: end,
+        child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         padding: EdgeInsetsDirectional.only(start: start, end: end),
         child: Row(
@@ -990,23 +1026,45 @@ class _FilterBar extends StatelessWidget {
             ],
           ],
         ),
+        ),
       ),
     );
   }
 }
 
-/// Aloja [GeneralSettingsWidget] como pantalla para «añade tu clave de TMDb».
-class _SettingsHostScreen extends StatelessWidget {
-  const _SettingsHostScreen();
+/// Funde el final de una tira con el fondo: una píldora partida en seco parece un
+/// fallo; desvanecida, que hay más.
+class _EdgeFade extends StatelessWidget {
+  const _EdgeFade({required this.width, required this.child});
+
+  final double width;
+  final Widget child;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(context.loc.settings)),
-        body: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
-            children: const [GeneralSettingsWidget()],
+  Widget build(BuildContext context) {
+    final bg = RensiColors.of(context).bg;
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        child,
+        PositionedDirectional(
+          end: 0,
+          top: 0,
+          bottom: 0,
+          width: width,
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: AlignmentDirectional.centerStart,
+                  end: AlignmentDirectional.centerEnd,
+                  colors: [bg.withValues(alpha: 0), bg],
+                ),
+              ),
+            ),
           ),
         ),
-      );
+      ],
+    );
+  }
 }

@@ -15,6 +15,7 @@ import 'package:rensi_iptv/utils/channel_order.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:rensi_iptv/utils/resume_position.dart';
 import 'package:rensi_iptv/widgets/channel_number_overlay.dart';
+import 'package:rensi_iptv/input/player_remote_actions.dart';
 import 'package:rensi_iptv/widgets/player/controls/media_kit_controls_delegate.dart';
 import 'package:rensi_iptv/widgets/player/controls/player_controls_delegate.dart' show PlayerPhase;
 import 'package:rensi_iptv/widgets/player/controls/player_links.dart';
@@ -45,6 +46,7 @@ import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol.dart';
 import 'package:rensi_iptv/services/tmdb_cast_resolver.dart';
 import 'package:rensi_iptv/utils/pre_buffer_monitor.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/utils/pre_buffer_verdict.dart';
 import 'package:rensi_iptv/services/mpv_properties.dart';
 import 'package:rensi_iptv/services/video_decoder_service.dart';
@@ -146,6 +148,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   StreamSubscription? _externalSubDataSubscription;
   StreamSubscription? _playbackSpeedSubscription;
   StreamSubscription? _castPlayPauseSubscription;
+  StreamSubscription<bool>? _pauseSubscription;
   StreamSubscription? _castSetVolumeSubscription;
   StreamSubscription? _castSeekSubscription;
   Duration? _seekPos;
@@ -350,6 +353,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   // teclas y las barras son de esa capa. Null en móvil → controles táctiles.
   MediaKitControlsDelegate? _tvDelegate;
   TvPlayerController? _tvControls;
+  VoidCallback? _detachRemote;
   bool _tvWantsBack = false;
   bool _tvSubtitlesUp = false;
   bool _tvEngineReady = false; // el motor ya admite que se creen los controles
@@ -487,6 +491,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     );
     _tvControls = TvPlayerController(delegate: delegate)
       ..addListener(_onTvControlsChanged);
+    _detachRemote = PlayerRemoteActions.attach(_tvControls!);
   }
 
   void _onTvControlsChanged() {
@@ -1631,6 +1636,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
       _revealInfoBar();
     });
 
+    // El bloqueo con PIN tapa la app entera: aquí debajo no debe seguir sonando.
+    _pauseSubscription = EventBus()
+        .on<bool>('player_pause')
+        .listen((_) => _player.pause());
+
     // Cast: el móvil movió el slider de volumen del sheet de control; aplicar
     // en el player receptor (la TV). Escala 0-100 (igual que UserPreferences).
     _castSetVolumeSubscription =
@@ -1765,6 +1775,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   @override
   void dispose() {
     PlayerState.isPlayerActive = false;
+    _detachRemote?.call();
     _tvControls?.dispose();
     _tvDelegate?.dispose();
     // Cancel timer and save watch history one last time before disposing
@@ -1795,6 +1806,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _externalSubDataSubscription?.cancel();
     _playbackSpeedSubscription?.cancel();
     _castPlayPauseSubscription?.cancel();
+    _pauseSubscription?.cancel();
     _castSetVolumeSubscription?.cancel();
     _castSeekSubscription?.cancel();
     _seekHideTimer?.cancel();
@@ -3130,6 +3142,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // Keep the screen on while actually playing; release it on pause/stop so
     // we don't hold the wakelock in the background.
     _playingSubscription = _player.stream.playing.listen((playing) {
+      // Arranque quien arranque (reconexión, siguiente episodio, una orden de
+      // fuera): con la app cerrada con PIN no suena nada.
+      if (playing && AppLock.locked.value) unawaited(_player.pause());
       // FIX-2: la TV receptora reenvía su estado play/pausa REAL al móvil (junto
       // al 'cast_player_position'), para que el emisor no lo tenga que INFERIR por
       // el avance de la posición (que en pausa se congela y no distingue bien).

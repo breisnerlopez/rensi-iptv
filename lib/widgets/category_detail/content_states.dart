@@ -28,7 +28,7 @@ class ErrorState extends StatelessWidget {
               style: const TextStyle(color: Colors.red)),
           const SizedBox(height: 16),
           ElevatedButton(
-              onPressed: onRetry, child: Text(context.loc.try_again)),
+              onPressed: onRetry, child: Text(context.loc.dis_retry)),
         ],
       ),
     );

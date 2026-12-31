@@ -1,3 +1,19 @@
 {
-  "dat_empty_catalogue_kept": "Tu proveedor ha devuelto una lista vacía, así que se conserva el contenido guardado. Si es correcto, actualiza otra vez."
+  "dat_empty_catalogue_kept": "Tu proveedor ha devuelto una lista vacía, así que se conserva el contenido guardado. Si es correcto, actualiza otra vez.",
+  "dat_offline": "Este aparato no tiene conexión. Revisa la red y vuelve a intentarlo.",
+  "dat_panel_down": "El servidor de esta lista no responde. Puede ser la red o que el proveedor esté caído.",
+  "dat_download_failed": "No se pudo descargar el contenido",
+  "dat_catalogue_kept": "Tu catálogo guardado sigue disponible.",
+  "dat_back_to_catalogue": "Volver al catálogo",
+  "dat_m3u_empty": "La lista llegó vacía o no se pudo leer.",
+  "dat_content_failed": "No se pudo cargar el contenido guardado. Vuelve a intentarlo.",
+  "dat_type_m3u": "Lista M3U",
+  "dat_list_name": "Lista",
+  "dat_server_address": "Dirección del servidor",
+  "dat_server_address_required": "Escribe la dirección del servidor",
+  "dat_search_hint": "Título, canal o persona",
+  "dat_live_empty_hint": "Esta lista no trae canales. Actualiza el contenido en Ajustes o cambia de fuente.",
+  "dat_live_no_recents": "Aquí aparecerán los últimos canales que veas.",
+  "dat_needs_attention": "Necesita atención",
+  "dat_refresh_running": "Esta lista ya se está actualizando en segundo plano."
 }

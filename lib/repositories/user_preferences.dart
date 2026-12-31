@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import 'prefs/drive_prefs.dart';
+import 'prefs/ajustes_prefs.dart';
 import 'prefs/prefs_registry.dart';
 
 class UserPreferences {
@@ -162,10 +163,7 @@ class UserPreferences {
     _keyCatalogSeries,
     _keyTvTextScale,
     _keyTvReduceMotion,
-    _keyStartSection,
     _keyHomeRows,
-    _keyHomeContextStrip,
-    _keySourcesRefreshHours,
     _keySourceOrder,
     _keyUpdateCheck,
     _keyUpdateChannel,
@@ -269,9 +267,6 @@ class UserPreferences {
     _keyShowRemoteHints: (v) => v is bool ? v : null,
     _keyRemoteHintCounts: _hintCountsOrNull,
     _keySetupCardDismissed: (v) => v is bool ? v : null,
-    _keyStartSection: (v) => v is String && startSections.contains(v) ? v : null,
-    _keyHomeContextStrip: (v) => v is bool ? v : null,
-    _keySourcesRefreshHours: (v) => v is num ? v.toInt().clamp(0, 168) : null,
     _keyHomeRows: _stringListOrNull,
     _keySourceOrder: _stringListOrNull,
     // Mismo criterio que `xmltv_url`: de una copia, solo direcciones http(s).
@@ -1295,32 +1290,23 @@ class UserPreferences {
 
   // ── Navegación (ver lib/navigation/) ───────────────────────────────────────
 
-  /// Con qué se abre la app. `last` = donde se dejó; `channel` = el último canal.
-  static const String _keyStartSection = 'start_section';
-  static const List<String> startSections = [
-    'home', 'movies', 'series', 'live', 'last', 'channel', //
-  ];
+  // `start_section`, `home_context_strip` y `sources_refresh_h` se declaran UNA
+  // vez, con su fila de Ajustes, en `prefs/ajustes_prefs.dart`.
+  static const List<String> startSections = startSectionValues;
+  static Future<String> getStartSection() => startSection.read();
+  static Future<void> setStartSection(String value) => startSection.write(value);
+  static Future<bool> getHomeContextStrip() => homeContextStrip.read();
+  static Future<void> setHomeContextStrip(bool value) =>
+      homeContextStrip.write(value);
+  static Future<int> getSourcesRefreshHours() => sourcesRefreshHours.read();
 
   /// Filas del Inicio en su orden; las escondidas llevan «-» delante.
   static const String _keyHomeRows = 'home_rows';
-  static const String _keyHomeContextStrip = 'home_context_strip';
-
-  /// Horas entre actualizaciones del catálogo; 0 = solo a mano.
-  static const String _keySourcesRefreshHours = 'sources_refresh_h';
 
   /// Identificadores de las listas, en el orden elegido.
   static const String _keySourceOrder = 'source_order';
   static const String _keyLastSection = 'last_section';
   static const String _keyFocusMemory = 'focus_memory';
-
-  static Future<String> getStartSection() async {
-    final v =
-        (await SharedPreferences.getInstance()).getString(_keyStartSection);
-    return startSections.contains(v) ? v! : 'home';
-  }
-
-  static Future<void> setStartSection(String value) async =>
-      (await SharedPreferences.getInstance()).setString(_keyStartSection, value);
 
   static Future<List<String>> getHomeRows() async =>
       (await SharedPreferences.getInstance()).getStringList(_keyHomeRows) ??
@@ -1329,18 +1315,6 @@ class UserPreferences {
   static Future<void> setHomeRows(List<String> value) async =>
       (await SharedPreferences.getInstance())
           .setStringList(_keyHomeRows, value);
-
-  static Future<bool> getHomeContextStrip() async =>
-      (await SharedPreferences.getInstance()).getBool(_keyHomeContextStrip) ??
-      true;
-
-  static Future<void> setHomeContextStrip(bool value) async =>
-      (await SharedPreferences.getInstance())
-          .setBool(_keyHomeContextStrip, value);
-
-  static Future<int> getSourcesRefreshHours() async =>
-      (await SharedPreferences.getInstance()).getInt(_keySourcesRefreshHours) ??
-      4;
 
   static Future<List<String>> getSourceOrder() async =>
       (await SharedPreferences.getInstance()).getStringList(_keySourceOrder) ??

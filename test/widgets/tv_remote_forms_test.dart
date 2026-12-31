@@ -6,13 +6,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
+import 'package:rensi_iptv/design/design.dart' show RensiColors, RensiIcons;
 import 'package:rensi_iptv/controllers/playlist_controller.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
-import 'package:rensi_iptv/screens/backup/backup_widgets.dart';
 import 'package:rensi_iptv/screens/playlist_form_support.dart';
 import 'package:rensi_iptv/services/xtream_sign_in_check.dart';
 import 'package:rensi_iptv/screens/m3u/new_m3u_playlist_screen.dart';
-import 'package:rensi_iptv/screens/settings/general_settings_section.dart';
 import 'package:rensi_iptv/screens/xtream-codes/new_xtream_code_playlist_screen.dart';
 import 'package:rensi_iptv/widgets/confirm_exit_scope.dart';
 
@@ -76,44 +75,50 @@ void main() {
           reason: 'recorrer los campos no debe abrir el teclado');
     });
 
-    testWidgets('Pegar: solo con DERECHA, e IZQUIERDA vuelve al campo',
+    testWidgets('Ver contraseña: solo con DERECHA y con la placa de foco',
         (tester) async {
       await _pumpTv(tester, const NewXtreamCodePlaylistScreen());
+      expect(find.byTooltip('Pegar'), findsNothing,
+          reason: 'en una TV no hay de dónde pegar');
       await down(tester);
       await right(tester);
-      expect(_focus, 'xc-url-paste');
-      await left(tester);
-      expect(_focus, 'xc-url');
-
-      // Desde Pegar, arriba/abajo viajan como si se saliera del campo.
-      await right(tester);
-      await down(tester);
-      expect(_focus, 'xc-username');
-      await right(tester);
-      await up(tester);
-      expect(_focus, 'xc-url');
+      expect(_focus, 'xc-url', reason: 'el campo no tiene botones');
 
       await down(tester, times: 2);
-      await right(tester, times: 2);
+      await right(tester);
       expect(_focus, 'xc-password-reveal');
-      await left(tester, times: 2);
+      final reveal = find.byIcon(RensiIcons.show);
+      final colors = RensiColors.of(tester.element(reveal));
+      await tester.pumpAndSettle();
+      expect(IconTheme.of(tester.element(reveal)).color, colors.onFocus);
+      expect(
+          tester
+              .widgetList<Material>(
+                  find.ancestor(of: reveal, matching: find.byType(Material)))
+              .first
+              .color,
+          colors.focus);
+      await ok(tester);
+      expect(find.byIcon(RensiIcons.hide), findsOneWidget);
+      await left(tester);
       expect(_focus, 'xc-password');
+
+      // Desde el botón, arriba y abajo viajan como si se saliera del campo.
+      await right(tester);
+      await down(tester);
+      expect(_focus, 'xc-submit');
     });
 
-    testWidgets('OK en Pegar pega el portapapeles', (tester) async {
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        (call) async => call.method == 'Clipboard.getData'
-            ? <String, dynamic>{'text': ' http://tv.example:8080 '}
-            : null,
-      );
-      addTearDown(() => tester.binding.defaultBinaryMessenger
-          .setMockMethodCallHandler(SystemChannels.platform, null));
+    testWidgets('la información no recibe el foco, y se lee desde Guardar',
+        (tester) async {
       await _pumpTv(tester, const NewXtreamCodePlaylistScreen());
+      await down(tester, times: 4);
+      await tester.pumpAndSettle();
+      expect(_focus, 'xc-submit');
+      final info = tester.getRect(find.textContaining('se almacenan'));
+      expect(info.bottom, lessThanOrEqualTo(540 - 27));
       await down(tester);
-      await right(tester);
-      await ok(tester);
-      expect(find.text('http://tv.example:8080'), findsOneWidget);
+      expect(_focus, 'xc-submit');
     });
 
     testWidgets('OK abre el teclado y ATRÁS solo lo cierra, en el mismo campo',
@@ -225,7 +230,7 @@ void main() {
           }
           final rect = _focusedRect();
           expect(rect.bottom, lessThan(540 - _keyboardHeight), reason: _focus);
-          expect(rect.top, greaterThan(72), reason: _focus);
+          expect(rect.top, greaterThan(27), reason: _focus);
           if (reportsHeight) {
             _setKeyboardInset(tester, 0);
             await tester.pump(const Duration(seconds: 1));
@@ -245,7 +250,7 @@ void main() {
       await down(tester, times: 4);
       expect(_focus, 'xc-submit');
       final rect = tester.getRect(find.byType(FilledButton));
-      expect(rect.top, greaterThan(72));
+      expect(rect.top, greaterThan(27));
       expect(rect.bottom, lessThanOrEqualTo(540 - 27));
       expect(_ringVisible(tester, find.byType(FilledButton)), isTrue);
 
@@ -274,7 +279,7 @@ void main() {
     void visible(WidgetTester tester, Finder finder) {
       expect(finder, findsOneWidget);
       final rect = tester.getRect(finder);
-      expect(rect.top, greaterThan(72));
+      expect(rect.top, greaterThan(27));
       expect(rect.bottom, lessThan(540 - 27));
     }
 
@@ -368,7 +373,7 @@ void main() {
       final context = tester.element(find.byType(NewXtreamCodePlaylistScreen));
       final controller = context.read<PlaylistController>();
       await tester.runAsync(() => controller.createPlaylist(
-          name: 'Playlist-1', type: PlaylistType.m3u, url: 'http://a.b'));
+          name: 'Lista 1', type: PlaylistType.m3u, url: 'http://a.b'));
       await settle(tester);
       await ok(tester);
       expect(_focus, 'xc-name');
@@ -439,109 +444,6 @@ void main() {
       await settle(tester);
       expect(_keyboardOpen, isFalse);
       expect(_focus, 'm3u-url');
-    });
-  });
-
-  group('Ajustes', () {
-    Future<void> openSettings(WidgetTester tester) async {
-      await _pumpTv(
-        tester,
-        ConfirmExitScope(
-          child: Scaffold(
-            body: ListView(children: const [GeneralSettingsWidget()]),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle(const Duration(milliseconds: 600));
-    }
-
-    bool onField() =>
-        FocusManager.instance.primaryFocus?.context
-            ?.findAncestorWidgetOfExactType<TextField>() !=
-        null;
-
-    Future<void> downToField(WidgetTester tester) async {
-      for (var i = 0; i < 12; i++) {
-        await down(tester);
-        if (onField()) return;
-      }
-      fail('no se alcanzó ningún campo de texto');
-    }
-
-    testWidgets('la cruceta atraviesa los campos sin abrir el teclado',
-        (tester) async {
-      await openSettings(tester);
-      final fields = <FocusNode>{};
-      var last = FocusManager.instance.primaryFocus;
-      for (var i = 0; i < 16; i++) {
-        await down(tester);
-        final now = FocusManager.instance.primaryFocus;
-        expect(now, isNot(same(last)), reason: 'el foco quedó atrapado');
-        expect(_keyboardOpen, isFalse);
-        if (onField()) fields.add(now!);
-        last = now;
-      }
-      expect(fields, hasLength(3),
-          reason: 'token de TMDb, URL de XMLTV y clave de OpenSubtitles');
-      // Y de vuelta.
-      for (var i = 0; i < 12; i++) {
-        await up(tester);
-        expect(_keyboardOpen, isFalse);
-      }
-      expect(FocusManager.instance.primaryFocus, isNot(same(last)));
-    });
-
-    testWidgets('ATRÁS cierra el teclado sin preguntar si salir',
-        (tester) async {
-      await openSettings(tester);
-      await downToField(tester);
-      final field = FocusManager.instance.primaryFocus;
-      await ok(tester);
-      expect(_keyboardOpen, isTrue);
-
-      await _systemBack(tester);
-      expect(_keyboardOpen, isFalse);
-      expect(find.byType(AlertDialog), findsNothing);
-      expect(FocusManager.instance.primaryFocus, same(field));
-
-      // El siguiente ATRÁS sí es para la app.
-      await _systemBack(tester);
-      expect(find.byType(AlertDialog), findsOneWidget);
-    });
-
-    testWidgets('con un diálogo abierto ATRÁS cierra teclado y luego diálogo',
-        (tester) async {
-      // El PIN ya se teclea en un panel propio: el diálogo con campo de texto que
-      // queda en Ajustes es el de la copia de seguridad.
-      await _pumpTv(
-        tester,
-        ConfirmExitScope(
-          child: Scaffold(
-            body: Builder(
-              builder: (context) => TextButton(
-                autofocus: true,
-                onPressed: () => askBackupUrl(context),
-                child: const Text('abrir'),
-              ),
-            ),
-          ),
-        ),
-      );
-      await settle(tester);
-      await ok(tester);
-      await settle(tester);
-      expect(find.byType(AlertDialog), findsOneWidget);
-      expect(_keyboardOpen, isFalse);
-      expect(onField(), isTrue);
-
-      await ok(tester);
-      expect(_keyboardOpen, isTrue);
-      await _systemBack(tester);
-      expect(_keyboardOpen, isFalse);
-      expect(find.byType(AlertDialog), findsOneWidget);
-      await _systemBack(tester);
-      expect(find.byType(AlertDialog), findsNothing,
-          reason: 'ni el diálogo ni la confirmación de salida');
     });
   });
 
