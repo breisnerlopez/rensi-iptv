@@ -25,7 +25,7 @@
   "cst_help_wifi": "Conecta el teléfono y la TV a la misma red.",
   "cst_help_guest": "Las redes de invitados suelen aislar los aparatos: usa la principal.",
   "cst_help_address": "Si aún no aparece, escribe la dirección que muestra la TV en Ajustes.",
-  "cst_enter_address": "Introducir dirección",
+  "cst_enter_address": "Escribir la dirección",
   "cst_address_invalid": "Esa dirección no es válida",
   "cst_connect": "Conectar",
   "cst_on_device": "En {device}",

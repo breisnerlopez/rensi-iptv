@@ -14,7 +14,7 @@ import 'package:rensi_iptv/utils/app_themes.dart';
 import 'harness.dart';
 
 // Home rails only render the first 18 items. Before, the rest were silently
-// unreachable; now a "Ver Todo" action opens the full category grid. Verified
+// unreachable; now a "Ver todo" action opens the full category grid. Verified
 // with a real tap on the button.
 void main() {
   setUpAll(loadFonts);
@@ -65,29 +65,29 @@ void main() {
     );
   }
 
-  testWidgets('Con >18 ítems aparece "Ver Todo" y el tap invoca onSeeAll',
+  testWidgets('Con >18 ítems aparece "Ver todo" y el tap invoca onSeeAll',
       (tester) async {
     CategoryViewModel? seen;
     await tester.pumpWidget(host(bigCat(25), (c) => seen = c));
     await tester.pump(const Duration(milliseconds: 300));
 
-    final seeAll = find.text('Ver Todo');
+    final seeAll = find.text('Ver todo');
     expect(seeAll, findsOneWidget,
-        reason: 'una categoría con más de 18 ítems debe ofrecer "Ver Todo"');
+        reason: 'una categoría con más de 18 ítems debe ofrecer "Ver todo"');
 
     await tester.tap(seeAll, warnIfMissed: false);
     await tester.pump();
     expect(seen, isNotNull,
-        reason: 'el tap real en "Ver Todo" debe invocar onSeeAll con la categoría');
+        reason: 'el tap real en "Ver todo" debe invocar onSeeAll con la categoría');
     expect(seen!.category.categoryId, 'c1');
   });
 
-  testWidgets('Con ≤18 ítems NO aparece "Ver Todo" (no hay nada oculto)',
+  testWidgets('Con ≤18 ítems NO aparece "Ver todo" (no hay nada oculto)',
       (tester) async {
     await tester.pumpWidget(host(bigCat(12), (_) {}));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Ver Todo'), findsNothing,
-        reason: 'sin ítems ocultos no debe ofrecerse "Ver Todo"');
+    expect(find.text('Ver todo'), findsNothing,
+        reason: 'sin ítems ocultos no debe ofrecerse "Ver todo"');
   });
 
   testWidgets('Hero: botón "Comenzar a ver" (localizado) y el tap dispara onPlay',

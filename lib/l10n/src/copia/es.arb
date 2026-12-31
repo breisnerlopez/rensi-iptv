@@ -112,7 +112,7 @@
   "bak_no_undo_replace": "No hay espacio para guardar antes el estado actual, así que no se puede reemplazar todo. Libera espacio o elige otra opción.",
   "bak_err_read_only": "Podrás restaurar una copia cuando Rensi termine de actualizar tus datos",
   "bak_qr_expired": "El código ha caducado. Vuelve a abrir esta pantalla.",
-  "bak_upgrade_failed_title": "No se pudo actualizar tus datos",
+  "bak_upgrade_failed_title": "No se pudieron actualizar tus datos",
   "bak_upgrade_failed_body": "Tus listas, favoritos e historial están a salvo y puedes ver todo como siempre. Rensi lo intentará otra vez al volver a abrirlo.",
   "bak_upgrade_report": "Enviar informe",
   "bak_upgrade_report_photo": "Haz una foto de esta pantalla para contar el problema.",
