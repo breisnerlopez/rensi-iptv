@@ -41,7 +41,7 @@ class FavoritesRepository {
     );
 
     if (isAlreadyFavorite) {
-      throw Exception('el elemento ya está en favoritos');
+      throw Exception('Ya estaba en favoritos');
     }
 
     final favorite = Favorite(
@@ -75,7 +75,7 @@ class FavoritesRepository {
           f.streamId == streamId &&
           f.contentType == contentType &&
           f.episodeId == episodeId,
-      orElse: () => throw Exception('favorito no encontrado'),
+      orElse: () => throw Exception('No estaba en favoritos'),
     );
 
     await _database.deleteFavorite(favorite.id);

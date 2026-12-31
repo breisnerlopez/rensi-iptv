@@ -31,7 +31,7 @@ class FavoritesController extends ChangeNotifier {
   int get seriesFavoriteCount => seriesFavorites.length;
 
   Future<void> loadFavorites() async {
-    debugPrint('FavoritesController: loadFavorites');
+    debugPrint('FavoritesController: carga iniciada');
     try {
       _setLoading(true);
       _setError(null);
@@ -40,11 +40,11 @@ class FavoritesController extends ChangeNotifier {
       notifyListeners();
       
       _favorites = await _repository.getAllFavorites();
-      debugPrint('FavoritesController: ${_favorites.length} favoritos cargados');
+      debugPrint('FavoritesController: ${_favorites.length} favoritos');
       notifyListeners();
     } catch (e) {
-      debugPrint('FavoritesController: error: ${scrubCredentials(e)}');
-      _setError('error al cargar los favoritos: ${scrubCredentials(e)}');
+      debugPrint('FavoritesController: Hata: ${scrubCredentials(e)}');
+      _setError('Cargar favoritos: ${scrubCredentials(e)}');
     } finally {
       _setLoading(false);
     }
@@ -59,7 +59,7 @@ class FavoritesController extends ChangeNotifier {
       
       return true;
     } catch (e) {
-      _setError('error al añadir el favorito: ${scrubCredentials(e)}');
+      _setError('Añadir favorito: ${scrubCredentials(e)}');
       return false;
     }
   }
@@ -73,7 +73,7 @@ class FavoritesController extends ChangeNotifier {
       
       return true;
     } catch (e) {
-      _setError('error al quitar el favorito: ${scrubCredentials(e)}');
+      _setError('Quitar favorito: ${scrubCredentials(e)}');
       return false;
     }
   }
@@ -87,7 +87,7 @@ class FavoritesController extends ChangeNotifier {
       
       return result;
     } catch (e) {
-      _setError('error al cambiar el favorito: ${scrubCredentials(e)}');
+      _setError('Cambiar favorito: ${scrubCredentials(e)}');
       return false;
     }
   }
@@ -96,7 +96,7 @@ class FavoritesController extends ChangeNotifier {
     try {
       return await _repository.isFavorite(streamId, contentType, episodeId: episodeId);
     } catch (e) {
-      _setError('error al comprobar el favorito: ${scrubCredentials(e)}');
+      _setError('Consultar favorito: ${scrubCredentials(e)}');
       return false;
     }
   }
@@ -105,7 +105,7 @@ class FavoritesController extends ChangeNotifier {
     try {
       return await _repository.getFavoritesByContentType(contentType);
     } catch (e) {
-      _setError('error al leer los favoritos: ${scrubCredentials(e)}');
+      _setError('Leer favoritos: ${scrubCredentials(e)}');
       return [];
     }
   }
@@ -114,7 +114,7 @@ class FavoritesController extends ChangeNotifier {
     try {
       return await _repository.getFavoriteCount();
     } catch (e) {
-      _setError('error al contar los favoritos: ${scrubCredentials(e)}');
+      _setError('Contar favoritos: ${scrubCredentials(e)}');
       return 0;
     }
   }
@@ -123,7 +123,7 @@ class FavoritesController extends ChangeNotifier {
     try {
       return await _repository.getFavoriteCountByContentType(contentType);
     } catch (e) {
-      _setError('error al contar los favoritos: ${scrubCredentials(e)}');
+      _setError('Contar favoritos: ${scrubCredentials(e)}');
       return 0;
     }
   }
@@ -137,7 +137,7 @@ class FavoritesController extends ChangeNotifier {
       
       return true;
     } catch (e) {
-      _setError('error al actualizar el favorito: ${scrubCredentials(e)}');
+      _setError('Actualizar favorito: ${scrubCredentials(e)}');
       return false;
     }
   }
@@ -152,7 +152,7 @@ class FavoritesController extends ChangeNotifier {
       
       return true;
     } catch (e) {
-      _setError('error al vaciar los favoritos: ${scrubCredentials(e)}');
+      _setError('Vaciar favoritos: ${scrubCredentials(e)}');
       return false;
     }
   }

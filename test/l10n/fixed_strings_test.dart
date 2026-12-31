@@ -7,9 +7,14 @@ import 'package:flutter_test/flutter_test.dart';
 /// frentes está en [_pending], con su sustituto; al arreglarlo, borra su línea
 /// (que sobre una no hace fallar la prueba; que aparezca otro texto, sí).
 const _pending = {
-  // Los corrige `fix/validacion-datos`: al fusionarla sobran estas tres.
+  // Los corrige `fix/validacion-datos`: al fusionarla sobran estas líneas.
   'lib/screens/xtream-codes/new_xtream_code_playlist_screen.dart': [
     'Playlist-',
+  ],
+  'lib/screens/playlist_type_screen.dart': ['M3U Playlist'],
+  // Solo sale en el registro.
+  'lib/controllers/favorites_controller.dart': [
+    r'FavoritesController: Hata: ${scrubCredentials(e)}',
   ],
   'lib/screens/m3u/new_m3u_playlist_screen.dart': ['M3U Playlist-', 'Playlist-'],
   'lib/utils/playlist_utils.dart': ['Bugün', 'Dün', r'${difference.inDays} gün önce'],

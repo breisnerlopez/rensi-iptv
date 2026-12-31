@@ -1,4 +1,3 @@
-import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/category_type.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -14,6 +13,7 @@ import 'package:rensi_iptv/utils/credential_scrubber.dart';
 class M3UHomeController extends ChangeNotifier {
   late PageController _pageController;
   final M3uRepository _repository = AppState.m3uRepository!;
+  String? _errorMessage;
   ViewState _viewState = ViewState.idle;
 
   int _currentIndex = 0;
@@ -50,9 +50,7 @@ class M3UHomeController extends ChangeNotifier {
 
   ViewState get viewState => _viewState;
 
-  /// Siempre null: el detalle va al registro y la pantalla pone su propio texto,
-  /// en el idioma de la app.
-  String? get errorMessage => null;
+  String? get errorMessage => _errorMessage;
 
   /// Retry after a load failure: clears the error state and re-runs the load.
   Future<void> retry() async {
@@ -92,23 +90,11 @@ class M3UHomeController extends ChangeNotifier {
     notifyListeners();
   }
 
-  String getPageTitle(BuildContext context) {
-    switch (currentIndex) {
-      case 0:
-        return context.loc.history;
-      case 1:
-        return context.loc.all;
-      case 2:
-        return context.loc.tmdb_global_search;
-      case 3:
-        return context.loc.settings;
-      default:
-        return 'Rensi IPTV';
-    }
-  }
-
   void _setViewState(ViewState state) {
     _viewState = state;
+    if (state != ViewState.error) {
+      _errorMessage = null;
+    }
     notifyListeners();
   }
 
@@ -123,8 +109,7 @@ class M3UHomeController extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
     } catch (e) {
-      // La pantalla enseña su propio texto, en el idioma de la app.
-      debugPrint('M3UHomeController: elementos: ${scrubCredentials(e)}');
+      _errorMessage = 'Elementos M3U: ${scrubCredentials(e)}';
       _setViewState(ViewState.error);
       _isLoading = false;
     }
@@ -208,7 +193,7 @@ class M3UHomeController extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
     } catch (e) {
-      debugPrint('M3UHomeController: categorías: ${scrubCredentials(e)}');
+      _errorMessage = 'Categorías: ${scrubCredentials(e)}';
       _setViewState(ViewState.error);
       _isLoading = false;
     }

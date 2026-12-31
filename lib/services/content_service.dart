@@ -23,7 +23,7 @@ class ContentService {
           return await _fetchM3uContent(category.category.type, categoryId);
       }
     } catch (e) {
-      throw Exception('error al cargar el contenido: ${scrubCredentials(e)}');
+      throw Exception('Cargar contenido: ${scrubCredentials(e)}');
     }
   }
 
@@ -70,7 +70,7 @@ class ContentService {
             ContentType.liveStream,
             liveStream: item,
           ),
-          'canales en vivo',
+          'Canales',
         );
       case CategoryType.vod:
         return await _fetchGenericContent(
@@ -84,7 +84,7 @@ class ContentService {
             containerExtension: item.containerExtension,
             vodStream: item,
           ),
-          'películas',
+          'Películas',
         );
       case CategoryType.series:
         return await _fetchGenericContent(
@@ -97,7 +97,7 @@ class ContentService {
             ContentType.series,
             seriesStream: item,
           ),
-          'series',
+          'Series',
         );
     }
   }
@@ -122,7 +122,7 @@ class ContentService {
             ContentType.liveStream,
             m3uItem: item,
           ),
-          'canales M3U',
+          'Canales M3U',
         );
       case CategoryType.vod:
         return await _fetchGenericContent(
@@ -138,7 +138,7 @@ class ContentService {
             ContentType.vod,
             m3uItem: item,
           ),
-          'películas M3U',
+          'Películas M3U',
         );
       case CategoryType.series:
         return await _fetchGenericContent(
@@ -146,7 +146,7 @@ class ContentService {
           ContentType.series,
           (item) =>
               ContentItem(item.seriesId, item.name, '', ContentType.series),
-          'series M3U',
+          'Series M3U',
         );
     }
   }

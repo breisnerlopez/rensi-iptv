@@ -89,7 +89,7 @@ class _CategoryDetailViewState extends State<_CategoryDetailView> {
     if (controller.isLoading) return const LoadingState();
     if (controller.errorMessage != null) {
       return ErrorState(
-        message: context.loc.cat_error,
+        message: controller.errorMessage!,
         onRetry: controller.loadContent,
       );
     }
