@@ -92,7 +92,7 @@ void main() {
     ));
     final store = LocalBackupStore.instance;
     final file = await store.save(
-      await BackupService.exportBackupBytes(includeSecrets: false),
+      await BackupService.exportOutside(),
       (await store.locationFor('downloads'))!,
     );
     await PlaylistService.deletePlaylist('a');

@@ -647,7 +647,7 @@ class TvPlayerController extends ChangeNotifier {
         if (!delegate.canGoTo) {
           showToast(loc.rep_toast_not_here);
         } else {
-          delegate.goTo(PlayerDestination.live);
+          delegate.goTo(PlayerDestination.lastChannel);
         }
     }
   }

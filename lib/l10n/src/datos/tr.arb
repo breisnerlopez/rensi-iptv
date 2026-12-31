@@ -15,5 +15,7 @@
   "dat_live_empty_hint": "Bu listede kanal yok. Ayarlar'dan içeriği yenileyin veya kaynağı değiştirin.",
   "dat_live_no_recents": "Son izlediğiniz kanallar burada görünür.",
   "dat_needs_attention": "İlgilenmek gerekiyor",
-  "dat_refresh_running": "Bu liste zaten arka planda güncelleniyor."
+  "dat_refresh_running": "Bu liste zaten arka planda güncelleniyor.",
+  "dat_play_unreachable": "Sunucu yanıt vermiyor veya bu içeriği açmıyor. Bağlantını kontrol et; diğer her şey çalışıyorsa sorun sağlayıcındadır.",
+  "dat_play_unreadable": "Video bozuk geldi veya bu cihazın okuyamadığı bir biçimde."
 }

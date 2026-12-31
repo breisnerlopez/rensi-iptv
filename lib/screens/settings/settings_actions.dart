@@ -160,10 +160,12 @@ Future<List<M3uItem>?> _parsed(Future<List<M3uItem>> Function() parse) async {
 }
 
 /// Da a cada elemento recién leído el id que ya tenía (misma dirección y mismo
-/// nombre, en orden de aparición): favoritos e historial apuntan a ese id.
+/// nombre, en orden de aparición): favoritos e historial apuntan a ese id. Con
+/// [byName], al que cambió de dirección lo identifica su título, si es único.
 List<M3uItem> keepM3uItemIds({
   required List<M3uItem> oldItems,
   required List<M3uItem> newItems,
+  bool byName = false,
 }) {
   String keyOf(M3uItem i) => '${i.url}|||${i.name}';
   final ids = <String, List<String>>{};
@@ -171,7 +173,7 @@ List<M3uItem> keepM3uItemIds({
     (ids[keyOf(item)] ??= []).add(item.id);
   }
   final used = <String, int>{};
-  return [
+  final kept = [
     for (final item in newItems)
       () {
         final key = keyOf(item);
@@ -181,6 +183,30 @@ List<M3uItem> keepM3uItemIds({
         used[key] = n + 1;
         return item.copyWith(id: known[n]);
       }(),
+  ];
+  if (!byName) return kept;
+
+  final taken = {for (final i in kept) i.id};
+  Map<(Object, String), List<M3uItem>> titles(Iterable<M3uItem> items) {
+    final out = <(Object, String), List<M3uItem>>{};
+    for (final i in items) {
+      final name = i.name ?? '';
+      if (name.isNotEmpty) (out[(i.contentType, name)] ??= []).add(i);
+    }
+    return out;
+  }
+
+  final before = titles(oldItems.where((i) => !taken.contains(i.id)));
+  final now = titles(newItems);
+  return [
+    for (final i in kept)
+      switch ((
+        before[(i.contentType, i.name ?? '')],
+        now[(i.contentType, i.name ?? '')],
+      )) {
+        ([final old], [_]) => i.copyWith(id: old.id),
+        _ => i,
+      },
   ];
 }
 
@@ -238,12 +264,11 @@ Future<void> refreshGuide(BuildContext context, SettingsStore store) async {
 // ── Control parental ────────────────────────────────────────────────────────
 
 Future<void> changePin(BuildContext context, SettingsStore store) async {
-  final service = ParentalService.instance;
+  if (store.savingPin) return;
   if (!await confirmParentalPin(context) || !context.mounted) return;
   final pin = await showNewParentalPinDialog(context);
   if (pin == null) return;
-  await service.setPin(pin);
-  await store.reloadSecurity();
+  await store.savePin(pin);
   if (context.mounted) RensiToast.show(context, context.loc.aju_pin_saved);
 }
 

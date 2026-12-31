@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart' show BooleanExpressionOperators;
+import 'package:rensi_iptv/screens/playlist_access_gate.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
@@ -49,10 +50,14 @@ class M3UHomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => HomeSlot(
-        child: StartGate(
+        child: PlaylistAccessGate(
           playlist: playlist,
-          initialIndex: initialIndex,
-          builder: (context, plan) => _M3uHome(playlist: playlist, start: plan),
+          builder: (_) => StartGate(
+            playlist: playlist,
+            initialIndex: initialIndex,
+            builder: (context, plan) =>
+                _M3uHome(playlist: playlist, start: plan),
+          ),
         ),
       );
 }
@@ -316,6 +321,7 @@ class _M3UHomeScreenState extends State<_M3uHome> {
           itemsBuilder: () =>
               collapseSeriesByLatest(resumableFrom(_history.continueWatching)),
           onResume: _resume,
+          onRemove: _history.removeHistory,
         ),
       ),
     );

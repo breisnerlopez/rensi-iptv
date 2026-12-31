@@ -136,6 +136,7 @@
   "aju_pin_help": "Protege o que está bloqueado e estas opções. Se esquecer, só resta apagar os dados do Rensi.",
   "aju_pin_on": "Ativado",
   "aju_pin_saved": "PIN salvo",
+  "aju_pin_saving": "Salvando…",
   "aju_locked_categories": "Categorias bloqueadas",
   "aju_locked_categories_help": "Pedem PIN ao serem abertas e não aparecem no início do Google TV.",
   "aju_grace": "Perguntar novamente após",
@@ -190,5 +191,9 @@
   "aju_start_channel": "O último canal",
   "aju_double_tap": "Toque duplo para avançar",
   "aju_drive_preview_help": "Funções em teste: podem falhar ou alterar coisas nos seus outros aparelhos. Faça antes uma cópia",
-  "aju_drive_no_password": "Sem senha, a cópia leva apenas os ajustes e os nomes das suas fontes. Credenciais, contas, PIN, favoritos e histórico só são copiados se você a proteger com senha."
+  "aju_drive_no_password": "Sem senha, a cópia não inclui as credenciais das fontes, as contas nem o PIN: será preciso informá-los de novo ao restaurar.",
+  "aju_drive_sync_locked": "Para sincronizar, proteja antes as cópias com uma senha",
+  "aju_list_edit": "Editar lista",
+  "aju_list_no_access": "Faltam os dados de acesso",
+  "aju_list_no_access_help": "Esta lista foi restaurada sem os dados de acesso. Preencha-os para voltar a vê-la: seus favoritos e seu histórico continuam salvos."
 }

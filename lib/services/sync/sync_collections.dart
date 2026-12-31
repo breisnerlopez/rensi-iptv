@@ -9,12 +9,14 @@ import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/services/backup/source_references.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/sync/merge_rules.dart';
 import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
+import 'package:rensi_iptv/utils/source_privacy.dart';
 import 'package:uuid/uuid.dart';
 
 /// Una familia de elementos que viaja entre aparatos.
@@ -65,28 +67,23 @@ class SyncContents {
 /// Las fuentes de este aparato. El identificador de una lista es distinto en
 /// cada uno: lo común es su dirección y su usuario.
 class SyncSources {
-  SyncSources(this.playlists, {this.skewMs = 0, this.withM3u = true}) {
+  SyncSources(this.playlists, {this.skewMs = 0}) {
     for (final p in playlists) {
       final key = sourceKey(p);
-      if (!withM3u && p.type == PlaylistType.m3u) continue;
       _byKey.putIfAbsent(key, () => p);
       (_allByKey[key] ??= []).add(p.id);
       _keyOf[p.id] = key;
     }
   }
 
-  static Future<SyncSources> load({int skewMs = 0, bool withM3u = true}) async =>
-      SyncSources(await PlaylistService.getPlaylists(),
-          skewMs: skewMs, withM3u: withM3u);
+  static Future<SyncSources> load({int skewMs = 0}) async =>
+      SyncSources(await PlaylistService.getPlaylists(), skewMs: skewMs);
 
   final List<Playlist> playlists;
 
   /// Lo que hay que sumar a la hora de este aparato para tener la de Google.
   final int skewMs;
 
-  /// Sin ellas cuando no se pueden subir credenciales: las direcciones de sus
-  /// canales suelen llevarlas dentro.
-  final bool withM3u;
   final _allByKey = <String, List<String>>{};
   final _byKey = <String, Playlist>{};
   final _keyOf = <String, String>{};
@@ -133,31 +130,17 @@ String _part(String key, int i) => key.split('|')[i];
 
 AppDatabase get _db => getIt<AppDatabase>();
 
+SourceReferences get _references => SourceReferences(_db);
+
 /// Los identificadores de los elementos de una lista M3U se inventan al leerla
-/// y no coinciden entre aparatos; su dirección sí.
+/// y no coinciden entre aparatos; la huella de su dirección sí.
 Future<Map<String, String>> _m3uUrls(Set<String> ids) async {
   final out = <String, String>{};
   for (final chunk in _chunks(ids)) {
     final rows =
         await (_db.select(_db.m3uItems)..where((t) => t.id.isIn(chunk))).get();
     for (final r in rows) {
-      out[r.id] = r.url;
-    }
-  }
-  return out;
-}
-
-Future<Map<(String, String), String>> _m3uIds(
-  Set<String> urls,
-  Set<String> playlistIds,
-) async {
-  final out = <(String, String), String>{};
-  for (final chunk in _chunks(urls)) {
-    final rows = await (_db.select(_db.m3uItems)
-          ..where((t) => t.url.isIn(chunk) & t.playlistId.isIn(playlistIds)))
-        .get();
-    for (final r in rows) {
-      out[(r.playlistId, r.url)] = r.id;
+      out[r.id] = SourcePrivacy.mark(r.url);
     }
   }
   return out;
@@ -189,7 +172,7 @@ class HistorySync extends SyncCollection {
     if (source == null) return null;
     final id = sources.isM3u(source)
         ? (await _m3uUrls({streamId}))[streamId]
-        : streamId;
+        : SourcePrivacy.mark(streamId);
     return id == null ? null : '$source|${_encode(id)}';
   }
 
@@ -214,7 +197,8 @@ class HistorySync extends SyncCollection {
     for (final h in all) {
       final source = sources.keyOf(h.playlistId);
       if (source == null) continue;
-      final id = m3u(h) ? urls[h.streamId] : h.streamId;
+      final id =
+          m3u(h) ? urls[h.streamId] : SourcePrivacy.mark(h.streamId);
       if (id == null) {
         // Los identificadores M3U cambian al recargar la lista.
         incomplete.add(source);
@@ -224,13 +208,18 @@ class HistorySync extends SyncCollection {
         at: sources.toShared(h.lastWatched),
         data: {
           't': h.contentType.index,
-          'n': h.title,
-          if (h.imagePath != null) 'i': h.imagePath,
+          'n': SourcePrivacy.text(h.title) ?? '',
+          if (SourcePrivacy.image(h.imagePath) case final i?) 'i': i,
           // El de una lista M3U también se inventa en cada aparato.
-          if (h.seriesId != null && !m3u(h)) 's': h.seriesId,
+          if (h.seriesId case final s? when !m3u(h))
+            's': SourcePrivacy.mark(s),
           'p': h.watchDuration?.inMilliseconds ?? 0,
           'd': h.totalDuration?.inMilliseconds ?? 0,
-          if (h.containerExtension != null) 'x': h.containerExtension,
+          if (h.containerExtension case final x?
+              when RegExp(r'^\w{1,8}$').hasMatch(x))
+            'x': x,
+          if (h.watchedAt != null)
+            'w': sources.toShared(h.watchedAt!),
         },
       );
     }
@@ -246,7 +235,7 @@ class HistorySync extends SyncCollection {
   @override
   Future<Set<String>> apply(SyncRecords changes, SyncSources sources) async {
     final keys = changes.keys.where((k) => sources.has(_part(k, 0))).toList();
-    final ids = await _m3uIds(
+    final ids = await _references.find(
       {
         for (final k in keys)
           if (sources.isM3u(_part(k, 0))) _decode(_part(k, 1)),
@@ -258,13 +247,13 @@ class HistorySync extends SyncCollection {
     for (final k in keys) {
       final source = _part(k, 0), playlistId = sources.idOf(source)!;
       final raw = _decode(_part(k, 1));
-      final id = sources.isM3u(source) ? ids[(playlistId, raw)] : raw;
+      final id = sources.isM3u(source) ? ids[(playlistId, raw)]?.id : raw;
       if (id == null) continue;
       final r = changes[k]!, d = r.data;
       if (d == null || !r.isAlive) {
         for (final p in sources.idsOf(source)) {
           await service.deleteWatchHistory(
-              p, sources.isM3u(source) ? ids[(p, raw)] ?? id : id);
+              p, sources.isM3u(source) ? ids[(p, raw)]?.id ?? id : id);
         }
       } else {
         final type = d['t'];
@@ -272,18 +261,26 @@ class HistorySync extends SyncCollection {
           continue;
         }
         final existing = await service.getWatchHistory(playlistId, id);
+        final series = d['s'] as String? ?? existing?.seriesId;
         await service.saveWatchHistory(WatchHistory(
           playlistId: playlistId,
           contentType: ContentType.values[type],
           streamId: id,
-          seriesId: d['s'] as String? ?? existing?.seriesId,
+          seriesId: series,
           watchDuration: Duration(milliseconds: d['p'] as int? ?? 0),
           totalDuration: Duration(milliseconds: d['d'] as int? ?? 0),
           lastWatched: sources.toLocal(r.at),
-          imagePath: d['i'] as String?,
+          imagePath: d['i'] as String? ??
+              existing?.imagePath ??
+              await _references.image(playlistId, ContentType.values[type], id,
+                  series: series),
           title: d['n'] as String? ?? '',
           containerExtension: d['x'] as String?,
           providerId: existing?.providerId,
+          watchedAt: switch (d['w']) {
+            final int at => sources.toLocal(at),
+            _ => null,
+          },
         ));
       }
       done.add(k);
@@ -302,7 +299,8 @@ class FavoritesSync extends SyncCollection {
   String get name => collection;
 
   static String keyOf(String source, Favorite f) => '$source|'
-      '${f.contentType.index}|${_encode(f.streamId)}|${_encode(f.episodeId ?? '')}';
+      '${f.contentType.index}|${_encode(SourcePrivacy.mark(f.streamId))}|'
+      '${_encode(SourcePrivacy.mark(f.episodeId ?? ''))}';
 
   @override
   Future<SyncContents> read(SyncSources sources) async => SyncContents({
@@ -313,8 +311,8 @@ class FavoritesSync extends SyncCollection {
             keyOf(source, f): (
               at: sources.toShared(f.updatedAt),
               data: {
-                'n': f.name,
-                if (f.imagePath != null) 'i': f.imagePath,
+                'n': SourcePrivacy.text(f.name) ?? '',
+                if (SourcePrivacy.image(f.imagePath) case final i?) 'i': i,
                 'c': sources.toShared(f.createdAt),
               },
             ),
@@ -336,7 +334,7 @@ class FavoritesSync extends SyncCollection {
     }
     final keys = changes.keys.where((k) => sources.has(_part(k, 0))).toList();
     // En M3U el favorito se guarda por dirección, pero enlaza con el elemento.
-    final ids = await _m3uIds(
+    final ids = await _references.find(
       {
         for (final k in keys)
           if (sources.isM3u(_part(k, 0))) _decode(_part(k, 2)),
@@ -357,18 +355,21 @@ class FavoritesSync extends SyncCollection {
       final stream = _decode(_part(k, 2)), episode = _decode(_part(k, 3));
       final type = int.parse(_part(k, 1));
       if (type < 0 || type >= ContentType.values.length) continue;
-      final m3uId = ids[(playlistId, stream)];
-      if (sources.isM3u(source) && m3uId == null) continue;
+      final m3u = ids[(playlistId, stream)];
+      if (sources.isM3u(source) && m3u == null) continue;
       final at = sources.toLocal(r.at);
       await _db.restoreFavorite(Favorite(
         id: mine?.id ?? const Uuid().v4(),
         playlistId: playlistId,
         contentType: ContentType.values[type],
-        streamId: stream,
+        streamId: m3u?.url ?? stream,
         episodeId: episode.isEmpty ? null : episode,
-        m3uItemId: m3uId,
+        m3uItemId: m3u?.id,
         name: d['n'] as String? ?? '',
-        imagePath: d['i'] as String?,
+        imagePath: d['i'] as String? ??
+            mine?.imagePath ??
+            await _references.image(
+                playlistId, ContentType.values[type], m3u?.id ?? stream),
         createdAt: d['c'] is int
             ? sources.toLocal(d['c'] as int)
             : at,
@@ -429,79 +430,6 @@ class WishlistSync extends SyncCollection {
   }
 }
 
-/// Fuentes. Solo se añaden: quitar una aquí no la quita en los demás aparatos
-/// (arrastraría sus favoritos, historial y descargas). Dos con la misma
-/// dirección y distinta contraseña se conservan las dos.
-class PlaylistsSync extends SyncCollection {
-  @override
-  String get name => 'playlists';
-
-  static String _key(Playlist p) => SyncSources._hash([
-        SyncSources.sourceKey(p),
-        p.password ?? '',
-      ]);
-
-  @override
-  Future<SyncContents> read(SyncSources sources) async => SyncContents({
-        for (final p in sources.playlists)
-          _key(p): (
-            at: null,
-            data: {
-              'n': p.name,
-              't': p.type.name,
-              'u': p.url,
-              if (p.username != null) 'l': p.username,
-              if (p.password != null) 'p': p.password,
-            },
-          ),
-      });
-
-  /// De una fuente ya conocida solo cambia el nombre: la clave ya dice que la
-  /// dirección, el usuario y la contraseña son los mismos.
-  @override
-  bool same(Map<String, dynamic> a, Map<String, dynamic> b) =>
-      a['n'] == b['n'];
-
-  /// Un aparato que se suma no cambia los nombres de los demás.
-  @override
-  int get firstSeenAt => 1;
-
-  /// Quitar una fuente aquí es para siempre, aunque en otro le cambien el
-  /// nombre.
-  @override
-  bool get returns => false;
-
-  @override
-  Future<Set<String>> apply(SyncRecords changes, SyncSources sources) async {
-    final mine = {for (final p in sources.playlists) _key(p): p};
-    final done = <String>{};
-    for (final MapEntry(:key, :value) in changes.entries) {
-      final d = value.data;
-      if (d == null) continue;
-      final type =
-          PlaylistType.values.where((t) => t.name == d['t']).firstOrNull;
-      final url = d['u'], name = d['n'];
-      if (type == null || url is! String || name is! String) continue;
-      final old = mine[key];
-      if (old != null) {
-        await PlaylistService.updatePlaylist(old.copyWith(name: name));
-      } else {
-        await PlaylistService.savePlaylist(Playlist(
-          id: const Uuid().v4(),
-          name: name,
-          type: type,
-          url: url,
-          username: d['l'] as String?,
-          password: d['p'] as String?,
-          createdAt: DateTime.now(),
-        ));
-      }
-      done.add(key);
-    }
-    return done;
-  }
-}
-
 /// Ajustes que son de la persona y no del aparato (idioma, idiomas de audio y
 /// subtítulos, apariencia…).
 class SettingsSync extends SyncCollection {
@@ -518,7 +446,8 @@ class SettingsSync extends SyncCollection {
     final all = await UserPreferences.exportSettings();
     return SyncContents({
       for (final k in UserPreferences.driveSyncedKeys)
-        if (all[k] case final v?) k: (at: null, data: {'v': v}),
+        if (all[k] case final v? when SourcePrivacy.setting(v) != null)
+          k: (at: null, data: {'v': v}),
     });
   }
 

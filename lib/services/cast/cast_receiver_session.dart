@@ -41,6 +41,8 @@ class CastReceiverSession {
     required CastPlaybackPort port,
     this.resolveStart,
     this.playlistIdFor,
+    this.isPrivate,
+    this.isIncognito,
     this.moreAfter,
     this.askStillThere,
     this.stillThereEpisodes = 3,
@@ -71,6 +73,14 @@ class CastReceiverSession {
 
   /// Lista local de la TV para un LOAD ('' si no la tiene).
   final String Function(CastLoadRequest load)? playlistIdFor;
+
+  /// ¿El título es de una categoría que en la TV está oculta, bloqueada o es de
+  /// adultos? null = no se sabe mirar.
+  final Future<bool> Function(
+      CastLoadRequest load, CastQueueItem item, String playlistId)? isPrivate;
+
+  /// ¿El reproductor está en incógnito? Al cambiar, [incognitoChanged].
+  final bool Function()? isIncognito;
 
   /// Lo que sigue a [last] según el catálogo de la TV: así una serie de más de
   /// [kCastMaxQueue] episodios continúa sin el móvil. Vacío = no lo sabe.
@@ -167,6 +177,11 @@ class CastReceiverSession {
 
   /// Quién registra en Trakt: se decide al recibir el envío y no cambia.
   bool _reports = false;
+
+  /// El visionado actual no se registra en ningún aparato. Mientras se averigua
+  /// se da por privado; una vez en incógnito, lo es hasta el siguiente título.
+  bool _private = false;
+  bool get _incognito => isIncognito?.call() ?? false;
   String _playlistId = '';
 
   final _clock = Stopwatch()..start();
@@ -306,10 +321,38 @@ class CastReceiverSession {
     });
   }
 
+  /// Lo que ya se llevaba visto tampoco cuenta.
+  void incognitoChanged() {
+    if (!isActive || _private || !_incognito) return;
+    _private = true;
+    _emit(CastEventType.progress);
+    _sendState();
+  }
+
+  Future<void> _checkPrivate() async {
+    _private = _incognito;
+    final load = _load, item = current, check = isPrivate;
+    if (_private || load == null || item == null || check == null || isLive) {
+      return;
+    }
+    _private = true;
+    final play = _playId;
+    try {
+      final private = await check(load, item, _playlistId);
+      if (play != _playId || !isActive || private) return;
+    } catch (_) {
+      return; // sin saberlo, no se registra
+    }
+    if (_incognito) return;
+    _private = false;
+    _sendState();
+  }
+
   /// [samePlay]: es un reintento, no otro visionado.
   void _resetItem({bool samePlay = false}) {
     if (!samePlay) {
       _playCounter++;
+      unawaited(_checkPrivate());
       _endsOfPlay = 0;
       _seen = false;
       _startedEmitted = false;
@@ -811,6 +854,7 @@ class CastReceiverSession {
       durMs: _dur,
       reason: reason,
       tvReports: _reports,
+      private: _private,
       partial: partial,
     );
     _endsOfPlay++;
@@ -836,6 +880,7 @@ class CastReceiverSession {
       playId: _playId,
       role: CastRole.tv,
       reportsToTrakt: _reports,
+      private: _private,
       item: item,
       contentType: load.contentType,
       seriesId: load.seriesId,
@@ -1105,6 +1150,7 @@ class CastReceiverSession {
         caps: _port.caps,
         playId: _playId,
         tvReports: _reports,
+        private: _private,
         asking: _asking,
       );
 

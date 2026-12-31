@@ -124,7 +124,7 @@ class _DriveTitleScreenState extends State<DriveTitleScreen> {
       }
     }
     if (last == null) return s.episodes.first;
-    if (_progress(_of(last)) < 0.95) return last;
+    if (_resumable(last) || !_of(last)!.isWatched) return last;
     final i = s.episodes.indexOf(last) + 1;
     return i < s.episodes.length ? s.episodes[i] : s.episodes.first;
   }
@@ -308,7 +308,8 @@ class _DriveTitleScreenState extends State<DriveTitleScreen> {
           itemCount: list.length,
           itemBuilder: (context, i) {
             final e = list[i];
-            final progress = _progress(_of(e));
+            final h = _of(e);
+            final progress = _progress(h);
             return RensiListRow(
               key: ValueKey('f:drive-ficha:${e.id}'),
               autofocus: i == focusAt,
@@ -317,8 +318,10 @@ class _DriveTitleScreenState extends State<DriveTitleScreen> {
               subtitle: [driveVideoFacts(context, e), e.fileName]
                   .where((s) => s.isNotEmpty)
                   .join(' · '),
-              icon: progress >= 0.95 ? RensiIcons.watchedOn : RensiIcons.play,
-              trailing: progress > 0.02 && progress < 0.95
+              icon: h?.isWatched ?? false
+                  ? RensiIcons.watchedOn
+                  : RensiIcons.play,
+              trailing: _resumable(e)
                   ? RensiProgressBar(value: progress, width: 80)
                   : null,
               onPressed: () => _play(e),

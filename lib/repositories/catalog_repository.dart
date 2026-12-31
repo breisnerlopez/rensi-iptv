@@ -11,6 +11,7 @@ import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/sync/sync_journal.dart';
+import 'package:rensi_iptv/utils/resume_position.dart';
 
 /// Qué parte del catálogo se está viendo: las entradas fijas del panel o una
 /// categoría del proveedor.
@@ -402,11 +403,16 @@ class CatalogRepository implements CatalogReader {
   Future<void> dispose() async {}
 
   // Condiciones de historial; los umbrales son los de [resumableFrom].
-  static const _seen = 'total_duration > 0 '
-      'AND watch_duration * 100 >= total_duration * 95';
+  static const _finished = '(watch_duration * 100 >= total_duration * 95 '
+      'OR (watch_duration * 2 >= total_duration '
+      'AND total_duration - watch_duration < $kFinishedRemainingMs))';
+  static const _seen = '(watched_at IS NOT NULL '
+      'OR (total_duration > 0 AND $_finished))';
   static const _resumable = "TRIM(title) <> '' AND total_duration > 0 "
-      'AND watch_duration * 100 < total_duration * 95 '
-      'AND (watch_duration >= 30000 OR watch_duration * 50 > total_duration)';
+      'AND NOT $_finished '
+      'AND CASE WHEN watched_at IS NULL '
+      'THEN watch_duration >= 30000 OR watch_duration * 50 > total_duration '
+      'ELSE watch_duration >= 60000 AND watch_duration * 50 > total_duration END';
 
   _Sql _from(CatalogQuery q) {
     final sql = _Sql();
@@ -666,8 +672,8 @@ class CatalogRepository implements CatalogReader {
     }
     if (!series) {
       final rows = await _run(
-        'SELECT stream_id AS k, watch_duration AS w, total_duration AS d '
-        'FROM watch_histories WHERE playlist_id = ? '
+        'SELECT stream_id AS k, watch_duration AS w, total_duration AS d, '
+        '$_seen AS seen FROM watch_histories WHERE playlist_id = ? '
         'AND stream_id IN (${_marks(hist.length)})',
         [_pid, ...hist.keys],
       );
@@ -676,7 +682,7 @@ class CatalogRepository implements CatalogReader {
         if (d <= 0) continue;
         final p = (r.readNullable<int>('w') ?? 0) / d;
         for (final e in hist[r.read<String>('k')]!) {
-          e.watched = p >= 0.95;
+          e.watched = r.read<bool>('seen');
           e.progress = e.watched || p <= 0 ? null : p;
         }
       }
@@ -981,6 +987,7 @@ class CatalogRepository implements CatalogReader {
               lastWatched: now,
               imagePath: e.image,
               title: e.title,
+              watchedAt: now,
             ).toDriftCompanion();
           }(),
       ]);

@@ -7,6 +7,7 @@ import 'package:rensi_iptv/models/vod_streams.dart';
 import 'package:rensi_iptv/models/progress_step.dart';
 import 'package:rensi_iptv/models/series.dart';
 import 'package:rensi_iptv/repositories/iptv_repository.dart';
+import 'package:rensi_iptv/services/backup/source_references.dart';
 
 import '../models/category_type.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
@@ -261,6 +262,7 @@ class IptvController extends ChangeNotifier implements CatalogLoad {
     }
 
     success &= await loadSeries();
+    if (success) await SourceReferences.onCatalogue(_repository.playlistId);
 
     _setLoading(false);
     return success;

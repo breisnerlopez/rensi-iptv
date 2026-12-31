@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:rensi_iptv/screens/playlist_access_gate.dart';
 import 'package:rensi_iptv/services/tv_home_service.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -50,10 +51,14 @@ class XtreamCodeHomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => HomeSlot(
-        child: StartGate(
+        child: PlaylistAccessGate(
           playlist: playlist,
-          initialIndex: initialIndex,
-          builder: (context, plan) => _XtreamHome(playlist: playlist, start: plan),
+          builder: (_) => StartGate(
+            playlist: playlist,
+            initialIndex: initialIndex,
+            builder: (context, plan) =>
+                _XtreamHome(playlist: playlist, start: plan),
+          ),
         ),
       );
 }
@@ -188,9 +193,9 @@ class _XtreamCodeHomeScreenState extends State<_XtreamHome>
     AppState.currentPlaylist = widget.playlist;
     final repository = IptvRepository(
       ApiConfig(
-        baseUrl: widget.playlist.url!,
-        username: widget.playlist.username!,
-        password: widget.playlist.password!,
+        baseUrl: widget.playlist.url ?? '',
+        username: widget.playlist.username ?? '',
+        password: widget.playlist.password ?? '',
       ),
       widget.playlist.id,
     );
@@ -372,6 +377,7 @@ class _XtreamCodeHomeScreenState extends State<_XtreamHome>
           itemsBuilder: () =>
               collapseSeriesByLatest(resumableFrom(_history.continueWatching)),
           onResume: _resume,
+          onRemove: _history.removeHistory,
         ),
       ),
     );

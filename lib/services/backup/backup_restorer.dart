@@ -24,6 +24,7 @@ import 'backup_report.dart';
 import 'backup_tables.dart';
 import 'device_model.dart';
 import 'same_account.dart';
+import 'source_references.dart';
 
 /// Contenido de una copia ya validado: todo lo que se escribe pasó por aquí.
 class ParsedBackup {
@@ -396,6 +397,9 @@ class BackupRestorer {
           debugStep?.call(entry.key);
         }
         await _applyCatalogues([...create, ...update]);
+        if (!backup.header.includesSecrets) {
+          await SourceReferences(_db).relink();
+        }
         debugStep?.call('done');
       });
     } catch (e) {
@@ -515,7 +519,9 @@ class BackupRestorer {
       return incoming.length;
     }
     return _tables.merge(name, incoming,
-        keepLocal: _keepLocal, newerHistoryWins: !_keepLocal);
+        keepLocal: _keepLocal,
+        newerHistoryWins: !_keepLocal,
+        open: !backup.header.includesSecrets);
   }
 
   Future<void> _applyCatalogues(List<Playlist> written) async {

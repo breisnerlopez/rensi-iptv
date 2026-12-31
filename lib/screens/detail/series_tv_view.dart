@@ -798,7 +798,7 @@ class _EpisodeTile extends StatelessWidget {
                           size: 24,
                         ),
                       ),
-                    if (s.isInProgress)
+                    if (s.canResume)
                       Positioned(
                         left: 4,
                         right: 4,

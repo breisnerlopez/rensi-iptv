@@ -18,6 +18,7 @@ class RensiStateView extends StatelessWidget {
     this.secondaryLabel,
     this.onSecondary,
     this.autofocus = true,
+    this.messageLines = 4,
   }) : isError = false;
 
   /// [message] dice la causa en una frase. Acción por defecto: «Reintentar».
@@ -31,7 +32,8 @@ class RensiStateView extends StatelessWidget {
     this.secondaryLabel,
     this.onSecondary,
     this.autofocus = true,
-  }) : isError = true;
+  })  : isError = true,
+        messageLines = 4;
 
   final IconData icon;
   final String? title, actionLabel, secondaryLabel;
@@ -39,6 +41,9 @@ class RensiStateView extends StatelessWidget {
   final VoidCallback onAction;
   final VoidCallback? onSecondary;
   final bool isError, autofocus;
+
+  /// Líneas que caben antes de cortar [message].
+  final int messageLines;
 
   @override
   Widget build(BuildContext context) {
@@ -71,7 +76,7 @@ class RensiStateView extends StatelessWidget {
               const SizedBox(height: RensiSpace.s2),
               Text(message,
                   textAlign: TextAlign.center,
-                  maxLines: 4,
+                  maxLines: messageLines,
                   overflow: TextOverflow.ellipsis,
                   style: t.bodyLarge.copyWith(color: c.text2)),
               const SizedBox(height: RensiSpace.s5),

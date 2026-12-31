@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/copia_parts.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
+import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 
 import 'backup_widgets.dart';
@@ -35,6 +38,30 @@ class RestorePreviewScreen extends StatefulWidget {
 
 class _RestorePreviewScreenState extends State<RestorePreviewScreen> {
   var _strategy = BackupMergeStrategy.overwrite;
+
+  /// Alguna lista de la copia se quedará sin sus claves: ni vienen ni están ya
+  /// en este aparato.
+  bool _asksAccess = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_open) return;
+    unawaited(() async {
+      final here = {
+        for (final p in await PlaylistService.getPlaylists())
+          if (!p.lacksAccess) p.id,
+      };
+      if (mounted && widget.preview.playlists.any((p) => !here.contains(p.id))) {
+        setState(() => _asksAccess = true);
+      }
+    }());
+  }
+
+  /// La copia se hizo sin contraseña: no lleva claves.
+  bool get _open =>
+      !widget.preview.header.includesSecrets &&
+      !widget.preview.header.settingsOnly;
 
   Future<void> _restore({bool withoutUndo = false}) async {
     final loc = context.loc;
@@ -71,6 +98,7 @@ class _RestorePreviewScreenState extends State<RestorePreviewScreen> {
           '${loc.bak_favorites}: ${report.favorites}',
           '${loc.bak_history}: ${report.history}',
         ].join(' · '),
+        if (_asksAccess) loc.bak_no_access_note,
         if (report.invalidItems > 0) loc.bak_damaged(report.invalidItems),
         if (report.canUndo) loc.bak_done_undo,
       ].join('\n\n'),
@@ -178,6 +206,7 @@ class _RestorePreviewScreenState extends State<RestorePreviewScreen> {
     final t = RensiType.of(context);
     final c = RensiColors.of(context);
     final notes = [
+      if (_asksAccess) loc.bak_no_access_note,
       if (onlySettings) loc.bak_settings_only_note,
       if (p.header.formatVersion == 1) loc.bak_old_format_note,
       if (p.invalidItems > 0) loc.bak_damaged(p.invalidItems),
@@ -236,7 +265,7 @@ class _RestorePreviewScreenState extends State<RestorePreviewScreen> {
       if (!widget.preview.header.settingsOnly)
         BackupMergeStrategy.replace: (
         loc.bak_mode_replace,
-        loc.bak_mode_replace_sub,
+        _open ? loc.bak_mode_replace_open : loc.bak_mode_replace_sub,
       ),
     };
     return Column(

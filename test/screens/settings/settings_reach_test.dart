@@ -119,6 +119,7 @@ void main() {
         (_) async => null);
     await open(tester, 'Enviar a la TV', 'Nombre de esta TV');
     await ok(tester);
+    await ok(tester); // el campo espera a OK para abrir el teclado
     await tester.enterText(find.byType(TextField), 'Salón');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await letDataIn(tester);
