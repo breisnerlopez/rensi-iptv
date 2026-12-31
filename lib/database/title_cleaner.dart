@@ -148,8 +148,11 @@ const Set<String> _notADashPrefix = {
 };
 
 final RegExp _spaces = RegExp(r'\s+');
-// Barras y viñetas que los proveedores usan de separador.
-final RegExp _pipes = RegExp(r'[|┃│▎❘｜•●★☆▶►»]');
+// Barras y viñetas que los proveedores usan de separador. Las viñetas, solo con
+// espacio (o el borde) al lado: «WALL★E» y «M•A•S•H» son títulos.
+final RegExp _pipes =
+    RegExp(r'[|┃│▎❘｜]|(?<=^|\s)[•●★☆▶►»]|[•●★☆▶►»](?=\s|$)');
+final RegExp _letter = RegExp(r'\p{L}', unicode: true);
 final RegExp _group = RegExp(r'[\(\[\{]([^\(\)\[\]\{\}]*)[\)\]\}]');
 final RegExp _yearOnly = RegExp(r'^\s*((?:19|20)\d{2})\s*$');
 final RegExp _tailYear = RegExp(r'\s[-–]\s*((?:19|20)\d{2})\s*$');
@@ -254,8 +257,10 @@ _Clean _clean(String raw) {
       final text = s.substring(0, pipe.start).trim();
       final head = _prefixTokens(text).toList();
       final rest = s.substring(pipe.end).trim();
-      // Un código corto en mayúsculas es del proveedor aunque no se conozca.
+      // Un código corto en mayúsculas es del proveedor aunque no se conozca;
+      // «300 | …» es el título.
       final short = text.length <= 6 &&
+          _letter.hasMatch(text) &&
           !text.contains(' ') &&
           text == text.toUpperCase();
       if (rest.isNotEmpty && (short || head.every(_isPrefixTag))) {
