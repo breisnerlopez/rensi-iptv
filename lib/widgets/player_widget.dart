@@ -32,6 +32,7 @@ import 'package:rensi_iptv/utils/pre_buffer_verdict.dart';
 import 'package:rensi_iptv/services/mpv_properties.dart';
 import 'package:rensi_iptv/services/video_decoder_service.dart';
 import 'package:rensi_iptv/services/video_decoder_session.dart';
+import 'package:rensi_iptv/utils/resume_link.dart';
 import 'package:rensi_iptv/widgets/pre_buffer_warning.dart';
 import 'package:rensi_iptv/widgets/tv/tv_overlay_actions.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
@@ -310,6 +311,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _releaseOnPop();
     // El provider de casting solo existe en la app real; en tests aislados que
     // montan el player sin él, no hacemos nada.
     try {
@@ -1633,6 +1635,24 @@ class _PlayerWidgetState extends State<PlayerWidget>
     super.dispose();
   }
 
+  bool _watchesPop = false;
+
+  /// Suelta el decodificador en cuanto se sale, sin esperar a que termine la
+  /// transición: durante ella Flutter congela la pantalla y deja de consumir
+  /// imágenes, y al decodificador se le acaban los búferes.
+  void _releaseOnPop() {
+    if (_watchesPop) return;
+    final route = ModalRoute.of(context);
+    if (route == null) return;
+    _watchesPop = true;
+    unawaited(route.popped.then((_) {
+      // Grabando, antes hay que terminar el archivo: lo hace _disposePlayer.
+      if (!_playerDisposed && !DvrService.instance.isRecording) {
+        unawaited(_decoder?.close());
+      }
+    }));
+  }
+
   /// Dispose the native player exactly once (lifecycle `detached` and the
   /// widget's own dispose() can both fire).
   Future<void> _disposePlayer() async {
@@ -2017,8 +2037,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   /// User-triggered retry from the error screen.
   void _retryPlayback() {
-    if (_decoder?.isDead ?? false) {
-      unawaited(VideoDecoderService.restartApp());
+    if ((_decoder?.isDead ?? false) || VideoDecoderSession.processStuck) {
+      unawaited(_restartApp());
       return;
     }
     _errorHandler.reset();
@@ -2049,6 +2069,39 @@ class _PlayerWidgetState extends State<PlayerWidget>
     });
   }
 
+  /// Último recurso con el decodificador bloqueado. En la TV vuelve al mismo
+  /// título, en el punto que guarda el historial.
+  ///
+  /// Con [onlyIfResumes], solo si se podrá volver al título: nadie lo ha pedido.
+  Future<void> _restartApp({bool onlyIfResumes = false}) async {
+    String? link;
+    try {
+      await _saveWatchHistory().timeout(const Duration(seconds: 2));
+      if (ResponsiveHelper.isTelevisionDevice) {
+        link = await resumeLink(
+                contentItem, AppState.currentPlaylist, getIt<AppDatabase>())
+            .timeout(const Duration(seconds: 2));
+      }
+    } catch (_) {}
+    if (onlyIfResumes && (link == null || !mounted)) return;
+    await VideoDecoderService.restartApp(link: link);
+  }
+
+  void _onDecoderDead() {
+    // Si mpv está bloqueado, la reapertura en curso no termina nunca.
+    _reopenInProgress = false;
+    setState(() {
+      isLoading = false;
+      hasError = true;
+      // Que no quede delante el aviso de carga: su "Reintentar" no dice que
+      // reinicia la app.
+      _preBufferTimer?.cancel();
+      _preBuffering = false;
+      _preBufferTooSlow = false;
+      errorMessage = context.loc.dec_blocked;
+    });
+  }
+
   /// Crea el controlador de vídeo según la preferencia del usuario. En Android
   /// decide [VideoDecoderSession] (reglas en video_decoder_policy.dart).
   Future<VideoController> _createVideoController(String mode) async {
@@ -2069,19 +2122,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
       },
       onExhausted: (error, {required dead}) {
         if (!mounted) return;
-        // Si mpv está bloqueado, la reapertura en curso no termina nunca.
-        _reopenInProgress = false;
-        setState(() {
-          isLoading = false;
-          hasError = true;
-          // Que no quede delante el aviso de carga: su "Reintentar" no dice que
-          // reinicia la app.
-          _preBufferTimer?.cancel();
-          _preBuffering = false;
-          _preBufferTooSlow = false;
-          errorMessage =
-              dead ? context.loc.dec_blocked : scrubCredentials(error);
-        });
+        _onDecoderDead();
+        if (!dead) errorMessage = scrubCredentials(error);
       },
     );
     if (started == null) {
@@ -2139,6 +2181,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
     final decoderMode = await UserPreferences.getVideoDecoder()
         .timeout(const Duration(seconds: 4), onTimeout: () => 'auto');
     if (!mounted || _playerDisposed) return;
+    await VideoDecoderSession.previousReleased();
+    if (!mounted || _playerDisposed) return;
+    if (VideoDecoderSession.processStuck) {
+      _loadTicker?.cancel();
+      _loadClock.stop();
+      _onDecoderDead();
+      unawaited(_restartApp(onlyIfResumes: true));
+      return;
+    }
     _videoController = await _createVideoController(decoderMode);
     if (!mounted) {
       unawaited(_decoder?.close());

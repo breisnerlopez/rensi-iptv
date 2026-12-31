@@ -49,6 +49,12 @@ abstract class DecoderPort {
   /// un solo decodificador, y mientras siga ocupado no se ve nada más.
   Future<DecoderRelease> release();
 
+  /// Termina cuando mpv suelta el decodificador, aunque [release] se cansara.
+  Future<void> get freed;
+
+  /// Imágenes de vídeo que retiene Flutter, para el registro.
+  Future<String> heldImages();
+
   /// Saca a mpv de un bloqueo dentro del decodificador. False = sigue sin responder.
   Future<bool> unblock();
 
@@ -58,7 +64,7 @@ abstract class DecoderPort {
 
 enum DecoderRelease {
   clean, // mpv lo soltó
-  forced, // hubo que quitarle la Surface
+  forced, // hubo que devolverle las imágenes que retenía Flutter
   stuck, // sigue ocupado
 }
 
@@ -97,6 +103,14 @@ class VideoDecoderSession {
 
   /// Reproductores que aún no han soltado el decodificador.
   static int _alive = 0;
+
+  /// Un reproductor anterior no soltó el decodificador. Abrir otro no serviría:
+  /// tampoco daría imagen y se sumaría a los atascados. Solo queda reiniciar.
+  static bool get processStuck => _stuck > 0;
+  static int _stuck = 0;
+
+  @visibleForTesting
+  static void resetForTests() => _alive = _stuck = 0;
   static Future<void> _closing = Future.value();
 
   /// Espera a que el reproductor anterior suelte el decodificador.
@@ -139,6 +153,7 @@ class VideoDecoderSession {
   String _profile = '';
   String _lastError = '';
   bool _firstFrameLogged = false;
+  Duration? _paintedAt; // primera posición vista con la salida ya montada
   bool _titleLogged = false; // con el códec ya conocido
   bool _switching = false;
   bool _checking = false;
@@ -207,6 +222,7 @@ class VideoDecoderSession {
     _recovering = true;
     _timer?.cancel();
     log(_line('bloqueado', extra: ' n=${port.number} vivos=$_alive'));
+    unawaited(_logImages('bloqueo'));
     final clock = Stopwatch()..start();
     var ok = false;
     try {
@@ -227,7 +243,10 @@ class VideoDecoderSession {
     await _switch();
   }
 
-  /// mpv no responde ni quitándole la Surface: en este proceso no va a volver.
+  Future<void> _logImages(String when) async => log(
+      'RENSI_DEC imagenes n=${port.number} momento=$when ${await port.heldImages()}');
+
+  /// mpv no responde ni devolviéndole búferes: en este proceso no va a volver.
   bool get isDead => _dead;
   bool _dead = false;
 
@@ -265,7 +284,16 @@ class VideoDecoderSession {
       } catch (e) {
         log('RENSI_DEC cierre_fallido n=${port.number} ${e.runtimeType}');
       }
-      if (how != DecoderRelease.stuck) _alive--;
+      if (how == DecoderRelease.stuck) {
+        _stuck++;
+        unawaited(port.freed.then((_) {
+          _stuck--;
+          _alive--;
+          log('RENSI_DEC liberado_tarde n=${port.number}');
+        }));
+      } else {
+        _alive--;
+      }
       log('RENSI_DEC cierre n=${port.number}'
           ' liberado=${how != DecoderRelease.stuck}'
           ' forzado=${how == DecoderRelease.forced}'
@@ -305,6 +333,7 @@ class VideoDecoderSession {
     _clock.reset();
     _monitor.reset();
     _firstFrameLogged = false;
+    _paintedAt = null;
     _noOutput = 0;
     _lastError = '';
     _timer?.cancel();
@@ -414,10 +443,8 @@ class VideoDecoderSession {
       final watch = _watch;
       final s = await port.sample(_clock.elapsed);
       if (_disposed || _switching || watch != _watch) return;
-      if (!_firstFrameLogged && s.width > 0 && s.height > 0) {
-        _firstFrameLogged = true;
-        unawaited(_logFirstFrame(s));
-      }
+      if (!_firstFrameLogged) await _logFirstFrame(s);
+      if (_disposed || _switching || watch != _watch) return;
       switch (_monitor.add(s)) {
         case DecoderVerdict.pending:
           break;
@@ -444,11 +471,22 @@ class VideoDecoderSession {
     await _fallBack(reason);
   }
 
+  /// Imagen de verdad: con salida montada y avanzando. El tamaño del vídeo no
+  /// basta, mpv lo sabe segundos antes de tener dónde pintar.
   Future<void> _logFirstFrame(DecoderSample s) async {
+    if (s.width <= 0 || s.height <= 0 || s.position <= Duration.zero) return;
+    final watch = _watch;
     final ms = _clock.elapsedMilliseconds;
-    final hwdec = await _property('hwdec-current');
     final vo = await _property('current-vo');
-    if (_disposed) return;
+    if (vo == 'null' || await _property('vo-configured') == 'no') {
+      _paintedAt = null;
+      return;
+    }
+    final from = _paintedAt ??= s.position;
+    if (s.position <= from) return;
+    final hwdec = await _property('hwdec-current');
+    if (_disposed || _firstFrameLogged || watch != _watch) return;
+    _firstFrameLogged = true;
     log(_line('primer_fotograma',
         extra: ' tam=${s.width}x${s.height} ms=$ms'
             ' vo_real=${vo.isEmpty ? '?' : vo}'
@@ -459,18 +497,23 @@ class VideoDecoderSession {
   /// directa, un fotograma decodificado por software no llega a la pantalla.
   Future<void> _confirmWorking() async {
     final watch = _watch;
-    final softwareInDirect = mode == VideoDecoderMode.direct &&
+    // Suena, pero la Surface aún no está montada: en la TV tarda hasta 3 s.
+    final noOutputYet = await _property('current-vo') == 'null';
+    final softwareInDirect = !noOutputYet &&
+        mode == VideoDecoderMode.direct &&
         await _property('hwdec-current') == 'no';
-    final notPainted = await _property('vo-configured') == 'no';
+    final notPainted =
+        noOutputYet || await _property('vo-configured') == 'no';
     if (_disposed || watch != _watch) return;
     if (softwareInDirect || notPainted) {
-      if (++_noOutput < 2) {
+      if (++_noOutput < (noOutputYet ? 5 : 2)) {
         _monitor.reset(); // puede ser el instante en que se recrea la Surface
         return;
       }
       return _fallBack(softwareInDirect ? 'sin_hardware' : 'no_pinta');
     }
     _timer?.cancel();
+    if (!_worked) unawaited(_logImages('estable'));
     _worked = true;
     if (_plan.hasFallenBack) {
       await _remember();
@@ -749,18 +792,31 @@ class MediaKitDecoderPort implements DecoderPort {
 
   bool _released = false;
 
-  /// mpv puede quedarse esperando para siempre un búfer del decodificador (la
-  /// pantalla ya no consume imágenes, o el fabricante no los devuelve), y entonces
-  /// no atiende ninguna orden, ni la de parar. Quitarle la Surface hace que
-  /// MediaCodec falle y mpv vuelva en sí.
-  Future<void> _dropSurface() => _surfaceCall('Dispose');
-
-  Future<void> _surfaceCall(String method, [Map<String, String>? args]) async {
-    if (_android == null) return;
-    await const MethodChannel('com.alexmercerind/media_kit_video').invokeMethod(
-        'VideoOutputManager.$method',
-        {'handle': '${await player.handle}', ...?args});
+  /// Devuelve al decodificador las imágenes que retiene Flutter hasta que
+  /// [answer] llegue. Es la única forma conocida de que mpv vuelva en sí: quitarle
+  /// la Surface lo empeora, porque el decodificador no da error, reintenta sin fin
+  /// y mpv espera con él.
+  Future<bool> _rescue(Future<void> answer, Duration limit) async {
+    final clock = Stopwatch()..start();
+    var first = true;
+    while (clock.elapsed < limit) {
+      final held = await freeImages();
+      if (first) log('RENSI_DEC imagenes n=$number momento=rescate $held');
+      first = false;
+      if (await _finishes(answer, const Duration(milliseconds: 250))) return true;
+    }
+    return false;
   }
+
+  @override
+  Future<String> heldImages() => VideoDecoderService.videoImages();
+
+  @visibleForTesting
+  Future<String> freeImages() => VideoDecoderService.videoImages(free: true);
+
+  final _freed = Completer<void>();
+  @override
+  Future<void> get freed => _freed.future;
 
   static Future<bool> _finishes(Future<void> work, Duration limit) => work
       .then((_) => true)
@@ -771,40 +827,25 @@ class MediaKitDecoderPort implements DecoderPort {
   Future<DecoderRelease> release() async {
     if (_released) return DecoderRelease.clean;
     _released = true;
-    final freed = () async {
+    final done = () async {
       await write('vid', 'no');
       // Si algo reactivara la pista mientras se cierra, que no pida el hardware.
       await write('hwdec', 'no');
       await write('vo', 'null');
       await write('wid', '0');
+      _freed.complete();
     }();
-    if (await _finishes(freed, const Duration(milliseconds: 1500))) {
+    if (await _finishes(done, const Duration(milliseconds: 1500))) {
       return DecoderRelease.clean;
     }
-    await _dropSurface();
-    return await _finishes(freed, const Duration(milliseconds: 2500))
+    return await _rescue(done, const Duration(milliseconds: 2500))
         ? DecoderRelease.forced
         : DecoderRelease.stuck;
   }
 
   @override
-  Future<bool> unblock() async {
-    final answer = MpvProperties.read(player, 'pause');
-    await _dropSurface();
-    if (!await _finishes(answer, const Duration(seconds: 4))) return false;
-    if (_released) return true; // se cerró entretanto: nada que montar
-    // Surface nueva para el mismo reproductor; al recibirla se vuelve a montar.
-    await _surfaceCall('Create');
-    // ignore: avoid_dynamic_calls
-    final rect = _android?.rect.value as Rect?;
-    if (rect != null && rect.width > 1) {
-      await _surfaceCall('SetSurfaceSize', {
-        'width': '${rect.width.toInt()}',
-        'height': '${rect.height.toInt()}',
-      });
-    }
-    return true;
-  }
+  Future<bool> unblock() =>
+      _rescue(MpvProperties.read(player, 'pause'), const Duration(seconds: 4));
 
   @override
   Future<void> reopen(Duration start) => _reopen(start);
