@@ -184,5 +184,16 @@
   "trk_held_body": "They were waiting to be sent to Trakt in an earlier version. If you discard them, they stay on this device.",
   "trk_held_discard": "Discard",
   "trk_list_both": "Synced with your Trakt watchlist",
-  "trk_list_receive": "Only on this device. Items marked “Trakt” are in your Trakt watchlist"
+  "trk_list_receive": "Only on this device. Items marked “Trakt” are in your Trakt watchlist",
+  "trk_unmark_q": "It will also be removed from your Trakt history",
+  "trk_unmark_body": "{count, plural, =0{Trakt will delete every play it has, with its dates. Rensi won’t be able to restore them all.} other{Trakt will delete every play, with its dates: {count} as of the last sync. Rensi won’t be able to restore them all.}}",
+  "@trk_unmark_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "trk_unmark_here": "Only here",
+  "trk_unmark_both": "Here and on Trakt"
 }

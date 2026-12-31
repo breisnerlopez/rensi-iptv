@@ -687,6 +687,7 @@ class DetailServices {
     List<WatchHistory> save = const [],
     List<String> delete = const [],
     HistoryChange change = HistoryChange.other,
+    bool inTrakt = false,
   }) async {
     if (_playlistId.isEmpty) return;
     final service = WatchHistoryService();
@@ -714,6 +715,7 @@ class DetailServices {
       watched: [for (final h in save) if (seen(h)) h],
       unwatched: [...gone, for (final h in save) if (!seen(h)) h],
       undo: change == HistoryChange.undo,
+      inTrakt: inTrakt,
     ).emit();
   }
 

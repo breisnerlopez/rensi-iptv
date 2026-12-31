@@ -259,6 +259,27 @@ enum TraktUploadDecision { pending, send, downloadOnly }
 /// Lo que Trakt tiene, tal como se bajó la última vez.
 class TraktRemoteCache {
   final Map<String, DateTime> watched = {};
+
+  /// Cuántas veces consta cada visto. Null = copia de una versión que no las
+  /// contaba: se vuelve a bajar.
+  Map<String, int>? plays;
+
+  int playsOf(String key) =>
+      watched.containsKey(key) ? (plays?[key] ?? 1) : 0;
+
+  /// Trakt acaba de registrar una reproducción más.
+  void played(String key, DateTime at) {
+    (plays ??= {}).update(key, (n) => n + 1, ifAbsent: () => 1);
+    final had = watched[key];
+    if (had == null || had.isBefore(at)) watched[key] = at;
+  }
+
+  /// Fecha que tenía, o null si no constaba.
+  DateTime? forget(String key) {
+    plays?.remove(key);
+    return watched.remove(key);
+  }
+
   final Map<String, TraktPlayback> playback = {};
 
   /// Lista de seguimiento de Trakt (`603|movie`). Null = aún sin bajar.
@@ -302,6 +323,7 @@ class TraktRemoteCache {
         'watched': {
           for (final e in watched.entries) e.key: e.value.millisecondsSinceEpoch,
         },
+        if (plays case final n?) 'plays': n,
         'playback': {
           for (final e in playback.entries)
             e.key: [
@@ -322,7 +344,14 @@ class TraktRemoteCache {
     playback.clear();
     titles.clear();
     wishes = null;
+    plays = null;
     if (j == null) return;
+    if (j['plays'] case final Map<dynamic, dynamic> m) {
+      plays = {
+        for (final e in m.entries)
+          if (e.value is int) '${e.key}': e.value as int,
+      };
+    }
     if (j['wishes'] case final List<dynamic> l) {
       wishes = l.whereType<String>().toSet();
     }
@@ -446,14 +475,46 @@ class TraktStore {
   bool isForeign(String playlistId, DateTime at) =>
       _foreign.contains(_foreignKey(playlistId, at));
 
+  /// Un favorito, con la fecha en que se guardó: si aquí se quita y se vuelve a
+  /// añadir, ya es propio.
+  static String _favoriteKey(String row, DateTime at) =>
+      'f|$row|${at.millisecondsSinceEpoch ~/ 1000}';
+
+  bool isForeignFavorite(String row, DateTime createdAt) =>
+      _foreign.contains(_favoriteKey(row, createdAt));
+  bool isForeignWish(String key) => _foreign.contains('w|$key');
+
+  Future<void> noteForeignSaved({
+    Iterable<(String, DateTime)> favorites = const [],
+    Iterable<String> wishes = const [],
+  }) =>
+      _addForeign([
+        for (final (row, at) in favorites) _favoriteKey(row, at),
+        for (final w in wishes) 'w|$w',
+      ]);
+
+  /// Los deseos no llevan fecha: el que ya no está aquí deja de ser ajeno.
+  Future<void> keepForeignWishes(Set<String> here) async {
+    bool gone(String k) => k.startsWith('w|') && !here.contains(k.substring(2));
+    if (!_foreign.any(gone)) return;
+    _foreign.removeWhere(gone);
+    await _writeForeign();
+  }
+
   Future<void> noteForeign(
-      Iterable<({String playlistId, DateTime at})> rows) {
-    _foreign.addAll([for (final r in rows) _foreignKey(r.playlistId, r.at)]);
+          Iterable<({String playlistId, DateTime at})> rows) =>
+      _addForeign([for (final r in rows) _foreignKey(r.playlistId, r.at)]);
+
+  Future<void> _addForeign(List<String> keys) {
+    _foreign.addAll(keys);
     final extra = _foreign.length - _maxForeign;
     if (extra > 0) _foreign.removeAll(_foreign.take(extra).toList());
-    // Aparte: puede ser grande y casi nunca cambia.
-    return _write('foreign', () => {'rows': _foreign.toList()});
+    return _writeForeign();
   }
+
+  // Aparte: puede ser grande y casi nunca cambia.
+  Future<void> _writeForeign() =>
+      _write('foreign', () => {'rows': _foreign.toList()});
 
   /// Clave → cuándo se marcó «no visto» (hora de Trakt): lo que se vio antes no
   /// se vuelve a subir aunque siga entero en el historial de aquí.
