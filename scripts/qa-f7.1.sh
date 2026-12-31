@@ -9,8 +9,10 @@ here=$(cd "$(dirname "$0")" && pwd)
 qa_serial "${1:?serie del emulador}"; out=${2:-/tmp/qa-f7.1}; mkdir -p "$out"
 # QA_APK=ruta: la instala ya con el emulador reservado (con QA_PKG si es otro paquete).
 [ -z "${QA_APK:-}" ] || adb -s "$S" install -r -g "$QA_APK" >/dev/null 7>&-
+# Solo H.264: el emulador tarda 8 s o más con HEVC de 10 bits y 4K.
+mkdir -p "$out/clips"; ln -sf "$CLIPS"/*h264* "$out/clips/"
 PORT=8791; LOG=$out/panel.log
-python3 "$here/fake_panel.py" --port $PORT --clips "$CLIPS" --live 3000 --archive 7 \
+python3 "$here/fake_panel.py" --port $PORT --clips "$out/clips" --live 3000 --archive 7 \
   --connections 1 --log >"$LOG" 2>&1 7>&- &
 PANEL_PID=$!; trap 'kill $PANEL_PID 2>/dev/null || true' EXIT
 sleep 1
@@ -25,8 +27,10 @@ peak() { from "$1" | sed -n 's/^STREAMS //p' | sort -n | tail -1; }
 num() { echo "  nº     $1"; printf '%s\n' "$1" >>"$out/cuentas.txt"; }
 sees() { mark; order "--es qa_cmd texts"; expect "\"e\":\"TEXTS\".*($1)" 6; }
 back_to_list() { for _ in 1 2 3 4; do key atras; sleep 1.5; sees 'Filter channels|Filtrar canales' >/dev/null 2>&1 && return 0; done; return 1; }
-: >"$out/cuentas.txt"
+: >"$out/cuentas.txt"; rm -f "$out"/[0-9]*.png
 
+# En frío: la guía corta se guarda 30 min en memoria y falsearía las cuentas.
+sh_ am force-stop "$PKG"; sleep 1
 mark; launch "--es qa_decoder software --es qa_seed_xtream 'http://10.0.2.2:$PORT|qa|qa|Panel vivo'"
 check "lista sembrada" expect '"e":"SEED","state":"done"' 90
 sleep 5
@@ -60,11 +64,17 @@ sleep 3; shot "$out/06-reproduce.png"
 num "abrir un canal: $(videos "$a") vídeos, $(count "$a" get_short_epg) guías cortas, máx. $(peak "$a") a la vez"
 check "abrir un canal: solo su vídeo" test "$(videos "$a")" = 1
 
-a=$(here_); for _ in $(seq 10); do key ch+; sleep 4; done; shot "$out/07-zapping.png"
+a=$(here_); seen=0; for _ in $(seq 10); do
+  b=$(here_); mark; key ch+; sleep 1.5; id=$(from "$b" | grep -oE '/qa/qa/[0-9]+' | tail -1 | cut -d/ -f4)
+  l=$(expect "\"state\":\"first_frame\".*\"id\":\"${id:-x}\"" 20 2>/dev/null) && { seen=$((seen+1)); echo "  canal $id: imagen a los $(grep -oE '"ms":[0-9]+' <<<"$l" | head -1 | cut -d: -f2) ms (emulador)"; }
+  sleep 2
+done; shot "$out/07-zapping.png"
 n=$(count "$a" get_short_epg)
 num "zapping, 10 canales parándose: $(videos "$a") vídeos, $n guías cortas, $(count "$a" 'get_(live|vod|series)') catálogos, máx. $(peak "$a") a la vez"
+num "zapping: $seen de 10 canales con imagen"
+check "zapping de 10: los 10 dan imagen" test "$seen" = 10
 check "zapping de 10: 10 vídeos, ≤ 10 guías, sin catálogo" test "$(videos "$a")" = 10 -a "$n" -le 10 -a "$(count "$a" 'get_(live|vod|series)')" = 0
-check "zapping de 10: nunca dos vídeos a la vez (cuenta de 1 conexión)" test "$(peak "$a")" -le 1
+check "zapping de 10: nunca dos canales a la vez (cuenta de 1 conexión)" test "$(peak "$a")" -le 1
 
 a=$(here_); sh_ input keyevent 166 166 166 166 166 166 166 166 166 166; sleep 5
 num "10 CH+ seguidos: $(videos "$a") vídeos, $(count "$a" get_short_epg) guías cortas"

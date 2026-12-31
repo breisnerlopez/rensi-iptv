@@ -340,14 +340,15 @@ class H(BaseHTTPRequestHandler):
         finally:
             self.streams(-1)
 
-    # Vídeos abiertos a la vez: lo que cuenta un panel de verdad.
-    active, lock = 0, threading.Lock()
+    # Vídeos DISTINTOS abiertos a la vez. Un mp4 pide varios trozos solapados del
+    # mismo archivo; un directo de verdad, no: esos cuentan como uno.
+    active, lock = {}, threading.Lock()
 
     def streams(self, step):
         with H.lock:
-            H.active += step
+            H.active[self.path] = H.active.get(self.path, 0) + step
             if self.log:
-                print("STREAMS %d" % H.active, flush=True)
+                print("STREAMS %d" % sum(n > 0 for n in H.active.values()), flush=True)
 
     def send_range(self, path, start, end):
         with open(path, "rb") as f:
