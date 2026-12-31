@@ -78,10 +78,9 @@ class LocalBackupStore {
   /// gemela en esta subcarpeta, terminada en [visibleMark]. En la lista las dos
   /// son una.
   ///
-  /// A la gemela también la ven otras apps con ese permiso: solo la tienen las
-  /// copias nuevas cifradas o sin claves ([save]). Nunca se le hace a un archivo
-  /// que ya estuviera: las antiguas sin contraseña llevan las claves, y con
-  /// `.json` Android 11 y posteriores no se las enseñan a nadie.
+  /// A la gemela también la ven otras apps con ese permiso, y sin contraseña
+  /// lleva las claves: las pantallas lo dicen. Solo se hace al guardar una copia
+  /// nueva ([save]), nunca a un archivo que ya estuviera.
   static const twinFolder = 'Para reinstalar';
 
   /// También acaban así, sin gemela, las copias de Descargas de las versiones de
@@ -183,7 +182,6 @@ class LocalBackupStore {
     final file = await _write(bytes, location.directory, name);
     if (automatic) await _rotate(location.directory);
     if (location.place == BackupPlace.downloads &&
-        _safeInSight(bytes) &&
         await _needsTwin()) {
       try {
         final twins = await _twins(location.directory).create();
@@ -199,13 +197,6 @@ class LocalBackupStore {
 
   static Directory _twins(Directory folder) =>
       Directory('${folder.path}/$twinFolder');
-
-  static bool _safeInSight(Uint8List bytes) =>
-      BackupCodec.looksEncrypted(bytes) ||
-      BackupCodec.peekHeader(Uint8List.sublistView(
-                  bytes, 0, min(bytes.length, _headerBytes)))
-              ?.includesSecrets ==
-          false;
 
   /// En una TV, aunque diga tener selector: algunos no funcionan.
   static Future<bool> _needsTwin() async {
@@ -236,14 +227,18 @@ class LocalBackupStore {
   /// Borra una copia de la lista, con su gemela.
   Future<void> delete(LocalBackup backup) async {
     await backup.file.delete();
-    final folder = backup.file.parent;
-    final name = _name(backup.file.path);
-    final other = _name(folder.path) == twinFolder
+    try {
+      await _twinOf(backup.file).delete();
+    } on FileSystemException {/* no la tiene, o Android ya no deja */}
+  }
+
+  /// La otra mitad de una copia de Descargas: ver [twinFolder].
+  static File _twinOf(File file) {
+    final folder = file.parent;
+    final name = _name(file.path);
+    return _name(folder.path) == twinFolder
         ? File('${folder.parent.path}/${_withoutMark(name)}')
         : File('${_twins(folder).path}/$name$visibleMark');
-    try {
-      await other.delete();
-    } on FileSystemException {/* no la tiene, o Android ya no deja */}
   }
 
   Future<void> _rotate(Directory dir) async {

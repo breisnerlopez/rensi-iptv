@@ -51,6 +51,8 @@ void main() {
   const art = '$host/images/$user/$pass/1.jpg';
   const guide = '$host/xmltv.php?username=$user&password=$pass';
   const agent = 'Reproductor/$pass';
+  // De quién es cada cuenta: el correo de Drive y el usuario de Trakt.
+  const mail = 'correo.trampa@example.org', person = 'personaTrampa';
   const poster = 'https://image.tmdb.org/t/p/w500/abc.jpg';
   final t = DateTime(2026);
   final env = BackupEnv();
@@ -62,7 +64,9 @@ void main() {
   });
 
   void expectClean(String text, String where) {
-    for (final s in [pass, user, 'panel.example.org']) {
+    for (final s in [
+      pass, user, 'panel.example.org', mail, 'correo.trampa', person, //
+    ]) {
       final at = text.indexOf(s);
       expect(at, -1,
           reason: at < 0
@@ -128,6 +132,12 @@ void main() {
       list('u', PlaylistType.m3u,
           '$host/get.php?username=$user&password=$pass',
           name: '$host/get.php?username=$user&password=$pass'),
+      // Listas que se llaman como la cuenta.
+      list('n', PlaylistType.xtream, host,
+          user: user, pass: pass, name: 'IPTV de $user'),
+      list('m', PlaylistType.m3u, 'otra.m3u', name: mail),
+      list('k', PlaylistType.xtream, host,
+          user: user, pass: pass, name: 'Casa $pass'),
     ]) {
       await PlaylistService.savePlaylist(p);
     }
@@ -201,14 +211,55 @@ void main() {
       traps++;
     }
     expect(traps, greaterThan(5));
+    // Los datos de cuenta, con lo que de verdad guardan. Y cualquier ajuste
+    // de texto libre con un correo dentro, se declare como se declare.
+    await prefs.setString('drive_account_label', mail);
+    await prefs.setString(
+        'drive_folders', jsonEncode([{'id': person, 'name': 'De $person'}]));
+    await prefs.setString('trakt_client_id_custom', person);
+    await prefs.setString('trakt_matches', jsonEncode({'ignored': [mail]}));
+    await prefs.setStringList('recent.searches',
+        ['bien', mail, mail.replaceFirst('@', '%40')]);
+    // Nombres que alguien puso a sus aparatos.
+    await prefs.setString('cast_tv_name', 'TV de $person');
+    await prefs.setString('cast_last_tv', '{"name":"TV de $person"}');
     await prefs.setString('epg_sources', jsonEncode([{'url': guide}]));
     const storage = FlutterSecureStorage();
     await storage.write(key: 'trakt.tokens', value: '{"access_token":"$pass"}');
+    await storage.write(
+        key: 'drive.tokens.backup', value: '{"account":"$mail"}');
     await storage.write(key: 'tmdb.credential', value: pass);
     await storage.write(key: 'parental.pin', value: pass);
   }
 
-  test('copias locales: a mano, solo ajustes y la automática', () async {
+  test('la copia local sin contraseña lo lleva todo, a mano y automática',
+      () async {
+    await seed();
+    Future<void> expectWhole(List<int> bytes) async {
+      expect(BackupCodec.looksEncrypted(Uint8List.fromList(bytes)), isFalse);
+      final d = await BackupCodec.decode(Uint8List.fromList(bytes));
+      expect(d.header.includesSecrets, isTrue);
+      final playlists = jsonEncode(d.payload['playlists']);
+      for (final s in [host, user, pass]) {
+        expect(playlists, contains(s));
+      }
+      final secrets = d.payload['credentials'] as Map;
+      expect(secrets.keys,
+          containsAll(['trakt.tokens', 'tmdb.credential']));
+      expect(jsonEncode(d.payload['settings']), contains(mail));
+    }
+
+    await expectWhole(await BackupService.exportLocal());
+    final folder = Directory('${env.support.path}/visible')..createSync();
+    LocalBackupStore.instance = LocalBackupStore(
+        appDirectories: () async => [folder], downloadRoots: const []);
+    expect(await AutoBackup.runIfDue(now: t), isTrue);
+    final file = (await LocalBackupStore.instance.list()).single.file;
+    await expectWhole(file.readAsBytesSync());
+  });
+
+  test('lo que sale del aparato sin contraseña: copia y solo ajustes',
+      () async {
     await seed();
     final open = await inside(await BackupService.exportOutside());
     expectClean(open, 'la copia');
@@ -218,18 +269,11 @@ void main() {
     expectClean(await inside(await BackupService.exportOutside(settingsOnly: true)),
         'solo ajustes');
 
-    final folder = Directory('${env.support.path}/visible')..createSync();
-    LocalBackupStore.instance = LocalBackupStore(
-        appDirectories: () async => [folder], downloadRoots: const []);
-    expect(await AutoBackup.runIfDue(now: t), isTrue);
-    final file = (await LocalBackupStore.instance.list()).single.file;
-    expectClean(await inside(file.readAsBytesSync()), 'la copia automática');
-
     // Con contraseña sí va todo, y nada se lee desde fuera.
     final locked = await BackupService.exportOutside(passphrase: 'abcd');
     expectClean(latin1.decode(locked), 'la copia cifrada');
     final back = await BackupCodec.decode(locked, passphrase: 'abcd');
-    expect(jsonEncode(back.payload), contains(pass));
+    expect(jsonEncode(back.payload), allOf(contains(pass), contains(mail)));
   });
 
   test('Drive: la copia sin contraseña y la sincronización', () async {

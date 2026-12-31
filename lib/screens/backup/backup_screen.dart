@@ -81,26 +81,32 @@ class _BackupScreenState extends State<BackupScreen> {
     });
   }
 
-  Future<String?> _askPassword() async {
-    // Sin ella no van las claves de las listas ni las cuentas.
+  Future<String?> _askPassword({bool local = false}) async {
+    // Sin ella, las claves y las cuentas van a la vista o no van.
     final secrets = await BackupService.hasAccounts() ||
         (await PlaylistService.getPlaylists()).isNotEmpty;
     if (!mounted) return null;
-    return askNewBackupPassword(context, recommended: secrets);
+    return askNewBackupPassword(context, recommended: secrets, local: local);
   }
 
   /// Contraseña y bytes de una copia nueva, o null si se cancela o falla.
-  /// [settingsOnly] no lleva secretos: no hace falta protegerla.
-  Future<Uint8List?> _build({bool settingsOnly = false}) async {
-    final password = settingsOnly ? '' : await _askPassword();
+  /// [settingsOnly] no lleva secretos: no hace falta protegerla. [local]: se
+  /// queda en este aparato y lo lleva todo.
+  Future<Uint8List?> _build({
+    bool settingsOnly = false,
+    bool local = false,
+  }) async {
+    final password = settingsOnly ? '' : await _askPassword(local: local);
     if (password == null || !mounted) return null;
     return withBackupProgress(
       context,
       password.isEmpty ? context.loc.bak_working : context.loc.bak_encrypting,
-      () => BackupService.exportOutside(
-        passphrase: password,
-        settingsOnly: settingsOnly,
-      ),
+      () => local && !settingsOnly
+          ? BackupService.exportLocal(passphrase: password)
+          : BackupService.exportOutside(
+              passphrase: password,
+              settingsOnly: settingsOnly,
+            ),
     );
   }
 
@@ -137,7 +143,7 @@ class _BackupScreenState extends State<BackupScreen> {
                     ? BackupPlace.downloads
                     : null);
         if (location == null || !mounted) return;
-        final bytes = await _build(settingsOnly: settingsOnly);
+        final bytes = await _build(settingsOnly: settingsOnly, local: true);
         if (bytes == null) return;
         await store.save(bytes, location);
         await _load();
@@ -169,9 +175,19 @@ class _BackupScreenState extends State<BackupScreen> {
       });
 
   Future<void> _saveAs() => _guard(() async {
-        final password = await _askPassword();
-        if (password == null) return;
-        if (!mounted) return;
+        final password = await _askPassword(local: true);
+        if (password == null || !mounted) return;
+        // El selector también enseña carpetas de la nube.
+        if (password.isEmpty) {
+          final loc = context.loc;
+          final ok = await confirmBackupAction(
+            context,
+            title: loc.bak_plain_title,
+            body: loc.bak_plain_confirm,
+            action: loc.bak_plain_action,
+          );
+          if (!ok || !mounted) return;
+        }
         await withBackupProgress(
           context,
           password.isEmpty
@@ -348,7 +364,8 @@ class _BackupScreenState extends State<BackupScreen> {
               BackupRow(
                 icon: CopiaIcons.folder,
                 title: loc.bak_auto_target,
-                subtitle: backupPlaceName(loc, _autoPlace),
+                subtitle: '${backupPlaceName(loc, _autoPlace)} · '
+                    '${backupPlaceFate(loc, _autoPlace)}',
                 chevron: true,
                 onPressed: _chooseAutoPlace,
               ),

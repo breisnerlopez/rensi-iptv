@@ -39,6 +39,14 @@ const backupLastFailed = PrefKey<bool>(
   reason: 'resultado de la última copia en este aparato',
 );
 
+/// Copias con claves de las que el usuario dijo «Dejar»: por su id en Drive.
+const backupExposedKept = PrefKey<List<String>>(
+  'backup_exposed_kept',
+  defaultValue: [],
+  scope: PrefScope.device,
+  reason: 'respuestas sobre los archivos de este aparato',
+);
+
 /// Ajustes de otros modelos de aparato recibidos en una copia, a la espera de
 /// volver a uno de ellos: `{modelo: {clave: valor}}`.
 const backupOtherModels = PrefKey<String>(
@@ -89,6 +97,7 @@ final copiaPrefs = PrefsFragment(
     backupAutoTarget,
     backupLastAt,
     backupLastFailed,
+    backupExposedKept,
     backupOtherModels,
     backupRestoredAt,
     backupRestoreHandled,

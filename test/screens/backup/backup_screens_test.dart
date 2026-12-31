@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -18,6 +19,7 @@ import 'package:rensi_iptv/screens/backup/lan_link_dialog.dart';
 import 'package:rensi_iptv/screens/backup/restore_screen.dart';
 import 'package:rensi_iptv/screens/backup/upgrade_notice.dart';
 import 'package:rensi_iptv/screens/playlist_screen.dart';
+import 'package:rensi_iptv/services/backup/backup_format.dart' show BackupCodec;
 import 'package:rensi_iptv/services/backup/backup_lan_link.dart';
 import 'package:rensi_iptv/services/backup/backup_local_store.dart';
 import 'package:rensi_iptv/services/backup/device_model.dart';
@@ -29,6 +31,24 @@ import 'package:rensi_iptv/utils/backup_import_flow.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../integration/harness.dart';
+
+class _Picker extends FilePicker {
+  Uint8List? saved;
+
+  @override
+  Future<String?> saveFile({
+    String? dialogTitle,
+    String? fileName,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Uint8List? bytes,
+    bool lockParentWindow = false,
+  }) async {
+    saved = bytes;
+    return '/elegida/$fileName';
+  }
+}
 
 void main() {
   late Directory root;
@@ -160,8 +180,11 @@ void main() {
       await press(tester, LogicalKeyboardKey.arrowDown);
       await waitFocus(tester, es.bak_place_usb);
       await press(tester, ok);
-      // Sin contraseña no van las claves de las listas: se propone ponerla.
+      // Sin contraseña va todo sin cifrar: se avisa y se propone ponerla.
       await waitFocus(tester, es.bak_protect_yes);
+      expect(find.text(es.bak_protect_body_local), findsOneWidget);
+      expect(es.bak_protect_body_local, contains('SIN CIFRAR'));
+      await shot(tester, 'backup_aviso_$where.png');
       for (final k in [
         LogicalKeyboardKey.arrowLeft,
         LogicalKeyboardKey.arrowUp,
@@ -174,8 +197,77 @@ void main() {
       await waitFor(tester, find.text(es.bak_saved(es.bak_place_usb)));
       final saved = Directory('${root.path}/usb/backups').listSync();
       expect(saved.single.path, endsWith('.json'));
+      expect(
+          BackupCodec.peekHeader((saved.single as File).readAsBytesSync())!
+              .includesSecrets,
+          isTrue);
       expect(find.textContaining(es.bak_status_none), findsNothing);
       await toastGone(tester);
+    });
+
+    if (!tv) {
+      testWidgets('guardar en otra carpeta: avisa, confirma y lo lleva todo',
+          (tester) async {
+        await start(tv: false);
+        final picker = _Picker();
+        FilePicker.platform = picker;
+        await tester.runAsync(addPlaylist);
+        await show(tester, const BackupScreen(), tv: false);
+
+        Future<void> toConfirm() async {
+          await tester.ensureVisible(find.text(es.bak_save_as));
+          await tester.tap(find.text(es.bak_save_as));
+          await waitFor(tester, find.text(es.bak_protect_body_local));
+          await tester.tap(find.text(es.bak_protect_no));
+          await waitFor(tester, find.text(es.bak_plain_confirm));
+          expect(focusedLabel(), es.cancel);
+        }
+
+        await toConfirm();
+        await tester.tap(find.text(es.cancel));
+        await io(tester);
+        expect(picker.saved, isNull, reason: 'cancelar no guarda nada');
+
+        await toConfirm();
+        await shot(tester, 'backup_confirmar_sin_cifrar.png');
+        await tester.tap(find.text(es.bak_plain_action));
+        await until(tester, () => picker.saved != null);
+        final header = BackupCodec.peekHeader(picker.saved!)!;
+        expect((header.includesSecrets, header.settingsOnly), (true, false));
+        await io(tester);
+      });
+    }
+
+    testWidgets('$where: dice qué copias sobreviven a desinstalar',
+        (tester) async {
+      await start(tv: tv);
+      await show(tester, const BackupScreen(), tv: tv);
+      expect(find.textContaining(es.bak_local_warning), findsOneWidget);
+      final loss = tv ? es.bak_place_kept : es.bak_place_lost;
+      final row = find.textContaining(loss);
+      await tester.scrollUntilVisible(row, 200,
+          scrollable: find.byType(Scrollable).first);
+      expect(row, findsOneWidget);
+    });
+
+    testWidgets('$where: las copias con claves de este aparato no se avisan',
+        (tester) async {
+      await start(tv: tv);
+      await tester.runAsync(() async {
+        await addPlaylist();
+        Directory('${root.path}/app/backups').createSync(recursive: true);
+        File('${root.path}/app/backups/vieja.json')
+            .writeAsBytesSync(await BackupService.exportBackupBytes());
+      });
+      await show(tester, const BackupScreen(), tv: tv);
+      await waitFocus(tester, es.bak_create);
+      expect(find.byType(ExposedBackupsNotice), findsNothing);
+      // La automática dice que va sin cifrar.
+      expect(es.bak_auto_subtitle, contains('sin cifrar'));
+      await tester.scrollUntilVisible(find.text(es.bak_auto_subtitle), 200,
+          scrollable: find.byType(Scrollable).first);
+      expect(find.text(es.bak_auto_subtitle), findsOneWidget);
+      await shot(tester, 'backup_aviso_auto_$where.png');
     });
 
     testWidgets('$where: se llega a todas las filas y ATRÁS sale',

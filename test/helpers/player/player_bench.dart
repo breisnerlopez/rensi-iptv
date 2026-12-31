@@ -264,7 +264,7 @@ class PlayerBench {
           ? Theme(
               data: AppThemes.applyTvOverrides(Theme.of(context)),
               child: child!)
-          : child!,
+          : RepaintBoundary(key: h.harnessBoundaryKey, child: child!),
       home: home,
       );
 
