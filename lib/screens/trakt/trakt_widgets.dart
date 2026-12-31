@@ -63,12 +63,14 @@ class TraktButton extends StatelessWidget {
     required this.onPressed,
     this.primary = false,
     this.autofocus = false,
+    this.focusNode,
   });
 
   final String label;
   final VoidCallback? onPressed;
   final bool primary;
   final bool autofocus;
+  final FocusNode? focusNode;
 
   @override
   Widget build(BuildContext context) {
@@ -82,12 +84,14 @@ class TraktButton extends StatelessWidget {
       child: primary
           ? FilledButton(
               autofocus: autofocus,
+              focusNode: focusNode,
               onPressed: onPressed,
               style: FilledButton.styleFrom(minimumSize: size, shape: shape),
               child: text,
             )
           : OutlinedButton(
               autofocus: autofocus,
+              focusNode: focusNode,
               onPressed: onPressed,
               style: OutlinedButton.styleFrom(
                 minimumSize: size,
@@ -171,10 +175,12 @@ class _TextDialog extends StatefulWidget {
 
 class _TextDialogState extends State<_TextDialog> {
   late final _text = TextEditingController(text: widget.initial);
+  final _save = FocusNode(debugLabel: 'trakt-guardar');
 
   @override
   void dispose() {
     _text.dispose();
+    _save.dispose();
     super.dispose();
   }
 
@@ -186,10 +192,18 @@ class _TextDialogState extends State<_TextDialog> {
         scrollable: true,
         content: SizedBox(
           width: 440,
-          child: TvFieldTraversal(
-            child: TextField(
+          // En TV el campo espera a OK para abrir el teclado; su tecla «Listo»
+          // guarda, y ABAJO lleva a Guardar.
+          child: TvFieldTraversal.editOnOk(
+            downNode: _save,
+            builder: (context, field) => TextField(
               key: const ValueKey('f:trakt:campo'),
               controller: _text,
+              focusNode: field.focusNode,
+              readOnly: field.readOnly,
+              onTap: field.onTap,
+              onEditingComplete: field.onEditingComplete,
+              textInputAction: TextInputAction.done,
               autofocus: true,
               autocorrect: false,
               enableSuggestions: false,
@@ -207,6 +221,7 @@ class _TextDialogState extends State<_TextDialog> {
             key: const ValueKey('f:trakt:guardar'),
             label: context.loc.trk_save,
             primary: true,
+            focusNode: _save,
             onPressed: _done,
           ),
         ],
