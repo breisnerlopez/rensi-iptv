@@ -12,6 +12,14 @@ void main() {
     expect(broken, isEmpty);
   });
 
+  testWidgets('la rotura a propósito de QA se detecta y se va', (t) async {
+    GlyphSheet.sabotaged = true;
+    addTearDown(() => GlyphSheet.sabotaged = false);
+    late List<String> broken;
+    await t.runAsync(() async => broken = await GlyphSheet(scale: 2).broken());
+    expect(broken, [for (final s in GlyphSheet.styles.keys) '$s:e']);
+  });
+
   test('señala la letra que falta, entera o en una sola posición', () {
     final ink = List.filled(GlyphSheet.cells, 9000);
     expect(GlyphSheet.blanks(ink), isEmpty);

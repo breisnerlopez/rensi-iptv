@@ -32,6 +32,10 @@ class GlyphSheet {
   static final int width = columns * cellWidth;
   static final int height = (cells / columns).ceil() * cellHeight;
 
+  /// Solo en QA (`glyphs-break`): las `e` salen en blanco, como en la TV, hasta que se
+  /// recree la superficie de dibujo.
+  static bool sabotaged = false;
+
   /// Pinta la hoja en píxeles físicos, en blanco.
   void paint(Canvas canvas) {
     var n = 0;
@@ -47,10 +51,12 @@ class GlyphSheet {
           canvas
             ..save()
             ..scale(scale);
-          text.paint(
-              canvas,
-              Offset((n % columns * cellWidth + 2 + quarter / 4 + 0.01) / scale,
-                  (n ~/ columns * cellHeight + 1) / scale));
+          if (!sabotaged || letter != 'e') {
+            text.paint(
+                canvas,
+                Offset((n % columns * cellWidth + 2 + quarter / 4 + 0.01) / scale,
+                    (n ~/ columns * cellHeight + 1) / scale));
+          }
           canvas.restore();
         }
         text.dispose();

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:rensi_iptv/diagnostics/drawing_surface.dart';
 import 'package:rensi_iptv/diagnostics/glyph_probe.dart';
 import 'package:rensi_iptv/qa/qa_mode.dart';
+import 'package:rensi_iptv/services/downloads/download_playback.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/video_decoder_service.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
@@ -64,7 +65,27 @@ class GlyphGuard with WidgetsBindingObserver {
   /// Al arrancar la app, antes del primer cuadro.
   static Future<void> install() async {
     if (!await wanted()) return;
-    GlyphGuard(busy: () => PlayerState.isPlayerActive).start();
+    if (kRensiQa) {
+      final prefs = await SharedPreferences.getInstance();
+      GlyphSheet.sabotaged = prefs.get('qa_letras_rotas') == true;
+    }
+    (_installed = GlyphGuard(busy: _video)).start();
+  }
+
+  static GlyphGuard? _installed;
+
+  /// El reproductor (también en pausa o en ventana) o la vista previa de la guía.
+  static bool _video() =>
+      PlayerState.isPlayerActive || sideConnections.isNotEmpty;
+
+  /// QA: rompe la hoja de control y vuelve a mirar, como al volver a la app. Falso si
+  /// el remedio no está puesto.
+  static bool breakForQa() {
+    final guard = _installed;
+    if (!kRensiQa || guard == null) return false;
+    GlyphSheet.sabotaged = true;
+    guard._surfaceIsNew();
+    return true;
   }
 
   void start() {
@@ -108,20 +129,25 @@ class GlyphGuard with WidgetsBindingObserver {
       final clock = Stopwatch()..start();
       final broken = await _probe();
       if (broken.isEmpty) {
-        debugPrint('RENSI_LETRAS rotas=0 ms=${clock.elapsedMilliseconds}');
+        debugPrint('RENSI_LETRAS sanas ms=${clock.elapsedMilliseconds}');
         return;
       }
+      debugPrint('RENSI_LETRAS detectado n=${broken.length} '
+          'letras=${broken.take(12).join(',')} ms=${clock.elapsedMilliseconds}');
       if (_heals >= maxHeals) {
-        debugPrint('RENSI_LETRAS rotas=${broken.length} sin curar');
+        debugPrint('RENSI_LETRAS sin-curar motivo=ya-recreada');
         return;
       }
       if (_closed) return;
       if (_wait) return _again(retry);
       _heals++;
+      clock.reset();
       final done = await _heal();
+      final took = clock.elapsedMilliseconds;
       final left = (await _probe()).length;
-      debugPrint(
-          'RENSI_LETRAS rotas=${broken.length} recreada=$done quedan=$left');
+      debugPrint(done && left == 0
+          ? 'RENSI_LETRAS curado ms=$took'
+          : 'RENSI_LETRAS sin-curar recreada=$done quedan=$left');
     } catch (e) {
       debugPrint('RENSI_LETRAS sin comprobar: ${e.runtimeType}');
     } finally {

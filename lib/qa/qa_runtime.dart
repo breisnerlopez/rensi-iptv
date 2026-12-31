@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart' show Player;
 import 'package:provider/provider.dart';
 import 'package:rensi_iptv/diagnostics/drawing_surface.dart';
+import 'package:rensi_iptv/diagnostics/glyph_guard.dart';
 import 'package:rensi_iptv/diagnostics/glyph_probe.dart';
 import 'package:rensi_iptv/controllers/active_playlist_controller.dart';
 import 'package:rensi_iptv/controllers/iptv_controller.dart';
@@ -156,6 +157,7 @@ class QaRuntime {
         QaHold(:final key, :final ms) => _hold(key, ms),
         QaFrame(:final number) => _showFrame(number),
         QaGlyphs() => _glyphs(command),
+        QaGlyphsBreak() => _breakGlyphs(),
         QaGlyphStressRun(:final ms) => _glyphStress(ms),
         QaLocale(:final code) =>
           _context().read<LocaleProvider>().setLocale(Locale(code)),
@@ -178,6 +180,12 @@ class QaRuntime {
       'checks': stress.checks,
       'surfaces': stress.surfaces,
     });
+  }
+
+  Future<void> _breakGlyphs() async {
+    if (!GlyphGuard.breakForQa()) {
+      throw const _QaError('remedio apagado: qa_letras=true y reabrir');
+    }
   }
 
   Future<void> _glyphs(QaGlyphs c) async {

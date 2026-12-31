@@ -98,6 +98,11 @@ class QaGlyphs extends QaCommand {
   const QaGlyphs(this.ms, {this.heal = false});
 }
 
+/// Rompe la hoja de control para que actúe el remedio (ver GlyphGuard).
+class QaGlyphsBreak extends QaCommand {
+  const QaGlyphsBreak();
+}
+
 /// Una tanda de letras nuevas por cuadro durante [ms] (ver QaGlyphStress).
 class QaGlyphStressRun extends QaCommand {
   final int ms;
@@ -369,6 +374,8 @@ QaCommand _control(String raw, String? ms, [String? arg]) {
           : QaHold(arg, at);
     case 'glyphs-stress':
       return QaGlyphStressRun((at ?? 60000).clamp(1000, 300000));
+    case 'glyphs-break':
+      return const QaGlyphsBreak();
     case 'glyphs' || 'glyphs-heal':
       return QaGlyphs((at ?? 0).clamp(0, 20000), heal: raw == 'glyphs-heal');
     case 'frame':

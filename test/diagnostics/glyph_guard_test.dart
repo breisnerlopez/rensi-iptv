@@ -104,4 +104,29 @@ void main() {
     await t.pump(const Duration(minutes: 1));
     expect(probes, 0);
   });
+
+  testWidgets('avisa de lo detectado y de lo curado, con las letras', (t) async {
+    final log = <String>[];
+    final before = debugPrint;
+    debugPrint = (m, {wrapWidth}) => log.add(m!.replaceAll(RegExp(r'ms=\d+'), 'ms'));
+    answers = [sick, const [], const []];
+    final g = await guard(t);
+    await t.pump(GlyphGuard.first);
+    await t.pump();
+    debugPrint = before;
+    expect(log, [
+      'RENSI_LETRAS detectado n=1 letras=bodyStrong:c ms',
+      'RENSI_LETRAS curado ms',
+    ]);
+    g.dispose();
+  });
+
+  testWidgets('sin nada que mirar no pide ni un cuadro', (t) async {
+    final g = await guard(t);
+    await t.pump(GlyphGuard.first);
+    await t.pump(GlyphGuard.settle);
+    expect(probes, 2);
+    expect(t.binding.hasScheduledFrame, isFalse);
+    g.dispose();
+  });
 }
