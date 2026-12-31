@@ -27,16 +27,32 @@ class QaInputProbe {
         ..reset()
         ..start();
     }
+    // Lo que se escribe en un campo puede ser una clave: se anota la pulsación,
+    // no el carácter.
+    final typed = (e.character ?? '').isNotEmpty &&
+        !const {'\n', '\r', '\t', ' '}.contains(e.character);
+    final hidden = _typing(FocusManager.instance.primaryFocus) &&
+        (typed || (e is KeyUpEvent && e.logicalKey.keyLabel.length == 1));
     _bridge.beacon('KEY', {
       'type': switch (e) {
         KeyDownEvent() => 'down',
         KeyUpEvent() => 'up',
         _ => 'repeat',
       },
-      'key': e.logicalKey.debugName ?? e.logicalKey.keyLabel,
-      'code': e.logicalKey.keyId,
+      'key': hidden
+          ? 'texto'
+          : e.logicalKey.debugName ?? e.logicalKey.keyLabel,
+      if (!hidden) 'code': e.logicalKey.keyId,
     });
     return false;
+  }
+
+  static bool _typing(FocusNode? node) {
+    final context = node?.context;
+    return context != null &&
+        context.mounted &&
+        (context.widget is EditableText ||
+            context.findAncestorWidgetOfExactType<EditableText>() != null);
   }
 
   void _onFocus() {
@@ -57,14 +73,14 @@ class QaInputProbe {
     final r = node.rect;
     return {
       'node': node.debugLabel,
-      'text': _text(context),
+      'text': textOf(context),
       'rect': [r.left, r.top, r.width, r.height].map((v) => v.round()).toList(),
-      'route': ModalRoute.of(context)?.settings.name,
       'ms': latency,
     };
   }
 
-  static String? _text(Element root) {
+  /// Los primeros textos que hay dentro de [root].
+  static String? textOf(Element root) {
     final parts = <String>[];
     void visit(Element e) {
       if (parts.length >= 3) return;

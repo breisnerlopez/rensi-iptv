@@ -87,9 +87,7 @@ class _M3UHomeScreenState extends State<_M3uHome> {
     _historyChangedSub = EventBus()
         .on<dynamic>('history_changed')
         .listen((_) => mounted ? _history.loadWatchHistory() : null);
-    // Android TV: the home-screen rows are built from an Xtream catalogue, so
-    // under an M3U playlist the ones a previous playlist published are emptied
-    // instead of left pointing at content that is not here (no-op elsewhere).
+    // Android TV: publishes this playlist on the home screen (no-op elsewhere).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) TvHomeService.instance.onHomeReady(this);
     });

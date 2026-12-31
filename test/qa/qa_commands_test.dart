@@ -127,6 +127,47 @@ void main() {
     });
   });
 
+  group('órdenes con argumento', () {
+    T cmd<T extends QaCommand>(String name, {String? arg, String? ms}) =>
+        single<T>(parseQaIntent(
+            extras: {'qa_cmd': name, 'qa_arg': ?arg, 'qa_ms': ?ms}));
+
+    test('hold', () {
+      final h = cmd<QaHold>('hold', arg: 'DPAD_DOWN', ms: '3000');
+      expect((h.key, h.ms), ('DPAD_DOWN', 3000));
+      cmd<QaInvalid>('hold', arg: 'DPAD_DOWN');
+      cmd<QaInvalid>('hold', ms: '3000');
+      cmd<QaInvalid>('hold', arg: '20', ms: '999999');
+      final u = single<QaHold>(
+          parseQaIntent(uri: 'rensi://qa/hold?key=20&ms=700'));
+      expect((u.key, u.ms), ('20', 700));
+    });
+
+    test('seed-db: tamaños por defecto y propios', () {
+      final d = cmd<QaSeedDb>('seed-db');
+      expect((d.movies, d.series, d.live), (40000, 5000, 2900));
+      final c = cmd<QaSeedDb>('seed-db', arg: '100|0|7|http://h:1/');
+      expect((c.movies, c.series, c.live, c.url), (100, 0, 7, 'http://h:1'));
+      cmd<QaInvalid>('seed-db', arg: '1|1|1|nada');
+      final u = single<QaSeedDb>(
+          parseQaIntent(uri: 'rensi://qa/seed-db?movies=5'));
+      expect((u.movies, u.series), (5, 5000));
+    });
+
+    test('las demás, y los nombres del plan', () {
+      expect(cmd<QaFrame>('frame', arg: '240').number, 240);
+      expect(cmd<QaControl>('audio-probe').action, QaAction.audio);
+      expect(cmd<QaTvRows>('tv-rows', arg: '0').on, isFalse);
+      expect(cmd<QaLocale>('locale', arg: 'es').code, 'es');
+      cmd<QaInvalid>('locale', arg: 'español');
+      expect(cmd<QaVoice>('voice-result', arg: 'dune').text, 'dune');
+      cmd<QaInvalid>('voice-result');
+      expect(cmd<QaControl>('dump-state').action, QaAction.state);
+      expect(cmd<QaControl>('keep-real-playlist').action, QaAction.keep);
+      expect(cmd<QaControl>('reset').action, QaAction.reset);
+    });
+  });
+
   test('preferencias: tipo deducido o forzado', () {
     final values = parseQaIntent(
             extras: {'qa_pref': 'a=true,b=3,c=0.5,d=hola,e=s:1,f=x=y'})

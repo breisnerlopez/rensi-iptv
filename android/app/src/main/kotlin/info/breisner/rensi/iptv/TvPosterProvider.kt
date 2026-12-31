@@ -125,6 +125,15 @@ class TvPosterCache(private val context: Context) {
         return write(name, draw(), png = false)
     }
 
+    /** Keeps the images of [uris] out of reach of [prune]. */
+    fun keep(uris: List<String>) {
+        val now = System.currentTimeMillis()
+        for (uri in uris) fileFor(context, Uri.parse(uri))?.setLastModified(now)
+    }
+
+    /** Whether the download of [url] goes on after [resolve] gave up waiting. */
+    fun isLoading(url: String): Boolean = synchronized(inFlight) { inFlight.containsKey(url) }
+
     /** File count, size and recent failures, for the diagnostics screen. */
     fun status(): Map<String, Any?> {
         val files = directory(context).listFiles() ?: emptyArray()
@@ -218,6 +227,9 @@ class TvPosterCache(private val context: Context) {
     }
 
     private fun fetch(url: String): ByteArray {
+        // The timeouts below are per connection and per read: a server that lets
+        // out a byte now and then would keep one of the few threads for ever.
+        val deadline = System.nanoTime() + MAX_FETCH_NS
         var current = URL(url)
         // By hand: HttpURLConnection does not follow http → https.
         for (hop in 0..MAX_REDIRECTS) {
@@ -244,6 +256,7 @@ class TvPosterCache(private val context: Context) {
                         val n = input.read(buffer)
                         if (n < 0) break
                         if (out.size() + n > MAX_DOWNLOAD) throw IOException("too big")
+                        if (System.nanoTime() > deadline) throw IOException("too slow")
                         out.write(buffer, 0, n)
                     }
                 }
@@ -297,14 +310,13 @@ class TvPosterCache(private val context: Context) {
         private const val MAX_WIDTH = 480
         private const val MAX_HEIGHT = 600
         private const val MAX_DOWNLOAD = 6 * 1024 * 1024
+        private const val MAX_FETCH_NS = 25_000_000_000L
         private const val MAX_REDIRECTS = 4
         private const val MAX_BYTES = 24L * 1024 * 1024
         private const val KEEP_MS = 60L * 60 * 1000
         private const val MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
         private const val RETRY_AFTER_MS = 10L * 60 * 1000
         private const val MAX_FAILURES = 500
-
-        private val fileName = Regex("[0-9a-f]{40}\\.(jpg|png)")
 
         // Process-wide: the activity (and its publisher) can be re-created
         // while downloads are running.
@@ -326,7 +338,7 @@ class TvPosterCache(private val context: Context) {
         fun fileFor(context: Context?, uri: Uri): File? {
             if (context == null || uri.authority != authority(context)) return null
             val name = uri.lastPathSegment ?: return null
-            if (uri.pathSegments.size != 1 || !fileName.matches(name)) return null
+            if (!TvHomeRules.isPosterPath(uri.pathSegments)) return null
             return File(directory(context), name).takeIf { it.isFile }
         }
 

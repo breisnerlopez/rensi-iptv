@@ -105,7 +105,9 @@ android {
 
 // Flutter copia los build types de la app a cada plugin tal cual, y ahí `qa`
 // rompería (sufijo de paquete) o los minificaría sueltos. Se adelanta un `qa`
-// propio en cada biblioteca, igual a su release; el de Flutter ya no lo pisa.
+// propio en cada biblioteca; el de Flutter ya no lo pisa. Copia el release tal
+// como está al aplicar el plugin: si algún plugin ajustara después el suyo
+// (hoy ninguno lo hace), ese ajuste no llegaría a `qa`.
 rootProject.subprojects {
     plugins.withId("com.android.library") {
         extensions.configure<com.android.build.api.dsl.LibraryExtension> {
@@ -121,6 +123,10 @@ flutter {
 }
 
 dependencies {
+    // The rules of the TV home screen are tested on the JVM (src/test), where
+    // Android's own org.json is only a stub.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     // Backports java.time (and other JDK 8+ APIs) so flutter_local_notifications
     // works on API 24+. Version tracked to the plugin's requirement.
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
