@@ -284,6 +284,7 @@ Future<bool> askReceiveConfig(NavigatorState nav, String phone) async {
     builder: (context) {
       final loc = context.loc;
       return AlertDialog(
+        scrollable: true,
         title: Text(loc.cst_config_title),
         content: Text(loc.cst_config_body(
             phone.isEmpty ? loc.cst_unknown_phone : phone)),

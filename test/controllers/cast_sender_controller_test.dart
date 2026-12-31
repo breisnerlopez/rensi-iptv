@@ -1409,16 +1409,64 @@ void main() {
       await db.close();
     });
 
-    Future<void> seedContinueWatching() =>
-        WatchHistoryService().saveWatchHistory(WatchHistory(
+    /// Una película del catálogo, en su categoría, a medio ver.
+    Future<void> seedContinueWatching(
+        {String id = '7001', String category = 'Acción'}) async {
+      await db.customStatement(
+          'INSERT INTO categories (category_id, category_name, parent_id, '
+          "playlist_id, type) VALUES ('c$id', '$category', 0, 'p', 'vod')");
+      await db.customStatement(
+          'INSERT INTO vod_streams (stream_id, name, stream_icon, category_id, '
+          'rating, rating5based, container_extension, playlist_id) VALUES '
+          "('$id', 'Peli $id', '', 'c$id', '', 0, 'mkv', 'p')");
+      await WatchHistoryService().saveWatchHistory(WatchHistory(
           playlistId: 'p',
           contentType: ContentType.vod,
-          streamId: '7001',
+          streamId: id,
           watchDuration: const Duration(minutes: 5),
           totalDuration: const Duration(minutes: 100),
           lastWatched: DateTime(2026),
           title: 'Peli',
         ));
+    }
+
+    test('lo oculto, bloqueado o de adultos no se envía ni se guarda',
+        () async {
+      await seedContinueWatching();
+      await seedContinueWatching(id: '2');
+      await seedContinueWatching(id: '3');
+      await seedContinueWatching(id: '4', category: 'XXX Adultos');
+      await UserPreferences.setHiddenCategories(['c2']);
+      await UserPreferences.setLockedCategories(['c3']);
+      addTearDown(() async {
+        await UserPreferences.setHiddenCategories([]);
+        await UserPreferences.setLockedCategories([]);
+      });
+      final fake = _FakeSender(devices: [oneTv]);
+      final c = make(fake);
+      await c.beginCast(media);
+      await c.submitPin('123456');
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect([for (final i in fake.sentHistory.single) i.streamId], ['7001']);
+
+      // Una TV que no filtra cuenta más avance del que hay aquí.
+      fake.emitHistorySync([
+        for (final id in ['7001', '2', '3', '4'])
+          HistorySyncItem(
+              streamId: id,
+              posMs: 3000000,
+              durMs: 6000000,
+              contentTypeIndex: ContentType.vod.index,
+              lastWatchedMs: 4000),
+      ]);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      final svc = WatchHistoryService();
+      expect([
+        for (final id in ['7001', '2', '3', '4'])
+          (await svc.getWatchHistory('p', id))!.watchDuration!.inMinutes,
+      ], [50, 5, 5, 5]);
+      await c.stopCasting();
+    });
 
     test('al emparejar, el móvil ENVÍA sus deltas de la playlist activa una vez',
         () async {

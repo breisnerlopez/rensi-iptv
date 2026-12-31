@@ -53,7 +53,7 @@ viendo». Se maneja entera con el mando de la TV y entera con el dedo.
 - **Google Drive**, para tu copia de seguridad y tus propios vídeos. Es una función
   avanzada: Google avisa de «app no verificada» y limita el total de cuentas.
 
-Sin telemetría ni anuncios. [Política de privacidad](PRIVACY_POLICY.md).
+Sin telemetría ni anuncios. [Política de privacidad](docs/PRIVACIDAD.md).
 
 ## Instalar
 
@@ -99,7 +99,18 @@ flutter build apk --release --split-per-abi
 Más en [CONTRIBUTING.md](CONTRIBUTING.md), [docs/QA.md](docs/QA.md) y
 [CASTING_ARCHITECTURE.md](CASTING_ARCHITECTURE.md).
 
-## Licencia y créditos
+## Créditos y servicios de terceros
+
+- **[TMDB](https://www.themoviedb.org/)** (carátulas y fichas): «This product uses the
+  TMDB API but is not endorsed or certified by TMDB.»
+- **[Trakt](https://trakt.tv/)** (opcional): «Rensi IPTV uses Trakt but is not endorsed
+  or certified by Trakt.»
+- **Google Drive**, **OpenSubtitles** (opcionales) y **GitHub** (actualizaciones).
+
+Qué se envía a cada uno y cuándo: [política de privacidad](docs/PRIVACIDAD.md)
+([English](PRIVACY_POLICY.md)).
+
+## Licencia
 
 Rensi se publica bajo la [licencia MIT](LICENSE). Es una bifurcación de
 [Another IPTV Player](https://github.com/bsogulcan/another-iptv-player), de
@@ -109,9 +120,8 @@ Los programas y fuentes de terceros, con sus licencias y su código, están en
 [NOTICE](NOTICE) y dentro de la app, en Acerca de → Licencias. libmpv y FFmpeg se
 distribuyen bajo la LGPL.
 
-Este producto usa la API de [TMDB](https://www.themoviedb.org/), pero no está avalado
-ni certificado por TMDB. Tampoco está afiliado a ningún proveedor de IPTV. Eres
-responsable de tener derecho a ver lo que reproduces. Para una reclamación,
+Rensi no está afiliado a ningún proveedor de IPTV. Eres responsable de tener derecho a
+ver lo que reproduces. Para una reclamación,
 [abre una incidencia](https://github.com/breisnerlopez/rensi-iptv/issues).
 
 La integración con Trakt es opcional y está apagada hasta que conectas tu cuenta. **Rensi IPTV uses Trakt but is not endorsed or certified by Trakt.**

@@ -27,7 +27,7 @@ const _pending = {
 
 /// Marcas, formatos y muestras de dirección: iguales en todos los idiomas.
 final _brand = RegExp(
-    r'^(?:Rensi(?: (?:IPTV|TV|QA))?|Xtream(?: Codes?)?|M3U|TMDb|Trakt|'
+    r'^(?:Rensi(?: (?:IPTV|TV|QA))?|Xtream(?: Codes?)?|M3U|TMD[bB]|Trakt|'
     r'Google(?: (?:TV|Drive))?|YouTube|Netflix|GitHub|OK|TV|USB|QR|PIN|EPG|'
     r'https?:\S*)$');
 

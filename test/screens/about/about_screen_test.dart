@@ -1,9 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/legal/rensi_licenses.dart';
 import 'package:rensi_iptv/screens/about/about_screen.dart';
 import 'package:rensi_iptv/screens/about/license_text_screen.dart';
@@ -40,7 +43,9 @@ void main() {
         raw: true);
     expect(find.text('Versión 2.24.0 (72)'), findsOneWidget);
     expect(find.textContaining('no incluye contenido'), findsOneWidget);
-    expect(find.textContaining('TMDB'), findsOneWidget);
+    expect(find.text(RensiNotices.tmdb), findsOneWidget);
+    expect(find.text(RensiNotices.trakt), findsOneWidget);
+    expect(find.bySemanticsLabel('TMDB'), findsOneWidget);
     expect(find.textContaining('Another IPTV Player'), findsOneWidget);
     expect(_focused(tester, 'acerca:licencias'), isTrue);
 
@@ -50,12 +55,45 @@ void main() {
     }
     await press(tester, _ok);
     expect(find.byType(QrImageView), findsOneWidget);
-    expect(find.text(RensiLinks.privacy), findsOneWidget);
+    expect(
+      find.text('${RensiLinks.source}/blob/main/docs/PRIVACIDAD.md'),
+      findsOneWidget,
+    );
     await press(tester, _ok); // Cerrar
     await tester.pumpAndSettle();
     expect(find.byType(QrImageView), findsNothing);
     expect(_focused(tester, 'acerca:privacidad'), isTrue);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('los avisos y la política, en los diez idiomas y enteros en la TV',
+      (tester) async {
+    for (final locale in AppLocalizations.supportedLocales) {
+      await pumpDesign(tester, const AboutScreen(version: '2.24.0 (72)'),
+          raw: true, locale: locale);
+      for (final notice in [RensiNotices.tmdb, RensiNotices.trakt]) {
+        final box = tester.getRect(find.text(notice));
+        expect(box.bottom, lessThanOrEqualTo(540), reason: '$locale');
+      }
+      expect(_key('acerca:privacidad'), findsOneWidget);
+      // El mando no llega a esta columna: si no cabe, no se puede leer.
+      expect(
+        tester
+            .stateList<ScrollableState>(find.byType(Scrollable))
+            .first
+            .position
+            .maxScrollExtent,
+        0,
+        reason: '$locale',
+      );
+      final url = RensiLinks.privacy(locale);
+      expect(
+        File(url.replaceFirst('${RensiLinks.source}/blob/main/', ''))
+            .existsSync(),
+        isTrue,
+        reason: url,
+      );
+    }
   });
 
   for (final (name, size) in [

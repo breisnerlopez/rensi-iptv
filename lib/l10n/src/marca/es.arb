@@ -13,8 +13,6 @@
   "mar_privacy": "Privacidad",
   "mar_privacy_help": "Sin telemetría ni anuncios: lee la política",
   "mar_scan": "Escanea el código con el móvil o escribe esta dirección:",
-  "mar_tmdb_notice": "Este producto usa la API de TMDB, pero no está avalado ni certificado por TMDB.",
-  "mar_trakt_notice": "Rensi usa la API de Trakt, pero no está avalado ni certificado por Trakt.",
   "mar_about": "Acerca de Rensi y licencias",
   "mar_about_help": "Versión, proyecto original, privacidad y programas de terceros",
   "mar_opensubtitles_notice": "Los subtítulos en línea proceden de OpenSubtitles.com."
