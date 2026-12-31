@@ -163,11 +163,14 @@ class _SondaAppState extends State<SondaApp> with WidgetsBindingObserver {
         // Exactamente lo que hace hoy `hw_direct` en el reproductor.
         final tex = _texture = VideoController(
           player,
-          configuration: const VideoControllerConfiguration(
-            vo: 'mediacodec_embed',
-            hwdec: 'mediacodec',
-            androidAttachSurfaceAfterVideoParameters: false,
-          ),
+          configuration: c.hwdec == 'mediacodec'
+              ? const VideoControllerConfiguration(
+                  vo: 'mediacodec_embed',
+                  hwdec: 'mediacodec',
+                  androidAttachSurfaceAfterVideoParameters: false,
+                )
+              // Con `vo=gpu`, como `software` y `hw_copy` en el reproductor.
+              : VideoControllerConfiguration(vo: 'gpu', hwdec: c.hwdec),
         );
         unawaited(tex.waitUntilFirstFrameRendered.then(
             (_) => baliza('PRIMER_FOTOGRAMA', {'pos': player.state.position})));

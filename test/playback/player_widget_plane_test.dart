@@ -21,6 +21,7 @@ import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/player_state.dart' as rensi;
+import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/video_decoder_service.dart';
 import 'package:rensi_iptv/services/video_decoder_session.dart';
 import 'package:rensi_iptv/utils/audio_handler.dart';
@@ -756,4 +757,81 @@ void main() {
       await close(t);
     });
   }
+
+  group('TV MediaTek: el software no da imagen', () {
+    Future<void> choose(WidgetTester t, SubtitleTrack sub) async {
+      engine.state = engine.state
+          .copyWith(track: engine.state.track.copyWith(subtitle: sub));
+      // ignore: invalid_use_of_protected_member
+      engine.trackController.add(engine.state.track);
+      await settle(t, 1500);
+    }
+
+    testPlane('PGS en el plano: se rechaza y el vídeo sigue en hardware',
+        (t) async {
+      await open(t, surface: '', facts: mediaTek);
+      await announce(t, film(1920, 1080, const [pgs]));
+      await choose(t, pgs);
+      expect(find.text('Este subtítulo no se puede mostrar en esta TV'),
+          findsOneWidget);
+      expect(find.byType(PlaneVideoView), findsOneWidget);
+      expect(engine.ajustes.where((a) => a.contains('sub')).last,
+          contains('no'));
+      await close(t);
+    });
+
+    testPlane('PGS por textura: se rechaza también', (t) async {
+      await open(t, surface: 'textura', facts: mediaTek);
+      await announce(t, film(1920, 1080, const [pgs]));
+      await choose(t, pgs);
+      expect(find.text('Este subtítulo no se puede mostrar en esta TV'),
+          findsOneWidget);
+      expect(find.byType(Video), findsOneWidget);
+      await close(t);
+    });
+
+    for (final (name, answer) in const [
+      ('sin respuesta vuelve a «Automático»', null),
+      ('«No» vuelve a «Automático»', false),
+      ('«Sí» se queda y no se pregunta más', true),
+    ]) {
+      testPlane('«Software» elegido: pregunta a los 8 s; $name', (t) async {
+        const extra = {'video_decoder_mode': 'software'};
+        await open(t, surface: '', facts: mediaTek, extra: extra);
+        expect(find.byType(Video), findsOneWidget);
+        await play(t, 5);
+        expect(find.byType(AlertDialog), findsNothing);
+        await play(t, 6);
+        expect(find.text('¿Se ve bien el vídeo?'), findsOneWidget);
+        switch (answer) {
+          case null:
+            await play(t, 16);
+          case false: // OK a ciegas
+            await t.sendKeyEvent(LogicalKeyboardKey.enter);
+            await settle(t, 1000);
+          case true:
+            await t.tap(find.text('Sí, se ve bien'));
+            await settle(t, 1000);
+        }
+        await settle(t, 3000);
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(await UserPreferences.getVideoDecoder(),
+            answer ?? false ? 'software' : 'auto');
+        expect(await UserPreferences.getSoftwareDecoderOk(), answer ?? false);
+        expect(find.byType(PlaneVideoView),
+            answer ?? false ? findsNothing : findsOneWidget);
+        await close(t);
+      });
+    }
+
+    testPlane('en otro chip «Software» no pregunta', (t) async {
+      await open(t,
+          surface: '',
+          facts: amlogic,
+          extra: {'video_decoder_mode': 'software'});
+      await play(t, 14);
+      expect(find.byType(AlertDialog), findsNothing);
+      await close(t);
+    });
+  });
 }
