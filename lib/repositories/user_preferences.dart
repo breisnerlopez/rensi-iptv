@@ -64,6 +64,8 @@ class UserPreferences {
     // One-shot onboarding/hint counters: per-install UX state.
     _keyOkHintCount,
     _keyTmdbOnboardingSeen,
+    // When THIS device last uploaded a copy to Drive, and its last error.
+    _keyDriveBackupState,
   ];
 
   /// Every key a backup carries (read-only view of the allowlist, for tests).
@@ -110,6 +112,9 @@ class UserPreferences {
     _keyTvHomeSeries,
     _keyTvHomeLive,
     _keyTvHomeWatchNext,
+    _keyDriveBackupAuto,
+    _keyDriveAccountLabel,
+    _keyDriveFolders,
   ];
 
   static Future<Map<String, Object>> exportSettings() async {
@@ -210,6 +215,9 @@ class UserPreferences {
         return null;
       }
     },
+    _keyDriveBackupAuto: (v) => v is bool ? v : null,
+    _keyDriveAccountLabel: (v) => v is String ? v : null,
+    _keyDriveFolders: (v) => v is String ? v : null,
   };
 
   static Object? _stringListOrNull(Object? v) =>
@@ -735,4 +743,46 @@ class UserPreferences {
 
   static Future<void> setTvHomeWatchNext(bool value) async =>
       (await SharedPreferences.getInstance()).setBool(_keyTvHomeWatchNext, value);
+
+  // ── Google Drive (lib/services/drive) ─────────────────────────────────────
+
+  static const String _keyDriveBackupAuto = 'drive_backup_auto';
+  static const String _keyDriveAccountLabel = 'drive_account_label';
+  static const String _keyDriveFolders = 'drive_folders';
+  static const String _keyDriveBackupState = 'drive_backup_state';
+
+  /// Copia automática en Drive. Activada por defecto: solo actúa cuando el
+  /// usuario ya conectó su cuenta.
+  static Future<bool> getDriveBackupAuto() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyDriveBackupAuto) ??
+      true;
+
+  static Future<void> setDriveBackupAuto(bool value) async =>
+      (await SharedPreferences.getInstance())
+          .setBool(_keyDriveBackupAuto, value);
+
+  /// Cuenta conectada la última vez, para ofrecer «Reconectar ‹cuenta›».
+  static Future<String> getDriveAccountLabel() async =>
+      (await SharedPreferences.getInstance())
+          .getString(_keyDriveAccountLabel) ??
+      '';
+
+  static Future<void> setDriveAccountLabel(String value) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keyDriveAccountLabel, value);
+
+  /// Carpetas de vídeos elegidas: JSON `[{"id": …, "name": …}]`.
+  static Future<String> getDriveFolders() async =>
+      (await SharedPreferences.getInstance()).getString(_keyDriveFolders) ?? '';
+
+  static Future<void> setDriveFolders(String json) async =>
+      (await SharedPreferences.getInstance()).setString(_keyDriveFolders, json);
+
+  static Future<String> getDriveBackupState() async =>
+      (await SharedPreferences.getInstance()).getString(_keyDriveBackupState) ??
+      '';
+
+  static Future<void> setDriveBackupState(String json) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keyDriveBackupState, json);
 }

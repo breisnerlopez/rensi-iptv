@@ -1,0 +1,288 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:rensi_iptv/services/drive/drive_auth.dart';
+import 'package:rensi_iptv/services/drive/drive_exception.dart';
+import 'package:rensi_iptv/services/drive/drive_tokens.dart';
+
+/// Textos de las páginas que abre el navegador, ya en el idioma de la app.
+class DriveConsentTexts {
+  const DriveConsentTexts({
+    required this.title,
+    required this.intro,
+    required this.codeLabel,
+    required this.stepOne,
+    required this.openGoogle,
+    required this.warning,
+    required this.stepTwo,
+    required this.pasteHint,
+    required this.send,
+    required this.success,
+    required this.wrongCode,
+    required this.wrongAddress,
+    required this.failed,
+    this.rtl = false,
+  });
+
+  final String title;
+  final String intro;
+  final String codeLabel;
+  final String stepOne;
+  final String openGoogle;
+  final String warning;
+  final String stepTwo;
+  final String pasteHint;
+  final String send;
+  final String success;
+  final String wrongCode;
+  final String wrongAddress;
+  final String failed;
+  final bool rtl;
+}
+
+/// Camino A (TV): permiso de lectura desde el navegador de cualquier teléfono,
+/// sin instalar nada.
+///
+/// Google solo admite redirecciones de bucle local con este cliente, así que
+/// tras aceptar el teléfono acaba en `http://127.0.0.1/…`, que no carga; esa
+/// dirección lleva el código y el usuario la pega en esta página. El servidor
+/// vive lo que la pantalla y pide el código de 4 cifras que enseña la TV (el QR
+/// ya lo lleva).
+class DriveConsentServer {
+  DriveConsentServer({
+    required this.auth,
+    required this.texts,
+    InternetAddress? bindAddress,
+    this.host,
+  }) : _bind = bindAddress ?? InternetAddress.anyIPv4;
+
+  final DriveAuth auth;
+  final DriveConsentTexts texts;
+  final InternetAddress _bind;
+
+  /// Dirección que se enseña; null → la IP de la red local.
+  final String? host;
+
+  static const _redirect = 'http://127.0.0.1:8976/';
+  static const _maxWrongCodes = 10;
+
+  final _result = Completer<DriveTokens>();
+  final String pin = '${1000 + Random.secure().nextInt(9000)}';
+  HttpServer? _server;
+  late DriveConsentRequest _request = auth.startConsent(_redirect);
+  int _wrongCodes = 0;
+  String _address = '';
+  bool _busy = false;
+
+  /// Se completa al recibir el permiso.
+  Future<DriveTokens> get result => _result.future;
+
+  /// Para teclear a mano: `http://192.168.1.20:41235/drive`.
+  String get address => _address;
+
+  /// Para el QR: la misma dirección con el código puesto.
+  String get qrData => '$_address?k=$pin';
+
+  Future<void> start() async {
+    final ip = host ?? await lanIp();
+    if (ip == null) throw const DriveException(DriveError.offline, 'lan');
+    final server = _server = await HttpServer.bind(_bind, 0);
+    _address = 'http://$ip:${server.port}/drive';
+    server.listen((r) => unawaited(_handle(r)), onError: (_) {});
+  }
+
+  Future<void> stop() async {
+    final s = _server;
+    _server = null;
+    await s?.close(force: true);
+    if (!_result.isCompleted) {
+      // Nadie tiene por qué estar esperando ya.
+      _result.future.ignore();
+      _result.completeError(const DriveException(DriveError.cancelled));
+    }
+  }
+
+  static Future<String?> lanIp() async {
+    try {
+      for (final i in await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+      )) {
+        for (final a in i.addresses) {
+          if (!a.isLoopback) return a.address;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> _handle(HttpRequest r) async {
+    try {
+      if (r.uri.path != '/drive') {
+        return await _reply(r, HttpStatus.notFound, '');
+      }
+      if (r.method == 'GET') {
+        final k = r.uri.queryParameters['k'];
+        if (k == null) return await _reply(r, HttpStatus.ok, _pinPage());
+        if (!_checkPin(k)) {
+          return await _reply(
+              r, HttpStatus.forbidden, _pinPage(texts.wrongCode));
+        }
+        return await _reply(r, HttpStatus.ok, _formPage());
+      }
+      if (r.method != 'POST' || r.contentLength > 16384) {
+        return await _reply(r, HttpStatus.methodNotAllowed, '');
+      }
+      final form = Uri.splitQueryString(await utf8.decodeStream(r));
+      if (!_checkPin(form['k'] ?? '')) {
+        return await _reply(r, HttpStatus.forbidden, _pinPage(texts.wrongCode));
+      }
+      if (_busy || _result.isCompleted) {
+        return await _reply(r, HttpStatus.ok, _donePage());
+      }
+      _busy = true;
+      try {
+        final code = _request.readCode(form['url'] ?? '');
+        final tokens = await auth.finishConsent(_request, code);
+        await _reply(r, HttpStatus.ok, _donePage());
+        if (!_result.isCompleted) _result.complete(tokens);
+      } on DriveException catch (e) {
+        final notAnAddress = e.error == DriveError.invalidResponse;
+        // Un código de Google solo vale una vez: tras un fallo del canje hay
+        // que empezar con otra petición.
+        if (!notAnAddress) _request = auth.startConsent(_redirect);
+        await _reply(r, HttpStatus.badRequest,
+            _formPage(notAnAddress ? texts.wrongAddress : texts.failed));
+      } finally {
+        _busy = false;
+      }
+    } catch (_) {
+      // El navegador cerró la conexión.
+    }
+  }
+
+  bool _checkPin(String value) {
+    if (_wrongCodes >= _maxWrongCodes) return false;
+    if (value.trim() == pin) return true;
+    _wrongCodes++;
+    return false;
+  }
+
+  Future<void> _reply(HttpRequest r, int status, String html) async {
+    r.response
+      ..statusCode = status
+      ..headers.contentType = ContentType.html
+      ..headers.set('cache-control', 'no-store')
+      ..headers.set('referrer-policy', 'no-referrer')
+      ..write(html);
+    await r.response.close();
+  }
+
+  static String _e(String s) => const HtmlEscape().convert(s);
+
+  String _pinPage([String error = '']) => _page('''
+<p>${_e(texts.intro)}</p>${_errorHtml(error)}
+<form method="get" action="/drive"><label>${_e(texts.codeLabel)}
+<input name="k" inputmode="numeric" maxlength="4" autocomplete="off" autofocus></label>
+<button>OK</button></form>''');
+
+  String _formPage([String error = '']) => _page('''
+<p>${_e(texts.intro)}</p>${_errorHtml(error)}
+<h2>1</h2><p>${_e(texts.stepOne)}</p>
+<a class="b" target="_blank" rel="noopener" href="${_e('${_request.url}')}">${_e(texts.openGoogle)}</a>
+<p class="s">${_e(texts.warning)}</p>
+<h2>2</h2><p>${_e(texts.stepTwo)}</p>
+<form method="post" action="/drive"><input type="hidden" name="k" value="$pin">
+<textarea name="url" rows="4" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="${_e(texts.pasteHint)}"></textarea>
+<button>${_e(texts.send)}</button></form>''');
+
+  String _donePage() => _page('<p class="ok">${_e(texts.success)}</p>');
+
+  static String _errorHtml(String e) =>
+      e.isEmpty ? '' : '<p class="err">${_e(e)}</p>';
+
+  String _page(String body) => consentPage(texts, body);
+}
+
+/// Plantilla común de las páginas locales.
+String consentPage(DriveConsentTexts t, String body) => '''
+<!DOCTYPE html><html dir="${t.rtl ? 'rtl' : 'ltr'}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${const HtmlEscape().convert(t.title)}</title><style>
+body{background:#0C0A09;color:#F3F1EE;font:17px/1.5 system-ui,sans-serif;margin:0 auto;padding:24px;max-width:560px}
+h1{font-size:24px}h2{color:#DA8A56;margin:28px 0 0;font-size:20px}
+.b,button{display:block;width:100%;box-sizing:border-box;text-align:center;background:#B04C2E;color:#FFF5F0;border:0;border-radius:10px;padding:14px;font:600 17px system-ui,sans-serif;text-decoration:none;margin:12px 0}
+input,textarea{width:100%;box-sizing:border-box;background:#221D18;color:#F3F1EE;border:1px solid #4A4038;border-radius:10px;padding:12px;font-size:17px;margin-top:8px}
+.s{color:#B9B2A8;font-size:15px}.err{color:#FF8F8A}.ok{font-size:20px;color:#7FB77E}
+</style></head><body><h1>${const HtmlEscape().convert(t.title)}</h1>$body</body></html>''';
+
+/// Camino A′ (teléfono): el mismo permiso con escucha en bucle local. El
+/// navegador del propio teléfono vuelve solo; no hay nada que pegar.
+class DriveLoopbackConsent {
+  DriveLoopbackConsent({
+    required this.auth,
+    required this.texts,
+    required this.openBrowser,
+  });
+
+  final DriveAuth auth;
+  final DriveConsentTexts texts;
+  final Future<bool> Function(Uri url) openBrowser;
+
+  Future<DriveTokens> run({DriveCancelToken? cancel}) async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final done = Completer<DriveTokens>();
+    done.future.ignore();
+    final request = auth.startConsent('http://127.0.0.1:${server.port}/');
+    var busy = false;
+    server.listen((r) async {
+      final p = r.uri.queryParameters;
+      // El navegador también pide /favicon.ico.
+      if (r.uri.path != '/' || p['state'] != request.state || busy) {
+        r.response.statusCode = HttpStatus.notFound;
+        await r.response.close();
+        return;
+      }
+      busy = true;
+      DriveTokens? tokens;
+      Object? error;
+      try {
+        tokens = await auth.finishConsent(request, request.fromParams(p));
+      } catch (e) {
+        error = e;
+      }
+      try {
+        final message = tokens != null ? texts.success : texts.failed;
+        r.response
+          ..headers.contentType = ContentType.html
+          ..write(consentPage(
+              texts, '<p>${const HtmlEscape().convert(message)}</p>'));
+        await r.response.close();
+      } catch (_) {}
+      if (done.isCompleted) return;
+      if (tokens != null) {
+        done.complete(tokens);
+      } else {
+        done.completeError(error!);
+      }
+    }, onError: (_) {});
+    try {
+      if (!await openBrowser(request.url)) {
+        throw const DriveException(DriveError.invalidResponse, 'browser');
+      }
+      return await Future.any([
+        done.future,
+        if (cancel != null)
+          cancel.whenCancelled.then<DriveTokens>(
+            (_) => throw const DriveException(DriveError.cancelled),
+          ),
+      ]).timeout(
+        const Duration(minutes: 10),
+        onTimeout: () => throw const DriveException(DriveError.codeExpired),
+      );
+    } finally {
+      await server.close(force: true);
+    }
+  }
+}

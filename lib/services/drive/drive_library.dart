@@ -1,0 +1,581 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:rensi_iptv/models/tmdb_search_result.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/services/drive/drive_auth.dart';
+import 'package:rensi_iptv/services/drive/drive_client.dart';
+import 'package:rensi_iptv/services/drive/drive_exception.dart';
+import 'package:rensi_iptv/services/drive/drive_name_parser.dart';
+import 'package:rensi_iptv/services/drive/drive_tokens.dart';
+import 'package:rensi_iptv/services/tmdb_service.dart';
+
+class DriveFolderRef {
+  const DriveFolderRef(this.id, this.name);
+  final String id;
+  final String name;
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name};
+
+  static List<DriveFolderRef> parseList(String raw) {
+    try {
+      return [
+        for (final f in jsonDecode(raw) as List)
+          if (f is Map && f['id'] is String && (f['id'] as String).isNotEmpty)
+            DriveFolderRef(f['id'] as String, '${f['name'] ?? ''}'),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  @override
+  bool operator ==(Object other) => other is DriveFolderRef && other.id == id;
+  @override
+  int get hashCode => id.hashCode;
+}
+
+enum DriveVideoKind { movie, episode, other }
+
+class DriveSubtitle {
+  const DriveSubtitle(this.id, this.name);
+  final String id;
+  final String name;
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name};
+}
+
+/// Un vídeo indexado.
+class DriveVideo {
+  const DriveVideo({
+    required this.id,
+    required this.fileName,
+    required this.title,
+    this.year,
+    this.season,
+    this.episode,
+    this.size = 0,
+    this.modified,
+    this.duration,
+    this.subtitles = const [],
+    this.tmdbId,
+    this.poster = '',
+    this.overview = '',
+    this.matched = false,
+  });
+
+  /// Construye el vídeo a partir de su archivo, sus carpetas (la más cercana
+  /// primero) y los subtítulos de la misma carpeta.
+  factory DriveVideo.fromFile(
+    DriveFile file, {
+    List<String> folders = const [],
+    Iterable<DriveFile> siblings = const [],
+  }) {
+    final n = parseDriveVideoName(file.name, folders);
+    return DriveVideo(
+      id: file.id,
+      fileName: file.name,
+      title: n.title,
+      year: n.year,
+      season: n.season,
+      episode: n.episode,
+      size: file.size,
+      modified: file.modified,
+      duration: file.duration,
+      subtitles: subtitlesFor(file.name, siblings),
+    );
+  }
+
+  final String id;
+  final String fileName;
+  final String title;
+  final int? year;
+  final int? season;
+  final int? episode;
+  final int size;
+  final DateTime? modified;
+  final Duration? duration;
+  final List<DriveSubtitle> subtitles;
+  final int? tmdbId;
+  final String poster;
+  final String overview;
+
+  /// Ya se buscó en TMDb (haya o no resultado).
+  final bool matched;
+
+  DriveVideoKind get kind => episode != null
+      ? DriveVideoKind.episode
+      : (year != null || tmdbId != null)
+          ? DriveVideoKind.movie
+          : DriveVideoKind.other;
+
+  /// Agrupa los episodios de una serie.
+  String get seriesKey => driveTitleKey(title);
+
+  String get extension => DriveFile.extensionOf(fileName);
+
+  /// `S01E02` se escribe siempre igual en todos los idiomas.
+  String get episodeCode => episode == null
+      ? ''
+      : 'S${'${season ?? 1}'.padLeft(2, '0')}E${'$episode'.padLeft(2, '0')}';
+
+  String get displayTitle => episode != null
+      ? '$title · $episodeCode'
+      : year == null
+          ? title
+          : '$title ($year)';
+
+  /// Subtítulos con el mismo nombre: `Peli.srt`, `Peli.es.srt`.
+  static List<DriveSubtitle> subtitlesFor(
+    String videoName,
+    Iterable<DriveFile> siblings,
+  ) {
+    String base(String n) {
+      final dot = n.lastIndexOf('.');
+      return (dot <= 0 ? n : n.substring(0, dot)).toLowerCase();
+    }
+
+    final stem = base(videoName);
+    return [
+      for (final f in siblings)
+        if (f.isSubtitle &&
+            (base(f.name) == stem || base(f.name).startsWith('$stem.')))
+          DriveSubtitle(f.id, f.name),
+    ]..sort((a, b) {
+        final byLength = a.name.length.compareTo(b.name.length);
+        return byLength != 0 ? byLength : a.name.compareTo(b.name);
+      });
+  }
+
+  DriveVideo withTmdb(TmdbSearchResult? r) => DriveVideo(
+        id: id,
+        fileName: fileName,
+        title: r == null || r.title.isEmpty ? title : r.title,
+        year: year ?? (r == null ? null : int.tryParse(r.releaseYear ?? '')),
+        season: season,
+        episode: episode,
+        size: size,
+        modified: modified,
+        duration: duration,
+        subtitles: subtitles,
+        tmdbId: r?.id,
+        poster: r?.posterUrl ?? '',
+        overview: r?.overview ?? '',
+        matched: true,
+      );
+
+  /// Conserva lo que TMDb ya dijo de este archivo en el índice anterior.
+  DriveVideo keepingMatch(DriveVideo? old) =>
+      old == null || !old.matched || old.fileName != fileName
+          ? this
+          : DriveVideo(
+              id: id,
+              fileName: fileName,
+              title: old.title,
+              year: old.year,
+              season: season,
+              episode: episode,
+              size: size,
+              modified: modified,
+              duration: duration,
+              subtitles: subtitles,
+              tmdbId: old.tmdbId,
+              poster: old.poster,
+              overview: old.overview,
+              matched: true,
+            );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'n': fileName,
+        't': title,
+        if (year != null) 'y': year,
+        if (season != null) 's': season,
+        if (episode != null) 'e': episode,
+        'z': size,
+        if (modified != null) 'm': modified!.millisecondsSinceEpoch,
+        if (duration != null) 'd': duration!.inMilliseconds,
+        if (subtitles.isNotEmpty) 'u': [for (final s in subtitles) s.toJson()],
+        if (tmdbId != null) 'i': tmdbId,
+        if (poster.isNotEmpty) 'p': poster,
+        if (overview.isNotEmpty) 'o': overview,
+        if (matched) 'k': true,
+      };
+
+  factory DriveVideo.fromJson(Map<String, dynamic> j) => DriveVideo(
+        id: j['id'] as String,
+        fileName: j['n'] as String,
+        title: j['t'] as String,
+        year: j['y'] as int?,
+        season: j['s'] as int?,
+        episode: j['e'] as int?,
+        size: j['z'] as int? ?? 0,
+        modified: j['m'] is int
+            ? DateTime.fromMillisecondsSinceEpoch(j['m'] as int)
+            : null,
+        duration: j['d'] is int ? Duration(milliseconds: j['d'] as int) : null,
+        subtitles: [
+          for (final s in (j['u'] as List? ?? const []))
+            DriveSubtitle('${(s as Map)['id']}', '${s['name']}'),
+        ],
+        tmdbId: j['i'] as int?,
+        poster: j['p'] as String? ?? '',
+        overview: j['o'] as String? ?? '',
+        matched: j['k'] == true,
+      );
+}
+
+class DriveSeries {
+  DriveSeries(this.key, this.episodes);
+
+  final String key;
+
+  /// Ordenados por temporada y episodio.
+  final List<DriveVideo> episodes;
+
+  String get title => episodes.first.title;
+  String get poster => episodes
+      .firstWhere((e) => e.poster.isNotEmpty, orElse: () => episodes.first)
+      .poster;
+  String get overview => episodes
+      .firstWhere((e) => e.overview.isNotEmpty, orElse: () => episodes.first)
+      .overview;
+}
+
+/// Índice en disco (`drive_library.json`). Encapsulado aquí a propósito: el
+/// día que exista la tabla `drive_items` solo cambia esta clase.
+class DriveIndexStore {
+  const DriveIndexStore({this.directory});
+
+  final Directory? directory;
+
+  Future<File> _file() async {
+    final dir = directory ?? await getApplicationSupportDirectory();
+    return File('${dir.path}/drive_library.json');
+  }
+
+  Future<(DateTime?, List<DriveVideo>)> read() async {
+    try {
+      final file = await _file();
+      if (!file.existsSync()) return (null, const <DriveVideo>[]);
+      final text = await file.readAsString();
+      // Con miles de vídeos el análisis no debe congelar la interfaz.
+      return text.length > 200000 ? await compute(_parse, text) : _parse(text);
+    } catch (_) {
+      return (null, const <DriveVideo>[]);
+    }
+  }
+
+  static (DateTime?, List<DriveVideo>) _parse(String text) {
+    final j = jsonDecode(text) as Map<String, dynamic>;
+    return (
+      DateTime.fromMillisecondsSinceEpoch(j['at'] as int),
+      [
+        for (final v in j['videos'] as List)
+          DriveVideo.fromJson(v as Map<String, dynamic>),
+      ],
+    );
+  }
+
+  Future<void> write(DateTime at, List<DriveVideo> videos) async {
+    final file = await _file();
+    final tmp = File('${file.path}.tmp');
+    await tmp.writeAsString(jsonEncode({
+      'v': 1,
+      'at': at.millisecondsSinceEpoch,
+      'videos': [for (final v in videos) v.toJson()],
+    }));
+    await tmp.rename(file.path);
+  }
+
+  Future<void> clear() async {
+    try {
+      final file = await _file();
+      if (file.existsSync()) await file.delete();
+    } catch (_) {}
+  }
+}
+
+class DriveIndexProgress {
+  const DriveIndexProgress({this.folders = 0, this.videos = 0});
+  final int folders;
+  final int videos;
+}
+
+typedef DriveTmdbLookup = Future<List<TmdbSearchResult>> Function(
+  String title, {
+  int? year,
+  required TmdbMediaType mediaType,
+});
+
+/// Los vídeos del Drive del usuario, indexados a partir de sus carpetas.
+class DriveLibrary extends ChangeNotifier {
+  DriveLibrary({
+    required this.auth,
+    this.store = const DriveIndexStore(),
+    DriveTmdbLookup? tmdb,
+    this.retryDelay = const Duration(seconds: 1),
+    this.tmdbDelay = const Duration(milliseconds: 60),
+  }) : _tmdb = tmdb ??
+            ((title, {year, required mediaType}) => TmdbService()
+                .searchTitle(title, year: year, mediaType: mediaType));
+
+  final DriveAuth auth;
+  final DriveIndexStore store;
+  final DriveTmdbLookup _tmdb;
+  final Duration retryDelay;
+  final Duration tmdbDelay;
+
+  /// Pasado este tiempo, entrar en la biblioteca la refresca sola.
+  static const staleAfter = Duration(hours: 24);
+  static const maxVideos = 20000;
+  static const _batch = 20;
+
+  List<DriveVideo> _videos = const [];
+  List<DriveFolderRef> _folders = const [];
+  DateTime? _indexedAt;
+  DriveIndexProgress? _progress;
+  DriveException? _error;
+  bool _loaded = false;
+  bool _disposed = false;
+  int _generation = 0;
+
+  List<DriveVideo> get videos => _videos;
+  List<DriveFolderRef> get folders => _folders;
+  DateTime? get indexedAt => _indexedAt;
+  DriveIndexProgress? get progress => _progress;
+  bool get isIndexing => _progress != null;
+  DriveException? get error => _error;
+  bool get isLoaded => _loaded;
+  bool get isStale {
+    final at = _indexedAt;
+    return at == null || auth.now().difference(at) > staleAfter;
+  }
+
+  DriveClient get client =>
+      DriveClient(auth: auth, grant: DriveGrant.library, retryDelay: retryDelay);
+
+  List<DriveVideo> get movies => _of(DriveVideoKind.movie);
+  List<DriveVideo> get others => _of(DriveVideoKind.other);
+
+  List<DriveVideo> _of(DriveVideoKind kind) =>
+      _videos.where((v) => v.kind == kind).toList()
+        ..sort((a, b) =>
+            driveTitleKey(a.title).compareTo(driveTitleKey(b.title)));
+
+  List<DriveSeries> get series {
+    final groups = <String, List<DriveVideo>>{};
+    for (final v in _videos) {
+      if (v.kind == DriveVideoKind.episode) {
+        (groups[v.seriesKey] ??= []).add(v);
+      }
+    }
+    return [
+      for (final e in groups.entries)
+        DriveSeries(
+          e.key,
+          e.value
+            ..sort((a, b) {
+              final s = (a.season ?? 0).compareTo(b.season ?? 0);
+              return s != 0 ? s : a.episode!.compareTo(b.episode!);
+            }),
+        ),
+    ]..sort((a, b) => a.key.compareTo(b.key));
+  }
+
+  DriveVideo? byId(String id) => _videos.where((v) => v.id == id).firstOrNull;
+
+  DriveSeries? seriesOf(DriveVideo v) => v.kind != DriveVideoKind.episode
+      ? null
+      : series.where((s) => s.key == v.seriesKey).firstOrNull;
+
+  Future<void> load() async {
+    if (_loaded) return;
+    _folders =
+        DriveFolderRef.parseList(await UserPreferences.getDriveFolders());
+    final (at, videos) = await store.read();
+    if (_loaded) return;
+    _indexedAt = at;
+    _videos = videos;
+    _loaded = true;
+    _notify();
+  }
+
+  Future<void> setFolders(List<DriveFolderRef> folders) async {
+    _folders = List.unmodifiable(folders);
+    await UserPreferences.setDriveFolders(
+      folders.isEmpty ? '' : jsonEncode([for (final f in folders) f.toJson()]),
+    );
+    _notify();
+    await reindex();
+  }
+
+  /// Recorre las carpetas elegidas. Si falla a medias se conserva el índice
+  /// anterior entero: nunca queda una biblioteca a medio llenar.
+  Future<void> reindex() async {
+    final generation = ++_generation;
+    bool stale() => generation != _generation || _disposed;
+    _error = null;
+    _progress = const DriveIndexProgress();
+    _notify();
+    try {
+      final found = await _crawl(stale);
+      if (stale()) return;
+      final old = {for (final v in _videos) v.id: v};
+      _videos = [for (final v in found) v.keepingMatch(old[v.id])];
+      _indexedAt = auth.now();
+      await store.write(_indexedAt!, _videos);
+    } on DriveException catch (e) {
+      if (!stale()) _error = e;
+    } on FileSystemException {
+      // Sin espacio para el índice: se queda en memoria hasta cerrar.
+    } finally {
+      if (!stale()) {
+        _progress = null;
+        _notify();
+      }
+    }
+    if (!stale() && _error == null) await _match(stale);
+  }
+
+  Future<List<DriveVideo>> _crawl(bool Function() stale) async {
+    final names = {for (final f in _folders) f.id: f.name};
+    final parentOf = <String, String>{};
+    var pending = [for (final f in _folders) f.id];
+    final visited = {...pending};
+    final out = <String, DriveVideo>{};
+    var folderCount = 0;
+
+    List<String> chain(String? id) {
+      final path = <String>[];
+      while (id != null && path.length < 20) {
+        path.add(names[id] ?? '');
+        id = parentOf[id];
+      }
+      return path;
+    }
+
+    while (pending.isNotEmpty && out.length < maxVideos) {
+      final batch = pending.take(_batch).toList();
+      pending = pending.skip(_batch).toList();
+      final children = await client.listAll(
+        '(${batch.map((id) => '${DriveClient.quote(id)} in parents').join(' or ')})'
+        ' and trashed = false',
+      );
+      if (stale()) return const [];
+      final files = <String, List<DriveFile>>{};
+      for (final f in children) {
+        // `root` es un alias: Drive devuelve el identificador real del padre.
+        final parent = f.parents.where(batch.contains).firstOrNull ??
+            (batch.contains('root') ? 'root' : batch.first);
+        if (f.isFolder) {
+          if (visited.add(f.id)) {
+            names[f.id] = f.name;
+            parentOf[f.id] = parent;
+            pending.add(f.id);
+          }
+        } else {
+          (files[parent] ??= []).add(f);
+        }
+      }
+      for (final MapEntry(key: parent, value: list) in files.entries) {
+        final folders = chain(parent);
+        final subs = list.where((f) => f.isSubtitle).toList();
+        for (final f in list.where((f) => f.isVideo)) {
+          out[f.id] =
+              DriveVideo.fromFile(f, folders: folders, siblings: subs);
+        }
+      }
+      folderCount += batch.length;
+      _progress = DriveIndexProgress(folders: folderCount, videos: out.length);
+      _notify();
+    }
+    return out.values.toList();
+  }
+
+  /// Empareja con TMDb lo que falte, una petición por título.
+  Future<void> _match(bool Function() stale) async {
+    final cache = <String, TmdbSearchResult?>{};
+    var changed = 0;
+    for (final v in [..._videos]) {
+      if (v.matched) continue;
+      if (stale()) return;
+      final isShow = v.kind == DriveVideoKind.episode;
+      final key = '$isShow|${v.seriesKey}|${v.year}';
+      if (!cache.containsKey(key)) {
+        try {
+          final results = await _tmdb(
+            v.title,
+            year: v.year,
+            mediaType: isShow ? TmdbMediaType.tv : TmdbMediaType.movie,
+          );
+          cache[key] = pickTmdbMatch(v, results);
+        } on TmdbException catch (e) {
+          // Sin clave, sin red o con límite: se seguirá al volver a indexar.
+          debugPrint('Drive: TMDb no disponible (${e.reason.name})');
+          break;
+        } catch (_) {
+          break;
+        }
+        await Future<void>.delayed(tmdbDelay);
+      }
+      if (stale()) return;
+      final i = _videos.indexWhere((x) => x.id == v.id);
+      if (i < 0) continue;
+      _videos = [..._videos]..[i] = v.withTmdb(cache[key]);
+      if (++changed % 20 == 0) _notify();
+    }
+    if (changed == 0 || stale()) return;
+    _notify();
+    try {
+      await store.write(_indexedAt ?? auth.now(), _videos);
+    } on FileSystemException {
+      // Igual que arriba.
+    }
+  }
+
+  /// Precisión antes que cobertura: mismo título (localizado u original) y,
+  /// si el nombre trae año, el mismo ±1.
+  static TmdbSearchResult? pickTmdbMatch(
+    DriveVideo v,
+    List<TmdbSearchResult> results,
+  ) {
+    final key = driveTitleKey(v.title);
+    for (final r in results) {
+      final same = driveTitleKey(r.title) == key ||
+          (r.originalTitle != null && driveTitleKey(r.originalTitle!) == key);
+      if (!same) continue;
+      final year = int.tryParse(r.releaseYear ?? '');
+      if (v.year != null && (year == null || (year - v.year!).abs() > 1)) {
+        continue;
+      }
+      return r;
+    }
+    return null;
+  }
+
+  /// Al desvincular: se olvida el índice; las carpetas elegidas se conservan
+  /// por si se vuelve a conectar la misma cuenta.
+  Future<void> forget() async {
+    _generation++;
+    _videos = const [];
+    _indexedAt = null;
+    _progress = null;
+    _error = null;
+    await store.clear();
+    _notify();
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}

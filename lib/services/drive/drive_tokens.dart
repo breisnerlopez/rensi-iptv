@@ -1,0 +1,117 @@
+import 'dart:convert';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:rensi_iptv/services/drive/drive_config.dart';
+
+/// Los dos permisos que el usuario puede dar, por separado.
+enum DriveGrant {
+  /// Copia de seguridad: cliente de TV, `drive.file`.
+  backup,
+
+  /// Vídeos propios: cliente de escritorio, `drive.readonly` + `drive.file`.
+  library,
+}
+
+class DriveTokens {
+  const DriveTokens({
+    required this.accessToken,
+    required this.refreshToken,
+    required this.expiresAt,
+    required this.scopes,
+    this.account = '',
+  });
+
+  final String accessToken;
+  final String refreshToken;
+  final DateTime expiresAt;
+  final Set<String> scopes;
+
+  /// Correo (o nombre) de la cuenta, para enseñarlo.
+  final String account;
+
+  bool get canReadLibrary =>
+      scopes.contains(DriveScopes.readonly) || scopes.contains(DriveScopes.full);
+  bool get canWriteBackups =>
+      scopes.contains(DriveScopes.file) || scopes.contains(DriveScopes.full);
+
+  DriveTokens copyWith({
+    String? accessToken,
+    String? refreshToken,
+    DateTime? expiresAt,
+    Set<String>? scopes,
+    String? account,
+  }) =>
+      DriveTokens(
+        accessToken: accessToken ?? this.accessToken,
+        refreshToken: refreshToken ?? this.refreshToken,
+        expiresAt: expiresAt ?? this.expiresAt,
+        scopes: scopes ?? this.scopes,
+        account: account ?? this.account,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'access': accessToken,
+        'refresh': refreshToken,
+        'expires': expiresAt.toUtc().toIso8601String(),
+        'scopes': scopes.toList(),
+        'account': account,
+      };
+
+  static DriveTokens? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final refresh = json['refresh'];
+    if (refresh is! String || refresh.isEmpty) return null;
+    final scopes = json['scopes'];
+    return DriveTokens(
+      accessToken: json['access'] is String ? json['access'] as String : '',
+      refreshToken: refresh,
+      expiresAt: DateTime.tryParse('${json['expires']}')?.toLocal() ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+      scopes: scopes is List ? scopes.whereType<String>().toSet() : const {},
+      account: json['account'] is String ? json['account'] as String : '',
+    );
+  }
+}
+
+/// Guarda los permisos en el almacén seguro del sistema (misma configuración
+/// que las credenciales de las listas).
+class DriveTokenStore {
+  const DriveTokenStore();
+
+  static const _storage = FlutterSecureStorage(
+    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+    iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
+  );
+
+  static String _key(DriveGrant g) => 'drive.tokens.${g.name}';
+  static const _passphraseKey = 'drive.backup.passphrase';
+
+  Future<DriveTokens?> read(DriveGrant grant) async {
+    try {
+      final raw = await _storage.read(key: _key(grant));
+      return raw == null ? null : DriveTokens.tryParse(jsonDecode(raw));
+    } catch (_) {
+      // Un almacén ilegible (claves de Android perdidas tras restaurar el
+      // sistema) equivale a «sin conectar», no a un fallo de la pantalla.
+      return null;
+    }
+  }
+
+  Future<void> write(DriveGrant grant, DriveTokens tokens) =>
+      _storage.write(key: _key(grant), value: jsonEncode(tokens.toJson()));
+
+  Future<void> delete(DriveGrant grant) => _storage.delete(key: _key(grant));
+
+  Future<String?> readPassphrase() async {
+    try {
+      final v = await _storage.read(key: _passphraseKey);
+      return v == null || v.isEmpty ? null : v;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> writePassphrase(String? value) => value == null || value.isEmpty
+      ? _storage.delete(key: _passphraseKey)
+      : _storage.write(key: _passphraseKey, value: value);
+}

@@ -72,6 +72,7 @@ dependencies:
   crypto: ^3.0.0 # SHA-256 del cert DER (fingerprint para pinning)
   background_downloader: ^8.5.0 # descargas offline (background, pausa/reanudar)
   flutter_foreground_task: ^9.2.2
+  qr_flutter: ^4.1.0 # QR de emparejado (Google Drive)
 
 dependency_overrides:
   media_kit:
@@ -103,6 +104,7 @@ dev_dependencies:
 
   build: any
   mockito: ^5.4.6
+  fake_async: any
 flutter:
   uses-material-design: true
   generate: true
