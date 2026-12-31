@@ -14,7 +14,8 @@ Future<void> openCastRemote(
     Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(
         builder: (_) => CastRemoteScreen(controller: controller)));
 
-/// Confirma y envía listas, ajustes, favoritos e historial a la TV.
+/// Confirma y envía a la TV todo lo que lleva una copia: listas, ajustes,
+/// favoritos, historial, recordatorios, cuentas, claves y PIN.
 Future<void> confirmSendConfiguration(
     BuildContext context, CastSenderController controller) async {
   final loc = context.loc;
@@ -22,6 +23,7 @@ Future<void> confirmSendConfiguration(
   final ok = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
+      scrollable: true,
       title: Text(loc.cst_send_config),
       content: Text(loc.cst_send_config_body),
       actions: [

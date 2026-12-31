@@ -167,11 +167,14 @@ class QaPlayerProbe {
         'vo-configured',
         'seeking',
         'estimated-frame-number',
+        'container-fps',
+        'estimated-vf-fps',
+        'time-pos',
       ]);
       final vo = p['current-vo'] ?? 'null';
       final real = vo != 'null' && p['vo-configured'] == 'yes';
       final seeking = p['seeking'] == 'yes';
-      final frame = int.tryParse(p['estimated-frame-number'] ?? '');
+      final frame = qaFrameNumber(p);
       if (player != _player || _firstFrame) return;
       if (!real || seeking || frame == null) {
         _baseFrame = null;
@@ -280,6 +283,7 @@ class QaPlayerProbe {
       'container-fps',
       'estimated-vf-fps',
       'estimated-frame-number',
+      'time-pos',
       'frame-drop-count',
       'decoder-frame-drop-count',
       'avsync',
@@ -301,7 +305,7 @@ class QaPlayerProbe {
       'pixfmt': p['video-params/pixelformat'],
       'fps': number(p['container-fps']),
       'fpsReal': number(p['estimated-vf-fps']),
-      'frame': number(p['estimated-frame-number']),
+      'frame': qaFrameNumber(p),
       'dropVo': number(p['frame-drop-count']),
       'dropDec': number(p['decoder-frame-drop-count']),
       'avsync': number(p['avsync']),
@@ -331,4 +335,16 @@ class QaPlayerProbe {
       ...data,
     });
   }
+}
+
+/// Número del fotograma. mpv lo calcula con la cadencia del contenedor y, si el
+/// archivo no la declara, se queda en 0 para siempre aunque haya imagen: entonces
+/// vale la que mide él en los fotogramas que salen.
+int? qaFrameNumber(Map<String, String> p) {
+  if ((double.tryParse(p['container-fps'] ?? '') ?? 0) > 0) {
+    return int.tryParse(p['estimated-frame-number'] ?? '');
+  }
+  final fps = double.tryParse(p['estimated-vf-fps'] ?? '') ?? 0;
+  final at = double.tryParse(p['time-pos'] ?? '');
+  return fps > 0 && at != null ? (at * fps).round() : null;
 }

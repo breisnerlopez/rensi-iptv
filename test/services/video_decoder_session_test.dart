@@ -11,6 +11,11 @@ const _hisense = DeviceVideoFacts(
   VideoCodecInfo('c2.mtk.avc.decoder', 'video/avc', hardware: true),
   VideoCodecInfo('c2.mtk.hevc.decoder', 'video/hevc', hardware: true),
 ]);
+/// Una TV donde sí se ve lo que mpv pinta en la textura.
+const _tv = DeviceVideoFacts(isTelevision: true, hardware: 'otro', decoders: [
+  VideoCodecInfo('c2.otro.avc.decoder', 'video/avc', hardware: true),
+  VideoCodecInfo('c2.otro.hevc.decoder', 'video/hevc', hardware: true),
+]);
 const _amlogic = DeviceVideoFacts(isTelevision: true, hardware: 'amlogic');
 
 /// Reproductor simulado: da imagen solo en los modos de [good].
@@ -152,7 +157,7 @@ class _Rig {
   _Rig(
     FakeAsync async, {
     Set<VideoDecoderMode> good = const {VideoDecoderMode.direct},
-    DeviceVideoFacts facts = _hisense,
+    DeviceVideoFacts facts = _tv,
     String preference = 'auto',
     this.live = false,
     Map<String, String>? memory,
@@ -334,8 +339,26 @@ void main() {
     expect(r.events('bloqueado'), hasLength(1), reason: 'no insiste');
   });
 
+  _run('TV MediaTek por textura: si el directo falla, error y nunca software',
+      (async) {
+    final r = _Rig(async, good: {VideoDecoderMode.software}, facts: _hisense)
+      ..open('1');
+    async.elapse(const Duration(seconds: 60));
+    expect(r.player.log.where((l) => l.contains('software')), isEmpty);
+    expect(r.session.mode, VideoDecoderMode.direct);
+    expect(r.exhausted, isNotNull);
+  });
+
+  _run('TV MediaTek por textura: «Software» elegido decodifica en directo',
+      (async) {
+    final r = _Rig(async, facts: _hisense, preference: 'software')..open('1');
+    async.elapse(const Duration(seconds: 20));
+    expect(r.session.mode, VideoDecoderMode.direct);
+    expect(r.exhausted, isNull);
+  });
+
   _run('TV MediaTek: directo desde el principio, sin reabrir', (async) {
-    final r = _Rig(async)..open('1');
+    final r = _Rig(async, facts: _hisense)..open('1');
     async.elapse(const Duration(seconds: 20));
     expect(r.player.log, isEmpty);
     expect(
