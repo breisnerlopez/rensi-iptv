@@ -24,38 +24,37 @@ class SleepTimerWidget extends StatelessWidget {
       valueListenable: SleepTimerService.instance.remaining,
       builder: (context, remaining, _) {
         final tenFoot = ResponsiveHelper.isTenFoot(context);
-        return Tooltip(
-          message: context.loc.sleep_timer,
-          child: Stack(
-            clipBehavior: Clip.none,
-            alignment: Alignment.center,
-            children: [
-              IconButton(
-                // A larger target on TV, and not only for the finger: the
-                // countdown badge below is anchored to this button's box, and
-                // the badge's text grew with the 10-foot scale. Without more
-                // room underneath it, the badge spills onto the neighbouring
-                // toolbar icon — silently, because the Stack does not clip.
-                iconSize: tenFoot ? 32 : 24,
-                icon: Icon(
-                  remaining != null
-                      ? Icons.bedtime
-                      : Icons.bedtime_outlined,
-                  color: Colors.white,
-                ),
-                onPressed: () => _openSheet(context),
+        return Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.center,
+          children: [
+            IconButton(
+              // En el propio botón: por fuera, TalkBack no lo une a él.
+              tooltip: context.loc.sleep_timer,
+              // A larger target on TV, and not only for the finger: the
+              // countdown badge below is anchored to this button's box, and
+              // the badge's text grew with the 10-foot scale. Without more
+              // room underneath it, the badge spills onto the neighbouring
+              // toolbar icon — silently, because the Stack does not clip.
+              iconSize: tenFoot ? 32 : 24,
+              icon: Icon(
+                remaining != null
+                    ? Icons.bedtime
+                    : Icons.bedtime_outlined,
+                color: Colors.white,
               ),
-              if (remaining != null)
-                Positioned(
-                  // Flush inside the button on TV. The negative offsets were
-                  // chosen for a 9dp badge on a phone; at 14dp they push it
-                  // outside the widget's own bounds.
-                  bottom: tenFoot ? 0 : -2,
-                  right: tenFoot ? 0 : -4,
-                  child: _CountdownChip(remaining: remaining),
-                ),
-            ],
-          ),
+              onPressed: () => _openSheet(context),
+            ),
+            if (remaining != null)
+              Positioned(
+                // Flush inside the button on TV. The negative offsets were
+                // chosen for a 9dp badge on a phone; at 14dp they push it
+                // outside the widget's own bounds.
+                bottom: tenFoot ? 0 : -2,
+                right: tenFoot ? 0 : -4,
+                child: _CountdownChip(remaining: remaining),
+              ),
+          ],
         );
       },
     );

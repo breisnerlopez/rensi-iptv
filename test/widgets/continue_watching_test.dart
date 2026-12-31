@@ -107,6 +107,8 @@ void main() {
 
     await tester.longPress(find.text('John Wick').last);
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Quitar del historial'));
+    await tester.pumpAndSettle();
 
     expect(removed, isNull,
         reason: 'no se puede borrar nada antes de confirmar');
@@ -129,6 +131,8 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.longPress(find.text('John Wick').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Quitar del historial'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Cancelar'));
     await tester.pumpAndSettle();

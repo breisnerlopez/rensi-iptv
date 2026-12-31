@@ -12,6 +12,10 @@ abstract class TraktScrobbleSink {
   Future<void> scrobbleStart(TraktRef ref, double progress);
   Future<void> scrobblePause(TraktRef ref, double progress, DateTime at);
   Future<void> scrobbleWatched(TraktRef ref, double progress, DateTime at);
+
+  /// Quita el «viendo ahora» de algo que deja de contarse a medias. Si no hay
+  /// red no se guarda para después.
+  Future<void> scrobbleLeave(TraktRef ref, double progress);
 }
 
 class _Session {
@@ -27,6 +31,9 @@ class _Session {
   (Duration, DateTime)? last;
   Future<TraktRef?>? ref;
   bool playingSent = false;
+
+  /// Por dónde iba cuando se dijo «empieza».
+  double told = 0;
   bool everStarted = false;
 
   /// Posición de la última pausa enviada, para no repetirla al salir.
@@ -70,11 +77,31 @@ class TraktScrobbler {
   /// Se completa cuando no queda ningún aviso por entregar.
   Future<void> get idle => _chain;
 
+  /// Lo que se está viendo deja de contarse (se apaga el envío, se desvincula):
+  /// si Trakt lo tiene como «viendo ahora», se le dice que ya no. Hay que
+  /// llamarlo ANTES de cerrar la compuerta. Termina cuando ha salido.
+  ///
+  /// [private]: pasó a incógnito; no se cuenta nada que Trakt no supiera ya.
+  Future<void> leave({bool private = false}) {
+    _pauseTimer?.cancel();
+    final s = _s;
+    if (s != null && s.playingSent) {
+      s.playingSent = false;
+      s.pausedAtPosition = s.position;
+      var p = private ? s.told : s.fraction;
+      if (p >= kTraktWatchedFraction) p = s.playedFraction;
+      // Trakt rechaza menos del 1 %; y esto nunca es darlo por visto.
+      p = p.clamp(0.01, kTraktWatchedFraction - 0.01);
+      _run(s, (ref) => _sink.scrobbleLeave(ref, p * 100));
+    }
+    return _chain;
+  }
+
   void _on(PlaybackEvent e) {
     if (e.item.private) {
-      // Ni siquiera lo que ya se llevaba visto.
+      // Ni siquiera lo que ya se llevaba visto; solo se retira el aviso.
       if (_s?.item == e.item) {
-        _pauseTimer?.cancel();
+        leave(private: true);
         _s = null;
       } else {
         _finish(e.at);
@@ -167,7 +194,7 @@ class TraktScrobbler {
     s.playingSent = true;
     s.everStarted = true;
     s.pausedAtPosition = null;
-    final p = s.fraction;
+    final p = s.told = s.fraction;
     _run(s, (ref) => _sink.scrobbleStart(ref, p * 100));
   }
 

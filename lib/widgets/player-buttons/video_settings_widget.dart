@@ -63,6 +63,7 @@ class _VideoSettingsWidgetState extends State<VideoSettingsWidget> {
   Widget build(BuildContext context) {
     _globalContext = context;
     return IconButton(
+      tooltip: context.loc.player_settings,
       icon: const Icon(Icons.settings, color: Colors.white),
       onPressed: () {
         if (_globalOverlayEntry == null) {

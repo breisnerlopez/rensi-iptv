@@ -63,6 +63,27 @@ void main() {
     expect(tester.takeException(), isNull);
   }
 
+  /// Espera a que se cumpla [ready]: leer el disco y la base tarda lo que tarde
+  /// la máquina, y en CI es mucho más que aquí.
+  Future<void> until(WidgetTester tester, bool Function() ready) async {
+    final limit = DateTime.now().add(const Duration(seconds: 40));
+    while (!ready() && DateTime.now().isBefore(limit)) {
+      await io(tester, 5);
+    }
+  }
+
+  Future<void> seen(WidgetTester tester, Finder finder) async {
+    await until(tester, () => finder.evaluate().length == 1);
+    expect(finder, findsOneWidget);
+  }
+
+  Future<void> focused(WidgetTester tester, Object label,
+      {String? reason}) async {
+    final matcher = wrapMatcher(label);
+    await until(tester, () => matcher.matches(focusedLabel(), {}));
+    expect(focusedLabel(), matcher, reason: reason);
+  }
+
   Future<void> show(WidgetTester tester, Widget screen, {bool tv = true}) async {
     tester.view.devicePixelRatio = 2;
     tester.view.physicalSize =
@@ -109,32 +130,33 @@ void main() {
         android.hide(downloads);
         await show(tester, const RestoreScreen());
 
-        expect(find.text(es.bak_found_none), findsOneWidget);
+        await seen(tester, find.text(es.bak_found_none));
         expect(find.text(es.bak_from_file), findsNothing,
             reason: 'aquí no hay selector que funcione');
-        expect(focusedLabel(), contains(es.bak_find_old));
+        await focused(tester, contains(es.bak_find_old));
         expect(android.asked, 0, reason: 'no se pide sin que lo elija');
 
         // Antes de que pregunte Android, Rensi dice para qué es.
         await press(tester, ok);
-        expect(find.text(es.bak_access_why), findsOneWidget);
+        await seen(tester, find.text(es.bak_access_why));
         expect(android.asked, 0);
-        expect(focusedLabel(), es.bak_continue);
+        await focused(tester, es.bak_continue);
         await shot(tester, 'permiso_explicado_$sdk.png');
         await goBack(tester);
         expect(android.asked, 0, reason: 'ATRÁS no lo pide');
-        expect(focusedLabel(), contains(es.bak_find_old));
+        await focused(tester, contains(es.bak_find_old));
         await press(tester, ok);
         await press(tester, ok);
+        await until(tester, () => android.asked == 1);
         expect(android.asked, 1);
-        expect(focusedLabel(), contains('Hisense 65'),
+        await focused(tester, contains('Hisense 65'),
             reason: 'el foco pasa a la copia encontrada');
-        expect(find.textContaining(es.bak_place_downloads), findsOneWidget);
+        await seen(tester, find.textContaining(es.bak_place_downloads));
         expect(find.text(es.bak_find_old), findsNothing);
         await press(tester, ok);
         await io(tester);
-        expect(find.text('Lista a'), findsOneWidget);
-        expect(focusedLabel(), es.bak_restore_now);
+        await seen(tester, find.text('Lista a'));
+        await focused(tester, es.bak_restore_now);
       });
 
       testWidgets('sin permiso: explica qué hacer y nada queda bloqueado',
@@ -147,8 +169,8 @@ void main() {
         await show(tester, const RestoreScreen());
         await press(tester, ok);
         await press(tester, ok);
-        expect(find.text(es.bak_access_denied), findsOneWidget);
-        expect(focusedLabel(), contains(es.bak_find_old));
+        await seen(tester, find.text(es.bak_access_denied));
+        await focused(tester, contains(es.bak_find_old));
 
         // La segunda vez, a los ajustes de Android; al volver, aparece.
         await press(tester, ok);
@@ -165,7 +187,7 @@ void main() {
           tester.binding.handleAppLifecycleStateChanged(state);
         }
         await io(tester);
-        expect(find.textContaining('Hisense 65'), findsOneWidget);
+        await seen(tester, find.textContaining('Hisense 65'));
         expect(focusedLabel(), isNotNull);
         await tester.pump(const Duration(seconds: 7));
       });
@@ -201,19 +223,23 @@ void main() {
           ),
         );
         await press(tester, ok);
+        await until(tester, () => android.asked == 1);
         expect(android.asked, 1);
-        expect(find.text(es.bak_files_no_access), findsOneWidget);
-        expect(focusedLabel(), es.bak_files_grant);
+        await seen(tester, find.text(es.bak_files_no_access));
+        await focused(tester, es.bak_files_grant);
         await shot(tester, 'selector_sin_permiso_$sdk.png');
         await press(tester, ok);
+        await until(tester, () => android.settingsOpened == 1);
         expect(android.settingsOpened, 1);
         await press(tester, LogicalKeyboardKey.arrowRight);
-        expect(focusedLabel(), es.bak_close);
+        await focused(tester, es.bak_close);
         await press(tester, ok);
+        await until(tester, () => closed == 1);
         expect((closed, picked), (1, null));
 
         await press(tester, ok);
         await goBack(tester);
+        await until(tester, () => closed == 2);
         expect((closed, picked), (2, null), reason: 'ATRÁS también cierra');
       });
     });
@@ -251,28 +277,29 @@ void main() {
       ),
     );
     await press(tester, ok);
-    expect(focusedLabel(), 'pelis');
+    await focused(tester, 'pelis');
     await press(tester, ok);
-    expect(focusedLabel(), contains('a.srt'));
+    await focused(tester, contains('a.srt'));
     expect(find.text('a.mkv'), findsNothing);
     expect(find.text('copia.json.srt'), findsNothing,
         reason: 'es una copia, no unos subtítulos');
     await shot(tester, 'selector_carpeta.png');
     await goBack(tester);
-    expect(focusedLabel(), 'pelis');
+    await focused(tester, 'pelis');
 
     // Una carpeta vacía: también con salida.
     await press(tester, LogicalKeyboardKey.arrowDown);
-    expect(focusedLabel(), es.file_browser_root_picker);
+    await focused(tester, es.file_browser_root_picker);
     await press(tester, ok);
     await press(tester, LogicalKeyboardKey.arrowDown);
     await press(tester, ok);
-    expect(find.text(es.bak_files_none('.srt')), findsOneWidget);
-    expect(focusedLabel(), es.file_browser_root_picker);
+    await seen(tester, find.text(es.bak_files_none('.srt')));
+    await focused(tester, es.file_browser_root_picker);
     await press(tester, ok);
     await press(tester, ok);
     await press(tester, ok);
     await press(tester, ok);
+    await until(tester, () => picked != null);
     expect(picked?.name, 'a.srt');
     expect(picked!.bytes, 'hola'.codeUnits);
   });
@@ -282,8 +309,8 @@ void main() {
     await start(tv: false);
     final android = FakeAndroidFiles(36, picker: true);
     await show(tester, const RestoreScreen(), tv: false);
-    expect(find.text(es.bak_from_file), findsOneWidget);
-    expect(find.text(es.bak_from_file_sub), findsOneWidget);
+    await seen(tester, find.text(es.bak_from_file));
+    await seen(tester, find.text(es.bak_from_file_sub));
     expect(find.text(es.bak_find_old), findsNothing);
     expect(android.asked, 0);
     await shot(tester, 'restaurar_telefono.png');
@@ -307,13 +334,13 @@ void main() {
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text(es.bak_opening), findsOneWidget);
+    await seen(tester, find.text(es.bak_opening));
     await shot(tester, 'abriendo_cifrada.png');
     for (var i = 0; i < 20 && find.text(es.bak_opening).evaluate().isNotEmpty; i++) {
       await io(tester);
     }
     expect(find.text(es.bak_opening), findsNothing);
-    expect(focusedLabel(), es.bak_restore_now);
+    await focused(tester, es.bak_restore_now);
   });
 
   testWidgets('en la TV, crear una copia propone Descargas', (tester) async {
@@ -321,10 +348,10 @@ void main() {
     FakeAndroidFiles(31);
     await show(tester, const BackupScreen());
     await press(tester, ok);
-    expect(focusedLabel(), contains(es.bak_place_downloads));
+    await focused(tester, contains(es.bak_place_downloads));
   });
 
-  testWidgets('la automática va a Descargas en la TV y a la app en el teléfono',
+  testWidgets('la automática va a Descargas en la TV y en el teléfono',
       (tester) async {
     await start();
     expect(await AutoBackup.target(), BackupPlace.downloads);
@@ -334,7 +361,50 @@ void main() {
     await backupAutoTarget.remove();
     await tearDownHarness();
     await setUpHarness(tv: false);
-    expect(await AutoBackup.target(), BackupPlace.app);
+    expect(await AutoBackup.target(), BackupPlace.downloads);
+  });
+
+  testWidgets('teléfono: propone Descargas y dice qué sitio sobrevive',
+      (tester) async {
+    await start(tv: false);
+    FakeAndroidFiles(36, picker: true);
+    await show(tester, const BackupScreen(), tv: false);
+    final row = find.text('${es.bak_place_downloads} · ${es.bak_place_kept}');
+    await tester.scrollUntilVisible(row, 200,
+        scrollable: find.byType(Scrollable).first);
+    expect(row, findsOneWidget);
+    await tester.scrollUntilVisible(find.text(es.bak_create), -200,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text(es.bak_create));
+    await io(tester);
+    expect(focusedLabel(), contains(es.bak_place_downloads));
+    expect(find.textContaining(es.bak_place_lost), findsWidgets);
+    await shot(tester, 'copia_sitios_telefono.png');
+  });
+
+  testWidgets('teléfono sin permiso para Descargas (Android 10): va a la app, '
+      'y la pantalla lo dice', (tester) async {
+    await start(tv: false);
+    FakeAndroidFiles(29, picker: true);
+    // Crear la carpeta falla, como sin permiso.
+    File('${downloads.path}/Rensi').writeAsStringSync('');
+    await tester.runAsync(() async {
+      await PlaylistService.savePlaylist(Playlist(
+        id: 'a',
+        name: 'Lista a',
+        type: PlaylistType.m3u,
+        url: 'a.m3u',
+        createdAt: DateTime(2026),
+      ));
+      expect(await AutoBackup.runIfDue(), isTrue);
+      expect((await LocalBackupStore.instance.list()).single.place,
+          BackupPlace.app);
+    });
+    await show(tester, const BackupScreen(), tv: false);
+    final row = find.text('${es.bak_place_app} · ${es.bak_place_lost}');
+    await tester.scrollUntilVisible(row, 200,
+        scrollable: find.byType(Scrollable).first);
+    expect(row, findsOneWidget);
   });
 
   testWidgets('lo que ya había en Descargas no se renombra: puede llevar claves',

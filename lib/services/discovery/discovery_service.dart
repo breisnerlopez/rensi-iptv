@@ -43,6 +43,7 @@ class BecauseRow {
     required this.seed,
     required this.id,
     required this.items,
+    this.tmdb = const {},
     this.seedCategory,
   });
   final String seed;
@@ -50,6 +51,10 @@ class BecauseRow {
   /// Estable: `m:603` o `s:1399`.
   final String id;
   final List<CatalogEntry> items;
+
+  /// [CatalogEntry.key] → id de TMDb con el que se encontró: su sinopsis y su
+  /// fondo salen de ahí sin buscar por título.
+  final Map<String, int> tmdb;
   final String? seedCategory;
 }
 
@@ -167,6 +172,7 @@ class DiscoveryService extends ChangeNotifier {
                   seed: r.seed,
                   id: r.id,
                   items: items,
+                  tmdb: r.tmdb,
                   seedCategory: r.seedCategory),
       ];
 
@@ -1017,6 +1023,7 @@ class DiscoveryService extends ChangeNotifier {
             seed: seed.title,
             id: '${series ? 's' : 'm'}:$id',
             items: items,
+            tmdb: {for (final e in have.entries) e.value.key: e.key},
             seedCategory: seed.category));
       }
       if (_disposed) return;

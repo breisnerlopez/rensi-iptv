@@ -29,6 +29,7 @@ import 'package:rensi_iptv/screens/xtream-codes/xtream_code_home_screen.dart';
 import 'package:rensi_iptv/screens/xtream-codes/xtream_code_data_loader_screen.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/tv_home_service.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
@@ -594,6 +595,9 @@ void main() {
     shell(t).goTo(AppSection.settings);
     await settle(t);
     await UserPreferences.setLockedCategories(['vod_1']);
+    // Sin PIN el candado no cierra nada.
+    await t.runAsync(() => ParentalService.instance.setPin('1234'));
+    ParentalService.instance.relock();
     shell(t).goTo(AppSection.home);
     await settle(t);
     expect(inRow('John Wick'), findsNothing);

@@ -93,6 +93,8 @@ abstract final class RensiIcons {
   static const IconData person = Icons.person_outline_rounded;
   static const IconData palette = Icons.palette_outlined;
   static const IconData backup = Icons.cloud_outlined;
+  static const IconData send = Icons.cloud_upload_outlined;
+  static const IconData outbox = Icons.outbox_outlined;
   static const IconData language = Icons.translate_rounded;
   static const IconData remote = Icons.settings_remote_outlined;
 }

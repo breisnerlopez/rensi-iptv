@@ -122,6 +122,30 @@ void main() {
     expect(focusedKey(), 'f:aviso:cierre:0');
   });
 
+  testWidgets('bajar varias filas, subir del todo y ABAJO: el foco se mueve',
+      (tester) async {
+    crashed();
+    await pumpAt(tester, _home(), tv960);
+    await letDataIn(tester);
+    for (var round = 0; round < 2; round++) {
+      await key(tester, kDown, times: 3);
+      // Rápido, sin dejar que acabe el desplazamiento.
+      for (var i = 0; i < 6; i++) {
+        await tester.sendKeyEvent(kUp);
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      expect(focusedKey(), 'f:aviso:cierre:0');
+      await key(tester, kDown);
+      expect(focusedKey(), startsWith('f:home:vod:0-'));
+      expectFocusVisible(tester, 'vuelta $round');
+    }
+    // Con dos botones, desde el segundo también.
+    await key(tester, kUp);
+    await key(tester, kRight);
+    await key(tester, kDown);
+    expect(focusedKey(), startsWith('f:home:vod:0-'));
+  });
+
   testWidgets('«Enviar informe» abre el diagnóstico', (tester) async {
     crashed();
     await pumpAt(tester, _home(), tv960);

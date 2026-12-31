@@ -287,6 +287,15 @@ void main() {
     panel.fail = false;
     await ok(tester);
     await watch(tester, () => shown(find.text(loading)));
+    // Una sola IZQUIERDA abre el raíl, y DERECHA vuelve.
+    String? label() => FocusManager.instance.primaryFocus?.debugLabel;
+    await real(tester, times: 2);
+    expect(label(), 'inicio:cargando');
+    await left(tester);
+    expect(label(), isNot('inicio:cargando'));
+    expect(focusKey(), startsWith('rail'));
+    await right(tester);
+    expect(label(), 'inicio:cargando');
     panel.movies.complete();
     await watch(tester, () => shown(find.byType(HomeTv)));
     await real(tester);
