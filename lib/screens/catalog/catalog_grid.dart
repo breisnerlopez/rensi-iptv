@@ -357,7 +357,7 @@ class CatalogGridState extends State<CatalogGrid> {
         rating: e == null || e.rating == null || e.image.isEmpty
             ? null
             : labels.rating(e.rating!),
-        badge: labels.badge(e),
+        badge: labels.badge(e, unified: _c.isUnified),
         favorite: e?.favorite ?? false,
         watched: e?.watched ?? false,
         progress: e?.progress,

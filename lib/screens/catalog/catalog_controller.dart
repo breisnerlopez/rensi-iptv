@@ -416,11 +416,19 @@ class CatalogController extends ChangeNotifier {
         : const {};
     final repo = _repo!;
     final all = await repo.categories(_hidden);
+    // Si «Todas» es además lo que se va a abrir, se prepara ya: el recuento sale
+    // de lo preparado en vez de recorrer el catálogo dos veces.
+    final opening = _queryFor(_settings);
+    final sameAsOpening = opening.scope.type == CatalogScopeType.all &&
+        !opening.filter.isActive;
+    if (sameAsOpening) await repo.prepare(opening);
     final count = await repo.count(
-      CatalogQuery(
-        scope: const CatalogScope(CatalogScopeType.all),
-        excludedCategoryIds: {..._hidden, ..._locked},
-      ),
+      sameAsOpening
+          ? opening
+          : CatalogQuery(
+              scope: const CatalogScope(CatalogScopeType.all),
+              excludedCategoryIds: {..._hidden, ..._locked},
+            ),
     );
     categories = all;
     allCount = count;
