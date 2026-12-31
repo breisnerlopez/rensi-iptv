@@ -33,6 +33,20 @@ void main() {
     await until(tester, () => retry.evaluate().isNotEmpty);
     await tester.tap(retry);
     await until(tester, () => restarts.isNotEmpty);
+
+    // La TV que recibe un envío no espera a que alguien pulse: vuelve a Inicio y
+    // el móvil reconecta. Con tope, para no reiniciarse sin fin.
+    restarts.clear();
+    for (var i = 0; i < 3; i++) {
+      await playInWidget(tester, [clipItem('cast$i')],
+          deviceInfo: hisense,
+          waitForPicture: false,
+          restarts: restarts,
+          castReceiver: true);
+      await until(tester, () => screenHasError(tester) && restarts.length > i,
+          seconds: 5);
+    }
+    expect(restarts, [null, null]);
     await finish(tester);
   }, timeout: const Timeout(Duration(seconds: 120)));
 }

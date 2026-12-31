@@ -231,6 +231,10 @@ class VideoDecoderSession {
   bool _recovering = false;
   int _recoveries = 0; // en este título
 
+  /// Se cambió de modo por un bloqueo, no porque el equipo no pueda con el
+  /// formato: vale para este título y para ninguno más.
+  bool _fellBackBlocked = false;
+
   /// Vigila que mpv responda. Con el núcleo bloqueado no hay error ni fin de
   /// carga: sin esto el usuario se queda ante una pantalla negra para siempre.
   void _pulse() {
@@ -389,6 +393,7 @@ class VideoDecoderSession {
     _worked = false;
     _retries = 0;
     _recoveries = 0;
+    _fellBackBlocked = false;
     _claimed = null;
     _userSwitched = false;
     _titleLogged = false;
@@ -555,12 +560,13 @@ class VideoDecoderSession {
   Future<void> _remember() async {
     final format = await _property('video-params/pixelformat');
     if (_disposed) return;
-    if (!isLive()) _sticky = mode;
+    if (!isLive() && !_fellBackBlocked) _sticky = mode;
     if (!_auto) return; // lo eligió el usuario: no hay "automático" que enseñar
     memory.learn(mode,
         title: isLive() ? '' : titleKey(),
         codec: _codec,
-        codecWide: isCommonPixelFormat(_codec, format) || _userSwitched,
+        codecWide: _userSwitched ||
+            (!_fellBackBlocked && isCommonPixelFormat(_codec, format)),
         byUser: _userSwitched);
     log(_line('aprendido', extra: ' formato=${format.isEmpty ? '?' : format}'));
     await _save();
@@ -589,6 +595,7 @@ class VideoDecoderSession {
       onExhausted?.call(error, dead: false);
       return;
     }
+    if (reason == 'bloqueado') _fellBackBlocked = true;
     log(_line('respaldo', motivo: reason, extra: ' desde=${from.id}'));
     onFallback?.call();
     await _switch();
