@@ -16,7 +16,30 @@ import 'drive_test_support.dart';
 Matcher driveError(DriveError e) =>
     isA<DriveException>().having((x) => x.error, 'error', e);
 
+void _ownClientTest() {
+  test('cliente propio: retira el permiso anterior y sobrevive al reinicio',
+      () async {
+    resetDriveStorage();
+    final drive = FakeGoogleDrive();
+    final auth = fakeAuth(drive);
+    await connect(drive, auth, DriveGrant.library);
+    await connect(drive, auth, DriveGrant.backup);
+    const own = DriveOAuthClient(id: 'mio', secret: 'x');
+    await auth.useDesktopClient(own);
+    await auth.store.writeOwnClient(own);
+    expect(await auth.tokens(DriveGrant.library), isNull);
+    expect(await auth.tokens(DriveGrant.backup), isNotNull);
+    expect(auth.config.desktopClient.id, 'mio');
+    final next = fakeAuth(drive);
+    await next.loadDesktopClient();
+    expect(next.config.desktopClient.id, 'mio');
+    await next.useDesktopClient(null);
+    expect(next.config.desktopClient.id, 'desk');
+  });
+}
+
 void main() {
+  _ownClientTest();
   TestWidgetsFlutterBinding.ensureInitialized();
   late FakeGoogleDrive drive;
   late DriveAuth auth;

@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/design/drive_connect.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/screens/drive/drive_folder_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_library_connect_screen.dart';
+import 'package:rensi_iptv/screens/drive/drive_link_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_player_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_title_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_ui.dart';
@@ -64,7 +66,7 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
   Future<void> _start() async {
     await _library.load();
     await _loadResume();
-    if (_service.libraryConnected &&
+    if (_service.libraryReady &&
         _library.folders.isNotEmpty &&
         _library.isStale &&
         !_library.isIndexing) {
@@ -90,7 +92,14 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
     }
   }
 
+  Future<void> _addLink() async {
+    await Navigator.of(context).push<bool>(MaterialPageRoute(
+      builder: (_) => DriveLinkScreen(service: _service),
+    ));
+  }
+
   Future<void> _chooseFolders() async {
+    if (!_service.libraryConnected) return _connect();
     final chosen = await Navigator.of(context)
         .push<List<DriveFolderRef>>(MaterialPageRoute(
       builder: (_) => DriveFolderScreen(service: _service, pick: true),
@@ -98,7 +107,9 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
     if (chosen != null) await _library.setFolders(chosen);
   }
 
-  void _browse() => unawaited(Navigator.of(context).push<void>(
+  void _browse() => !_service.libraryConnected
+      ? unawaited(_connect())
+      : unawaited(Navigator.of(context).push<void>(
         MaterialPageRoute(
           builder: (_) =>
               DriveFolderScreen(service: _service, onPlay: widget.onPlay),
@@ -135,7 +146,7 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
   Widget _body(BuildContext context) {
     final l = context.loc;
     if (!_library.isLoaded) return const SizedBox.shrink();
-    if (!_service.libraryConnected) {
+    if (!_service.libraryReady) {
       final again = _library.folders.isNotEmpty;
       return RensiStateView.empty(
         icon: RensiIcons.movies,
@@ -143,11 +154,14 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
         message: again ? l.drv_err_reconnect : l.drv_library_intro,
         actionLabel: again ? l.drv_reconnect : l.drv_connect_action,
         onAction: _connect,
+        secondaryLabel:
+            _service.config.linksAvailable ? l.drv_link_action : null,
+        onSecondary: _service.config.linksAvailable ? _addLink : null,
       );
     }
     if (_library.folders.isEmpty) {
       return RensiStateView.empty(
-        icon: Icons.folder_outlined,
+        icon: DriveIcons.folder,
         title: l.drv_choose_folders,
         message: l.drv_choose_folders_help,
         actionLabel: l.drv_choose_folders,
@@ -341,7 +355,7 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
       [
         (
           'explorar',
-          Icons.folder_open_outlined,
+          DriveIcons.folderOpen,
           context.loc.drv_browse,
           _browse
         ),
@@ -357,6 +371,13 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
           context.loc.drv_reindex,
           () => unawaited(_library.reindex())
         ),
+        if (_service.config.linksAvailable)
+          (
+            'enlace',
+            RensiIcons.add,
+            context.loc.drv_link_action,
+            () => unawaited(_addLink())
+          ),
       ];
 
   Widget _statusLine(BuildContext context, String text) => Padding(

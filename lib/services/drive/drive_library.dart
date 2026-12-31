@@ -14,18 +14,38 @@ import 'package:rensi_iptv/services/drive/drive_tokens.dart';
 import 'package:rensi_iptv/services/tmdb_service.dart';
 
 class DriveFolderRef {
-  const DriveFolderRef(this.id, this.name);
+  const DriveFolderRef(this.id, this.name, {this.byLink = false});
   final String id;
   final String name;
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name};
+  /// Añadida con un enlace compartido: se lee sin cuenta.
+  final bool byLink;
+
+  Map<String, dynamic> toJson() =>
+      {'id': id, 'name': name, if (byLink) 'link': true};
+
+  /// El identificador de carpeta de un enlace de Drive, o null.
+  static String? idFromLink(String text) {
+    final uri = Uri.tryParse(text.trim());
+    if (uri == null || uri.host != 'drive.google.com') return null;
+    final parts = uri.pathSegments;
+    final at = parts.indexOf('folders');
+    final id = at >= 0 && at + 1 < parts.length
+        ? parts[at + 1]
+        : uri.queryParameters['id'];
+    return id != null && RegExp(r'^[\w-]{10,}$').hasMatch(id) ? id : null;
+  }
 
   static List<DriveFolderRef> parseList(String raw) {
     try {
       return [
         for (final f in jsonDecode(raw) as List)
           if (f is Map && f['id'] is String && (f['id'] as String).isNotEmpty)
-            DriveFolderRef(f['id'] as String, '${f['name'] ?? ''}'),
+            DriveFolderRef(
+              f['id'] as String,
+              '${f['name'] ?? ''}',
+              byLink: f['link'] == true,
+            ),
       ];
     } catch (_) {
       return const [];
@@ -65,6 +85,7 @@ class DriveVideo {
     this.poster = '',
     this.overview = '',
     this.matched = false,
+    this.byLink = false,
   });
 
   /// Construye el vídeo a partir de su archivo, sus carpetas (la más cercana
@@ -73,6 +94,7 @@ class DriveVideo {
     DriveFile file, {
     List<String> folders = const [],
     Iterable<DriveFile> siblings = const [],
+    bool byLink = false,
   }) {
     final n = parseDriveVideoName(file.name, folders);
     return DriveVideo(
@@ -86,6 +108,7 @@ class DriveVideo {
       modified: file.modified,
       duration: file.duration,
       subtitles: subtitlesFor(file.name, siblings),
+      byLink: byLink,
     );
   }
 
@@ -105,6 +128,9 @@ class DriveVideo {
 
   /// Ya se buscó en TMDb (haya o no resultado).
   final bool matched;
+
+  /// Se lee con la clave de la app, sin cuenta.
+  final bool byLink;
 
   DriveVideoKind get kind => episode != null
       ? DriveVideoKind.episode
@@ -165,6 +191,7 @@ class DriveVideo {
         poster: r?.posterUrl ?? '',
         overview: r?.overview ?? '',
         matched: true,
+        byLink: byLink,
       );
 
   /// Conserva lo que TMDb ya dijo de este archivo en el índice anterior.
@@ -186,6 +213,7 @@ class DriveVideo {
               poster: old.poster,
               overview: old.overview,
               matched: true,
+              byLink: byLink,
             );
 
   Map<String, dynamic> toJson() => {
@@ -203,6 +231,7 @@ class DriveVideo {
         if (poster.isNotEmpty) 'p': poster,
         if (overview.isNotEmpty) 'o': overview,
         if (matched) 'k': true,
+        if (byLink) 'l': true,
       };
 
   factory DriveVideo.fromJson(Map<String, dynamic> j) => DriveVideo(
@@ -225,6 +254,7 @@ class DriveVideo {
         poster: j['p'] as String? ?? '',
         overview: j['o'] as String? ?? '',
         matched: j['k'] == true,
+        byLink: j['l'] == true,
       );
 }
 
@@ -358,15 +388,47 @@ class DriveLibrary extends ChangeNotifier {
   DriveClient get client =>
       DriveClient(auth: auth, grant: DriveGrant.library, retryDelay: retryDelay);
 
-  List<DriveVideo> get movies => _of(DriveVideoKind.movie);
-  List<DriveVideo> get others => _of(DriveVideoKind.other);
+  // La pantalla los pide en cada repintado; con miles de vídeos solo se ordenan
+  // cuando cambia el índice (`_videos` es siempre una lista nueva).
+  List<DriveVideo>? _sortedFrom;
+  List<DriveVideo> _movies = const [];
+  List<DriveVideo> _others = const [];
+  List<DriveSeries> _series = const [];
+
+  void _sort() {
+    if (identical(_sortedFrom, _videos)) return;
+    _sortedFrom = _videos;
+    _movies = _of(DriveVideoKind.movie);
+    _others = _of(DriveVideoKind.other);
+    _series = _groupSeries();
+  }
+
+  List<DriveVideo> get movies {
+    _sort();
+    return _movies;
+  }
+
+  List<DriveVideo> get others {
+    _sort();
+    return _others;
+  }
+
+  List<DriveSeries> get series {
+    _sort();
+    return _series;
+  }
+
+  DriveClient get linkClient =>
+      DriveClient.byLink(auth: auth, retryDelay: retryDelay);
+
+  bool get hasLinks => _folders.any((f) => f.byLink);
 
   List<DriveVideo> _of(DriveVideoKind kind) =>
       _videos.where((v) => v.kind == kind).toList()
         ..sort((a, b) =>
             driveTitleKey(a.title).compareTo(driveTitleKey(b.title)));
 
-  List<DriveSeries> get series {
+  List<DriveSeries> _groupSeries() {
     final groups = <String, List<DriveVideo>>{};
     for (final v in _videos) {
       if (v.kind == DriveVideoKind.episode) {
@@ -413,6 +475,22 @@ class DriveLibrary extends ChangeNotifier {
     await reindex();
   }
 
+  /// Añade una carpeta compartida por enlace.
+  Future<void> addLink(String text) async {
+    final id = DriveFolderRef.idFromLink(text);
+    if (id == null) {
+      throw const DriveException(DriveError.invalidResponse, 'link');
+    }
+    final folder = await linkClient.get(id);
+    if (!folder.isFolder) {
+      throw const DriveException(DriveError.invalidResponse, 'link');
+    }
+    await setFolders([
+      ..._folders.where((f) => f.id != id),
+      DriveFolderRef(id, folder.name, byLink: true),
+    ]);
+  }
+
   /// Recorre las carpetas elegidas. Si falla a medias se conserva el índice
   /// anterior entero: nunca queda una biblioteca a medio llenar.
   Future<void> reindex() async {
@@ -422,7 +500,11 @@ class DriveLibrary extends ChangeNotifier {
     _progress = const DriveIndexProgress();
     _notify();
     try {
-      final found = await _crawl(stale);
+      final found = [
+        for (final byLink in [false, true])
+          if (_folders.any((f) => f.byLink == byLink))
+            ...await _crawl(stale, byLink: byLink),
+      ];
       if (stale()) return;
       final old = {for (final v in _videos) v.id: v};
       _videos = [for (final v in found) v.keepingMatch(old[v.id])];
@@ -441,10 +523,15 @@ class DriveLibrary extends ChangeNotifier {
     if (!stale() && _error == null) await _match(stale);
   }
 
-  Future<List<DriveVideo>> _crawl(bool Function() stale) async {
-    final names = {for (final f in _folders) f.id: f.name};
+  Future<List<DriveVideo>> _crawl(
+    bool Function() stale, {
+    required bool byLink,
+  }) async {
+    final client = byLink ? linkClient : this.client;
+    final roots = _folders.where((f) => f.byLink == byLink);
+    final names = {for (final f in roots) f.id: f.name};
     final parentOf = <String, String>{};
-    var pending = [for (final f in _folders) f.id];
+    var pending = [for (final f in roots) f.id];
     final visited = {...pending};
     final out = <String, DriveVideo>{};
     var folderCount = 0;
@@ -486,7 +573,8 @@ class DriveLibrary extends ChangeNotifier {
         final subs = list.where((f) => f.isSubtitle).toList();
         for (final f in list.where((f) => f.isVideo)) {
           out[f.id] =
-              DriveVideo.fromFile(f, folders: folders, siblings: subs);
+              DriveVideo.fromFile(f,
+                  folders: folders, siblings: subs, byLink: byLink);
         }
       }
       folderCount += batch.length;

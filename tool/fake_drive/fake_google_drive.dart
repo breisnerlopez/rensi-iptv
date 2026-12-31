@@ -76,6 +76,10 @@ class FakeGoogleDrive {
 
   final files = <String, FakeFile>{};
   final sharedDrives = <String, String>{};
+  String apiKey = 'qa';
+
+  /// Compartidos con «cualquiera que tenga el enlace».
+  final byLink = <String>{};
 
   /// Identificadores compartidos por otras personas.
   final sharedWithMe = <String>{};
@@ -189,7 +193,27 @@ class FakeGoogleDrive {
     // Una sesión de subida ya está autorizada por su propia dirección.
     if (path.startsWith('/upload-session/')) {
       final meta = _uploads.remove(path.split('/').last)!;
+      final replaced = files[meta['__replace']];
+      if (replaced != null) {
+        final f = FakeFile(
+          id: replaced.id,
+          name: replaced.name,
+          mimeType: replaced.mimeType,
+          parents: replaced.parents,
+          properties: replaced.properties,
+          bytes: body,
+          modified: now().add(Duration(milliseconds: ++_seq)),
+          appCreated: true,
+        );
+        files[f.id] = f;
+        return FakeResponse.json(200, f.toJson());
+      }
       return FakeResponse.json(200, _create(meta, body).toJson());
+    }
+    // Con clave de API solo se ve lo compartido por enlace.
+    if (!headers.containsKey('authorization') &&
+        uri.queryParameters['key'] == apiKey) {
+      return _api(method, uri, headers, body, const {});
     }
     final token = (headers['authorization'] ?? '').replaceFirst('Bearer ', '');
     final access = _access[token];
@@ -278,7 +302,9 @@ class FakeGoogleDrive {
   FakeResponse _api(String method, Uri uri, Map<String, String> headers,
       List<int> body, Set<String> scopes) {
     final path = uri.path, q = uri.queryParameters;
-    bool visible(FakeFile f) => scopes.contains(_readonly) || f.appCreated;
+    bool visible(FakeFile f) => scopes.isEmpty
+        ? byLink.contains(f.id) || f.parents.any(byLink.contains)
+        : scopes.contains(_readonly) || f.appCreated;
     if (path == '/drive/v3/about') {
       return FakeResponse.json(200, {
         'user': {'emailAddress': account},
@@ -295,6 +321,14 @@ class FakeGoogleDrive {
     if (path == '/upload/drive/v3/files') {
       final id = 'up${++_seq}';
       _uploads[id] = jsonDecode(utf8.decode(body)) as Map<String, dynamic>;
+      return FakeResponse(200, const [],
+          headers: {'location': '$base/upload-session/$id'});
+    }
+    if (path.startsWith('/upload/drive/v3/files/') && method == 'PATCH') {
+      final target = path.split('/').last;
+      if (!files.containsKey(target)) return apiError(404, 'notFound');
+      final id = 'up${++_seq}';
+      _uploads[id] = {'__replace': target};
       return FakeResponse(200, const [],
           headers: {'location': '$base/upload-session/$id'});
     }

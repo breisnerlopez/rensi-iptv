@@ -1,0 +1,694 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
+import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/models/tmdb_search_result.dart';
+import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/screens/drive/drive_backup_screen.dart';
+import 'package:rensi_iptv/screens/drive/drive_connect_screen.dart';
+import 'package:rensi_iptv/screens/drive/drive_library_connect_screen.dart';
+import 'package:rensi_iptv/screens/drive/drive_link_screen.dart';
+import 'package:rensi_iptv/screens/drive/drive_library_screen.dart';
+import 'package:rensi_iptv/screens/settings/drive_settings_card.dart';
+import 'package:rensi_iptv/services/drive/drive_auth.dart';
+import 'package:rensi_iptv/services/drive/drive_backup.dart';
+import 'package:rensi_iptv/services/drive/drive_config.dart';
+import 'package:rensi_iptv/services/drive/drive_consent_server.dart';
+import 'package:rensi_iptv/services/drive/drive_device.dart';
+import 'package:rensi_iptv/services/drive/drive_library.dart';
+import 'package:rensi_iptv/services/drive/drive_playback.dart';
+import 'package:rensi_iptv/services/drive/drive_service.dart';
+import 'package:rensi_iptv/services/drive/drive_sync.dart';
+import 'package:rensi_iptv/services/drive/drive_tokens.dart';
+import 'package:rensi_iptv/services/playlist_service.dart';
+import 'package:rensi_iptv/services/tmdb_service.dart';
+import 'package:rensi_iptv/services/watch_history_service.dart';
+
+import '../../design/design_harness.dart';
+import '../../helpers/test_database.dart';
+import '../../services/drive/drive_test_support.dart';
+import 'memory_stores.dart';
+
+const _down = LogicalKeyboardKey.arrowDown;
+const _up = LogicalKeyboardKey.arrowUp;
+const _left = LogicalKeyboardKey.arrowLeft;
+const _right = LogicalKeyboardKey.arrowRight;
+const _ok = LogicalKeyboardKey.select;
+
+/// Servidor de consentimiento sin red.
+class _FakeConsentServer extends DriveConsentServer {
+  _FakeConsentServer({
+    required super.auth,
+    required super.texts,
+    super.onLink,
+  });
+  @override
+  String get address => 'http://192.168.1.20:41235/drive';
+  @override
+  String get qrData => '$address?k=$pin';
+  @override
+  Future<void> start() async {}
+}
+
+void main() {
+  late FakeGoogleDrive drive;
+  late DriveAuth auth;
+  late DriveService service;
+  late AppDatabase db;
+
+  setUpAll(loadDesignFonts);
+
+  setUp(() async {
+    resetDriveStorage();
+    // La memoria del foco es de toda la app: cada prueba empieza sin ella.
+    for (final g in ['secciones', 'resume', 'movies', 'series', 'others']) {
+      RensiFocusMemory.forget('drive:$g');
+    }
+    PlaylistService.invalidateCache();
+    await GetIt.instance.reset();
+    db = createTestDatabase();
+    GetIt.instance.registerSingleton<AppDatabase>(db);
+    drive = FakeGoogleDrive();
+    auth = fakeAuth(drive);
+    service = DriveService(
+      auth: auth,
+      backup: DriveBackup(
+        auth: auth,
+        device: () async => const DriveDevice(id: 'tv-1', name: 'Hisense 65'),
+        retryDelay: Duration.zero,
+      ),
+      library: DriveLibrary(
+        auth: auth,
+        store: MemoryIndexStore(),
+        retryDelay: Duration.zero,
+        tmdbDelay: Duration.zero,
+        tmdb: (t, {year, required mediaType}) async =>
+            throw const TmdbException(TmdbFailure.noKey, ''),
+      ),
+      sync: DriveSync(
+        auth: auth,
+        store: MemorySyncStore(),
+        retryDelay: Duration.zero,
+        device: () async => const DriveDevice(id: 'tv-1', name: 'Hisense 65'),
+      ),
+    );
+  });
+
+  tearDown(() async {
+    service.scheduler.stop();
+    await db.close();
+  });
+
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+  }
+
+  Future<void> show(WidgetTester tester, Widget screen, Size surface) async {
+    await pumpDesign(tester, screen, surface: surface, raw: true);
+    await settle(tester);
+    // Que ningún temporizador (toasts, copia automática) quede vivo.
+    addTearDown(() => service.scheduler.stop());
+  }
+
+  /// Abre la pantalla sobre otra, para las que se cierran solas al terminar.
+  Future<void> showPushed(
+      WidgetTester tester, Widget screen, Size surface) async {
+    await show(
+      tester,
+      Builder(
+        builder: (context) => TextButton(
+          onPressed: () => Navigator.of(context)
+              .push<bool>(MaterialPageRoute(builder: (_) => screen)),
+          child: const Text('abrir'),
+        ),
+      ),
+      surface,
+    );
+    await tester.tap(find.text('abrir'));
+    await settle(tester);
+  }
+
+  Future<void> back(WidgetTester tester) async {
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+  }
+
+  /// Clave del elemento enfocado, para comprobar el recorrido.
+  String? focused() {
+    String? key;
+    FocusManager.instance.primaryFocus?.context?.visitAncestorElements((e) {
+      final k = e.widget.key;
+      if (k is ValueKey<String> && k.value.startsWith('f:')) {
+        key = k.value;
+        return false;
+      }
+      return true;
+    });
+    return key;
+  }
+
+  Future<void> key(WidgetTester tester, LogicalKeyboardKey k) async {
+    await press(tester, k);
+    await settle(tester);
+  }
+
+  Future<void> grantBackup() async {
+    await connect(drive, auth, DriveGrant.backup);
+    await UserPreferences.setDriveAccountLabel(drive.account);
+    await service.refresh();
+  }
+
+  Future<void> grantLibrary() async {
+    await connect(drive, auth, DriveGrant.library);
+    await service.refresh();
+  }
+
+  Future<void> seedPlaylist() => PlaylistService.savePlaylist(Playlist(
+        id: 'p1',
+        name: 'Casa',
+        type: PlaylistType.m3u,
+        url: 'http://example.org/l.m3u',
+        createdAt: DateTime(2026),
+      ));
+
+  Future<void> finish(WidgetTester tester) async {
+    service.scheduler.stop();
+    service.sync.stop();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+    expect(tester.takeException(), isNull);
+  }
+
+  for (final (name, surface) in [
+    ('TV 960×540', tvSurface),
+    ('teléfono 390×844', phoneSurface),
+  ]) {
+    group(name, () {
+      testWidgets('conectar: código, QR, otro código y éxito', (tester) async {
+        await showPushed(tester, DriveConnectScreen(service: service), surface);
+        expect(find.textContaining('ABCD-EFG'), findsOneWidget);
+        expect(find.textContaining('www.google.com/device'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        final before = drive.log.where((l) => l.contains('device')).length;
+        await tester
+            .tap(find.byKey(const ValueKey('f:drive-conectar:otro')));
+        await settle(tester);
+        expect(drive.log.where((l) => l.contains('device')).length,
+            before + 1);
+        drive.approveDevices();
+        await tester.pump(const Duration(seconds: 2));
+        await settle(tester);
+        expect(service.backupConnected, isTrue);
+        expect(service.account, drive.account);
+        expect(await UserPreferences.getDriveAccountLabel(), drive.account);
+        await finish(tester);
+      });
+
+      testWidgets('conectar: denegado explica y ofrece salida',
+          (tester) async {
+        await showPushed(tester, DriveConnectScreen(service: service), surface);
+        drive.denyDevices();
+        await tester.pump(const Duration(seconds: 2));
+        await settle(tester);
+        expect(find.text('No se dio permiso en Google.'), findsOneWidget);
+        await key(tester, _ok); // «Generar otro código» tiene el foco
+        expect(find.textContaining('ABCD-EFG'), findsOneWidget);
+        await finish(tester);
+      });
+
+      testWidgets('copia: respaldar, restaurar con confirmación',
+          (tester) async {
+        await seedPlaylist();
+        await grantBackup();
+        var restarted = 0;
+        await show(
+          tester,
+          DriveBackupScreen(service: service, onRestored: () => restarted++),
+          surface,
+        );
+        expect(focused(), 'f:drive-copia:ahora');
+        await key(tester, _ok);
+        await settle(tester);
+        expect((await service.backup.list()).length, 1);
+        expect(find.textContaining('Copia más reciente'), findsOneWidget);
+
+        await key(tester, _down);
+        expect(focused(), 'f:drive-copia:restaurar');
+        await key(tester, _ok);
+        expect(focused(), startsWith('f:drive-restaurar:'));
+        expect(find.textContaining('Hisense 65'), findsOneWidget);
+        await key(tester, _ok);
+        // El foco cae en Cancelar: OK no puede destruir nada.
+        expect(focused(), 'f:dialogo:0');
+        await key(tester, _ok);
+        expect(restarted, 0);
+        await key(tester, _ok);
+        await key(tester, _right);
+        expect(focused(), 'f:dialogo:1');
+        await UserPreferences.setVideoFit('fill');
+        await key(tester, _ok);
+        await settle(tester);
+        expect(restarted, 1);
+        await finish(tester);
+      });
+
+      testWidgets('copia: sin conectar, sin espacio y permiso retirado',
+          (tester) async {
+        await seedPlaylist();
+        await show(tester, DriveBackupScreen(service: service), surface);
+        expect(find.text('Conectar con Google'), findsOneWidget);
+        await grantBackup();
+        await settle(tester);
+        drive.failures.add((
+          '/upload/',
+          FakeGoogleDrive.apiError(403, 'storageQuotaExceeded'),
+        ));
+        await tester
+            .tap(find.byKey(const ValueKey('f:drive-copia:ahora')));
+        await settle(tester);
+        expect(find.textContaining('No queda espacio en tu Drive.'),
+            findsWidgets);
+        drive.revokeAll();
+        await tester
+            .tap(find.byKey(const ValueKey('f:drive-copia:ahora')));
+        await settle(tester);
+        expect(find.text('Reconectar'), findsWidgets);
+        await finish(tester);
+      });
+
+      testWidgets('copia: la contraseña se pide dos veces y cifra',
+          (tester) async {
+        await seedPlaylist();
+        await grantBackup();
+        await show(tester, DriveBackupScreen(service: service), surface);
+        await tester
+            .ensureVisible(find.byKey(const ValueKey('f:drive-copia:cifrar')));
+        await tester
+            .tap(find.byKey(const ValueKey('f:drive-copia:cifrar')));
+        await settle(tester);
+        final a = find.byKey(const ValueKey('f:drive-clave:campo'));
+        final b = find.byKey(const ValueKey('f:drive-clave:repetir'));
+        final accept = find.byKey(const ValueKey('f:drive-clave:aceptar'));
+        await tester.enterText(a, 'secreta');
+        await tester.enterText(b, 'otra');
+        await tester.ensureVisible(accept);
+        await tester.tap(accept);
+        await settle(tester);
+        expect(find.text('Las dos contraseñas no coinciden.'), findsOneWidget);
+        await tester.enterText(b, 'secreta');
+        await tester.ensureVisible(accept);
+        await tester.tap(accept);
+        await settle(tester);
+        expect(await auth.store.readPassphrase(), 'secreta');
+        await finish(tester);
+      });
+
+      testWidgets('vídeos: sin conectar y sin carpetas, siempre hay salida',
+          (tester) async {
+        await show(tester, DriveLibraryScreen(service: service), surface);
+        expect(find.text('Conectar con Google'), findsOneWidget);
+        await grantLibrary();
+        await settle(tester);
+        await key(tester, _down);
+        expect(find.text('Elegir carpetas'), findsWidgets);
+        await finish(tester);
+      });
+
+      testWidgets('ajustes: sin identificadores no aparece nada',
+          (tester) async {
+        final none = DriveService(
+          auth: DriveAuth(
+              config: const DriveConfig(), client: fakeHttp(drive)),
+          library: DriveLibrary(auth: auth, store: MemoryIndexStore()),
+        );
+        await show(
+          tester,
+          Scaffold(body: DriveSettingsCard(service: none)),
+          surface,
+        );
+        expect(find.text('GOOGLE DRIVE'), findsNothing);
+        await finish(tester);
+      });
+
+      testWidgets('ajustes: abre la copia y desvincula tras confirmar',
+          (tester) async {
+        await grantBackup();
+        await show(
+          tester,
+          Scaffold(
+            body: SingleChildScrollView(
+              child: DriveSettingsCard(service: service),
+            ),
+          ),
+          surface,
+        );
+        expect(find.byKey(const ValueKey('f:ajustes:drive-copia')),
+            findsOneWidget);
+        await tester
+            .tap(find.byKey(const ValueKey('f:ajustes:drive-copia')));
+        await settle(tester);
+        expect(find.byType(DriveBackupScreen), findsOneWidget);
+        await back(tester);
+        await tester
+            .tap(find.byKey(const ValueKey('f:ajustes:drive-desvincular')));
+        await settle(tester);
+        await tester.tap(find.byKey(const ValueKey('f:dialogo:1')));
+        await settle(tester);
+        expect(service.isConnected, isFalse);
+        expect(drive.log, contains('POST /revoke'));
+        await finish(tester);
+      });
+    });
+  }
+
+  for (final (name, surface) in [
+    ('TV', tvSurface),
+    ('teléfono', phoneSurface),
+  ]) {
+    testWidgets('$name · cliente propio: valida, guarda y se puede quitar',
+        (tester) async {
+      Future<void> tap(String key) async {
+        final f = find.byKey(ValueKey('f:drive-cliente:$key'));
+        await tester.ensureVisible(f);
+        await tester.tap(f);
+        await settle(tester);
+      }
+
+      await showPushed(tester, DriveOwnClientScreen(service: service), surface);
+      await tap('guardar');
+      expect(find.textContaining('Escribe un ID que acabe'), findsOneWidget);
+      await tester.enterText(
+          find.byKey(const ValueKey('f:drive-cliente:id')),
+          'yo.apps.googleusercontent.com');
+      await tester.enterText(
+          find.byKey(const ValueKey('f:drive-cliente:secreto')), 's3');
+      await tap('guardar');
+      expect(auth.config.desktopClient.id, startsWith('yo.'));
+      expect((await auth.store.readOwnClient())!.secret, 's3');
+      await tester.tap(find.text('abrir'));
+      await settle(tester);
+      await tap('quitar');
+      expect(auth.config.desktopClient.id, 'desk');
+      await finish(tester);
+    });
+
+    testWidgets('$name · sincronización: apagada, se enciende y se ejecuta',
+        (tester) async {
+      await grantBackup();
+      await show(tester, DriveBackupScreen(service: service), surface);
+      final toggle = find.byKey(const ValueKey('f:drive-copia:sincronizar'));
+      await tester.scrollUntilVisible(toggle, 100,
+          scrollable: find.byType(Scrollable).first);
+      expect(await UserPreferences.getDriveSyncEnabled(), isFalse);
+      expect(find.text('Sincronizar ahora'), findsNothing);
+      await tester.tap(toggle);
+      await settle(tester);
+      expect(await UserPreferences.getDriveSyncEnabled(), isTrue);
+      final now =
+          find.byKey(const ValueKey('f:drive-copia:sincronizar-ahora'));
+      await tester.scrollUntilVisible(now, 100,
+          scrollable: find.byType(Scrollable).first);
+      expect(now, findsOneWidget);
+      await tester.tap(toggle);
+      await settle(tester);
+      expect(await UserPreferences.getDriveSyncEnabled(), isFalse);
+      await finish(tester);
+    });
+  }
+
+  testWidgets('TV · enlace compartido: QR y dirección, sin pedir cuenta',
+      (tester) async {
+    await show(
+      tester,
+      DriveLinkScreen(
+        service: service,
+        createServer: (texts, onLink) =>
+            _FakeConsentServer(auth: auth, texts: texts, onLink: onLink),
+      ),
+      tvSurface,
+    );
+    expect(find.textContaining('41235/drive'), findsOneWidget);
+    expect(focused(), 'f:drive-enlace:cancelar');
+    await finish(tester);
+  });
+
+  testWidgets('teléfono · enlace compartido: explica y añade',
+      (tester) async {
+    drive
+      ..addFolder('carpeta-publica-1', 'De un amigo')
+      ..byLink.add('carpeta-publica-1');
+    await showPushed(tester, DriveLinkScreen(service: service), phoneSurface);
+    final field = find.byKey(const ValueKey('f:drive-enlace:campo'));
+    final add = find.byKey(const ValueKey('f:drive-enlace:anadir'));
+    await tester.enterText(field, 'hola');
+    await tester.tap(add);
+    await settle(tester);
+    expect(find.textContaining('Ese no es el enlace'), findsOneWidget);
+    await tester.enterText(
+        field, 'https://drive.google.com/drive/folders/carpeta-publica-1');
+    await tester.tap(add);
+    await settle(tester);
+    expect(service.library.folders.single.byLink, isTrue);
+    expect(service.libraryReady, isTrue);
+    await finish(tester);
+  });
+
+  testWidgets('TV · permiso de lectura: QR, dirección y código', (tester) async {
+    await show(
+      tester,
+      DriveLibraryConnectScreen(
+        service: service,
+        createServer: (texts) => _FakeConsentServer(auth: auth, texts: texts),
+      ),
+      tvSurface,
+    );
+    expect(find.textContaining('http://192.168.1.20:41235/drive'),
+        findsOneWidget);
+    expect(focused(), 'f:drive-videos-conectar:cancelar');
+    await finish(tester);
+  });
+
+  testWidgets('teléfono · permiso de lectura: botón y cancelar',
+      (tester) async {
+    await show(
+      tester,
+      DriveLibraryConnectScreen(
+        service: service,
+        openBrowser: (_) async => false,
+      ),
+      phoneSurface,
+    );
+    expect(find.text('Continuar con Google'), findsOneWidget);
+    await finish(tester);
+  });
+
+  group('biblioteca con contenido', () {
+    late List<String> played;
+
+    setUp(() {
+      played = [];
+      drive
+        ..addFolder('cine', 'Cine')
+        ..addFolder('series', 'Series')
+        ..addFolder('show', 'Puerto Gris', parent: 'series');
+      void v(String id, String name, String parent) => drive.add(FakeFile(
+          id: id, name: name, parents: [parent], bytes: List.filled(2000, 0)));
+      for (var i = 0; i < 24; i++) {
+        v('m$i', 'Título ${'$i'.padLeft(2, '0')} (2019).mkv', 'cine');
+      }
+      v('casa', 'Cumpleaños de Ana.mp4', 'cine');
+      for (var s = 1; s <= 2; s++) {
+        for (var e = 1; e <= 12; e++) {
+          v('s${s}e$e',
+              'Puerto Gris S0${s}E${'$e'.padLeft(2, '0')}.mkv', 'show');
+        }
+      }
+    });
+
+    Widget library() => DriveLibraryScreen(
+          service: service,
+          onPlay: (_, video) => played.add(video.id),
+        );
+
+    Future<void> indexed(WidgetTester tester) async {
+      await grantLibrary();
+      await service.library.load();
+      await service.library.setFolders(const [
+        DriveFolderRef('cine', 'Cine'),
+        DriveFolderRef('series', 'Series'),
+      ]);
+    }
+
+    Future<void> watched(String id, int minutes, {int day = 1}) =>
+        WatchHistoryService().saveWatchHistory(WatchHistory(
+          playlistId: DrivePlayback.playlistId,
+          contentType: id.startsWith('s') ? ContentType.series : ContentType.vod,
+          streamId: DrivePlayback.streamIdOf(id),
+          seriesId: id.startsWith('s') ? 'drive:puerto gris' : null,
+          watchDuration: Duration(minutes: minutes),
+          totalDuration: const Duration(minutes: 100),
+          lastWatched: DateTime(2026, 5, day),
+          title: 'Visto $id',
+        ));
+
+    testWidgets('TV · elegir carpetas: OK marca, DERECHA entra, ATRÁS sube',
+        (tester) async {
+      await grantLibrary();
+      await show(tester, library(), tvSurface);
+      await key(tester, _ok); // «Elegir carpetas»
+      expect(focused(), 'f:drive-explorar:root');
+      await key(tester, _right);
+      expect(focused(), 'f:drive-explorar:cine');
+      await key(tester, _ok);
+      await key(tester, _down);
+      expect(focused(), 'f:drive-explorar:series');
+      await key(tester, _right);
+      expect(focused(), 'f:drive-explorar:show');
+      await back(tester);
+      expect(focused(), 'f:drive-explorar:series',
+          reason: 'al subir, el foco vuelve a la carpeta de la que se sale');
+      await key(tester, _ok);
+      expect(find.text('Usar las elegidas (2)'), findsOneWidget);
+      await key(tester, _up);
+      await key(tester, _up);
+      expect(focused(), 'f:drive-carpetas:guardar');
+      await key(tester, _ok);
+      expect(service.library.folders.map((f) => f.id), ['cine', 'series']);
+      expect(focused(), startsWith('f:drive'));
+      expect(service.library.videos, hasLength(49));
+      await finish(tester);
+    });
+
+    testWidgets('TV · secciones, rejilla, ficha y reproducir', (tester) async {
+      await indexed(tester);
+      await watched('m3', 40);
+      await show(tester, library(), tvSurface);
+      expect(focused(), 'f:drive:resume');
+      await key(tester, _down);
+      expect(focused(), 'f:drive:movies');
+      expect(find.text('Título 00 (2019)'), findsWidgets);
+      await key(tester, _right);
+      expect(focused(), startsWith('f:drive-titulo:m'));
+      await key(tester, _down);
+      await key(tester, _left);
+      await key(tester, _left);
+      await key(tester, _left);
+      await key(tester, _left);
+      await key(tester, _left);
+      expect(focused(), 'f:drive:movies',
+          reason: 'IZQUIERDA vuelve a la sección activa');
+      await key(tester, _right);
+      await key(tester, _ok);
+      expect(focused(), 'f:drive-ficha:reproducir');
+      await key(tester, _ok);
+      expect(played, hasLength(1));
+      await back(tester);
+      expect(focused(), startsWith('f:drive-titulo:m'));
+      await finish(tester);
+    });
+
+    testWidgets('TV · serie: el foco va al episodio que toca', (tester) async {
+      await indexed(tester);
+      await watched('s1e12', 98);
+      await show(tester, library(), tvSurface);
+      while (focused() != 'f:drive:series') {
+        await key(tester, _down);
+      }
+      await key(tester, _right);
+      await key(tester, _ok);
+      // Terminó la T1: toca el primero de la T2.
+      expect(focused(), 'f:drive-ficha:s2e1');
+      await key(tester, _ok);
+      expect(played, ['s2e1']);
+      await key(tester, _up);
+      expect(focused(), startsWith('f:drive-ficha:t'));
+      await finish(tester);
+    });
+
+    testWidgets('TV · ficha de película a medias: reanudar o de cero',
+        (tester) async {
+      await indexed(tester);
+      await watched('m0', 40);
+      await show(tester, library(), tvSurface);
+      await key(tester, _down);
+      await key(tester, _right);
+      await key(tester, _ok);
+      expect(find.text('Reanudar · 40:00'), findsOneWidget);
+      await key(tester, _right);
+      expect(focused(), 'f:drive-ficha:cero');
+      await finish(tester);
+    });
+
+    testWidgets('TV · explorar y reproducir un archivo suelto',
+        (tester) async {
+      await indexed(tester);
+      await show(tester, library(), tvSurface);
+      while (focused() != 'f:drive:explorar') {
+        await key(tester, _down);
+      }
+      await key(tester, _ok);
+      await key(tester, _ok); // Mi unidad
+      await key(tester, _ok); // Cine
+      expect(focused(), 'f:drive-explorar:casa');
+      await key(tester, _ok);
+      expect(played, ['casa']);
+      await finish(tester);
+    });
+
+    testWidgets('teléfono · secciones, rejilla y explorador', (tester) async {
+      await indexed(tester);
+      await show(tester, library(), phoneSurface);
+      expect(find.text('Título 00 (2019)'), findsWidgets);
+      await tester.tap(find.byKey(const ValueKey('f:drive:series')));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey('f:drive-titulo:puerto gris')));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey('f:drive-ficha:s1e1')));
+      expect(played, ['s1e1']);
+      await back(tester);
+      await tester.tap(find.byKey(const ValueKey('f:drive:carpetas')));
+      await settle(tester);
+      // Tocar la fila entra (no hay DERECHA) y la casilla marca.
+      await tester.tap(find.text('Mi unidad'));
+      await settle(tester);
+      expect(find.text('Cine'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('f:drive-elegir:cine')));
+      await settle(tester);
+      expect(find.text('Usar las elegidas (1)'), findsOneWidget);
+      await finish(tester);
+    });
+
+    testWidgets('texto al 130 % en alemán, árabe y ruso: sin desbordes',
+        (tester) async {
+      await indexed(tester);
+      await watched('m0', 40);
+      for (final lang in ['de', 'ar', 'ru', 'hi']) {
+        for (final (surface, screen) in [
+          (tvSurface, library()),
+          (phoneSurface, library()),
+          (tvSurface, DriveBackupScreen(service: service)),
+          (phoneSurface, DriveBackupScreen(service: service)),
+        ]) {
+          await pumpDesign(
+            tester,
+            MediaQuery.withClampedTextScaling(
+                minScaleFactor: 1.3, maxScaleFactor: 1.3, child: screen),
+            surface: surface,
+            raw: true,
+            locale: Locale(lang),
+          );
+          await settle(tester);
+          expect(tester.takeException(), isNull, reason: '$lang $surface');
+        }
+      }
+      await finish(tester);
+    });
+  });
+}

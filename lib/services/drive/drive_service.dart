@@ -10,25 +10,29 @@ import 'package:rensi_iptv/services/drive/drive_client.dart';
 import 'package:rensi_iptv/services/drive/drive_config.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_library.dart';
+import 'package:rensi_iptv/services/drive/drive_sync.dart';
 import 'package:rensi_iptv/services/drive/drive_tokens.dart';
 
 /// Punto de entrada único a Google Drive: qué está configurado, qué está
 /// conectado, la copia y la biblioteca de vídeos.
 class DriveService extends ChangeNotifier {
   DriveService({
-    required this.config,
     required this.auth,
     DriveBackup? backup,
     DriveLibrary? library,
+    DriveSync? sync,
   })  : backup = backup ?? DriveBackup(auth: auth),
-        library = library ?? DriveLibrary(auth: auth) {
+        library = library ?? DriveLibrary(auth: auth),
+        sync = sync ?? DriveSync(auth: auth) {
     scheduler = DriveBackupScheduler(backup: this.backup);
   }
 
-  final DriveConfig config;
+  /// La de [auth]: cambia si el usuario pone su propio cliente.
+  DriveConfig get config => auth.config;
   final DriveAuth auth;
   final DriveBackup backup;
   final DriveLibrary library;
+  final DriveSync sync;
   late final DriveBackupScheduler scheduler;
 
   static DriveService? _instance;
@@ -40,9 +44,9 @@ class DriveService extends ChangeNotifier {
     return _creating ??= () async {
       final config = await DriveConfig.load();
       final s = DriveService(
-        config: config,
         auth: DriveAuth(config: config, client: http.Client()),
       );
+      await s.auth.loadDesktopClient();
       await s.refresh();
       return _instance ??= s;
     }();
@@ -59,7 +63,9 @@ class DriveService extends ChangeNotifier {
   static Future<void> startAutoBackup() async {
     try {
       final s = await instance();
-      if (s.config.isConfigured) s.scheduler.start();
+      if (!s.config.isConfigured) return;
+      s.scheduler.start();
+      if (await UserPreferences.getDriveSyncEnabled()) s.sync.start();
     } catch (_) {
       // La copia automática nunca puede impedir el arranque.
     }
@@ -73,6 +79,9 @@ class DriveService extends ChangeNotifier {
   bool get isConfigured => config.isConfigured;
   bool get backupConnected => _backupConnected;
   bool get libraryConnected => _libraryConnected;
+
+  /// Hay vídeos que enseñar: con cuenta o solo por enlaces.
+  bool get libraryReady => _libraryConnected || library.hasLinks;
   bool get isConnected => _backupConnected || _libraryConnected;
 
   /// Cuenta conectada ahora.
@@ -109,7 +118,21 @@ class DriveService extends ChangeNotifier {
     scheduler.start();
   }
 
+  Future<void> setSyncEnabled(bool on) async {
+    await UserPreferences.setDriveSyncEnabled(on);
+    if (on) {
+      sync.start();
+      unawaited(sync.run());
+    } else {
+      sync.stop();
+    }
+    notifyListeners();
+  }
+
   Future<void> disconnect() async {
+    sync.stop();
+    await sync.forgetLocal();
+    await UserPreferences.setDriveSyncEnabled(false);
     for (final g in DriveGrant.values) {
       await auth.disconnect(g);
     }

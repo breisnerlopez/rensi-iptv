@@ -165,6 +165,51 @@ void main() {
       expect(lib.byId('no'), isNull);
     });
 
+    test('carpeta por enlace: sin cuenta, junto a las de la cuenta', () async {
+      const id = 'carpeta-publica-1';
+      drive
+        ..addFolder(id, 'De un amigo')
+        ..add(FakeFile(id: 'pub', name: 'Faro (2020).mkv', parents: const [id]))
+        ..byLink.add(id);
+      final lib = library();
+      await lib.setFolders(folders);
+      await lib.addLink(
+          'https://drive.google.com/drive/folders/$id?usp=sharing');
+      expect(lib.error, isNull);
+      expect(lib.folders.last.name, 'De un amigo');
+      expect(lib.movies.map((v) => (v.id, v.byLink)),
+          containsAll([('pub', true), ('m1', false)]));
+      // Sin cuenta siguen valiendo las del enlace.
+      await auth.disconnect(DriveGrant.library);
+      final alone = library();
+      await alone.load();
+      expect(alone.folders.last.byLink, isTrue);
+      expect(alone.byId('pub')!.byLink, isTrue);
+      await alone.setFolders([alone.folders.last]);
+      expect(alone.error, isNull);
+      expect(alone.movies.single.id, 'pub');
+    });
+
+    test('un enlace que no vale se rechaza sin tocar nada', () async {
+      final lib = library();
+      for (final (text, error) in [
+        ('hola', DriveError.invalidResponse),
+        ('https://example.org/drive/folders/abcdefghijkl',
+            DriveError.invalidResponse),
+        ('https://drive.google.com/drive/folders/privada-12345',
+            DriveError.notFound),
+      ]) {
+        await expectLater(lib.addLink(text),
+            throwsA(isA<DriveException>().having((e) => e.error, 'e', error)));
+      }
+      expect(lib.folders, isEmpty);
+      expect(DriveFolderRef.idFromLink(
+          'https://drive.google.com/drive/u/0/folders/abcdefghijkl'),
+          'abcdefghijkl');
+      expect(DriveFolderRef.idFromLink(
+          'https://drive.google.com/open?id=abcdefghijkl'), 'abcdefghijkl');
+    });
+
     test('sobrevive a cerrar la app', () async {
       await library().setFolders(folders);
       final again = library();

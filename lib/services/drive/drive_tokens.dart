@@ -102,6 +102,28 @@ class DriveTokenStore {
 
   Future<void> delete(DriveGrant grant) => _storage.delete(key: _key(grant));
 
+  static const _ownClientKey = 'drive.own_client';
+
+  /// Identificador de Google del propio usuario (opción avanzada).
+  Future<DriveOAuthClient?> readOwnClient() async {
+    try {
+      final raw = await _storage.read(key: _ownClientKey);
+      final j = raw == null ? null : jsonDecode(raw);
+      return j is! Map
+          ? null
+          : DriveOAuthClient(id: '${j['id']}', secret: '${j['secret'] ?? ''}');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> writeOwnClient(DriveOAuthClient? c) => c == null
+      ? _storage.delete(key: _ownClientKey)
+      : _storage.write(
+          key: _ownClientKey,
+          value: jsonEncode({'id': c.id, 'secret': c.secret}),
+        );
+
   Future<String?> readPassphrase() async {
     try {
       final v = await _storage.read(key: _passphraseKey);

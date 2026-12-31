@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/design/drive_connect.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/screens/drive/drive_link_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_ui.dart';
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
 import 'package:rensi_iptv/services/drive/drive_consent_server.dart';
@@ -166,21 +168,44 @@ class _DriveLibraryConnectScreenState extends State<DriveLibraryConnectScreen> {
                 Text(l.drv_unverified_note,
                     style: t.label.copyWith(color: c.text2)),
                 const SizedBox(height: RensiSpace.s4),
-                RensiButton(
-                  key: const ValueKey('f:drive-videos-conectar:cancelar'),
-                  label: l.drv_cancel,
-                  autofocus: true,
-                  onPressed: () => Navigator.of(context).pop(),
+                Wrap(
+                  spacing: RensiSpace.s2,
+                  runSpacing: RensiSpace.s2,
+                  children: [
+                    RensiButton(
+                      key: const ValueKey('f:drive-videos-conectar:cancelar'),
+                      label: l.drv_cancel,
+                      autofocus: true,
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                    _ownClientButton(context),
+                  ],
                 ),
               ],
             ),
           ),
         ),
         const SizedBox(width: RensiSpace.s6),
-        DriveQr(data: server.qrData, size: 260),
+        DriveQr(data: server.qrData, label: l.drv_qr_label, size: 260),
       ]),
     );
   }
+
+  Widget _ownClientButton(BuildContext context) => RensiButton.text(
+        key: const ValueKey('f:drive-videos-conectar:propio'),
+        label: context.loc.drv_own_client,
+        onPressed: () async {
+          final changed = await Navigator.of(context).push<bool>(
+            MaterialPageRoute(
+              builder: (_) => DriveOwnClientScreen(service: widget.service),
+            ),
+          );
+          // El QR llevaba la dirección del cliente anterior.
+          if (changed == true && mounted && _server != null) {
+            await _startServer();
+          }
+        },
+      );
 
   Widget _phoneView(BuildContext context) {
     final l = context.loc;
@@ -214,6 +239,8 @@ class _DriveLibraryConnectScreenState extends State<DriveLibraryConnectScreen> {
                 ? waiting.cancel
                 : () => Navigator.of(context).pop(),
           ),
+          const SizedBox(height: RensiSpace.s2),
+          _ownClientButton(context),
         ],
       ),
     );

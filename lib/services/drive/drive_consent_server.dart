@@ -56,6 +56,7 @@ class DriveConsentServer {
     required this.texts,
     InternetAddress? bindAddress,
     this.host,
+    this.onLink,
   }) : _bind = bindAddress ?? InternetAddress.anyIPv4;
 
   final DriveAuth auth;
@@ -65,10 +66,14 @@ class DriveConsentServer {
   /// Dirección que se enseña; null → la IP de la red local.
   final String? host;
 
+  /// Con esto la página no pide permiso a Google: solo un enlace de carpeta,
+  /// que se entrega aquí. Lanza [DriveException] si no vale.
+  final Future<void> Function(String link)? onLink;
+
   static const _redirect = 'http://127.0.0.1:8976/';
   static const _maxWrongCodes = 10;
 
-  final _result = Completer<DriveTokens>();
+  final _result = Completer<DriveTokens?>();
   final String pin = '${1000 + Random.secure().nextInt(9000)}';
   HttpServer? _server;
   late DriveConsentRequest _request = auth.startConsent(_redirect);
@@ -76,8 +81,8 @@ class DriveConsentServer {
   String _address = '';
   bool _busy = false;
 
-  /// Se completa al recibir el permiso.
-  Future<DriveTokens> get result => _result.future;
+  /// Se completa al recibir el permiso (o el enlace, con null).
+  Future<DriveTokens?> get result => _result.future;
 
   /// Para teclear a mano: `http://192.168.1.20:41235/drive`.
   String get address => _address;
@@ -143,15 +148,22 @@ class DriveConsentServer {
       }
       _busy = true;
       try {
-        final code = _request.readCode(form['url'] ?? '');
-        final tokens = await auth.finishConsent(_request, code);
+        final text = form['url'] ?? '', link = onLink;
+        final DriveTokens? tokens;
+        if (link != null) {
+          await link(text);
+          tokens = null;
+        } else {
+          tokens =
+              await auth.finishConsent(_request, _request.readCode(text));
+        }
         await _reply(r, HttpStatus.ok, _donePage());
         if (!_result.isCompleted) _result.complete(tokens);
       } on DriveException catch (e) {
         final notAnAddress = e.error == DriveError.invalidResponse;
         // Un código de Google solo vale una vez: tras un fallo del canje hay
         // que empezar con otra petición.
-        if (!notAnAddress) _request = auth.startConsent(_redirect);
+        if (!notAnAddress && onLink == null) _request = auth.startConsent(_redirect);
         await _reply(r, HttpStatus.badRequest,
             _formPage(notAnAddress ? texts.wrongAddress : texts.failed));
       } finally {
@@ -189,13 +201,16 @@ class DriveConsentServer {
 
   String _formPage([String error = '']) => _page('''
 <p>${_e(texts.intro)}</p>${_errorHtml(error)}
-<h2>1</h2><p>${_e(texts.stepOne)}</p>
-<a class="b" target="_blank" rel="noopener" href="${_e('${_request.url}')}">${_e(texts.openGoogle)}</a>
-<p class="s">${_e(texts.warning)}</p>
-<h2>2</h2><p>${_e(texts.stepTwo)}</p>
+${onLink == null ? _consentSteps() : '<p>${_e(texts.stepTwo)}</p>'}
 <form method="post" action="/drive"><input type="hidden" name="k" value="$pin">
 <textarea name="url" rows="4" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="${_e(texts.pasteHint)}"></textarea>
 <button>${_e(texts.send)}</button></form>''');
+
+  String _consentSteps() => '''
+<h2>1</h2><p>${_e(texts.stepOne)}</p>
+<a class="b" target="_blank" rel="noopener" href="${_e('${_request.url}')}">${_e(texts.openGoogle)}</a>
+<p class="s">${_e(texts.warning)}</p>
+<h2>2</h2><p>${_e(texts.stepTwo)}</p>''';
 
   String _donePage() => _page('<p class="ok">${_e(texts.success)}</p>');
 

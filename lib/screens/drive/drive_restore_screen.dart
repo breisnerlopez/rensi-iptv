@@ -78,6 +78,7 @@ class _DriveRestoreScreenState extends State<DriveRestoreScreen> {
       final done = await _apply(entry);
       if (!mounted) return;
       if (!done) return setState(() => _restoring = false);
+      await widget.service.sync.forgetLocal();
       await widget.service.refresh();
       if (!mounted) return;
       RensiToast.show(context, l.drv_restore_done, icon: RensiIcons.check);

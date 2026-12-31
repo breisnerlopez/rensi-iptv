@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -144,44 +143,6 @@ class DriveSettingsList extends StatelessWidget {
       ),
     );
   }
-}
-
-/// QR oscuro sobre crema con el margen de 4 módulos que piden los lectores.
-class DriveQr extends StatelessWidget {
-  const DriveQr({super.key, required this.data, this.size = 200});
-
-  final String data;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-        label: context.loc.drv_qr_label,
-        image: true,
-        child: ExcludeSemantics(
-          child: Container(
-            width: size,
-            height: size,
-            decoration: const BoxDecoration(
-              color: Color(0xFFF2EBE3),
-              borderRadius: RensiRadius.containerAll,
-            ),
-            // ~29 módulos de lado: 4 de margen son 4/37 del total.
-            padding: EdgeInsets.all(size * 4 / 37),
-            child: QrImageView(
-              data: data,
-              padding: EdgeInsets.zero,
-              eyeStyle: const QrEyeStyle(
-                eyeShape: QrEyeShape.square,
-                color: Color(0xFF14100D),
-              ),
-              dataModuleStyle: const QrDataModuleStyle(
-                dataModuleShape: QrDataModuleShape.square,
-                color: Color(0xFF14100D),
-              ),
-            ),
-          ),
-        ),
-      );
 }
 
 /// Indicador de espera que sigue siendo legible a tres metros.

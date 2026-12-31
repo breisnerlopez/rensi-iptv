@@ -51,6 +51,7 @@ class DrivePlayback {
         await running?.stop();
         final p = await DriveStreamProxy.start(
           apiBase: service.config.apiBase,
+          apiKey: service.config.apiKey,
           token: ({rejected}) =>
               service.auth.accessToken(DriveGrant.library, rejected: rejected),
           // En el teléfono se publica en la red local para poder enviarlo a la
@@ -74,7 +75,7 @@ class DrivePlayback {
   }
 
   ContentItem itemFor(DriveVideo v, DriveStreamProxy proxy) {
-    final url = proxy.urlFor(v.id, v.fileName);
+    final url = proxy.urlFor(v.id, v.fileName, byLink: v.byLink);
     final type =
         v.kind == DriveVideoKind.episode ? ContentType.series : ContentType.vod;
     return ContentItem(

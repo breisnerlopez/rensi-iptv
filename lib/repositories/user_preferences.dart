@@ -115,6 +115,7 @@ class UserPreferences {
     _keyDriveBackupAuto,
     _keyDriveAccountLabel,
     _keyDriveFolders,
+    _keyDriveSyncEnabled,
     _keyTvTextScale,
     _keyTvReduceMotion,
   ];
@@ -223,6 +224,7 @@ class UserPreferences {
       }
     },
     _keyDriveBackupAuto: (v) => v is bool ? v : null,
+    _keyDriveSyncEnabled: (v) => v is bool ? v : null,
     _keyDriveAccountLabel: (v) => v is String ? v : null,
     _keyDriveFolders: (v) => v is String ? v : null,
   };
@@ -757,6 +759,28 @@ class UserPreferences {
   static const String _keyDriveAccountLabel = 'drive_account_label';
   static const String _keyDriveFolders = 'drive_folders';
   static const String _keyDriveBackupState = 'drive_backup_state';
+  static const String _keyDriveSyncEnabled = 'drive_sync_enabled';
+
+  /// Ajustes que la sincronización por Drive lleva de un aparato a otro: los de
+  /// la persona. Tamaños, gestos, volumen o decodificador son del aparato.
+  static const List<String> driveSyncedKeys = [
+    _keyLocale,
+    _keyAudioTrack,
+    _keySubtitleTrack,
+    _keyThemeMode,
+    _keyAmoled,
+    _keyAccentId,
+    _keyXmltvUrl,
+  ];
+
+  /// Sincronizar entre aparatos por Drive (vista previa: nace apagada).
+  static Future<bool> getDriveSyncEnabled() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyDriveSyncEnabled) ??
+      false;
+
+  static Future<void> setDriveSyncEnabled(bool value) async =>
+      (await SharedPreferences.getInstance())
+          .setBool(_keyDriveSyncEnabled, value);
 
   /// Copia automática en Drive. Activada por defecto: solo actúa cuando el
   /// usuario ya conectó su cuenta.

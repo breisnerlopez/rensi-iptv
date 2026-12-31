@@ -99,12 +99,20 @@ class DriveAbout {
 class DriveClient {
   DriveClient({
     required this.auth,
-    required this.grant,
+    required DriveGrant this.grant,
     this.retryDelay = const Duration(seconds: 1),
   });
 
+  /// Sin cuenta: solo ve lo compartido con «cualquiera que tenga el enlace».
+  DriveClient.byLink({
+    required this.auth,
+    this.retryDelay = const Duration(seconds: 1),
+  }) : grant = null;
+
   final DriveAuth auth;
-  final DriveGrant grant;
+
+  /// Null → clave de API en vez de cuenta.
+  final DriveGrant? grant;
   final Duration retryDelay;
 
   static const _timeout = Duration(seconds: 30);
@@ -231,19 +239,30 @@ class DriveClient {
     required String mimeType,
     String? parentId,
     Map<String, String> properties = const {},
-  }) async {
-    final start = await _send(
-      'POST',
-      auth.config.api('/upload/drive/v3/files', {
-        'uploadType': 'resumable',
-        'fields': _fields,
-      }),
-      body: utf8.encode(jsonEncode({
+  }) =>
+      _upload('POST', '/upload/drive/v3/files', bytes, mimeType, {
         'name': name,
         'mimeType': mimeType,
         if (parentId != null) 'parents': [parentId],
         'properties': properties,
-      })),
+      });
+
+  /// Sustituye el contenido de un archivo de Rensi; nombre y marcas siguen.
+  Future<DriveFile> replace(String id, Uint8List bytes, String mimeType) =>
+      _upload('PATCH', '/upload/drive/v3/files/${Uri.encodeComponent(id)}',
+          bytes, mimeType, const {});
+
+  Future<DriveFile> _upload(
+    String method,
+    String path,
+    Uint8List bytes,
+    String mimeType,
+    Map<String, dynamic> metadata,
+  ) async {
+    final start = await _send(
+      method,
+      auth.config.api(path, {'uploadType': 'resumable', 'fields': _fields}),
+      body: utf8.encode(jsonEncode(metadata)),
       headers: {
         'content-type': 'application/json; charset=UTF-8',
         'x-upload-content-type': mimeType,
@@ -323,15 +342,20 @@ class DriveClient {
   }) async {
     String? rejected;
     for (var attempt = 1;; attempt++) {
-      final token = await auth.accessToken(grant, rejected: rejected);
+      final g = grant;
+      final token =
+          g == null ? '' : await auth.accessToken(g, rejected: rejected);
       DriveException error;
       try {
-        final request = http.Request(method, uri)
-          ..headers.addAll({...headers, 'authorization': 'Bearer $token'});
+        final request = http.Request(method, g == null ? _withKey(uri) : uri)
+          ..headers.addAll({
+            ...headers,
+            if (g != null) 'authorization': 'Bearer $token',
+          });
         if (body != null) request.bodyBytes = body;
         final r = await _fetch(request, maxBytes).timeout(timeout);
         if (r.statusCode >= 200 && r.statusCode < 300) return r;
-        if (r.statusCode == 401 && rejected == null) {
+        if (r.statusCode == 401 && g != null && rejected == null) {
           rejected = token;
           continue;
         }
@@ -359,6 +383,11 @@ class DriveClient {
       );
     }
   }
+
+  Uri _withKey(Uri uri) => uri.replace(queryParameters: {
+        ...uri.queryParameters,
+        'key': auth.config.apiKey,
+      });
 
   Future<http.Response> _fetch(http.Request request, int? maxBytes) async {
     final s = await auth.client.send(request);

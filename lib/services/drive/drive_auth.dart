@@ -99,13 +99,36 @@ class DriveCancelToken {
 /// OAuth con Google y custodia de los permisos. No guarda ni registra códigos.
 class DriveAuth {
   DriveAuth({
-    required this.config,
+    required DriveConfig config,
     required this.client,
     this.store = const DriveTokenStore(),
     DateTime Function()? now,
-  }) : now = now ?? DateTime.now;
+  })  : _config = config,
+        now = now ?? DateTime.now;
 
-  final DriveConfig config;
+  DriveConfig _config;
+  DriveConfig get config => _config;
+
+  /// Cambia el cliente de Google del permiso de vídeos (null → el de la app).
+  /// El permiso anterior era del otro cliente y ya no se podría renovar: se
+  /// retira.
+  Future<void> useDesktopClient(DriveOAuthClient? client) async {
+    await disconnect(DriveGrant.library);
+    _ownClient(client);
+  }
+
+  /// Al arrancar: el cliente propio guardado, sin tocar el permiso.
+  Future<void> loadDesktopClient() async =>
+      _ownClient(await store.readOwnClient());
+
+  late final DriveConfig _builtIn = _config;
+
+  void _ownClient(DriveOAuthClient? client) {
+    final base = _builtIn;
+    _config = client == null || !client.isConfigured
+        ? base
+        : base.withDesktopClient(client);
+  }
   final http.Client client;
   final DriveTokenStore store;
   final DateTime Function() now;

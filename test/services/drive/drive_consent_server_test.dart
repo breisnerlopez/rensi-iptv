@@ -35,6 +35,37 @@ void main() {
     return (r.statusCode, await utf8.decodeStream(r));
   }
 
+  test('modo enlace: no pide permiso a Google, solo la carpeta', () async {
+    final got = <String>[];
+    final server = DriveConsentServer(
+      auth: auth,
+      texts: texts,
+      bindAddress: InternetAddress.loopbackIPv4,
+      host: '127.0.0.1',
+      onLink: (l) async {
+        if (l != 'bueno') {
+          throw const DriveException(DriveError.invalidResponse, 'link');
+        }
+        got.add(l);
+      },
+    );
+    await server.start();
+    addTearDown(server.stop);
+    Future<String> post(String text) async {
+      final r = await phone.postUrl(Uri.parse(server.address));
+      r.headers.contentType =
+          ContentType('application', 'x-www-form-urlencoded');
+      r.write('k=${server.pin}&url=$text');
+      return utf8.decodeStream(await r.close());
+    }
+
+    expect((await get(server.qrData)).$2, isNot(contains('href=')));
+    expect(await post('malo'), contains('DIR MAL'));
+    expect(await post('bueno'), contains('LISTO'));
+    expect(await server.result, isNull);
+    expect(got, ['bueno']);
+  });
+
   group('camino A: el teléfono abre la página de la TV', () {
     late DriveConsentServer server;
     setUp(() async {
@@ -73,7 +104,7 @@ void main() {
       final (ok, page) = await post('$landed');
       expect(ok, 200);
       expect(page, contains('LISTO'));
-      expect((await server.result).canReadLibrary, isTrue);
+      expect((await server.result)!.canReadLibrary, isTrue);
       expect(await auth.tokens(DriveGrant.library), isNotNull);
     });
 

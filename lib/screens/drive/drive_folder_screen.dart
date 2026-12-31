@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/design/drive_connect.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/screens/drive/drive_player_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_ui.dart';
@@ -231,23 +232,14 @@ class _DriveFolderScreenState extends State<DriveFolderScreen> {
       );
     }
     final pickable = _canPick(f);
-    return RensiListRow(
+    final row = RensiListRow(
       key: ValueKey('f:drive-explorar:${f.id}'),
       autofocus: autofocus,
-      icon: chosen ? RensiIcons.watchedOn : Icons.folder_outlined,
+      icon: chosen ? RensiIcons.watchedOn : DriveIcons.folder,
       title: _name(f),
       selected: chosen,
       semanticValue: chosen ? l.drv_chosen : null,
       chevron: tv || !pickable,
-      // En táctil no hay DERECHA: tocar la fila entra y la casilla marca.
-      trailing: tv || !pickable
-          ? null
-          : RensiIconButton(
-              icon: chosen ? RensiIcons.watchedOn : RensiIcons.add,
-              label: chosen ? l.drv_chosen : l.drv_choose,
-              filled: false,
-              onPressed: () => _toggle(f),
-            ),
       onPressed: () => pickable && tv ? _toggle(f) : _enter(f),
       onKeyEvent: (_, event) {
         final forward = Directionality.of(context) == TextDirection.rtl
@@ -258,5 +250,18 @@ class _DriveFolderScreenState extends State<DriveFolderScreen> {
         return KeyEventResult.handled;
       },
     );
+    if (tv || !pickable) return row;
+    // En táctil no hay DERECHA: tocar la fila entra y este botón marca. Va
+    // fuera de la fila para que el lector de pantalla lo encuentre.
+    return Row(children: [
+      Expanded(child: row),
+      RensiIconButton(
+        key: ValueKey('f:drive-elegir:${f.id}'),
+        icon: chosen ? RensiIcons.watchedOn : RensiIcons.add,
+        label: chosen ? l.drv_chosen : l.drv_choose,
+        filled: false,
+        onPressed: () => _toggle(f),
+      ),
+    ]);
   }
 }

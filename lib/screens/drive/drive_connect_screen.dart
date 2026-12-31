@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/design/drive_connect.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/screens/drive/drive_ui.dart';
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
@@ -113,23 +114,7 @@ class _DriveConnectScreenState extends State<DriveConnectScreen> {
         const SizedBox(height: RensiSpace.s4),
         Text(l.drv_connect_type, style: t.body.copyWith(color: c.text2)),
         const SizedBox(height: RensiSpace.s2),
-        Semantics(
-          label: code.userCode.split('').join(' '),
-          child: ExcludeSemantics(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                code.userCode,
-                style: t.bodyLarge.copyWith(
-                  fontSize: 44,
-                  height: 1.2,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 4,
-                ),
-              ),
-            ),
-          ),
-        ),
+        DriveUserCode(code.userCode),
         const SizedBox(height: RensiSpace.s2),
         Text(l.drv_connect_waiting(clock),
             style: t.label.copyWith(color: c.text2)),
@@ -169,7 +154,11 @@ class _DriveConnectScreenState extends State<DriveConnectScreen> {
       child: Row(children: [
         Expanded(child: SingleChildScrollView(child: steps)),
         const SizedBox(width: RensiSpace.s7),
-        DriveQr(data: code.verificationUrl, size: 240),
+        DriveQr(
+          data: code.verificationUrl,
+          label: l.drv_qr_label,
+          size: 240,
+        ),
       ]),
     );
   }

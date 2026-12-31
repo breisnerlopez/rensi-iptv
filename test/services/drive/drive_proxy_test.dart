@@ -68,6 +68,28 @@ void main() {
     expect(await bytes(r), data);
   });
 
+  test('compartido por enlace: con la clave y sin la cuenta', () async {
+    await proxy.stop();
+    proxy = await DriveStreamProxy.start(
+      apiBase: drive.base,
+      apiKey: 'qa',
+      token: ({rejected}) async =>
+          throw const DriveException(DriveError.notConnected),
+      retryDelay: const Duration(milliseconds: 5),
+    );
+    drive.byLink.add('v1');
+    final url = Uri.parse(proxy.urlFor('v1', 'Peli.mkv', byLink: true));
+    final r = await (await player.getUrl(url)).close();
+    expect(r.statusCode, 200);
+    expect(await bytes(r), data);
+    // Si deja de estar compartido, el aviso lleva su identificador limpio.
+    drive.byLink.clear();
+    final failed = proxy.errors.first;
+    final again = await (await player.getUrl(url)).close();
+    expect(again.statusCode, 404);
+    expect((await failed).fileId, 'v1');
+  });
+
   test('Range abierto y cerrado', () async {
     var r = await open(range: 'bytes=299000-');
     expect(r.statusCode, 206);

@@ -47,6 +47,7 @@ class DriveStreamProxy {
   static Future<DriveStreamProxy> start({
     required String apiBase,
     required DriveTokenProvider token,
+    String apiKey = '',
     String? lanHost,
     Duration stallTimeout = const Duration(seconds: 30),
     Duration retryDelay = const Duration(milliseconds: 500),
@@ -88,6 +89,7 @@ class DriveStreamProxy {
       _ProxyArgs(
         main: receive.sendPort,
         apiBase: apiBase,
+        apiKey: apiKey,
         secret: secret,
         lan: lanHost != null,
         stallTimeout: stallTimeout,
@@ -110,8 +112,9 @@ class DriveStreamProxy {
 
   /// Dirección reproducible de un archivo. El nombre va al final para que el
   /// motor vea la extensión.
-  String urlFor(String fileId, String fileName) =>
-      '$_base/${Uri.encodeComponent(fileId)}/${Uri.encodeComponent(fileName)}';
+  /// [byLink]: compartido por enlace, se pide con la clave y no con la cuenta.
+  String urlFor(String fileId, String fileName, {bool byLink = false}) =>
+      '$_base/${byLink ? _linkMark : ''}${Uri.encodeComponent(fileId)}/${Uri.encodeComponent(fileName)}';
 
   Future<void> stop() async {
     if (_closed) return;
@@ -123,12 +126,16 @@ class DriveStreamProxy {
   }
 }
 
+/// Los identificadores de Drive no llevan nunca este signo.
+const _linkMark = '~';
+
 // ── Isolate del servidor ───────────────────────────────────────────────────
 
 class _ProxyArgs {
   const _ProxyArgs({
     required this.main,
     required this.apiBase,
+    required this.apiKey,
     required this.secret,
     required this.lan,
     required this.stallTimeout,
@@ -136,6 +143,7 @@ class _ProxyArgs {
   });
   final SendPort main;
   final String apiBase;
+  final String apiKey;
   final String secret;
   final bool lan;
   final Duration stallTimeout;
@@ -248,7 +256,7 @@ class _ProxyServer {
       await response.addStream(_body(fileId, upstream, part));
       await response.close();
     } on _Failure catch (f) {
-      args.main.send(('error', fileId, f.error.index));
+      args.main.send(('error', fileId.replaceFirst(_linkMark, ''), f.error.index));
       if (sentHeaders) {
         await _abort(response);
       } else {
@@ -317,20 +325,25 @@ class _ProxyServer {
     var acknowledgeAbuse = false;
     var renewed = false;
     for (var attempt = 1;; attempt++) {
-      final token = _token ?? await _askToken(null);
+      final byLink = fileId.startsWith(_linkMark);
+      final token = byLink ? '' : _token ?? await _askToken(null);
       _Failure failure;
       try {
         final uri = Uri.parse(
-          '${args.apiBase}/drive/v3/files/${Uri.encodeComponent(fileId)}',
+          '${args.apiBase}/drive/v3/files/'
+          '${Uri.encodeComponent(byLink ? fileId.substring(1) : fileId)}',
         ).replace(queryParameters: {
           'alt': 'media',
           'supportsAllDrives': 'true',
+          if (byLink) 'key': args.apiKey,
           if (acknowledgeAbuse) 'acknowledgeAbuse': 'true',
         });
         final request = await _http.getUrl(uri);
-        request.headers
-          ..set(HttpHeaders.authorizationHeader, 'Bearer $token')
-          ..set(HttpHeaders.acceptEncodingHeader, 'identity');
+        request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
+        if (!byLink) {
+          request.headers
+              .set(HttpHeaders.authorizationHeader, 'Bearer $token');
+        }
         if (range != null) request.headers.set(HttpHeaders.rangeHeader, range);
         final r = await request.close().timeout(args.stallTimeout);
         if (r.statusCode == HttpStatus.ok ||
@@ -347,7 +360,7 @@ class _ProxyServer {
             HttpStatus.requestedRangeNotSatisfiable,
           );
         }
-        if (r.statusCode == HttpStatus.unauthorized && !renewed) {
+        if (r.statusCode == HttpStatus.unauthorized && !byLink && !renewed) {
           renewed = true;
           // Otra conexión pudo renovarlo mientras tanto.
           if (_token == token || _token == null) await _askToken(token);

@@ -35,6 +35,7 @@ const fakeConfig = DriveConfig(
   apiBase: 'http://fake',
   oauthBase: 'http://fake',
   consentUrl: 'http://fake/o/oauth2/v2/auth',
+  apiKey: 'qa',
 );
 
 DriveAuth fakeAuth(

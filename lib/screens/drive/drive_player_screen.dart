@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart' show Tracks;
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/design/drive_connect.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
@@ -118,7 +119,7 @@ class _DrivePlayerScreenState extends State<DrivePlayerScreen> {
           await (widget.startProxy?.call() ?? _playback.proxy());
       // Una petición de token ahora dice con claridad si hay que reconectar,
       // en vez de un error genérico del reproductor.
-      if (!widget.service.libraryConnected) {
+      if (!video.byLink && !widget.service.libraryConnected) {
         throw const DriveException(DriveError.notConnected);
       }
       if (!mounted) return;
@@ -177,7 +178,7 @@ class _DrivePlayerScreenState extends State<DrivePlayerScreen> {
     for (final s in orderDriveSubtitles(video.subtitles, wanted).reversed) {
       if (!stillHere()) return;
       EventBus()
-          .emit('load_external_subtitle_uri', proxy.urlFor(s.id, s.name));
+          .emit('load_external_subtitle_uri', proxy.urlFor(s.id, s.name, byLink: video.byLink));
       await Future<void>.delayed(const Duration(milliseconds: 500));
     }
     // 'off'/'null': la persona apagó los subtítulos. Quedan en el selector.
@@ -216,7 +217,7 @@ class _DrivePlayerScreenState extends State<DrivePlayerScreen> {
     final queue = _items.length > 1 ? _items : null;
     final build = widget.playerBuilder;
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: driveVideoBackground,
       body: SafeArea(
         child: build != null
             ? build(_items[_index], queue, start)

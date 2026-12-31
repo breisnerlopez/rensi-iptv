@@ -168,7 +168,7 @@ class DriveBackup {
         mimeType: passphrase == null
             ? 'application/json'
             : 'application/octet-stream',
-        parentId: await _folder(client),
+        parentId: await folderIn(client),
         properties: {
           DriveBackupEntry.kindKey: DriveBackupEntry.kindValue,
           DriveBackupEntry.deviceIdKey: device.id,
@@ -201,7 +201,8 @@ class DriveBackup {
   /// Drive limita cada propiedad a 124 bytes entre clave y valor.
   static String _clip(String s) => s.length <= 30 ? s : s.substring(0, 30);
 
-  Future<String> _folder(DriveClient client) async {
+  /// La carpeta «Rensi IPTV» de Drive; la crea si falta.
+  static Future<String> folderIn(DriveClient client) async {
     final found = await client.listAll(_byKind(_folderKind), limit: 10);
     for (final f in found) {
       if (f.isFolder) return f.id;
