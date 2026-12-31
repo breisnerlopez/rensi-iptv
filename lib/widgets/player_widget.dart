@@ -3767,7 +3767,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _player.stream.completed.listen((completed) async {
       if (contentItem.contentType == ContentType.liveStream) {
         if (_tvInBackground || _planeFailed) return; // parado a propósito
-        await _player.open(Media(contentItem.url));
+        if (_playerDisposed) return;
+        try {
+          await _player.open(Media(contentItem.url));
+        } catch (_) {
+          // Se salió mientras esperaba su turno: el motor ya no existe.
+          if (!_playerDisposed) rethrow;
+        }
         return;
       }
       // Fin de un VOD/serie EN LA TV (receptor de casting): avisar para que el
