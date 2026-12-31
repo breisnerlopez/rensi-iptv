@@ -80,6 +80,9 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
   bool enriching = true;
   bool failed = false;
 
+  /// Cargas empezadas: más de una es que se pulsó «Reintentar».
+  int loads = 0;
+
   Map<String, WatchHistory> _rows = const {};
   Map<String, WatchState> states = const {};
   UpNext? upNext;
@@ -132,6 +135,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
 
   Future<void> load() async {
     setState(() {
+      loads++;
       loading = detail == null;
       enriching = true;
       failed = false;

@@ -32,7 +32,7 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
 
   /// Último episodio enfocado de cada temporada.
   final Map<int, String> _remembered = {};
-  bool _landed = false;
+  int _seenLoad = 0, _landedLoad = 0;
   Timer? _seasonDelay;
 
   _SeriesDetailScreenState get host => widget.host;
@@ -68,17 +68,17 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
   /// Al llegar los datos, el foco pasa una sola vez del botón principal al
   /// episodio que toca. Si ya se movió a otro sitio, no se le quita.
   void _land() {
+    // Una carga nueva es «Reintentar»: su botón acaba de desaparecer y el foco
+    // ha caído en cualquier sitio, así que no cuenta como «ya se movió».
+    final retry = host.loads != _seenLoad && host.loads > 1;
+    _seenLoad = host.loads;
     if (host.loading) {
-      // Volver a cargar tras haber terminado es «Reintentar»: su botón acaba de
-      // desaparecer y el foco habría caído en cualquier sitio.
-      final retry = _landed;
-      _landed = false;
       if ((retry || !_info.hasFocus) && _isTop) _primary.requestFocus();
       return;
     }
-    if (_landed || !_isTop) return;
-    final moved = _info.hasFocus && !_primary.hasPrimaryFocus;
-    _landed = true;
+    if (_landedLoad == host.loads || !_isTop) return;
+    final moved = !retry && _info.hasFocus && !_primary.hasPrimaryFocus;
+    _landedLoad = host.loads;
     if (moved) return;
     final next = host.upNext;
     if (next != null) {
