@@ -11,6 +11,7 @@ public final class MpvNativo {
     native void borrarReferencia(long ref);
     native int propiedad(long h, String n, String v);
     native byte[] leer(long h, String n);
+    native int registro(long h, String nivel);
     native long crear();
     native int opcion(long h, String n, String v);
     native int inicializar(long h);
@@ -48,6 +49,9 @@ public final class MpvNativo {
         es("handle 0 no llega a mpv", -1, m.propiedad(0, "vo", "x"));
         es("handle 0 no se lee", true, m.leer(0, "vo") == null);
         es("observar", 0, m.observar(h, "vid"));
+        es("nivel de registro", 0, m.registro(h, "v"));
+        es("nivel desconocido", -4, m.registro(h, "zz"));
+        es("registro con handle 0", -1, m.registro(0, "v"));
         es("orden", 2, m.orden(h, new String[] {"loadfile", "u"}));
         es("16 argumentos", 16, m.orden(h, "a a a a a a a a a a a a a a a b".split(" ")));
         es("17 se rechazan", -1, m.orden(h, "a a a a a a a a a a a a a a a a b".split(" ")));

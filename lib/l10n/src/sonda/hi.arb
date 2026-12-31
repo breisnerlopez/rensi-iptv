@@ -6,5 +6,6 @@
   "son_surface_texture": "संगत",
   "son_fallback_format": "यह फ़ॉर्मैट संगतता मोड इस्तेमाल करता है",
   "son_fallback_image_subs": "इमेज सबटाइटल: वीडियो की गुणवत्ता कम",
-  "son_fallback_software": "TV में इस फ़ॉर्मैट का डिकोडर नहीं है: वीडियो कम सहज चल सकता है"
+  "son_fallback_software": "TV में इस फ़ॉर्मैट का डिकोडर नहीं है: वीडियो कम सहज चल सकता है",
+  "son_dolby_vision_colors": "संगत मोड के बिना Dolby Vision: रंग गलत दिख सकते हैं"
 }

@@ -12,6 +12,7 @@ internal interface MotorPlano<S> {
     fun borrarReferencia(ref: Long)
     fun propiedad(handle: Long, nombre: String, valor: String): Int
     fun texto(handle: Long, nombre: String): String
+    fun registro(handle: Long, nivel: String)
 }
 
 internal object MotorMpv : MotorPlano<Surface> {
@@ -20,6 +21,9 @@ internal object MotorMpv : MotorPlano<Surface> {
     override fun borrarReferencia(ref: Long) = MpvNativo.borrarReferencia(ref)
     override fun propiedad(handle: Long, nombre: String, valor: String) = MpvNativo.propiedad(handle, nombre, valor)
     override fun texto(handle: Long, nombre: String) = MpvNativo.texto(handle, nombre)
+    override fun registro(handle: Long, nivel: String) {
+        MpvNativo.registro(handle, nivel)
+    }
 }
 
 internal fun uneConMpv(aviso: (evento: String, datos: Map<String, Any>) -> Unit): MpvPlaneBinding<Surface> {
@@ -156,6 +160,11 @@ internal class MpvPlaneBinding<S : Any>(
             val r = nombres.associateWith { motor.texto(cual, it) }
             enPrincipal { alTerminar(r) }
         }
+    }
+
+    /** Cuánto cuenta mpv de lo que hace; lo recibe media_kit (`player.stream.log`). */
+    fun registro(cual: Long, nivel: String) {
+        if (cual == handle && cual != 0L) cola.encola { motor.registro(cual, nivel) }
     }
 
     /** La actividad se va. [alTerminar], como en [desasocia]. */

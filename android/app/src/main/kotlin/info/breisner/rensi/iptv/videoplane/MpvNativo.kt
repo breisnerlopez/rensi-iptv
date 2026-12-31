@@ -23,6 +23,7 @@ internal object MpvNativo {
     external fun nuevaReferencia(surface: Surface): Long
     external fun borrarReferencia(ref: Long)
     external fun propiedad(handle: Long, nombre: String, valor: String): Int
+    external fun registro(handle: Long, nivel: String): Int
     external fun leer(handle: Long, nombre: String): ByteArray?
 
     fun texto(handle: Long, nombre: String): String =

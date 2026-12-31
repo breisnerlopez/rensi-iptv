@@ -212,6 +212,42 @@ void main() {
     await player.dispose();
   });
 
+  test('reconoce el perfil de Dolby Vision y luego calla el registro', () async {
+    final player = Player();
+    final c = await MpvPlaneController.create(player);
+    final platform = player.platform as NativePlayer;
+    await player.open(Media('/no/existe.mp4'), play: false);
+    await wait(100);
+    List<Object?> levels() => [
+          for (final e in log)
+            if (e.method == 'registro') (e.arguments as Map)['nivel']
+        ];
+    expect(levels(), contains('v'));
+    // ignore: invalid_use_of_protected_member
+    platform.logController.add(const PlayerLog(
+        prefix: 'lavf',
+        level: 'v',
+        text: 'Found Dolby Vision config record: profile 5 level 6'));
+    await wait();
+    expect(c.dolbyVisionProfile.value, 5);
+    expect(levels().last, 'error');
+    await player.dispose();
+  });
+
+  test('un título sin vídeo (radio) deja de vigilarse', () async {
+    props['vo-configured'] = 'no';
+    final player = Player();
+    await MpvPlaneController.create(player);
+    final platform = player.platform as NativePlayer;
+    platform.state = player.state
+        .copyWith(tracks: const Tracks(audio: [AudioTrack('1', null, null)]));
+    await wait();
+    final before = count('leer');
+    await wait(1000);
+    expect(count('leer'), before);
+    await player.dispose();
+  });
+
   test('solo los límites de MediaCodec obligan a software', () {
     expect([
       for (final r in PlaneFallbackReason.values)
