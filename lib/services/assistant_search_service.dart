@@ -119,6 +119,7 @@ class AssistantSearchService {
         voiceSearchService.inject(query);
         return;
       }
+      await TvHomeService.instance.backToHome();
       await appNavigatorKey.currentState?.push(MaterialPageRoute<void>(
         builder: (context) => SearchRedesign(
           initialQuery: query,
@@ -135,6 +136,8 @@ class AssistantSearchService {
         .where((p) => p.id == link.playlistId)
         .firstOrNull;
     if (origin == null) return;
+    // El reproductor se cierra antes: el vídeo seguiría sonando debajo.
+    await TvHomeService.instance.backToHome();
     final match =
         await SearchRepository.instance.find(origin, link.type!, link.id!);
     final context = appNavigatorKey.currentContext;

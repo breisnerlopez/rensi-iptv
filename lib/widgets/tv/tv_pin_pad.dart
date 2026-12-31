@@ -92,7 +92,6 @@ class _TvPinPadState extends State<TvPinPad> {
         width: _keyWidth,
         height: _keyHeight,
         child: FocusHighlight(
-          scale: 1,
           borderRadius: BorderRadius.circular(12),
           child: Material(
             color: rensi(context).surface2,

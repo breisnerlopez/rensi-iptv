@@ -4,6 +4,7 @@ import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/controllers/m3u_controller.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/global_search_result.dart';
@@ -11,6 +12,7 @@ import 'package:rensi_iptv/models/m3u_item.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/repositories/search_repository.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/global_search_service.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
@@ -252,6 +254,29 @@ void main() {
           ['ES| Señal Uno HD']);
       expect(await find('senal'), ['Señal perdida']);
       expect(await find('grupo'), ['Señal perdida']);
+    });
+
+    test('sincronizar una lista M3U avisa de que el catálogo cambió', () async {
+      await _playlist('m', type: PlaylistType.m3u);
+      var events = 0;
+      final sub = EventBus()
+          .on<dynamic>('catalogue_changed')
+          .listen((_) => events++);
+      addTearDown(sub.cancel);
+      final ok = await M3uController(playlistId: 'm', m3uItems: [
+        M3uItem(
+          id: '1',
+          playlistId: 'm',
+          url: 'https://m.example/1',
+          contentType: ContentType.vod,
+          name: 'Recién llegada',
+          groupTitle: 'g',
+        ),
+      ]).loadAllData();
+      await pumpEventQueue();
+      expect(ok, isTrue);
+      expect(events, 1);
+      expect(await find('recien'), ['Recién llegada']);
     });
 
     test('findOwned cruza por id y por título en cualquier idioma', () async {

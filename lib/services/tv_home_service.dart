@@ -1259,6 +1259,10 @@ class TvHomeService {
     }
   }
 
+  /// Para otras entradas de fuera de la app (el Asistente): lo mismo que hace
+  /// una tarjeta antes de abrirse.
+  Future<void> backToHome() => _backToHome();
+
   void _popToHome() {
     final owner = _homeOwner;
     final home = owner is State && owner.mounted
