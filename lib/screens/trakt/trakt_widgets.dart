@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/redesign/rensi_widgets.dart';
 import 'package:rensi_iptv/services/trakt/trakt_models.dart';
@@ -83,7 +84,8 @@ class TraktQr extends StatelessWidget {
   }
 }
 
-/// Botón con el anillo de foco de la TV.
+/// El botón de Rensi en las pantallas de Trakt: enfocado, placa crema, como en
+/// las de Drive.
 class TraktButton extends StatelessWidget {
   const TraktButton({
     super.key,
@@ -101,34 +103,16 @@ class TraktButton extends StatelessWidget {
   final FocusNode? focusNode;
 
   @override
-  Widget build(BuildContext context) {
-    final shape =
-        RoundedRectangleBorder(borderRadius: BorderRadius.circular(10));
-    const size = Size(48, 48);
-    final text = Text(label, textAlign: TextAlign.center);
-    return FocusHighlight(
-      borderRadius: BorderRadius.circular(12),
-      child: primary
-          ? FilledButton(
-              autofocus: autofocus,
-              focusNode: focusNode,
-              onPressed: onPressed,
-              style: FilledButton.styleFrom(minimumSize: size, shape: shape),
-              child: text,
-            )
-          : OutlinedButton(
-              autofocus: autofocus,
-              focusNode: focusNode,
-              onPressed: onPressed,
-              style: OutlinedButton.styleFrom(
-                minimumSize: size,
-                shape: shape,
-                foregroundColor: Theme.of(context).colorScheme.onSurface,
-              ),
-              child: text,
-            ),
-    );
-  }
+  Widget build(BuildContext context) => RensiTextScale(
+        child: RensiButton(
+          label: label,
+          style: primary ? RensiButtonStyle.primary : RensiButtonStyle.secondary,
+          autofocus: autofocus,
+          focusNode: focusNode,
+          onPressed: onPressed,
+          maxLines: 2,
+        ),
+      );
 }
 
 /// Fila enfocable de las listas de Trakt.
@@ -156,10 +140,9 @@ class TraktRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: FocusHighlight(
-        borderRadius: BorderRadius.circular(12),
         child: Material(
           color: r.surface2,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: RensiRadius.controlAll,
           clipBehavior: Clip.antiAlias,
           child: ListTile(
             autofocus: autofocus,
