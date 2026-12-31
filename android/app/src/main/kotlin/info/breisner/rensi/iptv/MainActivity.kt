@@ -122,6 +122,8 @@ class MainActivity : AudioServiceActivity() {
         flutterEngine.plugins.add(info.breisner.rensi.iptv.update.RensiSystemPlugin())
         // Cast receiver: reachable from the background (no-op if already added).
         flutterEngine.plugins.add(info.breisner.rensi.iptv.cast.CastReceiverPlugin())
+        // Touch player: window brightness, media volume and floating-window buttons.
+        flutterEngine.plugins.add(info.breisner.rensi.iptv.player.TouchPlayerPlugin())
         remoteKeys = info.breisner.rensi.iptv.input.RemoteKeyChannel(
             flutterEngine.dartExecutor.binaryMessenger,
         )
