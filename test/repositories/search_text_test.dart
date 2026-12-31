@@ -49,7 +49,6 @@ void main() {
       '[REC] 2': 'rec 2',
       '(500) Días juntos': '500 dias juntos',
       'IT: Capítulo Dos': 'it capitulo dos',
-      'US: Nosotros': 'us nosotros',
       'Dune (Parte dos)': 'dune parte dos',
       'Room 720': 'room 720',
       'Birdman (o la inesperada virtud)': 'birdman o la inesperada virtud',

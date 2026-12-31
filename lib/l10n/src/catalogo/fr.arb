@@ -52,5 +52,13 @@
   "cat_syncing_hint": "Les titres apparaîtront ici automatiquement",
   "cat_indexing": "Classement du catalogue… {percent} %",
   "cat_locked": "Catégorie protégée",
-  "cat_unlock": "Saisir le code PIN"
+  "cat_unlock": "Saisir le code PIN",
+  "cat_source": "Source",
+  "cat_all_sources": "Toutes les sources",
+  "cat_view_card": "Vue avec détails",
+  "cat_view_grid": "Vue compacte",
+  "cat_clear_history": "Effacer l’historique",
+  "cat_clear_history_body": "La progression et les marques « vu » de cette section seront supprimées. Action irréversible.",
+  "cat_toast_history_cleared": "Historique effacé",
+  "cat_pending": "{count} à voir"
 }

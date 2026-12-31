@@ -52,5 +52,13 @@
   "cat_syncing_hint": "शीर्षक यहाँ अपने आप दिखेंगे",
   "cat_indexing": "कैटलॉग व्यवस्थित हो रहा है… {percent}%",
   "cat_locked": "सुरक्षित श्रेणी",
-  "cat_unlock": "PIN दर्ज करें"
+  "cat_unlock": "PIN दर्ज करें",
+  "cat_source": "स्रोत",
+  "cat_all_sources": "सभी स्रोत",
+  "cat_view_card": "विवरण सहित दृश्य",
+  "cat_view_grid": "संक्षिप्त दृश्य",
+  "cat_clear_history": "इतिहास मिटाएँ",
+  "cat_clear_history_body": "इस अनुभाग की प्रगति और देखे गए चिह्न हट जाएँगे। इसे वापस नहीं लाया जा सकता।",
+  "cat_toast_history_cleared": "इतिहास मिटाया गया",
+  "cat_pending": "{count} बाकी"
 }

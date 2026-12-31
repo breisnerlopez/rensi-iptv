@@ -6,16 +6,23 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/models/category.dart';
 import 'package:rensi_iptv/models/category_type.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
+import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/m3u_item.dart';
+import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/models/vod_streams.dart';
 import 'package:rensi_iptv/repositories/catalog_repository.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/screens/catalog/catalog_card.dart';
 import 'package:rensi_iptv/screens/catalog/catalog_controller.dart';
 import 'package:rensi_iptv/screens/catalog/catalog_grid.dart';
 import 'package:rensi_iptv/screens/catalog/catalog_letters.dart';
+import 'package:rensi_iptv/screens/catalog/catalog_panel.dart';
 import 'package:rensi_iptv/screens/catalog/catalog_screen.dart';
 import 'package:rensi_iptv/screens/category_detail_screen.dart';
 import 'package:rensi_iptv/screens/movies/movie_screen.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
+import 'package:rensi_iptv/services/playlist_service.dart';
 
 import '../../helpers/catalog_seed.dart';
 import '../../integration/harness.dart';
@@ -418,6 +425,287 @@ void main() {
     await t.binding.handlePopRoute();
     await settle(t);
     expect(_key(), 'f:categorias:all');
+  });
+
+  group('segunda vuelta', () {
+    final other = Playlist(
+        id: 'otra',
+        name: 'Otra lista',
+        type: PlaylistType.xtream,
+        url: 'http://otra.test',
+        username: 'u2',
+        password: 'p2',
+        createdAt: DateTime(2026));
+
+    Future<void> seedTwo() async {
+      await seed();
+      await PlaylistService.savePlaylist(catalogPlaylist);
+      await PlaylistService.savePlaylist(other);
+      await harnessDb.insertVodStreams([
+        VodStream(
+            streamId: 'z1',
+            name: '000 Solo en la otra',
+            streamIcon: '',
+            categoryId: 'q',
+            rating: '8',
+            rating5based: 0,
+            containerExtension: 'mkv',
+            playlistId: other.id,
+            createdAt: DateTime(2026)),
+      ]);
+    }
+
+    testWidgets('«Todas las fuentes»: se elige en el panel, se recuerda, y la '
+        'ficha usa la lista del título', (t) async {
+      await t.runAsync(seedTwo);
+      await open(t);
+      expect(controller(t).total, 700);
+      await left(t);
+      await up(t, times: 9);
+      expect(_key(), 'f:categorias:fuente');
+      await ok(t);
+      await shot(t, 'catalogo-tv-fuentes.png');
+      await up(t, times: 3);
+      await ok(t);
+      final c = controller(t);
+      expect(c.isUnified, isTrue);
+      expect(c.total, 701);
+      expect(_key(), 'f:categorias:fuente');
+      await right(t);
+      expect(_key(), 'f:catalogo:0');
+      expect(c.entryAt(0)!.playlist.id, 'otra');
+
+      await dpad(t, LogicalKeyboardKey.contextMenu);
+      await ok(t);
+      RensiToast.hide();
+      final fav =
+          await harnessDb.customSelect('SELECT playlist_id p FROM favorites').get();
+      expect(fav.single.read<String>('p'), 'otra');
+      expect(AppState.currentPlaylist!.id, catalogPlaylist.id);
+
+      await ok(t);
+      expect(find.byType(MovieScreen), findsOneWidget);
+      expect(AppState.currentPlaylist!.id, 'otra');
+      Navigator.of(t.element(find.byType(MovieScreen))).pop();
+      await settle(t);
+      expect(AppState.currentPlaylist!.id, catalogPlaylist.id);
+      expect(_key(), 'f:catalogo:0');
+
+      final saved = CatalogSettings.decode(
+          await UserPreferences.getCatalogView(series: false));
+      expect(saved.source, CatalogSettings.allSources);
+    });
+
+    testWidgets('una lista borrada vuelve a la activa', (t) async {
+      await t.runAsync(seedTwo);
+      await UserPreferences.setCatalogView(
+          const CatalogSettings(
+                  scope: CatalogScope(CatalogScopeType.all), source: 'no-existe')
+              .encode(),
+          series: false);
+      await open(t);
+      expect(controller(t).source, isNull);
+      expect(controller(t).total, 700);
+    });
+
+    testWidgets('vista con ficha: una fila, y el botón conserva el foco',
+        (t) async {
+      await t.runAsync(seed);
+      await open(t);
+      await up(t);
+      await right(t, times: 3);
+      expect(_key(), 'f:catalogo:vista');
+      await ok(t);
+      expect(_key(), 'f:catalogo:vista');
+      expect(find.byType(CatalogCard), findsOneWidget);
+      expect(t.takeException(), isNull);
+      await down(t);
+      expect(_key(), 'f:catalogo:0');
+      expect(t.getTopLeft(find.byKey(const ValueKey('f:catalogo:0'))).dy, 255);
+      await down(t, times: 3);
+      expect(_key(), 'f:catalogo:21');
+      expect(t.getTopLeft(find.byKey(const ValueKey('f:catalogo:21'))).dy,
+          closeTo(255, 1));
+      final title = controller(t).entryAt(21)!.title;
+      expect(
+          find.descendant(
+              of: find.byType(CatalogCard), matching: find.text(title)),
+          findsWidgets);
+      await shot(t, 'catalogo-tv-ficha.png');
+      expect(
+          CatalogSettings.decode(
+                  await UserPreferences.getCatalogView(series: false))
+              .withCard,
+          isTrue);
+    });
+
+    testWidgets('vaciar historial pregunta, con Cancelar enfocado', (t) async {
+      await t.runAsync(seed);
+      await open(t);
+      final c = controller(t);
+      await dpad(t, LogicalKeyboardKey.contextMenu);
+      await down(t, times: 2);
+      await ok(t);
+      RensiToast.hide();
+      await c.setScope(const CatalogScope(CatalogScopeType.history));
+      await settle(t);
+      expect(c.total, 1);
+      // Una persona llega por la barra: Buscar · A–Z… no aplican aquí.
+      await up(t);
+      await right(t, times: 3);
+      expect(_key(), 'f:catalogo:vaciar');
+      await ok(t);
+      expect(_key(), 'f:dialogo:0');
+      await ok(t);
+      expect(c.total, 1, reason: 'Cancelar no borra');
+      await ok(t);
+      await right(t);
+      await ok(t);
+      RensiToast.hide();
+      await settle(t);
+      expect(c.personalCounts[CatalogScopeType.history], 0);
+      expect(find.text('Aún no has visto nada'), findsOneWidget);
+    });
+
+    testWidgets('teclado numérico: 6 = M, 66 = N', (t) async {
+      await t.runAsync(seed);
+      await open(t);
+      final c = controller(t);
+      int start(String l) => c.letters.firstWhere((x) => x.label == l).offset;
+      await t.sendKeyEvent(LogicalKeyboardKey.digit6);
+      await t.pump(const Duration(milliseconds: 100));
+      expect(c.selected.value, start('M'));
+      await t.sendKeyEvent(LogicalKeyboardKey.digit6);
+      await settle(t);
+      expect(c.selected.value, start('N'));
+      expect(_key(), 'f:catalogo:${start('N')}');
+    });
+
+    testWidgets('CH▼ y CH▲ avanzan una pantalla', (t) async {
+      await t.runAsync(seed);
+      await open(t);
+      await dpad(t, LogicalKeyboardKey.channelDown);
+      expect(_key(), 'f:catalogo:14');
+      await dpad(t, LogicalKeyboardKey.channelUp);
+      expect(_key(), 'f:catalogo:0');
+    });
+
+    testWidgets('OK dos veces en Filtrar abre un solo panel', (t) async {
+      await t.runAsync(seed);
+      await open(t);
+      await up(t);
+      await right(t);
+      await t.sendKeyEvent(LogicalKeyboardKey.select);
+      await t.sendKeyEvent(LogicalKeyboardKey.select);
+      await settle(t);
+      expect(find.byKey(const ValueKey('f:filtro:estado')), findsOneWidget);
+    });
+
+    testWidgets('serie empezada: «N por ver»', (t) async {
+      await t.runAsync(seed);
+      final s = CatalogRepository(playlist: catalogPlaylist, series: true);
+      const q = CatalogQuery(scope: CatalogScope(CatalogScopeType.all));
+      final id = (await s.page(q, offset: 0, limit: 1)).single.id;
+      for (var i = 0; i < 4; i++) {
+        await harnessDb.customStatement(
+            'INSERT INTO episodes (series_id, episode_id, episode_num, title, '
+            'season, playlist_id) VALUES (?, ?, ?, ?, 1, ?)',
+            [id, 'e$i', i, 'Ep $i', catalogPlaylist.id]);
+      }
+      await harnessDb.customStatement(
+          'INSERT INTO watch_histories (playlist_id, content_type, stream_id, '
+          'series_id, watch_duration, total_duration, last_watched, title) '
+          "VALUES (?, 2, 'e0', ?, 100, 100, 1, 'x')",
+          [catalogPlaylist.id, id]);
+      await UserPreferences.setCatalogView(
+          const CatalogSettings(scope: CatalogScope(CatalogScopeType.all))
+              .encode(),
+          series: true);
+      await open(t, kind: CatalogKind.series);
+      expect(find.text('3 POR VER'), findsOneWidget);
+    });
+
+    testWidgets('«Ver todo» de una lista M3U abre también el catálogo',
+        (t) async {
+      final m3u = Playlist(
+          id: 'm3u',
+          name: 'M3U',
+          type: PlaylistType.m3u,
+          createdAt: DateTime(2026));
+      final group = Category(
+          categoryId: 'g1',
+          categoryName: 'Grupo 1',
+          parentId: 0,
+          playlistId: 'm3u',
+          type: CategoryType.vod);
+      await t.runAsync(() async {
+        await seed(movies: 0);
+        AppState.currentPlaylist = m3u;
+        await harnessDb.insertCategories([group]);
+        await harnessDb.insertM3uItems([
+          for (var i = 0; i < 20; i++)
+            M3uItem(
+                id: 'i$i',
+                playlistId: 'm3u',
+                url: 'http://m.test/$i',
+                contentType: ContentType.vod,
+                name: 'Título $i',
+                groupTitle: 'Grupo 1',
+                categoryId: 'g1'),
+        ]);
+      });
+      t.view.physicalSize = const Size(1920, 1080);
+      t.view.devicePixelRatio = 2;
+      addTearDown(t.view.reset);
+      await pumpScreen(
+          t,
+          CategoryDetailScreen(
+              category:
+                  CategoryViewModel(category: group, contentItems: const [])),
+          size: null);
+      expect(controller(t).total, 20);
+      expect(controller(t).scope.categoryId, 'g1');
+      expect(_key(), 'f:catalogo:0');
+    });
+  });
+
+  group('tableta', () {
+    setUp(() => seed(tv: false));
+
+    Future<void> openTablet(WidgetTester t, Size size) async {
+      t.view.physicalSize = size * 2;
+      t.view.devicePixelRatio = 2;
+      addTearDown(t.view.reset);
+      await pumpScreen(
+          t, const Scaffold(body: CatalogScreen(kind: CatalogKind.movies)),
+          size: null);
+      expect(t.takeException(), isNull);
+    }
+
+    int columns(WidgetTester t) {
+      final top = t.getTopLeft(find.byKey(const ValueKey('f:catalogo:0'))).dy;
+      return find
+          .byType(RensiPosterCard)
+          .evaluate()
+          .where((e) =>
+              (t.getTopLeft(find.byWidget(e.widget)).dy - top).abs() < 1)
+          .length;
+    }
+
+    testWidgets('vertical: 5 columnas y chips', (t) async {
+      await openTablet(t, const Size(800, 1280));
+      expect(columns(t), 5);
+      expect(find.byType(CatalogPanel), findsNothing);
+    });
+
+    testWidgets('apaisada: panel fijo, y tocar cambia de categoría', (t) async {
+      await openTablet(t, const Size(1280, 800));
+      expect(columns(t), 7);
+      await shot(t, 'catalogo-tableta.png');
+      await t.tap(find.byKey(const ValueKey('f:categorias:c:v1')));
+      await settle(t);
+      expect(controller(t).scope, const CatalogScope.category('v1'));
+    });
   });
 
   group('estados', () {

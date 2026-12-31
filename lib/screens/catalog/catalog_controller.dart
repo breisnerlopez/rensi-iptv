@@ -2,14 +2,20 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:rensi_iptv/database/database.dart' show AppDatabase;
+import 'package:rensi_iptv/models/api_configuration_model.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/repositories/catalog_repository.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
+import 'package:rensi_iptv/repositories/iptv_repository.dart';
+import 'package:rensi_iptv/repositories/unified_catalog.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
+import 'package:rensi_iptv/services/playlist_service.dart';
+import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
 
 /// Lo que cada sección recuerda entre sesiones (viaja en la copia).
@@ -18,16 +24,42 @@ class CatalogSettings {
     this.sort = CatalogSort.name,
     this.filter = CatalogFilter.none,
     this.scope = const CatalogScope(CatalogScopeType.recent),
+    this.source,
+    this.withCard = false,
   });
 
   final CatalogSort sort;
   final CatalogFilter filter;
   final CatalogScope scope;
 
+  /// Lista que se mira: null = la activa, [allSources] = todas juntas, u otro
+  /// valor = el id de esa lista.
+  final String? source;
+  static const String allSources = '*';
+
+  /// Vista «con ficha»: una fila de pósteres y arriba los datos del enfocado.
+  final bool withCard;
+
+  CatalogSettings copyWith({
+    CatalogSort? sort,
+    CatalogFilter? filter,
+    CatalogScope? scope,
+    String? Function()? source,
+    bool? withCard,
+  }) => CatalogSettings(
+    sort: sort ?? this.sort,
+    filter: filter ?? this.filter,
+    scope: scope ?? this.scope,
+    source: source != null ? source() : this.source,
+    withCard: withCard ?? this.withCard,
+  );
+
   String encode() => jsonEncode({
     'sort': sort.name,
     'filter': filter.toJson(),
     'scope': scope.key,
+    if (source != null) 'source': source,
+    if (withCard) 'card': true,
   });
 
   /// Nunca lanza: una preferencia ilegible vuelve a los valores por defecto.
@@ -36,7 +68,7 @@ class CatalogSettings {
     try {
       final j = jsonDecode(raw);
       if (j is! Map) return const CatalogSettings();
-      final scope = j['scope'];
+      final scope = j['scope'], source = j['source'];
       return CatalogSettings(
         sort: CatalogSort.values.firstWhere(
           (s) => s.name == j['sort'],
@@ -46,6 +78,8 @@ class CatalogSettings {
         scope:
             CatalogScope.parse(scope is String ? scope : null) ??
             const CatalogScope(CatalogScopeType.recent),
+        source: source is String ? source : null,
+        withCard: j['card'] == true,
       );
     } catch (_) {
       return const CatalogSettings();
@@ -151,11 +185,24 @@ class CatalogController extends ChangeNotifier {
   /// y no cambia lo que la sección recuerda.
   final CatalogScope? initialScope;
   final Playlist? _playlist;
-  CatalogRepository? _repo;
+  CatalogReader? _repo;
+
+  /// Las fuentes que se están viendo; más de una solo en «Todas las fuentes».
+  List<CatalogRepository> _sources = const [];
+
+  /// Listas guardadas, para el selector de fuente.
+  List<Playlist> playlists = const [];
   final FavoritesRepository _favorites = FavoritesRepository();
 
   Playlist? get playlist => _playlist;
-  CatalogRepository get repository => _repo!;
+  bool get withCard => _settings.withCard;
+
+  /// Fuente elegida; null = la lista activa.
+  String? get source => _settings.source;
+  bool get isUnified => _sources.length > 1;
+
+  Future<CatalogFacets> facets() => _repo!.facets({..._hidden, ..._locked});
+  bool get canSortByRating => _repo?.canSortByRating ?? false;
 
   List<CatalogCategory> categories = const [];
   int allCount = 0;
@@ -186,6 +233,10 @@ class CatalogController extends ChangeNotifier {
   final Set<int> _stale = {};
   int _wantFirst = 0, _wantLast = 0;
   bool _fetching = false;
+
+  /// Hay una consulta nueva en camino. Hasta que llegue, [query] sigue siendo la
+  /// anterior: una página pedida ahora acabaría en la rejilla equivocada.
+  bool _opening = false;
   bool _disposed = false;
   int _generation = 0;
   Timer? _syncPoll;
@@ -200,7 +251,13 @@ class CatalogController extends ChangeNotifier {
     sort: s.sort,
     filter: s.scope.isPersonal ? CatalogFilter.none : s.filter,
     excludedCategoryIds: {..._hidden, ..._locked},
+    provisional: indexing != null,
   );
+
+  /// Mientras se ordena un catálogo antiguo no hay con qué ordenar ni filtrar:
+  /// se ve en el orden de la lista y estas opciones esperan.
+  bool get canSort => scope.isSortable && indexing == null;
+  bool get canFilter => !scope.isPersonal && indexing == null;
 
   List<CatalogSort> get availableSorts => [
     CatalogSort.name,
@@ -224,6 +281,7 @@ class CatalogController extends ChangeNotifier {
       s.cancel();
     }
     CatalogFocusMemory.flush();
+    unawaited(_repo?.dispose().catchError((_) {}));
     selected.dispose();
     super.dispose();
   }
@@ -237,7 +295,6 @@ class CatalogController extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    _repo = CatalogRepository(playlist: playlist, series: series);
     _subs
       ..add(EventBus().on<dynamic>('catalogue_changed').listen((_) => reload()))
       ..add(
@@ -254,22 +311,92 @@ class CatalogController extends ChangeNotifier {
       await UserPreferences.getCatalogView(series: series),
     );
     final start = initialScope;
-    if (start != null) _settings = CatalogSettings(sort: sort, scope: start);
+    if (start != null) {
+      _settings = CatalogSettings(
+          sort: sort, scope: start, withCard: _settings.withCard);
+    } else {
+      try {
+        playlists = await PlaylistService.getPlaylists();
+      } catch (e) {
+        debugPrint('[catálogo] fuentes: ${scrubCredentials(e)}');
+      }
+    }
     if (_disposed) return;
+    _useSource();
+    await _startIndexing();
+  }
+
+  /// Monta el lector de la fuente elegida. Una lista que ya no existe vuelve a
+  /// la activa.
+  void _useSource() {
+    final active = _playlist!;
+    final all = [active, ...playlists.where((p) => p.id != active.id)];
+    final chosen = source;
+    final List<Playlist> used;
+    if (chosen == CatalogSettings.allSources && all.length > 1) {
+      used = all;
+    } else {
+      final one = all.where((p) => p.id == chosen).firstOrNull;
+      if (one == null) _settings = _settings.copyWith(source: () => null);
+      used = [one ?? active];
+    }
+    unawaited(_repo?.dispose().catchError((_) {}));
+    _sources = [
+      for (final p in used) CatalogRepository(playlist: p, series: series),
+    ];
+    _repo = _sources.length > 1 ? UnifiedCatalog(_sources) : _sources.single;
+  }
+
+  Future<void> setSource(String? next) async {
+    if (next == source) return;
+    _generation++;
+    _settings = _settings.copyWith(
+      source: () => next,
+      // Las categorías son de cada lista.
+      scope: scope.type == CatalogScopeType.category
+          ? const CatalogScope(CatalogScopeType.all)
+          : null,
+    );
+    unawaited(UserPreferences.setCatalogView(_settings.encode(), series: series));
+    _useSource();
+    _clear(CatalogStatus.loading);
+    await _startIndexing();
+  }
+
+  /// Abre el catálogo y, si es la primera vez tras actualizar, calcula claves e
+  /// índices en segundo plano.
+  Future<void> _startIndexing() async {
+    final sources = _sources;
+    var pending = 0;
+    try {
+      for (final s in sources) {
+        pending += await s.pendingKeys();
+      }
+      final ready = await getIt<AppDatabase>().hasCatalogIndexes;
+      if (_disposed || !identical(sources, _sources)) return;
+      indexing = pending == 0 && ready ? null : 0;
+    } catch (e) {
+      // La apertura de abajo dará el error con su botón de reintentar.
+      debugPrint('[catálogo] claves: ${scrubCredentials(e)}');
+      indexing = null;
+    }
     await reload();
-    unawaited(_backfill());
+    if (indexing != null) unawaited(_index(sources, pending));
   }
 
   /// Relee categorías y rejilla conservando dónde estaba el foco.
   Future<void> reload() async {
     final gen = ++_generation;
+    _repo?.invalidate();
     try {
       await _loadPanel();
       if (gen != _generation) return;
       final id = scope.categoryId;
       if (id != null && !categories.any((c) => c.id == id)) {
         // La categoría recordada ya no existe, o está oculta.
-        _settings = CatalogSettings(sort: sort, filter: filter);
+        _settings = _settings.copyWith(
+          scope: const CatalogScope(CatalogScopeType.recent),
+        );
       }
       await _open(_settings);
     } catch (e) {
@@ -318,18 +445,21 @@ class CatalogController extends ChangeNotifier {
   }
 
   String _memoryKey(CatalogScope s) =>
-      '${_playlist!.id}|${series ? 's' : 'm'}|${s.key}';
+      '${isUnified ? CatalogSettings.allSources : _sources.single.playlist.id}'
+      '|${series ? 's' : 'm'}|${s.key}';
 
   /// Abre [next]: total, iniciales y primera página se cambian de golpe. Lo
   /// anterior sigue en pantalla mientras tanto, salvo que tarde.
   Future<void> _open(CatalogSettings next, {int? at}) async {
     final gen = ++_generation;
+    _opening = false;
     final categoryId = next.scope.categoryId;
     if (categoryId != null && isLocked(categoryId)) {
       _settings = next;
       _clear(CatalogStatus.locked);
       return;
     }
+    _opening = true;
     final slow = Timer(const Duration(milliseconds: 150), () {
       if (gen != _generation) return;
       _settings = next;
@@ -338,6 +468,7 @@ class CatalogController extends ChangeNotifier {
     try {
       final repo = _repo!;
       final q = _queryFor(next);
+      await repo.prepare(q);
       var n = await repo.count(q);
       if (next.scope.type == CatalogScopeType.recent && n > recentLimit) {
         n = recentLimit;
@@ -355,7 +486,7 @@ class CatalogController extends ChangeNotifier {
         first = await _page(q, index ~/ pageSize, n);
         if (saved != null &&
             (index % pageSize >= first.length ||
-                first[index % pageSize].id != saved.$1)) {
+                first[index % pageSize].key != saved.$1)) {
           // El título se movió (refresco, otro orden): se busca por su id.
           index = (await repo.indexOf(q, saved.$1) ?? index).clamp(0, n - 1);
           first = await _page(q, index ~/ pageSize, n);
@@ -363,13 +494,16 @@ class CatalogController extends ChangeNotifier {
       }
       var state = n > 0 ? CatalogStatus.ready : CatalogStatus.empty;
       if (n == 0 && allCount == 0 && !next.scope.isPersonal) {
-        final synced = await UserPreferences.getLastSync(_playlist!.id);
-        if (synced == null && _playlist.type == PlaylistType.xtream) {
+        final only = isUnified ? null : _sources.single.playlist;
+        if (only != null &&
+            only.type == PlaylistType.xtream &&
+            await UserPreferences.getLastSync(only.id) == null) {
           state = CatalogStatus.syncing;
         }
       }
       if (gen != _generation) return;
       _settings = next;
+      _opening = false;
       _pages.clear();
       _stale.clear();
       if (n > 0) _pages[index ~/ pageSize] = first;
@@ -381,6 +515,7 @@ class CatalogController extends ChangeNotifier {
       revision++;
       _pollWhileSyncing();
       notifyListeners();
+      unawaited(_pump());
     } catch (e) {
       if (gen == _generation) {
         _settings = next;
@@ -388,6 +523,7 @@ class CatalogController extends ChangeNotifier {
       }
     } finally {
       slow.cancel();
+      if (gen == _generation) _opening = false;
     }
   }
 
@@ -418,27 +554,38 @@ class CatalogController extends ChangeNotifier {
         : null;
   }
 
-  Future<void> _backfill() async {
-    try {
-      final pending = await _repo!.pendingKeys();
-      if (pending == 0 || _disposed) return;
-      indexing = 0;
-      notifyListeners();
-      await _repo!.backfill(
-        total: pending,
-        isCancelled: () => _disposed,
-        onProgress: (p) {
-          indexing = p;
-          notifyListeners();
-        },
-      );
-      indexing = null;
-      if (!_disposed) await reload();
-    } catch (e) {
-      debugPrint('[catálogo] claves: ${scrubCredentials(e)}');
-      indexing = null;
+  /// Claves primero (90 % del avance) e índices después. Si se cambia de fuente
+  /// a mitad, lo hecho queda hecho y sigue la próxima vez.
+  Future<void> _index(List<CatalogRepository> sources, int pending) async {
+    bool stopped() => _disposed || !identical(sources, _sources);
+    void report(double p) {
+      if (stopped()) return;
+      indexing = p;
       notifyListeners();
     }
+
+    try {
+      var before = 0.0;
+      for (final s in sources) {
+        final mine = await s.pendingKeys();
+        final share = pending == 0 ? 0.0 : mine / pending;
+        await s.backfill(
+          total: mine,
+          isCancelled: stopped,
+          onProgress: (p) =>
+              report((0.9 * (before + p * share)).clamp(0, 0.9)),
+        );
+        before += share;
+      }
+      if (stopped()) return;
+      await getIt<AppDatabase>()
+          .createCatalogIndexes(onProgress: (p) => report(0.9 + 0.1 * p));
+    } catch (e) {
+      debugPrint('[catálogo] claves: ${scrubCredentials(e)}');
+    }
+    if (stopped()) return;
+    indexing = null;
+    await reload();
   }
 
   // ---------------------------------------------------------------- Páginas
@@ -481,12 +628,13 @@ class CatalogController extends ChangeNotifier {
     if (_fetching) return;
     _fetching = true;
     try {
-      while (!_disposed && status == CatalogStatus.ready) {
+      while (!_disposed && !_opening && status == CatalogStatus.ready) {
         final p = _nextPage();
         if (p == null) break;
         final gen = _generation;
+        final settings = _settings;
         final rows = await _page(query, p, total);
-        if (gen != _generation) continue;
+        if (gen != _generation || !identical(settings, _settings)) continue;
         _stale.remove(p);
         _pages[p] = rows;
         _evict();
@@ -520,7 +668,7 @@ class CatalogController extends ChangeNotifier {
     selected.value = index.clamp(0, total - 1);
     final e = entryAt(selected.value);
     if (e != null) {
-      CatalogFocusMemory.write(_memoryKey(scope), e.id, selected.value);
+      CatalogFocusMemory.write(_memoryKey(scope), e.key, selected.value);
     }
   }
 
@@ -536,16 +684,27 @@ class CatalogController extends ChangeNotifier {
 
   Future<void> setScope(CatalogScope next) async {
     if (next == scope && status != CatalogStatus.error) return;
-    await _change(CatalogSettings(sort: sort, filter: filter, scope: next));
+    await _change(_settings.copyWith(scope: next));
   }
 
   /// El orden y los filtros nuevos empiezan arriba: la posición anterior no
   /// significa nada en la lista nueva.
   Future<void> setSort(CatalogSort next) =>
-      _change(CatalogSettings(sort: next, filter: filter, scope: scope), at: 0);
+      _change(_settings.copyWith(sort: next), at: 0);
 
   Future<void> setFilter(CatalogFilter next) =>
-      _change(CatalogSettings(sort: sort, filter: next, scope: scope), at: 0);
+      _change(_settings.copyWith(filter: next), at: 0);
+
+  void setWithCard(bool on) {
+    _settings = _settings.copyWith(withCard: on);
+    // La fila cambia de sitio: que la rejilla se recoloque.
+    revision++;
+    if (initialScope == null) {
+      unawaited(
+          UserPreferences.setCatalogView(_settings.encode(), series: series));
+    }
+    notifyListeners();
+  }
 
   Future<void> _change(CatalogSettings next, {int? at}) async {
     if (initialScope == null) {
@@ -555,10 +714,11 @@ class CatalogController extends ChangeNotifier {
   }
 
   /// Mi lista, historial… se ven en su propio orden: ahí no hay letras.
-  bool get canJumpToLetter => !scope.isPersonal && allCount > 0;
+  bool get canJumpToLetter =>
+      !scope.isPersonal && allCount > 0 && indexing == null;
 
-  CatalogSettings get _alphabetical => CatalogSettings(
-    filter: filter,
+  CatalogSettings get _alphabetical => _settings.copyWith(
+    sort: CatalogSort.name,
     scope: scope.isSortable ? scope : const CatalogScope(CatalogScopeType.all),
   );
 
@@ -583,12 +743,15 @@ class CatalogController extends ChangeNotifier {
   }
 
   Future<void> jumpTo(int index) async {
+    // La lista pudo vaciarse (una recarga) con la tira A–Z abierta.
+    if (total == 0 || _opening) return;
     final i = index.clamp(0, total - 1);
     final p = i ~/ pageSize;
     if (!_pages.containsKey(p)) {
       final gen = _generation;
+      final settings = _settings;
       final rows = await _page(query, p, total);
-      if (gen != _generation) return;
+      if (gen != _generation || !identical(settings, _settings)) return;
       _pages[p] = rows;
     }
     _wantFirst = _wantLast = i;
@@ -605,6 +768,10 @@ class CatalogController extends ChangeNotifier {
   /// Mi lista o el historial cambiaron (aquí, en la ficha o en el reproductor).
   Future<void> refreshUserState() async {
     if (_repo == null) return;
+    // En «Todas las fuentes» las colecciones se preparan una vez por consulta.
+    if (scope.isPersonal || filter.state != CatalogWatchState.any) {
+      _repo!.invalidate();
+    }
     try {
       await _loadPersonalCounts();
       if (_disposed) return;
@@ -622,12 +789,32 @@ class CatalogController extends ChangeNotifier {
     }
   }
 
-  Future<ContentItem?> resolve(CatalogEntry e) => _repo!.resolve(e);
+  CatalogRepository _sourceOf(CatalogEntry e) =>
+      _sources.firstWhere((s) => s.playlist.id == e.playlist.id);
+
+  Future<ContentItem?> resolve(CatalogEntry e) => _sourceOf(e).resolve(e);
+
+  /// Panel de la lista de [p], que puede no ser la activa.
+  static IptvRepository? _panelOf(Playlist p) {
+    if (p.type != PlaylistType.xtream) return null;
+    if (p.id == AppState.currentPlaylist?.id &&
+        AppState.xtreamCodeRepository != null) {
+      return AppState.xtreamCodeRepository;
+    }
+    final url = p.url, user = p.username, pass = p.password;
+    if (url == null || user == null || pass == null) return null;
+    return IptvRepository(
+        ApiConfig(baseUrl: url, username: user, password: pass), p.id);
+  }
 
   Future<CatalogActionResult> toggleFavorite(CatalogEntry e) async {
+    final active = AppState.currentPlaylist;
     try {
       final item = await resolve(e);
       if (item == null) return CatalogActionResult.failed;
+      // Mi lista se guarda en la lista activa: prestársela a la de este título
+      // mientras se escribe.
+      AppState.currentPlaylist = e.playlist;
       final now = await _favorites.toggleFavorite(item);
       e.favorite = now;
       notifyListeners();
@@ -635,23 +822,28 @@ class CatalogController extends ChangeNotifier {
     } catch (err) {
       debugPrint('[catálogo] mi lista: ${scrubCredentials(err)}');
       return CatalogActionResult.failed;
+    } finally {
+      if (identical(AppState.currentPlaylist, e.playlist)) {
+        AppState.currentPlaylist = active;
+      }
     }
   }
 
   Future<CatalogActionResult> setWatched(CatalogEntry e, bool watched) async {
     try {
+      final repo = _sourceOf(e);
       if (series) {
-        var done = await _repo!.setSeriesWatched(e.id, watched);
+        var done = await repo.setSeriesWatched(e.id, watched);
         if (!done) {
           // Episodios aún desconocidos: pedírselos al panel una vez.
-          await AppState.xtreamCodeRepository?.getSeriesInfo(e.id);
-          done = await _repo!.setSeriesWatched(e.id, watched);
+          await _panelOf(e.playlist)?.getSeriesInfo(e.id);
+          done = await repo.setSeriesWatched(e.id, watched);
         }
         if (!done) return CatalogActionResult.failed;
       } else {
         final item = await resolve(e);
         if (item == null) return CatalogActionResult.failed;
-        await _repo!.setMovieWatched(item, watched);
+        await repo.setMovieWatched(item, watched);
       }
       EventBus().emit('history_changed', null);
       return watched ? CatalogActionResult.on : CatalogActionResult.off;
@@ -661,18 +853,66 @@ class CatalogController extends ChangeNotifier {
     }
   }
 
-  /// Tirar para actualizar: vuelve a pedir esta sección al proveedor.
+  /// Vacía el historial de esta sección en las fuentes que se están viendo.
+  Future<bool> clearHistory() async {
+    try {
+      for (final s in _sources) {
+        await s.clearHistory();
+      }
+      EventBus().emit('history_changed', null);
+      return true;
+    } catch (err) {
+      debugPrint('[catálogo] historial: ${scrubCredentials(err)}');
+      return false;
+    }
+  }
+
+  final Map<String, (String?, String?)> _cards = {};
+
+  /// Sinopsis y fondo para la vista con ficha. Las listas no traen la sinopsis
+  /// de las películas: se pide al panel, una vez por título.
+  Future<(String?, String?)> cardOf(CatalogEntry e) async {
+    final known = _cards[e.key];
+    if (known != null) return known;
+    var card = (null, null) as (String?, String?);
+    try {
+      card = await _sourceOf(e).plotOf(e);
+      if (!series && card.$1 == null) {
+        final info = (await _panelOf(e.playlist)?.getVodInfo(e.id))?['info'];
+        if (info is Map) {
+          final backdrop = info['backdrop_path'];
+          final first = backdrop is List ? backdrop.firstOrNull : backdrop;
+          final plot = info['plot'];
+          card = (
+            plot is String && plot.trim().isNotEmpty ? plot.trim() : null,
+            first is String && first.isNotEmpty ? first : null,
+          );
+        }
+      }
+    } catch (err) {
+      debugPrint('[catálogo] ficha: ${scrubCredentials(err)}');
+    }
+    if (_cards.length > 200) _cards.clear();
+    return _cards[e.key] = card;
+  }
+
+  /// Tirar para actualizar: vuelve a pedir esta sección a cada proveedor.
   Future<bool> refreshFromProvider() async {
-    final repo = AppState.xtreamCodeRepository;
-    if (_playlist?.type != PlaylistType.xtream || repo == null) {
+    var asked = false, ok = false;
+    for (final s in _sources) {
+      final panel = _panelOf(s.playlist);
+      if (panel == null) continue;
+      asked = true;
+      final rows = series
+          ? await panel.getSeriesFromApi()
+          : await panel.getMoviesFromApi();
+      ok |= rows != null;
+    }
+    if (!asked) {
       await reload();
       return true;
     }
-    final rows = series
-        ? await repo.getSeriesFromApi()
-        : await repo.getMoviesFromApi();
-    if (rows == null) return false;
-    EventBus().emit('catalogue_changed', null);
-    return true;
+    if (ok) EventBus().emit('catalogue_changed', null);
+    return ok;
   }
 }

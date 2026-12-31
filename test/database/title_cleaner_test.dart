@@ -29,6 +29,72 @@ void main() {
     });
   });
 
+  test('prefijos de país, plataforma y separadores raros', () {
+    const cases = <String, (String, String?, String?)>{
+      'DE - Das Boot': ('Das Boot', null, 'DE'),
+      'US - Friends': ('Friends', null, 'EN'),
+      'NETFLIX - Dark': ('Dark', null, null),
+      'NETFLIX | Dark': ('Dark', null, null),
+      'D+ | Loki': ('Loki', null, null),
+      'ES • Coco': ('Coco', null, 'ES'),
+      'ES★ Coco': ('Coco', null, 'ES'),
+      'EX-YU | Film': ('Film', null, null),
+      '4K-ES: Coco': ('Coco', '4K', 'ES'),
+      '4K-ES - Coco': ('Coco', '4K', 'ES'),
+      'XYZ | Coco': ('Coco', null, null),
+      'Up | Down': ('Up Down', null, null),
+      'Max - El perro': ('Max - El perro', null, null),
+      'La La Land': ('La La Land', null, null),
+      'Prime | Coco': ('Coco', null, null),
+    };
+    cases.forEach((name, want) {
+      final got = k(name);
+      expect((got.title, got.quality, got.lang), want, reason: name);
+    });
+    final file = k('Coco.2017.1080p.WEB-DL');
+    expect((file.title, file.year, file.quality), ('Coco', 2017, 'FHD'));
+    expect(k('E.T.').title, 'E.T.');
+    expect(k('S.W.A.T.').title, 'S.W.A.T.');
+  });
+
+  // Los 200 títulos que pide el plan: cada obra con cada forma de ensuciarla.
+  test('200 combinaciones de obra y adorno dan el título limpio', () {
+    const works = [
+      'Coco', 'El faro', 'Blade Runner 2049', 'X-Men', 'WALL-E', //
+      'Spider-Man: No Way Home', '¿Qué pasó ayer?', 'La casa de papel',
+      'Die Hard', '12 hombres sin piedad',
+    ];
+    final dirty = <String Function(String)>[
+      (t) => t,
+      (t) => 'TOP 3 - $t',
+      (t) => 'ES | $t',
+      (t) => '|ES| $t',
+      (t) => '[LAT] $t',
+      (t) => '4K - $t',
+      (t) => 'ES | 4K | $t',
+      (t) => 'US - $t',
+      (t) => 'NETFLIX - $t',
+      (t) => 'ES • $t',
+      (t) => '⭐ $t',
+      (t) => '$t (2019)',
+      (t) => '$t - 2019',
+      (t) => '$t (2019) LATINO HDTS',
+      (t) => '$t 1080p',
+      (t) => '$t 4K ULTRA HD+HDR',
+      (t) => '$t (DUAL) (2019)',
+      (t) => '$t [4K] [VOSE]',
+      (t) => '4K-ES: $t (2019)',
+      (t) => 'EN ▎$t HD',
+    ];
+    expect(works.length * dirty.length, 200);
+    final wrong = [
+      for (final w in works)
+        for (final d in dirty)
+          if (k(d(w)).title != w) '${d(w)} -> ${k(d(w)).title}',
+    ];
+    expect(wrong, isEmpty);
+  });
+
   test('no se come palabras que son parte del título', () {
     for (final t in [
       'Blade Runner 2049', '1917', '2012', 'Die Hard', 'IT - Capítulo 2', //

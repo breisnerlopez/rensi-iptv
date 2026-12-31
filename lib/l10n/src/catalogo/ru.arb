@@ -52,5 +52,13 @@
   "cat_syncing_hint": "Контент появится здесь сам",
   "cat_indexing": "Упорядочиваем каталог… {percent} %",
   "cat_locked": "Защищённая категория",
-  "cat_unlock": "Ввести PIN"
+  "cat_unlock": "Ввести PIN",
+  "cat_source": "Источник",
+  "cat_all_sources": "Все источники",
+  "cat_view_card": "Вид с описанием",
+  "cat_view_grid": "Компактный вид",
+  "cat_clear_history": "Очистить историю",
+  "cat_clear_history_body": "Прогресс и отметки о просмотре в этом разделе будут удалены. Отменить нельзя.",
+  "cat_toast_history_cleared": "История очищена",
+  "cat_pending": "Осталось {count}"
 }

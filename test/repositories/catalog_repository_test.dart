@@ -130,7 +130,7 @@ void main() {
       expect(await f(const CatalogFilter(decade: 1990)),
           ['La Montaña', 'El Zorro']);
       expect(await f(const CatalogFilter(minRating: 7)), ['Aurora', 'El Zorro']);
-      final facets = await repo().facets();
+      final facets = await repo().facets(const {});
       expect(facets.genres['accion'], 'Acción');
       expect(facets.decades, [2020, 1990]);
     });
@@ -175,8 +175,8 @@ void main() {
     });
 
     test('posición de un título', () async {
-      expect(await repo().indexOf(const CatalogQuery(scope: all), '1'), 3);
-      expect(await repo().indexOf(const CatalogQuery(scope: all), 'no'), isNull);
+      expect(await repo().indexOf(const CatalogQuery(scope: all), '${catalogPlaylist.id}|1'), 3);
+      expect(await repo().indexOf(const CatalogQuery(scope: all), '${catalogPlaylist.id}|no'), isNull);
     });
 
     test('las filas anteriores al esquema 19 se rellenan por lotes', () async {
@@ -292,7 +292,7 @@ void main() {
     await r.setMovieWatched(item, true);
     expect((await r.page(const CatalogQuery(scope: all), offset: 0, limit: 5))
         .first.watched, isTrue);
-    expect((await r.facets()).decades, [2000]);
+    expect((await r.facets(const {})).decades, [2000]);
     final s = CatalogRepository(playlist: pl, series: true, database: db);
     for (final sort in CatalogSort.values) {
       expect(await titles(s, CatalogQuery(scope: all, sort: sort)),
@@ -388,7 +388,7 @@ void main() {
           () => r.page(f, offset: 0, limit: 70));
       await time('$kind: no vistas, recuento', () => r.count(const CatalogQuery(
           scope: all, filter: CatalogFilter(state: CatalogWatchState.unwatched))));
-      await time('$kind: facetas de filtro', r.facets);
+      await time('$kind: facetas de filtro', () => r.facets(const {}));
     }
     debugPrint(log.toString());
     // Techo holgado (máquina compartida); el objetivo del plan es 50 ms.
