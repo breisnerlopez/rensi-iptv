@@ -45,6 +45,14 @@ class LiveMultiSource implements LiveChannelSource {
   LiveChannelSource _of(ContentItem item) =>
       _children[_playlistId(item)] ?? _children[playlist.id]!;
 
+  @override
+  Future<bool> hasNumbers() async {
+    for (final child in _children.values) {
+      if (await child.hasNumbers()) return true;
+    }
+    return false;
+  }
+
   /// ¿Son estas mismas listas?
   bool covers(List<Playlist> playlists) {
     final now = {playlist.id, for (final p in playlists) p.id};

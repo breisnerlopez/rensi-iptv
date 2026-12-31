@@ -7,6 +7,10 @@ import 'package:flutter/foundation.dart';
 /// tiene la columna `tvg_rec`, que casi siempre llega vacía: ahí se guarda todo
 /// como `días;tipo;plantilla`. Un `tvg-rec` a secas («7») es un caso válido de
 /// ese mismo formato, así que las filas antiguas se siguen leyendo.
+///
+/// Un cuarto campo opcional, siempre al final y con marca, lleva el número del
+/// canal (`tvg-chno`): `7;shift;;#12`, o `0;;;#12` sin archivo. Con marca porque
+/// la plantilla puede contener `;`.
 @immutable
 class M3uCatchup {
   const M3uCatchup(this.days, {this.type = '', this.source = ''});
@@ -28,7 +32,39 @@ class M3uCatchup {
       a: RegExp('(?:^|\\s)$a="([^"]*)"', caseSensitive: false),
   };
 
-  /// Lo que se guarda en `tvg_rec` a partir de los atributos de `#EXTINF`; null
+  static final RegExp _numberAttribute = RegExp(
+      r'(?:^|\s)(?:tvg-chno|channel-number)="\s*(\d{1,6})\s*"',
+      caseSensitive: false);
+  static final RegExp _numberField = RegExp(r';#(\d+)$');
+
+  /// Número de canal guardado en `tvg_rec`; null si la lista no lo trae o la
+  /// fila es anterior a este campo.
+  static int? numberOf(String? stored) => stored == null
+      ? null
+      : int.tryParse(_numberField.firstMatch(stored)?.group(1) ?? '');
+
+  /// [numberOf] en SQL, para ordenar y buscar sin traer las filas.
+  static const String numberSql =
+      "CASE WHEN rtrim(tvg_rec, '0123456789') LIKE '%;#' THEN "
+      "CAST(substr(tvg_rec, length(rtrim(tvg_rec, '0123456789')) + 1) "
+      'AS INTEGER) END';
+
+  /// Todo lo que se guarda en `tvg_rec`: archivo y número. Sin número, el
+  /// formato es el de siempre.
+  static String? encodeAll(String attributes) {
+    final archive = encode(attributes);
+    final number =
+        int.tryParse(_numberAttribute.firstMatch(attributes)?.group(1) ?? '');
+    if (number == null || number <= 0) return archive;
+    final fields = archive == null || archive.isEmpty
+        ? '0;;'
+        : archive.contains(';')
+            ? archive
+            : '$archive;;';
+    return '$fields;#$number';
+  }
+
+  /// El archivo que se guarda en `tvg_rec` a partir de los atributos de `#EXTINF`; null
   /// si el canal no tiene archivo.
   static String? encode(String attributes) {
     if (!attributes.contains('catchup') &&
@@ -57,6 +93,7 @@ class M3uCatchup {
 
   static M3uCatchup? decode(String? stored) {
     if (stored == null || stored.isEmpty) return null;
+    stored = stored.replaceFirst(_numberField, '');
     final a = stored.indexOf(';');
     if (a < 0) {
       final days = int.tryParse(stored.trim()) ?? 0;

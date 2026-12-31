@@ -293,8 +293,9 @@ class _M3uLineParser {
         'tvg-name': M3uParser._extractTvgName(metadataPart),
         'tvg-logo': M3uParser._extractTvgLogo(metadataPart),
         'tvg-url': M3uParser._extractTvgUrl(metadataPart),
-        // Días, tipo y plantilla del archivo, sea cual sea el dialecto.
-        'tvg-rec': M3uCatchup.encode('$metadataPart $_header'),
+        // Días, tipo y plantilla del archivo, sea cual sea el dialecto, y el
+        // número del canal.
+        'tvg-rec': M3uCatchup.encodeAll('$metadataPart $_header'),
         'tvg-shift': M3uParser._extractTvgShift(metadataPart),
         'group-title': M3uParser._extractGroupTitle(metadataPart),
         'user-agent': M3uParser._extractUserAgent(metadataPart),

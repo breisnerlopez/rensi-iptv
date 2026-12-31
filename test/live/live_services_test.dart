@@ -14,6 +14,8 @@ import 'package:rensi_iptv/services/live/live_favorites.dart';
 import 'package:rensi_iptv/services/live/live_recents.dart';
 import 'package:rensi_iptv/services/live/live_rules.dart';
 import 'package:rensi_iptv/services/live/live_zap_queue.dart';
+import 'package:rensi_iptv/services/epg/epg_channels.dart';
+import 'package:rensi_iptv/services/live/m3u_catchup.dart';
 import 'package:rensi_iptv/services/m3u_parser.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/player_state.dart';
@@ -378,6 +380,82 @@ void main() {
               header: '#EXTM3U catchup="xc" catchup-days="4"'),
           '1;shift;',
           reason: 'lo del canal manda');
+    });
+
+    test('M3U: el número va en el cuarto campo y lo guardado antes se lee igual',
+        () async {
+      String? rec(String attributes) => M3uParser.parseM3u('m1',
+              '#EXTM3U\n#EXTINF:-1 $attributes,Canal\nhttp://x/1.ts')
+          .single
+          .tvgRec;
+      expect(rec('tvg-chno="12"'), '0;;;#12');
+      expect(rec('tvg-chno="12" tvg-rec="7"'), '7;;;#12');
+      expect(rec('channel-number="5" catchup="shift" catchup-days="2"'),
+          '2;shift;;#5');
+      expect(rec('tvg-chno="x"'), isNull);
+      expect(rec('tvg-rec="7"'), '7', reason: 'sin número, como siempre');
+      final full = rec('tvg-chno="9" catchup="default" catchup-days="2" '
+          'catchup-source="http://a/{utc};b"')!;
+      expect(M3uCatchup.numberOf(full), 9);
+      expect(M3uCatchup.decode(full)!.source, 'http://a/{utc};b');
+      expect(M3uCatchup.decode('0;;;#12'), isNull, reason: 'no tiene archivo');
+
+      // Filas de versiones anteriores.
+      for (final (old, days, type, source) in [
+        ('7', 7, '', ''),
+        ('5;shift;', 5, 'shift', ''),
+        ('2;default;http://a/{utc}?x=1;y=2', 2, 'default',
+            'http://a/{utc}?x=1;y=2'),
+      ]) {
+        final c = M3uCatchup.decode(old)!;
+        expect((c.days, c.type, c.source), (days, type, source));
+        expect(M3uCatchup.numberOf(old), isNull);
+      }
+      for (final old in [null, '', '0', 'no']) {
+        expect(M3uCatchup.decode(old), isNull);
+        expect(M3uCatchup.numberOf(old), isNull);
+      }
+    });
+
+    test('M3U con números: orden, salto y zapeo; las filas viejas, por puesto',
+        () async {
+      final m = m3uList();
+      AppState.currentPlaylist = m;
+      await harnessDb.insertPlaylist(m);
+      await harnessDb.insertCategories(
+          [liveCategory('m1', 'c', 'C'), liveCategory('m1', 'v', 'Viejas')]);
+      await harnessDb.insertM3uItems([
+        m3uChannel('a', 'A', rec: '0;;;#30'),
+        m3uChannel('b', 'B', rec: '7;shift;;#4'),
+        m3uChannel('x', 'Sin número', rec: '7'),
+        m3uChannel('c', 'C', rec: '2;default;http://a/1;#100'),
+        m3uChannel('v1', 'V1', category: 'v', rec: '3;shift;'),
+        m3uChannel('v2', 'V2', category: 'v'),
+      ]);
+      final source = LiveChannelSource(m);
+      expect(await source.hasNumbers(), isTrue);
+      expect(await names(source, 'c:c'), ['A', 'B', 'Sin número', 'C']);
+      var g = await groupOf(source, 'c:c');
+      expect(await source.indexOfNumber(g, 4), 1);
+      expect(await source.indexOfNumber(g, 5), 0, reason: 'el siguiente: 30');
+      expect(await source.indexOfNumber(g, 101), isNull);
+      expect(await source.indexOfNumber(await groupOf(source, 'c:v'), 2), 1);
+
+      final items = await source.page(g, 0);
+      LiveZapQueue.openingFrom(source, g);
+      final zap = (await LiveZapQueue.open(items[0]))!;
+      expect([for (final i in items) zap.numberOf(i)], [30, 4, 3, 100]);
+      final refs = await EpgChannels(harnessDb).load('m1', m.type);
+      expect([for (final r in refs.take(4)) r.number], [30, 4, 3, 100]);
+      expect(refs[1].archiveDays, 7);
+
+      await source.toggleFavorite(items[1]);
+      await LiveRules.setChannelOrder('m1', LiveChannelOrder.number);
+      expect(await names(source, 'c:c'), ['B', 'A', 'C', 'Sin número']);
+      g = await groupOf(source, 'c:c');
+      expect(await source.indexOfNumber(g, 100), 2);
+      expect(
+          await source.indexOfNumber(await groupOf(source, 'favorites'), 4), 0);
     });
 
     test('M3U: cada tipo pide el archivo a su manera', () async {

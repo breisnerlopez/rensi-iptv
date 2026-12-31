@@ -67,7 +67,7 @@ class EpgChannels {
           category: r.read(t.categoryId),
           archiveDays: M3uCatchup.decode(r.read(t.tvgRec))?.days ?? 0,
           shiftSeconds: _hours(r.read(t.tvgShift)),
-          number: i + 1,
+          number: M3uCatchup.numberOf(r.read(t.tvgRec)) ?? i + 1,
         ),
     ];
   }

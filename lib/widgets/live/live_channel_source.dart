@@ -14,6 +14,7 @@ import 'package:rensi_iptv/services/epg/epg_models.dart';
 import 'package:rensi_iptv/services/live/live_favorites.dart';
 import 'package:rensi_iptv/services/live/live_recents.dart';
 import 'package:rensi_iptv/services/live/live_rules.dart';
+import 'package:rensi_iptv/services/live/m3u_catchup.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 
@@ -172,9 +173,31 @@ class LiveChannelSource {
   Future<bool> toggleFavorite(ContentItem item) =>
       LiveFavorites(_db, playlistOf(item)).toggle(item);
 
-  bool get _byProvider =>
-      _rules.channelOrder == LiveChannelOrder.provider ||
-      (_rules.channelOrder == LiveChannelOrder.number && !_xtream);
+  /// Número del proveedor: el de Xtream o el `tvg-chno` de M3U. Null si no hay.
+  static int? numberOf(ContentItem item) =>
+      item.liveStream?.number ?? M3uCatchup.numberOf(item.m3uItem?.tvgRec);
+
+  Expression<int> get _number => _xtream
+      ? _db.liveStreams.channelNumber
+      : const CustomExpression<int>(M3uCatchup.numberSql);
+
+  /// ¿La lista numera sus canales?
+  Future<bool> hasNumbers() async {
+    final table = _table;
+    final row = await (_db.selectOnly(table)
+          ..addColumns([_rowId])
+          ..where(_in(const LiveGroup(
+                  kind: LiveGroupKind.all, id: 'all', count: 0)) &
+              _number.isNotNull())
+          ..limit(1))
+        .getSingleOrNull();
+    return row != null;
+  }
+
+  ResultSetImplementation<HasResultSet, dynamic> get _table =>
+      _xtream ? _db.liveStreams : _db.m3uItems;
+
+  bool get _byProvider => _rules.channelOrder == LiveChannelOrder.provider;
 
   Expression<bool> _in(LiveGroup group) => _xtream
       ? _inXtream(_db.liveStreams, group.categoryId)
@@ -194,9 +217,7 @@ class LiveChannelSource {
             if (_rules.channelOrder == LiveChannelOrder.name)
               OrderingTerm(expression: _nameKey)
             else
-              OrderingTerm(
-                  expression: _db.liveStreams.channelNumber,
-                  nulls: NullsOrder.last),
+              OrderingTerm(expression: _number, nulls: NullsOrder.last),
             _rowOrder,
           ]))
         .get();
@@ -288,50 +309,51 @@ class LiveChannelSource {
   /// proveedor; si no existe, el siguiente que lo tenga; y si la lista no trae
   /// números, el que ocupa ese puesto. Null si se pasa del final.
   Future<int?> indexOfNumber(LiveGroup group, int number) async {
-    if (_xtream) {
-      final t = _db.liveStreams;
-      final ids = group.ids;
-      if (ids != null) {
-        final numbers = <String, int>{};
-        for (final chunk in _chunks(ids)) {
-          final rows = await (_db.selectOnly(t)
-                ..addColumns([t.streamId, t.channelNumber])
-                ..where(t.playlistId.equals(playlist.id) &
-                    t.streamId.isIn(chunk) &
-                    t.channelNumber.isNotNull()))
-              .get();
-          for (final r in rows) {
-            numbers[r.read(t.streamId)!] = r.read(t.channelNumber)!;
-          }
+    final table = _table;
+    final field = _number;
+    final ids = group.ids;
+    if (ids != null) {
+      final id = _xtream ? _db.liveStreams.streamId : _db.m3uItems.id;
+      final owner =
+          _xtream ? _db.liveStreams.playlistId : _db.m3uItems.playlistId;
+      final numbers = <String, int>{};
+      for (final chunk in _chunks(ids)) {
+        final rows = await (_db.selectOnly(table)
+              ..addColumns([id, field])
+              ..where(owner.equals(playlist.id) &
+                  id.isIn(chunk) &
+                  field.isNotNull()))
+            .get();
+        for (final r in rows) {
+          numbers[r.read(id)!] = r.read(field)!;
         }
-        if (numbers.isNotEmpty) {
-          int? best;
-          for (var i = 0; i < ids.length; i++) {
-            final n = numbers[ids[i]];
-            if (n == null || n < number) continue;
-            if (best == null || n < numbers[ids[best]]!) best = i;
-          }
-          return best;
-        }
-      } else {
-        final here = _in(group);
-        final next = await (_db.selectOnly(t)
-              ..addColumns([t.channelNumber])
-              ..where(here & t.channelNumber.isBiggerOrEqualValue(number))
-              ..orderBy([OrderingTerm.asc(t.channelNumber)])
-              ..limit(1))
-            .getSingleOrNull();
-        if (next != null) {
-          return _rank(
-              t, group, t.channelNumber.equals(next.read(t.channelNumber)!));
-        }
-        final any = await (_db.selectOnly(t)
-              ..addColumns([t.channelNumber])
-              ..where(here & t.channelNumber.isNotNull())
-              ..limit(1))
-            .getSingleOrNull();
-        if (any != null) return null;
       }
+      if (numbers.isNotEmpty) {
+        int? best;
+        for (var i = 0; i < ids.length; i++) {
+          final n = numbers[ids[i]];
+          if (n == null || n < number) continue;
+          if (best == null || n < numbers[ids[best]]!) best = i;
+        }
+        return best;
+      }
+    } else {
+      final here = _in(group);
+      final next = await (_db.selectOnly(table)
+            ..addColumns([field])
+            ..where(here & field.isBiggerOrEqualValue(number))
+            ..orderBy([OrderingTerm.asc(field)])
+            ..limit(1))
+          .getSingleOrNull();
+      if (next != null) {
+        return _rank(table, group, field.equals(next.read(field)!));
+      }
+      final any = await (_db.selectOnly(table)
+            ..addColumns([field])
+            ..where(here & field.isNotNull())
+            ..limit(1))
+          .getSingleOrNull();
+      if (any != null) return null;
     }
     return number >= 1 && number <= group.count ? number - 1 : null;
   }

@@ -742,9 +742,10 @@ class LiveRedesignState extends State<LiveRedesign> {
       case LiveGroupAction.sortChannels:
         final rules = await LiveRules.load(playlist.id);
         if (!mounted) return;
+        final numbers = await LiveChannelSource(playlist).hasNumbers();
+        if (!mounted) return;
         final v = await chooseLiveChannelOrder(context, rules.channelOrder,
-            // En M3U el número ES el puesto en la lista.
-            numbers: playlist.type == PlaylistType.xtream);
+            numbers: numbers);
         if (v != null) await LiveRules.setChannelOrder(playlist.id, v);
       case LiveGroupAction.sortGroups:
         final rules = await LiveRules.load(playlist.id);
@@ -1559,7 +1560,9 @@ class LiveRedesignState extends State<LiveRedesign> {
         // cambiar de puesto; así su foco no se queda sin pintar.
         key: ValueKey('f:live:channel:${group.ids?[i] ?? i}'),
         node: node,
-        number: pager.at(i)?.liveStream?.number ?? i + 1,
+        number: pager.at(i) == null
+            ? i + 1
+            : LiveChannelSource.numberOf(pager.at(i)!) ?? i + 1,
         item: pager.at(i),
         guide: pager.at(i) == null ? _guide : _guideOf(pager.at(i)!),
         rules: pager.at(i) == null

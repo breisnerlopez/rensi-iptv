@@ -121,7 +121,7 @@ class LiveZapQueue {
           await _source.page(group, i, limit: math.min(_chunk, hi - i));
       for (final (at, item) in page.indexed) {
         numbers[_source.idOf(item)] =
-            item.liveStream?.number ?? i + at + 1;
+            LiveChannelSource.numberOf(item) ?? i + at + 1;
         if (!_source.rulesOf(item).asksPin(item) ||
             _source.idOf(item) == keepId) {
           next.add(item);
