@@ -58,29 +58,35 @@ class ColorPickerTileWidget extends StatelessWidget {
       Colors.yellow,
       Colors.orange,
       Colors.purple,
-      const Color(0xffffffff),
       const Color(0xaa000000),
       const Color(0x80000000),
       const Color(0x40000000),
     ];
 
+    // By value: a stored colour is never `==` to a MaterialColor swatch, so the
+    // dialog opened with nothing marked and nothing focused.
+    bool same(Color c) => c.toARGB32() == color.toARGB32();
+    final focused = colors.firstWhere(same, orElse: () => colors.first);
+
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(context.loc.pick_color),
-        content: Wrap(
+        content: SizedBox(
+          width: 320,
+          child: Wrap(
           spacing: 8,
           runSpacing: 8,
           children: colors
               .map(
-                (c) => Material(
-                  color: Colors.transparent,
+                (c) => FocusHighlight(
+                  borderRadius: BorderRadius.circular(8),
                   child: InkWell(
-                    autofocus: color == c,
+                    autofocus: c == focused,
                     borderRadius: BorderRadius.circular(8),
                     onTap: () {
                       onChanged(c);
-                      Navigator.pop(context);
+                      Navigator.pop(ctx);
                     },
                     child: Container(
                       width: 32,
@@ -89,10 +95,10 @@ class ColorPickerTileWidget extends StatelessWidget {
                         color: c,
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color: color == c
+                          color: same(c)
                               ? Theme.of(context).primaryColor
                               : Colors.grey,
-                          width: color == c ? 3 : 1,
+                          width: same(c) ? 3 : 1,
                         ),
                       ),
                     ),
@@ -100,10 +106,11 @@ class ColorPickerTileWidget extends StatelessWidget {
                 ),
               )
               .toList(),
+          ),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(ctx),
             child: Text(context.loc.cancel),
           ),
         ],

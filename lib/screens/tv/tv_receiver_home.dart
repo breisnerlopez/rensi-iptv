@@ -528,7 +528,23 @@ class _TvReceiverHomeState extends State<TvReceiverHome> {
                     ],
                   ),
                   SizedBox(height: 20 * s),
-                  Expanded(child: _heroSection(context)),
+                  // Con el texto grande el centro no cabe en 540 dp: se encoge
+                  // entero en vez de cortarse.
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, box) => FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minWidth: box.maxWidth,
+                            maxWidth: box.maxWidth,
+                            minHeight: box.maxHeight,
+                          ),
+                          child: _heroSection(context),
+                        ),
+                      ),
+                    ),
+                  ),
                   _statusStrip(context),
                 ],
               ),

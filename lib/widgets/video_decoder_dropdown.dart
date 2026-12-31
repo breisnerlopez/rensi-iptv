@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/services/video_decoder_service.dart';
 import 'package:rensi_iptv/utils/video_decoder_policy.dart';
@@ -46,7 +47,7 @@ class _VideoDecoderDropdownState extends State<VideoDecoderDropdown> {
         loc.dec_auto_resolved(loc.dec_mode_software),
     };
     return DropdownTileWidget<String>(
-      icon: Icons.memory,
+      icon: RensiIcons.quality,
       label: loc.video_decoding_label,
       description: loc.video_decoding_description,
       // Un valor que esta versión no conoce no debe romper el desplegable.

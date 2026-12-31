@@ -1,0 +1,357 @@
+{
+ "lib/controllers/cast_sender_controller.dart": {
+  "color": 3,
+  "fontSize": 1,
+  "radio": 1,
+  "icono": 1
+ },
+ "lib/main_tv.dart": {
+  "color": 1,
+  "fontSize": 1
+ },
+ "lib/qa/qa_runtime.dart": {
+  "color": 1
+ },
+ "lib/redesign/browse_redesign.dart": {
+  "color": 4,
+  "radio": 3,
+  "icono": 1
+ },
+ "lib/redesign/continue_watching_all_screen.dart": {
+  "color": 5,
+  "radio": 3,
+  "icono": 1
+ },
+ "lib/redesign/home_redesign.dart": {
+  "color": 22,
+  "radio": 14,
+  "icono": 10
+ },
+ "lib/redesign/list_redesign.dart": {
+  "radio": 1,
+  "icono": 4
+ },
+ "lib/redesign/live_redesign.dart": {
+  "color": 7,
+  "radio": 17,
+  "icono": 5
+ },
+ "lib/redesign/rensi_settings.dart": {
+  "radio": 1
+ },
+ "lib/redesign/rensi_widgets.dart": {
+  "color": 8,
+  "radio": 8,
+  "icono": 1
+ },
+ "lib/redesign/search_detail_sheet.dart": {
+  "color": 1,
+  "radio": 5,
+  "icono": 6
+ },
+ "lib/redesign/search_redesign.dart": {
+  "color": 2,
+  "radio": 7,
+  "icono": 21
+ },
+ "lib/screens/category_detail_screen.dart": {
+  "icono": 3
+ },
+ "lib/screens/developer_screen.dart": {
+  "icono": 29
+ },
+ "lib/screens/downloads_screen.dart": {
+  "color": 3,
+  "radio": 1,
+  "icono": 12
+ },
+ "lib/screens/file_browser_screen.dart": {
+  "icono": 9
+ },
+ "lib/screens/live_stream/live_stream_screen.dart": {
+  "color": 4,
+  "icono": 1
+ },
+ "lib/screens/m3u/m3u_data_loader_screen.dart": {
+  "color": 26,
+  "radio": 5,
+  "icono": 7,
+  "animación": 1
+ },
+ "lib/screens/m3u/m3u_home_screen.dart": {
+  "radio": 2,
+  "icono": 12
+ },
+ "lib/screens/m3u/m3u_player_screen.dart": {
+  "color": 1
+ },
+ "lib/screens/m3u/new_m3u_playlist_screen.dart": {
+  "radio": 18,
+  "icono": 10
+ },
+ "lib/screens/m3u/series/m3u_episode_screen.dart": {
+  "color": 1
+ },
+ "lib/screens/m3u/series/m3u_series_screen.dart": {
+  "color": 31,
+  "radio": 11,
+  "icono": 3,
+  "peso": 2
+ },
+ "lib/screens/movies/movie_screen.dart": {
+  "color": 24,
+  "radio": 8,
+  "icono": 11,
+  "peso": 4,
+  "animación": 4
+ },
+ "lib/screens/playlist_form_support.dart": {
+  "radio": 1,
+  "icono": 1
+ },
+ "lib/screens/series/episode_screen.dart": {
+  "color": 1
+ },
+ "lib/screens/series/series_screen.dart": {
+  "color": 55,
+  "radio": 22,
+  "icono": 18,
+  "peso": 2
+ },
+ "lib/screens/settings/category_settings_section.dart": {
+  "icono": 3
+ },
+ "lib/screens/settings/general_settings_section.dart": {
+  "color": 1,
+  "fontSize": 1,
+  "icono": 52
+ },
+ "lib/screens/settings/subtitle_settings_section.dart": {
+  "color": 5,
+  "radio": 1,
+  "icono": 15,
+  "peso": 4
+ },
+ "lib/screens/settings/trakt_settings_card.dart": {
+  "fontSize": 1,
+  "icono": 16
+ },
+ "lib/screens/settings/tv_home_settings_card.dart": {
+  "fontSize": 1,
+  "icono": 7
+ },
+ "lib/screens/tmdb_onboarding_screen.dart": {
+  "radio": 3,
+  "icono": 2
+ },
+ "lib/screens/trakt/trakt_connect_screen.dart": {
+  "fontSize": 7,
+  "icono": 1
+ },
+ "lib/screens/trakt/trakt_review_screen.dart": {
+  "fontSize": 3,
+  "icono": 2
+ },
+ "lib/screens/trakt/trakt_unmatched_screen.dart": {
+  "icono": 5
+ },
+ "lib/screens/trakt/trakt_widgets.dart": {
+  "color": 2,
+  "radio": 4
+ },
+ "lib/screens/tv/tv_receiver_home.dart": {
+  "color": 10,
+  "radio": 7,
+  "icono": 5
+ },
+ "lib/screens/xtream-codes/new_xtream_code_playlist_screen.dart": {
+  "fontSize": 1,
+  "radio": 8,
+  "icono": 12
+ },
+ "lib/screens/xtream-codes/xtream_code_data_loader_screen.dart": {
+  "color": 26,
+  "radio": 5,
+  "icono": 7,
+  "animación": 1
+ },
+ "lib/screens/xtream-codes/xtream_code_home_screen.dart": {
+  "radio": 2,
+  "icono": 12
+ },
+ "lib/utils/app_themes.dart": {
+  "color": 4,
+  "fontSize": 2,
+  "radio": 1,
+  "peso": 1
+ },
+ "lib/utils/backup_import_flow.dart": {
+  "icono": 2
+ },
+ "lib/utils/contrast.dart": {
+  "color": 4
+ },
+ "lib/utils/playlist_utils.dart": {
+  "color": 2,
+  "icono": 2
+ },
+ "lib/utils/show_loading_dialog.dart": {
+  "color": 4,
+  "radio": 1
+ },
+ "lib/utils/subscription_utils.dart": {
+  "color": 4
+ },
+ "lib/widgets/cast/cast_flow.dart": {
+  "color": 1,
+  "radio": 3,
+  "icono": 4
+ },
+ "lib/widgets/cast/cast_mini_controller.dart": {
+  "radio": 2,
+  "icono": 4
+ },
+ "lib/widgets/cast/casting_screen.dart": {
+  "icono": 15
+ },
+ "lib/widgets/cast/pause_info_panel.dart": {
+  "color": 18,
+  "radio": 4,
+  "icono": 4
+ },
+ "lib/widgets/cast/tv_receiver_host.dart": {
+  "color": 1,
+  "radio": 1,
+  "icono": 1
+ },
+ "lib/widgets/category_detail/category_app_bar.dart": {
+  "icono": 3
+ },
+ "lib/widgets/category_detail/content_states.dart": {
+  "color": 4,
+  "icono": 2
+ },
+ "lib/widgets/channel_number_overlay.dart": {
+  "color": 3,
+  "fontSize": 1,
+  "radio": 1
+ },
+ "lib/widgets/color_picker_tile_widget.dart": {
+  "color": 12,
+  "radio": 6
+ },
+ "lib/widgets/download_button.dart": {
+  "color": 2,
+  "icono": 5
+ },
+ "lib/widgets/dropdown_tile_widget.dart": {
+  "radio": 4,
+  "icono": 1
+ },
+ "lib/widgets/epg_guide_sheet.dart": {
+  "color": 1,
+  "radio": 2,
+  "icono": 4
+ },
+ "lib/widgets/info_tile_widget.dart": {
+  "color": 1
+ },
+ "lib/widgets/live/now_playing_line.dart": {
+  "radio": 1
+ },
+ "lib/widgets/parental_pin_dialog.dart": {
+  "icono": 1
+ },
+ "lib/widgets/player-buttons/back_button_widget.dart": {
+  "color": 1,
+  "icono": 1
+ },
+ "lib/widgets/player-buttons/sleep_timer_widget.dart": {
+  "color": 14,
+  "radio": 2,
+  "icono": 6
+ },
+ "lib/widgets/player-buttons/video_channel_selector_widget.dart": {
+  "color": 29,
+  "radio": 5,
+  "icono": 15
+ },
+ "lib/widgets/player-buttons/video_info_widget.dart": {
+  "color": 14,
+  "radio": 1,
+  "icono": 31
+ },
+ "lib/widgets/player-buttons/video_next_episode_widget.dart": {
+  "color": 1,
+  "icono": 1
+ },
+ "lib/widgets/player-buttons/video_settings_widget.dart": {
+  "color": 31,
+  "radio": 6,
+  "icono": 10,
+  "animación": 1
+ },
+ "lib/widgets/player-buttons/video_title_widget.dart": {
+  "color": 1
+ },
+ "lib/widgets/player_widget.dart": {
+  "color": 84,
+  "fontSize": 1,
+  "radio": 14,
+  "icono": 27
+ },
+ "lib/widgets/playlist_info_widget.dart": {
+  "color": 2,
+  "icono": 8
+ },
+ "lib/widgets/playlist_switcher_button.dart": {
+  "icono": 4
+ },
+ "lib/widgets/save_to_list_button.dart": {
+  "color": 3,
+  "icono": 2
+ },
+ "lib/widgets/section_title_widget.dart": {
+  "fontSize": 1
+ },
+ "lib/widgets/server_info_widget.dart": {
+  "icono": 3
+ },
+ "lib/widgets/slider_tile_widget.dart": {
+  "radio": 1,
+  "peso": 2
+ },
+ "lib/widgets/status_card_widget.dart": {
+  "color": 2,
+  "icono": 3
+ },
+ "lib/widgets/subscription_info_widget.dart": {
+  "icono": 3
+ },
+ "lib/widgets/tmdb_cast_rail.dart": {
+  "radio": 2,
+  "icono": 1
+ },
+ "lib/widgets/tmdb_enrichment.dart": {
+  "color": 5,
+  "peso": 2
+ },
+ "lib/widgets/tv/tv_field_traversal.dart": {
+  "radio": 1
+ },
+ "lib/widgets/tv/tv_keyboard.dart": {
+  "radio": 4
+ },
+ "lib/widgets/tv/tv_page_focus.dart": {
+  "radio": 1
+ },
+ "lib/widgets/tv/tv_pin_pad.dart": {
+  "radio": 3,
+  "icono": 2
+ },
+ "lib/widgets/video_widget.dart": {
+  "color": 3,
+  "radio": 1,
+  "icono": 1
+ }
+}

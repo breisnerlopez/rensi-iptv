@@ -1,0 +1,17 @@
+{
+  "foc_signin_bad_credentials": "رفض المزوّد اسم المستخدم أو كلمة المرور. تحقق من كليهما.",
+  "foc_signin_unreachable": "تعذّر الوصول إلى هذا الخادم. تحقق من العنوان والمنفذ.",
+  "foc_signin_timeout": "استغرق الخادم وقتًا طويلًا للرد. تحقق من العنوان أو حاول مجددًا.",
+  "foc_signin_expired": "انتهت صلاحية هذا الحساب. جدّده لدى مزوّدك.",
+  "foc_signin_disabled": "عطّل المزوّد هذا الحساب.",
+  "foc_signin_not_panel": "ردّ الخادم، لكنه ليس لوحة Xtream Codes. تحقق من العنوان.",
+  "foc_signin_http_error": "ردّ الخادم بالخطأ {code}. حاول لاحقًا.",
+  "foc_checking_server": "جارٍ التحقق من الخادم…",
+  "foc_pin_new": "اختر رمز PIN من {min} أرقام على الأقل",
+  "foc_pin_repeat": "أعد إدخال رمز PIN",
+  "foc_pin_too_short": "يجب أن يتكوّن رمز PIN من {min} أرقام على الأقل",
+  "foc_pin_mismatch": "رمزا PIN غير متطابقين. ابدأ من جديد.",
+  "foc_pin_wait": "محاولات كثيرة جدًا. انتظر {seconds} ث.",
+  "foc_xtream_title": "قائمة Xtream Codes",
+  "foc_form_remote_hint": "اضغط موافق على الحقل للكتابة، ورجوع لإغلاق لوحة المفاتيح."
+}

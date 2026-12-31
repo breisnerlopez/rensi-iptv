@@ -17,6 +17,7 @@ import 'package:flutter/services.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/epg_refresh_service.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
+import 'package:rensi_iptv/widgets/dispose_with_dialog.dart';
 import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 import 'package:rensi_iptv/controllers/watch_history_controller.dart';
 import 'package:provider/provider.dart';
@@ -42,7 +43,9 @@ import '../m3u/m3u_data_loader_screen.dart';
 import '../playlist_screen.dart';
 import '../xtream-codes/xtream_code_data_loader_screen.dart';
 import 'category_settings_section.dart';
+import 'package:rensi_iptv/widgets/tv/focus_highlight.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
+import 'package:rensi_iptv/widgets/tv/tv_page_focus.dart';
 
 final controller = XtreamCodeHomeController(true);
 
@@ -146,6 +149,7 @@ String _videoDecoder = 'auto';
       final pauseCastOnCall = await UserPreferences.getPauseCastOnCall();
       final standaloneGrants = await StandaloneConsentStore.listGranted();
       final playlistNames = await _loadPlaylistNames();
+      if (!mounted) return;
       setState(() {
         _prefAudioLang =
             _audioLangOptions.contains(prefAudio) ? prefAudio : 'auto';
@@ -176,6 +180,7 @@ String _videoDecoder = 'auto';
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _isLoading = false;
       });
@@ -337,7 +342,7 @@ String _videoDecoder = 'auto';
       if (!await showParentalPinDialog(context)) return;
     }
     if (!mounted) return;
-    final newPin = await _promptNewPin();
+    final newPin = await showNewParentalPinDialog(context);
     if (newPin == null) return;
     await svc.setPin(newPin);
     if (!mounted) return;
@@ -375,71 +380,6 @@ String _videoDecoder = 'auto';
     setState(() => _hasParentalPin = false);
   }
 
-  /// Prompt a new PIN twice; returns it only if ≥4 digits and both match.
-  Future<String?> _promptNewPin() {
-    final c1 = TextEditingController();
-    final c2 = TextEditingController();
-    return showDialog<String>(
-      context: context,
-      builder: (ctx) {
-        String? err;
-        return StatefulBuilder(
-          builder: (ctx, setLocal) => AlertDialog(
-            title: Text(context.loc.parental_set_pin),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TvFieldTraversal(
-                  child: TextField(
-                    controller: c1,
-                    autofocus: true,
-                    obscureText: true,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: InputDecoration(
-                      labelText: context.loc.parental_pin_hint,
-                      prefixIcon: Icon(Icons.lock_outline,
-                          color: Theme.of(context).colorScheme.primary),
-                    ),
-                  ),
-                ),
-                TvFieldTraversal(
-                  child: TextField(
-                    controller: c2,
-                    obscureText: true,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: InputDecoration(
-                        labelText: context.loc.parental_enter_pin,
-                        prefixIcon: Icon(Icons.lock_outline,
-                            color: Theme.of(context).colorScheme.primary),
-                        errorText: err),
-                  ),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: Text(context.loc.cancel)),
-              FilledButton(
-                onPressed: () {
-                  final p1 = c1.text.trim();
-                  if (p1.length < 4 || p1 != c2.text.trim()) {
-                    setLocal(() => err = context.loc.parental_wrong_pin);
-                    return;
-                  }
-                  Navigator.pop(ctx, p1);
-                },
-                child: Text(context.loc.confirm),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
   Future<void> _confirmClearHistory() async {
     final ok = await showDialog<bool>(
       context: context,
@@ -448,6 +388,7 @@ String _videoDecoder = 'auto';
         content: Text(context.loc.clear_all_history_confirmation),
         actions: [
           TextButton(
+            autofocus: true,
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: Text(context.loc.cancel),
           ),
@@ -542,112 +483,123 @@ String _videoDecoder = 'auto';
   }) async {
     final controller = TextEditingController();
     final confirmController = TextEditingController();
+    // Outside the builder: a rebuild must not swap (and leak) the focused node.
+    final confirmNode = FocusNode();
     String? errorText;
-    try {
-      return await showDialog<String?>(
-        context: context,
-        builder: (dialogContext) {
-          final confirmNode = FocusNode();
-          return StatefulBuilder(
-            builder: (statefulContext, setLocal) {
-              void confirmSubmit() {
-                final value = controller.text;
-                if (requireConfirm && value != confirmController.text) {
-                  setLocal(() {
-                    errorText = context.loc.backup_passphrase_mismatch;
-                  });
-                  return;
-                }
-                Navigator.pop(dialogContext, value);
+    return showDialog<String?>(
+      context: context,
+      builder: (dialogContext) {
+        return DisposeWithDialog(
+          disposables: [controller, confirmController, confirmNode],
+          child: StatefulBuilder(
+          builder: (statefulContext, setLocal) {
+            void confirmSubmit() {
+              final value = controller.text;
+              if (requireConfirm && value != confirmController.text) {
+                setLocal(() {
+                  errorText = context.loc.backup_passphrase_mismatch;
+                });
+                return;
               }
+              Navigator.pop(dialogContext, value);
+            }
 
-              return AlertDialog(
-                title: Text(title),
-                content: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(subtitle),
-                    const SizedBox(height: 12),
-                    TvFieldTraversal(child: TextField(
-                      controller: controller,
-                      autofocus: true,
+            return AlertDialog(
+              // The keyboard leaves half a panel on TV.
+              scrollable: true,
+              title: Text(title),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(subtitle),
+                  const SizedBox(height: 12),
+                  TvFieldTraversal.editOnOk(
+                    builder: (context, field) => TextField(
+                    controller: controller,
+                    autofocus: true,
+                    focusNode: field.focusNode,
+                    readOnly: field.readOnly,
+                    onTap: field.onTap,
+                    onEditingComplete: field.onEditingComplete,
+                    obscureText: true,
+                    textInputAction: requireConfirm
+                        ? TextInputAction.next
+                        : TextInputAction.done,
+                    onSubmitted: (_) {
+                      if (requireConfirm) {
+                        confirmNode.requestFocus();
+                      } else {
+                        confirmSubmit();
+                      }
+                    },
+                    decoration: InputDecoration(
+                      labelText: context.loc.backup_passphrase_field,
+                      prefixIcon: Icon(Icons.lock_outline,
+                          color: Theme.of(context).colorScheme.primary),
+                      errorText: errorText,
+                    ),
+                  )),
+                  if (requireConfirm) ...[
+                    const SizedBox(height: 8),
+                    TvFieldTraversal.editOnOk(
+                      focusNode: confirmNode,
+                      builder: (context, field) => TextField(
+                      controller: confirmController,
+                      focusNode: field.focusNode,
+                      readOnly: field.readOnly,
+                      onTap: field.onTap,
+                      onEditingComplete: field.onEditingComplete,
                       obscureText: true,
-                      textInputAction: requireConfirm
-                          ? TextInputAction.next
-                          : TextInputAction.done,
-                      onSubmitted: (_) {
-                        if (requireConfirm) {
-                          confirmNode.requestFocus();
-                        } else {
-                          confirmSubmit();
-                        }
-                      },
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => confirmSubmit(),
                       decoration: InputDecoration(
-                        labelText: context.loc.backup_passphrase_field,
+                        labelText: context.loc.backup_passphrase_confirm,
                         prefixIcon: Icon(Icons.lock_outline,
                             color: Theme.of(context).colorScheme.primary),
-                        errorText: errorText,
                       ),
                     )),
-                    if (requireConfirm) ...[
-                      const SizedBox(height: 8),
-                      TvFieldTraversal(child: TextField(
-                        controller: confirmController,
-                        focusNode: confirmNode,
-                        obscureText: true,
-                        textInputAction: TextInputAction.done,
-                        onSubmitted: (_) => confirmSubmit(),
-                        decoration: InputDecoration(
-                          labelText: context.loc.backup_passphrase_confirm,
-                          prefixIcon: Icon(Icons.lock_outline,
-                              color: Theme.of(context).colorScheme.primary),
-                        ),
-                      )),
-                      const SizedBox(height: 8),
-                      Text(
-                        context.loc.backup_plain_warning,
-                        style: TextStyle(
-                          color: Theme.of(statefulContext).colorScheme.error,
-                          fontSize: 12,
-                        ),
+                    const SizedBox(height: 8),
+                    Text(
+                      context.loc.backup_plain_warning,
+                      style: TextStyle(
+                        color: Theme.of(statefulContext).colorScheme.error,
+                        fontSize: 12,
                       ),
-                    ],
+                    ),
                   ],
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(dialogContext, null),
-                    child: Text(context.loc.cancel),
-                  ),
-                  if (!forImport && !requireConfirm)
-                    TextButton(
-                      onPressed: () => Navigator.pop(dialogContext, ''),
-                      child: Text(context.loc.backup_skip_encryption),
-                    ),
-                  if (requireConfirm)
-                    TextButton(
-                      onPressed: () => Navigator.pop(dialogContext, ''),
-                      child: Text(context.loc.backup_skip_encryption),
-                    ),
-                  FilledButton(
-                    onPressed: confirmSubmit,
-                    child: Text(
-                      forImport
-                          ? context.loc.tmdb_search_button
-                          : context.loc.backup_encrypt,
-                    ),
-                  ),
                 ],
-              );
-            },
-          );
-        },
-      );
-    } finally {
-      controller.dispose();
-      confirmController.dispose();
-    }
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, null),
+                  child: Text(context.loc.cancel),
+                ),
+                if (!forImport && !requireConfirm)
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext, ''),
+                    child: Text(context.loc.backup_skip_encryption),
+                  ),
+                if (requireConfirm)
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext, ''),
+                    child: Text(context.loc.backup_skip_encryption),
+                  ),
+                FilledButton(
+                  onPressed: confirmSubmit,
+                  child: Text(
+                    forImport
+                        ? context.loc.tmdb_search_button
+                        : context.loc.backup_encrypt,
+                  ),
+                ),
+              ],
+            );
+          },
+          ),
+        );
+      },
+    );
   }
 
   @override
@@ -655,7 +607,9 @@ String _videoDecoder = 'auto';
     final themeProvider = Provider.of<ThemeProvider>(context);
     return _isLoading
         ? const Center(child: CircularProgressIndicator())
-        : Column(
+        : TvPageFocus(
+            autofocus: true,
+            child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // Group 1 — Playlists / account & content: switch playlist,
@@ -770,7 +724,12 @@ String _videoDecoder = 'auto';
                                 else
                                   Text(context.loc.tmdb_credential_missing),
                                 const SizedBox(height: 8),
-                                TvFieldTraversal(child: TextField(
+                                TvFieldTraversal.editOnOk(
+                                  builder: (context, field) => TextField(
+                                  focusNode: field.focusNode,
+                                  readOnly: field.readOnly,
+                                  onTap: field.onTap,
+                                  onEditingComplete: field.onEditingComplete,
                                   obscureText: true,
                                   textInputAction: TextInputAction.done,
                                   onChanged: (v) => _tmdbToken = v,
@@ -789,9 +748,12 @@ String _videoDecoder = 'auto';
                                 const SizedBox(height: 8),
                                 Align(
                                   alignment: Alignment.centerRight,
-                                  child: FilledButton(
-                                    onPressed: _saveTmdbCredential,
-                                    child: Text(context.loc.save),
+                                  child: FocusHighlight(
+                                    shape: const StadiumBorder(),
+                                    child: FilledButton(
+                                      onPressed: _saveTmdbCredential,
+                                      child: Text(context.loc.save),
+                                    ),
                                   ),
                                 ),
                               ],
@@ -819,9 +781,13 @@ String _videoDecoder = 'auto';
                                   .colorScheme
                                   .onSurfaceVariant)),
                       const SizedBox(height: 10),
-                      TvFieldTraversal(
-                        child: TextField(
+                      TvFieldTraversal.editOnOk(
+                          builder: (context, field) => TextField(
                           controller: _xmltvController,
+                          focusNode: field.focusNode,
+                          readOnly: field.readOnly,
+                          onTap: field.onTap,
+                          onEditingComplete: field.onEditingComplete,
                           keyboardType: TextInputType.url,
                           decoration: InputDecoration(
                             labelText: context.loc.epg_xmltv_url,
@@ -834,8 +800,15 @@ String _videoDecoder = 'auto';
                       const SizedBox(height: 10),
                       Align(
                         alignment: Alignment.centerRight,
-                        child: FilledButton.icon(
-                          onPressed: _refreshingEpg ? null : _saveAndRefreshEpg,
+                        child: FocusHighlight(
+                          shape: const StadiumBorder(),
+                          child: FilledButton.icon(
+                          // Re-entry is guarded inside; a disabled button
+                          // would drop the focus on a television.
+                          onPressed: _refreshingEpg &&
+                                  !ResponsiveHelper.isTenFoot(context)
+                              ? null
+                              : _saveAndRefreshEpg,
                           icon: _refreshingEpg
                               ? const SizedBox(
                                   width: 16,
@@ -844,6 +817,7 @@ String _videoDecoder = 'auto';
                                       strokeWidth: 2))
                               : const Icon(Icons.refresh),
                           label: Text(context.loc.epg_refresh),
+                        ),
                         ),
                       ),
                     ],
@@ -948,8 +922,11 @@ String _videoDecoder = 'auto';
                         );
                       },
                     ),
-                    if (Theme.of(context).platform == TargetPlatform.android ||
-                        Theme.of(context).platform == TargetPlatform.iOS) ...[
+                    // Touch gestures: meaningless without a touch screen.
+                    if (!ResponsiveHelper.isTenFoot(context) &&
+                        (Theme.of(context).platform == TargetPlatform.android ||
+                            Theme.of(context).platform ==
+                                TargetPlatform.iOS)) ...[
                       const Divider(height: 1),
                       SwitchListTile(
                         secondary: const Icon(Icons.brightness_6),
@@ -1089,12 +1066,17 @@ String _videoDecoder = 'auto';
                               _playlistNames[g.providerId] ?? g.providerId),
                           subtitle:
                               Text(context.loc.tv_standalone_revoke_action),
-                          trailing: IconButton(
-                            icon: const Icon(Icons.delete_outline),
-                            tooltip: context.loc.tv_standalone_revoke_action,
-                            onPressed: () => _forgetStandaloneGrant(
-                                g.tvId, g.providerId),
-                          ),
+                          // Same action as the row: with a remote it would be
+                          // a second, redundant focus stop.
+                          trailing: ResponsiveHelper.isTenFoot(context)
+                              ? const Icon(Icons.delete_outline)
+                              : IconButton(
+                                  icon: const Icon(Icons.delete_outline),
+                                  tooltip:
+                                      context.loc.tv_standalone_revoke_action,
+                                  onPressed: () => _forgetStandaloneGrant(
+                                      g.tvId, g.providerId),
+                                ),
                           onTap: () =>
                               _forgetStandaloneGrant(g.tvId, g.providerId),
                         ),
@@ -1301,11 +1283,20 @@ String _videoDecoder = 'auto';
                         final url = Uri.parse(
                           'https://github.com/breisnerlopez/rensi-iptv',
                         );
-                        if (await canLaunchUrl(url)) {
-                          await launchUrl(
-                            url,
-                            mode: LaunchMode.externalApplication,
-                          );
+                        final messenger = ScaffoldMessenger.of(context);
+                        var opened = false;
+                        try {
+                          opened = await canLaunchUrl(url) &&
+                              await launchUrl(
+                                url,
+                                mode: LaunchMode.externalApplication,
+                              );
+                        } catch (_) {}
+                        // Most televisions have no browser: show the address
+                        // instead of doing nothing.
+                        if (!opened) {
+                          messenger.showSnackBar(
+                              SnackBar(content: Text(url.toString())));
                         }
                       },
                     ),
@@ -1313,6 +1304,7 @@ String _videoDecoder = 'auto';
                 ),
               ),
             ],
+          ),
           );
   }
 
@@ -1435,7 +1427,9 @@ class _AccentSwatch extends StatelessWidget {
       selected: selected,
       button: true,
       label: accent.id,
-      child: InkResponse(
+      child: FocusHighlight(
+        shape: const CircleBorder(),
+        child: InkResponse(
         onTap: onTap,
         radius: 28,
         child: Container(
@@ -1455,6 +1449,7 @@ class _AccentSwatch extends StatelessWidget {
               ? Icon(Icons.check, size: 20, color: accent.onAccent)
               : null,
         ),
+      ),
       ),
     );
   }

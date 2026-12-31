@@ -98,16 +98,23 @@ void main() {
   testWidgets('el botón enfocado lleva el anillo de foco de TV',
       (tester) async {
     await pump(tester, noResponse: false);
-    Object ringOf(String text) => tester
-        .widgetList<AnimatedContainer>(find.descendant(
-            of: find.ancestor(
-                of: find.text(text), matching: find.byType(FocusHighlight)),
-            matching: find.byType(AnimatedContainer)))
-        .map((c) => '${c.decoration}${c.foregroundDecoration}')
-        .join();
+    // El anillo solo sale al navegar con mando o teclado.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    Color ringOf(String text) {
+      final box = tester
+          .widgetList<DecoratedBox>(find.descendant(
+              of: find.ancestor(
+                  of: find.text(text), matching: find.byType(FocusHighlight)),
+              matching: find.byType(DecoratedBox)))
+          .first;
+      final shape = (box.decoration as ShapeDecoration).shape;
+      return (shape as OutlinedBorder).side.color;
+    }
+
     final focused = ringOf('Reproducir ahora');
-    expect(focused, isNotEmpty);
-    expect(focused, isNot(ringOf('Reintentar')));
+    expect(focused.a, greaterThan(0));
+    expect(ringOf('Reintentar').a, 0);
   });
 
   testWidgets('las demás teclas del mando siguen llegando al reproductor',

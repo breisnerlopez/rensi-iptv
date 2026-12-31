@@ -70,6 +70,8 @@ class UserPreferences {
     // One-shot onboarding/hint counters: per-install UX state.
     _keyOkHintCount,
     _keyTmdbOnboardingSeen,
+    // Dónde se quedó el foco en cada categoría: posición, no preferencia.
+    _keyCatalogFocus,
   ];
 
   /// Every key a backup carries (read-only view of the allowlist, for tests).
@@ -118,6 +120,17 @@ class UserPreferences {
     _keyTvHomeWatchNext,
     _keyVideoDecoder,
     _keyVideoDecoderDevice,
+    _keyTraktEnabled,
+    _keyTraktSyncScrobble,
+    _keyTraktSyncHistory,
+    _keyTraktSyncProgress,
+    _keyTraktSyncWatchlist,
+    _keyTraktClientIdCustom,
+    _keyTraktMatches,
+    _keyCatalogMovies,
+    _keyCatalogSeries,
+    _keyTvTextScale,
+    _keyTvReduceMotion,
   ];
 
   static Future<Map<String, Object>> exportSettings() async {
@@ -204,6 +217,11 @@ class UserPreferences {
       }
       return null;
     },
+    _keyTvTextScale: (v) {
+      if (v is num) return v.toDouble().clamp(1.0, 1.3);
+      return null;
+    },
+    _keyTvReduceMotion: (v) => v is bool ? v : null,
     // A backup is user-supplied JSON: only accept an http(s) EPG source.
     _keyXmltvUrl: (v) {
       if (v is! String) return null;
@@ -221,6 +239,8 @@ class UserPreferences {
     _hiddenCategoriesKey: _stringListOrNull,
     _lockedCategoriesKey: _stringListOrNull,
     _keyRecentSearches: _stringListOrNull,
+    _keyCatalogMovies: (v) => v is String ? v : null,
+    _keyCatalogSeries: (v) => v is String ? v : null,
     _keyTmdbWishlist: (v) {
       if (v is! String) return null;
       try {
@@ -793,4 +813,103 @@ class UserPreferences {
     await prefs.setString(_keyVideoDecoderMemory,
         jsonEncode({'device': device, 'codecs': codecs}));
   }
+
+  // ── Trakt (ver lib/services/trakt/) ────────────────────────────────────────
+  static const String _keyTraktEnabled = 'trakt_enabled';
+  static const String _keyTraktSyncScrobble = 'trakt_sync_scrobble';
+  static const String _keyTraktSyncHistory = 'trakt_sync_history';
+  static const String _keyTraktSyncProgress = 'trakt_sync_progress';
+  static const String _keyTraktSyncWatchlist = 'trakt_sync_watchlist';
+  static const String _keyTraktClientIdCustom = 'trakt_client_id_custom';
+  static const String _keyTraktMatches = 'trakt_matches';
+
+  // Lectura tolerante: una copia editada a mano puede traer otro tipo.
+  static Future<bool> _traktFlag(String key) async =>
+      (await SharedPreferences.getInstance()).get(key) != false;
+
+  static Future<void> _setTraktFlag(String key, bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(key, value);
+
+  static Future<bool> getTraktEnabled() => _traktFlag(_keyTraktEnabled);
+  static Future<void> setTraktEnabled(bool v) =>
+      _setTraktFlag(_keyTraktEnabled, v);
+
+  static Future<bool> getTraktSyncScrobble() =>
+      _traktFlag(_keyTraktSyncScrobble);
+  static Future<void> setTraktSyncScrobble(bool v) =>
+      _setTraktFlag(_keyTraktSyncScrobble, v);
+
+  static Future<bool> getTraktSyncHistory() => _traktFlag(_keyTraktSyncHistory);
+  static Future<void> setTraktSyncHistory(bool v) =>
+      _setTraktFlag(_keyTraktSyncHistory, v);
+
+  static Future<bool> getTraktSyncProgress() =>
+      _traktFlag(_keyTraktSyncProgress);
+  static Future<void> setTraktSyncProgress(bool v) =>
+      _setTraktFlag(_keyTraktSyncProgress, v);
+
+  static Future<bool> getTraktSyncWatchlist() =>
+      _traktFlag(_keyTraktSyncWatchlist);
+  static Future<void> setTraktSyncWatchlist(bool v) =>
+      _setTraktFlag(_keyTraktSyncWatchlist, v);
+
+  static Future<String> getTraktClientIdCustom() async {
+    final v =
+        (await SharedPreferences.getInstance()).get(_keyTraktClientIdCustom);
+    return v is String ? v.trim() : '';
+  }
+
+  static Future<void> setTraktClientIdCustom(String v) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keyTraktClientIdCustom, v.trim());
+
+  /// Títulos emparejados a mano, en JSON.
+  static Future<String> getTraktMatches() async {
+    final v = (await SharedPreferences.getInstance()).get(_keyTraktMatches);
+    return v is String ? v : '';
+  }
+
+  static Future<void> setTraktMatches(String json) async =>
+      (await SharedPreferences.getInstance()).setString(_keyTraktMatches, json);
+  // ── Presentación en TV (ver RensiDisplay, lib/design/rensi_display.dart) ───
+
+  static const String _keyTvTextScale = 'tv_text_scale';
+  static const String _keyTvReduceMotion = 'tv_reduce_motion';
+
+  /// Tamaño del texto en TV: 1,0 / 1,15 / 1,3. Null si nunca se eligió.
+  static Future<double?> getTvTextScale() async =>
+      (await SharedPreferences.getInstance()).getDouble(_keyTvTextScale);
+
+  static Future<void> setTvTextScale(double value) async =>
+      (await SharedPreferences.getInstance()).setDouble(_keyTvTextScale, value);
+
+  static Future<bool> getTvReduceMotion() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyTvReduceMotion) ??
+      false;
+
+  static Future<void> setTvReduceMotion(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyTvReduceMotion, value);
+
+  // ── Catálogo (Películas / Series) ──────────────────────────────────────────
+  // JSON con orden, filtros y última categoría de cada sección. Quien lo lee
+  // tolera cualquier cosa (CatalogSettings.decode): una copia vieja no rompe.
+  static const String _keyCatalogMovies = 'catalog_view_movies';
+  static const String _keyCatalogSeries = 'catalog_view_series';
+  static const String _keyCatalogFocus = 'catalog_focus_memory';
+
+  static Future<String?> getCatalogView({required bool series}) async =>
+      (await SharedPreferences.getInstance())
+          .getString(series ? _keyCatalogSeries : _keyCatalogMovies);
+
+  static Future<void> setCatalogView(String json,
+          {required bool series}) async =>
+      (await SharedPreferences.getInstance())
+          .setString(series ? _keyCatalogSeries : _keyCatalogMovies, json);
+
+  static Future<String?> getCatalogFocus() async =>
+      (await SharedPreferences.getInstance()).getString(_keyCatalogFocus);
+
+  static Future<void> setCatalogFocus(String json) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keyCatalogFocus, json);
 }

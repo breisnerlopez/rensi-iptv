@@ -24,9 +24,8 @@ class MainActivity : AudioServiceActivity() {
     private val callStateChannel = "info.breisner.rensi.iptv/callstate"
     private val tvHomeChannel = "info.breisner.rensi.iptv/tvhome"
 
-    // TV home screen (preview channels + Watch Next). Provider I/O is blocking,
-    // so every call runs on this single background thread and answers on main.
-    private val tvHomeExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    // TV home screen (preview channels + Watch Next). Its blocking work runs on
+    // [TvHomeThreads], which outlive this activity as the engine does.
     private var tvHomeMethodChannel: MethodChannel? = null
     // A rensi://open?… link that launched the activity and Dart has not seen
     // yet. Dart collects it with "takeInitialLink" at start and on every
@@ -78,8 +77,15 @@ class MainActivity : AudioServiceActivity() {
     // Any? so the class still loads on older API levels (the type is 31+).
     private var telephonyCallback: Any? = null
 
+    // Before the engine exists: creating it already runs Dart (see TvDevice).
+    override fun provideFlutterEngine(context: android.content.Context): FlutterEngine? {
+        TvDevice.publish(context)
+        return super.provideFlutterEngine(context)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        TvDevice.push(this, flutterEngine.dartExecutor.binaryMessenger)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, pipChannel)
             .setMethodCallHandler { call, result ->
@@ -154,7 +160,8 @@ class MainActivity : AudioServiceActivity() {
                 }
             }
 
-        val tvHome = TvHomePublisher(applicationContext)
+        val tvKeeper = TvHomeKeeper(applicationContext)
+        val tvHome = tvKeeper.publisher
         tvHomePublisher = tvHome
         tvHomeMethodChannel =
             MethodChannel(flutterEngine.dartExecutor.binaryMessenger, tvHomeChannel).apply {
@@ -173,27 +180,53 @@ class MainActivity : AudioServiceActivity() {
                             },
                         )
                         "syncChannel", "removeChannel", "clearChannel", "syncWatchNext",
-                        "status" ->
-                            runTvHome(result) {
+                        "withdraw", "status", "launcher" ->
+                            runTvHome(call.method, result) {
                                 when (call.method) {
-                                    "syncChannel" -> tvHome.syncChannel(
+                                    "syncChannel" -> tvKeeper.syncChannel(
                                         call.argument<String>("key") ?: "",
                                         call.argument<String>("name") ?: "",
                                         call.argument<String>("appLink") ?: "rensi://open",
                                         call.argument<List<Map<String, Any?>>>("programs")
                                             ?: emptyList(),
+                                        call.argument<List<String>>("replaces") ?: emptyList(),
                                     )
                                     "removeChannel" ->
-                                        tvHome.removeChannel(call.argument<String>("key") ?: "")
+                                        tvKeeper.removeChannel(call.argument<String>("key") ?: "")
                                     "clearChannel" ->
-                                        tvHome.clearChannel(call.argument<String>("key") ?: "")
-                                    "syncWatchNext" -> tvHome.syncWatchNext(
+                                        tvKeeper.clearChannel(
+                                            call.argument<String>("key") ?: "",
+                                            call.argument<List<String>>("replaces")
+                                                ?: emptyList(),
+                                        )
+                                    "launcher" -> tvHome.launcherPackage()
+                                    "syncWatchNext" -> tvKeeper.syncWatchNext(
                                         call.argument<List<Map<String, Any?>>>("items")
                                             ?: emptyList(),
                                         call.argument<Boolean>("purge") ?: false,
                                     )
+                                    "withdraw" -> tvKeeper.withdraw(
+                                        TvHomeWithdrawal(
+                                            categories = call.argument<List<String>>("categories")
+                                                .orEmpty().toSet(),
+                                            playlist = call.argument<String>("playlist"),
+                                            allResume = call.argument<Boolean>("allResume")
+                                                ?: false,
+                                            resumeKeys = call.argument<List<String>>("resume")
+                                                .orEmpty().toSet(),
+                                        ),
+                                    )
                                     else -> tvHome.status()
                                 }
+                            }
+                        "prepareCards" ->
+                            runTvHome(call.method, result, TvHomeThreads.posters) {
+                                TvCardRenderer(applicationContext).prepare(
+                                    call.argument<List<Map<String, Any?>>>("cards")
+                                        ?: emptyList(),
+                                    call.argument<Boolean>("wide") ?: false,
+                                    call.argument<Number>("timeoutMs")?.toLong() ?: 5_000L,
+                                )
                             }
                         "requestBrowsable" ->
                             requestTvRowBrowsable(tvHome, call.argument<String>("key") ?: "", result)
@@ -256,18 +289,24 @@ class MainActivity : AudioServiceActivity() {
     // from a vendor's provider must still complete the Dart future (which is
     // what the sync queue waits on), and a launcher row never crashes the app.
     // Only the class name is reported: messages can carry URIs.
-    private fun runTvHome(result: MethodChannel.Result, work: () -> Any?) {
+    private fun runTvHome(
+        operation: String,
+        result: MethodChannel.Result,
+        executor: java.util.concurrent.Executor = TvHomeThreads.provider,
+        work: () -> Any?,
+    ) {
         try {
-            tvHomeExecutor.execute {
+            executor.execute {
                 try {
                     val value = work()
                     runOnUiThread { result.success(value) }
                 } catch (t: Throwable) {
+                    TvHomePublisher.recordError(operation, t)
                     runOnUiThread { result.error("tvhome", t.javaClass.simpleName, null) }
                 }
             }
         } catch (t: Throwable) {
-            // Executor already shut down (activity destroyed, engine still alive).
+            // Not even a thread to be had.
             result.error("tvhome", t.javaClass.simpleName, null)
         }
     }
@@ -281,7 +320,7 @@ class MainActivity : AudioServiceActivity() {
         result: MethodChannel.Result,
     ) {
         try {
-            tvHomeExecutor.execute {
+            TvHomeThreads.provider.execute {
                 var shown = false
                 var request: Intent? = null
                 try {
@@ -328,7 +367,7 @@ class MainActivity : AudioServiceActivity() {
             return
         }
         try {
-            tvHomeExecutor.execute {
+            TvHomeThreads.provider.execute {
                 val shown = try {
                     tvHome.isChannelBrowsable(key)
                 } catch (_: Throwable) {
@@ -358,11 +397,9 @@ class MainActivity : AudioServiceActivity() {
             } catch (_: Throwable) {
             }
         }
-        // Queued work still runs and answers; the thread then ends instead of
-        // leaking one per activity instance. The channel handler is left alone:
-        // a new instance may already have registered its own on the shared
+        // The channel handler is left alone: Dart goes on publishing through it,
+        // and a new instance may already have registered its own on the shared
         // engine.
-        tvHomeExecutor.shutdown()
         super.onDestroy()
     }
 
@@ -533,16 +570,7 @@ class MainActivity : AudioServiceActivity() {
 
     // True on real Android TV / leanback devices. Used by Dart as the primary
     // (platform-level) TV signal instead of guessing from screen width.
-    private fun isTelevision(): Boolean {
-        val uiModeManager = getSystemService(android.content.Context.UI_MODE_SERVICE)
-            as? android.app.UiModeManager
-        if (uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION) {
-            return true
-        }
-        return packageManager.hasSystemFeature(
-            android.content.pm.PackageManager.FEATURE_LEANBACK
-        ) || packageManager.hasSystemFeature("android.hardware.type.television")
-    }
+    private fun isTelevision(): Boolean = TvDevice.isTelevision(this)
 
     private fun isPipSupported(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
