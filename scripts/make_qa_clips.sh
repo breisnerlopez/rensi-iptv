@@ -10,6 +10,10 @@
 #   c4  HEVC Main10 2160p24 SDR, mkv, 1 min
 #   c5  MPEG-TS H.264 720p50, 5 min
 #   c6  HEVC 2656x1072 23,976 píxel 80:83, 2 AAC, 2 ASS, mkv, 4 min (sonda S4e)
+#   c9  H.264 1080p24, E-AC-3 5.1, mkv, 1 min        (sonido, S5)
+#   c10 H.264 1080p24, DTS 5.1, mkv, 1 min
+#   c11 H.264 720p24, AC-3 5.1 «paseo de canales»: suena uno cada vez, 2 s, en el
+#       orden FL FR C LFE SL SR, 5 vueltas, mkv, 1 min
 set -euo pipefail
 dir=${1:?uso: make_qa_clips.sh DIR}
 ff=${FFMPEG:-ffmpeg}
@@ -58,4 +62,13 @@ make c6-hevc-2656x1072p24.mkv $(src 2656x1072 24000/1001 240) $(tone 440 240) $(
   -x265-params log-level=error -pix_fmt yuv420p -c:a aac -ac 2 -c:s ass -t 240 \
   -metadata:s:a:0 language=spa -metadata:s:a:1 language=eng \
   -metadata:s:s:0 language=spa -metadata:s:s:1 language=eng
+paseo() { # un tono por canal, solo durante su turno de 2 s de cada 12
+  local e="" i f; for i in 0 1 2 3 4 5; do f=1000; [ $i = 3 ] && f=60
+    e+="${e:+|}0.25*sin(2*PI*$f*t)*eq(floor(mod(t\\,12)/2)\\,$i)"; done
+  echo "-f lavfi -i aevalsrc=exprs=$e:c=5.1(side):s=48000:d=60"
+}
+make c9-h264-eac3-51.mkv $(src 1920x1080 24 60) $(tone 440 60) $h264 -c:a eac3 -ac 6
+make c10-h264-dts-51.mkv $(src 1920x1080 24 60) $(tone 440 60) \
+  $h264 -af "aformat=channel_layouts=5.1(side)" -c:a dca -strict -2
+make c11-h264-ac3-paseo.mkv $(src 1280x720 24 60) $(paseo) $h264 -c:a ac3 -b:a 448k
 }

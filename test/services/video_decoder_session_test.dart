@@ -83,6 +83,11 @@ class _FakePlayer implements DecoderPort {
   @override
   Future<DecoderRelease> release() =>
       releasing?.future ?? Future.value(DecoderRelease.clean);
+  final freedLate = Completer<void>();
+  @override
+  Future<void> get freed => freedLate.future;
+  @override
+  Future<String> heldImages() async => 'cola=0 dibujadas=3 soltadas=0';
 
   /// mpv no contesta a nada, como cuando espera un búfer que no llega.
   bool get hung => _hang != null;
@@ -196,6 +201,7 @@ void _run(String name, void Function(FakeAsync async) body) =>
     test(name, () => fakeAsync((async) {
           body(async);
           VideoDecoderSession.current?.dispose();
+          VideoDecoderSession.resetForTests();
           async.flushMicrotasks();
           expect(async.pendingTimers, isEmpty, reason: 'temporizadores vivos');
         }));
@@ -239,6 +245,27 @@ void main() {
     async.elapse(const Duration(seconds: 6));
     expect(free, isTrue);
     expect(r.events('cierre').single, contains('liberado=false'));
+    expect(VideoDecoderSession.processStuck, isTrue,
+        reason: 'no hay que abrir otro reproductor encima');
+
+    r.player.freedLate.complete();
+    async.elapse(const Duration(milliseconds: 1));
+    expect(VideoDecoderSession.processStuck, isFalse);
+    expect(r.events('liberado_tarde'), isNotEmpty);
+  });
+
+  _run('primer_fotograma espera a que haya dónde pintar', (async) {
+    final r = _Rig(async);
+    r.player.props['current-vo'] = 'null';
+    r.open('1');
+    async.elapse(const Duration(seconds: 4));
+    expect(r.events('primer_fotograma'), isEmpty,
+        reason: 'mpv ya sabe el tamaño, pero no hay Surface');
+    r.player.props['current-vo'] = 'mediacodec_embed';
+    async.elapse(const Duration(seconds: 3));
+    expect(r.events('primer_fotograma').single,
+        contains('vo_real=mediacodec_embed'));
+    expect(r.player.log, isEmpty, reason: 'esperar la Surface no es un fallo');
   });
 
   _run('mpv bloqueado al abrir: se desbloquea y reabre donde iba', (async) {
