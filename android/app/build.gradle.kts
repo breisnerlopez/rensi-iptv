@@ -101,6 +101,7 @@ android {
         // (siembra, reproducción directa) exigen además `RENSI_QA` en Dart.
         create("qa") {
             initWith(getByName("release"))
+            proguardFile("proguard-qa.pro")
             matchingFallbacks += "release"
             isDebuggable = false
             signingConfig = signingConfigs.getByName("qa")

@@ -138,7 +138,8 @@ class SondaFlutterActivity : FlutterActivity() {
                         resultado.success(null)
                     }
                     "latido" -> {
-                        val datos = llamada.arguments<Map<String, Any?>>().orEmpty()
+                        val datos = llamada.arguments<Map<String, Any?>>().orEmpty() +
+                            if (porTextura) imagenesRetenidas(motor.renderer) else emptyMap()
                         if (conExo) Baliza.emite("INTERFAZ", *datos.map { it.key to it.value }.toTypedArray())
                         else lector.late(datos)
                         resultado.success(null)

@@ -129,7 +129,7 @@ void main() {
     tearDown(() async {
       if (!(stall?.isCompleted ?? true)) stall!.complete();
       await service.cancel();
-      repo.dispose();
+      await repo.dispose();
       await server.close(force: true);
       await tearDownGuide();
       dir.deleteSync(recursive: true);

@@ -69,6 +69,11 @@ Compilar: `rensi-qa-build <árbol> sonda -- -Ptarget=lib/qa/sondas/main_sondas.d
 (`lecturas_sync` solo existe hasta el APK 914fc479f0: `lib/` ya no admite lecturas síncronas de mpv). Balizas `APERTURA`, `APERTURA_RESULTADO`, `CERRADO`, `CIERRE_COLGADO`,
 `HILO_PRINCIPAL_BLOQUEADO`, `SERIE_FIN`.
 
+**S4e, bloqueos por minuto**: S4d con aperturas largas, `--ei copia_ms 13000 --ei latido_ms 1000 --ez capas false`
+(sin capas Flutter solo pinta con cada fotograma, como la app con los controles ocultos). `BLOQUEO` = 8 s sin avanzar;
+`SERIE_FIN reproducido_ms=` da el tiempo útil. En S0 cada LATIDO trae `ui_gpu_p50_us` (dibujo), `tex_retenidas` y
+`tex_en_cola` (imágenes que la textura no ha devuelto al decodificador).
+
 Van **mudas** salvo `--ez sonido true`. Opciones de mpv: `--es mpv 'opcion=valor;opcion=valor'`.
 
 Comunes: `--ei muestra_ms N`, `--el inicio_ms N`, `--ei latido_ms N` (5000; 0 lo apaga), `--ez muestra false`,
