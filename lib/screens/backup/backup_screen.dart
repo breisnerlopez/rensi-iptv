@@ -11,6 +11,7 @@ import 'package:rensi_iptv/services/backup/auto_backup.dart';
 import 'package:rensi_iptv/services/backup/backup_local_store.dart';
 import 'package:rensi_iptv/services/backup/upgrade_guard.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
+import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'backup_widgets.dart';
@@ -169,6 +170,7 @@ class _BackupScreenState extends State<BackupScreen> {
       action: loc.bak_undo_action,
     );
     if (!ok || !mounted) return;
+    if (!await parentalAllowsRestore(context) || !mounted) return;
     try {
       await withBackupProgress(
           context, loc.bak_restoring, BackupService.undoLastRestore);
@@ -186,7 +188,8 @@ class _BackupScreenState extends State<BackupScreen> {
       body: loc.bak_rollback_confirm,
       action: loc.bak_rollback_action,
     );
-    if (!ok) return;
+    if (!ok || !mounted) return;
+    if (!await parentalAllowsRestore(context)) return;
     try {
       await UpgradeGuard.request(state);
       widget.closeApp();

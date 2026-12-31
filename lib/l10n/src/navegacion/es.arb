@@ -49,5 +49,6 @@
   "nav_list_none": "No hay nada de este tipo en tu lista",
   "nav_show": "Mostrar",
   "nav_hide": "Ocultar",
-  "nav_order_done": "Listo"
+  "nav_order_done": "Listo",
+  "nav_refresh_offline": "No se pudo conectar con tu proveedor. Tu catálogo guardado sigue disponible."
 }

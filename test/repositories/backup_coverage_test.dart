@@ -493,6 +493,8 @@ const _files = {
       'índice de vídeos de Drive: se vuelve a crear',
   'lib/services/drive/drive_sync.dart':
       'qué se sincronizó desde este aparato; se olvida al restaurar',
+  'lib/services/discovery/discovery_storage.dart':
+      'respuestas de TMDb y qué episodios se conocían aquí: se rehace solo',
   'lib/services/trakt/trakt_store.dart':
       'cola y estado de Trakt de este aparato: se vuelve a sincronizar',
   'lib/services/subtitles/subtitle_store.dart':

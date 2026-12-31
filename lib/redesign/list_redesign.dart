@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -10,6 +11,7 @@ import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/navigation/focus_grid.dart';
 import 'package:rensi_iptv/navigation/my_list.dart';
 import 'package:rensi_iptv/navigation/reorder_list.dart';
+import 'package:rensi_iptv/navigation/title_menu.dart';
 import 'package:rensi_iptv/redesign/rensi_widgets.dart' show RensiEmptyState;
 import 'package:rensi_iptv/redesign/search_detail_sheet.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
@@ -41,12 +43,22 @@ class _ListRedesignState extends State<ListRedesign> {
   late Future<MyListData> _future = MyList.load();
   late final List<StreamSubscription<dynamic>> _subs;
 
+  /// El usuario ya ha pulsado algo aquí: el foco es suyo.
+  bool _touched = false;
+  bool _hasFocus = false;
+
+  bool _onKey(KeyEvent event) {
+    if (event is KeyDownEvent && _hasFocus) _touched = true;
+    return false;
+  }
+
   /// Lo que se enseña; null = todo.
   ContentType? _filter;
 
   @override
   void initState() {
     super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
     // La sección sigue montada al cambiar a otra: se rehace cuando cambia algo.
     _subs = [
       for (final e in const ['favorites_changed', 'tmdb_wishlist_changed'])
@@ -56,6 +68,7 @@ class _ListRedesignState extends State<ListRedesign> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
     for (final s in _subs) {
       s.cancel();
     }
@@ -70,19 +83,21 @@ class _ListRedesignState extends State<ListRedesign> {
   }
 
   Future<void> _reorder(List<MyListCard> cards) async {
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (context) => ReorderPage(
-        title: context.loc.reorder,
-        list: (context, padding) => ReorderList<MyListCard>(
-          padding: padding,
-          items: cards,
-          idOf: (c) => c.key,
-          titleOf: (_, c) => c.content.name,
-          subtitleOf: (c) => c.fromActivePlaylist ? null : c.origin.name,
-          onChanged: _saveOrder,
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => ReorderPage(
+          title: context.loc.reorder,
+          list: (context, padding) => ReorderList<MyListCard>(
+            padding: padding,
+            items: cards,
+            idOf: (c) => c.key,
+            titleOf: (_, c) => c.content.name,
+            subtitleOf: (c) => c.fromActivePlaylist ? null : c.origin.name,
+            onChanged: _saveOrder,
+          ),
         ),
       ),
-    ));
+    );
     EventBus().emit('favorites_changed', null);
   }
 
@@ -93,57 +108,65 @@ class _ListRedesignState extends State<ListRedesign> {
       });
 
   void _openTmdb(TmdbSearchResult t) => SearchDetailSheet.show(
-        context,
-        result: GlobalSearchResult(
-            tmdb: t, localMatches: const [], isWishlisted: true),
-        service: _service,
-        onPlayLocal: (m) {
-          _service.openLocalMatch(m);
-          widget.onOpen(m.content);
-        },
-        onToggleWishlist: () => TmdbWishlistService.toggle(t),
-      );
+    context,
+    result: GlobalSearchResult(
+      tmdb: t,
+      localMatches: const [],
+      isWishlisted: true,
+    ),
+    service: _service,
+    onPlayLocal: (m) {
+      _service.openLocalMatch(m);
+      widget.onOpen(m.content);
+    },
+    onToggleWishlist: () => TmdbWishlistService.toggle(t),
+  );
 
   @override
   Widget build(BuildContext context) => RensiScreen(
-        child: SafeArea(
-          bottom: false,
-          child: FutureBuilder<MyListData>(
-            future: _future,
-            builder: (context, snap) {
-              final data = snap.data ?? const MyListData([], []);
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _header(context, data),
-                  _chips(context),
-                  Expanded(
-                    // Al releer, la rejilla se queda: cambiarla por un círculo
-                    // perdía el foco.
-                    child: !snap.hasData && !snap.hasError
-                        ? const Center(child: CircularProgressIndicator())
-                        : snap.hasError
-                            // Un fallo no es una lista vacía.
-                            ? PlaylistErrorState(
-                                error: snap.error.toString(),
-                                onRetry: _reload,
-                              )
-                            : data.isEmpty
-                                ? _empty(context)
-                                : _grid(context, data),
-                  ),
-                ],
-              );
-            },
-          ),
+    child: Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onFocusChange: (f) => _hasFocus = f,
+      child: SafeArea(
+        bottom: false,
+        child: FutureBuilder<MyListData>(
+          future: _future,
+          builder: (context, snap) {
+            final data = snap.data ?? const MyListData([], []);
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _header(context, data),
+                _chips(context, data),
+                Expanded(
+                  // Al releer, la rejilla se queda: cambiarla por un círculo
+                  // perdía el foco.
+                  child: !snap.hasData && !snap.hasError
+                      ? const Center(child: CircularProgressIndicator())
+                      : snap.hasError
+                      // Un fallo no es una lista vacía.
+                      ? PlaylistErrorState(
+                          error: snap.error.toString(),
+                          onRetry: _reload,
+                        )
+                      : data.isEmpty
+                      ? _empty(context)
+                      : _grid(context, data),
+                ),
+              ],
+            );
+          },
         ),
-      );
+      ),
+    ),
+  );
 
   /// Dentro del armazón, a la izquierda ya está el raíl y basta con 16.
   static double _start(BuildContext context) =>
       ResponsiveHelper.useNavigationRail(context)
-          ? 16
-          : RensiMetrics.of(context).marginH;
+      ? 16
+      : RensiMetrics.of(context).marginH;
 
   Widget _header(BuildContext context, MyListData data) {
     final t = RensiType.of(context);
@@ -151,66 +174,92 @@ class _ListRedesignState extends State<ListRedesign> {
     final m = RensiMetrics.of(context);
     return Padding(
       padding: EdgeInsetsDirectional.only(
-          start: _start(context),
-          end: m.marginH,
-          top: m.isTv ? m.marginV : 10,
-          bottom: 4),
-      child: Row(children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Semantics(
-                header: true,
-                child: Text(context.loc.nav_my_list,
+        start: _start(context),
+        end: m.marginH,
+        top: m.isTv ? m.marginV : 10,
+        bottom: 4,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(
+                    context.loc.nav_my_list,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: t.title.copyWith(color: c.text)),
-              ),
-              Text(context.loc.saved_titles_count(data.length),
-                  style: t.label.copyWith(color: c.text2)),
-            ],
+                    style: t.title.copyWith(color: c.text),
+                  ),
+                ),
+                Text(
+                  context.loc.saved_titles_count(data.length),
+                  style: t.label.copyWith(color: c.text2),
+                ),
+              ],
+            ),
           ),
-        ),
-        if (data.favorites.length > 1)
-          _chip(context, 'reorder', context.loc.reorder,
-              () => _reorder(data.favorites),
-              icon: RensiIcons.sort),
-      ]),
+        ],
+      ),
     );
   }
 
-  Widget _chips(BuildContext context) {
+  Widget _chips(BuildContext context, MyListData data) {
     final loc = context.loc;
-    Widget filter(String id, String label, ContentType? type) =>
-        _chip(context, id, label, () => setState(() => _filter = type),
-            selected: _filter == type);
+    Widget filter(String id, String label, ContentType? type) => _chip(
+      context,
+      id,
+      label,
+      () => setState(() => _filter = type),
+      selected: _filter == type,
+    );
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: EdgeInsetsDirectional.only(
-          start: _start(context),
-          end: RensiMetrics.of(context).marginH,
-          top: 6,
-          bottom: 6),
-      child: Row(children: [
-        filter('all', loc.nav_list_all, null),
-        filter('movies', loc.nav_movies, ContentType.vod),
-        filter('series', loc.nav_series, ContentType.series),
-        filter('channels', loc.nav_list_channels, ContentType.liveStream),
-        _chip(
-          context,
-          'downloads',
-          loc.downloads_title,
-          () => Navigator.of(context).push(MaterialPageRoute<void>(
-              builder: (_) => const DownloadsScreen())),
-          icon: RensiIcons.download,
-        ),
-      ]),
+        start: _start(context),
+        end: RensiMetrics.of(context).marginH,
+        top: 6,
+        bottom: 6,
+      ),
+      child: Row(
+        children: [
+          filter('all', loc.nav_list_all, null),
+          filter('movies', loc.nav_movies, ContentType.vod),
+          filter('series', loc.nav_series, ContentType.series),
+          filter('channels', loc.nav_list_channels, ContentType.liveStream),
+          // Con los demás y no arriba: era lo primero que recibía el foco.
+          if (data.favorites.length > 1)
+            _chip(
+              context,
+              'reorder',
+              loc.reorder,
+              () => _reorder(data.favorites),
+              icon: RensiIcons.sort,
+            ),
+          _chip(
+            context,
+            'downloads',
+            loc.downloads_title,
+            () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const DownloadsScreen()),
+            ),
+            icon: RensiIcons.download,
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _chip(BuildContext context, String id, String label, VoidCallback onTap,
-      {IconData? icon, bool selected = false}) {
+  Widget _chip(
+    BuildContext context,
+    String id,
+    String label,
+    VoidCallback onTap, {
+    IconData? icon,
+    bool selected = false,
+  }) {
     final m = RensiMetrics.of(context);
     return Padding(
       padding: const EdgeInsetsDirectional.only(end: RensiSpace.s2),
@@ -223,13 +272,16 @@ class _ListRedesignState extends State<ListRedesign> {
           constraints: BoxConstraints(minHeight: m.isTv ? m.chipHeight : 44),
           padding: const EdgeInsets.symmetric(horizontal: RensiSpace.s4),
           alignment: Alignment.center,
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            if (icon != null) ...[
-              Icon(icon, size: 18),
-              const SizedBox(width: RensiSpace.s2),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 18),
+                const SizedBox(width: RensiSpace.s2),
+              ],
+              Text(label, style: RensiType.of(context).label),
             ],
-            Text(label, style: RensiType.of(context).label),
-          ]),
+          ),
         ),
       ),
     );
@@ -248,63 +300,81 @@ class _ListRedesignState extends State<ListRedesign> {
     final m = RensiMetrics.of(context);
     if (mine.isEmpty && wishes.isEmpty) {
       return Center(
-        child: Text(context.loc.nav_list_none,
-            style: RensiType.of(context)
-                .bodyLarge
-                .copyWith(color: RensiColors.of(context).text2)),
+        child: Text(
+          context.loc.nav_list_none,
+          style: RensiType.of(
+            context,
+          ).bodyLarge.copyWith(color: RensiColors.of(context).text2),
+        ),
       );
     }
     final ring = RensiFocusSpec.reserveOf(context);
     final start = _start(context) - ring, end = m.marginH - ring;
-    return LayoutBuilder(builder: (context, box) {
-      // Entre dos imágenes: el hueco del diseño, que ya incluye los anillos.
-      final gap = m.cardGap - 2 * ring;
-      final width = box.maxWidth - start - end;
-      final cell = m.posterWidth + 2 * ring + gap;
-      final columns = ((width + gap) / cell).floor().clamp(2, 12);
-      final poster = width / columns - gap - 2 * ring;
-      return FocusGrid(
-        padding: EdgeInsetsDirectional.only(
-                start: start, end: end, top: 6, bottom: m.marginV)
-            .resolve(Directionality.of(context)),
-        columns: columns,
-        rowExtent: RensiPosterCard.sizeOf(context, width: poster).height + 8,
-        keys: [
-          for (final f in mine) 'fav:${f.key}',
-          for (final w in wishes) 'wish:${w.mediaType.name}:${w.id}',
-        ],
-        itemBuilder: (context, i, node) {
-          final own = i < mine.length ? mine[i] : null;
-          final wish = own == null ? wishes[i - mine.length] : null;
-          final image = own?.content.imagePath ?? wish!.posterUrl;
-          return Align(
-            alignment: AlignmentDirectional.topStart,
-            child: RensiPosterCard(
-              key: ValueKey('f:list:${own?.key ?? 'tmdb:${wish!.id}'}'),
-              focusNode: node,
-              width: poster,
-              title: own?.content.name ?? wish!.title,
-              imageUrl: image.isEmpty ? null : image,
-              badge: own == null
-                  ? context.loc.search_saved
-                  : own.fromActivePlaylist
-                      ? null
-                      : own.origin.name,
-              onPressed: () => own == null
-                  ? _openTmdb(wish!)
-                  : unawaited(MyList.open(own, widget.onOpen)),
-            ),
-          );
-        },
-      );
-    });
+    return LayoutBuilder(
+      builder: (context, box) {
+        // Entre dos imágenes: el hueco del diseño, que ya incluye los anillos.
+        final gap = m.cardGap - 2 * ring;
+        final width = box.maxWidth - start - end;
+        final cell = m.posterWidth + 2 * ring + gap;
+        final columns = ((width + gap) / cell).floor().clamp(2, 12);
+        final poster = width / columns - gap - 2 * ring;
+        return FocusGrid(
+          padding: EdgeInsetsDirectional.only(
+            start: start,
+            end: end,
+            top: 6,
+            bottom: m.marginV,
+          ).resolve(Directionality.of(context)),
+          columns: columns,
+          claimsFocus: () => !_touched,
+          rowExtent: RensiPosterCard.sizeOf(context, width: poster).height + 8,
+          keys: [
+            for (final f in mine) 'fav:${f.key}',
+            for (final w in wishes) 'wish:${w.mediaType.name}:${w.id}',
+          ],
+          itemBuilder: (context, i, node) {
+            final own = i < mine.length ? mine[i] : null;
+            final wish = own == null ? wishes[i - mine.length] : null;
+            final image = own?.content.imagePath ?? wish!.posterUrl;
+            return Align(
+              alignment: AlignmentDirectional.topStart,
+              child: RensiPosterCard(
+                key: ValueKey('f:list:${own?.key ?? 'tmdb:${wish!.id}'}'),
+                focusNode: node,
+                width: poster,
+                title: own?.content.name ?? wish!.title,
+                imageUrl: image.isEmpty ? null : image,
+                badge: own == null
+                    ? context.loc.search_saved
+                    : own.fromActivePlaylist
+                    ? null
+                    : own.origin.name,
+                onPressed: () => own == null
+                    ? _openTmdb(wish!)
+                    : unawaited(MyList.open(own, widget.onOpen)),
+                onLongPress: () => unawaited(
+                  own == null
+                      ? TitleMenu.showWish(node.context ?? context, wish!)
+                      : TitleMenu.show(
+                          node.context ?? context,
+                          own.content,
+                          origin: own.origin,
+                          favoriteIds: own.favIds,
+                        ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   Widget _empty(BuildContext context) => RensiEmptyState(
-        icon: RensiIcons.myList,
-        title: context.loc.empty_list_title,
-        body: context.loc.empty_list_body,
-        actionLabel: context.loc.action_browse_catalogue,
-        onAction: widget.onBrowse ?? () {},
-      );
+    icon: RensiIcons.myList,
+    title: context.loc.empty_list_title,
+    body: context.loc.empty_list_body,
+    actionLabel: context.loc.action_browse_catalogue,
+    onAction: widget.onBrowse ?? () {},
+  );
 }

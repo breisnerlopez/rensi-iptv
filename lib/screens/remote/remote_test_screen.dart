@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/diagnostics/diagnostic_log.dart';
 import 'package:rensi_iptv/input/input.dart';
 import 'package:rensi_iptv/input/remote_key_capture.dart';
 import 'package:rensi_iptv/input/remote_key_table.dart';
@@ -128,6 +129,17 @@ class _RemoteTestScreenState extends State<RemoteTestScreen> {
       _log('ROW', r.toJson());
     }
     _log('TABLE_END');
+    // Al registro de Diagnóstico: sale en el informe que se exporta desde allí.
+    if (rows.isEmpty) return;
+    DiagnosticLog.instance.info(
+      'Mando',
+      [
+        '${_store.device.model}: ${rows.length} botones',
+        for (final r in rows)
+          '${r.id} (${r.keyCode ?? '-'}/${r.scanCode ?? '-'}) '
+              '${[if (r.short) 'corta', if (r.long) 'larga'].join('+')}',
+      ].join('\n'),
+    );
   }
 
   Future<void> _export() async {
