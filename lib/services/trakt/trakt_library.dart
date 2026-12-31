@@ -86,6 +86,20 @@ class TraktLibrary {
     }
   }
 
+  /// De [ids], las listas que siguen aquí: con su fila o con catálogo.
+  Future<Set<String>> existingSources(Set<String> ids) async => {
+        for (final id in ids)
+          if ((await _db.customSelect(
+            'SELECT EXISTS(SELECT 1 FROM playlists WHERE id = ?1) '
+            'OR EXISTS(SELECT 1 FROM vod_streams WHERE playlist_id = ?1) '
+            'OR EXISTS(SELECT 1 FROM series_streams WHERE playlist_id = ?1) '
+            'OR EXISTS(SELECT 1 FROM m3u_items WHERE playlist_id = ?1) AS e',
+            variables: [Variable.withString(id)],
+          ).getSingle())
+              .read<bool>('e'))
+            id,
+      };
+
   /// Cambios en la tabla de episodios: una serie cargada por primera vez puede
   /// recibir los vistos que ya se conocían.
   Stream<void> get episodesChanged => _db

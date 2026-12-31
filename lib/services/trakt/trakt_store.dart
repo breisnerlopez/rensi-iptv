@@ -415,6 +415,26 @@ class TraktStore {
   /// lo que el usuario borra del historial reaparezca en la siguiente vuelta.
   final Map<String, int> applied = {};
 
+  /// Clave → lista en la que se volcó. Borrar esa lista se lleva su historial,
+  /// y eso no es que el usuario quitara el título: ver [forgetLostSources].
+  final Map<String, String> appliedTo = {};
+
+  /// ¿Lo volcado se perdió con su lista? [playlists]: las que quedan.
+  bool lostWithSource(String key, Set<String> playlists) {
+    final p = appliedTo[key];
+    return p != null && !p.startsWith('__cast__') && !playlists.contains(p);
+  }
+
+  void forgetLostSources(Set<String> playlists) {
+    final lost = [
+      for (final k in appliedTo.keys) if (lostWithSource(k, playlists)) k,
+    ];
+    for (final k in lost) {
+      appliedTo.remove(k);
+      applied.remove(k);
+    }
+  }
+
   /// Títulos de Trakt ya buscados por nombre en el catálogo actual.
   final Set<String> scannedTitles = {};
 
@@ -494,6 +514,14 @@ class TraktStore {
     for (final e in map(c?['applied']).entries) {
       if (e.value is int) applied[e.key] = e.value as int;
     }
+    appliedTo.clear();
+    // Agrupado por lista: la clave de cada episodio ya va en `applied`.
+    for (final e in map(c?['appliedTo']).entries) {
+      if (e.value is! List) continue;
+      for (final k in (e.value as List).whereType<String>()) {
+        appliedTo[k] = e.key;
+      }
+    }
   }
 
   Future<void> _saving = Future.value();
@@ -543,6 +571,12 @@ class TraktStore {
         () => {
           'remote': remote.toJson(),
           'applied': applied,
+          'appliedTo': {
+            for (final p in appliedTo.values.toSet())
+              p: [
+                for (final e in appliedTo.entries) if (e.value == p) e.key,
+              ],
+          },
           'scanned': scannedTitles.toList(),
         },
       );
@@ -574,6 +608,7 @@ class TraktStore {
     approved.clear();
     remote.loadJson(null);
     applied.clear();
+    appliedTo.clear();
     scannedTitles.clear();
     await save();
     await _write('cache', () => null);
