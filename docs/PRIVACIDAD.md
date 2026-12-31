@@ -133,8 +133,10 @@ el título o el identificador, la temporada, el episodio y los idiomas de subtí
   cifrada; un archivo de vídeo que se envía desde el propio teléfono, no.
 - **Historial entre tus aparatos**: cuando se conectan un teléfono y una TV emparejados,
   se pasan por esa conexión cifrada qué películas y episodios has empezado y por dónde
-  vas, para seguir en cualquiera de los dos. La TV se calla los títulos de categorías
-  ocultas, bloqueadas o de adultos; el teléfono no, y envía el avance de su lista activa.
+  vas, para seguir en cualquiera de los dos. Desde la versión 2.24.2, ni el teléfono ni la
+  TV incluyen los títulos de categorías ocultas, bloqueadas o de adultos. En la 2.24.1 y
+  anteriores el teléfono sí los incluye. Lo que una TV recibió antes sigue en ella hasta
+  que lo borres, por ejemplo borrando el historial en esa TV.
 - **Seguir viendo sin el teléfono**: apagado de fábrica. Si lo enciendes y lo aceptas para
   una TV, esa TV guarda las credenciales de tu proveedor en su almacén seguro. Puedes
   hacer que las olvide; la TV las borra la próxima vez que el teléfono se conecte.
