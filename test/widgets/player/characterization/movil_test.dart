@@ -52,7 +52,7 @@ void main() {
   group('arranque', () {
     _enTelefono('retiene el vídeo en pausa hasta tener colchón', (b) async {
       await b.abre(pelicula());
-      expect(b.motor.ordenes, ['open pelicula.mkv @0s', 'pausa']);
+      expect(b.motor.ordenes, ['open pelicula.mkv', 'pausa']);
       expect(b.capas(), ['prebufer']);
       b.motor.propiedades['demuxer-cache-duration'] = '8';
       // Sin mínimo de 1,5 s: basta con dos muestras.

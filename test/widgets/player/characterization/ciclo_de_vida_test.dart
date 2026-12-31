@@ -35,7 +35,7 @@ void main() {
     testReproductor('película nueva: desde 0 y reproduciendo', (b) async {
       final p = pelicula();
       await b.abre(p);
-      expect(b.motor.ordenes, ['open pelicula.mkv @0s', 'play']);
+      expect(b.motor.ordenes, ['open pelicula.mkv', 'play']);
       expect(PlayerState.isPlayerActive, isTrue);
       expect(PlayerState.currentContent, same(p));
       expect(PlayerState.title, 'Película');
@@ -54,7 +54,7 @@ void main() {
       final p = pelicula();
       await _visto(p, const Duration(minutes: 20));
       await b.abre(p, desdeMs: 0);
-      expect(b.motor.ordenes.first, 'open pelicula.mkv @0s');
+      expect(b.motor.ordenes.first, 'open pelicula.mkv');
     });
 
     testReproductor('serie: abre la cola entera; los ya vistos, desde 0, también el elegido',
@@ -64,7 +64,7 @@ void main() {
       await _visto(e[1], const Duration(minutes: 58));
       await _visto(e[2], const Duration(minutes: 5));
       await b.abre(e[1], cola: e);
-      expect(b.motor.ordenes.first, 'open ep2.mkv [2/4] @0s');
+      expect(b.motor.ordenes.first, 'open ep2.mkv [2/4]');
       expect(
           b.motor.state.playlist.medias.map((m) => m.start?.inMinutes).toList(),
           [0, 0, 5, 0]);
@@ -260,7 +260,7 @@ void main() {
         final e = episodios();
         await _visto(e[1], const Duration(minutes: 57));
         await b.abre(e[1], cola: e);
-        expect(b.motor.ordenes.first, 'open ep2.mkv [2/3] @0s');
+        expect(b.motor.ordenes.first, 'open ep2.mkv [2/3]');
       }, tv: tv);
 
       testReproductor('$donde: una película al 94 % sigue donde estaba',
