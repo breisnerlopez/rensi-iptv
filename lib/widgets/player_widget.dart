@@ -3678,6 +3678,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // infinite buffering) emits no error and never completes, so nothing else
     // recovers it. If we stay buffering for 15s on a live stream, reopen it.
     _bufferingSubscription = _player.stream.buffering.listen((buffering) {
+      // Un aviso durante el cierre no debe armar vigilantes que nadie parará.
+      if (!mounted || _playerDisposed) return;
       _stallTimer?.cancel();
       _vodStuckTimer?.cancel();
       // Mid-play re-buffer indicator (Fix #5): show it only once the stream has
