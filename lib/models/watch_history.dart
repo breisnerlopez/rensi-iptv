@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/utils/resume_position.dart' as finished;
 
 /// Entries worth offering to resume, most recent first.
 ///
@@ -21,7 +22,11 @@ import 'package:rensi_iptv/models/content_type.dart';
 /// showed; the absolute-seconds floor fixes that while an accidental 3-second
 /// tap still stays out. The 95% ceiling keeps hiding the near-finished.
 const int _kResumeMinSeconds = 30;
+const int _kRewatchMinSeconds = 60;
 
+///
+/// Algo ya visto pide más para volver a salir ([_kRewatchMinSeconds] Y el 2 %):
+/// abrirlo un momento no es estar viéndolo otra vez.
 List<WatchHistory> resumableFrom(List<WatchHistory> all) => all.where((h) {
       if (h.contentType == ContentType.liveStream) return false;
       // Feature H (fase 5) / Corrección 1 — sin tarjetas anónimas: una fila que
@@ -29,12 +34,8 @@ List<WatchHistory> resumableFrom(List<WatchHistory> all) => all.where((h) {
       // catálogo local queda con título vacío. Se conserva su posición en BD
       // (por si luego aparece en el catálogo) pero NUNCA se ofrece en el rail.
       if (h.title.trim().isEmpty) return false;
-      final total = h.totalDuration?.inSeconds ?? 0;
-      if (total <= 0) return false;
-      final watched = h.watchDuration?.inSeconds ?? 0;
-      final progress = watched / total;
-      return (watched >= _kResumeMinSeconds || progress > 0.02) &&
-          progress < 0.95;
+      if ((h.totalDuration ?? Duration.zero) <= Duration.zero) return false;
+      return h.isStarted && !h.isFinished;
     }).toList();
 
 /// Colapsa el "continuar viendo" para el rail del home: de una serie con varios
@@ -75,6 +76,28 @@ class WatchHistory {
   /// autónoma. Opcional (default null), mismo motivo que [containerExtension].
   late String? providerId;
 
+  /// Cuándo se vio hasta el final. No depende de [watchDuration]: volver a
+  /// abrirlo no la quita, solo borrar la fila (ver `saveWatchHistory`).
+  late DateTime? watchedAt;
+
+  int get _watchedMs => watchDuration?.inMilliseconds ?? 0;
+  int get _totalMs => totalDuration?.inMilliseconds ?? 0;
+
+  /// La posición guardada está al final.
+  bool get isFinished => finished.isFinished(_watchedMs, _totalMs);
+
+  /// Visto, aunque se esté viendo otra vez.
+  bool get isWatched => watchedAt != null || isFinished;
+
+  /// Hay avance de verdad que ofrecer, y no una apertura sin querer.
+  bool get isStarted {
+    final seconds = _watchedMs ~/ 1000;
+    final fraction = _totalMs > 0 && _watchedMs * 50 > _totalMs;
+    return watchedAt == null
+        ? seconds >= _kResumeMinSeconds || fraction
+        : seconds >= _kRewatchMinSeconds && fraction;
+  }
+
   WatchHistory({
     required this.playlistId,
     required this.contentType,
@@ -87,6 +110,7 @@ class WatchHistory {
     required this.title,
     this.containerExtension,
     this.providerId,
+    this.watchedAt,
   });
 
   WatchHistory.fromDrift(WatchHistoriesData data) {
@@ -105,6 +129,7 @@ class WatchHistory {
     title = data.title;
     containerExtension = data.containerExtension;
     providerId = data.providerId;
+    watchedAt = data.watchedAt;
   }
 
   /// Serialización para backup. `contentType` como índice del enum, duraciones
@@ -123,6 +148,8 @@ class WatchHistory {
       'title': title,
       'container_extension': containerExtension,
       'provider_id': providerId,
+      if (watchedAt != null)
+        'watched_at': watchedAt!.toUtc().toIso8601String(),
     };
   }
 
@@ -153,6 +180,7 @@ class WatchHistory {
       title: (json['title'] as String?) ?? '',
       containerExtension: json['container_extension'] as String?,
       providerId: json['provider_id'] as String?,
+      watchedAt: DateTime.tryParse('${json['watched_at'] ?? ''}')?.toLocal(),
     );
   }
 
@@ -169,6 +197,7 @@ class WatchHistory {
       title: Value(title),
       containerExtension: Value(containerExtension),
       providerId: Value(providerId),
+      watchedAt: Value(watchedAt),
     );
   }
 }

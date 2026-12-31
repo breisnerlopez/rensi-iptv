@@ -231,6 +231,8 @@ class HistorySync extends SyncCollection {
           'p': h.watchDuration?.inMilliseconds ?? 0,
           'd': h.totalDuration?.inMilliseconds ?? 0,
           if (h.containerExtension != null) 'x': h.containerExtension,
+          if (h.watchedAt != null)
+            'w': sources.toShared(h.watchedAt!),
         },
       );
     }
@@ -284,6 +286,10 @@ class HistorySync extends SyncCollection {
           title: d['n'] as String? ?? '',
           containerExtension: d['x'] as String?,
           providerId: existing?.providerId,
+          watchedAt: switch (d['w']) {
+            final int at => sources.toLocal(at),
+            _ => null,
+          },
         ));
       }
       done.add(k);

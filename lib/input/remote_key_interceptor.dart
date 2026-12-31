@@ -13,6 +13,7 @@ import 'package:rensi_iptv/input/remote_toast.dart';
 import 'package:rensi_iptv/input/rensi_action.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/services/app_lock.dart';
+import 'package:rensi_iptv/services/player_state.dart';
 
 /// Aplica el mapa de teclas a TODA la aplicación, antes de que la pulsación
 /// llegue a ningún widget. Se instala una vez, en `main()`:
@@ -42,10 +43,13 @@ class RemoteKeyInterceptor with WidgetsBindingObserver {
   final Map<PhysicalKeyboardKey, _Press> _presses = {};
   Timer? _emergencyTimer;
 
-  /// Desde Android 16 el sistema ejecuta ATRÁS (`popRoute`) aunque la aplicación
-  /// haya consumido la tecla. Estos campos recuerdan si la pulsación en curso, o
-  /// la recién soltada, ya hizo aquí lo suyo: su eco se descarta. En versiones
-  /// anteriores no llega ningún eco y no cambian nada.
+  /// Una pulsación de ATRÁS tiene un solo dueño. Si algún widget actúa al bajar
+  /// la tecla, el foco ya está en otro sitio al soltarla: sin dueño, ese «soltar»
+  /// vuelve a Android, que lo convierte en otro ATRÁS (`popRoute`) y retrocede
+  /// dos niveles. Desde Android 16 el `popRoute` llega incluso consumida.
+  ///
+  /// [_backUsed]: la pulsación en curso, o la recién soltada, ya hizo aquí lo
+  /// suyo. Se supone al bajar y se desmiente en [_late] si nadie la quiso.
   static const Duration backEcho = Duration(milliseconds: 400);
   bool _backHeld = false;
   bool _backUsed = false;
@@ -93,16 +97,19 @@ class RemoteKeyInterceptor with WidgetsBindingObserver {
     final released = _backReleased;
     final echo =
         _backHeld || (released != null && now().difference(released) < backEcho);
-    // Un solo eco por pulsación: el siguiente «atrás» es del usuario (gesto).
-    _backUsed = false;
+    // Un solo eco tras soltar: el siguiente «atrás» es del usuario (gesto).
+    if (!_backHeld) _backUsed = false;
     return echo;
   }
 
   void _trackBack(KeyEvent event) {
+    // Los paneles del reproductor la dejan puesta para descartar ellos el eco.
+    // Ya se descarta aquí: olvidada, se comería el siguiente ATRÁS.
+    PlayerState.overlayClosedByBack = false;
     if (event is KeyDownEvent) {
       _backHeld = true;
       _backReleased = null;
-      _backUsed = RemoteKeyCapture.instance.isActive;
+      _backUsed = true;
     } else if (event is KeyUpEvent) {
       _backHeld = false;
       _backReleased = now();
@@ -145,7 +152,6 @@ class RemoteKeyInterceptor with WidgetsBindingObserver {
       if (info.context == RemoteContext.text) return KeyEventResult.ignored;
       final locked = info.onControls && key.group == KeyGroup.core;
       if (!locked && _bindings.isCustomized(info.context, key)) {
-        if (key == RemoteKeys.back) _backUsed = true;
         final press = _Press(this, key, info, event);
         _presses[event.physicalKey] = press..begin();
         return KeyEventResult.handled;
@@ -170,6 +176,15 @@ class RemoteKeyInterceptor with WidgetsBindingObserver {
   // --- Lo que nadie ha usado ------------------------------------------------
 
   KeyEventResult _late(KeyEvent event) {
+    if (!AppLock.locked.value &&
+        _bindings.canonical(RemoteKey.fromEvent(event)) == RemoteKeys.back) {
+      if (event is KeyDownEvent) {
+        _backUsed = RemoteKeyCapture.instance.isActive;
+      } else if (_backUsed) {
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
     if (event is! KeyDownEvent ||
         AppLock.locked.value ||
         RemoteKeyCapture.instance.isActive ||

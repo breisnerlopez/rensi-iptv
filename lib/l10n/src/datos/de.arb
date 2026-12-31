@@ -1,3 +1,21 @@
 {
-  "dat_empty_catalogue_kept": "Ihr Anbieter hat eine leere Liste geliefert, daher bleibt der gespeicherte Inhalt erhalten. Falls das stimmt, aktualisieren Sie erneut."
+  "dat_empty_catalogue_kept": "Ihr Anbieter hat eine leere Liste geliefert, daher bleibt der gespeicherte Inhalt erhalten. Falls das stimmt, aktualisieren Sie erneut.",
+  "dat_offline": "Dieses Gerät ist offline. Prüfe das Netzwerk und versuche es erneut.",
+  "dat_panel_down": "Der Server dieser Liste antwortet nicht. Es kann am Netzwerk oder am Anbieter liegen.",
+  "dat_download_failed": "Inhalte konnten nicht geladen werden",
+  "dat_catalogue_kept": "Dein gespeicherter Katalog bleibt verfügbar.",
+  "dat_back_to_catalogue": "Zurück zum Katalog",
+  "dat_m3u_empty": "Die Liste war leer oder nicht lesbar.",
+  "dat_content_failed": "Gespeicherte Inhalte konnten nicht geladen werden. Versuche es erneut.",
+  "dat_type_m3u": "M3U-Liste",
+  "dat_list_name": "Liste",
+  "dat_server_address": "Serveradresse",
+  "dat_server_address_required": "Gib die Serveradresse ein",
+  "dat_search_hint": "Titel, Sender oder Person",
+  "dat_live_empty_hint": "Diese Liste enthält keine Sender. Aktualisiere die Inhalte in den Einstellungen oder wechsle die Quelle.",
+  "dat_live_no_recents": "Hier erscheinen die zuletzt gesehenen Sender.",
+  "dat_needs_attention": "Prüfung nötig",
+  "dat_refresh_running": "Diese Liste wird bereits im Hintergrund aktualisiert.",
+  "dat_play_unreachable": "Der Server antwortet nicht oder öffnet diesen Inhalt nicht. Prüfe die Verbindung; wenn alles andere läuft, liegt es an deinem Anbieter.",
+  "dat_play_unreadable": "Das Video kam beschädigt an oder hat ein Format, das dieses Gerät nicht lesen kann."
 }

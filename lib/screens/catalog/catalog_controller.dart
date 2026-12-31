@@ -25,6 +25,7 @@ class CatalogSettings {
     this.filter = CatalogFilter.none,
     this.scope = const CatalogScope(CatalogScopeType.recent),
     this.source,
+    this.active,
     this.withCard = false,
   });
 
@@ -37,6 +38,10 @@ class CatalogSettings {
   final String? source;
   static const String allSources = '*';
 
+  /// La lista activa cuando se eligió [source]. Al cambiar de lista activa la
+  /// elección deja de valer: el raíl decía una fuente y el catálogo, otra.
+  final String? active;
+
   /// Vista «con ficha»: una fila de pósteres y arriba los datos del enfocado.
   final bool withCard;
 
@@ -45,20 +50,24 @@ class CatalogSettings {
     CatalogFilter? filter,
     CatalogScope? scope,
     String? Function()? source,
+    String? active,
     bool? withCard,
   }) => CatalogSettings(
     sort: sort ?? this.sort,
     filter: filter ?? this.filter,
     scope: scope ?? this.scope,
     source: source != null ? source() : this.source,
+    active: active ?? this.active,
     withCard: withCard ?? this.withCard,
   );
 
+  /// Los filtros no se guardan: al volver otro día, la sección parecía vacía
+  /// por algo que ya nadie recordaba haber puesto.
   String encode() => jsonEncode({
     'sort': sort.name,
-    'filter': filter.toJson(),
     'scope': scope.key,
     if (source != null) 'source': source,
+    if (source != null && active != null) 'active': active,
     if (withCard) 'card': true,
   });
 
@@ -74,11 +83,11 @@ class CatalogSettings {
           (s) => s.name == j['sort'],
           orElse: () => CatalogSort.name,
         ),
-        filter: CatalogFilter.fromJson(j['filter']),
         scope:
             CatalogScope.parse(scope is String ? scope : null) ??
             const CatalogScope(CatalogScopeType.recent),
         source: source is String ? source : null,
+        active: j['active'] is String ? j['active'] as String : null,
         withCard: j['card'] == true,
       );
     } catch (_) {
@@ -201,7 +210,15 @@ class CatalogController extends ChangeNotifier {
   String? get source => _settings.source;
   bool get isUnified => _sources.length > 1;
 
-  Future<CatalogFacets> facets() => _repo!.facets({..._hidden, ..._locked});
+  Future<CatalogFacets> facets() async {
+    final found = await _repo!.facets({..._hidden, ..._locked});
+    _genreNames = found.genres;
+    return found;
+  }
+
+  /// El nombre del género filtrado, como lo escribe el proveedor.
+  String genreName(String key) => _genreNames[key] ?? key;
+  Map<String, String> _genreNames = const {};
   bool get canSortByRating => _repo?.canSortByRating ?? false;
 
   List<CatalogCategory> categories = const [];
@@ -242,7 +259,12 @@ class CatalogController extends ChangeNotifier {
   Timer? _syncPoll;
   final List<StreamSubscription<dynamic>> _subs = [];
 
-  bool isLocked(String categoryId) => _locked.contains(categoryId);
+  bool isLocked(String categoryId) {
+    final repo = _repo;
+    if (repo is! UnifiedCatalog) return _locked.contains(categoryId);
+    final members = repo.members(categoryId);
+    return members.isNotEmpty && members.every(_locked.contains);
+  }
 
   CatalogQuery get query => _queryFor(_settings);
 
@@ -322,6 +344,15 @@ class CatalogController extends ChangeNotifier {
       }
     }
     if (_disposed) return;
+    final chosenWith = _settings.active;
+    if (chosenWith != null && chosenWith != playlist.id) {
+      _settings = _settings.copyWith(
+        source: () => null,
+        scope: scope.type == CatalogScopeType.category
+            ? const CatalogScope(CatalogScopeType.all)
+            : null,
+      );
+    }
     _useSource();
     await _startIndexing();
   }
@@ -352,6 +383,9 @@ class CatalogController extends ChangeNotifier {
     _generation++;
     _settings = _settings.copyWith(
       source: () => next,
+      active: _playlist?.id,
+      // Los géneros y décadas elegidos son de la otra lista.
+      filter: CatalogFilter.none,
       // Las categorías son de cada lista.
       scope: scope.type == CatalogScopeType.category
           ? const CatalogScope(CatalogScopeType.all)

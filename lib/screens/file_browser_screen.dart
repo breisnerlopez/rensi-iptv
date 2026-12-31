@@ -290,8 +290,11 @@ class _FileBrowserScreenState extends State<FileBrowserScreen> {
         actions: <Type, Action<Intent>>{
           _BackIntent: CallbackAction<_BackIntent>(
             onInvoke: (_) {
+              // La tecla ya cuenta como usada: en la raíz hay que cerrar aquí.
               if (_canGoUp) {
                 _goUp();
+              } else {
+                Navigator.of(context).maybePop();
               }
               return null;
             },

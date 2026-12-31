@@ -4,13 +4,13 @@ import 'dart:math' as math;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
-import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/navigation/app_section.dart';
 import 'package:rensi_iptv/navigation/home/home_layout.dart';
@@ -26,10 +26,10 @@ import 'package:rensi_iptv/screens/catalog/catalog_labels.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/discovery/discovery_labels.dart';
 import 'package:rensi_iptv/services/discovery/discovery_service.dart';
-import 'package:rensi_iptv/services/tmdb_service.dart';
 import 'package:rensi_iptv/widgets/cast/cast_history_replay.dart';
 import 'package:rensi_iptv/widgets/discovery/discovery_rails.dart';
 import 'package:rensi_iptv/widgets/live/remote_list.dart';
+import 'package:rensi_iptv/services/tmdb_service.dart' show PopularWindow;
 
 /// Una fila del Inicio de TV. Todas tienen alto conocido, así que la página se
 /// ancla por cálculo y no midiendo widgets que aún no existen.
@@ -76,6 +76,7 @@ class _HomeRow {
 class HomeTv extends StatefulWidget {
   const HomeTv({
     super.key,
+    this.notices = const SizedBox.shrink(),
     required this.continueWatching,
     required this.episodes,
     required this.categories,
@@ -111,6 +112,10 @@ class HomeTv extends StatefulWidget {
   final void Function(CategoryViewModel)? onSeeAll;
   final VoidCallback? onSeeAllContinue;
 
+  /// Avisos de la app. Ocupan el sitio de la franja mientras se está en la
+  /// primera fila; vacíos, no se nota.
+  final Widget notices;
+
   /// Borde superior de la cabecera del carril enfocado.
   static const double anchor = 172;
 
@@ -119,8 +124,9 @@ class HomeTv extends StatefulWidget {
 }
 
 class _HomeTvState extends State<HomeTv> {
-  /// Sin franja queda una línea de 20 dp.
-  double get _top => widget.layout.strip ? 160 : 52;
+  /// Sin franja queda una línea de 20 dp. Con un aviso, lo que él mida.
+  double get _top => math.max(widget.layout.strip ? 160 : 52,
+      _noticeHeight == 0 ? 0 : 24 + _noticeHeight + 8);
   static const double _pad = HomeTv.anchor - 160;
   static const double _ring = RensiFocusSpec.ringReserve;
 
@@ -141,6 +147,13 @@ class _HomeTvState extends State<HomeTv> {
 
   List<_HomeRow> _rows = const [];
   String? _focusedRow;
+
+  double _noticeHeight = 0;
+  final FocusNode _notice = FocusNode(
+      debugLabel: 'inicio:aviso', canRequestFocus: false, skipTraversal: true);
+
+  /// En la primera fila, o en el aviso que tiene encima.
+  final ValueNotifier<bool> _atTop = ValueNotifier(true);
   bool _hasFocus = false;
 
   /// El usuario ya ha pulsado algo: el foco es suyo y no se le mueve.
@@ -184,6 +197,8 @@ class _HomeTvState extends State<HomeTv> {
     _spotTimer?.cancel();
     _scroll.dispose();
     _spotlight.dispose();
+    _notice.dispose();
+    _atTop.dispose();
     super.dispose();
   }
 
@@ -191,6 +206,15 @@ class _HomeTvState extends State<HomeTv> {
     final before = [for (final r in _rows) r.id];
     _rows = _buildRows();
     if (_rows.isEmpty) return;
+    final top = _focusedRow == null || _focusedRow == _rows.first.id;
+    if (top != _atTop.value) {
+      // Entró o se fue una fila por encima. Se está construyendo: después.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _atTop.value = _focusedRow == null || _focusedRow == _rows.first.id;
+        }
+      });
+    }
     _spotlight.value ??= _rows.first.spotlight(0);
     _refreshSpotlight();
     if (_restore()) return;
@@ -284,7 +308,12 @@ class _HomeTvState extends State<HomeTv> {
       ? '${h.contentType.name}:${h.streamId}'
       : 'series:${h.seriesId}';
 
+  VoidCallback? _seeAll(CategoryViewModel? c) =>
+      c == null || widget.onSeeAll == null ? null : () => widget.onSeeAll!(c);
+
   List<_HomeRow> _buildRows() {
+    final rows = HomeCategoryRows.of(widget.categories, widget.layout,
+        movies: widget.shelves.movies, series: widget.shelves.series);
     _posterRow =
         RensiPosterCard.sizeOf(context, width: RensiMetrics.tv.posterWidth)
             .height;
@@ -298,19 +327,19 @@ class _HomeTvState extends State<HomeTv> {
             HomeBlock.because => _becauseRows(),
             HomeBlock.myList => _myListRow(),
             HomeBlock.recentMovies => _itemsRow('recent_movies',
-                block.title(context), widget.shelves.movies),
+                block.title(context), widget.shelves.movies,
+                onMore: _seeAll(rows.allMovies)),
             HomeBlock.recentSeries => _itemsRow('recent_series',
-                block.title(context), widget.shelves.series),
+                block.title(context), widget.shelves.series,
+                onMore: _seeAll(rows.allSeries)),
             HomeBlock.popular => _popularRows(),
             HomeBlock.categories => [
-                for (final c in widget.categories)
+                for (final c in rows.shown)
                   ..._itemsRow(
                     'c:${c.category.type.name}:${c.category.categoryId}',
                     homeRowTitle(context, c),
                     c.contentItems,
-                    onMore: widget.onSeeAll == null
-                        ? null
-                        : () => widget.onSeeAll!(c),
+                    onMore: _seeAll(c),
                   ),
               ],
           },
@@ -505,7 +534,7 @@ class _HomeTvState extends State<HomeTv> {
         keys: [for (final w in PopularWindow.values) w.name],
         gap: false,
         spotlight: (_) =>
-            HomeSpotlight.item(PopularController.itemOf(popular.first)),
+            PopularController.spotlightOf(popular.first),
         build: (context, node, i) {
           final w = PopularWindow.values[i];
           return _WindowChip(
@@ -527,7 +556,7 @@ class _HomeTvState extends State<HomeTv> {
           for (final r in popular) '${r.tmdb.mediaType.name}:${r.tmdb.id}',
         ],
         spotlight: (i) =>
-            HomeSpotlight.item(PopularController.itemOf(popular[i])),
+            PopularController.spotlightOf(popular[i]),
         build: (context, node, i) => _PosterCard(
           node: node,
           item: PopularController.itemOf(popular[i]),
@@ -637,7 +666,36 @@ class _HomeTvState extends State<HomeTv> {
 
   void _cross(String from, int direction) {
     final i = _rows.indexWhere((r) => r.id == from);
-    if (i >= 0) _focusRow(i + direction);
+    if (i == 0 && direction < 0) {
+      _notice.traversalDescendants.firstOrNull?.requestFocus();
+    } else if (i >= 0) {
+      _focusRow(i + direction);
+    }
+  }
+
+  /// ABAJO sale del aviso a la primera fila, si no le quedan más botones.
+  KeyEventResult _onNoticeKey(FocusNode node, KeyEvent event) {
+    final from = FocusManager.instance.primaryFocus;
+    if (event is KeyUpEvent ||
+        event.logicalKey != LogicalKeyboardKey.arrowDown ||
+        from == null ||
+        node.traversalDescendants.any((n) => n.rect.top >= from.rect.bottom)) {
+      return KeyEventResult.ignored;
+    }
+    _focusRow(0);
+    return KeyEventResult.handled;
+  }
+
+  void _onNoticeSize(double height) {
+    if (!mounted || height == _noticeHeight) return;
+    setState(() => _noticeHeight = height);
+    // Se fue con el mando dentro (la última cuenta quedó conectada).
+    if (height == 0 &&
+        TickerMode.of(context) &&
+        (ModalRoute.of(context)?.isCurrent ?? true) &&
+        FocusManager.instance.primaryFocus is FocusScopeNode) {
+      _focusRow(0);
+    }
   }
 
   void _onCardFocus(String row, int index) {
@@ -648,6 +706,7 @@ class _HomeTvState extends State<HomeTv> {
         widget.playlistId, AppSection.home, '$row\n${focused.keys[index]}');
     if (_focusedRow != row) {
       _focusedRow = row;
+      _atTop.value = _rows.first.id == row;
       final i = _rows.indexWhere((r) => r.id == row);
       if (i >= 0) _anchor(i);
     }
@@ -692,9 +751,32 @@ class _HomeTvState extends State<HomeTv> {
               end: 32,
               top: 24,
               height: widget.layout.strip ? 132 : 24,
-              child: widget.layout.strip
-                  ? _ContextStrip(spotlight: _spotlight)
-                  : _ContextLine(spotlight: _spotlight),
+              child: ValueListenableBuilder(
+                valueListenable: _atTop,
+                builder: (context, atTop, _) => atTop && _noticeHeight > 0
+                    ? const SizedBox.shrink()
+                    : widget.layout.strip
+                        ? _ContextStrip(spotlight: _spotlight)
+                        : _ContextLine(spotlight: _spotlight),
+              ),
+            ),
+            PositionedDirectional(
+              start: 16,
+              end: 32,
+              top: 24,
+              child: ValueListenableBuilder(
+                valueListenable: _atTop,
+                builder: (context, atTop, child) => Offstage(
+                  offstage: !atTop,
+                  child: ExcludeFocus(excluding: !atTop, child: child!),
+                ),
+                child: Focus(
+                  focusNode: _notice,
+                  onKeyEvent: _onNoticeKey,
+                  child: _Measured(
+                      onHeight: _onNoticeSize, child: widget.notices),
+                ),
+              ),
             ),
             Positioned(
               left: 0,
@@ -780,6 +862,35 @@ class _HomeTvState extends State<HomeTv> {
         ],
       ),
     );
+  }
+}
+
+/// Dice lo que mide su hijo, tras cada cambio.
+class _Measured extends SingleChildRenderObjectWidget {
+  const _Measured({required this.onHeight, super.child});
+  final ValueChanged<double> onHeight;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderMeasured(onHeight);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderMeasured render) =>
+      render.onHeight = onHeight;
+}
+
+class _RenderMeasured extends RenderProxyBox {
+  _RenderMeasured(this.onHeight);
+  ValueChanged<double> onHeight;
+  double _last = 0;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final height = size.height;
+    if (height == _last) return;
+    _last = height;
+    WidgetsBinding.instance.addPostFrameCallback((_) => onHeight(height));
   }
 }
 
@@ -894,6 +1005,29 @@ class _Backdrop extends StatelessWidget {
               final url = s?.backdrop;
               return AnimatedSwitcher(
                 duration: RensiMotion.resolve(context, RensiMotion.backdrop),
+                // Los degradados, solo con imagen: son media pantalla de
+                // mezcla en cada cuadro.
+                layoutBuilder: (current, previous) => Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ...previous,
+                    if (current != null) current,
+                    if (url != null || previous.isNotEmpty) ...[
+                      _fade(
+                        begin: AlignmentDirectional.centerStart,
+                        end: AlignmentDirectional.centerEnd,
+                        colors: [bg, bg.withValues(alpha: 0.35), clear],
+                        stops: const [0, 0.5, 1],
+                      ),
+                      _fade(
+                        begin: Alignment.bottomCenter,
+                        end: Alignment.topCenter,
+                        colors: [bg, bg.withValues(alpha: 0.6), clear],
+                        stops: const [0, 0.45, 1],
+                      ),
+                    ],
+                  ],
+                ),
                 child: url == null
                     ? const SizedBox.expand(key: ValueKey('none'))
                     : CachedNetworkImage(
@@ -903,42 +1037,33 @@ class _Backdrop extends StatelessWidget {
                         width: double.infinity,
                         height: double.infinity,
                         memCacheWidth: 960,
-                        fadeInDuration: RensiMotion.backdrop,
+                        // Ya lo funde el AnimatedSwitcher.
+                        fadeInDuration: Duration.zero,
                         errorWidget: (_, __, ___) => const SizedBox.expand(),
                       ),
               );
             },
           ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: AlignmentDirectional.centerStart
-                    .resolve(Directionality.of(context)),
-                end: AlignmentDirectional.centerEnd
-                    .resolve(Directionality.of(context)),
-                colors: [bg, bg.withValues(alpha: 0.35), clear],
-                stops: const [0, 0.5, 1],
-              ),
-            ),
-          ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.bottomCenter,
-                end: Alignment.topCenter,
-                colors: [bg, bg.withValues(alpha: 0.6), clear],
-                stops: const [0, 0.45, 1],
-              ),
-            ),
-          ),
         ]),
       ),
     );
   }
+
+  static Widget _fade({
+    required AlignmentGeometry begin,
+    required AlignmentGeometry end,
+    required List<Color> colors,
+    required List<double> stops,
+  }) =>
+      DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+              begin: begin, end: end, colors: colors, stops: stops),
+        ),
+      );
 }
 
-/// Completa la película enfocada con su sinopsis y fondo de TMDb. El servicio
-/// guarda en caché cada ficha; sin clave o sin red se queda como estaba.
+/// Completa la película enfocada con su sinopsis y fondo ([MovieDetail]).
 class _SpotlightDetail extends StatefulWidget {
   const _SpotlightDetail({required this.spotlight, required this.builder});
   final ValueNotifier<HomeSpotlight?> spotlight;
@@ -950,6 +1075,7 @@ class _SpotlightDetail extends StatefulWidget {
 
 class _SpotlightDetailState extends State<_SpotlightDetail> {
   HomeSpotlight? _shown;
+  Timer? _panelTimer;
 
   @override
   void initState() {
@@ -961,6 +1087,7 @@ class _SpotlightDetailState extends State<_SpotlightDetail> {
 
   @override
   void dispose() {
+    _panelTimer?.cancel();
     widget.spotlight.removeListener(_changed);
     super.dispose();
   }
@@ -983,23 +1110,32 @@ class _SpotlightDetailState extends State<_SpotlightDetail> {
   }
 
   Future<void> _complete() async {
+    _panelTimer?.cancel();
     final s = _shown;
-    final id = s?.tmdbId;
-    if (!mounted || s == null || id == null || id <= 0) return;
-    if (s.synopsis != null && s.backdrop != null) return;
-    try {
-      final d = await TmdbService().detail(id, TmdbMediaType.movie,
-          locale: Localizations.localeOf(context));
-      if (!mounted || _shown?.id != s.id) return;
-      final overview = d.overview?.trim() ?? '';
-      setState(() => _shown = s.withDetail(
-            synopsis: overview.isEmpty ? null : overview,
-            backdrop:
-                (d.backdropPath ?? '').isEmpty ? null : d.backdropUrl,
-          ));
-    } catch (_) {
-      // Opcional: sin ficha no hay sinopsis, y no es un error que enseñar.
+    if (!mounted || s == null || _isComplete(s)) return;
+    final known = MovieDetail.known(s);
+    if (known == null) {
+      _panelTimer = Timer(MovieDetail.panelDelay, () => _askPanel(s));
     }
+    // TMDb manda; el panel solo rellena.
+    _add(s, await MovieDetail.fromTmdb(s, Localizations.localeOf(context)));
+    _add(s, known);
+  }
+
+  /// Al proveedor, lo mínimo: solo si TMDb no ha bastado y se sigue aquí.
+  Future<void> _askPanel(HomeSpotlight s) async {
+    bool wanted() =>
+        mounted && _shown?.id == s.id && !_isComplete(_shown!);
+    if (wanted()) _add(s, await MovieDetail.fromPanel(s, wanted));
+  }
+
+  static bool _isComplete(HomeSpotlight s) =>
+      s.synopsis != null && s.backdrop != null;
+
+  void _add(HomeSpotlight s, MovieDetail? d) {
+    if (!mounted || d == null || _shown?.id != s.id) return;
+    setState(() => _shown =
+        _shown!.withDetail(synopsis: d.synopsis, backdrop: d.backdrop));
   }
 
   @override
@@ -1186,6 +1322,7 @@ class _SeeAllCard extends StatelessWidget {
     final t = RensiType.of(context);
     final c = RensiColors.of(context);
     return RensiFocusable(
+      key: const ValueKey('f:home:more'),
       focusNode: node,
       kind: RensiFocusKind.ring,
       reveal: const RensiReveal.none(),

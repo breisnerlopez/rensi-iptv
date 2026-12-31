@@ -1,14 +1,10 @@
 import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/utils/resume_position.dart';
 
-/// Umbrales únicos de «empezado» y «visto» de toda la ficha (los mismos que el
+/// Umbrales de «empezado» de toda la ficha (los mismos que el
 /// carril «Seguir viendo», `resumableFrom`).
 const int kStartedMinSeconds = 30;
 const double kStartedMinFraction = 0.02;
-const double kWatchedFraction = 0.95;
-
-/// Con menos de esto por ver también está visto: en un episodio de doce minutos
-/// el 95 % deja fuera unos créditos que nadie termina.
-const int kWatchedRemainingSeconds = 60;
 
 enum WatchStatus { none, inProgress, watched }
 
@@ -19,6 +15,7 @@ class WatchState {
     this.position = Duration.zero,
     this.total = Duration.zero,
     this.lastWatched,
+    this.rewatching = false,
   });
 
   static const none = WatchState(status: WatchStatus.none);
@@ -29,6 +26,8 @@ class WatchState {
       h.watchDuration ?? Duration.zero,
       h.totalDuration ?? Duration.zero,
       lastWatched: h.lastWatched,
+      seen: h.watchedAt != null,
+      rewatching: h.watchedAt != null && h.isStarted && !h.isFinished,
     );
   }
 
@@ -36,16 +35,15 @@ class WatchState {
     Duration position,
     Duration total, {
     DateTime? lastWatched,
+    bool seen = false,
+    bool rewatching = false,
   }) {
     final fraction = total.inMilliseconds <= 0
         ? 0.0
         : position.inMilliseconds / total.inMilliseconds;
     final WatchStatus status;
-    if (total > Duration.zero &&
-        (fraction >= kWatchedFraction ||
-            // La mitad vista, para que un clip de un minuto no nazca visto.
-            (fraction >= 0.5 &&
-                (total - position).inSeconds < kWatchedRemainingSeconds))) {
+    final done = isFinished(position.inMilliseconds, total.inMilliseconds);
+    if (seen || done) {
       status = WatchStatus.watched;
     } else if (position.inSeconds >= kStartedMinSeconds ||
         fraction > kStartedMinFraction) {
@@ -58,6 +56,7 @@ class WatchState {
       position: position,
       total: total,
       lastWatched: lastWatched,
+      rewatching: rewatching,
     );
   }
 
@@ -65,6 +64,9 @@ class WatchState {
   final Duration position;
   final Duration total;
   final DateTime? lastWatched;
+
+  /// Ya visto y a medias otra vez: sigue visto y se puede reanudar.
+  final bool rewatching;
 
   bool get isWatched => status == WatchStatus.watched;
   bool get isInProgress => status == WatchStatus.inProgress;
@@ -81,7 +83,7 @@ class WatchState {
   }
 
   /// Se puede ofrecer «Reanudar».
-  bool get canResume => isInProgress;
+  bool get canResume => isInProgress || rewatching;
 
   /// Posición que se pasa al reproductor. Null = que reanude con su historial;
   /// cero = desde el principio (visto o apenas abierto).

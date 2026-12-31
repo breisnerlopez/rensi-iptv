@@ -87,6 +87,7 @@ class _WelcomeGateState extends State<WelcomeGate> {
                 listenable: _sent,
                 itemsBuilder: () => _sent.items,
                 onResume: (h) => CastHistoryReplay.play(context, h),
+                onRemove: _sent.remove,
                 action: RensiButton(
                   key: const ValueKey('f:enviado:lista'),
                   icon: RensiIcons.add,
@@ -154,30 +155,9 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     }
   }
 
-  Future<void> _restore() async {
-    final loc = context.loc;
-    final source = await showRensiMenu<String>(
-      context,
-      title: loc.dia_restore,
-      items: [
-        RensiMenuItem(
-          label: loc.dia_restore_file,
-          value: 'file',
-          icon: RensiIcons.downloadDone,
-        ),
-        RensiMenuItem(
-          label: loc.dia_restore_url,
-          value: 'url',
-          icon: RensiIcons.source,
-        ),
-      ],
-    );
-    if (source == null || !mounted) return;
-    // Restauran y reabren la app entera; aquí no queda nada que hacer.
-    await (source == 'file'
-        ? runBackupImportFlow(context)
-        : runBackupImportFromUrlFlow(context));
-  }
+  /// Directo a la pantalla de restaurar, que ya ofrece las copias de este
+  /// aparato, el teléfono, un archivo o una dirección web.
+  Future<void> _restore() => runBackupImportFlow(context);
 
   void _type() => Navigator.of(
     context,

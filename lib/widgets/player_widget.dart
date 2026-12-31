@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:rensi_iptv/services/playlist_problem.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
@@ -21,6 +22,7 @@ import 'package:rensi_iptv/widgets/player/controls/player_controls_delegate.dart
 import 'package:rensi_iptv/widgets/player/controls/player_links.dart';
 import 'package:rensi_iptv/widgets/player/controls/subtitle_lift.dart';
 import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
+import 'package:rensi_iptv/playback/plane_fallback.dart';
 import 'package:rensi_iptv/playback/plane_hookup.dart';
 import 'package:rensi_iptv/playback/plane_view.dart';
 import 'package:rensi_iptv/playback/video_surface_setting_tile.dart'
@@ -30,7 +32,10 @@ import 'package:rensi_iptv/playback/video_surface_strategy.dart'
 import 'package:rensi_iptv/widgets/player/controls/tv_panels.dart' show TvPanelKind;
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
+import 'package:rensi_iptv/widgets/player/controls/tv_player_parts.dart' show TvKeyText;
 import 'package:rensi_iptv/widgets/player/player_category_gate.dart';
+import 'package:rensi_iptv/design/rensi_tokens.dart';
+import 'package:rensi_iptv/widgets/player/player_focus_guard.dart';
 import 'package:rensi_iptv/widgets/player/player_result.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_info_widget.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_next_episode_widget.dart';
@@ -205,6 +210,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
   // Al reabrir por subtítulos de imagen, la pista EXACTA que se acababa de
   // elegir: la preferencia guardada solo distingue idiomas.
   ({String content, SubtitleTrack track})? _keepSubtitle;
+
+  /// Título por el que se dejó el plano. Con el siguiente se vuelve a él.
+  ({
+    String content,
+    PlaneFallbackReason reason,
+    String codec,
+    String profile
+  })? _planeLost;
+  String? _imageSubsNoticeFor; // título del que ya se avisó
   late WatchHistoryService watchHistoryService;
   final MyAudioHandler _audioHandler = getIt<MyAudioHandler>();
   final AppDatabase _database = getIt<AppDatabase>();
@@ -225,6 +239,22 @@ class _PlayerWidgetState extends State<PlayerWidget>
   bool isLoading = true;
   bool hasError = false;
   String errorMessage = '';
+
+  /// No había red cuando falló.
+  bool _offline = false;
+
+  /// Lo que se le dice a quien mira. mpv habla en inglés y para programadores;
+  /// su frase queda en el registro.
+  String _errorDetail(BuildContext context) {
+    final loc = context.loc;
+    if (errorMessage.isEmpty || errorMessage == loc.dec_blocked) {
+      return errorMessage;
+    }
+    if (_offline) return loc.dat_offline;
+    return errorMessage.contains('Failed to open')
+        ? loc.dat_play_unreachable
+        : loc.dat_play_unreadable;
+  }
   bool _wasDisconnected = false;
   bool _isFirstCheck = true;
   int _currentItemIndex = 0;
@@ -338,6 +368,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
   // verdad. Evita salidas accidentales de la reproducción con el mando.
   bool _backExitArmed = false;
   Timer? _backExitTimer;
+
+  /// El aviso de la primera pulsación: se va con el reproductor.
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _exitHint;
   // Debounce channel surfing (holding channel up/down) so we reopen the stream
   // once the user stops, not on every key repeat.
   int? _pendingChannelIndex;
@@ -354,6 +387,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
   bool _tvEngineReady = false; // el motor ya admite que se creen los controles
   bool _tvInBackground = false; // INICIO: en TV nada suena detrás del lanzador
   bool _tvResumeOnReturn = false;
+  int _tvAwaitingPin = 0; // de vuelta, pero con el PIN de la app por dar
+  bool _tvReopenOnReturn = false; // detrás quedó parado: no basta con `play`
 
   /// El usuario cargó un subtítulo propio (archivo, dirección o búsqueda): el
   /// aviso de pistas nuevas que provoca no debe volver a la preferencia.
@@ -442,7 +477,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // La apertura o el velo pueden arrancar cuando ya se pulsó INICIO.
       if (!playing || !_tvInBackground) return;
       _tvResumeOnReturn = true;
-      _player.pause();
+      unawaited(_suspendTv(opening: true));
     });
     final delegate = _tvDelegate = MediaKitControlsDelegate(
       player: _player,
@@ -894,9 +929,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // así que retener dejaba las métricas en 0 y el arranque colgado (el
       // usuario veía un círculo eterno). Reproducir y SOLO monitorear: el panel
       // muestra velocidad/buffer reales mientras carga y se oculta al estabilizar.
-      _player.play();
+      unawaited(_unlessDisposed(_player.play));
     } else {
-      _player.pause(); // móvil: retener el vídeo; el caché sigue llenándose
+      unawaited(_unlessDisposed(_player.pause)); // móvil: retener el vídeo; el caché sigue llenándose
     }
     _preBufferClock
       ..reset()
@@ -1043,8 +1078,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _preBufferTooSlow = false; // sale del pre-buffer: limpiar el estado terminal
     if (!_preBuffering) return;
     _preBuffering = false;
-    _player.play();
+    // Con la app detrás o el PIN por dar, empieza al volver.
+    if (_tvInBackground || _tvAwaitingPin > 0) {
+      _tvResumeOnReturn = true;
+    } else {
+      unawaited(_unlessDisposed(_player.play));
+    }
     if (mounted) setState(() {});
+    unawaited(_maybeShowOkHint());
   }
 
   /// Indicador de carga inicial (mientras se abre el stream, antes de que el
@@ -1120,17 +1161,21 @@ class _PlayerWidgetState extends State<PlayerWidget>
                 ),
               ),
               const SizedBox(height: 16),
-              FilledButton.icon(
-                autofocus: ResponsiveHelper.isTelevisionDevice,
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFFD2603A),
-                  padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
-                ),
-                onPressed: _retryPlayback,
-                icon: const Icon(Icons.refresh),
-                label: Text(
-                  loc?.cast_retry ?? 'Reintentar',
-                  style: TextStyle(fontSize: AppThemes.tenFoot(context, 14)),
+              TvOverlayActions(
+                returnFocusTo: _remoteFocusNode,
+                primary: (node) => FilledButton.icon(
+                  focusNode: node,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFD2603A),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 22, vertical: 12),
+                  ),
+                  onPressed: _retryPlayback,
+                  icon: const Icon(Icons.refresh),
+                  label: Text(
+                    loc?.cast_retry ?? 'Reintentar',
+                    style: TextStyle(fontSize: AppThemes.tenFoot(context, 14)),
+                  ),
                 ),
               ),
             ],
@@ -1233,7 +1278,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     };
     return Positioned.fill(
       child: Container(
-        color: Colors.black.withValues(alpha: 0.92),
+        // Opaco: detrás gira el aro de carga del vídeo, justo bajo el texto.
+        color: Colors.black,
         alignment: Alignment.center,
         child: Padding(
           padding: const EdgeInsets.all(28),
@@ -1562,7 +1608,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
   void initState() {
     WidgetsBinding.instance.addObserver(this);
     contentItem = widget.contentItem;
-    _queue = widget.queue;
+    // Una película va sola: ni «siguiente» ni salto a otra de su categoría al
+    // acabar. Solo el receptor puede traer varias: la cola la hizo el usuario.
+    _queue = widget.contentItem.contentType == ContentType.vod &&
+            !_isCastReceiver &&
+            widget.queue != null
+        ? [widget.contentItem]
+        : widget.queue;
     PlayerCategoryGate.enter(PlayerCategoryGate.categoryOf(widget.contentItem));
 
     // --- INSERTION 1: INITIAL CONTENT SET ---
@@ -1866,6 +1918,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // Grabando, antes hay que terminar el archivo: lo hace _disposePlayer.
       if (!_playerDisposed && !DvrService.instance.isRecording) {
         unawaited(_decoder?.close());
+        unawaited(_plane?.close());
       }
     }));
   }
@@ -1897,7 +1950,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
       } catch (_) {}
     }
     // Primero el decodificador y la Surface; luego el reproductor.
+    // El `stop()` de media_kit espera a mpv sin límite: con él bloqueado, esta
+    // línea es lo único que llega a soltar algo.
     await _decoder?.close();
+    await _plane?.close();
     await _player.dispose();
   }
 
@@ -2028,23 +2084,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// envió el móvil. En reproducción normal el override es null → se usa el
   /// historial local (comportamiento de siempre). Un cast sin posición llega con
   /// override 0 (no null) → arranca desde el principio, como debe.
-  int _resumeMsFor(WatchHistory? history) {
-    final override = widget.startPositionMs;
-    if (override != null) return override;
-    return history?.watchDuration?.inMilliseconds ?? 0;
-  }
+  int _resumeMsFor(WatchHistory? history) =>
+      widget.startPositionMs ?? _historyStartMs(history);
 
-  /// Posición de inicio (ms) para un episodio NO-actual de la cola. Si ya se vio
-  /// prácticamente entero (≥95% del total), arranca en 0. Si no, al auto-avanzar
-  /// media_kit haría seek cerca del final del episodio ya visto → `completed` al
-  /// instante → lo salta y cascada al episodio equivocado. El ítem seleccionado
-  /// NO usa esto (reanuda vía _resumeMsFor); el reopen ya pasa 0 a los no-actuales.
-  int _queueStartMsFor(WatchHistory? history) {
-    return queuedItemStartMs(
-      history?.watchDuration?.inMilliseconds ?? 0,
-      history?.totalDuration?.inMilliseconds ?? 0,
-    );
-  }
+  /// Donde se quedó según el historial; lo ya visto, desde cero (ver
+  /// [resumeStartMs]).
+  int _historyStartMs(WatchHistory? history) => resumeStartMs(
+        history?.watchDuration?.inMilliseconds ?? 0,
+        history?.totalDuration?.inMilliseconds ?? 0,
+      );
 
   /// Al saltar de episodio, guarda por dónde iba el que se deja. No pasa por
   /// [_saveWatchHistory]: tras su espera borraría lo pendiente del nuevo, y un
@@ -2154,6 +2202,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
       error,
       () async {
         // Retry: reopen current content (VOD/series resume from position).
+        // Con una apertura aún en marcha se descartaría, y era el último aviso.
+        while (_reopenInProgress && mounted && !_playerDisposed) {
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        }
         await _reopenCurrent();
       },
       (message) {
@@ -2161,12 +2213,21 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // a Retry button instead of a transient SnackBar over a black frame.
         if (!mounted) return;
         _tvControls?.reset();
+        // Que «Preparando…» no siga delante, con el foco puesto.
+        _preBufferTimer?.cancel();
+        _preBufferClock.stop();
         setState(() {
           hasError = true;
+          _preBuffering = _preBufferTooSlow = _stuckBuffering = false;
           // Belt-and-braces: PlayerErrorHandler already scrubs, but this
           // string goes straight to a full-screen Text().
           errorMessage = scrubCredentials(message);
+          _offline = false;
         });
+        debugPrint('PLAYER ERROR -> $errorMessage');
+        unawaited(isDeviceOffline().then((offline) {
+          if (offline && mounted && hasError) setState(() => _offline = true);
+        }));
         _finish(message.contains('Failed to open')
             ? PlayerEnd.networkError
             : PlayerEnd.playbackError);
@@ -2206,6 +2267,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // Sin esto se solaparían dos `_player.open()` sobre el mismo player. Se pone
     // true SOLO tras pasar las guardas de arriba (si retornáramos antes, el flag
     // quedaría atascado en true y bloquearía todo reopen futuro).
+    // Detrás del lanzador no se ocupa la conexión: se reabrirá al volver.
+    // Ni bajo el PIN: se reabrirá al darlo.
+    if (_tvInBackground || _tvAwaitingPin > 0) {
+      _tvResumeOnReturn = _tvReopenOnReturn = true;
+      return;
+    }
     if (_reopenInProgress) return;
     _reopenInProgress = true;
     try {
@@ -2339,7 +2406,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   /// User-triggered retry from the error screen.
   void _retryPlayback() {
-    if ((_decoder?.isDead ?? false) || VideoDecoderSession.processStuck) {
+    if ((_decoder?.isDead ?? false) ||
+        _plane?.blocked.value == PlaneBlock.mute ||
+        VideoDecoderSession.processStuck) {
       unawaited(_restartApp());
       return;
     }
@@ -2432,16 +2501,17 @@ class _PlayerWidgetState extends State<PlayerWidget>
     });
   }
 
+  String get _decoderTitleKey => '${AppState.currentPlaylist?.id}/'
+      '${contentItem.contentType.name}/${contentItem.id}';
+
   /// Crea el controlador de vídeo según la preferencia del usuario. En Android
   /// decide [VideoDecoderSession] (reglas en video_decoder_policy.dart).
   Future<VideoController> _createVideoController(String mode) async {
-    await MpvPlaneController.previousReleased(); // nada, si no hubo plano
     final started = await startVideoDecoderSession(
       player: _player,
       preference: mode,
       isTelevision: ResponsiveHelper.isTelevisionDevice,
-      titleKey: () => '${AppState.currentPlaylist?.id}/'
-          '${contentItem.contentType.name}/${contentItem.id}',
+      titleKey: () => _decoderTitleKey,
       isLive: () => contentItem.contentType == ContentType.liveStream,
       reopen: (start) => _reopenCurrent(startAt: start),
       onFallback: () {
@@ -2456,6 +2526,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         _onDecoderDead();
         if (!dead) {
           errorMessage = scrubCredentials(error);
+          _offline = false;
         } else if (_isCastReceiver) {
           unawaited(_restartApp(auto: true));
         }
@@ -2478,6 +2549,130 @@ class _PlayerWidgetState extends State<PlayerWidget>
         SnackBar(content: Text(context.loc.son_dolby_vision_colors)));
   }
 
+  /// Monta la salida de vídeo: el plano si toca, y si no, textura. True si el
+  /// reproductor se cerró entre medias y no hay que seguir.
+  Future<bool> _mountOutput(String decoderMode) async {
+    final onPlane = await openOnPlane(
+      _player,
+      decoderMode: decoderMode,
+      titleKey: _decoderTitleKey,
+      isLive: widget.contentItem.contentType == ContentType.liveStream,
+      tuned: _tuning,
+    );
+    // Si se cerró entre medias, `_player.dispose()` ya suelta el plano.
+    if (!mounted || _playerDisposed || onPlane.closed) return true;
+    _plane = onPlane.controller
+      ?..fallback.addListener(_onPlaneFallback)
+      ..blocked.addListener(_onPlaneBlocked)
+      ..reopenRequests.addListener(_onPlaneReopen)
+      ..starved.addListener(_onPlaneStarved)
+      ..refusedSubtitles.addListener(_onImageSubtitlesRefused)
+      ..dolbyVisionProfile.addListener(_onDolbyVision);
+    if (_plane != null || VideoDecoderSession.processStuck) return false;
+    return _mountTexture(decoderMode);
+  }
+
+  Future<bool> _mountTexture(String decoderMode) async {
+    // media_kit guarda un controlador por reproductor: si este ya pasó por
+    // textura y volvió al plano, no repite `vid` ni `hwdec`.
+    final again = _hadTexture;
+    _hadTexture = true;
+    final controller = await _createVideoController(decoderMode);
+    if (!mounted || _playerDisposed) {
+      unawaited(_decoder?.close());
+      return true;
+    }
+    if (again) await _decoder?.port.applyMode(_decoder!.mode);
+    _videoController = controller;
+    return !mounted || _playerDisposed;
+  }
+
+  bool _hadTexture = false;
+
+  void _onPlaneReopen() {
+    if (!mounted || _playerDisposed) return;
+    unawaited(_reopenCurrent(startAt: _player.state.position));
+  }
+
+  /// Sin datos: el mismo aviso que una espera a mitad, no una pantalla de error.
+  void _onPlaneStarved() {
+    if (mounted) setState(() {});
+  }
+
+  void _onPlaneBlocked() {
+    if (!mounted || _playerDisposed) return;
+    final block = _plane?.blocked.value;
+    if (block != null) {
+      _onDecoderDead();
+      if (block == PlaneBlock.frozen) {
+        errorMessage = context.loc.son_playback_stopped; // aquí no se reinicia
+      }
+      if (block == PlaneBlock.mute && _isCastReceiver) {
+        unawaited(_restartApp(auto: true)); // quizá no haya nadie con el mando
+      }
+    } else if (hasError &&
+        [context.loc.dec_blocked, context.loc.son_playback_stopped]
+            .contains(errorMessage)) {
+      setState(() => hasError = false); // se recuperó solo
+      _focusTvRemote();
+    }
+  }
+
+  void _onImageSubtitlesRefused() =>
+      _showNotice(context.loc.son_image_subs_too_big);
+
+  void _showNotice(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  /// Título nuevo tras uno que obligó a dejar el plano: se vuelve a él, salvo que
+  /// el motivo siga en pie (otro episodio con el mismo códec).
+  Future<void> _returnToPlane() async {
+    final lost = _planeLost;
+    if (lost == null ||
+        lost.content == contentItem.id ||
+        lost.reason == PlaneFallbackReason.surfaceUnavailable) {
+      return;
+    }
+    final codec = _videoCodec;
+    if (codec.isEmpty) return;
+    if (lost.reason == PlaneFallbackReason.codecUnsupported &&
+        codec == lost.codec &&
+        (lost.profile.isEmpty ||
+            lost.profile ==
+                await MpvProperties.read(
+                        _player, 'current-tracks/video/codec-profile')
+                    .timeout(const Duration(seconds: 2),
+                        onTimeout: () => lost.profile))) {
+      return;
+    }
+    if (_planeLost != lost || !mounted || _playerDisposed) return;
+    _planeLost = null;
+    final list = _player.state.playlist;
+    final start =
+        list.medias.isEmpty ? null : list.medias[list.index].start;
+    final decoder = _decoder;
+    _decoder = null;
+    setState(() => _videoController = null);
+    await decoder?.close();
+    if (!mounted || _playerDisposed) return;
+    if (VideoDecoderSession.processStuck) return _onDecoderDead();
+    if (await _mountOutput(await UserPreferences.getVideoDecoder())) return;
+    if (VideoDecoderSession.processStuck) return _onDecoderDead();
+    setState(() {});
+    await _reopenCurrent(startAt: start ?? Duration.zero);
+  }
+
+  String get _videoCodec =>
+      _player.state.tracks.video
+          .where((t) => t.id != 'auto' && t.id != 'no')
+          .firstOrNull
+          ?.codec
+          ?.toLowerCase() ??
+      '';
+
   /// El plano no puede con este título: seguir donde iba, con textura.
   Future<void> _onPlaneFallback() async {
     final plane = _plane;
@@ -2488,20 +2683,31 @@ class _PlayerWidgetState extends State<PlayerWidget>
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         SnackBar(content: Text(planeFallbackMessage(context, reason))));
     logVideoOutput(VideoSurfaceMode.plano, plane: false, reason: reason.name);
+    final codec = _videoCodec;
+    _planeLost = (
+      content: contentItem.id,
+      reason: reason,
+      codec: codec,
+      profile: plane.codecProfile
+    );
+    if (reason == PlaneFallbackReason.codecUnsupported &&
+        contentItem.contentType != ContentType.liveStream) {
+      unawaited(rememberPlaneFailure(
+          titleKey: _decoderTitleKey,
+          codec: codec,
+          profile: plane.codecProfile));
+    }
     setState(() => _plane = null);
     // Primero suelta la superficie; la textura escribe lo mismo.
-    await plane.dispose();
+    await plane.close();
     if (!mounted || _playerDisposed) return;
+    if (VideoDecoderSession.processStuck) return _onDecoderDead();
     final mode = reason.needsSoftware
         ? 'software'
         : await UserPreferences.getVideoDecoder();
     if (!mounted || _playerDisposed) return;
-    final controller = await _createVideoController(mode);
-    if (!mounted || _playerDisposed) {
-      unawaited(_decoder?.close());
-      return;
-    }
-    setState(() => _videoController = controller);
+    if (await _mountTexture(mode)) return;
+    setState(() {});
     await MpvProperties.write(_player, 'deinterlace', 'yes');
     await _reopenCurrent(); // reanuda en la posición actual
   }
@@ -2556,30 +2762,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
         .timeout(const Duration(seconds: 4), onTimeout: () => 'auto');
     if (!mounted || _playerDisposed) return;
     await VideoDecoderSession.previousReleased();
+    await MpvPlaneController.previousReleased(); // nada, si no hubo plano
     if (!mounted || _playerDisposed) return;
     // Atascado no se abre otro encima, pero aún se puede enviar a otra pantalla.
-    final stuck = VideoDecoderSession.processStuck;
-    if (!stuck) {
-      final onPlane = await openOnPlane(
-        _player,
-        decoderMode: decoderMode,
-        fit: PlayerState.videoFit.value,
-        isLive: widget.contentItem.contentType == ContentType.liveStream,
-        tuned: _tuning,
-      );
-      // Si se cerró entre medias, `_player.dispose()` ya suelta el plano.
-      if (!mounted || _playerDisposed || onPlane.closed) return;
-      _plane = onPlane.controller
-        ?..fallback.addListener(_onPlaneFallback)
-        ..dolbyVisionProfile.addListener(_onDolbyVision);
-      if (_plane == null) {
-        _videoController = await _createVideoController(decoderMode);
-        if (!mounted) {
-          unawaited(_decoder?.close());
-          return;
-        }
-      }
+    if (!VideoDecoderSession.processStuck && await _mountOutput(decoderMode)) {
+      return;
     }
+    // El intento de enganchar el plano también pudo dejarlo atascado.
+    final stuck = VideoDecoderSession.processStuck;
 
     // Coexistencia móvil↔TV — política "el casting manda": si YA se está
     // casteando, NO reproducir aquí (evita doble reproducción y controles
@@ -2678,7 +2868,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
               // si no el historial local. Para el resto de la cola, solo historial.
               'startPosition': item.id == contentItem.id
                   ? _resumeMsFor(itemWatchHistory)
-                  : _queueStartMsFor(itemWatchHistory),
+                  : _historyStartMs(itemWatchHistory),
             },
           ),
         );
@@ -2855,6 +3045,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       PlayerState.subtitles = event.subtitle;
 
       EventBus().emit('player_tracks', event);
+      unawaited(_returnToPlane());
 
       await _player.setVideoTrack(
         VideoTrack(await UserPreferences.getVideoTrack(), null, null),
@@ -2878,8 +3069,30 @@ class _PlayerWidgetState extends State<PlayerWidget>
             ? event.subtitle.where((s) => s.id == keep.track.id).firstOrNull
             : null;
         if (kept != null) _keepSubtitle = null;
-        await _player.setSubtitleTrack(kept ??
-            chooseInitialSubtitle(event.subtitle, selectedSubtitleLanguage));
+        // En el plano, una pista de imagen pasaría la película a software: solo
+        // si la pide el usuario, nunca por el idioma guardado.
+        final plane = _plane;
+        final initial = chooseInitialSubtitle(
+            plane == null
+                ? event.subtitle
+                : [
+                    for (final s in event.subtitle)
+                      if (!isImageSubtitleCodec(s.codec)) s
+                  ],
+            selectedSubtitleLanguage);
+        if (kept == null &&
+            plane != null &&
+            initial == SubtitleTrack.no() &&
+            _imageSubsNoticeFor != contentItem.id &&
+            chooseInitialSubtitle(event.subtitle, selectedSubtitleLanguage) !=
+                SubtitleTrack.no() &&
+            mounted) {
+          _imageSubsNoticeFor = contentItem.id;
+          _showNotice(plane.canShowImageSubtitles
+              ? context.loc.son_image_subs_skipped
+              : context.loc.son_image_subs_too_big);
+        }
+        await _player.setSubtitleTrack(kept ?? initial);
       }
 
       // Apply the remembered playback speed.
@@ -3213,6 +3426,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
     _player.stream.completed.listen((completed) async {
       if (contentItem.contentType == ContentType.liveStream) {
+        if (_tvInBackground) return; // parado a propósito
         await _player.open(Media(contentItem.url));
         return;
       }
@@ -3231,7 +3445,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         final atEnd = (_lastGoodPosition ?? Duration.zero) >= total * 0.95;
         if (!atEnd) {
           _finish(PlayerEnd.networkError);
-        } else if (!_hasNextEpisode) {
+        } else if (_currentItemIndex + 1 >= (_queue?.length ?? 0)) {
           _finish(PlayerEnd.completed);
         }
       }
@@ -3405,6 +3619,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// subtitles) the first few times the player is opened, then stop nagging.
   Future<void> _maybeShowOkHint() async {
     if (!mounted || !ResponsiveHelper.isDesktopOrTV(context)) return;
+    if (_preBuffering) return; // taparía la pista: sale al empezar el vídeo
     final shown = await UserPreferences.getOkHintShownCount();
     if (shown >= 4) return;
     await UserPreferences.setOkHintShownCount(shown + 1);
@@ -3450,6 +3665,19 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
   }
 
+  /// INICIO en TV: nada suena detrás. El directo se para, porque en pausa
+  /// seguiría ocupando la conexión de la cuenta; si se graba o ya lo había
+  /// pausado el usuario, solo se pausa.
+  Future<void> _suspendTv({required bool opening}) async {
+    final live = contentItem.contentType == ContentType.liveStream;
+    if (live && !_recording && (opening || _player.state.playing)) {
+      _tvResumeOnReturn = true;
+      await _player.stop();
+    } else {
+      await _player.pause();
+    }
+  }
+
   @override
   Future<void> didChangeAppLifecycleState(AppLifecycleState state) async {
     switch (state) {
@@ -3458,10 +3686,24 @@ class _PlayerWidgetState extends State<PlayerWidget>
         _tvInBackground = false;
         _tvControls?.inBackground = false;
         if (!_tvResumeOnReturn || _playerDisposed) break;
+        // Con «Abrir Rensi» protegido se sigue después del PIN. Mientras tanto
+        // pudo volver a irse, o cerrarse el reproductor.
+        _tvAwaitingPin++;
+        final opened = await AppLock.opened();
+        _tvAwaitingPin--;
+        if (!opened ||
+            _tvInBackground ||
+            !_tvResumeOnReturn ||
+            _playerDisposed) {
+          break;
+        }
         _tvResumeOnReturn = false;
+        final reopen = _tvReopenOnReturn;
+        _tvReopenOnReturn = false;
         // El directo vuelve a su borde. Un título sin audio puede darse por
         // terminado al perder la imagen: se reabre donde estaba.
-        contentItem.contentType == ContentType.liveStream ||
+        reopen ||
+                contentItem.contentType == ContentType.liveStream ||
                 _player.state.completed
             ? await _reopenCurrent()
             : await _player.play();
@@ -3476,7 +3718,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
           _tvInBackground = true;
           _tvControls?.inBackground = true;
           if (_player.state.playing) _tvResumeOnReturn = true;
+          if (_errorHandler.cancelPending()) {
+            _tvResumeOnReturn = _tvReopenOnReturn = true;
+          }
         }
+        final opening = isLoading || _preBuffering || _player.state.buffering;
         // Home button / task switcher / about to be backgrounded-then-killed:
         // persist the current resume point immediately. Root cause this
         // fixes — neither of the two normal save paths (see
@@ -3484,8 +3730,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // background, so "Continuar viendo" silently kept whatever was saved
         // at the LAST pause/quiescence, or nothing at all for a movie played
         // start-to-interrupt without ever pausing.
-        await _flushWatchHistoryOnLifecycle();
-        if (pauses && _tvInBackground && !_playerDisposed) await _player.pause();
+        final saved = _flushWatchHistoryOnLifecycle();
+        if (pauses && !_playerDisposed) {
+          await _suspendTv(opening: opening);
+        }
+        await saved;
         break;
       case AppLifecycleState.detached:
         // Flush BEFORE tearing the player down. Previously this branch only
@@ -3543,6 +3792,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
   Widget _buildVideo(BuildContext context) {
     final plane = _plane;
     final controller = _videoController;
+    // En la TV reanuda didChangeAppLifecycleState, tras el PIN.
+    final resumeOnReturn =
+        !ResponsiveHelper.isTelevisionDevice || _isCastReceiver;
     if (plane != null) {
       return ValueListenableBuilder<BoxFit>(
         valueListenable: PlayerState.videoFit,
@@ -3552,12 +3804,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
           fit: fit,
           subtitleLift: _planeSubtitleLift,
           pauseInBackground: !PlayerState.backgroundPlay,
+          resumeOnReturn: resumeOnReturn,
         ),
       );
     }
     // Solo durante el cambio del plano a textura.
     if (controller == null) return const SizedBox.expand();
-    return getVideo(context, controller, PlayerState.subtitleConfiguration);
+    return getVideo(context, controller, PlayerState.subtitleConfiguration,
+        resumeOnReturn: resumeOnReturn);
   }
 
   /// Tune libmpv (via media_kit) for smooth IPTV playback on low-power Android
@@ -3697,12 +3951,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // El timer pudo sobrevivir a un dispose (p.ej. AppLifecycleState.detached):
     // no tocar un player liberado.
     if (!mounted || _playerDisposed) return;
-    _player.seek(target);
+    unawaited(_unlessDisposed(() => _player.seek(target)));
     // La posición saltó por el seek: reiniciar la línea base del watchdog en vivo
     // para que el salto no cuente como avance ni como cuelgue.
     _resetLiveWatchdogBaseline();
     if (resume) {
-      _player.play();
+      unawaited(_unlessDisposed(_player.play));
       // Gracia: ignorar el 'playing=false' del re-buffer para no levantar el
       // panel de pausa mientras el stream se recompone.
       _seekInProgress = true;
@@ -4642,7 +4896,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
       }
     }
 
-    return PopScope(
+    return PlayerFocusGuard(
+        child: PopScope(
       // While any overlay is open, Back closes it instead of leaving the player
       // — otherwise a root Overlay panel could be orphaned over the next screen.
       // And leaving the player (no overlay open) needs a CONFIRMING second BACK
@@ -4652,9 +4907,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // saldría del vídeo. Decide el callback, y sale con UNA pulsación.
       canPop: _tvControls == null &&
           !_anyOverlayOpen &&
-          (_backExitArmed || _preBufferTooSlow),
+          // En TV, una pulsación también antes de que existan los controles.
+          (_backExitArmed ||
+              _preBufferTooSlow ||
+              ResponsiveHelper.isTenFoot(context)),
       onPopInvokedWithResult: (didPop, result) {
-        if (didPop) return _finish(PlayerEnd.closedByUser);
+        if (didPop) {
+          _exitHint?.close();
+          return _finish(PlayerEnd.closedByUser);
+        }
         // Controles de TV: ATRÁS cierra primero su capa más alta. (Si la tecla
         // ya la cerró, este «atrás» de ruta es su eco y se descarta.)
         final tv = _tvControls;
@@ -4687,7 +4948,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         color: Colors.black,
         child: isFullScreen ? playerWidget : Column(children: [playerWidget]),
       ),
-    );
+    ));
   }
 
   bool get _anyOverlayOpen =>
@@ -4707,15 +4968,17 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // sin poder salir; el segundo BACK sale de todos modos (a lo sumo pierde la
     // pista visual). En la app real el player siempre vive bajo un Scaffold.
     final messenger = ScaffoldMessenger.maybeOf(context);
-    messenger
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(context.loc.player_exit_press_back_again),
-          duration: const Duration(seconds: 3),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+    messenger?.hideCurrentSnackBar();
+    final hint = _exitHint = messenger?.showSnackBar(
+      SnackBar(
+        content: Text(context.loc.player_exit_press_back_again),
+        duration: const Duration(seconds: 3),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+    hint?.closed.then((_) {
+      if (identical(_exitHint, hint)) _exitHint = null;
+    });
     setState(() => _backExitArmed = true);
     _backExitTimer?.cancel();
     _backExitTimer = Timer(const Duration(seconds: 3), () {
@@ -4782,30 +5045,39 @@ class _PlayerWidgetState extends State<PlayerWidget>
                 textAlign: TextAlign.center,
               ),
             ),
-            // The scrubbed technical detail stays available (support, power
-            // users) but dimmed and small, below the headline.
             if (errorMessage.isNotEmpty) ...[
               const SizedBox(height: 6),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 24),
                 child: Text(
-                  errorMessage,
+                  _errorDetail(context),
                   style: TextStyle(
-                      color: Colors.white54,
-                      fontSize: AppThemes.tenFoot(context, 10)),
+                      color: Colors.white70,
+                      fontSize: AppThemes.tenFoot(context, 14)),
                   textAlign: TextAlign.center,
-                  maxLines: 2,
+                  maxLines: 4,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],
             const SizedBox(height: 16),
-            // Focusable so the D-pad can reach it on Android TV.
-            ElevatedButton.icon(
-              autofocus: true,
-              onPressed: _retryPlayback,
-              icon: const Icon(Icons.refresh),
-              label: Text(context.loc.try_again),
+            // `autofocus` no basta: no se lo quita a quien lo tuviera antes.
+            TvOverlayActions(
+              key: const ValueKey('player_error'),
+              returnFocusTo: _remoteFocusNode,
+              primary: (node) => ElevatedButton.icon(
+                focusNode: node,
+                autofocus: true,
+                style: ResponsiveHelper.isTenFoot(context)
+                    ? ElevatedButton.styleFrom(
+                        backgroundColor: RensiColors.of(context).accentInk,
+                        foregroundColor: RensiColors.of(context).onAccent,
+                      )
+                    : null,
+                onPressed: _retryPlayback,
+                icon: const Icon(Icons.refresh),
+                label: Text(context.loc.try_again),
+              ),
             ),
             const SizedBox(height: 8),
           ],
@@ -4813,6 +5085,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       ));
     }
 
+    final starved = _plane?.starved.value ?? false;
     return Focus(
       focusNode: _remoteFocusNode,
       autofocus: true,
@@ -4942,10 +5215,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
           ValueListenableBuilder<int>(
             valueListenable: _bufferHudTick,
             builder: (_, __, ___) => PlayerBufferingIndicator(
-              visible: _midPlayBuffering,
+              visible: _midPlayBuffering || starved,
               bufferedSecs: _midPlayBufferedSecs,
               speedBps: _midPlaySpeedBps,
-              label: context.loc.prebuffer_preparing,
+              label: starved
+                  ? context.loc.prebuffer_stalled
+                  : context.loc.prebuffer_preparing,
             ),
           ),
 
@@ -5028,7 +5303,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
               padding:
                   const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               decoration: BoxDecoration(
-                color: Colors.black.withOpacity(0.72),
+                color: Colors.black.withValues(alpha: 0.86),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: Colors.white24),
               ),
@@ -5039,7 +5314,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
                       color: Colors.white, size: 18),
                   const SizedBox(width: 10),
                   Flexible(
-                      child: Text(
+                      child: TvKeyText(
                     _tvControls == null
                         ? context.loc.hold_ok_for_options
                         : contentItem.contentType == ContentType.liveStream

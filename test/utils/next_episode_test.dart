@@ -24,10 +24,21 @@ void main() {
     );
   });
 
-  test('a null queue has no next episode', () {
+  test('a movie never has a next episode, whatever its queue', () {
     expect(
       hasNextEpisode(
         contentType: ContentType.vod,
+        queue: queue,
+        currentIndex: 0,
+      ),
+      isFalse,
+    );
+  });
+
+  test('a null queue has no next episode', () {
+    expect(
+      hasNextEpisode(
+        contentType: ContentType.series,
         queue: null,
         currentIndex: 0,
       ),

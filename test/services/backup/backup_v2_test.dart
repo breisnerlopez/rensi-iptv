@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/prefs/copia_prefs.dart';
 import 'package:rensi_iptv/repositories/prefs/pref_key.dart';
 import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
@@ -93,6 +94,7 @@ void main() {
               title: 'Capítulo $stream',
               containerExtension: const Value('mkv'),
               providerId: const Value('prov'),
+              watchedAt: Value(DateTime(2026, 2, 1)),
             ),
           );
 
@@ -425,6 +427,49 @@ void main() {
       await BackupService.importBackupBytes(bytes,
           strategy: BackupMergeStrategy.replace);
       expect(await watched(), 1000);
+    });
+
+    test('combinar nunca quita el «visto»: queda el más reciente', () async {
+      Future<DateTime?> mark(String stream) async =>
+          (await env.db.select(env.db.watchHistories).get())
+              .singleWhere((r) => r.streamId == stream)
+              .watchedAt;
+      int secs(DateTime d) => d.millisecondsSinceEpoch ~/ 1000;
+      Future<void> restore(String stream, DateTime at, {DateTime? seen}) async =>
+          BackupService.importBackupBytes(await v2({
+            'tables': {
+              'watch_histories': [
+                {
+                  'playlist_id': 'a',
+                  'content_type': ContentType.series.index,
+                  'stream_id': stream,
+                  'watch_duration': 30000,
+                  'total_duration': 180000,
+                  'last_watched': secs(at),
+                  'title': stream,
+                  if (seen != null) 'watched_at': secs(seen),
+                },
+              ],
+            },
+          }));
+
+      // `history` pone la marca el 1 de febrero.
+      await history('a', 'visto', 1000);
+      await restore('visto', DateTime(2026, 5));
+      expect(await mark('visto'), DateTime(2026, 2, 1),
+          reason: 'copia del esquema 19, más reciente y a medias');
+      await restore('visto', DateTime(2026, 6), seen: DateTime(2026, 1));
+      expect(await mark('visto'), DateTime(2026, 2, 1));
+      await restore('visto', DateTime(2026, 1), seen: DateTime(2026, 4));
+      expect(await mark('visto'), DateTime(2026, 4),
+          reason: 'aunque la fila de aquí sea la que se queda');
+
+      // Terminado antes de existir la marca: se deduce de la posición.
+      await history('a', 'antiguo', 179000);
+      await env.db.customStatement(
+          "UPDATE watch_histories SET watched_at = NULL WHERE stream_id = 'antiguo'");
+      await restore('antiguo', DateTime(2026, 5));
+      expect(await mark('antiguo'), DateTime(2026, 3, 4));
     });
 
     test('añadir lo que falta: lo de aquí no cambia', () async {
@@ -930,6 +975,34 @@ void main() {
       final files = Directory('${env.support.path}/restore-points').listSync();
       expect(files, hasLength(2));
     });
+  });
+
+  test('una copia del esquema 19, sin la marca de visto, entra entera',
+      () async {
+    final report = await BackupService.importBackupBytes(await v2({
+      'tables': {
+        'watch_histories': [
+          for (final (id, ms) in [('acabada', 5900000), ('a medias', 600000)])
+            {
+              'playlist_id': 'a',
+              'content_type': 1,
+              'stream_id': id,
+              'watch_duration': ms,
+              'total_duration': 6000000,
+              'last_watched': 1700000000,
+              'title': id,
+            },
+        ],
+      },
+    }));
+    expect((report.history, report.invalidItems), (2, 0));
+    final seen = {
+      for (final r in await env.db.select(env.db.watchHistories).get())
+        r.streamId: WatchHistory.fromDrift(r),
+    };
+    expect(seen['acabada']!.watchedAt, isNull);
+    expect(seen['acabada']!.isWatched, isTrue);
+    expect(seen['a medias']!.isWatched, isFalse);
   });
 
   test('una columna obligatoria que la copia no conocía no tira sus filas',

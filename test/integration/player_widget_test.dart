@@ -116,7 +116,7 @@ void main() {
     ));
     await tester.pump();
 
-    expect(find.text('Pista de Audio'), findsNothing,
+    expect(find.text('Pista de audio'), findsNothing,
         reason: 'el panel no debe estar abierto de inicio');
 
     // This is the exact event _handleRemoteKey now emits on the audio-track key.
@@ -124,7 +124,7 @@ void main() {
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text('Pista de Audio'), findsOneWidget,
+    expect(find.text('Pista de audio'), findsOneWidget,
         reason: 'con el host Offstage montado, el evento del mando abre el panel');
     // The panel is fully localized (no hard-coded strings): the speed section
     // renders its translated label.
@@ -136,7 +136,7 @@ void main() {
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text('Pista de Audio'), findsNothing,
+    expect(find.text('Pista de audio'), findsNothing,
         reason: 'el panel debe poder cerrarse');
   });
 

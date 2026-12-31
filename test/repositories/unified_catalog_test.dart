@@ -1,6 +1,8 @@
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/models/category.dart';
+import 'package:rensi_iptv/models/category_type.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/m3u_item.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
@@ -23,11 +25,12 @@ final _b = Playlist(
 final _m3u = Playlist(
     id: 'c', name: 'Lista C', type: PlaylistType.m3u, createdAt: DateTime(2026));
 
-VodStream _movie(Playlist p, String id, String name, {int? tmdb}) => VodStream(
+VodStream _movie(Playlist p, String id, String name,
+        {int? tmdb, String category = 'x'}) => VodStream(
     streamId: id,
     name: name,
     streamIcon: '',
-    categoryId: 'x',
+    categoryId: category,
     rating: '7',
     rating5based: 0,
     containerExtension: 'mkv',
@@ -165,6 +168,62 @@ void main() {
         ['b0', 'cat-pl1']);
     u.invalidate();
     expect(await u.page(history, offset: 0, limit: 5), hasLength(1));
+  });
+
+  test('las categorías que se llaman igual en dos listas son una', () async {
+    final a = catalogPlaylist;
+    Category cat(Playlist p, String id, String name) => Category(
+        categoryId: id,
+        categoryName: name,
+        parentId: 0,
+        playlistId: p.id,
+        type: CategoryType.vod);
+    await db.insertCategories([
+      cat(a, 'x', 'Acción'),
+      cat(a, 'z', 'Terror'),
+      cat(_b, 'x', 'ACCION'),
+    ]);
+    await db.insertVodStreams([
+      _movie(a, '1', 'Dune', tmdb: 438631),
+      _movie(a, '2', 'El Zorro'),
+      _movie(a, '3', 'It', category: 'z'),
+    ]);
+    await db.insertVodStreams([
+      _movie(_b, '1', 'Dune', tmdb: 438631),
+      _movie(_b, '2', 'Heat'),
+    ]);
+    final u = unified([a, _b]);
+    final found = await u.categories({});
+    expect([for (final c in found) (c.name, c.count)],
+        [('Acción', null), ('Terror', 1)]);
+    Future<List<String>> titles(CatalogCategory c) async => [
+          for (final e in await u.page(
+              CatalogQuery(scope: CatalogScope.category(c.id)),
+              offset: 0,
+              limit: 9))
+            e.title,
+        ];
+    expect(await titles(found.first), ['Dune', 'Heat', 'El Zorro']);
+    expect(await titles(found.last), ['It']);
+    expect(u.members(found.first.id), ['x', 'x']);
+    // Control parental: lo bloqueado en una lista no sale por la otra.
+    await db.insertCategories([cat(_b, 'y', 'Terror')]);
+    await db.insertVodStreams([_movie(_b, '3', 'Saw', category: 'y')]);
+    u.invalidate();
+    final terror = (await u.categories({})).last;
+    expect(await titles(terror), ['It', 'Saw']);
+    CatalogQuery locked(Set<String> ids) => CatalogQuery(
+        scope: CatalogScope.category(terror.id), excludedCategoryIds: ids);
+    Future<List<String>> visible(Set<String> ids) async => [
+          for (final e in await u.page(locked(ids), offset: 0, limit: 9)) e.title,
+        ];
+    expect(await visible({'z'}), ['Saw']);
+    expect(await u.count(locked({'z'})), 1);
+    expect(await visible({'z', 'y'}), isEmpty);
+    expect(
+        await u.count(
+            const CatalogQuery(scope: CatalogScope.category('u:no existe'))),
+        0);
   });
 
   test('consultas solapadas no se pisan la tabla', () async {

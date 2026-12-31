@@ -21,6 +21,7 @@ import '../../services/cast/standalone_url_builder.dart';
 import '../../services/cast/tv_standalone_creds_service.dart';
 import '../../services/event_bus.dart';
 import '../../services/watch_history_service.dart';
+import '../../utils/resume_position.dart';
 import '../player_widget.dart';
 
 const _castPlaylistId = '__cast__';
@@ -57,6 +58,11 @@ class CastHistoryStore extends ChangeNotifier {
     } catch (_) {
       // Se queda lo que hubiera: no es motivo para romper el Inicio.
     }
+  }
+
+  Future<void> remove(WatchHistory h) async {
+    await WatchHistoryService().deleteWatchHistory(h.playlistId, h.streamId);
+    await load();
   }
 
   @override
@@ -203,7 +209,10 @@ abstract final class CastHistoryReplay {
                 // AUTORITATIVO (ver su `_resumeMsFor`), y sólo aplica al episodio
                 // ACTUAL: los siguientes de la cola arrancan en 0.
                 castReceiver: true,
-                startPositionMs: history.watchDuration?.inMilliseconds ?? 0,
+                startPositionMs: resumeStartMs(
+                  history.watchDuration?.inMilliseconds ?? 0,
+                  history.totalDuration?.inMilliseconds ?? 0,
+                ),
                 // Re-persistir providerId + containerExtension al guardar el
                 // avance: el historial `__cast__` se upsertea por
                 // (playlistId, streamId), así que sin esto el save de resume

@@ -21,6 +21,7 @@ import 'models/playlist_content_model.dart';
 import 'models/playlist_model.dart';
 import 'qa/qa_mode.dart';
 import 'qa/qa_runtime.dart';
+import 'services/account_services.dart';
 import 'services/app_navigator.dart';
 import 'services/app_state.dart';
 import 'services/backup/auto_backup.dart';
@@ -41,6 +42,7 @@ Future<void> main() async {
   await AutoBackup.onAppStart();
   await RensiDisplay.instance.load();
   MediaKit.ensureInitialized();
+  startAccountServices();
   if (kRensiQa) unawaited(QaRuntime.instance.start());
   runApp(const RensiTvReceiverApp());
 }

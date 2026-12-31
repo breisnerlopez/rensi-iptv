@@ -117,10 +117,10 @@ void main() {
   // actually elapse, checking for the retry overlay each ~350ms.
   // Any reachable retry surface: the loading-tooLong / stuck overlay
   // (cast_retry = "Reintentar") OR the exhausted-error screen (try_again =
-  // "Intentar de Nuevo").
+  // "Intentar de nuevo").
   bool anyRetryVisible() =>
       find.text('Reintentar').evaluate().isNotEmpty ||
-      find.text('Intentar de Nuevo').evaluate().isNotEmpty;
+      find.text('Intentar de nuevo').evaluate().isNotEmpty;
 
   Future<bool> pumpForRetry(WidgetTester tester, int seconds) async {
     final end = DateTime.now().add(Duration(seconds: seconds));
@@ -149,7 +149,7 @@ void main() {
     final seen = await pumpForRetry(tester, 95);
 
     final nRetry = find.text('Reintentar').evaluate().length +
-        find.text('Intentar de Nuevo').evaluate().length;
+        find.text('Intentar de nuevo').evaluate().length;
     final errScreen = find.text('No se pudo reproducir el contenido').evaluate().isNotEmpty;
     debugPrint('QA_F3_ERROR_SCREEN=$errScreen');
     final buttons = find.byType(ElevatedButton).evaluate().length +

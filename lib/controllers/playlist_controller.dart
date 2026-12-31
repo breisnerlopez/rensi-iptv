@@ -70,6 +70,7 @@ class PlaylistController extends ChangeNotifier {
   }
 
   Future<void> openPlaylist(BuildContext context, Playlist playlist) async {
+    final current = playlist.id == AppState.currentPlaylist?.id;
     await UserPreferences.setLastPlaylist(playlist.id);
     AppState.currentPlaylist = playlist;
     context.read<ActivePlaylistController>().setInitialPlaylist(playlist);
@@ -81,27 +82,22 @@ class PlaylistController extends ChangeNotifier {
     final needsSync = playlist.type == PlaylistType.xtream &&
         (await getIt<AppDatabase>().getLiveStreams(playlist.id)).isEmpty;
 
-    if (context.mounted) {
-      switch (playlist.type) {
-        case PlaylistType.xtream:
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-              builder: (context) => needsSync
-                  ? XtreamCodeDataLoaderScreen(
-                      playlist: playlist, refreshAll: true)
-                  : XtreamCodeHomeScreen(playlist: playlist),
-            ),
-          );
-        case PlaylistType.m3u:
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-              builder: (context) => M3UHomeScreen(playlist: playlist),
-            ),
-          );
-      }
-    }
+    if (!context.mounted) return;
+    final navigator = Navigator.of(context);
+    // La que ya se está viendo sigue debajo, donde se dejó.
+    if (current && !needsSync && navigator.canPop()) return navigator.pop();
+    // Con otra lista, de lo anterior no queda nada debajo.
+    await navigator.pushAndRemoveUntil<void>(
+      MaterialPageRoute(
+        builder: (_) => switch (playlist.type) {
+          PlaylistType.xtream when needsSync =>
+            XtreamCodeDataLoaderScreen(playlist: playlist, refreshAll: true),
+          PlaylistType.xtream => XtreamCodeHomeScreen(playlist: playlist),
+          PlaylistType.m3u => M3UHomeScreen(playlist: playlist),
+        },
+      ),
+      (_) => false,
+    );
   }
 
   Future<Playlist?> createPlaylist({

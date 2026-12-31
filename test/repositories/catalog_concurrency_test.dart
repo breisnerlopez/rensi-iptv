@@ -124,15 +124,13 @@ void main() {
     await harnessDb.insertVodStreams(syntheticMovies(5000, categories: 4));
     await forgetKeys();
     await UserPreferences.setCatalogView(
-        const CatalogSettings(
-          scope: all,
-          filter: CatalogFilter(minRating: 9),
-        ).encode(),
+        const CatalogSettings(scope: all).encode(),
         series: false);
     final c = CatalogController(series: false);
     await c.init();
     expect(c.indexing, isNotNull);
-    expect(c.total, 5000, reason: 'el filtro guardado espera');
+    await c.setFilter(const CatalogFilter(minRating: 9));
+    expect(c.total, 5000, reason: 'el filtro espera');
     expect(c.entryAt(0)!.id, 'm0');
     expect((c.canSort, c.canFilter, c.canJumpToLetter), (false, false, false));
     expect(c.letters, isEmpty);
