@@ -138,7 +138,6 @@ class UserPreferences {
     _keyCatalogSeries,
     _keyTvTextScale,
     _keyTvReduceMotion,
-    _keyVideoSurface,
   ];
 
   /// Every setting that travels to any device, from this file and from the

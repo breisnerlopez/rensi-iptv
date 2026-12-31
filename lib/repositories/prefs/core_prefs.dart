@@ -54,6 +54,14 @@ final corePrefs = PrefsFragment(
     const PrefKey<bool>('tv_home_publish_series', defaultValue: true),
     const PrefKey<bool>('tv_home_publish_live', defaultValue: true),
     const PrefKey<bool>('tv_home_watch_next', defaultValue: true),
+    // El plano de vídeo de hardware depende del chip de cada aparato.
+    PrefKey<String>(
+      'video_surface',
+      defaultValue: 'auto',
+      scope: PrefScope.backupPerModel,
+      normalize: (v) =>
+          RegExp(r'^[a-z0-9_]{1,40}$').hasMatch(v) ? v : null,
+    ),
     // El decodificador bueno en un teléfono puede dejar una TV en verde.
     PrefKey<String>(
       'video_decoder_mode',
