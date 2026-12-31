@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,7 @@ import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/history_received.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
@@ -17,6 +19,7 @@ import 'package:rensi_iptv/services/trakt/trakt_auth.dart';
 import 'package:rensi_iptv/services/trakt/trakt_client.dart';
 import 'package:rensi_iptv/services/trakt/trakt_endpoints.dart';
 import 'package:rensi_iptv/services/trakt/trakt_models.dart';
+import 'package:rensi_iptv/services/trakt/trakt_service.dart';
 import 'package:rensi_iptv/services/trakt/trakt_store.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -33,6 +36,25 @@ TmdbSearchResult wish(int id) => TmdbSearchResult(
 
 const matrix = TraktRef.movie(603, title: 'The Matrix', year: 1999);
 const gump = TraktRef.movie(13, title: 'Forrest Gump', year: 1994);
+
+class _Playing implements PlaybackEvents {
+  final _out = StreamController<PlaybackEvent>.broadcast(sync: true);
+  @override
+  Stream<PlaybackEvent> get events => _out.stream;
+  @override
+  void dispose() => _out.close();
+
+  /// Un título de 100 minutos.
+  void tell(PlaybackEventType type, PlaybackItem item, int second,
+          DateTime at) =>
+      _out.add(PlaybackEvent(type, item,
+          position: Duration(seconds: second),
+          duration: const Duration(minutes: 100),
+          at: at));
+}
+
+Future<void> _settle() =>
+    Future<void>.delayed(const Duration(milliseconds: 60));
 
 /// «Enviar a Trakt lo que veo»: apagado, Rensi solo recibe, y encenderlo no
 /// saca nada de lo de antes.
@@ -293,6 +315,158 @@ void main() {
       await watch('1', 7000);
       await h.service.syncNow();
       expect(writes(), isEmpty);
+    });
+  });
+
+  group('dejar de enviar a mitad de un visionado', () {
+    late _Playing playing;
+    const item =
+        PlaybackItem(playlistId: 'p1', streamId: '1', type: ContentType.vod);
+
+    /// Conectado y con una película al 50 % como «viendo ahora».
+    Future<void> watching() async {
+      await seedMovie(db, '1', 'Matrix', tmdb: 603);
+      await h.connect();
+      playing = _Playing();
+      await h.service.start(events: playing, delay: const Duration(hours: 1));
+      for (var i = 0; i <= 15; i++) {
+        playing.tell(PlaybackEventType.progress, item, 3000 + i, h.clock.value);
+        h.clock.advance(const Duration(seconds: 1));
+      }
+      await _settle();
+      expect(h.server.watchingNow['key'], 'm:603');
+    }
+
+    Future<void> close() async {
+      playing.tell(PlaybackEventType.stopped, item, 3100, h.clock.value);
+      await _settle();
+    }
+
+    test('apagar el envío, Trakt o los avisos retira «viendo ahora»', () async {
+      await watching();
+      for (final (off, on) in [
+        (() => send(false), () => send(true)),
+        (() => use(false), () => use(true)),
+        (
+          () => h.service.updateSettings(
+              () => UserPreferences.setTraktSyncScrobble(false)),
+          () => h.service.updateSettings(
+              () => UserPreferences.setTraktSyncScrobble(true)),
+        ),
+      ]) {
+        final before = writes().length;
+        await off();
+        expect(h.server.watchingNow, isEmpty);
+        expect(writes().length, before + 1);
+        expect(writes().last, contains('/scrobble/pause'));
+        await close();
+        expect(writes().length, before + 1, reason: 'y nada más');
+        expect(plays(), isEmpty, reason: 'no cuenta como visto');
+        await on();
+        for (var i = 0; i <= 15; i++) {
+          playing.tell(
+              PlaybackEventType.progress, item, 3200 + i, h.clock.value);
+          h.clock.advance(const Duration(seconds: 1));
+        }
+        await _settle();
+        expect(h.server.watchingNow['key'], 'm:603');
+      }
+    });
+
+    test('desvincular e incógnito también', () async {
+      await watching();
+      playing.tell(
+          PlaybackEventType.progress,
+          const PlaybackItem(
+              playlistId: 'p1',
+              streamId: '1',
+              type: ContentType.vod,
+              private: true),
+          3020,
+          h.clock.value);
+      await _settle();
+      expect(h.server.watchingNow, isEmpty);
+      await close();
+      for (var i = 0; i <= 15; i++) {
+        playing.tell(PlaybackEventType.progress, item, 3200 + i, h.clock.value);
+        h.clock.advance(const Duration(seconds: 1));
+      }
+      await _settle();
+      expect(h.server.watchingNow, isNotEmpty);
+      await h.service.disconnect();
+      expect(h.server.watchingNow, isEmpty);
+      expect(plays(), isEmpty);
+    });
+
+    test('sin red se apaga igual y no queda nada en cola', () async {
+      await watching();
+      final before = writes().length;
+      h.http.offline = true;
+      await send(false);
+      h.http.offline = false;
+      await close();
+      await h.service.syncNow();
+      expect(h.service.settings.send, isFalse);
+      expect(h.service.store.outbox, isEmpty);
+      expect(writes().length, before);
+    });
+
+    test('si Trakt no contesta, la compuerta se cierra sin esperarlo',
+        () async {
+      await watching();
+      final was = TraktService.leaveTimeout;
+      TraktService.leaveTimeout = const Duration(milliseconds: 30);
+      addTearDown(() => TraktService.leaveTimeout = was);
+      h.http.latency = const Duration(milliseconds: 300);
+      final clock = Stopwatch()..start();
+      await send(false);
+      expect(clock.elapsedMilliseconds, lessThan(250));
+      expect(h.service.client.mayWrite(), isFalse);
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    });
+  });
+
+  group('lo que se vio en otro aparato', () {
+    Future<void> receive(String id, int tmdb, {double f = 1}) async {
+      await seedMovie(db, id, 'Peli $id', tmdb: tmdb);
+      h.clock.advance(const Duration(minutes: 10));
+      // Como la sincronización y la copia: se avisa y luego se guarda.
+      HistoryReceived([(playlistId: 'p1', at: h.clock.value)]).emit();
+      await history.saveWatchHistory(historyRow(id, f, h.clock.value));
+      await _settle();
+    }
+
+    test('no se reenvía, ni tras reabrir; si se vuelve a ver aquí, sí',
+        () async {
+      await h.connect();
+      await h.service.start(delay: const Duration(hours: 1));
+      await receive('1', 7001);
+      await receive('2', 7002, f: .4);
+      await watch('3', 7003);
+      await h.service.syncNow();
+      expect(plays(), {'m:7003'});
+      expect(writes().where((w) => w.contains('/scrobble/')), isEmpty);
+      expect(h.service.plan.isEmpty, isTrue);
+
+      final reopened = h.create();
+      addTearDown(reopened.dispose);
+      await reopened.load();
+      h.clock.advance(const Duration(hours: 7));
+      await reopened.syncNow();
+      expect(plays(), {'m:7003'});
+
+      h.clock.advance(const Duration(days: 1));
+      await history.saveWatchHistory(historyRow('1', 1, h.clock.value));
+      await reopened.syncNow();
+      expect(plays(), {'m:7003', 'm:7001'});
+    });
+
+    test('al vincular después tampoco se ofrece enviarlo', () async {
+      await h.service.start(delay: const Duration(hours: 1));
+      await receive('1', 7001);
+      await watch('3', 7003);
+      await h.connect();
+      expect(h.service.plan.ops.map((o) => o.target), ['m:7003']);
     });
   });
 

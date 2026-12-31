@@ -14,6 +14,7 @@ import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/tmdb_service.dart';
 
 import 'playback_events.dart';
+import 'package:rensi_iptv/services/history_received.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
 
 import 'trakt_auth.dart';
@@ -395,6 +396,12 @@ class TraktService extends ChangeNotifier
     for (final e in const ['tmdb_wishlist_changed', 'favorites_changed']) {
       _subs.add(EventBus().on<dynamic>(e).listen((_) => _syncSoon()));
     }
+    _subs.add(EventBus()
+        .on<HistoryReceived>(HistoryReceived.event)
+        .listen((r) async {
+      await load();
+      await store.noteForeign(r.rows);
+    }));
     _subs.add(EventBus().on<WatchedMark>(WatchedMark.event).listen((m) async {
       try {
         await onMarked(m);
@@ -503,6 +510,7 @@ class TraktService extends ChangeNotifier
   /// Desvincula. El historial y los deseos de este aparato no se tocan.
   Future<void> disconnect() async {
     _retryTimer?.cancel();
+    await _leave();
     await _run;
     plan = TraktUploadPlan.empty;
     _unblock();
@@ -521,10 +529,20 @@ class TraktService extends ChangeNotifier
 
   Future<void> updateSettings(Future<void> Function() save) async {
     await save();
-    _settings = await TraktSettings.load();
+    final next = await TraktSettings.load();
+    if (_scrobbling && !(next.sends && next.scrobble)) await _leave();
+    _settings = next;
     await _noteSending();
     _notify();
   }
+
+  /// Retira el «viendo ahora» mientras aún se puede escribir. Sin red no se
+  /// espera: el envío se apaga igual.
+  Future<void> _leave() async =>
+      _scrobbler?.leave().timeout(leaveTimeout, onTimeout: () {});
+
+  @visibleForTesting
+  static Duration leaveTimeout = const Duration(seconds: 5);
 
   // ── Sincronización ────────────────────────────────────────────────────────
 
@@ -969,6 +987,17 @@ class TraktService extends ChangeNotifier
         at: when,
       ),
     );
+  }
+
+  @override
+  Future<void> scrobbleLeave(TraktRef ref, double progress) async {
+    if (!_scrobbling || _blocked) return;
+    try {
+      await client.scrobble('pause', ref, progress);
+      store.agree(ref.key, store.toServer(_now()));
+    } on TraktException {
+      // Trakt lo retira solo al cabo de un rato; no se encola nada.
+    }
   }
 
   static bool _blocksAccount(TraktErrorKind k) =>

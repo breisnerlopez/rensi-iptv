@@ -18,6 +18,8 @@ import 'package:rensi_iptv/services/backup/backup_restorer.dart';
 import 'package:rensi_iptv/services/backup/device_model.dart';
 import 'package:rensi_iptv/services/backup/restore_hooks.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
+import 'package:rensi_iptv/services/history_received.dart';
+import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/tmdb_credentials_service.dart';
@@ -1024,6 +1026,36 @@ void main() {
       expect(await env.dump(), before);
       expect(await BackupService.undoPoint(), isNull);
       expect(await BackupService.undoLastRestore(), isNull);
+    });
+
+    test('el historial restaurado se anuncia como ajeno; al deshacer, no',
+        () async {
+      await fill();
+      final bytes = await BackupService.exportBackupBytes();
+      final received = <HistoryReceived>[];
+      final sub = EventBus()
+          .on<HistoryReceived>(HistoryReceived.event)
+          .listen(received.add);
+      addTearDown(sub.cancel);
+      ParentalService.instance.allowRestore();
+      await BackupService.importBackupBytes(bytes);
+      expect(received, isEmpty, reason: 'son las mismas filas de aquí');
+      await env.wipe();
+      ParentalService.instance.allowRestore();
+      await BackupService.importBackupBytes(bytes);
+      final rows = await env.db.select(env.db.watchHistories).get();
+      expect(rows, isNotEmpty);
+      expect({
+        for (final r in received.single.rows)
+          (r.playlistId, r.at.millisecondsSinceEpoch ~/ 1000),
+      }, {
+        for (final r in rows)
+          (r.playlistId, r.lastWatched.millisecondsSinceEpoch ~/ 1000),
+      });
+      received.clear();
+      ParentalService.instance.allowRestore();
+      await BackupService.undoLastRestore();
+      expect(received, isEmpty);
     });
 
     test('se conservan dos instantáneas', () async {

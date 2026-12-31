@@ -406,6 +406,10 @@ class TraktSync {
       return false;
     }
     if (e.id.private || !e.id.confident || store.excluded.contains(ref.key)) return false;
+    // Se vio en otro aparato: contarlo a Trakt es cosa de aquel.
+    if (store.isForeign(e.row.playlistId, e.row.lastWatched)) {
+      return false;
+    }
     final since = store.connectedAt;
     return store.decision != TraktUploadDecision.downloadOnly ||
         since == null ||

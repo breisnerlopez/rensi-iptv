@@ -432,6 +432,29 @@ class TraktStore {
 
   /// Títulos que el usuario desmarcó en la vista previa: nunca se envían.
   final Set<String> excluded = {};
+
+  /// `lista|segundo`: de cuándo son las filas que llegaron de otro aparato o de
+  /// una copia. Sin el vídeo, porque el id de una lista M3U cambia al recargarla.
+  /// Si aquí se vuelve a ver, la fecha cambia y ya es propia. No depende de la
+  /// cuenta: sobrevive a desvincular.
+  final Set<String> _foreign = {};
+  static const _maxForeign = 50000;
+
+  static String _foreignKey(String playlistId, DateTime at) =>
+      '$playlistId|${at.millisecondsSinceEpoch ~/ 1000}';
+
+  bool isForeign(String playlistId, DateTime at) =>
+      _foreign.contains(_foreignKey(playlistId, at));
+
+  Future<void> noteForeign(
+      Iterable<({String playlistId, DateTime at})> rows) {
+    _foreign.addAll([for (final r in rows) _foreignKey(r.playlistId, r.at)]);
+    final extra = _foreign.length - _maxForeign;
+    if (extra > 0) _foreign.removeAll(_foreign.take(extra).toList());
+    // Aparte: puede ser grande y casi nunca cambia.
+    return _write('foreign', () => {'rows': _foreign.toList()});
+  }
+
   /// Clave → cuándo se marcó «no visto» (hora de Trakt): lo que se vio antes no
   /// se vuelve a subir aunque siga entero en el historial de aquí.
   final Map<String, int> unwatched = {};
@@ -494,6 +517,10 @@ class TraktStore {
   Future<void> load() async {
     final s = await _storage.read('state') ?? const <String, dynamic>{};
     final c = await _storage.read('cache');
+    final f = (await _storage.read('foreign'))?['rows'];
+    _foreign
+      ..clear()
+      ..addAll([if (f is List) ...f.whereType<String>()]);
     DateTime? date(String k) => s[k] is int
         ? DateTime.fromMillisecondsSinceEpoch(s[k] as int)
         : null;
