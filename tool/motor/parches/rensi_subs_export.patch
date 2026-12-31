@@ -1,8 +1,8 @@
 diff --git a/libmpv/client.h b/libmpv/client.h
-index beb4778ca..1dee268e8 100644
+index beb4778ca..73c81208c 100644
 --- a/libmpv/client.h
 +++ b/libmpv/client.h
-@@ -1739,6 +1739,18 @@ MPV_EXPORT void mpv_wakeup(mpv_handle *ctx);
+@@ -1739,6 +1739,20 @@ MPV_EXPORT void mpv_wakeup(mpv_handle *ctx);
   */
  MPV_EXPORT int mpv_lavc_set_java_vm(void *vm);
  
@@ -17,6 +17,8 @@ index beb4778ca..1dee268e8 100644
 + */
 +MPV_EXPORT void rensi_subs_set_callback(mpv_handle *ctx, void (*cb)(void *block));
 +MPV_EXPORT void rensi_subs_free(void *block);
++/** The clock of rensi_subs_header.show_at, in nanoseconds. */
++MPV_EXPORT int64_t rensi_subs_now(void);
 +
  /**
   * Set a custom function that should be called when there are new events. Use
@@ -34,7 +36,7 @@ index a56bb1f37..358d11be8 100644
      'sub/sd_ass.c',
      'sub/sd_lavc.c',
 diff --git a/player/client.c b/player/client.c
-index 1eb53adba..75188e970 100644
+index 1eb53adba..bb94dfc45 100644
 --- a/player/client.c
 +++ b/player/client.c
 @@ -47,6 +47,9 @@
@@ -47,7 +49,7 @@ index 1eb53adba..75188e970 100644
  #include "command.h"
  #include "core.h"
  #include "client.h"
-@@ -973,6 +976,16 @@ int mpv_lavc_set_java_vm(void *vm) {
+@@ -973,6 +976,21 @@ int mpv_lavc_set_java_vm(void *vm) {
      return av_jni_set_java_vm(vm, NULL);
  }
  
@@ -59,6 +61,11 @@ index 1eb53adba..75188e970 100644
 +void rensi_subs_free(void *block)
 +{
 +    free(block);
++}
++
++int64_t rensi_subs_now(void)
++{
++    return mp_time_ns();
 +}
 +
  // map client API types to internal types
@@ -106,10 +113,10 @@ index fc6e51561..63c285a42 100644
  // defined in osd_libass.c
 diff --git a/sub/rensi_export.c b/sub/rensi_export.c
 new file mode 100644
-index 000000000..207396368
+index 000000000..73d13abd3
 --- /dev/null
 +++ b/sub/rensi_export.c
-@@ -0,0 +1,177 @@
+@@ -0,0 +1,179 @@
 +/*
 + * Export of image subtitles to the application. See rensi_export.h.
 + *
@@ -127,17 +134,17 @@ index 000000000..207396368
 +#include "common/common.h"
 +#include "mpv_talloc.h"
 +#include "osdep/threads.h"
++#include "osdep/timer.h"
 +#include "video/mp_image.h"
 +#include "osd.h"
 +#include "osd_state.h"
 +#include "rensi_export.h"
 +
-+#define MAX_BLOCK (64 << 20)
++#define MAX_BLOCK (17 << 20) // two full screen 1080p bitmaps
 +
 +struct rensi_export {
 +    pthread_mutex_t lock;
 +    rensi_subs_cb cb;
-+    void *pending;
 +    int64_t change_id;          // last one rendered; -1 = send no matter what
 +    int canvas_w, canvas_h;
 +    bool shown;                 // the application has something on screen
@@ -153,8 +160,6 @@ index 000000000..207396368
 +
 +void rensi_export_destroy(struct rensi_export *e)
 +{
-+    free(e->pending);
-+    e->pending = NULL;
 +    pthread_mutex_destroy(&e->lock);
 +}
 +
@@ -164,9 +169,8 @@ index 000000000..207396368
 +    pthread_mutex_lock(&e->lock);
 +    e->cb = cb;
 +    e->change_id = -1;
-+    e->shown = false;
-+    free(e->pending);
-+    e->pending = NULL;
++    // Whatever the application still shows is stale: tell it even if it's nothing.
++    e->shown = !!cb;
 +    pthread_mutex_unlock(&e->lock);
 +}
 +
@@ -175,7 +179,7 @@ index 000000000..207396368
 +    return b->bitmap && b->w > 0 && b->h > 0 && b->dw > 0 && b->dh > 0;
 +}
 +
-+static void *pack(struct sub_bitmap_list *list, double pts)
++static void *pack(struct sub_bitmap_list *list, double pts, int64_t show_at)
 +{
 +    int num = 0;
 +    size_t pixels = 0;
@@ -205,6 +209,7 @@ index 000000000..207396368
 +        .canvas_h = list->h,
 +        .num_parts = num,
 +        .pts = pts,
++        .show_at = show_at,
 +    };
 +    struct rensi_subs_part *out =
 +        (void *)(block + sizeof(struct rensi_subs_header));
@@ -244,7 +249,8 @@ index 000000000..207396368
 +    return r;
 +}
 +
-+void rensi_export_render(struct osd_state *osd, struct mp_image *frame)
++void rensi_export_render(struct osd_state *osd, struct mp_image *frame,
++                         int64_t show_at)
 +{
 +    struct rensi_export *e = osd->rensi;
 +    if (!frame)
@@ -269,30 +275,33 @@ index 000000000..207396368
 +        e->change_id = list->change_id;
 +        e->canvas_w = res.w;
 +        e->canvas_h = res.h;
-+        free(e->pending);
-+        e->pending = list->num_items || e->shown ? pack(list, frame->pts) : NULL;
++        if (list->num_items || e->shown) {
++            if (show_at <= 0) // display sync: as soon as possible
++                show_at = mp_time_ns();
++            void *block = pack(list, frame->pts, show_at);
++            if (!block) {
++                // Too big or out of memory: showing nothing beats leaving the
++                // previous subtitle on screen.
++                struct sub_bitmap_list none = { .w = list->w, .h = list->h };
++                block = pack(&none, frame->pts, show_at);
++            }
++            if (block) {
++                e->shown = ((struct rensi_subs_header *)block)->num_parts > 0;
++                e->cb(block);
++            } else {
++                e->change_id = -1; // try again with the next frame
++            }
++        }
 +    }
 +    pthread_mutex_unlock(&e->lock);
 +    talloc_free(list);
 +}
-+
-+void rensi_export_publish(struct osd_state *osd)
-+{
-+    struct rensi_export *e = osd->rensi;
-+    pthread_mutex_lock(&e->lock);
-+    if (e->cb && e->pending) {
-+        e->shown = ((struct rensi_subs_header *)e->pending)->num_parts > 0;
-+        e->cb(e->pending);
-+        e->pending = NULL;
-+    }
-+    pthread_mutex_unlock(&e->lock);
-+}
 diff --git a/sub/rensi_export.h b/sub/rensi_export.h
 new file mode 100644
-index 000000000..939e7ed45
+index 000000000..b2007e25f
 --- /dev/null
 +++ b/sub/rensi_export.h
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,49 @@
 +/*
 + * Export of image subtitles (PGS, DVB, VobSub) to the application, for video
 + * outputs that cannot draw them. Part of Rensi's changes to mpv.
@@ -310,7 +319,7 @@ index 000000000..939e7ed45
 +struct mp_image;
 +struct rensi_export;
 +
-+#define RENSI_SUBS_MAGIC 0x31425352 // "RSB1"
++#define RENSI_SUBS_MAGIC 0x32425352 // "RSB2"
 +
 +// One malloc()ed block: header, num_parts parts, pixels. Native byte order.
 +// The canvas uses square pixels, is at least 16:9 and has the video centered.
@@ -321,6 +330,7 @@ index 000000000..939e7ed45
 +    int32_t num_parts;          // 0 = nothing to show
 +    int32_t reserved;
 +    double pts;                 // of the video frame these belong to
++    int64_t show_at;            // when that frame goes out, in mp_time_ns() time
 +};
 +
 +struct rensi_subs_part {
@@ -336,12 +346,13 @@ index 000000000..939e7ed45
 +void rensi_export_destroy(struct rensi_export *e);
 +void rensi_export_set_callback(struct rensi_export *e, rensi_subs_cb cb);
 +
-+// VO thread. render() before waiting for the frame's time, publish() when the
-+// frame goes out. Both do nothing without a callback.
-+void rensi_export_render(struct osd_state *osd, struct mp_image *frame);
-+void rensi_export_publish(struct osd_state *osd);
++// VO thread, before waiting for the frame's time: the application gets the
++// subtitles early (up to --video-timing-offset or one frame, whatever is
++// shorter) and can have them ready by show_at. Does nothing without a callback.
++void rensi_export_render(struct osd_state *osd, struct mp_image *frame,
++                         int64_t show_at);
 diff --git a/video/out/vo_mediacodec_embed.c b/video/out/vo_mediacodec_embed.c
-index 08d3866d5..ea3ced9b9 100644
+index 08d3866d5..c500303a7 100644
 --- a/video/out/vo_mediacodec_embed.c
 +++ b/video/out/vo_mediacodec_embed.c
 @@ -20,6 +20,7 @@
@@ -352,24 +363,16 @@ index 08d3866d5..ea3ced9b9 100644
  #include "vo.h"
  #include "video/mp_image.h"
  #include "video/hwdec.h"
-@@ -74,6 +75,7 @@ static void flip_page(struct vo *vo)
-     AVMediaCodecBuffer *buffer = (AVMediaCodecBuffer *)p->next_image->planes[3];
-     av_mediacodec_release_buffer(buffer, 1);
-     mp_image_unrefp(&p->next_image);
-+    rensi_export_publish(vo->osd);
- }
- 
- static void draw_frame(struct vo *vo, struct vo_frame *frame)
-@@ -83,6 +85,7 @@ static void draw_frame(struct vo *vo, struct vo_frame *frame)
+@@ -83,6 +84,7 @@ static void draw_frame(struct vo *vo, struct vo_frame *frame)
      mp_image_t *mpi = NULL;
      if (!frame->redraw && !frame->repeat)
          mpi = mp_image_new_ref(frame->current);
-+    rensi_export_render(vo->osd, mpi);
++    rensi_export_render(vo->osd, mpi, frame->pts);
  
      talloc_free(p->next_image);
      p->next_image = mpi;
 diff --git a/video/out/vo_null.c b/video/out/vo_null.c
-index 0c49062e2..11864d000 100644
+index 0c49062e2..e79465c89 100644
 --- a/video/out/vo_null.c
 +++ b/video/out/vo_null.c
 @@ -21,6 +21,7 @@
@@ -380,19 +383,13 @@ index 0c49062e2..11864d000 100644
  #include "vo.h"
  #include "video/mp_image.h"
  #include "osdep/timer.h"
-@@ -34,11 +35,15 @@ struct priv {
+@@ -34,6 +35,9 @@ struct priv {
  
  static void draw_frame(struct vo *vo, struct vo_frame *frame)
  {
 +    // Lets the export be tested without Android.
 +    if (!frame->redraw && !frame->repeat)
-+        rensi_export_render(vo->osd, frame->current);
++        rensi_export_render(vo->osd, frame->current, frame->pts);
  }
  
  static void flip_page(struct vo *vo)
- {
-     struct priv *p = vo->priv;
-+    rensi_export_publish(vo->osd);
-     if (p->cfg_fps) {
-         int64_t ft = 1e9 / p->cfg_fps;
-         int64_t prev_vsync = mp_time_ns() / ft;

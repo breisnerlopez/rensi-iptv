@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -9,18 +10,18 @@ import 'package:rensi_iptv/playback/image_subtitles.dart';
 /// Bloque como el de `sub/rensi_export.c`: cada parte, de un solo color BGRA.
 Uint8List _block(int w, int h, List<(Rect, int, int, List<int>)> parts) {
   final pixels = parts.fold(0, (n, p) => n + p.$2 * p.$3 * 4);
-  final size = 32 + parts.length * 32 + pixels;
+  final size = 40 + parts.length * 32 + pixels;
   final d = ByteData(size);
   void i32(int at, num v) => d.setInt32(at, v.toInt(), Endian.host);
-  i32(0, 0x31425352);
+  i32(0, 0x32425352);
   i32(4, size);
   i32(8, w);
   i32(12, h);
   i32(16, parts.length);
   d.setFloat64(24, 1.5, Endian.host);
-  var offset = 32 + parts.length * 32;
+  var offset = 40 + parts.length * 32;
   for (final (n, (r, pw, ph, color)) in parts.indexed) {
-    final at = 32 + n * 32;
+    final at = 40 + n * 32;
     for (final (k, v)
         in [r.left, r.top, r.width, r.height, pw, ph, offset].indexed) {
       i32(at + k * 4, v);
@@ -63,8 +64,8 @@ void main() {
       broken((d) => d.setInt32(4, 99999, Endian.host)),
       broken((d) => d.setInt32(8, 0)),
       broken((d) => d.setInt32(16, 5000, Endian.host)),
-      broken((d) => d.setInt32(48, 5000, Endian.host)),
-      broken((d) => d.setInt32(56, 90, Endian.host)),
+      broken((d) => d.setInt32(56, 5000, Endian.host)),
+      broken((d) => d.setInt32(64, 90, Endian.host)),
     ]) {
       expect(ImageSubtitleFrame.parse(b), isNull);
     }
@@ -151,6 +152,21 @@ void main() {
           images.show(frame(3)),
         ]));
     expect(images.picture.value!.parts.single.$2.left, 3);
+    // Una ráfaga más rápida que el aparato: se ven algunos, en orden, y el último.
+    final seen = <double>[];
+    void note() => seen.add(images.picture.value!.parts.single.$2.left);
+    images.picture.addListener(note);
+    await tester.runAsync(() async {
+      for (var x = 10; x < 58; x++) {
+        unawaited(images.show(frame(x.toDouble())));
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      await images.show(frame(58));
+    });
+    images.picture.removeListener(note);
+    expect(seen.length, greaterThan(3));
+    expect(seen, orderedEquals([...seen]..sort()));
+    expect(seen.last, 58);
     // Apagar mientras se prepara no deja nada en pantalla.
     await tester.runAsync(() async {
       final pending = images.show(frame(4));

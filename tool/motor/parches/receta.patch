@@ -62,7 +62,7 @@ index 33282bd..84a1910 100755
      $BUILDSCRIPT build
      popd
 diff --git a/buildscripts/flavors/default.sh b/buildscripts/flavors/default.sh
-index 5968d5d..0f0520c 100644
+index 5968d5d..69cbd7e 100644
 --- a/buildscripts/flavors/default.sh
 +++ b/buildscripts/flavors/default.sh
 @@ -23,8 +23,12 @@ cpu=armv7-a
@@ -89,16 +89,19 @@ index 5968d5d..0f0520c 100644
  	\
  	--disable-dxva2 \
  	--disable-vaapi \
-@@ -253,6 +255,7 @@ cpuflags=
+@@ -253,6 +255,10 @@ cpuflags=
  	--enable-encoder=jpegls \
  	\
  	--enable-network \
 +	$RENSI_FFMPEG
++
++# FFmpeg graba sus opciones: sin la carpeta de trabajo.
++sed -i "s|$DIR|.|g" config.h
  
  make -j$cores
  make DESTDIR="$prefix_dir" install
 diff --git a/buildscripts/include/path.sh b/buildscripts/include/path.sh
-index 5b9839e..ed17b10 100755
+index 5b9839e..edbdca6 100755
 --- a/buildscripts/include/path.sh
 +++ b/buildscripts/include/path.sh
 @@ -12,7 +12,7 @@ if [ "$os" == "mac" ]; then
@@ -110,11 +113,30 @@ index 5b9839e..ed17b10 100755
  fi
  cores=${cores:-4}
  
-@@ -24,6 +24,7 @@ if [ -n "$ndk_triple" ]; then
+@@ -24,6 +24,9 @@ if [ -n "$ndk_triple" ]; then
  fi
  
  toolchain=$(echo "$DIR/sdk/android-sdk-linux/ndk/$v_ndk/toolchains/llvm/prebuilt/"*)
 +[ "$ndk_suffix" == "-host" ] ||
  export PATH="$toolchain/bin:$DIR/sdk/android-sdk-linux/ndk/$v_ndk:$DIR/sdk/bin:$PATH"
++# Compiladores que no graban la carpeta de trabajo. Los crea compilar.sh.
++export PATH="$DIR/envoltorios:$PATH"
  export ANDROID_HOME="$DIR/sdk/android-sdk-$os"
  unset ANDROID_SDK_ROOT ANDROID_NDK_ROOT
+diff --git a/buildscripts/scripts/mpv.sh b/buildscripts/scripts/mpv.sh
+index 7e4ea4e..2f4c189 100755
+--- a/buildscripts/scripts/mpv.sh
++++ b/buildscripts/scripts/mpv.sh
+@@ -26,8 +26,12 @@ meson setup $build --cross-file "$prefix_dir"/crossfile.txt \
+ 	-Diconv=disabled \
+ 	-Dvulkan=disabled \
+    	-Dlibplacebo=disabled \
++ 	-Dbuild-date=false \
+  	-Dmanpage-build=disabled
+ 
++# mpv también graba las suyas.
++sed -i "s|$DIR|.|g" $build/config.h
++
+ ninja -C $build -j$cores
+ DESTDIR="$prefix_dir" ninja -C $build install
+ 

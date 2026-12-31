@@ -84,6 +84,7 @@ class MpvPlaneController {
   final ImageSubtitles? imageSubtitles =
       ImageSubtitles.available ? ImageSubtitles() : null;
   String? _imageCodec;
+  String? _imageTrack;
 
   /// Perfil del códec del título, si mpv llegó a decirlo.
   String codecProfile = '';
@@ -326,17 +327,23 @@ class MpvPlaneController {
         if (m != null) dolbyVisionProfile.value = int.parse(m[1]!);
       }))
       ..add(player.stream.track.listen((t) {
-        _followSubtitle(t.subtitle.codec);
+        _followSubtitle(t.subtitle);
         _startWatch();
       }));
   }
 
   /// Enciende o apaga la capa de subtítulos de imagen según la pista elegida.
-  void _followSubtitle(String? codec) {
+  void _followSubtitle(SubtitleTrack track) {
     final images = imageSubtitles;
     if (images == null || _disposed) return;
-    final wanted = isImageSubtitleCodec(codec) ? codec!.toLowerCase() : null;
-    if (wanted == _imageCodec) return;
+    final wanted =
+        isImageSubtitleCodec(track.codec) ? track.codec!.toLowerCase() : null;
+    final sameTrack = track.id == _imageTrack;
+    _imageTrack = track.id;
+    if (wanted == _imageCodec) {
+      if (!sameTrack) images.restart();
+      return;
+    }
     _imageCodec = wanted;
     // Los de Blu-ray se colocan sobre la pantalla entera, franjas incluidas; los
     // de TDT y DVD, sobre el vídeo. Como orden, que no espera al núcleo. Que mpv

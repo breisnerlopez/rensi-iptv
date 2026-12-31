@@ -6,8 +6,8 @@
 FFmpeg no sabe escribir PGS, así que el .sup se arma aquí. Las imágenes son
 rectángulos de color: lo que se espera ver está en EVENTOS.
 
-Con --tv hace además dos vídeos de 2 min para mirar en un aparato (1080p H.264 y
-4K HEVC de 10 bits): los subtítulos se repiten cada 8 s y el propio vídeo enseña
+Con --tv hace además vídeos para mirar en un aparato (2 min en 1080p H.264, en 4K
+HEVC de 10 bits y en TS a 50 fps con DVB, y 12 min en 1080p para la memoria): los subtítulos se repiten cada 8 s y el propio vídeo enseña
 un cuadro blanco arriba en el centro mientras debe haber uno en pantalla. Cuadro y
 subtítulo tienen que aparecer y desaparecer a la vez.
 """
@@ -136,6 +136,18 @@ def main():
            '-map', '0:v', '-map', '1:a', '-map', '2:s', '-map', '2:s', *codec,
            '-af', 'volume=0.05', '-ac', '6', '-c:a', 'ac3', '-c:s', 'copy',
            '-metadata:s:s:0', 'language=spa', '-metadata:s:s:1', 'language=eng', nombre)
+    ff('-canvas_size', '1920x1080', '-i', 'pgs-tv.sup',
+       '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=50:duration=120',
+       '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=120', '-vf',
+       f'drawbox=x=iw*0.45:y=ih*0.2:w=iw*0.1:h=iw*0.05:color=white:t=fill:{testigo}',
+       '-map', '1:v', '-map', '2:a', '-map', '0:s', *x264, '-af', 'volume=0.05',
+       '-c:a', 'aac', '-c:s', 'dvbsub', '-s:s', '1920x1080',
+       '-metadata:s:s:0', 'language=spa', 'tv-directo.ts')
+    with open(os.path.join(carpeta, 'pgs-12min.sup'), 'wb') as f:
+        f.write(sup(90))
+    ff('-stream_loop', '5', '-i', 'tv-1080p.mkv', '-i', 'pgs-12min.sup',
+       '-map', '0:v', '-map', '0:a', '-map', '1:s', '-c', 'copy',
+       '-metadata:s:s:0', 'language=spa', 'tv-12min.mkv')
 
 
 if __name__ == '__main__':

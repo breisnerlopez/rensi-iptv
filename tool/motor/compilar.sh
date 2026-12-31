@@ -6,44 +6,72 @@
 #
 # «host» es para Linux: sirve para probar el parche sin un aparato.
 # Entorno: MOTOR_DIR (trabajo, ~5 GB; por defecto build/motor), ANDROID_HOME con
-# el NDK 25.2.9519653, NUCLEOS. Hace falta meson, ninja, nasm (x86_64 y host),
-# make, pkg-config, python3 con jsonschema y jinja2, git, curl, zip y unzip.
+# el NDK 25.2.9519653, NUCLEOS. Hace falta make, pkg-config, python3 con venv, git,
+# curl, zip, unzip y, para x86_64 y host, nasm 2.16.03.
 # Sale en $MOTOR_DIR/salida/<abi>/: libmpv.so y, en Android, el .jar.
+#
+# Es reproducible: siempre parte de cero, con fuentes y herramientas fijadas, y el
+# resultado no lleva fecha ni carpetas de la máquina. Al acabar compara cada .jar con
+# sumas.txt, que es lo que Gradle acepta. Si el cambio es a propósito,
+# ACTUALIZAR_SUMAS=1 escribe las nuevas.
 set -euo pipefail
 
 AQUI=$(cd "$(dirname "$0")" && pwd)
 RAIZ=$(cd "$AQUI/../.." && pwd)
 MOTOR_DIR=${MOTOR_DIR:-$RAIZ/build/motor}
 NDK=25.2.9519653
-NUCLEOS=${NUCLEOS:-$(nproc)}
+export NUCLEOS=${NUCLEOS:-$(nproc)}
+export SOURCE_DATE_EPOCH=1735689600 LC_ALL=C TZ=UTC
 ABIS=("$@"); [ $# -gt 0 ] || ABIS=(armeabi-v7a arm64-v8a x86_64)
 
+mkdir -p "$MOTOR_DIR"
+MOTOR_DIR=$(cd "$MOTOR_DIR" && pwd -P)
 RECETA=$MOTOR_DIR/receta
 SCRIPTS=$RECETA/buildscripts
 DEPS=$SCRIPTS/deps
-mkdir -p "$MOTOR_DIR"
 
+falla() { echo "$*" >&2; exit 1; }
+
+# --- Herramientas ------------------------------------------------------------
+CADENA=${ANDROID_HOME:?falta ANDROID_HOME}/ndk/$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
+sha256sum -c --quiet <<S || falla "El NDK $NDK no es el esperado"
+4e3f5ab4aed2139f942d2bfbab57bcb5daf33a24189658d01f28d37c91ada79a  $CADENA/clang-14
+d3c6662e701b187320f35cf5a6efe65ec855559be26c73be06324d930bdf11da  $CADENA/lld
+S
+if [[ " ${ABIS[*]} " =~ \ (x86_64|host)\  ]]; then
+  [[ "$(nasm -v)" == *" 2.16.03"* ]] || falla "Hace falta nasm 2.16.03: $(nasm -v)"
+fi
+[ -x "$MOTOR_DIR/herramientas/bin/pip" ] || python3 -m venv "$MOTOR_DIR/herramientas"
+"$MOTOR_DIR/herramientas/bin/pip" install -q --disable-pip-version-check \
+  --only-binary :all: --require-hashes -r "$AQUI/requisitos.txt"
+export PATH="$MOTOR_DIR/herramientas/bin:$PATH"
+
+# --- Fuentes -----------------------------------------------------------------
 fuente() { # carpeta, repositorio, etiqueta, commit
-  [ "$(git -C "$DEPS/$1" rev-parse HEAD 2>/dev/null)" = "$4" ] && return
-  rm -rf "${DEPS:?}/$1"
-  git -c advice.detachedHead=false clone -q --depth 1 --branch "$3" "$2" "$DEPS/$1"
-  [ "$(git -C "$DEPS/$1" rev-parse HEAD)" = "$4" ] ||
-    { echo "$1: la etiqueta $3 ya no apunta a $4" >&2; exit 1; }
+  if [ "$(git -C "$DEPS/$1" rev-parse HEAD 2>/dev/null)" != "$4" ]; then
+    rm -rf "${DEPS:?}/$1"
+    git -c advice.detachedHead=false clone -q --depth 1 --branch "$3" "$2" "$DEPS/$1"
+    [ "$(git -C "$DEPS/$1" rev-parse HEAD)" = "$4" ] || falla "$1: la etiqueta $3 ya no apunta a $4"
+  fi
+  limpia "$DEPS/$1"
 }
 
+limpia() { git -C "$1" reset -q --hard && git -C "$1" clean -ffdxq; }
+
 paquete() { # carpeta, dirección, sha256. Trae `configure`: no hacen falta autotools.
-  [ -f "$DEPS/$1/configure" ] && return
-  curl -fsSL "$2" -o "$MOTOR_DIR/$1.tar"
-  echo "$3  $MOTOR_DIR/$1.tar" | sha256sum -c --quiet
-  mkdir -p "$DEPS/$1"
-  tar -xf "$MOTOR_DIR/$1.tar" -C "$DEPS/$1" --strip-components=1
+  local tar=$MOTOR_DIR/$1.tar
+  sha256sum -c --status <<<"$3  $tar" 2>/dev/null || curl -fsSL "$2" -o "$tar"
+  sha256sum -c --quiet <<<"$3  $tar"
+  rm -rf "${DEPS:?}/$1"; mkdir -p "$DEPS/$1"
+  tar -xf "$tar" -C "$DEPS/$1" --strip-components=1
 }
 
 if [ ! -d "$RECETA" ]; then
   git clone -q https://github.com/media-kit/libmpv-android-video-build "$RECETA"
 fi
 git -C "$RECETA" -c advice.detachedHead=false checkout -qf fe8c3ac1a91c09aa6fb1deccbc833f1bafa54768
-git -C "$RECETA" apply "$AQUI/parches/receta.patch"
+git -C "$RECETA" clean -fdq buildscripts/patches
+git -C "$RECETA" apply --whitespace=nowarn "$AQUI/parches/receta.patch"
 
 mkdir -p "$DEPS"
 fuente mbedtls  https://github.com/Mbed-TLS/mbedtls v3.4.0 1873d3bfc2da771672bd8e7e8f41f57e0af77f33
@@ -60,12 +88,18 @@ if [ ! -d "$DEPS/mpv" ]; then
   git clone -q --filter=blob:none --no-checkout https://github.com/mpv-player/mpv "$DEPS/mpv"
 fi
 git -C "$DEPS/mpv" -c advice.detachedHead=false checkout -qf 78d43740f52db817d98bcf24fb30a76ab6fa13ff
+limpia "$DEPS/mpv"
+# mpv graba `git describe`: su longitud depende de cuántos objetos haya en el clon.
+git -C "$DEPS/mpv" config core.abbrev 10
+# Sus archivos generados ya vienen en la etiqueta. Con la fecha de los demás, make a
+# veces intenta rehacerlos y pide paquetes de Python.
+(cd "$DEPS/mbedtls" && touch library/{error,version_features,ssl_debug_helpers_generated}.c \
+  library/psa_crypto_driver_wrappers.* programs/psa/psa_constant_names_generated.c \
+  programs/test/query_config.c)
 
-# Parches: los de la receta y los nuestros. mpv y FFmpeg se dejan limpios antes.
+# Parches: los de la receta y los nuestros.
 cp "$AQUI"/parches/rensi_*.patch "$SCRIPTS/patches/mpv/"
 for dep in ffmpeg mpv; do
-  git -C "$DEPS/$dep" reset -q --hard
-  git -C "$DEPS/$dep" clean -fdq -e '_build*'
   for p in "$SCRIPTS/patches/$dep"/*.patch; do
     git -C "$DEPS/$dep" apply --whitespace=nowarn "$p"
   done
@@ -74,11 +108,22 @@ done
 # FFmpeg: lo de siempre más las opciones de ffmpeg.txt.
 cp "$SCRIPTS/flavors/default.sh" "$SCRIPTS/scripts/ffmpeg.sh"
 RENSI_FFMPEG=$(sed -E 's/#.*//' "$AQUI/ffmpeg.txt" | xargs)
-export RENSI_FFMPEG NUCLEOS
+export RENSI_FFMPEG
 mkdir -p "$SCRIPTS/sdk"
-ln -sfn "${ANDROID_HOME:?falta ANDROID_HOME}" "$SCRIPTS/sdk/android-sdk-linux"
-CADENA=$ANDROID_HOME/ndk/$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
+ln -sfn "$ANDROID_HOME" "$SCRIPTS/sdk/android-sdk-linux"
 
+# Compiladores que cambian la carpeta de trabajo por «.» en lo que graban
+# (`__FILE__`, depuración): así da igual dónde se compile.
+rm -rf "$SCRIPTS/envoltorios"; mkdir "$SCRIPTS/envoltorios"
+for t in armv7a-linux-androideabi21 aarch64-linux-android21 x86_64-linux-android21; do
+  for c in clang clang++; do
+    printf '#!/bin/sh\nexec "%s" -ffile-prefix-map="%s"=. "$@"\n' \
+      "$CADENA/$t-$c" "$SCRIPTS" > "$SCRIPTS/envoltorios/$t-$c"
+  done
+done
+chmod +x "$SCRIPTS"/envoltorios/*
+
+# --- Compilar ----------------------------------------------------------------
 for abi in "${ABIS[@]}"; do
   case $abi in
     armeabi-v7a) arch=armv7l ;;
@@ -87,6 +132,7 @@ for abi in "${ABIS[@]}"; do
     *) echo "No conozco la arquitectura $abi" >&2; exit 2 ;;
   esac
   inicio=$SECONDS
+  rm -rf "$SCRIPTS/prefix/$abi"
   (cd "$SCRIPTS" && ./build.sh --arch "$arch") > "$MOTOR_DIR/$abi.log" 2>&1 ||
     { tail -40 "$MOTOR_DIR/$abi.log" >&2; exit 1; }
   salida=$MOTOR_DIR/salida/$abi
@@ -95,12 +141,27 @@ for abi in "${ABIS[@]}"; do
   if [ "$abi" != host ]; then
     cp "$salida/libmpv.so" "$MOTOR_DIR/libmpv-$abi-simbolos.so"
     "$CADENA/llvm-strip" --strip-all "$salida/libmpv.so"
+    ! grep -qaF "$MOTOR_DIR" "$salida/libmpv.so" || falla "$abi: quedan carpetas de esta máquina en libmpv.so"
     # `libmediakitandroidhelper.so` no cambia: se toma del paquete original.
     "$AQUI/empaquetar.sh" "$abi" "$salida"
   fi
   "$CADENA/llvm-nm" -D --defined-only "$salida/libmpv.so" > "$MOTOR_DIR/$abi.simbolos"
-  for s in mpv_create rensi_subs_set_callback rensi_subs_free; do
-    grep -q " $s\$" "$MOTOR_DIR/$abi.simbolos" || { echo "$abi: falta $s" >&2; exit 1; }
+  for s in mpv_create rensi_subs_set_callback rensi_subs_free rensi_subs_now; do
+    grep -q " $s\$" "$MOTOR_DIR/$abi.simbolos" || falla "$abi: falta $s"
   done
   echo "$abi: $(stat -c %s "$salida/libmpv.so") bytes, $((SECONDS - inicio)) s"
 done
+
+# --- Sumas -------------------------------------------------------------------
+mal=0
+for abi in "${ABIS[@]}"; do
+  [ "$abi" != host ] || continue
+  suma=$(sha256sum "$MOTOR_DIR/salida/$abi/rensi-$abi.jar" | cut -d' ' -f1)
+  if [ "${ACTUALIZAR_SUMAS:-}" = 1 ]; then
+    sed -i "/  rensi-$abi\.jar\$/d" "$AQUI/sumas.txt"
+    echo "$suma  rensi-$abi.jar" >> "$AQUI/sumas.txt"
+  elif ! grep -qx "$suma  rensi-$abi.jar" "$AQUI/sumas.txt"; then
+    echo "$abi: el .jar no es el de sumas.txt ($suma)" >&2; mal=1
+  fi
+done
+exit $mal

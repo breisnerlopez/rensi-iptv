@@ -7,8 +7,8 @@ import 'package:flutter/widgets.dart';
 // ignore: implementation_imports
 import 'package:media_kit/src/player/native/core/native_library.dart';
 
-/// Motor propio: apagado de fábrica. Hace falta además la libmpv de `tool/motor/`;
-/// con la de media_kit, [ImageSubtitles.available] es falso y no cambia nada.
+/// Motor propio: apagado de fábrica. Es el único interruptor: Gradle mira este
+/// mismo `--dart-define` para meter la libmpv de `tool/motor/` o la de media_kit.
 const bool kOwnEngine = bool.fromEnvironment('RENSI_MOTOR_PROPIO');
 
 /// Un trozo de subtítulo: píxeles BGRA con el alfa ya multiplicado, y dónde va
@@ -28,13 +28,16 @@ class ImageSubtitlePart {
 /// los subtítulos sobre la pantalla entera, también en las franjas negras.
 @immutable
 class ImageSubtitleFrame {
-  const ImageSubtitleFrame(this.canvas, this.pts, this.parts);
+  const ImageSubtitleFrame(this.canvas, this.pts, this.parts, {this.showAt = 0});
   final Size canvas;
   final double pts;
+
+  /// Cuándo sale su fotograma, en ns del reloj de mpv. 0 = ya.
+  final int showAt;
   final List<ImageSubtitlePart> parts;
 
-  static const _magic = 0x31425352; // «RSB1»
-  static const _headerSize = 32;
+  static const _magic = 0x32425352; // «RSB2»
+  static const _headerSize = 40;
   static const _partSize = 32;
 
   /// Lee un bloque de `sub/rensi_export.h`. `null` si no es válido.
@@ -65,17 +68,21 @@ class ImageSubtitleFrame {
         Uint8List.sublistView(block, offset, offset + w * h * 4),
       ));
     }
-    return ImageSubtitleFrame(canvas, d.getFloat64(24, Endian.host), parts);
+    return ImageSubtitleFrame(canvas, d.getFloat64(24, Endian.host), parts,
+        showAt: d.getInt64(32, Endian.host));
   }
 }
 
 /// Un [ImageSubtitleFrame] listo para pintar.
 class ImageSubtitlePicture {
-  ImageSubtitlePicture(this.canvas, this.pts, this.parts);
+  ImageSubtitlePicture(this.canvas, this.pts, this.parts, {this.showAt = 0});
   final Size canvas;
 
   /// Instante del fotograma con el que salió.
   final double pts;
+
+  /// Cuándo sale ese fotograma (ver [ImageSubtitleFrame.showAt]).
+  final int showAt;
   final List<(ui.Image, Rect)> parts;
 
   void dispose() {
@@ -85,25 +92,33 @@ class ImageSubtitlePicture {
   }
 
   static Future<ImageSubtitlePicture> decode(ImageSubtitleFrame frame) async {
-    final parts = <(ui.Image, Rect)>[];
-    for (final p in frame.parts) {
-      final buffer = await ui.ImmutableBuffer.fromUint8List(p.pixels);
-      final descriptor = ui.ImageDescriptor.raw(buffer,
-          width: p.width, height: p.height, pixelFormat: ui.PixelFormat.bgra8888);
-      final codec = await descriptor.instantiateCodec();
-      parts.add(((await codec.getNextFrame()).image, p.rect));
-      codec.dispose();
-      descriptor.dispose();
-      buffer.dispose();
+    final picture = ImageSubtitlePicture(frame.canvas, frame.pts, [],
+        showAt: frame.showAt);
+    try {
+      for (final p in frame.parts) {
+        final buffer = await ui.ImmutableBuffer.fromUint8List(p.pixels);
+        final descriptor = ui.ImageDescriptor.raw(buffer,
+            width: p.width,
+            height: p.height,
+            pixelFormat: ui.PixelFormat.bgra8888);
+        final codec = await descriptor.instantiateCodec();
+        picture.parts.add(((await codec.getNextFrame()).image, p.rect));
+        codec.dispose();
+        descriptor.dispose();
+        buffer.dispose();
+      }
+      return picture;
+    } catch (_) {
+      picture.dispose();
+      rethrow;
     }
-    return ImageSubtitlePicture(frame.canvas, frame.pts, parts);
   }
 }
 
 /// Subtítulos de imagen (PGS, DVB, VobSub) de un reproductor cuyo vídeo va en el
-/// plano, donde mpv no puede dibujarlos. mpv los decodifica, los coloca y avisa
-/// en el instante en que entrega el fotograma: aquí no se lleva ningún reloj, y el
-/// desfase (`sub-delay`), los saltos y la pausa ya vienen aplicados.
+/// plano, donde mpv no puede dibujarlos. mpv los decodifica, los coloca y los manda
+/// al preparar su fotograma, hasta 50 ms antes de que salga: aquí se dejan listos y
+/// se enseñan a su hora. El desfase (`sub-delay`), los saltos y la pausa ya vienen aplicados.
 class ImageSubtitles {
   ImageSubtitles();
 
@@ -112,7 +127,7 @@ class ImageSubtitles {
     if (!kOwnEngine) return null;
     try {
       final lib = DynamicLibrary.open(NativeLibrary.path);
-      return lib.providesSymbol('rensi_subs_set_callback') ? lib : null;
+      return lib.providesSymbol('rensi_subs_now') ? lib : null;
     } catch (_) {
       return null;
     }
@@ -126,6 +141,12 @@ class ImageSubtitles {
       Void Function(Pointer<Void>, Pointer<NativeFunction<_NativeBlock>>),
       void Function(Pointer<Void>,
           Pointer<NativeFunction<_NativeBlock>>)>('rensi_subs_set_callback');
+  static final _now =
+      _lib!.lookupFunction<Int64 Function(), int Function()>('rensi_subs_now');
+
+  /// Reloj de [ImageSubtitleFrame.showAt].
+  @visibleForTesting
+  static int get clock => _now();
   static final _free = _lib!.lookupFunction<Void Function(Pointer<Void>),
       void Function(Pointer<Void>)>('rensi_subs_free');
 
@@ -135,7 +156,12 @@ class ImageSubtitles {
 
   Pointer<Void> _handle = nullptr;
   NativeCallable<_NativeBlock>? _callable;
-  int _latest = 0;
+  /// Lo último recibido, a la espera de que acabe el anterior.
+  ImageSubtitleFrame? _next;
+  Future<void>? _working;
+
+  /// Cambia al parar: lo que estuviera en marcha ya no vale.
+  int _epoch = 0;
   bool _disposed = false;
 
   bool get running => _callable != null;
@@ -158,8 +184,19 @@ class ImageSubtitles {
       // libera [_onBlock].
       Timer(const Duration(seconds: 1), callable.close);
     }
-    _latest++;
+    _epoch++;
+    _next = null;
     _show(null);
+  }
+
+  /// Otra pista: quita lo que haya (en pausa se quedaría) y pide lo que toque.
+  void restart() {
+    if (_callable case final callable?) {
+      _epoch++;
+      _next = null;
+      _show(null);
+      _setCallback(_handle, callable.nativeFunction);
+    }
   }
 
   void dispose() {
@@ -180,15 +217,49 @@ class ImageSubtitles {
     if (frame != null) unawaited(show(frame));
   }
 
+  /// Cuánto antes que el fotograma hay que cambiar el dibujo para que lleguen a la
+  /// vez: Flutter lo recoge en el refresco siguiente y tarda otro en pintarlo.
+  static const _paintAhead = Duration(milliseconds: 25);
+
+  /// De uno en uno y saltándose los que se queden viejos en la cola: con cambios
+  /// muy seguidos en un aparato lento se ven menos, pero siempre se ve alguno.
   @visibleForTesting
-  Future<void> show(ImageSubtitleFrame frame) async {
-    final turn = ++_latest;
-    if (frame.parts.isEmpty) return _show(null);
-    final picture = await ImageSubtitlePicture.decode(frame);
-    // Mientras se preparaba llegó otro, o se apagaron.
-    if (turn != _latest || _disposed) return picture.dispose();
-    _show(picture);
+  Future<void> show(ImageSubtitleFrame frame) {
+    _next = frame;
+    return _working ??= _work().whenComplete(() => _working = null);
   }
+
+  Future<void> _work() async {
+    while (_next != null) {
+      final frame = _next!;
+      final epoch = _epoch;
+      _next = null;
+      ImageSubtitlePicture? picture;
+      if (frame.parts.isNotEmpty) {
+        try {
+          picture = await ImageSubtitlePicture.decode(frame);
+        } catch (e) {
+          // Sin memoria: mejor nada que el anterior para siempre.
+          debugPrint('RENSI_PLANO subtitulo=perdido motivo=${e.runtimeType}');
+        }
+      }
+      if (frame.showAt > 0 && epoch == _epoch) {
+        final wait = Duration(microseconds: (frame.showAt - _now()) ~/ 1000) -
+            _paintAhead;
+        // Nunca viene con más de un fotograma de adelanto.
+        if (wait > Duration.zero) {
+          await Future<void>.delayed(wait < _maxWait ? wait : _maxWait);
+        }
+      }
+      if (epoch == _epoch && !_disposed) {
+        _show(picture);
+      } else {
+        picture?.dispose();
+      }
+    }
+  }
+
+  static const _maxWait = Duration(milliseconds: 200);
 
   void _show(ImageSubtitlePicture? picture) {
     final old = _picture.value;

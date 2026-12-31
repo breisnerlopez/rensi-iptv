@@ -32,6 +32,9 @@ void main() {
   late ImageSubtitles images;
   final seen = <_Seen>[];
 
+  /// Con cuánta antelación a su fotograma estaba listo cada uno, en ms.
+  final ahead = <double>[];
+
   Future<void> command(List<String> args) =>
       (player.platform! as NativePlayer).command(args);
 
@@ -39,8 +42,10 @@ void main() {
     player = Player();
     images = ImageSubtitles();
     seen.clear();
+    ahead.clear();
     images.picture.addListener(() {
       final p = images.picture.value;
+      if (p != null) ahead.add((p.showAt - ImageSubtitles.clock) / 1e6);
       seen.add((
         // El fotograma exacto con el que sale; al quitarse, la posición.
         at: p?.pts ?? player.state.position.inMilliseconds / 1000,
@@ -107,6 +112,9 @@ void main() {
     expect(px(1, 1, 0), lessThan(5));
 
     await until(() => seen.length == 6);
+    // Listos antes de que salga su fotograma, y no más de uno antes.
+    debugPrint('antelación en ms: $ahead');
+    expect(ahead, everyElement(inExclusiveRange(0, 42)));
     expect(seen.map((s) => s.rects.length), [1, 0, 2, 0, 1, 0]);
     near(seen[2].rects[1], const Rect.fromLTWH(100, 40, 300, 60));
     for (final (n, t) in [1.0, 2.0, 3.0, 4.0, 5.0, 7.5].indexed) {
