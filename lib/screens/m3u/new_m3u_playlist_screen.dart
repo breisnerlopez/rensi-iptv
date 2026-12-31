@@ -21,7 +21,17 @@ import 'package:rensi_iptv/redesign/rensi_widgets.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
 
 class NewM3uPlaylistScreen extends StatefulWidget {
-  const NewM3uPlaylistScreen({super.key});
+  const NewM3uPlaylistScreen({
+    super.key,
+    this.initialUrl,
+    this.initialFileName,
+    this.initialFileBytes,
+  });
+
+  /// «Abrir con Rensi»: la dirección o el archivo ya elegidos en otra app.
+  final String? initialUrl;
+  final String? initialFileName;
+  final Uint8List? initialFileBytes;
 
   @override
   NewM3uPlaylistScreenState createState() => NewM3uPlaylistScreenState();
@@ -61,6 +71,12 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
     super.initState();
     _nameController.text = suggestPlaylistName(
         'M3U Playlist-', context.read<PlaylistController>().playlists);
+    _urlController.text = widget.initialUrl ?? '';
+    _selectedFileBytes = widget.initialFileBytes;
+    _selectedFileName = widget.initialFileName;
+    _isUrlSource = widget.initialFileBytes == null;
+    _isFormValid = _nameController.text.trim().isNotEmpty &&
+        (_selectedFileBytes != null || _urlController.text.trim().isNotEmpty);
     _nameController.addListener(_validateForm);
     _urlController.addListener(_validateForm);
   }

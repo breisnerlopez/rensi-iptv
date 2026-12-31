@@ -1,0 +1,11 @@
+{
+  "mov_share": "Teilen",
+  "mov_cast_short": "Senden",
+  "mov_open_failed": "Diese Datei konnte nicht geöffnet werden",
+  "mov_open_title": "Mit Rensi öffnen?",
+  "mov_open_host": "Rensi stellt eine Verbindung zu {host} her.",
+  "mov_open_play": "„{name}“ wird abgespielt.",
+  "mov_open_add": "Das Formular für eine neue Playlist wird mit „{name}“ geöffnet.",
+  "mov_open_either": "„{name}“ wird je nach Inhalt als Video oder als neue Playlist geöffnet.",
+  "mov_open_confirm": "Öffnen"
+}

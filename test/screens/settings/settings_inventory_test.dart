@@ -92,6 +92,7 @@ const _elsewhere = {
   'tmdb.wishlist': 'ficha de búsqueda',
   'tmdb.matches': 'ficha: corregir la coincidencia de TMDb',
   'discovery_dismissed': 'Inicio → «Siguiente por ver», al quitar una obra',
+  'dl_location': 'Descargas → ajustes de descargas (ubicación)',
   'backup_auto_target': 'pantalla de copia de seguridad',
   'parental_scope': 'filas parental_scope_*',
   'user_agent_source_': 'tarjeta user_agent_by_source',
@@ -192,12 +193,13 @@ void main() {
       'tv_standalone_allowed',
       'pause_cast_on_call',
       'tv_standalone_grants',
+      'dl_wifi_only',
       'licences',
       'github',
     });
     expect(tv.difference(phone), {
       'tv_home', 'tv_text_scale', 'remote', //
-      'home_context_strip', 'zap_invert',
+      'home_context_strip', 'zap_invert', 'dl_tv_preview',
     });
     // Con tema claro no hay negro puro; en la TV el tema es siempre oscuro.
     await tester.runAsync(() => store.write('theme_mode', 'light'));

@@ -9,10 +9,12 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/navigation/mobile/share_title.dart';
 import 'package:rensi_iptv/redesign/search_redesign.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/screens/detail/detail_match.dart';
 import 'package:rensi_iptv/screens/detail/detail_services.dart';
+import 'package:rensi_iptv/screens/detail/detail_widgets.dart';
 import 'package:rensi_iptv/screens/series/series_screen.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/download_service.dart';
@@ -136,6 +138,27 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
       if (mounted) toast(context.loc.external_player_failed, error: true);
     }
   }
+
+  /// «Compartir» del menú Más. En TV no hay con quién.
+  List<DetailMenuItem> shareItem({
+    required int? year,
+    required bool series,
+    required int? tmdbId,
+  }) => [
+    if (!RensiFormFactor.of(context).isTv)
+      DetailMenuItem(
+        id: 'compartir',
+        icon: RensiIcons.share,
+        label: context.loc.mov_share,
+        onSelected: () => shareTitle(
+          context,
+          title: detailTitle,
+          year: year,
+          series: series,
+          tmdbId: tmdbId,
+        ),
+      ),
+  ];
 
   void openActor(TmdbCredit c) => Navigator.of(context).push(
     MaterialPageRoute(

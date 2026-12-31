@@ -1,0 +1,11 @@
+{
+  "mov_share": "Paylaş",
+  "mov_cast_short": "Gönder",
+  "mov_open_failed": "Bu dosya açılamadı",
+  "mov_open_title": "Rensi ile açılsın mı?",
+  "mov_open_host": "Rensi şuraya bağlanacak: {host}.",
+  "mov_open_play": "“{name}” oynatılacak.",
+  "mov_open_add": "Yeni liste ekleme ekranı “{name}” ile açılacak.",
+  "mov_open_either": "“{name}”, içeriğine göre video veya yeni liste olarak açılacak.",
+  "mov_open_confirm": "Aç"
+}
