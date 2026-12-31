@@ -578,7 +578,6 @@ class SectionHeader extends StatelessWidget {
           ),
           if (actionLabel != null)
             FocusHighlight(
-              borderRadius: BorderRadius.circular(8),
               child: TextButton(
                 onPressed: onAction,
                 // Texto + flechita: la flecha hace más descubrible el "Ver todo"
@@ -770,7 +769,6 @@ class RensiEmptyState extends StatelessWidget {
             ),
             const SizedBox(height: 28),
             FocusHighlight(
-              borderRadius: BorderRadius.circular(12),
               child: FilledButton(
                 onPressed: onAction,
                 autofocus: tv,

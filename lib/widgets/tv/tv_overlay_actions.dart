@@ -92,7 +92,7 @@ class _TvOverlayActionsState extends State<TvOverlayActions> {
   }
 
   Widget _ring(Widget child) => widget.ring
-      ? FocusHighlight(shape: const StadiumBorder(), child: child)
+      ? FocusHighlight(child: child)
       : child;
 
   @override
