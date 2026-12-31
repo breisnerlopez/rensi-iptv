@@ -11,9 +11,11 @@ import 'package:rensi_iptv/repositories/prefs/copia_prefs.dart';
 import 'package:rensi_iptv/repositories/prefs/pref_key.dart';
 import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/services/backup/backup_collector.dart';
 import 'package:rensi_iptv/services/backup/backup_format.dart';
 import 'package:rensi_iptv/services/backup/backup_restorer.dart';
 import 'package:rensi_iptv/services/backup/device_model.dart';
+import 'package:rensi_iptv/services/backup/restore_hooks.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
@@ -22,30 +24,43 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'backup_env.dart';
 
-/// Un valor admitido y distinto del de por defecto para cada clave.
-Object _sample(PrefKey<Object> key) {
-  const special = <String, Object>{
-    'locale': 'fr',
-    'theme_mode': 'light',
-    'video_fit': 'cover',
-    'xmltv_url': 'https://example.org/guide.xml',
-    'tmdb.wishlist': '[{"id":7}]',
-    'video_decoder_mode': 'hw_direct',
-    'backup_auto_target': 'usb',
-    'playback_speed': 1.5,
-    'subtitle_height': 1.7,
-    'subtitle_font_weight': 6,
-    'subtitle_text_align': 0,
-    'volume': 41.5,
+/// Un valor admitido y distinto del de por defecto para cada clave. Se prueban
+/// varios porque una clave puede llegar de otra rama con su propio validador, y
+/// las del método antiguo ni siquiera dicen su tipo. Null si ninguno vale.
+Object? _sample(PrefKey<Object> key) {
+  final base = key.defaultValue;
+  final typed = switch (base) {
+    final bool v => [!v],
+    final int v => [v + 1, v - 1, 1, 0],
+    final double v => [v + 1.5, v + 0.1, v - 0.1],
+    List _ => [
+        ['uno', 'dos'],
+        ['app'],
+      ],
+    _ => const <Object>[],
   };
-  return special[key.name] ??
-      switch (key.defaultValue) {
-        final bool v => !v,
-        final int v => v + 1,
-        final double v => v + 1,
-        List _ => ['uno', 'dos'],
-        _ => 'valor-${key.name}',
-      };
+  final texts = [
+    'valor-${key.name}',
+    'fr',
+    'light',
+    'cover',
+    'hw_direct',
+    'usb',
+    'weekly',
+    'beta',
+    'movies',
+    'https://example.org/guide.xml',
+    '[{"id":7}]',
+    '{"a":1}',
+  ];
+  for (final value in [...typed, if (base is String) ...texts, true, 1, 1.1]) {
+    if (value != base &&
+        equals(value)
+            .matches(PrefsRegistry.normalize(key, key.name, value), {})) {
+      return value;
+    }
+  }
+  return null;
 }
 
 Playlist _playlist(String id, {PlaylistType type = PlaylistType.xtream}) =>
@@ -64,7 +79,8 @@ void main() {
   setUp(env.setUp);
   tearDown(env.tearDown);
 
-  Future<void> history(String playlist, String stream, int ms) =>
+  Future<void> history(String playlist, String stream, int ms,
+          {DateTime? at}) =>
       env.db.into(env.db.watchHistories).insertOnConflictUpdate(
             WatchHistoriesCompanion.insert(
               playlistId: playlist,
@@ -73,7 +89,7 @@ void main() {
               seriesId: const Value('serie'),
               watchDuration: Value(ms),
               totalDuration: const Value(180000),
-              lastWatched: DateTime(2026, 3, 4),
+              lastWatched: at ?? DateTime(2026, 3, 4),
               title: 'Capítulo $stream',
               containerExtension: const Value('mkv'),
               providerId: const Value('prov'),
@@ -98,8 +114,12 @@ void main() {
     for (final key in PrefsRegistry.keys) {
       if (!key.scope.travels) continue;
       final value = _sample(key);
-      expect(PrefsRegistry.normalize(key, key.name, value), value,
-          reason: '${key.name}: la muestra no pasa el validador');
+      if (value == null) {
+        // Solo un formato propio (un JSON con forma fija) puede no tener
+        // muestra; los demás tipos siempre la tienen.
+        expect(UserPreferences.importValidators, contains(key.name));
+        continue;
+      }
       await PrefKey.writeRaw(prefs, key.name, value);
     }
     await TmdbCredentialsService.saveCredential('tmdb-propia');
@@ -342,6 +362,24 @@ void main() {
       expect(await env.db.getAllFavorites(), hasLength(1));
     });
 
+    test('lo visto después de hacer la copia no retrocede, salvo al reemplazar',
+        () async {
+      final bytes = await BackupService.exportBackupBytes();
+      await history('a', '1', 80 * 60000, at: DateTime(2026, 3, 5));
+      final report = await BackupService.importBackupBytes(bytes);
+      expect(await watched(), 80 * 60000);
+      expect(report.history, 0);
+
+      await history('a', '1', 5, at: DateTime(2026, 1, 1));
+      await BackupService.importBackupBytes(bytes);
+      expect(await watched(), 1000, reason: 'aquí se vio antes');
+
+      await history('a', '1', 80 * 60000, at: DateTime(2026, 3, 5));
+      await BackupService.importBackupBytes(bytes,
+          strategy: BackupMergeStrategy.replace);
+      expect(await watched(), 1000);
+    });
+
     test('añadir lo que falta: lo de aquí no cambia', () async {
       final report = await BackupService.importBackupBytes(
         await thenLocal(),
@@ -394,6 +432,101 @@ void main() {
       expect(await env.db.select(env.db.watchHistories).get(), hasLength(1));
       expect(await TmdbCredentialsService.getStoredCredential(),
           'de-la-copia');
+    });
+  });
+
+  group('solo ajustes', () {
+    test('no lleva listas, cuentas ni historial, y restaurarla no los toca',
+        () async {
+      await PlaylistService.savePlaylist(_playlist('a'));
+      await history('a', '1', 1000);
+      await TmdbCredentialsService.saveCredential('secreta');
+      await UserPreferences.setLocale('es');
+      await UserPreferences.setVideoDecoder('hw_direct');
+      final bytes = await BackupService.exportBackupBytes(settingsOnly: true);
+      final preview = await BackupService.previewBackupBytes(bytes);
+      expect(preview.header.settingsOnly, isTrue);
+      expect(
+          (preview.playlists.length, preview.history, preview.accounts),
+          (0, 0, 0));
+
+      await UserPreferences.setLocale('de');
+      await UserPreferences.setAmoled(true);
+      await UserPreferences.setVideoDecoder('software');
+      for (final strategy in BackupMergeStrategy.values.reversed) {
+        await BackupService.importBackupBytes(bytes, strategy: strategy);
+        expect(await PlaylistService.getPlaylists(), hasLength(1));
+        expect(await env.db.select(env.db.watchHistories).get(), hasLength(1));
+        expect(await TmdbCredentialsService.getStoredCredential(), 'secreta');
+        expect(await UserPreferences.getAmoled(), isTrue);
+      }
+      expect(await UserPreferences.getLocale(), 'es');
+      expect(await UserPreferences.getVideoDecoder(), 'hw_direct');
+    });
+  });
+
+  group('sin sitio para la instantánea', () {
+    setUp(() => BackupService.debugNoSpace = true);
+    tearDown(() => BackupService.debugNoSpace = false);
+
+    test('no toca nada hasta que se acepta no poder deshacer', () async {
+      await UserPreferences.setLocale('es');
+      final bytes = await BackupService.exportBackupBytes();
+      await UserPreferences.setLocale('de');
+      await expectLater(BackupService.importBackupBytes(bytes),
+          throwsA(isA<NoUndoException>()));
+      expect(await UserPreferences.getLocale(), 'de');
+      final report =
+          await BackupService.importBackupBytes(bytes, withoutUndo: true);
+      expect(report.canUndo, isFalse);
+      expect(await UserPreferences.getLocale(), 'es');
+    });
+
+    test('reemplazar todo no se permite ni aceptándolo', () async {
+      final bytes = await BackupService.exportBackupBytes();
+      await PlaylistService.savePlaylist(_playlist('a'));
+      await expectLater(
+        BackupService.importBackupBytes(bytes,
+            strategy: BackupMergeStrategy.replace, withoutUndo: true),
+        throwsA(isA<NoUndoException>()),
+      );
+      expect(await PlaylistService.getPlaylists(), hasLength(1));
+    });
+  });
+
+  group('avisar a quien compara aparatos', () {
+    tearDown(RestoreHooks.debugReset);
+
+    test('se le llama tras restaurar y tras deshacer, una vez cada una',
+        () async {
+      final calls = <DateTime>[];
+      await RestoreHooks.register('x', (at) async => calls.add(at));
+      expect(calls, isEmpty, reason: 'nunca se ha restaurado nada');
+      final bytes = await BackupService.exportBackupBytes();
+      await BackupService.importBackupBytes(bytes);
+      expect(calls, [await RestoreHooks.epoch()]);
+      await BackupService.undoLastRestore();
+      expect(calls, hasLength(2));
+      expect(calls[1].isAfter(calls[0]), isTrue);
+      await RestoreHooks.register('x', (at) async => calls.add(at));
+      expect(calls, hasLength(2));
+    });
+
+    test('si la app murió antes de atenderlo, o falló, se repite', () async {
+      await BackupService.importBackupBytes(
+          await BackupService.exportBackupBytes());
+      var fail = true;
+      final calls = <DateTime>[];
+      Future<void> handler(DateTime at) async {
+        calls.add(at);
+        if (fail) throw StateError('sin red');
+      }
+
+      await RestoreHooks.register('x', handler);
+      fail = false;
+      await RestoreHooks.register('x', handler);
+      await RestoreHooks.register('x', handler);
+      expect(calls, hasLength(2));
     });
   });
 
@@ -654,6 +787,68 @@ void main() {
       expect(await BackupService.recoverInterruptedRestore(), isFalse);
     });
 
+    test('una marca ilegible no abandona la recuperación', () async {
+      await UserPreferences.setLocale('es');
+      final point = await BackupService.exportBackupBytes();
+      final dir = Directory('${env.support.path}/restore-points');
+      for (final mark in [
+        <int>[],
+        [0xff, 0x00],
+        utf8.encode('restore-99.json'),
+        utf8.encode('../otro'),
+      ]) {
+        dir.createSync();
+        File('${dir.path}/restore-1.json').writeAsBytesSync([1]);
+        File('${dir.path}/restore-2.json').writeAsBytesSync(point);
+        File('${dir.path}/pending').writeAsBytesSync(mark);
+        await UserPreferences.setLocale('ru');
+        expect(await BackupService.recoverInterruptedRestore(), isTrue);
+        expect(await UserPreferences.getLocale(), 'es');
+        expect(File('${dir.path}/pending').existsSync(), isFalse);
+      }
+    });
+
+    test('las descargas se borran cuando ya no hay marcha atrás', () async {
+      final bytes = await BackupService.exportBackupBytes();
+      await PlaylistService.savePlaylist(_playlist('a'));
+      final video = File('${env.support.path}/p.mp4')..writeAsStringSync('x');
+      await env.db.into(env.db.downloads).insert(DownloadsCompanion.insert(
+            contentId: '1',
+            contentType: 'vod',
+            title: 'Película',
+            filePath: Value(video.path),
+            status: const Value('complete'),
+            addedAt: 1,
+            playlistId: 'a',
+          ));
+      final marker = File('${env.support.path}/restore-points/pending');
+      var checked = false;
+      BackupRestorer.debugStep = (step) {
+        if (step != 'done') return;
+        checked = true;
+        expect(marker.existsSync(), isTrue);
+        expect(video.existsSync(), isTrue);
+      };
+      await BackupService.importBackupBytes(bytes,
+          strategy: BackupMergeStrategy.replace);
+      expect(checked, isTrue);
+      expect(marker.existsSync(), isFalse);
+      expect(video.existsSync(), isFalse);
+    });
+
+    test('un recordatorio que desaparece deja de sonar', () async {
+      final cancelled = <int>[];
+      BackupRestorer.debugCancelReminder = (id) async => cancelled.add(id);
+      addTearDown(() => BackupRestorer.debugCancelReminder = null);
+      final empty = await BackupService.exportBackupBytes();
+      await fill();
+      await BackupService.importBackupBytes(empty);
+      expect(cancelled, isEmpty, reason: 'combinar no quita ninguno');
+      await BackupService.importBackupBytes(empty,
+          strategy: BackupMergeStrategy.replace);
+      expect(cancelled, [99]);
+    });
+
     test('deshacer la última restauración', () async {
       await fill();
       final bytes = await BackupService.exportBackupBytes();
@@ -685,7 +880,61 @@ void main() {
     });
   });
 
-  test('una copia grande cabe y se lee fuera del hilo principal', () async {
+  test('una columna obligatoria que la copia no conocía no tira sus filas',
+      () async {
+    Map<String, Object?> row(String stream, {bool title = true}) => {
+          'playlist_id': 'a',
+          'content_type': 0,
+          'stream_id': stream,
+          'last_watched': 1700000000,
+          if (title) 'title': 'T$stream',
+        };
+    final old = await BackupService.importBackupBytes(await v2({
+      'tables': {
+        'watch_histories': [row('1', title: false), row('2', title: false)],
+      },
+    }));
+    expect((old.history, old.invalidItems), (2, 0));
+    // Si las demás filas sí la traen, la que falta está dañada.
+    final broken = await BackupService.importBackupBytes(await v2({
+      'tables': {
+        'watch_histories': [row('3', title: false), row('4')],
+      },
+    }));
+    expect((broken.history, broken.invalidItems), (1, 1));
+  });
+
+  test('el catálogo grande de una lista de archivo va y vuelve por trozos',
+      () async {
+    await PlaylistService.savePlaylist(
+      _playlist('archivo', type: PlaylistType.m3u).copyWith(url: 'lista.m3u'),
+    );
+    const total = 1234;
+    await env.db.batch((b) => b.insertAll(env.db.m3uItems, [
+          for (var i = 0; i < total; i++)
+            M3uItemsCompanion.insert(
+              id: '$i',
+              playlistId: 'archivo',
+              url: 'http://cdn.example/$i.ts',
+              name: Value('Línea\nNº $i — «ñ»'),
+              contentType: ContentType.vod.index,
+              createdAt: Value(DateTime(2025)),
+              updatedAt: Value(DateTime(2025)),
+            ),
+        ]));
+    final before = await env.dump();
+    final pages = await BackupCollector.pages()
+        .where((p) => p.table == 'm3u_items')
+        .toList();
+    expect([for (final p in pages) p.rows.length], [500, 500, 234]);
+    final bytes = await BackupService.exportBackupBytes();
+    await env.wipe();
+    await BackupService.importBackupBytes(bytes);
+    final after = await env.dump();
+    expect(after['table m3u_items'], before['table m3u_items']);
+  });
+
+  test('una copia grande cabe y se lee entera', () async {
     await env.db.batch((b) => b.insertAll(env.db.watchHistories, [
           for (var i = 0; i < 5000; i++)
             WatchHistoriesCompanion.insert(

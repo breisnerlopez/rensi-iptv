@@ -16,6 +16,7 @@ import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/test_database.dart';
+import 'backup/backup_env.dart';
 
 WatchHistory _wh({
   String playlist = 'pl-1',
@@ -65,6 +66,8 @@ void main() {
   late AppDatabase database;
 
   setUp(() async {
+    // Sin carpeta de datos no hay instantánea, y sin ella no se restaura.
+    mockSupportDirectory();
     await getIt.reset();
     PlaylistService.invalidateCache();
     SharedPreferences.setMockInitialValues({});
@@ -94,9 +97,10 @@ void main() {
       await database.insertFavorite(_fav());
 
       final bytes = await BackupService.exportBytes();
-      final payload = (await BackupCodec.decode(bytes)).payload;
-
-      final tables = payload['tables'] as Map<String, dynamic>;
+      final tables = {
+        for (final p in (await BackupCodec.decode(bytes)).pages())
+          p.table: p.rows,
+      };
       final wh = tables['watch_histories'] as List<dynamic>;
       final fav = tables['favorites'] as List<dynamic>;
       expect(wh, hasLength(1));
@@ -113,9 +117,9 @@ void main() {
       await database.insertFavorite(_fav());
 
       final bytes = await BackupService.exportBytes(includeSecrets: false);
-      final payload = (await BackupCodec.decode(bytes)).payload;
+      final backup = await BackupCodec.decode(bytes);
 
-      expect(payload.containsKey('tables'), isFalse);
+      expect(backup.pages(), isEmpty);
     });
   });
 

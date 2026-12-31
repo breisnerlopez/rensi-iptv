@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:background_downloader/background_downloader.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../database/database.dart';
@@ -34,9 +35,13 @@ class ParsedBackup {
     required this.playlists,
     required this.tables,
     required this.catalogues,
+    required this.withCatalogue,
     required this.ignoredKeys,
     required this.invalidItems,
-  });
+    required DecodedBackup source,
+  }) : _source = source;
+
+  final DecodedBackup _source;
 
   final BackupHeader header;
   final Map<String, Object> settings;
@@ -50,8 +55,12 @@ class ParsedBackup {
   /// Tablas que viajan enteras: `{tabla: filas}`. Solo las presentes.
   final Map<String, List<SqlRow>> tables;
 
-  /// Catálogo de las listas cargadas desde un archivo.
-  final Map<String, List<SqlRow>> catalogues;
+  /// Tablas de catálogo que trae la copia y listas (cargadas desde un archivo)
+  /// de las que hay títulos. Las filas pueden ser decenas de miles: se
+  /// comprueban al abrir la copia y se vuelven a leer, por trozos, al
+  /// restaurar ([cataloguePages]).
+  final Set<String> catalogues;
+  final Set<String> withCatalogue;
   final List<String> ignoredKeys;
   final int invalidItems;
 
@@ -120,26 +129,30 @@ class ParsedBackup {
     final whole = reader.travelling.toSet();
     final partial = reader.filePlaylistTables.toSet();
     final tables = <String, List<SqlRow>>{};
-    final catalogues = <String, List<SqlRow>>{};
+    final catalogues = <String>{};
+    final withCatalogue = <String>{};
 
     void addRows(String name, Object? raw, SqlRow? Function(Object?) read) {
       if (raw is! List) {
         if (raw != null) invalid++;
         return;
       }
-      final target = whole.contains(name)
-          ? tables
-          : partial.contains(name)
-              ? catalogues
-              : null;
-      if (target == null) {
-        ignored.add(name);
+      final keep = whole.contains(name);
+      if (!keep && !partial.contains(name)) {
+        if (!ignored.contains(name)) ignored.add(name);
         return;
       }
-      final rows = target[name] = [];
+      final rows = keep ? tables.putIfAbsent(name, () => []) : null;
+      if (!keep) catalogues.add(name);
       for (final item in raw) {
         final row = read(item);
-        row == null ? invalid++ : rows.add(row);
+        if (row == null) {
+          invalid++;
+        } else if (rows != null) {
+          rows.add(row);
+        } else if (name == 'm3u_items') {
+          withCatalogue.add('${row['playlist_id']}');
+        }
       }
     }
 
@@ -148,8 +161,13 @@ class ParsedBackup {
       names.forEach((section, table) =>
           addRows(table, payload[section], (r) => reader.fromV1(table, r)));
     } else {
-      map(payload['tables']).forEach(
-          (name, raw) => addRows(name, raw, (r) => reader.validate(name, r)));
+      for (final page in _pages(backup)) {
+        final known = _columns(page.rows);
+        addRows(page.table, page.rows,
+            (r) => reader.validate(page.table, r, known: known));
+        // Cede el hilo: una copia grande no congela la pantalla de espera.
+        await Future<void>.delayed(Duration.zero);
+      }
     }
 
     return ParsedBackup._(
@@ -161,9 +179,46 @@ class ParsedBackup {
       playlists: playlists,
       tables: tables,
       catalogues: catalogues,
+      withCatalogue: withCatalogue,
       ignoredKeys: ignored,
       invalidItems: invalid,
+      source: backup,
     );
+  }
+
+  static Iterable<({String table, Object? rows})> _pages(
+    DecodedBackup backup,
+  ) sync* {
+    final inline = backup.payload['tables'];
+    if (inline is Map<String, dynamic>) {
+      for (final e in inline.entries) {
+        yield (table: e.key, rows: e.value);
+      }
+    }
+    yield* backup.pages();
+  }
+
+  static Set<String> _columns(Object? rows) => {
+        for (final row in rows is List ? rows : const [])
+          if (row is Map) ...row.keys.whereType<String>(),
+      };
+
+  /// Las filas válidas de [catalogues], trozo a trozo.
+  Iterable<RowPage> cataloguePages(BackupTables reader) sync* {
+    for (final page in _pages(_source)) {
+      final rows = page.rows;
+      if (!catalogues.contains(page.table) || rows is! List) continue;
+      final known = _columns(rows);
+      yield (
+        table: page.table,
+        rows: [
+          for (final raw in rows)
+            if (reader.validate(page.table, raw, known: known)
+                case final row?)
+              row,
+        ],
+      );
+    }
   }
 
   int rows(String table) => tables[table]?.length ?? 0;
@@ -215,6 +270,10 @@ class BackupRestorer {
   @visibleForTesting
   static Future<bool> Function(ReminderData reminder)? debugScheduleReminder;
 
+  /// Quita del sistema el aviso de un recordatorio que ya no existe.
+  @visibleForTesting
+  static Future<void> Function(int notificationId)? debugCancelReminder;
+
   final _db = getIt<AppDatabase>();
   late final _tables = BackupTables(_db);
 
@@ -224,6 +283,8 @@ class BackupRestorer {
 
   bool get _replace => strategy == BackupMergeStrategy.replace;
   bool get _keepLocal => strategy == BackupMergeStrategy.keepLocal;
+
+  List<Download> _orphans = const [];
 
   Future<BackupReport> run() async {
     final prefs = await SharedPreferences.getInstance();
@@ -256,11 +317,13 @@ class BackupRestorer {
     final remove = _replace && backup.header.includesSecrets
         ? local.keys.where((id) => !incoming.contains(id)).toList()
         : const <String>[];
-    final orphans = remove.isEmpty
+    _orphans = remove.isEmpty
         ? const <Download>[]
         : await (_db.select(_db.downloads)
               ..where((d) => d.playlistId.isIn(remove)))
             .get();
+
+    final oldReminders = await _db.getAllReminders();
 
     var settings = 0;
     var accounts = 0;
@@ -305,7 +368,7 @@ class BackupRestorer {
       PlaylistService.invalidateCache();
     }
 
-    await _deleteFiles(orphans);
+    await _cancelReminders(oldReminders);
     final reminders = await _scheduleReminders();
     _announce();
 
@@ -326,6 +389,10 @@ class BackupRestorer {
       waitingForModels: backup.otherModels.keys.toList(),
     );
   }
+
+  /// Lo que no tiene vuelta atrás: borrar los archivos descargados de las listas
+  /// quitadas. Se llama cuando la restauración ya no se puede deshacer sola.
+  Future<void> finish() => _deleteFiles(_orphans);
 
   Future<int> _applyPrefs(SharedPreferences prefs) async {
     final values = {...backup.settings, ...?backup.ownModelSettings};
@@ -397,52 +464,26 @@ class BackupRestorer {
   }
 
   Future<int> _applyTable(String name, List<SqlRow> incoming) async {
-    var rows = incoming;
     if (_replace && backup.complete) {
       await _tables.deleteAll(name);
-    } else {
-      final local = await _tables.read(name);
-      final keys = {for (final r in local) _tables.keyOf(name, r)};
-      final favorites = name == 'favorites'
-          ? {for (final r in local) _favoriteTarget(r)}
-          : const <String>{};
-      rows = [
-        for (final row in rows)
-          if (keys.contains(_tables.keyOf(name, row))
-              ? !_keepLocal
-              // El mismo título marcado aquí y en el otro aparato tiene dos
-              // ids distintos: no se repite en «Mi lista».
-              : !favorites.contains(_favoriteTarget(row)))
-            row,
-      ];
+      await _tables.insert(name, incoming);
+      return incoming.length;
     }
-    await _tables.insert(name, rows);
-    return rows.length;
+    return _tables.merge(name, incoming,
+        keepLocal: _keepLocal, newerHistoryWins: !_keepLocal);
   }
-
-  static String _favoriteTarget(SqlRow row) => [
-        for (final c in const [
-          'playlist_id',
-          'content_type',
-          'stream_id',
-          'episode_id',
-          'm3u_item_id',
-        ])
-          '${row[c]}',
-      ].join('\u0000');
 
   Future<void> _applyCatalogues(List<Playlist> written) async {
     final ids = written.where(isFilePlaylist).map((p) => p.id).toSet();
     // Una lista sin su catálogo en la copia conserva el que tenga aquí.
-    final carried = {
-      for (final row in backup.catalogues['m3u_items'] ?? const <SqlRow>[])
-        if (ids.contains(row['playlist_id'])) '${row['playlist_id']}',
-    };
+    final carried = ids.intersection(backup.withCatalogue);
     if (carried.isEmpty) return;
-    for (final entry in backup.catalogues.entries) {
-      await _tables.deleteAll(entry.key, playlists: carried);
-      await _tables.insert(entry.key, [
-        for (final row in entry.value)
+    for (final name in backup.catalogues) {
+      await _tables.deleteAll(name, playlists: carried);
+    }
+    for (final page in backup.cataloguePages(_tables)) {
+      await _tables.insert(page.table, [
+        for (final row in page.rows)
           if (carried.contains(row['playlist_id'])) row,
       ]);
     }
@@ -488,6 +529,21 @@ class BackupRestorer {
         final path = row.filePath;
         if (path != null) await File(path).delete();
       } catch (_) {/* ya no estaba */}
+    }
+  }
+
+  /// Un recordatorio que ya no está no debe sonar.
+  Future<void> _cancelReminders(List<ReminderData> before) async {
+    if (before.isEmpty) return;
+    final kept = {
+      for (final r in await _db.getAllReminders()) r.notificationId,
+    };
+    for (final old in before) {
+      if (kept.contains(old.notificationId)) continue;
+      try {
+        await (debugCancelReminder?.call(old.notificationId) ??
+            FlutterLocalNotificationsPlugin().cancel(old.notificationId));
+      } catch (_) {/* sin avisos en este aparato */}
     }
   }
 

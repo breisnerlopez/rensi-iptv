@@ -26,10 +26,21 @@ class LanPageTexts {
 /// el teléfono abre la dirección del código QR y la descarga ([send]) o la
 /// sube ([receive]).
 ///
-/// La dirección lleva una parte al azar y solo vale mientras la pantalla está
-/// abierta: la copia contiene las credenciales de las listas.
+/// La dirección lleva una parte al azar y deja de valer al cerrar la pantalla,
+/// tras la primera descarga completa o a los [lifetime]: la copia contiene las
+/// credenciales de las listas.
 class BackupLanLink {
-  BackupLanLink._(this._server, this.uri);
+  BackupLanLink._(this._server, this.uri, Duration lifetime) {
+    _expiry = Timer(lifetime, () {
+      if (!_expired.isCompleted) _expired.complete();
+      unawaited(close());
+    });
+  }
+
+  /// Una TV olvidada en esta pantalla no debe ofrecer la copia toda la noche.
+  static const lifetime = Duration(minutes: 10);
+
+  late final Timer _expiry;
 
   static const maxBytes = 50 * 1024 * 1024;
 
@@ -38,6 +49,10 @@ class BackupLanLink {
 
   final _received = Completer<Uint8List>();
   final _downloaded = Completer<void>();
+
+  /// Se acabó el tiempo sin que nadie terminara.
+  Future<void> get expired => _expired.future;
+  final _expired = Completer<void>();
 
   /// La copia que ha enviado el teléfono.
   Future<Uint8List> get received => _received.future;
@@ -49,8 +64,9 @@ class BackupLanLink {
     Uint8List bytes,
     String fileName, {
     InternetAddress? address,
+    Duration lifetime = BackupLanLink.lifetime,
   }) async {
-    final link = await _open(address);
+    final link = await _open(address, lifetime);
     link._serve((request) async {
       if (request.method != 'GET' && request.method != 'HEAD') {
         return _plain(request, HttpStatus.methodNotAllowed);
@@ -65,6 +81,9 @@ class BackupLanLink {
       await response.close();
       if (request.method == 'GET' && !link._downloaded.isCompleted) {
         link._downloaded.complete();
+        link._expiry.cancel();
+        // Sin forzar: los últimos bytes pueden estar aún de camino.
+        unawaited(link._server.close());
       }
     });
     return link;
@@ -73,8 +92,9 @@ class BackupLanLink {
   static Future<BackupLanLink> receive(
     LanPageTexts texts, {
     InternetAddress? address,
+    Duration lifetime = BackupLanLink.lifetime,
   }) async {
-    final link = await _open(address);
+    final link = await _open(address, lifetime);
     link._serve((request) async {
       if (request.method == 'GET') {
         request.response
@@ -102,7 +122,10 @@ class BackupLanLink {
     return link;
   }
 
-  static Future<BackupLanLink> _open(InternetAddress? address) async {
+  static Future<BackupLanLink> _open(
+    InternetAddress? address,
+    Duration lifetime,
+  ) async {
     final host = address?.address ?? await LocalFileServer().lanIp();
     if (host == null) throw const SocketException('sin red local');
     final server = await HttpServer.bind(address ?? InternetAddress.anyIPv4, 0);
@@ -112,6 +135,7 @@ class BackupLanLink {
     return BackupLanLink._(
       server,
       Uri(scheme: 'http', host: host, port: server.port, path: '/$token'),
+      lifetime,
     );
   }
 
@@ -134,7 +158,10 @@ class BackupLanLink {
     return request.response.close();
   }
 
-  Future<void> close() => _server.close(force: true);
+  Future<void> close() {
+    _expiry.cancel();
+    return _server.close(force: true);
+  }
 
   static String _page(LanPageTexts t) {
     const escape = HtmlEscape();

@@ -8,6 +8,7 @@ import 'package:rensi_iptv/controllers/locale_provider.dart';
 import 'package:rensi_iptv/controllers/playlist_controller.dart';
 import 'package:rensi_iptv/controllers/theme_provider.dart';
 import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/m3u_item.dart';
@@ -32,6 +33,7 @@ String backupErrorText(AppLocalizations loc, Object error) =>
       'backup_invalid_format' => loc.bak_err_format,
       'backup_corrupt' => loc.bak_err_corrupt,
       'backup_schema_unsupported' => loc.bak_err_newer,
+      'backup_read_only' => loc.bak_err_read_only,
       'backup_url_invalid' ||
       'backup_url_too_large' ||
       'backup_url_http_error' ||
@@ -41,9 +43,7 @@ String backupErrorText(AppLocalizations loc, Object error) =>
     };
 
 void showBackupMessage(BuildContext context, String text) =>
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text)));
+    RensiToast.show(context, text);
 
 /// Pide la contraseña si hace falta, comprueba la copia y enseña lo que trae.
 /// Desde ahí el usuario restaura o vuelve atrás. Devuelve true si se borró el

@@ -28,13 +28,26 @@ void main() {
   // Escriben con una clave que reciben; quien declara es el registro.
   const plumbing = {
     'lib/repositories/prefs/pref_key.dart',
+    'lib/repositories/prefs/prefs_registry.dart',
     'lib/services/backup/backup_restorer.dart',
+    'lib/services/backup/upgrade_guard.dart',
+    // Pantalla de Ajustes: normaliza cada clave con el registro.
+    'lib/screens/settings/settings_store.dart',
+    // Repone, sin mirarlas, las preferencias de antes de actualizar.
+    'lib/database/pre_upgrade_snapshot.dart',
   };
+
+  // Solo existe en la app de pruebas (`RENSI_QA`): siembra cualquier clave que
+  // le mande el guion, y sus datos no son de nadie.
+  bool isQa(String path) => path.startsWith('lib/qa/');
+
+  final keyNames = _declaredKeys(sources.values);
 
   group('claves guardadas por la app', () {
     final writes = <_Write>[
       for (final MapEntry(key: path, value: source) in sources.entries)
-        if (!plumbing.contains(path)) ..._writesIn(path, source),
+        if (!plumbing.contains(path) && !isQa(path))
+          ..._writesIn(path, source, keyNames),
     ];
 
     test('el recorrido encuentra las escrituras conocidas', () {
@@ -75,6 +88,28 @@ void main() {
       expect(problems, isEmpty, reason: problems.join('\n'));
     });
 
+    test('el detector no se deja burlar', () {
+      Set<String>? only(String code) =>
+          _writesIn('x.dart', code, {'miClave': 'mi_clave'}).single.names;
+
+      expect(only("prefs.setString('a', v);"), {'a'});
+      expect(only("prefs\n  .setBool(\n 'a',\n v);"), {'a'});
+      expect(only("s.write(value: f('x, y'), key: 'a');"), {'a'},
+          reason: 'argumentos en otro orden');
+      expect(only("const _k = 'a';\nconst _j = 'b';\n"
+          'prefs.setString(uno ? _k : _j, v);'), {'a', 'b'});
+      expect(only('prefs.setString(miClave.name, v);'), {'mi_clave'});
+      expect(only("PrefKey.writeRaw(prefs, 'a', v);"), {'a'});
+      expect(only("ajustes.write('a', v);"), {'a'});
+      // Lo que no se puede resolver se señala, nunca se da por bueno.
+      expect(only('prefs.setString(modo.name, v);'), isNull,
+          reason: '.name de algo que no es un PrefKey');
+      expect(only('final f = prefs.setString; f(k, v);'), isNull,
+          reason: 'el método guardado en una variable');
+      expect(only('uno ? prefs.setString(k, v) : 0;'), isNull);
+      expect(only("prefs.setString(uno ? 'a' : k, v);"), isNull);
+    });
+
     test('todo PrefKey y SecretPref del código está en un fragmento', () {
       final declaration = RegExp(
           r"(PrefKey(?:<[^>(]+>+)?|SecretPref)\(\s*'([^'$]+)'");
@@ -108,6 +143,36 @@ void main() {
   });
 
   group('declaraciones', () {
+    test('lo guardado fuera de las preferencias está apuntado', () {
+      final writer = RegExp(r'\.(?:writeAs(?:String|Bytes)(?:Sync)?|openWrite)\('
+          r'|FileMode\.(?:write|append)');
+      expect(
+        [
+          for (final MapEntry(key: path, value: source) in sources.entries)
+            if (!isQa(path) &&
+                writer.hasMatch(_code(source)) &&
+                !_files.containsKey(path))
+              path,
+        ],
+        isEmpty,
+        reason: 'escribe un archivo: si guarda algo que el usuario eligió, usa '
+            'un PrefKey o una tabla; si no, apúntalo en _files con su motivo',
+      );
+      final native = RegExp(r'getSharedPreferences\(\s*([^,]+),');
+      expect(
+        [
+          for (final f in Directory('android/app/src').listSync(recursive: true))
+            if (f is File && (f.path.endsWith('.kt') || f.path.endsWith('.java')))
+              for (final m in native.allMatches(f.readAsStringSync()))
+                if (!_nativePrefs.containsKey(m[1]!.replaceAll('"', '')))
+                  '${f.path}: ${m[1]}',
+        ],
+        isEmpty,
+        reason: 'preferencias de Kotlin: la copia no las ve. Guárdalo desde '
+            'Dart o apúntalo en _nativePrefs con su motivo',
+      );
+    });
+
     test('lo que no viaja dice por qué', () {
       final silent = [
         for (final k in PrefsRegistry.keys)
@@ -117,7 +182,20 @@ void main() {
         for (final t in PrefsRegistry.tables)
           if (!t.scope.travels && (t.reason ?? '').isEmpty) t.name,
       ];
-      expect(silent, isEmpty);
+      expect(silent, isEmpty,
+          reason: 'declárala en lib/repositories/prefs/<flujo>_prefs.dart con '
+              'un reason que diga por qué no es una elección del usuario');
+    });
+
+    test('lo aprendido por un decodificador no cruza a otro aparato', () {
+      for (final (name, scope) in [
+        ('video_decoder_mode', PrefScope.backupPerModel),
+        ('video_decoder_mode_device', PrefScope.backupPerModel),
+        ('video_decoder_auto_memory', PrefScope.device),
+        ('decoder_matrix_v1', PrefScope.cache),
+      ]) {
+        expect(PrefsRegistry.find(name)?.scope, scope, reason: name);
+      }
     });
 
     test('ninguna clave se declara dos veces', () {
@@ -137,8 +215,7 @@ void main() {
     test('el valor por defecto de cada clave pasa su propio validador', () {
       for (final k in PrefsRegistry.fragments.expand((f) => f.keys)) {
         if (k.name == 'locale') continue; // '' = el idioma del aparato
-        expect(PrefsRegistry.normalize(k, k.name, k.defaultValue), isNotNull,
-            reason: k.name);
+        expect(k.coerce(k.defaultValue), isNotNull, reason: k.name);
       }
     });
 
@@ -151,7 +228,11 @@ void main() {
 
     test('las claves del método antiguo entran en el registro', () {
       for (final name in UserPreferences.backupKeys) {
-        expect(PrefsRegistry.find(name)?.scope.travels, isTrue, reason: name);
+        final key = PrefsRegistry.find(name);
+        expect(key, isNotNull, reason: name);
+        // El registro manda: puede dejarla en el aparato si dice por qué.
+        expect(key!.scope.travels || (key.reason ?? '').isNotEmpty, isTrue,
+            reason: name);
       }
       for (final name in UserPreferences.deviceLocalKeys) {
         expect(PrefsRegistry.find(name)?.scope, isNot(PrefScope.backup),
@@ -284,6 +365,43 @@ void main() {
   });
 }
 
+/// Archivos que escriben por su cuenta y por qué la copia no los lleva.
+const _files = {
+  'lib/services/backup_service.dart': 'instantáneas antes de restaurar',
+  'lib/services/backup/backup_local_store.dart': 'las propias copias',
+  'lib/services/backup/upgrade_guard.dart': 'estado anterior a actualizar',
+  'lib/database/pre_upgrade_snapshot.dart': 'estado anterior a actualizar',
+  'lib/database/connection/file_copy_native.dart':
+      'copia de la base antes de actualizar',
+  'lib/services/download_service.dart': 'vídeos descargados en este aparato',
+  'lib/diagnostics/boot_guard.dart': 'cierres seguidos de este aparato',
+  'lib/diagnostics/diagnostic_log.dart': 'registro de este aparato',
+  'lib/diagnostics/playback_recorder.dart': 'registro de este aparato',
+  'lib/update/apk_downloader.dart': 'instalador descargado',
+  'lib/services/drive/drive_library.dart':
+      'índice de vídeos de Drive: se vuelve a crear',
+  'lib/services/drive/drive_sync.dart':
+      'qué se sincronizó desde este aparato; se olvida al restaurar',
+  'lib/services/trakt/trakt_store.dart':
+      'cola y estado de Trakt de este aparato: se vuelve a sincronizar',
+  'lib/screens/remote/remote_test_screen.dart':
+      'resultado de la prueba del mando, para enviarlo',
+};
+
+/// Archivos de SharedPreferences que escribe el código nativo.
+const _nativePrefs = {
+  'tvhome_posters': 'carteles ya preparados para el Inicio de Google TV',
+};
+
+/// Variable → clave de cada `x = PrefKey('…')` o `SecretPref('…')` del código.
+Map<String, String> _declaredKeys(Iterable<String> sources) => {
+      for (final source in sources)
+        for (final m in RegExp(r"\b(\w+)\s*=\s*(?:const\s+)?"
+                r"(?:PrefKey(?:<[^>(]+>+)?|SecretPref)\(\s*'([^'$]+)'")
+            .allMatches(_code(source)))
+          m[1]!: m[2]!,
+    };
+
 class _Write {
   _Write(this.where, this.argument, this.names, {required this.secret});
   final String where;
@@ -299,22 +417,54 @@ class _Write {
 String _code(String source) =>
     source.replaceAll(RegExp(r'^\s*//.*$', multiLine: true), '');
 
-Iterable<_Write> _writesIn(String path, String source) sync* {
+const _setter = r'\.set(?:String|Bool|Int|Double|StringList)\b';
+
+Iterable<_Write> _writesIn(
+  String path,
+  String source,
+  Map<String, String> keys,
+) sync* {
   final code = _code(source);
-  final prefs = RegExp(
-      r'\.set(?:String|Bool|Int|Double|StringList)\(\s*([^,]+?)\s*,');
-  final secure = RegExp(r'\.write\(\s*key:\s*([^,]+?)\s*,');
-  for (final (pattern, secret) in [(prefs, false), (secure, true)]) {
-    for (final m in pattern.allMatches(code)) {
-      final line = '\n'.allMatches(code.substring(0, m.start)).length + 1;
-      yield _Write('$path:~$line', m[1]!, _resolve(m[1]!, code, m.start),
-          secret: secret);
+  _Write at(int start, String? argument, {required bool secret}) {
+    final line = '\n'.allMatches(code.substring(0, start)).length + 1;
+    return _Write('$path:~$line', argument ?? '?',
+        argument == null ? null : _resolve(argument, code, start, keys),
+        secret: secret);
+  }
+
+  for (final m in RegExp('$_setter\\s*(\\()?').allMatches(code)) {
+    // Sin paréntesis es el método guardado en una variable: a partir de ahí
+    // puede escribir cualquier cosa.
+    final argument =
+        m[1] == null ? null : _arguments(code, m.end).firstOrNull?.trim();
+    yield at(m.start, argument, secret: false);
+  }
+  for (final m in RegExp(r'\bPrefKey\.writeRaw\(').allMatches(code)) {
+    yield at(m.start, _arguments(code, m.end).elementAtOrNull(1)?.trim(),
+        secret: false);
+  }
+  for (final m in RegExp(r'\.write\(').allMatches(code)) {
+    final arguments = _arguments(code, m.end);
+    // Un almacén de ajustes propio: write('clave', valor).
+    final first = arguments.firstOrNull?.trim() ?? '';
+    if (arguments.length == 2 && RegExp(r"^'[^']*'$").hasMatch(first)) {
+      yield at(m.start, first, secret: false);
+    }
+    for (final argument in arguments) {
+      final named = RegExp(r'^\s*key:\s*([\s\S]+)$').firstMatch(argument);
+      if (named != null) yield at(m.start, named[1]!.trim(), secret: true);
     }
   }
 }
 
 /// Las claves que puede valer [expression] en [code] (en la posición [at]).
-Set<String>? _resolve(String expression, String code, int at, [int depth = 0]) {
+Set<String>? _resolve(
+  String expression,
+  String code,
+  int at,
+  Map<String, String> keys, [
+  int depth = 0,
+]) {
   final e = expression.trim();
   if (depth > 5) return null;
 
@@ -326,11 +476,20 @@ Set<String>? _resolve(String expression, String code, int at, [int depth = 0]) {
     if (cut > 0) return {text.substring(0, cut)};
     // '$_prefijo…'
     final name = RegExp(r'^\$\{?(\w+)').firstMatch(text)?[1];
-    return name == null ? null : _resolve(name, code, at, depth + 1);
+    return name == null ? null : _resolve(name, code, at, keys, depth + 1);
   }
 
-  // clave.name de un PrefKey: la cubre la prueba de los fragmentos.
-  if (RegExp(r'^\w+\.name$').hasMatch(e)) return const {};
+  // clave.name, solo si es un PrefKey: cualquier otra cosa también tiene .name.
+  final name = RegExp(r'^(\w+)(?:\.of\([^)]*\))?\.name$').firstMatch(e)?[1];
+  if (name != null) return keys.containsKey(name) ? {keys[name]!} : null;
+
+  // condición ? una : otra
+  final choice = RegExp(r'^[^?]+\?([^?:]+):([^?:]+)$').firstMatch(e);
+  if (choice != null) {
+    final a = _resolve(choice[1]!, code, at, keys, depth + 1);
+    final b = _resolve(choice[2]!, code, at, keys, depth + 1);
+    return a == null || b == null ? null : {...a, ...b};
+  }
 
   final call = RegExp(r'^(\w+)\(').firstMatch(e);
   if (call != null) {
@@ -338,19 +497,19 @@ Set<String>? _resolve(String expression, String code, int at, [int depth = 0]) {
             '([\\s\\S]*?)(?:;\\n|\\n  \\})')
         .firstMatch(code)?[1];
     final first = body == null ? null : RegExp(r"'[^']*'").firstMatch(body)?[0];
-    return first == null ? null : _resolve(first, code, at, depth + 1);
+    return first == null ? null : _resolve(first, code, at, keys, depth + 1);
   }
 
   if (!RegExp(r'^\w+$').hasMatch(e)) return null;
   final constant =
       RegExp("const (?:String )?$e =\\s*('[^']*')").firstMatch(code)?[1];
-  if (constant != null) return _resolve(constant, code, at, depth + 1);
+  if (constant != null) return _resolve(constant, code, at, keys, depth + 1);
 
   // Variable local: la asignación más cercana por encima.
   final local = RegExp('final $e = ([^;]+);')
       .allMatches(code.substring(0, at))
       .lastOrNull?[1];
-  if (local != null) return _resolve(local, code, at, depth + 1);
+  if (local != null) return _resolve(local, code, at, keys, depth + 1);
 
   // Parámetro del método que escribe: lo que le pasan todos los que lo llaman.
   final method = RegExp(r'\n  \w[^\n=;]*? (\w+)\(([^{;]*?)\)\s*async')
@@ -364,31 +523,44 @@ Set<String>? _resolve(String expression, String code, int at, [int depth = 0]) {
   final out = <String>{};
   for (final m in RegExp('(?:await |\\(|\\s)${method[1]}\\(').allMatches(code)) {
     if (m.start >= method.start && m.start <= method.end) continue;
-    final argument = _argument(code, m.end, index);
+    final argument = _arguments(code, m.end).elementAtOrNull(index);
     final names = argument == null
         ? null
-        : _resolve(argument, code, m.start, depth + 1);
+        : _resolve(argument, code, m.start, keys, depth + 1);
     if (names == null) return null;
     out.addAll(names);
   }
   return out.isEmpty ? null : out;
 }
 
-/// El argumento posicional [index] de la llamada cuyo paréntesis se abre justo
-/// antes de [start].
-String? _argument(String code, int start, int index) {
-  var level = 0, current = 0, from = start;
+/// Los argumentos de la llamada cuyo paréntesis se abre justo antes de [start].
+List<String> _arguments(String code, int start) {
+  final out = <String>[];
+  var level = 0, from = start;
+  String? quote;
   for (var i = start; i < code.length; i++) {
     final c = code[i];
-    if (c == '(' || c == '[' || c == '{') level++;
+    if (quote != null) {
+      if (c == r'\') {
+        i++;
+      } else if (c == quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (c == "'" || c == '"') {
+      quote = c;
+      continue;
+    }
     final end = c == ')' && level == 0;
     if (end || (c == ',' && level == 0)) {
-      if (current == index) return code.substring(from, i);
-      if (end) return null;
-      current++;
+      final text = code.substring(from, i);
+      if (text.trim().isNotEmpty) out.add(text);
+      if (end) return out;
       from = i + 1;
     }
+    if (c == '(' || c == '[' || c == '{') level++;
     if (c == ')' || c == ']' || c == '}') level--;
   }
-  return null;
+  return out;
 }

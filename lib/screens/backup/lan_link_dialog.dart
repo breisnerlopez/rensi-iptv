@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:qr_flutter/qr_flutter.dart';
+import 'package:rensi_iptv/design/copia_parts.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/services/backup/backup_lan_link.dart';
 
@@ -45,6 +46,7 @@ class _LanLinkDialogState extends State<LanLinkDialog> {
   BackupLanLink? _link;
   bool _failed = false;
   bool _done = false;
+  bool _expired = false;
 
   @override
   void didChangeDependencies() {
@@ -68,6 +70,9 @@ class _LanLinkDialogState extends State<LanLinkDialog> {
       final link = await widget.open(texts);
       if (!mounted) return unawaited(link.close());
       setState(() => _link = link);
+      unawaited(link.expired.then((_) {
+        if (mounted) setState(() => _expired = true);
+      }));
       if (widget.receive) {
         final bytes = await link.received;
         if (mounted) Navigator.pop(context, bytes);
@@ -90,72 +95,77 @@ class _LanLinkDialogState extends State<LanLinkDialog> {
   Widget build(BuildContext context) {
     final loc = context.loc;
     final link = _link;
-    final small = MediaQuery.sizeOf(context).width < 600;
+    final t = RensiType.of(context);
+    final c = RensiColors.of(context);
+    final tv = RensiFormFactor.of(context).isTv;
     final qr = link == null
         ? const SizedBox.square(
-            dimension: 200,
+            dimension: CopiaQr.side,
             child: Center(child: CircularProgressIndicator()),
           )
-        // Medida fija: el diálogo pregunta por el tamaño intrínseco y el código
-        // no lo sabe calcular.
-        : Container(
-            width: 200,
-            height: 200,
-            color: Colors.white,
-            padding: const EdgeInsets.all(12),
-            child: QrImageView(
-              data: '${link.uri}',
-              size: 176,
-              padding: EdgeInsets.zero,
-              backgroundColor: Colors.white,
-            ),
-          );
+        : CopiaQr(data: '${link.uri}');
     final text = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(widget.receive ? loc.bak_qr_receive_body : loc.bak_qr_send_body),
-        const SizedBox(height: 12),
+        Text(
+          widget.receive ? loc.bak_qr_receive_body : loc.bak_qr_send_body,
+          style: t.body.copyWith(color: c.text2),
+        ),
+        const SizedBox(height: RensiSpace.s3),
         if (link != null)
           Text(
             '${link.uri}',
             textDirection: TextDirection.ltr,
-            style: const TextStyle(fontWeight: FontWeight.w700),
+            style: t.bodyStrong,
           ),
         if (_done) ...[
-          const SizedBox(height: 12),
-          Text(
-            loc.bak_qr_sent,
-            style: TextStyle(color: Theme.of(context).colorScheme.primary),
-          ),
+          const SizedBox(height: RensiSpace.s3),
+          Text(loc.bak_qr_sent,
+              style: t.bodyStrong.copyWith(color: c.accentText)),
         ],
       ],
     );
-    return AlertDialog(
-      scrollable: true,
-      title: Text(
-          widget.receive ? loc.bak_qr_receive_title : loc.bak_qr_send_title),
-      content: _failed
-          ? Text(loc.bak_no_network)
-          : SizedBox(
-              width: 560,
-              child: small
-                  ? Column(children: [qr, const SizedBox(height: 16), text])
-                  : Row(
-                      children: [
-                        qr,
-                        const SizedBox(width: 24),
-                        Expanded(child: text),
-                      ],
-                    ),
-            ),
-      actions: [
-        FilledButton(
-          autofocus: true,
-          onPressed: () => Navigator.pop(context),
-          child: Text(_done || _failed ? loc.bak_close : loc.cancel),
+    final message = _failed
+        ? loc.bak_no_network
+        : _expired
+            ? loc.bak_qr_expired
+            : null;
+    return RensiTextScale(
+      child: AlertDialog(
+        scrollable: true,
+        title: Text(
+          widget.receive ? loc.bak_qr_receive_title : loc.bak_qr_send_title,
+          style: t.title,
         ),
-      ],
+        content: message != null
+            ? Text(message, style: t.bodyLarge)
+            : SizedBox(
+                width: 560,
+                child: tv
+                    ? Row(
+                        children: [
+                          qr,
+                          const SizedBox(width: RensiSpace.s5),
+                          Expanded(child: text),
+                        ],
+                      )
+                    : Column(
+                        children: [
+                          qr,
+                          const SizedBox(height: RensiSpace.s4),
+                          text,
+                        ],
+                      ),
+              ),
+        actions: [
+          RensiButton(
+            autofocus: true,
+            onPressed: () => Navigator.pop(context),
+            label: _done || message != null ? loc.bak_close : loc.cancel,
+          ),
+        ],
+      ),
     );
   }
 }

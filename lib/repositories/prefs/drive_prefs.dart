@@ -36,13 +36,6 @@ const driveSyncJournal = PrefKey<List<String>>(
   reason: 'bajas de este aparato aún sin sincronizar',
 );
 
-const driveSyncRestored = PrefKey<bool>(
-  'drive_sync_restored',
-  defaultValue: false,
-  scope: PrefScope.device,
-  reason: 'este aparato restauró una copia tras su última sincronización',
-);
-
 const _drive = {BackupDestination.drive};
 
 final drivePrefs = PrefsFragment(
@@ -54,7 +47,6 @@ final drivePrefs = PrefsFragment(
     driveBackupState,
     driveSyncEnabled,
     driveSyncJournal,
-    driveSyncRestored,
   ],
   secrets: const [
     // El permiso no se guarda en el mismo Drive que abre.

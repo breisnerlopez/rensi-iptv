@@ -8,13 +8,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:rensi_iptv/repositories/prefs/drive_prefs.dart';
-import 'package:rensi_iptv/services/backup_service.dart';
+import 'package:rensi_iptv/services/backup/restore_hooks.dart';
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
 import 'package:rensi_iptv/services/drive/drive_backup.dart';
 import 'package:rensi_iptv/services/drive/drive_client.dart';
 import 'package:rensi_iptv/services/drive/drive_device.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
-import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/sync/merge_rules.dart';
 import 'package:rensi_iptv/services/sync/sync_collections.dart';
@@ -25,7 +24,7 @@ class DriveSyncMemory {
   const DriveSyncMemory({
     this.collections = const {},
     this.sources = const {},
-    this.restorePoint = 0,
+    this.restoredAt = 0,
     this.uploaded = '',
     this.skewMs = 0,
   });
@@ -38,7 +37,7 @@ class DriveSyncMemory {
   final Map<String, String> sources;
 
   /// La última restauración de una copia que ya se tuvo en cuenta.
-  final int restorePoint;
+  final int restoredAt;
 
   /// Lo último subido, para no repetir una subida sin cambios.
   final String uploaded;
@@ -49,7 +48,7 @@ class DriveSyncMemory {
   DriveSyncMemory withUploaded(String value) => DriveSyncMemory(
         collections: collections,
         sources: sources,
-        restorePoint: restorePoint,
+        restoredAt: restoredAt,
         uploaded: value,
         skewMs: skewMs,
       );
@@ -63,7 +62,7 @@ class DriveSyncMemory {
             'pending': m.pending.toList(),
           },
         'sources': sources,
-        'restore': restorePoint,
+        'restore': restoredAt,
         'uploaded': uploaded,
         'skew': skewMs,
       };
@@ -90,7 +89,7 @@ class DriveSyncMemory {
             ),
       },
       sources: (j['sources'] as Map).cast<String, String>(),
-      restorePoint: j['restore'] as int,
+      restoredAt: j['restore'] as int,
       uploaded: j['uploaded'] as String,
       skewMs: j['skew'] as int,
     );
@@ -146,7 +145,6 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     this.store = const DriveSyncStore(),
     List<SyncCollection>? collections,
     Future<DriveDevice> Function()? device,
-    Future<DateTime?> Function()? restorePoint,
     this.retryDelay = const Duration(seconds: 1),
     bool Function()? isBusy,
   })  : collections = collections ??
@@ -159,22 +157,12 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
               SettingsSync(),
             ],
         _device = device ?? DriveDevice.current,
-        _restorePoint = restorePoint ?? BackupService.undoPoint,
-        _isBusy = isBusy ?? (() => PlayerState.isPlayerActive) {
-    // La fecha del punto de restauración cubre que la app muera antes de esto;
-    // esto cubre «deshacer», que no deja punto nuevo.
-    _restored = EventBus()
-        .on<dynamic>('backup_restored')
-        .listen((_) => unawaited(driveSyncRestored.write(true)));
-  }
-
-  late final StreamSubscription<void> _restored;
+        _isBusy = isBusy ?? (() => PlayerState.isPlayerActive);
 
   final DriveAuth auth;
   final DriveSyncStore store;
   final List<SyncCollection> collections;
   final Future<DriveDevice> Function() _device;
-  final Future<DateTime?> Function() _restorePoint;
   final Duration retryDelay;
   final bool Function() _isBusy;
 
@@ -215,7 +203,6 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void dispose() {
     stop();
-    unawaited(_restored.cancel());
     super.dispose();
   }
 
@@ -232,7 +219,6 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     await _running?.catchError((_) => false);
     await store.clear();
     await driveSyncJournal.remove();
-    await driveSyncRestored.remove();
   }
 
   /// Sincroniza ahora. Devuelve si terminó bien; el motivo queda en [error].
@@ -298,10 +284,10 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     final skew = _skew(client.clockSkew.inMilliseconds, memory.skewMs);
     final now = auth.now().millisecondsSinceEpoch + skew;
     final removals = await SyncJournal.read();
-    final restorePoint =
-        (await _restorePoint())?.millisecondsSinceEpoch ?? 0;
-    final restored = await driveSyncRestored.read() ||
-        (restorePoint != 0 && restorePoint != memory.restorePoint);
+    // Queda anotada en el aparato aunque la app muriera al restaurar.
+    final restoredAt =
+        (await RestoreHooks.epoch())?.millisecondsSinceEpoch ?? 0;
+    final restored = restoredAt != memory.restoredAt;
 
     Future<SyncSources> load() =>
         SyncSources.load(skewMs: skew, withM3u: !secret);
@@ -371,13 +357,12 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     final next = DriveSyncMemory(
       collections: after,
       sources: {...memory.sources, ...sources.ids},
-      restorePoint: restorePoint,
+      restoredAt: restoredAt,
       uploaded: mine == null ? '' : memory.uploaded,
       skewMs: skew,
     );
     await store.write(next);
     await SyncJournal.forget(removals);
-    if (restored) await driveSyncRestored.write(false);
 
     final records = jsonEncode({
       for (final c in active)

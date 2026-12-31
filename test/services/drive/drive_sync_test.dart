@@ -11,12 +11,12 @@ import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/services/backup/restore_hooks.dart';
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
 import 'package:rensi_iptv/services/drive/drive_device.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_sync.dart';
 import 'package:rensi_iptv/services/drive/drive_tokens.dart';
-import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/sync/sync_journal.dart';
 import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
@@ -43,7 +43,6 @@ class _Device {
   late DriveSync sync;
   Duration skew = Duration.zero;
   bool busy = false;
-  DateTime? restorePoint;
 
   static _Device? _on;
 
@@ -70,7 +69,6 @@ class _Device {
       auth: auth,
       store: DriveSyncStore(directory: dir),
       device: () async => DriveDevice(id: id, name: id),
-      restorePoint: () async => restorePoint,
       retryDelay: Duration.zero,
       isBusy: () => busy,
     );
@@ -414,7 +412,7 @@ void main() {
       // Ni avisando de la restauración ni sin aviso alguno.
       await tv.run();
       later();
-      tv.restorePoint = clock;
+      await RestoreHooks.markRestored();
       await tv.run();
       expect(await favorites(), hasLength(30));
       await phone.run();
@@ -455,8 +453,7 @@ void main() {
       await phone.run();
       later();
       await tv.use();
-      EventBus().emit('backup_restored', null);
-      await Future<void>.delayed(Duration.zero);
+      await RestoreHooks.markRestored();
       await tv.run();
       expect(await favorites(), hasLength(5));
       later();
