@@ -264,11 +264,13 @@ void main() {
     await show(tester, const RestoreScreen(), tv: true);
     await press(tester, ok);
     expect(find.text(es.bak_password_needed), findsOneWidget);
+    await press(tester, ok); // en TV el campo se edita al pulsar OK
     await tester.enterText(find.byType(TextField), 'mala');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await waitFor(tester, find.text(es.bak_err_password));
     expect(find.text(es.bak_password_needed), findsOneWidget,
         reason: 'deja volver a intentarlo');
+    await press(tester, ok); // en TV el campo se edita al pulsar OK
     await tester.enterText(find.byType(TextField), 'buena');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await waitFor(tester, find.text(es.bak_preview_title));
