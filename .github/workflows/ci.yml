@@ -16,27 +16,22 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
-jobs:
-  analyze-and-test:
-    runs-on: ubuntu-latest
+permissions:
+  contents: read
 
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-
-      - name: Setup Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'zulu'
-          java-version: '17'
 
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.35.7'
           channel: 'stable'
-
-      # media_kit needs libmpv at runtime for the player/engine tests.
-      - name: Install libmpv
-        run: sudo apt-get update && sudo apt-get install -y libmpv-dev libmpv2 mpv
+          cache: true
+          pub-cache: true
 
       - name: Install dependencies
         run: dart tool/l10n_merge.dart && flutter pub get
@@ -48,5 +43,52 @@ jobs:
       - name: Analyze
         run: flutter analyze --no-fatal-warnings --no-fatal-infos
 
+  # La suite completa, repartida (docs/CI.md).
+  test:
+    name: test (${{ matrix.fragmento }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        fragmento: [1, 2, 3, 4]
+    env:
+      # Sin sonido por PipeWire. Aquí no hay servicio, y al cerrarse nada más
+      # nacer su hilo a veces no termina: mpv se queda esperándolo, y con él el
+      # test, que ni siquiera agota su tiempo (docs/CI.md).
+      SPA_PLUGIN_DIR: /no-hay
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.35.7'
+          channel: 'stable'
+          cache: true
+          pub-cache: true
+
+      # media_kit needs libmpv at runtime for the player/engine tests. Solo la
+      # biblioteca: el paquete `mpv` recomienda yt-dlp, y con él instalado mpv lo
+      # lanza contra cada dirección que falla (peticiones de más y esperas).
+      - name: Install libmpv
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends libmpv2
+
+      - name: Install dependencies
+        run: dart tool/l10n_merge.dart && flutter pub get
+
       - name: Run tests
-        run: flutter test
+        run: |
+          mapfile -t archivos < <(scripts/ci/fragmento.sh ${{ matrix.fragmento }} 4)
+          echo "${#archivos[@]} archivos"
+          [ "${#archivos[@]}" -gt 0 ]
+          flutter test "${archivos[@]}"
+
+  # Un único resultado para todo, con el nombre de siempre.
+  analyze-and-test:
+    needs: [analyze, test]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: '[ "${{ needs.analyze.result }} ${{ needs.test.result }}" = "success success" ]'
