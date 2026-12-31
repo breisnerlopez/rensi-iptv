@@ -211,6 +211,8 @@ void main() {
       // La derivación corre en un isolate: hay que esperar en tiempo real.
       Future<void> verify() async {
         await confirm(tester);
+        expect(find.text('Comprobando el PIN…'), findsOneWidget);
+        expect(find.byType(LinearProgressIndicator), findsOneWidget);
         for (var i = 0; i < 100; i++) {
           await tester.runAsync(
               () => Future<void>.delayed(const Duration(milliseconds: 50)));
