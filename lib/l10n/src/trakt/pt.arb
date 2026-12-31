@@ -90,5 +90,9 @@
   "trk_held_body": "Ficaram aguardando envio ao Trakt em uma versão anterior. Se você descartar, eles continuam neste aparelho.",
   "trk_held_discard": "Descartar",
   "trk_list_both": "Sincronizada com sua lista do Trakt",
-  "trk_list_receive": "Só neste aparelho. O que tem a marca “Trakt” está na sua lista do Trakt"
+  "trk_list_receive": "Só neste aparelho. O que tem a marca “Trakt” está na sua lista do Trakt",
+  "trk_unmark_q": "Também será removido do seu histórico do Trakt",
+  "trk_unmark_body": "{count, plural, =0{O Trakt apagará todas as reproduções que tiver, com as datas. O Rensi não poderá recuperar todas.} other{O Trakt apagará todas as reproduções, com as datas: {count} segundo a última sincronização. O Rensi não poderá recuperar todas.}}",
+  "trk_unmark_here": "Só aqui",
+  "trk_unmark_both": "Aqui e no Trakt"
 }

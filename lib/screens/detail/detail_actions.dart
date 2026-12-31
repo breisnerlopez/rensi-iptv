@@ -196,10 +196,12 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
     required HistoryUndo undoTo,
     required String message,
     HistoryChange change = HistoryChange.mark,
+    bool inTrakt = false,
   }) async {
     try {
       await DetailServices.instance
-          .applyHistory(save: save, delete: delete, change: change);
+          .applyHistory(
+              save: save, delete: delete, change: change, inTrakt: inTrakt);
       undoTo.written.addAll({for (final h in save) h.streamId: h});
     } catch (e) {
       debugPrint('Historial: ${scrubCredentials(e)}');

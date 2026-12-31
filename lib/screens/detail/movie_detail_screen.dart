@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show DateFormat;
+import 'package:rensi_iptv/screens/trakt/trakt_unmark.dart';
 import 'package:rensi_iptv/database/database.dart' show Download;
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/fichas_icons.dart';
@@ -336,7 +337,13 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
       delete: [if (previous == null) _historyKey],
     );
     if (_watch.isWatched) {
+      final answer = await askTraktUnmark(
+        context,
+        () async => [if (previous != null) previous],
+      );
+      if (answer == null || !mounted) return;
       await changeHistory(
+        inTrakt: answer.inTrakt,
         delete: [_historyKey],
         undoTo: restore,
         message: loc.fic_done_unwatched(1),

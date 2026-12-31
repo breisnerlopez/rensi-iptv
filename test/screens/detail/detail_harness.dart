@@ -170,6 +170,7 @@ class FakeServices extends DetailServices {
   ) async => const [];
 
   final changes = <HistoryChange>[];
+  final inTrakt = <bool>[];
 
   @override
   Future<WatchHistory?> history(String streamId) async => rows[streamId];
@@ -180,8 +181,10 @@ class FakeServices extends DetailServices {
     List<WatchHistory> save = const [],
     List<String> delete = const [],
     HistoryChange change = HistoryChange.other,
+    bool inTrakt = false,
   }) async {
     changes.add(change);
+    this.inTrakt.add(inTrakt);
     if (failHistory) throw StateError('disco lleno');
     for (final h in save) {
       rows[h.streamId] = h;

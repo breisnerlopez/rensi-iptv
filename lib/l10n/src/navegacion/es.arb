@@ -58,5 +58,6 @@
   "nav_home_customize_help": "Qué filas salen y en qué orden.",
   "nav_home_locked_title": "Hay contenido protegido con PIN",
   "nav_home_locked_hint": "Introduce el PIN para ver aquí tus películas y series.",
-  "nav_settings_no_list_help": "Idioma, tamaño del texto, Enviar a la TV, Drive y diagnóstico"
+  "nav_settings_no_list_help": "Idioma, tamaño del texto, Enviar a la TV, Drive y diagnóstico",
+  "nav_home_loading": "Cargando tu lista…"
 }
