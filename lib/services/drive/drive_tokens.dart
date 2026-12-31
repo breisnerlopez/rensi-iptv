@@ -8,7 +8,8 @@ enum DriveGrant {
   /// Copia de seguridad: cliente de TV, `drive.file`.
   backup,
 
-  /// Vídeos propios: cliente de escritorio, `drive.readonly`.
+  /// Vídeos propios: cliente de escritorio. `drive.file` con lo elegido en el
+  /// selector de Google o, si se prefiere, `drive.readonly`.
   library,
 }
 
@@ -29,8 +30,12 @@ class DriveTokens {
   /// Correo (o nombre) de la cuenta, para enseñarlo.
   final String account;
 
-  bool get canReadLibrary =>
+  /// Lee todo el Drive.
+  bool get canReadAll =>
       scopes.contains(DriveScopes.readonly) || scopes.contains(DriveScopes.full);
+
+  /// Lee vídeos: todo el Drive o solo lo que la persona eligió en Google.
+  bool get canReadLibrary => canReadAll || scopes.contains(DriveScopes.file);
   bool get canWriteBackups =>
       scopes.contains(DriveScopes.file) || scopes.contains(DriveScopes.full);
 

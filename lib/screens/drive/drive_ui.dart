@@ -18,6 +18,7 @@ String driveErrorText(AppLocalizations l, DriveError e) => switch (e) {
       DriveError.downloadQuota => l.drv_err_download_quota,
       DriveError.notFound => l.drv_err_not_found,
       DriveError.forbidden => l.drv_err_forbidden,
+      DriveError.catalogue => l.drv_err_catalogue,
       DriveError.apiDisabled ||
       DriveError.server ||
       DriveError.invalidResponse ||
@@ -58,7 +59,10 @@ DriveConsentTexts driveConsentTexts(BuildContext context) {
     intro: l.drv_page_intro,
     codeLabel: l.drv_page_code_label,
     stepOne: l.drv_page_step_one,
-    openGoogle: l.drv_continue_with_google,
+    openGoogle: l.drv_src_pick,
+    pickNote: l.drv_src_pick_note,
+    openGoogleAll: l.drv_src_all,
+    allNote: l.drv_src_all_note,
     warning: l.drv_unverified_note,
     stepTwo: l.drv_page_step_two,
     pasteHint: l.drv_page_paste_hint,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../models/playlist_content_model.dart';
 import '../../widgets/player_widget.dart';
+import 'package:rensi_iptv/screens/drive/drive_player_host.dart';
 
 class M3uPlayerScreen extends StatefulWidget {
   final ContentItem contentItem;
@@ -51,7 +52,11 @@ class _M3uPlayerScreenState extends State<M3uPlayerScreen> {
       backgroundColor: Colors.black,
       body: SafeArea(
         child: SizedBox.expand(
-          child: PlayerWidget(contentItem: widget.contentItem),
+          child: DrivePlayerGate(
+            item: widget.contentItem,
+            queue: null,
+            builder: (item, _) => PlayerWidget(contentItem: item),
+          ),
         ),
       ),
     );

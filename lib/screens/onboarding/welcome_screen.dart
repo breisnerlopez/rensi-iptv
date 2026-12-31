@@ -24,6 +24,7 @@ import 'package:rensi_iptv/utils/show_loading_dialog.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/cast/cast_history_replay.dart';
 import 'package:rensi_iptv/widgets/confirm_exit_scope.dart';
+import 'package:rensi_iptv/services/drive/drive_link.dart';
 
 /// Lo que se abre cuando no hay una lista activa: la bienvenida si no hay
 /// ninguna guardada, o la pantalla de listas si solo falta elegir.
@@ -208,7 +209,7 @@ Future<void> openNewPlaylist(
   bool justCreated = false,
 }) async {
   final controller = context.read<PlaylistController>();
-  if (playlist.type == PlaylistType.xtream) {
+  if (playlist.type == PlaylistType.xtream || DriveLink.isSource(playlist)) {
     return controller.openPlaylist(context, playlist);
   }
   final loc = context.loc;

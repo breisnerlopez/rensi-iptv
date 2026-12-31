@@ -146,9 +146,13 @@ class WatchHistoryService {
   /// capados a los [kHistorySyncMaxItems] más recientes. Lo usan AMBOS lados: el
   /// móvil para enviar su playlist activa, la TV para responder con `__cast__`.
   /// NO lleva tmdb (el historial no lo persiste); el merge lo tolera (null).
-  Future<List<HistorySyncItem>> historySyncDeltas(String playlistId) async {
+  ///
+  /// [only] deja fuera lo que no debe salir de este aparato.
+  Future<List<HistorySyncItem>> historySyncDeltas(String playlistId,
+      {Future<List<WatchHistory>> Function(List<WatchHistory>)? only}) async {
     if (playlistId.isEmpty) return const [];
-    final rows = await getContinueWatching(playlistId);
+    var rows = await getContinueWatching(playlistId);
+    if (only != null) rows = await only(rows);
     final items = <HistorySyncItem>[];
     for (final h in rows) {
       final pos = h.watchDuration?.inMilliseconds ?? 0;

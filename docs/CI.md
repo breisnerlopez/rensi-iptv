@@ -5,6 +5,8 @@
 | `ci.yml` | análisis y suite completa | PR y subidas a `main`; a mano en cualquier rama |
 | `emu-smoke.yml` | humo de la app QA en un emulador de Google TV | `integracion/**`, etiquetas `v*` y a mano |
 | `build-qa.yml` | APK QA descargable | solo a mano |
+| `build-android.yml` | APK y AAB firmados, solo como artefactos | PR y subidas a `main`; a mano en cualquier rama |
+| `release.yml` | **publica** una versión: la app la ofrece a todos | al empujar una etiqueta `v*` |
 
 # Análisis y tests (`ci.yml`)
 
@@ -127,3 +129,31 @@ rama principal: la primera de cada rama va sin ellas.
 
 La imagen es API 36 porque es la única de TV en `x86_64`: las de API 31–34 son
 `x86` de 32 bits, y Flutter no compila para ellas.
+
+# Versión firmada de prueba (`build-android.yml` a mano)
+
+```bash
+gh workflow run build-android.yml --ref <rama> -f nombre=2.24.0-rc.1 -f numero=72
+gh run download <id> -D <carpeta vacía>     # android-apks, android-aab y SHA256SUMS
+```
+
+Se instala encima de la app real porque lleva la misma firma; el flujo falla si no es así.
+
+- **La app no la ofrece nunca.** El actualizador solo lee las versiones publicadas del
+  repositorio (`GET /releases`), no los artefactos. La 2.23.0 ni siquiera tiene actualizador.
+- **Si hiciera falta publicarla**, solo hay una forma que ningún canal ofrece: una
+  prerelease cuya etiqueta no sea una versión (`prueba-…`). Con `v2.24.0-rc.1` la vería
+  quien tenga activadas las versiones beta, y `release.yml` la publicaría como final.
+  Lo comprueba `test/update/entrega_prueba_test.dart`.
+- **`nombre`** lleva siempre sufijo (`-rc.1`): el actualizador compara primero el nombre, y a
+  quien tuviera una prueba llamada `2.24.0` no se le ofrecería la 2.24.0 final.
+- **`numero`**: mayor que el de la última versión publicada y menor que el de `pubspec.yaml`,
+  para que la final se instale encima. Máximo 999: con un APK por procesador, Flutter le
+  suma 1000 (armeabi-v7a), 2000 (arm64-v8a) o 4000 (x86_64).
+- **Claves de servicios**: se leen de los secretos del repositorio con el mismo nombre que el
+  `--dart-define` (`TRAKT_CLIENT_ID`, `TMDB_DEFAULT_KEY`, `GOOGLE_OAUTH_TV_CLIENT_ID`…). Si falta
+  alguno, la app compila igual y ese servicio sale sin configurar. El registro solo dice qué
+  nombres hay. `release.yml` las pasa igual.
+- Los artefactos de un repositorio público los puede bajar cualquiera con cuenta de GitHub.
+- Ensayo de la actualización con la firma real, en un emulador con root:
+  `TELE=1 OFICIAL=<apk 2.23.0 publicado> scripts/qa-migracion.sh <serie> <apk firmado>`.

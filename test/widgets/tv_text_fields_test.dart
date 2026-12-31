@@ -63,6 +63,10 @@ bool _onButton() {
   final context = node?.context;
   if (context == null || node is FocusScopeNode) return false;
   if (_focusedField() >= 0) return false;
+  // Un interruptor no abre ningún campo: OK solo lo cambiaría.
+  if (context.findAncestorWidgetOfExactType<SwitchListTile>() != null) {
+    return false;
+  }
   return context.findAncestorWidgetOfExactType<RensiButton>() != null ||
       context.findAncestorWidgetOfExactType<InkWell>() != null ||
       context.widget is InkWell ||

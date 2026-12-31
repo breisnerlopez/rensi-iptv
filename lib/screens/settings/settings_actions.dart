@@ -8,6 +8,7 @@ import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/m3u_item.dart';
+import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/screens/m3u/m3u_data_loader_screen.dart';
 import 'package:rensi_iptv/screens/m3u/m3u_home_screen.dart';
 import 'package:rensi_iptv/screens/playlist_screen.dart';
@@ -30,6 +31,10 @@ import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 
 import 'category_settings_section.dart';
 import 'settings_store.dart';
+import 'package:rensi_iptv/services/drive/drive_link.dart';
+import 'package:rensi_iptv/screens/drive/drive_library_screen.dart';
+import 'package:rensi_iptv/screens/drive/drive_ui.dart';
+import 'package:rensi_iptv/services/drive/drive_service.dart';
 
 Future<T?> pushSettingsPage<T>(BuildContext context, Widget page) =>
     Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => page));
@@ -79,7 +84,9 @@ Future<void> refreshContents(BuildContext context, SettingsStore store) async {
     RensiToast.show(context, context.loc.dat_refresh_running);
     return;
   }
-  if (isXtreamCode) {
+  if (DriveLink.isSource(playlist)) {
+    await _refreshDrive(context, playlist);
+  } else if (isXtreamCode) {
     await pushSettingsPage<void>(
       context,
       XtreamCodeDataLoaderScreen(
@@ -89,6 +96,39 @@ Future<void> refreshContents(BuildContext context, SettingsStore store) async {
   } else if (isM3u) {
     await _refreshM3u(context);
   }
+}
+
+/// Vuelve a recorrer las carpetas de Drive. Un fallo deja el catálogo como está.
+Future<void> _refreshDrive(BuildContext context, Playlist playlist) async {
+  final loc = context.loc;
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final service = await DriveService.instance();
+  await service.library.load();
+  if (!context.mounted) return;
+  if (!service.libraryReady || service.library.folders.isEmpty) {
+    if (!await parentalAllows(context, ParentalScope.sources) ||
+        !context.mounted) {
+      return;
+    }
+    await pushSettingsPage<void>(context, const DriveSourceScreen());
+    return;
+  }
+  var open = true;
+  unawaited(showLoadingDialog(context, loc.drv_opening)
+      .then((_) => open = false));
+  await service.library.reindex();
+  // Con el aviso cerrado se sigue donde se está: el catálogo ya se ha avisado.
+  if (!open) return;
+  navigator.pop();
+  if (!context.mounted) return;
+  final error = service.library.error;
+  if (error != null) {
+    RensiToast.show(
+        context, '${driveErrorText(loc, error.error)} ${loc.dat_catalogue_kept}',
+        isError: true);
+    return;
+  }
+  _restartAt(context, M3UHomeScreen(playlist: playlist));
 }
 
 Future<void> _refreshM3u(BuildContext context) async {

@@ -77,7 +77,11 @@ class _DriveLibraryConnectScreenState extends State<DriveLibraryConnectScreen> {
     }
   }
 
-  Future<void> _startBrowser() async {
+  /// Lo último que se eligió, para reintentar lo mismo.
+  bool _pick = true;
+
+  Future<void> _startBrowser({bool? pick}) async {
+    _pick = pick ?? _pick;
     final cancel = DriveCancelToken();
     setState(() {
       _waiting = cancel;
@@ -87,6 +91,7 @@ class _DriveLibraryConnectScreenState extends State<DriveLibraryConnectScreen> {
       await DriveLoopbackConsent(
         auth: widget.service.auth,
         texts: driveConsentTexts(context),
+        pick: _pick,
         openBrowser: widget.openBrowser ??
             (url) => launchUrl(url, mode: LaunchMode.externalApplication),
       ).run(cancel: cancel);
@@ -227,12 +232,25 @@ class _DriveLibraryConnectScreenState extends State<DriveLibraryConnectScreen> {
           const SizedBox(height: RensiSpace.s5),
           RensiButton.primary(
             key: const ValueKey('f:drive-videos-conectar:google'),
-            label: l.drv_continue_with_google,
+            label: l.drv_src_pick,
             autofocus: true,
             expand: true,
-            loading: waiting != null,
-            onPressed: _startBrowser,
+            loading: waiting != null && _pick,
+            onPressed: () => _startBrowser(pick: true),
           ),
+          const SizedBox(height: RensiSpace.s1),
+          Text(l.drv_src_pick_note, style: t.body.copyWith(color: c.text2)),
+          const SizedBox(height: RensiSpace.s4),
+          RensiButton(
+            key: const ValueKey('f:drive-videos-conectar:todo'),
+            label: l.drv_src_all,
+            expand: true,
+            loading: waiting != null && !_pick,
+            onPressed: () => _startBrowser(pick: false),
+          ),
+          const SizedBox(height: RensiSpace.s1),
+          Text(l.drv_src_all_note, style: t.body.copyWith(color: c.text2)),
+          const SizedBox(height: RensiSpace.s4),
           const SizedBox(height: RensiSpace.s2),
           RensiButton(
             key: const ValueKey('f:drive-videos-conectar:cancelar'),
