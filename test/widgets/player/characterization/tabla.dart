@@ -1,7 +1,7 @@
 // Tablas estado × tecla del reproductor en TV (960×540, dpr 2).
 //
 // Cada fila es un test: abre el reproductor, lo lleva al estado, pulsa la tecla,
-// espera 400 ms (más que los retardos de salto y de canal, 350 ms) y compara la
+// espera 400 ms (más que el retardo de canal, 350 ms; menos que el de salto, 700) y compara la
 // foto completa:
 //
 //   tecla | ¿la consume Flutter? | órdenes al motor | capas | foco | ▶ o ⏸
@@ -14,27 +14,11 @@ import '../../../helpers/player/player_bench.dart';
 
 const _imprime = bool.fromEnvironment('CARACT_IMPRIME');
 
-/// Marca, en el nombre del test, de las filas que cambiarán a propósito con la
-/// capa nueva de controles de TV. Para ejecutar solo las que deben seguir
-/// intactas: `--name '^(?!.*\[controles\])'`.
-const marcaControles = '[controles]';
-
-/// Teclas que la capa nueva de controles puede desviar en modo TV.
-const _desviables = {
-  Tecla.arriba, Tecla.abajo, Tecla.izq, Tecla.der, Tecla.ok, Tecla.okLargo, //
-  Tecla.atras, Tecla.menu, Tecla.guia, Tecla.canalMas, Tecla.canalMenos,
-  Tecla.playPausa, Tecla.play, Tecla.pausa, Tecla.avance, Tecla.retroceso,
-  Tecla.stop, Tecla.siguiente, Tecla.info,
-};
-
-/// [cambiaConControles]: en este estado la capa nueva recibirá las teclas del
-/// mando. En los demás (listas, paneles, error…) la tabla debe seguir intacta.
 void tabla(
   String estado,
   Future<void> Function(PlayerBench b) prepara,
-  String filas, {
-  bool cambiaConControles = false,
-}) {
+  String filas,
+) {
   final esperado = <Tecla, String>{};
   for (final linea in filas.trim().split('\n')) {
     final i = linea.indexOf('|');
@@ -47,9 +31,7 @@ void tabla(
     });
   }
   for (final k in Tecla.values) {
-    final marca =
-        cambiaConControles && _desviables.contains(k) ? ' $marcaControles' : '';
-    testReproductor('$estado + ${k.name}$marca', (b) async {
+    testReproductor('$estado + ${k.name}', (b) async {
       await prepara(b);
       final consumida = await b.pulsa(k);
       await b.avanza(const Duration(milliseconds: 400));

@@ -1,12 +1,10 @@
 // Lo que el reproductor mide con el reloj REAL (`Stopwatch`, `DateTime.now()`),
 // que `flutter_test` no puede adelantar: velo de pre-búfer, tarjeta de conexión
 // lenta, aceleración del salto. Estos tests esperan de verdad.
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../helpers/player/player_bench.dart';
 import 'estados.dart';
-import 'tabla.dart';
 
 const _ms = Duration(milliseconds: 1);
 
@@ -46,13 +44,10 @@ void main() {
     }, timeout: const Timeout(Duration(seconds: 60)));
   });
 
-  // Con el mando no se puede llegar a «Reintentar» ni a «Reproducir ahora»: el
-  // foco se queda en el nodo del reproductor (el autofocus del botón no actúa
-  // porque el foco ya está puesto) y las teclas manejan el vídeo tapado.
-  // Es un defecto actual; los botones sí responden al toque.
+  // El foco se queda en el nodo del reproductor, pero con la tarjeta delante OK
+  // es «Reintentar», ATRÁS sale y ninguna otra tecla maneja el vídeo tapado.
   group('conexión demasiado lenta', () {
-    // CARACTERIZACIÓN: cambiará con «controles»
-    testReproductor('recorrido con el mando $marcaControles', (b) async {
+    testReproductor('recorrido con el mando', (b) async {
       await conexionLenta(b);
       expect(b.foco(), 'mando');
       const pasos = [
@@ -62,15 +57,11 @@ void main() {
         (Tecla.der, 'sí | - | conexion-lenta | mando | ▶'),
         (Tecla.canalMas, 'sí | - | conexion-lenta | mando | ▶'),
         (Tecla.canalMenos, 'sí | - | conexion-lenta | mando | ▶'),
-        (Tecla.guia, 'no | - | conexion-lenta | mando | ▶'),
-        (Tecla.ok, 'sí | - | conexion-lenta+mini-barra | mando | ▶'),
-        (Tecla.ok, 'sí | alternar | conexion-lenta+mini-barra | mando | ⏸'),
-        (Tecla.playPausa, 'sí | alternar | conexion-lenta+mini-barra | mando | ▶'),
-        (Tecla.menu, 'sí | - | conexion-lenta+mini-barra+ajustes | cerrar | ▶'),
-        (Tecla.ok, 'sí | - | conexion-lenta+mini-barra | mando | ▶'),
-        (Tecla.okLargo, 'sí | - | conexion-lenta+mini-barra+ajustes | cerrar | ▶'),
-        (Tecla.ok, 'sí | - | conexion-lenta+mini-barra | mando | ▶'),
-        (Tecla.atras, 'no | - | conexion-lenta+mini-barra+aviso-salir | mando | ▶'),
+        (Tecla.guia, 'sí | - | conexion-lenta | mando | ▶'),
+        (Tecla.playPausa, 'sí | - | conexion-lenta | mando | ▶'),
+        (Tecla.menu, 'sí | - | conexion-lenta | mando | ▶'),
+        (Tecla.dos, 'sí | - | conexion-lenta | mando | ▶'),
+        (Tecla.ok, 'sí | open pelicula.mkv @0s | - | mando | ▶'),
         (Tecla.atras, 'no | dispose | FUERA | ambito | ▶'),
       ];
       for (final (k, esperado) in pasos) {
@@ -113,7 +104,8 @@ void main() {
       for (var i = 0; i < 4; i++) {
         await b.pulsa(Tecla.der);
       }
-      expect(b.motor.ordenes, isEmpty);
+      await b.avanza(_ms * 400);
+      expect(b.motor.ordenes, isEmpty, reason: 'espera 700 ms');
       await b.avanza(_ms * 400);
       expect(b.motor.ordenes, ['seek 640s', 'play']);
     });
@@ -123,15 +115,8 @@ void main() {
       await peliculaReproduciendo(b);
       // Repeticiones cada ~200 ms reales; el paso sube como mucho cada 750 ms.
       final objetivos = <int>[];
-      int proyectado() {
-        final t = b.t
-            .widgetList<Text>(find.descendant(
-                of: PlayerBench.miniBarra, matching: find.byType(Text)))
-            .elementAt(1)
-            .data!;
-        final p = t.split(':').map(int.parse).toList();
-        return p.fold(0, (a, x) => a * 60 + x);
-      }
+      int proyectado() =>
+          b.controlesTv!.controller.displayPosition.inSeconds;
 
       await b.t.sendKeyDownEvent(Tecla.der.logica, platform: 'android');
       await b.t.pump();
@@ -150,29 +135,29 @@ void main() {
       expect(pasos.toSet(), {10, 30, 60});
       expect(pasos, [...pasos]..sort(), reason: 'solo sube');
       expect(b.motor.ordenes, isEmpty);
-      await b.avanza(_ms * 400);
+      await b.avanza(_ms * 800);
       expect(b.motor.ordenes, ['seek ${objetivos.last}s', 'play']);
     });
 
     testReproductor('topes: 0 s y 1 s antes del final', (b) async {
       await b.reproduce(pelicula(), posicion: const Duration(seconds: 5));
       await b.pulsa(Tecla.izq);
-      await b.avanza(_ms * 400);
+      await b.avanza(_ms * 800);
       expect(b.motor.ordenes, ['seek 0s', 'play']);
       b.motor.ordenes.clear();
       b.motor.emitePosicion(const Duration(minutes: 59, seconds: 58));
       await b.asienta();
       await b.pulsa(Tecla.der);
-      await b.avanza(_ms * 400);
+      await b.avanza(_ms * 800);
       expect(b.motor.ordenes, ['seek 3599s', 'play']);
     });
 
     testReproductor('sin duración conocida no hay salto', (b) async {
       await b.reproduce(pelicula(), duracion: Duration.zero);
       await b.pulsa(Tecla.der);
-      await b.avanza(_ms * 400);
+      await b.avanza(_ms * 800);
       expect(b.motor.ordenes, isEmpty);
-      expect(b.capas(), isEmpty);
+      expect(b.capas(), ['transporte(play)'], reason: 'se ve que se pulsó');
     });
   });
 }

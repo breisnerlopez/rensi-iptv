@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 
 import '../../../helpers/player/player_bench.dart';
@@ -49,49 +50,52 @@ Future<void> _abre(PlayerBench b, String evento) async {
 /// partida no dependa de qué tecla pausa).
 Future<void> _enPausa(PlayerBench b) async {
   b.motor.emitePlaying(false);
-  await b.asienta();
+  // Un «parado» solo cuenta como pausa si se sostiene medio segundo.
+  await b.avanza(const Duration(milliseconds: 600));
 }
 
-/// En TV, una película en pausa muestra el panel enriquecido.
+/// En TV, una película en pausa muestra el transporte.
 Future<void> peliculaPausada(PlayerBench b) async {
   await peliculaReproduciendo(b);
   await _enPausa(b);
-  expect(b.capas(), ['panel-pausa']);
+  expect(b.capas(), ['transporte(play)']);
 }
 
 Future<void> seriePausada(PlayerBench b) async {
   await serieReproduciendo(b);
   await _enPausa(b);
-  expect(b.capas(), ['panel-pausa']);
+  expect(b.capas(), ['transporte(play)']);
 }
 
-/// Panel de pausa con el foco en «Siguiente episodio».
+/// En pausa, con el foco en el botón «Siguiente episodio».
 Future<void> seriePausadaEnSiguiente(PlayerBench b) async {
   await seriePausada(b);
-  await _pulsa(b, Tecla.abajo);
-  expect(b.foco(), 'siguiente');
+  await _pulsa(b, Tecla.der);
+  await _pulsa(b, Tecla.der);
+  expect(b.capas(), ['transporte(next)']);
 }
 
-/// El directo en pausa no tiene ninguna capa.
+/// El directo en pausa enseña el canal y cómo volver al directo.
 Future<void> directoPausado(PlayerBench b) async {
   await directoReproduciendo(b);
   await _enPausa(b);
-  expect(b.capas(), isEmpty);
+  expect(b.capas(), ['banner']);
 }
 
-Future<void> peliculaConMiniBarra(PlayerBench b) async {
+/// Barra abierta sin tocar la reproducción.
+Future<void> peliculaConTransporte(PlayerBench b) async {
   await peliculaReproduciendo(b);
-  await _pulsa(b, Tecla.ok);
-  expect(b.capas(), ['mini-barra']);
+  await _pulsa(b, Tecla.arriba);
+  expect(b.capas(), ['transporte(play)']);
 }
 
-Future<void> directoConMiniBarra(PlayerBench b) async {
+Future<void> directoConBanner(PlayerBench b) async {
   await directoReproduciendo(b);
-  await _pulsa(b, Tecla.ok);
-  expect(b.capas(), ['mini-barra']);
+  await _pulsa(b, Tecla.play);
+  expect(b.capas(), ['banner']);
 }
 
-/// Una pulsación de DER sin que haya pasado el retardo de 350 ms.
+/// Una pulsación de DER sin que haya pasado el retardo de 700 ms.
 Future<void> peliculaConSaltoPendiente(PlayerBench b) async {
   await peliculaReproduciendo(b);
   await b.pulsa(Tecla.der);
@@ -101,26 +105,27 @@ Future<void> peliculaConSaltoPendiente(PlayerBench b) async {
 Future<void> listaDeCanales(PlayerBench b) async {
   await directoReproduciendo(b);
   await _abre(b, 'toggle_channel_list');
-  expect(b.capas(), ['lista 1 / 3']);
+  expect(b.capas(), ['selector channels(item_0)']);
 }
 
 Future<void> listaDeEpisodios(PlayerBench b) async {
   await serieReproduciendo(b);
   await _abre(b, 'toggle_channel_list');
-  expect(b.capas(), ['lista 2 / 3']);
+  expect(b.capas(), ['selector episodes(item_1)']);
 }
 
-/// Panel de pistas de vídeo, audio y subtítulos («ajustes»).
+/// Selector de audio abierto desde las opciones.
 Future<void> panelDePistas(PlayerBench b) async {
   await peliculaReproduciendo(b);
-  await _abre(b, 'toggle_video_settings');
-  expect(b.capas(), ['ajustes']);
+  await _pulsa(b, Tecla.menu);
+  await _pulsa(b, Tecla.ok);
+  expect(b.capas(), ['selector audio(audio_delay)']);
 }
 
 Future<void> panelDeInfo(PlayerBench b) async {
   await peliculaReproduciendo(b);
-  await _abre(b, 'toggle_video_info');
-  expect(b.capas(), ['info']);
+  await _pulsa(b, Tecla.letraI);
+  expect(b.capas(), ['selector info']);
 }
 
 Future<void> numeroEnCurso(PlayerBench b) async {
@@ -129,10 +134,12 @@ Future<void> numeroEnCurso(PlayerBench b) async {
   expect(b.capas(), ['numero 2']);
 }
 
+/// Con «Confirmar al salir» y el primer ATRÁS dado.
 Future<void> salidaArmada(PlayerBench b) async {
+  await UserPreferences.setPlayerExitConfirm(true);
   await peliculaReproduciendo(b);
   await _pulsa(b, Tecla.atras);
-  expect(b.capas(), ['aviso-salir']);
+  expect(b.capas(), ['«Pulsa atrás de nuevo para salir»']);
 }
 
 Future<void> conError(PlayerBench b) async {

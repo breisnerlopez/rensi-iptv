@@ -1,6 +1,6 @@
 // Tabla estado × tecla en TV: paneles abiertos, carga, búfer y error.
-// Formato de las filas: ver `tabla.dart`. Describe lo que hace HOY el
-// reproductor, también lo que parece un defecto.
+// Formato de las filas: ver `tabla.dart`. Las capas son las de
+// `lib/widgets/player/controls`.
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../helpers/player/player_bench.dart';
@@ -10,115 +10,111 @@ import 'tabla.dart';
 void main() {
   setUpAll(PlayerBench.prepara);
 
-  // Las flechas NO entran en la lista: el foco se queda en el nodo del reproductor
-  // (ocupa toda la pantalla y ya tenía el foco, así que el autofocus de la fila
-  // actual no actúa). Con el mando solo se puede cerrar. Es un defecto actual.
+  // El foco entra en el canal actual y las flechas lo mueven. CH▲/CH▼ pasan página.
   tabla('lista de canales', listaDeCanales, '''
-arriba     | sí | - | lista 1 / 3 | mando | ▶
-abajo      | sí | - | lista 1 / 3 | mando | ▶
-izq        | sí | - | lista 1 / 3 | mando | ▶
-der        | sí | - | lista 1 / 3 | mando | ▶
-ok         | no | - | lista 1 / 3 | mando | ▶
-okLargo    | no | - | lista 1 / 3 | mando | ▶
+arriba     | sí | - | selector channels(item_2) | mando | ▶
+abajo      | sí | - | selector channels(item_1) | mando | ▶
+izq        | sí | - | selector channels(item_0) | mando | ▶
+der        | sí | - | - | mando | ▶
+ok         | sí | - | banner | mando | ▶
+okLargo    | sí | - | banner | mando | ▶
 atras      | sí | - | - | mando | ▶
 menu       | sí | - | - | mando | ▶
-canalMas   | no | - | lista 1 / 3 | mando | ▶
-canalMenos | no | - | lista 1 / 3 | mando | ▶
-guia       | no | - | lista 1 / 3 | mando | ▶
-playPausa  | no | - | lista 1 / 3 | mando | ▶
-play       | no | - | lista 1 / 3 | mando | ▶
-pausa      | no | - | lista 1 / 3 | mando | ▶
-avance     | no | - | lista 1 / 3 | mando | ▶
-retroceso  | no | - | lista 1 / 3 | mando | ▶
-stop       | no | - | lista 1 / 3 | mando | ▶
-siguiente  | no | - | lista 1 / 3 | mando | ▶
-audio      | sí | - | lista 1 / 3+ajustes | cerrar | ▶
+canalMas   | sí | - | selector channels(item_0) | mando | ▶
+canalMenos | sí | - | selector channels(item_2) | mando | ▶
+guia       | sí | - | - | mando | ▶
+playPausa  | sí | pausa | selector channels(item_0) | mando | ⏸
+play       | sí | play | selector channels(item_0) | mando | ▶
+pausa      | sí | pausa | selector channels(item_0) | mando | ⏸
+avance     | no | - | selector channels(item_0) | mando | ▶
+retroceso  | no | - | selector channels(item_0) | mando | ▶
+stop       | sí | dispose | FUERA | ambito | ▶
+siguiente  | sí | open canal2.ts | selector channels(item_0) | mando | ▶
+audio      | sí | - | selector audio(audio_delay) | mando | ▶
 info       | sí | - | - | mando | ▶
-letraI     | sí | - | lista 1 / 3+info | cerrar | ▶
-dos        | sí | - | numero 2+lista 1 / 3 | mando | ▶
+letraI     | sí | - | selector info | mando | ▶
+dos        | sí | - | selector channels(item_0)+numero 2 | mando | ▶
 ''');
 
-  // Mismo defecto de foco que la lista de canales.
   tabla('lista de episodios', listaDeEpisodios, '''
-arriba     | sí | - | lista 2 / 3 | mando | ▶
-abajo      | sí | - | lista 2 / 3 | mando | ▶
-izq        | sí | - | lista 2 / 3 | mando | ▶
-der        | sí | - | lista 2 / 3 | mando | ▶
-ok         | no | - | lista 2 / 3 | mando | ▶
-okLargo    | no | - | lista 2 / 3 | mando | ▶
+arriba     | sí | - | selector episodes(item_0) | mando | ▶
+abajo      | sí | - | selector episodes(item_2) | mando | ▶
+izq        | sí | - | selector episodes(item_1) | mando | ▶
+der        | sí | - | selector episodes(item_1) | mando | ▶
+ok         | sí | - | - | mando | ▶
+okLargo    | sí | - | - | mando | ▶
 atras      | sí | - | - | mando | ▶
 menu       | sí | - | - | mando | ▶
-canalMas   | no | - | lista 2 / 3 | mando | ▶
-canalMenos | no | - | lista 2 / 3 | mando | ▶
-guia       | no | - | lista 2 / 3 | mando | ▶
-playPausa  | no | - | lista 2 / 3 | mando | ▶
-play       | no | - | lista 2 / 3 | mando | ▶
-pausa      | no | - | lista 2 / 3 | mando | ▶
-avance     | no | - | lista 2 / 3 | mando | ▶
-retroceso  | no | - | lista 2 / 3 | mando | ▶
-stop       | no | - | lista 2 / 3 | mando | ▶
-siguiente  | no | - | lista 2 / 3 | mando | ▶
-audio      | sí | - | lista 2 / 3+ajustes | cerrar | ▶
-info       | sí | - | - | mando | ▶
-letraI     | sí | - | lista 2 / 3+info | cerrar | ▶
-dos        | sí | - | numero 2+lista 2 / 3 | mando | ▶
+canalMas   | sí | - | selector episodes(item_0) | mando | ▶
+canalMenos | sí | - | selector episodes(item_2) | mando | ▶
+guia       | sí | - | selector audio(audio_delay) | mando | ▶
+playPausa  | sí | pausa | selector episodes(item_1) | mando | ⏸
+play       | sí | play | selector episodes(item_1) | mando | ▶
+pausa      | sí | pausa | selector episodes(item_1) | mando | ⏸
+avance     | sí | - | transporte(bar) | mando | ▶
+retroceso  | sí | - | transporte(bar) | mando | ▶
+stop       | sí | dispose | FUERA | ambito | ▶
+siguiente  | sí | jump 3/3 | selector episodes(item_1)+«Reproduciendo Episodio 3» | mando | ▶
+audio      | sí | - | selector audio(audio_delay) | mando | ▶
+info       | sí | - | transporte(play) | mando | ▶
+letraI     | sí | - | selector info | mando | ▶
+dos        | sí | - | selector episodes(item_1)+numero 2 | mando | ▶
 ''');
 
-  // Es un Overlay raíz con su propio foco: el reproductor no recibe teclas. OK sobre
-  // «cerrar» (foco inicial) lo cierra; MENU no lo cierra.
+  // ATRÁS vuelve a las opciones; MENU cierra todo.
   tabla('panel de pistas', panelDePistas, '''
-arriba     | sí | - | ajustes | cerrar | ▶
-abajo      | sí | - | ajustes | Abrir en reproductor externo | ▶
-izq        | sí | - | ajustes | Zoom | ▶
-der        | sí | - | ajustes | cerrar | ▶
-ok         | sí | - | - | mando | ▶
-okLargo    | sí | - | - | mando | ▶
-atras      | sí | - | - | mando | ▶
-menu       | no | - | ajustes | cerrar | ▶
-canalMas   | no | - | ajustes | cerrar | ▶
-canalMenos | no | - | ajustes | cerrar | ▶
-guia       | no | - | ajustes | cerrar | ▶
-playPausa  | no | - | ajustes | cerrar | ▶
-play       | no | - | ajustes | cerrar | ▶
-pausa      | no | - | ajustes | cerrar | ▶
-avance     | no | - | ajustes | cerrar | ▶
-retroceso  | no | - | ajustes | cerrar | ▶
-stop       | no | - | ajustes | cerrar | ▶
-siguiente  | no | - | ajustes | cerrar | ▶
-audio      | no | - | ajustes | cerrar | ▶
-info       | no | - | ajustes | cerrar | ▶
-letraI     | no | - | ajustes | cerrar | ▶
-dos        | no | - | ajustes | cerrar | ▶
+arriba     | sí | - | selector audio(audio_delay) | mando | ▶
+abajo      | sí | - | selector audio(audio_delay) | mando | ▶
+izq        | sí | - | selector audio(audio_delay) | mando | ▶
+der        | sí | - | selector audio(audio_delay) | mando | ▶
+ok         | sí | - | selector audio(audio_delay) | mando | ▶
+okLargo    | sí | - | selector audio(audio_delay) | mando | ▶
+atras      | sí | - | opciones(audio) | mando | ▶
+menu       | sí | - | - | mando | ▶
+canalMas   | sí | - | selector audio(audio_delay) | mando | ▶
+canalMenos | sí | - | selector audio(audio_delay) | mando | ▶
+guia       | sí | - | - | mando | ▶
+playPausa  | sí | pausa | selector audio(audio_delay) | mando | ⏸
+play       | sí | play | selector audio(audio_delay) | mando | ▶
+pausa      | sí | pausa | selector audio(audio_delay) | mando | ⏸
+avance     | sí | - | transporte(bar) | mando | ▶
+retroceso  | sí | - | transporte(bar) | mando | ▶
+stop       | sí | dispose | FUERA | ambito | ▶
+siguiente  | sí | - | selector audio(audio_delay)+«Es una película: no hay más episodios» | mando | ▶
+audio      | sí | - | - | mando | ▶
+info       | sí | - | transporte(play) | mando | ▶
+letraI     | sí | - | selector info | mando | ▶
+dos        | sí | - | selector audio(audio_delay) | mando | ▶
 ''');
 
-  // Solo se abre con la tecla I (no existe en el mando) o con el botón táctil.
+  // Se abre con la tecla I o desde «Más». OK no tiene nada que activar.
   tabla('panel de información', panelDeInfo, '''
-arriba     | sí | - | info | cerrar | ▶
-abajo      | sí | - | info | URL | ▶
-izq        | sí | - | info | URL | ▶
-der        | sí | - | info | cerrar | ▶
-ok         | sí | - | - | mando | ▶
-okLargo    | sí | - | - | mando | ▶
+arriba     | sí | - | selector info | mando | ▶
+abajo      | sí | - | selector info | mando | ▶
+izq        | sí | - | selector info | mando | ▶
+der        | sí | - | selector info | mando | ▶
+ok         | sí | - | selector info | mando | ▶
+okLargo    | sí | - | selector info | mando | ▶
 atras      | sí | - | - | mando | ▶
-menu       | no | - | info | cerrar | ▶
-canalMas   | no | - | info | cerrar | ▶
-canalMenos | no | - | info | cerrar | ▶
-guia       | no | - | info | cerrar | ▶
-playPausa  | no | - | info | cerrar | ▶
-play       | no | - | info | cerrar | ▶
-pausa      | no | - | info | cerrar | ▶
-avance     | no | - | info | cerrar | ▶
-retroceso  | no | - | info | cerrar | ▶
-stop       | no | - | info | cerrar | ▶
-siguiente  | no | - | info | cerrar | ▶
-audio      | no | - | info | cerrar | ▶
-info       | no | - | info | cerrar | ▶
-letraI     | no | - | info | cerrar | ▶
-dos        | no | - | info | cerrar | ▶
+menu       | sí | - | - | mando | ▶
+canalMas   | sí | - | selector info | mando | ▶
+canalMenos | sí | - | selector info | mando | ▶
+guia       | sí | - | selector audio(audio_delay) | mando | ▶
+playPausa  | sí | pausa | selector info | mando | ⏸
+play       | sí | play | selector info | mando | ▶
+pausa      | sí | pausa | selector info | mando | ⏸
+avance     | sí | - | transporte(bar) | mando | ▶
+retroceso  | sí | - | transporte(bar) | mando | ▶
+stop       | sí | dispose | FUERA | ambito | ▶
+siguiente  | sí | - | selector info+«Es una película: no hay más episodios» | mando | ▶
+audio      | sí | - | selector audio(audio_delay) | mando | ▶
+info       | sí | - | transporte(play) | mando | ▶
+letraI     | sí | - | - | mando | ▶
+dos        | sí | - | selector info | mando | ▶
 ''');
 
-  // No hay nodo del mando: solo «Intentar de Nuevo», con foco. Ninguna tecla abre
-  // la lista ni cambia de canal desde el error.
+  // No hay nodo del mando: el foco está en «Intentar de Nuevo». ATRÁS sale a la
+  // primera.
   tabla('error', conError, '''
 arriba     | sí | - | error | Intentar de Nuevo | ▶
 abajo      | sí | - | error | Intentar de Nuevo | ▶
@@ -126,7 +122,7 @@ izq        | sí | - | error | Intentar de Nuevo | ▶
 der        | sí | - | error | Intentar de Nuevo | ▶
 ok         | sí | open pelicula.mkv @600s | - | mando | ▶
 okLargo    | sí | open pelicula.mkv @600s | - | mando | ▶
-atras      | no | - | error+aviso-salir | Intentar de Nuevo | ▶
+atras      | no | dispose | FUERA | ambito | ▶
 menu       | no | - | error | Intentar de Nuevo | ▶
 canalMas   | no | - | error | Intentar de Nuevo | ▶
 canalMenos | no | - | error | Intentar de Nuevo | ▶
@@ -136,7 +132,7 @@ play       | no | - | error | Intentar de Nuevo | ▶
 pausa      | no | - | error | Intentar de Nuevo | ▶
 avance     | no | - | error | Intentar de Nuevo | ▶
 retroceso  | no | - | error | Intentar de Nuevo | ▶
-stop       | no | - | error | Intentar de Nuevo | ▶
+stop       | sí | dispose | FUERA | ambito | ▶
 siguiente  | no | - | error | Intentar de Nuevo | ▶
 audio      | no | - | error | Intentar de Nuevo | ▶
 info       | no | - | error | Intentar de Nuevo | ▶
@@ -152,7 +148,7 @@ izq        | sí | - | - | ambito | ⏸
 der        | sí | - | - | ambito | ⏸
 ok         | no | - | - | ambito | ⏸
 okLargo    | no | - | - | ambito | ⏸
-atras      | no | - | aviso-salir | ambito | ⏸
+atras      | no | dispose | FUERA | ambito | ⏸
 menu       | no | - | - | ambito | ⏸
 canalMas   | no | - | - | ambito | ⏸
 canalMenos | no | - | - | ambito | ⏸
@@ -170,57 +166,55 @@ letraI     | no | - | - | ambito | ⏸
 dos        | no | - | - | ambito | ⏸
 ''');
 
-  // CARACTERIZACIÓN: cambiará con «controles»
-  // En TV el vídeo ya corre bajo el velo y las teclas lo manejan a ciegas.
-  // «Reproducir ahora» no se alcanza con el mando.
+  // El velo tapa el vídeo: OK es «Reproducir ahora», ATRÁS y STOP salen y ninguna
+  // otra tecla actúa a ciegas.
   tabla('prebúfer', prebufer, '''
 arriba     | sí | - | prebufer | mando | ▶
 abajo      | sí | - | prebufer | mando | ▶
-izq        | sí | seek 590s, play | prebufer+mini-barra | mando | ▶
-der        | sí | seek 610s, play | prebufer+mini-barra | mando | ▶
-ok         | sí | - | prebufer+mini-barra | mando | ▶
-okLargo    | sí | - | prebufer+ajustes | cerrar | ▶
-atras      | no | - | prebufer+aviso-salir | mando | ▶
-menu       | sí | - | prebufer+ajustes | cerrar | ▶
+izq        | sí | - | prebufer | mando | ▶
+der        | sí | - | prebufer | mando | ▶
+ok         | sí | play | - | mando | ▶
+okLargo    | sí | play | - | mando | ▶
+atras      | no | dispose | FUERA | ambito | ▶
+menu       | sí | - | prebufer | mando | ▶
 canalMas   | sí | - | prebufer | mando | ▶
 canalMenos | sí | - | prebufer | mando | ▶
-guia       | no | - | prebufer | mando | ▶
-playPausa  | sí | alternar | prebufer+mini-barra | mando | ⏸
-play       | sí | alternar | prebufer+mini-barra | mando | ⏸
-pausa      | sí | alternar | prebufer+mini-barra | mando | ⏸
-avance     | sí | seek 610s, play | prebufer+mini-barra | mando | ▶
-retroceso  | sí | seek 590s, play | prebufer+mini-barra | mando | ▶
-stop       | no | - | prebufer | mando | ▶
-siguiente  | no | - | prebufer | mando | ▶
-audio      | sí | - | prebufer+ajustes | cerrar | ▶
-info       | sí | - | prebufer+ajustes | cerrar | ▶
-letraI     | sí | - | prebufer+info | cerrar | ▶
-dos        | no | - | prebufer | mando | ▶
-''', cambiaConControles: true);
+guia       | sí | - | prebufer | mando | ▶
+playPausa  | sí | - | prebufer | mando | ▶
+play       | sí | - | prebufer | mando | ▶
+pausa      | sí | - | prebufer | mando | ▶
+avance     | sí | - | prebufer | mando | ▶
+retroceso  | sí | - | prebufer | mando | ▶
+stop       | sí | dispose | FUERA | ambito | ▶
+siguiente  | sí | - | prebufer | mando | ▶
+audio      | sí | - | prebufer | mando | ▶
+info       | sí | - | prebufer | mando | ▶
+letraI     | sí | - | prebufer | mando | ▶
+dos        | sí | - | prebufer | mando | ▶
+''');
 
-  // CARACTERIZACIÓN: cambiará con «controles»
   tabla('rebúfer a mitad', rebufer, '''
-arriba     | sí | - | rebufer | mando | ▶
-abajo      | sí | - | rebufer | mando | ▶
-izq        | sí | seek 590s, play | mini-barra+rebufer | mando | ▶
-der        | sí | seek 610s, play | mini-barra+rebufer | mando | ▶
-ok         | sí | - | mini-barra+rebufer | mando | ▶
-okLargo    | sí | - | rebufer+ajustes | cerrar | ▶
-atras      | no | - | rebufer+aviso-salir | mando | ▶
-menu       | sí | - | rebufer+ajustes | cerrar | ▶
-canalMas   | sí | - | rebufer | mando | ▶
-canalMenos | sí | - | rebufer | mando | ▶
-guia       | no | - | rebufer | mando | ▶
-playPausa  | sí | alternar | panel-pausa+rebufer | mando | ⏸
-play       | sí | alternar | panel-pausa+rebufer | mando | ⏸
-pausa      | sí | alternar | panel-pausa+rebufer | mando | ⏸
-avance     | sí | seek 610s, play | mini-barra+rebufer | mando | ▶
-retroceso  | sí | seek 590s, play | mini-barra+rebufer | mando | ▶
-stop       | no | - | rebufer | mando | ▶
-siguiente  | no | - | rebufer | mando | ▶
-audio      | sí | - | rebufer+ajustes | cerrar | ▶
-info       | sí | - | rebufer+ajustes | cerrar | ▶
-letraI     | sí | - | rebufer+info | cerrar | ▶
-dos        | no | - | rebufer | mando | ▶
-''', cambiaConControles: true);
+arriba     | sí | - | rebufer+transporte(play) | mando | ▶
+abajo      | sí | - | rebufer+opciones(audio) | mando | ▶
+izq        | sí | - | rebufer+transporte(bar) | mando | ▶
+der        | sí | - | rebufer+transporte(bar) | mando | ▶
+ok         | sí | pausa | rebufer+transporte(play) | mando | ⏸
+okLargo    | sí | - | rebufer+opciones(audio) | mando | ▶
+atras      | no | dispose | FUERA | ambito | ▶
+menu       | sí | - | rebufer+opciones(audio) | mando | ▶
+canalMas   | sí | - | rebufer+«Es una película: no hay más episodios» | mando | ▶
+canalMenos | sí | - | rebufer+«Es una película: no hay más episodios» | mando | ▶
+guia       | sí | - | rebufer+selector audio(audio_delay) | mando | ▶
+playPausa  | sí | pausa | rebufer+transporte(play) | mando | ⏸
+play       | sí | play | rebufer+transporte(play) | mando | ▶
+pausa      | sí | pausa | rebufer+transporte(play) | mando | ⏸
+avance     | sí | - | rebufer+transporte(bar) | mando | ▶
+retroceso  | sí | - | rebufer+transporte(bar) | mando | ▶
+stop       | sí | dispose | FUERA | ambito | ▶
+siguiente  | sí | - | rebufer+«Es una película: no hay más episodios» | mando | ▶
+audio      | sí | - | rebufer+selector audio(audio_delay) | mando | ▶
+info       | sí | - | rebufer+transporte(play) | mando | ▶
+letraI     | sí | - | rebufer+selector info | mando | ▶
+dos        | sí | - | rebufer+transporte(bar) | mando | ▶
+''');
 }

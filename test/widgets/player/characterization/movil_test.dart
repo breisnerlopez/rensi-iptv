@@ -223,10 +223,11 @@ void main() {
     });
   });
 
-  testReproductor('en TV el aviso «Siguiente episodio» no sale', (b) async {
+  testReproductor('en TV el aviso «Siguiente episodio» es el de la capa de mando',
+      (b) async {
     final e = episodios();
     await b.reproduce(e[0],
         cola: e, posicion: const Duration(minutes: 59, seconds: 40));
-    expect(b.capas(), isEmpty);
+    expect(b.capas(), ['aviso-nextEpisode(now)']);
   });
 }

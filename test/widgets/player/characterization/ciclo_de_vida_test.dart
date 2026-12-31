@@ -155,6 +155,9 @@ void main() {
       await b.emite('player_content_item_index_changed', 1);
       await b.avanza(_s);
       expect(b.motor.ordenes, ['jump 2/3']);
+      // La barra que abrió el salto pasa a «pausa» y caduca como siempre.
+      expect(b.capas(), ['transporte(play)']);
+      await b.avanza(const Duration(milliseconds: 3600));
       expect(b.capas(), isEmpty);
     });
 
@@ -179,7 +182,7 @@ void main() {
       b.motor.ordenes.clear();
       await b.pulsa(Tecla.canalMas);
       await b.avanza(const Duration(milliseconds: 400));
-      expect(b.motor.ordenes, isEmpty, reason: 'tras el último no da la vuelta');
+      expect(b.motor.ordenes, ['open canal1.ts'], reason: 'tras el último, el primero');
     });
 
     testReproductor('cambiar de canal lo abre una sola vez', (b) async {
@@ -254,22 +257,38 @@ void main() {
       await b.asienta();
     }
 
-    testReproductor('guarda al instante y sigue sonando', (b) async {
+    testReproductor('TV: INICIO guarda al instante, pausa y al volver sigue',
+        (b) async {
       final p = pelicula();
       await b.reproduce(p);
       await estado(b, AppLifecycleState.inactive);
       expect((await b.historial(p))?.watchDuration, const Duration(minutes: 10));
       await estado(b, AppLifecycleState.hidden);
       await estado(b, AppLifecycleState.paused);
-      expect(b.motor.ordenes, isEmpty);
+      expect(b.motor.ordenes, contains('pausa'));
+      expect(b.motor.state.playing, isFalse);
+      await estado(b, AppLifecycleState.hidden);
+      expect(b.motor.state.playing, isFalse, reason: 'aún detrás del lanzador');
+      await estado(b, AppLifecycleState.inactive);
+      await estado(b, AppLifecycleState.resumed);
+      expect(b.motor.state.playing, isTrue);
+    });
+
+    testReproductor('teléfono: guarda al instante y sigue sonando', (b) async {
+      final p = pelicula();
+      await b.reproduce(p);
+      await estado(b, AppLifecycleState.inactive);
+      expect((await b.historial(p))?.watchDuration, const Duration(minutes: 10));
+      await estado(b, AppLifecycleState.hidden);
+      await estado(b, AppLifecycleState.paused);
       expect(b.motor.state.playing, isTrue);
       await estado(b, AppLifecycleState.hidden);
       await estado(b, AppLifecycleState.inactive);
       await estado(b, AppLifecycleState.resumed);
       expect(b.motor.ordenes, isEmpty);
-    });
+    }, tv: false);
 
-    testReproductor('sin «seguir en segundo plano»: pausa y reanuda al volver',
+    testReproductor('teléfono sin «seguir en segundo plano»: pausa y reanuda al volver',
         prefs: {'background_play': false}, (b) async {
       await peliculaReproduciendo(b);
       await estado(b, AppLifecycleState.inactive);
@@ -280,7 +299,7 @@ void main() {
       expect(b.motor.ordenes, ['pausa', 'play']);
       await estado(b, AppLifecycleState.inactive);
       await estado(b, AppLifecycleState.resumed);
-    });
+    }, tv: false);
 
     testReproductor('menos de 5 s vistos: no pisa el historial', (b) async {
       final p = pelicula();
@@ -313,9 +332,10 @@ void main() {
         await estado(b, s);
       }
       expect((await b.historial(p))?.watchDuration, const Duration(minutes: 10));
-      expect(b.motor.ordenes, ['dispose']);
+      expect(b.motor.ordenes.where((o) => o == 'dispose'), hasLength(1));
       await b.cierra();
-      expect(b.motor.ordenes, ['dispose']);
+      expect(b.motor.ordenes.last, 'dispose');
+      expect(b.motor.ordenes.where((o) => o == 'dispose'), hasLength(1));
       b.t.binding.resetInternalState();
     });
   });
@@ -325,7 +345,6 @@ void main() {
         (b) async {
       await peliculaReproduciendo(b);
       SleepTimerService.instance.start(const Duration(minutes: 15));
-      await b.pulsa(Tecla.atras);
       await b.pulsa(Tecla.atras);
       expect(find.text('INICIO'), findsOneWidget);
       expect(b.motor.ordenes, ['dispose']);

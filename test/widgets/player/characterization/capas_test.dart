@@ -5,132 +5,133 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState;
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
-import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/pip_service.dart';
 
 import '../../../helpers/player/player_bench.dart';
 import 'estados.dart';
-import 'tabla.dart';
 
 const _s = Duration(seconds: 1);
 
 void main() {
   setUpAll(PlayerBench.prepara);
 
-  // CARACTERIZACIÓN: cambiará con «controles» (todo el grupo)
-  group('mini barra $marcaControles', () {
-    testReproductor('OK: título, posición y duración durante 4 s', (b) async {
-      await peliculaConMiniBarra(b);
-      for (final s in ['Película', '10:00', '1:00:00']) {
-        expect(
-            find.descendant(
-                of: PlayerBench.miniBarra, matching: find.text(s)),
-            findsOneWidget);
+  group('transporte', () {
+    testReproductor('título, posición y lo que queda, durante 4 s', (b) async {
+      await peliculaConTransporte(b);
+      for (final s in ['Película', '10:00', '−50:00']) {
+        expect(find.text(s), findsOneWidget);
       }
       await b.avanza(const Duration(milliseconds: 3700));
-      expect(b.capas(), ['mini-barra']);
+      expect(b.capas(), ['transporte(play)']);
       await b.avanza(const Duration(milliseconds: 400));
       expect(b.capas(), isEmpty);
     });
 
-    testReproductor('directo: solo el título', (b) async {
-      await directoConMiniBarra(b);
-      final textos = find.descendant(
-          of: PlayerBench.miniBarra, matching: find.byType(Text));
-      expect(b.t.widgetList<Text>(textos).map((t) => t.data), ['Canal 1']);
+    testReproductor('directo: banner con el nombre del canal, 4 s', (b) async {
+      await directoConBanner(b);
+      expect(find.text('Canal 1'), findsOneWidget);
+      await b.avanza(const Duration(milliseconds: 4100));
+      expect(b.capas(), isEmpty);
     });
 
-    testReproductor('reanudar con play/pausa: 3 s', (b) async {
+    testReproductor('reanudar lo deja 4 s', (b) async {
       await peliculaPausada(b);
       await b.pulsa(Tecla.playPausa);
-      expect(b.capas(), ['mini-barra']);
-      await b.avanza(const Duration(milliseconds: 2700));
-      expect(b.capas(), ['mini-barra']);
+      expect(b.capas(), ['transporte(play)']);
+      await b.avanza(const Duration(milliseconds: 3700));
+      expect(b.capas(), ['transporte(play)']);
       await b.avanza(const Duration(milliseconds: 400));
       expect(b.capas(), isEmpty);
     });
 
-    testReproductor('un salto la muestra 1,5 s desde la pulsación', (b) async {
+    testReproductor('un salto enseña el destino y, ya hecho, se va a los 4 s',
+        (b) async {
       await peliculaReproduciendo(b);
       await b.pulsa(Tecla.der);
-      expect(find.text('10:10'), findsOneWidget, reason: 'posición proyectada');
-      await b.avanza(const Duration(milliseconds: 1200));
-      expect(b.capas(), ['mini-barra']);
-      await b.avanza(const Duration(milliseconds: 300));
+      expect(find.text('10:10'), findsWidgets, reason: 'posición proyectada');
+      await b.avanza(const Duration(milliseconds: 4400));
+      expect(b.capas(), ['transporte(bar)']);
+      await b.avanza(const Duration(milliseconds: 400));
       expect(b.capas(), isEmpty);
     });
   });
 
-  group('panel de pausa', () {
-    testReproductor('película: título y tiempos; sin «Siguiente episodio»',
+  group('en pausa', () {
+    testReproductor('película: transporte y, a los 8 s, título y tiempos',
         (b) async {
       await peliculaPausada(b);
+      await b.avanza(_s * 9);
+      expect(b.capas(), ['panel-pausa', 'sinopsis']);
       expect(find.text('Película'), findsOneWidget);
       expect(find.text('10:00'), findsOneWidget);
       expect(find.text('1:00:00'), findsOneWidget);
       expect(find.text('Siguiente episodio'), findsNothing);
       await b.avanza(_s * 30);
-      expect(b.capas(), ['panel-pausa'], reason: 'no caduca');
+      expect(b.capas(), ['panel-pausa', 'sinopsis'], reason: 'no caduca');
     });
 
-    testReproductor('serie: hay «Siguiente episodio» salvo en el último',
+    testReproductor('serie: el botón «Siguiente» se alcanza salvo en el último',
         (b) async {
-      await seriePausada(b);
-      expect(find.text('Siguiente episodio'), findsOneWidget);
+      await seriePausadaEnSiguiente(b);
     });
 
-    testReproductor('último episodio: sin botón y ABAJO no mueve el foco',
+    testReproductor('último episodio: el foco no entra en «Siguiente»',
         (b) async {
       final e = episodios();
       await b.reproduce(e.last, cola: e);
-      b.motor.emitePlaying(false);
-      await b.asienta();
-      expect(b.capas(), ['panel-pausa']);
-      expect(find.text('Siguiente episodio'), findsNothing);
-      await b.pulsa(Tecla.abajo);
+      await b.pulsa(Tecla.ok);
+      for (var i = 0; i < 2; i++) {
+        await b.pulsa(Tecla.der);
+      }
+      expect(b.capas(), ['transporte(restart)']);
       expect(b.foco(), 'mando');
     });
 
-    // Defecto actual: el panel de pistas se cierra solo sin avisar al
-    // reproductor, que no se redibuja hasta que pasa otra cosa.
-    testReproductor('se esconde bajo el panel de pistas y al cerrarlo NO vuelve',
-        (b) async {
+    testReproductor('cerrar un selector vuelve a las opciones, y de ahí al vídeo '
+        'con su marca de pausa', (b) async {
       await peliculaPausada(b);
-      await b.emite('toggle_video_settings', true);
-      expect(b.capas(), ['ajustes']);
+      await b.pulsa(Tecla.menu);
+      await b.pulsa(Tecla.ok);
+      expect(b.capas(), ['selector audio(audio_delay)']);
+      await b.pulsa(Tecla.atras);
+      expect(b.capas(), ['opciones(audio)']);
       await b.pulsa(Tecla.atras);
       expect(b.capas(), isEmpty);
+      expect(find.byKey(const ValueKey('player_paused_mark')), findsOneWidget);
       expect(b.motor.state.playing, isFalse);
       expect(b.foco(), 'mando');
-      await b.emite('toggle_video_info', false); // cualquier redibujado
-      expect(b.capas(), ['panel-pausa']);
     });
 
-    testReproductor('se esconde bajo la lista de episodios y vuelve',
+    testReproductor('la lista de episodios se cierra al vídeo, con la marca',
         (b) async {
       await seriePausada(b);
       await b.emite('toggle_channel_list', true);
-      expect(b.capas(), ['lista 2 / 3']);
+      expect(b.capas(), ['selector episodes(item_1)']);
       await b.pulsa(Tecla.atras);
-      expect(b.capas(), ['panel-pausa']);
+      expect(b.capas(), isEmpty);
+      expect(find.byKey(const ValueKey('player_paused_mark')), findsOneWidget);
     });
 
-    testReproductor('reanudar lo quita y devuelve el foco al mando',
+    testReproductor('reanudar deja que se vaya, con el foco siempre en el mando',
         (b) async {
       await seriePausadaEnSiguiente(b);
       b.motor.emitePlaying(true);
-      await b.asienta();
+      await b.avanza(_s * 9);
       expect(b.capas(), isEmpty);
       expect(b.foco(), 'mando');
     });
 
-    testReproductor('no sale al terminar el archivo', (b) async {
+    testReproductor('una película terminada no enseña pausa: vuelve a su ficha',
+        (b) async {
       await peliculaReproduciendo(b);
+      b.motor.emitePosicion(const Duration(hours: 1));
       b.motor.emiteCompletado(true);
       b.motor.emitePlaying(false);
       await b.asienta();
       expect(b.capas(), isEmpty);
+      await b.avanza(_s * 2);
+      expect(b.fuera, isTrue);
     });
 
     testReproductor('no sale con la parada transitoria de un salto (1,2 s)',
@@ -143,8 +144,8 @@ void main() {
       b.motor.emitePlaying(true);
       await b.avanza(const Duration(milliseconds: 1300));
       b.motor.emitePlaying(false);
-      await b.asienta();
-      expect(b.capas(), ['panel-pausa']);
+      await b.avanza(const Duration(milliseconds: 600));
+      expect(b.capas(), ['transporte(play)']);
     });
   });
 
@@ -168,56 +169,42 @@ void main() {
   });
 
   group('salir con ATRÁS', () {
-    testReproductor('dos pulsaciones en 3 s', (b) async {
+    testReproductor('una pulsación', (b) async {
       await peliculaReproduciendo(b);
-      await b.pulsa(Tecla.atras);
-      expect(b.capas(), ['aviso-salir']);
-      expect(b.fuera, isFalse);
       await b.pulsa(Tecla.atras);
       expect(b.fuera, isTrue);
     });
 
-    testReproductor('pasados 3 s hay que volver a empezar', (b) async {
-      await peliculaReproduciendo(b);
-      await b.pulsa(Tecla.atras);
+    testReproductor('con «Confirmar al salir»: dos en 3 s', (b) async {
+      await salidaArmada(b);
+      expect(b.fuera, isFalse);
       await b.avanza(const Duration(milliseconds: 3100));
       await b.pulsa(Tecla.atras);
-      expect(b.fuera, isFalse);
+      expect(b.fuera, isFalse, reason: 'pasados 3 s vuelve a empezar');
       await b.pulsa(Tecla.atras);
       expect(b.fuera, isTrue);
     });
 
-    // Defecto actual: cerrar una capa con ATRÁS deja marcado
-    // `overlayClosedByBack` a la espera de un segundo aviso del sistema que,
-    // si Flutter consumió la tecla, no llega. Se come el siguiente ATRÁS y hacen
-    // falta TRES para salir.
-    for (final (nombre, prepara) in [
-      ('lista de canales', listaDeCanales),
-      ('panel de pistas', panelDePistas),
-      ('panel de información', panelDeInfo),
+    // Antes, cerrar una capa dejaba marcado `overlayClosedByBack` y hacían falta
+    // TRES pulsaciones más. Ahora: las capas que haya abiertas y una para salir.
+    for (final (nombre, prepara, capas) in [
+      ('lista de canales', listaDeCanales, 1),
+      ('selector de audio', panelDePistas, 2), // selector y opciones
+      ('panel de información', panelDeInfo, 1),
     ]) {
-      testReproductor('tras cerrar $nombre, el siguiente ATRÁS se pierde',
+      testReproductor('$nombre: cada ATRÁS cierra una capa y el siguiente sale',
           (b) async {
         await prepara(b);
-        await b.pulsa(Tecla.atras);
+        for (var i = 0; i < capas; i++) {
+          await b.pulsa(Tecla.atras);
+          // Algunos sistemas entregan además el «atrás» de la ruta.
+          await b.t.binding.handlePopRoute();
+          await b.asienta();
+          expect(b.fuera, isFalse);
+        }
         expect(b.capas(), isEmpty);
-        await b.pulsa(Tecla.atras);
-        expect(b.capas(), isEmpty, reason: 'ni aviso ni salida');
-        await b.pulsa(Tecla.atras);
-        expect(b.capas(), ['aviso-salir']);
         await b.pulsa(Tecla.atras);
         expect(b.fuera, isTrue);
-      });
-
-      testReproductor('$nombre: si además llega el «atrás» de la ruta, no sale',
-          (b) async {
-        await prepara(b);
-        await b.pulsa(Tecla.atras);
-        await b.t.binding.handlePopRoute();
-        await b.asienta();
-        expect(b.capas(), isEmpty);
-        await b.pulsa(Tecla.atras);
-        expect(b.capas(), ['aviso-salir']);
       });
     }
 
@@ -232,32 +219,35 @@ void main() {
   });
 
   group('lista de canales', () {
-    testReproductor('favoritos primero, con su estrella; actual marcado',
+    testReproductor('favoritos primero, con su marca; el foco en el actual',
         (b) async {
       final c = canales();
       await FavoritesRepository().addFavorite(c[2]);
       await b.reproduce(c[0], cola: c);
       await b.emite('toggle_channel_list', true);
-      expect(find.text('Seleccionar Canal'), findsOneWidget);
-      final y = [
-        for (final n in ['Canal 3', 'Canal 1', 'Canal 2'])
-          b.t.getTopLeft(find.text(n)).dy
-      ];
-      expect(y, [...y]..sort());
-      expect(find.byIcon(Icons.star), findsOneWidget);
-      expect(find.byIcon(Icons.check_circle), findsOneWidget);
-      expect(b.capas(), ['lista 2 / 3'], reason: 'posición en la lista pintada');
+      expect(b.capas(), ['selector channels(item_0)']);
+      double y(int i) =>
+          b.t.getTopLeft(find.byKey(ValueKey('f:player:item_$i'))).dy;
+      expect(y(2), lessThan(y(0)));
+      expect(y(0), lessThan(y(1)));
+      final rows = b.controlesTv!.controller.panel!.rows;
+      expect([for (final r in rows) (r.favorite, r.selected)],
+          [(true, false), (false, true), (false, false)]);
     });
 
-    testReproductor('elegir un canal lo abre y NO cierra la lista', (b) async {
+    testReproductor('elegir un canal lo abre y deja el vídeo a la vista',
+        (b) async {
       await listaDeCanales(b);
-      await b.t.tap(find.text('Canal 3'));
-      await b.asienta();
+      await b.pulsa(Tecla.abajo);
+      await b.pulsa(Tecla.abajo);
+      await b.pulsa(Tecla.ok);
       expect(b.motor.ordenes, ['open canal3.ts']);
-      expect(b.capas(), ['lista 3 / 3']);
-      expect(find.text('Último canal'), findsOneWidget);
+      expect(b.capas(), ['banner']);
+      // «Último canal» encabeza la lista en la siguiente visita.
       b.motor.ordenes.clear();
-      await b.t.tap(find.text('Último canal'));
+      await b.pulsa(Tecla.izq);
+      expect(b.controlesTv!.controller.panel!.rows[1].id, 'last_channel');
+      b.controlesTv!.controller.activate('last_channel');
       await b.asienta();
       expect(b.motor.ordenes, ['open canal1.ts']);
       expect(PlayerState.currentContent?.name, 'Canal 1');
@@ -266,49 +256,32 @@ void main() {
     testReproductor('episodios: título propio y salto al elegir', (b) async {
       await listaDeEpisodios(b);
       expect(find.text('Episodios'), findsOneWidget);
-      await b.t.tap(find.text('Episodio 1'));
-      await b.asienta();
+      await b.pulsa(Tecla.arriba);
+      await b.pulsa(Tecla.ok);
       expect(b.motor.ordenes, ['jump 1/3']);
-    });
-
-    // Defecto actual: cerrarla tocando fuera (o en la X) no limpia
-    // `PlayerState.showChannelList`; el primer ATRÁS «cierra» una lista que ya
-    // no se ve.
-    testReproductor('cerrar tocando fuera deja una capa fantasma', (b) async {
-      await listaDeCanales(b);
-      await b.t.tapAt(const Offset(100, 270));
-      await b.asienta();
       expect(b.capas(), isEmpty);
-      expect(PlayerState.showChannelList, isTrue);
-      await b.pulsa(Tecla.atras);
-      expect(b.capas(), isEmpty, reason: 'se gasta en la capa fantasma');
-      await b.pulsa(Tecla.atras);
-      expect(b.capas(), ['aviso-salir']);
     });
   });
 
   group('panel de pistas', () {
-    // CARACTERIZACIÓN: cambiará con «controles»
-    testReproductor('OK mantenido no lo cierra al soltar $marcaControles',
+    testReproductor('OK mantenido abre las opciones y soltarlo no elige nada',
         (b) async {
       await peliculaReproduciendo(b);
       await b.pulsa(Tecla.okLargo); // incluye repeticiones y la suelta
-      expect(b.capas(), ['ajustes']);
-      expect(b.foco(), 'cerrar');
-      await b.pulsa(Tecla.ok);
-      expect(b.capas(), isEmpty);
+      expect(b.capas(), ['opciones(audio)']);
       expect(b.foco(), 'mando');
+      await b.pulsa(Tecla.atras);
+      expect(b.capas(), isEmpty);
     });
 
-    // CARACTERIZACIÓN: cambiará con «controles»
-    testReproductor('OK soltado antes de 450 ms es corto $marcaControles',
-        (b) async {
+    testReproductor('OK soltado antes de 450 ms es corto: pausa', (b) async {
       await peliculaReproduciendo(b);
       await b.t.sendKeyDownEvent(Tecla.ok.logica, platform: 'android');
       await b.t.pump(const Duration(milliseconds: 440));
       await b.t.sendKeyUpEvent(Tecla.ok.logica, platform: 'android');
       await b.avanza(_s);
-      expect(b.capas(), ['mini-barra']);
+      expect(b.capas(), ['transporte(play)']);
+      expect(b.motor.ordenes, ['pausa']);
     });
 
     testReproductor('lista las pistas y elegir una la aplica y la recuerda',
@@ -323,66 +296,81 @@ void main() {
       ));
       await b.asienta();
       b.motor.ajustes.clear();
-      await b.emite('toggle_video_settings', true);
-      EventBus().emit(
-          'audio_track_changed', const AudioTrack('2', 'Original', 'eng'));
-      EventBus().emit('subtitle_track_changed',
-          const SubtitleTrack('7', 'Forzados', 'spa'));
+      await b.pulsa(Tecla.menu);
+      await b.pulsa(Tecla.ok);
+      expect(find.textContaining('Original'), findsWidgets);
+      b.controlesTv!.controller.activate('audio_2');
+      await b.asienta();
+      await b.pulsa(Tecla.der);
+      b.controlesTv!.controller.activate('subs_7');
       await b.asienta();
       expect(b.motor.ajustes, containsAll(['audio 2', 'subtitulo 7']));
       expect(await UserPreferences.getAudioTrack(), 'eng');
       expect(await UserPreferences.getSubtitleTrack(), 'spa');
-      expect(find.textContaining('Original'), findsWidgets);
     });
   });
 
   group('número de canal', () {
-    testReproductor('se confirma solo a los 1,5 s', (b) async {
+    testReproductor('se confirma solo a los 2 s', (b) async {
       await numeroEnCurso(b);
-      await b.avanza(const Duration(milliseconds: 1300));
+      await b.avanza(const Duration(milliseconds: 1800));
       expect(b.motor.ordenes, isEmpty);
       await b.avanza(const Duration(milliseconds: 300));
       expect(b.motor.ordenes.first, 'open canal2.ts');
-      expect(b.capas(), isEmpty);
+      expect(b.capas(), ['banner']);
     });
 
-    testReproductor('al cuarto dígito, al momento y acotado a la cola',
+    testReproductor('un número que no existe lo dice y no cambia de canal',
         (b) async {
       await numeroEnCurso(b);
       for (var i = 0; i < 3; i++) {
         await b.pulsa(Tecla.dos);
       }
-      expect(b.motor.ordenes.first, 'open canal3.ts');
+      await b.pulsa(Tecla.ok);
+      expect(b.motor.ordenes, isEmpty);
+      expect(b.capas(), ['«No existe el canal 2222»']);
     });
 
-    testReproductor('en una serie salta al episodio N', (b) async {
+    testReproductor('en una serie es un porcentaje, y solo salta con OK',
+        (b) async {
       final e = episodios();
       await b.reproduce(e[0], cola: e);
       await b.pulsa(Tecla.dos);
+      expect(b.motor.ordenes, isEmpty);
       await b.pulsa(Tecla.ok);
-      expect(b.motor.ordenes, ['jump 2/3']);
+      expect(b.motor.ordenes, ['seek 720s', 'play']);
+    });
+
+    testReproductor('con la lista de episodios abierta, lleva al episodio N',
+        (b) async {
+      await listaDeEpisodios(b);
+      await b.pulsa(Tecla.arriba);
+      expect(b.capas(), ['selector episodes(item_0)']);
+      await b.pulsa(Tecla.dos);
+      await b.pulsa(Tecla.ok);
+      expect(b.capas(), ['selector episodes(item_1)']);
+      expect(b.motor.ordenes, isEmpty);
     });
   });
 
-  // Defecto actual: al abrir un directo que no es el primero de la cola, el
-  // índice interno queda en 0. El primer CH▲ va al canal 2, sea cual sea el
-  // canal abierto, y CH▼ no hace nada.
+  // `PlayerState.currentIndex` sigue naciendo en 0 (móvil), pero la capa de TV
+  // busca el canal por identidad.
   group('índice inicial del directo', () {
-    testReproductor('abierto el canal 3: CH▲ va al 2', (b) async {
+    testReproductor('abierto el canal 3: CH▲ va al 4', (b) async {
       final c = canales(4);
       await b.reproduce(c[2], cola: c);
       expect(PlayerState.currentIndex, 0);
       await b.pulsa(Tecla.canalMas);
       await b.avanza(const Duration(milliseconds: 400));
-      expect(PlayerState.currentContent?.name, 'Canal 2');
+      expect(PlayerState.currentContent?.name, 'Canal 4');
     });
 
-    testReproductor('abierto el canal 3: CH▼ no hace nada', (b) async {
+    testReproductor('abierto el canal 3: CH▼ va al 2', (b) async {
       final c = canales(4);
       await b.reproduce(c[2], cola: c);
       await b.pulsa(Tecla.canalMenos);
       await b.avanza(const Duration(milliseconds: 400));
-      expect(b.motor.ordenes, isEmpty);
+      expect(PlayerState.currentContent?.name, 'Canal 2');
     });
   });
 
