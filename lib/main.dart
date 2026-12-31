@@ -8,6 +8,7 @@ import 'package:rensi_iptv/services/download_service.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 import 'controllers/locale_provider.dart';
+import 'design/rensi_display.dart';
 import 'controllers/theme_provider.dart';
 import 'controllers/active_playlist_controller.dart';
 import 'controllers/cast_sender_controller.dart';
@@ -33,6 +34,8 @@ Future<void> main() async {
   // real platform signal instead of relying on screen width alone.
   await ResponsiveHelper.initTelevisionFlag();
   await setupServiceLocator();
+  // Tamaño de texto en TV y reducción de animaciones, antes del primer frame.
+  await RensiDisplay.instance.load();
   // Rastrear descargas de background desde el arranque (capta las que
   // terminaron/avanzaron con la app cerrada). Lazy en el resto de superficies
   // para no tocar el plugin al solo renderizar un botón (ver DownloadService).
@@ -195,9 +198,9 @@ class MyApp extends StatelessWidget {
         // Adapt to the panel: a TV box that reports fewer logical dp than the
         // ~960dp the 10-foot type was tuned for makes everything read as
         // oversized. Scale ALL text down by the same factor. 1.0 on a 960dp TV
-        // → no change. tvScale already returns 1.0 when the user has an
+        // → no change. legacyTvTextScale already returns 1.0 when the user has an
         // accessibility font scale, so this never stomps that preference.
-        final scale = ResponsiveHelper.tvScale(context);
+        final scale = ResponsiveHelper.legacyTvTextScale(context);
         if (scale != 1.0) {
           final mq = MediaQuery.of(context);
           themed = MediaQuery(
