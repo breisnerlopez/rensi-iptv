@@ -99,13 +99,15 @@ final Playlist fakePlaylist = Playlist(
 class NoGuide implements GuideStore {
   const NoGuide();
   @override
+  Listenable? get changes => null;
+  @override
   Future<List<EpgEntry>> range(ContentItem _, DateTime __, DateTime ___) async =>
       const [];
 }
 
 /// Guía y arranque como si la app acabara de abrirse.
 void resetNavigation() {
-  GuideBridge.open = null;
+  GuideBridge.open = (_, {channel}) async {};
   GuideBridge.store = (_) => const NoGuide();
   ResumePoint.reset();
 }

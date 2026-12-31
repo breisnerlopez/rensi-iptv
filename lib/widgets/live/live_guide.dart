@@ -22,6 +22,9 @@ class LiveGuide {
   final EpgService? service;
   final GuideStore _store;
 
+  /// Hay guía guardada nueva.
+  Listenable? get changes => _store.changes;
+
   static const int maxConcurrent = 4;
 
   /// Lo que una fila espera quieta antes de pedir su programa.
@@ -109,10 +112,18 @@ class _LiveGuideBuilderState extends State<LiveGuideBuilder> {
 
   bool _active = false;
 
+  void _onNewGuide() {
+    if (_active && _loaded) _load();
+  }
+
   /// Con la sección oculta o tapada por el reproductor, ni reloj ni peticiones.
   void _setActive(bool active) {
     if (active == _active) return;
     _active = active;
+    final changes = widget.guide.changes;
+    active
+        ? changes?.addListener(_onNewGuide)
+        : changes?.removeListener(_onNewGuide);
     _tick?.cancel();
     _tick = null;
     if (!active) {
@@ -149,6 +160,7 @@ class _LiveGuideBuilderState extends State<LiveGuideBuilder> {
 
   @override
   void dispose() {
+    _setActive(false);
     _position?.removeListener(_onScroll);
     _settle?.cancel();
     _tick?.cancel();

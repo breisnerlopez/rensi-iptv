@@ -19,7 +19,6 @@ import 'package:rensi_iptv/services/epg_service.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
-import 'package:rensi_iptv/widgets/epg_guide_sheet.dart';
 import 'package:rensi_iptv/widgets/live/channel_number_pad.dart';
 import 'package:rensi_iptv/widgets/live/live_channel_pager.dart';
 import 'package:rensi_iptv/widgets/live/live_channel_source.dart';
@@ -452,30 +451,8 @@ class LiveRedesignState extends State<LiveRedesign> {
 
   bool _isFavorite(ContentItem item) => _favorites.contains(_key(item));
 
-  void _openGuide(ContentItem item) {
-    final grid = GuideBridge.open;
-    if (grid != null) {
-      unawaited(grid(context, channel: item));
-      return;
-    }
-    final live = item.liveStream;
-    final channel = guideIdOf(item);
-    if (channel == null) return;
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => EpgGuideSheet(
-        channelId: channel,
-        playlistId: widget.playlist.id,
-        channelName: item.name,
-        streamId: live?.streamId,
-        hasArchive: live?.hasArchive ?? false,
-        archiveDays: live?.tvArchiveDuration ?? 0,
-        categoryId: live?.categoryId ?? item.m3uItem?.categoryId,
-      ),
-    );
-  }
+  void _openGuide([ContentItem? item]) =>
+      unawaited(GuideBridge.open(context, channel: item));
 
   // --- Filtro ---------------------------------------------------------------
 
@@ -718,10 +695,7 @@ class LiveRedesignState extends State<LiveRedesign> {
                               favorite: _isFavorite(_detail!),
                               onPlay: () => widget.onPlay(_detail!),
                               onFavorite: () => _toggleFavorite(_detail!),
-                              onGuide: GuideBridge.open == null &&
-                                      guideIdOf(_detail!) == null
-                                  ? null
-                                  : () => _openGuide(_detail!),
+                              onGuide: () => _openGuide(_detail!),
                               onPage: _page,
                               onNumber: () => unawaited(_askNumber()),
                             ),
@@ -1072,6 +1046,12 @@ class LiveRedesignState extends State<LiveRedesign> {
               tooltip: context.loc.categories,
               onPressed: () => _pickGroup(context),
             ),
+            IconButton(
+              key: const ValueKey('live_phone_guide'),
+              icon: const Icon(RensiIcons.guide),
+              tooltip: context.loc.epg_guide,
+              onPressed: _openGuide,
+            ),
             Expanded(
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
@@ -1339,7 +1319,7 @@ class _ChannelDetail extends StatelessWidget {
   final LiveGuide guide;
   final bool favorite;
   final VoidCallback onPlay, onFavorite, onNumber;
-  final VoidCallback? onGuide;
+  final VoidCallback onGuide;
 
   /// -1 = pantalla anterior de canales; 1 = siguiente.
   final ValueChanged<int> onPage;
@@ -1441,9 +1421,8 @@ class _ChannelDetail extends StatelessWidget {
           favorite ? loc.nav_live_fav_remove : loc.nav_live_fav_add,
           onFavorite,
         ),
-        if (onGuide != null)
           action('guide', RensiIcons.guide, loc.epg_guide,
-              onGuide!),
+              onGuide),
         const SizedBox(height: RensiSpace.s2),
         Row(children: [
           small('page_up', Icon(RensiIcons.chevronUp, size: m.iconSize),

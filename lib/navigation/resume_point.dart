@@ -30,13 +30,17 @@ abstract final class ResumePoint {
 
   static bool _launched = false;
   static bool _restoring = false;
+
+  /// Se ha salido a propósito. Android manda después `paused`, que no puede
+  /// deshacerlo.
+  static bool _closed = false;
   static Map<String, String> _focus = {};
   static ({String playlist, AppSection section})? _here;
   static Timer? _timer;
 
   @visibleForTesting
   static void reset() {
-    _launched = _restoring = false;
+    _launched = _restoring = _closed = false;
     _focus = {};
     _here = null;
     _timer?.cancel();
@@ -118,6 +122,13 @@ abstract final class ResumePoint {
     _here = null;
   }
 
+  /// La app vuelve a estar delante: cuenta como abierta otra vez.
+  static void reopened() {
+    if (!_closed) return;
+    _closed = false;
+    _later();
+  }
+
   static void _later() {
     if (_here == null) return; // sin armazón no hay a dónde volver
     _timer ??= Timer(_debounce, () => unawaited(save()));
@@ -128,7 +139,8 @@ abstract final class ResumePoint {
     _timer?.cancel();
     _timer = null;
     final here = _here;
-    if (here == null) return;
+    if (here == null || (_closed && !closed)) return;
+    _closed = closed;
     try {
       await UserPreferences.setLastSection(jsonEncode({
         'playlist': here.playlist,

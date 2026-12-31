@@ -1,60 +1,65 @@
 import 'package:flutter/widgets.dart';
-import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/epg_entry.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
-import 'package:rensi_iptv/services/service_locator.dart';
+import 'package:rensi_iptv/screens/epg/epg_guide_screen.dart';
+import 'package:rensi_iptv/services/epg/epg_channels.dart';
+import 'package:rensi_iptv/services/epg/epg_models.dart';
+import 'package:rensi_iptv/services/epg/epg_repository.dart';
 
 /// De dónde sale la programación guardada en el dispositivo.
 abstract interface class GuideStore {
+  /// Avisa cuando hay guía nueva; null si no cambia nunca.
+  Listenable? get changes;
+
   /// Programas de [item] entre [from] y [to], en orden. Vacío = no se sabe.
   Future<List<EpgEntry>> range(ContentItem item, DateTime from, DateTime to);
 }
 
 typedef GuideOpener = Future<void> Function(BuildContext context,
-    {ContentItem? channel, void Function(ContentItem channel)? onTune});
+    {ContentItem? channel});
 
-/// ÚNICO punto en el que la navegación toca la guía.
-///
-/// AL FUSIONAR `feat/guia-epg`: sustituir este archivo por
-/// `estado/agentes/nav-guide_bridge.dart.txt`. Con [open] distinto de null
-/// aparecen la tecla GUÍA y el botón «Guía» de TV en vivo.
+/// ÚNICO punto en el que la navegación toca la guía. Los tests lo sustituyen.
 abstract final class GuideBridge {
-  static GuideStore Function(String playlistId) store = DatabaseGuideStore.new;
+  static GuideStore Function(String playlistId) store = EpgGuideStore.new;
 
-  /// La guía en rejilla, o null mientras la app no la tenga.
-  static GuideOpener? open;
+  /// La guía en rejilla (tecla GUÍA y botón «Guía» de TV en vivo).
+  static GuideOpener open = openGuideGrid;
+
+  static Future<void> openGuideGrid(BuildContext context,
+          {ContentItem? channel}) =>
+      openEpgGuide(context, channelId: channel?.m3uItem?.id ?? channel?.id);
 }
 
-/// La guía XMLTV de la base de datos principal.
-class DatabaseGuideStore implements GuideStore {
-  DatabaseGuideStore(this.playlistId, {AppDatabase? database})
-      : _db = database ?? getIt<AppDatabase>();
+/// La guía de la app, en su propia base de datos (`epg.db`).
+class EpgGuideStore implements GuideStore {
+  EpgGuideStore(this.playlistId, {EpgStore? store})
+      : _store = store ?? EpgRepository.instance;
 
   final String playlistId;
-  final AppDatabase _db;
+  final EpgStore _store;
+
+  @override
+  Listenable get changes => _store.changes;
 
   @override
   Future<List<EpgEntry>> range(
       ContentItem item, DateTime from, DateTime to) async {
-    final channel = guideIdOf(item);
-    if (channel == null) return const [];
+    final key = EpgChannels.keyOf(item);
+    final rows = (await _store.range(playlistId, [key], from, to))[key] ??
+        const <EpgProgramme>[];
     return [
-      for (final p in await _db.getEpgForChannel(channel, playlistId,
-          from: from, to: to))
-        EpgEntry(
-          id: '${p.channelId}-${p.start.millisecondsSinceEpoch}',
-          channelId: p.channelId,
-          title: p.title,
-          description: p.description ?? '',
-          start: p.start,
-          end: p.stop,
-        ),
+      for (final (i, row) in rows.indexed)
+        // La sinopsis se lee aparte, y la ficha solo enseña la del primero.
+        _entry(key, i == 0 ? await _store.details(row) : row),
     ];
   }
-}
 
-/// `epg_channel_id` del panel o `tvg-id` del M3U; null si el canal no lo trae.
-String? guideIdOf(ContentItem item) {
-  final id = item.liveStream?.epgChannelId ?? item.m3uItem?.tvgId;
-  return id == null || id.isEmpty ? null : id;
+  static EpgEntry _entry(String key, EpgProgramme p) => EpgEntry(
+        id: '$key-${p.start}',
+        channelId: key,
+        title: p.title,
+        description: p.description ?? '',
+        start: p.startTime,
+        end: p.endTime,
+      );
 }

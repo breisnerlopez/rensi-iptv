@@ -25,6 +25,7 @@ import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/m3u/m3u_home_screen.dart';
 import 'package:rensi_iptv/screens/xtream-codes/xtream_code_home_screen.dart';
+import 'package:rensi_iptv/screens/xtream-codes/xtream_code_data_loader_screen.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/tv_home_service.dart';
@@ -184,12 +185,11 @@ void main() {
       expect(await _pumpLive(t, playLast: true), ['s7']);
     });
 
-    testWidgets('la guía aparece cuando la app la tiene', (t) async {
+    testWidgets('la tecla GUÍA y el botón «Guía» abren la rejilla', (t) async {
       await t.runAsync(() => _seedChannels(harnessDb));
       final opened = <String?>[];
       await _pumpLive(t);
-      expect(find.byKey(const ValueKey('f:live:guide')), findsNothing);
-      GuideBridge.open = (context, {channel, onTune}) async =>
+      GuideBridge.open = (context, {channel}) async =>
           opened.add(channel?.id);
       await t.sendKeyEvent(LogicalKeyboardKey.guide,
           physicalKey: PhysicalKeyboardKey.info);
@@ -467,6 +467,104 @@ void main() {
     expect(find.byType(HomeShell), findsOneWidget,
         reason: 'la lista anterior se ha desmontado');
   });
+
+  testWidgets('salir con ATRÁS cuenta como salir, aunque Android mande '
+      '`paused` después', (t) async {
+    final exits = recordExits(t);
+    final b = t.binding;
+    addTearDown(() => b.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+    await pumpAt(
+        t,
+        HomeShell(
+            playlist: fakePlaylist,
+            sections: AppSection.values,
+            initialSection: AppSection.live,
+            onSearch: () {},
+            onDownloads: () {},
+            pageBuilder: (_, s) => TextButton(
+                autofocus: true, onPressed: () {}, child: Text(s.name))),
+        tv960);
+    await settle(t);
+    for (var i = 0; i < 4 && exits.isEmpty; i++) {
+      await androidBack(t);
+    }
+    expect(exits, hasLength(1));
+    b.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    b.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    b.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await t.pump(const Duration(seconds: 2));
+    ResumePoint.reset(); // el proceso muere
+    final plan = await ResumePoint.launch('p1');
+    expect(plan!.section, AppSection.home, reason: 'manda start_section');
+  });
+
+  testWidgets('Ajustes restaurado al arrancar tiene el foco a la vista',
+      (t) async {
+    late Playlist p;
+    await t.runAsync(() async => p = await seedXtreamHome(harnessDb));
+    ResumePoint.rememberSection(p.id, AppSection.settings);
+    await ResumePoint.save();
+    ResumePoint.reset();
+    await pumpAt(t, XtreamCodeHomeScreen(playlist: p), tv960);
+    await settle(t);
+    await t.pump(const Duration(milliseconds: 400));
+    await settle(t);
+    expect(shell(t).current, AppSection.settings);
+    expectFocusVisible(t, 'Ajustes al arrancar');
+    await key(t, kLeft);
+    expect(focusedKey(), 'f:rail:settings', reason: 'la primera tecla ya vale');
+  });
+
+  testWidgets('bloquear una categoría la quita de «Añadido recientemente»',
+      (t) async {
+    late Playlist p;
+    await t.runAsync(() async => p = await seedXtreamHome(harnessDb));
+    await pumpAt(t, XtreamCodeHomeScreen(playlist: p), tv960);
+    await settle(t);
+    Finder inRow(String title) => find.descendant(
+        of: find.byKey(const ValueKey('recent_movies')),
+        matching: find.text(title));
+    expect(inRow('John Wick'), findsWidgets);
+    shell(t).goTo(AppSection.settings);
+    await settle(t);
+    await UserPreferences.setLockedCategories(['vod_1']);
+    shell(t).goTo(AppSection.home);
+    await settle(t);
+    expect(inRow('John Wick'), findsNothing);
+    expect(inRow('Superbad'), findsWidgets);
+  });
+
+  for (final tv in [true, false]) {
+    testWidgets('ATRÁS mientras carga la lista pregunta antes de cerrar '
+        '(${tv ? 'TV' : 'teléfono'})', (t) async {
+      await setUpHarness(tv: tv);
+      final exits = recordExits(t);
+      late Playlist p;
+      await t.runAsync(() async => p = await seedXtreamHome(harnessDb));
+      await t.binding.setSurfaceSize(tv ? tv960 : phone390);
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      // Sin `pumpScreen`: sus animaciones no paran nunca.
+      await t.pumpWidget(MaterialApp(
+        theme: AppThemes.darkTheme,
+        locale: const Locale('es'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: XtreamCodeDataLoaderScreen(playlist: p, refreshAll: true),
+      ));
+      await t.pump(const Duration(milliseconds: 50));
+      t.takeException(); // el desborde del cargador no es de esta prueba
+      await androidBack(t);
+      expect(exits, isEmpty);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await androidBack(t);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(exits, isEmpty);
+      await androidBack(t);
+      await t.tap(find.text('Salir'));
+      await t.pump(const Duration(milliseconds: 300));
+      expect(exits, hasLength(1));
+    });
+  }
 
   testWidgets('una tarjeta del Inicio de Android deja Inicio detrás',
       (t) async {

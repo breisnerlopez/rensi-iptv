@@ -131,6 +131,14 @@ class UserPreferences {
     _keyTraktSyncWatchlist,
     _keyTraktClientIdCustom,
     _keyTraktMatches,
+    _keyEpgSources,
+    _keyEpgOverrides,
+    _keyEpgRetentionDays,
+    _keyEpgFutureDays,
+    _keyEpgAutoRefreshHours,
+    _keyEpgPhoneList,
+    _keyEpgPreview,
+    _keyEpgMobileData,
   ];
 
   static Future<Map<String, Object>> exportSettings() async {
@@ -216,6 +224,25 @@ class UserPreferences {
     _keySourcesRefreshHours: (v) => v is num ? v.toInt().clamp(0, 168) : null,
     _keyHomeRows: _stringListOrNull,
     _keySourceOrder: _stringListOrNull,
+    // Mismo criterio que `xmltv_url`: de una copia, solo direcciones http(s).
+    _keyEpgSources: (v) => _jsonOrNull<List>(v) == null
+        ? null
+        : jsonEncode([
+            for (final s in jsonDecode(v as String) as List)
+              if (s is Map &&
+                  (s['url'] == null ||
+                      '${s['url']}'.isEmpty ||
+                      const {'http', 'https'}
+                          .contains(Uri.tryParse('${s['url']}')?.scheme)))
+                s,
+          ]),
+    _keyEpgOverrides: (v) => _jsonOrNull<Map>(v),
+    _keyEpgRetentionDays: (v) => v is num ? v.toInt().clamp(1, 14) : null,
+    _keyEpgFutureDays: (v) => v is num ? v.toInt().clamp(1, 14) : null,
+    _keyEpgAutoRefreshHours: (v) => v is num ? v.toInt().clamp(0, 168) : null,
+    _keyEpgPhoneList: (v) => v is bool ? v : null,
+    _keyEpgPreview: (v) => v is bool ? v : null,
+    _keyEpgMobileData: (v) => v is bool ? v : null,
     // A backup is user-supplied JSON: only accept an http(s) EPG source.
     _keyXmltvUrl: (v) {
       if (v is! String) return null;
@@ -244,6 +271,15 @@ class UserPreferences {
       }
     },
   };
+
+  static Object? _jsonOrNull<T>(Object? v) {
+    if (v is! String) return null;
+    try {
+      return jsonDecode(v) is T ? v : null;
+    } catch (_) {
+      return null;
+    }
+  }
 
   static Object? _stringListOrNull(Object? v) =>
       v is List && v.every((item) => item is String) ? v : null;
@@ -942,4 +978,81 @@ class UserPreferences {
 
   static Future<void> setTraktMatches(String json) async =>
       (await SharedPreferences.getInstance()).setString(_keyTraktMatches, json);
+  // ── Guía EPG (ver lib/services/epg/epg_settings.dart) ──────────────────────
+
+  /// Fuentes de guía (JSON: lista de `EpgSourceConfig`).
+  static const String _keyEpgSources = 'epg_sources';
+
+  /// Asignaciones a mano (JSON: lista → clave de canal → id de la guía).
+  static const String _keyEpgOverrides = 'epg_overrides';
+  static const String _keyEpgRetentionDays = 'epg_retention_days';
+  static const String _keyEpgFutureDays = 'epg_future_days';
+  static const String _keyEpgAutoRefreshHours = 'epg_auto_refresh_h';
+
+  /// En el teléfono, la guía como lista «ahora y después» y no como rejilla.
+  static const String _keyEpgPhoneList = 'epg_phone_list';
+
+  /// Vídeo del canal enfocado en la cabecera de la guía (TV). Nace APAGADO: abre
+  /// otro descodificador y falta validarlo en la TV real.
+  static const String _keyEpgPreview = 'epg_preview';
+
+  /// Actualizar la guía sola también con datos móviles.
+  static const String _keyEpgMobileData = 'epg_mobile_data';
+
+  static Future<String> getEpgSourcesJson() async =>
+      (await SharedPreferences.getInstance()).getString(_keyEpgSources) ?? '';
+
+  static Future<void> setEpgSourcesJson(String value) async =>
+      (await SharedPreferences.getInstance()).setString(_keyEpgSources, value);
+
+  static Future<String> getEpgOverridesJson() async =>
+      (await SharedPreferences.getInstance()).getString(_keyEpgOverrides) ?? '';
+
+  static Future<void> setEpgOverridesJson(String value) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keyEpgOverrides, value);
+
+  /// Días que se conserva lo ya emitido (los canales con archivo, más).
+  static Future<int> getEpgRetentionDays() async =>
+      (await SharedPreferences.getInstance()).getInt(_keyEpgRetentionDays) ?? 1;
+
+  static Future<void> setEpgRetentionDays(int value) async =>
+      (await SharedPreferences.getInstance())
+          .setInt(_keyEpgRetentionDays, value.clamp(1, 14));
+
+  static Future<int> getEpgFutureDays() async =>
+      (await SharedPreferences.getInstance()).getInt(_keyEpgFutureDays) ?? 7;
+
+  static Future<void> setEpgFutureDays(int value) async =>
+      (await SharedPreferences.getInstance())
+          .setInt(_keyEpgFutureDays, value.clamp(1, 14));
+
+  /// Horas entre actualizaciones automáticas; 0 = solo a mano.
+  static Future<int> getEpgAutoRefreshHours() async =>
+      (await SharedPreferences.getInstance()).getInt(_keyEpgAutoRefreshHours) ??
+      12;
+
+  static Future<void> setEpgAutoRefreshHours(int value) async =>
+      (await SharedPreferences.getInstance())
+          .setInt(_keyEpgAutoRefreshHours, value.clamp(0, 168));
+
+  static Future<bool> getEpgPhoneList() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyEpgPhoneList) ??
+      false;
+
+  static Future<void> setEpgPhoneList(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyEpgPhoneList, value);
+
+  static Future<bool> getEpgMobileData() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyEpgMobileData) ??
+      false;
+
+  static Future<void> setEpgMobileData(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyEpgMobileData, value);
+
+  static Future<bool> getEpgPreview() async =>
+      (await SharedPreferences.getInstance()).getBool(_keyEpgPreview) ?? false;
+
+  static Future<void> setEpgPreview(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool(_keyEpgPreview, value);
 }

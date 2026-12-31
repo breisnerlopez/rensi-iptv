@@ -94,7 +94,10 @@ class _RedesignHomeState extends State<RedesignHome> {
     unawaited(_popular.start(Localizations.localeOf(context)));
     // Ajustes también cambia estas preferencias: se releen al volver aquí.
     final visible = TickerMode.of(context);
-    if (visible && visible != _visible) unawaited(_loadLayout());
+    if (visible && visible != _visible) {
+      unawaited(_loadLayout());
+      unawaited(_shelves.refreshIfFiltered());
+    }
     _visible = visible;
   }
 

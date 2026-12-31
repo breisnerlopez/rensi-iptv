@@ -27,16 +27,30 @@ class HomeShelves extends ChangeNotifier {
   List<MyListCard> myList = const [];
   List<ContentItem> movies = const [], series = const [];
 
+  /// Categorías que no deben asomar, tal como estaban al cargar.
+  Set<String>? _excluded;
+
+  Future<Set<String>> _readExcluded() async => {
+        ...await UserPreferences.getHiddenCategories(),
+        if (!ParentalService.instance.isUnlocked)
+          ...await UserPreferences.getLockedCategories(),
+      };
+
+  /// Al volver al Inicio: bloquear u ocultar una categoría (o poner el PIN) no
+  /// avisa a nadie, y sus títulos seguirían a la vista.
+  Future<void> refreshIfFiltered() async {
+    final now = await _readExcluded();
+    if (!_disposed && _excluded != null && !setEquals(now, _excluded)) {
+      await load();
+    }
+  }
+
   Future<void> load() async {
     await _loadMine();
     final playlist = AppState.currentPlaylist;
     if (playlist == null) return;
     try {
-      final excluded = {
-        ...await UserPreferences.getHiddenCategories(),
-        if (!ParentalService.instance.isUnlocked)
-          ...await UserPreferences.getLockedCategories(),
-      };
+      final excluded = _excluded = await _readExcluded();
       Future<List<ContentItem>> recent(bool series) async {
         final repo = CatalogRepository(playlist: playlist, series: series);
         // Un M3U no dice cuándo se añadió nada: ordenar sería inventárselo.

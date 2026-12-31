@@ -234,7 +234,7 @@ void main() {
 
     testWidgets('la tecla TV del mando abre TV en vivo', (tester) async {
       await pumpAt(tester, _app(), tv960);
-      await tester.sendKeyEvent(LogicalKeyboardKey.guide,
+      await tester.sendKeyEvent(LogicalKeyboardKey.tv,
           physicalKey: PhysicalKeyboardKey.f1);
       await tester.pump(const Duration(milliseconds: 300));
       expect(shell(tester).current, AppSection.live);

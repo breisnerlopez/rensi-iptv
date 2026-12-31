@@ -149,6 +149,15 @@ class HomeShellState extends State<HomeShell>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Desde aquí Android puede matar el proceso sin avisar más.
     if (state == AppLifecycleState.paused) unawaited(ResumePoint.save());
+    if (state == AppLifecycleState.resumed) ResumePoint.reopened();
+  }
+
+  /// Solo llega aquí si nadie más ha querido el ATRÁS: en el teléfono, desde
+  /// Inicio, el sistema cierra la app.
+  @override
+  Future<bool> didPopRoute() async {
+    if (_current == AppSection.home) await ResumePoint.save(closed: true);
+    return false;
   }
 
   /// No consume nada: solo anota que alguien está usando la sección.
@@ -307,12 +316,15 @@ class HomeShellState extends State<HomeShell>
   /// El foco es de [section] pero no se ve dónde está.
   bool _lostIn(AppSection section) {
     final scope = _scope(section);
-    if (_railOwned ||
-        !scope.hasFocus ||
-        ModalRoute.of(context)?.isCurrent == false) {
-      return false;
-    }
+    if (_railOwned || ModalRoute.of(context)?.isCurrent == false) return false;
     final focused = FocusManager.instance.primaryFocus;
+    if (!scope.hasFocus) {
+      // Arranque en una sección sin `autofocus`: el foco sigue en la ruta y la
+      // primera tecla solo serviría para colocarlo. Si lo tiene otro (el raíl,
+      // un diálogo), es suyo.
+      return (focused == null || scope.ancestors.contains(focused)) &&
+          scope.traversalDescendants.any(_hasBox);
+    }
     final frame = scope.context?.findRenderObject();
     if (focused == null || frame is! RenderBox || !frame.attached) return false;
     if (focused is FocusScopeNode) return scope.traversalDescendants.isNotEmpty;
@@ -356,14 +368,13 @@ class HomeShellState extends State<HomeShell>
       unawaited(_handleBack());
       return KeyEventResult.handled;
     }
-    // Tecla GUÍA: la rejilla, si la app ya la tiene.
-    final guide = GuideBridge.open;
-    if (key == LogicalKeyboardKey.guide && guide != null) {
-      unawaited(guide(context));
+    // Tecla GUÍA: la rejilla.
+    if (key == LogicalKeyboardKey.guide) {
+      unawaited(GuideBridge.open(context));
       return KeyEventResult.handled;
     }
-    // Tecla TV/guía y «Live TV» del mando.
-    if (key == LogicalKeyboardKey.guide || key == LogicalKeyboardKey.tv) {
+    // Tecla «Live TV» del mando.
+    if (key == LogicalKeyboardKey.tv) {
       if (!widget.sections.contains(AppSection.live)) {
         return KeyEventResult.ignored;
       }
