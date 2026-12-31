@@ -13,6 +13,11 @@ const _mega = 1024 * 1024;
 /// reproductor va a buscar el índice: al volver, ya está.
 const _keepHead = 8 * _mega;
 
+/// Antes de soltar la conexión del principio se junta esto, o lo que llegue en
+/// ese rato: la primera imagen sale de aquí mientras se abre la continuación.
+const _headStart = 3 * _mega ~/ 2;
+const _headWait = Duration(milliseconds: 400);
+
 /// Tras la apertura solo se lee por delante esto; lo demás lo guarda mpv.
 const _ahead = 1 * _mega;
 
@@ -44,7 +49,7 @@ class _Title {
   final String url;
   bool resume = false;
 
-  /// La conexión que empezó en el byte 0, mientras pueda servir para la vuelta.
+  /// Lo recibido desde el byte 0, mientras pueda servir para la vuelta.
   _Source? head;
   final sources = <_Source>{};
   final clients = <_Client>{};
@@ -115,6 +120,9 @@ class _Refused implements Exception {
   final int status;
 }
 
+/// Con el proveedor hay UNA conexión como mucho: muchas cuentas no admiten más, y
+/// rechazan la segunda o cortan la primera. FFmpeg abre la nueva antes de cerrar
+/// la anterior; aquí se cierra primero ([_alone]).
 class _Proxy {
   _Proxy(this.main, this.secret, this.cache);
 
@@ -122,6 +130,9 @@ class _Proxy {
   final String secret;
   final IndexCache cache;
   final _titles = <int, _Title>{};
+
+  /// Los de todos los títulos, por orden. La conexión es para el último.
+  final _clients = <_Client>{};
   final HttpClient _http = HttpClient()
     ..connectionTimeout = const Duration(seconds: 5)
     ..idleTimeout = const Duration(seconds: 3)
@@ -172,6 +183,7 @@ class _Proxy {
       return client.close();
     }
     title.clients.add(client);
+    _clients.add(client);
     try {
       await _serve(title, client, int.parse(ask[1]!), headers);
     } catch (_) {
@@ -179,6 +191,7 @@ class _Proxy {
     } finally {
       client.close();
       title.clients.remove(client);
+      _clients.remove(client);
       _sweep(title);
     }
   }
@@ -198,12 +211,34 @@ class _Proxy {
     t.requests = 0;
   }
 
-  void _dropHead(_Title t) {
+  /// Cuándo se cerró la última conexión: el proveedor puede tardar en enterarse.
+  DateTime _lastClosed = DateTime(0);
+
+  int get _live => [
+        for (final t in _titles.values) ...t.sources.where((s) => s.live),
+      ].length;
+
+  /// Cierra lo que haya abierto con el proveedor, de este título o de otro.
+  Future<void> _alone(_Title t) async {
     final head = t.head;
-    t.head = null;
-    if (head == null) return;
-    head.pinned = false;
-    if (head.consumer?.isGone ?? true) t.sources.remove(head..cancel());
+    if (head != null && head.live) {
+      if (!t.resume) await head.gather(_headStart, _headWait);
+      if (t.cachedHead == null && head.partial) {
+        final record = _recorder(t, head);
+        head.kept.forEach(record.add);
+        record.finish();
+      }
+    }
+    var closed = false;
+    for (final other in _titles.values) {
+      for (final s in other.sources) {
+        closed = s.retire() || closed;
+      }
+    }
+    if (!closed) return;
+    _lastClosed = DateTime.now();
+    // Que el cierre salga antes que la petición siguiente.
+    await Future<void>.delayed(const Duration(milliseconds: 40));
   }
 
   Future<void> _serve(
@@ -235,15 +270,14 @@ class _Proxy {
       return;
     }
 
-    // 2. La conexión del principio, que sigue viva.
+    // 2. Lo que ya se recibió del principio.
     final head = t.head;
-    if (head != null && order >= 3 && !head.covers(from)) _dropHead(t);
     if (head != null && head.covers(from)) {
-      await client.send(_partial(from, head.total, head.type));
       t.head = null;
-      head.pinned = false;
-      return _pump(t, head, client, from);
+      await client.send(_partial(from, head.total, head.type));
+      return _pump(t, head..pinned = false, client, from);
     }
+    if (order >= 3) t.head = null;
 
     // 3. El proveedor.
     final source = await _open(t, client, from, headers, answer: true);
@@ -258,7 +292,8 @@ class _Proxy {
   _Source _source(_Title t, int from, Map<String, String> headers) {
     final clock = Stopwatch()..start();
     final source = _Source(_http, Uri.parse(t.url), from, headers,
-        (status) => main.send(('asked', from, status, clock.elapsedMilliseconds)));
+        (at, status) => main
+            .send(('asked', at, status, clock.elapsedMilliseconds, _live)));
     t.sources.add(source);
     return source;
   }
@@ -268,29 +303,33 @@ class _Proxy {
   Future<_Source?> _open(
       _Title t, _Client client, int from, Map<String, String> headers,
       {bool answer = false}) async {
+    await _alone(t);
+    if (client.isGone) return null;
     var source = _source(t, from, headers);
     unawaited(client.gone.then((_) {
       if (!source.opened) source.cancel();
     }));
     try {
-      try {
-        await source.open();
-      } on _Refused {
-        // Puede ser una cuenta de una sola conexión: soltar la que hubiera.
-        final others = t.sources.where((s) => s != source).toList();
-        if (others.isEmpty || client.isGone) rethrow;
-        t.head = null;
-        for (final s in others) {
-          s.cancel();
+      for (var again = 0;; again++) {
+        try {
+          await source.open();
+          break;
+        } on _Refused {
+          // La que se acaba de cerrar puede contar todavía en una cuenta de una
+          // sola conexión.
+          final recent = DateTime.now().difference(_lastClosed);
+          if (again == 2 || client.isGone || recent > const Duration(seconds: 6)) {
+            rethrow;
+          }
+          t.sources.remove(source);
+          await Future<void>.delayed(Duration(milliseconds: 500 + 1000 * again));
+          if (client.isGone || _clients.last != client) return null;
+          source = _source(t, from, headers);
         }
-        t.sources.clear();
-        await Future<void>.delayed(const Duration(milliseconds: 300));
-        source = _source(t, from, headers);
-        await source.open();
       }
     } on _Refused catch (e) {
       t.sources.remove(source);
-      if (client.isGone) return null;
+      if (client.isGone || source.cancelled) return null; // ya hay otra petición
       if (from == 0 && answer) {
         await client.send(_head(e.status));
         return null;
@@ -324,40 +363,67 @@ class _Proxy {
     return null;
   }
 
-  Future<void> _pump(_Title t, _Source source, _Client client, int from,
+  Future<void> _pump(_Title t, _Source first, _Client client, int from,
       {_Recorder? record}) async {
-    source.consumer = client;
-    client.onLeave = source.wake;
+    var source = first;
     var at = from;
-    while (!client.isGone) {
-      final chunk = await source.chunkAt(at, client);
-      if (chunk == null) break;
-      record?.add(chunk);
-      at += chunk.length;
-      await client.send(chunk);
-      if (source.consumer == client) source.consumed(at);
-    }
-    record?.finish();
-    if (!client.isGone && source.cancelled) {
-      await client.gone; // se le quitó la conexión para otra: va a cerrar
-    } else if (!client.isGone && source.total > 0) {
-      // Servido entero: que sea el reproductor quien cierre.
-      if (at >= source.total) {
-        await client.gone;
-      } else {
-        await _fail(t, client);
+    Future<_Source?>? next;
+    try {
+      while (!client.isGone) {
+        client.onLeave = source.wake;
+        if (source.retired && next == null && at < source.total) {
+          // Se cerró para otra petición. Si aquella ya se fue, o esta es la
+          // última, se sigue por donde iba; se abre ya, mientras se sirve lo
+          // que queda.
+          final last = _clients.last;
+          if (last == client) {
+            next = _open(t, client, source.end, source.headers);
+          } else if (at >= source.end) {
+            await Future.any([client.gone, last.gone]);
+            await Future<void>.delayed(Duration.zero); // que salga de la lista
+            continue;
+          }
+        }
+        final chunk = await source.chunkAt(at, client);
+        if (chunk == null) {
+          if (client.isGone) break;
+          if (source.retired && at < source.total) {
+            if (next == null) continue;
+            final more = await next;
+            next = null;
+            if (more == null) {
+              if (!client.isGone) await client.gone;
+              break;
+            }
+            t.sources.remove(source);
+            source = more;
+            continue;
+          }
+          // Servido entero: que sea el reproductor quien cierre.
+          if (source.total > 0) {
+            at >= source.total ? await client.gone : await _fail(t, client);
+          }
+          break;
+        }
+        record?.add(chunk);
+        at += chunk.length;
+        await client.send(chunk);
+        source.consumed(at);
+      }
+    } finally {
+      record?.finish();
+      client.onLeave = null;
+      if (next != null) {
+        unawaited(next.then((s) {
+          if (s != null) t.sources.remove(s..cancel());
+        }, onError: (Object _) {}));
+      }
+      // El principio se queda hasta que se vuelva a él (o se salga).
+      if (t.head != source) {
+        if (source.live) _lastClosed = DateTime.now();
+        t.sources.remove(source..cancel());
       }
     }
-    if (source.consumer != client) return;
-    if (t.head == source && source.pinned) {
-      // Volverá enseguida, con el índice ya leído. Si no, fuera.
-      Timer(const Duration(seconds: 15), () {
-        if (t.head == source && source.consumer == client) _dropHead(t);
-      });
-      return;
-    }
-    if (t.head == source) t.head = null;
-    t.sources.remove(source..cancel());
   }
 
   _Recorder _recorder(_Title t, _Source s) => _Recorder(
@@ -397,13 +463,13 @@ class _Proxy {
 /// Una petición al proveedor. Lee por delante hasta un tope y, si el proveedor
 /// corta antes de tiempo, continúa desde el byte siguiente.
 class _Source {
-  _Source(this._http, this._uri, this.start, this._headers, this._onAsked);
+  _Source(this._http, this._uri, this.start, this.headers, this._onAsked);
 
   final HttpClient _http;
   final Uri _uri;
   final int start;
-  final Map<String, String> _headers;
-  final void Function(int status) _onAsked;
+  final Map<String, String> headers;
+  final void Function(int from, int status) _onAsked;
 
   int total = -1; // tamaño del archivo; -1 si no lo dice
   String type = 'application/octet-stream';
@@ -412,13 +478,12 @@ class _Source {
 
   /// Conservar todo desde el principio (hasta [_keepHead]).
   bool pinned = false;
-  _Client? consumer;
 
   final _chunks = Queue<Uint8List>();
   late int _first = start; // posición de `_chunks.first`
   late int _end = start; // siguiente byte por recibir
   int _wanted = 0; // hasta dónde se ha servido
-  bool _cancelled = false, _done = false;
+  bool _cancelled = false, _done = false, _retired = false;
   HttpClientRequest? _request;
   StreamIterator<List<int>>? _body;
   Completer<void> _changed = Completer<void>();
@@ -431,17 +496,45 @@ class _Source {
     c.complete();
   }
 
+  /// ¿Tiene (o está abriendo) una conexión con el proveedor?
+  bool get live => !_cancelled && !_done;
+  bool get retired => _retired;
   bool get cancelled => _cancelled;
+  int get end => _end;
+  Iterable<Uint8List> get kept => _chunks;
+
+  /// Espera a tener [bytes] desde el principio, como mucho [time].
+  Future<void> gather(int bytes, Duration time) async {
+    final limit = Future<void>.delayed(time);
+    var late = false;
+    unawaited(limit.then((_) => late = true));
+    while (live && !late && _end - start < bytes) {
+      await Future.any([_changed.future, limit]);
+    }
+  }
+
+  /// Cierra la conexión y conserva lo recibido. Dice si había algo que cerrar.
+  bool retire() {
+    if (!live) return false;
+    if (!opened) {
+      cancel();
+      return true;
+    }
+    _retired = _done = true;
+    unawaited(_body?.cancel().catchError((Object _) {}));
+    _notify();
+    return true;
+  }
 
   bool covers(int at) => !_cancelled && partial && at >= _first && at <= _end;
 
   Future<HttpClientResponse> _ask(int from) async {
     try {
       final response = await _send(from);
-      _onAsked(response.statusCode);
+      _onAsked(from, response.statusCode);
       return response;
     } on _Refused catch (e) {
-      if (!_cancelled) _onAsked(e.status);
+      if (!_cancelled) _onAsked(from, e.status);
       rethrow;
     }
   }
@@ -454,7 +547,8 @@ class _Source {
         throw const _Refused(HttpStatus.badGateway);
       }
       request.headers.removeAll(HttpHeaders.acceptEncodingHeader);
-      _headers.forEach(request.headers.set);
+      headers.forEach(request.headers.set);
+      request.persistentConnection = false; // como mpv: ninguna se queda abierta
       request.headers.set(HttpHeaders.rangeHeader, 'bytes=$from-');
       return await request.close().timeout(const Duration(seconds: 12),
           onTimeout: () {
@@ -496,7 +590,7 @@ class _Source {
 
   Future<void> _fill() async {
     var drops = 0;
-    while (!_cancelled) {
+    while (live) {
       if (_full) {
         await _changed.future;
         continue;
@@ -505,7 +599,7 @@ class _Source {
       try {
         more = await _body!.moveNext().timeout(const Duration(seconds: 8));
       } catch (_) {}
-      if (_cancelled) return;
+      if (!live) return;
       if (more) {
         final raw = _body!.current;
         final chunk = raw is Uint8List ? raw : Uint8List.fromList(raw);
@@ -519,10 +613,17 @@ class _Source {
       if (!partial || _end >= total || ++drops > 4) break;
       unawaited(_body!.cancel().catchError((Object _) {}));
       await Future<void>.delayed(Duration(milliseconds: 250 << drops));
-      if (_cancelled) return;
+      if (!live) return;
       try {
         final again = await _ask(_end);
-        if (again.statusCode != HttpStatus.partialContent) break;
+        final same = again.statusCode == HttpStatus.partialContent &&
+            (again.headers.value(HttpHeaders.contentRangeHeader) ?? '')
+                .endsWith('/$total');
+        if (!live || !same) {
+          unawaited(again.listen(null).cancel());
+          if (!live) return;
+          throw const _Refused(HttpStatus.badGateway); // otro corte más
+        }
         _body = StreamIterator(again);
       } on _Refused {
         _body = StreamIterator(const Stream.empty());

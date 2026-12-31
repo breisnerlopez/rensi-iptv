@@ -47,13 +47,22 @@ void main() {
 
   Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 400));
 
-  test('empezar por el principio: dos peticiones en vez de tres', () async {
+  test('empezar por el principio: nunca dos conexiones, y la imagen no espera a '
+      'la tercera', () async {
+    provider.latency = const Duration(milliseconds: 600);
     final play = await openLikeMpv(
         QuickOpen.urlFor(provider.url('1.mp4'), resume: false), 48);
     expect(play.status, 206);
-    // Entero y sin un byte cambiado, también al pasar del tope conservado.
+    final w = Stopwatch()..start();
+    expect(await play.read(_mega), film.sublist(48, 48 + _mega));
+    expect(w.elapsedMilliseconds, lessThan(400),
+        reason: 'sale de lo recibido antes de ir a por el índice');
+    // Entero y sin un byte cambiado, también al pasar a la continuación.
     expect(await play.read(film.length - 48), film.sublist(48));
-    expect(provider.asked, [0, index]);
+    expect(provider.asked, hasLength(3), reason: 'las mismas que directo');
+    expect(provider.asked.take(2), [0, index]);
+    expect(provider.asked.last, greaterThan(_mega));
+    expect(provider.most, 1);
     expect(provider.agents.toSet(), {'libmpv'}, reason: 'el proveedor ve a mpv');
     play.close();
   });
@@ -91,11 +100,41 @@ void main() {
     await play.then((r) => r.close());
   });
 
-  test('cuenta de una sola conexión: suelta la primera y repite', () async {
+  test('cuenta de una sola conexión: ni un rechazo', () async {
     provider.maxOpen = 1;
     final play = await openLikeMpv(
         QuickOpen.urlFor(provider.url('1.mp4'), resume: false), 48);
     expect(await play.read(100), film.sublist(48, 148));
+    await settle();
+    expect(provider.refused, 0);
+    expect(provider.most, 1);
+    play.close();
+  });
+
+  test('si el proveedor tarda en dar por cerrada la anterior, insiste', () async {
+    provider
+      ..maxOpen = 1
+      ..grace = const Duration(milliseconds: 700);
+    final play = await openLikeMpv(
+        QuickOpen.urlFor(provider.url('1.mp4'), resume: false), 48);
+    expect(await play.read(3 * _mega), film.sublist(48, 48 + 3 * _mega));
+    expect(provider.most, 1);
+    expect(provider.refused, lessThanOrEqualTo(4));
+    play.close();
+  });
+
+  test('otro título: la conexión del anterior se cierra antes', () async {
+    provider.files['3.mp4'] = film;
+    final old = await openLikeMpv(
+        QuickOpen.urlFor(provider.url('1.mp4'), resume: false), 48);
+    await old.read(100);
+    final play = await openLikeMpv(
+        QuickOpen.urlFor(provider.url('3.mp4'), resume: false), 48);
+    expect(await play.read(3 * _mega), film.sublist(48, 48 + 3 * _mega));
+    old.close();
+    await settle();
+    expect(provider.most, 1);
+    expect(provider.open, lessThanOrEqualTo(1));
     play.close();
   });
 
@@ -129,6 +168,7 @@ void main() {
     var play = await openLikeMpv(
         QuickOpen.urlFor(provider.url('1.mp4'), resume: false), 48);
     await play.read(100);
+    await settle();
     provider.asked.clear();
     for (final at in [11 * _mega, 2 * _mega, 10 * _mega]) {
       final next = await Reader.open(QuickOpen.urlFor(provider.url('1.mp4'), resume: false), at);
@@ -138,7 +178,7 @@ void main() {
       await settle();
     }
     expect(provider.asked, [11 * _mega, 2 * _mega, 10 * _mega]);
-    expect(provider.open, lessThanOrEqualTo(1));
+    expect(provider.most, 1);
     play.close();
   });
 

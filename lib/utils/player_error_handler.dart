@@ -53,9 +53,12 @@ class PlayerErrorHandler {
     }
   }
 
+  /// Hay un reintento en espera.
+  bool get hasPending => _errorTimer?.isActive ?? false;
+
   /// Anula el reintento en espera, sin perder la cuenta. Verdadero si lo había.
   bool cancelPending() {
-    final waiting = _errorTimer?.isActive ?? false;
+    final waiting = hasPending;
     _errorTimer?.cancel();
     return waiting;
   }

@@ -25,7 +25,7 @@
   "cst_help_wifi": "Conecta el teléfono y la TV a la misma red.",
   "cst_help_guest": "Las redes de invitados suelen aislar los aparatos: usa la principal.",
   "cst_help_address": "Si aún no aparece, escribe la dirección que muestra la TV en Ajustes.",
-  "cst_enter_address": "Introducir dirección",
+  "cst_enter_address": "Escribir la dirección",
   "cst_address_invalid": "Esa dirección no es válida",
   "cst_connect": "Conectar",
   "cst_on_device": "En {device}",
@@ -52,7 +52,7 @@
   "cst_load_subtitle": "Cargar subtítulo…",
   "cst_load_subtitle_failed": "No se pudo enviar ese subtítulo",
   "cst_continue_here": "Seguir viendo aquí",
-  "cst_remote_mode": "Modo Mando",
+  "cst_remote_mode": "Modo mando",
   "cst_send_config": "Enviar mi configuración a la TV",
   "cst_send_config_body": "Se enviarán, cifrados, tus listas (con usuario y contraseña), ajustes, favoritos e historial.",
   "cst_send": "Enviar",
@@ -105,5 +105,14 @@
   "cst_still_yes": "Seguir viendo",
   "cst_other_version": "Otra versión",
   "cst_forget_all": "Olvidar todos",
-  "cst_trusted_note": "Los teléfonos emparejados se conectan sin código hasta que los olvides."
+  "cst_trusted_note": "Los teléfonos emparejados se conectan sin código hasta que los olvides.",
+  "cst_send_season": "Enviar la temporada a la TV",
+  "cst_err_tv_closed": "La TV no puede abrir el vídeo sola. Abre Rensi en la TV e inténtalo otra vez.",
+  "cst_open_alone": "Abrirse sola al recibir un envío",
+  "cst_open_alone_on": "Permitido: Rensi se abre aunque estés en otra app",
+  "cst_open_alone_off": "Activa «Mostrar sobre otras apps» para Rensi. Sin ello, hay que tener Rensi abierta en la TV.",
+  "cst_ready_note": "Lista para recibir desde el teléfono",
+  "cst_channel_receive": "Recibir desde el teléfono",
+  "cst_channel_receive_desc": "Mantiene la TV disponible para los teléfonos",
+  "cst_sent_row": "Enviado desde el teléfono"
 }

@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/a11y/active_localizations.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -84,7 +85,7 @@ class _LiveStreamScreenState extends State<LiveStreamScreen> {
                 .map((x) {
                   return ContentItem(
                     x.url,
-                    x.name ?? 'NO NAME',
+                    x.name ?? activeLocalizations().acc_no_name,
                     x.tvgLogo ?? '',
                     ContentType.liveStream,
                     m3uItem: x,

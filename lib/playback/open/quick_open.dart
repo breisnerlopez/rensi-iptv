@@ -66,9 +66,16 @@ abstract final class QuickOpen {
         switch (message) {
           case (final SendPort commands, final int number):
             started.complete((commands, number));
-          case ('asked', final int from, final int status, final int ms):
+          case (
+              'asked',
+              final int from,
+              final int status,
+              final int ms,
+              final int open
+            ):
             // Una línea por petición al proveedor, sin direcciones.
-            debugPrint('RENSI_ARRANQUE pide desde=$from estado=$status ms=$ms');
+            debugPrint('RENSI_ARRANQUE pide desde=$from estado=$status ms=$ms'
+                ' abiertas=$open');
           case ('failed', final String url):
             _failures.add(QuickOpenFailure(url));
           default: // el isolate no pudo abrir el puerto o terminó
@@ -117,6 +124,9 @@ abstract final class QuickOpen {
     }
     return null;
   }
+
+  @visibleForTesting
+  static void fail(String url) => _failures.add(QuickOpenFailure(url));
 
   @visibleForTesting
   static Future<void> stop() async {

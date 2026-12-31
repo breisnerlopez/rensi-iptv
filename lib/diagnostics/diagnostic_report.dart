@@ -257,6 +257,8 @@ class DiagnosticReport {
           loc.dia_decoder_used,
           _join([props['hwdec-current'], props['current-vo']]),
         ),
+        if (props['rensi-output'] case final output?)
+          DiagRow(loc.son_output_used, output),
         DiagRow(
           loc.dia_video_stream,
           _join([

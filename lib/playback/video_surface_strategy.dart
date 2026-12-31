@@ -25,14 +25,10 @@ enum VideoSurfaceStrategy {
   hardwarePlane,
 }
 
-/// ¿Usa `auto` el plano en TV? Queda en `false` hasta que las sondas S4b y S4c
-/// pasen en la TV real; ese día este es el único valor que cambia (junto con
-/// `VideoPlaneHost.activoPara`, que decide la transparencia de la ventana).
-const bool kAutoUsesPlane = false;
-
 /// Decisión pura, sin mirar la imagen. El plano exige TV, pantalla completa y un
 /// decodificador directo a superficie: con `software` no hay búfer que darle, y con
-/// `hw_copy` el usuario ha pedido justo lo contrario.
+/// `hw_copy` el usuario ha pedido justo lo contrario. [autoUsesPlane]: ver
+/// `isMediaTekTv`; lo mismo decide `VideoPlaneHost.activoPara` al nacer la ventana.
 VideoSurfaceStrategy resolveVideoSurface({
   required VideoSurfaceMode mode,
   required bool isTelevision,
@@ -40,7 +36,7 @@ VideoSurfaceStrategy resolveVideoSurface({
   required bool planeAvailable,
   String decoderMode = 'auto',
   bool titleNeedsTexture = false,
-  bool autoUsesPlane = kAutoUsesPlane,
+  bool autoUsesPlane = false,
 }) {
   final wanted = switch (mode) {
     VideoSurfaceMode.plano => true,

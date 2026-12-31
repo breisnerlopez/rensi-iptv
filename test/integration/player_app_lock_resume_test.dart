@@ -112,8 +112,15 @@ void main() {
       AppLifecycleState.inactive,
       AppLifecycleState.resumed,
     ];
+    // Con «Preparando…» ya fuera: al irse da la orden de reproducir, y esa podía
+    // llegar justo al salir.
     await pumpUntil(
-        tester, () => playing() && at() > const Duration(seconds: 1));
+        tester,
+        () =>
+            playing() &&
+            at() > const Duration(seconds: 1) &&
+            find.byKey(const ValueKey('preparing')).evaluate().isEmpty);
+    await pumpReal(tester, cycles: 3, ms: 100);
 
     // Como `SettingsAppFrame` con el plazo vencido.
     AppLock.attach(() async {

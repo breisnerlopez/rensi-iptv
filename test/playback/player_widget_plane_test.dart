@@ -13,6 +13,7 @@ import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
+import 'package:rensi_iptv/playback/plane_hookup.dart';
 import 'package:rensi_iptv/playback/plane_view.dart';
 import 'package:rensi_iptv/qa/qa_bridge.dart';
 import 'package:rensi_iptv/qa/qa_player_probe.dart';
@@ -20,13 +21,14 @@ import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/player_state.dart' as rensi;
+import 'package:rensi_iptv/services/video_decoder_service.dart';
 import 'package:rensi_iptv/services/video_decoder_session.dart';
 import 'package:rensi_iptv/utils/audio_handler.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
 import 'package:wakelock_plus/wakelock_plus.dart' as wl;
 
 import '../helpers/player/fake_player.dart';
-import '../helpers/player/player_bench.dart' show canales, pelicula;
+import '../helpers/player/player_bench.dart' show canales, episodios, pelicula;
 import '../integration/harness.dart';
 import '../integration/player_e2e_support.dart' show FakeWakelock;
 
@@ -102,6 +104,8 @@ void main() {
   tearDown(tearDownHarness);
   tearDown(VideoDecoderSession.resetForTests);
   tearDown(MpvPlaneController.resetForTests);
+  tearDown(resetPlaneHookupForTests);
+  tearDown(VideoDecoderService.resetForTests);
 
   Future<void> settle(WidgetTester t, [int ms = 600]) async {
     for (var i = 0; i < ms ~/ 50; i++) {
@@ -115,6 +119,8 @@ void main() {
       ContentItem? item,
       List<ContentItem>? queue,
       Map<String, Object> extra = const {},
+      Map<String, Object>? facts,
+      bool available = true,
       int settleMs = 6000}) async {
     await setUpHarness(prefs: {
       'ok_hint_shown_count': 4,
@@ -142,12 +148,21 @@ void main() {
     m.setMockStreamHandler(
         const EventChannel('dev.fluttercommunity.plus/connectivity_status'),
         MockStreamHandler.inline(onListen: (_, __) {}));
+    if (facts != null) {
+      m.setMockMethodCallHandler(
+          const MethodChannel('info.breisner.rensi.iptv/pip'),
+          (c) async => switch (c.method) {
+                'deviceInfo' => facts,
+                'isTelevision' => tv,
+                _ => null,
+              });
+    }
     const codec = StandardMethodCodec();
     m.setMockMethodCallHandler(MpvPlaneController.channel, (c) async {
       native.add(c);
       switch (c.method) {
         case 'disponible':
-          return true;
+          return available;
         case 'abrir':
           if (answers) {
             scheduleMicrotask(() => m.handlePlatformMessage(
@@ -452,26 +467,74 @@ void main() {
     engine.ordenes.clear();
   }
 
-  testPlane('parado con datos: reabre una vez y, si se repite, avisa',
+  testPlane('parado con datos: reabre una vez y, si se repite, textura',
       (t) async {
     final lines = await logged(() async {
       await openPlaying(t);
       await play(t, 14, picture: false, sound: false);
-      expect(blockedScreen(), findsNothing);
       expect(engine.ordenes.where((o) => o.startsWith('open')), hasLength(1));
+      expect(find.byType(PlaneVideoView), findsOneWidget);
       await play(t, 3); // vuelve la imagen tras reabrir…
       await play(t, 14, picture: false, sound: false); // …y se para otra vez
-      expect(find.textContaining('se ha parado'), findsOneWidget);
-      expect(blockedScreen(), findsNothing, reason: 'reintentar no reinicia');
-      await play(t, 4);
-      expect(find.textContaining('se ha parado'), findsNothing,
-          reason: 'vuelve a avanzar: el aviso se quita solo');
+      expect(find.byType(Video), findsOneWidget);
+      expect(blockedScreen(), findsNothing);
+      expect(lastVideoOutput?.reason, 'stalled');
       await close(t);
     });
-    expect(lines.where((l) => l.contains('motivo=posicion')), [
-      contains('parado salida=plano accion=reabrir'),
-      contains('bloqueado salida=plano'),
-    ]);
+    expect(lines, contains(contains('parado salida=plano accion=reabrir')));
+    expect(lines, contains(contains('respaldo salida=plano motivo=stalled')));
+    // El mismo título, en la misma sesión: directo a textura.
+    await open(t);
+    expect(names(), isNot(contains('abrir')));
+    expect(find.byType(Video), findsOneWidget);
+    expect(lastVideoOutput?.reason, 'titulo');
+    await close(t);
+  });
+
+  const mediaTek = {'isTelevision': true, 'socManufacturer': 'Mediatek'};
+  const amlogic = {'isTelevision': true, 'socManufacturer': 'Amlogic'};
+  for (final (name, surface, chip, plane) in const [
+    ('automática en MediaTek: plano', '', mediaTek, true),
+    ('automática en otro chip: textura', '', amlogic, false),
+    ('«Textura» en MediaTek: textura', 'textura', mediaTek, false),
+    ('«Plano» en otro chip: plano', 'plano', amlogic, true),
+  ]) {
+    testPlane(name, (t) async {
+      await open(t, surface: surface, facts: chip);
+      expect(find.byType(PlaneVideoView),
+          plane ? findsOneWidget : findsNothing);
+      expect(find.byType(Video), plane ? findsNothing : findsOneWidget);
+      expect(lastVideoOutput?.plane, plane);
+      expect(lastVideoOutput?.mode.name, surface.isEmpty ? 'auto' : surface);
+      await close(t);
+    });
+  }
+
+  testPlane('automática en MediaTek con la ventana opaca: textura', (t) async {
+    await open(t, surface: '', facts: mediaTek, available: false);
+    expect(find.byType(Video), findsOneWidget);
+    expect(lastVideoOutput?.reason, 'no_disponible');
+    await close(t);
+  });
+
+  testPlane('reapertura colgada con el motor mudo: el aviso no cambia de culpable',
+      (t) async {
+    await openPlaying(t);
+    final hung = engine.aperturaColgada = Completer<void>();
+    await play(t, 14, picture: false, sound: false); // reabre, y no vuelve
+    mute(t);
+    await settle(t, 11000);
+    expect(blockedScreen(), findsOneWidget);
+    final opens = engine.ordenes.where((o) => o.startsWith('open')).length;
+    for (var i = 0; i < 7; i++) {
+      await settle(t, 20000);
+      expect(blockedScreen(), findsOneWidget, reason: 'a los ${i * 20 + 31} s');
+    }
+    expect(engine.ordenes.where((o) => o.startsWith('open')), hasLength(opens));
+    engine.aperturaColgada = null;
+    hung.complete();
+    await t.pumpWidget(const SizedBox());
+    await settle(t, 25000);
   });
 
   testPlane('corte de red: aviso de sin datos, nunca de bloqueo', (t) async {
@@ -509,6 +572,37 @@ void main() {
       await close(t);
     });
   }
+
+  testPlane('directo con fotogramas clave cada 14 s: volver no reabre el canal',
+      (t) async {
+    await open(t, item: canales().first);
+    props.addAll(healthy);
+    await play(t, 20);
+    engine.ordenes.clear();
+    await t.binding.defaultBinaryMessenger.handlePlatformMessage(
+        MpvPlaneController.channel.name,
+        MpvPlaneController.channel.codec.encodeMethodCall(const MethodCall(
+            'enganchado', {'handle': _handle, 'ok': true})),
+        (_) {});
+    await play(t, 14, picture: false);
+    await play(t, 6);
+    expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty);
+    expect(find.byType(PlaneVideoView), findsOneWidget);
+    // Pero si la imagen no vuelve, sí actúa.
+    await play(t, 16, picture: false);
+    expect(engine.ordenes.where((o) => o.startsWith('open')), hasLength(1));
+    await close(t);
+  });
+
+  testPlane('tras 5 min bien, otra parada vuelve a reabrir', (t) async {
+    await openPlaying(t);
+    await play(t, 14, picture: false);
+    await play(t, 320);
+    await play(t, 14, picture: false);
+    expect(engine.ordenes.where((o) => o.startsWith('open')), hasLength(2));
+    expect(find.byType(PlaneVideoView), findsOneWidget);
+    await close(t);
+  });
 
   testPlane('la imagen no llega nunca y suena: pasa a textura', (t) async {
     await open(t);
@@ -651,4 +745,35 @@ void main() {
         reason: 'el enganche se hace antes de reabrir');
     await close(t);
   });
+
+  for (final reopened in [false, true]) {
+    testPlane(
+        'tras un episodio que falló, el siguiente vuelve al plano'
+        '${reopened ? ' también si se reabrió el reproductor' : ''}', (t) async {
+      final eps = episodios();
+      await open(t, surface: '', facts: mediaTek, item: eps[0], queue: eps);
+      await announce(t, film(1920, 1080, const []));
+      props.addAll(healthy);
+      await play(t, 6);
+      await play(t, 14, picture: false);
+      await play(t, 3);
+      await play(t, 14, picture: false);
+      expect(find.byType(Video), findsOneWidget);
+      if (reopened) {
+        await close(t);
+        await open(t, surface: '', facts: mediaTek, item: eps[0], queue: eps);
+        expect(lastVideoOutput?.reason, 'titulo');
+        await announce(t, film(1920, 1080, const []));
+        expect(find.byType(Video), findsOneWidget, reason: 'el mismo título');
+      }
+      native.clear();
+      EventBus().emit('player_content_item_index_changed', 1);
+      await settle(t, 1500);
+      await announce(t, film(1920, 1080, const []));
+      await settle(t, 4000);
+      expect(names(), contains('abrir'));
+      expect(find.byType(PlaneVideoView), findsOneWidget);
+      await close(t);
+    });
+  }
 }

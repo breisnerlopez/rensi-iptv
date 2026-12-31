@@ -16,6 +16,7 @@ import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/screens/detail/detail_actions.dart';
+import 'package:rensi_iptv/screens/detail/detail_cast.dart';
 import 'package:rensi_iptv/screens/detail/detail_player_page.dart';
 import 'package:rensi_iptv/screens/detail/detail_rails.dart';
 import 'package:rensi_iptv/screens/detail/detail_services.dart';
@@ -551,6 +552,44 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
     }
   }
 
+  /// Envía a la TV desde [episode] con el resto de la serie en cola.
+  Future<void> sendToTv(EpisodeView episode) async {
+    final d = detail;
+    if (d == null) return;
+    final loc = context.loc;
+    final meta = castMetaOf(
+      title: name,
+      plot: plot,
+      year: yearIn(d.releaseDate ?? tmdb?.releaseDate),
+      tmdbId: _fixed ? tmdb?.id : d.tmdbId ?? tmdb?.id,
+      posterPath: tmdb?.posterPath,
+      credits: credits,
+    );
+    final queue = playbackQueue(d.episodes, episode);
+    await castFromDetail(
+      context,
+      [
+        for (final e in queue)
+          episodeCastMedia(
+            view(e),
+            title: episodeFullTitle(loc, d.name, view(e)),
+            series: d.name,
+            seriesId: d.id,
+            meta: meta,
+          ),
+      ],
+      queue.indexWhere((e) => e.id == episode.id),
+    );
+  }
+
+  /// El primer episodio sin ver de [s]; vista entera, el primero.
+  void sendSeasonToTv(SeasonView s) => sendToTv(
+    s.episodes.firstWhere(
+      (e) => !stateOf(e).isWatched,
+      orElse: () => s.episodes.first,
+    ),
+  );
+
   /// Baja los episodios de [s] que aún no están en Descargas.
   Future<void> downloadSeason(SeasonView s) async {
     final loc = context.loc;
@@ -736,6 +775,13 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
               : loc.fic_play,
           onSelected: () => play(raw),
         ),
+        if (canCastFrom(context))
+          DetailMenuItem(
+            id: 'enviar-tv',
+            icon: RensiIcons.cast,
+            label: loc.cast_to_tv,
+            onSelected: () => sendToTv(raw),
+          ),
         DetailMenuItem(
           id: 'visto',
           icon: s.isWatched ? DetailIcons.markNone : RensiIcons.watched,
@@ -824,6 +870,13 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
       title: seasonName(s.number),
       subtitle: '$name · ${loc.fic_episodes_count(s.episodes.length)}',
       items: [
+        if (canCastFrom(context))
+          DetailMenuItem(
+            id: 'enviar-temporada',
+            icon: RensiIcons.cast,
+            label: loc.cst_send_season,
+            onSelected: () => sendSeasonToTv(s),
+          ),
         if (!seasonWatched(s))
           DetailMenuItem(
             id: 'temporada-vista',

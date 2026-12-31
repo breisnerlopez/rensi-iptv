@@ -18,6 +18,15 @@ class FakeProvider {
   final asked = <int>[];
   final agents = <String?>[];
   int open = 0;
+
+  /// Las que llegaron a coincidir, contando cada una hasta que el cliente cierra.
+  int most = 0;
+
+  /// Lo que tarda el proveedor en dar una respuesta.
+  Duration latency = Duration.zero;
+
+  /// Lo que tarda en dejar de contar una conexión cerrada.
+  Duration grace = Duration.zero;
   int maxOpen = 0; // 0 = sin límite
   bool refuse = false;
 
@@ -34,38 +43,55 @@ class FakeProvider {
         .firstMatch(r.headers.value('range') ?? 'bytes=0-')![1]!);
     asked.add(from);
     agents.add(r.headers.value('user-agent'));
-    open++;
+    if (++open > most) most = open;
+    final counted = ++_counted;
+    final bytes = files[r.uri.pathSegments.last]!;
+    final socket = await r.response.detachSocket(writeHeaders: false);
+    var gone = false;
+    void leave([_]) {
+      if (gone) return;
+      gone = true;
+      open--;
+      Timer(grace, () => _counted--);
+    }
+
+    socket.listen((_) {}, onDone: leave, onError: leave, cancelOnError: true);
+    unawaited(socket.done.then(leave, onError: leave));
     try {
-      final bytes = files[r.uri.pathSegments.last]!;
-      if (refuse || from >= (refuseFrom ?? from + 1) || (maxOpen > 0 && open > maxOpen)) {
-        r.response.statusCode = 403;
-        return await r.response.close();
+      if (latency > Duration.zero) await Future<void>.delayed(latency);
+      if (refuse ||
+          from >= (refuseFrom ?? from + 1) ||
+          (maxOpen > 0 && counted > maxOpen)) {
+        refused++;
+        socket.write('HTTP/1.1 403 No\r\nContent-Length: 0\r\n'
+            'Connection: close\r\n\r\n');
+        await socket.flush();
+        return;
       }
-      r.response
-        ..bufferOutput = false
-        ..statusCode = 206
-        ..contentLength = bytes.length - from;
-      r.response.headers
-        ..set('content-type', 'video/mp4')
-        ..set('content-range', 'bytes $from-${bytes.length - 1}/${bytes.length}');
+      socket.write('HTTP/1.1 206 OK\r\nContent-Type: video/mp4\r\n'
+          'Content-Length: ${bytes.length - from}\r\n'
+          'Content-Range: bytes $from-${bytes.length - 1}/${bytes.length}\r\n'
+          'Connection: close\r\n\r\n');
       final cut = cutAfter;
       cutAfter = null;
       const step = 64 * 1024;
-      for (var at = from; at < bytes.length; at += step) {
-        if (cut != null && at - from >= cut) {
-          return await r.response.close(); // faltan bytes: corta la conexión
-        }
+      for (var at = from; at < bytes.length && !gone; at += step) {
+        if (cut != null && at - from >= cut) return; // faltan bytes
         final end = at + step < bytes.length ? at + step : bytes.length;
-        r.response.add(Uint8List.sublistView(bytes, at, end));
-        await r.response.flush();
+        socket.add(Uint8List.sublistView(bytes, at, end));
+        await socket.flush();
       }
-      await r.response.close();
     } catch (_) {
       // El cliente cortó.
     } finally {
-      open--;
+      await socket.close().catchError((_) => socket);
+      socket.destroy();
+      leave();
     }
   }
+
+  int _counted = 0;
+  int refused = 0;
 
   Future<void> stop() => _server.close(force: true);
 }

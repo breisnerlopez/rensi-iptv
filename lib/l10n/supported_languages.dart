@@ -10,3 +10,7 @@ final List<Map<String, dynamic>> supportedLanguages = [
   {'code': 'ar', 'name': 'العربية'},
   {'code': 'hi', 'name': 'हिन्दी'},
 ];
+
+/// Idiomas cuyos textos ha revisado una persona. Los demás son traducción
+/// automática: Ajustes → Idioma lo dice con `acc_machine_translated`.
+const Set<String> reviewedLanguages = {'en', 'es'};

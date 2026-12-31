@@ -136,6 +136,62 @@ void main() {
       expect(b.motor.ordenes.last, startsWith('open ep3.mkv [3/3]'));
     });
 
+    // `stop` puede tardar más que el primer reintento: al acabar vacía la lista,
+    // y eso no es otro salto.
+    testReproductor('si parar tarda, se reabre después y no queda mudo',
+        (b) async {
+      await serieReproduciendo(b);
+      final parada = b.motor.paradaColgada = Completer<void>();
+      b.motor.ordenes.clear();
+      await rechaza(b);
+      await b.avanza(_s * 3); // el reintento era a 1 s
+      expect(b.motor.ordenes, ['stop']);
+      b.motor.paradaColgada = null;
+      parada.complete();
+      await b.avanza(_s);
+      expect(b.motor.ordenes, ['stop', 'open ep2.mkv [2/3] @600s']);
+      expect(PlayerState.currentContent?.id, episodios()[1].id);
+      // Y el siguiente rechazo sigue contando hasta el error.
+      for (final espera in [2, 4, 8, 16, 0]) {
+        await rechaza(b);
+        await b.avanza(_s * espera + const Duration(milliseconds: 300));
+      }
+      expect(b.capas(), ['error']);
+    });
+
+    testReproductor('si parar no acaba nunca, da error y se puede reintentar',
+        (b) async {
+      await serieReproduciendo(b);
+      final parada = b.motor.paradaColgada = Completer<void>();
+      b.motor.ordenes.clear();
+      await rechaza(b);
+      await b.avanza(_s * 12);
+      expect(b.capas(), ['error']);
+      expect(b.foco(), 'Intentar de nuevo');
+      expect(b.motor.ordenes, ['stop']);
+      b.motor
+        ..paradaColgada = null
+        ..cargaSolo = true;
+      parada.complete();
+      await b.asienta();
+      await b.pulsa(Tecla.ok);
+      await b.avanza(_s);
+      expect(b.motor.ordenes.last, 'open ep2.mkv [2/3] @600s');
+      expect(b.motor.state.playing, isTrue);
+      expect(b.capas(), isEmpty);
+    });
+
+    testReproductor('una reapertura que no vuelve acaba en error', (b) async {
+      await serieReproduciendo(b);
+      final abierta = b.motor.aperturaColgada = Completer<void>();
+      await rechaza(b);
+      await b.avanza(_s * 120);
+      expect(b.capas(), ['error']);
+      b.motor.aperturaColgada = null;
+      abierta.complete();
+      await b.asienta();
+    });
+
     testReproductor('dos «siguiente» seguidos de la notificación valen', (
       b,
     ) async {

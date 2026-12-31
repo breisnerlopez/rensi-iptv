@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/a11y/active_localizations.dart';
 import 'package:rensi_iptv/models/all_category_sentinel.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -116,7 +117,7 @@ class ContentService {
           ContentType.liveStream,
           (item) => ContentItem(
             item.url,
-            item.name ?? 'NO NAME',
+            item.name ?? activeLocalizations().acc_no_name,
             item.tvgLogo ?? '',
             ContentType.liveStream,
             m3uItem: item,
@@ -132,7 +133,7 @@ class ContentService {
           ContentType.vod,
           (item) => ContentItem(
             item.url,
-            item.name ?? 'NO NAME',
+            item.name ?? activeLocalizations().acc_no_name,
             item.tvgLogo ?? '',
             ContentType.vod,
             m3uItem: item,
