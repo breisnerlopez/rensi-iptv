@@ -196,14 +196,23 @@ void main() {
       expect(seen(0.0, now).status, WatchStatus.none);
       expect(seen(0.5, now).canResume, isTrue);
       expect(seen(0.96, now).isWatched, isTrue);
-      // 1 000 min no: 10 min con 40 s por ver → no se ofrece reanudar.
-      final almost = WatchState(
-        status: WatchStatus.inProgress,
-        position: const Duration(minutes: 9, seconds: 20),
-        total: const Duration(minutes: 10),
+      WatchState at(int position, int total) => WatchState.of(
+        WatchHistory(
+          playlistId: 'l',
+          contentType: ContentType.series,
+          streamId: 'x',
+          title: 'x',
+          watchDuration: Duration(seconds: position),
+          totalDuration: Duration(seconds: total),
+          lastWatched: now,
+        ),
       );
-      expect(almost.canResume, isFalse);
-      expect(almost.startOverride, Duration.zero);
+      // 10 min con 50 s por ver: visto, aunque no llegue al 95 %.
+      expect(at(550, 600).isWatched, isTrue);
+      expect(at(550, 600).startOverride, Duration.zero);
+      expect(at(530, 600).canResume, isTrue);
+      // Un clip corto no nace visto.
+      expect(at(35, 90).canResume, isTrue);
       expect(seen(0.5, now).startOverride, isNull);
     });
   });
@@ -240,7 +249,8 @@ void main() {
       expect((u.kind, u.episode.id), (UpNextKind.next, 's2e1'));
     });
     test('visto el último: primer hueco; todo visto: volver a ver', () {
-      expect(resolveUpNext(all, {'s2e1': seen(1, t0)})!.episode.id, 's1e1');
+      final gap = resolveUpNext(all, {'s2e1': seen(1, t0)})!;
+      expect((gap.kind, gap.episode.id), (UpNextKind.pending, 's1e1'));
       final u = resolveUpNext(all, {for (final e in all) e.id: seen(1, t0)})!;
       expect((u.kind, u.episode.id), (UpNextKind.rewatch, 's1e1'));
     });

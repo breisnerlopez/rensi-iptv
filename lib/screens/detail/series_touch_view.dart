@@ -178,6 +178,13 @@ class _SeriesTouchViewState extends State<_SeriesTouchView> {
           ),
           SliverToBoxAdapter(child: SizedBox(height: m.sectionGap)),
         ],
+        if (host.versions.isNotEmpty)
+          SliverToBoxAdapter(
+            child: DetailVersionsSection(
+              items: host.versions,
+              onOpen: host.openSimilar,
+            ),
+          ),
         if (host.credits.isNotEmpty)
           SliverToBoxAdapter(
             child: DetailCastSection(

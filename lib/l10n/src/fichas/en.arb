@@ -171,7 +171,7 @@
       }
     }
   },
-  "fic_confirm_body": "You can undo it from «More».",
+  "fic_confirm_body": "You can undo it from «More» while this page is open.",
   "fic_confirm_yes": "Mark",
   "fic_done_watched": "{count,plural, =1{Marked as watched} other{{count} episodes marked as watched}}",
   "@fic_done_watched": {
@@ -240,5 +240,70 @@
         "type": "int"
       }
     }
-  }
+  },
+  "fic_resume_left": "Resume · {time} left",
+  "@fic_resume_left": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "fic_ep_watched": "Watched",
+  "fic_pending_ep": "Still to watch · {code}",
+  "@fic_pending_ep": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "fic_cut_title": "Playback stopped",
+  "fic_cut_body": "The connection dropped at {time}. Your progress is saved.",
+  "@fic_cut_body": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "fic_cut_exit": "Close video",
+  "fic_gone_movie": "Your provider no longer has this movie.",
+  "fic_gone_ep": "Your provider no longer has this episode.",
+  "fic_gone_title": "Not available",
+  "fic_other_versions": "Other versions",
+  "fic_fix_match": "Fix match",
+  "fic_fix_help": "Pick the right title for the synopsis, artwork and cast.",
+  "fic_fix_search": "Search another title",
+  "fic_fix_none": "None of these",
+  "fic_fix_auto": "Use automatic match",
+  "fic_fix_empty": "No results for “{query}”",
+  "@fic_fix_empty": {
+    "placeholders": {
+      "query": {
+        "type": "String"
+      }
+    }
+  },
+  "fic_fix_error": "Couldn’t search TMDb. Check your key and connection.",
+  "fic_fix_done": "Match saved",
+  "fic_download_season": "Download season",
+  "fic_download_confirm": "{count,plural, =1{Download 1 episode?} other{Download {count} episodes?}}",
+  "@fic_download_confirm": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "fic_download_confirm_body": "They download one at a time and can take a lot of space. Ones you already have are skipped.",
+  "fic_download_queued": "{count,plural, =1{1 episode added to downloads} other{{count} episodes added to downloads}}",
+  "@fic_download_queued": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "fic_download_have_all": "You already have the whole season in downloads"
 }

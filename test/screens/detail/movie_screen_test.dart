@@ -34,7 +34,13 @@ void main() {
         expect(find.textContaining('2 h 5 min'), findsOneWidget);
         expect(find.text('4K'), findsOneWidget);
 
-        for (final k in ['mi-lista', 'trailer', 'vista', 'mas']) {
+        for (final k in [
+          'mi-lista',
+          'trailer',
+          'vista',
+          'descargar',
+          'mas',
+        ]) {
           await key(tester, derecha);
           expect(focusKey(), 'f:ficha:$k');
           expectFocusVisible();
@@ -42,7 +48,7 @@ void main() {
         await key(tester, derecha);
         expect(focusKey(), 'f:ficha:mas', reason: 'el borde no pierde el foco');
 
-        await key(tester, izquierda, times: 4);
+        await key(tester, izquierda, times: 5);
         expect(focusKey(), _play);
         await key(tester, arriba);
         expect(focusKey(), 'f:ficha:sinopsis');
@@ -51,6 +57,8 @@ void main() {
         expect(focusKey(), _play);
 
         // ABAJO llega a reparto y a similares, y se ve dónde está.
+        await key(tester, abajo);
+        expect(focusKey(), 'f:ficha:mi-lista');
         await key(tester, abajo);
         expect(focusedLabel(), 'Luz Vega');
         expectFocusVisible();
@@ -77,7 +85,7 @@ void main() {
       await setUpDetail(s, tv: true);
       await openDetail(tester, MovieScreen(contentItem: movieItem()));
       await shot(tester, 'fichas/pelicula_tv_a_medias.png');
-      expect(find.text('Reanudar desde 1:07:00'), findsOneWidget);
+      expect(find.text('Reanudar · quedan 58 min'), findsOneWidget);
       expect(find.byKey(const ValueKey('ficha:progreso')), findsOneWidget);
 
       await key(tester, okKey);
@@ -89,7 +97,7 @@ void main() {
       s.rows['m1'] = seen('m1', 124, 125);
       await atras(tester);
       expect(focusKey(), _play);
-      expect(find.text('Reanudar desde 1:07:00'), findsNothing);
+      expect(find.text('Reanudar · quedan 58 min'), findsNothing);
       await key(tester, okKey);
       expect(s.played.last.start, Duration.zero);
     });
@@ -118,7 +126,7 @@ void main() {
       expect(row.totalDuration, const Duration(seconds: 7500));
       expect(focusKey(), 'f:ficha:vista');
 
-      await key(tester, derecha);
+      await key(tester, derecha, times: 2);
       await key(tester, okKey);
       await shot(tester, 'fichas/pelicula_tv_mas.png');
       expect(focusKey(), 'f:menu:info');
@@ -192,8 +200,8 @@ void main() {
       expect(find.text('Sin sinopsis disponible.'), findsOneWidget);
       await key(tester, arriba);
       expect(focusKey(), _play, reason: 'sin sinopsis no hay parada extra');
-      await key(tester, abajo);
-      expect(focusKey(), _play);
+      await key(tester, abajo, times: 2);
+      expect(focusKey(), 'f:ficha:mi-lista');
     });
 
     testWidgets('mientras carga ya se puede reproducir', (tester) async {
@@ -260,7 +268,7 @@ void main() {
         await openDetail(tester, MovieScreen(contentItem: movieItem()), dp: dp);
         await shot(tester, 'fichas/pelicula_$name.png');
         expect(tester.takeException(), isNull);
-        expect(find.text('Reanudar desde 1:07:00'), findsOneWidget);
+        expect(find.text('Reanudar · quedan 58 min'), findsOneWidget);
 
         await tester.tap(find.byKey(const ValueKey('f:ficha:vista')));
         await calm(tester);

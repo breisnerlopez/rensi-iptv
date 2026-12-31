@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -76,14 +77,16 @@ class DetailBackdrop extends StatelessWidget {
   const DetailBackdrop({
     super.key,
     required this.url,
-    this.fadeStart = true,
+    this.textUntil,
     this.dim = 0,
   });
 
   final String? url;
 
-  /// Fundir también el lado del texto (ficha de TV).
-  final bool fadeStart;
+  /// Fracción del ancho, desde el lado del texto, que queda opaca. El texto que
+  /// pisa la imagen tiene que leerse también sobre un fondo blanco, así que el
+  /// fundido empieza donde acaba el texto y no antes.
+  final double? textUntil;
 
   /// Velo uniforme adicional 0–1, cuando hay texto encima de toda la imagen.
   final double dim;
@@ -132,14 +135,18 @@ class DetailBackdrop extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (fadeStart)
+                  if (textUntil != null)
                     DecoratedBox(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
                           begin: AlignmentDirectional.centerStart,
                           end: AlignmentDirectional.centerEnd,
-                          colors: [bg, bg.withValues(alpha: 0.55), clear],
-                          stops: const [0, 0.3, 0.7],
+                          colors: [bg, bg, clear],
+                          stops: [
+                            0,
+                            textUntil!,
+                            math.min(1, textUntil! + 0.4),
+                          ],
                         ),
                       ),
                     ),
@@ -175,6 +182,12 @@ class DetailMetaLine extends StatelessWidget {
     final tone = RensiTone.of(context);
     final style = t.label.copyWith(color: tone.secondary);
     final r = rating;
+    final stars = r == null
+        ? ''
+        : NumberFormat(
+            '0.0',
+            Localizations.localeOf(context).toLanguageTag(),
+          ).format(r);
     return Wrap(
       spacing: 8,
       runSpacing: 4,
@@ -183,7 +196,7 @@ class DetailMetaLine extends StatelessWidget {
       children: [
         if (r != null)
           Semantics(
-            label: '${r.toStringAsFixed(1)}/10',
+            label: '$stars/10',
             excludeSemantics: true,
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -191,7 +204,7 @@ class DetailMetaLine extends StatelessWidget {
                 Icon(RensiIcons.favoriteOn, size: 16, color: tone.gold),
                 const SizedBox(width: 3),
                 Text(
-                  r.toStringAsFixed(1),
+                  stars,
                   style: t.label.weight(700).copyWith(color: tone.primary),
                 ),
               ],
@@ -200,6 +213,75 @@ class DetailMetaLine extends StatelessWidget {
         if (texts.isNotEmpty) Text(texts.join('  ·  '), style: style),
         for (final b in badges) RensiBadge(b),
       ],
+    );
+  }
+}
+
+/// Línea bajo la sinopsis: quién la hizo y quién sale, o que ya no está.
+class DetailCredits extends StatelessWidget {
+  const DetailCredits({
+    super.key,
+    this.director,
+    this.cast,
+    this.warning,
+    this.maxLines = 1,
+  });
+
+  final String? director;
+
+  /// Reparto del panel, cuando no hay carril con fotos.
+  final String? cast;
+  final String? warning;
+  final int maxLines;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = RensiType.of(context);
+    final c = RensiColors.of(context);
+    final loc = context.loc;
+    final w = warning;
+    if (w != null) {
+      return Semantics(
+        liveRegion: true,
+        child: Row(
+          children: [
+            Icon(RensiIcons.error, size: 18, color: c.errorText),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                w,
+                key: const ValueKey('ficha:aviso'),
+                maxLines: maxLines,
+                overflow: TextOverflow.ellipsis,
+                style: t.label.weight(700).copyWith(color: c.errorText),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    final parts = [
+      if (director != null) (loc.director, director!),
+      if (cast != null) (loc.cast, cast!),
+    ];
+    if (parts.isEmpty) return const SizedBox.shrink();
+    return Text.rich(
+      key: const ValueKey('ficha:creditos'),
+      TextSpan(
+        children: [
+          for (final (i, (label, value)) in parts.indexed) ...[
+            if (i > 0) const TextSpan(text: '  ·  '),
+            TextSpan(text: '$label: '),
+            TextSpan(
+              text: value,
+              style: TextStyle(color: c.text),
+            ),
+          ],
+        ],
+      ),
+      maxLines: maxLines,
+      overflow: TextOverflow.ellipsis,
+      style: t.label.copyWith(color: c.text2),
     );
   }
 }
@@ -485,6 +567,7 @@ class _SkeletonLines extends StatelessWidget {
 
 class DetailMenuItem {
   const DetailMenuItem({
+    this.selected = false,
     required this.id,
     required this.icon,
     required this.label,
@@ -494,6 +577,7 @@ class DetailMenuItem {
   final IconData icon;
   final String label;
   final VoidCallback onSelected;
+  final bool selected;
 }
 
 /// Menú de acciones con cabecera: panel lateral en TV, hoja en táctil. Los
@@ -518,6 +602,7 @@ Future<void> showDetailMenu(
             key: ValueKey('f:menu:${item.id}'),
             title: item.label,
             icon: item.icon,
+            selected: item.selected,
             autofocus: i == 0,
             onPressed: () => Navigator.of(context).pop(item),
           ),
@@ -758,7 +843,7 @@ class DetailTouchScaffold extends StatelessWidget {
                 flexibleSpace: FlexibleSpaceBar(
                   background: backdrop == null
                       ? null
-                      : DetailBackdrop(url: backdrop, fadeStart: false),
+                      : DetailBackdrop(url: backdrop),
                 ),
               ),
               SliverPadding(

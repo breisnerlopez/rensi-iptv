@@ -158,6 +158,10 @@ enum UpNextKind {
   /// El último visto se terminó: «Siguiente episodio · T2 E6».
   next,
 
+  /// No queda nada detrás del último visto, pero sí un hueco delante:
+  /// «Pendiente · T1 E1».
+  pending,
+
   /// Todo visto: «Volver a ver T1 E1».
   rewatch,
 }
@@ -204,13 +208,18 @@ UpNext? resolveUpNext(
       return UpNext(UpNextKind.next, list[i]);
     }
   }
-  // Nada pendiente detrás: el primer hueco de delante, o volver a empezar.
+  // Nada pendiente detrás: el primer hueco de delante.
   for (final e in list) {
     final s = stateOf(e);
     if (s.canResume) return UpNext(UpNextKind.resume, e);
-    if (s.status == WatchStatus.none) return UpNext(UpNextKind.next, e);
+    if (s.status == WatchStatus.none) return UpNext(UpNextKind.pending, e);
   }
-  return UpNext(UpNextKind.rewatch, list.first);
+  // Todo visto. Quien la está viendo otra vez sigue por donde va; quien acaba de
+  // terminarla vuelve al principio.
+  return UpNext(
+    UpNextKind.rewatch,
+    index >= 0 && index + 1 < list.length ? list[index + 1] : list.first,
+  );
 }
 
 /// Estados de todos los episodios a partir de las filas del historial.

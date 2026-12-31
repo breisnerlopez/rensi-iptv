@@ -109,7 +109,11 @@ class MovieDetail {
     ContentItem item, {
     Map<String, dynamic>? vodInfo,
     TmdbDetailResult? tmdb,
+    // El usuario corrigió la coincidencia: los datos del panel son de otra
+    // película, así que manda TMDb (la duración y lo técnico son del archivo).
+    bool preferTmdb = false,
   }) {
+    final fixed = preferTmdb ? tmdb : null;
     final parsed = parseProviderTitle(item.name);
     final vod = item.vodStream;
 
@@ -153,6 +157,7 @@ class MovieDetail {
 
     final date = text(['releasedate', 'releaseDate', 'release_date', 'year']);
     final year =
+        int.tryParse(fixed?.releaseYear ?? '') ??
         _yearIn(date) ?? parsed.year ?? int.tryParse(tmdb?.releaseYear ?? '');
 
     final badges = <String>[
@@ -166,6 +171,7 @@ class MovieDetail {
     }
 
     double? rating =
+        parseRating(fixed?.voteAverage) ??
         parseRating(info['rating']) ??
         parseRating(vod?.rating) ??
         ((vod?.rating5based ?? 0) > 0 ? vod!.rating5based * 2 : null);
@@ -178,12 +184,17 @@ class MovieDetail {
       year: year,
       badges: badges,
       plot:
+          cleanText(fixed?.overview) ??
           text(['plot', 'description']) ??
           cleanText(item.description) ??
           cleanText(tmdb?.overview),
-      genre: text(['genre']) ?? cleanText(vod?.genre) ?? _join(tmdb?.genres),
-      director: text(['director']),
-      cast: text(['cast', 'actors']),
+      genre:
+          _join(fixed?.genres) ??
+          text(['genre']) ??
+          cleanText(vod?.genre) ??
+          _join(tmdb?.genres),
+      director: fixed != null ? null : text(['director']),
+      cast: fixed != null ? null : text(['cast', 'actors']),
       ageRating: normalizeAgeRating(text(['mpaa_rating', 'age'])),
       rating: rating,
       duration:
@@ -192,6 +203,7 @@ class MovieDetail {
           item.duration ??
           _minutes(tmdb?.runtimeMinutes),
       poster: firstUrl([
+        if (cleanText(fixed?.posterPath) != null) fixed!.posterUrl,
         info['cover_big'],
         info['movie_image'],
         info['cover'],
@@ -201,14 +213,17 @@ class MovieDetail {
         tmdb?.posterUrl,
       ]),
       backdrop: firstUrl([
+        if (cleanText(fixed?.backdropPath) != null) fixed!.backdropUrl,
         info['backdrop_path'],
         if (cleanText(tmdb?.backdropPath) != null) tmdb!.backdropUrl,
       ]),
       trailerKey:
+          fixed?.bestTrailer?.key ??
           youtubeKey(text(['youtube_trailer'])) ??
           youtubeKey(vod?.youtubeTrailer) ??
           tmdb?.bestTrailer?.key,
       tmdbId:
+          fixed?.id ??
           positiveInt(info['tmdb_id']) ??
           positiveInt(vodInfo?['tmdb_id']) ??
           vod?.tmdbId ??

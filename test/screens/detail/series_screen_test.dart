@@ -55,7 +55,15 @@ void main() {
         expect(focusKey(), _ep(1, 1), reason: 'el borde no pierde el foco');
         await key(tester, abajo, times: 3);
         expect(focusKey(), _ep(1, 4));
+        // DERECHA: temporada siguiente; en la última, nada.
         await key(tester, derecha);
+        expect(focusKey(), _ep(2, 1));
+        await key(tester, derecha, times: 2);
+        expect(focusKey(), _ep(3, 1));
+        await key(tester, izquierda);
+        expect(focusKey(), _season(3));
+        await key(tester, arriba, times: 2);
+        await key(tester, okKey);
         expect(focusKey(), _ep(1, 4));
 
         // Temporadas: enfocar cambia la lista; volver recuerda el episodio.
@@ -159,31 +167,39 @@ void main() {
       expect(find.text('ORIGEN'), findsOneWidget);
     });
 
-    testWidgets('marcar una temporada larga pide confirmación y se deshace', (
+    testWidgets('marcar la serie pide confirmación; la temporada, no', (
       tester,
     ) async {
       final s = _with(seriesDetail({1: 14, 2: 3}));
       await _open(tester, s);
       await key(tester, izquierda);
-      await key(tester, menuKey);
-      expect(focusKey(), 'f:menu:temporada-vista');
+      await key(tester, izquierda);
+      while (focusKey() != 'f:ficha:mas') {
+        await key(tester, focusKey() == _play ? abajo : derecha);
+      }
+      await key(tester, okKey);
+      while (focusKey() != 'f:menu:serie-vista') {
+        await key(tester, abajo);
+      }
       await key(tester, okKey);
       await shot(tester, 'fichas/serie_tv_confirmar.png');
       expect(focusedLabel(), 'Cancelar');
       await key(tester, okKey);
       expect(s.rows, isEmpty);
 
-      await key(tester, menuKey);
-      await key(tester, okKey);
       await key(tester, derecha);
+      expect(focusKey(), _season(1));
+      await key(tester, menuKey);
+      expect(focusKey(), 'f:menu:temporada-vista');
       await key(tester, okKey);
       expect(s.rows.length, 14);
       expect(focusKey(), _season(1));
       expect(find.text('Siguiente episodio · T2 E1'), findsOneWidget);
 
       await key(tester, menuKey);
-      await key(tester, abajo);
-      expect(focusKey(), 'f:menu:deshacer');
+      while (focusKey() != 'f:menu:deshacer') {
+        await key(tester, abajo);
+      }
       await key(tester, okKey);
       expect(s.rows, isEmpty);
     });

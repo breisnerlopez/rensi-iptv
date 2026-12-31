@@ -5,15 +5,19 @@ import 'package:rensi_iptv/database/database.dart' show Download;
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/fichas_icons.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/redesign/search_redesign.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
+import 'package:rensi_iptv/screens/detail/detail_match.dart';
 import 'package:rensi_iptv/screens/detail/detail_services.dart';
+import 'package:rensi_iptv/screens/series/series_screen.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/download_service.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
+import 'package:rensi_iptv/utils/get_playlist_type.dart';
 import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
 import 'package:rensi_iptv/widgets/download_button.dart';
 
@@ -29,7 +33,8 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
   StreamSubscription<dynamic>? _favoritesSub;
 
   /// Filas del historial tal como estaban antes del último cambio en bloque.
-  /// Null = no hay nada que deshacer.
+  /// Null = no hay nada que deshacer. Reproducir lo anula: lo que se vea después
+  /// ya no es de aquel cambio.
   HistoryUndo? undo;
 
   void initDetailActions() {
@@ -93,6 +98,29 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
     }
   }
 
+  /// Corrige a mano con qué título de TMDb se rellena la ficha. Cierto si cambió.
+  Future<bool> fixMatch(TmdbMediaType type, int? current) async {
+    final services = DetailServices.instance;
+    final manual = await services.manualMatch(detailItem);
+    if (!mounted) return false;
+    final choice = await showFixMatch(
+      context,
+      title: detailTitle,
+      type: type,
+      current: current,
+      manual: manual != null,
+    );
+    if (choice == null || !mounted) return false;
+    try {
+      await services.setManualMatch(detailItem, choice.tmdbId);
+    } catch (_) {
+      if (mounted) toast(context.loc.fic_action_failed, error: true);
+      return false;
+    }
+    if (mounted) toast(context.loc.fic_fix_done);
+    return mounted;
+  }
+
   Future<void> openTrailer() async {
     final key = _trailerKey;
     if (key == null) return;
@@ -122,7 +150,17 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
     ),
   );
 
-  void openSimilar(ContentItem item) => navigateByContentType(context, item);
+  void openSimilar(ContentItem item) {
+    // Una serie M3U no trae su `m3uItem` y el enrutador la trataría como un
+    // archivo. Es de la misma categoría que esta, ya autorizada.
+    if (isM3u && item.contentType == ContentType.series) {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => SeriesScreen(contentItem: item)),
+      );
+      return;
+    }
+    navigateByContentType(context, item);
+  }
 
   /// Cambia el historial, guarda cómo deshacerlo y avisa.
   Future<bool> changeHistory({
@@ -133,6 +171,7 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
   }) async {
     try {
       await DetailServices.instance.applyHistory(save: save, delete: delete);
+      undoTo.written.addAll({for (final h in save) h.streamId: h});
     } catch (e) {
       debugPrint('Historial: ${scrubCredentials(e)}');
       if (mounted) toast(context.loc.fic_action_failed, error: true);
@@ -148,9 +187,22 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
     final u = undo;
     if (u == null) return;
     try {
+      // Otra pantalla (o el móvil, por sincronización) pudo escribir después:
+      // solo se tocan las filas que siguen como las dejó el cambio.
+      final now = await DetailServices.instance.historyOf({
+        ...u.delete,
+        for (final h in u.restore) h.streamId,
+      });
+      bool untouched(String key) => sameHistory(now[key], u.written[key]);
       await DetailServices.instance.applyHistory(
-        save: u.restore,
-        delete: u.delete,
+        save: [
+          for (final h in u.restore)
+            if (untouched(h.streamId)) h,
+        ],
+        delete: [
+          for (final key in u.delete)
+            if (untouched(key)) key,
+        ],
       );
     } catch (e) {
       debugPrint('Deshacer: ${scrubCredentials(e)}');
@@ -244,7 +296,19 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
 /// Filas que hay que volver a escribir y claves que hay que borrar para dejar
 /// el historial como estaba.
 class HistoryUndo {
-  const HistoryUndo({this.restore = const [], this.delete = const []});
+  HistoryUndo({this.restore = const [], this.delete = const []});
   final List<WatchHistory> restore;
   final List<String> delete;
+
+  /// Lo que escribió el cambio, por clave. Sin entrada = la borró.
+  final Map<String, WatchHistory> written = {};
+}
+
+/// Misma fila, con la precisión de segundos con que la base guarda las fechas.
+bool sameHistory(WatchHistory? a, WatchHistory? b) {
+  if (a == null || b == null) return a == null && b == null;
+  int seconds(DateTime t) => t.millisecondsSinceEpoch ~/ 1000;
+  return a.watchDuration == b.watchDuration &&
+      a.totalDuration == b.totalDuration &&
+      seconds(a.lastWatched) == seconds(b.lastWatched);
 }

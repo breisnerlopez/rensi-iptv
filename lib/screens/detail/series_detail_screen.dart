@@ -25,6 +25,7 @@ import 'package:rensi_iptv/screens/detail/goto_episode_panel.dart';
 import 'package:rensi_iptv/screens/detail/series_detail_model.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/utils/credential_scrubber.dart';
 
 part 'series_tv_view.dart';
 part 'series_touch_view.dart';
@@ -92,6 +93,15 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
   final Map<int, Map<int, TmdbEpisodeInfo>> _tmdbSeasons = {};
 
   List<ContentItem> similar = const [];
+  List<ContentItem> versions = const [];
+
+  /// Coincidencia corregida a mano: null = automática, 0 = ninguna.
+  int? _match;
+  bool canFixMatch = false;
+
+  /// Aviso sobre la columna de información (TV).
+  ({String text, bool error})? notice;
+  Timer? _noticeTimer;
   bool _started = false;
   bool _playing = false;
   StreamSubscription<dynamic>? _historySub;
@@ -128,12 +138,33 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
   void dispose() {
     disposeDetailActions();
     _historySub?.cancel();
+    _noticeTimer?.cancel();
     super.dispose();
+  }
+
+  /// En TV el aviso va sobre la columna de información: centrado arriba, donde
+  /// lo pone el resto de la app, taparía las temporadas.
+  @override
+  void toast(String message, {bool error = false}) {
+    if (!mounted) return;
+    if (!RensiFormFactor.of(context).isTv) {
+      super.toast(message, error: error);
+      return;
+    }
+    _noticeTimer?.cancel();
+    setState(() => notice = (text: message, error: error));
+    _noticeTimer = Timer(
+      error ? RensiMotion.toastError : RensiMotion.toast,
+      () {
+        if (mounted) setState(() => notice = null);
+      },
+    );
   }
 
   // --- Carga --------------------------------------------------------------
 
   Future<void> load() async {
+    final retry = loads > 0;
     setState(() {
       loads++;
       loading = detail == null;
@@ -142,14 +173,26 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
     });
     final services = DetailServices.instance;
     final item = widget.contentItem;
+    try {
+      canFixMatch = await services.tmdbConfigured;
+      _match = await services.manualMatch(item);
+    } catch (_) {
+      /* automática */
+    }
 
     final cached = await services.cachedSeries(item);
     if (!mounted) return;
     if (cached != null) await _show(cached);
+    if (!mounted) return;
+    unawaited(_loadVersions());
 
+    // TMDb a la vez que el panel: con uno colgado, lo demás no espera.
+    final enriched = _loadTmdb(detail);
     SeriesDetail? fresh;
     try {
-      fresh = await services.fetchSeries(item);
+      fresh = await services
+          .fetchSeries(item, force: retry)
+          .timeout(DetailServices.patience);
     } catch (_) {
       /* se trata como «no disponible» */
     }
@@ -164,7 +207,19 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
       });
       return;
     }
-    if (mounted) await _enrich();
+    if (!mounted) return;
+    unawaited(_loadSimilar());
+    await enriched;
+    if (!mounted) return;
+    // El panel puede traer un id que la búsqueda por título no acertó.
+    final id = detail?.tmdbId;
+    if (_match == null && id != null && id != tmdb?.id) {
+      await _loadTmdb(detail);
+      if (!mounted) return;
+    }
+    setState(() => enriching = false);
+    final s = season;
+    if (s != null) unawaited(_enrichSeason(s));
   }
 
   Future<void> _show(SeriesDetail d) async {
@@ -181,7 +236,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
             upNext?.episode.season ?? (numbers.isEmpty ? null : numbers.first);
       }
     });
-    unawaited(updateTrailer(d.trailerKey));
+    _refreshTrailer();
   }
 
   Future<Map<String, WatchHistory>> _readRows(SeriesDetail d) async {
@@ -209,45 +264,82 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
     if (mounted && identical(d, detail)) setState(() => _applyRows(d, rows));
   }
 
-  Future<void> _enrich() async {
-    final d = detail!;
-    final services = DetailServices.instance;
-    unawaited(
-      services
-          .similarSeries(
-            widget.contentItem,
-            categoryId: d.categoryId,
-            genre: d.genre,
-          )
-          .then((list) {
-            if (mounted) setState(() => similar = list);
-          }),
+  Future<void> _loadSimilar() async {
+    final d = detail;
+    final list = await DetailServices.instance.similarSeries(
+      widget.contentItem,
+      categoryId: d?.categoryId,
+      genre: d?.genre,
     );
+    if (mounted) setState(() => similar = list);
+  }
+
+  Future<void> _loadVersions() async {
+    final list = await DetailServices.instance.otherVersions(
+      widget.contentItem,
+    );
+    if (mounted) setState(() => versions = list);
+  }
+
+  Future<void> _loadTmdb(SeriesDetail? d) async {
+    if (_match == 0) return;
     TmdbDetailResult? result;
     try {
-      result = await services.tmdb(
-        title: d.name,
-        type: TmdbMediaType.tv,
-        locale: Localizations.localeOf(context),
-        year: yearIn(d.releaseDate),
-        tmdbId: d.tmdbId,
-      );
+      result = await DetailServices.instance
+          .tmdb(
+            title: d?.name ?? widget.contentItem.name,
+            type: TmdbMediaType.tv,
+            locale: Localizations.localeOf(context),
+            year: yearIn(
+              d?.releaseDate ?? widget.contentItem.seriesStream?.releaseDate,
+            ),
+            tmdbId:
+                _match ??
+                d?.tmdbId ??
+                widget.contentItem.seriesStream?.tmdbId,
+          )
+          .timeout(DetailServices.patience);
     } catch (_) {
       /* sin TMDb */
     }
-    if (!mounted) return;
-    setState(() {
-      tmdb = result;
-      enriching = false;
-    });
-    unawaited(updateTrailer(d.trailerKey ?? result?.bestTrailer?.key));
+    if (!mounted || result == null) return;
+    setState(() => tmdb = result);
+    _refreshTrailer();
     final s = season;
     if (s != null) unawaited(_enrichSeason(s));
   }
 
+  void _refreshTrailer() {
+    final other = tmdb?.bestTrailer?.key;
+    unawaited(
+      updateTrailer(
+        _fixed ? other ?? detail?.trailerKey : detail?.trailerKey ?? other,
+      ),
+    );
+  }
+
+  /// El usuario corrigió la coincidencia: los textos del panel son de otra serie.
+  bool get _fixed => (_match ?? 0) > 0 && tmdb != null;
+
+  Future<void> _fixMatch() async {
+    if (!await fixMatch(TmdbMediaType.tv, tmdb?.id)) return;
+    final match = await DetailServices.instance.manualMatch(widget.contentItem);
+    if (!mounted) return;
+    setState(() {
+      _match = match;
+      tmdb = null;
+      enriching = true;
+      _tmdbSeasons.clear();
+    });
+    await _loadTmdb(detail);
+    if (!mounted) return;
+    setState(() => enriching = false);
+    _refreshTrailer();
+  }
+
   /// Nombre, sinopsis y fotograma de TMDb para los episodios que no los traen.
   Future<void> _enrichSeason(int number) async {
-    final id = detail?.tmdbId ?? tmdb?.id;
+    final id = _match == 0 ? null : _match ?? detail?.tmdbId ?? tmdb?.id;
     if (id == null || _tmdbSeasons.containsKey(number)) return;
     final view = seasonView(number);
     if (view == null ||
@@ -307,20 +399,31 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
   String? get plot {
     final own =
         detail?.plot ?? cleanText(widget.contentItem.seriesStream?.plot);
-    return own ?? cleanText(tmdb?.overview);
+    final other = cleanText(tmdb?.overview);
+    return _fixed ? other ?? own : own ?? other;
   }
 
-  String? get backdrop =>
-      detail?.backdrop ??
-      firstUrl([widget.contentItem.seriesStream?.backdropPath]) ??
-      (cleanText(tmdb?.backdropPath) == null ? null : tmdb!.backdropUrl);
+  String? get backdrop {
+    final own =
+        detail?.backdrop ??
+        firstUrl([widget.contentItem.seriesStream?.backdropPath]);
+    final other = cleanText(tmdb?.backdropPath) == null
+        ? null
+        : tmdb!.backdropUrl;
+    return _fixed ? other ?? own : own ?? other;
+  }
 
-  String? get poster =>
-      firstUrl([detail?.poster, widget.contentItem.imagePath, tmdb?.posterUrl]);
+  String? get poster => firstUrl([
+    if (_fixed) tmdb!.posterUrl,
+    detail?.poster,
+    widget.contentItem.imagePath,
+    tmdb?.posterUrl,
+  ]);
 
   List<TmdbCredit> get credits => tmdb?.cast ?? const [];
 
   double? get rating =>
+      (_fixed ? parseRating(tmdb!.voteAverage) : null) ??
       detail?.rating ??
       parseRating(widget.contentItem.seriesStream?.rating) ??
       ((tmdb?.voteAverage ?? 0) > 0 ? tmdb!.voteAverage : null);
@@ -328,15 +431,18 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
   List<String> metaTexts() {
     final d = detail;
     final year = yearIn(
-      d?.releaseDate ??
+      (_fixed ? tmdb!.releaseDate : null) ??
+          d?.releaseDate ??
           widget.contentItem.seriesStream?.releaseDate ??
           tmdb?.releaseDate,
     );
     final seasons = d?.seasons.where((s) => !s.isSpecials).length ?? 0;
-    final genre =
-        d?.genre ??
-        cleanText(widget.contentItem.seriesStream?.genre) ??
-        ((tmdb?.genres.isEmpty ?? true) ? null : tmdb!.genres.join(', '));
+    final own =
+        d?.genre ?? cleanText(widget.contentItem.seriesStream?.genre);
+    final other = (tmdb?.genres.isEmpty ?? true)
+        ? null
+        : tmdb!.genres.join(', ');
+    final genre = _fixed ? other ?? own : own ?? other;
     return [
       if (year != null) '$year',
       if (seasons > 0) context.loc.fic_seasons_count(seasons),
@@ -353,6 +459,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
       UpNextKind.start => loc.fic_start_ep(code),
       UpNextKind.resume => loc.fic_continue_ep(code),
       UpNextKind.next => loc.fic_next_ep(code),
+      UpNextKind.pending => loc.fic_pending_ep(code),
       UpNextKind.rewatch => loc.fic_rewatch_ep(code),
     };
   }
@@ -399,7 +506,8 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
     ];
     final item = queue.firstWhere((q) => q.id == episode.id);
     _playing = true;
-    final lastId = await openDetailPlayer(
+    undo = null;
+    final outcome = await openDetailPlayer(
       context,
       item: item,
       queue: queue,
@@ -411,15 +519,67 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
     if (!mounted) return;
     // Se vuelve al episodio que sonaba, que puede ser otro si encadenó.
     final last = d.episodes.firstWhere(
-      (e) => e.id == lastId,
+      (e) => e.id == outcome.lastId,
       orElse: () => episode,
     );
     selectSeason(last.season);
     _tvKey.currentState?.focusEpisode(last);
+    // Salió antes de que se viera nada: quizá no había nada que ver.
+    if (outcome.gone ||
+        (outcome.started == false &&
+            await DetailServices.instance.isGone(last.content))) {
+      if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? false)) return;
+      await showGoneDialog(context, episodeItem(loc, d.name, view(last)));
+    }
   }
 
-  /// Marca o desmarca [targets]. Pide confirmación si son más de diez.
-  Future<void> mark(List<EpisodeView> targets, {required bool watched}) async {
+  /// Baja los episodios de [s] que aún no están en Descargas.
+  Future<void> downloadSeason(SeasonView s) async {
+    final loc = context.loc;
+    final pending = <ContentItem>[];
+    for (final e in s.episodes) {
+      final item = episodeItem(loc, name, view(e));
+      final row = await downloadOf(item);
+      if (row == null || row.status == 'failed') pending.add(item);
+    }
+    if (!mounted) return;
+    if (pending.isEmpty) {
+      toast(loc.fic_download_have_all);
+      return;
+    }
+    final ok = await confirmDetail(
+      context,
+      title: loc.fic_download_confirm(pending.length),
+      body: loc.fic_download_confirm_body,
+      confirm: loc.fic_download,
+    );
+    if (!ok || !mounted) return;
+    try {
+      final added = await DetailServices.instance.downloadAll(context, pending);
+      if (added == null || !mounted) return;
+      added == 0
+          ? toast(loc.fic_action_failed, error: true)
+          : toast(loc.fic_download_queued(added));
+    } catch (e) {
+      debugPrint('Descargar temporada: ${scrubCredentials(e)}');
+      if (mounted) toast(loc.fic_action_failed, error: true);
+    }
+  }
+
+  DetailMenuItem _downloadSeasonItem(SeasonView s) => DetailMenuItem(
+    id: 'descargar-temporada',
+    icon: RensiIcons.download,
+    label: context.loc.fic_download_season,
+    onSelected: () => downloadSeason(s),
+  );
+
+  /// Marca o desmarca [targets]. Pide confirmación si son más de diez, salvo con
+  /// [confirm] falso: marcar una temporada dice ya lo que abarca y se deshace.
+  Future<void> mark(
+    List<EpisodeView> targets, {
+    required bool watched,
+    bool confirm = true,
+  }) async {
     final d = detail;
     if (d == null) return;
     final loc = context.loc;
@@ -429,7 +589,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
           e,
     ];
     if (changed.isEmpty) return;
-    if (changed.length > 10) {
+    if (confirm && changed.length > 10) {
       final ok = await confirmDetail(
         context,
         title: watched
@@ -461,7 +621,12 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
     }
 
     // Marcar capítulos ANTERIORES al que se está viendo no debe mover «el que
-    // toca»: esas filas se fechan justo antes de la última que manda.
+    // toca»: esas filas se fechan justo antes de la última que manda. Con un
+    // episodio a medias, ninguno lo mueve, tampoco los posteriores.
+    final current = upNext;
+    final halfway =
+        current?.kind == UpNextKind.resume &&
+        !changed.any((e) => e.id == current!.episode.id);
     final order = {
       for (var i = 0; i < d.episodes.length; i++) d.episodes[i].historyKey: i,
     };
@@ -485,7 +650,10 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
           _watchedRow(
             d,
             view(changed[i]),
-            (order[changed[i].historyKey]! < lastIndex ? before : now).add(
+            (halfway || order[changed[i].historyKey]! < lastIndex
+                    ? before
+                    : now)
+                .add(
               Duration(milliseconds: i),
             ),
           ),
@@ -548,13 +716,6 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
               : loc.fic_play,
           onSelected: () => play(raw),
         ),
-        if (s.canResume)
-          DetailMenuItem(
-            id: 'inicio',
-            icon: RensiIcons.restart,
-            label: loc.fic_from_start,
-            onSelected: () => play(raw, fromStart: true),
-          ),
         DetailMenuItem(
           id: 'visto',
           icon: s.isWatched ? DetailIcons.markNone : RensiIcons.watched,
@@ -576,14 +737,23 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
           label: done
               ? loc.fic_mark_season_unwatched
               : loc.fic_mark_season_watched,
-          onSelected: () => mark(seasonEpisodes, watched: !done),
+          onSelected: () =>
+              mark(seasonEpisodes, watched: !done, confirm: done),
         ),
+        if (s.canResume)
+          DetailMenuItem(
+            id: 'inicio',
+            icon: RensiIcons.restart,
+            label: loc.fic_from_start,
+            onSelected: () => play(raw, fromStart: true),
+          ),
         DetailMenuItem(
           id: 'descargar',
           icon: d.icon,
           label: d.label,
           onSelected: d.run,
         ),
+        _downloadSeasonItem(seasonView(e.season)!),
         if (DetailServices.instance.externalPlayerSupported)
           DetailMenuItem(
             id: 'externo',
@@ -639,7 +809,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
             id: 'temporada-vista',
             icon: DetailIcons.markAll,
             label: loc.fic_mark_season_watched,
-            onSelected: () => mark(s.episodes, watched: true),
+            onSelected: () => mark(s.episodes, watched: true, confirm: false),
           ),
         if (s.episodes.any((e) => _rows.containsKey(e.historyKey)))
           DetailMenuItem(
@@ -648,6 +818,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
             label: loc.fic_mark_season_unwatched,
             onSelected: () => mark(s.episodes, watched: false),
           ),
+        _downloadSeasonItem(s),
         if (undo != null)
           DetailMenuItem(
             id: 'deshacer',
@@ -686,7 +857,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
             label: loc.fic_undo,
             onSelected: undoLast,
           ),
-        if (credits.isNotEmpty || similar.isNotEmpty)
+        if (credits.isNotEmpty || similar.isNotEmpty || versions.isNotEmpty)
           DetailMenuItem(
             id: 'reparto',
             icon: DetailIcons.castGroup,
@@ -701,6 +872,13 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
                 '${episodeCode(loc, u.episode.season, u.episode.number)}'
                 ' · ${loc.fic_from_start}',
             onSelected: () => play(u.episode, fromStart: true),
+          ),
+        if (canFixMatch)
+          DetailMenuItem(
+            id: 'coincidencia',
+            icon: DetailIcons.fixMatch,
+            label: loc.fic_fix_match,
+            onSelected: _fixMatch,
           ),
         if (all.isNotEmpty && !done)
           DetailMenuItem(
@@ -749,6 +927,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
         title: name,
         credits: credits,
         similar: similar,
+        versions: versions,
         onActor: openActor,
         onSimilar: openSimilar,
       ),
@@ -795,13 +974,14 @@ class _SeriesExtrasPage extends StatelessWidget {
     required this.title,
     required this.credits,
     required this.similar,
+    required this.versions,
     required this.onActor,
     required this.onSimilar,
   });
 
   final String title;
   final List<TmdbCredit> credits;
-  final List<ContentItem> similar;
+  final List<ContentItem> similar, versions;
   final ValueChanged<TmdbCredit> onActor;
   final ValueChanged<ContentItem> onSimilar;
 
@@ -827,6 +1007,8 @@ class _SeriesExtrasPage extends StatelessWidget {
                     ),
                   ),
                   SizedBox(height: m.sectionGap),
+                  if (versions.isNotEmpty)
+                    DetailVersionsSection(items: versions, onOpen: onSimilar),
                   if (credits.isNotEmpty)
                     DetailCastSection(credits: credits, onActor: onActor),
                   if (similar.isNotEmpty)

@@ -191,8 +191,7 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
           Positioned.fill(
             child: DetailBackdrop(
               url: host.backdrop,
-              fadeStart: false,
-              dim: 0.8,
+              dim: 0.86,
             ),
           ),
         Padding(
@@ -216,8 +215,23 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
             ],
           ),
         ),
+        if (host.notice case final notice?)
+          PositionedDirectional(
+            start: m.marginH - 8,
+            top: m.marginV - 8,
+            width: 320,
+            child: _Notice(text: notice.text, error: notice.error),
+          ),
       ],
     );
+  }
+
+  /// DERECHA en un episodio pasa a la temporada siguiente, en el que toque.
+  void _nextSeason() {
+    final i = _seasons.indexWhere((s) => s.number == host.season);
+    if (i < 0 || i + 1 >= _seasons.length) return;
+    final next = _seasons[i + 1];
+    if (next.episodes.isNotEmpty) focusEpisode(next.episodes[_targetIn(next)]);
   }
 
   Widget _sideArea(BuildContext context) {
@@ -431,17 +445,36 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
     final t = RensiType.of(context);
     final c = RensiColors.of(context);
     final s = host.seasonView(host.season)!;
+    final i = _seasons.indexOf(s);
+    final next = i + 1 < _seasons.length ? _seasons[i + 1] : null;
+    final style = t.label.copyWith(color: c.text2);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
-          child: Text(
-            '${host.seasonName(s.number)}  ·  '
-            '${context.loc.fic_episodes_count(s.episodes.length)}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: t.label.copyWith(color: c.text2),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${host.seasonName(s.number)}  ·  '
+                  '${context.loc.fic_episodes_count(s.episodes.length)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: style,
+                ),
+              ),
+              // Lo que hace DERECHA desde la lista.
+              if (next != null) ...[
+                const SizedBox(width: 12),
+                Text(
+                  host.seasonName(next.number),
+                  key: const ValueKey('ficha:siguiente-temporada'),
+                  style: style,
+                ),
+                Icon(RensiIcons.chevronEnd, size: 18, color: c.text2),
+              ],
+            ],
           ),
         ),
         Expanded(
@@ -452,6 +485,7 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
             initialIndex: _targetIn(s),
             onFocused: (i) => _remembered[s.number] = s.episodes[i].id,
             onLeft: _hasSeasonColumn ? _focusSeasons : _focusInfo,
+            onRight: _nextSeason,
             page: _page,
             onDigit: host.openGoto,
             itemBuilder: (context, i, node) {
@@ -466,6 +500,49 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Aviso breve sobre la columna de información. No admite foco.
+class _Notice extends StatelessWidget {
+  const _Notice({required this.text, required this.error});
+  final String text;
+  final bool error;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = RensiColors.of(context);
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        key: const ValueKey('ficha:aviso'),
+        constraints: const BoxConstraints(minHeight: 44),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          color: c.surface3,
+          borderRadius: RensiRadius.controlAll,
+          border: Border.all(color: c.hairline2),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              error ? RensiIcons.error : RensiIcons.watched,
+              size: 20,
+              color: error ? c.errorText : c.accentText,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                text,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: RensiType.of(context).body.copyWith(color: c.text),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -667,7 +744,7 @@ class _EpisodeTile extends StatelessWidget {
       if (s.canResume && left != null)
         loc.fic_time_left(formatRuntime(loc, left))
       else if (s.isWatched)
-        loc.fic_watched,
+        loc.fic_ep_watched,
       ...host.episodeFacts(e),
     ];
     final fresh = !s.isWatched && !s.isInProgress && e.isNewAt(DateTime.now());

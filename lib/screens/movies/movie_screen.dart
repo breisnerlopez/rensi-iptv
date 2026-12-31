@@ -18,6 +18,11 @@ class MovieScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => autoPlay
-      ? DetailPlayerPage(item: contentItem, queue: [contentItem])
+      ? DetailPlayerPage(
+          item: contentItem,
+          queue: [contentItem],
+          whenGone: (_) =>
+              MovieDetailScreen(contentItem: contentItem, gone: true),
+        )
       : MovieDetailScreen(contentItem: contentItem);
 }

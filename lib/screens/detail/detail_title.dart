@@ -157,6 +157,29 @@ DetailTitle parseProviderTitle(String raw) {
   );
 }
 
+const _plain = {
+  'á': 'a', 'à': 'a', 'ä': 'a', 'â': 'a', 'ã': 'a', 'å': 'a', //
+  'é': 'e', 'è': 'e', 'ë': 'e', 'ê': 'e', 'í': 'i', 'ì': 'i', 'ï': 'i',
+  'î': 'i', 'ó': 'o', 'ò': 'o', 'ö': 'o', 'ô': 'o', 'õ': 'o', 'ú': 'u',
+  'ù': 'u', 'ü': 'u', 'û': 'u', 'ñ': 'n', 'ç': 'c',
+};
+
+/// Título en minúsculas, sin tildes ni signos, para comparar dos nombres.
+String titleKey(String title) => title
+    .toLowerCase()
+    .split('')
+    .map((c) => _plain[c] ?? c)
+    .join()
+    .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
+    .trim();
+
+/// Rótulo de una versión: lo que la distingue («4K · LATINO»), o el nombre
+/// original si no trae etiquetas.
+String versionLabel(String raw) {
+  final p = parseProviderTitle(raw);
+  return p.badges.isEmpty ? raw.trim() : p.badges.join(' · ');
+}
+
 final _episodeCode = RegExp(
   r'(s\d{1,3}\s*[ex]\s*\d{1,4}|\bt\d{1,3}\s*[ex]\s*\d{1,4}|\b\d{1,2}x\d{1,4}\b)',
   caseSensitive: false,

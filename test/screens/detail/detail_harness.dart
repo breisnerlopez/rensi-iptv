@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,6 +49,18 @@ class FakeServices extends DetailServices {
   SeriesDetail? cached, fetched;
   List<ContentItem> similar;
   bool trailer;
+  List<ContentItem> versions = const [];
+  List<TmdbSearchResult> matches = const [];
+
+  /// Coincidencia guardada a mano, por id de contenido.
+  final Map<String, int> manual = {};
+  final List<int?> tmdbIds = [];
+  final List<ContentItem> downloaded = [];
+
+  /// Ids que el proveedor ya no tiene.
+  final Set<String> missing = {};
+  int goneChecks = 0;
+  final beats = StreamController<PlaybackBeat>.broadcast(sync: true);
 
   /// Mientras no se complete, `fetchSeries`/`vodInfo` siguen cargando.
   Future<void>? gate;
@@ -84,7 +98,10 @@ class FakeServices extends DetailServices {
   @override
   Future<SeriesDetail?> cachedSeries(ContentItem item) async => cached;
   @override
-  Future<SeriesDetail?> fetchSeries(ContentItem item) async {
+  Future<SeriesDetail?> fetchSeries(
+    ContentItem item, {
+    bool force = false,
+  }) async {
     fetches++;
     if (gate != null) await gate;
     return fetched;
@@ -97,7 +114,48 @@ class FakeServices extends DetailServices {
     required Locale locale,
     int? year,
     int? tmdbId,
-  }) async => tmdbResult;
+  }) async {
+    tmdbIds.add(tmdbId);
+    return tmdbResult;
+  }
+
+  @override
+  Future<List<ContentItem>> otherVersions(ContentItem item) async => versions;
+  @override
+  Future<int?> manualMatch(ContentItem item) async => manual[item.id];
+  @override
+  Future<void> setManualMatch(ContentItem item, int? tmdbId) async {
+    tmdbId == null ? manual.remove(item.id) : manual[item.id] = tmdbId;
+  }
+
+  @override
+  Future<bool> get tmdbConfigured async => true;
+  @override
+  Future<List<TmdbSearchResult>> searchMatches(
+    String query,
+    TmdbMediaType type,
+    Locale locale,
+  ) async => [
+    for (final m in matches)
+      if (m.title.toLowerCase().contains(query.toLowerCase())) m,
+  ];
+  @override
+  Stream<PlaybackBeat> playback() => beats.stream;
+  @override
+  Future<bool> isGone(ContentItem item) async {
+    goneChecks++;
+    return missing.contains(item.id);
+  }
+
+  @override
+  Future<int?> downloadAll(
+    BuildContext context,
+    List<ContentItem> items,
+  ) async {
+    downloaded.addAll(items);
+    return items.length;
+  }
+
   @override
   Future<List<TmdbEpisodeInfo>> tmdbSeason(
     int tmdbId,

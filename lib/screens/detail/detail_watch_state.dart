@@ -6,8 +6,9 @@ const int kStartedMinSeconds = 30;
 const double kStartedMinFraction = 0.02;
 const double kWatchedFraction = 0.95;
 
-/// Con menos de esto por ver, reanudar no tiene sentido: se empieza de cero.
-const int kResumeMinRemainingSeconds = 60;
+/// Con menos de esto por ver también está visto: en un episodio de doce minutos
+/// el 95 % deja fuera unos créditos que nadie termina.
+const int kWatchedRemainingSeconds = 60;
 
 enum WatchStatus { none, inProgress, watched }
 
@@ -30,7 +31,11 @@ class WatchState {
         ? 0.0
         : position.inMilliseconds / total.inMilliseconds;
     final WatchStatus status;
-    if (total > Duration.zero && fraction >= kWatchedFraction) {
+    if (total > Duration.zero &&
+        (fraction >= kWatchedFraction ||
+            // La mitad vista, para que un clip de un minuto no nazca visto.
+            (fraction >= 0.5 &&
+                (total - position).inSeconds < kWatchedRemainingSeconds))) {
       status = WatchStatus.watched;
     } else if (position.inSeconds >= kStartedMinSeconds ||
         fraction > kStartedMinFraction) {
@@ -65,14 +70,10 @@ class WatchState {
     return left.isNegative ? Duration.zero : left;
   }
 
-  /// Se puede ofrecer «Reanudar»: empezado, sin terminar y con algo por ver.
-  bool get canResume {
-    if (!isInProgress) return false;
-    final left = remaining;
-    return left == null || left.inSeconds >= kResumeMinRemainingSeconds;
-  }
+  /// Se puede ofrecer «Reanudar».
+  bool get canResume => isInProgress;
 
   /// Posición que se pasa al reproductor. Null = que reanude con su historial;
-  /// cero = desde el principio (visto, casi terminado o apenas abierto).
+  /// cero = desde el principio (visto o apenas abierto).
   Duration? get startOverride => canResume ? null : Duration.zero;
 }
