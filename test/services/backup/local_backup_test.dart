@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -159,7 +158,7 @@ void main() {
 
     test('se restaura', () async {
       await addPlaylist();
-      await AutoBackup.onAppStart();
+      expect(await AutoBackup.runIfDue(), isTrue);
       final file = (await autos()).single.file;
       final bytes = await file.readAsBytes();
       await env.wipe();
