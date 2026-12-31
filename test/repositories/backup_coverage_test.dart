@@ -391,6 +391,10 @@ const _files = {
   'lib/database/connection/file_copy_native.dart':
       'copia de la base antes de actualizar',
   'lib/services/download_service.dart': 'vídeos descargados en este aparato',
+  'lib/services/downloads/direct_download_engine.dart':
+      'vídeos descargados en este aparato',
+  'lib/services/downloads/download_storage.dart':
+      'prueba de escritura en la unidad elegida',
   'lib/diagnostics/boot_guard.dart': 'cierres seguidos de este aparato',
   'lib/diagnostics/diagnostic_log.dart': 'registro de este aparato',
   'lib/diagnostics/playback_recorder.dart': 'registro de este aparato',
