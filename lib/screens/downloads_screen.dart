@@ -12,6 +12,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../design/design.dart';
 import '../l10n/localization_extension.dart';
 import '../database/database.dart';
 import '../models/content_type.dart';
@@ -54,8 +55,15 @@ class DownloadsScreen extends StatelessWidget {
             return const Center(child: CircularProgressIndicator());
           }
           if (rows.isEmpty) {
-            return Center(
-              child: Text(context.loc.downloads_empty),
+            return RensiTextScale(
+              child: RensiStateView.empty(
+                icon: RensiIcons.download,
+                title: context.loc.downloads_title,
+                message: context.loc.downloads_empty,
+                actionLabel: context.loc.import_file,
+                onAction: () => importLocalVideo(context),
+                autofocus: RensiFormFactor.of(context).isTv,
+              ),
             );
           }
           // Más recientes primero.

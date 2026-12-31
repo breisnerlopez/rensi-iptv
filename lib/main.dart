@@ -8,7 +8,7 @@ import 'package:rensi_iptv/services/download_service.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 import 'controllers/locale_provider.dart';
-import 'design/rensi_display.dart';
+import 'design/design.dart';
 import 'controllers/theme_provider.dart';
 import 'controllers/active_playlist_controller.dart';
 import 'controllers/cast_sender_controller.dart';
@@ -75,14 +75,15 @@ void installErrorGuards() => _installErrorGuards();
 Widget buildScrubbedErrorWidget(FlutterErrorDetails details) => Directionality(
       textDirection: TextDirection.ltr,
       child: Material(
-        color: const Color(0xFF0B0B0D),
+        color: RensiColors.dark().bg,
         child: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: Text(
               scrubCredentials(details.exception),
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white70, fontSize: 13),
+              style: RensiType.phone.label
+                  .copyWith(color: RensiColors.dark().text2),
             ),
           ),
         ),
@@ -170,7 +171,11 @@ class MyApp extends StatelessWidget {
       theme: AppThemes.themeFor(Brightness.light, accent: themeProvider.accent),
       darkTheme: AppThemes.themeFor(Brightness.dark,
           amoled: themeProvider.amoled, accent: themeProvider.accent),
-      themeMode: themeProvider.themeMode,
+      // En TV no hay tema claro: una copia restaurada con «claro» se ve oscura
+      // aquí, sin tocar lo guardado.
+      themeMode: ResponsiveHelper.isTelevisionDevice
+          ? ThemeMode.dark
+          : themeProvider.themeMode,
       // TV-grade focus visuals (fat coloured borders + tinted overlays)
       // only land on large screens / Android TV. Phones keep the stock
       // Material 3 look so the heavier strokes never bleed into a touch
@@ -190,25 +195,12 @@ class MyApp extends StatelessWidget {
               const CastForegroundBridge(),
             ]);
         if (!ResponsiveHelper.isDesktopOrTV(context)) return withCast(child);
-        final base = Theme.of(context);
-        Widget themed = Theme(
-          data: AppThemes.applyTvOverrides(base),
-          child: child,
-        );
-        // Adapt to the panel: a TV box that reports fewer logical dp than the
-        // ~960dp the 10-foot type was tuned for makes everything read as
-        // oversized. Scale ALL text down by the same factor. 1.0 on a 960dp TV
-        // → no change. legacyTvTextScale already returns 1.0 when the user has an
-        // accessibility font scale, so this never stomps that preference.
-        final scale = ResponsiveHelper.legacyTvTextScale(context);
-        if (scale != 1.0) {
-          final mq = MediaQuery.of(context);
-          themed = MediaQuery(
-            data: mq.copyWith(textScaler: TextScaler.linear(scale)),
-            child: themed,
-          );
-        }
-        return withCast(themed);
+        // Las pantallas antiguas pasan por un puente que lleva sus tamaños a la
+        // escala de TV; las nuevas (RensiScreen) lo sustituyen por el suyo.
+        return withCast(Theme(
+          data: AppThemes.applyTvOverrides(Theme.of(context)),
+          child: RensiLegacyTextBridge(child: child),
+        ));
       },
       // App completa también en Android TV (catálogo, búsqueda, live). El
       // receptor de casting no se pierde: TvReceiverHost sigue escuchando en

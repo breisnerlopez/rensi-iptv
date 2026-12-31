@@ -749,7 +749,6 @@ class RensiEmptyState extends StatelessWidget {
                 fontFamily: 'Bricolage Grotesque',
                 fontSize: AppThemes.h3Size,
                 fontWeight: FontWeight.w700,
-                letterSpacing: -0.4,
               ),
             ),
             const SizedBox(height: 10),
