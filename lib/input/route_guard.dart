@@ -24,13 +24,24 @@ abstract final class RouteGuard {
     RensiAction.switchPlaylist,
   };
 
-  /// ¿Hay que ignorar [action] porque la pantalla actual exige terminar antes?
-  static bool blocks(RensiAction action, RemoteContextInfo info) =>
-      _leaving.contains(action) && _holds(_top(), info);
+  /// ¿Hay que ignorar [action] porque hay un aviso que exige terminar antes?
+  /// (Una pantalla con `PopScope`, como el propio Inicio, no es un aviso.)
+  static bool blocks(RensiAction action, RemoteContextInfo info) {
+    if (!_leaving.contains(action)) return false;
+    final top = _top();
+    return top is PopupRoute && _holds(top, info);
+  }
 
   /// Vuelve a la primera pantalla o hasta la primera que no deje salir.
   static void popToHome(RemoteContextInfo info) => appNavigatorKey.currentState
       ?.popUntil((r) => r.isFirst || _holds(r, info));
+
+  /// Cierra lo que haya encima de [target]. False si algo intermedio no dejó.
+  static bool popTo(Route<dynamic> target, RemoteContextInfo info) {
+    appNavigatorKey.currentState
+        ?.popUntil((r) => r == target || r.isFirst || _holds(r, info));
+    return target.isCurrent;
+  }
 
   static Route<dynamic>? _top() {
     Route<dynamic>? top;
