@@ -1,0 +1,61 @@
+# Rendimiento en TV
+
+Medido con `tool/perf/perf_tv.py` y las balizas `FRAME` de la app QA (ver `docs/QA.md`).
+Un cuadro es tardío si pasa de 16,7 ms. `dumpsys gfxinfo` no sirve: Flutter dibuja en
+su propia superficie y ahí no salen sus cuadros.
+
+## Punto de partida (TV de 55", Android 12, 32 bits, 31-12)
+
+Una pasada por motor, siempre Impeller primero: la diferencia entre motores puede
+estar inflada por las carátulas ya guardadas.
+
+| | Meta | Impeller | Skia |
+|---|---|---|---|
+| Arranque en frío hasta el foco | ≤ 4000 ms | 1359 | 1311 |
+| Primer póster del catálogo | < 1500 ms | 194 | 189 |
+| Ficha, hasta el foco | ≤ 500 ms | 118–153 | — |
+| Búsqueda, por letra | ≤ 2000 la 1.ª, ≤ 500 después | 379; máx. 344 | — |
+| Memoria explorando | < 450 MB | 162 | 164 |
+| Catálogo, ABAJO mantenida: tardíos | < 5 % | **93 %** | **50 %** |
+| Inicio, ABAJO mantenida: tardíos | < 10 % | **71 %** | **68 %** |
+
+## Los tres mayores costes
+
+1. **Construir el catálogo con la tecla mantenida** (`build` p90 72–100 ms). Se corrige
+   en `fix/catalogo-tv`.
+2. **Construir Inicio** (`build` p90 35–52 ms con la tecla mantenida). Cada fila que
+   entraba montaba sus 13 tarjetas en un solo cuadro, aunque caben unas siete.
+3. **Dibujar con Impeller** (`raster` p50 19–21 ms, ya por encima de un cuadro).
+
+## Qué se ha cambiado
+
+**Inicio.** El carril construye una tarjeta de más por lado y no una pantalla entera
+(`RemoteList.ahead`), y las tarjetas de una fila que entra se montan de dos en dos por
+cuadro (`StagedCard`); la que va a recibir el foco no espera.
+
+| ABAJO mantenida, 20 filas (test) | Antes | Después |
+|---|---|---|
+| Widgets construidos en el peor cuadro | 531 | 244 |
+| Carátulas montadas en el peor cuadro | 12 | 3 |
+| Carátulas montadas en total | 240 | 180 |
+
+Lo vigila `test/navigation/home_performance_test.dart`. Mover el foco dentro de una
+fila ya costaba poco (30 widgets, ninguna carátula) y no se ha tocado.
+
+**Carátulas.** En TV la imagen se pinta como relleno de un rectángulo redondeado, con
+el filo debajo: sin recorte, sin trazo y sin la capa del fundido de entrada. Que eso
+baje el `raster` es una hipótesis hasta medirlo en la TV.
+
+## Después, en la TV
+
+Pendiente de medir.
+
+## Motor de dibujo
+
+Sin decidir. Hace falta la comparación alternada (`perf_tv.py SERIE comparar`): tres
+pasadas por motor y carátulas ya vistas en ambos.
+
+## Letras que faltan en negrita
+
+Vistas una vez, durante la primera carga de una lista. No se repitió en 20 arranques
+sin carga (10 por motor). `perf_tv.py SERIE siembra` lo busca con la carga en marcha.

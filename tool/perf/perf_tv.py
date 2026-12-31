@@ -285,9 +285,19 @@ class Run:
         time.sleep(4)
         tv.key(DOWN)
         self.burst("Catálogo: ABAJO mantenida 5 s", lambda: tv.order("hold", arg="20", ms=5000), 5)
-        self.burst("Catálogo: ARRIBA mantenida 5 s", lambda: tv.order("hold", arg="19", ms=5000), 5)
+
+        def single():
+            for _ in range(10):
+                tv.key(DOWN)
+                time.sleep(0.7)
+        self.burst("Catálogo: ABAJO de una en una ×10", single, 0)
 
     # --- letras que faltan ---------------------------------------------------
+
+    def spanish(self):
+        self.tv.clear()
+        self.tv.order("locale", arg="es")
+        self.tv.wait(lambda b: b["e"] == "CMD", 10)
 
     def siembra(self, panel, times=4):
         tv, port, seen = self.tv, 8797, []
@@ -302,6 +312,8 @@ class Run:
             if not kept or not kept.get("ok"):
                 return self.say("siembra: no se pudo marcar la lista activa; no se sigue")
             for i in range(times):
+                self.launch()
+                self.spanish()
                 tv.sh("am force-stop " + P)
                 time.sleep(2)
                 tv.clear()
@@ -330,6 +342,7 @@ class Run:
                 tv.clear()
                 tv.order("reset")
                 tv.wait(lambda b: b["e"] == "CMD", 60)
+                self.spanish()  # `reset` borra también el idioma
             odd = {}
             for place in ("inicio", "peliculas", "ajustes"):
                 got = [s["pantallas"].get(place) for s in seen]
