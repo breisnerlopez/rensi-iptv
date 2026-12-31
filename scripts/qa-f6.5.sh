@@ -161,14 +161,18 @@ sleep 3; mark
 # ABAJO pasa por «Atrás» y llega a la temporada; OK abre su lista.
 for k in 20 20 23; do sh_ input keyevent $k; sleep 1; done
 expect '"e":"NAV","op":"push"' 5 >/dev/null || bad "lista de episodios"
-# Segundo episodio.
-sleep 1; for k in 20 20 23; do sh_ input keyevent $k; sleep 1; done
+sleep 1; for k in 20 23; do sh_ input keyevent $k; sleep 1; done
 if expect '"e":"PLAYER","state":"first_frame"' 40 >/dev/null; then
   order "--es qa_cmd seek --ei qa_ms 70000"; sleep 24; order "--es qa_cmd pause"; sh_ input keyevent 3; sleep 8
   EP=$(ids watch_next_program | head -1); eq "«Seguir viendo» en M3U" "$(count watch_next_program)" 1
-  [[ "$EP" == wn:*:1.2 ]] && ok "tarjeta de T1 E2" || bad "tarjeta: $EP"
-  # La baliza tapa las direcciones: el clip de T1 E2 se conoce por durar 180 s.
-  sh_ am force-stop $PKG; resumes "$EP" ".mp4" 65000 125000 "18[0-9][0-9][0-9][0-9],"
+  [[ "$EP" == wn:*:1.1 ]] && ok "tarjeta de T1 E1" || bad "tarjeta: $EP"
+  # La baliza tapa las direcciones; los clips se conocen por lo que duran:
+  # el de T1 E1, 600 s, y el de T1 E2, 180.
+  sh_ am force-stop $PKG; resumes "$EP" ".mp4" 65000 125000 "600[0-9][0-9][0-9],"
+  order "--es qa_cmd seek --ei qa_ms 572000"; sleep 24; order "--es qa_cmd pause"; sh_ input keyevent 3; sleep 8
+  EP=$(ids watch_next_program | head -1)
+  [[ "$EP" == wn:*:1.2 ]] && ok "visto E1, la tarjeta pasa a T1 E2" || bad "tarjeta tras ver E1: $EP"
+  sh_ am force-stop $PKG; resumes "$EP" ".mp4" 0 30000 "18[0-9][0-9][0-9][0-9],"
 else bad "no se pudo reproducir un episodio M3U con el mando"; fi
 
 echo "Retirada"
