@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/video_decoder_service.dart';
 import 'package:rensi_iptv/utils/video_decoder_policy.dart';
 
@@ -22,15 +23,44 @@ class VideoDecoderDropdown extends StatefulWidget {
 
 class _VideoDecoderDropdownState extends State<VideoDecoderDropdown> {
   VideoDecoderMode? _resolved;
+  bool _softwareBroken = false;
 
   @override
   void initState() {
     super.initState();
     VideoDecoderService.deviceFacts().then((facts) {
       if (mounted && facts != null) {
-        setState(() => _resolved = chooseDecoder(facts: facts).mode);
+        setState(() {
+          _resolved = chooseDecoder(facts: facts).mode;
+          _softwareBroken = isMediaTekTv(facts);
+        });
       }
     });
+  }
+
+  Future<void> _pick(String? value) async {
+    if (value == 'software' && _softwareBroken) {
+      final loc = context.loc;
+      final sure = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(loc.son_software_discouraged),
+          content: Text(loc.son_software_warning),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(loc.son_software_use_anyway)),
+            FilledButton(
+                autofocus: true,
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(loc.cancel)),
+          ],
+        ),
+      );
+      if (!(sure ?? false)) return;
+      await UserPreferences.setSoftwareDecoderOk(false);
+    }
+    widget.onChanged(value);
   }
 
   @override
@@ -49,7 +79,12 @@ class _VideoDecoderDropdownState extends State<VideoDecoderDropdown> {
       ('auto', auto),
       ('hw_direct', loc.video_decoding_hw),
       ('hw_copy', loc.dec_hw_copy),
-      ('software', loc.video_decoding_software),
+      (
+        'software',
+        _softwareBroken
+            ? loc.son_software_discouraged
+            : loc.video_decoding_software
+      ),
     ];
     // Un valor que esta versión no conoce se enseña como «Automático».
     final value =
@@ -64,7 +99,7 @@ class _VideoDecoderDropdownState extends State<VideoDecoderDropdown> {
       onPressed: () async {
         final chosen = await showRensiChoice<String>(context,
             title: loc.video_decoding_label, options: options, current: value);
-        if (chosen != null) widget.onChanged(chosen);
+        if (chosen != null && mounted) await _pick(chosen);
       },
     );
   }
