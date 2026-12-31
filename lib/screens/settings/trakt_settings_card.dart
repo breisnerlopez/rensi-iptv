@@ -189,6 +189,9 @@ class _TraktSettingsCardState extends State<TraktSettingsCard> {
         final on = s.enabled;
         final undoable = _service.undoable;
         return [
+          if (_service.asksSendOff)
+            _tile('envio_apagado', loc.trk_send_off_q,
+                onTap: () => askTraktSendOff(context, _service)),
           if (_service.heldCount > 0)
             _tile('pendientes',
                 loc.trk_held_q(_service.heldCount),

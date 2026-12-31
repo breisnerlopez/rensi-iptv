@@ -273,8 +273,10 @@ class TraktService extends ChangeNotifier
     auth.config = await TraktConfig.load();
     _settings = await TraktSettings.load();
     await store.load();
+    final adopted = store.sending == null;
     await _adoptOldState();
     await _noteSending();
+    await _checkSendOff(adopted: adopted);
     await _loadMatches();
     _resumeBlock();
     try {
@@ -288,13 +290,13 @@ class TraktService extends ChangeNotifier
 
   /// Estado de una versión sin «Enviar a Trakt lo que veo».
   ///
-  /// - Quien eligió «Solo descargar» o apagó «Registrar lo que veo» creyó elegir
-  ///   que no se enviara nada: se le hace verdad.
+  /// - Quien apagó «Registrar lo que veo» creyó elegir que no se enviara nada:
+  ///   se le hace verdad. «Solo descargar» no era eso: dejaba fuera lo que ya
+  ///   había al vincular, y lo nuevo se enviaba.
   /// - Lo que esperaba en la cola se aparta hasta que el usuario conteste.
   Future<void> _adoptOldState() async {
     if (store.sending != null || store.connectedAt == null) return;
-    if (store.decision == TraktUploadDecision.downloadOnly ||
-        !_settings.scrobble) {
+    if (!_settings.scrobble) {
       await UserPreferences.setTraktSend(false);
       _settings = await TraktSettings.load();
     }
@@ -305,6 +307,34 @@ class TraktService extends ChangeNotifier
     store.outbox.clear();
     await _startAfresh();
     await store.save();
+  }
+
+  /// Una vez, tras actualizar: ¿pudo apagar el envío la 2.24.1 y no el usuario?
+  /// Con [adopted] ([_adoptOldState] acaba de hacerlo) esa versión no pasó por
+  /// aquí. No se enciende solo: quien eligió «Solo recibir» queda igual.
+  Future<void> _checkSendOff({required bool adopted}) async {
+    if (store.askSendOff != null) return;
+    store.askSendOff = !adopted &&
+        store.connectedAt != null &&
+        store.decision == TraktUploadDecision.downloadOnly &&
+        !_settings.send &&
+        _settings.scrobble;
+    await store.save();
+  }
+
+  /// ¿Se enseña «El envío a Trakt está apagado»?
+  bool get asksSendOff =>
+      isConnected &&
+      _settings.enabled &&
+      !_settings.send &&
+      store.askSendOff == true;
+
+  /// Respuesta a esa pregunta; no se repite. Al encender, solo sale lo nuevo.
+  Future<void> answerSendOff({required bool turnOn}) async {
+    store.askSendOff = false;
+    await store.save();
+    if (turnOn) return updateSettings(() => UserPreferences.setTraktSend(true));
+    _notify();
   }
 
   /// A partir de ahora solo se envía lo nuevo.
@@ -342,6 +372,8 @@ class TraktService extends ChangeNotifier
       plan = TraktUploadPlan.empty;
     }
     store.sending = sends;
+    // Ya lo ha cambiado el usuario: no hay nada que preguntarle.
+    if (store.askSendOff == true) store.askSendOff = false;
     await store.save();
   }
 

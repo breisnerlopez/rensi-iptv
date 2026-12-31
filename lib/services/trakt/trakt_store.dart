@@ -436,6 +436,11 @@ class TraktStore {
   /// aún no tenía «Enviar a Trakt lo que veo».
   bool? sending;
 
+  /// Falta preguntar si se vuelve a encender el envío: la 2.24.1 lo apagó sola
+  /// a quien eligió «Solo descargar» al vincular, y su estado es idéntico al de
+  /// quien lo apagó a mano. Null = aún no se ha mirado.
+  bool? askSendOff;
+
   /// Cuándo se volvió a encender el envío (hora de este aparato): lo visto
   /// antes no sube, porque se vio con el envío apagado.
   DateTime? sendFrom;
@@ -622,6 +627,7 @@ class TraktStore {
     session = s['session'] is int ? s['session'] as int : 0;
     sending = s['sending'] is bool ? s['sending'] as bool : null;
     sendFrom = date('sendFrom');
+    askSendOff = s['askSendOff'] is bool ? s['askSendOff'] as bool : null;
     mutedAdds
       ..clear()
       ..addAll(list('mutedAdds').whereType<String>());
@@ -731,6 +737,7 @@ class TraktStore {
           'firstDayUploads': firstDayUploads,
           'session': session,
           'sending': sending,
+          'askSendOff': askSendOff,
           'sendFrom': sendFrom?.millisecondsSinceEpoch,
           'mutedAdds': mutedAdds.toList(),
           'mutedRemovals': mutedRemovals.toList(),
@@ -785,6 +792,7 @@ class TraktStore {
     firstDayUploads = 0;
     // Con otra cuenta se vuelve a preguntar por todo lo de este aparato.
     sendFrom = null;
+    askSendOff = false;
     mutedAdds.clear();
     mutedRemovals.clear();
     held.clear();
