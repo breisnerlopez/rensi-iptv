@@ -22,5 +22,9 @@
   "son_software_check_help": "{seconds} sn içinde yanıt gelmezse Otomatik'e dönülür.",
   "son_software_check_yes": "Evet, düzgün",
   "son_software_check_no": "Hayır, Otomatik'e dön",
-  "son_software_reverted": "Kod çözücü Otomatik'e alındı"
+  "son_software_reverted": "Kod çözücü Otomatik'e alındı",
+  "son_surface_texture_risk": "Bu TV'de Doku bazı HEVC videolarda donabilir.",
+  "son_plane_failed": "Bu TV videoyu gösteremedi. Yeniden denerseniz kaldığınız yerden açılır.",
+  "son_texture_blocked": "Oynatıcı yanıt vermiyor. Doku video çıkışıyla bu TV donabilir; Otomatik bunu önler. Uygulama yeniden başlayacak.",
+  "son_texture_leave": "Otomatik'e geç"
 }
