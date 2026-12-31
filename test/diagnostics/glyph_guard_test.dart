@@ -133,6 +133,24 @@ void main() {
     g.dispose();
   });
 
+  testWidgets('el segundo parpadeo espera a que se suelte el mando', (t) async {
+    answers = [sick];
+    final g = await guard(t);
+    await t.pump(GlyphGuard.first);
+    await t.pump();
+    expect(heals, 1);
+    for (var i = 0; i < 20; i++) {
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await t.pump(const Duration(seconds: 1));
+    }
+    expect(heals, 1);
+    await t.pump(GlyphGuard.quiet);
+    await t.pump(GlyphGuard.retry);
+    await t.pump();
+    expect(heals, 2);
+    g.dispose();
+  });
+
   testWidgets('la pantalla quieta: espera a que deje de pintar, con un límite',
       (t) async {
     final spin = AnimationController(vsync: t, duration: const Duration(seconds: 1));

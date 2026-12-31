@@ -208,7 +208,8 @@ class GlyphGuard with WidgetsBindingObserver {
           'motivo=${onlyWarn ? 'solo-aviso' : 'ya-recreada'}');
       return true;
     }
-    if (_wait) return false;
+    // El primer parpadeo, al abrir, no espera a que se suelte el mando; otro más sí.
+    if (_wait || (_heals > 0 && (_sinceKey?.isActive ?? false))) return false;
     _heals++;
     _sinceHeal = Timer(healEvery, () {});
     final clock = Stopwatch()..start();
