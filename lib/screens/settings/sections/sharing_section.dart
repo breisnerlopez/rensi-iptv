@@ -117,7 +117,7 @@ final sharingEntries = <SettingsEntry>[
     category: SettingsCategory.backup,
     order: 10,
     title: (loc) => loc.aju_backup_open,
-    help: (loc) => loc.export_subtitle,
+    help: (loc) => loc.bak_create_subtitle,
     opens: true,
     onPressed: _guarded(openBackupScreen),
   ),

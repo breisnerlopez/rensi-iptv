@@ -34,7 +34,7 @@
   "bak_undo_action": "Undo",
   "bak_auto_section": "Automatic backup",
   "bak_auto_title": "Weekly automatic backup",
-  "bak_auto_subtitle": "Keeps the last 5 on this device, without your list logins or accounts",
+  "bak_auto_subtitle": "Keeps the last 5 on this device. They include the names of your lists and the titles in favorites and history, but no logins or accounts",
   "bak_auto_failed": "The last automatic backup failed. It will try again when you open the app.",
   "bak_auto_target": "Save the automatic backup to",
   "bak_place_app": "App folder",
@@ -51,7 +51,7 @@
   "bak_where": "Where should it be saved?",
   "bak_no_place": "There is nowhere to save the backup on this device.",
   "bak_protect_title": "Protect the backup with a password?",
-  "bak_protect_body": "Only a password-protected backup includes your list logins, accounts and PIN; without one, you will have to enter them again after restoring. If you forget the password, the backup cannot be restored.",
+  "bak_protect_body": "Without a password, anyone who opens the file can see the names of your lists and the titles in your favorites and history. It leaves out your list logins, accounts and PIN: you will have to enter them again after restoring. With a password it includes everything, encrypted; if you forget it, the backup cannot be restored.",
   "bak_protect_yes": "With a password",
   "bak_protect_no": "Without a password",
   "bak_password": "Password",
@@ -168,7 +168,7 @@
   "bak_lost_file_lists": "contents of playlists loaded from a file",
   "bak_rollback_failed": "Rensi could not go back to the state before the update. Everything is still as it was. Free up space and try again.",
   "bak_find_old": "Look for backups from before reinstalling",
-  "bak_find_old_sub": "Android will ask for a permission so Rensi can read them",
+  "bak_find_old_sub": "Needs an Android permission; we explain why first",
   "bak_access_denied": "Without that permission Android does not let Rensi read them. Choose this option again to grant it, or send the backup from your phone.",
   "bak_files_grant": "Give permission",
   "bak_files_no_access": "Android does not show Rensi the files on this device without your permission.",
@@ -182,5 +182,10 @@
     }
   },
   "bak_files_system": "Use the Android file picker",
-  "bak_files_storage": "This device"
+  "bak_files_storage": "This device",
+  "bak_opening": "Opening the backup with your password…",
+  "bak_encrypting": "Creating and encrypting the backup…",
+  "bak_access_title": "Android will ask for a permission",
+  "bak_access_why": "If Rensi was reinstalled or its data was cleared, Android treats your backups as if they belonged to another app. To see them, it asks for access to photos, music or media files. Rensi only uses it to look for your backups and open the files you choose.",
+  "bak_from_file_sub": "Also works for backups from before reinstalling, with no permission needed. Those saved in Downloads are in the Rensi folder"
 }
