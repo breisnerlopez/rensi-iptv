@@ -667,8 +667,13 @@ void main() {
 
   test('una restauración a medias espera si solo se puede leer', () async {
     await richDevice();
+    // Válida: si se intentara recuperar, saldría bien y quitaría la marca.
+    await register(AppDatabase(NativeDatabase.memory()));
+    final point = await BackupService.exportBackupBytes();
+    await db().close();
+    await getIt.unregister<AppDatabase>();
     final dir = Directory('${support.path}/restore-points')..createSync();
-    File('${dir.path}/restore-1.json').writeAsStringSync('{}');
+    File('${dir.path}/restore-1.json').writeAsBytesSync(point);
     final mark = File('${dir.path}/pending')
       ..writeAsStringSync('restore-1.json');
     UpgradeGuard.debugBeforeCopy = () async => throw StateError('sin sitio');
