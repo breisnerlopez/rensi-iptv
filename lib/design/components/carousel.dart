@@ -186,7 +186,9 @@ class RensiCarousel extends StatelessWidget {
 
     final list = SizedBox(
       height: size.height,
-      child: RensiFocusMemory(
+      child: RensiRevealInset(
+        start: start - reserve,
+        child: RensiFocusMemory(
         id: id,
         child: ListView.builder(
           key: PageStorageKey<String>('carril:$id'),
@@ -210,7 +212,7 @@ class RensiCarousel extends StatelessWidget {
             ),
           ),
         ),
-      ),
+      )),
     );
 
     return RensiFocusSection(

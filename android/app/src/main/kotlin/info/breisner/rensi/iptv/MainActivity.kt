@@ -77,10 +77,17 @@ class MainActivity : AudioServiceActivity() {
     // Any? so the class still loads on older API levels (the type is 31+).
     private var telephonyCallback: Any? = null
 
+    // Before the engine exists: creating it already runs Dart (see TvDevice).
+    override fun provideFlutterEngine(context: android.content.Context): FlutterEngine? {
+        TvDevice.publish(context)
+        return super.provideFlutterEngine(context)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         // Diagnostics and self-update channel (no-op if the cached engine has it).
         flutterEngine.plugins.add(info.breisner.rensi.iptv.update.RensiSystemPlugin())
+        TvDevice.push(this, flutterEngine.dartExecutor.binaryMessenger)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, pipChannel)
             .setMethodCallHandler { call, result ->
@@ -556,16 +563,7 @@ class MainActivity : AudioServiceActivity() {
 
     // True on real Android TV / leanback devices. Used by Dart as the primary
     // (platform-level) TV signal instead of guessing from screen width.
-    private fun isTelevision(): Boolean {
-        val uiModeManager = getSystemService(android.content.Context.UI_MODE_SERVICE)
-            as? android.app.UiModeManager
-        if (uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION) {
-            return true
-        }
-        return packageManager.hasSystemFeature(
-            android.content.pm.PackageManager.FEATURE_LEANBACK
-        ) || packageManager.hasSystemFeature("android.hardware.type.television")
-    }
+    private fun isTelevision(): Boolean = TvDevice.isTelevision(this)
 
     private fun isPipSupported(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
