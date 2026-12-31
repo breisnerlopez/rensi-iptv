@@ -167,7 +167,9 @@ void main() {
     await t.sendKeyEvent(kDown);
     await t.pump(const Duration(milliseconds: 60));
     await t.sendKeyEvent(kRight);
-    await t.pump(const Duration(milliseconds: 260));
+    // Por partes: el foco entra en los canales ANTES de que venzan los 150 ms.
+    await t.pump(const Duration(milliseconds: 60));
+    await t.pump(const Duration(milliseconds: 200));
     await settle(t);
     expect(focusedKey(), 'f:live:channel:0');
     await key(t, kDown);

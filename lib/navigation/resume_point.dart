@@ -115,9 +115,11 @@ abstract final class ResumePoint {
   /// Se desmonta el armazón: guarda ya lo que estuviera esperando.
   static void flush() {
     if (_timer != null) unawaited(save());
+    _here = null;
   }
 
   static void _later() {
+    if (_here == null) return; // sin armazón no hay a dónde volver
     _timer ??= Timer(_debounce, () => unawaited(save()));
   }
 
