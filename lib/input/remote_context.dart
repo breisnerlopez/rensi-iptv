@@ -68,7 +68,10 @@ class RemoteContextInfo {
       if (found != null) return;
       if (w is RemoteContextScope) {
         found = RemoteContextInfo(w.remoteContext,
-            onControls: w.controls, owner: e);
+            onControls: w.controls ||
+                (w.remoteContext.isPlayer &&
+                    (playerControlsOpen?.call() ?? false)),
+            owner: e);
       } else if (w is EpgGuideSheet) {
         found = RemoteContextInfo(RemoteContext.guide, owner: e);
       } else if (w is PlayerWidget) {
