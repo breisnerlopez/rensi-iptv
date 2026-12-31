@@ -336,6 +336,10 @@ class HomeShellState extends State<HomeShell>
 
   // --- Foco -----------------------------------------------------------------
 
+  /// Otra pantalla encima. Se mira otra vez al ir a pedir el foco: entre medias
+  /// ha pasado un fotograma y pudo abrirse el reproductor.
+  bool get _covered => ModalRoute.of(context)?.isCurrent == false;
+
   /// Teclado físico en tableta: una sección que gestiona sus flechas y no tiene
   /// nada más a la izquierda.
   void focusRail() {
@@ -354,12 +358,16 @@ class HomeShellState extends State<HomeShell>
     // Tras el fotograma: la sección que entra aún está excluida del foco.
     SchedulerBinding.instance.addPostFrameCallback((_) {
       if (!mounted || section != _current) return;
+      if (_covered) {
+        _focusOnReturn = true;
+        return;
+      }
       final scope = _scope(section)..requestFocus();
       if (scope.focusedChild == null) {
         // Una pantalla sin `autofocus`: el foco no puede quedarse en el aire.
         // Un fotograma más, por si la sección acaba de construirse.
         SchedulerBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || section != _current || _railOwned) return;
+          if (!mounted || section != _current || _railOwned || _covered) return;
           if (scope.focusedChild == null) _focusFirst(scope);
         });
         SchedulerBinding.instance.ensureVisualUpdate();

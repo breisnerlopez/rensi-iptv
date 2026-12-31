@@ -197,7 +197,8 @@ enum PlayerPhase {
 }
 
 /// Secciones de la app a las que se puede ir desde el vídeo.
-enum PlayerDestination { live, movies, series, search }
+/// [lastChannel]: En vivo, con el último canal ya puesto.
+enum PlayerDestination { live, movies, series, search, lastChannel }
 
 /// Estado observable del reproductor, sin la posición.
 @immutable

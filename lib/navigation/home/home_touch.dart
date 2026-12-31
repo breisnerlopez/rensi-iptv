@@ -85,6 +85,8 @@ class HomeTouch extends StatelessWidget {
     final m = RensiMetrics.of(context);
     final loc = context.loc;
     final featured = _featured;
+    final cats = HomeCategoryRows.of(categories, layout,
+        movies: shelves.movies, series: shelves.series);
     final rows = <(String, Widget Function(BuildContext))>[
       ('notices', (_) => notices),
       if (continueWatching.isNotEmpty || featured.isNotEmpty)
@@ -113,6 +115,7 @@ class HomeTouch extends StatelessWidget {
                       ),
                 ),
             ],
+          HomeBlock.fromPhone => const [], // solo la TV recibe
           HomeBlock.upNext => [
               if (discovery.upNext.isNotEmpty)
                 (
@@ -139,14 +142,16 @@ class HomeTouch extends StatelessWidget {
               if (shelves.movies.isNotEmpty)
                 (
                   'recent_movies',
-                  (_) => _posters(context, m, block, shelves.movies),
+                  (_) => _posters(
+                      context, m, block, shelves.movies, cats.allMovies),
                 ),
             ],
           HomeBlock.recentSeries => [
               if (shelves.series.isNotEmpty)
                 (
                   'recent_series',
-                  (_) => _posters(context, m, block, shelves.series),
+                  (_) => _posters(
+                      context, m, block, shelves.series, cats.allSeries),
                 ),
             ],
           HomeBlock.popular => [
@@ -154,7 +159,7 @@ class HomeTouch extends StatelessWidget {
                 ('popular', (_) => _popular(context, m)),
             ],
           HomeBlock.categories => [
-              for (final c in categories)
+              for (final c in cats.shown)
                 (
                   'c:${c.category.type.name}:${c.category.categoryId}',
                   (_) => _category(context, c, m),
@@ -281,10 +286,12 @@ class HomeTouch extends StatelessWidget {
       );
 
   Widget _posters(BuildContext context, RensiMetrics m, HomeBlock block,
-          List<ContentItem> items) =>
+          List<ContentItem> items, CategoryViewModel? all) =>
       _section(
         context,
         title: block.title(context),
+        onSeeAll:
+            all == null || onSeeAll == null ? null : () => onSeeAll!(all),
         child: RensiRail(
           sidePadding: m.marginH,
           posterWidth: m.posterWidth,

@@ -21,6 +21,7 @@ import '../models/playlist_model.dart';
 import '../models/watch_history.dart';
 import '../repositories/user_preferences.dart';
 import '../utils/connectivity_helper.dart';
+import 'package:rensi_iptv/utils/resume_position.dart';
 import '../services/app_state.dart';
 import '../services/service_locator.dart';
 import '../services/event_bus.dart';
@@ -615,7 +616,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
             ? limit
             : const Duration(seconds: 3));
     await sender.connect(host, tv.port, secure: tv.secure).timeout(limit);
-    return tv.reachedAt(host);
+    return tv.reachedAt(host).named(sender.peerHello?.name ?? '');
   }
 
   /// Busca en la red la TV [tvId], esté en la dirección que esté.
@@ -665,6 +666,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     _wrongPin = false;
     try {
       final ok = await _sender!.pair(pin);
+      _device = _device?.named(_sender!.peerHello?.name ?? '');
       if (!ok) {
         _wrongPin = true;
         notifyListeners();
@@ -2539,11 +2541,10 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Posición para reanudar. Algo ya visto entero vuelve a empezar: arrancar a
   /// segundos del final lo daría por terminado al instante.
-  static int _resumable(WatchHistory? h) {
-    final pos = h?.watchDuration?.inMilliseconds ?? 0;
-    final dur = h?.totalDuration?.inMilliseconds ?? 0;
-    return dur > 0 && pos >= dur * 0.95 ? 0 : pos;
-  }
+  static int _resumable(WatchHistory? h) => resumeStartMs(
+        h?.watchDuration?.inMilliseconds ?? 0,
+        h?.totalDuration?.inMilliseconds ?? 0,
+      );
 
   /// Un episodio viaja siempre con su serie: el resto de la temporada y las
   /// siguientes, aunque quien lo envió no pasara la cola o pasara una parte.

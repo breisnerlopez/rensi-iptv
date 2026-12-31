@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/models/epg_entry.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/navigation/app_section.dart';
 import 'package:rensi_iptv/navigation/home_shell.dart';
 import 'package:rensi_iptv/redesign/live_redesign.dart';
@@ -19,6 +20,7 @@ import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/live/live_handover.dart';
 import 'package:rensi_iptv/services/live/live_recents.dart';
 import 'package:rensi_iptv/services/live/live_rules.dart';
+import 'package:rensi_iptv/services/live/live_zap_queue.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/widgets/live/live_channel_source.dart';
@@ -400,6 +402,44 @@ void main() {
       expect(pager.loadedItems, greaterThan(before));
       expect(rebuilt, isEmpty, reason: 'nadie la esperaba en pantalla');
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('el mismo id en dos listas son dos canales', (tester) async {
+      final q = xtreamList('p2', 'Otra');
+      await seed(tester);
+      late ContentItem own, other;
+      await tester.runAsync(() async {
+        await harnessDb.insertPlaylist(q);
+        await seedXtream(harnessDb, playlistId: 'p2');
+        Future<ContentItem> zeta(Playlist p) async {
+          final source = LiveChannelSource(p);
+          return (await source.page(await source.search('zeta'), 0)).single;
+        }
+
+        own = await zeta(fakePlaylist);
+        other = await zeta(q);
+      });
+      expect(own.id, other.id);
+      LiveZapQueue.openingFromChannels([(fakePlaylist, 'n1'), (q, 'n1')]);
+      await pumpAt(
+          tester,
+          LiveStreamScreen(content: own, player: (_, __) => const SizedBox()),
+          tv960);
+      for (var i = 0; i < 20 && LiveZapQueue.current == null; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump();
+      }
+      expect(LiveZapQueue.current!.items, hasLength(2));
+      await tester.pump(const Duration(seconds: 5));
+      EventBus().emit('player_content_item', other);
+      await tester.pump();
+      expect(AppState.currentPlaylist!.id, 'p2',
+          reason: 'historial y guía, de la suya');
+      await tester.pump(const Duration(seconds: 11));
+      expect(await LiveRecents.read('p2'), ['n1']);
+      expect(await LiveRecents.read('p1'), isNull);
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('en incógnito no se apunta nada; al quitarlo, sí',

@@ -44,9 +44,6 @@ class TmdbSearchResult {
       ? ''
       : 'https://image.tmdb.org/t/p/w780$posterPath';
 
-  String get mediaTypeLabel =>
-      mediaType == TmdbMediaType.movie ? 'Movie' : 'TV';
-
   String? get releaseYear {
     if (releaseDate == null || releaseDate!.length < 4) return null;
     return releaseDate!.substring(0, 4);

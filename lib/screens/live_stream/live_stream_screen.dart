@@ -66,9 +66,15 @@ class _LiveStreamScreenState extends State<LiveStreamScreen> {
     _onChannel(widget.content);
   }
 
+  static String? _playlistIdOf(ContentItem item) =>
+      item.liveStream?.playlistId ?? item.m3uItem?.playlistId;
+
   void _onChannel(ContentItem item) {
     if (!mounted) return;
-    final same = item.id == _playing.id && _dwell != null;
+    // Dos listas pueden usar el mismo id para canales distintos.
+    final same = _dwell != null &&
+        item.id == _playing.id &&
+        _playlistIdOf(item) == _playlistIdOf(_playing);
     _playing = item;
     if (same) return;
     // Con todas las fuentes juntas, el canal siguiente puede ser de otra lista:
@@ -80,9 +86,7 @@ class _LiveStreamScreenState extends State<LiveStreamScreen> {
     _dwell?.cancel();
     _dwell = Timer(LiveRecents.dwell, () {
       if (PlayerState.incognito.value) return;
-      final playlistId = item.liveStream?.playlistId ??
-          item.m3uItem?.playlistId ??
-          AppState.currentPlaylist?.id;
+      final playlistId = _playlistIdOf(item) ?? AppState.currentPlaylist?.id;
       if (playlistId != null) unawaited(LiveRecents.add(playlistId, item));
     });
     _follow?.cancel();

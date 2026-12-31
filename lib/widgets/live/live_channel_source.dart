@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
+import 'package:rensi_iptv/a11y/active_localizations.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/live_stream.dart';
@@ -280,7 +281,8 @@ class LiveChannelSource {
       item.liveStream?.number ?? M3uCatchup.numberOf(item.m3uItem?.tvgRec);
 
   Expression<int> get _number => _xtream
-      ? _db.liveStreams.channelNumber
+      // Algunos paneles mandan 0: es no tener número.
+      ? const CustomExpression<int>('nullif(num, 0)')
       : const CustomExpression<int>(M3uCatchup.numberSql);
 
   /// ¿La lista numera sus canales?
@@ -788,7 +790,10 @@ class LiveChannelSource {
   static ContentItem _m3uItem(M3uItemData row) {
     final it = M3uItem.fromData(row);
     return ContentItem(
-        it.url, it.name ?? '', it.tvgLogo ?? '', ContentType.liveStream,
+        it.url,
+        it.name ?? activeLocalizations().acc_no_name,
+        it.tvgLogo ?? '',
+        ContentType.liveStream,
         m3uItem: it);
   }
 }

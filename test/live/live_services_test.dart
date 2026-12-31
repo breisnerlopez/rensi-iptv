@@ -470,7 +470,8 @@ void main() {
         ]);
         // Los tres primeros, ocultos; los pares, sin número del proveedor.
         String cat(int i) => i < 3 ? 'oculta' : (i.isEven ? 'a' : 'b');
-        int? own(int i) => i.isEven ? null : 500 + i;
+        // Y uno con un 0, que es lo mismo que nada.
+        int? own(int i) => i == 7 ? 0 : (i.isEven ? null : 500 + i);
         if (xtream) {
           await harnessDb.insertLiveStreams([
             for (var i = 0; i < 12; i++)
@@ -483,7 +484,7 @@ void main() {
               m3uChannel('i$i', 'N${99 - i}',
                   playlistId: 'u',
                   category: cat(i),
-                  rec: own(i) == null ? null : '0;;;#${own(i)}'),
+                  rec: (own(i) ?? 0) == 0 ? null : '0;;;#${own(i)}'),
           ]);
         }
         await UserPreferences.setHiddenCategories(['oculta']);
@@ -493,6 +494,7 @@ void main() {
         };
         expect(guide['i3'], 503);
         expect(guide['i4'], 5);
+        expect(guide['i7'], 8);
         for (final order in LiveChannelOrder.values) {
           await LiveRules.setChannelOrder('u', order);
           final source = LiveChannelSource(l);

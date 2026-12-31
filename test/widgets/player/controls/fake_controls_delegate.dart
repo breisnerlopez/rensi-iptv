@@ -39,8 +39,10 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
     Duration position = const Duration(minutes: 10),
     Duration duration = const Duration(minutes: 50),
     PlayerControlsSettings settings = const PlayerControlsSettings(),
+    bool canExitAtEnd = true,
   }) =>
       FakeControlsDelegate(
+        canExitAtEnd: canExitAtEnd,
         kind: PlayerContentKind.episode,
         index: index,
         position: position,

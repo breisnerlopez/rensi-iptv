@@ -34,6 +34,7 @@ import 'package:rensi_iptv/widgets/player/player_result.dart';
 import 'package:rensi_iptv/widgets/player-buttons/back_button_widget.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
+import 'package:rensi_iptv/widgets/player/controls/tv_player_parts.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
 import 'package:wakelock_plus/wakelock_plus.dart' as wl;
 
@@ -436,12 +437,12 @@ class PlayerBench {
     if (t.any(numero)) out.add('numero ${t.widget<Text>(numero.first).data}');
     final pista = find.ancestor(
         of: find.byWidgetPredicate((w) =>
-            w is Text &&
+            w is TvKeyText &&
             const {
               'Mantén OK para audio y subtítulos', // móvil
               'OK pausa · ◀︎ ▶︎ saltar · ▼ audio y subtítulos',
               'OK opciones · ▲ ▼ canal · ◀︎ lista de canales',
-            }.contains(w.data)),
+            }.contains(w.text)),
         matching: find.byType(AnimatedOpacity));
     if (t.any(pista) && t.widget<AnimatedOpacity>(pista.first).opacity == 1) {
       out.add('pista-ok');
@@ -460,7 +461,7 @@ class PlayerBench {
     if (PlayerState.showVideoSettings && texto('Pista de audio')) {
       out.add('ajustes');
     }
-    if (texto('Información del video')) out.add('info');
+    if (texto('Datos del vídeo')) out.add('info');
     final tv = controlesTv;
     if (tv != null) {
       // Capa de controles de TV: su nombre y, entre paréntesis, el foco lógico

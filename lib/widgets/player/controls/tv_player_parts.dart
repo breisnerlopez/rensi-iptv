@@ -196,3 +196,39 @@ class TvKeyHint extends StatelessWidget {
     ]);
   }
 }
+
+/// Texto con teclas de flecha (◀ ▶ ▲ ▼) dibujadas con los iconos de la app: en
+/// la tipografía de la TV esos caracteres salen como emoji.
+class TvKeyText extends StatelessWidget {
+  const TvKeyText(this.text, {super.key, required this.style});
+  final String text;
+  final TextStyle style;
+
+  static const _icons = {
+    '◀': PlayerIcons.keyLeft,
+    '▶': PlayerIcons.keyRight,
+    '▲': PlayerIcons.keyUp,
+    '▼': PlayerIcons.keyDown,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final spans = <InlineSpan>[];
+    text.replaceAll('\uFE0E', '').splitMapJoin(
+      RegExp('[◀▶▲▼]'),
+      onMatch: (m) {
+        spans.add(WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Icon(_icons[m[0]],
+              size: (style.fontSize ?? 14) * 1.25, color: style.color),
+        ));
+        return '';
+      },
+      onNonMatch: (s) {
+        if (s.isNotEmpty) spans.add(TextSpan(text: s));
+        return '';
+      },
+    );
+    return Text.rich(TextSpan(children: spans), style: style);
+  }
+}

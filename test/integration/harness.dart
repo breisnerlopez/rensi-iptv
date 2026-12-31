@@ -28,6 +28,7 @@ import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/supported_languages.dart';
+import 'package:rensi_iptv/navigation/guide_bridge.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/discovery/discovery_service.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
@@ -35,6 +36,7 @@ import 'package:rensi_iptv/utils/app_themes.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 
 import '../helpers/test_database.dart';
+import '../navigation/nav_harness.dart' show NoGuide;
 
 final GlobalKey harnessBoundaryKey = GlobalKey();
 
@@ -65,6 +67,11 @@ Future<void> setUpHarness(
         (call) => call.method == 'isTelevision' ? tv : false);
   }
   await ResponsiveHelper.initTelevisionFlag();
+  // La guía de verdad (`epg.db`) contesta desde otro isolate: con el reloj
+  // simulado la respuesta no llega y el test acaba con su tiempo límite
+  // pendiente. Solo pasaba en máquinas sin `libsqlite3.so`, donde falla al
+  // abrirse. Se prueba en test/navigation/guide_store_test.dart.
+  GuideBridge.store = (_) => const NoGuide();
 
   // Clear static/singleton state that leaks between tests.
   PlaylistService.invalidateCache();

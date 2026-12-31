@@ -15,5 +15,7 @@
   "dat_live_empty_hint": "此列表没有频道。请在设置中刷新内容或切换来源。",
   "dat_live_no_recents": "最近观看的频道会显示在这里。",
   "dat_needs_attention": "需要处理",
-  "dat_refresh_running": "此列表已在后台更新。"
+  "dat_refresh_running": "此列表已在后台更新。",
+  "dat_play_unreachable": "服务器没有响应或不允许打开此内容。请检查网络；如果其他内容正常，则是提供商的问题。",
+  "dat_play_unreadable": "视频已损坏，或其格式无法在此设备上读取。"
 }

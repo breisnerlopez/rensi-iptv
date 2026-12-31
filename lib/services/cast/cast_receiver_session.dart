@@ -640,6 +640,7 @@ class CastReceiverSession {
   /// Lo que falla al abrir se reintenta una vez. Un corte a mitad, mientras cada
   /// intento avance algo: es la red, no el vídeo.
   bool _worthRetrying(String code) {
+    if (code == CastErrorCode.tvClosed) return false;
     if (!_retried) return isLive || code != CastErrorCode.timeout;
     return !isLive && _pos - _openedAt > 1000 && ++_cuts < _maxCuts;
   }
@@ -654,6 +655,7 @@ class CastReceiverSession {
     final id = current?.id;
     if (!again) {
       if (isLive) return;
+      if (_error == CastErrorCode.tvClosed) return _armClose(errorGrace);
       _failures++;
       if (!_hasNext || !_autoNext || _failures >= _maxFailures) {
         _armClose(errorGrace);

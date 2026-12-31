@@ -2,7 +2,10 @@ package info.breisner.rensi.iptv
 
 import android.app.Activity
 import android.app.PictureInPictureParams
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.speech.RecognizerIntent
@@ -94,7 +97,7 @@ class MainActivity : AudioServiceActivity() {
         return super.provideFlutterEngine(context)
     }
 
-    // Plano de vídeo de la TV: apagado salvo que el ajuste lo pida. Se decide una
+    // Plano de vídeo de la TV: en automático solo en MediaTek. Se decide una
     // vez, porque la transparencia queda fijada al crear la vista de Flutter.
     private val usesVideoPlane by lazy { VideoPlaneHost.activoPara(this, isTelevision()) }
     private var videoPlane: VideoPlaneHost? = null
@@ -117,6 +120,8 @@ class MainActivity : AudioServiceActivity() {
         }
         // Diagnostics and self-update channel (no-op if the cached engine has it).
         flutterEngine.plugins.add(info.breisner.rensi.iptv.update.RensiSystemPlugin())
+        // Cast receiver: reachable from the background (no-op if already added).
+        flutterEngine.plugins.add(info.breisner.rensi.iptv.cast.CastReceiverPlugin())
         remoteKeys = info.breisner.rensi.iptv.input.RemoteKeyChannel(
             flutterEngine.dartExecutor.binaryMessenger,
         )
@@ -556,12 +561,33 @@ class MainActivity : AudioServiceActivity() {
         return super.dispatchKeyEvent(event)
     }
 
-    // True when a recognizer that can satisfy ACTION_RECOGNIZE_SPEECH is
-    // installed. Many TV boxes have none — Dart hides the mic when this is false.
-    private fun isVoiceAvailable(): Boolean {
+    // Many TV boxes have no recognizer — Dart hides the mic when this is false.
+    private fun isVoiceAvailable(): Boolean = voiceRecognizer() != null
+
+    // The one activity to dictate with. Google TV ships two (the Google app and
+    // Speech Services) and an implicit intent opens "Complete action using".
+    // Order: the one the user made the default, Google's, any system one, or the
+    // only one there is.
+    private fun voiceRecognizer(): ComponentName? {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-        return intent.resolveActivity(packageManager) != null
+        val found = packageManager
+            .queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            .map { it.activityInfo }
+            .filter { it.exported && it.permission == null }
+        // With no default this is the system chooser, which is not in the list.
+        val default = intent.resolveActivity(packageManager)
+        val pick = found.firstOrNull { it.packageName == default?.packageName && it.name == default.className }
+            ?: voicePackages.firstNotNullOfOrNull { name -> found.firstOrNull { it.packageName == name } }
+            ?: found.firstOrNull { it.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0 }
+            ?: found.singleOrNull()
+        return pick?.let { ComponentName(it.packageName, it.name) }
     }
+
+    private val voicePackages = listOf(
+        "com.google.android.katniss", // Google app on TV
+        "com.google.android.googlequicksearchbox", // Google app on phones
+        "com.google.android.tts", // Speech Services
+    )
 
     // Launches the system voice overlay and stores [result] to be completed once
     // by onActivityResult. Uses FREE_FORM (dictation, not command grammar). No
@@ -577,7 +603,13 @@ class MainActivity : AudioServiceActivity() {
             result.error("busy", null, null)
             return
         }
+        val recognizer = voiceRecognizer()
+        if (recognizer == null) {
+            result.error("unavailable", null, null)
+            return
+        }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            component = recognizer
             putExtra(
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
@@ -588,10 +620,6 @@ class MainActivity : AudioServiceActivity() {
             if (!locale.isNullOrBlank()) {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
             }
-        }
-        if (intent.resolveActivity(packageManager) == null) {
-            result.error("unavailable", null, null)
-            return
         }
         pendingVoiceResult = result
         try {

@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/prefs/copia_prefs.dart';
 import 'package:rensi_iptv/repositories/prefs/pref_key.dart';
 import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
@@ -93,6 +94,7 @@ void main() {
               title: 'Capítulo $stream',
               containerExtension: const Value('mkv'),
               providerId: const Value('prov'),
+              watchedAt: Value(DateTime(2026, 2, 1)),
             ),
           );
 
@@ -427,6 +429,49 @@ void main() {
       expect(await watched(), 1000);
     });
 
+    test('combinar nunca quita el «visto»: queda el más reciente', () async {
+      Future<DateTime?> mark(String stream) async =>
+          (await env.db.select(env.db.watchHistories).get())
+              .singleWhere((r) => r.streamId == stream)
+              .watchedAt;
+      int secs(DateTime d) => d.millisecondsSinceEpoch ~/ 1000;
+      Future<void> restore(String stream, DateTime at, {DateTime? seen}) async =>
+          BackupService.importBackupBytes(await v2({
+            'tables': {
+              'watch_histories': [
+                {
+                  'playlist_id': 'a',
+                  'content_type': ContentType.series.index,
+                  'stream_id': stream,
+                  'watch_duration': 30000,
+                  'total_duration': 180000,
+                  'last_watched': secs(at),
+                  'title': stream,
+                  if (seen != null) 'watched_at': secs(seen),
+                },
+              ],
+            },
+          }));
+
+      // `history` pone la marca el 1 de febrero.
+      await history('a', 'visto', 1000);
+      await restore('visto', DateTime(2026, 5));
+      expect(await mark('visto'), DateTime(2026, 2, 1),
+          reason: 'copia del esquema 19, más reciente y a medias');
+      await restore('visto', DateTime(2026, 6), seen: DateTime(2026, 1));
+      expect(await mark('visto'), DateTime(2026, 2, 1));
+      await restore('visto', DateTime(2026, 1), seen: DateTime(2026, 4));
+      expect(await mark('visto'), DateTime(2026, 4),
+          reason: 'aunque la fila de aquí sea la que se queda');
+
+      // Terminado antes de existir la marca: se deduce de la posición.
+      await history('a', 'antiguo', 179000);
+      await env.db.customStatement(
+          "UPDATE watch_histories SET watched_at = NULL WHERE stream_id = 'antiguo'");
+      await restore('antiguo', DateTime(2026, 5));
+      expect(await mark('antiguo'), DateTime(2026, 3, 4));
+    });
+
     test('añadir lo que falta: lo de aquí no cambia', () async {
       final report = await BackupService.importBackupBytes(
         await thenLocal(),
@@ -613,21 +658,81 @@ void main() {
       });
       final preview = await BackupService.previewBackupBytes(bytes);
       expect(preview.header.formatVersion, 1);
-      expect((preview.history, preview.favorites, preview.settings), (1, 1, 1));
+      expect((preview.history, preview.favorites, preview.settings), (1, 1, 2));
       expect(preview.invalidItems, 1);
       expect(await PlaylistService.getPlaylists(), isEmpty,
           reason: 'mirar no escribe');
 
       final report = await BackupService.importBackupBytes(bytes);
-      expect(report.ignoredKeys, unorderedEquals(['volume', 'clave_retirada']));
+      expect(report.ignoredKeys, ['clave_retirada']);
       expect(await UserPreferences.getLocale(), 'pt');
-      expect(await UserPreferences.getVolume(), 100,
-          reason: 'no dice de qué aparato era');
+      expect(await UserPreferences.getVolume(), 30);
       expect(await TmdbCredentialsService.getStoredCredential(), 'antigua');
       final fav = (await env.db.getAllFavorites()).single;
       expect(fav.updatedAt.toUtc(), DateTime.utc(2025, 1, 2));
       expect((await env.db.select(env.db.watchHistories).getSingle()).title,
           'Película');
+    });
+
+    test('una copia hecha por 2.23.0 se restaura entera', () async {
+      final file = File('test/fixtures/copia_2_23_0.json');
+      final old = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      final settings = old['settings'] as Map<String, dynamic>;
+      expect(settings, hasLength(26),
+          reason: 'todas las claves que exportaba 2.23.0');
+
+      final report =
+          await BackupService.importBackupBytes(await file.readAsBytes());
+      expect(report.ignoredKeys, isEmpty);
+      expect(report.invalidItems, 0);
+      final prefs = await SharedPreferences.getInstance();
+      expect({for (final k in settings.keys) k: prefs.get(k)}, settings);
+      expect(await UserPreferences.getVolume(), 63);
+
+      expect(await TmdbCredentialsService.getStoredCredential(),
+          (old['credentials'] as Map)['tmdb']);
+      expect(
+        {
+          for (final p in await PlaylistService.getPlaylists())
+            p.id: (p.name, '${p.type}', p.url, p.username, p.password),
+        },
+        {
+          for (final p in old['playlists'] as List)
+            p['id']: (p['name'], p['type'], p['url'], p['username'], p['password']),
+        },
+      );
+      expect(
+        {
+          for (final h in await env.db.select(env.db.watchHistories).get())
+            '${h.playlistId}/${h.streamId}': (h.watchDuration, h.totalDuration),
+        },
+        {
+          for (final h in old['watchHistory'] as List)
+            '${h['playlist_id']}/${h['stream_id']}':
+                (h['watch_duration'], h['total_duration']),
+        },
+      );
+      expect((await env.db.getAllFavorites()).map((f) => f.id).toSet(),
+          {for (final f in old['favorites'] as List) f['id']});
+    });
+
+    test('volumen y decodificador sin aparato: se dan por propios', () async {
+      Future<BackupReport> restore(Map<String, Object> settings) =>
+          BackupService.importBackupBytes(jsonBytes(
+              {'schemaVersion': 1, 'playlists': [], 'settings': settings}));
+
+      await restore({'volume': 250, 'video_decoder_mode': 'software'});
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('video_decoder_mode'), 'software');
+
+      final report =
+          await restore({'volume': 40, 'video_decoder_mode': 'hw_copy'});
+      expect(prefs.getDouble('volume'), 40);
+      expect(prefs.getString('video_decoder_mode'), 'software');
+      expect(report.ignoredKeys, ['video_decoder_mode']);
+
+      expect((await restore({'volume': 'alto'})).invalidItems, 1);
+      expect(prefs.getDouble('volume'), 40);
     });
 
     test('al reemplazar no borra ajustes que aquella versión no guardaba',
@@ -930,6 +1035,34 @@ void main() {
       final files = Directory('${env.support.path}/restore-points').listSync();
       expect(files, hasLength(2));
     });
+  });
+
+  test('una copia del esquema 19, sin la marca de visto, entra entera',
+      () async {
+    final report = await BackupService.importBackupBytes(await v2({
+      'tables': {
+        'watch_histories': [
+          for (final (id, ms) in [('acabada', 5900000), ('a medias', 600000)])
+            {
+              'playlist_id': 'a',
+              'content_type': 1,
+              'stream_id': id,
+              'watch_duration': ms,
+              'total_duration': 6000000,
+              'last_watched': 1700000000,
+              'title': id,
+            },
+        ],
+      },
+    }));
+    expect((report.history, report.invalidItems), (2, 0));
+    final seen = {
+      for (final r in await env.db.select(env.db.watchHistories).get())
+        r.streamId: WatchHistory.fromDrift(r),
+    };
+    expect(seen['acabada']!.watchedAt, isNull);
+    expect(seen['acabada']!.isWatched, isTrue);
+    expect(seen['a medias']!.isWatched, isFalse);
   });
 
   test('una columna obligatoria que la copia no conocía no tira sus filas',

@@ -42,7 +42,10 @@ class EpgChannels {
           archiveDays: (r.read(t.tvArchive) ?? 0) > 0
               ? r.read(t.tvArchiveDuration) ?? 0
               : 0,
-          number: r.read(t.channelNumber) ?? i + 1,
+          number: switch (r.read(t.channelNumber)) {
+            final n? when n != 0 => n,
+            _ => i + 1,
+          },
         ),
     ];
   }

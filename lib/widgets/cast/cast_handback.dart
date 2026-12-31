@@ -31,6 +31,7 @@ Future<void> continueCastHere(
         queue: items,
         // Sin posición (falló al abrir) decide el historial del teléfono.
         startPositionMs: back.positionMs > 0 ? back.positionMs : null,
+        skipCastGate: true,
       ),
     ),
   ));

@@ -108,7 +108,7 @@ void main() {
     for (final id in ['f:source:otra', 'f:source:add', 'f:source:manage']) {
       expect(focusedKey(), 'f:rail:source');
       await choose(id);
-      expect(find.text('Ingresa el PIN'), findsOneWidget, reason: id);
+      expect(find.text('Introduce el PIN'), findsOneWidget, reason: id);
       await androidBack(tester);
       await settle(tester);
       expect(find.byType(XtreamCodeHomeScreen), findsOneWidget, reason: id);

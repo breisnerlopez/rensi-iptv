@@ -190,7 +190,7 @@ class UnifiedCatalog implements CatalogReader {
             : ('(${_works(q).$1})', _works(q).$2);
         return CatalogRepository.lettersOf(await _db
             .customSelect(
-              "SELECT substr(COALESCE(name, ''), 1, 1) AS c, COUNT(*) AS n "
+              "SELECT ${CatalogRepository.initialOf('name')} AS c, COUNT(*) AS n "
               'FROM $from GROUP BY c ORDER BY c',
               variables: args,
             )

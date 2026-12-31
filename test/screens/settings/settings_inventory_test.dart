@@ -38,7 +38,7 @@ const _before = {
   'Acelerar al mantener': 'speed_up_on_long_press',
   'Buscar con doble toque': 'seek_on_double_tap',
   // Subtítulos (era una pantalla aparte)
-  'Tamaño de fuente': 'subtitle_font_size',
+  'Tamaño de la letra': 'subtitle_font_size',
   'Altura de línea': 'subtitle_height',
   'Espaciado de letras': 'subtitle_letter_spacing',
   'Espaciado de palabras': 'subtitle_word_spacing',
@@ -64,7 +64,7 @@ const _before = {
   'Exportar': 'backup_open',
   'Importar': 'backup_restore',
   'Importar desde URL': 'backup_from_url',
-  'Limpiar todo el historial': 'clear_history',
+  'Borrar todo el historial': 'clear_history',
   'Versión': 'app_version',
   'Desarrollador': 'developer',
   'GitHub': 'github',
@@ -203,6 +203,7 @@ void main() {
     expect(tv.difference(phone), {
       'tv_home', 'tv_text_scale', 'remote', //
       'home_context_strip', 'zap_invert', 'dl_tv_preview',
+      'video_surface',
     });
     // Con tema claro no hay negro puro; en la TV el tema es siempre oscuro.
     await tester.runAsync(() => store.write('theme_mode', 'light'));
