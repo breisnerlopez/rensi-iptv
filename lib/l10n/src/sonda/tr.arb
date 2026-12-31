@@ -6,5 +6,6 @@
   "son_surface_texture": "Uyumlu",
   "son_fallback_format": "Bu biçim uyumluluk modunu kullanıyor",
   "son_fallback_image_subs": "Görüntü altyazıları: video kalitesi düşürüldü",
-  "son_fallback_software": "TV'de bu biçim için kod çözücü yok: oynatma daha az akıcı olabilir"
+  "son_fallback_software": "TV'de bu biçim için kod çözücü yok: oynatma daha az akıcı olabilir",
+  "son_dolby_vision_colors": "Uyumlu katmanı olmayan Dolby Vision: renkler yanlış görünebilir"
 }

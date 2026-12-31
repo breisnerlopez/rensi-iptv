@@ -130,6 +130,17 @@ FN(jbyteArray, leer)(JNIEnv *env, jobject self, jlong handle, jstring name) {
     return a;
 }
 
+// Nivel del registro que mpv manda a este cliente ("v", "error", "no"…).
+FN(jint, registro)(JNIEnv *env, jobject self, jlong handle, jstring level) {
+    (void)self;
+    if (!handle || !ready()) return -1;
+    const char *l = (*env)->GetStringUTFChars(env, level, NULL);
+    if (!l) return -1;
+    jint r = mpv.request_log_messages(H(handle), l);
+    (*env)->ReleaseStringUTFChars(env, level, l);
+    return r;
+}
+
 // ── Reproductor completo sin Dart (sonda S4a) ────────────────────────────────
 
 FN(jlong, crear)(JNIEnv *env, jobject self) {

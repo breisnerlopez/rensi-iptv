@@ -48,6 +48,11 @@ class MpvPlaneController {
   /// `true` cuando hay imagen en la superficie (también tras volver de INICIO).
   final ValueNotifier<bool> hasFrame = ValueNotifier(false);
 
+  /// Perfil de Dolby Vision del título, si el contenedor lo declara y mpv lo dice
+  /// (MP4 y TS; en MKV esta versión de mpv no lo lee). El 5 no lleva capa
+  /// compatible: ni el plano ni la textura le dan los colores correctos.
+  final ValueNotifier<int?> dolbyVisionProfile = ValueNotifier(null);
+
   final Completer<void> _firstFrame = Completer<void>();
   Future<void> get firstFrame => _firstFrame.future;
 
@@ -241,7 +246,9 @@ class MpvPlaneController {
       ..add(player.stream.playing.listen(_keepScreenOn))
       ..add(player.stream.playlist.listen((_) {
         _codecError = false;
+        dolbyVisionProfile.value = null;
         _newEpoch();
+        _logLevel('v');
         _startWatch();
       }))
       ..add(player.stream.error.listen((e) {
@@ -249,8 +256,20 @@ class MpvPlaneController {
         _codecError = true;
         _startWatch();
       }))
+      ..add(player.stream.log.listen((l) {
+        final m = _dolbyVision.firstMatch(l.text);
+        if (m != null) dolbyVisionProfile.value = int.parse(m[1]!);
+      }))
       ..add(player.stream.track.listen((_) => _startWatch()));
   }
+
+  static final _dolbyVision =
+      RegExp(r'^Found Dolby Vision config record: profile (\d+)');
+
+  /// mpv solo cuenta el perfil en el registro detallado, y este tiene coste: se
+  /// pide al abrir cada título y se quita en cuanto hay imagen.
+  void _logLevel(String level) =>
+      unawaited(_invoke('registro', {'handle': _handle, 'nivel': level}));
 
   void _setWindow(Map<String, dynamic>? size) {
     final w = (size?['ancho'] as num?)?.toDouble() ?? 0;
@@ -324,7 +343,17 @@ class MpvPlaneController {
   ];
 
   Future<void> _check() async {
-    if (_disposed || fallback.value != null) return;
+    if (_disposed) return;
+    final tracks = player.state.tracks;
+    bool real(String id) => id != 'auto' && id != 'no';
+    // Decidido el respaldo, o título sin vídeo (radio): nada más que vigilar.
+    if (fallback.value != null ||
+        !tracks.video.any((t) => real(t.id)) &&
+            tracks.audio.any((t) => real(t.id))) {
+      _watch?.cancel();
+      _logLevel('error');
+      return;
+    }
     final epoch = _epoch;
     final p = _attached ? await _read(_watched) : const <String, String>{};
     if (_disposed || epoch != _epoch) return;
@@ -338,6 +367,7 @@ class MpvPlaneController {
         (state.playing ? state.position > Duration.zero : true)) {
       hasFrame.value = true;
       if (!_firstFrame.isCompleted) _firstFrame.complete();
+      _logLevel('error');
       // La superficie nueva no recuerda la cadencia que tenía la anterior.
       unawaited(_applyFrameRate());
     }

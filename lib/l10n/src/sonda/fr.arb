@@ -6,5 +6,6 @@
   "son_surface_texture": "Compatible",
   "son_fallback_format": "Ce format utilise le mode compatible",
   "son_fallback_image_subs": "Sous-titres image : qualité vidéo réduite",
-  "son_fallback_software": "Format sans décodeur sur la TV : lecture peut-être moins fluide"
+  "son_fallback_software": "Format sans décodeur sur la TV : lecture peut-être moins fluide",
+  "son_dolby_vision_colors": "Dolby Vision sans mode compatible : les couleurs peuvent être fausses"
 }
