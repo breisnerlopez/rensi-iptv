@@ -8,6 +8,8 @@ environment:
   sdk: ^3.9.2
 
 dependencies:
+  # Reloj que los tests pueden adelantar (lib/design/rensi_key_pace.dart).
+  clock: ^1.1.1
   flutter :
     sdk: flutter
   flutter_localizations:

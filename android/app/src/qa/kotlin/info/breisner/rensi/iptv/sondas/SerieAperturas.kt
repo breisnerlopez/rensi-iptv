@@ -29,7 +29,12 @@ interface Reproductor {
  * S4d · N aperturas seguidas SIN matar el proceso, alternando `url` y `url2`.
  *
  * Extras: `aperturas` (N), `url2`, `inicio2_ms`, `apertura_ms` (20000),
- * `entre_ms` (2000). La dirige un hilo propio: si el hilo principal se bloquea,
+ * `entre_ms` (2000), `copia_ms` (1000; cada cuánto se lee el fotograma).
+ *
+ * S4e es lo mismo con aperturas largas: `BLOQUEO` sale si la imagen deja de
+ * avanzar 8 s y la serie acaba ahí, porque ese proceso ya no se recupera.
+ *
+ * La dirige un hilo propio: si el hilo principal se bloquea,
  * la serie lo cuenta y escribe su pila en vez de colgarse con él.
  */
 class SerieAperturas(
@@ -53,17 +58,22 @@ class SerieAperturas(
         )
         var bien = 0
         var hechas = 0
+        reproducidoMs = 0
         for (i in 1..n) {
             if (!viva) break
             val clip = (i - 1) % clips.size
             hechas++
             if (apertura(i, n, clip + 1, clips[clip], dura)) bien++
+            if (congelado) break
             if (!cierra(i)) break
             SystemClock.sleep(entre)
         }
-        Baliza.emite("SERIE_FIN", "bien" to bien, "mal" to hechas - bien, "sin_hacer" to n - hechas)
+        Baliza.emite("SERIE_FIN", "reproducido_ms" to reproducidoMs, "bien" to bien, "mal" to hechas - bien, "sin_hacer" to n - hechas)
         copias.quitSafely()
     }
+
+    private var congelado = false
+    private var reproducidoMs = 0L
 
     fun para() {
         viva = false
@@ -82,13 +92,30 @@ class SerieAperturas(
         var primera: Long? = null
         var ultima: Long? = null
         var bloqueo = false
+        val cadaCopia = intento.getIntExtra("copia_ms", 1000).toLong()
+        var proximaCopia = cadaCopia
+        var avanzoEn = t0
         while (viva && SystemClock.uptimeMillis() - t0 < dura) {
             SystemClock.sleep(1000)
             if (!bloqueo) bloqueo = bloqueado(i)
-            reproductor.posicionMs()?.let {
-                if (primera == null) primera = it
-                ultima = it
+            val ahora = reproductor.posicionMs()
+            val t = SystemClock.uptimeMillis()
+            if (ahora != null && ahora != ultima) {
+                // A menos de 3 s de la lectura anterior: tiempo reproducido de verdad.
+                if (ultima != null && t - avanzoEn < 3000) reproducidoMs += t - avanzoEn
+                avanzoEn = t
+                if (primera == null) primera = ahora
+                ultima = ahora
+            } else if ((ultima ?: 0) > (primera ?: 0) && t - avanzoEn >= 8000) {
+                congelado = true
+                Baliza.emite(
+                    "BLOQUEO", "n" to i, "clip" to clip, "a_ms" to avanzoEn - t0, "pos_ms" to ultima,
+                    "mpv_contesta" to (ahora != null), "reproducido_ms" to reproducidoMs,
+                )
+                break
             }
+            if (t - t0 < proximaCopia) continue
+            proximaCopia += cadaCopia
             val huella = copia() ?: continue
             legibles++
             // La primera huella puede ser el último fotograma de la apertura
@@ -98,8 +125,8 @@ class SerieAperturas(
         val avance = (ultima ?: 0) - (primera ?: 0)
         // Si este aparato no deja leer la superficie solo queda la posición, que
         // también avanza con sonido y pantalla negra: `base` dice cuál se usó.
-        val porHuella = legibles > 0
-        val bien = !bloqueo && if (porHuella) huellas.size >= 3 else avance >= 3000
+        val porHuella = legibles >= 4
+        val bien = !bloqueo && !congelado && if (porHuella) huellas.size >= 3 else avance >= 3000
         Baliza.emite(
             "APERTURA_RESULTADO", "n" to i, "clip" to clip, "ok" to bien,
             "base" to if (porHuella) "huella" else "posicion", "huellas" to huellas.size,

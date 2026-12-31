@@ -58,7 +58,6 @@ class CatalogGridState extends State<CatalogGrid> {
   /// Repeticiones aceptadas antes de avanzar de 3 en 3 filas (≈ 1 s).
   static const int _fastAfter = 12;
   static const int _fastRows = 3;
-  static const Duration _minStep = Duration(milliseconds: 83);
 
   final CatalogFocusPool _pool = CatalogFocusPool('catálogo');
   ScrollController? _scroll;
@@ -68,7 +67,6 @@ class CatalogGridState extends State<CatalogGrid> {
   bool _tv = false;
   int _revision = -1;
   int _repeats = 0;
-  Duration _lastMove = Duration.zero;
 
   /// Tecla mantenida: sin pedir carátulas y con la burbuja de posición.
   bool _fast = false;
@@ -200,17 +198,8 @@ class CatalogGridState extends State<CatalogGrid> {
     if (total == 0) return KeyEventResult.ignored;
 
     final repeat = event is KeyRepeatEvent;
-    if (repeat) {
-      final now = event.timeStamp;
-      if (now > _lastMove && now - _lastMove < _minStep) {
-        return KeyEventResult.handled;
-      }
-      _lastMove = now;
-      _repeats++;
-    } else {
-      _repeats = 0;
-      _lastMove = event.timeStamp;
-    }
+    if (RensiKeyPace.tooSoon(event)) return KeyEventResult.handled;
+    _repeats = repeat ? _repeats + 1 : 0;
 
     final i = _c.selected.value;
     final n = widget.columns;
