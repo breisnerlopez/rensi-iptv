@@ -38,6 +38,7 @@ void main() {
     await until(tester, () => error != null, seconds: 10);
     expect(error, isStateError);
     expect(identical(port, first), isTrue, reason: 'ni siquiera crea otro');
-    await tester.pump(const Duration(seconds: 10)); // temporizadores de media_kit
+    await disposePlayerCleanly(tester);
+    await pumpReal(tester, cycles: 2);
   }, timeout: const Timeout(Duration(seconds: 90)));
 }
