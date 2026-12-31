@@ -25,10 +25,10 @@ class CatalogSettings {
   final CatalogScope scope;
 
   String encode() => jsonEncode({
-        'sort': sort.name,
-        'filter': filter.toJson(),
-        'scope': scope.key,
-      });
+    'sort': sort.name,
+    'filter': filter.toJson(),
+    'scope': scope.key,
+  });
 
   /// Nunca lanza: una preferencia ilegible vuelve a los valores por defecto.
   factory CatalogSettings.decode(String? raw) {
@@ -38,10 +38,13 @@ class CatalogSettings {
       if (j is! Map) return const CatalogSettings();
       final scope = j['scope'];
       return CatalogSettings(
-        sort: CatalogSort.values.firstWhere((s) => s.name == j['sort'],
-            orElse: () => CatalogSort.name),
+        sort: CatalogSort.values.firstWhere(
+          (s) => s.name == j['sort'],
+          orElse: () => CatalogSort.name,
+        ),
         filter: CatalogFilter.fromJson(j['filter']),
-        scope: CatalogScope.parse(scope is String ? scope : null) ??
+        scope:
+            CatalogScope.parse(scope is String ? scope : null) ??
             const CatalogScope(CatalogScopeType.recent),
       );
     } catch (_) {
@@ -70,7 +73,9 @@ class CatalogFocusMemory {
           }
         });
       }
-    } catch (_) {/* memoria ilegible: se empieza de cero */}
+    } catch (_) {
+      /* memoria ilegible: se empieza de cero */
+    }
     return _cache = out;
   }
 
@@ -94,9 +99,11 @@ class CatalogFocusMemory {
     _save = null;
     final c = _cache;
     if (c == null) return;
-    await UserPreferences.setCatalogFocus(jsonEncode({
-      for (final e in c.entries) e.key: [e.value.$1, e.value.$2],
-    }));
+    await UserPreferences.setCatalogFocus(
+      jsonEncode({
+        for (final e in c.entries) e.key: [e.value.$1, e.value.$2],
+      }),
+    );
   }
 
   @visibleForTesting
@@ -126,8 +133,11 @@ enum CatalogActionResult { on, off, failed }
 /// Estado del catálogo de una sección. La rejilla le pide títulos por posición
 /// y él trae de la base solo las páginas cercanas a lo que se ve.
 class CatalogController extends ChangeNotifier {
-  CatalogController({required this.series, Playlist? playlist})
-      : _playlist = playlist ?? AppState.currentPlaylist;
+  CatalogController({
+    required this.series,
+    Playlist? playlist,
+    this.initialScope,
+  }) : _playlist = playlist ?? AppState.currentPlaylist;
 
   static const int pageSize = 70;
   static const int _maxPages = 12;
@@ -136,6 +146,10 @@ class CatalogController extends ChangeNotifier {
   static const int recentLimit = 500;
 
   final bool series;
+
+  /// Abierto en una categoría concreta («Ver todo»): empieza ahí, sin filtros,
+  /// y no cambia lo que la sección recuerda.
+  final CatalogScope? initialScope;
   final Playlist? _playlist;
   CatalogRepository? _repo;
   final FavoritesRepository _favorites = FavoritesRepository();
@@ -182,19 +196,19 @@ class CatalogController extends ChangeNotifier {
   CatalogQuery get query => _queryFor(_settings);
 
   CatalogQuery _queryFor(CatalogSettings s) => CatalogQuery(
-        scope: s.scope,
-        sort: s.sort,
-        filter: s.scope.isPersonal ? CatalogFilter.none : s.filter,
-        excludedCategoryIds: {..._hidden, ..._locked},
-      );
+    scope: s.scope,
+    sort: s.sort,
+    filter: s.scope.isPersonal ? CatalogFilter.none : s.filter,
+    excludedCategoryIds: {..._hidden, ..._locked},
+  );
 
   List<CatalogSort> get availableSorts => [
-        CatalogSort.name,
-        if (_repo?.canSortByAdded ?? false) CatalogSort.added,
-        CatalogSort.year,
-        if (_repo?.canSortByRating ?? false) CatalogSort.rating,
-        CatalogSort.provider,
-      ];
+    CatalogSort.name,
+    if (_repo?.canSortByAdded ?? false) CatalogSort.added,
+    CatalogSort.year,
+    if (_repo?.canSortByRating ?? false) CatalogSort.rating,
+    CatalogSort.provider,
+  ];
 
   @override
   void notifyListeners() {
@@ -226,14 +240,21 @@ class CatalogController extends ChangeNotifier {
     _repo = CatalogRepository(playlist: playlist, series: series);
     _subs
       ..add(EventBus().on<dynamic>('catalogue_changed').listen((_) => reload()))
-      ..add(EventBus()
-          .on<dynamic>('favorites_changed')
-          .listen((_) => refreshUserState()))
-      ..add(EventBus()
-          .on<dynamic>('history_changed')
-          .listen((_) => refreshUserState()));
+      ..add(
+        EventBus()
+            .on<dynamic>('favorites_changed')
+            .listen((_) => refreshUserState()),
+      )
+      ..add(
+        EventBus()
+            .on<dynamic>('history_changed')
+            .listen((_) => refreshUserState()),
+      );
     _settings = CatalogSettings.decode(
-        await UserPreferences.getCatalogView(series: series));
+      await UserPreferences.getCatalogView(series: series),
+    );
+    final start = initialScope;
+    if (start != null) _settings = CatalogSettings(sort: sort, scope: start);
     if (_disposed) return;
     await reload();
     unawaited(_backfill());
@@ -260,17 +281,20 @@ class CatalogController extends ChangeNotifier {
     final hidden = await UserPreferences.getHiddenCategories();
     final locked = await UserPreferences.getLockedCategories();
     _hidden = hidden.toSet();
-    _locked = locked.isNotEmpty &&
+    _locked =
+        locked.isNotEmpty &&
             !ParentalService.instance.isUnlocked &&
             await ParentalService.instance.hasPin()
         ? locked.toSet().difference(_hidden)
         : const {};
     final repo = _repo!;
     final all = await repo.categories(_hidden);
-    final count = await repo.count(CatalogQuery(
-      scope: const CatalogScope(CatalogScopeType.all),
-      excludedCategoryIds: {..._hidden, ..._locked},
-    ));
+    final count = await repo.count(
+      CatalogQuery(
+        scope: const CatalogScope(CatalogScopeType.all),
+        excludedCategoryIds: {..._hidden, ..._locked},
+      ),
+    );
     categories = all;
     allCount = count;
     await _loadPersonalCounts();
@@ -283,9 +307,12 @@ class CatalogController extends ChangeNotifier {
       CatalogScopeType.myList,
       CatalogScopeType.history,
     ]) {
-      out[t] = await _repo!.count(CatalogQuery(
+      out[t] = await _repo!.count(
+        CatalogQuery(
           scope: CatalogScope(t),
-          excludedCategoryIds: {..._hidden, ..._locked}));
+          excludedCategoryIds: {..._hidden, ..._locked},
+        ),
+      );
     }
     personalCounts = out;
   }
@@ -315,8 +342,9 @@ class CatalogController extends ChangeNotifier {
       if (next.scope.type == CatalogScopeType.recent && n > recentLimit) {
         n = recentLimit;
       }
-      final marks =
-          n > 0 && q.isAlphabetical ? await repo.letters(q) : <CatalogLetter>[];
+      final marks = n > 0 && q.isAlphabetical
+          ? await repo.letters(q)
+          : <CatalogLetter>[];
       var index = 0;
       var first = <CatalogEntry>[];
       if (n > 0) {
@@ -520,23 +548,32 @@ class CatalogController extends ChangeNotifier {
       _change(CatalogSettings(sort: sort, filter: next, scope: scope), at: 0);
 
   Future<void> _change(CatalogSettings next, {int? at}) async {
-    unawaited(UserPreferences.setCatalogView(next.encode(), series: series));
+    if (initialScope == null) {
+      unawaited(UserPreferences.setCatalogView(next.encode(), series: series));
+    }
     await _open(next, at: at);
   }
+
+  /// Mi lista, historial… se ven en su propio orden: ahí no hay letras.
+  bool get canJumpToLetter => !scope.isPersonal && allCount > 0;
+
+  CatalogSettings get _alphabetical => CatalogSettings(
+    filter: filter,
+    scope: scope.isSortable ? scope : const CatalogScope(CatalogScopeType.all),
+  );
+
+  /// Iniciales a las que [goToLetter] puede ir desde aquí, aunque el orden
+  /// actual no sea por nombre.
+  Future<List<CatalogLetter>> pickerLetters() async =>
+      query.isAlphabetical ? letters : _repo!.letters(_queryFor(_alphabetical));
 
   /// Lleva la selección al primer título de [letter]. Si el orden no es por
   /// nombre lo cambia, y devuelve true para que la pantalla lo avise.
   Future<bool> goToLetter(String letter) async {
     var switched = false;
     if (!query.isAlphabetical) {
-      final target = scope.isSortable
-          ? scope
-          : const CatalogScope(CatalogScopeType.all);
       switched = true;
-      await _change(
-          CatalogSettings(
-              sort: CatalogSort.name, filter: filter, scope: target),
-          at: 0);
+      await _change(_alphabetical, at: 0);
     }
     final hit = letters.where((l) => l.label == letter).firstOrNull;
     if (hit == null || total == 0) return switched;

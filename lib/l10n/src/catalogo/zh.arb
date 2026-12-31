@@ -31,8 +31,6 @@
   "cat_remove_list": "移出我的列表",
   "cat_mark_watched": "标记为已看",
   "cat_mark_unwatched": "标记为未看",
-  "cat_search_title": "按标题搜索",
-  "cat_undo": "撤销",
   "cat_toast_added": "已加入我的列表",
   "cat_toast_removed": "已移出我的列表",
   "cat_toast_watched": "已标记为已看",
