@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/repositories/catalog_repository.dart';
+import 'package:rensi_iptv/screens/catalog/catalog_controller.dart';
 
 /// Textos del catálogo que dependen de datos.
 class CatalogLabels {
@@ -37,6 +38,14 @@ class CatalogLabels {
           categories.where((c) => c.id == s.categoryId).firstOrNull?.name ?? '',
       };
 
+  String source(CatalogController c) => c.isUnified
+      ? loc.cat_all_sources
+      : c.playlists
+                .where((p) => p.id == (c.source ?? c.playlist?.id))
+                .firstOrNull
+                ?.name ??
+            loc.cat_source;
+
   String sort(CatalogSort s) => switch (s) {
     CatalogSort.name => loc.cat_sort_name,
     CatalogSort.added => loc.cat_sort_added,
@@ -54,6 +63,22 @@ class CatalogLabels {
 
   String decade(int d) => '$d–${d + 9}';
   String minRating(int r) => '$r+';
+
+  /// Lo que falta de una serie empezada importa más que su calidad.
+  /// Con varias listas mezcladas va siempre la versión: es lo único que separa
+  /// una tarjeta de otra con el mismo título.
+  String? badge(CatalogEntry? e, {bool unified = false}) {
+    if (e == null) return null;
+    if (unified) {
+      final parts = [
+        ?e.version,
+        if (e.pending != null) loc.cat_pending(e.pending!),
+      ];
+      return parts.isEmpty ? null : parts.join(' · ');
+    }
+    if (e.pending != null) return loc.cat_pending(e.pending!);
+    return e.quality == '4K' || e.quality == 'CAM' ? e.quality : null;
+  }
 
   /// «2024 · Acción, Aventura · 4K · LAT». La nota ya va en el póster.
   String details(CatalogEntry e) => [

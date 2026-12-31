@@ -11,7 +11,7 @@ Future<void> showCatalogFilterPanel(
   CatalogController controller, {
   required bool series,
 }) async {
-  final facets = await controller.repository.facets();
+  final facets = await controller.facets();
   if (!context.mounted) return;
   final labels = CatalogLabels(context, series: series);
   await showRensiPanel<void>(
@@ -99,7 +99,7 @@ class _FilterRows extends StatelessWidget {
                 apply: (v) => f.copyWith(decade: () => v),
               ),
             ),
-          if (controller.repository.canSortByRating)
+          if (controller.canSortByRating)
             RensiListRow(
               key: const ValueKey('f:filtro:nota'),
               title: loc.cat_min_rating,

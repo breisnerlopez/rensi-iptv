@@ -59,5 +59,21 @@
         "type": "int"
       }
     }
+  },
+  "cat_source": "Source",
+  "cat_all_sources": "All sources",
+  "cat_view_card": "View with details",
+  "cat_view_grid": "Compact view",
+  "cat_clear_history": "Clear history",
+  "cat_clear_history_body": "Progress and watched marks in this section will be deleted. This can’t be undone.",
+  "cat_clear_history_body_all": "Progress and watched marks in this section will be deleted in ALL your playlists. This can’t be undone.",
+  "cat_toast_history_cleared": "History cleared",
+  "cat_pending": "{count} left",
+  "@cat_pending": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   }
 }

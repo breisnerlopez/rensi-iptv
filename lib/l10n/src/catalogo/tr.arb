@@ -52,5 +52,14 @@
   "cat_syncing_hint": "İçerikler burada kendiliğinden görünecek",
   "cat_indexing": "Katalog düzenleniyor… %{percent}",
   "cat_locked": "Korumalı kategori",
-  "cat_unlock": "PIN gir"
+  "cat_unlock": "PIN gir",
+  "cat_source": "Kaynak",
+  "cat_all_sources": "Tüm kaynaklar",
+  "cat_view_card": "Ayrıntılı görünüm",
+  "cat_view_grid": "Sade görünüm",
+  "cat_clear_history": "Geçmişi temizle",
+  "cat_clear_history_body": "Bu bölümdeki ilerleme ve izlendi işaretleri silinecek. Bu işlem geri alınamaz.",
+  "cat_clear_history_body_all": "Bu bölümdeki ilerleme ve izlendi işaretleri TÜM listelerinizden silinecek. Bu işlem geri alınamaz.",
+  "cat_toast_history_cleared": "Geçmiş temizlendi",
+  "cat_pending": "{count} kaldı"
 }

@@ -52,5 +52,14 @@
   "cat_syncing_hint": "ستظهر العناوين هنا تلقائيًا",
   "cat_indexing": "جارٍ تنظيم الكتالوج… {percent}%",
   "cat_locked": "فئة محمية",
-  "cat_unlock": "إدخال رمز PIN"
+  "cat_unlock": "إدخال رمز PIN",
+  "cat_source": "المصدر",
+  "cat_all_sources": "كل المصادر",
+  "cat_view_card": "عرض مع التفاصيل",
+  "cat_view_grid": "عرض مضغوط",
+  "cat_clear_history": "مسح السجل",
+  "cat_clear_history_body": "سيُحذف التقدم وعلامات المشاهدة في هذا القسم. لا يمكن التراجع.",
+  "cat_clear_history_body_all": "سيُحذف التقدم وعلامات المشاهدة في هذا القسم من جميع قوائمك. لا يمكن التراجع.",
+  "cat_toast_history_cleared": "مُسح السجل",
+  "cat_pending": "متبقٍ {count}"
 }

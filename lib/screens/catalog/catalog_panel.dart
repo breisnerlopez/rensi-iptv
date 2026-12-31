@@ -17,7 +17,10 @@ class CatalogPanelItem {
     this.icon,
     this.locked = false,
   });
-  final CatalogScope scope;
+
+  /// Null: la fila que elige la fuente.
+  final CatalogScope? scope;
+  String get id => scope?.key ?? 'fuente';
   final String label;
   final int? count;
   final IconData? icon;
@@ -39,6 +42,8 @@ List<CatalogPanelItem> catalogPanelItems(
   }
 
   return [
+    if (c.playlists.length > 1)
+      CatalogPanelItem(null, labels.source(c), icon: RensiIcons.source),
     fixed(
       CatalogScopeType.continueWatching,
       RensiIcons.play,
@@ -160,7 +165,12 @@ class CatalogPanelState extends State<CatalogPanel> {
         ? LogicalKeyboardKey.arrowLeft
         : LogicalKeyboardKey.arrowRight;
     if (event.logicalKey == toGrid) {
-      if (event is KeyDownEvent) widget.onEnter(_items[_index]);
+      if (event is KeyDownEvent) {
+        // Hacia la rejilla desde la fuente: a lo que ya se está viendo.
+        final item = _items[_index];
+        widget.onEnter(
+            item.scope == null ? _items[_indexOf(widget.current)] : item);
+      }
       return KeyEventResult.handled;
     }
     // El lado del raíl NO se consume: lo resuelve el armazón.
@@ -200,7 +210,7 @@ class CatalogPanelState extends State<CatalogPanel> {
                 itemBuilder: (context, i) {
                   final item = _items[i];
                   return RensiListRow(
-                    key: ValueKey('f:categorias:${item.scope.key}'),
+                    key: ValueKey('f:categorias:${item.id}'),
                     focusNode: _pool.nodeAt(i),
                     title: item.label,
                     icon: item.locked ? RensiIcons.lock : item.icon,

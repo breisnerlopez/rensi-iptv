@@ -7,12 +7,15 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/navigation/section_back.dart';
 import 'package:rensi_iptv/redesign/search_redesign.dart';
 import 'package:rensi_iptv/repositories/catalog_repository.dart';
+import 'package:rensi_iptv/screens/catalog/catalog_card.dart';
 import 'package:rensi_iptv/screens/catalog/catalog_controller.dart';
 import 'package:rensi_iptv/screens/catalog/catalog_filter_panel.dart';
 import 'package:rensi_iptv/screens/catalog/catalog_grid.dart';
 import 'package:rensi_iptv/screens/catalog/catalog_labels.dart';
 import 'package:rensi_iptv/screens/catalog/catalog_letters.dart';
 import 'package:rensi_iptv/screens/catalog/catalog_panel.dart';
+import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/global_search_service.dart';
 import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
 import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 
@@ -44,6 +47,9 @@ class _CatalogScreenState extends State<CatalogScreen> {
   static const double _barHeight = 36;
   static const double _tabletPanel = 240;
 
+  /// Vista con ficha: y 24–216, barra 222–254 y primera imagen en 260.
+  static const double _cardHeight = 192;
+
   late final CatalogController _c = CatalogController(
     series: _series,
     initialScope: widget.initialScope,
@@ -55,7 +61,9 @@ class _CatalogScreenState extends State<CatalogScreen> {
   final FocusNode _holder = FocusNode(debugLabel: 'catálogo');
   final FocusNode _strip = FocusNode(debugLabel: 'catálogo:tira');
   final Map<String, FocusNode> _bar = {
-    for (final b in const ['buscar', 'ordenar', 'filtrar', 'letra'])
+    for (final b in const [
+      'buscar', 'ordenar', 'filtrar', 'letra', 'vista', 'vaciar', //
+    ])
       b: FocusNode(debugLabel: 'catálogo:$b'),
   };
 
@@ -92,6 +100,11 @@ class _CatalogScreenState extends State<CatalogScreen> {
   // ------------------------------------------------------------------ Foco
 
   void _onController() {
+    if (_stripOpen && _c.letters.isEmpty) {
+      // Una recarga ha vaciado la rejilla con la tira abierta.
+      setState(() => _stripOpen = false);
+      _holder.requestFocus();
+    }
     if (_lastStatus == _c.status) return;
     _lastStatus = _c.status;
     // Al cambiar lo que ocupa el hueco, el foco pasa a lo nuevo, pero solo si
@@ -161,7 +174,9 @@ class _CatalogScreenState extends State<CatalogScreen> {
   /// Teclas de lo que ocupa el hueco de la rejilla.
   KeyEventResult _onBodyKey(FocusNode _, KeyEvent event) {
     final grid = _grid.currentState;
-    if (grid != null) return grid.onKey(event);
+    if (grid != null) {
+      return _onDigit(event) ? KeyEventResult.handled : grid.onKey(event);
+    }
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final rtl = Directionality.of(context) == TextDirection.rtl;
     final key = event.logicalKey;
@@ -175,6 +190,48 @@ class _CatalogScreenState extends State<CatalogScreen> {
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
+  }
+
+  // Teclado del mando («123»): como en un teléfono, repetir la cifra pasa a la
+  // letra siguiente.
+  static const Map<int, String> _keypad = {
+    0: '#', 1: '#', 2: 'ABC', 3: 'DEF', 4: 'GHI', 5: 'JKL', //
+    6: 'MNO', 7: 'PQRS', 8: 'TUV', 9: 'WXYZ',
+  };
+  static final Map<LogicalKeyboardKey, int> _digits = {
+    for (final (i, k) in const [
+      LogicalKeyboardKey.digit0, LogicalKeyboardKey.digit1, //
+      LogicalKeyboardKey.digit2, LogicalKeyboardKey.digit3,
+      LogicalKeyboardKey.digit4, LogicalKeyboardKey.digit5,
+      LogicalKeyboardKey.digit6, LogicalKeyboardKey.digit7,
+      LogicalKeyboardKey.digit8, LogicalKeyboardKey.digit9,
+    ].indexed)
+      k: i,
+    for (final (i, k) in const [
+      LogicalKeyboardKey.numpad0, LogicalKeyboardKey.numpad1, //
+      LogicalKeyboardKey.numpad2, LogicalKeyboardKey.numpad3,
+      LogicalKeyboardKey.numpad4, LogicalKeyboardKey.numpad5,
+      LogicalKeyboardKey.numpad6, LogicalKeyboardKey.numpad7,
+      LogicalKeyboardKey.numpad8, LogicalKeyboardKey.numpad9,
+    ].indexed)
+      k: i,
+  };
+  int? _digit;
+  int _digitPresses = 0;
+  Duration _digitAt = Duration.zero;
+
+  bool _onDigit(KeyEvent event) {
+    final d = _digits[event.logicalKey];
+    if (d == null || !_c.canJumpToLetter) return false;
+    if (event is! KeyDownEvent) return true;
+    final again = d == _digit &&
+        event.timeStamp - _digitAt < const Duration(milliseconds: 1500);
+    _digitPresses = again ? _digitPresses + 1 : 0;
+    _digit = d;
+    _digitAt = event.timeStamp;
+    final keys = _keypad[d]!;
+    unawaited(_goToLetter(keys[_digitPresses % keys.length]));
+    return true;
   }
 
   KeyEventResult _onBarKey(FocusNode _, KeyEvent event) {
@@ -243,7 +300,20 @@ class _CatalogScreenState extends State<CatalogScreen> {
         error: true,
       );
     }
-    await navigateByContentType(context, item);
+    final active = AppState.currentPlaylist;
+    if (active == null || active.id == entry.playlist.id) {
+      return navigateByContentType(context, item);
+    }
+    // De otra lista: la ficha y el reproductor leen la lista activa. Se le
+    // presta la suya mientras estén abiertos.
+    final service = GlobalSearchService()..repointTo(entry.playlist);
+    try {
+      await navigateByContentType(context, item);
+    } finally {
+      if (AppState.currentPlaylist?.id == entry.playlist.id) {
+        service.repointTo(active);
+      }
+    }
   });
 
   Future<void> _menu(BuildContext tile, CatalogEntry entry) => _once(() async {
@@ -315,13 +385,60 @@ class _CatalogScreenState extends State<CatalogScreen> {
       current: _c.letterAt(_c.selected.value),
     );
     if (picked == null || !mounted) return;
-    final switched = await _c.goToLetter(picked);
+    await _goToLetter(picked);
     if (!mounted) return;
-    if (switched) {
-      _toast(CatalogLabels(context, series: _series).loc.cat_toast_sorted);
-    }
     if (RensiFormFactor.of(context).isTv) _afterFrame(_focusBody);
   }
+
+  Future<void> _goToLetter(String letter) async {
+    if (await _c.goToLetter(letter) && mounted) {
+      _toast(CatalogLabels(context, series: _series).loc.cat_toast_sorted);
+    }
+  }
+
+  Future<void> _pickSource() async {
+    final labels = CatalogLabels(context, series: _series);
+    final active = _c.playlist!.id;
+    final picked = await showRensiChoice<String>(
+      context,
+      title: labels.loc.cat_source,
+      current: _c.source ?? active,
+      options: [
+        (CatalogSettings.allSources, labels.loc.cat_all_sources),
+        for (final p in _c.playlists) (p.id, p.name),
+      ],
+    );
+    if (picked == null || !mounted) return;
+    await _c.setSource(picked == active ? null : picked);
+  }
+
+  Future<void> _clearHistory() async {
+    final loc = CatalogLabels(context, series: _series).loc;
+    final sure = await showRensiDialog<bool>(
+      context,
+      title: loc.cat_clear_history,
+      message: _c.isUnified
+          ? loc.cat_clear_history_body_all
+          : loc.cat_clear_history_body,
+      actions: [
+        RensiDialogAction(label: loc.dis_cancel, value: false, autofocus: true),
+        RensiDialogAction(
+          label: loc.cat_clear_history,
+          value: true,
+          style: RensiButtonStyle.destructive,
+        ),
+      ],
+    );
+    if (sure != true) return;
+    final ok = await _c.clearHistory();
+    _toast(ok ? loc.cat_toast_history_cleared : loc.cat_toast_failed,
+        error: !ok);
+    // El botón se va con el historial: el foco, a lo que queda.
+    if (mounted && RensiFormFactor.of(context).isTv) _afterFrame(_focusBody);
+  }
+
+  bool get _canClearHistory =>
+      _c.scope.type == CatalogScopeType.history && _c.total > 0;
 
   Future<void> _pickSort() async {
     final labels = CatalogLabels(context, series: _series);
@@ -346,17 +463,20 @@ class _CatalogScreenState extends State<CatalogScreen> {
 
   void _previewScope(CatalogPanelItem item) {
     _preview?.cancel();
-    if (item.scope == _c.scope) return;
+    final scope = item.scope;
+    if (scope == null || scope == _c.scope) return;
     _preview = Timer(
       const Duration(milliseconds: 150),
-      () => unawaited(_c.setScope(item.scope)),
+      () => unawaited(_c.setScope(scope)),
     );
   }
 
   Future<void> _enterScope(CatalogPanelItem item) async {
     _preview?.cancel();
+    final scope = item.scope;
+    if (scope == null) return _pickSource();
     if (item.locked && !await _unlock()) return;
-    await _c.setScope(item.scope);
+    await _c.setScope(scope);
     if (!mounted) return;
     setState(() => _panelOpen = false);
     if (RensiFormFactor.of(context).isTv) _afterFrame(_focusBody);
@@ -524,6 +644,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
     final end = m.marginH;
     final slide = RensiMotion.resolve(context, RensiMotion.panelIn);
     final reserve = RensiFocusSpec.reserveOf(context);
+    final card = _c.withCard;
     return Stack(
       children: [
         // La rejilla se aparta sin cambiar de tamaño: nada se redistribuye.
@@ -537,23 +658,35 @@ class _CatalogScreenState extends State<CatalogScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              SizedBox(height: m.marginV),
+              // Los mismos huecos en las dos vistas: solo cambia su alto, así
+              // que la barra y la rejilla conservan el foco al alternar.
               Padding(
-                padding: EdgeInsetsDirectional.only(
-                  start: start,
-                  end: end,
-                  top: m.marginV,
+                padding: EdgeInsetsDirectional.only(start: start, end: end),
+                child: SizedBox(
+                  height: card ? _cardHeight : 0,
+                  child: card
+                      ? CatalogCard(controller: _c, series: _series)
+                      : null,
                 ),
-                child: SizedBox(height: _barHeight, child: _tvBar(context)),
+              ),
+              SizedBox(height: card ? 6 : 0),
+              Padding(
+                padding: EdgeInsetsDirectional.only(start: start, end: end),
+                child: SizedBox(
+                    height: card ? 32 : _barHeight, child: _tvBar(context)),
               ),
               Padding(
                 padding: EdgeInsetsDirectional.only(
                   start: start,
                   end: end,
-                  top: RensiSpace.s2,
+                  top: card ? 0 : RensiSpace.s2,
                 ),
-                child: SizedBox(height: 20, child: _focusedLine(context)),
+                child: SizedBox(
+                    height: card ? 0 : 20,
+                    child: card ? null : _focusedLine(context)),
               ),
-              SizedBox(height: RensiSpace.s3 - reserve),
+              SizedBox(height: card ? 6 - reserve : RensiSpace.s3 - reserve),
               Expanded(
                 child: _body(context, columns: 7, start: start, end: end),
               ),
@@ -582,7 +715,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
             ),
           ),
         ),
-        if (_stripOpen)
+        if (_stripOpen && _c.letters.isNotEmpty)
           PositionedDirectional(
             end: end,
             top: m.marginV,
@@ -648,7 +781,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
             label: _c.scope.isSortable
                 ? labels.sort(_c.query.effectiveSort)
                 : loc.cat_sort,
-            onPressed: _c.scope.isSortable ? _pickSort : null,
+            onPressed: _c.canSort ? _pickSort : null,
           ),
           const SizedBox(width: RensiSpace.s2),
           RensiButton(
@@ -658,7 +791,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
             icon: RensiIcons.filter,
             selected: active > 0,
             label: active > 0 ? '${loc.cat_filter} · $active' : loc.cat_filter,
-            onPressed: _c.scope.isPersonal ? null : _filter,
+            onPressed: _c.canFilter ? _filter : null,
           ),
           const SizedBox(width: RensiSpace.s2),
           RensiButton(
@@ -666,15 +799,35 @@ class _CatalogScreenState extends State<CatalogScreen> {
             focusNode: _bar['letra'],
             compact: true,
             label: 'A–Z',
-            onPressed: _c.canJumpToLetter ? _pickLetter : null,
+            onPressed: _c.canJumpToLetter ? () => _once(_pickLetter) : null,
           ),
+          const SizedBox(width: RensiSpace.s2),
+          RensiIconButton(
+            key: const ValueKey('f:catalogo:vista'),
+            focusNode: _bar['vista'],
+            icon: _c.withCard ? RensiIcons.viewGrid : RensiIcons.viewDetail,
+            label: _c.withCard ? loc.cat_view_grid : loc.cat_view_card,
+            size: 32,
+            onPressed: () => _c.setWithCard(!_c.withCard),
+          ),
+          if (_canClearHistory) ...[
+            const SizedBox(width: RensiSpace.s2),
+            RensiIconButton(
+              key: const ValueKey('f:catalogo:vaciar'),
+              focusNode: _bar['vaciar'],
+              icon: RensiIcons.delete,
+              label: loc.cat_clear_history,
+              size: 32,
+              onPressed: () => _once(_clearHistory),
+            ),
+          ],
         ],
       ),
     );
   }
 
-  void _filter() =>
-      unawaited(showCatalogFilterPanel(context, _c, series: _series));
+  Future<void> _filter() =>
+      _once(() => showCatalogFilterPanel(context, _c, series: _series));
 
   /// «312 / 40 000», o el avance mientras se ordena un catálogo antiguo.
   Widget _counter(BuildContext context, CatalogLabels labels) {
@@ -850,15 +1003,18 @@ class _CatalogScreenState extends State<CatalogScreen> {
             'ordenar',
             RensiIcons.sort,
             loc.cat_sort,
-            _c.scope.isSortable ? _pickSort : null,
+            _c.canSort ? _pickSort : null,
           ),
           button(
             'filtrar',
             RensiIcons.filter,
             loc.cat_filter,
-            _c.scope.isPersonal ? null : _filter,
+            _c.canFilter ? _filter : null,
             selected: _c.filter.isActive && !_c.scope.isPersonal,
           ),
+          if (_canClearHistory)
+            button('vaciar', RensiIcons.delete, loc.cat_clear_history,
+                () => _once(_clearHistory)),
         ],
       ),
     );
@@ -892,7 +1048,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
           }
           final item = ordered[i - 1];
           return RensiPill(
-            key: ValueKey('f:chip:${item.scope.key}'),
+            key: ValueKey('f:chip:${item.id}'),
             label: item.label,
             icon: item.locked ? RensiIcons.lock : null,
             selected: item.scope == _c.scope,
