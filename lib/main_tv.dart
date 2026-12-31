@@ -19,6 +19,9 @@ import 'models/content_type.dart';
 import 'models/live_stream.dart';
 import 'models/playlist_content_model.dart';
 import 'models/playlist_model.dart';
+import 'qa/qa_mode.dart';
+import 'qa/qa_runtime.dart';
+import 'services/app_navigator.dart';
 import 'services/app_state.dart';
 import 'services/cast/tv_receiver_service.dart';
 import 'services/service_locator.dart';
@@ -35,6 +38,7 @@ Future<void> main() async {
   await setupServiceLocator();
   await RensiDisplay.instance.load();
   MediaKit.ensureInitialized();
+  if (kRensiQa) unawaited(QaRuntime.instance.start());
   runApp(const RensiTvReceiverApp());
 }
 
@@ -43,6 +47,7 @@ class RensiTvReceiverApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
         title: 'Rensi TV',
+        navigatorKey: appNavigatorKey,
         theme: AppThemes.darkTheme,
         debugShowCheckedModeBanner: false,
         locale: const Locale('es'),

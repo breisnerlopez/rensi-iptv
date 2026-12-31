@@ -85,7 +85,7 @@
         android:required="false" />
 
     <application
-        android:label="Rensi IPTV"
+        android:label="${appLabel}"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:banner="@drawable/tv_banner"
@@ -170,6 +170,15 @@
             android:stopWithTask="true"
             android:exported="false" />
 
+        <!-- Posters of the cards on the TV home screen, read by the launcher
+             (it can't load the panels' http:// artwork itself). Read-only,
+             not listable; see TvPosterProvider.kt for why it is exported. -->
+        <provider
+            android:name=".TvPosterProvider"
+            android:authorities="${applicationId}.tvhome.posters"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
+
         <!-- Media Button Receiver -->
         <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver"
             android:exported="true" tools:ignore="Instantiatable">
@@ -226,5 +235,17 @@
             <action android:name="android.intent.action.VIEW"/>
             <data android:mimeType="video/*"/>
         </intent>
+        <!-- TV home screen: which launcher is in use (each one shows the
+             published rows differently) and whether anything answers the
+             "add this row?" request. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.HOME"/>
+        </intent>
+        <intent>
+            <action android:name="android.media.tv.action.REQUEST_CHANNEL_BROWSABLE"/>
+        </intent>
+        <package android:name="com.google.android.apps.tv.launcherx"/>
+        <package android:name="com.google.android.tvlauncher"/>
     </queries>
 </manifest>
