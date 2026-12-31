@@ -38,6 +38,18 @@ Playlist? matchCastSource(
   return null;
 }
 
+/// Lo que este aparato, teléfono o TV, cuenta al otro de [playlistId].
+Future<List<HistorySyncItem>> historyToShare(
+        WatchHistoryService svc, String playlistId) =>
+    svc.historySyncDeltas(playlistId, only: CastPrivacy.shareable);
+
+/// Guarda en [playlistId] lo recibido del otro, sin lo que aquí es privado.
+/// Devuelve cuántas filas escribió.
+Future<int> receiveHistory(WatchHistoryService svc, String playlistId,
+        List<HistorySyncItem> items) async =>
+    svc.mergeHistorySync(
+        playlistId, await CastPrivacy.receivable(playlistId, items));
+
 /// Mezcla en la TV los deltas de «continuar viendo» de un móvil y devuelve los
 /// de la misma lista para responderle. Sin [playlistId] usa la partición del
 /// móvil, así que una respuesta nunca incluye filas de otro, ni nada de lo que
@@ -49,10 +61,8 @@ Future<({int written, List<HistorySyncItem> reply})> mergeAndReplyHistorySync(
   String? playlistId,
 }) async {
   final pid = playlistId ?? castHistoryPlaylistId(deviceId);
-  final written = items.isEmpty ? 0 : await svc.mergeHistorySync(pid, items);
-  final reply =
-      await svc.historySyncDeltas(pid, only: CastPrivacy.shareable);
-  return (written: written, reply: reply);
+  final written = await receiveHistory(svc, pid, items);
+  return (written: written, reply: await historyToShare(svc, pid));
 }
 
 /// Pasa lo que ya hubiera en la partición de casting a la lista real [to]. Se
@@ -62,7 +72,27 @@ Future<int> migrateCastPartition(
     WatchHistoryService svc, String deviceId, String to) async {
   final from = castHistoryPlaylistId(deviceId);
   final rows = await svc.getContinueWatching(from);
+  // Sin título llegaron por la sincronización, no por un envío: si en la lista
+  // real resultan ser privadas, no se pasan.
+  final synced = [for (final h in rows) if (h.title.trim().isEmpty) h];
+  final allowed = {
+    for (final i in await CastPrivacy.receivable(to, [
+      for (final h in synced)
+        HistorySyncItem(
+          streamId: h.streamId,
+          posMs: 0,
+          durMs: 0,
+          contentTypeIndex: h.contentType.index,
+          lastWatchedMs: 0,
+        ),
+    ]))
+      i.streamId,
+  };
   for (final h in rows) {
+    if (synced.contains(h) && !allowed.contains(h.streamId)) {
+      await svc.deleteWatchHistory(from, h.streamId);
+      continue;
+    }
     final existing = await svc.getWatchHistory(to, h.streamId);
     final better = existing == null ||
         (h.watchDuration ?? Duration.zero) >

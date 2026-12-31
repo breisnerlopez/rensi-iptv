@@ -30,6 +30,7 @@ import '../services/player_state.dart';
 import '../services/backup_service.dart';
 import '../services/cast/cast_device_name.dart';
 import '../services/cast/cast_events.dart';
+import '../services/cast/cast_history_link.dart';
 import '../services/cast/cast_lan_address.dart';
 import '../services/cast/cast_protocol.dart';
 import '../services/cast/cast_protocol_v2.dart';
@@ -2050,14 +2051,14 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
   /// Feature H (fase 5) — envía a la TV los deltas de "continuar viendo" de la
   /// playlist activa (una vez por conexión/reconexión). La TV los mezcla en
   /// `__cast__` y responde con los suyos (ver [_onHistorySync]). Best-effort:
-  /// un fallo de BD o de red NUNCA debe romper el casting.
+  /// un fallo de BD o de red NUNCA debe romper el casting. Con el mismo filtro
+  /// que la TV: lo oculto, bloqueado o de adultos no sale (ver [historyToShare]).
   Future<void> _syncHistory() async {
     final sender = _sender;
     final playlistId = _activeSyncPlaylistId;
     if (sender == null || playlistId.isEmpty) return;
     try {
-      final items = await WatchHistoryService()
-          .historySyncDeltas(playlistId)
+      final items = await historyToShare(WatchHistoryService(), playlistId)
           .timeout(const Duration(seconds: 4), onTimeout: () => const []);
       sender.sendHistorySync(items);
     } catch (_) {/* sin BD (tests) o socket caído: no romper el casting */}
@@ -2073,7 +2074,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     final playlistId = _activeSyncPlaylistId;
     if (playlistId.isEmpty) return;
     try {
-      final n = await WatchHistoryService().mergeHistorySync(playlistId, items);
+      final n = await receiveHistory(WatchHistoryService(), playlistId, items);
       if (n > 0) EventBus().emit('history_changed', null);
     } catch (_) {/* una escritura de historial nunca rompe el casting */}
   }
