@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """Genera vídeos de prueba con subtítulos de imagen (PGS, DVB y VobSub).
 
-  FFMPEG=/ruta/ffmpeg tool/motor/muestras.py <carpeta>
+  FFMPEG=/ruta/ffmpeg tool/motor/muestras.py <carpeta> [--tv]
 
 FFmpeg no sabe escribir PGS, así que el .sup se arma aquí. Las imágenes son
 rectángulos de color: lo que se espera ver está en EVENTOS.
+
+Con --tv hace además dos vídeos de 2 min para mirar en un aparato (1080p H.264 y
+4K HEVC de 10 bits): los subtítulos se repiten cada 8 s y el propio vídeo enseña
+un cuadro blanco arriba en el centro mientras debe haber uno en pantalla. Cuadro y
+subtítulo tienen que aparecer y desaparecer a la vez.
 """
 import os
 import struct
@@ -50,10 +55,11 @@ def segmento(t, tipo, datos):
     return b'PG' + struct.pack('>IIBH', round(t * 90000), 0, tipo, len(datos)) + datos
 
 
-def sup():
+def sup(vueltas=1):
     out = b''
     n = 0
-    for inicio, fin, partes in EVENTOS:
+    for inicio, fin, partes in [(a + 8 * v, b + 8 * v, p)
+                                for v in range(vueltas) for a, b, p in EVENTOS]:
         pcs = struct.pack('>HHBHBBBB', *LIENZO, 0x10, n, 0x80, 0, 0, len(partes))
         wds = bytes([len(partes)])
         ods = b''
@@ -110,6 +116,26 @@ def main():
            '-map', '0:s', *x264, '-c:s', 'dvbsub', '-s:s', '1920x1080', nombre)
     ff('-canvas_size', '1920x1080', '-i', 'pgs.sup', *video('1920x1080'), '-map', '1:v',
        '-map', '0:s', *x264, '-c:s', 'dvdsub', '-s:s', '1920x1080', 'vobsub.mkv')
+
+    if '--tv' not in sys.argv:
+        return
+    with open(os.path.join(carpeta, 'pgs-tv.sup'), 'wb') as f:
+        f.write(sup(15))
+    testigo = "enable='" + '+'.join(
+        f'between(mod(t,8),{a},{b}-0.001)' for a, b, _ in EVENTOS) + "'"
+    x265 = ('-c:v', 'libx265', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p10le',
+            '-b:v', '20M', '-tag:v', 'hvc1', '-x265-params',
+            'keyint=48:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:'
+            'hdr10=1:repeat-headers=1:log-level=error')
+    for nombre, tamano, codec in (('tv-1080p.mkv', '1920x804', x264),
+                                  ('tv-4k-hdr.mkv', '3840x1608', x265)):
+        ff('-f', 'lavfi', '-i', f'testsrc2=size={tamano}:rate=24:duration=120',
+           '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=120',
+           '-i', 'pgs-tv.sup', '-vf',
+           f'drawbox=x=iw*0.45:y=ih*0.2:w=iw*0.1:h=iw*0.05:color=white:t=fill:{testigo}',
+           '-map', '0:v', '-map', '1:a', '-map', '2:s', '-map', '2:s', *codec,
+           '-af', 'volume=0.05', '-ac', '6', '-c:a', 'ac3', '-c:s', 'copy',
+           '-metadata:s:s:0', 'language=spa', '-metadata:s:s:1', 'language=eng', nombre)
 
 
 if __name__ == '__main__':
