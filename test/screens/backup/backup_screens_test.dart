@@ -483,6 +483,53 @@ void main() {
     expect(focusedLabel(), es.bak_close);
   });
 
+  testWidgets('avisos de la actualización: cada uno dice la verdad',
+      (tester) async {
+    await start(tv: true);
+    addTearDown(() {
+      UpgradeGuard.failure.value = null;
+      UpgradeGuard.notKept.value = const {};
+      UpgradeGuard.rollbackFailed = false;
+    });
+    await show(
+      tester,
+      Builder(
+        builder: (context) => TextButton(
+          autofocus: true,
+          onPressed: () => UpgradeNotice.show(context),
+          child: const Text('abrir'),
+        ),
+      ),
+      tv: true,
+    );
+
+    UpgradeGuard.rollbackFailed = true;
+    UpgradeGuard.notKept.value = const {'downloads', 'm3u_items', 'm3u_series'};
+    await press(tester, ok);
+    expect(find.text(es.bak_rollback_failed), findsOneWidget);
+    await press(tester, ok);
+    expect(
+        find.text(es.bak_lost_body(
+            '${es.bak_place_downloads}, ${es.bak_lost_file_lists}')),
+        findsOneWidget);
+    await shot(tester, 'backup_no_conservado.png');
+    await press(tester, ok);
+    expect(UpgradeNotice.needed, isFalse);
+
+    for (final (mode, body) in [
+      (UpgradeMode.readOnly, es.bak_upgrade_readonly),
+      (UpgradeMode.unavailable, es.bak_upgrade_unavailable),
+    ]) {
+      UpgradeGuard.failure.value =
+          UpgradeFailure(from: 18, to: 19, error: 'x', mode: mode);
+      await press(tester, ok);
+      expect(find.text(body), findsOneWidget);
+      expect(find.text(es.bak_upgrade_failed_body), findsNothing);
+      await shot(tester, 'backup_actualizacion_${mode.name}.png');
+      await press(tester, ok);
+    }
+  });
+
   testWidgets('el código QR caducado lo dice', (tester) async {
     await start(tv: true);
     late BackupLanLink link;

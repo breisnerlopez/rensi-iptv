@@ -12,7 +12,9 @@ final corePrefs = PrefsFragment(
   keys: [
     // ── UserPreferences ─────────────────────────────────────────────────────
     const PrefKey<String>('last_playlist', defaultValue: ''),
-    const PrefKey<double>('volume', defaultValue: 100),
+    // El mismo número suena muy distinto en una TV y en un teléfono.
+    const PrefKey<double>('volume',
+        defaultValue: 100, scope: PrefScope.backupPerModel),
     const PrefKey<String>('audio_track', defaultValue: 'auto'),
     const PrefKey<String>('subtitle_track', defaultValue: 'auto'),
     const PrefKey<String>('video_quality', defaultValue: 'auto'),

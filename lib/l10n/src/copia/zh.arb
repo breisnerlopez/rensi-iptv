@@ -104,7 +104,7 @@
   "bak_settings_only_sub": "不含播放列表、账户和历史记录",
   "bak_settings_only_note": "此备份仅包含设置。",
   "bak_rollback": "恢复到更新前的状态",
-  "bak_rollback_confirm": "您的数据和设置将恢复到更新前的状态。此后添加的播放列表、收藏和历史记录会保留。Rensi 将关闭：请重新打开以完成操作。",
+  "bak_rollback_confirm": "你的数据和设置将恢复到更新前的状态。此后你对列表、收藏、历史记录和下载所做的更改会保留。Rensi 将关闭：请重新打开以完成。",
   "bak_rollback_action": "恢复并关闭",
   "bak_no_undo_title": "此操作将无法撤销",
   "bak_no_undo_body": "没有空间预先保存当前状态。如果结果不符合预期，将无法返回。",
@@ -115,5 +115,11 @@
   "bak_upgrade_failed_title": "无法更新您的数据",
   "bak_upgrade_failed_body": "您的播放列表、收藏和历史记录都安全，可照常观看。下次打开 Rensi 时会重试。",
   "bak_upgrade_report": "发送报告",
-  "bak_upgrade_report_photo": "请拍下此屏幕以报告问题。"
+  "bak_upgrade_report_photo": "请拍下此屏幕以报告问题。",
+  "bak_upgrade_readonly": "此设备可能空间不足。你可以观看频道和影片，但现在所做的更改、标记或下载都不会保存。请释放空间后重新打开 Rensi。",
+  "bak_upgrade_unavailable": "Rensi 目前无法打开你的列表。没有删除任何内容。请释放此设备的空间后重新打开 Rensi；无需重新添加列表。",
+  "bak_lost_title": "部分更改未能保留",
+  "bak_lost_body": "你的数据已更新，但以下内容的最新更改未能转移：{items}。其余一切正常。Rensi 会在下个版本再尝试一次。",
+  "bak_lost_file_lists": "从文件加载的列表内容",
+  "bak_rollback_failed": "无法恢复到更新前的状态。一切保持原样。请释放空间后重试。"
 }
