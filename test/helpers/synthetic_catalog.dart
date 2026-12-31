@@ -75,7 +75,7 @@ class SyntheticCatalog {
           VodStreamsCompanion.insert(
             streamId: 'm$i',
             name: title(r),
-            streamIcon: 'https://img.example/m$i.jpg',
+            streamIcon: '',
             categoryId: 'c${i % 80}',
             rating: '${r.nextInt(100) / 10}',
             rating5based: r.nextInt(50) / 10,
@@ -92,7 +92,7 @@ class SyntheticCatalog {
             seriesId: 's$i',
             name: title(r),
             playlistId: playlistId,
-            cover: Value('https://img.example/s$i.jpg'),
+            cover: const Value(''),
             plot: const Value('Sinopsis inventada con unas cuantas palabras '
                 'para que la fila tenga un tamaño realista en disco.'),
             cast: Value(List.generate(4, (_) => _pick(r, _people)).join(', ')),

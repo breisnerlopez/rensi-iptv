@@ -256,7 +256,8 @@ class SearchModel extends ChangeNotifier {
   }
 
   void setFilter(SearchFilter value) {
-    if (value == _filter) return;
+    // Elegir el mismo filtro desde una filmografía sale de ella.
+    if (value == _filter && _drill == null) return;
     _filter = value;
     _leaveDrill();
     _clearRemote();
