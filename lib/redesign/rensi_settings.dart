@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:rensi_iptv/design/design.dart' show RensiMetrics;
+import 'package:rensi_iptv/design/design.dart'
+    show RensiColors, RensiFocusSpec, RensiMetrics;
 import 'package:rensi_iptv/redesign/rensi_widgets.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 
@@ -52,9 +53,49 @@ class RensiSettingsCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(color: r.hairline),
       ),
-      child: child,
+      child: ResponsiveHelper.isTenFoot(context)
+          ? CustomPaint(
+              foregroundPainter: _RowRing(context, RensiColors.of(context)),
+              child: child,
+            )
+          : child,
     );
     if (margin == null) return card;
     return Padding(padding: margin!, child: card);
   }
+}
+
+/// El anillo de foco de la app sobre las filas de Material, que por su cuenta
+/// solo se aclaran un poco y de lejos no se distinguen.
+class _RowRing extends CustomPainter {
+  _RowRing(this.card, this.colors) : super(repaint: FocusManager.instance);
+
+  final BuildContext card;
+  final RensiColors colors;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final focused = FocusManager.instance.primaryFocus?.context;
+    if (focused == null || !focused.mounted || !card.mounted) return;
+    var row = false, here = false;
+    focused.visitAncestorElements((e) {
+      row = row || e.widget is ListTile || e.widget is DropdownButton;
+      here = identical(e, card);
+      return !here;
+    });
+    if (!row || !here) return;
+    final box = focused.findRenderObject();
+    final own = card.findRenderObject();
+    if (box is! RenderBox || own is! RenderBox || !box.hasSize) return;
+    final rect = box.localToGlobal(Offset.zero, ancestor: own) & box.size;
+    RensiFocusSpec.paintRing(
+      canvas,
+      RRect.fromRectAndRadius(rect.deflate(2), const Radius.circular(14)),
+      ring: colors.focus,
+      dark: colors.bg,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_RowRing old) => true;
 }

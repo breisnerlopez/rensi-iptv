@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:rensi_iptv/design/design.dart' hide RensiColors;
 import 'package:rensi_iptv/design/design.dart' as ds show RensiColors;
+import 'package:rensi_iptv/design/design.dart' hide RensiColors;
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -18,7 +18,9 @@ import 'package:rensi_iptv/navigation/home/popular_controller.dart';
 import 'package:rensi_iptv/navigation/my_list.dart';
 import 'package:rensi_iptv/redesign/home_redesign.dart';
 import 'package:rensi_iptv/redesign/rensi_widgets.dart';
+import 'package:rensi_iptv/services/discovery/discovery_service.dart';
 import 'package:rensi_iptv/services/tmdb_service.dart';
+import 'package:rensi_iptv/widgets/discovery/discovery_rails.dart';
 import 'package:rensi_iptv/widgets/save_to_list_button.dart';
 
 /// Inicio al tacto (teléfono y tableta): un destacado contenido, «Seguir
@@ -32,6 +34,7 @@ class HomeTouch extends StatelessWidget {
     required this.categories,
     required this.popular,
     required this.shelves,
+    required this.discovery,
     this.layout = const HomeLayout(),
     required this.onCustomize,
     required this.onOpenMine,
@@ -51,6 +54,7 @@ class HomeTouch extends StatelessWidget {
   final List<CategoryViewModel> categories;
   final PopularController popular;
   final HomeShelves shelves;
+  final DiscoveryService discovery;
   final HomeLayout layout;
   final VoidCallback onCustomize;
   final void Function(MyListCard) onOpenMine;
@@ -107,6 +111,24 @@ class HomeTouch extends StatelessWidget {
                         child: _continueRail(m),
                       ),
                 ),
+            ],
+          HomeBlock.upNext => [
+              if (discovery.upNext.isNotEmpty)
+                (
+                  'up_next',
+                  (_) => UpNextRail(
+                      service: discovery,
+                      besideContinueWatching:
+                          !layout.hidden.contains(HomeBlock.continueWatching)),
+                ),
+            ],
+          HomeBlock.newEpisodes => [
+              if (discovery.newEpisodes.isNotEmpty)
+                ('new_episodes', (_) => NewEpisodesRail(service: discovery)),
+            ],
+          HomeBlock.because => [
+              if (discovery.because.isNotEmpty)
+                ('because', (_) => BecauseRails(service: discovery)),
             ],
           HomeBlock.myList => [
               if (shelves.myList.isNotEmpty)

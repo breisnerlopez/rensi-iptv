@@ -255,7 +255,7 @@ void main() {
       await key(t, kOk);
       await settle(t);
       expect(focusedKey(), 'f:reorder:continue');
-      await key(t, kDown);
+      await key(t, kDown, times: 3);
       expect(focusedKey(), 'f:reorder:mylist');
       // Coger, bajar dos y soltar.
       await key(t, kOk);
@@ -269,15 +269,15 @@ void main() {
       await androidBack(t);
       expect(focusedKey(), 'f:reorder:mylist', reason: 'no sale de aquí');
       // Esconder la de debajo.
-      await key(t, kDown);
+      await key(t, kDown, times: 2);
       expect(focusedKey(), 'f:reorder:popular');
       await key(t, kRight);
       expect(focusedKey(), 'f:home_row:popular');
       await key(t, kOk);
       await settle(t);
       expect(await UserPreferences.getHomeRows(), [
-        'continue', 'recent_movies', 'recent_series', 'mylist', //
-        '-popular', 'categories',
+        'continue', 'up_next', 'new_episodes', 'recent_movies', //
+        'recent_series', 'mylist', 'because', '-popular', 'categories',
       ]);
       await androidBack(t);
       await settle(t);

@@ -90,7 +90,8 @@ const _elsewhere = {
   'tv_home_watch_next': 'tarjeta de Google TV',
   'recent.searches': 'búsqueda',
   'tmdb.wishlist': 'ficha de búsqueda',
-  'tmdb.matches': 'ficha: corregir el título de TMDb',
+  'tmdb.matches': 'ficha: corregir la coincidencia de TMDb',
+  'discovery_dismissed': 'Inicio → «Siguiente por ver», al quitar una obra',
   'backup_auto_target': 'pantalla de copia de seguridad',
   'parental_scope': 'filas parental_scope_*',
   'user_agent_source_': 'tarjeta user_agent_by_source',
@@ -180,6 +181,7 @@ void main() {
     }
     expect(phone.difference(tv), {
       'theme_mode',
+      'discovery_notify_episodes',
       'background_play',
       'auto_pip_on_home',
       'brightness_gesture',

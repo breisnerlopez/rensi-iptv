@@ -450,11 +450,11 @@ void main() {
     _setKeyboardInset(tester, _keyboardHeight);
     await tester.pump();
     await _systemBack(tester);
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byKey(const ValueKey('f:dialogo:0')), findsNothing);
     _setKeyboardInset(tester, 0);
     await tester.pump();
     await _systemBack(tester);
-    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.byKey(const ValueKey('f:dialogo:0')), findsOneWidget);
   });
 
   testWidgets('en un teléfono el campo sigue editándose al enfocarlo',

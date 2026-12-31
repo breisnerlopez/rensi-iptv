@@ -287,7 +287,7 @@ void main() {
 
       await androidBack(tester);
       expect(find.byKey(const ValueKey('exit_notice')), findsOneWidget);
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byKey(const ValueKey('f:dialogo:0')), findsNothing);
       expect(exits, isEmpty);
 
       await androidBack(tester);

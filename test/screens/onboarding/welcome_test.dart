@@ -127,12 +127,12 @@ void main() {
       expect(focusKey(), 'mando:seguir');
       await systemBack(tester);
       expect(focusKey(), 'texto:0');
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byKey(const ValueKey('f:dialogo:0')), findsNothing);
       await systemBack(tester);
       expect(focusKey(), 'idioma:es');
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byKey(const ValueKey('f:dialogo:0')), findsNothing);
       await systemBack(tester);
-      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.byKey(const ValueKey('f:dialogo:0')), findsOneWidget);
     });
 
     testWidgets('el idioma cambia al elegirlo', (tester) async {
