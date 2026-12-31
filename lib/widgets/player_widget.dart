@@ -632,11 +632,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
   PreBufferMonitor? _preBuffer;
   bool _preBuffering = false;
   final Stopwatch _preBufferClock = Stopwatch();
-  // Estado TERMINAL del pre-buffer (hallazgo de QA): cuando se agota el techo de
-  // 8s y el colchón sigue vacío / las lecturas de propiedades se colgaron, forzar
-  // play sobre un player atascado es PEOR que el overlay. En su lugar se marca
-  // esto y se muestra una tarjeta "conexión demasiado lenta" con Reintentar. Se
-  // reinicia a false al reintentar / al empezar un nuevo pre-buffer.
+  // Estado TERMINAL del pre-buffer: el vídeo no arranca (lo decide
+  // PreBufferJudge) y se muestra PreBufferWarning. Forzar play sobre un player
+  // atascado sería peor. Se limpia al reintentar o empezar otro pre-buffer.
   bool _preBufferTooSlow = false;
   // Sin respuesta del servidor, que no es lo mismo que una conexión lenta.
   bool _preBufferNoResponse = false;
@@ -724,6 +722,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
         Timer.periodic(const Duration(milliseconds: 500), (t) async {
       if (!mounted || !_preBuffering) {
         t.cancel();
+        return;
+      }
+      if (hasError) {
+        // La pantalla de error queda DEBAJO de este overlay: dejarla ver.
+        t.cancel();
+        _preBufferClock.stop();
+        setState(() => _preBuffering = false);
         return;
       }
       final elapsed = _preBufferClock.elapsed;
@@ -1858,7 +1863,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// Reopen the current content. Live streams restart from the live edge;
   /// VOD/series resume from the last known position. Used by reconnect,
   /// error retry and the stall watchdog.
-  Future<void> _reopenCurrent({Duration? startHint}) async {
+  Future<void> _reopenCurrent({Duration? startAt}) async {
     if (_playerDisposed || contentItem.url.isEmpty) return;
     // Coexistencia con casting (política "casting manda"): mientras se castea, o
     // el usuario ya se comprometió a enviar a la TV, NUNCA reabrir el stream
@@ -1883,12 +1888,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // VOD/series: reanudar desde la posición REAL del player (no
       // _pendingWatchDuration, que se pone a null tras cada guardado de historial
       // → reabría en 0 y "reiniciaba desde el principio"). Live no lleva start.
-      final Duration? start = computeReopenStart(
-        isLive: contentItem.contentType == ContentType.liveStream,
-        livePos: _player.state.position,
-        lastGood: _lastGoodPosition ?? startHint,
-        pending: _pendingWatchDuration,
-      );
+      final isLive = contentItem.contentType == ContentType.liveStream;
+      final Duration? start = startAt != null && !isLive
+          ? startAt
+          : computeReopenStart(
+              isLive: isLive,
+              livePos: _player.state.position,
+              lastGood: _lastGoodPosition,
+              pending: _pendingWatchDuration,
+            );
       // Preserve a multi-item VOD queue: reopening a bare Media would collapse
       // the native Playlist to a single item and break jump/next for the rest of
       // the session. The current item's url is read live (it may have been
@@ -2033,7 +2041,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       isTelevision: ResponsiveHelper.isTelevisionDevice,
       titleKey: () => contentItem.id.toString(),
       isLive: () => contentItem.contentType == ContentType.liveStream,
-      reopen: (startHint) => _reopenCurrent(startHint: startHint),
+      reopen: (start) => _reopenCurrent(startAt: start),
       onFallback: () {
         if (!mounted) return;
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
@@ -2363,7 +2371,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       }
     });
 
-    _player.stream.tracks.listen((event) async {
+    _player.stream.tracks.listen((event) => _unlessDisposed(() async {
       if (!mounted) return;
 
       PlayerState.videos = event.video;
@@ -2395,9 +2403,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // Apply the remembered playback speed.
       final rate = await UserPreferences.getPlaybackSpeed();
       if (rate > 0) await _player.setRate(rate);
-    });
+    }));
 
-    _player.stream.track.listen((event) async {
+    _player.stream.track.listen((event) => _unlessDisposed(() async {
       if (!mounted) return;
 
       PlayerState.selectedVideo = _player.state.track.video;
@@ -2409,7 +2417,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
       var volume = await UserPreferences.getVolume();
       await _player.setVolume(volume);
-    });
+    }));
 
     _player.stream.volume.listen((event) async {
       await UserPreferences.setVolume(event);
@@ -2823,6 +2831,16 @@ class _PlayerWidgetState extends State<PlayerWidget>
       });
     }
     unawaited(_maybeShowOkHint());
+  }
+
+  /// Cadenas de ajustes sobre el player que pueden quedar a medias si se sale
+  /// justo entonces: media_kit lanza un AssertionError que no le importa a nadie.
+  Future<void> _unlessDisposed(Future<void> Function() body) async {
+    try {
+      await body();
+    } catch (_) {
+      if (!_playerDisposed) rethrow;
+    }
   }
 
   /// On TV, briefly teach the long-press-OK gesture (the route to audio /

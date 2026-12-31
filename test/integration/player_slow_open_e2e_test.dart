@@ -43,6 +43,8 @@ Uint8List _wav() {
 // Con libmpv REAL: un servidor que tarda ~11 s en entregar el inicio del archivo
 // (y luego va rápido) no es una conexión lenta. Antes, a los 8 s salía "Conexión
 // demasiado lenta" porque las métricas ilegibles contaban como caché vacía.
+// En una máquina sin tarjeta de sonido el archivo acaba en la pantalla de error
+// en vez de sonar: también ahí el aviso tiene que quitarse de en medio.
 void main() {
   setUpAll(() async {
     await loadFonts();
@@ -113,6 +115,9 @@ void main() {
     expect(clock.elapsed, greaterThan(const Duration(seconds: 9)),
         reason: 'el servidor no llegó a ser lento: la prueba no prueba nada');
 
+    // El listener de pistas aplica idioma, subtítulos y velocidad en cadena; si se
+    // desmonta a mitad, media_kit lanza "[Player] has been disposed".
+    await pumpReal(tester, cycles: 12);
     await disposePlayerCleanly(tester);
     await tester.runAsync(() => server.close(force: true));
   }, timeout: const Timeout(Duration(seconds: 120)));

@@ -29,9 +29,10 @@ class _FakePlayer implements DecoderPort {
   };
   String nextCodec = 'h264';
   bool emitsError = true;
+  Duration stale = Duration.zero;
   OpenedMedia? media;
   Duration _openedAt = Duration.zero;
-  final seenHints = <Duration?>[];
+  final starts = <Duration>[];
 
   void open(OpenedMedia m) {
     media = m;
@@ -67,7 +68,8 @@ class _FakePlayer implements DecoderPort {
     final ok = open && good.contains(mode);
     return DecoderSample(
       at: elapsed(),
-      position: ok ? elapsed() - _openedAt : Duration.zero,
+      // Sin imagen, la posición que quede informada no es de fiar.
+      position: ok ? (media!.start ?? Duration.zero) + elapsed() - _openedAt : stale,
       playing: true,
       hasVideoTrack: open,
       width: ok ? 1920 : 0,
@@ -83,11 +85,11 @@ class _FakePlayer implements DecoderPort {
   }
 
   @override
-  Future<void> reopen(Duration? startHint) async {
-    seenHints.add(startHint);
+  Future<void> reopen(Duration start) async {
+    starts.add(start);
     log.add('reabrir');
     // Reabrir trae el mismo título ya colocado en su posición.
-    open(OpenedMedia(media!.uri, startHint));
+    open(OpenedMedia(media!.uri, start));
   }
 }
 
@@ -165,7 +167,7 @@ void main() {
       ..open('1', start: const Duration(minutes: 20));
     async.elapse(const Duration(seconds: 6));
     expect(r.player.log, ['modo software', 'reabrir']);
-    expect(r.player.seenHints, [const Duration(minutes: 20)]);
+    expect(r.player.starts, [const Duration(minutes: 20)]);
     expect(r.fallbacks, 1);
     expect(r.events('respaldo').single,
         allOf(contains('desde=hw_direct'), contains('error_decodificador')));
@@ -192,7 +194,7 @@ void main() {
     r.open('1', start: const Duration(seconds: 90));
     async.elapse(const Duration(milliseconds: 1100));
     expect(r.player.log, ['modo software', 'reabrir']);
-    expect(r.player.seenHints, [const Duration(seconds: 90)]);
+    expect(r.player.starts, [const Duration(seconds: 90)]);
     expect(r.fallbacks, 0);
     async.elapse(const Duration(seconds: 15));
     expect(r.player.log.length, 2, reason: 'sin bucles');
@@ -262,6 +264,32 @@ void main() {
     expect(r.session.mode, VideoDecoderMode.software);
   });
 
+  _run('episodio nuevo con otro códec: no hereda la posición del anterior',
+      (async) {
+    final r = _Rig(async, good: VideoDecoderMode.values.toSet())..open('1');
+    async.elapse(const Duration(seconds: 10));
+    r.player
+      ..good = {VideoDecoderMode.software}
+      ..stale = const Duration(minutes: 42)
+      ..nextCodec = 'vc1';
+    r.open('2');
+    async.elapse(const Duration(seconds: 15));
+    expect(r.player.starts, [Duration.zero]);
+    expect(r.session.mode, VideoDecoderMode.software);
+  });
+
+  _run('episodio que se sabe problemático: cambia al abrirlo', (async) {
+    final r = _Rig(async,
+        good: VideoDecoderMode.values.toSet(), memory: {'t:2': 'software'})
+      ..open('1');
+    async.elapse(const Duration(seconds: 10));
+    r.open('2', start: const Duration(minutes: 5));
+    async.elapse(const Duration(seconds: 10));
+    expect(r.session.mode, VideoDecoderMode.software);
+    expect(r.player.starts, [const Duration(minutes: 5)]);
+    expect(r.fallbacks, 0);
+  });
+
   _run('en vivo: un canal que falla no arrastra al siguiente', (async) {
     final r = _Rig(async, live: true, good: {VideoDecoderMode.software})
       ..open('1');
@@ -290,6 +318,8 @@ void main() {
     async.elapse(const Duration(seconds: 10));
     expect(r.session.mode, VideoDecoderMode.software);
     expect(r.saved!['c:h264'], 'software');
+    expect(r.player.starts.single, const Duration(seconds: 10),
+        reason: 'sigue donde iba');
     bool? more;
     r.session.tryNextMode().then((v) => more = v);
     async.flushMicrotasks();

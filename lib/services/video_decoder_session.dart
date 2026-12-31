@@ -32,9 +32,8 @@ abstract class DecoderPort {
   /// Deja mpv listo para abrir con [mode].
   Future<void> applyMode(VideoDecoderMode mode);
 
-  /// Reabre el título actual. [startHint] = posición con la que se pidió abrir,
-  /// por si la reproducción aún no llegó a avanzar.
-  Future<void> reopen(Duration? startHint);
+  /// Reabre el título actual en [start] (en vivo se ignora).
+  Future<void> reopen(Duration start);
 }
 
 class OpenedMedia {
@@ -101,7 +100,7 @@ class VideoDecoderSession {
   VideoDecoderMode? _sticky; // respaldo que ya funcionó en esta misma cola
   Timer? _timer;
   String? _uri;
-  Duration? _start;
+  Duration _start = Duration.zero; // dónde retomar si hay que reabrir
   String _codec = '';
   String _profile = '';
   String _lastError = '';
@@ -185,28 +184,35 @@ class VideoDecoderSession {
     // Tras agotar los modos, un "Reintentar" vuelve a empezar por el primero.
     final newTitle = media.uri != _uri || _exhausted;
     _uri = media.uri;
+    _start = media.start ?? (newTitle ? Duration.zero : _start);
     _clock.reset();
     if (newTitle) {
-      _start = media.start;
       _exhausted = false;
       _userSwitched = false;
       _titleLogged = false;
-      // El códec aún no se sabe: se supone el del título anterior (lo normal en
-      // una serie) y lo corrige _onTracks si no era.
-      _choice = _choose();
-      final sticky = isLive() ? null : _sticky;
-      final next = sticky ?? _choice.mode;
-      final before = mode;
-      _plan = _newPlan(next);
-      if (sticky != null && sticky != _choice.mode) {
-        _choice = DecoderChoice(sticky, 'cola');
-      }
-      if (next != before) {
-        _logMode();
-        unawaited(_apply(next));
-      }
+      _plan = _newPlan(mode);
+      unawaited(_chooseForTitle());
     }
     _restartWatch();
+  }
+
+  /// El códec del título nuevo aún no se sabe: se supone el del anterior (lo
+  /// normal en una serie) y lo corrige [_onTracks] si no era.
+  Future<void> _chooseForTitle() async {
+    final uri = _uri;
+    // El reproductor escucha el mismo evento para saber en qué título está; hay
+    // que dejarle terminar antes de preguntar por titleKey.
+    await Future<void>.delayed(Duration.zero);
+    if (_disposed || uri != _uri || _switching) return;
+    _choice = _choose();
+    final sticky = isLive() ? null : _sticky;
+    if (sticky != null && sticky != _choice.mode) {
+      _choice = DecoderChoice(sticky, 'cola');
+    }
+    if (_choice.mode == mode) return;
+    _plan = _newPlan(_choice.mode);
+    _logMode();
+    await _switch();
   }
 
   Future<void> _onTracks() async {
@@ -351,6 +357,9 @@ class VideoDecoderSession {
   Future<void> _switch() async {
     _switching = true;
     _timer?.cancel();
+    // Solo si este intento llegó a dar imagen su posición vale: justo al cambiar
+    // de episodio el reproductor aún informa la del anterior.
+    if (_firstFrameLogged) _start = port.sample(_clock.elapsed).position;
     try {
       await _apply(mode);
       if (!_disposed) await port.reopen(_start);
@@ -395,7 +404,7 @@ class MediaKitDecoderPort implements DecoderPort {
   final Player player;
   final SwitchableVideoConfiguration configuration;
   final VideoController controller;
-  final Future<void> Function(Duration? startHint) _reopen;
+  final Future<void> Function(Duration start) _reopen;
 
   @override
   Stream<OpenedMedia> get opened => player.stream.playlist
@@ -459,7 +468,7 @@ class MediaKitDecoderPort implements DecoderPort {
   }
 
   @override
-  Future<void> reopen(Duration? startHint) => _reopen(startHint);
+  Future<void> reopen(Duration start) => _reopen(start);
 }
 
 /// Monta la sesión de un reproductor en Android y la arranca. Null en el resto
@@ -470,7 +479,7 @@ Future<(VideoDecoderSession, VideoController)?> startVideoDecoderSession({
   required bool isTelevision,
   required String Function() titleKey,
   required bool Function() isLive,
-  required Future<void> Function(Duration? startHint) reopen,
+  required Future<void> Function(Duration start) reopen,
   required VoidCallback onFallback,
   required void Function(String lastError) onExhausted,
 }) async {
