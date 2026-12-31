@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
+import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 
 /// Wraps a root TV screen with a confirm-before-exit guard.
 ///
@@ -31,6 +32,15 @@ class ConfirmExitScope extends StatelessWidget {
       canPop: false,
       onPopInvokedWithResult: (didPop, result) async {
         if (didPop) return;
+        // A vetoed pop is reported to EVERY PopScope of the route, not just to
+        // the one that vetoed it: a text field closing its keyboard and this
+        // guard would both react to one BACK. The innermost thing open wins.
+        if (TvFieldTraversal.ownsBack) return;
+        if (ModalRoute.of(context)?.isCurrent == false) return;
+        if (View.of(context).viewInsets.bottom > 0) {
+          await SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
+          return;
+        }
         final confirmed = await _askConfirmation(context);
         if (confirmed == true) {
           await SystemNavigator.pop();
