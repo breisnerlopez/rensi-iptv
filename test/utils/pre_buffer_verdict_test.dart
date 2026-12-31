@@ -125,7 +125,11 @@ void main() {
       tick(i * 500, 90 * 1000);
     }
     expect(j.looksSlow, isFalse, reason: 'aún con pocas medidas');
-    tick(2000, 90 * 1000);
+    for (var i = 4; i <= 16; i++) {
+      tick(i * 500, 10 * 1000);
+      expect(j.looksSlow, isFalse, reason: 'aún abriendo: ${i * 500} ms');
+    }
+    tick(8500, 10 * 1000);
     expect(j.looksSlow, isTrue);
   });
 
