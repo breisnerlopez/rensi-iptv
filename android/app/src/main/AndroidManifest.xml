@@ -84,6 +84,11 @@
         android:name="android.hardware.microphone"
         android:required="false" />
 
+    <!-- Gesto de atrás predictivo: con targetSdk 36 ya viene activado en Android 16
+         o posterior. NO se fuerza con enableOnBackInvokedCallback="true" en los
+         anteriores: con él, Android 13-15 deja de entregar la tecla ATRÁS a la
+         app, y en una TV eso rompe el ATRÁS mantenido y su reasignación. El
+         atributo no se puede poner solo para teléfonos. -->
     <application
         android:label="${appLabel}"
         android:name="${applicationName}"
