@@ -29,6 +29,8 @@ without GPL components, with these changes, all of them in tool/motor/ of this
 repository at the tag of the release:
   - parches/rensi_subs_export.patch: mpv hands image subtitles over to the app
     (LGPL-2.1-or-later);
+  - parches/ffmpeg_dvbsub_256_colores.patch: two later FFmpeg fixes for DVB
+    subtitles (LGPL-2.1-or-later);
   - ffmpeg.txt: extra FFmpeg components (PGS, TrueHD and MLP decoders, SUP demuxer,
     DVB, DVD and MLP subtitle/audio parsers, spdif muxer);
   - parches/receta.patch: changes to the build scripts.

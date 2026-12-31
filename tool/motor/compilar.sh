@@ -99,6 +99,7 @@ git -C "$DEPS/mpv" config core.abbrev 10
 
 # Parches: los de la receta y los nuestros.
 cp "$AQUI"/parches/rensi_*.patch "$SCRIPTS/patches/mpv/"
+cp "$AQUI"/parches/ffmpeg_*.patch "$SCRIPTS/patches/ffmpeg/"
 for dep in ffmpeg mpv; do
   for p in "$SCRIPTS/patches/$dep"/*.patch; do
     git -C "$DEPS/$dep" apply --whitespace=nowarn "$p"

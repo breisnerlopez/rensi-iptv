@@ -168,6 +168,16 @@ void main() {
       await until(() => seen.any((s) => s.rects.isNotEmpty));
       final first = seen.firstWhere((s) => s.rects.isNotEmpty);
       expect(first.canvas, canvas);
+      // Relleno entero, no solo colocado: blanco opaco en todo el centro.
+      final image = images.picture.value!.parts.first.$1;
+      final bytes =
+          (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+      for (var y = 8; y < image.height - 8; y++) {
+        final at = (y * image.width + image.width ~/ 2) * 4;
+        expect([bytes.getUint8(at), bytes.getUint8(at + 3)],
+            everyElement(greaterThan(225)),
+            reason: 'fila $y');
+      }
       near(first.rects.reduce((a, b) => a.expandToInclude(b)), box, 6);
       await close();
     }, skip: skip, timeout: const Timeout(Duration(seconds: 40)));

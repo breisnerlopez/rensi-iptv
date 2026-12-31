@@ -9,7 +9,8 @@ rectángulos de color: lo que se espera ver está en EVENTOS.
 Con --tv hace además vídeos para mirar en un aparato (2 min en 1080p H.264, en 4K
 HEVC de 10 bits y en TS a 50 fps con DVB, y 12 min en 1080p para la memoria): los subtítulos se repiten cada 8 s y el propio vídeo enseña
 un cuadro blanco arriba en el centro mientras debe haber uno en pantalla. Cuadro y
-subtítulo tienen que aparecer y desaparecer a la vez.
+subtítulo tienen que aparecer y desaparecer a la vez. El TS no lleva cuadro: FFmpeg
+solo pasa a DVB el primer subtítulo, que se queda puesto.
 """
 import os
 import struct
@@ -138,8 +139,7 @@ def main():
            '-metadata:s:s:0', 'language=spa', '-metadata:s:s:1', 'language=eng', nombre)
     ff('-canvas_size', '1920x1080', '-i', 'pgs-tv.sup',
        '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=50:duration=120',
-       '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=120', '-vf',
-       f'drawbox=x=iw*0.45:y=ih*0.2:w=iw*0.1:h=iw*0.05:color=white:t=fill:{testigo}',
+       '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=120',
        '-map', '1:v', '-map', '2:a', '-map', '0:s', *x264, '-af', 'volume=0.05',
        '-c:a', 'aac', '-c:s', 'dvbsub', '-s:s', '1920x1080',
        '-metadata:s:s:0', 'language=spa', 'tv-directo.ts')
