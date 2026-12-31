@@ -51,60 +51,20 @@ class ResponsiveHelper {
     return math.min(w * 0.12, math.max(_tvSafe, w * overscanFraction));
   }
 
-  /// How much [FocusHighlight] grows a focused element. Kept here because the
-  /// safe-width maths below has to account for it; the two must not drift.
-  static const double focusZoom = 1.06;
+  /// Cuánto crece un elemento al enfocarse: nada. El foco de Rensi es placa o
+  /// anillo, sin zoom. Queda como constante para las cuentas que lo incluían.
+  static const double focusZoom = 1.0;
 
-  /// Widest a column of content may be on a 10-foot screen and still keep its
-  /// focus ring on the picture.
-  ///
-  /// This has to be computed, not a constant. An Android TV reports its 1080p
-  /// panel as **960×540 logical dp** (dpr 2.0 at 320 dpi) — and a 4K panel
-  /// reports the same 960 dp — so any figure written in pixel-sized numbers
-  /// silently never binds. Worse, a naive `width - 2*inset` still overflows:
-  /// [FocusHighlight] scales the focused element by [focusZoom], so a row
-  /// filling the safe area grows back out past it the moment it takes focus.
-  /// Dividing by the zoom is what actually keeps the ring inside the overscan
-  /// margin.
+  /// Ancho máximo de una columna de contenido en TV: la pantalla menos la zona
+  /// segura. Se calcula porque un panel de 1080p informa de 960 dp lógicos.
   static double tvMaxContentWidth(BuildContext context) {
     final w = MediaQuery.of(context).size.width;
     return math.max(1.0, (w - 2 * safeInset(context)) / focusZoom);
   }
 
-  /// The logical width the 10-foot layout's fixed-dp sizes were tuned for. A
-  /// 1080p (and 4K) Android TV reports ~960 logical dp; a box that reports
-  /// fewer dp makes every fixed component eat a bigger share of the panel,
-  /// which reads as "everything too big / low resolution".
-  static const double tvReferenceWidth = 960.0;
-
-  /// How dense the 10-foot UI is at the reference width. The original design was
-  /// tuned to 1.0 but read as oversized on a real 960dp TV, so the default
-  /// compacts it. This is the single knob to make the whole TV UI bigger/smaller.
-  static const double tvBaseDensity = 0.65;
-
-  /// Scale factor for TV component sizes, derived from the ACTUAL reported
-  /// logical width vs [tvReferenceWidth], so chrome/type adapt to the panel
-  /// instead of being fixed. 1.0 on a 960dp TV (preserves the known-good look
-  /// exactly), <1 on a smaller-dp box; clamped so nothing collapses or
-  /// balloons. Returns 1.0 off TV so phones/tablets are untouched.
-  static double tvScale(BuildContext context) {
-    // Gate on isDesktopOrTV — the SAME signal that switches on the large TV
-    // component sizes — not isTenFoot. A box whose native TV flag is unset and
-    // that isn't in directional-nav mode at this moment would otherwise render
-    // the big TV chrome while tvScale returned 1.0 (no adaptation), which is
-    // exactly "the scale fix didn't shrink anything".
-    if (!isDesktopOrTV(context)) return 1.0;
-    final mq = MediaQuery.of(context);
-    // Respect a user's accessibility font scale: if they've enlarged text we do
-    // NOT shrink anything — not the text (would fight a11y) and not the
-    // dimensional sizes (a shrunk item box under an un-shrunk label overflows).
-    if (mq.textScaler.scale(100) != 100) return 1.0;
-    // Combine the design density (how big the 10-foot UI should be at the
-    // reference width) with the panel's actual width. At 960dp this is just
-    // tvBaseDensity; a smaller-dp box compacts further. Capped at 1.0 so a
-    // wider panel never inflates past the tuned look. Floor prevents collapse.
-    return (tvBaseDensity * mq.size.width / tvReferenceWidth).clamp(0.55, 1.0);
-  }
+  /// Puente: las medidas de TV ya no se escalan (la tipografía es explícita, ver
+  /// `RensiType`). Vale 1 mientras queden pantallas antiguas que lo llamen.
+  static double tvScale(BuildContext context) => 1.0;
   static const double _tvGutter = 20;
   // 150, not 200. At 200 the grid resolved to 3 columns on a 960dp TV — Netflix,
   // Prime and Google TV all show 5-6 — and it made the same RensiPoster render
