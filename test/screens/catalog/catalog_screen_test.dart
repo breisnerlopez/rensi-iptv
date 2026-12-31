@@ -292,6 +292,23 @@ void main() {
       expect(c.total, lessThan(n));
     });
 
+    testWidgets('los filtros no sobreviven a cerrar, y vacío dice cuáles son',
+        (t) async {
+      await open(t);
+      final c = controller(t);
+      await c.setFilter(const CatalogFilter(
+          genre: 'no hay', state: CatalogWatchState.watched));
+      await settle(t);
+      expect(c.total, 0);
+      expect(find.textContaining('no hay · Vist'), findsOneWidget);
+      expect(find.text('Quitar filtros'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 1));
+      await open(t);
+      expect(controller(t).filter.isActive, isFalse);
+      expect(controller(t).total, greaterThan(0));
+    });
+
     testWidgets('la ficha se abre y al volver sigue el mismo póster',
         (t) async {
       await open(t);
@@ -339,7 +356,7 @@ void main() {
       await UserPreferences.setLockedCategories([locked.id]);
       await controller(t).reload();
       await settle(t);
-      expect(controller(t).total, all - locked.count);
+      expect(controller(t).total, all - locked.count!);
       await left(t);
       await down(t, times: 2);
       expect(_key(), 'f:categorias:c:${locked.id}');

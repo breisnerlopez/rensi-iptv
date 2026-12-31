@@ -238,7 +238,7 @@ class _XtreamCodeHomeScreenState extends State<_XtreamHome>
       return Scaffold(
         body: SafeArea(
           child: PlaylistErrorState(
-            error: controller.errorMessage ?? context.loc.error_occurred,
+            error: context.loc.dat_content_failed,
             onRetry: controller.retry,
           ),
         ),

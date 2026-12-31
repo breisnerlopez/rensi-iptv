@@ -194,14 +194,15 @@ void main() {
       await t.sendKeyEvent(LogicalKeyboardKey.guide,
           physicalKey: PhysicalKeyboardKey.info);
       await t.pump();
-      expect(opened, [null]);
+      // Con el foco en un canal, la guía se abre en ese canal.
+      expect(opened, ['s0']);
       await key(t, kDown);
       await t.pump(const Duration(milliseconds: 300));
       expect(find.byKey(const ValueKey('f:live:guide')), findsOneWidget);
       t
           .widget<RensiFocusable>(find.byKey(const ValueKey('f:live:guide')))
           .onPressed!();
-      expect(opened, [null, 's1']);
+      expect(opened, ['s0', 's1']);
     });
   });
 
@@ -535,12 +536,20 @@ void main() {
   });
 
   for (final tv in [true, false]) {
-    testWidgets('ATRÁS mientras carga la lista pregunta antes de cerrar '
+    testWidgets('ATRÁS en la carga, sin catálogo guardado, pregunta antes de cerrar '
         '(${tv ? 'TV' : 'teléfono'})', (t) async {
       await setUpHarness(tv: tv);
       final exits = recordExits(t);
-      late Playlist p;
-      await t.runAsync(() async => p = await seedXtreamHome(harnessDb));
+      // Con catálogo guardado ATRÁS vuelve a él (test/screens/validacion).
+      final p = Playlist(
+        id: 'nueva',
+        name: 'Nueva',
+        type: PlaylistType.xtream,
+        url: 'http://127.0.0.1:9',
+        username: 'usuario',
+        password: 'secreto',
+        createdAt: DateTime(2026),
+      );
       await t.binding.setSurfaceSize(tv ? tv960 : phone390);
       addTearDown(() => t.binding.setSurfaceSize(null));
       // Sin `pumpScreen`: sus animaciones no paran nunca.
@@ -566,7 +575,7 @@ void main() {
     });
   }
 
-  testWidgets('actualizar sin conexión: lo dice, y ATRÁS vuelve a Ajustes',
+  testWidgets('descarga fallida sin nada debajo: lo dice, y ATRÁS abre lo guardado',
       (t) async {
     late Playlist p;
     await t.runAsync(() async => p = await seedXtreamHome(harnessDb));
@@ -584,7 +593,7 @@ void main() {
     await androidBack(t);
     await settle(t);
     expect(find.byType(XtreamCodeHomeScreen), findsOneWidget);
-    expect(shell(t).current, AppSection.settings);
+    expect(shell(t).current, AppSection.home);
   });
 
   testWidgets('una tarjeta del Inicio de Android deja Inicio detrás',

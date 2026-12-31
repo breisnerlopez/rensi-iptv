@@ -427,6 +427,11 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
           label: loc.fic_more_info,
           onSelected: _openInfo,
         ),
+        ...shareItem(
+          year: _movie.year,
+          series: false,
+          tmdbId: _match == 0 ? null : _movie.tmdbId,
+        ),
         if (undo != null)
           DetailMenuItem(
             id: 'deshacer',

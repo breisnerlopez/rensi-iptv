@@ -42,7 +42,7 @@ class RailEntry {
 /// Raíl lateral.
 ///
 /// En TV ocupa siempre 64 dp; al recibir el foco se despliega a 240 POR ENCIMA
-/// del contenido, que no se mueve. En tableta mide 80, con rótulo bajo cada
+/// del contenido, que no se mueve. En tableta mide 72, con rótulo bajo cada
 /// icono, y no se despliega.
 ///
 /// Mover el foco por el raíl no cambia de sección: solo OK. Y el foco no se
@@ -71,7 +71,7 @@ class TvNavRail extends StatelessWidget {
 
   static const double width = RensiPanelWidth.rail;
   static const double expandedWidth = RensiPanelWidth.railExpanded;
-  static const double tabletWidth = 80;
+  static const double tabletWidth = 72;
 
   static const double _box = 40;
   static const double _step = 48;
@@ -133,9 +133,13 @@ class TvNavRail extends StatelessWidget {
               : null,
         ),
         child: SafeArea(
-          right: false,
+          // Solo el lado de fuera: el otro lo respeta el contenido.
+          left: Directionality.of(context) == TextDirection.ltr,
+          right: Directionality.of(context) == TextDirection.rtl,
           child: LayoutBuilder(builder: (context, box) {
-            const pad = EdgeInsets.fromLTRB(8, 24, 8, 32);
+            // En tableta, 4: el rótulo necesita el ancho.
+            final side = expandable ? 8.0 : 4.0;
+            final pad = EdgeInsets.fromLTRB(side, 24, side, 32);
             final row = expandable ? _box : 56.0;
             final needed = pad.vertical +
                 RensiSpace.s5 * 2 +
@@ -145,7 +149,7 @@ class TvNavRail extends StatelessWidget {
             // desplazable, en vez de una columna que se sale.
             if (box.maxHeight < needed) {
               return SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(8, 12, 8, 12),
+                padding: EdgeInsets.fromLTRB(side, 12, side, 12),
                 child: Column(children: [
                   headItem,
                   ...tail,
