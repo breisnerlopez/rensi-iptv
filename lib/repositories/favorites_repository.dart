@@ -8,6 +8,7 @@ import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
+import 'package:rensi_iptv/services/sync/sync_journal.dart';
 import 'package:rensi_iptv/repositories/iptv_repository.dart';
 import 'package:rensi_iptv/repositories/m3u_repository.dart';
 import 'package:uuid/uuid.dart';
@@ -77,6 +78,7 @@ class FavoritesRepository {
       orElse: () => throw Exception('Favori bulunamadı'),
     );
 
+    await SyncJournal.favoriteRemoved(favorite);
     await _database.deleteFavorite(favorite.id);
     EventBus().emit('favorites_changed', null);
   }
@@ -176,6 +178,7 @@ class FavoritesRepository {
     final favorites = await _database.getFavoritesByPlaylist(playlistId);
 
     for (final favorite in favorites) {
+      await SyncJournal.favoriteRemoved(favorite);
       await _database.deleteFavorite(favorite.id);
     }
     if (favorites.isNotEmpty) EventBus().emit('favorites_changed', null);
