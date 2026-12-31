@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ffi';
 import 'dart:isolate';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:media_kit/ffi/ffi.dart';
 import 'package:media_kit/media_kit.dart';
 // ignore: implementation_imports
@@ -26,10 +27,15 @@ abstract final class MpvProperties {
   static final _pending = <int, Completer<String>>{};
   static int _next = 0;
 
+  /// En pruebas con un motor falso no hay núcleo de mpv al que preguntar.
+  @visibleForTesting
+  static Future<String> Function(Player player, String name)? readOverride;
+
   /// Valor de [name], o '' si no está disponible.
   static Future<String> read(Player player, String name) async {
     final platform = player.platform;
     if (platform is! NativePlayer || platform.disposed) return '';
+    if (readOverride case final read?) return read(player, name);
     final handle = await platform.handle;
     var starting = _workers[platform];
     if (starting == null) {

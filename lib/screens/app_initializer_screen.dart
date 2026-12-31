@@ -1,6 +1,10 @@
+import 'dart:async';
+
+import 'package:rensi_iptv/services/catalog_sync.dart';
+import 'package:rensi_iptv/diagnostics/diagnostics_boot.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/screens/m3u/m3u_home_screen.dart';
-import 'package:rensi_iptv/screens/playlist_screen.dart';
+import 'package:rensi_iptv/screens/onboarding/welcome_screen.dart';
 import 'package:rensi_iptv/screens/tmdb_onboarding_screen.dart';
 import 'package:rensi_iptv/services/tmdb_credentials_service.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
@@ -66,6 +70,12 @@ class _AppInitializerScreenState extends State<AppInitializerScreen> {
     setState(() {
       _isLoading = false;
     });
+    // El arranque llegó a una pantalla útil (modo seguro, lib/diagnostics).
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => DiagnosticsBoot.firstScreen());
+    // Un catálogo que se quedó a medias sigue bajando sin tapar la pantalla.
+    final playlist = _lastPlaylist;
+    if (playlist != null) unawaited(CatalogSync.instance.resume(playlist));
   }
 
   @override
@@ -75,7 +85,7 @@ class _AppInitializerScreenState extends State<AppInitializerScreen> {
     }
 
     if (_lastPlaylist == null) {
-      return const PlaylistScreen();
+      return const WelcomeGate();
     }
 
     // One-time TMDb key nudge, gated before the home so a fresh install shows

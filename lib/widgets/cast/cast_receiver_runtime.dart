@@ -1,0 +1,766 @@
+// Receptor de casting de la TV, único por proceso.
+//
+// Vive fuera del árbol de widgets a propósito: cambiar de lista reemplaza la
+// ruta raíz, y cuando el receptor colgaba de ella dejaba de escuchar. Dibuja el
+// código de emparejamiento, los avisos y las preguntas sobre el navegador raíz.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../database/database.dart' show AppDatabase;
+import '../../models/api_configuration_model.dart';
+import '../../models/playlist_model.dart';
+import '../../models/watch_history.dart';
+import '../../repositories/iptv_repository.dart';
+import '../../repositories/user_preferences.dart';
+import '../../screens/app_initializer_screen.dart';
+import '../../services/app_navigator.dart';
+import '../../services/backup_service.dart';
+import '../../services/cast/cast_device_name.dart';
+import '../../services/cast/cast_events.dart';
+import '../../services/cast/cast_history_link.dart';
+import '../../services/cast/cast_lan_address.dart';
+import '../../services/cast/cast_protocol.dart';
+import '../../services/cast/cast_protocol_v2.dart';
+import '../../services/cast/cast_receiver_session.dart';
+import '../../services/cast/cast_tls.dart';
+import '../../services/cast/tv_receiver_service.dart';
+import '../../services/cast/tv_standalone_creds_service.dart';
+import '../../services/event_bus.dart';
+import '../../services/player_state.dart';
+import '../../services/playlist_service.dart';
+import '../../services/service_locator.dart';
+import '../../services/watch_history_service.dart';
+import 'cast_remote_input.dart';
+import 'cast_settings_section.dart';
+import 'cast_tv_overlays.dart';
+import 'player_widget_cast_port.dart';
+
+/// Live state of the LAN receiver, surfaced to the TV UI so a silent mDNS
+/// failure stops being invisible.
+enum ReceiverStatus {
+  /// Server up, advertising via mDNS — a phone on the same Wi-Fi can find it.
+  discoverable,
+
+  /// A phone is mid-handshake; the PIN is showing.
+  pairing,
+
+  /// Either the server never started, or it started WITHOUT mDNS advertising —
+  /// either way a phone cannot discover this TV automatically.
+  error,
+}
+
+/// Decide si al arrancar hay que borrar las credenciales autónomas guardadas:
+/// solo cuando la lectura de tokens fue EXITOSA y no quedó ningún dispositivo de
+/// confianza. Un fallo de lectura (almacén bloqueado) nunca dispara un borrado.
+bool shouldWipeStandaloneOnBoot({
+  required bool tokensLoadedOk,
+  required bool tokensEmpty,
+}) =>
+    tokensLoadedOk && tokensEmpty;
+
+/// Guarda en la TV, cifradas en reposo, las credenciales de un LOAD que el móvil
+/// marcó `standalone` (permiso maestro + consentimiento). En cualquier otro caso
+/// —archivo local, directo, credenciales incompletas— no hace nada.
+Future<void> maybePersistStandaloneCreds(CastLoadRequest req) async {
+  if (!(req.standalone &&
+      req.providerId.isNotEmpty &&
+      (req.contentType == 'vod' || req.contentType == 'series') &&
+      req.url.isNotEmpty &&
+      req.username.isNotEmpty &&
+      req.password.isNotEmpty)) {
+    return;
+  }
+  await TvStandaloneCredsService.save(
+    req.providerId,
+    url: req.url,
+    user: req.username,
+    pass: req.password,
+  );
+}
+
+/// Un teléfono emparejado con esta TV.
+class TrustedPhone {
+  final String token;
+  final DateTime pairedAt;
+  final String name;
+  final String deviceId;
+  const TrustedPhone(
+      {required this.token,
+      required this.pairedAt,
+      this.name = '',
+      this.deviceId = ''});
+
+  Map<String, dynamic> toJson() => {
+        't': token,
+        'iat': pairedAt.millisecondsSinceEpoch,
+        if (name.isNotEmpty) 'name': name,
+        if (deviceId.isNotEmpty) 'did': deviceId,
+      };
+
+  static TrustedPhone? fromJson(Map<String, dynamic> j) {
+    final t = wireString(j['t']);
+    if (t.isEmpty) return null;
+    return TrustedPhone(
+      token: t,
+      pairedAt: DateTime.fromMillisecondsSinceEpoch(wireInt(j['iat'])),
+      name: wireString(j['name']),
+      deviceId: wireString(j['did']),
+    );
+  }
+}
+
+class CastReceiverRuntime extends ChangeNotifier {
+  CastReceiverRuntime({
+    NavigatorState? Function()? navigator,
+    CastPlayerBuilder? playerBuilder,
+    this.advertise = true,
+    this.useTls = true,
+    this.preferredPort = kCastDefaultPort,
+    Future<List<InternetAddress>> Function()? lanAddresses,
+    Stream<Object?>? networkChanges,
+  })  : _lanAddresses = lanAddresses ??
+            (advertise
+                ? castLanAddresses
+                : () async => [InternetAddress.loopbackIPv4]),
+        _networkChanges = networkChanges, _navigator = navigator ?? (() => appNavigatorKey.currentState),
+        _playerBuilder = playerBuilder;
+
+  static final CastReceiverRuntime instance = CastReceiverRuntime();
+
+  final NavigatorState? Function() _navigator;
+  final CastPlayerBuilder? _playerBuilder;
+  /// Direcciones de la red local en las que escuchar; vacío = no hay red. Sin
+  /// anuncio (pruebas), la del propio aparato.
+  final Future<List<InternetAddress>> Function() _lanAddresses;
+  final Stream<Object?>? _networkChanges;
+  StreamSubscription<Object?>? _networkSub;
+  AppLifecycleListener? _lifecycle;
+  Timer? _networkTimer;
+
+  final bool advertise;
+  final bool useTls;
+  final int preferredPort;
+
+  static const _store = FlutterSecureStorage(
+    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+  );
+
+  /// Margen antes de enseñar el código: un teléfono ya emparejado se identifica
+  /// solo en unas décimas y el código no debe ni parpadear.
+  static const pinDelay = Duration(milliseconds: 900);
+
+  TvReceiverService? _service;
+  PlayerWidgetCastPort? _port;
+  CastReceiverSession? _session;
+  final List<StreamSubscription<Object?>> _subs = [];
+  final List<TrustedPhone> _trusted = [];
+  List<Playlist> _playlists = const [];
+
+  ReceiverStatus _status = ReceiverStatus.error;
+  bool _starting = false;
+  bool _advertised = false;
+  String _name = '';
+  String _address = '';
+
+  Timer? _pinTimer;
+  CastPinPresenter? _pin;
+  CastToastPresenter? _toast;
+
+  ReceiverStatus get status => _status;
+  bool get starting => _starting;
+  String get deviceName => _name;
+
+  /// «192.168.1.50», para «Introducir dirección». Lleva el puerto solo si no es
+  /// el habitual.
+  String get address => _address;
+  String get pin => _service?.pin ?? '';
+  int get port => _service?.port ?? 0;
+  CastReceiverSession? get session => _session;
+  List<TrustedPhone> get trustedPhones => List.unmodifiable(_trusted);
+
+  void _setStatus(ReceiverStatus s) {
+    _status = s;
+    notifyListeners();
+  }
+
+  ReceiverStatus get _idleStatus =>
+      _advertised ? ReceiverStatus.discoverable : ReceiverStatus.error;
+
+  /// Arranca el receptor si no está ya en marcha.
+  Future<void> ensureStarted({String fallbackName = 'Rensi TV'}) async {
+    if (_service != null) return;
+    await start(fallbackName: fallbackName);
+  }
+
+  /// (Re)arranca. Una segunda llamada mientras hay otra en curso no hace nada:
+  /// dos servidores anunciándose a la vez dejaban uno huérfano.
+  Future<void> start({String fallbackName = 'Rensi TV'}) async {
+    if (_starting) return;
+    _starting = true;
+    _setStatus(ReceiverStatus.error);
+    _watchNetwork();
+    try {
+      await _tearDown();
+      _name = await _resolveName(fallbackName);
+      final tls = useTls ? await _loadOrCreateCert() : null;
+      var tvId = '';
+      var tokensLoadedOk = false;
+      try {
+        tvId = await _loadTvId();
+        await _loadTrusted();
+        tokensLoadedOk = true;
+      } catch (_) {/* sin confianza guardada: se pedirá el código */}
+      if (shouldWipeStandaloneOnBoot(
+          tokensLoadedOk: tokensLoadedOk, tokensEmpty: _trusted.isEmpty)) {
+        unawaited(_wipeStandaloneCreds());
+      }
+      await _reloadPlaylists();
+
+      final port = PlayerWidgetCastPort(
+        navigator: _navigator,
+        resolveSource: _sourceOf,
+        playerBuilder: _playerBuilder ?? defaultCastPlayer,
+      );
+      late final CastReceiverSession session;
+      final service = TvReceiverService(
+        deviceName: _name,
+        tls: tls,
+        tvId: tvId,
+        knownTokens: [for (final p in _trusted) p.token],
+        onIssueToken: (token) {
+          _trusted.add(TrustedPhone(token: token, pairedAt: DateTime.now()));
+          _saveTrusted();
+        },
+        onPeerIdentified: _onIdentified,
+        onPinChanged: () => _pin?.update(pin),
+        helloBuilder: () => CastHello(
+          name: _name,
+          deviceId: tvId,
+          caps: port.caps,
+          trakt: CastTrakt.connected,
+          session: session.info,
+        ),
+      );
+      session = CastReceiverSession(
+        server: service,
+        port: port,
+        resolveStart: _resolveStart,
+        // Vacío si la TV no tiene esa lista: así no se declara capaz de
+        // registrar un título que no puede identificar.
+        playlistIdFor: (load) => _sourceOf(load)?.id ?? '',
+        moreAfter: _episodesAfter,
+        askStillThere: () async =>
+            (await SharedPreferences.getInstance()).getBool(_stillThereKey) ??
+            true,
+      );
+      _port = port;
+      _session = session;
+
+      if (!await _listenOn(service, await _lanAddresses())) {
+        await _tearDown();
+        return; // sin red utilizable: arranca cuando la haya
+      }
+      _service = service;
+      _listen(service, session);
+      if (const bool.fromEnvironment('RENSI_QA') ||
+          const String.fromEnvironment('RENSI_QA') == '1') {
+        // Solo en la app de pruebas: el guion lee de aquí puerto y código.
+        debugPrint('RENSI_QA ${jsonEncode({
+              'ev': 'CAST',
+              'port': service.port,
+              'pin': service.pin,
+              'name': _name,
+            })}');
+      }
+      _setStatus(_idleStatus);
+    } finally {
+      _starting = false;
+      notifyListeners();
+    }
+  }
+
+  /// El mismo ajuste que usa el reproductor para lo que se ve sin casting.
+  static const _stillThereKey = 'still_there_enabled';
+  final _stillThere = CastStillThereDialog();
+
+  bool _onKey(KeyEvent _) {
+    _session?.userPresent();
+    return false;
+  }
+
+  /// Escucha en [addresses] y se anuncia. false = no se pudo.
+  ///
+  /// Sin anuncio mDNS el servidor sigue valiendo por dirección, pero un teléfono
+  /// no la encuentra solo: se cuenta como error a la vista.
+  Future<bool> _listenOn(
+      TvReceiverService service, List<InternetAddress> addresses) async {
+    _advertised = false;
+    _address = '';
+    if (addresses.isEmpty) return false;
+    try {
+      await service.start(
+          advertise: advertise,
+          preferredPort: preferredPort,
+          addresses: addresses);
+      _advertised = advertise;
+    } catch (_) {
+      try {
+        await service.start(
+            advertise: false,
+            preferredPort: preferredPort,
+            addresses: addresses);
+      } catch (_) {
+        return false;
+      }
+    }
+    final port = service.port == kCastDefaultPort ? '' : ':${service.port}';
+    _address =
+        [for (final a in service.addresses) '${a.address}$port'].join(' · ');
+    return true;
+  }
+
+  void _watchNetwork() {
+    if (_networkSub != null) return;
+    final changes = _networkChanges ??
+        (advertise ? Connectivity().onConnectivityChanged : null);
+    if (changes == null) return;
+    // Agrupa la ráfaga de avisos y da tiempo a que la red asigne dirección.
+    void soon([Object? _]) {
+      _networkTimer?.cancel();
+      _networkTimer =
+          Timer(const Duration(seconds: 2), () => unawaited(checkNetwork()));
+    }
+
+    _networkSub = changes.listen(soon, onError: (_) {});
+    _lifecycle = AppLifecycleListener(onResume: soon);
+  }
+
+  bool _rebinding = false;
+
+  /// Si las direcciones locales cambiaron, pasa a escuchar en las nuevas. Lo que
+  /// se esté reproduciendo sigue; el teléfono que pierda la suya se reengancha.
+  Future<void> checkNetwork() async {
+    if (_starting || _rebinding) return;
+    _rebinding = true;
+    try {
+      final service = _service;
+      final now = await _lanAddresses();
+      if (service == null) {
+        if (now.isNotEmpty) await start();
+        return;
+      }
+      if (setEquals({...now}, {...service.addresses})) return;
+      if (now.isEmpty) await service.stop();
+      if (!identical(service, _service)) return;
+      await _listenOn(service, now);
+      _setStatus(_idleStatus);
+    } finally {
+      _rebinding = false;
+    }
+  }
+
+  void _listen(TvReceiverService service, CastReceiverSession session) {
+    HardwareKeyboard.instance.addHandler(_onKey);
+    _subs.addAll([
+      service.onPendingPairing.listen(_onPendingPairing),
+      service.onLoad.listen((load) {
+        _hidePin();
+        unawaited(maybePersistStandaloneCreds(load));
+        unawaited(_unifyHistory(load));
+      }),
+      service.onCommand.listen(_onCommand),
+      service.onHistorySync.listen(_onHistorySync),
+      service.onConfig.listen(_onConfig),
+      session.onAsking.listen((asking) {
+        final nav = _navigator();
+        asking && nav != null
+            ? _stillThere.show(nav, session.answerStillThere)
+            : _stillThere.hide();
+      }),
+      session.notices.listen((n) {
+        final overlay = _navigator()?.overlay;
+        if (overlay == null) return;
+        (_toast ??= CastToastPresenter()).show(overlay, n);
+      }),
+    ]);
+  }
+
+  Future<void> _tearDown() async {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    _stillThere.hide();
+    _pinTimer?.cancel();
+    _pin?.hide();
+    _pin = null;
+    _toast?.dispose();
+    _toast = null;
+    for (final s in _subs) {
+      await s.cancel();
+    }
+    _subs.clear();
+    final session = _session, service = _service, port = _port;
+    _session = null;
+    _service = null;
+    _port = null;
+    _advertised = false;
+    port?.close();
+    await session?.dispose();
+    await service?.stop();
+    service?.dispose();
+    port?.dispose();
+  }
+
+  /// Para el receptor (tests y cierre explícito).
+  Future<void> stop() async {
+    _networkTimer?.cancel();
+    unawaited(_networkSub?.cancel());
+    _networkSub = null;
+    _lifecycle?.dispose();
+    _lifecycle = null;
+    await _tearDown();
+    _setStatus(ReceiverStatus.error);
+  }
+
+  // ── Identidad y confianza ─────────────────────────────────────────────────
+
+  Future<String> _resolveName(String fallback) async {
+    try {
+      final custom = (await UserPreferences.getCastTvName()).trim();
+      if (custom.isNotEmpty) return custom;
+      final model = await CastDeviceName.model();
+      if (model.isNotEmpty) return model;
+    } catch (_) {/* sin preferencias */}
+    return fallback;
+  }
+
+  /// Cambia el nombre con el que se anuncia y vuelve a anunciarse. '' = modelo.
+  Future<void> rename(String name) async {
+    await UserPreferences.setCastTvName(name.trim());
+    await start();
+  }
+
+  Future<CastTls?> _loadOrCreateCert() async {
+    try {
+      final cert = await _store.read(key: 'cast.tls.cert');
+      final key = await _store.read(key: 'cast.tls.key');
+      if (cert != null && key != null) {
+        return CastTls.fromStorage({'cert': cert, 'key': key});
+      }
+      final tls = await compute((_) => CastTls.generate(), null);
+      await _store.write(key: 'cast.tls.cert', value: tls.certPem);
+      await _store.write(key: 'cast.tls.key', value: tls.keyPem);
+      return tls;
+    } catch (_) {
+      return null; // si falla, se sirve ws:// (degradado)
+    }
+  }
+
+  Future<String> _loadTvId() async {
+    var id = await _store.read(key: 'cast.tv.id');
+    if (id == null) {
+      id = const Uuid().v4();
+      await _store.write(key: 'cast.tv.id', value: id);
+    }
+    return id;
+  }
+
+  /// La confianza dura hasta que se olvida el teléfono en Ajustes.
+  Future<void> _loadTrusted() async {
+    final raw = await _store.read(key: 'cast.tv.tokens');
+    final list = raw == null ? const [] : jsonDecode(raw) as List;
+    _trusted
+      ..clear()
+      ..addAll([
+        for (final e in list.whereType<Map>())
+          if (TrustedPhone.fromJson(Map<String, dynamic>.from(e))
+              case final TrustedPhone p)
+            p
+      ]);
+    // Versiones anteriores daban siete días de confianza. Lo que ya había
+    // caducado no debe revivir ahora que dura hasta «Olvidar».
+    if (await _store.read(key: _trustVersionKey) != null) return;
+    final limit = DateTime.now().subtract(const Duration(days: 7));
+    _trusted.removeWhere((p) => p.pairedAt.isBefore(limit));
+    await _store.write(key: _trustVersionKey, value: '2');
+    _saveTrusted();
+  }
+
+  static const _trustVersionKey = 'cast.tv.tokens.version';
+
+  void _saveTrusted() {
+    unawaited(_store
+        .write(
+            key: 'cast.tv.tokens',
+            value: jsonEncode([for (final p in _trusted) p.toJson()]))
+        .catchError((_) {}));
+    notifyListeners();
+  }
+
+  void _onIdentified(String token, CastHello hello) {
+    final i = _trusted.indexWhere((p) => p.token == token);
+    if (i < 0) return;
+    final p = _trusted[i];
+    // Un teléfono que volvió a emparejarse deja atrás su token anterior.
+    // Solo al estrenar el suyo: el id lo declara él, y uno ya emparejado podría
+    // dar el de otro para echarlo.
+    final retired = p.deviceId.isNotEmpty
+        ? const <TrustedPhone>[]
+        : [
+            for (final o in _trusted)
+              if (o.token != token &&
+                  o.deviceId.isNotEmpty &&
+                  o.deviceId == hello.deviceId)
+                o
+          ];
+    for (final o in retired) {
+      _trusted.remove(o);
+      _service?.revokeToken(o.token);
+    }
+    _trusted[_trusted.indexOf(p)] = TrustedPhone(
+        token: token,
+        pairedAt: p.pairedAt,
+        name: hello.name,
+        deviceId: hello.deviceId);
+    _saveTrusted();
+  }
+
+  Future<void> forget(TrustedPhone phone) async {
+    _trusted.removeWhere((p) => p.token == phone.token);
+    _service?.revokeToken(phone.token);
+    _saveTrusted();
+    if (_trusted.isEmpty) await _wipeStandaloneCreds();
+  }
+
+  Future<void> forgetAll() async {
+    for (final p in trustedPhones) {
+      await forget(p);
+    }
+  }
+
+  Future<void> _wipeStandaloneCreds() async {
+    try {
+      for (final pid in await TvStandaloneCredsService.listProviderIds()) {
+        await TvStandaloneCredsService.delete(pid);
+      }
+    } catch (_) {/* mejor esfuerzo: no impide arrancar el receptor */}
+  }
+
+  // ── Emparejamiento ────────────────────────────────────────────────────────
+
+  void _onPendingPairing(int waiting) {
+    _pinTimer?.cancel();
+    if (waiting == 0) {
+      _hidePin();
+      return;
+    }
+    if (_pin?.visible ?? false) {
+      _pin!.update(pin);
+      return;
+    }
+    _pinTimer = Timer(pinDelay, () {
+      final nav = _navigator();
+      final code = pin;
+      if (nav == null || code.isEmpty) return;
+      _setStatus(ReceiverStatus.pairing);
+      // Con cualquier vídeo en marcha, o si acaban de cerrarlo: una tarjeta que
+      // no tapa ni quita el foco.
+      final closed = _pinClosedAt;
+      final compact = (_session?.isActive ?? false) ||
+          PlayerState.isPlayerActive ||
+          (closed != null &&
+              DateTime.now().difference(closed) < const Duration(minutes: 2));
+      _pin = CastPinPresenter()
+        ..show(nav, code,
+            compact: compact,
+            onManage: _trusted.isEmpty
+                ? null
+                : () => openCastReceiverScreen(nav, this),
+            onClosed: () {
+          _pinClosedAt = DateTime.now();
+          _setStatus(_idleStatus);
+        });
+    });
+  }
+
+  DateTime? _pinClosedAt;
+
+  void _hidePin() {
+    _pinTimer?.cancel();
+    final pin = _pin;
+    _pin = null;
+    if (pin == null) return;
+    pin.hide();
+    _setStatus(_idleStatus);
+  }
+
+  // ── Órdenes que no son de reproducción ────────────────────────────────────
+
+  void _onCommand(Map<String, dynamic> m) {
+    switch (m['c']) {
+      case CmdType.wipeStandalone:
+        final pid = wireString(m['pid']);
+        if (pid.isNotEmpty) unawaited(TvStandaloneCredsService.delete(pid));
+      case MsgType.remoteKey:
+        // La pregunta de la configuración se contesta delante de la TV.
+        if (_askingConfig) return;
+        CastRemoteInput.handle(wireString(m['k']),
+            text: m['text'] is String ? m['text'] as String : null);
+    }
+  }
+
+  Future<void> _onConfig(CastConfigTransfer transfer) async {
+    final service = _service, nav = _navigator();
+    if (service == null || nav == null || _askingConfig) return;
+    void reply(bool ok) => service.sendMessageTo(
+        transfer.peer.socket, MsgType.configResult, {'ok': ok});
+    _askingConfig = true;
+    final bool accepted;
+    try {
+      accepted = await askReceiveConfig(nav, transfer.peer.name);
+    } finally {
+      _askingConfig = false;
+    }
+    if (!accepted) return reply(false);
+    try {
+      await BackupService.importBytes(Uint8List.fromList(transfer.bytes),
+          strategy: BackupMergeStrategy.overwrite);
+      await _reloadPlaylists();
+      reply(true);
+    } catch (_) {
+      reply(false);
+      if (nav.mounted) showCastTvMessage(nav, ok: false);
+      return;
+    }
+    if (!nav.mounted) return;
+    showCastTvMessage(nav, ok: true);
+    // Vuelve a entrar por el arranque para que listas, tema e idioma recién
+    // llegados se apliquen en toda la app.
+    unawaited(nav.pushAndRemoveUntil(
+        MaterialPageRoute<void>(builder: (_) => AppInitializerScreen()),
+        (_) => false));
+  }
+
+  bool _askingConfig = false;
+
+  // ── Continuar una serie sin el móvil ──────────────────────────────────────
+
+  /// Los episodios que siguen a [last] en la lista de la TV: de su base de datos
+  /// o, si no los tiene, del proveedor.
+  Future<List<CastQueueItem>> _episodesAfter(
+      CastLoadRequest load, CastQueueItem last) async {
+    final source = _sourceOf(load);
+    if (source == null || source.type != PlaylistType.xtream) return const [];
+    final db = getIt<AppDatabase>();
+    Future<List<CastQueueItem>> read() async {
+      final all = await db.getEpisodesBySeriesId(load.seriesId, source.id);
+      final at = all.indexWhere((e) => e.episodeId == last.id);
+      return [
+        if (at >= 0)
+          for (final e in all.skip(at + 1).take(kCastMaxQueue))
+            CastQueueItem(
+              id: e.episodeId,
+              title: e.title,
+              seriesTitle: last.seriesTitle,
+              ext: e.containerExtension ?? '',
+              season: e.season,
+              episode: e.episodeNum,
+              durationMs: (e.durationSecs ?? 0) * 1000,
+              image: e.movieImage ?? '',
+            )
+      ];
+    }
+
+    final known = await read();
+    if (known.isNotEmpty) return known;
+    await IptvRepository(
+      ApiConfig(
+        baseUrl: source.url ?? '',
+        username: source.username ?? '',
+        password: source.password ?? '',
+      ),
+      source.id,
+    )
+        .getSeriesInfo(load.seriesId, forceRefresh: true)
+        .timeout(const Duration(seconds: 20));
+    return read();
+  }
+
+  // ── Historial ─────────────────────────────────────────────────────────────
+
+  Future<void> _reloadPlaylists() async {
+    try {
+      _playlists = await PlaylistService.getPlaylists();
+    } catch (_) {
+      _playlists = const []; // sin BD: todo va a la partición de casting
+    }
+  }
+
+  Playlist? _sourceOf(CastLoadRequest load) {
+    // Un móvil v1 sincroniza contra su partición: se le mantiene.
+    if (!load.isV2 || load.contentType == 'file') return null;
+    return matchCastSource(_playlists,
+        source: castLoadSource(load), providerId: load.providerId);
+  }
+
+  Future<void> _unifyHistory(CastLoadRequest load) async {
+    await _reloadPlaylists(); // pudo añadirse una lista desde el arranque
+    final source = _sourceOf(load);
+    if (source == null) return;
+    try {
+      await migrateCastPartition(
+          WatchHistoryService(), load.deviceId, source.id);
+    } catch (_) {/* se reintenta en el próximo envío */}
+  }
+
+  Future<int> _resolveStart(CastLoadRequest load) async {
+    final item = load.effectiveQueue[load.queueIndex];
+    final pid = _sourceOf(load)?.id ?? castHistoryPlaylistId(load.deviceId);
+    final WatchHistory? row = await WatchHistoryService()
+        .getWatchHistory(pid, item.historyKey)
+        .timeout(const Duration(seconds: 2), onTimeout: () => null);
+    return chooseCastStart(
+      phoneMs: load.startPositionMs,
+      phoneAgeMs: load.positionAgeMs,
+      tv: row,
+      now: DateTime.now(),
+    );
+  }
+
+  /// Responde por el MISMO socket que preguntó: otro móvil pudo tomar el control
+  /// mientras se mezclaba, y su historial no es asunto suyo.
+  Future<void> _onHistorySync(HistorySyncEvent event) async {
+    final (socket, deviceId, items) = event;
+    try {
+      final hello = _service?.peerFor(socket)?.hello;
+      final source = hello == null || hello.source.isEmpty
+          ? null
+          : matchCastSource(_playlists, source: hello.source);
+      final r = await mergeAndReplyHistorySync(
+          WatchHistoryService(), deviceId, items,
+          playlistId: source?.id);
+      if (r.written > 0) {
+        EventBus().emit('tv_history_changed', null);
+        if (source != null) EventBus().emit('history_changed', null);
+      }
+      _service?.sendMessageTo(
+          socket, MsgType.historySync, encodeHistorySyncBody(r.reply));
+    } catch (_) {/* un sync de historial nunca rompe el receptor */}
+  }
+
+  @override
+  void dispose() {
+    _networkTimer?.cancel();
+    unawaited(_networkSub?.cancel());
+    _lifecycle?.dispose();
+    unawaited(_tearDown());
+    super.dispose();
+  }
+}

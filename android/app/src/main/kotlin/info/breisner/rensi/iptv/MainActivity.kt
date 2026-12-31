@@ -91,6 +91,8 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Diagnostics and self-update channel (no-op if the cached engine has it).
+        flutterEngine.plugins.add(info.breisner.rensi.iptv.update.RensiSystemPlugin())
         remoteKeys = info.breisner.rensi.iptv.input.RemoteKeyChannel(
             flutterEngine.dartExecutor.binaryMessenger,
         )
@@ -190,7 +192,7 @@ class MainActivity : AudioServiceActivity() {
                             },
                         )
                         "syncChannel", "removeChannel", "clearChannel", "syncWatchNext",
-                        "withdraw", "status", "launcher" ->
+                        "withdraw", "playlistOpened", "status", "launcher" ->
                             runTvHome(call.method, result) {
                                 when (call.method) {
                                     "syncChannel" -> tvKeeper.syncChannel(
@@ -215,6 +217,8 @@ class MainActivity : AudioServiceActivity() {
                                             ?: emptyList(),
                                         call.argument<Boolean>("purge") ?: false,
                                     )
+                                    "playlistOpened" ->
+                                        tvKeeper.playlistOpened(call.argument<String>("playlist") ?: "")
                                     "withdraw" -> tvKeeper.withdraw(
                                         TvHomeWithdrawal(
                                             categories = call.argument<List<String>>("categories")

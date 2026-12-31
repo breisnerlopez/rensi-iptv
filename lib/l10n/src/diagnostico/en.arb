@@ -1,0 +1,482 @@
+{
+  "dia_attention": "Needs attention",
+  "dia_audio_outputs": "Audio outputs",
+  "dia_audio_stream": "Audio",
+  "dia_buffer": "Buffer at the end",
+  "dia_chip": "Processor",
+  "dia_clean": "Free up space",
+  "dia_clean_images": "Delete saved images",
+  "dia_clean_images_help": "Posters and logos are downloaded again as you see them.",
+  "dia_clean_tmdb": "Delete saved title details",
+  "dia_clean_tmdb_help": "Synopses and casts from TMDb. They are requested again.",
+  "dia_clean_updates": "Delete downloaded updates",
+  "dia_clean_updates_help": "Your app stays as it is.",
+  "dia_cleaned": "Done",
+  "dia_codec_hardware": "Hardware",
+  "dia_codec_none": "Not supported by this device",
+  "dia_codec_software": "Software only",
+  "dia_connection": "Connection",
+  "dia_continue": "Continue",
+  "dia_cores": "Cores",
+  "dia_crash_body": "If you want, send a report so it can be fixed. You see it before it leaves this device.",
+  "dia_crash_report": "Send report",
+  "dia_crash_title": "Rensi closed unexpectedly",
+  "dia_decoder_auto": "Automatic",
+  "dia_decoder_copy": "Hardware with copy",
+  "dia_decoder_direct": "Direct hardware",
+  "dia_decoder_setting": "Chosen decoder",
+  "dia_decoder_software": "Software",
+  "dia_decoder_used": "Decoder in use",
+  "dia_dismiss": "Dismiss",
+  "dia_do_arrows": "Move around the screen",
+  "dia_do_back": "Go back one step",
+  "dia_do_back_hold": "Go to Home",
+  "dia_do_channel": "Move a whole page up or down",
+  "dia_do_guide": "Open live TV",
+  "dia_do_live": "Return to the last channel",
+  "dia_do_menu": "Options for the selected item",
+  "dia_do_menu_hold": "Search",
+  "dia_do_numbers": "Jump to a letter, episode or channel",
+  "dia_do_ok": "Open or play",
+  "dia_do_ok_hold": "More options",
+  "dia_do_star": "Add to My list",
+  "dia_dropped": "Dropped frames",
+  "dia_entry_help": "Device, video, network, errors and report",
+  "dia_exit_anr": "Stopped responding",
+  "dia_exit_crash": "Closed because of an error",
+  "dia_exit_memory": "The system ran out of memory",
+  "dia_exit_normal": "Closed normally",
+  "dia_exit_system": "Closed by the system",
+  "dia_exit_updated": "App updated",
+  "dia_exit_user": "Closed by you",
+  "dia_exits_none": "Nothing recorded",
+  "dia_export_failed": "The report could not be saved",
+  "dia_export_file": "Save to Downloads",
+  "dia_export_github": "Report on GitHub",
+  "dia_export_github_body": "Scan the code with your phone. A short report opens, already written: check it and publish it if you want.",
+  "dia_export_github_help": "Opens on your phone. Nothing is sent from here.",
+  "dia_export_phone": "Send to my phone",
+  "dia_export_phone_body": "Scan the code with a phone on the same network and the report downloads.",
+  "dia_export_phone_help": "With a QR code, over your home network",
+  "dia_export_privacy": "The report stays on this device until you take it out. Addresses, usernames, passwords and list names are hidden.",
+  "dia_export_saved": "Report saved",
+  "dia_export_share": "Share",
+  "dia_export_usb": "Save to {name}",
+  "@dia_export_usb": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "dia_find_crash": "Rensi closed because of an error ({date})",
+  "@dia_find_crash": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "dia_find_dropped": "The last video lost many frames ({count})",
+  "@dia_find_dropped": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "dia_find_empty": "\"{name}\" has no content: refresh it",
+  "@dia_find_empty": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "dia_find_expired": "The account for \"{name}\" has expired",
+  "@dia_find_expired": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "dia_find_memory": "Little free memory ({size})",
+  "@dia_find_memory": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "dia_find_offline": "There is no network connection",
+  "dia_find_rebuffers": "The last video stopped to load {count} times",
+  "@dia_find_rebuffers": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dia_find_slow": "The connection to your provider is slow",
+  "dia_find_storage": "Little free space ({size})",
+  "@dia_find_storage": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "dia_help_backup": "Backup",
+  "dia_help_backup_a1": "A backup holds your lists, favorites, history and all your settings. Create one in Settings before changing devices.",
+  "dia_help_backup_a2": "On the new device choose \"Restore a backup\" when you open Rensi for the first time.",
+  "dia_help_entry_help": "Remote buttons, lists, video problems",
+  "dia_help_essential": "The essentials",
+  "dia_help_lists": "Lists",
+  "dia_help_lists_a1": "In Settings, or on the welcome screen if you have none. With the phone you don't need to type with the remote.",
+  "dia_help_lists_a2": "Your provider gives you an address, a username and a password (Xtream), or a single long address (M3U).",
+  "dia_help_lists_a3": "Refresh the list in Settings. If it is still empty, look at Diagnostics → Lists: the account may have expired.",
+  "dia_help_lists_q1": "How do I add a list?",
+  "dia_help_lists_q2": "What information do I need?",
+  "dia_help_lists_q3": "New titles are missing",
+  "dia_help_more": "More help",
+  "dia_help_more_a1": "Scan the code with your phone to read the full help.",
+  "dia_help_open_diag": "Test my connection",
+  "dia_help_player": "While watching",
+  "dia_help_privacy": "Privacy",
+  "dia_help_privacy_a1": "Rensi collects no usage data. Your lists and history stay on this device and only leave it if you make a backup or connect an account.",
+  "dia_help_remote": "The remote",
+  "dia_help_shortcuts": "Shortcuts",
+  "dia_help_title": "Help",
+  "dia_help_updates_a1": "Rensi checks from time to time whether there is a new version and tells you. It never installs anything without asking.",
+  "dia_help_updates_a2": "The first time, the TV asks you to allow Rensi to install apps. It is a system permission and is only used for this.",
+  "dia_help_video": "Video problems",
+  "dia_help_video_a1": "Test the connection. If the speed is low, try a cable or move the router closer. If it is good, the provider's server may be busy.",
+  "dia_help_video_a2": "Go to Settings → Player and set the decoder to \"Automatic\". If you already have it, try \"Software\".",
+  "dia_help_video_a3": "Open the player options and choose another audio track. Some TVs can't play certain formats.",
+  "dia_help_video_q1": "It keeps stopping",
+  "dia_help_video_q2": "Black, green or broken picture",
+  "dia_help_video_q3": "No sound",
+  "dia_hints_setting": "Show remote tips",
+  "dia_hints_setting_help": "Short tips at the bottom of the screen, a few times each",
+  "dia_installed_on": "Updated on",
+  "dia_internet": "Internet access",
+  "dia_key_arrows": "Arrows",
+  "dia_key_back": "Back",
+  "dia_key_back_hold": "Hold Back",
+  "dia_key_guide": "TV / guide",
+  "dia_key_menu_hold": "Hold MENU",
+  "dia_key_ok_hold": "Hold OK",
+  "dia_last_playback": "Last playback",
+  "dia_latency": "Response time",
+  "dia_link_speed": "Link speed",
+  "dia_list_account": "Account",
+  "dia_list_connections": "{used} of {max} connections",
+  "@dia_list_connections": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      }
+    }
+  },
+  "dia_list_content": "Content",
+  "dia_list_counts": "{movies} movies · {series} series · {channels} channels",
+  "@dia_list_counts": {
+    "placeholders": {
+      "movies": {
+        "type": "String"
+      },
+      "series": {
+        "type": "String"
+      },
+      "channels": {
+        "type": "String"
+      }
+    }
+  },
+  "dia_list_expires": "Expires",
+  "dia_list_n": "List {n}",
+  "@dia_list_n": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "dia_list_synced": "Last refresh",
+  "dia_list_type": "Type of list {n}",
+  "@dia_list_type": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "dia_lists_none": "No lists saved",
+  "dia_log_all": "Everything",
+  "dia_log_clear": "Delete log",
+  "dia_log_clear_body": "You won't be able to include it in a report.",
+  "dia_log_clear_title": "Delete the log?",
+  "dia_log_empty": "The log is empty",
+  "dia_log_errors": "Errors",
+  "dia_log_more": "Show more",
+  "dia_log_no_errors": "No errors recorded",
+  "dia_memory_app": "Memory used by Rensi",
+  "dia_memory_free": "Free memory",
+  "dia_memory_low_device": "Low-memory device",
+  "dia_memory_total": "Total memory",
+  "dia_model": "Model",
+  "dia_net_cable": "Cable",
+  "dia_net_explain": "Downloads a video from your list for a few seconds to measure the real speed with your provider. Uses up to 40 MB.",
+  "dia_net_failed": "The download was interrupted",
+  "dia_net_http": "The server answered with error {code}",
+  "@dia_net_http": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "dia_net_mobile": "Mobile data",
+  "dia_net_no_list": "Add a list to be able to test",
+  "dia_net_none": "No connection",
+  "dia_net_other": "Other",
+  "dia_net_playing": "Close the video that is playing and try again",
+  "dia_net_test": "Test speed",
+  "dia_net_testing": "Testing…",
+  "dia_net_timeout": "The server took too long to answer",
+  "dia_net_unreachable": "The server can't be reached",
+  "dia_never_played": "Nothing has been played yet",
+  "dia_no": "No",
+  "dia_no_content": "Rensi includes no content: you add the lists from your provider.",
+  "dia_no_lan": "Connect this device to your home network, by Wi-Fi or cable, and try again.",
+  "dia_no_lan_title": "There is no local network",
+  "dia_no_problems": "No problems found",
+  "dia_other_ways": "Other ways",
+  "dia_phone_code": "Code it will ask for",
+  "dia_phone_connected": "Phone connected. Fill in the form.",
+  "dia_phone_slow": "No one has connected yet. If your phone can't open the page, choose another way.",
+  "dia_phone_step1": "1. Connect the phone to the same network as this device.",
+  "dia_phone_step2": "2. Scan the code with the camera, or open this address:",
+  "dia_phone_title": "Set up with your phone",
+  "dia_phone_waiting": "Waiting for your phone…",
+  "dia_play_back": "Leave the video",
+  "dia_play_channel": "Next or previous episode",
+  "dia_play_down": "Options: audio, subtitles, picture",
+  "dia_play_guide": "Choose audio and subtitles",
+  "dia_play_ok": "Pause and resume",
+  "dia_play_seek": "Skip back or forward 10 seconds. Hold to go faster",
+  "dia_play_up": "See the progress without pausing",
+  "dia_playback_errors": "Playback errors",
+  "dia_process": "App process",
+  "dia_rebuffers": "Pauses to load",
+  "dia_recent_errors": "Errors in the log",
+  "dia_remote_body": "With these four you can use the whole app. The rest are shortcuts, explained in Settings → Help.",
+  "dia_remote_title": "Your remote",
+  "dia_restore": "Restore a backup",
+  "dia_restore_file": "From a file or USB drive",
+  "dia_restore_help": "Lists, favorites, history and settings from another device",
+  "dia_restore_url": "From a web address",
+  "dia_safe_body": "It closed several times in a row while opening, so it has stopped before loading anything. Try to open it, or first try one of these fixes. Your lists are not deleted.",
+  "dia_safe_cache": "Clear temporary data",
+  "dia_safe_cache_help": "Saved images and title details",
+  "dia_safe_decoder": "Automatic video decoder",
+  "dia_safe_decoder_help": "If it closed when playing",
+  "dia_safe_failed": "That could not be done",
+  "dia_safe_list": "Open without the last list",
+  "dia_safe_list_help": "You choose it again when you enter",
+  "dia_safe_open": "Open Rensi",
+  "dia_safe_report_help": "See what happened and get the report",
+  "dia_safe_title": "Rensi can't open properly",
+  "dia_safe_try": "Try a fix",
+  "dia_safe_update_help": "A new version may fix it",
+  "dia_screen_mode": "Screen mode",
+  "dia_screen_modes": "Available modes",
+  "dia_sec_device": "Device",
+  "dia_sec_exits": "App closures",
+  "dia_sec_export": "Get the report",
+  "dia_sec_lists": "Lists",
+  "dia_sec_log": "Log",
+  "dia_sec_network": "Network",
+  "dia_sec_storage": "Storage",
+  "dia_sec_summary": "Summary",
+  "dia_sec_video": "Video and sound",
+  "dia_setup_body": "All optional. You can also do it later in Settings.",
+  "dia_setup_title": "Finish setting up",
+  "dia_source_add": "Add a list",
+  "dia_source_body": "Rensi plays the lists from your provider. Choose how to bring in yours.",
+  "dia_source_device": "Bring from another device",
+  "dia_source_device_help": "Fill in the details from a computer or another phone",
+  "dia_source_phone": "Set up with your phone",
+  "dia_source_phone_help": "Without typing with the remote",
+  "dia_source_title": "What do you want to watch?",
+  "dia_source_type": "Type with the remote",
+  "dia_source_type_help": "Xtream (address, username, password) or M3U",
+  "dia_speed": "Speed",
+  "dia_speed_fhd": "good for Full HD",
+  "dia_speed_hd": "good for HD",
+  "dia_speed_sd": "standard quality only",
+  "dia_speed_slow": "too slow for video",
+  "dia_speed_uhd": "good for 4K",
+  "dia_start_time": "Time to start",
+  "dia_status": "Status",
+  "dia_storage_database": "Lists and history",
+  "dia_storage_downloads": "Downloads",
+  "dia_storage_free": "Free on this device",
+  "dia_storage_images": "Saved images",
+  "dia_storage_logs": "Log",
+  "dia_storage_tmdb": "Saved title details",
+  "dia_storage_updates": "Downloaded updates",
+  "dia_task_tmdb": "Better posters and details",
+  "dia_test_result": "Test result",
+  "dia_text_body": "Move up and down: the screen changes right away. Choose the size you read comfortably from the sofa.",
+  "dia_text_huge": "Extra large",
+  "dia_text_large": "Large",
+  "dia_text_normal": "Normal",
+  "dia_text_sample": "This is how descriptions will look on movie and series pages.",
+  "dia_text_title": "Text size",
+  "dia_title": "Diagnostics",
+  "dia_ui_size": "Interface size",
+  "dia_unavailable": "Not available",
+  "dia_up_adb": "Install it from a computer",
+  "dia_up_adb_body": "Download the file from github.com/breisnerlopez/rensi-iptv/releases, connect to the TV with adb and run: {command}",
+  "@dia_up_adb_body": {
+    "placeholders": {
+      "command": {
+        "type": "String"
+      }
+    }
+  },
+  "dia_up_allow": "Allow installing",
+  "dia_up_available": "Version {version} is available ({size}).",
+  "@dia_up_available": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "dia_up_beta": "Receive test versions",
+  "dia_up_beta_help": "They arrive earlier and may fail",
+  "dia_up_check": "Check now",
+  "dia_up_checking": "Checking for a new version…",
+  "dia_up_corrupt": "The file arrived damaged and has been deleted. Try again.",
+  "dia_up_daily": "Every day",
+  "dia_up_download": "Download",
+  "dia_up_download_failed": "The download was interrupted. It will continue from where it stopped.",
+  "dia_up_downloading": "Downloading: {done} of {total}",
+  "@dia_up_downloading": {
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "dia_up_every": "Check for new versions",
+  "dia_up_every_help": "It only tells you: you decide when to install",
+  "dia_up_install": "Install",
+  "dia_up_installed": "Installed version: {version} ({build})",
+  "@dia_up_installed": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      },
+      "build": {
+        "type": "String"
+      }
+    }
+  },
+  "dia_up_installing": "Follow the steps on the system screen…",
+  "dia_up_never": "Never",
+  "dia_up_no_apk": "This version has no file for this device.",
+  "dia_up_no_installer": "This device can't open the installer.",
+  "dia_up_no_permission_screen": "This TV doesn't have that setting. Look for \"Unknown sources\" in its settings.",
+  "dia_up_no_space": "There isn't enough free space. Free some up in Diagnostics → Storage.",
+  "dia_up_offline": "GitHub can't be reached. Check the connection.",
+  "dia_up_permission": "The system needs you to allow Rensi to install apps. Turn it on in the next screen and come back.",
+  "dia_up_rate_limited": "GitHub has received too many requests from your network. Try again in an hour.",
+  "dia_up_ready": "Version {version} is ready to install.",
+  "@dia_up_ready": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "dia_up_rejected": "The system refused to install it.",
+  "dia_up_server": "GitHub did not answer as expected. Try later.",
+  "dia_up_signature": "The file is not from the same author as this app, so it has been deleted.",
+  "dia_up_skip": "Skip this version",
+  "dia_up_to_date": "You have the latest version.",
+  "dia_up_unavailable": "This version of the app is not updated from here.",
+  "dia_up_verifying": "Checking the file…",
+  "dia_up_weekly": "Every week",
+  "dia_update_card_body": "You can see what's new before installing it.",
+  "dia_update_entry_help": "Version, what's new and automatic checks",
+  "dia_update_title": "Updates",
+  "dia_update_toast": "New version: {version}",
+  "@dia_update_toast": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "dia_updated_body": "See what has changed.",
+  "dia_updated_to": "Rensi has been updated to {version}",
+  "@dia_updated_to": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "dia_video_stream": "Video",
+  "dia_view": "View",
+  "dia_web_add": "Add a list",
+  "dia_web_backup_password": "Backup password (if it has one)",
+  "dia_web_code": "Code shown on the TV",
+  "dia_web_done": "Done! Continue on the TV.",
+  "dia_web_err_backup_password": "The backup password is not correct.",
+  "dia_web_err_busy": "The TV is still working on the previous one. Wait a moment.",
+  "dia_web_err_code": "That code is not the one on the TV. Look again: it may have changed.",
+  "dia_web_err_credentials": "The username or password is not correct.",
+  "dia_web_err_expired": "The account has expired or is blocked.",
+  "dia_web_err_file": "That file is not a Rensi backup.",
+  "dia_web_err_other": "It could not be done. Check that the TV is still on this screen and try again.",
+  "dia_web_err_panel": "There is a server at that address, but not an Xtream one. Check the address, or tick M3U.",
+  "dia_web_err_password": "Enter the password.",
+  "dia_web_err_unreachable": "That server does not answer. Check the address and the port.",
+  "dia_web_err_url": "The address is not valid.",
+  "dia_web_err_user": "Enter the username.",
+  "dia_web_file": "Backup file",
+  "dia_web_intro": "What you send goes straight to your TV over your home network.",
+  "dia_web_m3u": "It is an M3U list (a single address)",
+  "dia_web_name": "Name (optional)",
+  "dia_web_password": "Password",
+  "dia_web_send": "Send to the TV",
+  "dia_web_title": "Set up Rensi",
+  "dia_web_url": "Address",
+  "dia_web_user": "Username",
+  "dia_web_working": "Checking…",
+  "dia_welcome_language": "Choose your language to start.",
+  "dia_welcome_title": "Welcome to Rensi",
+  "dia_whats_new": "What's new",
+  "dia_whats_new_none": "The notes for this version could not be loaded.",
+  "dia_yes": "Yes",
+  "dia_up_older": "That version is older than the installed one, and Android won't let you go back.",
+  "dia_export_unmasked": "The names and accounts of your lists could not be read here, so they may appear in the report. Read it before sharing it.",
+  "dia_sync_explore": "Start exploring",
+  "dia_sync_explore_help": "The rest keeps arriving in the background.",
+  "dia_sync_done": "The full catalog is ready",
+  "dia_sync_failed": "The catalog could not be completed. It will be tried again next time."
+}
