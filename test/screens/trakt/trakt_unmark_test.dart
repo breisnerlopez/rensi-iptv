@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/navigation/title_menu.dart';
 import 'package:rensi_iptv/repositories/catalog_repository.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/catalog/catalog_controller.dart';
@@ -208,6 +211,66 @@ void main() {
         expect(find.text(_q), findsNothing);
         expect([for (final m in marks.skip(1)) m.inTrakt],
             [if (inTrakt != null) inTrakt]);
+        RensiToast.hide();
+        await settle(t);
+      });
+    }
+
+    for (final (label, inTrakt) in [
+      (_here, false),
+      (_both, true),
+      ('Cancelar', null),
+    ]) {
+      testWidgets('menú de una tarjeta de Inicio: $label', (t) async {
+        final sub = EventBus()
+            .on<WatchedMark>(WatchedMark.event)
+            .listen((m) => marks.add(m));
+        addTearDown(sub.cancel);
+        t.view.physicalSize = tvDp * 2;
+        t.view.devicePixelRatio = 2;
+        addTearDown(t.view.reset);
+        final repo = CatalogRepository(playlist: catalogPlaylist, series: false);
+        final movie = syntheticMovies(10, categories: 2).first;
+        final item = ContentItem(
+            movie.streamId, movie.name, '', ContentType.vod,
+            vodStream: movie);
+        await pumpScreen(
+          t,
+          Scaffold(
+            body: Builder(
+              builder: (tile) => RensiButton(
+                key: const ValueKey('f:tarjeta'),
+                label: 'Tarjeta',
+                autofocus: true,
+                onPressed: () => TitleMenu.show(tile, item),
+              ),
+            ),
+          ),
+          size: null,
+        );
+        Future<bool> watched() async =>
+            (await repo.entriesById([item.id]))[item.id]!.watched;
+        await ok(t);
+        await settle(t);
+        await t.tap(find.text('Marcar como visto'));
+        await settle(t);
+        expect(find.text(_q), findsNothing);
+        expect(await watched(), isTrue);
+
+        await ok(t);
+        await settle(t);
+        await t.tap(find.text('Marcar como no visto'));
+        await settle(t);
+        expect(find.text(_q), findsOneWidget);
+        expect(focusKey(), 'f:dialogo:0');
+        expect(trakt.asked, [1]);
+        expect(marks, hasLength(1), reason: 'aún no se ha contestado');
+        await t.tap(find.text(label));
+        await settle(t);
+        expect([for (final m in marks.skip(1)) m.inTrakt],
+            [if (inTrakt != null) inTrakt]);
+        expect(await watched(), inTrakt == null);
+        expect(focusKey(), 'f:tarjeta', reason: 'el foco vuelve');
         RensiToast.hide();
         await settle(t);
       });
