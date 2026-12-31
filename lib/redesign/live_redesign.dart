@@ -903,11 +903,10 @@ class LiveRedesignState extends State<LiveRedesign> {
     if (_opening) return;
     _opening = true;
     try {
-      if (_video.player.value != null) {
+      // También si ya no se ve: puede estar aún cerrándose.
+      if (_previewOn) {
         await _video.release(within: await _closeLimit(item));
         if (!mounted) return;
-      } else {
-        unawaited(_video.release());
       }
       await _onPlaylistOf(item, run);
     } finally {

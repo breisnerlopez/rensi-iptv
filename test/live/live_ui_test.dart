@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:rensi_iptv/navigation/app_section.dart';
 import 'package:rensi_iptv/navigation/home_shell.dart';
 import 'package:rensi_iptv/redesign/live_redesign.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/screens/epg/epg_preview.dart';
 import 'package:rensi_iptv/screens/live_stream/live_stream_screen.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/epg_service.dart';
@@ -15,11 +17,32 @@ import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/live/live_recents.dart';
 import 'package:rensi_iptv/services/live/live_rules.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
-import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/widgets/live/live_channel_source.dart';
 
 import '../navigation/nav_harness.dart';
 import 'live_support.dart';
+
+/// Tarda en cerrar, como un descodificador de verdad.
+class _FakePreview implements EpgPreviewPlayer {
+  _FakePreview(this.log);
+  final List<String> log;
+  final ValueNotifier<bool> _on = ValueNotifier(false);
+  @override
+  ValueListenable<bool> get visible => _on;
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+  @override
+  Future<void> open(String url) async {
+    log.add('abre ${url.split('/').last}');
+    _on.value = true;
+  }
+
+  @override
+  Future<void> close() async {
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    log.add('cierra');
+  }
+}
 
 void main() {
   setUpAll(loadFonts);
@@ -225,7 +248,7 @@ void main() {
       await settle(tester);
       await tester.pump(const Duration(milliseconds: 400));
       expect(shell(tester).current, AppSection.live);
-      expect(focusedKey(), 'f:live:channel:0');
+      expect(focusedKey(), 'f:live:channel:d4');
       expect(
           tester
               .state<LiveRedesignState>(find.byType(LiveRedesign))
@@ -237,13 +260,58 @@ void main() {
       expect(played, isEmpty);
     });
 
-    testWidgets('vista previa: apagada de fábrica; encendida, se suelta antes '
-        'de reproducir', (tester) async {
+    testWidgets('vista previa: apagada de fábrica; encendida, solo al parar y '
+        'cerrada del todo antes de abrir el canal', (tester) async {
       await seed(tester);
       expect(await UserPreferences.getEpgPreview(), isFalse);
-      await pumpLive(tester, tv960);
-      await tester.pump(const Duration(seconds: 3));
-      expect(PlayerState.isPlayerActive, isFalse);
+      await UserPreferences.setEpgPreview(true);
+      final log = <String>[];
+      await pumpAt(
+          tester,
+          LiveRedesign(
+            playlist: fakePlaylist,
+            onPlay: (it) => log.add('ve ${it.name}'),
+            previewPlayer: () => _FakePreview(log),
+          ),
+          tv960);
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(log, ['abre n1']);
+      log.clear();
+      await key(tester, kDown, times: 3);
+      expect(log, ['cierra'], reason: 'recorrer no abre nada');
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(log, ['cierra', 'abre d0']);
+      log.clear();
+      await key(tester, kOk);
+      expect(log, isEmpty, reason: 'aún se está cerrando');
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(log, ['cierra', 've Deporte 0']);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 7));
+    });
+
+    testWidgets('bloquear crea el PIN si no hay, y cierra al momento',
+        (tester) async {
+      await seed(tester);
+      final played = await pumpLive(tester, tv960);
+      await key(tester, LogicalKeyboardKey.contextMenu);
+      await settle(tester);
+      await key(tester, kDown, times: 12);
+      await key(tester, kUp); // «Bloquear con PIN», encima de «Ocultar canal»
+      await key(tester, kOk);
+      await settle(tester);
+      expectFocusVisible(tester, 'PIN nuevo');
+      await shot(tester, 'vivo_pin_nuevo.png');
+      await androidBack(tester);
+      await settle(tester);
+      expect((await LiveRules.load('p1')).locked, isEmpty,
+          reason: 'cancelar el PIN no bloquea');
+      expect(focusedKey(), 'f:live:channel:0');
+      expect(played, isEmpty);
     });
   });
 
