@@ -30,11 +30,6 @@
   "radio": 8,
   "icono": 1
  },
- "lib/redesign/search_detail_sheet.dart": {
-  "color": 1,
-  "radio": 5,
-  "icono": 6
- },
  "lib/screens/category_detail_screen.dart": {
   "icono": 3
  },
@@ -64,25 +59,9 @@
   "icono": 3,
   "peso": 2
  },
- "lib/screens/movies/movie_screen.dart": {
-  "color": 24,
-  "radio": 8,
-  "icono": 11,
-  "peso": 4,
-  "animación": 4
- },
  "lib/screens/playlist_form_support.dart": {
   "radio": 1,
   "icono": 1
- },
- "lib/screens/series/episode_screen.dart": {
-  "color": 1
- },
- "lib/screens/series/series_screen.dart": {
-  "color": 55,
-  "radio": 22,
-  "icono": 18,
-  "peso": 2
  },
  "lib/screens/settings/category_settings_section.dart": {
   "icono": 3
@@ -261,10 +240,6 @@
  },
  "lib/widgets/subscription_info_widget.dart": {
   "icono": 3
- },
- "lib/widgets/tmdb_cast_rail.dart": {
-  "radio": 2,
-  "icono": 1
  },
  "lib/widgets/tmdb_enrichment.dart": {
   "color": 5,

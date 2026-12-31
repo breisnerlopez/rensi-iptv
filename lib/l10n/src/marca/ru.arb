@@ -1,0 +1,21 @@
+{
+  "@@locale": "ru",
+  "mar_version": "Версия {version}",
+  "mar_no_content": "Rensi не содержит контента. Приложение воспроизводит добавленные вами списки.",
+  "mar_licenses": "Лицензии",
+  "mar_licenses_help": "Программы и шрифты других авторов",
+  "mar_licenses_error": "Не удалось прочитать лицензии.",
+  "mar_license_count": "{count, plural, one{{count} лицензия} few{{count} лицензии} many{{count} лицензий} other{{count} лицензии}}",
+  "mar_origin": "Исходный проект",
+  "mar_origin_help": "На основе Another IPTV Player от @bsogulcan (MIT)",
+  "mar_source": "Исходный код",
+  "mar_source_help": "Rensi — открытое ПО под лицензией MIT",
+  "mar_privacy": "Конфиденциальность",
+  "mar_privacy_help": "Без телеметрии и рекламы: читать политику",
+  "mar_scan": "Отсканируйте код телефоном или введите этот адрес:",
+  "mar_tmdb_notice": "Этот продукт использует API TMDB, но не одобрен и не сертифицирован TMDB.",
+  "mar_trakt_notice": "Rensi использует API Trakt, но не одобрен и не сертифицирован Trakt.",
+  "mar_about": "О Rensi и лицензии",
+  "mar_about_help": "Версия, исходный проект, конфиденциальность и сторонние программы",
+  "mar_opensubtitles_notice": "Субтитры из интернета предоставляет OpenSubtitles.com."
+}
