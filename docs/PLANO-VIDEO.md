@@ -74,6 +74,9 @@ el compositor de hardware la escala y la procesa. Flutter pinta los controles en
     se ve; sin respuesta vuelve a «Automático». Ninguna propiedad de mpv delata este fallo.
 14. **El respaldo vale para un título.** El siguiente vuelve al plano, salvo que falle por el mismo códec y perfil. El
     plano respeta `video_decoder_mode` y lo aprendido por `DecoderMemory`: solo se usa si tocaría `hw_direct`.
+15. **En TV MediaTek, HEVC nunca cae a textura:** se bloquea y el rescate no lo recupera (2 de 8 aperturas en la TV). Si el
+    plano falla, se insiste una vez y después sale un error con «Intentar de nuevo»; el título siguiente vuelve al plano.
+    H.264 sí cae a textura. Si se bloquea con «Textura» puesta a mano, el aviso ofrece pasar a «Automática».
 
 ## Pruebas
 

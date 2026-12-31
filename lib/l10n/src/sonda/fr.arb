@@ -22,5 +22,9 @@
   "son_software_check_help": "Sans réponse dans {seconds} s, retour à Automatique.",
   "son_software_check_yes": "Oui, tout va bien",
   "son_software_check_no": "Non, revenir à Automatique",
-  "son_software_reverted": "Décodeur réglé sur Automatique"
+  "son_software_reverted": "Décodeur réglé sur Automatique",
+  "son_surface_texture_risk": "Sur cette TV, Texture peut se bloquer avec certaines vidéos HEVC.",
+  "son_plane_failed": "Cette TV n'a pas pu afficher la vidéo. Réessayer la rouvre là où vous en étiez.",
+  "son_texture_blocked": "Le lecteur ne répond plus. Avec la sortie vidéo Texture, cette TV peut se bloquer ; Automatique l'évite. L'application va redémarrer.",
+  "son_texture_leave": "Passer à Automatique"
 }

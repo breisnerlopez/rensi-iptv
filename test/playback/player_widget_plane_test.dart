@@ -732,8 +732,11 @@ void main() {
         'tras un episodio que falló, el siguiente vuelve al plano'
         '${reopened ? ' también si se reabrió el reproductor' : ''}', (t) async {
       final eps = episodios();
+      // Con HEVC en MediaTek no hay textura a la que caer.
+      const h264 = Tracks(
+          video: [VideoTrack('1', null, null, w: 1920, h: 1080, codec: 'h264')]);
       await open(t, surface: '', facts: mediaTek, item: eps[0], queue: eps);
-      await announce(t, film(1920, 1080, const []));
+      await announce(t, h264);
       props.addAll(healthy);
       await play(t, 6);
       await play(t, 14, picture: false);
@@ -744,13 +747,13 @@ void main() {
         await close(t);
         await open(t, surface: '', facts: mediaTek, item: eps[0], queue: eps);
         expect(lastVideoOutput?.reason, 'titulo');
-        await announce(t, film(1920, 1080, const []));
+        await announce(t, h264);
         expect(find.byType(Video), findsOneWidget, reason: 'el mismo título');
       }
       native.clear();
       EventBus().emit('player_content_item_index_changed', 1);
       await settle(t, 1500);
-      await announce(t, film(1920, 1080, const []));
+      await announce(t, h264);
       await settle(t, 4000);
       expect(names(), contains('abrir'));
       expect(find.byType(PlaneVideoView), findsOneWidget);
@@ -831,6 +834,122 @@ void main() {
           extra: {'video_decoder_mode': 'software'});
       await play(t, 14);
       expect(find.byType(AlertDialog), findsNothing);
+      await close(t);
+    });
+  });
+
+  group('TV MediaTek: la textura se bloquea con HEVC', () {
+    Tracks video(String codec) =>
+        Tracks(video: [VideoTrack('1', null, null, w: 1920, h: 1080, codec: codec)]);
+
+    Future<void> start(WidgetTester t, String codec,
+        {String surface = '', ContentItem? item, List<ContentItem>? queue}) async {
+      await open(t,
+          surface: surface, facts: mediaTek, item: item, queue: queue);
+      await announce(t, video(codec));
+      props.addAll(healthy);
+      await play(t, 6);
+    }
+
+    /// Se para, se reabre, vuelve y se para otra vez.
+    Future<void> stallTwice(WidgetTester t) async {
+      await play(t, 14, picture: false, sound: false);
+      await play(t, 3);
+      await play(t, 14, picture: false, sound: false);
+    }
+
+    testPlane('HEVC que se para dos veces: error con «Intentar de nuevo»',
+        (t) async {
+      final eps = episodios();
+      await start(t, 'hevc', item: eps.first, queue: eps);
+      await stallTwice(t);
+      expect(find.byType(Video), findsNothing);
+      expect(find.byType(PlaneVideoView), findsNothing);
+      expect(find.textContaining('no ha podido mostrar el vídeo'),
+          findsOneWidget);
+      expect(engine.ordenes, contains('pausa'), reason: 'que no siga sonando');
+      native.clear();
+      await t.tap(find.text('Intentar de nuevo'));
+      await settle(t, 4000);
+      expect(names(), contains('abrir'));
+      expect(find.byType(PlaneVideoView), findsOneWidget);
+      expect(find.textContaining('no ha podido mostrar'), findsNothing);
+      await close(t);
+    });
+
+    testPlane('HEVC sin imagen de entrada: insiste una vez por el plano',
+        (t) async {
+      final lines = await logged(() async {
+        await start(t, 'hevc');
+        engine.state = engine.state.copyWith(tracks: video('hevc'));
+        props['vid'] = 'no';
+        await settle(t, 2500);
+        expect(find.byType(Video), findsNothing);
+        props['vid'] = '1';
+        await settle(t, 4000);
+        expect(find.byType(PlaneVideoView), findsOneWidget);
+        expect(find.textContaining('no ha podido mostrar'), findsNothing);
+        await close(t);
+      });
+      expect(lines, contains(contains('reintento salida=plano')));
+      expect(lines.where((l) => l.contains('agotado')), isEmpty);
+    });
+
+    testPlane('H.264: el respaldo a textura sigue', (t) async {
+      await start(t, 'h264');
+      await stallTwice(t);
+      expect(find.byType(Video), findsOneWidget);
+      expect(find.textContaining('no ha podido mostrar'), findsNothing);
+      await close(t);
+    });
+
+    testPlane('el siguiente a un HEVC que falló vuelve a abrirse en el plano',
+        (t) async {
+      final eps = episodios();
+      await start(t, 'hevc', item: eps.first, queue: eps);
+      await stallTwice(t);
+      native.clear();
+      EventBus().emit('player_content_item_index_changed', 1);
+      await settle(t, 1500);
+      await announce(t, video('hevc'));
+      await settle(t, 4000);
+      expect(names(), contains('abrir'));
+      expect(find.byType(PlaneVideoView), findsOneWidget);
+      expect(find.textContaining('no ha podido mostrar'), findsNothing);
+      await close(t);
+    });
+
+    for (final (name, surface, chip, offered) in const [
+      ('con «Textura» puesta en MediaTek', 'textura', mediaTek, true),
+      ('en automático', '', mediaTek, false),
+      ('con «Textura» en otro chip', 'textura', amlogic, false),
+    ]) {
+      testPlane('bloqueado sin remedio $name: '
+          '${offered ? 'ofrece' : 'no ofrece'} «Automática»', (t) async {
+        unawaited(VideoDecoderSession.trackClose(Completer<void>().future,
+            output: 'prueba', limit: Duration.zero));
+        await t.pump(const Duration(milliseconds: 10));
+        expect(VideoDecoderSession.processStuck, isTrue);
+        await open(t, surface: surface, facts: chip);
+        final change = find.text('Cambiar a «Automática»');
+        expect(change, offered ? findsOneWidget : findsNothing);
+        expect(find.text('Intentar de nuevo'), findsOneWidget);
+        if (offered) {
+          await t.tap(change);
+          await settle(t, 3000);
+          expect(await UserPreferences.getVideoSurface(), 'auto');
+        }
+        await close(t);
+      });
+    }
+
+    testPlane('en otro chip, HEVC cae a textura como siempre', (t) async {
+      await open(t, facts: amlogic);
+      await announce(t, video('hevc'));
+      props.addAll(healthy);
+      await play(t, 6);
+      await stallTwice(t);
+      expect(find.byType(Video), findsOneWidget);
       await close(t);
     });
   });

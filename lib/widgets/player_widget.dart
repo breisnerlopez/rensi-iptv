@@ -31,7 +31,7 @@ import 'package:rensi_iptv/playback/plane_view.dart';
 import 'package:rensi_iptv/playback/video_surface_setting_tile.dart'
     show planeFallbackMessage;
 import 'package:rensi_iptv/playback/video_surface_strategy.dart'
-    show VideoSurfaceMode;
+    show VideoSurfaceMode, loadVideoSurfaceMode;
 import 'package:rensi_iptv/widgets/player/controls/tv_panels.dart' show TvPanelKind;
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
@@ -248,7 +248,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// su frase queda en el registro.
   String _errorDetail(BuildContext context) {
     final loc = context.loc;
-    if (errorMessage.isEmpty || errorMessage == loc.dec_blocked) {
+    // Los avisos propios se enseñan tal cual.
+    if (['', loc.dec_blocked, loc.son_plane_failed, loc.son_texture_blocked]
+        .contains(errorMessage)) {
       return errorMessage;
     }
     if (_offline) return loc.dat_offline;
@@ -2277,6 +2279,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
       return;
     }
     if (_reopenInProgress) return;
+    // Quien reabra tras un fallo del plano necesita antes por dónde sacarlo.
+    if (_planeFailed) {
+      _planeFailed = false;
+      _planeLost = null;
+      _planeRetried = null;
+      return _remountOutput(startAt ?? _player.state.position);
+    }
     _reopenInProgress = true;
     try {
       await _freeConnection();
@@ -2502,6 +2511,29 @@ class _PlayerWidgetState extends State<PlayerWidget>
       _preBufferTooSlow = false;
       errorMessage = context.loc.dec_blocked;
     });
+    if (_plane == null) unawaited(_offerAutoOutput());
+  }
+
+  /// Bloqueado con «Textura» puesta a mano en una TV donde «Automática» es el
+  /// plano: reiniciar a secas volvería a lo mismo.
+  bool _canLeaveTexture = false;
+
+  Future<void> _offerAutoOutput() async {
+    if (!await planeIsDefaultHere() ||
+        await loadVideoSurfaceMode() != VideoSurfaceMode.textura ||
+        !mounted ||
+        !hasError) {
+      return;
+    }
+    setState(() {
+      _canLeaveTexture = true;
+      errorMessage = context.loc.son_texture_blocked;
+    });
+  }
+
+  Future<void> _leaveTexture() async {
+    await UserPreferences.setVideoSurface('auto');
+    await _restartApp();
   }
 
   String get _decoderTitleKey => '${AppState.currentPlaylist?.id}/'
@@ -2569,6 +2601,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     );
     // Si se cerró entre medias, `_player.dispose()` ya suelta el plano.
     if (!mounted || _playerDisposed || onPlane.closed) return true;
+    _planeMissing = onPlane.failed;
     // Reabrir un título que falló no debe dejar en textura a los siguientes.
     if (onPlane.lost case final lost?) {
       _planeLost = (content: contentItem.id, loss: lost);
@@ -2703,6 +2736,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
     if (_planeLost != was || !mounted || _playerDisposed) return;
     _planeLost = null;
+    if (_planeFailed) {
+      // El aviso era del título anterior.
+      setState(() => _planeFailed = hasError = false);
+      _focusTvRemote();
+    }
     final list = _player.state.playlist;
     final start =
         list.medias.isEmpty ? null : list.medias[list.index].start;
@@ -2712,8 +2750,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// Vuelve a elegir por dónde sale el vídeo, desde cero, y reabre en [start].
   Future<void> _remountOutput(Duration start) async {
     final decoder = _decoder;
+    final plane = _plane;
     _decoder = null;
-    setState(() => _videoController = null);
+    setState(() => _videoController = _plane = null);
+    await plane?.close();
     await decoder?.close();
     if (!mounted || _playerDisposed) return;
     if (VideoDecoderSession.processStuck) return _onDecoderDead();
@@ -2732,12 +2772,64 @@ class _PlayerWidgetState extends State<PlayerWidget>
       '';
 
   /// El plano no puede con este título: seguir donde iba, con textura.
+  /// En las TV MediaTek la textura se bloquea con algunos HEVC y solo se sale
+  /// reiniciando la app: nunca se cae a ella con ese códec.
+  bool get _textureBlocks =>
+      _softwareBroken && const {'hevc', 'h265'}.contains(_videoCodec);
+
+  String? _planeRetried; // título con el que ya se insistió
+  bool _planeFailed = false; // en pantalla de error por el plano
+  bool _planeMissing = false; // se fue a textura porque no se pudo enganchar
+
+  Future<void> _retryPlane(
+      MpvPlaneController plane, PlaneFallbackReason reason) async {
+    if (plane.reopened || _planeRetried == contentItem.id) {
+      return _failPlane(reason.name);
+    }
+    _planeRetried = contentItem.id;
+    debugPrint('RENSI_DEC reintento salida=plano motivo=${reason.name}');
+    await _remountOutput(_player.state.position);
+  }
+
+  /// Ni el plano ni nada que ofrecer: se para y se deja «Reintentar».
+  Future<void> _failPlane(String reason) async {
+    debugPrint('RENSI_DEC agotado salida=plano motivo=$reason');
+    final plane = _plane;
+    final decoder = _decoder;
+    _decoder = null;
+    _tvControls?.reset();
+    _preBufferTimer?.cancel();
+    _preBufferClock.stop();
+    setState(() {
+      _plane = null;
+      _videoController = null;
+      _planeFailed = hasError = true;
+      isLoading = _preBuffering = _preBufferTooSlow = _stuckBuffering = false;
+      errorMessage = context.loc.son_plane_failed;
+      // El título siguiente vuelve a empezar por el plano.
+      _planeLost = (
+        content: contentItem.id,
+        loss: (
+          reason: PlaneFallbackReason.noPicture,
+          codec: _videoCodec,
+          profile: ''
+        )
+      );
+    });
+    unawaited(_unlessDisposed(_player.pause));
+    await plane?.close();
+    await decoder?.close();
+    if (!mounted || _playerDisposed) return;
+    if (VideoDecoderSession.processStuck) _onDecoderDead();
+  }
+
   Future<void> _onPlaneFallback() async {
     final plane = _plane;
     final reason = plane?.fallback.value;
     if (plane == null || reason == null || !mounted || _playerDisposed) return;
     _keepSubtitle =
         (content: contentItem.id, track: _player.state.track.subtitle);
+    if (_textureBlocks) return _retryPlane(plane, reason);
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         SnackBar(content: Text(planeFallbackMessage(context, reason))));
     final codec = _videoCodec;
@@ -3100,6 +3192,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
       EventBus().emit('player_tracks', event);
       unawaited(_returnToPlane());
+      if (_planeMissing && _textureBlocks) {
+        _planeMissing = false;
+        return _failPlane('enganche');
+      }
 
       await _player.setVideoTrack(
         VideoTrack(await UserPreferences.getVideoTrack(), null, null),
@@ -5139,6 +5235,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
                 icon: const Icon(Icons.refresh),
                 label: Text(context.loc.try_again),
               ),
+              secondary: _canLeaveTexture &&
+                      errorMessage == context.loc.son_texture_blocked
+                  ? OutlinedButton(
+                      onPressed: _leaveTexture,
+                      child: Text(context.loc.son_texture_leave))
+                  : null,
             ),
             const SizedBox(height: 8),
           ],
