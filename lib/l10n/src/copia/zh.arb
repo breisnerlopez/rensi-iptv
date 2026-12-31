@@ -5,7 +5,7 @@
   "bak_local_warning": "卸载 Rensi 时，应用文件夹中的备份会被删除。请发送一份到手机，以便在此设备之外也有保存。",
   "bak_create_section": "创建",
   "bak_create": "立即备份",
-  "bak_create_subtitle": "列表、设置、收藏和历史记录。设置密码后还包括登录信息和账户",
+  "bak_create_subtitle": "列表及其登录信息、账户、设置、收藏和历史记录",
   "bak_to_phone": "将备份发送到手机",
   "bak_to_device": "将备份发送到其他设备",
   "bak_to_phone_subtitle": "通过二维码，使用家庭网络",
@@ -20,7 +20,7 @@
   "bak_undo_action": "撤销",
   "bak_auto_section": "自动备份",
   "bak_auto_title": "每周自动备份",
-  "bak_auto_subtitle": "在此设备上保留最近 5 份。包含列表名称以及收藏和历史记录中的标题，不含登录信息和账户",
+  "bak_auto_subtitle": "在此设备上保留最近 5 份，未加密且包含全部内容：列表的登录信息、账户和 PIN。任何能访问你文件的应用都可以读取",
   "bak_auto_failed": "上次自动备份失败。下次打开应用时会重试。",
   "bak_auto_target": "自动备份保存到",
   "bak_place_app": "应用文件夹",
@@ -139,7 +139,6 @@
   "bak_access_title": "Android 将请求权限",
   "bak_access_why": "如果 Rensi 被重新安装或数据被清除，Android 会把你的备份当作其他应用的文件。要查看它们，Android 会请求访问照片、音乐或媒体文件。Rensi 仅用它来查找你的备份并打开你选择的文件。",
   "bak_from_file_sub": "也适用于重新安装前的备份，无需任何权限。保存在“下载”中的备份位于 Rensi 文件夹",
-  "bak_exposed_title": "{count, plural, =1{有 1 份旧备份包含您列表的登录信息} other{有 {count} 份旧备份包含您列表的登录信息}}",
   "bak_exposed_drive": "{count, plural, =1{您的 Drive 中有 1 份旧备份包含您列表的登录信息} other{您的 Drive 中有 {count} 份旧备份包含您列表的登录信息}}",
   "bak_exposed_clean": "清理",
   "bak_exposed_clean_sub": "移除登录信息和账户，保留其余内容。恢复时需要重新输入",
@@ -148,5 +147,6 @@
   "bak_exposed_done": "完成：这些备份不再包含登录信息",
   "bak_exposed_failed": "部分备份无法更改，仍保持原样",
   "bak_exposed_foreign": "{count, plural, =1{其中 1 份来自其他应用：Rensi 不会更改} other{其中 {count} 份来自其他应用：Rensi 不会更改}}",
-  "bak_exposed_unreadable": "{count, plural, =1{有 1 份备份无法读取，可能包含登录信息} other{有 {count} 份备份无法读取，可能包含登录信息}}"
+  "bak_exposed_unreadable": "{count, plural, =1{有 1 份备份无法读取，可能包含登录信息} other{有 {count} 份备份无法读取，可能包含登录信息}}",
+  "bak_protect_body_local": "没有密码时，备份会以未加密的形式保存，并包含全部内容：列表的登录信息、账户和 PIN。任何能访问你文件的应用都可以读取。设置密码后内容相同，但会加密；如果忘记密码，将无法恢复备份。"
 }

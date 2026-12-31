@@ -5,7 +5,7 @@
   "bak_local_warning": "Uygulama klasöründeki yedekler Rensi kaldırılınca silinir. Bu cihazın dışında da olması için birini telefonuna gönder.",
   "bak_create_section": "Oluştur",
   "bak_create": "Şimdi yedekle",
-  "bak_create_subtitle": "Listeler, ayarlar, favoriler ve geçmiş. Parolayla, giriş bilgileri ve hesaplar da",
+  "bak_create_subtitle": "Giriş bilgileriyle listeler, hesaplar, ayarlar, favoriler ve geçmiş",
   "bak_to_phone": "Telefona yedek gönder",
   "bak_to_device": "Başka bir cihaza yedek gönder",
   "bak_to_phone_subtitle": "QR koduyla, ev ağı üzerinden",
@@ -20,7 +20,7 @@
   "bak_undo_action": "Geri al",
   "bak_auto_section": "Otomatik yedekleme",
   "bak_auto_title": "Haftalık otomatik yedekleme",
-  "bak_auto_subtitle": "Son 5 yedeği bu cihazda saklar. Listelerinin adlarını, favori ve geçmiş başlıklarını içerir; giriş bilgilerini ve hesapları içermez",
+  "bak_auto_subtitle": "Son 5 yedeği bu cihazda şifrelemeden ve her şeyle saklar: listelerinin giriş bilgileri, hesapların ve PIN. Dosyalarına erişebilen her uygulama bunları okuyabilir",
   "bak_auto_failed": "Son otomatik yedekleme başarısız oldu. Uygulama açıldığında yeniden denenecek.",
   "bak_auto_target": "Otomatik yedeğin kaydedileceği yer",
   "bak_place_app": "Uygulama klasörü",
@@ -139,7 +139,6 @@
   "bak_access_title": "Android bir izin isteyecek",
   "bak_access_why": "Rensi yeniden yüklendiyse veya verileri silindiyse Android, yedeklerini başka bir uygulamaya aitmiş gibi görüyor. Onları görmek için fotoğraflara, müziğe veya medya dosyalarına erişim izni ister. Rensi bu izni yalnızca yedeklerini aramak ve seçtiğin dosyaları açmak için kullanır.",
   "bak_from_file_sub": "Yeniden yüklemeden önceki yedekler için de geçerli, izin gerekmez. İndirilenler’e kaydedilenler Rensi klasöründedir",
-  "bak_exposed_title": "{count, plural, =1{1 eski yedek listelerinin giriş bilgilerini içeriyor} other{{count} eski yedek listelerinin giriş bilgilerini içeriyor}}",
   "bak_exposed_drive": "{count, plural, =1{Drive’ındaki 1 eski yedek listelerinin giriş bilgilerini içeriyor} other{Drive’ındaki {count} eski yedek listelerinin giriş bilgilerini içeriyor}}",
   "bak_exposed_clean": "Temizle",
   "bak_exposed_clean_sub": "Giriş bilgilerini ve hesapları siler, gerisini korur. Geri yüklerken bunları yeniden girmen gerekir",
@@ -148,5 +147,6 @@
   "bak_exposed_done": "Tamam: bu yedeklerde artık giriş bilgisi yok",
   "bak_exposed_failed": "Bazı yedekler değiştirilemedi ve olduğu gibi duruyor",
   "bak_exposed_foreign": "{count, plural, =1{1 tanesi başka bir uygulamaya ait: Rensi onu değiştirmez} other{{count} tanesi başka bir uygulamaya ait: Rensi onları değiştirmez}}",
-  "bak_exposed_unreadable": "{count, plural, =1{1 yedek okunamıyor ve giriş bilgileri içerebilir} other{{count} yedek okunamıyor ve giriş bilgileri içerebilir}}"
+  "bak_exposed_unreadable": "{count, plural, =1{1 yedek okunamıyor ve giriş bilgileri içerebilir} other{{count} yedek okunamıyor ve giriş bilgileri içerebilir}}",
+  "bak_protect_body_local": "Parola olmazsa yedek ŞİFRELENMEDEN kaydedilir ve her şeyi içerir: listelerinin giriş bilgileri, hesapların ve PIN. Dosyalarına erişebilen her uygulama onu okuyabilir. Parolayla aynı içerik şifrelenir; parolayı unutursan yedek geri yüklenemez."
 }

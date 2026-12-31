@@ -389,16 +389,18 @@ Future<BackupLocation?> askBackupLocation(
     );
 
 /// Pide la contraseña de una copia nueva. Cadena vacía = sin contraseña; null
-/// = cancelado.
+/// = cancelado. [local]: la copia se queda en este aparato y sin contraseña lo
+/// lleva todo sin cifrar; las que salen de él, no llevan claves.
 Future<String?> askNewBackupPassword(
   BuildContext context, {
   required bool recommended,
+  bool local = false,
 }) async {
   final loc = context.loc;
   final protect = await showRensiDialog<bool>(
     context,
     title: loc.bak_protect_title,
-    message: loc.bak_protect_body,
+    message: local ? loc.bak_protect_body_local : loc.bak_protect_body,
     actions: [
       RensiDialogAction(
         label: loc.bak_protect_no,

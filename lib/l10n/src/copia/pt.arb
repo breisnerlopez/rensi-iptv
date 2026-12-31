@@ -5,7 +5,7 @@
   "bak_local_warning": "As cópias na pasta do app são apagadas ao desinstalar o Rensi. Envie uma para o celular para tê-la também fora deste aparelho.",
   "bak_create_section": "Criar",
   "bak_create": "Criar cópia agora",
-  "bak_create_subtitle": "Listas, ajustes, favoritos e histórico. Com senha, também as credenciais e as contas",
+  "bak_create_subtitle": "Listas com suas credenciais, contas, ajustes, favoritos e histórico",
   "bak_to_phone": "Enviar uma cópia para o celular",
   "bak_to_device": "Enviar uma cópia para outro aparelho",
   "bak_to_phone_subtitle": "Com um código QR, pela rede de casa",
@@ -20,7 +20,7 @@
   "bak_undo_action": "Desfazer",
   "bak_auto_section": "Cópia automática",
   "bak_auto_title": "Cópia automática semanal",
-  "bak_auto_subtitle": "Guarda as 5 últimas neste aparelho. Levam o nome das suas listas e os títulos dos favoritos e do histórico, mas não as credenciais nem as contas",
+  "bak_auto_subtitle": "Guarda as 5 últimas neste aparelho, sem criptografia e com tudo: as credenciais das suas listas, as contas e o PIN. Qualquer app com acesso aos seus arquivos pode lê-las",
   "bak_auto_failed": "A última cópia automática falhou. Haverá nova tentativa ao abrir o app.",
   "bak_auto_target": "Salvar a cópia automática em",
   "bak_place_app": "Pasta do app",
@@ -139,7 +139,6 @@
   "bak_access_title": "O Android vai pedir uma permissão",
   "bak_access_why": "Se o Rensi foi reinstalado ou seus dados foram apagados, o Android trata suas cópias como se fossem de outro aplicativo. Para vê-las, ele pede acesso a fotos, música ou arquivos de mídia. O Rensi só usa isso para procurar suas cópias e abrir os arquivos que você escolher.",
   "bak_from_file_sub": "Serve também para cópias de antes de reinstalar, sem dar nenhuma permissão. As salvas em Downloads estão na pasta Rensi",
-  "bak_exposed_title": "{count, plural, =1{1 cópia antiga contém as senhas das suas listas} other{{count} cópias antigas contêm as senhas das suas listas}}",
   "bak_exposed_drive": "{count, plural, =1{1 cópia antiga do seu Drive contém as senhas das suas listas} other{{count} cópias antigas do seu Drive contêm as senhas das suas listas}}",
   "bak_exposed_clean": "Limpar",
   "bak_exposed_clean_sub": "Remove as senhas e as contas e mantém o resto. Para restaurá-la, será preciso digitá-las de novo",
@@ -148,5 +147,6 @@
   "bak_exposed_done": "Pronto: essas cópias não têm mais senhas",
   "bak_exposed_failed": "Alguma cópia não pôde ser alterada e continua como estava",
   "bak_exposed_foreign": "{count, plural, =1{1 é de outro app: o Rensi não a altera} other{{count} são de outro app: o Rensi não as altera}}",
-  "bak_exposed_unreadable": "{count, plural, =1{1 cópia não pode ser lida e pode conter senhas} other{{count} cópias não podem ser lidas e podem conter senhas}}"
+  "bak_exposed_unreadable": "{count, plural, =1{1 cópia não pode ser lida e pode conter senhas} other{{count} cópias não podem ser lidas e podem conter senhas}}",
+  "bak_protect_body_local": "Sem senha, a cópia é salva SEM CRIPTOGRAFIA e leva tudo: as credenciais das suas listas, as contas e o PIN. Qualquer app com acesso aos seus arquivos pode lê-la. Com senha, leva o mesmo, criptografado; se você a esquecer, a cópia não poderá ser restaurada."
 }
