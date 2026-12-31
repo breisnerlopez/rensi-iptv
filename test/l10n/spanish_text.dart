@@ -12,7 +12,7 @@ const properNames = {
   'Ajustes', 'Inicio', 'Películas', 'Series', 'Guía', 'Descargas',
   'Diagnóstico', 'Subtítulos', 'Mi lista', 'Recientes', 'Seguir viendo', 'Control parental', 'Buscar',
   // Teclas y botones.
-  'Atrás', 'Enviar', 'Live TV',
+  'Atrás', 'Enviar',
 };
 
 final _names = RegExp(
@@ -45,7 +45,8 @@ final _english = RegExp(
     r'offline|buffer(?:ing)?|screen|list|type|new|name|is|not|to)\b',
     caseSensitive: false);
 
-/// Trozos ingleses que se quedan así: el rótulo de un botón, cabecera HTTP, nombre del proyecto del
+/// Trozos ingleses que se quedan así: cabecera HTTP, la tecla «Live TV» del
+/// mando (así viene rotulada), nombre del proyecto del
 /// que parte Rensi y direcciones.
 final _kept = RegExp(r'User-Agent|Another IPTV Player|Live TV|https?://\S+');
 

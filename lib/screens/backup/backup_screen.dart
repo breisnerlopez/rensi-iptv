@@ -12,6 +12,8 @@ import 'package:rensi_iptv/services/backup/backup_local_store.dart';
 import 'package:rensi_iptv/services/backup/upgrade_guard.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
+import 'package:rensi_iptv/services/shared_files.dart';
+import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -66,7 +68,7 @@ class _BackupScreenState extends State<BackupScreen> {
     final before = await UpgradeGuard.available();
     final auto = await backupAuto.read();
     final failed = await backupLastFailed.read();
-    final place = await backupAutoTarget.read();
+    final place = await AutoBackup.target();
     if (!mounted) return;
     setState(() {
       _latest = latest;
@@ -74,7 +76,7 @@ class _BackupScreenState extends State<BackupScreen> {
       _before = before;
       _auto = auto;
       _autoFailed = failed;
-      _autoPlace = BackupPlace.values.byName(place);
+      _autoPlace = place;
       _loading = false;
     });
   }
@@ -111,15 +113,29 @@ class _BackupScreenState extends State<BackupScreen> {
     }
   }
 
+  /// Los sitios donde guardar. En Android 10 y anteriores Descargas solo está si
+  /// hay permiso: se pide ahora, que es cuando se entiende para qué.
+  Future<List<BackupLocation>> _locations() async {
+    final files = SharedFiles.instance;
+    if (await files.writingNeedsAccess() &&
+        await files.access() == FileAccess.askable) {
+      await files.request();
+    }
+    return LocalBackupStore.instance.locations();
+  }
+
   Future<void> _create({bool settingsOnly = false}) => _guard(() async {
         final loc = context.loc;
         final store = LocalBackupStore.instance;
-        final locations = await store.locations();
+        final locations = await _locations();
         if (!mounted) return;
         if (locations.isEmpty) return showBackupMessage(context, loc.bak_no_place);
         final location = locations.length == 1
             ? locations.single
-            : await askBackupLocation(context, locations);
+            : await askBackupLocation(context, locations,
+                selected: ResponsiveHelper.isTelevisionDevice
+                    ? BackupPlace.downloads
+                    : null);
         if (location == null || !mounted) return;
         final bytes = await _build(settingsOnly: settingsOnly);
         if (bytes == null) return;
@@ -210,7 +226,7 @@ class _BackupScreenState extends State<BackupScreen> {
   }
 
   Future<void> _chooseAutoPlace() async {
-    final locations = await LocalBackupStore.instance.locations();
+    final locations = await _locations();
     if (!mounted || locations.isEmpty) return;
     final chosen =
         await askBackupLocation(context, locations, selected: _autoPlace);

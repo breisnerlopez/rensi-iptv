@@ -71,8 +71,7 @@ abstract final class BackupCollector {
         for (final p in playlists)
           {
             ...p.toJson(includeSecrets: includeSecrets),
-            // Sin nombre, algunas listas se llaman como su dirección.
-            if (!includeSecrets) 'name': SourcePrivacy.text(p.name) ?? 'IPTV',
+            if (!includeSecrets) 'name': SourcePrivacy.openName(p.name),
           },
       ],
       if (includeSecrets) 'credentials': await _credentials(destination),

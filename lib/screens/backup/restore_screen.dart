@@ -5,6 +5,7 @@ import 'package:rensi_iptv/design/copia_parts.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/services/backup/backup_local_store.dart';
+import 'package:rensi_iptv/services/shared_files.dart';
 import 'package:rensi_iptv/utils/picker_helper.dart';
 
 import 'backup_widgets.dart';
@@ -21,11 +22,24 @@ class RestoreScreen extends StatefulWidget {
 
 class _RestoreScreenState extends State<RestoreScreen> {
   List<LocalBackup>? _found;
+  FileAccess _access = FileAccess.granted;
+  bool _canPick = false;
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
+    // El permiso puede haberse dado en los ajustes de Android.
+    _lifecycle = AppLifecycleListener(onResume: () {
+      if (_access == FileAccess.blocked) unawaited(_load());
+    });
     unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -33,7 +47,43 @@ class _RestoreScreenState extends State<RestoreScreen> {
     try {
       found = await LocalBackupStore.instance.list();
     } catch (_) {/* sin almacenamiento: quedan las otras formas */}
-    if (mounted) setState(() => _found = found);
+    final files = SharedFiles.instance;
+    final canPick = await hasFileChoice();
+    var access = await files.access();
+    // Android no dice que ya no va a preguntar hasta que se le pide.
+    if (access == FileAccess.askable && _access == FileAccess.blocked) {
+      access = FileAccess.blocked;
+    }
+    if (!mounted) return;
+    setState(() {
+      _found = found;
+      _access = access;
+      _canPick = canPick;
+    });
+  }
+
+  /// Las copias de antes de reinstalar son, para Android, de otra app: sin
+  /// permiso no salen en la lista ni se sabe que están.
+  Future<void> _findOld() async {
+    final files = SharedFiles.instance;
+    if (_access == FileAccess.blocked) {
+      if (!await files.openSettings() && mounted) {
+        showBackupMessage(context, context.loc.bak_access_denied);
+      }
+      return;
+    }
+    final access = await files.request();
+    if (!mounted) return;
+    if (access != FileAccess.granted) {
+      setState(() => _access = access);
+      showBackupMessage(context, context.loc.bak_access_denied);
+      return;
+    }
+    // La fila enfocada va a desaparecer: se vuelve a montar la lista para que
+    // el foco caiga en la primera copia.
+    setState(() => _found = null);
+    await WidgetsBinding.instance.endOfFrame;
+    await _load();
   }
 
   Future<void> _openLocal(LocalBackup backup) async {
@@ -63,7 +113,7 @@ class _RestoreScreenState extends State<RestoreScreen> {
       final picked = await pickFileBytes(
         context: context,
         title: context.loc.bak_from_file,
-        extensions: const ['json', 'aipbak'],
+        extensions: const ['json', 'aipbak', 'json.srt', 'aipbak.srt'],
       );
       if (picked != null && mounted) await reviewBackup(context, picked.bytes);
     } catch (_) {
@@ -103,25 +153,34 @@ class _RestoreScreenState extends State<RestoreScreen> {
                 chevron: true,
                 onPressed: () => _openLocal(backup),
               ),
+            if (_access != FileAccess.granted)
+              BackupRow(
+                autofocus: found.isEmpty,
+                icon: RensiIcons.search,
+                title: loc.bak_find_old,
+                subtitle: loc.bak_find_old_sub,
+                onPressed: _findOld,
+              ),
           ],
         ),
         BackupGroup(
           title: loc.bak_other_sources,
           rows: [
             BackupRow(
-              autofocus: found.isEmpty,
+              autofocus: found.isEmpty && _access == FileAccess.granted,
               icon: CopiaIcons.phone,
               title: loc.bak_from_phone,
               subtitle: loc.bak_to_phone_subtitle,
               chevron: true,
               onPressed: _fromPhone,
             ),
-            BackupRow(
-              icon: CopiaIcons.folder,
-              title: loc.bak_from_file,
-              chevron: true,
-              onPressed: _fromFile,
-            ),
+            if (_canPick)
+              BackupRow(
+                icon: CopiaIcons.folder,
+                title: loc.bak_from_file,
+                chevron: true,
+                onPressed: _fromFile,
+              ),
             BackupRow(
               icon: CopiaIcons.link,
               title: loc.bak_from_url,

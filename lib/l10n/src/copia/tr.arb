@@ -124,5 +124,14 @@
   "bak_lost_title": "Bazı değişiklikler korunamadı",
   "bak_lost_body": "Verilerin güncellendi, ama şunlardaki son değişiklikler aktarılamadı: {items}. Geri kalanında sorun yok. Rensi sonraki sürümde bir kez daha deneyecek.",
   "bak_lost_file_lists": "dosyadan yüklenen listelerin içeriği",
-  "bak_rollback_failed": "Güncellemeden önceki duruma dönülemedi. Her şey olduğu gibi duruyor. Yer aç ve yeniden dene."
+  "bak_rollback_failed": "Güncellemeden önceki duruma dönülemedi. Her şey olduğu gibi duruyor. Yer aç ve yeniden dene.",
+  "bak_find_old": "Yeniden yüklemeden önceki yedekleri ara",
+  "bak_find_old_sub": "Rensi'nin okuyabilmesi için Android izin isteyecek",
+  "bak_access_denied": "Bu izin olmadan Android, Rensi'nin onları okumasına izin vermez. İzni vermek için bu seçeneği yeniden seç ya da yedeği telefondan gönder.",
+  "bak_files_grant": "İzin ver",
+  "bak_files_no_access": "İznin olmadan Android, bu cihazdaki dosyaları Rensi'ye göstermez.",
+  "bak_files_none_title": "Burada seçilecek bir şey yok",
+  "bak_files_none": "Rensi şu türde dosyalar arıyor: {types}. Android, diğer uygulamaların kaydettiklerini gizleyebilir.",
+  "bak_files_system": "Android dosya seçicisini kullan",
+  "bak_files_storage": "Bu cihaz"
 }
