@@ -1,6 +1,5 @@
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/screens/xtream-codes/xtream_code_data_loader_screen.dart';
-import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -8,6 +7,7 @@ import '../../../../controllers/playlist_controller.dart';
 import '../../../../models/api_configuration_model.dart';
 import '../../../../models/playlist_model.dart';
 import 'package:rensi_iptv/screens/playlist_form_support.dart';
+import 'package:rensi_iptv/services/playlist_problem.dart';
 import 'package:rensi_iptv/services/xtream_sign_in_check.dart';
 import 'package:rensi_iptv/widgets/tv/tv_page_focus.dart';
 import 'package:rensi_iptv/widgets/tv/focus_highlight.dart';
@@ -47,6 +47,7 @@ class NewXtreamCodePlaylistScreenState
 
   bool _obscurePassword = true;
   bool _isFormValid = false;
+  bool _named = false;
 
   /// The account is being checked or saved.
   bool _submitting = false;
@@ -66,12 +67,20 @@ class NewXtreamCodePlaylistScreenState
   @override
   void initState() {
     super.initState();
-    _nameController.text = suggestPlaylistName(
-        'Playlist-', context.read<PlaylistController>().playlists);
     _nameController.addListener(_validateForm);
     _urlController.addListener(_validateForm);
     _usernameController.addListener(_validateForm);
     _passwordController.addListener(_validateForm);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_named) return;
+    _named = true;
+    _nameController.text = suggestPlaylistName(
+        '${context.loc.dat_list_name} ',
+        context.read<PlaylistController>().playlists);
   }
 
   @override
@@ -131,9 +140,11 @@ class NewXtreamCodePlaylistScreenState
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    // Con el mando, los cuatro campos y Guardar se ven casi a la vez.
+    final gap = ResponsiveHelper.isTenFoot(context) ? 12.0 : 20.0;
 
     return Scaffold(
-      appBar: AppBar(title: Text(context.loc.foc_xtream_title)),
+      appBar: playlistFormAppBar(context, context.loc.foc_xtream_title),
       body: Consumer<PlaylistController>(
         builder: (context, controller, child) {
           return SingleChildScrollView(
@@ -167,25 +178,28 @@ class NewXtreamCodePlaylistScreenState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _buildHeader(colorScheme),
-                  SizedBox(height: 32),
+                  PlaylistFormHeader(
+                    title: context.loc.foc_xtream_title,
+                    description: context.loc.xtream_code_description,
+                  ),
+                  SizedBox(height: gap + 4),
                   _buildPlaylistNameField(colorScheme),
-                  SizedBox(height: 20),
+                  SizedBox(height: gap),
                   _buildUrlField(colorScheme),
-                  SizedBox(height: 20),
+                  SizedBox(height: gap),
                   _buildUsernameField(colorScheme),
-                  SizedBox(height: 20),
+                  SizedBox(height: gap),
                   _buildPasswordField(colorScheme),
-                  SizedBox(height: 32),
+                  SizedBox(height: gap + 4),
                   _buildSaveButton(controller, colorScheme),
                   if (_formError != null) ...[
-                    SizedBox(height: 20),
+                    SizedBox(height: gap),
                     PlaylistFormErrorCard(
                       title: context.loc.error_occurred,
                       message: _formError!,
                     ),
                   ],
-                  SizedBox(height: 20),
+                  SizedBox(height: gap),
                   TvReadable(child: _buildInfoCard(colorScheme)),
                 ],
               ),
@@ -195,50 +209,6 @@ class NewXtreamCodePlaylistScreenState
           );
         },
       ),
-    );
-  }
-
-  Widget _buildHeader(ColorScheme colorScheme) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 60,
-          height: 60,
-          decoration: BoxDecoration(
-            color: colorScheme.primary,
-            borderRadius: BorderRadius.circular(30),
-          ),
-          child: Icon(Icons.stream, size: 30, color: colorScheme.onPrimary),
-        ),
-        SizedBox(height: 16),
-        Text(
-          context.loc.foc_xtream_title,
-          style: TextStyle(
-            fontFamily: 'Bricolage Grotesque',
-            letterSpacing: -0.7,
-            fontSize: AppThemes.h1Size,
-            fontWeight: FontWeight.bold,
-            color: colorScheme.onSurface,
-          ),
-        ),
-        SizedBox(height: 8),
-        Text(
-          context.loc.xtream_code_description,
-          style: TextStyle(
-            fontSize: AppThemes.bodySmallSize,
-            color: colorScheme.onSurface.withOpacity(0.7),
-          ),
-        ),
-        if (ResponsiveHelper.isTenFoot(context))
-          Text(
-            context.loc.foc_form_remote_hint,
-            style: TextStyle(
-              fontSize: AppThemes.bodySmallSize,
-              color: colorScheme.onSurface.withValues(alpha: 0.7),
-            ),
-          ),
-      ],
     );
   }
 
@@ -304,7 +274,7 @@ class NewXtreamCodePlaylistScreenState
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          context.loc.api_url,
+          context.loc.dat_server_address,
           style: TextStyle(
             fontSize: AppThemes.bodySmallSize,
             fontWeight: FontWeight.w600,
@@ -358,7 +328,7 @@ class NewXtreamCodePlaylistScreenState
           ),
           validator: (value) {
             if (value == null || value.trim().isEmpty) {
-              return context.loc.api_url_required;
+              return context.loc.dat_server_address_required;
             }
 
             final uri = Uri.tryParse(withHttpScheme(value));
@@ -641,7 +611,7 @@ class NewXtreamCodePlaylistScreenState
             '${context.loc.all_datas_are_stored_in_device}\n${context.loc.url_format_validate_message}',
             style: TextStyle(
               color: colorScheme.onPrimaryContainer,
-              fontSize: 13,
+              fontSize: AppThemes.labelSize,
               height: 1.4,
             ),
           ),
@@ -679,7 +649,7 @@ class NewXtreamCodePlaylistScreenState
       // Don't blame the address when the device is simply offline.
       final unreachable = check.status == XtreamSignInStatus.unreachable ||
           check.status == XtreamSignInStatus.timeout;
-      if (unreachable && await _isOffline()) {
+      if (unreachable && await isDeviceOffline()) {
         if (mounted) setState(() => _formError = loc.no_connection);
         return;
       }
@@ -715,15 +685,6 @@ class NewXtreamCodePlaylistScreenState
       _goTo(_nameNode);
     } else {
       setState(() => _formError = message);
-    }
-  }
-
-  static Future<bool> _isOffline() async {
-    try {
-      final conn = await Connectivity().checkConnectivity();
-      return conn.isEmpty || conn.every((c) => c == ConnectivityResult.none);
-    } catch (_) {
-      return false;
     }
   }
 

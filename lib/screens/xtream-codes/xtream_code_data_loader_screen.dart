@@ -1,3 +1,9 @@
+import 'dart:async';
+
+import 'package:drift/drift.dart' show TableInfo;
+import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/services/playlist_problem.dart';
+import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:flutter/material.dart';
@@ -19,10 +25,15 @@ class XtreamCodeDataLoaderScreen extends StatefulWidget {
   final Playlist playlist;
   bool refreshAll = false;
 
+  /// Se abrió encima de la app en marcha («Actualizar contenido»): salir es
+  /// volver allí, no cerrar nada.
+  final bool overApp;
+
   XtreamCodeDataLoaderScreen({
     super.key,
     required this.playlist,
     this.refreshAll = false,
+    this.overApp = false,
   });
 
   @override
@@ -36,6 +47,15 @@ class XtreamCodeDataLoaderScreenState extends State<XtreamCodeDataLoaderScreen> 
 
   /// Ya se fue a Inicio: la descarga es de [CatalogSync].
   bool _left = false;
+
+  /// La descarga está en marcha, o se está averiguando por qué falló.
+  bool _busy = true;
+
+  /// Por qué falló, si el panel o la red lo explican.
+  String? _problem;
+
+  /// La lista ya tenía catálogo: un fallo no deja sin nada que ver.
+  bool _stored = false;
 
   @override
   void initState() {
@@ -60,9 +80,16 @@ class XtreamCodeDataLoaderScreenState extends State<XtreamCodeDataLoaderScreen> 
   }
 
   Future<void> _startLoading() async {
+    if (_problem != null || !_busy) {
+      setState(() {
+        _busy = true;
+        _problem = null;
+      });
+    }
     _loading = _controller.loadAllData();
     final success = await _loading;
-    if (!success || !mounted || _left) return;
+    if (!mounted || _left) return;
+    if (!success) return _explain();
     // Un momento para ver los totales.
     await Future<void>.delayed(const Duration(milliseconds: 800));
     if (!mounted || _left) return;
@@ -75,6 +102,50 @@ class XtreamCodeDataLoaderScreenState extends State<XtreamCodeDataLoaderScreen> 
       await UserPreferences.setFirstSyncPending('');
     }
     if (mounted && !_left) _openHome(Navigator.of(context), widget.playlist);
+  }
+
+  /// «No se pudo obtener la información del usuario» no dice qué hacer: se
+  /// pregunta al panel y a la red, y se mira si hay catálogo al que volver.
+  Future<void> _explain() async {
+    var stored = false;
+    try {
+      final db = getIt<AppDatabase>();
+      for (final table in <TableInfo>[
+        db.liveStreams,
+        db.vodStreams,
+        db.seriesStreams,
+      ]) {
+        stored = stored || await db.hasCatalogueRows(table, widget.playlist.id);
+      }
+    } catch (_) {
+      // Sin base de datos no hay catálogo que ofrecer.
+    }
+    if (!mounted) return;
+    final problem = await playlistProblem(context.loc, widget.playlist);
+    if (!mounted || _left) return;
+    setState(() {
+      _busy = false;
+      _stored = stored;
+      _problem = problem;
+    });
+  }
+
+  /// Vuelve a donde se estaba, con el catálogo que ya había.
+  void _backToCatalogue() {
+    if (_left) return;
+    if (widget.overApp && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+      return;
+    }
+    AppState.currentPlaylist = widget.playlist;
+    _openHome(Navigator.of(context), widget.playlist);
+  }
+
+  /// Salir a mitad de una actualización no la corta: sigue detrás.
+  void _onPopped(bool didPop, Object? _) {
+    if (!didPop || _left || !_busy || _controller.errorMessage != null) return;
+    _left = true;
+    unawaited(CatalogSync.instance.adopt(widget.playlist, _controller, _loading));
   }
 
   static void _openHome(NavigatorState navigator, Playlist playlist) =>
@@ -109,13 +180,26 @@ class XtreamCodeDataLoaderScreenState extends State<XtreamCodeDataLoaderScreen> 
       );
 
   /// Sin nada debajo, ATRÁS cerraría la app en silencio y las teclas siguientes
-  /// irían a parar al lanzador: se pregunta antes.
+  /// irían a parar al lanzador: con catálogo guardado se vuelve a él, y si no, se
+  /// pregunta antes.
   @override
   Widget build(BuildContext context) {
     final screen = _screen(context);
-    return ModalRoute.of(context)?.isFirst ?? true
-        ? ConfirmExitScope(always: true, child: screen)
-        : screen;
+    if (!(ModalRoute.of(context)?.isFirst ?? true)) {
+      return widget.overApp
+          ? PopScope<Object?>(onPopInvokedWithResult: _onPopped, child: screen)
+          : screen;
+    }
+    if (!_busy && _stored) {
+      return PopScope<Object?>(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _backToCatalogue();
+        },
+        child: screen,
+      );
+    }
+    return ConfirmExitScope(always: true, child: screen);
   }
 
   Widget _screen(BuildContext context) => ChangeNotifierProvider.value(
@@ -131,10 +215,12 @@ class XtreamCodeDataLoaderScreenState extends State<XtreamCodeDataLoaderScreen> 
               (ProgressStep.movies, context.loc.preparing_movies),
               (ProgressStep.series, context.loc.preparing_series),
             ],
-            errorText: controller.errorMessage == null
+            errorText: controller.errorMessage == null || _busy
                 ? null
-                : _getLocalizedError(
-                    controller.errorKey, controller.errorMessage!),
+                : _problem ??
+                    _getLocalizedError(
+                        controller.errorKey, controller.errorMessage!),
+            onStored: _stored ? _backToCatalogue : null,
             onRetry: _startLoading,
             onClose: _close,
             onExplore:

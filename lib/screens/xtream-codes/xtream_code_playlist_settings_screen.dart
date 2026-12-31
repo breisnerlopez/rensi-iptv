@@ -57,7 +57,8 @@ class _XtreamCodePlaylistSettingsScreenState
         child: ListView(
         padding: settingsPagePadding(context),
         children: [
-          StatusCardWidget(serverInfo: _serverInfo),
+          StatusCardWidget(
+              serverInfo: _serverInfo, playlist: widget.playlist),
           const SizedBox(height: 12),
           const GeneralSettingsWidget(),
           const SizedBox(height: 16),

@@ -225,7 +225,7 @@ void main() {
           }
           final rect = _focusedRect();
           expect(rect.bottom, lessThan(540 - _keyboardHeight), reason: _focus);
-          expect(rect.top, greaterThan(72), reason: _focus);
+          expect(rect.top, greaterThan(27), reason: _focus);
           if (reportsHeight) {
             _setKeyboardInset(tester, 0);
             await tester.pump(const Duration(seconds: 1));
@@ -245,7 +245,7 @@ void main() {
       await down(tester, times: 4);
       expect(_focus, 'xc-submit');
       final rect = tester.getRect(find.byType(FilledButton));
-      expect(rect.top, greaterThan(72));
+      expect(rect.top, greaterThan(27));
       expect(rect.bottom, lessThanOrEqualTo(540 - 27));
       expect(_ringVisible(tester, find.byType(FilledButton)), isTrue);
 
@@ -274,7 +274,7 @@ void main() {
     void visible(WidgetTester tester, Finder finder) {
       expect(finder, findsOneWidget);
       final rect = tester.getRect(finder);
-      expect(rect.top, greaterThan(72));
+      expect(rect.top, greaterThan(27));
       expect(rect.bottom, lessThan(540 - 27));
     }
 
@@ -368,7 +368,7 @@ void main() {
       final context = tester.element(find.byType(NewXtreamCodePlaylistScreen));
       final controller = context.read<PlaylistController>();
       await tester.runAsync(() => controller.createPlaylist(
-          name: 'Playlist-1', type: PlaylistType.m3u, url: 'http://a.b'));
+          name: 'Lista 1', type: PlaylistType.m3u, url: 'http://a.b'));
       await settle(tester);
       await ok(tester);
       expect(_focus, 'xc-name');

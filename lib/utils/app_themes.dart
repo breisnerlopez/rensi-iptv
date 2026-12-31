@@ -411,6 +411,13 @@ class AppThemes {
           borderSide: BorderSide(color: ring, width: 3),
           borderRadius: BorderRadius.circular(12),
         ),
+        // Con error, el anillo de siempre Y el rojo por dentro: solo en rojo, el
+        // campo enfocado no se distinguía de los demás que también fallan.
+        focusedErrorBorder: _FocusedErrorBorder(
+          ring: ring,
+          borderSide: BorderSide(color: scheme.error, width: 5),
+          borderRadius: BorderRadius.circular(12),
+        ),
       ),
     );
   }
@@ -419,4 +426,59 @@ class AppThemes {
         overlayColor: WidgetStateProperty.resolveWith((states) =>
             states.contains(WidgetState.focused) ? overlay : null),
       );
+}
+
+/// Borde de un campo con error que además tiene el foco: rojo por dentro y el
+/// anillo de foco (3 dp) encima, en el sitio del borde normal.
+class _FocusedErrorBorder extends OutlineInputBorder {
+  const _FocusedErrorBorder({
+    required this.ring,
+    super.borderSide,
+    super.borderRadius,
+    super.gapPadding,
+  });
+
+  final Color ring;
+
+  @override
+  _FocusedErrorBorder copyWith({
+    BorderSide? borderSide,
+    BorderRadius? borderRadius,
+    double? gapPadding,
+  }) =>
+      _FocusedErrorBorder(
+        ring: ring,
+        borderSide: borderSide ?? this.borderSide,
+        borderRadius: borderRadius ?? this.borderRadius,
+        gapPadding: gapPadding ?? this.gapPadding,
+      );
+
+  @override
+  void paint(
+    Canvas canvas,
+    Rect rect, {
+    double? gapStart,
+    double gapExtent = 0.0,
+    double gapPercentage = 0.0,
+    TextDirection? textDirection,
+  }) {
+    void draw(BorderSide side) => OutlineInputBorder(
+          borderSide: side,
+          borderRadius: borderRadius,
+          gapPadding: gapPadding,
+        ).paint(canvas, rect,
+            gapStart: gapStart,
+            gapExtent: gapExtent,
+            gapPercentage: gapPercentage,
+            textDirection: textDirection);
+    draw(borderSide);
+    draw(BorderSide(color: ring, width: 3));
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is _FocusedErrorBorder && other.ring == ring && super == other;
+
+  @override
+  int get hashCode => Object.hash(super.hashCode, ring);
 }

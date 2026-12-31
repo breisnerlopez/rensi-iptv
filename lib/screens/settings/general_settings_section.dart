@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/services/playlist_problem.dart';
 import 'package:rensi_iptv/screens/settings/subtitle_settings_section.dart';
 import 'package:rensi_iptv/screens/settings/tv_home_settings_card.dart';
 import 'package:rensi_iptv/screens/backup/backup_screen.dart';
@@ -614,12 +618,13 @@ String _videoDecoder = 'auto';
                       trailing: const Icon(Icons.cloud_download),
                       onTap: () {
                         if (isXtreamCode) {
-                          Navigator.pushReplacement(
+                          Navigator.push(
                             context,
                             MaterialPageRoute(
                               builder: (context) => XtreamCodeDataLoaderScreen(
                                 playlist: AppState.currentPlaylist!,
                                 refreshAll: true,
+                                overApp: true,
                               ),
                             ),
                           );
@@ -648,13 +653,14 @@ String _videoDecoder = 'auto';
 
                           if (result == true) {
                             if (isXtreamCode) {
-                              Navigator.pushReplacement(
+                              Navigator.push(
                                 context,
                                 MaterialPageRoute(
                                   builder: (context) =>
                                       XtreamCodeDataLoaderScreen(
                                         playlist: AppState.currentPlaylist!,
                                         refreshAll: true,
+                                        overApp: true,
                                       ),
                                 ),
                               );
@@ -1286,43 +1292,56 @@ String _videoDecoder = 'auto';
           );
   }
 
-  refreshM3uPlaylist() async {
-    List<M3uItem> oldM3uItems = AppState.m3uItems!;
-    List<M3uItem> newM3uItems = [];
-
-    if (AppState.currentPlaylist!.url!.startsWith('http')) {
-      showLoadingDialog(context, context.loc.loading_m3u);
-      final params = {
-        'id': AppState.currentPlaylist!.id,
-        'url': AppState.currentPlaylist!.url!,
-      };
-      newM3uItems = await compute(M3uParser.parseM3uUrl, params);
-    } else {
+  Future<void> refreshM3uPlaylist() async {
+    final playlist = AppState.currentPlaylist!;
+    final loc = context.loc;
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final remote = playlist.url!.startsWith('http');
+    if (!remote) {
       await _pickFile();
-      if (_selectedFileBytes == null) return;
-
-      showLoadingDialog(context, context.loc.loading_m3u);
-      final params = <String, Object>{
-        'id': AppState.currentPlaylist!.id,
-        'bytes': _selectedFileBytes!,
-      };
-      newM3uItems = await compute(M3uParser.parseM3uBytes, params);
+      if (_selectedFileBytes == null || !mounted) return;
+    }
+    var open = true;
+    unawaited(
+        showLoadingDialog(context, loc.loading_m3u).then((_) => open = false));
+    var items = const <M3uItem>[];
+    var failed = false;
+    try {
+      items = remote
+          ? await compute(M3uParser.parseM3uUrl,
+              {'id': playlist.id, 'url': playlist.url!})
+          : await compute(M3uParser.parseM3uBytes, <String, Object>{
+              'id': playlist.id,
+              'bytes': _selectedFileBytes!,
+            });
+    } catch (_) {
+      failed = true;
+    }
+    final offline = failed && remote && await isDeviceOffline();
+    if (open) navigator.pop();
+    if (!mounted) return;
+    // Lo guardado no se borra hasta tener con qué sustituirlo.
+    if (items.isEmpty) {
+      final why = !failed || !remote
+          ? loc.dat_m3u_empty
+          : offline
+              ? loc.dat_offline
+              : loc.dat_panel_down;
+      RensiToast.show(context, '$why ${loc.dat_catalogue_kept}', isError: true);
+      return;
     }
 
-    newM3uItems = updateM3UItemIdsByPosition(
-      oldItems: oldM3uItems,
-      newItems: newM3uItems,
+    items = updateM3UItemIdsByPosition(
+      oldItems: AppState.m3uItems ?? const [],
+      newItems: items,
     );
-
-    await database.deleteAllM3uItems(AppState.currentPlaylist!.id);
-
-    Navigator.pushReplacement(
+    await database.deleteAllM3uItems(playlist.id);
+    if (!mounted) return;
+    await Navigator.pushReplacement(
       context,
       MaterialPageRoute(
-        builder: (context) => M3uDataLoaderScreen(
-          playlist: AppState.currentPlaylist!,
-          m3uItems: newM3uItems,
-        ),
+        builder: (context) =>
+            M3uDataLoaderScreen(playlist: playlist, m3uItems: items),
       ),
     );
   }
