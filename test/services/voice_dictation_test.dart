@@ -11,7 +11,7 @@ void main() {
       ('buscando a Nemo', 'buscando a Nemo'),
       ('busca', 'busca'),
     ]) {
-      expect(cleanDictation(heard), want, reason: heard);
+      expect(VoiceSearchService.cleanDictation(heard), want, reason: heard);
     }
   });
 }

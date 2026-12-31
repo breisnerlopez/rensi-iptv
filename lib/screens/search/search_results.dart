@@ -90,7 +90,7 @@ class SearchResultsView extends StatelessWidget {
               (
                 ValueKey('genre:$g'),
                 g,
-                Icons.theater_comedy_outlined,
+                RensiIcons.filter,
                 SearchDrill.genre(g),
               ),
           ]),
@@ -381,7 +381,7 @@ class SearchResultsView extends StatelessWidget {
     final l = context.loc;
     final studios = model.filter == SearchFilter.studio;
     final empty = studios ? model.companies.isEmpty : model.people.isEmpty;
-    final icon = studios ? Icons.business_outlined : RensiIcons.person;
+    final icon = studios ? RensiIcons.movies : RensiIcons.person;
     if (empty) {
       if (model.remotePending) return [_skeleton(layout)];
       final failure = model.remoteFailure;
@@ -473,12 +473,12 @@ class SearchResultsView extends StatelessWidget {
         : drill.company != null
             ? (
                 l.search_back_to_studios,
-                Icons.business_outlined,
+                RensiIcons.movies,
                 l.search_studio_no_results
               )
             : (
                 l.search_back_to_genres,
-                Icons.theater_comedy_outlined,
+                RensiIcons.filter,
                 l.search_genre_no_results
               );
     final listing = model.listing;
