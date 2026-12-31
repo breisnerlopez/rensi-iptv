@@ -15,8 +15,8 @@
 * **Trakt, enviar o solo recibir:** «Enviar a Trakt lo que veo» se puede apagar. Lo que veas mientras tanto no se envía después
 * **Mi lista y tu lista de seguimiento de Trakt** van a la par: lo que añades o quitas en un sitio cambia en el otro. Con el envío apagado, solo se recibe
 * **Marcar y desmarcar como visto** se refleja en Trakt
-* **Antes de borrar algo de tu historial de Trakt, Rensi pregunta:** «Solo aquí» o «Aquí y en Trakt» <!-- quitar si no entra -->
-* **Si Trakt cierra la sesión, Rensi lo avisa** y deja volver a conectar <!-- quitar si no entra -->
+* **Antes de borrar algo de tu historial de Trakt, Rensi pregunta:** «Solo aquí» o «Aquí y en Trakt»
+* **Si Trakt cierra la sesión, Rensi lo avisa** y deja volver a conectar
 * **Inicio más completo:** franja con año, sinopsis y fondo de cada título, menú al mantener OK en «Seguir viendo» y Mi lista que se ordena y se vacía
 * **Control parental en el Inicio:** con un PIN puesto, lo bloqueado y lo de adultos no aparece en ninguna fila hasta escribirlo
 * **Copias de seguridad en el teléfono:** se guardan en Descargas, donde siguen aunque desinstales la app
@@ -24,7 +24,7 @@
 
 ### Performance
 
-* **Ajustes en la TV:** recorrer el índice con la tecla mantenida va más fluido <!-- quitar si no entra -->
+* **Ajustes en la TV:** recorrer el índice con la tecla mantenida va más fluido
 
 
 ### Problemas conocidos
