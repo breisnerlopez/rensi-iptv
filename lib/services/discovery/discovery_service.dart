@@ -98,7 +98,10 @@ class DiscoveryService extends ChangeNotifier {
   static DiscoveryService? _instance;
   static DiscoveryService get instance => _instance ??= DiscoveryService();
   @visibleForTesting
-  static set instance(DiscoveryService? v) => _instance = v;
+  static set instance(DiscoveryService? v) {
+    if (!identical(v, _instance)) _instance?.dispose();
+    _instance = v;
+  }
 
   final AppDatabase _db;
   final DiscoveryStorage _storage;
