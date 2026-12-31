@@ -1,3 +1,41 @@
+## [2.24.1](https://github.com/breisnerlopez/rensi-iptv/compare/v2.24.0...v2.24.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **Inicio ya no dice que la lista está vacía al abrir la app:** mientras carga el catálogo se lee «Cargando tu lista…». Si la carga falla, lo dice y ofrece «Reintentar»; el aviso de lista vacía sale solo cuando lo está
+* **TV en vivo: un error suelto de sonido o de imagen ya no tapa una emisión que sigue bien.** Si de verdad se para, se vuelve a abrir
+* **Al cambiar de canal**, el nuevo ya no hereda la posición del anterior
+* **Lo enviado desde el teléfono** se sigue viendo en el Inicio mientras se carga una lista recién añadida
+* **Móvil:** cancelar un arrastre no mueve el vídeo, con la pantalla bloqueada nada se pulsa sin querer y los avisos no quedan debajo de la barra
+
+
+### Features
+
+* **Trakt, enviar o solo recibir:** «Enviar a Trakt lo que veo» se puede apagar. Lo que veas mientras tanto no se envía después
+* **Mi lista y tu lista de seguimiento de Trakt** van a la par: lo que añades o quitas en un sitio cambia en el otro. Con el envío apagado, solo se recibe
+* **Marcar y desmarcar como visto** se refleja en Trakt
+* **Antes de borrar algo de tu historial de Trakt, Rensi pregunta:** «Solo aquí» o «Aquí y en Trakt»
+* **Si Trakt cierra la sesión, Rensi lo avisa** y deja volver a conectar
+* **Inicio más completo:** franja con año, sinopsis y fondo de cada título, menú al mantener OK en «Seguir viendo» y Mi lista que se ordena y se vacía
+* **Control parental en el Inicio:** con un PIN puesto, lo bloqueado y lo de adultos no aparece en ninguna fila hasta escribirlo
+* **Copias de seguridad en el teléfono:** se guardan en Descargas, donde siguen aunque desinstales la app
+
+
+### Performance
+
+* **Ajustes en la TV:** recorrer el índice con la tecla mantenida va más fluido
+
+
+### Problemas conocidos
+
+* Los subtítulos de imagen (PGS y DVB) y el paso directo de audio no están disponibles: en desarrollo
+* En algunas TV pueden faltar letras en los textos en negrita: sal de Rensi y vuelve a entrar
+* Algunos vídeos MP4 tardan unos 10–14 segundos en empezar
+* En TV MediaTek, los decodificadores «Software» y «Hardware con copia» pueden dejar la pantalla en negro: deja «Automático»
+* Google Drive: la app aún no está verificada por Google, que puede avisarlo al conectar y limita el número de usuarios
+
+
 # [2.24.0](https://github.com/breisnerlopez/rensi-iptv/compare/v2.23.0...v2.24.0) (2026-12-31)
 
 Se instala encima de la 2.23.0 y conserva listas, favoritos, historial, ajustes y PIN. No se puede volver a
@@ -43,7 +81,7 @@ la 2.23.0 no permite hacerla.
 * Los subtítulos PGS (los de imagen de los Blu-ray) y el paso directo de audio no están disponibles: en desarrollo
 * En TV MediaTek, los decodificadores «Software» y «Hardware con copia» pueden dejar la pantalla en negro: deja «Automático»
 * En algunas TV pueden faltar letras en los textos en negrita: sal de Rensi y vuelve a entrar
-* Trakt solo admite a personas invitadas y Google Drive a cuentas probadoras, que deben volver a conectar cada 7 días
+* Google Drive: la app aún no está verificada por Google, que puede avisarlo al conectar y limita el número de usuarios
 
 
 ## [2.23.0](https://github.com/breisnerlopez/rensi-iptv/compare/v2.22.0...v2.23.0) (2026-08-24)

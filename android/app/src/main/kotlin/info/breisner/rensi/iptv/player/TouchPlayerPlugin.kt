@@ -8,10 +8,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Resources
 import android.graphics.drawable.Icon
 import android.media.AudioManager
 import android.os.Build
 import android.provider.Settings
+import android.view.InputDevice
 import android.view.WindowManager
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
@@ -74,6 +76,7 @@ class TouchPlayerPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCall
                 (call.arguments as? Double)?.let(::setVolume)
                 result.success(null)
             }
+            "hasTouchscreen" -> result.success(hasTouchscreen())
             "pipControls" -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) pipControls(call)
                 result.success(null)
@@ -82,14 +85,30 @@ class TouchPlayerPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCall
         }
     }
 
-    /** El de la ventana; si no se ha tocado, el del sistema (de 0 a 255). */
+    /** El de la ventana; si no se ha tocado, el del sistema. */
     private fun brightness(): Double {
         val own = activity?.window?.attributes?.screenBrightness ?: -1f
         if (own >= 0f) return own.toDouble()
         val system = Settings.System.getInt(
             context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128,
         )
-        return (system / 255.0).coerceIn(0.0, 1.0)
+        return BrightnessScale.fraction(system, brightnessMax())
+    }
+
+    private fun brightnessMax(): Int = try {
+        val res = Resources.getSystem()
+        val id = res.getIdentifier("config_screenBrightnessSettingMaximum", "integer", "android")
+        if (id == 0) 255 else res.getInteger(id)
+    } catch (_: Resources.NotFoundException) {
+        255
+    }
+
+    /**
+     * Una pantalla táctil de verdad conectada. Las cajas de TV que no se declaran
+     * como tales suelen anunciar la función táctil sin tener ninguna.
+     */
+    private fun hasTouchscreen(): Boolean = InputDevice.getDeviceIds().any { id ->
+        InputDevice.getDevice(id)?.supportsSource(InputDevice.SOURCE_TOUCHSCREEN) == true
     }
 
     /** Solo esta ventana: no necesita permisos. Negativo = el del sistema. */

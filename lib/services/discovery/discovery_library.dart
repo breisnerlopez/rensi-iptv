@@ -5,6 +5,7 @@ import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/database/title_cleaner.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/catalog_repository.dart';
 import 'package:rensi_iptv/services/trakt/trakt_models.dart';
 import 'package:rensi_iptv/services/trakt/trakt_store.dart';
@@ -34,7 +35,7 @@ class DiscoveryScope {
   /// Las bloqueadas, esté abierto el PIN o no.
   final Set<String> locked;
 
-  /// `lista|vod|categoría`: contenido para adultos por el nombre de su categoría.
+  /// `lista|vod|categoría` (o `series`, `live`): contenido para adultos por el nombre de su categoría.
   final Set<String> adult;
 
   /// Coincidencias de TMDb corregidas a mano: `lista|tv|id` → id (0 = ninguna).
@@ -205,10 +206,89 @@ class DiscoveryLibrary {
   Future<Set<String>> adultCategories() async => {
         for (final r in await _run(
             "SELECT playlist_id AS p, category_id AS c, category_name AS n, "
-            "type AS t FROM categories WHERE type IN ('vod', 'series')"))
+            "type AS t FROM categories WHERE type IN ('live', 'vod', 'series')"))
           if (DiscoveryScope.isAdultCategory(r.read<String>('n')))
             '${r.read<String>('p')}|${r.read<String>('t')}|${r.read<String>('c')}',
       };
+
+  /// La categoría de cada fila de «Seguir viendo» de [playlistId], por
+  /// `streamId`. No está la que ya no tiene título en el catálogo.
+  Future<Map<String, String?>> watchedCategories(
+      String playlistId, Iterable<WatchHistory> rows) async {
+    final out = <String, String?>{};
+    Future<void> read(ContentType type, String sql,
+        {bool loose = false}) async {
+      final ids = {
+        for (final h in rows)
+          if (h.contentType == type &&
+              h.playlistId == playlistId &&
+              (!loose || h.seriesId == null))
+            h.streamId,
+      };
+      for (final c in _chunks(ids)) {
+        for (final r in await _run(
+            '$sql IN (${_marks(c.length)})', [playlistId, ...c])) {
+          out[r.read<String>('id')] = r.readNullable<String>('c');
+        }
+      }
+    }
+
+    // Los M3U guardan el elemento, sea lo que sea; van antes y lo demás manda.
+    for (final t in ContentType.values) {
+      await read(
+          t,
+          'SELECT id, category_id AS c FROM m3u_items '
+          'WHERE playlist_id = ? AND id');
+    }
+    await read(
+        ContentType.liveStream,
+        'SELECT stream_id AS id, category_id AS c FROM live_streams '
+        'WHERE playlist_id = ? AND stream_id');
+    await read(
+        ContentType.vod,
+        'SELECT stream_id AS id, category_id AS c FROM vod_streams '
+        'WHERE playlist_id = ? AND stream_id');
+    // El historial antiguo no trae su serie: se sabe por el episodio.
+    await read(
+        ContentType.series,
+        'SELECT e.episode_id AS id, s.category_id AS c FROM episodes e '
+        'JOIN series_streams s ON s.playlist_id = e.playlist_id '
+        'AND s.series_id = e.series_id '
+        'WHERE e.playlist_id = ? AND e.episode_id',
+        loose: true);
+    final bySeries = <String, List<String>>{
+      for (final h in rows)
+        if (h.contentType == ContentType.series &&
+            h.playlistId == playlistId &&
+            h.seriesId != null)
+          h.seriesId!: [],
+    };
+    for (final h in rows) {
+      if (h.contentType == ContentType.series) {
+        bySeries[h.seriesId]?.add(h.streamId);
+      }
+    }
+    for (final c in _chunks(bySeries.keys)) {
+      for (final r in await _run(
+          'SELECT series_id AS id, category_id AS c FROM series_streams '
+          'WHERE playlist_id = ? AND series_id IN (${_marks(c.length)})',
+          [playlistId, ...c])) {
+        for (final id in bySeries[r.read<String>('id')]!) {
+          out[id] = r.readNullable<String>('c');
+        }
+      }
+    }
+    return out;
+  }
+
+  /// La de una serie M3U, que no va en su elemento.
+  Future<String?> m3uSeriesCategory(String playlistId, String id) async =>
+      (await _run(
+              'SELECT category_id AS c FROM m3u_series '
+              'WHERE playlist_id = ? AND series_id = ? LIMIT 1',
+              [playlistId, id]))
+          .firstOrNull
+          ?.readNullable<String>('c');
 
   // ── Series empezadas ──────────────────────────────────────────────────────
 

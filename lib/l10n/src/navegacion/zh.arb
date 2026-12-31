@@ -50,5 +50,14 @@
   "nav_show": "显示",
   "nav_hide": "隐藏",
   "nav_order_done": "完成",
-  "nav_settings_no_list_help": "语言、文字大小、投屏到电视、Drive 和诊断"
+  "nav_saved_titles": "已保存 {count} 个内容",
+  "nav_list_clear": "清空此列表",
+  "nav_list_clear_confirm": "将从我的列表中移除 {count} 个内容。",
+  "nav_move_first": "移到最前",
+  "nav_go_to_detail": "查看详情",
+  "nav_home_customize_help": "显示哪些栏目以及顺序。",
+  "nav_home_locked_title": "部分内容受 PIN 保护",
+  "nav_home_locked_hint": "输入 PIN 即可在此查看您的电影和剧集。",
+  "nav_settings_no_list_help": "语言、文字大小、投屏到电视、Drive 和诊断",
+  "nav_home_loading": "正在加载您的列表…"
 }

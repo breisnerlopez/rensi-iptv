@@ -50,5 +50,14 @@
   "nav_show": "Afficher",
   "nav_hide": "Masquer",
   "nav_order_done": "Terminé",
-  "nav_settings_no_list_help": "Langue, taille du texte, envoi vers la TV, Drive et diagnostic"
+  "nav_saved_titles": "{count, plural, =1{1 titre enregistré} other{{count} titres enregistrés}}",
+  "nav_list_clear": "Vider cette liste",
+  "nav_list_clear_confirm": "{count, plural, =1{1 titre sera retiré de Ma liste.} other{{count} titres seront retirés de Ma liste.}}",
+  "nav_move_first": "Placer au début",
+  "nav_go_to_detail": "Voir la fiche",
+  "nav_home_customize_help": "Quelles rangées s'affichent et dans quel ordre.",
+  "nav_home_locked_title": "Du contenu est protégé par un code",
+  "nav_home_locked_hint": "Saisissez le code pour voir ici vos films et séries.",
+  "nav_settings_no_list_help": "Langue, taille du texte, envoi vers la TV, Drive et diagnostic",
+  "nav_home_loading": "Chargement de votre liste…"
 }

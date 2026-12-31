@@ -354,10 +354,10 @@ Future<bool> confirmBackupAction(
     ) ??
     false;
 
-/// Si lo guardado ahí sigue al desinstalar. Android borra las carpetas de la app,
-/// también la que tiene en un USB o una tarjeta.
-String backupPlaceFate(AppLocalizations loc, BackupPlace place) =>
-    place == BackupPlace.downloads ? loc.bak_place_kept : loc.bak_place_lost;
+/// Si lo guardado ahí sigue al desinstalar (`BackupLocation.public`). Android
+/// borra las carpetas de la app, también la que tiene en un USB o una tarjeta.
+String backupPlaceFate(AppLocalizations loc, {required bool kept}) =>
+    kept ? loc.bak_place_kept : loc.bak_place_lost;
 
 /// Elige dónde guardar entre [locations]. Null si se cancela.
 Future<BackupLocation?> askBackupLocation(
@@ -384,7 +384,7 @@ Future<BackupLocation?> askBackupLocation(
               },
               title: backupPlaceName(context.loc, location.place),
               subtitle: [
-                backupPlaceFate(context.loc, location.place),
+                backupPlaceFate(context.loc, kept: location.public),
                 if (location.freeBytes case final free?)
                   context.loc.bak_place_free(backupSize(free)),
               ].join(' · '),

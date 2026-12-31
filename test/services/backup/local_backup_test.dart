@@ -72,6 +72,63 @@ void main() {
     });
   });
 
+  group('USB', () {
+    late Directory drive, own;
+    setUp(() {
+      drive = Directory('${env.support.path}/1234-ABCD')..createSync();
+      own = Directory('${drive.path}/Android/data/rensi/files')
+        ..createSync(recursive: true);
+      volumes = [app, own];
+    });
+    Future<BackupLocation> usbPlace() async =>
+        (await store().locationFor('usb'))!;
+
+    test('se guarda fuera de la carpeta de la app, y sobrevive a borrarla',
+        () async {
+      final place = await usbPlace();
+      expect(place.directory.path, '${drive.path}/Download/Rensi');
+      expect(place.public, isTrue);
+      await store().save(await BackupService.exportLocal(), place);
+      Directory('${drive.path}/Android').deleteSync(recursive: true);
+      own.createSync(recursive: true); // reinstalada
+      final found = (await store().list()).single;
+      expect(found.place, BackupPlace.usb);
+    });
+
+    test('donde Android no deja, la carpeta de la app, y se dice', () async {
+      File('${drive.path}/Download').writeAsStringSync('');
+      final place = await usbPlace();
+      expect(place.directory.path, '${own.path}/backups');
+      expect(place.public, isFalse);
+      await store().save(await BackupService.exportLocal(), place);
+      expect(await store().list(), hasLength(1));
+    });
+
+    test('las antiguas de la carpeta de la app se siguen encontrando',
+        () async {
+      final old = Directory('${own.path}/backups')..createSync();
+      final file = File('${old.path}/rensi-backup-tv-20260101-090000.json')
+        ..writeAsBytesSync(await BackupService.exportLocal());
+      await store().save(await BackupService.exportLocal(), await usbPlace());
+      final found = await store().list();
+      expect(found, hasLength(2));
+      expect(found.map((b) => b.file.path), contains(file.path));
+    });
+  });
+
+  test('cambiar de sitio: una copia por semana, y las de antes siguen',
+      () async {
+    await addPlaylist();
+    await backupAutoTarget.write('app');
+    expect(await AutoBackup.runIfDue(now: DateTime(2026)), isTrue);
+    await backupAutoTarget.remove();
+    expect(await AutoBackup.runIfDue(now: DateTime(2026)), isFalse);
+    expect(await AutoBackup.runIfDue(now: DateTime(2026, 2)), isTrue);
+    expect({for (final b in await store().list()) b.place},
+        {BackupPlace.app, BackupPlace.downloads});
+    expect(await store().list(), hasLength(2));
+  });
+
   test('guarda, encuentra y ordena las copias, y descarta otros archivos',
       () async {
     final places = await store().locations();

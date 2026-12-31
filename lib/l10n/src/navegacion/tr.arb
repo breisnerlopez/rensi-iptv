@@ -50,5 +50,14 @@
   "nav_show": "Göster",
   "nav_hide": "Gizle",
   "nav_order_done": "Bitti",
-  "nav_settings_no_list_help": "Dil, metin boyutu, TV'ye gönderme, Drive ve tanılama"
+  "nav_saved_titles": "{count} kayıtlı içerik",
+  "nav_list_clear": "Bu listeyi boşalt",
+  "nav_list_clear_confirm": "{count} içerik Listem'den kaldırılacak.",
+  "nav_move_first": "En başa taşı",
+  "nav_go_to_detail": "Ayrıntılara git",
+  "nav_home_customize_help": "Hangi satırların hangi sırayla görüneceği.",
+  "nav_home_locked_title": "PIN ile korunan içerik var",
+  "nav_home_locked_hint": "Filmlerinizi ve dizilerinizi burada görmek için PIN girin.",
+  "nav_settings_no_list_help": "Dil, metin boyutu, TV'ye gönderme, Drive ve tanılama",
+  "nav_home_loading": "Listeniz yükleniyor…"
 }
