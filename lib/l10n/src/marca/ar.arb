@@ -1,0 +1,18 @@
+{
+  "@@locale": "ar",
+  "mar_version": "الإصدار {version}",
+  "mar_no_content": "لا يتضمن Rensi أي محتوى، بل يشغّل القوائم التي تضيفها أنت.",
+  "mar_licenses": "التراخيص",
+  "mar_licenses_help": "برامج وخطوط من مؤلفين آخرين",
+  "mar_licenses_error": "تعذّرت قراءة التراخيص.",
+  "mar_license_count": "{count, plural, zero{لا تراخيص} one{ترخيص واحد} two{ترخيصان} few{{count} تراخيص} many{{count} ترخيصًا} other{{count} ترخيص}}",
+  "mar_origin": "المشروع الأصلي",
+  "mar_origin_help": "مبني على Another IPTV Player من ‎@bsogulcan (MIT)",
+  "mar_source": "الشيفرة المصدرية",
+  "mar_source_help": "Rensi مفتوح المصدر برخصة MIT",
+  "mar_privacy": "الخصوصية",
+  "mar_privacy_help": "بلا تتبّع ولا إعلانات: اقرأ السياسة",
+  "mar_scan": "امسح الرمز بهاتفك أو اكتب هذا العنوان:",
+  "mar_tmdb_notice": "يستخدم هذا المنتج واجهة TMDB البرمجية، لكنه غير معتمد أو مصدَّق من TMDB.",
+  "mar_trakt_notice": "يستخدم Rensi واجهة Trakt البرمجية، لكنه غير معتمد أو مصدَّق من Trakt."
+}

@@ -1,0 +1,83 @@
+Rensi IPTV
+Copyright (c) 2026 Breisner López
+
+Rensi IPTV is distributed under the MIT License (see LICENSE). It is a fork of
+Another IPTV Player, by @bsogulcan, also under the MIT License:
+https://github.com/bsogulcan/another-iptv-player
+Its copyright notice is kept in LICENSE.
+
+Rensi does not include any content: it plays the playlists its users add.
+
+THIRD-PARTY SOFTWARE IN THE ANDROID PACKAGE
+===========================================
+
+The full license texts travel inside the app (Settings > About > Licenses) and
+are in assets/licencias/ and assets/fonts/. Flutter and the Dart packages listed
+in pubspec.lock are also shown on that screen with their own licenses.
+
+The video engine is libmpv.so, taken unmodified from the "default" flavor of
+libmpv-android-video-build v1.1.7. It is built with mpv's -Dgpl=false and
+FFmpeg's --disable-gpl --disable-nonfree --enable-version3, so the library as a
+whole is under the GNU Lesser General Public License, version 3 or later. It is
+linked dynamically and can be replaced: rebuild it with the scripts and patches
+at https://github.com/media-kit/libmpv-android-video-build/tree/v1.1.7
+and then rebuild and re-sign this open source app with your copy.
+
+* mpv (libmpv) 0.36.0-549-g78d43740f5
+  License: LGPL-2.1-or-later
+  Source:  https://github.com/mpv-player/mpv/tree/78d43740f52db817d98bcf24fb30a76ab6fa13ff
+
+* FFmpeg 6.0
+  License: LGPL-3.0-or-later
+  Source:  https://github.com/FFmpeg/FFmpeg/tree/n6.0
+
+* FriBidi 1.0.12
+  License: LGPL-2.1-or-later
+  Source:  https://github.com/fribidi/fribidi/tree/v1.0.12
+
+* libass 0.17.1
+  License: ISC
+  Source:  https://github.com/libass/libass/tree/0.17.1
+
+* dav1d 1.2.0
+  License: BSD-2-Clause
+  Source:  https://code.videolan.org/videolan/dav1d/-/tree/1.2.0
+
+* FreeType 2.13.0
+  License: FTL
+  Source:  https://github.com/freetype/freetype/tree/VER-2-13-0
+
+* HarfBuzz 7.2.0
+  License: MIT-Modern-Variant
+  Source:  https://github.com/harfbuzz/harfbuzz/tree/7.2.0
+
+* libxml2 2.10.3
+  License: MIT
+  Source:  https://github.com/GNOME/libxml2/tree/v2.10.3
+
+* Mbed TLS 3.4.0
+  License: Apache-2.0
+  Source:  https://github.com/Mbed-TLS/mbedtls/tree/v3.4.0
+
+* libmpv-android-video-build 1.1.7
+  License: MIT
+  Source:  https://github.com/media-kit/libmpv-android-video-build/tree/v1.1.7
+
+* AndroidX, Kotlin
+  License: Apache-2.0
+  Source:  https://github.com/androidx/androidx
+  Also under this license: Media3, Guava, Gson, Okio, Tink, ReLinker and Kotlin coroutines.
+
+* Bricolage Grotesque
+  License: OFL-1.1
+  Source:  https://github.com/ateliertriay/bricolage
+
+* Hanken Grotesk
+  License: OFL-1.1
+  Source:  https://github.com/marcologous/hanken-grotesk
+
+SERVICES
+========
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
+Rensi uses the Trakt API but is not endorsed or certified by Trakt.

@@ -1,0 +1,18 @@
+{
+  "@@locale": "zh",
+  "mar_version": "版本 {version}",
+  "mar_no_content": "Rensi 不提供任何内容，仅播放您添加的列表。",
+  "mar_licenses": "许可证",
+  "mar_licenses_help": "其他作者的软件和字体",
+  "mar_licenses_error": "无法读取许可证。",
+  "mar_license_count": "{count, plural, other{{count} 份许可证}}",
+  "mar_origin": "原始项目",
+  "mar_origin_help": "基于 @bsogulcan 的 Another IPTV Player（MIT）",
+  "mar_source": "源代码",
+  "mar_source_help": "Rensi 是采用 MIT 许可证的开源软件",
+  "mar_privacy": "隐私",
+  "mar_privacy_help": "无遥测、无广告：阅读隐私政策",
+  "mar_scan": "用手机扫描二维码，或输入以下网址：",
+  "mar_tmdb_notice": "本产品使用 TMDB API，但未获得 TMDB 的认可或认证。",
+  "mar_trakt_notice": "Rensi 使用 Trakt API，但未获得 Trakt 的认可或认证。"
+}

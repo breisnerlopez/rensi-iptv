@@ -1,0 +1,18 @@
+{
+  "@@locale": "hi",
+  "mar_version": "संस्करण {version}",
+  "mar_no_content": "Rensi में कोई सामग्री शामिल नहीं है। यह आपकी जोड़ी हुई सूचियाँ चलाता है।",
+  "mar_licenses": "लाइसेंस",
+  "mar_licenses_help": "अन्य लेखकों के सॉफ़्टवेयर और फ़ॉन्ट",
+  "mar_licenses_error": "लाइसेंस पढ़े नहीं जा सके।",
+  "mar_license_count": "{count, plural, one{1 लाइसेंस} other{{count} लाइसेंस}}",
+  "mar_origin": "मूल प्रोजेक्ट",
+  "mar_origin_help": "@bsogulcan के Another IPTV Player पर आधारित (MIT)",
+  "mar_source": "सोर्स कोड",
+  "mar_source_help": "Rensi ओपन सोर्स है, MIT लाइसेंस के तहत",
+  "mar_privacy": "गोपनीयता",
+  "mar_privacy_help": "न टेलीमेट्री, न विज्ञापन: नीति पढ़ें",
+  "mar_scan": "फ़ोन से कोड स्कैन करें या यह पता लिखें:",
+  "mar_tmdb_notice": "यह उत्पाद TMDB API का उपयोग करता है, लेकिन TMDB द्वारा समर्थित या प्रमाणित नहीं है।",
+  "mar_trakt_notice": "Rensi, Trakt API का उपयोग करता है, लेकिन Trakt द्वारा समर्थित या प्रमाणित नहीं है।"
+}

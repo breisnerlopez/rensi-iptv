@@ -1,0 +1,32 @@
+{
+  "@@locale": "en",
+  "mar_version": "Version {version}",
+  "@mar_version": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "mar_no_content": "Rensi does not include any content. It plays the playlists you add.",
+  "mar_licenses": "Licenses",
+  "mar_licenses_help": "Software and fonts by other authors",
+  "mar_licenses_error": "The licenses could not be read.",
+  "mar_license_count": "{count, plural, one{1 license} other{{count} licenses}}",
+  "@mar_license_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "mar_origin": "Original project",
+  "mar_origin_help": "Based on Another IPTV Player, by @bsogulcan (MIT)",
+  "mar_source": "Source code",
+  "mar_source_help": "Rensi is open source, under the MIT license",
+  "mar_privacy": "Privacy",
+  "mar_privacy_help": "No telemetry and no ads: read the policy",
+  "mar_scan": "Scan the code with your phone or type this address:",
+  "mar_tmdb_notice": "This product uses the TMDB API but is not endorsed or certified by TMDB.",
+  "mar_trakt_notice": "Rensi uses the Trakt API but is not endorsed or certified by Trakt."
+}

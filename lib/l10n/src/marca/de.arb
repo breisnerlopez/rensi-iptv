@@ -1,0 +1,18 @@
+{
+  "@@locale": "de",
+  "mar_version": "Version {version}",
+  "mar_no_content": "Rensi enthält keine Inhalte. Es spielt die Listen ab, die du hinzufügst.",
+  "mar_licenses": "Lizenzen",
+  "mar_licenses_help": "Software und Schriften anderer Autoren",
+  "mar_licenses_error": "Die Lizenzen konnten nicht gelesen werden.",
+  "mar_license_count": "{count, plural, one{1 Lizenz} other{{count} Lizenzen}}",
+  "mar_origin": "Ursprüngliches Projekt",
+  "mar_origin_help": "Basiert auf Another IPTV Player von @bsogulcan (MIT)",
+  "mar_source": "Quellcode",
+  "mar_source_help": "Rensi ist Open Source unter der MIT-Lizenz",
+  "mar_privacy": "Datenschutz",
+  "mar_privacy_help": "Keine Telemetrie, keine Werbung: Richtlinie lesen",
+  "mar_scan": "Scanne den Code mit dem Handy oder gib diese Adresse ein:",
+  "mar_tmdb_notice": "Dieses Produkt verwendet die TMDB-API, wird aber von TMDB weder unterstützt noch zertifiziert.",
+  "mar_trakt_notice": "Rensi verwendet die Trakt-API, wird aber von Trakt weder unterstützt noch zertifiziert."
+}

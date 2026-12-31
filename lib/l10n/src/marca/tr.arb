@@ -1,0 +1,18 @@
+{
+  "@@locale": "tr",
+  "mar_version": "Sürüm {version}",
+  "mar_no_content": "Rensi içerik barındırmaz. Eklediğiniz listeleri oynatır.",
+  "mar_licenses": "Lisanslar",
+  "mar_licenses_help": "Başka geliştiricilerin yazılımları ve yazı tipleri",
+  "mar_licenses_error": "Lisanslar okunamadı.",
+  "mar_license_count": "{count, plural, one{1 lisans} other{{count} lisans}}",
+  "mar_origin": "Özgün proje",
+  "mar_origin_help": "@bsogulcan tarafından geliştirilen Another IPTV Player’a dayanır (MIT)",
+  "mar_source": "Kaynak kodu",
+  "mar_source_help": "Rensi, MIT lisanslı açık kaynak yazılımdır",
+  "mar_privacy": "Gizlilik",
+  "mar_privacy_help": "Telemetri ve reklam yok: politikayı okuyun",
+  "mar_scan": "Kodu telefonunuzla tarayın veya bu adresi yazın:",
+  "mar_tmdb_notice": "Bu ürün TMDB API’sini kullanır ancak TMDB tarafından onaylanmamış veya sertifikalandırılmamıştır.",
+  "mar_trakt_notice": "Rensi, Trakt API’sini kullanır ancak Trakt tarafından onaylanmamış veya sertifikalandırılmamıştır."
+}
