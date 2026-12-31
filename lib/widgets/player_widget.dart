@@ -33,6 +33,7 @@ import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_parts.dart' show TvKeyText;
 import 'package:rensi_iptv/widgets/player/player_category_gate.dart';
+import 'package:rensi_iptv/design/rensi_tokens.dart';
 import 'package:rensi_iptv/widgets/player/player_focus_guard.dart';
 import 'package:rensi_iptv/widgets/player/player_result.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_info_widget.dart';
@@ -906,9 +907,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // así que retener dejaba las métricas en 0 y el arranque colgado (el
       // usuario veía un círculo eterno). Reproducir y SOLO monitorear: el panel
       // muestra velocidad/buffer reales mientras carga y se oculta al estabilizar.
-      _player.play();
+      unawaited(_unlessDisposed(_player.play));
     } else {
-      _player.pause(); // móvil: retener el vídeo; el caché sigue llenándose
+      unawaited(_unlessDisposed(_player.pause)); // móvil: retener el vídeo; el caché sigue llenándose
     }
     _preBufferClock
       ..reset()
@@ -1059,7 +1060,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (_tvInBackground || _tvAwaitingPin > 0) {
       _tvResumeOnReturn = true;
     } else {
-      _player.play();
+      unawaited(_unlessDisposed(_player.play));
     }
     if (mounted) setState(() {});
     unawaited(_maybeShowOkHint());
@@ -3902,12 +3903,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // El timer pudo sobrevivir a un dispose (p.ej. AppLifecycleState.detached):
     // no tocar un player liberado.
     if (!mounted || _playerDisposed) return;
-    _player.seek(target);
+    unawaited(_unlessDisposed(() => _player.seek(target)));
     // La posición saltó por el seek: reiniciar la línea base del watchdog en vivo
     // para que el salto no cuente como avance ni como cuelgue.
     _resetLiveWatchdogBaseline();
     if (resume) {
-      _player.play();
+      unawaited(_unlessDisposed(_player.play));
       // Gracia: ignorar el 'playing=false' del re-buffer para no levantar el
       // panel de pausa mientras el stream se recompone.
       _seekInProgress = true;
@@ -5023,8 +5024,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
                 autofocus: true,
                 style: ResponsiveHelper.isTenFoot(context)
                     ? ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFD2603A),
-                        foregroundColor: Colors.white,
+                        backgroundColor: RensiColors.of(context).accentInk,
+                        foregroundColor: RensiColors.of(context).onAccent,
                       )
                     : null,
                 onPressed: _retryPlayback,
