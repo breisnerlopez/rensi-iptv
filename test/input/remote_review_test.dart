@@ -1,4 +1,6 @@
 // Fallos encontrados en la revisión de la rama, como aserciones.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -315,6 +317,47 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('INICIO'), findsOneWidget);
   });
+
+  for (final threshold in [450, 800]) {
+    testWidgets(
+        'un reproductor con su propio ATRÁS mantenido ($threshold ms) no cierra '
+        'además la ficha', (tester) async {
+      install();
+      // Como TvPlayerController: cierra su capa al bajar la tecla y mide él
+      // también la pulsación, sin mirar si su ruta sigue siendo la actual.
+      Timer? hold;
+      addTearDown(() => hold?.cancel());
+      var exits = 0;
+      await openHome(tester);
+      await push(tester, const Scaffold(body: Text('FICHA')));
+      nav().push(PageRouteBuilder<void>(
+        // Televisor lento: la salida sigue en marcha cuando vencería.
+        reverseTransitionDuration: const Duration(seconds: 2),
+        pageBuilder: (_, _, _) => player(onKey: (_, e) {
+          if (e.logicalKey != LogicalKeyboardKey.goBack) {
+            return KeyEventResult.ignored;
+          }
+          if (e is KeyDownEvent) {
+            hold = Timer(Duration(milliseconds: threshold), () {
+              exits++;
+              nav().pop();
+            });
+          } else if (e is KeyUpEvent) {
+            hold?.cancel();
+          }
+          return KeyEventResult.handled;
+        }),
+      ));
+      await tester.pumpAndSettle();
+      final b = RemoteButton.of(RemoteKeys.back)..down();
+      await tester.pump(const Duration(milliseconds: 460));
+      b.up();
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+      expect(exits, 0);
+      expect(find.text('FICHA'), findsOneWidget);
+    });
+  }
 
   testWidgets('panel en el Overlay raíz: ATRÁS mantenido cierra el reproductor',
       (tester) async {

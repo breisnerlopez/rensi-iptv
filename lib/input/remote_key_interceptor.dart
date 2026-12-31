@@ -326,6 +326,10 @@ class _Press {
     _fired = true;
     cancel();
     if (key == RemoteKeys.back) owner._backUsed = true;
+    // Un widget que ya actuó al bajar la tecla puede estar midiendo él mismo
+    // cuánto dura. Para él la pulsación acaba aquí: si no, su acción larga se
+    // sumaría a esta (cerrar el reproductor y además la ficha).
+    if (observing) _up(down.logicalKey, down.timeStamp);
     _perform(_of(KeyPress.long).action, held: false);
   }
 
