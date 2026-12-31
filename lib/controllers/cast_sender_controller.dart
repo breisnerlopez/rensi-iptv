@@ -3109,7 +3109,8 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
   void sendRemoteKey(String key, {String? text}) =>
       _sender?.sendRemoteKey(key, text: text);
 
-  /// Envía listas, ajustes, favoritos e historial. La TV pregunta antes de
+  /// Envía una copia entera, con cuentas, claves y PIN: lo que se añada aquí se
+  /// dice en `cst_send_config_body` y `cst_config_body`. La TV pregunta antes de
   /// aceptarlo; el resultado llega por [messages].
   Future<bool> sendConfiguration() async {
     final sender = _sender;
