@@ -50,6 +50,7 @@ class ExoEnPlano(context: Context, private val vista: VideoPlaneView, muda: Bool
             override fun onVideoInputFormatChanged(
                 t: AnalyticsListener.EventTime, f: Format, r: DecoderReuseEvaluation?,
             ) {
+                fps = f.frameRate
                 Baliza.emite(
                     "FORMATO", "mime" to f.sampleMimeType, "codecs" to f.codecs, "fps" to f.frameRate,
                     "color" to f.colorInfo,
@@ -93,6 +94,24 @@ class ExoEnPlano(context: Context, private val vista: VideoPlaneView, muda: Bool
         vista.coloca((vista.width - ancho) / 2, (vista.height - alto.roundToInt()) / 2, ancho, alto.roundToInt())
     }
 
+    private var fps = 0f
+    private var base: Pair<Long, Int>? = null
+
+    /**
+     * Fotogramas que tocaba pintar según la posición menos los pintados, desde el
+     * primer latido con imagen. Es la cuenta comparable con mpv: `perdidos` no
+     * incluye los que el decodificador nunca entregó.
+     */
+    private fun faltan(posMs: Long, pintados: Int): Int? {
+        if (fps <= 0 || pintados == 0) return null
+        val b = base ?: (posMs to pintados).also { base = it }
+        if (posMs < b.first) {
+            base = posMs to pintados // el clip volvió a empezar
+            return 0
+        }
+        return ((posMs - b.first) * fps / 1000).roundToInt() - (pintados - b.second)
+    }
+
     fun actualiza() {
         posicionMs = motor.currentPosition
     }
@@ -103,6 +122,7 @@ class ExoEnPlano(context: Context, private val vista: VideoPlaneView, muda: Bool
         Baliza.emite(
             "LATIDO", "pos_ms" to motor.currentPosition, "reproduce" to motor.isPlaying,
             "pintados" to c?.renderedOutputBufferCount, "perdidos" to c?.droppedBufferCount,
+            "faltan" to faltan(motor.currentPosition, c?.renderedOutputBufferCount ?: 0),
             "bufer_ms" to motor.totalBufferedDuration,
         )
     }

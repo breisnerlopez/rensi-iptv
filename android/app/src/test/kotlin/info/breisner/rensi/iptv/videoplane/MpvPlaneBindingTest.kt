@@ -25,6 +25,7 @@ private class MotorFalso : MotorPlano<String> {
         pasos += "$handle lee $nombre"
         return "v"
     }
+    override fun registro(handle: Long, nivel: String) { pasos += "$handle registro $nivel" }
     override fun propiedad(handle: Long, nombre: String, valor: String): Int {
         atasco?.await()
         pasos += "$handle $nombre=$valor"
@@ -153,6 +154,9 @@ class MpvPlaneBindingTest {
         var tarde: Map<String, String>? = emptyMap()
         union.lee(7, listOf("vid")) { tarde = it }
         assertNull(tarde)
+        union.registro(7, "v")
+        vacia()
+        assertFalse(motor.pasos.contains("7 registro v"))
         // La superficie puede morir después que la actividad.
         assertTrue(union.superficiePerdida())
     }

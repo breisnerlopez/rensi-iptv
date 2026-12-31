@@ -32,7 +32,7 @@ int mpv_command(void *h, const char **a) {
     set("orden", a[n - 1]); return n;
 }
 int mpv_observe_property(void *h, uint64_t u, const char *n, int f) { (void)h; (void)u; (void)n; return f == 1 ? 0 : -1; }
-int mpv_request_log_messages(void *h, const char *l) { (void)h; (void)l; return 0; }
+int mpv_request_log_messages(void *h, const char *l) { (void)h; return strcmp(l, "v") && strcmp(l, "warn") ? -4 : 0; }
 void mpv_free(void *p) { free(p); }
 ev *mpv_wait_event(void *h, double t) {
     static ev e; static logm l; static prop p; static endf f; static char *s; static char big[5000];
