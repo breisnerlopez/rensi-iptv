@@ -4,9 +4,9 @@ import android.app.Activity
 import android.os.Bundle
 import android.view.Surface
 import info.breisner.rensi.iptv.videoplane.Baliza
-import info.breisner.rensi.iptv.videoplane.MpvPlaneBinding
 import info.breisner.rensi.iptv.videoplane.MpvNativo
 import info.breisner.rensi.iptv.videoplane.VideoPlaneView
+import info.breisner.rensi.iptv.videoplane.uneConMpv
 import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
@@ -18,7 +18,7 @@ import kotlin.math.roundToInt
 class SondaMpvActivity : Activity(), VideoPlaneView.Oyente, Reproductor {
     private lateinit var base: SondaBase
     private lateinit var vista: VideoPlaneView
-    private val union = MpvPlaneBinding { evento, _ -> if (evento == "enganchado") alVolver() }
+    private val union = uneConMpv { evento, _ -> if (evento == "enganchado") alVolver() }
     private val lector = LectorMpv()
     private var serie: SerieAperturas? = null
     private var mpv = 0L
@@ -85,15 +85,17 @@ class SondaMpvActivity : Activity(), VideoPlaneView.Oyente, Reproductor {
         val hilo = eventos
         lector.late()
         val libre = lector.suelta()
-        union.desasocia(mpv)
+        val h = mpv
         mpv = 0L
         eventos = null
-        if (!libre) return // sin `listo`: la serie lo cuenta como cierre colgado
-        viva = false
-        // Destruir puede tardar (cierra la red): fuera del hilo principal.
-        thread(name = "sonda-cierre") {
-            hilo?.join()
-            listo()
+        union.desasocia(h) {
+            if (!libre) return@desasocia // sin `listo`: la serie lo cuenta como cierre colgado
+            viva = false
+            // Destruir puede tardar (cierra la red): fuera del hilo principal.
+            thread(name = "sonda-cierre") {
+                hilo?.join()
+                listo()
+            }
         }
     }
 
@@ -145,7 +147,9 @@ class SondaMpvActivity : Activity(), VideoPlaneView.Oyente, Reproductor {
     }
 
     override fun superficieLista(surface: Surface) = union.superficie(surface)
-    override fun superficieMuere() = union.superficiePerdida()
+    override fun superficieMuere() {
+        union.superficiePerdida()
+    }
     override fun contenedorCambia(ancho: Int, alto: Int) = ajusta()
 
     override fun onStop() {

@@ -105,7 +105,7 @@ class SondaFlutterActivity : FlutterActivity() {
         }
         base = SondaBase(this, sonda, plano?.vista)
         Baliza.emite("COMPOSICION", "modo" to if (porTextura) "textura_flutter" else modo,
-            "impeller" to intent.getBooleanExtra("impeller", true))
+            "impeller_pedido" to intent.getBooleanExtra("impeller", true))
         canal = MethodChannel(mensajero, "info.breisner.rensi.iptv/sonda").also { c ->
             c.setMethodCallHandler { llamada, resultado ->
                 when (llamada.method) {

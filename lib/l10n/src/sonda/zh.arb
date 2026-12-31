@@ -5,5 +5,6 @@
   "son_surface_plane": "电视视频平面",
   "son_surface_texture": "兼容",
   "son_fallback_format": "此格式使用兼容模式",
-  "son_fallback_image_subs": "图形字幕：视频画质降低"
+  "son_fallback_image_subs": "图形字幕：视频画质降低",
+  "son_fallback_software": "电视没有此格式的解码器：播放可能不够流畅"
 }

@@ -129,6 +129,8 @@ flutter {
 }
 
 dependencies {
+    // Orden y límites de espera del plano de vídeo, en la JVM (src/test).
+    testImplementation("junit:junit:4.13.2")
     // Backports java.time (and other JDK 8+ APIs) so flutter_local_notifications
     // works on API 24+. Version tracked to the plugin's requirement.
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
