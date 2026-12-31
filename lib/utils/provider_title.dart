@@ -30,11 +30,25 @@ final _edgeDecor = RegExp(
     r'|[\s\u2022\u2500-\u27BF\u2B00-\u2BFF\uFE0F]+$');
 final _topPrefix = RegExp(r'^top\s*\d{0,3}\s*[-–:|]\s*', caseSensitive: false);
 
-/// «ES| », «LAT ┃ », «EN - »: país o idioma del catálogo. Con guion, solo los
-/// códigos de idioma habituales: «IT - Capítulo 2» es un título.
+const _langCodes = 'ES|EN|LAT|MX|FR|DE|PT|BR|TR|AR|IT|RU|UK|US|CA|CO|CL|PE|VE|EC|'
+    'UY|BO|NL|BE|PL|RO|GR|SE|NO|DK|FI|CH|AT|IN|HI|CN|ZH|JP|KR|IL|IR|ENG|ESP|'
+    'SPA|CAST|MULTI|VOSE';
+
+/// «ES| », «|LAT| », «EN - »: país o idioma del catálogo. Solo códigos conocidos:
+/// en «WWE | RAW», lo de delante es parte del nombre. Con guion, solo los
+/// habituales: «IT - Capítulo 2» es un título.
 final _langPrefix = RegExp(
-  r'^(?:[A-Z]{2,4}\s*[|┃│]\s*|(?:ES|EN|LAT|MX|FR|DE|PT|BR|TR|AR)\s+[-–]\s+)(?=\S)',
+  '^(?:[|┃│]\\s*(?:$_langCodes)\\s*[|┃│]\\s*|(?:$_langCodes)\\s*[|┃│]\\s*|'
+  '(?:ES|EN|LAT|MX|FR|DE|PT|BR|TR|AR)\\s+[-–]\\s+)(?=\\S)',
 );
+
+/// Al final de un nombre todo en mayúsculas, estas pueden ser parte de él: «EL
+/// ÚLTIMO SUB».
+const _words = {'SUB', 'CAM', 'TS', 'MULTI'};
+
+/// Queda algo que leer: un corte que deja una sola letra o cifra no vale.
+bool _readable(String s) =>
+    RegExp(r'[\p{L}\p{N}]', unicode: true).allMatches(s).length > 1;
 
 /// Etiqueta del proveedor → insignia. Las claves van en mayúsculas.
 const _tags = <String, String>{
@@ -114,7 +128,10 @@ DetailTitle parseProviderTitle(String raw) {
   }
 
   t = t.replaceAll(_edgeDecor, '');
-  t = t.replaceFirst(_langPrefix, '').replaceFirst(_topPrefix, '');
+  for (final prefix in [_langPrefix, _topPrefix]) {
+    final cut = t.replaceFirst(prefix, '');
+    if (_readable(cut)) t = cut;
+  }
 
   // Corchetes y paréntesis: solo se quitan si dentro hay un año o etiquetas
   // conocidas. «(500) días juntos» conserva los suyos.
@@ -146,6 +163,13 @@ DetailTitle parseProviderTitle(String raw) {
     }
     final tag = _tags[last.toUpperCase()];
     if (tag != null && last == last.toUpperCase()) {
+      final rest = words.sublist(0, words.length - 1).join(' ');
+      if (_words.contains(last) &&
+          badges.isEmpty &&
+          !_tags.containsKey(previous.toUpperCase()) &&
+          rest == rest.toUpperCase()) {
+        break;
+      }
       if (tag.isNotEmpty) addAll([tag]);
       t = words.sublist(0, words.length - 1).join(' ');
       continue;
@@ -195,7 +219,9 @@ String? cardBadge(String raw) => providerTitle(raw)
     .where(const {'4K', '60 FPS', 'IMAX', 'CAM', 'HDTS', 'TS'}.contains)
     .firstOrNull;
 
-final _groupEdges = RegExp(r'^[\s#=*~_\-–—:|┃│]+|[\s#=*~_\-–—:|┃│]+$');
+// «#1 HITS» y «-18» llevan ahí parte del nombre.
+final _groupEdges = RegExp(
+    r'^(?:(?![#\-–—]\d)[\s#=*~_\-–—:|┃│])+|[\s#=*~_\-–—:|┃│]+$');
 final _groupBars = RegExp(r'\s*[|┃│]+\s*');
 final _innerDecor = RegExp(r'\s*[\u2022\u2500-\u25FF\u2605\u2606\u2B50]+\s*');
 final _vodPrefix = RegExp(r'^VOD(?:\s*[-–:|_·]\s*|\s+)(?=\S)');
@@ -211,8 +237,9 @@ String cleanGroupName(String raw) => _memo(_groups, raw, (raw) {
         before = t;
         t = t.replaceAll(_edgeDecor, '').replaceAll(_groupEdges, '');
       }
+      final bare = t.replaceFirst(_vodPrefix, '');
+      if (_readable(bare)) t = bare;
       t = t
-          .replaceFirst(_vodPrefix, '')
           .replaceFirstMapped(_seriesPrefix, (m) => '${m[1]} · ')
           .replaceAll(_groupBars, ' · ')
           .replaceAll(_innerDecor, ' · ')
@@ -220,6 +247,27 @@ String cleanGroupName(String raw) => _memo(_groups, raw, (raw) {
           .trim();
       return t.isEmpty ? raw.trim() : t;
     });
+
+/// Rótulos de una lista de grupos, en su orden. El limpiador solo presenta: si
+/// deja iguales dos nombres distintos, los dos se enseñan como los escribe el
+/// proveedor. Los que ya venían idénticos llevan su número.
+List<String> groupLabels(Iterable<String> raws) {
+  final names = [for (final r in raws) r.trim()];
+  final wanted = <String, Set<String>>{};
+  for (final n in names) {
+    (wanted[cleanGroupName(n).toLowerCase()] ??= {}).add(n);
+  }
+  final used = <String, int>{};
+  return [
+    for (final n in names)
+      () {
+        final clean = cleanGroupName(n);
+        final label = wanted[clean.toLowerCase()]!.length > 1 ? n : clean;
+        final times = used[label] = (used[label] ?? 0) + 1;
+        return times == 1 ? label : '$label · $times';
+      }(),
+  ];
+}
 
 const _plain = {
   'á': 'a', 'à': 'a', 'ä': 'a', 'â': 'a', 'ã': 'a', 'å': 'a', //

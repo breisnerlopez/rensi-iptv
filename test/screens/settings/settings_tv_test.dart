@@ -648,6 +648,24 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('enseña el nombre original: aquí hay que saber cuál es cuál',
+        (tester) async {
+      final p = await seedSource(tester);
+      await tester.runAsync(() async {
+        for (final (id, name) in [
+          ('live_1', '★VOD-ACCION★'),
+          ('live_2', 'ACCION'),
+        ]) {
+          await harnessDb.customStatement(
+              "UPDATE categories SET category_name = '$name' "
+              "WHERE category_id = '$id'");
+        }
+      });
+      await pumpTv(tester, CategorySettingsScreen(playlist: p));
+      expect(find.text('★VOD-ACCION★'), findsOneWidget);
+      expect(find.text('ACCION'), findsOneWidget);
+    });
+
     test('reconoce las categorías de adultos por su nombre', () {
       for (final n in [
         'XXX | Movies', 'ADULTOS', 'Adult 18+', '+18 Películas', 'For Adults',

@@ -339,7 +339,7 @@ class _HomeTvState extends State<HomeTv> {
                 for (final c in rows.shown)
                   ..._itemsRow(
                     'c:${c.category.type.name}:${c.category.categoryId}',
-                    homeRowTitle(context, c),
+                    homeRowTitle(context, c, rows.shown),
                     c.contentItems,
                     onMore: _seeAll(c),
                   ),

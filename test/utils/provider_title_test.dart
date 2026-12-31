@@ -25,6 +25,38 @@ void main() {
     expect(cardBadge('X (DUAL)'), isNull);
   });
 
+  test('lo que es parte del nombre no se corta', () {
+    for (final (raw, title) in [
+      ('WWE | RAW', 'WWE | RAW'),
+      ('EL ULTIMO SUB', 'EL ULTIMO SUB'),
+      ('ES| X', 'ES| X'), // quedaría una letra
+      ('ES| Una Película', 'Una Película'),
+      ('|AR| Una Película', 'Una Película'),
+      ('Una Película SUB', 'Una Película'),
+      ('UNA PELICULA 4K SUB', 'UNA PELICULA'),
+      ('UNA PELICULA SUB 4K', 'UNA PELICULA'),
+    ]) {
+      expect(providerTitle(raw).title, title, reason: raw);
+    }
+    for (final (raw, name) in [
+      ('#1 HITS', '#1 HITS'),
+      ('-18', '-18'),
+      ('VOD-1', 'VOD-1'),
+      ('WWE | RAW', 'WWE · RAW'),
+    ]) {
+      expect(cleanGroupName(raw), name, reason: raw);
+    }
+  });
+
+  test('el limpiador no deja dos grupos con el mismo rótulo', () {
+    expect(groupLabels(['★VOD-ACCION★', 'ACCION', '★VOD-TERROR★']),
+        ['★VOD-ACCION★', 'ACCION', 'TERROR']);
+    expect(groupLabels(['ACCION', '⭐Accion⭐']), ['ACCION', '⭐Accion⭐']);
+    // Idénticos ya en el proveedor.
+    expect(groupLabels(['CINE', 'CINE']), ['CINE', 'CINE · 2']);
+    expect(groupLabels(const []), isEmpty);
+  });
+
   test('nombres de grupo sin estrellas ni prefijos, pero con su país', () {
     for (final (raw, clean) in [
       ('★VOD-CINE-CLUB★', 'CINE-CLUB'),

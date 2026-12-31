@@ -208,17 +208,22 @@ class EpgGuideController extends ChangeNotifier {
               for (final k in recentKeys)
                 if (byKey[k] case final c?) c,
             ];
+      final shown = [
+        for (final c in categories)
+          if (!hidden.contains(c.categoryId) &&
+              byCategory.containsKey(c.categoryId))
+            c,
+      ];
+      final labels = groupLabels([for (final c in shown) c.categoryName]);
       groups = [
         EpgGroup(EpgGroupKind.favorites, 'favorites', '', favoriteChannels),
         if (recents.isNotEmpty)
           EpgGroup(EpgGroupKind.recents, 'recents', '', recents),
         EpgGroup(EpgGroupKind.all, 'all', '', open),
-        for (final c in categories)
-          if (!hidden.contains(c.categoryId))
-            if (byCategory[c.categoryId] case final list?)
-              EpgGroup(EpgGroupKind.category, 'c:${c.categoryId}',
-                  cleanGroupName(c.categoryName), list,
-                  locked: locked.contains(c.categoryId)),
+        for (final (i, c) in shown.indexed)
+          EpgGroup(EpgGroupKind.category, 'c:${c.categoryId}', labels[i],
+              byCategory[c.categoryId]!,
+              locked: locked.contains(c.categoryId)),
       ];
       final wanted = groupId ?? group?.id;
       group = groups.where((g) => g.id == wanted && !g.locked).firstOrNull ??

@@ -240,8 +240,22 @@ class CatalogEntry {
 }
 
 class CatalogCategory {
-  CatalogCategory(this.id, String name, this.count) : name = cleanGroupName(name);
+  const CatalogCategory(this.id, this.rawName, this.name, this.count);
+
+  /// Todas las de una vista: el rótulo depende de las demás.
+  static List<CatalogCategory> labelled(
+      Iterable<(String id, String rawName, int? count)> all) {
+    final names = groupLabels([for (final (_, raw, _) in all) raw]);
+    return [
+      for (final (i, (id, raw, count)) in all.indexed)
+        CatalogCategory(id, raw, names[i], count),
+    ];
+  }
+
   final String id;
+
+  /// Como lo escribe el proveedor: es lo que identifica a la categoría.
+  final String rawName;
 
   /// Para mostrar.
   final String name;
@@ -790,11 +804,10 @@ class CatalogRepository implements CatalogReader {
       'WHERE c.playlist_id = ? AND c.type = ?$not ORDER BY c.rowid',
       [_pid, _pid, series ? 'series' : 'vod', ...excluded],
     );
-    return [
+    return CatalogCategory.labelled([
       for (final r in rows)
-        CatalogCategory(
-            r.read<String>('id'), r.read<String>('name'), r.read<int>('n')),
-    ];
+        (r.read<String>('id'), r.read<String>('name'), r.read<int>('n')),
+    ]);
   }
 
   /// Géneros y décadas presentes, para el panel de filtros. Los de categorías

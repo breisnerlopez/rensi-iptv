@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:rensi_iptv/utils/provider_title.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
@@ -138,7 +137,7 @@ class _CategorySettingsScreenState extends State<CategorySettingsScreen> {
     final id = category.categoryId;
     final chosen = await showRensiChoice<CategoryAccess>(
       context,
-      title: cleanGroupName(category.categoryName),
+      title: category.categoryName,
       options: [for (final a in CategoryAccess.values) (a, a.label(loc))],
       current: _accessOf(id),
     );
@@ -276,7 +275,8 @@ class _CategorySettingsScreenState extends State<CategorySettingsScreen> {
                     final access = _accessOf(c.categoryId);
                     return RensiListRow(
                       key: ValueKey('f:categorias:${c.categoryId}'),
-                      title: cleanGroupName(c.categoryName),
+                      // El original: aquí hay que saber cuál es cuál.
+                      title: c.categoryName,
                       value: access.label(loc),
                       onPressed: () => _choose(c),
                     );

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'dart:async';
 
 import 'package:clock/clock.dart';
@@ -73,9 +74,32 @@ class HomeCategoryRows {
   final CategoryViewModel? allMovies, allSeries;
 }
 
-String homeRowTitle(BuildContext context, CategoryViewModel c) {
+List<CategoryViewModel>? _labelledRows;
+List<String> _lastLabels = const [];
+
+/// Se pide una vez por fila y dibujo: se recuerda la última lista.
+List<String> _rowLabels(List<CategoryViewModel> rows) {
+  if (!listEquals(_labelledRows, rows)) {
+    _labelledRows = rows;
+    _lastLabels = groupLabels([for (final r in rows) r.category.categoryName]);
+  }
+  return _lastLabels;
+}
+
+/// [all]: las filas que se ven a la vez, por si dos se quedaran igual.
+String homeRowTitle(
+    BuildContext context, CategoryViewModel c, List<CategoryViewModel> all) {
   if (!isAllCategorySentinel(c.category.categoryId)) {
-    return cleanGroupName(c.category.categoryName);
+    final same = [
+      for (final o in all)
+        if (o.category.type == c.category.type &&
+            !isAllCategorySentinel(o.category.categoryId))
+          o,
+    ];
+    final i = same.indexOf(c);
+    return i < 0
+        ? cleanGroupName(c.category.categoryName)
+        : _rowLabels(same)[i];
   }
   return switch (c.category.type) {
     CategoryType.vod => context.loc.view_all_movies,

@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
-import 'package:rensi_iptv/utils/provider_title.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -150,7 +149,7 @@ class _LiveHiddenScreenState extends State<LiveHiddenScreen> {
                                     final g = groups[i];
                                     return RensiListRow(
                                       key: ValueKey('f:hidden:$i'),
-                                      title: cleanGroupName(g.categoryName),
+                                      title: g.categoryName,
                                       subtitle: loc.vivo_group_label,
                                       icon: RensiIcons.viewGrid,
                                       autofocus: i == 0,
