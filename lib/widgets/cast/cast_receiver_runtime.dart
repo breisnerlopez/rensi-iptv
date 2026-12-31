@@ -30,6 +30,7 @@ import '../../services/cast/cast_events.dart';
 import '../../services/cast/cast_history_link.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/cast/cast_lan_address.dart';
+import '../../services/cast/cast_privacy.dart';
 import '../../services/cast/cast_receiver_background.dart';
 import '../../services/cast/cast_protocol.dart';
 import '../../services/cast/cast_protocol_v2.dart';
@@ -203,8 +204,32 @@ class CastReceiverRuntime extends ChangeNotifier {
   ReceiverStatus get _idleStatus =>
       _advertised ? ReceiverStatus.discoverable : ReceiverStatus.error;
 
+  /// «Recibir desde el teléfono», en Ajustes. Apagado no hay nada a la escucha.
+  bool get enabled => _enabled;
+  bool _enabled = true;
+
+  Future<void> _loadEnabled() async {
+    try {
+      _enabled = await UserPreferences.getCastReceive();
+    } catch (_) {/* sin preferencias: encendido, como de fábrica */}
+  }
+
+  Future<void> setEnabled(bool on) async {
+    _enabled = on;
+    notifyListeners();
+    await UserPreferences.setCastReceive(on);
+    // Se pudo apagar a mitad del arranque: que termine antes de recogerlo.
+    while (_starting) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    if (_enabled != on) return;
+    on ? await start() : await stop();
+  }
+
   /// Arranca el receptor si no está ya en marcha.
   Future<void> ensureStarted({String fallbackName = 'Rensi TV'}) async {
+    await _loadEnabled();
+    if (!_enabled && _service != null) await stop(); // lo cambió una copia
     if (_service != null) return;
     await start(fallbackName: fallbackName);
   }
@@ -212,7 +237,7 @@ class CastReceiverRuntime extends ChangeNotifier {
   /// (Re)arranca. Una segunda llamada mientras hay otra en curso no hace nada:
   /// dos servidores anunciándose a la vez dejaban uno huérfano.
   Future<void> start({String fallbackName = 'Rensi TV'}) async {
-    if (_starting) return;
+    if (_starting || !_enabled) return;
     _starting = true;
     _setStatus(ReceiverStatus.error);
     _watchNetwork();
@@ -248,6 +273,7 @@ class CastReceiverRuntime extends ChangeNotifier {
         onIssueToken: (token) {
           _trusted.add(TrustedPhone(token: token, pairedAt: DateTime.now()));
           _saveTrusted();
+          _syncBackground();
         },
         onPeerIdentified: _onIdentified,
         onPinChanged: () => _pin?.update(pin),
@@ -266,6 +292,7 @@ class CastReceiverRuntime extends ChangeNotifier {
         // Vacío si la TV no tiene esa lista: así no se declara capaz de
         // registrar un título que no puede identificar.
         playlistIdFor: (load) => _sourceOf(load)?.id ?? '',
+        hides: _hides,
         moreAfter: _episodesAfter,
         askStillThere: () async =>
             (await SharedPreferences.getInstance()).getBool(_stillThereKey) ??
@@ -280,7 +307,7 @@ class CastReceiverRuntime extends ChangeNotifier {
       }
       _service = service;
       _listen(service, session);
-      if (advertise) unawaited(_keepAlive());
+      _syncBackground();
       if (const bool.fromEnvironment('RENSI_QA') ||
           const String.fromEnvironment('RENSI_QA') == '1') {
         // Solo en la app de pruebas: el guion lee de aquí puerto y código.
@@ -354,11 +381,16 @@ class CastReceiverRuntime extends ChangeNotifier {
     _lifecycle = AppLifecycleListener(
       onResume: () {
         soon();
-        if (_service != null) unawaited(_keepAlive());
+        _syncBackground();
       },
       onPause: () => _port?.pauseHidden(),
     );
   }
+
+  /// El servicio solo sirve a los teléfonos ya emparejados: sin ninguno, o con
+  /// la recepción apagada, no lo hay. Para emparejar se abre Rensi en la TV.
+  void _syncBackground() => unawaited(
+      _service != null && _trusted.isNotEmpty ? _keepAlive() : background.release());
 
   /// Con otra app delante, Android congela las que no tienen un servicio así, y
   /// la TV dejaría de aparecer en los teléfonos.
@@ -572,6 +604,7 @@ class CastReceiverRuntime extends ChangeNotifier {
     _trusted.removeWhere((p) => p.token == phone.token);
     _service?.revokeToken(phone.token);
     _saveTrusted();
+    _syncBackground();
     if (_trusted.isEmpty) await _wipeStandaloneCreds();
   }
 
@@ -700,6 +733,8 @@ class CastReceiverRuntime extends ChangeNotifier {
       CastLoadRequest load, CastQueueItem last) async {
     final source = _sourceOf(load);
     if (source == null || source.type != PlaylistType.xtream) return const [];
+    // Los títulos de la cola llegan al teléfono.
+    if (await _hides(load, last)) return const [];
     final db = getIt<AppDatabase>();
     Future<List<CastQueueItem>> read() async {
       final all = await db.getEpisodesBySeriesId(load.seriesId, source.id);
@@ -761,8 +796,19 @@ class CastReceiverRuntime extends ChangeNotifier {
     } catch (_) {/* se reintenta en el próximo envío */}
   }
 
+  Future<bool> _hides(CastLoadRequest load, CastQueueItem item) =>
+      CastPrivacy.hides(
+        playlistId: _sourceOf(load)?.id ?? '',
+        contentType: load.contentType,
+        streamId: item.id,
+        seriesId: load.seriesId,
+        title: '${item.seriesTitle} ${item.title}',
+      );
+
   Future<int> _resolveStart(CastLoadRequest load) async {
     final item = load.effectiveQueue[load.queueIndex];
+    // Dónde se quedó en la TV también es historial.
+    if (await _hides(load, item)) return load.startPositionMs;
     final pid = _sourceOf(load)?.id ?? castHistoryPlaylistId(load.deviceId);
     final WatchHistory? row = await WatchHistoryService()
         .getWatchHistory(pid, item.historyKey)

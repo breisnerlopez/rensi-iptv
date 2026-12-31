@@ -892,6 +892,13 @@ class UserPreferences {
   static Future<void> setCastVolumeKeys(bool value) async =>
       (await SharedPreferences.getInstance()).setBool(_keyCastVolumeKeys, value);
 
+  /// Este aparato acepta envíos desde los teléfonos emparejados.
+  static Future<bool> getCastReceive() async =>
+      (await SharedPreferences.getInstance()).getBool('cast_receive') ?? true;
+
+  static Future<void> setCastReceive(bool value) async =>
+      (await SharedPreferences.getInstance()).setBool('cast_receive', value);
+
   /// La TV encadena sola el siguiente episodio de la cola.
   static Future<bool> getCastAutoNext() async =>
       (await SharedPreferences.getInstance()).getBool(_keyCastAutoNext) ?? true;

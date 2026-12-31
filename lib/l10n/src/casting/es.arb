@@ -114,5 +114,6 @@
   "cst_ready_note": "Lista para recibir desde el teléfono",
   "cst_channel_receive": "Recibir desde el teléfono",
   "cst_channel_receive_desc": "Mantiene la TV disponible para los teléfonos",
-  "cst_sent_row": "Enviado desde el teléfono"
+  "cst_sent_row": "Enviado desde el teléfono",
+  "cst_receive_help": "Con teléfonos emparejados, la TV sigue disponible aunque uses otra app. Apagado, no recibe nada."
 }
