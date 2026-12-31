@@ -10,6 +10,7 @@ import 'package:rensi_iptv/services/live/live_recents.dart';
 import 'package:rensi_iptv/services/live/live_zap_queue.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/widgets/loading_widget.dart';
+import 'package:rensi_iptv/widgets/player/controls/player_links.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
 
 /// Un canal en directo a pantalla completa.
@@ -40,6 +41,7 @@ class _LiveStreamScreenState extends State<LiveStreamScreen> {
   StreamSubscription<ContentItem>? _sub;
   Timer? _dwell, _follow;
   late ContentItem _playing = widget.content;
+  final _defaultNumber = PlayerLinks.channelNumber;
 
   @override
   void initState() {
@@ -59,6 +61,7 @@ class _LiveStreamScreenState extends State<LiveStreamScreen> {
     }
     if (!mounted) return;
     LiveZapQueue.current = _zap = zap;
+    if (zap != null) PlayerLinks.channelNumber = zap.numberOf;
     setState(() => _queue = zap?.items ?? [widget.content]);
     _onChannel(widget.content);
   }
@@ -93,6 +96,9 @@ class _LiveStreamScreenState extends State<LiveStreamScreen> {
       // El reproductor lee de aquí la cola en cada cambio de canal.
       if (next != null && mounted && LiveZapQueue.current == zap) {
         PlayerState.queue = next;
+        // El mismo canal tiene otro puesto: sus controles deben enterarse antes
+        // de la próxima tecla.
+        EventBus().emit('player_content_item', item);
       }
     } catch (_) {
       // Queda la ventana que había.
@@ -104,7 +110,10 @@ class _LiveStreamScreenState extends State<LiveStreamScreen> {
     _sub?.cancel();
     _dwell?.cancel();
     _follow?.cancel();
-    if (LiveZapQueue.current == _zap) LiveZapQueue.current = null;
+    if (LiveZapQueue.current == _zap) {
+      LiveZapQueue.current = null;
+      PlayerLinks.channelNumber = _defaultNumber;
+    }
     _showSystemUI();
     super.dispose();
   }

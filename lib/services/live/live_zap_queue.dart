@@ -36,10 +36,15 @@ class LiveZapQueue {
 
   int _lo = 0, _hi = 0;
   List<ContentItem> _items = const [];
+  Map<String, int> _numbers = const {};
 
   /// La ventana actual. Cada cambio es una lista NUEVA (el reproductor compara
   /// por identidad).
   List<ContentItem> get items => _items;
+
+  /// El que se ve en la lista: el del proveedor o, si no hay, el puesto en el
+  /// GRUPO (no en la ventana).
+  int? numberOf(ContentItem item) => _numbers[_source.idOf(item)];
 
   Playlist playlistOf(ContentItem item) => _source.playlistOf(item);
 
@@ -110,10 +115,13 @@ class LiveZapQueue {
     final lo = math.max(0, from), hi = math.min(group.count, to);
     final keepId = _source.idOf(keep);
     final next = <ContentItem>[];
+    final numbers = <String, int>{};
     for (var i = lo; i < hi; i += _chunk) {
       final page =
           await _source.page(group, i, limit: math.min(_chunk, hi - i));
-      for (final item in page) {
+      for (final (at, item) in page.indexed) {
+        numbers[_source.idOf(item)] =
+            item.liveStream?.number ?? i + at + 1;
         if (!_source.rulesOf(item).asksPin(item) ||
             _source.idOf(item) == keepId) {
           next.add(item);
@@ -123,5 +131,6 @@ class LiveZapQueue {
     _lo = lo;
     _hi = hi;
     _items = next;
+    _numbers = numbers;
   }
 }

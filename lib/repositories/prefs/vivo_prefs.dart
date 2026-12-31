@@ -39,13 +39,16 @@ final liveAllSources = PrefKey<bool>(
 );
 
 /// Últimos canales vistos de verdad, del más reciente al más antiguo:
-/// `[[lista, clave de canal]]`. El primero es «el último canal».
-const liveRecentChannels = PrefKey<String>(
-  'live_recent_channels',
+/// `[[lista, clave de canal]]`. Viaja en la copia.
+const liveRecentChannels =
+    PrefKey<String>('live_recent_channels', defaultValue: '[]');
+
+/// `[lista, clave]` del último canal visto en ESTE aparato.
+const liveLastChannel = PrefKey<String>(
+  'live_last_channel',
   defaultValue: '[]',
   scope: PrefScope.device,
-  reason: 'último canal y recientes de este aparato: posición, no preferencia '
-      '(el historial, que sí viaja, los repone)',
+  reason: 'último canal: es la posición de este aparato, no una preferencia',
 );
 
 /// Claves, secretos y tablas del flujo «vivo».
@@ -59,5 +62,6 @@ final vivoPrefs = PrefsFragment(
     liveRecentsCount,
     liveAllSources,
     liveRecentChannels,
+    liveLastChannel,
   ],
 );

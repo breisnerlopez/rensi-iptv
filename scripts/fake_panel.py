@@ -27,6 +27,7 @@ import mimetypes
 import os
 import re
 import struct
+import threading
 import time
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -333,6 +334,22 @@ class H(BaseHTTPRequestHandler):
         if code == 206:
             self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, size))
         self.end_headers()
+        self.streams(1)
+        try:
+            self.send_range(path, start, end)
+        finally:
+            self.streams(-1)
+
+    # Vídeos abiertos a la vez: lo que cuenta un panel de verdad.
+    active, lock = 0, threading.Lock()
+
+    def streams(self, step):
+        with H.lock:
+            H.active += step
+            if self.log:
+                print("STREAMS %d" % H.active, flush=True)
+
+    def send_range(self, path, start, end):
         with open(path, "rb") as f:
             f.seek(start)
             left = end - start + 1

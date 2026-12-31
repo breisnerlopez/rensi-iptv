@@ -42,10 +42,18 @@ abstract final class LiveRecents {
   static Future<String?> previous(String playlistId, {String? current}) async =>
       (await read(playlistId))?.where((k) => k != current).firstOrNull;
 
-  static Future<void> add(String playlistId, ContentItem item) => paused
-      ? Future.value()
-      : _update((all) {
-          final entry = (playlistId, EpgChannels.keyOf(item));
+  /// Último canal visto en este aparato, `(lista, clave)`; sin él, el primero de
+  /// los recientes.
+  static Future<(String, String)?> last() async {
+    final own = _decode('[${await liveLastChannel.read()}]').firstOrNull;
+    return own ?? (await readAll()).firstOrNull;
+  }
+
+  static Future<void> add(String playlistId, ContentItem item) async {
+    if (paused) return;
+    final entry = (playlistId, EpgChannels.keyOf(item));
+    await liveLastChannel.write(jsonEncode([entry.$1, entry.$2]));
+    await _update((all) {
           var mine = 0;
           return [
             entry,
@@ -54,15 +62,21 @@ abstract final class LiveRecents {
                 e,
           ].take(_total).toList();
         });
+  }
 
-  static Future<void> remove(String playlistId, String key) =>
-      _update((all) => [
+  static Future<void> remove(String playlistId, String key) async {
+    if (await last() == (playlistId, key)) await liveLastChannel.write('[]');
+    await _update((all) => [
             for (final e in all)
               if (e != (playlistId, key)) e,
           ]);
+  }
 
   /// «Borrar historial» los borra también.
-  static Future<void> clear() => _update((_) => const []);
+  static Future<void> clear() async {
+    await liveLastChannel.write('[]');
+    await _update((_) => const []);
+  }
 
   static Future<void> _update(
       List<(String, String)> Function(List<(String, String)> all) change) {

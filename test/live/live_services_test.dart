@@ -6,6 +6,7 @@ import 'package:rensi_iptv/models/favorite.dart';
 import 'package:rensi_iptv/models/user_info.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/prefs/vivo_prefs.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/live/live_archive.dart';
 import 'package:rensi_iptv/services/live/live_connections.dart';
@@ -210,6 +211,34 @@ void main() {
           isNot(contains('recents')));
     });
 
+    test('en la copia viajan recientes, órdenes, ocultos y bloqueados; el '
+        'último canal se queda', () async {
+      final item =
+          (await LiveChannelSource(p).search('zeta').then((g) =>
+                  LiveChannelSource(p).page(g, 0)))
+              .single;
+      await LiveRecents.add('p1', item);
+      await LiveRules.setChannelOrder('p1', LiveChannelOrder.name);
+      await LiveRules.setGroupOrder('p1', LiveGroupOrder.name);
+      await LiveRules.setHidden('p1', ['h'], true);
+      await LiveRules.setLocked('p1', ['l'], true);
+      final all = await UserPreferences.exportSettings();
+      for (final k in [
+        liveRecentChannels.name,
+        liveListOrder.name,
+        liveHiddenChannels.name,
+        liveLockedChannels.name,
+      ]) {
+        expect(all, contains(k));
+      }
+      expect(all, isNot(contains(liveLastChannel.name)));
+      expect(await LiveRecents.last(), ('p1', 'n1'));
+      // Otro aparato, recién restaurado: el primero de los que llegaron.
+      await liveLastChannel.write('[]');
+      await liveRecentChannels.write('[["p1","n3"],["p1","n1"]]');
+      expect(await LiveRecents.last(), ('p1', 'n3'));
+    });
+
     test('incógnito no apunta, y se respeta el máximo elegido', () async {
       final source = LiveChannelSource(p);
       final all = await source.page(await groupOf(source, 'c:p1d'), 0);
@@ -280,6 +309,25 @@ void main() {
           reason: 'un grupo en el que no está no sirve');
     });
 
+    test('M3U: el número es el puesto en el grupo, no en la ventana', () async {
+      final m = m3uList();
+      AppState.currentPlaylist = m;
+      await harnessDb.insertPlaylist(m);
+      await harnessDb.insertCategories([liveCategory('m1', 'c', 'C')]);
+      await harnessDb.insertM3uItems(
+          [for (var i = 0; i < 300; i++) m3uChannel('i$i', 'Canal $i')]);
+      final source = LiveChannelSource(m);
+      final g = await groupOf(source, 'c:c');
+      final item = (await source.page(g, 200, limit: 1)).single;
+      LiveZapQueue.openingFrom(source, g);
+      final zap = (await LiveZapQueue.open(item))!;
+      expect(zap.items.length, 61);
+      expect(zap.numberOf(item), 201);
+      expect(zap.numberOf(zap.items.first), 171);
+      expect((await zap.reach(5))!.name, 'Canal 4');
+      expect(zap.numberOf((await zap.reach(5))!), 5);
+    });
+
     test('un grupo enorme se da por ventanas y se corre al acercarse', () async {
       await harnessDb.insertLiveStreams([
         for (var i = 0; i < 5000; i++)
@@ -293,6 +341,7 @@ void main() {
       LiveZapQueue.openingFrom(source, g);
       final zap = (await LiveZapQueue.open(item))!;
       expect(zap.items.length, 61, reason: 'pequeña para arrancar');
+      expect(zap.numberOf(item), item.liveStream!.number);
       final wide = await zap.follow(item);
       expect(wide!.length, LiveZapQueue.maxItems);
       expect(wide.any((i) => i.id == item.id), isTrue);

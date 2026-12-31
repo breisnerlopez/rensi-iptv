@@ -211,7 +211,11 @@ class LiveRedesignState extends State<LiveRedesign> {
     ]) {
       _subs.add(EventBus().on<dynamic>(e).listen((_) => _reload()));
     }
-    for (final e in ['catalogue_changed', LiveRules.changedEvent]) {
+    for (final e in [
+      'catalogue_changed',
+      'backup_restored',
+      LiveRules.changedEvent,
+    ]) {
       _subs.add(EventBus()
           .on<dynamic>(e)
           .listen((_) => _reload(content: true)));
@@ -307,7 +311,7 @@ class LiveRedesignState extends State<LiveRedesign> {
         _detailStale = _column != _Column.detail;
       }
     });
-    if (LiveRedesign.lastChannelWanted) _focusLast();
+    if (LiveRedesign.lastChannelWanted) unawaited(_focusLast());
     if (hadFocus && (_pager?.length ?? 0) == 0) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _toSide();
@@ -493,26 +497,33 @@ class LiveRedesignState extends State<LiveRedesign> {
       _groups?.where((g) => g.kind == LiveGroupKind.recents).firstOrNull;
 
   /// Foco en el último canal visto, sin reproducirlo.
-  void _focusLast() {
+  Future<void> _focusLast() async {
     // Aún cargando: lo repite `_reload` al terminar.
     if (_groups == null) return;
     LiveRedesign.lastChannelWanted = false;
+    final (at, _) = await _lastChannel();
     final recents = _recents;
-    if (recents == null) return;
+    if (!mounted || recents == null) return;
     if (_filtering) _closeFilter();
-    _remembered[recents.id] = 0;
+    _remembered[recents.id] = at;
     setState(() => _open(recents));
-    _channelList.moveTo(0);
+    _channelList.moveTo(at);
     _toChannels();
   }
 
-  Future<ContentItem?> _lastChannel() async {
+  /// El último canal de este aparato y su puesto en «Recientes». Tras restaurar
+  /// una copia no lo hay, o no es el primero de la lista que llegó con ella.
+  Future<(int, ContentItem?)> _lastChannel() async {
     final recents = _recents;
-    if (recents == null) return null;
+    if (recents == null) return (0, null);
     try {
-      return (await _source.page(recents, 0, limit: 1)).firstOrNull;
+      final own = await LiveRecents.last();
+      final items = await _source.page(recents, 0, limit: recents.count);
+      final at = items.indexWhere((i) =>
+          (_source.playlistOf(i).id, LiveRules.keyOf(i)) == own);
+      return at < 0 ? (0, items.firstOrNull) : (at, items[at]);
     } catch (_) {
-      return null;
+      return (0, null);
     }
   }
 
@@ -681,7 +692,7 @@ class LiveRedesignState extends State<LiveRedesign> {
 
   Future<void> _groupMenu([LiveGroup? on, BuildContext? anchor]) async {
     final group = on ?? _group;
-    final last = await _lastChannel();
+    final (_, last) = await _lastChannel();
     final lockedNow = await UserPreferences.getLockedCategories();
     if (!mounted) return;
     final category = group?.categoryId;
