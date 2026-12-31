@@ -76,7 +76,7 @@ abstract final class BackupCollector {
         for (final p in playlists)
           {
             ...p.toJson(includeSecrets: includeSecrets),
-            if (!includeSecrets) 'name': SourcePrivacy.openName(p.name),
+            if (!includeSecrets) ...openPlaylist(p),
           },
       ],
       if (includeSecrets) 'credentials': await _credentials(destination),
@@ -85,19 +85,49 @@ abstract final class BackupCollector {
 
   /// Lo que puede ir sin cifrar: ni direcciones ni identificación propia, que
   /// algunos proveedores usan como clave.
+  static Map<String, dynamic> openSettings(Map<String, Object> all) =>
+      // Dos redes: fuera toda dirección y, además, lo que lleve una cuenta.
+      _clean(withoutEmbeddedCredentials(all));
+
+  /// Lo mismo por modelo de aparato: `{modelo: {clave: valor}}`.
+  static Map<String, dynamic> openDeviceSettings(Map<String, dynamic> all) =>
+      _clean(all);
+
+  /// Lo que cambia en una lista para ir sin cifrar.
+  static Map<String, dynamic> openPlaylist(Playlist p) =>
+      {'name': openName(p)};
+
+  /// Su nombre sin la cuenta: la de sus campos y la que lleve en la dirección.
+  static String openName(Playlist p) {
+    final query = Uri.tryParse(p.url?.trim() ?? '');
+    Map<String, String> inUrl;
+    try {
+      inUrl = query?.queryParameters ?? const {};
+    } on FormatException {
+      inUrl = const {}; // con un % suelto
+    }
+    return SourcePrivacy.openName(p.name, secrets: [
+      p.username,
+      p.password,
+      ...?query?.userInfo.split(':'),
+      for (final k in ['username', 'user', 'password', 'pass', 'token'])
+        inUrl[k],
+    ]);
+  }
+
   static Map<String, Object> _settings(
     SharedPreferences prefs, {
     required bool open,
   }) {
     final all = PrefsRegistry.exportValues(prefs);
     if (!open) return all;
-    // Dos redes: fuera toda dirección y, además, lo que lleve una cuenta.
-    return _clean(withoutEmbeddedCredentials(all)).cast<String, Object>();
+    return openSettings(all).cast<String, Object>();
   }
 
   static Map<String, dynamic> _clean(Map<String, dynamic> values) => {
         for (final MapEntry(:key, :value) in values.entries)
-          if (!_private.any(key.startsWith))
+          if (!_private.any(key.startsWith) &&
+              !(PrefsRegistry.find(key)?.isAccount ?? false))
             if (value is Map<String, dynamic>)
               key: _clean(value)
             else if (value is Object)
