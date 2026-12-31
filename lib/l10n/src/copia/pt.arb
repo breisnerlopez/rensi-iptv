@@ -138,5 +138,15 @@
   "bak_encrypting": "Criando e criptografando a cópia…",
   "bak_access_title": "O Android vai pedir uma permissão",
   "bak_access_why": "Se o Rensi foi reinstalado ou seus dados foram apagados, o Android trata suas cópias como se fossem de outro aplicativo. Para vê-las, ele pede acesso a fotos, música ou arquivos de mídia. O Rensi só usa isso para procurar suas cópias e abrir os arquivos que você escolher.",
-  "bak_from_file_sub": "Serve também para cópias de antes de reinstalar, sem dar nenhuma permissão. As salvas em Downloads estão na pasta Rensi"
+  "bak_from_file_sub": "Serve também para cópias de antes de reinstalar, sem dar nenhuma permissão. As salvas em Downloads estão na pasta Rensi",
+  "bak_exposed_title": "{count, plural, =1{1 cópia antiga contém as senhas das suas listas} other{{count} cópias antigas contêm as senhas das suas listas}}",
+  "bak_exposed_drive": "{count, plural, =1{1 cópia antiga do seu Drive contém as senhas das suas listas} other{{count} cópias antigas do seu Drive contêm as senhas das suas listas}}",
+  "bak_exposed_clean": "Limpar",
+  "bak_exposed_clean_sub": "Remove as senhas e as contas e mantém o resto. Para restaurá-la, será preciso digitá-las de novo",
+  "bak_exposed_keep": "Deixar",
+  "bak_exposed_keep_sub": "Quem abrir esses arquivos poderá ver as senhas",
+  "bak_exposed_done": "Pronto: essas cópias não têm mais senhas",
+  "bak_exposed_failed": "Alguma cópia não pôde ser alterada e continua como estava",
+  "bak_exposed_foreign": "{count, plural, =1{1 é de outro app: o Rensi não a altera} other{{count} são de outro app: o Rensi não as altera}}",
+  "bak_exposed_unreadable": "{count, plural, =1{1 cópia não pode ser lida e pode conter senhas} other{{count} cópias não podem ser lidas e podem conter senhas}}"
 }

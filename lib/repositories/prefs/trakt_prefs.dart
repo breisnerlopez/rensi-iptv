@@ -16,7 +16,11 @@ final traktPrefs = PrefsFragment(
       'trakt_sync_watchlist',
     ])
       PrefKey<bool>(name, defaultValue: true, scope: PrefScope.backup),
-    const PrefKey<String>('trakt_client_id_custom', defaultValue: ''),
+    const PrefKey<String>(
+      'trakt_client_id_custom',
+      defaultValue: '',
+      isAccount: true,
+    ),
     // Títulos que el usuario emparejó a mano.
     const PrefKey<String>('trakt_matches', defaultValue: ''),
     const PrefKey<String>(
