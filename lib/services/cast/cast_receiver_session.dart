@@ -41,6 +41,7 @@ class CastReceiverSession {
     required CastPlaybackPort port,
     this.resolveStart,
     this.playlistIdFor,
+    this.hides,
     this.moreAfter,
     this.askStillThere,
     this.stillThereEpisodes = 3,
@@ -71,6 +72,9 @@ class CastReceiverSession {
 
   /// Lista local de la TV para un LOAD ('' si no la tiene).
   final String Function(CastLoadRequest load)? playlistIdFor;
+
+  /// ¿Es algo que la TV no debe contar a un teléfono que no lo envió?
+  final Future<bool> Function(CastLoadRequest load, CastQueueItem item)? hides;
 
   /// Lo que sigue a [last] según el catálogo de la TV: así una serie de más de
   /// [kCastMaxQueue] episodios continúa sin el móvil. Vacío = no lo sabe.
@@ -654,8 +658,8 @@ class CastReceiverSession {
     _retryTimer?.cancel();
     final id = current?.id;
     if (!again) {
-      if (isLive) return;
       if (_error == CastErrorCode.tvClosed) return _armClose(errorGrace);
+      if (isLive) return;
       _failures++;
       if (!_hasNext || !_autoNext || _failures >= _maxFailures) {
         _armClose(errorGrace);
@@ -870,14 +874,7 @@ class CastReceiverSession {
     // Una consulta la hace la app sola: no significa que haya nadie, y se
     // contesta a quien pregunta.
     if (_queries.contains(m['c'])) {
-      switch (m['c']) {
-        case CmdType.getTracks:
-          sendTracks(to: from);
-        case CmdType.getState:
-          _reply(from, MsgType.state, state.toJson());
-        case CmdType.getQueue:
-          _sendQueue(to: from);
-      }
+      unawaited(_answer(from, m['c'] as String));
       return;
     }
     _commandPeer = from;
@@ -895,6 +892,33 @@ class CastReceiverSession {
     // Tras el final, la orden da más tiempo pero la TV acaba volviendo igual.
     if (isActive && _finished && _senderIsV2 && !_hasNext) {
       _armClose(finishedGrace);
+    }
+  }
+
+  Future<void> _answer(CastPeer? from, String query) async {
+    final load = _load, item = current;
+    if (from != null &&
+        load != null &&
+        item != null &&
+        hides != null &&
+        !_server.owns(from, load.deviceId)) {
+      var hidden = true; // sin saberlo, se calla
+      try {
+        hidden = await hides!(load, item);
+      } catch (_) {}
+      if (!isActive || !identical(load, _load)) return;
+      if (hidden || !identical(item, current)) {
+        if (query == CmdType.getState) _reply(from, MsgType.ended, const {});
+        return;
+      }
+    }
+    switch (query) {
+      case CmdType.getTracks:
+        sendTracks(to: from);
+      case CmdType.getState:
+        _reply(from, MsgType.state, state.toJson());
+      case CmdType.getQueue:
+        _sendQueue(to: from);
     }
   }
 

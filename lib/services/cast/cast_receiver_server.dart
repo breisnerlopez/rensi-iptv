@@ -384,6 +384,11 @@ class CastReceiverServer {
     if (ws != null) sendMessageTo(ws, type, body);
   }
 
+  /// [peer] es quien envió lo que suena, o quien lo controla ahora.
+  bool owns(CastPeer peer, String deviceId) =>
+      identical(peer.socket, _controllingWs) ||
+      deviceId.isNotEmpty && peer.hello?.deviceId == deviceId;
+
   /// Envía un mensaje al móvil [deviceId] y a ningún otro. Sin él conectado, el
   /// mensaje se pierde (lo recupera al reconectar).
   void sendToDevice(String deviceId, String type, Map<String, dynamic> body) {
@@ -733,7 +738,9 @@ class CastReceiverServer {
             } else if (_controllingWs != null) {
               _activeWs = _controllingWs;
             }
-            ws.add(encodeMsg(MsgType.hello, mine.toJson()));
+            final own = owner.isNotEmpty && owner == theirs.deviceId;
+            ws.add(encodeMsg(
+                MsgType.hello, (own ? mine : mine.withoutDetails()).toJson()));
             if (peerInfo.token.isNotEmpty) {
               onPeerIdentified?.call(peerInfo.token, theirs);
             }

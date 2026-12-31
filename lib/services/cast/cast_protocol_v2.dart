@@ -123,6 +123,19 @@ class CastHello {
 
   bool get isV2 => version >= 2;
 
+  /// Para un teléfono ajeno a la sesión: que hay algo sonando, no qué ni de quién.
+  CastHello withoutDetails() => session == null
+      ? this
+      : CastHello(
+          version: version,
+          caps: caps,
+          name: name,
+          deviceId: deviceId,
+          trakt: trakt,
+          source: source,
+          session: CastSessionInfo(id: session!.id),
+        );
+
   Map<String, dynamic> toJson() => {
         'pv': version,
         if (caps.isNotEmpty) 'caps': caps.toList()..sort(),
