@@ -284,10 +284,13 @@ class _StepLayout extends StatelessWidget {
           ),
         ),
         const SizedBox(height: RensiSpace.s3),
-        Text(body, style: t.bodyLarge.copyWith(color: c.text2)),
+        Text(body,
+            style: (tv ? t.heading.weight(500) : t.bodyLarge)
+                .copyWith(color: c.text2)),
         if (footnote != null) ...[
           const SizedBox(height: RensiSpace.s4),
-          Text(footnote!, style: t.label.copyWith(color: c.text2)),
+          Text(footnote!,
+              style: (tv ? t.body : t.label).copyWith(color: c.text2)),
         ],
       ],
     );
@@ -399,7 +402,8 @@ class _TextSizeStep extends StatelessWidget {
                 },
               ),
             const SizedBox(height: RensiSpace.s4),
-            Text(loc.dia_text_sample, style: t.body.copyWith(color: c.text2)),
+            Text(loc.dia_text_sample,
+                style: t.bodyLarge.copyWith(color: c.text2)),
           ],
         ),
       ),
@@ -453,6 +457,8 @@ class _SourceStep extends StatelessWidget {
       subtitle: tv ? loc.dia_source_phone_help : loc.dia_source_device_help,
       autofocus: tv,
       chevron: true,
+      largeSubtitle: true,
+      subtitleLines: 2,
       onPressed: onPhone,
     );
     final type = RensiListRow(
@@ -462,6 +468,8 @@ class _SourceStep extends StatelessWidget {
       subtitle: loc.dia_source_type_help,
       autofocus: !tv,
       chevron: true,
+      largeSubtitle: true,
+      subtitleLines: 2,
       onPressed: onType,
     );
     final restore = RensiListRow(
@@ -470,6 +478,8 @@ class _SourceStep extends StatelessWidget {
       title: loc.dia_restore,
       subtitle: loc.dia_restore_help,
       chevron: true,
+      largeSubtitle: true,
+      subtitleLines: 2,
       onPressed: onRestore,
     );
     return _StepLayout(

@@ -718,6 +718,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
 
   // -------------------------------------------------------------------- TV
 
+  static const double _stripWidth = 36;
+
   Widget _tv(BuildContext context, double width) {
     final m = RensiMetrics.of(context);
     // Junto al raíl basta con 16; a pantalla completa, la zona segura.
@@ -726,6 +728,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
     final slide = RensiMotion.resolve(context, RensiMotion.panelIn);
     final reserve = RensiFocusSpec.reserveOf(context);
     final card = _c.withCard;
+    final strip = _stripOpen && _c.letters.isNotEmpty;
     return Stack(
       children: [
         // La rejilla se aparta sin cambiar de tamaño: nada se redistribuye.
@@ -770,7 +773,18 @@ class _CatalogScreenState extends State<CatalogScreen> {
               ),
               SizedBox(height: card ? 6 - reserve : RensiSpace.s3 - reserve),
               Expanded(
-                child: _body(context, columns: 7, start: start, end: end),
+                // Con la tira A–Z abierta la rejilla se encoge lo justo para no
+                // quedar debajo. Solo se pinta más pequeña: rehacerla a otro
+                // ancho volvería a decodificar todas las carátulas.
+                child: Transform.scale(
+                  key: const ValueKey('catalogo:rejilla'),
+                  alignment: AlignmentDirectional.topStart
+                      .resolve(Directionality.of(context)),
+                  scale: strip
+                      ? 1 - (_stripWidth + RensiSpace.s3) / (width - end)
+                      : 1,
+                  child: _body(context, columns: 7, start: start, end: end),
+                ),
               ),
             ],
           ),
@@ -797,12 +811,12 @@ class _CatalogScreenState extends State<CatalogScreen> {
             ),
           ),
         ),
-        if (_stripOpen && _c.letters.isNotEmpty)
+        if (strip)
           PositionedDirectional(
             end: end,
             top: m.marginV,
             bottom: m.marginV,
-            width: 36,
+            width: _stripWidth,
             child: ValueListenableBuilder(
               valueListenable: _c.settled,
               builder: (context, i, _) => CatalogLetterStrip(

@@ -121,6 +121,19 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('el nombre del canal tiene dos líneas y no se sale de su fila',
+        (tester) async {
+      await open(tester);
+      final name = find.descendant(
+          of: find.byType(EpgGrid), matching: find.textContaining('Canal'));
+      expect(name, findsWidgets);
+      for (final text in tester.widgetList<Text>(name)) {
+        expect(text.maxLines, 2);
+        expect(text.style!.fontSize, greaterThanOrEqualTo(13));
+      }
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('la línea de «ahora» no pasa por encima de ningún título',
         (tester) async {
       await open(tester);
