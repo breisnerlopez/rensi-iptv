@@ -618,6 +618,66 @@ void main() {
     expect((await everything())['favoritos'], {'f1', 'f2', 'f4'});
   });
 
+  test('sin sitio: una serie no vista antes se puede abrir', () async {
+    await richDevice();
+    UpgradeGuard.debugBeforeCopy = () async => throw StateError('sin sitio');
+    getIt.registerSingleton<AppDatabase>(_Fails(NativeDatabase(file)));
+    await UpgradeGuard.onAppStart(build: 240);
+    expect(UpgradeGuard.failure.value!.mode, UpgradeMode.readOnly);
+
+    // Lo que hace el repositorio: guardar lo recibido y leerlo de la base.
+    await db().insertSeriesInfo(SeriesInfosCompanion.insert(
+        seriesId: 's', name: 'Serie', playlistId: 'a'));
+    await db().insertSeason(SeasonsCompanion.insert(
+        seriesId: 's', seasonId: 1, name: 'T1', seasonNumber: 1, playlistId: 'a'));
+    await db().insertEpisode(EpisodesCompanion.insert(
+        seriesId: 's',
+        episodeId: 'e1',
+        episodeNum: 1,
+        title: 'Uno',
+        season: 1,
+        playlistId: 'a'));
+    expect((await db().getSeriesInfo('s', 'a'))?.name, 'Serie');
+    expect(await db().select(db().seasons).get(), hasLength(1));
+    expect(await db().select(db().episodes).get(), hasLength(1));
+  });
+
+  test('sin sitio ni para la carpeta: también solo lectura, y lo dice',
+      () async {
+    await richDevice();
+    final before = file.readAsBytesSync();
+    // Un archivo con ese nombre impide crearla, como el disco lleno.
+    File('${support.path}/upgrade').writeAsStringSync('');
+    getIt.registerSingleton<AppDatabase>(real());
+    await AutoBackup.onAppStart();
+    expect(UpgradeGuard.failure.value!.mode, UpgradeMode.readOnly);
+    expect(UpgradeNotice.needed, isTrue);
+    expect((await everything())['favoritos'], {'f1', 'f2', 'f4'});
+    expect(file.readAsBytesSync(), before);
+
+    // Al haber sitio, se actualiza.
+    File('${support.path}/upgrade').deleteSync();
+    UpgradeGuard.failure.value = null;
+    await register(real());
+    await UpgradeGuard.onAppStart(build: 240);
+    expect(UpgradeGuard.failure.value, isNull);
+    expect((await everything())['favoritos'], {'f1', 'f2', 'f4'});
+    expect(schemaOf(file), current);
+  });
+
+  test('una restauración a medias espera si solo se puede leer', () async {
+    await richDevice();
+    final dir = Directory('${support.path}/restore-points')..createSync();
+    File('${dir.path}/restore-1.json').writeAsStringSync('{}');
+    final mark = File('${dir.path}/pending')
+      ..writeAsStringSync('restore-1.json');
+    UpgradeGuard.debugBeforeCopy = () async => throw StateError('sin sitio');
+    getIt.registerSingleton<AppDatabase>(_Fails(NativeDatabase(file)));
+    await AutoBackup.onAppStart();
+    expect(UpgradeGuard.failure.value!.mode, UpgradeMode.readOnly);
+    expect(mark.existsSync(), isTrue);
+  });
+
   test('sin poder ni leer: vacía y en memoria, sin tocar el archivo',
       () async {
     await richDevice();
