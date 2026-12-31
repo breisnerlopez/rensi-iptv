@@ -21,6 +21,7 @@ class QaPlayerProbe {
   Element? _view;
   bool _active = false, _firstFrame = false, _reading = false, _warned = false;
   int _ticks = 0;
+  Duration? _startPosition;
 
   /// Reproductor en pantalla, o null.
   Player? get player => _player;
@@ -76,6 +77,7 @@ class QaPlayerProbe {
     _view = view;
     _player = player;
     _firstFrame = _warned = false;
+    _startPosition = null;
     _subs
       ..add(player.stream.error.listen((e) => _emit('error', {'msg': e})))
       ..add(player.stream.completed.where((done) => done).listen((_) => _emit('completed')))
@@ -85,7 +87,8 @@ class QaPlayerProbe {
       // Cambio de episodio o reapertura: vuelve a medir el primer fotograma.
       ..add(player.stream.playlist.listen((_) {
         if (!_firstFrame) return;
-        _firstFrame = false;
+        _firstFrame = _warned = false;
+        _startPosition = null;
         _clock.reset();
         _emit('opening');
       }));
@@ -125,7 +128,11 @@ class QaPlayerProbe {
       if (player != _player || _firstFrame) return;
       if (configured != 'yes' || frame < 1) {
         // El audio avanza sin imagen: mpv no pudo abrir la salida de vídeo.
-        if (!_warned && player!.state.position > const Duration(seconds: 5)) {
+        final position = player!.state.position;
+        if (position == Duration.zero) return;
+        // Desde la posición inicial: puede haberse abierto a mitad.
+        final from = _startPosition ??= position;
+        if (!_warned && position - from > const Duration(seconds: 5)) {
           _warned = true;
           await _stats('no_video');
         }
