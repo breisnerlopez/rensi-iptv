@@ -18,11 +18,16 @@ import 'package:rensi_iptv/navigation/home/home_rows.dart';
 import 'package:rensi_iptv/navigation/home/home_shelves.dart';
 import 'package:rensi_iptv/navigation/home/popular_controller.dart';
 import 'package:rensi_iptv/navigation/my_list.dart';
+import 'package:rensi_iptv/navigation/title_menu.dart';
 import 'package:rensi_iptv/navigation/resume_point.dart';
 import 'package:rensi_iptv/redesign/home_redesign.dart';
-import 'package:rensi_iptv/screens/catalog/catalog_labels.dart';
 import 'package:rensi_iptv/redesign/rensi_widgets.dart' show RensiKeyArt;
+import 'package:rensi_iptv/screens/catalog/catalog_labels.dart';
+import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/discovery/discovery_labels.dart';
+import 'package:rensi_iptv/services/discovery/discovery_service.dart';
 import 'package:rensi_iptv/services/tmdb_service.dart';
+import 'package:rensi_iptv/widgets/discovery/discovery_rails.dart';
 import 'package:rensi_iptv/widgets/live/remote_list.dart';
 
 /// Una fila del Inicio de TV. Todas tienen alto conocido, así que la página se
@@ -75,6 +80,7 @@ class HomeTv extends StatefulWidget {
     required this.categories,
     required this.popular,
     required this.shelves,
+    required this.discovery,
     this.layout = const HomeLayout(),
     this.playlistId = '',
     required this.onCustomize,
@@ -91,6 +97,7 @@ class HomeTv extends StatefulWidget {
   final List<CategoryViewModel> categories;
   final PopularController popular;
   final HomeShelves shelves;
+  final DiscoveryService discovery;
   final HomeLayout layout;
   final String playlistId;
   final VoidCallback onCustomize;
@@ -123,7 +130,8 @@ class _HomeTvState extends State<HomeTv> {
   static const EdgeInsets _sides =
       EdgeInsets.only(left: 16 - _ring, right: 32 - _ring);
 
-  final ScrollController _scroll = ScrollController();
+  /// Sin guardar el desplazamiento: los carriles lo leerían como suyo.
+  final ScrollController _scroll = ScrollController(keepScrollOffset: false);
   final Map<String, RemoteListController> _rails = {};
   /// Tarjeta recordada en cada fila.
   final Map<String, String> _remembered = {};
@@ -273,6 +281,9 @@ class _HomeTvState extends State<HomeTv> {
         for (final block in widget.layout.visible)
           ...switch (block) {
             HomeBlock.continueWatching => _continueRow(),
+            HomeBlock.upNext => _upNextRow(),
+            HomeBlock.newEpisodes => _newEpisodesRow(),
+            HomeBlock.because => _becauseRows(),
             HomeBlock.myList => _myListRow(),
             HomeBlock.recentMovies => _itemsRow('recent_movies',
                 block.title(context), widget.shelves.movies),
@@ -341,6 +352,88 @@ class _HomeTvState extends State<HomeTv> {
     ];
   }
 
+  double get _landscapeRow => RensiLandscapeCard.sizeOf(context,
+          width: RensiMetrics.tv.landscapeWidth)
+      .height;
+
+  List<_HomeRow> _upNextRow() {
+    final items = _unique(
+        widget.discovery.upNextRow(
+            besideContinueWatching:
+                !widget.layout.hidden.contains(HomeBlock.continueWatching)),
+        (i) => i.id);
+    if (items.isEmpty) return const [];
+    return [
+      _HomeRow(
+        id: 'up_next',
+        title: context.loc.dsc_up_next,
+        cards: _landscapeRow,
+        keys: [for (final i in items) i.id],
+        spotlight: (n) => HomeSpotlight(
+          id: 'dsc:${items[n].id}',
+          title: items[n].title,
+          meta: DiscoveryLabels.details(context.loc, items[n],
+              source: !items[n].isFrom(AppState.currentPlaylist)),
+          synopsis: items[n].episode?.title,
+          backdrop: items[n].version.backdrop,
+        ),
+        build: (context, node, n) => UpNextCard(
+          key: ValueKey('f:home:up_next:${items[n].id}'),
+          item: items[n],
+          focusNode: node,
+          width: RensiMetrics.tv.landscapeWidth,
+          reveal: const RensiReveal.none(),
+        ),
+      ),
+    ];
+  }
+
+  List<_HomeRow> _newEpisodesRow() {
+    final items = _unique(widget.discovery.newEpisodes, (i) => i.id);
+    if (items.isEmpty) return const [];
+    return [
+      _HomeRow(
+        id: 'new_episodes',
+        title: context.loc.dsc_new_episodes,
+        cards: _landscapeRow,
+        keys: [for (final i in items) i.id],
+        spotlight: (n) => HomeSpotlight(
+          id: 'dsc:${items[n].id}',
+          title: items[n].title,
+          meta: [DiscoveryLabels.newEpisodes(context.loc, items[n])],
+          backdrop: items[n].version.backdrop,
+        ),
+        build: (context, node, n) => NewEpisodesCard(
+          key: ValueKey('f:home:new_episodes:${items[n].id}'),
+          item: items[n],
+          focusNode: node,
+          width: RensiMetrics.tv.landscapeWidth,
+          reveal: const RensiReveal.none(),
+        ),
+      ),
+    ];
+  }
+
+  List<_HomeRow> _becauseRows() => [
+        for (final row in widget.discovery.because)
+          _HomeRow(
+            id: 'because:${row.id}',
+            title: context.loc.dsc_because(row.seed),
+            cards: _posterRow,
+            keys: [for (final e in row.items) e.key],
+            spotlight: (n) =>
+                HomeSpotlight(id: row.items[n].key, title: row.items[n].title),
+            build: (context, node, n) => DiscoveryPosterCard(
+              key: ValueKey('f:home:because:${row.items[n].key}'),
+              entry: row.items[n],
+              series: row.id.startsWith('s:'),
+              focusNode: node,
+              width: RensiMetrics.tv.posterWidth,
+              reveal: const RensiReveal.none(),
+            ),
+          ),
+      ];
+
   List<_HomeRow> _myListRow() {
     final mine = _unique(widget.shelves.myList, (c) => c.key);
     if (mine.isEmpty) return const [];
@@ -356,6 +449,8 @@ class _HomeTvState extends State<HomeTv> {
           item: mine[i].content,
           badge: mine[i].fromActivePlaylist ? null : mine[i].origin.name,
           onTap: () => widget.onOpenMine(mine[i]),
+          onMenu: (tile) => TitleMenu.show(tile, mine[i].content,
+              origin: mine[i].origin, favoriteIds: mine[i].favIds),
         ),
       ),
     ];
@@ -403,6 +498,7 @@ class _HomeTvState extends State<HomeTv> {
               ? null
               : context.loc.search_not_in_lists,
           onTap: () => widget.popular.open(context, popular[i], widget.onOpen),
+          onMenu: (tile) => widget.popular.menu(tile, popular[i]),
         ),
       ),
     ];
@@ -435,6 +531,7 @@ class _HomeTvState extends State<HomeTv> {
                 node: node,
                 item: items[i],
                 onTap: () => widget.onOpen(items[i]),
+                onMenu: (tile) => TitleMenu.show(tile, items[i]),
               ),
       ),
     ];
@@ -451,7 +548,10 @@ class _HomeTvState extends State<HomeTv> {
   }
 
   static double _extent(_HomeRow r) => switch (r.id) {
-        'continue' => RensiMetrics.tv.landscapeWidth + RensiMetrics.tv.cardGap,
+        'continue' ||
+        'up_next' ||
+        'new_episodes' =>
+          RensiMetrics.tv.landscapeWidth + RensiMetrics.tv.cardGap,
         'popular_window' => 140,
         'customize' => 240,
         _ => RensiMetrics.tv.posterWidth + RensiMetrics.tv.cardGap,
@@ -564,7 +664,7 @@ class _HomeTvState extends State<HomeTv> {
               top: _top,
               bottom: 0,
               child: ListView.builder(
-                key: const PageStorageKey('home_rows'),
+                key: const ValueKey('home_rows'),
                 controller: _scroll,
                 // Sitio para anclar también el último carril.
                 padding: EdgeInsets.only(
@@ -574,6 +674,10 @@ class _HomeTvState extends State<HomeTv> {
                 ),
                 cacheExtent: 420,
                 itemCount: _rows.length,
+                // Altos exactos: al entrar una fila por encima, una lista sin
+                // ellos conserva posiciones viejas y el ancla se descoloca.
+                itemExtentBuilder: (i, _) =>
+                    i < _rows.length ? _rows[i].height : null,
                 findChildIndexCallback: (key) {
                   final i = _rows.indexWhere(
                       (r) => r.id == (key as ValueKey<String>).value);
@@ -873,12 +977,16 @@ class _PosterCard extends StatelessWidget {
     required this.node,
     required this.item,
     required this.onTap,
+    required this.onMenu,
     this.badge,
   });
 
   final FocusNode node;
   final ContentItem item;
   final VoidCallback onTap;
+
+  /// OK mantenido o MENU: «Más opciones».
+  final void Function(BuildContext tile) onMenu;
   final String? badge;
 
   @override
@@ -897,6 +1005,7 @@ class _PosterCard extends StatelessWidget {
           : CatalogLabels(context, series: false).rating(rating),
       badge: badge,
       onPressed: onTap,
+      onLongPress: () => onMenu(context),
     );
   }
 }

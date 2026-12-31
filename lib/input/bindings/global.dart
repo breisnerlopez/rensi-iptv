@@ -7,7 +7,7 @@ import 'package:rensi_iptv/input/rensi_action.dart';
 /// Una entrada por CADA tecla del catálogo (lo exige
 /// `test/input/key_table_test.dart`); `inherit` = lo que diga la tabla global.
 final Map<RemoteKey, KeyBinding> globalBindings = {
-  RemoteKeys.guide: const KeyBinding(RensiAction.goLive),
+  RemoteKeys.guide: const KeyBinding(RensiAction.goGuide),
   RemoteKeys.channelUp: KeyBinding.unassigned,
   RemoteKeys.channelDown: KeyBinding.unassigned,
   RemoteKeys.menu: const KeyBinding(

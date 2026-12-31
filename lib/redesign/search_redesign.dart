@@ -11,6 +11,7 @@ class SearchRedesign extends StatelessWidget {
     required this.onOpen,
     this.initialPerson,
     this.initialQuery,
+    this.startWithVoice = false,
   });
 
   /// Abre lo elegido. Si devuelve un `Future` que termina al volver, la lista
@@ -23,10 +24,14 @@ class SearchRedesign extends StatelessWidget {
   /// Empieza con esto escrito y, en TV, con el foco en el primer resultado.
   final String? initialQuery;
 
+  /// Empieza escuchando (botón de búsqueda por voz del mando).
+  final bool startWithVoice;
+
   @override
   Widget build(BuildContext context) => SearchScreen(
         onOpen: onOpen,
         initialPerson: initialPerson,
         initialQuery: initialQuery,
+        startWithVoice: startWithVoice,
       );
 }

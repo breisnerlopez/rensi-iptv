@@ -384,6 +384,9 @@ class _RemoteListState extends State<RemoteList> {
         _viewport = _horizontal ? box.maxWidth : box.maxHeight;
         // Al volver a un grupo se abre donde se dejó, sin animación.
         _scroll ??= ScrollController(
+          // La posición la da la fila recordada. Guardada en PageStorage, un
+          // carril del Inicio heredaba la de otro.
+          keepScrollOffset: false,
           initialScrollOffset: _current == 0
               ? 0
               : _offsetFor(_current, 0).clamp(

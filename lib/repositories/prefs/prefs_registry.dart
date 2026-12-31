@@ -14,6 +14,7 @@ import 'copia_prefs.dart';
 import 'core_prefs.dart';
 import 'decoder_prefs.dart';
 import 'descargas_prefs.dart';
+import 'descubrir_prefs.dart';
 import 'diagnostico_prefs.dart';
 import 'diseno_prefs.dart';
 import 'drive_prefs.dart';
@@ -50,6 +51,7 @@ abstract final class PrefsRegistry {
     copiaPrefs,
     decoderPrefs,
     descargasPrefs,
+    descubrirPrefs,
     diagnosticoPrefs,
     disenoPrefs,
     drivePrefs,

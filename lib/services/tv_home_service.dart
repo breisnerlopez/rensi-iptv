@@ -25,6 +25,7 @@ import 'package:rensi_iptv/screens/m3u/series/m3u_episode_screen.dart';
 import 'package:rensi_iptv/screens/m3u/series/m3u_series_screen.dart';
 import 'package:rensi_iptv/screens/series/episode_screen.dart';
 import 'package:rensi_iptv/screens/xtream-codes/xtream_code_home_screen.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
@@ -1427,9 +1428,13 @@ class TvHomeService {
   /// wins: those before it are dropped, or closed if already open.
   Future<void> _openSafely(TvHomeLink link) {
     final turn = ++_linkTurn;
-    // Also closes a PIN dialog the previous one may be waiting for.
-    _popToHome();
+    // Also closes a PIN dialog the previous one may be waiting for. Not under
+    // the app lock, which watches the route it covers: [_open] will do it.
+    if (!AppLock.locked.value) _popToHome();
     return _opening = _opening.then((_) async {
+      if (turn != _linkTurn) return;
+      // Con la app cerrada con PIN sonaría detrás del bloqueo.
+      if (!await AppLock.opened()) return;
       if (turn == _linkTurn) await _openOrTell(link);
     });
   }

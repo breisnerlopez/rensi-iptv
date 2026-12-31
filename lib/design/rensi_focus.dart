@@ -388,13 +388,20 @@ abstract final class RensiKeyRepeat {
 
   static bool get active => _active;
 
+  /// Dónde estaba el foco al bajar OK, mientras siga apretado.
+  static FocusNode? _okOrigin;
+
   static void _attach() {
-    if (_users++ == 0) HardwareKeyboard.instance.addHandler(_onKey);
+    if (_users++ > 0) return;
+    HardwareKeyboard.instance.addHandler(_onKey);
+    FocusManager.instance.addEarlyKeyEventHandler(_onEarlyKey);
   }
 
   static void _detach() {
     if (--_users == 0) {
       HardwareKeyboard.instance.removeHandler(_onKey);
+      FocusManager.instance.removeEarlyKeyEventHandler(_onEarlyKey);
+      _okOrigin = null;
       _active = false;
     }
   }
@@ -403,6 +410,24 @@ abstract final class RensiKeyRepeat {
     _active = event is KeyRepeatEvent;
     _event = event;
     return false;
+  }
+
+  /// Un OK mantenido solo cuenta donde empezó. Si abrió una pantalla o un menú,
+  /// sus repeticiones no pulsan lo que haya allí: los botones de Material las
+  /// aceptan y la ficha recién abierta se ponía a reproducir sola.
+  static KeyEventResult _onEarlyKey(KeyEvent event) {
+    if (!_RensiFocusableState._ok.contains(event.logicalKey)) {
+      return KeyEventResult.ignored;
+    }
+    final now = FocusManager.instance.primaryFocus;
+    if (event is KeyDownEvent) {
+      _okOrigin = now;
+    } else if (event is KeyRepeatEvent &&
+        _okOrigin != null &&
+        !identical(now, _okOrigin)) {
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 }
 

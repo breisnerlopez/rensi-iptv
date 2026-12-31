@@ -8,6 +8,7 @@ import 'package:rensi_iptv/controllers/cast_sender_controller.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/guia_icons.dart';
+import 'package:rensi_iptv/input/input.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
@@ -69,6 +70,7 @@ class EpgGuideScreen extends StatefulWidget {
     this.tune,
     this.preview,
     this.previewPlayer,
+    this.beforeArchive,
     this.search,
     this.store,
     this.panel,
@@ -89,6 +91,10 @@ class EpgGuideScreen extends StatefulWidget {
 
   /// Reproductor de la vista previa (tests).
   final EpgPreviewPlayer Function()? previewPlayer;
+
+  /// La guía está encima de un reproductor en marcha: no abre vídeo propio y
+  /// espera a esto (cerrarlo) antes de poner algo del archivo.
+  final Future<void> Function()? beforeArchive;
 
   /// Búsqueda de programas (tests); por defecto, la guía guardada.
   final EpgSearch? search;
@@ -117,6 +123,7 @@ class _EpgGuideScreenState extends State<EpgGuideScreen> {
 
   /// En los tests con datos inventados no se abre vídeo salvo que lo pidan.
   late final EpgPreviewController? _video = widget.preview != null ||
+          widget.beforeArchive != null ||
           (widget.store != null && widget.previewPlayer == null)
       ? null
       : EpgPreviewController(
@@ -422,6 +429,7 @@ class _EpgGuideScreenState extends State<EpgGuideScreen> {
 
   Future<void> _playArchive(EpgChannelRef channel, EpgProgramme p) async {
     await _video?.release();
+    await widget.beforeArchive?.call();
     if (!mounted) return;
     await epgPlayArchive(context,
         streamId: channel.id,
@@ -725,8 +733,34 @@ class _EpgGuideScreenState extends State<EpgGuideScreen> {
   bool get _listMode =>
       _phoneList && RensiFormFactor.of(context) == RensiFormFactor.phone;
 
+  /// Botones del mando reasignados.
+  late final Map<RensiAction, RemoteActionHandler> _remoteActions = {
+    RensiAction.channelGroups:
+        _remote(() => _showGroups ? _closeGroups() : _openGroups()),
+    RensiAction.guideNow: _remote(_c.goHome),
+    RensiAction.guideNextDay: _remote(() => _c.shiftDays(1)),
+    RensiAction.guidePreviousDay: _remote(() => _c.shiftDays(-1)),
+    RensiAction.toggleMyList: _remote(_favorite),
+  };
+
+  RemoteActionHandler _remote(VoidCallback action) => (_) {
+        if (_c.status != EpgGuideStatus.ready) return false;
+        action();
+        return true;
+      };
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => RemoteContextScope(
+        remoteContext: RemoteContext.guide,
+        controls: _showGroups,
+        child: RemoteActionScope(
+          actions: _remoteActions,
+          onlyWithFocus: true,
+          child: _screen(context),
+        ),
+      );
+
+  Widget _screen(BuildContext context) {
     return PopScope<Object?>(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
