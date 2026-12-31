@@ -18,6 +18,7 @@ import 'package:rensi_iptv/navigation/home/home_layout.dart';
 import 'package:rensi_iptv/navigation/home/home_rows.dart';
 import 'package:rensi_iptv/navigation/home/home_shelves.dart';
 import 'package:rensi_iptv/navigation/home/popular_controller.dart';
+import 'package:rensi_iptv/navigation/home/staged_card.dart';
 import 'package:rensi_iptv/navigation/my_list.dart';
 import 'package:rensi_iptv/navigation/title_menu.dart';
 import 'package:rensi_iptv/navigation/resume_point.dart';
@@ -829,6 +830,21 @@ class _HomeTvState extends State<HomeTv> {
     );
   }
 
+  /// El sitio de una carátula que aún no se ha montado.
+  static Widget _block(_HomeRow r, RensiColors c) => Padding(
+        padding: const EdgeInsets.all(_ring),
+        child: SizedBox(
+          width: _extent(r) - RensiMetrics.tv.cardGap,
+          height: _extent(r) > 150
+              ? RensiMetrics.tv.landscapeHeight
+              : RensiMetrics.tv.posterHeight,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+                color: c.surface2, borderRadius: RensiRadius.imageAll),
+          ),
+        ),
+      );
+
   Widget _rowWidget(BuildContext context, int i) {
     final r = _rows[i];
     if (r.id.startsWith('c:')) RedesignHome.debugRailBuilds++;
@@ -870,9 +886,18 @@ class _HomeTvState extends State<HomeTv> {
                   : _sides,
               onFocusIndex: (index) => _onCardFocus(r.id, index),
               onCross: (d) => _cross(r.id, d),
+              ahead: 1,
               itemBuilder: (context, index, node) => Align(
                 alignment: AlignmentDirectional.topStart,
-                child: r.build(context, node, index),
+                child: StagedCard(
+                  waiting: _block(r, c),
+                  // Hasta que se pulsa algo no hay fila que entre: todo de una.
+                  now: !_touched ||
+                      r.cards < 100 || // chips: no cuestan nada
+                      r.id == _focusedRow ||
+                      r.keys[index] == (_remembered[r.id] ?? r.keys.first),
+                  builder: (context) => r.build(context, node, index),
+                ),
               ),
             ),
           ),
