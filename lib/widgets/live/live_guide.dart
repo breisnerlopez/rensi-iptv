@@ -193,7 +193,9 @@ class _LiveGuideBuilderState extends State<LiveGuideBuilder> {
       return true;
     }
     final at = box.localToGlobal(Offset.zero, ancestor: viewport) & box.size;
-    return at.overlaps(Offset.zero & viewport.size);
+    // +1: antes de saber el programa puede medir cero, y un rectángulo vacío
+    // no se cruza con nada.
+    return at.inflate(1).overlaps(Offset.zero & viewport.size);
   }
 
   Future<void> _load() async {

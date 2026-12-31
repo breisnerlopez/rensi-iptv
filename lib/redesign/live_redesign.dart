@@ -1145,7 +1145,9 @@ class _ChannelDetail extends StatelessWidget {
                   LiveGuideBuilder(
                     item: item,
                     guide: guide,
-                    delay: Duration.zero,
+                    // Se suma a `detailDelay`: pasar páginas deprisa no pide la
+                    // guía de cada canal en el que se para un instante.
+                    delay: const Duration(milliseconds: 150),
                     builder: (context, now, next, loaded) =>
                         _programmes(context, now, next, loaded),
                   ),

@@ -308,6 +308,13 @@ void main() {
           CatalogKind.movies);
       expect(focusedKey(), isNot(startsWith('f:rail')));
       await shot(tester, 'nav_movies.png');
+      // El catálogo real encadena con el armazón: rejilla → categorías → raíl.
+      await androidBack(tester);
+      expect(focusedKey(), isNot(startsWith('f:rail')));
+      await androidBack(tester);
+      expect(focusedKey(), 'f:rail:movies');
+      await key(tester, kRight);
+      expect(focusedKey(), isNot(startsWith('f:rail')));
       shell(tester).goTo(AppSection.series);
       await settle(tester);
       expect(

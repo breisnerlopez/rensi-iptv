@@ -275,7 +275,9 @@ void main() {
       });
       await pumpLive(tester, tv960, epg: epg);
       await tester.pump(const Duration(seconds: 2));
-      expect(find.text('Programa de b0'), findsWidgets);
+      expect(find.text('Programa de b0'), findsNWidgets(2),
+          reason: 'en la fila y en la ficha del canal');
+      expect(find.text('Sinopsis'), findsOneWidget);
       expect(peak, lessThanOrEqualTo(4));
       expect(asked.length, lessThan(40));
       await shot(tester, 'nav_live_epg.png');
