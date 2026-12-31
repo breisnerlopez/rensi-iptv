@@ -5,10 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/qa/qa_bridge.dart';
+import 'package:rensi_iptv/qa/qa_commands.dart';
 import 'package:rensi_iptv/qa/qa_frame_probe.dart';
 import 'package:rensi_iptv/qa/qa_mode.dart';
 import 'package:rensi_iptv/qa/qa_nav_probe.dart';
 import 'package:rensi_iptv/qa/qa_runtime.dart';
+import 'package:rensi_iptv/services/voice_search_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -41,6 +43,23 @@ void main() {
     expect(await QaBridge.instance.connect(), isNull);
     QaBridge.instance.beacon('READY');
     expect(calls.map((c) => c.method), ['info']);
+  });
+
+  test('voice-result llega a Buscar solo si está a la vista', () async {
+    final heard = <String>[];
+    final sub = voiceSearchService.injected.listen(heard.add);
+    addTearDown(() {
+      voiceSearchService.searchOnTop = null;
+      return sub.cancel();
+    });
+    await QaRuntime.instance.enqueue(const QaVoice('dune'));
+    await pumpEventQueue();
+    expect(heard, isEmpty);
+
+    voiceSearchService.searchOnTop = () => true;
+    await QaRuntime.instance.enqueue(const QaVoice('dune'));
+    await pumpEventQueue();
+    expect(heard, ['dune']);
   });
 
   test('sin puente nativo se rinde', () async {

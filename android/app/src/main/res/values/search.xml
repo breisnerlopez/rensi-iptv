@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- `applicationId` + «.search»: una variante con otro id debe sobrescribirlo. -->
+    <string name="app_search_authority" translatable="false">info.breisner.rensi.iptv.search</string>
+    <string name="app_search_label">Rensi IPTV</string>
+    <string name="app_search_description">Películas, series y canales de tus listas</string>
+</resources>
