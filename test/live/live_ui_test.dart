@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,12 +16,17 @@ import 'package:rensi_iptv/screens/live_stream/live_stream_screen.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/epg_service.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/live/live_handover.dart';
 import 'package:rensi_iptv/services/live/live_recents.dart';
 import 'package:rensi_iptv/services/live/live_rules.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
+import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/widgets/live/live_channel_source.dart';
+import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
+import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
 
 import '../navigation/nav_harness.dart';
+import '../widgets/player/controls/fake_controls_delegate.dart';
 import 'live_support.dart';
 
 /// Tarda en cerrar, como un descodificador de verdad.
@@ -44,12 +51,40 @@ class _FakePreview implements EpgPreviewPlayer {
   }
 }
 
+/// Reproductor cuya conexión tarda en cerrarse más que su pantalla.
+class _SlowPlayer extends StatefulWidget {
+  const _SlowPlayer(this.log, this.closing);
+  final List<String> log;
+  final Duration closing;
+  @override
+  State<_SlowPlayer> createState() => _SlowPlayerState();
+}
+
+class _SlowPlayerState extends State<_SlowPlayer> {
+  @override
+  void initState() {
+    super.initState();
+    PlayerState.isPlayerActive = true;
+  }
+
+  @override
+  void dispose() {
+    PlayerState.isPlayerActive = false;
+    final log = widget.log;
+    PlayerState.released =
+        Future<void>.delayed(widget.closing, () => log.add('cierra'));
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+}
+
 void main() {
   setUpAll(loadFonts);
   setUp(() {
     resetNavigation();
     ParentalService.instance.relock();
-    LiveRecents.paused = false;
     LiveRedesign.lastChannelWanted = false;
   });
   tearDown(tearDownHarness);
@@ -338,6 +373,78 @@ void main() {
 
   group('pantalla del canal', () {
     setUp(() => setUpHarness());
+    testWidgets('en incógnito no se apunta nada; al quitarlo, sí',
+        (tester) async {
+      await seed(tester);
+      late List<ContentItem> sport;
+      await tester.runAsync(() async {
+        final source = LiveChannelSource(fakePlaylist);
+        sport = await source.page(await groupOf(source, 'c:p1d'), 0);
+      });
+      final d = FakeControlsDelegate.live()..setIncognito(true);
+      final c = TvPlayerController(delegate: d);
+      addTearDown(c.dispose);
+      await pumpAt(
+          tester,
+          LiveStreamScreen(
+              content: sport[0],
+              player: (_, __) => TvPlayerControls(controller: c)),
+          tv960);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(c.snap.incognito, isTrue);
+      await tester.pump(const Duration(seconds: 12));
+      expect(await LiveRecents.read('p1'), isNull);
+      expect(await LiveRecents.last(), isNull);
+      d.setIncognito(false);
+      EventBus().emit('player_content_item', sport[1]);
+      await tester.pump(const Duration(seconds: 12));
+      expect(await LiveRecents.read('p1'), ['d1']);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('cambiar de reproductor espera a que el anterior cierre',
+        (tester) async {
+      final log = <String>[];
+      final key = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+          MaterialApp(navigatorKey: key, home: const Text('inicio')));
+      Future<bool> replace() => replacePlayer(
+          key.currentState!, () async => log.add('abre'),
+          isPlayer: (w) => w is _SlowPlayer);
+      Future<void> play(Duration closing) async {
+        key.currentState!.push(MaterialPageRoute<void>(
+            builder: (_) => _SlowPlayer(log, closing)));
+        await tester.pumpAndSettle();
+      }
+
+      await play(const Duration(seconds: 3));
+      bool? opened;
+      unawaited(replace().then((v) => opened = v));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(PlayerState.isPlayerActive, isFalse, reason: 'ya no está');
+      expect(log, isEmpty, reason: 'pero su conexión sigue abierta');
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(log, ['cierra', 'abre']);
+      expect(opened, isTrue);
+
+      // Atascado: no se abre una segunda conexión.
+      log.clear();
+      opened = null;
+      await play(const Duration(minutes: 1));
+      unawaited(replace().then((v) => opened = v));
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(opened, isFalse);
+      expect(log, isEmpty);
+      await tester.pump(const Duration(minutes: 1));
+      PlayerState.released = Future.value();
+    });
+
     testWidgets('Recientes solo tras 10 s seguidos, y la cola se amplía',
         (tester) async {
       await seed(tester);

@@ -15,27 +15,29 @@ abstract final class LiveRecents {
   static const String changedEvent = 'live_recents_changed';
   static const int _perPlaylist = 50, _total = 200;
 
-  /// El modo incógnito del reproductor lo pone a true: nada de esa sesión deja
-  /// rastro.
-  static bool paused = false;
-
   static Future<void>? _tail;
 
-  /// Claves de canal, de la más reciente a la más antigua; null si aún no se ha
-  /// guardado ninguna (se usa entonces el historial).
+  /// Claves de canal, de la más reciente a la más antigua; null si en esa lista
+  /// nunca se ha guardado ninguna (se usa entonces el historial). Vaciarla no la
+  /// vuelve a dejar sin estrenar: queda una marca, su entrada con clave vacía.
   static Future<List<String>?> read(String playlistId) async {
     final mine = [
-      for (final (p, k) in await readAll())
+      for (final (p, k) in _decode(await liveRecentChannels.read()))
         if (p == playlistId) k,
     ];
     return mine.isEmpty
         ? null
-        : mine.take(await liveRecentsCount.read()).toList();
+        : mine
+            .where((k) => k.isNotEmpty)
+            .take(await liveRecentsCount.read())
+            .toList();
   }
 
   /// `(lista, clave)` de todas las listas, por orden.
-  static Future<List<(String, String)>> readAll() async =>
-      _decode(await liveRecentChannels.read());
+  static Future<List<(String, String)>> readAll() async => [
+        for (final e in _decode(await liveRecentChannels.read()))
+          if (e.$2.isNotEmpty) e,
+      ];
 
   /// El canal anterior al que se está viendo ([current]), también de la sesión
   /// pasada. Null si no hay otro.
@@ -50,7 +52,6 @@ abstract final class LiveRecents {
   }
 
   static Future<void> add(String playlistId, ContentItem item) async {
-    if (paused) return;
     final entry = (playlistId, EpgChannels.keyOf(item));
     await liveLastChannel.write(jsonEncode([entry.$1, entry.$2]));
     await _update((all) {
@@ -83,9 +84,16 @@ abstract final class LiveRecents {
     final previous = _tail;
     Future<void> run() async {
       await previous;
-      final all = change(await readAll());
+      final before = _decode(await liveRecentChannels.read());
+      final all = change([
+        for (final e in before)
+          if (e.$2.isNotEmpty) e,
+      ]);
+      final emptied = {for (final (p, _) in before) p}
+          .difference({for (final (p, _) in all) p});
       await liveRecentChannels.write(jsonEncode([
         for (final (p, k) in all) [p, k],
+        for (final p in emptied) [p, ''],
       ]));
       EventBus().emit(changedEvent, null);
     }

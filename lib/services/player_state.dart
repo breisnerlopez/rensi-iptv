@@ -51,6 +51,10 @@ abstract class PlayerState {
   /// in dispose) — unlike [currentContent], which is never nulled. Used to skip
   /// a background catalogue refresh while the user is watching (incl. PiP).
   static bool isPlayerActive = false;
+
+  /// Termina cuando el último reproductor cerrado ha soltado su conexión y su
+  /// decodificador, no solo su pantalla.
+  static Future<void> released = Future.value();
   static bool showChannelList = false;
   static bool showVideoInfo = false;
   static bool showVideoSettings = false;

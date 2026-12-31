@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
@@ -13,6 +14,7 @@ import 'package:rensi_iptv/repositories/prefs/vivo_prefs.dart';
 import 'package:rensi_iptv/services/epg/epg_models.dart';
 import 'package:rensi_iptv/services/live/live_favorites.dart';
 import 'package:rensi_iptv/services/live/live_recents.dart';
+import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/live/live_rules.dart';
 import 'package:rensi_iptv/services/live/m3u_catchup.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
@@ -84,7 +86,14 @@ class LiveChannelSource {
   /// Orden elegido por el usuario: los `rowid` de cada grupo, ya ordenados. Son
   /// 8 bytes por canal; las filas se siguen leyendo por páginas.
   final Map<String, Future<List<int>>> _sorted = {};
-  List<_IndexEntry>? _index;
+
+  /// Índice del filtro y con qué se hizo: solo se rehace si cambia el catálogo o
+  /// lo oculto, no con cada favorito o canal visto.
+  Future<List<_IndexEntry>>? _index;
+  Object? _indexOf;
+
+  static int _catalogue = 0;
+  static StreamSubscription<dynamic>? _catalogueSub;
 
   /// Categorías que no deben asomar en los grupos mezclados.
   Set<String> get _excluded =>
@@ -92,7 +101,6 @@ class LiveChannelSource {
 
   /// Los grupos, con su recuento real. Vuelve a leer ajustes y base de datos.
   Future<List<LiveGroup>> groups() async {
-    _index = null;
     _sorted.clear();
     _rules = await LiveRules.load(playlist.id);
     _hidden = (await UserPreferences.getHiddenCategories()).toSet();
@@ -100,6 +108,7 @@ class LiveChannelSource {
     final unlocked = ParentalService.instance.isUnlocked;
 
     final counts = await _countByCategory();
+    _keepIndexIfSame(counts);
     final categories = await (_db.select(_db.categories)
           ..where((c) =>
               c.playlistId.equals(playlist.id) & c.type.equals('live'))
@@ -159,6 +168,19 @@ class LiveChannelSource {
       for (final id in _rules.pinned) ...all.where((c) => c.categoryId == id),
       ...rest,
     ];
+  }
+
+  void _keepIndexIfSame(Map<String?, int> counts) {
+    _catalogueSub ??=
+        EventBus().on<dynamic>('catalogue_changed').listen((_) => _catalogue++);
+    final now = jsonEncode([
+      _catalogue,
+      for (final e in counts.entries) [e.key, e.value],
+      ..._rules.hidden,
+    ]);
+    if (now == _indexOf) return;
+    _indexOf = now;
+    _index = null;
   }
 
   LiveRules rulesOf(ContentItem item) => _rules;
@@ -390,7 +412,14 @@ class LiveChannelSource {
       return const LiveGroup(
           kind: LiveGroupKind.search, id: 'search:', count: 0, ids: []);
     }
-    final index = _index ??= await _loadIndex();
+    final loading = _index ??= _loadIndex();
+    final List<_IndexEntry> index;
+    try {
+      index = await loading;
+    } catch (_) {
+      if (identical(_index, loading)) _index = null;
+      rethrow;
+    }
     final excluded = _excluded;
     final ids = [
       for (final e in index)
@@ -409,18 +438,32 @@ class LiveChannelSource {
   static const _accented = 'àáâãäåèéêëìíîïòóôõöùúûüñçý';
   static const _plain = 'aaaaaaeeeeiiiiooooouuuuncy';
 
+  static final RegExp _separators = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
+
   static String foldForSearch(String input) {
+    final lower = input.toLowerCase();
     final out = StringBuffer();
-    for (final rune in input.toLowerCase().runes) {
-      final ch = String.fromCharCode(rune);
-      final at = _accented.indexOf(ch);
-      out.write(at >= 0 ? _plain[at] : ch);
+    var plain = true; // solo a-z y 0-9: no hace falta la expresión regular
+    for (final c in lower.codeUnits) {
+      if ((c >= 0x61 && c <= 0x7a) || (c >= 0x30 && c <= 0x39)) {
+        out.writeCharCode(c);
+        continue;
+      }
+      if (c < 0x80) {
+        out.writeCharCode(0x20);
+        continue;
+      }
+      final at = _accented.indexOf(String.fromCharCode(c));
+      if (at < 0) plain = false;
+      at >= 0 ? out.write(_plain[at]) : out.writeCharCode(c);
     }
-    return out
-        .toString()
-        .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
+    return (plain
+            ? out.toString().replaceAll(_spaces, ' ')
+            : out.toString().replaceAll(_separators, ' '))
         .trim();
   }
+
+  static final RegExp _spaces = RegExp(' +');
 
   // --- Consultas ------------------------------------------------------------
 
@@ -452,31 +495,38 @@ class LiveChannelSource {
     return {for (final r in rows) r.read(t.categoryId): r.read(n) ?? 0};
   }
 
+  /// Canales que se pliegan de una vez: poco más de un fotograma en una TV.
+  static const int _indexPage = 500;
+
+  /// Por tandas, soltando el hilo de la interfaz entre una y otra: de una vez,
+  /// 30.000 canales la paraban medio segundo en un servidor.
   Future<List<_IndexEntry>> _loadIndex() async {
-    if (_xtream) {
-      final t = _db.liveStreams;
-      final rows = await (_db.selectOnly(t)
-            ..addColumns([t.streamId, t.name, t.categoryId])
-            ..where(t.playlistId.equals(playlist.id) & _shown(t.streamId))
-            ..orderBy([_rowOrder]))
+    final table = _table;
+    final id = _xtream ? _db.liveStreams.streamId : _db.m3uItems.id;
+    final name = _xtream ? _db.liveStreams.name : _db.m3uItems.name;
+    final category =
+        _xtream ? _db.liveStreams.categoryId : _db.m3uItems.categoryId;
+    final here = _xtream
+        ? _db.liveStreams.playlistId.equals(playlist.id) &
+            _shown(_db.liveStreams.streamId)
+        : _isLiveM3u(_db.m3uItems) & _shown(_m3uKey);
+    final out = <_IndexEntry>[];
+    var after = -1;
+    while (true) {
+      final rows = await (_db.selectOnly(table)
+            ..addColumns([_rowId, id, name, category])
+            ..where(here & _rowId.isBiggerThanValue(after))
+            ..orderBy([_rowOrder])
+            ..limit(_indexPage))
           .get();
-      return [
-        for (final r in rows)
-          _IndexEntry(r.read(t.streamId)!, foldForSearch(r.read(t.name) ?? ''),
-              r.read(t.categoryId)),
-      ];
+      for (final r in rows) {
+        out.add(_IndexEntry(r.read<String>(id)!,
+            foldForSearch(r.read<String>(name) ?? ''), r.read<String>(category)));
+      }
+      if (rows.length < _indexPage) return out;
+      after = rows.last.read(_rowId)!;
+      await Future<void>.delayed(Duration.zero);
     }
-    final t = _db.m3uItems;
-    final rows = await (_db.selectOnly(t)
-          ..addColumns([t.id, t.name, t.categoryId])
-          ..where(_isLiveM3u(t) & _shown(_m3uKey))
-          ..orderBy([_rowOrder]))
-        .get();
-    return [
-      for (final r in rows)
-        _IndexEntry(r.read(t.id)!, foldForSearch(r.read(t.name) ?? ''),
-            r.read(t.categoryId)),
-    ];
   }
 
   /// Los vistos de verdad ([LiveRecents]); si aún no hay ninguno (versión

@@ -11,6 +11,7 @@ import 'package:rensi_iptv/services/live/live_zap_queue.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/widgets/loading_widget.dart';
 import 'package:rensi_iptv/widgets/player/controls/player_links.dart';
+import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
 
 /// Un canal en directo a pantalla completa.
@@ -79,6 +80,7 @@ class _LiveStreamScreenState extends State<LiveStreamScreen> {
     }
     _dwell?.cancel();
     _dwell = Timer(LiveRecents.dwell, () {
+      if (_incognito) return;
       final playlistId = item.liveStream?.playlistId ??
           item.m3uItem?.playlistId ??
           AppState.currentPlaylist?.id;
@@ -86,6 +88,23 @@ class _LiveStreamScreenState extends State<LiveStreamScreen> {
     });
     _follow?.cancel();
     _follow = Timer(LiveStreamScreen.followDelay, _followChannel);
+  }
+
+  /// El modo incógnito se elige en los controles de TV: esa sesión no deja
+  /// rastro. Se mira al ir a apuntar, no antes.
+  bool get _incognito {
+    var on = false;
+    void visit(Element e) {
+      final w = e.widget;
+      if (w is TvPlayerControls) {
+        on = w.controller.snap.incognito;
+      } else if (!on) {
+        e.visitChildElements(visit);
+      }
+    }
+
+    if (mounted) context.visitChildElements(visit);
+    return on;
   }
 
   Future<void> _followChannel() async {

@@ -222,7 +222,6 @@ abstract final class EpgReminderAlerts {
   /// abrir otro canal: dos reproductores a la vez son dos descodificadores, dos
   /// audios y dos conexiones con el proveedor. Lo de debajo se conserva: ATRÁS
   /// vuelve a la ficha desde la que se veía la película.
-  @visibleForTesting
   static Future<void> closeActivePlayer(NavigatorState navigator,
       {bool Function(Widget w)? isPlayer}) async {
     if (!PlayerState.isPlayerActive) return;

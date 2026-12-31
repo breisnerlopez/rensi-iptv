@@ -28,6 +28,8 @@ import 'package:rensi_iptv/screens/xtream-codes/xtream_code_home_screen.dart';
 import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/epg/epg_models.dart';
+import 'package:rensi_iptv/services/live/live_rules.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
@@ -707,6 +709,12 @@ class TvHomeService {
         _artRetries = 0;
         scheduleSync(watchNext: false);
       }),
+    );
+    // A channel was hidden or locked: its card must go.
+    _subs.add(
+      EventBus()
+          .on<dynamic>(LiveRules.changedEvent)
+          .listen((_) => scheduleSync(watchNext: false)),
     );
     // It may bring hidden or locked categories.
     _subs.add(
@@ -1879,10 +1887,11 @@ class _XtreamCatalogue extends _Catalogue {
             TvHomePayloads.series(s, playlist),
         ],
       TvHomeRow.live => [
-          for (final l in await db.getTvHomeLive(
+          for (final l in await LiveRules.publishable(
             id,
-            limit: limit,
-            excludedCategoryIds: skip,
+            limit,
+            (n) => db.getTvHomeLive(id, limit: n, excludedCategoryIds: skip),
+            (l) => l.streamId,
           ))
             TvHomePayloads.live(l, playlist),
         ],
@@ -1955,13 +1964,18 @@ class _M3uCatalogue extends _Catalogue {
           },
       ];
     }
+    Future<List<M3uItem>> first(ContentType type, int n) =>
+        db.getTvHomeM3uItems(playlist.id, type,
+            limit: n, excludedCategoryIds: excluded);
     return [
-      for (final item in await db.getTvHomeM3uItems(
-        playlist.id,
-        row == TvHomeRow.movies ? ContentType.vod : ContentType.liveStream,
-        limit: limit,
-        excludedCategoryIds: excluded,
-      ))
+      for (final item in row == TvHomeRow.movies
+          ? await first(ContentType.vod, limit)
+          : await LiveRules.publishable(
+              playlist.id,
+              limit,
+              (n) => first(ContentType.liveStream, n),
+              (i) => EpgChannelRef.m3uKey(i.tvgId, i.name),
+            ))
         TvHomePayloads.m3u(item, playlist),
     ];
   }

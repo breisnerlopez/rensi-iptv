@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/database/database.dart';
@@ -31,7 +32,6 @@ void main() {
   setUp(() async {
     await setUpHarness();
     ParentalService.instance.relock();
-    LiveRecents.paused = false;
     AppState.currentPlaylist = p;
     await harnessDb.insertPlaylist(p);
     await seedXtream(harnessDb);
@@ -241,13 +241,34 @@ void main() {
       expect(await LiveRecents.last(), ('p1', 'n3'));
     });
 
-    test('incógnito no apunta, y se respeta el máximo elegido', () async {
+    test('quitar el último reciente no lo devuelve ni trae los del historial',
+        () async {
       final source = LiveChannelSource(p);
       final all = await source.page(await groupOf(source, 'c:p1d'), 0);
-      LiveRecents.paused = true;
+      Future<void> crossed(String id) => WatchHistoryService().saveWatchHistory(
+          WatchHistory(
+              playlistId: 'p1',
+              contentType: ContentType.liveStream,
+              streamId: id,
+              lastWatched: DateTime(2026),
+              title: id));
+      await crossed('d5');
+      expect((await groupOf(source, 'recents')).ids, ['d5'],
+          reason: 'sin estrenar: el historial');
       await LiveRecents.add('p1', all[0]);
-      expect(await LiveRecents.read('p1'), isNull);
-      LiveRecents.paused = false;
+      await LiveRecents.remove('p1', LiveRules.keyOf(all[0]));
+      expect(await LiveRecents.read('p1'), isEmpty);
+      expect(await LiveRecents.readAll(), isEmpty);
+      expect([for (final g in await source.groups()) g.id],
+          isNot(contains('recents')));
+      expect(await LiveRecents.read('p2'), isNull, reason: 'cada lista, lo suyo');
+      await LiveRecents.add('p1', all[1]);
+      expect(await LiveRecents.read('p1'), [all[1].id]);
+    });
+
+    test('se respeta el máximo elegido', () async {
+      final source = LiveChannelSource(p);
+      final all = await source.page(await groupOf(source, 'c:p1d'), 0);
       await liveRecentsCount.write(10);
       for (final i in all) {
         await LiveRecents.add('p1', i);
@@ -593,12 +614,34 @@ void main() {
     final folded = [for (final i in sorted) i.name.toLowerCase()];
     expect(folded, [...folded]..sort());
     final (_, d) = await timed(() => source.page(all, 20000));
+    // La interfaz tiene que poder pintar mientras tanto.
+    var longest = 0;
+    final beat = Stopwatch()..start();
+    void tick() {
+      final ms = beat.elapsedMilliseconds;
+      if (ms > longest) longest = ms;
+      beat.reset();
+    }
+
+    final beating =
+        Timer.periodic(const Duration(milliseconds: 1), (_) => tick());
     final (found, e) = await timed(() => source.search('canal 1234'));
+    tick();
+    beating.cancel();
+    expect(longest, lessThan(e ~/ 3), reason: 'por tandas, no de una vez');
+    await source.groups();
+    final (_, again) = await timed(() => source.search('canal 12'));
+    expect(again, lessThan(e ~/ 3), reason: 'el índice se conserva');
+    await LiveRules.setHidden('big', ['1'], true);
+    await source.groups();
+    expect((await source.search('canal 7919')).count, 2,
+        reason: 'lo oculto lo rehace: quedan 17919 y 27919');
     // 1234, 11234, 21234 y del 12340 al 12349.
     expect(found.count, 13);
     // ignore: avoid_print
     print('30.000: grupos $a ms, última página $b ms, '
-        'ordenar $c ms, página ordenada $d ms, filtrar $e ms');
+        'ordenar $c ms, página ordenada $d ms, filtrar $e ms '
+        '(parada más larga $longest ms), otra vez $again ms');
     expect(d, lessThan(500));
   });
 }

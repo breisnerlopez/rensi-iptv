@@ -49,6 +49,25 @@ class LiveRules {
   bool isLocked(ContentItem item) =>
       locked.isNotEmpty && locked.contains(keyOf(item));
 
+  /// Las [limit] primeras filas que se pueden enseñar FUERA de la app: ni
+  /// ocultas ni con candado, esté o no la sesión desbloqueada. [fetch] lee las
+  /// primeras `n`; se piden más mientras falten.
+  static Future<List<T>> publishable<T>(String playlistId, int limit,
+      Future<List<T>> Function(int n) fetch, String Function(T row) keyOf) async {
+    final rules = await load(playlistId);
+    final private = {...rules.hidden, ...rules.locked};
+    for (var n = limit;; n *= 2) {
+      final rows = await fetch(n);
+      final shown = [
+        for (final r in rows)
+          if (!private.contains(keyOf(r))) r,
+      ];
+      if (shown.length >= limit || rows.length < n) {
+        return shown.take(limit).toList();
+      }
+    }
+  }
+
   /// Hay que pedir el PIN para verlo AHORA.
   bool asksPin(ContentItem item) =>
       isLocked(item) && !ParentalService.instance.isUnlocked;
