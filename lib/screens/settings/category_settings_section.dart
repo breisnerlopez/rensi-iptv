@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/tv_home_service.dart';
@@ -7,6 +9,10 @@ import 'package:provider/provider.dart';
 import '../../controllers/xtream_code_home_controller.dart';
 import '../../redesign/rensi_widgets.dart';
 import '../../widgets/section_title_widget.dart';
+import 'package:rensi_iptv/models/all_category_sentinel.dart';
+import 'package:rensi_iptv/models/category_view_model.dart';
+import 'package:rensi_iptv/utils/responsive_helper.dart';
+import 'package:rensi_iptv/widgets/tv/tv_page_focus.dart';
 
 class CategorySettingsScreen extends StatefulWidget {
   final XtreamCodeHomeController controller;
@@ -31,6 +37,7 @@ class _CategorySettingsScreenState extends State<CategorySettingsScreen> {
   Future<void> _loadHiddenCategories() async {
     final hidden = await UserPreferences.getHiddenCategories();
     final locked = await UserPreferences.getLockedCategories();
+    if (!mounted) return;
     setState(() {
       _hiddenCategories = hidden.toSet();
       _lockedCategories = locked.toSet();
@@ -50,7 +57,7 @@ class _CategorySettingsScreenState extends State<CategorySettingsScreen> {
     });
     await UserPreferences.setLockedCategories(_lockedCategories.toList());
     // A locked category must also leave the TV home screen (no-op off TV).
-    TvHomeService.instance.scheduleSync();
+    unawaited(TvHomeService.instance.categoriesChanged());
     // Locking is a no-op without a PIN — nudge the user to set one so the lock
     // actually gates content (fail-open otherwise).
     if (adding && !await ParentalService.instance.hasPin() && mounted) {
@@ -70,7 +77,7 @@ class _CategorySettingsScreenState extends State<CategorySettingsScreen> {
       }
     });
     await UserPreferences.setHiddenCategories(_hiddenCategories.toList());
-    TvHomeService.instance.scheduleSync();
+    unawaited(TvHomeService.instance.categoriesChanged());
     await widget.controller.refreshCategoryVisibility();
   }
 
@@ -87,7 +94,7 @@ class _CategorySettingsScreenState extends State<CategorySettingsScreen> {
       }
     });
     await UserPreferences.setHiddenCategories(_hiddenCategories.toList());
-    TvHomeService.instance.scheduleSync();
+    unawaited(TvHomeService.instance.categoriesChanged());
     await widget.controller.refreshCategoryVisibility();
   }
 
@@ -113,156 +120,79 @@ class _CategorySettingsScreenState extends State<CategorySettingsScreen> {
           ),
           body: Consumer<XtreamCodeHomeController>(
             builder: (context, controller, _) {
-              return RensiSafeColumn(
-                verticalPadding: 8,
-                child: ListView(
-                children: [
-                  SectionTitleWidget(title: context.loc.live),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
+              return TvPageFocus(
+                autofocus: true,
+                child: RensiSafeColumn(
+                  verticalPadding: 8,
+                  child: ListView(
                     children: [
-                      TextButton(
-                        onPressed: () => _setAllCategoriesVisible(
-                          (widget.controller.liveCategories ?? const []).map(
-                            (c) => c.category.categoryId,
-                          ),
-                          true,
-                        ),
-                        child: Text(context.loc.select_all),
-                      ),
-                      TextButton(
-                        onPressed: () => _setAllCategoriesVisible(
-                          (widget.controller.liveCategories ?? const []).map(
-                            (c) => c.category.categoryId,
-                          ),
-                          false,
-                        ),
-                        child: Text(context.loc.deselect_all),
-                      ),
+                      ..._section(
+                          context.loc.live, controller.liveCategories ?? const []),
+                      const Divider(),
+                      ..._section(context.loc.movies, controller.movieCategories),
+                      const Divider(),
+                      ..._section(
+                          context.loc.series_plural, controller.seriesCategories),
                     ],
                   ),
-                  ...?controller.liveCategories?.map((cat) {
-                    final isHidden = _hiddenCategories.contains(
-                      cat.category.categoryId,
-                    );
-                    final isLocked =
-                        _lockedCategories.contains(cat.category.categoryId);
-                    return SwitchListTile(
-                      secondary: IconButton(
-                        icon: Icon(isLocked
-                            ? Icons.lock
-                            : Icons.lock_open_outlined),
-                        tooltip: context.loc.parental_lock_category,
-                        onPressed: () =>
-                            _toggleLocked(cat.category.categoryId),
-                      ),
-                      title: Text(cat.category.categoryName),
-                      value: !isHidden,
-                      onChanged: (val) =>
-                          _toggleHidden(val, cat.category.categoryId),
-                    );
-                  }),
-
-                  const Divider(),
-                  SectionTitleWidget(title: context.loc.movies),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      TextButton(
-                        onPressed: () => _setAllCategoriesVisible(
-                          widget.controller.movieCategories.map(
-                            (c) => c.category.categoryId,
-                          ),
-                          true,
-                        ),
-                        child: Text(context.loc.select_all),
-                      ),
-                      TextButton(
-                        onPressed: () => _setAllCategoriesVisible(
-                          widget.controller.movieCategories.map(
-                            (c) => c.category.categoryId,
-                          ),
-                          false,
-                        ),
-                        child: Text(context.loc.deselect_all),
-                      ),
-                    ],
-                  ),
-                  ...controller.movieCategories.map((cat) {
-                    final isHidden = _hiddenCategories.contains(
-                      cat.category.categoryId,
-                    );
-                    final isLocked =
-                        _lockedCategories.contains(cat.category.categoryId);
-                    return SwitchListTile(
-                      secondary: IconButton(
-                        icon: Icon(isLocked
-                            ? Icons.lock
-                            : Icons.lock_open_outlined),
-                        tooltip: context.loc.parental_lock_category,
-                        onPressed: () =>
-                            _toggleLocked(cat.category.categoryId),
-                      ),
-                      title: Text(cat.category.categoryName),
-                      value: !isHidden,
-                      onChanged: (val) =>
-                          _toggleHidden(val, cat.category.categoryId),
-                    );
-                  }),
-
-                  const Divider(),
-                  SectionTitleWidget(title: context.loc.series_plural),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      TextButton(
-                        onPressed: () => _setAllCategoriesVisible(
-                          widget.controller.seriesCategories.map(
-                            (c) => c.category.categoryId,
-                          ),
-                          true,
-                        ),
-                        child: Text(context.loc.select_all),
-                      ),
-                      TextButton(
-                        onPressed: () => _setAllCategoriesVisible(
-                          widget.controller.seriesCategories.map(
-                            (c) => c.category.categoryId,
-                          ),
-                          false,
-                        ),
-                        child: Text(context.loc.deselect_all),
-                      ),
-                    ],
-                  ),
-                  ...controller.seriesCategories.map((cat) {
-                    final isHidden = _hiddenCategories.contains(
-                      cat.category.categoryId,
-                    );
-                    final isLocked =
-                        _lockedCategories.contains(cat.category.categoryId);
-                    return SwitchListTile(
-                      secondary: IconButton(
-                        icon: Icon(isLocked
-                            ? Icons.lock
-                            : Icons.lock_open_outlined),
-                        tooltip: context.loc.parental_lock_category,
-                        onPressed: () =>
-                            _toggleLocked(cat.category.categoryId),
-                      ),
-                      title: Text(cat.category.categoryName),
-                      value: !isHidden,
-                      onChanged: (val) =>
-                          _toggleHidden(val, cat.category.categoryId),
-                    );
-                  }),
-                ],
                 ),
               );
             },
           ),
         ),
       ),
+    );
+  }
+
+  List<Widget> _section(String title, List<CategoryViewModel> all) {
+    // The home screen's synthetic "view all" entry is not the provider's: it
+    // was listed here under its internal name.
+    final categories = [
+      for (final c in all)
+        if (!isAllCategorySentinel(c.category.categoryId)) c,
+    ];
+    final ids = categories.map((c) => c.category.categoryId);
+    return [
+      SectionTitleWidget(title: title),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          TextButton(
+            onPressed: () => _setAllCategoriesVisible(ids, true),
+            child: Text(context.loc.select_all),
+          ),
+          TextButton(
+            onPressed: () => _setAllCategoriesVisible(ids, false),
+            child: Text(context.loc.deselect_all),
+          ),
+        ],
+      ),
+      for (final cat in categories) _categoryRow(cat),
+    ];
+  }
+
+  Widget _categoryRow(CategoryViewModel cat) {
+    final id = cat.category.categoryId;
+    final isLocked = _lockedCategories.contains(id);
+    final lock = IconButton(
+      icon: Icon(isLocked ? Icons.lock : Icons.lock_open_outlined),
+      tooltip: context.loc.parental_lock_category,
+      onPressed: () => _toggleLocked(id),
+    );
+    // A button nested in the row cannot be reached sideways with a D-pad (the
+    // focus it would travel from contains it), and gets in the way of UP/DOWN.
+    // On television it sits beside the row: RIGHT goes to it, LEFT comes back.
+    final tv = ResponsiveHelper.isTenFoot(context);
+    final tile = SwitchListTile(
+      secondary: tv ? null : lock,
+      title: Text(cat.category.categoryName),
+      value: !_hiddenCategories.contains(id),
+      onChanged: (value) => _toggleHidden(value, id),
+    );
+    if (!tv) return tile;
+    return Row(
+      key: ValueKey('f:categories:$id'),
+      children: [Expanded(child: tile), const SizedBox(width: 8), lock],
     );
   }
 }

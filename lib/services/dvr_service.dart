@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:media_kit/media_kit.dart' hide PlayerState;
+import 'package:rensi_iptv/services/mpv_properties.dart';
 import 'package:path_provider/path_provider.dart';
 
 /// EXPERIMENTAL DVR — "record while watching".
@@ -46,7 +47,7 @@ class DvrService {
 
     try {
       // Setting stream-record to a path starts the muxed dump of what plays.
-      await platform.setProperty('stream-record', path);
+      await MpvProperties.write(player, 'stream-record', path);
       _activePath = path;
       return path;
     } catch (_) {
@@ -65,7 +66,7 @@ class DvrService {
     final platform = player.platform;
     if (platform is NativePlayer) {
       try {
-        await platform.setProperty('stream-record', '');
+        await MpvProperties.write(player, 'stream-record', '');
       } catch (_) {
         // Even if the property clear fails, fall through to inspect the file.
       }

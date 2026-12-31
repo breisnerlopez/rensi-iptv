@@ -140,6 +140,19 @@ void main() {
     expect(shows(b, options), isTrue);
   });
 
+  testReproductor('«Preparando…» en directo: ARRIBA ya cambia de canal',
+      (b) async {
+    final c = canales();
+    await b.abre(c[0], cola: c);
+    expect(b.foco(), 'Reproducir ahora');
+    await b.pulsa(Tecla.arriba);
+    await b.avanza(const Duration(milliseconds: 400));
+    expect(PlayerState.currentContent?.name, 'Canal 2');
+    await b.pulsa(Tecla.canalMas);
+    await b.avanza(const Duration(milliseconds: 400));
+    expect(PlayerState.currentContent?.name, 'Canal 3');
+  });
+
   testReproductor('«Preparando…»: ATRÁS sale a la primera', (b) async {
     await b.abre(pelicula());
     await b.pulsa(Tecla.atras);

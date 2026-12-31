@@ -85,7 +85,7 @@
         android:required="false" />
 
     <application
-        android:label="Rensi IPTV"
+        android:label="${appLabel}"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:banner="@drawable/tv_banner"
@@ -138,6 +138,20 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <data android:scheme="rensi" android:host="open"/>
             </intent-filter>
+            <!-- Búsqueda desde el Asistente y Google TV. Ver AssistantSearch.kt. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEARCH"/>
+                <action android:name="com.google.android.gms.actions.SEARCH_ACTION"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="rensi" android:host="search"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.app.searchable"
+                android:resource="@xml/searchable" />
         </activity>
 
         <!-- Don't delete the meta-data below.
@@ -145,6 +159,15 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+
+        <!-- Títulos propios en la búsqueda global del sistema. En su propio
+             proceso: ver por qué en SearchSuggestionsProvider.kt. -->
+        <provider
+            android:name=".SearchSuggestionsProvider"
+            android:authorities="${applicationId}.search"
+            android:process=":busqueda"
+            android:readPermission="android.permission.GLOBAL_SEARCH"
+            android:exported="true" />
 
         <!-- Audio Service -->
         <service android:name="com.ryanheise.audioservice.AudioService"
@@ -169,6 +192,32 @@
             android:foregroundServiceType="dataSync"
             android:stopWithTask="true"
             android:exported="false" />
+
+        <!-- Posters of the cards on the TV home screen, read by the launcher
+             (it can't load the panels' http:// artwork itself). Read-only,
+             not listable; see TvPosterProvider.kt for why it is exported. -->
+        <provider
+            android:name=".TvPosterProvider"
+            android:authorities="${applicationId}.tvhome.posters"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
+
+        <!-- Puts back what Rensi publishes on the TV home screen: every six hours,
+             and when the launcher asks for it. See TvHomeKeeper.kt. The receiver
+             is exported because the launcher is another app; all it does is write
+             this app's own cards again. -->
+        <service
+            android:name=".TvHomeJobService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
+        <receiver
+            android:name=".TvHomeInitReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.media.tv.action.INITIALIZE_PROGRAMS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </receiver>
 
         <!-- Media Button Receiver -->
         <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver"
@@ -226,5 +275,17 @@
             <action android:name="android.intent.action.VIEW"/>
             <data android:mimeType="video/*"/>
         </intent>
+        <!-- TV home screen: which launcher is in use (each one shows the
+             published rows differently) and whether anything answers the
+             "add this row?" request. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.HOME"/>
+        </intent>
+        <intent>
+            <action android:name="android.media.tv.action.REQUEST_CHANNEL_BROWSABLE"/>
+        </intent>
+        <package android:name="com.google.android.apps.tv.launcherx"/>
+        <package android:name="com.google.android.tvlauncher"/>
     </queries>
 </manifest>

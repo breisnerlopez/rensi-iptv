@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:ui' show PlatformDispatcher;
+import 'package:rensi_iptv/services/backup/auto_backup.dart';
 import 'package:rensi_iptv/controllers/playlist_controller.dart';
+import 'package:rensi_iptv/input/remote_key_interceptor.dart';
 import 'package:rensi_iptv/screens/app_initializer_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
@@ -8,16 +10,23 @@ import 'package:rensi_iptv/services/download_service.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 import 'controllers/locale_provider.dart';
-import 'design/rensi_display.dart';
+import 'design/design.dart';
 import 'controllers/theme_provider.dart';
 import 'controllers/active_playlist_controller.dart';
 import 'controllers/cast_sender_controller.dart';
 import 'services/app_navigator.dart';
+import 'services/epg/epg_startup.dart';
 import 'services/tv_home_service.dart';
+import 'package:rensi_iptv/repositories/search_repository.dart';
+import 'package:rensi_iptv/services/assistant_search_service.dart';
 import 'widgets/cast/cast_mini_controller.dart';
 import 'widgets/cast/tv_receiver_host.dart';
+import 'widgets/player/player_app_links.dart';
 import 'l10n/app_localizations.dart';
 import 'l10n/supported_languages.dart';
+import 'qa/qa_mode.dart';
+import 'qa/qa_nav_probe.dart';
+import 'qa/qa_runtime.dart';
 import 'utils/app_themes.dart';
 import 'utils/credential_scrubber.dart';
 import 'utils/responsive_helper.dart';
@@ -34,6 +43,8 @@ Future<void> main() async {
   // real platform signal instead of relying on screen width alone.
   await ResponsiveHelper.initTelevisionFlag();
   await setupServiceLocator();
+  // Copia automática y recuperación de una restauración interrumpida.
+  await AutoBackup.onAppStart();
   // Tamaño de texto en TV y reducción de animaciones, antes del primer frame.
   await RensiDisplay.instance.load();
   // Rastrear descargas de background desde el arranque (capta las que
@@ -43,6 +54,16 @@ Future<void> main() async {
   // Android TV home screen (rows + "Seguir viendo"): wire the native channel
   // and pick up a card that launched the app. No-op off Android TV.
   unawaited(TvHomeService.instance.start());
+  // Control parental dentro del reproductor y su «Ir a…».
+  await PlayerAppLinks.install();
+  RemoteKeyInterceptor.instance.install(); // botones del mando (lib/input)
+  // Búsquedas del Asistente y Google TV, e índice de búsqueda en reposo.
+  unawaited(AssistantSearchService.instance.start());
+  SearchRepository.warmUpWhenIdle();
+  // Guía: refresco programado y avisos de recordatorios.
+  startEpgBackground();
+  // Variante QA (docs/QA.md): constante falsa en la app real, se elimina.
+  if (kRensiQa) unawaited(QaRuntime.instance.start());
   runApp(
     MultiProvider(
       providers: [
@@ -75,14 +96,15 @@ void installErrorGuards() => _installErrorGuards();
 Widget buildScrubbedErrorWidget(FlutterErrorDetails details) => Directionality(
       textDirection: TextDirection.ltr,
       child: Material(
-        color: const Color(0xFF0B0B0D),
+        color: RensiColors.dark().bg,
         child: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: Text(
               scrubCredentials(details.exception),
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white70, fontSize: 13),
+              style: RensiType.phone.label
+                  .copyWith(color: RensiColors.dark().text2),
             ),
           ),
         ),
@@ -165,17 +187,22 @@ class MyApp extends StatelessWidget {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      title: 'Rensi IPTV',
+      title: kRensiQa ? 'Rensi QA' : 'Rensi IPTV',
       // F4 — reconstruye los temas con el acento elegido (reactivo, como amoled).
       theme: AppThemes.themeFor(Brightness.light, accent: themeProvider.accent),
       darkTheme: AppThemes.themeFor(Brightness.dark,
           amoled: themeProvider.amoled, accent: themeProvider.accent),
-      themeMode: themeProvider.themeMode,
+      // En TV no hay tema claro: una copia restaurada con «claro» se ve oscura
+      // aquí, sin tocar lo guardado.
+      themeMode: ResponsiveHelper.isTelevisionDevice
+          ? ThemeMode.dark
+          : themeProvider.themeMode,
       // TV-grade focus visuals (fat coloured borders + tinted overlays)
       // only land on large screens / Android TV. Phones keep the stock
       // Material 3 look so the heavier strokes never bleed into a touch
       // UI that doesn't need them.
       navigatorKey: appNavigatorKey,
+      navigatorObservers: [if (kRensiQa) QaNavObserver()],
       builder: (context, child) {
         if (child == null) return const SizedBox.shrink();
         // Mini-control global de casting: persiste sobre cualquier pantalla
@@ -190,31 +217,22 @@ class MyApp extends StatelessWidget {
               const CastForegroundBridge(),
             ]);
         if (!ResponsiveHelper.isDesktopOrTV(context)) return withCast(child);
-        final base = Theme.of(context);
-        Widget themed = Theme(
-          data: AppThemes.applyTvOverrides(base),
-          child: child,
-        );
-        // Adapt to the panel: a TV box that reports fewer logical dp than the
-        // ~960dp the 10-foot type was tuned for makes everything read as
-        // oversized. Scale ALL text down by the same factor. 1.0 on a 960dp TV
-        // → no change. legacyTvTextScale already returns 1.0 when the user has an
-        // accessibility font scale, so this never stomps that preference.
-        final scale = ResponsiveHelper.legacyTvTextScale(context);
-        if (scale != 1.0) {
-          final mq = MediaQuery.of(context);
-          themed = MediaQuery(
-            data: mq.copyWith(textScaler: TextScaler.linear(scale)),
-            child: themed,
-          );
-        }
-        return withCast(themed);
+        // Las pantallas antiguas pasan por un puente que lleva sus tamaños a la
+        // escala de TV; las nuevas (RensiScreen) lo sustituyen por el suyo.
+        return withCast(Theme(
+          data: AppThemes.applyTvOverrides(Theme.of(context)),
+          child: RensiLegacyTextBridge(child: child),
+        ));
       },
       // App completa también en Android TV (catálogo, búsqueda, live). El
       // receptor de casting no se pierde: TvReceiverHost sigue escuchando en
       // la LAN y superpone el PIN sobre cualquier pantalla. TvReceiverHome
       // (modo solo-receptor) queda disponible pero ya no es la portada.
-      home: TvReceiverHost(child: AppInitializerScreen()),
+      home: TvReceiverHost(
+        // Nombre propio en la red: la app QA convive con la real en la TV.
+        deviceName: kRensiQa ? 'Rensi QA' : 'Rensi TV',
+        child: AppInitializerScreen(),
+      ),
       debugShowCheckedModeBanner: false,
     );
   }

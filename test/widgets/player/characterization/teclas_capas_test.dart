@@ -169,28 +169,28 @@ dos        | no | - | - | ambito | ⏸
   // El velo tapa el vídeo: OK es «Reproducir ahora», ATRÁS y STOP salen y ninguna
   // otra tecla actúa a ciegas.
   tabla('prebúfer', prebufer, '''
-arriba     | sí | - | prebufer | mando | ▶
-abajo      | sí | - | prebufer | mando | ▶
-izq        | sí | - | prebufer | mando | ▶
-der        | sí | - | prebufer | mando | ▶
+arriba     | sí | - | prebufer | Reproducir ahora | ▶
+abajo      | sí | - | prebufer | Reproducir ahora | ▶
+izq        | sí | - | prebufer | Reproducir ahora | ▶
+der        | sí | - | prebufer | Reproducir ahora | ▶
 ok         | sí | play | - | mando | ▶
 okLargo    | sí | play | - | mando | ▶
 atras      | no | dispose | FUERA | ambito | ▶
-menu       | sí | - | prebufer | mando | ▶
-canalMas   | sí | - | prebufer | mando | ▶
-canalMenos | sí | - | prebufer | mando | ▶
-guia       | sí | - | prebufer | mando | ▶
-playPausa  | sí | - | prebufer | mando | ▶
-play       | sí | - | prebufer | mando | ▶
-pausa      | sí | - | prebufer | mando | ▶
-avance     | sí | - | prebufer | mando | ▶
-retroceso  | sí | - | prebufer | mando | ▶
+menu       | sí | - | prebufer | Reproducir ahora | ▶
+canalMas   | sí | - | prebufer | Reproducir ahora | ▶
+canalMenos | sí | - | prebufer | Reproducir ahora | ▶
+guia       | sí | - | prebufer | Reproducir ahora | ▶
+playPausa  | sí | - | prebufer | Reproducir ahora | ▶
+play       | sí | - | prebufer | Reproducir ahora | ▶
+pausa      | sí | - | prebufer | Reproducir ahora | ▶
+avance     | sí | - | prebufer | Reproducir ahora | ▶
+retroceso  | sí | - | prebufer | Reproducir ahora | ▶
 stop       | sí | dispose | FUERA | ambito | ▶
-siguiente  | sí | - | prebufer | mando | ▶
-audio      | sí | - | prebufer | mando | ▶
-info       | sí | - | prebufer | mando | ▶
-letraI     | sí | - | prebufer | mando | ▶
-dos        | sí | - | prebufer | mando | ▶
+siguiente  | sí | - | prebufer | Reproducir ahora | ▶
+audio      | sí | - | prebufer | Reproducir ahora | ▶
+info       | sí | - | prebufer | Reproducir ahora | ▶
+letraI     | sí | - | prebufer | Reproducir ahora | ▶
+dos        | sí | - | prebufer | Reproducir ahora | ▶
 ''');
 
   tabla('rebúfer a mitad', rebufer, '''

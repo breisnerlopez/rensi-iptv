@@ -1,5 +1,22 @@
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/design.dart' show RensiMetrics;
 import 'package:rensi_iptv/redesign/rensi_widgets.dart';
+import 'package:rensi_iptv/utils/responsive_helper.dart';
+
+/// Padding of a settings page. On a television the far side and the bottom sit
+/// under the overscan crop, so the 12dp of the touch layout would cut the rows
+/// (and their focus) off; the near side belongs to the rail.
+EdgeInsetsGeometry settingsPagePadding(BuildContext context) {
+  if (!ResponsiveHelper.isTenFoot(context)) {
+    return const EdgeInsets.symmetric(vertical: 8, horizontal: 12);
+  }
+  return EdgeInsetsDirectional.fromSTEB(
+    16,
+    8,
+    RensiMetrics.tv.marginH,
+    MediaQuery.sizeOf(context).height * ResponsiveHelper.overscanFraction + 8,
+  );
+}
 
 /// Grouped-rows container for the settings screens.
 ///

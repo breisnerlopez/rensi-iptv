@@ -419,6 +419,8 @@ class PlayerBench {
     if (texto('¿Enviar esto a tu TV?')) out.add('puerta-cast');
     if (texto('Conexión demasiado lenta para esta calidad')) {
       out.add('conexion-lenta');
+    } else if (texto('El servidor está tardando en responder')) {
+      out.add('sin-respuesta');
     } else if (texto('Reproducir ahora')) {
       out.add('prebufer');
     }

@@ -25,6 +25,7 @@ import 'package:rensi_iptv/controllers/locale_provider.dart';
 import 'package:rensi_iptv/controllers/playlist_controller.dart';
 import 'package:rensi_iptv/controllers/theme_provider.dart';
 import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/supported_languages.dart';
 import 'package:rensi_iptv/services/app_state.dart';
@@ -148,18 +149,11 @@ Widget _appShell(Widget home, {Locale locale = const Locale('es')}) {
         // pushed routes / dialogs / bottom sheets, not just the home route.
         Widget c = child ?? const SizedBox.shrink();
         if (ResponsiveHelper.isDesktopOrTV(context)) {
-          c = Theme(data: AppThemes.applyTvOverrides(Theme.of(context)), child: c);
-          // Mirror main.dart's TV text-scale wrapper so the capture harness
-          // renders type at the same density the real app does (otherwise only
-          // dimensional scaling shows and the screenshots under-represent it).
-          final scale = ResponsiveHelper.legacyTvTextScale(context);
-          if (scale != 1.0) {
-            final mq = MediaQuery.of(context);
-            c = MediaQuery(
-              data: mq.copyWith(textScaler: TextScaler.linear(scale)),
-              child: c,
-            );
-          }
+          // Igual que main.dart, para que los textos midan lo mismo que en la app.
+          c = Theme(
+            data: AppThemes.applyTvOverrides(Theme.of(context)),
+            child: RensiLegacyTextBridge(child: c),
+          );
         }
         return RepaintBoundary(key: harnessBoundaryKey, child: c);
       },
@@ -291,7 +285,9 @@ String focusedInfo() {
     if (w is ButtonStyleButton) kind = w.runtimeType.toString();
     if (w is FloatingActionButton) kind = 'FAB';
     if (w is InkWell && kind == 'focus') kind = 'InkWell';
-    if (label == null && w is Text && (w.data?.trim().isNotEmpty ?? false)) {
+    if (label == null && w is Text && 
+        // La inicial que hace de carátula no es el nombre.
+        (w.data?.trim().length ?? 0) > 1) {
       label = w.data;
     }
     el.visitChildren(visit);

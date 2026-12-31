@@ -16,6 +16,7 @@ class RensiScreen extends StatelessWidget {
     this.backgroundColor,
     this.appBar,
     this.bottomBar,
+    this.floatingActionButton,
     this.overVideo = false,
     this.resizeToAvoidBottomInset,
   });
@@ -26,6 +27,7 @@ class RensiScreen extends StatelessWidget {
   /// Solo móvil/tableta.
   final PreferredSizeWidget? appBar;
   final Widget? bottomBar;
+  final Widget? floatingActionButton;
 
   /// Capas del reproductor: rampa oscura siempre y fondo transparente.
   final bool overVideo;
@@ -41,11 +43,12 @@ class RensiScreen extends StatelessWidget {
               backgroundColor ?? (overVideo ? Colors.transparent : c.bg),
           appBar: appBar,
           bottomNavigationBar: bottomBar,
+          floatingActionButton: floatingActionButton,
           resizeToAvoidBottomInset: resizeToAvoidBottomInset,
           body: FocusTraversalGroup(
             policy: RensiTraversalPolicy(),
             child: DefaultTextStyle.merge(
-              style: RensiType.of(context).body.copyWith(color: c.text),
+              style: RensiType.of(context).body.heritable.copyWith(color: c.text),
               child: child,
             ),
           ),

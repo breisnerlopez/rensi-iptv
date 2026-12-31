@@ -1,14 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/rensi_tokens.dart';
+import 'package:rensi_iptv/design/rensi_typography.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 
 // Los tokens viven en lib/design/; se reexportan para el código anterior.
 export 'package:rensi_iptv/design/rensi_tokens.dart' show AccentSet, RensiColors;
 
 class AppThemes {
-  static const String _displayFont = 'Bricolage Grotesque';
-  static const String _uiFont = 'Hanken Grotesk';
-
   // F4 — Acento personalizable por PRESETS curados. Cada preset es una tupla
   // pre-validada (test/utils/contrast_test.dart la verifica en las 3 rampas):
   //  - accent: iconos/bordes/rieles/formas (barra WCAG 3:1 sobre cada surface).
@@ -90,22 +88,7 @@ class AppThemes {
       inversePrimary: accent.accent,
     );
 
-    final baseText = ThemeData(brightness: brightness).textTheme;
-    final textTheme = baseText
-        .apply(
-          fontFamily: _uiFont,
-          bodyColor: text,
-          displayColor: text,
-        )
-        .copyWith(
-          displayLarge: _display(57, FontWeight.w800, text),
-          displayMedium: _display(45, FontWeight.w800, text),
-          displaySmall: _display(36, FontWeight.w700, text),
-          headlineLarge: _display(32, FontWeight.w700, text),
-          headlineMedium: _display(28, FontWeight.w700, text),
-          headlineSmall: _display(24, FontWeight.w700, text),
-          titleLarge: _display(22, FontWeight.w700, text),
-        );
+    final textTheme = _textTheme(brightness, text);
 
     return ThemeData(
       useMaterial3: true,
@@ -113,7 +96,7 @@ class AppThemes {
       colorScheme: scheme,
       scaffoldBackgroundColor: bg,
       canvasColor: bg,
-      fontFamily: _uiFont,
+      fontFamily: RensiFonts.ui,
       textTheme: textTheme,
       extensions: [rensi],
       dividerColor: hairline,
@@ -122,6 +105,7 @@ class AppThemes {
       // Icons and large shapes keep accent.accent (they only need 3:1).
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
+          shape: _controlShape,
           backgroundColor: accent.accentInk,
           foregroundColor: accent.onAccent,
           // Without these an explicit backgroundColor makes the disabled state
@@ -130,31 +114,85 @@ class AppThemes {
           disabledForegroundColor: text.withValues(alpha: 0.38),
         ),
       ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          shape: _controlShape,
+          elevation: 0,
+          backgroundColor: surface2,
+          foregroundColor: text,
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          shape: _controlShape,
+          foregroundColor: text,
+          side: BorderSide(color: hairline2),
+        ),
+      ),
+      // El acento crudo no es texto: `accentText` sí pasa AA en cada rampa.
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          shape: _controlShape,
+          foregroundColor: rensi.accentText,
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        elevation: 0,
+        backgroundColor: surface3,
+        contentTextStyle: textTheme.bodyMedium,
+        actionTextColor: rensi.accentText,
+        shape: RoundedRectangleBorder(
+          borderRadius: RensiRadius.controlAll,
+          side: BorderSide(color: hairline2),
+        ),
+      ),
+      tabBarTheme: TabBarThemeData(
+        labelColor: text,
+        unselectedLabelColor: text3,
+        indicatorColor: accent.accent,
+        dividerColor: hairline,
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: surface,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: RensiRadius.containerAll,
+          side: BorderSide(color: hairline),
+        ),
+      ),
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(
+            color: surface3, borderRadius: RensiRadius.controlAll),
+        textStyle: textTheme.bodySmall,
+      ),
       appBarTheme: AppBarTheme(
         backgroundColor: bg,
         foregroundColor: text,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
-        titleTextStyle: _display(22, FontWeight.w700, text),
+        titleTextStyle: _display(22, 600, text),
       ),
       cardTheme: CardThemeData(
         color: surface,
         elevation: 0,
         clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: const RoundedRectangleBorder(
+            borderRadius: RensiRadius.containerAll),
       ),
       chipTheme: ChipThemeData(
         backgroundColor: surface2,
         // Chip labels are normal-size text, so they need the AA-safe accent.
         selectedColor: accent.accentInk,
         side: BorderSide(color: hairline),
-        labelStyle: TextStyle(color: text2, fontFamily: _uiFont),
+        labelStyle: TextStyle(color: text2, fontFamily: RensiFonts.ui),
         shape: const StadiumBorder(),
       ),
       bottomNavigationBarTheme: BottomNavigationBarThemeData(
         backgroundColor: surface,
-        selectedItemColor: accent.accent,
+        // El rótulo es texto: el acento crudo no llega a 4,5:1.
+        selectedItemColor: rensi.accentText,
         unselectedItemColor: text3,
         type: BottomNavigationBarType.fixed,
         elevation: 0,
@@ -181,21 +219,70 @@ class AppThemes {
           (s) => s.contains(WidgetState.selected) ? accent.accent : surface3,
         ),
       ),
-      dialogTheme: DialogThemeData(backgroundColor: surface),
-      bottomSheetTheme: BottomSheetThemeData(backgroundColor: surface),
+      dialogTheme: DialogThemeData(
+        backgroundColor: surface,
+        elevation: 0,
+        barrierColor: rensi.scrimDialog,
+        shape: RoundedRectangleBorder(
+          borderRadius: RensiRadius.containerAll,
+          side: BorderSide(color: hairline),
+        ),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: surface,
+        elevation: 0,
+        modalBarrierColor: rensi.scrim,
+        dragHandleColor: surface3,
+        shape: const RoundedRectangleBorder(
+            borderRadius: RensiRadius.sheetTopOnly),
+      ),
     );
   }
 
-  static TextStyle _display(double size, FontWeight weight, Color color) {
-    return TextStyle(
-      fontFamily: _displayFont,
-      fontSize: size,
-      fontWeight: weight,
-      letterSpacing: -0.02 * size,
-      color: color,
-      height: 1.05,
+  /// Roles de Material con las fuentes de Rensi. SIN eje `wght`: todo `Text`
+  /// hereda estos estilos, y un eje heredado gana al `fontWeight` que escriba
+  /// cada pantalla (la negrita desaparece).
+  static TextTheme _textTheme(Brightness brightness, Color text) {
+    final m3 = ThemeData(brightness: brightness)
+        .textTheme
+        .apply(fontFamily: RensiFonts.ui, bodyColor: text, displayColor: text);
+    TextStyle? ui(TextStyle? s, int w) =>
+        s?.copyWith(
+          fontWeight: FontWeight.values[w ~/ 100 - 1],
+          fontFamilyFallback: RensiFonts.fallback,
+        );
+    return m3.copyWith(
+      displayLarge: _display(57, 700, text),
+      displayMedium: _display(45, 700, text),
+      displaySmall: _display(36, 700, text),
+      headlineLarge: _display(32, 700, text),
+      headlineMedium: _display(28, 700, text),
+      headlineSmall: _display(24, 700, text),
+      titleLarge: _display(22, 600, text),
+      titleMedium: ui(m3.titleMedium, 600),
+      titleSmall: ui(m3.titleSmall, 600),
+      bodyLarge: ui(m3.bodyLarge, 400),
+      bodyMedium: ui(m3.bodyMedium, 400),
+      bodySmall: ui(m3.bodySmall, 400),
+      labelLarge: ui(m3.labelLarge, 600),
+      labelMedium: ui(m3.labelMedium, 500),
+      labelSmall: ui(m3.labelSmall, 500),
     );
   }
+
+  static TextStyle _display(double size, int weight, Color color) => TextStyle(
+        fontFamily: RensiFonts.display,
+        fontFamilyFallback: RensiFonts.fallback,
+        fontSize: size,
+        fontWeight: FontWeight.values[weight ~/ 100 - 1],
+        fontVariations: rensiDisplayAxes(size, weight).withoutWeight,
+        letterSpacing: -0.02 * size,
+        color: color,
+        height: 1.1,
+      );
+
+  static const OutlinedBorder _controlShape =
+      RoundedRectangleBorder(borderRadius: RensiRadius.controlAll);
 
   /// The type scale, in dp. Seven steps, no half points.
   ///
@@ -218,34 +305,29 @@ class AppThemes {
   static const double microSize = 12;
   static const double tvBodyMin = 14;
 
-  /// Promotes a phone-tuned size onto the 10-foot scale, leaving phones alone.
+  /// PUENTE para pantallas antiguas: lleva un tamaño de móvil al escalón de TV
+  /// que cumple el mismo papel; en móvil lo deja igual. Lo nuevo usa `RensiType`.
   ///
-  /// The legacy surfaces — the player overlay and the whole settings tab — are
-  /// reachable on Android TV and were written at phone sizes: a sleep-timer
-  /// countdown at 9dp, an "EN VIVO" badge at 12, a channel position indicator at
-  /// 12. Those are correct on a handset held at 30 cm and unreadable on a panel
-  /// at three metres.
+  /// Mira la DISTANCIA ([ResponsiveHelper.isTenFoot]) y no el ancho: un teléfono
+  /// apaisado de 1010 dp se lee a 30 cm.
   ///
-  /// Raising them outright would bloat the phone; a blanket multiplier would
-  /// just mint a new set of arbitrary numbers. So each phone size SNAPS to the
-  /// step of the scale that carries the same role — caption becomes label,
-  /// secondary becomes body-small — and there is one place to argue with the
-  /// mapping instead of forty-six.
+  /// Bajo [RensiLegacyTextScaler] devuelve el tamaño «de autor» que ese puente
+  /// convierte en el mismo escalón, así que el resultado en pantalla es igual en
+  /// una pantalla antigua y dentro de un `RensiScreen`.
   static double tenFoot(BuildContext context, double phone) {
-    // isTenFoot, not isDesktopOrTV: the latter also says yes to any 900dp
-    // window, which includes a large phone in landscape — where the player
-    // overlay lives, and where the viewer is still 30 cm away.
     if (!ResponsiveHelper.isTenFoot(context)) return phone;
-    if (phone <= 11) return labelSize; // captions, badges, counters
-    if (phone <= 13) return bodySmallSize; // secondary text
-    // Everything below the body step lands ON it. Written as `< bodySize`
-    // rather than `<= 16` so the mapping cannot dip: with a 16 cutoff, 16
-    // promoted to 18 while 17 stayed 17, and a function that sometimes returns
-    // LESS for a larger input silently inverts whatever hierarchy the caller
-    // wrote. Nothing in lib/ passes 17 today, which is exactly why it would
-    // have gone unnoticed.
-    if (phone < bodySize) return bodySize; // primary text
-    return phone; // already at or above the scale: leave it alone
+    final legacy = RensiLegacyTextBridge.activeIn(context);
+    final (double target, double authored) = switch (phone) {
+      <= 10 => (11, 11),
+      <= 11 => (12, 12),
+      <= 13 => (13, 14),
+      <= 15 => (14, 18),
+      <= 17 => (16, 22),
+      <= 20 => (18, 24),
+      <= 26 => (22, 28),
+      _ => (32, 52),
+    };
+    return legacy ? authored : target;
   }
 
   /// Single content gutter for the 10-foot UI. Five different left margins
@@ -253,18 +335,10 @@ class AppThemes {
   /// visual tell that this was a phone layout stretched onto a TV.
   static const double _tvGutter = 48;
 
-  /// The one focus-ring colour for the whole product.
-  ///
-  /// Before this existed the app had five: white on cards, terracotta on text
-  /// fields, terracotta on text/outlined buttons, #FFF5F0 on filled buttons
-  /// (contrast 1.03:1 against their white fill — i.e. invisible) and a filled
-  /// terracotta background on the nav rail. On a 10-foot UI the user navigates
-  /// by tracking a single bright point; five dialects break that contract.
-  /// El anillo de foco en claro es el acento (F4: parametrizado, se pasa el
-  /// `colorScheme.primary` del tema activo). En oscuro es blanco (un único punto
-  /// brillante en la UI de 10 pies).
+  /// El color del foco en toda la app: crema en oscuro. En claro (sin mando) es
+  /// el acento, que se ve sobre superficies blancas.
   static Color focusRing(Brightness brightness, Color accent) =>
-      brightness == Brightness.dark ? const Color(0xFFFFFFFF) : accent;
+      brightness == Brightness.dark ? RensiColors.dark().focus : accent;
 
   /// Returns [base] augmented with TV-grade focus visuals: a strong accent
   /// ring + tinted overlay on every interactive Material widget. Applied
@@ -274,7 +348,7 @@ class AppThemes {
     // Single source of truth, shared with FocusHighlight so the two can never
     // drift into different dialects.
     final ring = focusRing(base.brightness, scheme.primary);
-    final focusOverlay = ring.withValues(alpha: 0.28);
+    final focusOverlay = ring.withValues(alpha: 0.18);
 
     return base.copyWith(
       focusColor: focusOverlay,
@@ -293,25 +367,21 @@ class AppThemes {
           ? base.textSelectionTheme
               .copyWith(selectionHandleColor: Colors.transparent)
           : base.textSelectionTheme,
-      // Filled / elevated buttons paint a primary fill, so a primary ring
-      // would be invisible on them — use onPrimary for contrast there.
-      // MERGE, don't replace: `copyWith` swaps the whole theme, and rebuilding
-      // it here silently threw away the base style's accessible background —
-      // on TV the filled buttons fell back to colorScheme.primary at 3.81:1,
-      // i.e. the contrast fix did not exist on the target platform.
+      // Botones de Material (pantallas antiguas): velo crema + el anillo de
+      // [FocusHighlight]. No llevan la PLACA porque muchos hijos fijan su color
+      // de texto y quedarían claros sobre crema; para eso está `RensiButton`.
+      // Se MEZCLA con el estilo base: sustituirlo tiraba el relleno accesible.
       filledButtonTheme: FilledButtonThemeData(
-        style: (base.filledButtonTheme.style ?? const ButtonStyle())
-            .merge(_tvButtonStyle(scheme.onPrimary, focusOverlay)),
+        style: _tvButtonStyle(focusOverlay).merge(base.filledButtonTheme.style),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
-        style: (base.elevatedButtonTheme.style ?? const ButtonStyle())
-            .merge(_tvButtonStyle(scheme.onPrimary, focusOverlay)),
+        style: _tvButtonStyle(focusOverlay).merge(base.elevatedButtonTheme.style),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
-        style: _tvButtonStyle(ring, focusOverlay),
+        style: _tvButtonStyle(focusOverlay).merge(base.outlinedButtonTheme.style),
       ),
       textButtonTheme: TextButtonThemeData(
-        style: _tvButtonStyle(ring, focusOverlay),
+        style: _tvButtonStyle(focusOverlay).merge(base.textButtonTheme.style),
       ),
       iconButtonTheme: IconButtonThemeData(
         style: ButtonStyle(
@@ -326,15 +396,11 @@ class AppThemes {
       ),
       // Real Material chips (ChoiceChip/FilterChip/… in search filters, genre
       // pickers, playback speed) are NOT wrapped in FocusHighlight, so they need
-      // their own strong D-pad focus ring. Match the FocusHighlight language:
-      // white on dark, brand accent on light. (RensiChip is a custom Container,
+      // their own strong D-pad focus ring, same colour as FocusHighlight. (RensiChip is a custom Container,
       // it doesn't read chipTheme, so there's no double ring.)
       chipTheme: base.chipTheme.copyWith(
         side: WidgetStateBorderSide.resolveWith((states) {
           if (states.contains(WidgetState.focused)) {
-            final ring = scheme.brightness == Brightness.dark
-                ? const Color(0xFFFFFFFF)
-                : scheme.primary;
             return BorderSide(color: ring, width: 3);
           }
           return BorderSide(color: scheme.outlineVariant, width: 1);
@@ -349,16 +415,8 @@ class AppThemes {
     );
   }
 
-  /// Overlay only. The ring belongs to [FocusHighlight]; painting one here too
-  /// produced two concentric-ish rings with a dark gap between them, and on a
-  /// StadiumBorder button the theme's rectangular radius did not even match the
-  /// pill it was drawn around.
-  static ButtonStyle _tvButtonStyle(Color ring, Color overlay) {
-    return ButtonStyle(
-      overlayColor: WidgetStateProperty.resolveWith((states) {
-        if (states.contains(WidgetState.focused)) return overlay;
-        return null;
-      }),
-    );
-  }
+  static ButtonStyle _tvButtonStyle(Color overlay) => ButtonStyle(
+        overlayColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.focused) ? overlay : null),
+      );
 }

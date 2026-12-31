@@ -1,27 +1,22 @@
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:rensi_iptv/utils/television_signal.dart';
 
 class ResponsiveHelper {
-  // Reuses the existing native channel (see MainActivity.kt).
-  static const MethodChannel _platform =
-      MethodChannel('info.breisner.rensi.iptv/pip');
+  static final TelevisionSignal _television = TelevisionSignal();
 
-  // Cached once at boot via [initTelevisionFlag]. On real Android TV / leanback
-  // devices this is the authoritative signal; screen width is only a fallback.
-  static bool _isTelevisionDevice = false;
-  static bool get isTelevisionDevice => _isTelevisionDevice;
+  /// On real Android TV / leanback devices this is the authoritative signal;
+  /// screen width is only a fallback.
+  static bool get isTelevisionDevice => _television.value;
 
-  /// Query the platform once (call from main() before runApp). Safe on every
-  /// platform: non-Android hosts throw MissingPluginException → treated false.
-  static Future<void> initTelevisionFlag() async {
-    try {
-      final result = await _platform.invokeMethod<bool>('isTelevision');
-      _isTelevisionDevice = result ?? false;
-    } catch (_) {
-      _isTelevisionDevice = false;
-    }
-  }
+  /// Notifies if the answer arrives or changes after start-up. The interface is
+  /// rebuilt on its own; listen only to redo something decided in `initState`.
+  static ValueListenable<bool> get televisionListenable =>
+      _television.listenable;
+
+  /// Call from main() before runApp. See [TelevisionSignal].
+  static Future<void> initTelevisionFlag() => _television.init();
 
   // 10-foot UI tuning (Android TV). Posters are sized relative to the screen so
   // they scale with the actual TV resolution instead of fixed pixels — the old
@@ -51,47 +46,19 @@ class ResponsiveHelper {
     return math.min(w * 0.12, math.max(_tvSafe, w * overscanFraction));
   }
 
-  /// How much [FocusHighlight] grows a focused element. Kept here because the
-  /// safe-width maths below has to account for it; the two must not drift.
-  static const double focusZoom = 1.06;
+  /// Cuánto crece un elemento al enfocarse: nada. El foco de Rensi es placa o
+  /// anillo, sin zoom. Queda como constante para las cuentas que lo incluían.
+  static const double focusZoom = 1.0;
 
-  /// Widest a column of content may be on a 10-foot screen and still keep its
-  /// focus ring on the picture.
-  ///
-  /// This has to be computed, not a constant. An Android TV reports its 1080p
-  /// panel as **960×540 logical dp** (dpr 2.0 at 320 dpi) — and a 4K panel
-  /// reports the same 960 dp — so any figure written in pixel-sized numbers
-  /// silently never binds. Worse, a naive `width - 2*inset` still overflows:
-  /// [FocusHighlight] scales the focused element by [focusZoom], so a row
-  /// filling the safe area grows back out past it the moment it takes focus.
-  /// Dividing by the zoom is what actually keeps the ring inside the overscan
-  /// margin.
+  /// Ancho máximo de una columna de contenido en TV: la pantalla menos la zona
+  /// segura. Se calcula porque un panel de 1080p informa de 960 dp lógicos.
   static double tvMaxContentWidth(BuildContext context) {
     final w = MediaQuery.of(context).size.width;
     return math.max(1.0, (w - 2 * safeInset(context)) / focusZoom);
   }
 
-  /// The logical width the 10-foot layout's fixed-dp sizes were tuned for. A
-  /// 1080p (and 4K) Android TV reports ~960 logical dp; a box that reports
-  /// fewer dp makes every fixed component eat a bigger share of the panel,
-  /// which reads as "everything too big / low resolution".
-  static const double tvReferenceWidth = 960.0;
-
-  /// Escalado global de texto HEREDADO (0,65) que aún aplican `main.dart` y el
-  /// arnés de tests a las pantallas sin migrar. Las nuevas lo anulan con
-  /// `RensiTextScale` / `RensiScreen` (lib/design/).
-  static const double tvBaseDensity = 0.65;
-
-  static double legacyTvTextScale(BuildContext context) {
-    if (!isDesktopOrTV(context)) return 1.0;
-    final mq = MediaQuery.of(context);
-    // Quien agrandó el texto del sistema no lo ve reducido.
-    if (mq.textScaler.scale(100) != 100) return 1.0;
-    return (tvBaseDensity * mq.size.width / tvReferenceWidth).clamp(0.55, 1.0);
-  }
-
-  /// Puente: las medidas de TV ya no se escalan. Vale 1 siempre (que es lo que
-  /// devolvía en la práctica bajo el escalador de texto global).
+  /// Puente: las medidas de TV ya no se escalan (la tipografía es explícita, ver
+  /// `RensiType`). Vale 1 mientras queden pantallas antiguas que lo llamen.
   static double tvScale(BuildContext context) => 1.0;
   static const double _tvGutter = 20;
   // 150, not 200. At 200 the grid resolved to 3 columns on a 960dp TV — Netflix,
@@ -156,7 +123,7 @@ class ResponsiveHelper {
   /// Priority: real TV device (native) > directional navigation (D-pad) >
   /// wide screen (desktop / large tablet fallback).
   static bool isDesktopOrTV(BuildContext context) {
-    if (_isTelevisionDevice) return true;
+    if (isTelevisionDevice) return true;
     final nav = MediaQuery.maybeOf(context)?.navigationMode;
     if (nav == NavigationMode.directional) return true;
     return MediaQuery.of(context).size.width >= 900;
@@ -182,6 +149,6 @@ class ResponsiveHelper {
   /// use `MediaQuery.of`, which is a live instance of the same trap and not
   /// something this doc should be read as claiming otherwise.
   static bool isTenFoot(BuildContext context) =>
-      _isTelevisionDevice ||
+      isTelevisionDevice ||
       MediaQuery.maybeNavigationModeOf(context) == NavigationMode.directional;
 }

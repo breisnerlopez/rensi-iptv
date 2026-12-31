@@ -1,0 +1,107 @@
+{
+  "nav_season_episode": "S{season} E{episode}",
+  "nav_movies": "Movies",
+  "nav_series": "Series",
+  "nav_live_tv": "Live TV",
+  "nav_source_active": "Active source",
+  "nav_source_change": "Change source",
+  "nav_sources_title": "Sources",
+  "nav_source_add": "Add source",
+  "nav_source_manage": "Manage sources",
+  "nav_exit_again": "Press BACK again to exit",
+  "nav_remaining_min": "{minutes} min left",
+  "nav_remaining_h": "{hours} h {minutes} min left",
+  "nav_resume": "Resume",
+  "nav_live_favorites": "Favourites",
+  "nav_live_recents": "Recent",
+  "nav_live_all": "All channels",
+  "nav_live_now": "Now",
+  "nav_live_next": "Next",
+  "nav_live_watch": "Watch",
+  "nav_live_fav_add": "Add to favourites",
+  "nav_live_fav_remove": "Remove from favourites",
+  "nav_live_filter": "Filter channels",
+  "nav_live_results": "Results",
+  "nav_live_no_match": "No channel matches “{query}”",
+  "nav_live_fav_empty": "No favourite channels yet. Hold OK on a channel to add it.",
+  "nav_live_no_guide": "No programme information",
+  "nav_live_locked": "Protected with PIN",
+  "nav_live_unlock": "Enter PIN",
+  "@nav_season_episode": {
+    "placeholders": {
+      "season": {
+        "type": "int"
+      },
+      "episode": {
+        "type": "int"
+      }
+    }
+  },
+  "@nav_remaining_min": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "@nav_remaining_h": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "@nav_live_no_match": {
+    "placeholders": {
+      "query": {
+        "type": "String"
+      }
+    }
+  },
+  "nav_live_number": "No.",
+  "nav_live_jump": "Go to number",
+  "nav_live_page_up": "Previous page",
+  "nav_live_page_down": "Next page",
+  "nav_live_no_number": "There is no channel {number} here",
+  "nav_reorder_hint": "OK picks up or drops; UP and DOWN move",
+  "nav_reorder_held": "{title}: position {position} of {total}",
+  "nav_sources_order": "Sort sources",
+  "nav_home_customize": "Customise Home",
+  "nav_home_rows": "Home rows",
+  "nav_home_recent_movies": "Recently added movies",
+  "nav_home_recent_series": "Recently added series",
+  "nav_home_strip": "Details of the focused title",
+  "nav_home_reset": "Restore original order",
+  "nav_start_section": "Open Rensi on",
+  "nav_start_last": "Where I left off",
+  "nav_start_last_channel": "Last channel",
+  "nav_list_all": "All",
+  "nav_list_channels": "Channels",
+  "nav_list_none": "Nothing of this kind in your list",
+  "nav_show": "Show",
+  "nav_hide": "Hide",
+  "nav_order_done": "Done",
+  "@nav_live_no_number": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "@nav_reorder_held": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "position": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  }
+}

@@ -1,9 +1,14 @@
 // Recuperación: errores, reintentos, cortes de red y vigilantes que usan
 // temporizadores (tiempo falso). Los que miden tiempo real están en
 // `recuperacion_tiempo_real_test.dart`.
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/player_state.dart';
+import 'package:rensi_iptv/widgets/player/controls/player_links.dart';
 
 import '../../../helpers/player/player_bench.dart';
 import 'estados.dart';
@@ -63,6 +68,118 @@ void main() {
       b.motor.emiteError('Failed to open http://panel.invalid/ep2.mkv.');
       await b.avanza(const Duration(milliseconds: 1100));
       expect(b.motor.ordenes, ['open ep2.mkv [2/3] @600s']);
+    });
+  });
+
+  group('el proveedor rechaza y mpv salta solo al siguiente', () {
+    Future<void> rechaza(PlayerBench b) async {
+      b.motor.cargaSolo = false;
+      for (final i in [2, 0]) {
+        b.motor.emiteError('Failed to open http://panel.invalid/ep.mkv.');
+        b.motor.avanzaSolo(i);
+      }
+      await b.asienta();
+    }
+
+    testReproductor('para, reintenta el mismo donde iba y acaba en error',
+        (b) async {
+      await serieReproduciendo(b);
+      for (final espera in [1, 2, 4, 8, 16]) {
+        b.motor.ordenes.clear();
+        await rechaza(b);
+        expect(b.motor.ordenes, ['stop']);
+        expect(PlayerState.currentContent?.id, episodios()[1].id);
+        await b.avanza(_s * espera + const Duration(milliseconds: 100));
+        expect(b.motor.ordenes, ['stop', 'open ep2.mkv [2/3] @600s']);
+      }
+      await rechaza(b);
+      expect(b.capas(), ['error']);
+      b.motor.ordenes.clear();
+      await b.avanza(_s * 60);
+      expect(b.motor.ordenes, isEmpty);
+    });
+
+    testReproductor('también si el salto llega antes que el aviso', (b) async {
+      await serieReproduciendo(b);
+      b.motor.cargaSolo = false;
+      b.motor.avanzaSolo(2); // el 2 terminó; el 3 no se abre
+      await b.asienta();
+      b.motor.ordenes.clear();
+      b.motor.avanzaSolo(0);
+      b.motor.emiteError('Failed to open http://panel.invalid/ep3.mkv.');
+      await b.asienta();
+      expect(b.motor.ordenes, ['stop']);
+      expect(PlayerState.currentContent?.id, episodios()[2].id);
+      await b.avanza(const Duration(milliseconds: 1100));
+      expect(b.motor.ordenes.last, startsWith('open ep3.mkv [3/3]'));
+    });
+
+    testReproductor('dos «siguiente» seguidos de la notificación valen', (
+      b,
+    ) async {
+      final e = episodios();
+      await b.reproduce(e[0], cola: e);
+      b.motor.cargaSolo = false;
+      for (final i in [1, 2]) {
+        EventBus().emit('player_jump_requested', null);
+        await b.asienta();
+        b.motor.avanzaSolo(i);
+        await b.asienta();
+      }
+      expect(b.motor.ordenes, isNot(contains('stop')));
+      expect(PlayerState.currentContent?.id, e[2].id);
+    });
+
+    testReproductor('mientras espera se puede elegir otro episodio', (b) async {
+      await serieReproduciendo(b);
+      await rechaza(b);
+      b.motor
+        ..ordenes.clear()
+        ..cargaSolo = true;
+      await b.emite('player_content_item_index_changed', 2);
+      expect(b.motor.ordenes, ['open ep3.mkv [3/3] @0s']);
+      expect(PlayerState.currentContent?.id, episodios()[2].id);
+      await b.avanza(_s * 40);
+      expect(b.motor.ordenes, hasLength(1), reason: 'sin reintentos viejos');
+    });
+
+    testReproductor('un fallo del que se recuperó no frena el avance normal',
+        (b) async {
+      await serieReproduciendo(b);
+      b.motor.emiteError('Failed to open http://panel.invalid/ep2.mkv.');
+      await b.avanza(_s * 2);
+      b.motor.emitePosicion(const Duration(minutes: 59, seconds: 59));
+      await b.asienta();
+      b.motor.avanzaSolo(2);
+      await b.asienta();
+      expect(b.motor.ordenes, isNot(contains('stop')));
+      expect(PlayerState.currentContent?.id, episodios()[2].id);
+    });
+  });
+
+  group('ceder la conexión antes de abrir', () {
+    tearDown(() => PlayerLinks.beforeOpen = null);
+
+    testReproductor('se espera, y un fallo no impide ver el vídeo', (b) async {
+      final pedidas = <String>[];
+      final libre = Completer<void>();
+      PlayerLinks.beforeOpen = (url) {
+        pedidas.add(url);
+        return libre.future;
+      };
+      await b.abre(pelicula(), esperaCarga: false);
+      expect(pedidas, [pelicula().url]);
+      expect(b.motor.ordenes, isEmpty);
+      libre.completeError(StateError('cola rota'));
+      await b.asienta();
+      expect(b.motor.ordenes.first, startsWith('open pelicula.mkv'));
+    });
+
+    testReproductor('si no contesta, a los 5 s abre igual', (b) async {
+      PlayerLinks.beforeOpen = (_) => Completer<void>().future;
+      await b.abre(pelicula(), esperaCarga: false);
+      await b.avanza(_s * 5);
+      expect(b.motor.ordenes.first, startsWith('open pelicula.mkv'));
     });
   });
 
@@ -189,11 +306,10 @@ void main() {
       expect(b.capas(), contains('tarda'));
     }
 
-    testReproductor('a los 12 s ofrece Reintentar; el foco sigue en el mando',
+    testReproductor('a los 12 s ofrece Reintentar, con el foco',
         (b) async {
       await atascado(b);
-      expect(find.text('Reintentar'), findsOneWidget);
-      expect(b.foco(), 'mando');
+      expect(b.foco(), 'Reintentar');
     });
 
     testReproductor('OK reintenta el episodio nuevo desde 0', (b) async {
@@ -201,6 +317,7 @@ void main() {
       await b.pulsa(Tecla.ok);
       expect(b.motor.ordenes, ['open ep2.mkv [2/3] @0s']);
       expect(b.capas(), isEmpty);
+      expect(b.foco(), 'mando');
     });
   });
 

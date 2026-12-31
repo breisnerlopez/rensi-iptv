@@ -217,13 +217,30 @@ class M3uParser {
   static String? _extractUserAgent(String line) =>
       _userAgentRe.firstMatch(line)?.group(1);
 
-  static ContentType _detectContentType(String url) {
+  static final RegExp _videoFileRe = RegExp(
+    r'\.(mkv|mp4|avi|mov|m4v|wmv|webm|mpe?g|divx|flv)$',
+    caseSensitive: false,
+  );
+
+  static ContentType _detectContentType(String url, String? name) {
     final lowerUrl = url.toLowerCase();
+    final path = Uri.tryParse(url)?.path.toLowerCase() ?? '';
+
+    // What an Xtream panel puts in the path, before looking at the whole
+    // address: the host may well be called "movies" or "series".
+    if (path.contains('/live/')) return ContentType.liveStream;
+    if (path.contains('/series/')) return ContentType.series;
+    if (path.contains('/movie/')) return ContentType.vod;
 
     if (lowerUrl.contains('movie')) {
       return ContentType.vod;
     } else if (lowerUrl.contains('series')) {
       return ContentType.series;
+    } else if (_videoFileRe.hasMatch(path)) {
+      // A plain file is not a channel, whatever server it is on.
+      return SeriesParser.isEpisodeName(name)
+          ? ContentType.series
+          : ContentType.vod;
     } else {
       return ContentType.liveStream;
     }
@@ -239,11 +256,23 @@ class _M3uLineParser {
 
   _M3uLineParser(this.playlistId);
 
+  /// The comma before the name: the first one outside quotes, since a group may
+  /// be called "Action, Drama". With the quotes unbalanced, just the first.
+  static int _nameComma(String line) {
+    var quoted = false;
+    for (var i = 0; i < line.length; i++) {
+      final c = line.codeUnitAt(i);
+      if (c == 0x22) quoted = !quoted;
+      if (c == 0x2c && !quoted) return i;
+    }
+    return line.indexOf(',');
+  }
+
   void addLine(String rawLine) {
     final line = rawLine.trim();
 
     if (line.startsWith('#EXTINF')) {
-      final commaIndex = line.indexOf(',');
+      final commaIndex = _nameComma(line);
       final metadataPart = commaIndex != -1
           ? line.substring(0, commaIndex)
           : line;
@@ -261,6 +290,8 @@ class _M3uLineParser {
         'tvg-shift': M3uParser._extractTvgShift(metadataPart),
         'group-title': M3uParser._extractGroupTitle(metadataPart),
         'user-agent': M3uParser._extractUserAgent(metadataPart),
+        // It may also come in the line before.
+        'group-name': _currentMeta['group-name'],
       };
       return;
     }
@@ -272,12 +303,13 @@ class _M3uLineParser {
 
     if (line.isEmpty || line.startsWith('#')) return;
 
+    final group = _currentMeta['group-title']?.trim() ?? '';
     items.add(
       M3uItem(
         id: _uuid.v4(),
         playlistId: playlistId,
         url: line,
-        contentType: M3uParser._detectContentType(line),
+        contentType: M3uParser._detectContentType(line, _currentName),
         name: _currentName,
         tvgId: _currentMeta['tvg-id'],
         tvgName: _currentMeta['tvg-name'],
@@ -285,7 +317,11 @@ class _M3uLineParser {
         tvgUrl: _currentMeta['tvg-url'],
         tvgRec: _currentMeta['tvg-rec'],
         tvgShift: _currentMeta['tvg-shift'],
-        groupTitle: _currentMeta['group-title'],
+        // The other way of saying it. Categories are made from this one, and
+        // with them what is hidden, locked or for adults.
+        groupTitle: group.isEmpty
+            ? _currentMeta['group-name']
+            : _currentMeta['group-title'],
         groupName: _currentMeta['group-name'],
         userAgent: _currentMeta['user-agent'],
         referrer: null,
@@ -311,35 +347,131 @@ class M3uTempSeries {
   }
 }
 
+/// Recognises an episode by the name an M3U list gives it.
+///
+/// There is no standard: every provider writes it its own way, so these are the
+/// ways seen in real lists, from the least to the most ambiguous.
 class SeriesParser {
-  static final RegExp _seriesRegex = RegExp(
-    r'^(.+?)\s+S(\d{1,2})\s+E(\d{1,3})',
-    caseSensitive: false,
+  /// What may stand between the parts: "S01E01", "S1 E1", "S01.E01",
+  /// "T1 - E1", "S01, E01", "[S01][E01]".
+  static const _sep = r'[\s._\-–—|:,;/()\[\]]*';
+
+  /// Not in the middle of a word or a number ("Los4 E1", "1920x1080").
+  static const _start = r'(?<![\p{L}\p{N}])';
+  static const _end = r'(?!\p{N})';
+
+  static const _seasonWords =
+      r'(?:seasons?|temporadas?|temp|tempo|saisons?|staffel|stagione|sezon|'
+      r'сезон|сез|الموسم|सीज़न|सीजन)';
+  static const _episodeWords =
+      r'(?:episodes?|episodios?|episódios?|épisodes?|episodi|capítulos?|'
+      r'capitulos?|cap|epis|ep|folge|puntata|odcinek|bölüm|bolum|серия|сер|'
+      r'эпизод|الحلقة|एपिसोड|e)';
+
+  static RegExp _re(String pattern) =>
+      RegExp(pattern, caseSensitive: false, unicode: true);
+
+  /// Season and episode, in groups 1 and 2.
+  static final List<RegExp> _full = [
+    // S01E01, S1 E1, S01EP01, S01xE01, T1 E1, T01:E01, T1 Cap 1.
+    _re('$_start[ST]$_sep(\\d{1,4})${_sep}x?$_sep'
+        '(?:episodio|episode|capítulo|capitulo|cap|ep|e)$_sep(\\d{1,4})$_end'),
+    // Season 1 Episode 1, Temporada 1 - Capítulo 1, Staffel 1 Folge 1.
+    _re('$_start$_seasonWords$_sep(\\d{1,4})$_sep'
+        '$_episodeWords$_sep(\\d{1,4})$_end'),
+    // 1. Sezon 2. Bölüm, 1 сезон 2 серия, 1ª temporada 2º episodio.
+    _re('$_start(\\d{1,3})(?:st|nd|rd|th|ª|º|а|я|-й)?$_sep$_seasonWords$_sep'
+        '(\\d{1,4})(?:st|nd|rd|th|ª|º|а|я|-й)?$_sep$_episodeWords(?!\\p{L})'),
+    // 第1季第2集.
+    _re(r'第\s*(\d{1,3})\s*季\s*第?\s*(\d{1,4})\s*[集话話]'),
+    // 1x01. Two digits at least: "4x4" is a car and "16x9" a screen.
+    _re('$_start(\\d{1,2})\\s?[x×]\\s?(\\d{2,3})(?![\\p{L}\\p{N}])'),
+  ];
+
+  /// Only the episode, in group 1: "Capítulo 12", "Ep. 5", "E05". The usual
+  /// for soap operas, which have a single season. A film may be called that
+  /// too ("Episode IV", "Episode 4"), so it takes a list that says it is one.
+  static final RegExp _episodeOnly = _re(
+    '$_start(?:(?:episodes?|episodios?|episódios?|épisodes?|capítulos?|'
+    'capitulos?|cap|ep|folge|bölüm|bolum|серия|الحلقة)$_sep(\\d{1,4})|'
+    'e(\\d{2,4}))$_end',
   );
 
-  static final RegExp _alternativeRegex = RegExp(
-    r'^(.+?)\s+Season\s+(\d{1,2})\s+Episode\s+(\d{1,3})',
-    caseSensitive: false,
-  );
+  /// Ends that separate the show from the number and are not part of its name.
+  static final _tail = RegExp(r'[\s._\-–—|:,;/(\[]+$');
+  static final _head = RegExp(r'^[\s._\-–—|:,;/)\]]+');
+
+  static ({String name, int season, int episode})? _match(
+    String text, {
+    required bool episodeOnly,
+  }) {
+    RegExpMatch? m;
+    for (final re in _full) {
+      m = re.firstMatch(text);
+      if (m != null) break;
+    }
+    var season = 1;
+    String? number;
+    if (m != null) {
+      season = int.parse(m.group(1)!);
+      number = m.group(2);
+    } else if (episodeOnly) {
+      m = _episodeOnly.firstMatch(text);
+      number = m?.group(1) ?? m?.group(2);
+    }
+    if (m == null || number == null) return null;
+
+    var name = text.substring(0, m.start).replaceFirst(_tail, '');
+    // A file name: "The.Office.S01E01.1080p".
+    if (!name.contains(' ')) name = name.replaceAll(RegExp(r'[._]+'), ' ');
+    return (name: name.trim(), season: season, episode: int.parse(number));
+  }
+
+  /// Whether [name] says season and episode, which no film or channel does.
+  static bool isEpisodeName(String? name) {
+    final found = name == null ? null : _match(name.trim(), episodeOnly: false);
+    if (found == null) return false;
+    // "10x10" alone is a film.
+    return found.name.isNotEmpty ||
+        _full.take(_full.length - 1).any((re) => re.hasMatch(name!));
+  }
 
   static M3uTempSeries? parse(M3uItem item) {
-    if (item.name == null) {
-      return null;
+    final title = item.name?.trim() ?? '';
+    final tvgName = item.tvgName?.trim() ?? '';
+    var source = title;
+    var found = _match(title, episodeOnly: true);
+    if (found == null && tvgName.isNotEmpty) {
+      source = tvgName;
+      found = _match(tvgName, episodeOnly: true);
     }
+    if (found == null) return null;
 
-    RegExpMatch? match = _seriesRegex.firstMatch(item.name!.trim());
-
-    match ??= _alternativeRegex.firstMatch(item.name!.trim());
-
-    if (match != null) {
-      final seriesName = match.group(1)?.trim() ?? '';
-      final seasonNumber = int.tryParse(match.group(2) ?? '') ?? 0;
-      final episodeNumber = int.tryParse(match.group(3) ?? '') ?? 0;
-
-      return M3uTempSeries(seriesName, seasonNumber, episodeNumber, item);
+    var show = found.name;
+    if (show.isEmpty) {
+      // "S01E01 - Pilot": the show is somewhere else.
+      final other = tvgName.isEmpty || tvgName == source
+          ? null
+          : _match(tvgName, episodeOnly: true)?.name;
+      final group = item.groupTitle?.trim() ?? '';
+      show = (other ?? '').isNotEmpty
+          ? other!
+          : group.isNotEmpty
+              ? group
+              : _afterNumber(source);
     }
+    if (show.isEmpty) return null;
+    return M3uTempSeries(show, found.season, found.episode, item);
+  }
 
-    return null;
+  static String _afterNumber(String text) {
+    for (final re in [..._full, _episodeOnly]) {
+      final m = re.firstMatch(text);
+      if (m != null) {
+        return text.substring(m.end).replaceFirst(_head, '').trim();
+      }
+    }
+    return '';
   }
 
   static String generateSeriesId(String playlistId, String seriesName) {

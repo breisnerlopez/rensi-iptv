@@ -1,0 +1,785 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/navigation/app_section.dart';
+import 'package:rensi_iptv/navigation/focus_edge.dart';
+import 'package:rensi_iptv/navigation/guide_bridge.dart';
+import 'package:rensi_iptv/navigation/resume_point.dart';
+import 'package:rensi_iptv/navigation/section_back.dart';
+import 'package:rensi_iptv/navigation/source_panel.dart';
+import 'package:rensi_iptv/navigation/tv_nav_rail.dart';
+import 'package:rensi_iptv/services/app_navigator.dart';
+import 'package:rensi_iptv/utils/responsive_helper.dart';
+import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
+
+/// Armazón único de la app con una lista abierta (Xtream o M3U): raíl en TV y
+/// tableta, barra superior e inferior en el teléfono.
+///
+/// Contrato de foco (TV):
+///  - mover el foco por el raíl NO cambia de sección; OK sí, y lleva el foco al
+///    contenido;
+///  - IZQUIERDA en el borde del contenido cae en la sección activa; DERECHA
+///    vuelve al mismo elemento;
+///  - cada sección recuerda su estado y su foco.
+///
+/// Contrato de ATRÁS: capa de la sección → raíl → aviso → salir. En el
+/// teléfono: capa de la sección → Inicio → salir.
+class HomeShell extends StatefulWidget {
+  const HomeShell({
+    super.key,
+    required this.playlist,
+    required this.sections,
+    required this.pageBuilder,
+    required this.onSearch,
+    required this.onDownloads,
+    this.initialSection = AppSection.home,
+    this.onSectionChanged,
+    this.overlay,
+  });
+
+  final Playlist playlist;
+
+  /// Las que se muestran, en orden. Inicio y Ajustes están siempre.
+  final List<AppSection> sections;
+  final Widget Function(BuildContext context, AppSection section) pageBuilder;
+  final VoidCallback onSearch;
+  final VoidCallback onDownloads;
+  final AppSection initialSection;
+  final ValueChanged<AppSection>? onSectionChanged;
+
+  /// Capa fina sobre todo (línea de actualización en segundo plano).
+  final Widget? overlay;
+
+  /// Cuánto dura el aviso «pulsa ATRÁS otra vez».
+  static const Duration exitWindow = Duration(seconds: 3);
+
+  static HomeShellState? maybeOf(BuildContext context) =>
+      context.findAncestorStateOfType<HomeShellState>();
+
+  @override
+  State<HomeShell> createState() => HomeShellState();
+}
+
+class HomeShellState extends State<HomeShell>
+    with WidgetsBindingObserver
+    implements AppNavigationShell {
+  late AppSection _current = widget.sections.contains(widget.initialSection)
+      ? widget.initialSection
+      : AppSection.home;
+
+  /// Secciones abiertas alguna vez. Construirlas todas al entrar es un tirón en
+  /// una TV floja; una vez abiertas se quedan montadas, con su estado.
+  final Set<AppSection> _visited = {};
+  final Map<AppSection, FocusScopeNode> _scopes = {};
+  final Map<AppSection, SectionBackController> _backs = {};
+  final Map<Object, FocusNode> _railNodes = {};
+
+  /// Conserva las secciones al pasar de barra inferior a raíl (rotación).
+  final GlobalKey _pagesKey = GlobalKey();
+
+  bool _railFocused = false;
+
+  /// El usuario fue al raíl por su cuenta: una sección que termina de cargar
+  /// (y hace `autofocus`) no puede quitarle el foco.
+  bool _railOwned = false;
+
+  /// Secciones en las que ya se ha pulsado algo: el foco es del usuario.
+  final Set<AppSection> _touched = {};
+
+  /// Vigilancia de la primera entrada en una sección (ver [_settle]).
+  int _settleToken = 0;
+  Timer? _settleTimer;
+
+  /// Pidieron el foco para el contenido con otra pantalla encima.
+  bool _focusOnReturn = false;
+
+  Timer? _exitTimer;
+  bool _exitArmed = false;
+
+  AppSection get current => _current;
+
+  @visibleForTesting
+  bool get exitArmed => _exitArmed;
+
+  FocusNode _railNode(Object id) => _railNodes.putIfAbsent(
+      id, () => FocusNode(debugLabel: 'rail:$id'));
+
+  FocusScopeNode _scope(AppSection s) => _scopes.putIfAbsent(
+      s, () => FocusScopeNode(debugLabel: 'section:${s.name}'));
+
+  SectionBackController _back(AppSection s) =>
+      _backs.putIfAbsent(s, SectionBackController.new);
+
+  /// Mando a distancia (3 m) y no «pantalla ancha»: decide foco y ATRÁS.
+  bool get _remote => ResponsiveHelper.isTenFoot(context);
+
+  @override
+  ModalRoute<Object?>? get route => mounted ? ModalRoute.of(context) : null;
+
+  @override
+  void initState() {
+    super.initState();
+    AppNavigation.attach(this);
+    WidgetsBinding.instance.addObserver(this);
+    HardwareKeyboard.instance.addHandler(_onAnyKey);
+    // Perder el foco no siempre trae otro fotograma en el que mirarlo.
+    FocusManager.instance.addListener(_watchFocus);
+    ResumePoint.rememberSection(widget.playlist.id, _current);
+    // La primera sección toma el foco con su `autofocus`; se vigila igual.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _remote) _settle();
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if ((ModalRoute.isCurrentOf(context) ?? true) && _focusOnReturn) {
+      _focusOnReturn = false;
+      _focusContent();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Desde aquí Android puede matar el proceso sin avisar más.
+    if (state == AppLifecycleState.paused) unawaited(ResumePoint.save());
+    if (state == AppLifecycleState.resumed) ResumePoint.reopened();
+  }
+
+  /// Solo llega aquí si nadie más ha querido el ATRÁS: en el teléfono, desde
+  /// Inicio, el sistema cierra la app.
+  @override
+  Future<bool> didPopRoute() async {
+    if (_current == AppSection.home) await ResumePoint.save(closed: true);
+    return false;
+  }
+
+  /// No consume nada: solo anota que alguien está usando la sección.
+  bool _onAnyKey(KeyEvent event) {
+    if (event is KeyDownEvent && !_railFocused && _scope(_current).hasFocus) {
+      _touched.add(_current);
+    }
+    return false;
+  }
+
+  @override
+  void didUpdateWidget(HomeShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Una lista M3U puede quedarse sin películas al recargarse.
+    if (!widget.sections.contains(_current)) _current = AppSection.home;
+  }
+
+  @override
+  void dispose() {
+    AppNavigation.detach(this);
+    ResumePoint.flush();
+    WidgetsBinding.instance.removeObserver(this);
+    HardwareKeyboard.instance.removeHandler(_onAnyKey);
+    FocusManager.instance.removeListener(_watchFocus);
+    _exitTimer?.cancel();
+    _settleTimer?.cancel();
+    for (final n in _railNodes.values) {
+      n.dispose();
+    }
+    for (final n in _scopes.values) {
+      n.dispose();
+    }
+    super.dispose();
+  }
+
+  // --- Cambio de sección ----------------------------------------------------
+
+  /// Abre [section] y lleva el foco a su contenido.
+  void goTo(AppSection section) {
+    if (!widget.sections.contains(section)) return;
+    if (section == AppSection.settings &&
+        !ResponsiveHelper.useNavigationRail(context)) {
+      _openSettingsRoute();
+      return;
+    }
+    _disarmExit();
+    if (section != _current) {
+      setState(() => _current = section);
+      ResumePoint.rememberSection(widget.playlist.id, section);
+      widget.onSectionChanged?.call(section);
+    }
+    _focusContent();
+  }
+
+  @override
+  void showHome() => goTo(AppSection.home);
+
+  @override
+  void showSection(AppSection section) => goTo(section);
+
+  @override
+  void showSearch() => widget.onSearch();
+
+  /// En el teléfono Ajustes no cabe en la barra de cinco: es una pantalla.
+  void _openSettingsRoute() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => widget.pageBuilder(context, AppSection.settings),
+      ),
+    );
+  }
+
+  // --- Foco -----------------------------------------------------------------
+
+  void _focusContent() {
+    _railOwned = false;
+    if (!ResponsiveHelper.useNavigationRail(context)) return;
+    if (ModalRoute.of(context)?.isCurrent == false) {
+      // Pedir el foco ahora se lo quitaría a la pantalla de encima.
+      _focusOnReturn = true;
+      return;
+    }
+    final section = _current;
+    // Tras el fotograma: la sección que entra aún está excluida del foco.
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || section != _current) return;
+      final scope = _scope(section)..requestFocus();
+      if (scope.focusedChild == null) {
+        // Una pantalla sin `autofocus`: el foco no puede quedarse en el aire.
+        // Un fotograma más, por si la sección acaba de construirse.
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || section != _current || _railOwned) return;
+          if (scope.focusedChild == null) _focusFirst(scope);
+        });
+        SchedulerBinding.instance.ensureVisualUpdate();
+      }
+      _settle();
+    });
+    SchedulerBinding.instance.ensureVisualUpdate();
+  }
+
+  /// Ocupa sitio en la pantalla.
+  static bool _hasBox(FocusNode n) => n.rect.isFinite && !n.rect.isEmpty;
+
+  static void _focusFirst(FocusScopeNode scope) {
+    final context = scope.context;
+    if (context == null) return;
+    final policy = FocusTraversalGroup.maybeOf(context);
+    var first = policy?.findFirstFocus(scope, ignoreCurrentFocus: true);
+    if (first == null || first == scope) return;
+    if (!_hasBox(first)) {
+      // Encogido a cero por una animación: enfocarlo no resaltaría nada.
+      final seen = scope.traversalDescendants.where(_hasBox).toList()
+        ..sort((a, b) => a.rect.top != b.rect.top
+            ? a.rect.top.compareTo(b.rect.top)
+            : a.rect.left.compareTo(b.rect.left));
+      if (seen.isEmpty) return;
+      first = seen.first;
+    }
+    // La política recuerda por dónde vinieron las flechas y las desharía.
+    policy?.invalidateScopeData(scope);
+    first.requestFocus();
+  }
+
+  /// Contrato armazón ↔ sección: al entrar por primera vez, el foco está en un
+  /// elemento que SE VE, aunque la sección termine de cargar después.
+  ///
+  /// Una página que mete contenido por encima de lo ya enfocado lo empuja fuera
+  /// de la pantalla: nada resaltado y las flechas sin efecto. Mientras nadie
+  /// haya pulsado nada en ella, se vuelve al primer elemento. Después de la
+  /// primera pulsación el foco es del usuario y solo se rescata si se ha quedado
+  /// en el aire (la sección quitó el elemento que lo tenía).
+  void _settle() {
+    final token = ++_settleToken;
+    if (!_remote) return;
+    void check(_) {
+      if (!mounted || token != _settleToken) return;
+      // Sin pedir fotogramas: solo mira los que haya por otros motivos.
+      SchedulerBinding.instance.addPostFrameCallback(check);
+      _watchFocus();
+    }
+
+    SchedulerBinding.instance.addPostFrameCallback(check);
+  }
+
+  void _watchFocus() {
+    final section = _current;
+    if (!mounted ||
+        !_remote ||
+        (_settleTimer?.isActive ?? false) ||
+        !_lostIn(section)) {
+      return;
+    }
+    // Puede ser un desplazamiento a medias.
+    _settleTimer = Timer(const Duration(milliseconds: 300), () {
+      if (mounted && section == _current && _lostIn(section)) {
+        _focusFirst(_scope(section));
+      }
+    });
+  }
+
+  /// El foco es de [section] pero no se ve dónde está.
+  bool _lostIn(AppSection section) {
+    final scope = _scope(section);
+    if (_railOwned || ModalRoute.of(context)?.isCurrent == false) return false;
+    final focused = FocusManager.instance.primaryFocus;
+    if (!scope.hasFocus) {
+      // Arranque en una sección sin `autofocus`: el foco sigue en la ruta y la
+      // primera tecla solo serviría para colocarlo. Si lo tiene otro (el raíl,
+      // un diálogo), es suyo.
+      return (focused == null || scope.ancestors.contains(focused)) &&
+          scope.traversalDescendants.any(_hasBox);
+    }
+    final frame = scope.context?.findRenderObject();
+    if (focused == null || frame is! RenderBox || !frame.attached) return false;
+    if (focused is FocusScopeNode) return scope.traversalDescendants.isNotEmpty;
+    if (!_hasBox(focused)) return scope.traversalDescendants.any(_hasBox);
+    if (_touched.contains(section)) return false;
+    final view = frame.localToGlobal(Offset.zero) & frame.size;
+    return !focused.rect.overlaps(view);
+  }
+
+  void _focusRail([Object? id]) {
+    _railOwned = true;
+    _railNode(id ?? _current).requestFocus();
+  }
+
+  void _onRailFocus(bool focused) {
+    if (focused) _railOwned = true;
+    if (!focused) _disarmExit();
+    if (focused != _railFocused) setState(() => _railFocused = focused);
+  }
+
+  void _onContentFocus(bool focused) {
+    if (!focused || !_railOwned || !_remote) return;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _railOwned) _railNode(_current).requestFocus();
+    });
+  }
+
+  static final Set<LogicalKeyboardKey> _okKeys = {
+    LogicalKeyboardKey.select,
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+    LogicalKeyboardKey.gameButtonA,
+  };
+
+  KeyEventResult _onShellKey(FocusNode _, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    // Mandos y teclados que envían ESCAPE. El ATRÁS de Android no se toca aquí:
+    // si nadie consume la tecla, el sistema la convierte en `popRoute`.
+    if (key == LogicalKeyboardKey.escape) {
+      unawaited(_handleBack());
+      return KeyEventResult.handled;
+    }
+    // Tecla GUÍA: la rejilla.
+    if (key == LogicalKeyboardKey.guide) {
+      unawaited(GuideBridge.open(context));
+      return KeyEventResult.handled;
+    }
+    // Tecla «Live TV» del mando.
+    if (key == LogicalKeyboardKey.tv) {
+      if (!widget.sections.contains(AppSection.live)) {
+        return KeyEventResult.ignored;
+      }
+      goTo(AppSection.live);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  KeyEventResult _onContentKey(FocusNode _, KeyEvent event) {
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    // El OK que abrió la sección sigue apretado: que no pulse lo primero que
+    // encuentre dentro.
+    if (event is KeyRepeatEvent && _okKeys.contains(key)) {
+      return KeyEventResult.handled;
+    }
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    if (key !=
+        (rtl ? LogicalKeyboardKey.arrowRight : LogicalKeyboardKey.arrowLeft)) {
+      return KeyEventResult.ignored;
+    }
+    final focused = FocusManager.instance.primaryFocus;
+    if (focused == null) return KeyEventResult.ignored;
+    // En un campo de texto la flecha mueve el cursor.
+    if (focused.context?.findAncestorStateOfType<EditableTextState>() != null) {
+      return KeyEventResult.ignored;
+    }
+    final edge = focused is FocusScopeNode
+        ? const FocusEdgeEnd()
+        : focusEdge(focused, toRight: rtl);
+    switch (edge) {
+      case FocusEdgeNeighbour():
+        return KeyEventResult.ignored;
+      case FocusEdgeOffBand(:final node):
+        node.requestFocus();
+      case FocusEdgeEnd():
+        // Con la tecla mantenida el borde frena: al raíl se entra a propósito.
+        if (event is KeyDownEvent) _focusRail();
+    }
+    return KeyEventResult.handled;
+  }
+
+  // --- ATRÁS ----------------------------------------------------------------
+
+  Future<void> _handleBack() async {
+    if (!mounted) return;
+    // Un campo de texto está cerrando su teclado con esta misma pulsación.
+    if (TvFieldTraversal.ownsBack) return;
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    if (View.of(context).viewInsets.bottom > 0) {
+      await SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
+      return;
+    }
+    if (!_railFocused && _back(_current).handle()) return;
+
+    if (!_remote) {
+      if (_current != AppSection.home) {
+        goTo(AppSection.home);
+      } else {
+        await _exit();
+      }
+      return;
+    }
+    if (!_railFocused) {
+      _focusRail();
+      return;
+    }
+    if (_exitArmed) {
+      _disarmExit();
+      await _exit();
+      return;
+    }
+    setState(() => _exitArmed = true);
+    _exitTimer?.cancel();
+    _exitTimer = Timer(HomeShell.exitWindow, _disarmExit);
+  }
+
+  Future<void> _exit() async {
+    // Salir a propósito no es que Android haya matado la app.
+    await ResumePoint.save(closed: true);
+    await SystemNavigator.pop();
+  }
+
+  void _disarmExit() {
+    _exitTimer?.cancel();
+    _exitTimer = null;
+    if (_exitArmed && mounted) setState(() => _exitArmed = false);
+  }
+
+  // --- Construcción ---------------------------------------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    final rail = ResponsiveHelper.useNavigationRail(context);
+    if (!rail && _current == AppSection.settings) _current = AppSection.home;
+    return PopScope<Object?>(
+      // En el teléfono, desde Inicio, ATRÁS es del sistema (sale sin aviso y
+      // con el gesto predictivo).
+      canPop: !_remote && _current == AppSection.home,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_handleBack());
+      },
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _onShellKey,
+        child: rail ? _withRail(context) : _phone(context),
+      ),
+    );
+  }
+
+  Widget _withRail(BuildContext context) {
+    final c = RensiColors.of(context);
+    final expandable = _remote;
+    final width = expandable ? TvNavRail.width : TvNavRail.tabletWidth;
+    final expanded = expandable && _railFocused;
+    return Scaffold(
+      backgroundColor: c.bg,
+      body: Stack(
+        children: [
+          PositionedDirectional(
+            start: width,
+            end: 0,
+            top: 0,
+            bottom: 0,
+            child: Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onFocusChange: _onContentFocus,
+              onKeyEvent: _onContentKey,
+              child: _pages(),
+            ),
+          ),
+          if (expandable)
+            PositionedDirectional(
+              start: width,
+              end: 0,
+              top: 0,
+              bottom: 0,
+              child: IgnorePointer(
+                child: AnimatedOpacity(
+                  opacity: expanded ? 1 : 0,
+                  duration: RensiMotion.resolve(
+                      context, expanded ? RensiMotion.panelIn : RensiMotion.panelOut),
+                  child: ColoredBox(color: c.scrim),
+                ),
+              ),
+            ),
+          PositionedDirectional(
+            start: 0,
+            top: 0,
+            bottom: 0,
+            width: expanded ? TvNavRail.expandedWidth : width,
+            child: FocusScope(
+              // Ámbito propio: ni el raíl ve el contenido ni al revés; solo se
+              // cruza por donde dice este armazón.
+              debugLabel: 'rail',
+              onFocusChange: _onRailFocus,
+              child: RensiTextScale(child: TvNavRail(
+                head: _sourceEntry(context),
+                entries: [
+                  RailEntry(
+                    id: 'search',
+                    label: context.loc.search,
+                    icon: RensiIcons.search,
+                    onSelect: widget.onSearch,
+                  ),
+                  for (final s in widget.sections)
+                    if (s != AppSection.settings) _sectionEntry(context, s),
+                ],
+                footer: _sectionEntry(context, AppSection.settings),
+                nodeFor: _railNode,
+                expanded: expanded,
+                expandable: expandable,
+                onExit: _focusContent,
+              )),
+            ),
+          ),
+          if (_exitArmed)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: RensiSpace.s6,
+              child: RensiTextScale(child: Builder(builder: _exitNotice)),
+            ),
+          if (widget.overlay != null)
+            Positioned(top: 0, left: 0, right: 0, child: widget.overlay!),
+        ],
+      ),
+    );
+  }
+
+  RailEntry _sectionEntry(BuildContext context, AppSection s) => RailEntry(
+        id: s,
+        label: s.label(context),
+        icon: s.resolve(s == _current),
+        selected: s == _current,
+        onSelect: () => goTo(s),
+      );
+
+  RailEntry _sourceEntry(BuildContext context) => RailEntry(
+        id: 'source',
+        label: widget.playlist.name,
+        hint: context.loc.nav_source_active,
+        initial: _initial(widget.playlist.name),
+        onSelect: _openSources,
+      );
+
+  static String _initial(String name) {
+    final t = name.trim();
+    return t.isEmpty ? '?' : t.characters.first.toUpperCase();
+  }
+
+  void _openSources() => unawaited(
+      showSourcePanel(context, active: widget.playlist, section: _current));
+
+  Widget _exitNotice(BuildContext context) {
+    final c = RensiColors.of(context);
+    return Center(
+      child: Semantics(
+        liveRegion: true,
+        child: Container(
+          key: const ValueKey('exit_notice'),
+          padding: const EdgeInsets.symmetric(
+              horizontal: RensiSpace.s5, vertical: RensiSpace.s3),
+          decoration: BoxDecoration(
+            color: c.surface3,
+            borderRadius: RensiRadius.controlAll,
+            border: Border.all(color: c.hairline2),
+          ),
+          child: Text(
+            context.loc.nav_exit_again,
+            style: RensiType.of(context).bodyLarge.copyWith(color: c.text),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _phone(BuildContext context) {
+    final bar = [
+      for (final s in widget.sections)
+        if (s != AppSection.settings) s,
+    ];
+    return Scaffold(
+      body: Stack(
+        children: [
+          Column(
+            children: [
+              PhoneTopBar(
+                playlist: widget.playlist,
+                onSource: _openSources,
+                onDownloads: widget.onDownloads,
+                onSearch: widget.onSearch,
+                onSettings: _openSettingsRoute,
+              ),
+              Expanded(
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeTop: true,
+                  child: _pages(),
+                ),
+              ),
+            ],
+          ),
+          if (widget.overlay != null)
+            Positioned(top: 0, left: 0, right: 0, child: widget.overlay!),
+        ],
+      ),
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: bar.indexOf(_current).clamp(0, bar.length - 1),
+        onTap: (i) => goTo(bar[i]),
+        type: BottomNavigationBarType.fixed,
+        items: [
+          for (final s in bar)
+            BottomNavigationBarItem(
+              icon: Icon(s.iconOutlined),
+              activeIcon: Icon(s.icon),
+              label: s.label(context),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _pages() {
+    _visited.add(_current);
+    final index = widget.sections.indexOf(_current);
+    return IndexedStack(
+      key: _pagesKey,
+      index: index < 0 ? 0 : index,
+      sizing: StackFit.expand,
+      children: [
+        for (final s in widget.sections)
+          // Las ocultas siguen montadas, pero fuera del recorrido del foco: si
+          // no, la cruceta se mete en una página invisible.
+          ExcludeFocus(
+            key: ValueKey(s),
+            excluding: s != _current,
+            child: TickerMode(
+              enabled: s == _current,
+              child: _visited.contains(s)
+                  ? SectionBackScope(
+                      controller: _back(s),
+                      child: FocusScope(
+                        node: _scope(s),
+                        child: Builder(
+                          builder: (context) => widget.pageBuilder(context, s),
+                        ),
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Barra superior del teléfono, común a todas las secciones: fuente activa a la
+/// izquierda; Descargas, Buscar y Ajustes a la derecha.
+class PhoneTopBar extends StatelessWidget {
+  const PhoneTopBar({
+    super.key,
+    required this.playlist,
+    required this.onSource,
+    required this.onDownloads,
+    required this.onSearch,
+    required this.onSettings,
+  });
+
+  final Playlist playlist;
+  final VoidCallback onSource;
+  final VoidCallback onDownloads;
+  final VoidCallback onSearch;
+  final VoidCallback onSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = RensiColors.of(context);
+    final loc = context.loc;
+    Widget action(IconData icon, String label, VoidCallback onTap) => IconButton(
+          icon: Icon(icon, size: 24),
+          tooltip: label,
+          onPressed: onTap,
+          color: c.text2,
+          constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+        );
+    return SafeArea(
+      bottom: false,
+      child: SizedBox(
+        height: 56,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.only(start: 8, end: 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Tooltip(
+                    message: loc.nav_source_change,
+                    child: InkWell(
+                      onTap: onSource,
+                      borderRadius: RensiRadius.controlAll,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  playlist.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: RensiType.of(context)
+                                      .heading
+                                      .copyWith(color: c.text),
+                                ),
+                              ),
+                              Icon(RensiIcons.chevronDown, color: c.text3),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              action(RensiIcons.download, loc.downloads_title,
+                  onDownloads),
+              action(RensiIcons.search, loc.search, onSearch),
+              action(RensiIcons.settings, loc.nav_settings, onSettings),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

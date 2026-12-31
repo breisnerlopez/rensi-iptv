@@ -39,7 +39,7 @@ void main() {
       expect(PlayerState.isPlayerActive, isTrue);
       expect(PlayerState.currentContent, same(p));
       expect(PlayerState.title, 'Película');
-      expect(b.foco(), 'mando');
+      expect(b.foco(), 'Reproducir ahora');
     });
 
     testReproductor('reanuda donde dice el historial', (b) async {

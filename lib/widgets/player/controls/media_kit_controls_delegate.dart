@@ -24,6 +24,7 @@ import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/external_player_service.dart';
 import 'package:rensi_iptv/services/mpv_properties.dart';
 import 'package:rensi_iptv/services/player_state.dart';
+import 'package:rensi_iptv/services/video_decoder_session.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/sleep_timer_service.dart';
 import 'package:rensi_iptv/services/subtitles/opensubtitles_client.dart';
@@ -756,11 +757,11 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   }
 
   @override
-  bool get canTryVideoMode => PlayerLinks.tryNextVideoMode != null;
+  bool get canTryVideoMode => VideoDecoderSession.current != null;
 
   @override
   Future<bool> tryNextVideoMode() async =>
-      await PlayerLinks.tryNextVideoMode?.call() ?? false;
+      await VideoDecoderSession.current?.tryNextMode() ?? false;
 
   @override
   OnlineSubtitles? get onlineSubtitles =>

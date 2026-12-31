@@ -10,10 +10,12 @@ abstract final class PlayerLinks {
   /// reproductor ya cerrado y la posición guardada.
   static void Function(PlayerDestination destination)? openSection;
 
-  /// Reabre el vídeo actual con otro modo de decodificación. Falso si no
-  /// quedan modos por probar.
-  static Future<bool> Function()? tryNextVideoMode;
+  /// Se espera antes de abrir (o reabrir) una dirección, como mucho 5 s: ahí las
+  /// descargas ceden la conexión de esa cuenta. Se conecta con
+  /// `PlayerLinks.beforeOpen = DownloadService.instance.yieldTo`.
+  static Future<void> Function(String url)? beforeOpen;
 
   /// Número de canal del proveedor, o null si la lista no lo trae.
-  static int? Function(ContentItem item)? channelNumber;
+  static int? Function(ContentItem item)? channelNumber =
+      (item) => item.liveStream?.number;
 }

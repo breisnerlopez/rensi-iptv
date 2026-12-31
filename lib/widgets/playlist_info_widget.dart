@@ -7,6 +7,7 @@ import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'section_title_widget.dart';
 import 'info_tile_widget.dart';
+import 'package:rensi_iptv/utils/responsive_helper.dart';
 
 class PlaylistInfoWidget extends StatefulWidget {
   final Playlist playlist;
@@ -42,6 +43,9 @@ class _PlaylistInfoWidgetState extends State<PlaylistInfoWidget> {
                 _secretsVisible ? Icons.visibility_off : Icons.visibility,
                 size: 20,
               ),
+              tooltip: _secretsVisible
+                  ? context.loc.hide_password
+                  : context.loc.show_password,
               onPressed: () => setState(() => _secretsVisible = !_secretsVisible),
             ),
           ],
@@ -98,11 +102,18 @@ class _PlaylistInfoWidgetState extends State<PlaylistInfoWidget> {
                     style: TextStyle(color: Colors.grey[600]),
                   ),
                   dense: true,
-                  trailing: IconButton(
+                  // With a remote the switch above is enough; a second one
+                  // inside the row is a stop nobody can tell apart from it.
+                  trailing: ResponsiveHelper.isTenFoot(context)
+                      ? null
+                      : IconButton(
                     icon: Icon(
                       _secretsVisible ? Icons.visibility_off : Icons.visibility,
                       size: 20,
                     ),
+                    tooltip: _secretsVisible
+                        ? context.loc.hide_password
+                        : context.loc.show_password,
                     onPressed: () {
                       setState(() {
                         _secretsVisible = !_secretsVisible;

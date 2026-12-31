@@ -19,7 +19,7 @@ import 'package:rensi_iptv/widgets/player-buttons/video_channel_selector_widget.
 
 import '../../helpers/player/player_bench.dart';
 
-ContentItem _canal(int n, String categoria) => ContentItem(
+ContentItem _canal(int n, String categoria, {int? numero}) => ContentItem(
   'http://panel.invalid/canal$n.ts',
   'Canal $n',
   '',
@@ -29,6 +29,7 @@ ContentItem _canal(int n, String categoria) => ContentItem(
     name: 'Canal $n',
     streamIcon: '',
     categoryId: categoria,
+    number: numero,
     epgChannelId: '',
     playlistId: 'm',
   ),
@@ -67,6 +68,23 @@ void main() {
       expect(s.canFavorite, isFalse);
       expect(s.canExitAtEnd, isFalse);
     });
+  });
+
+  testReproductor('número de canal: el del proveedor; si no lo da, la posición',
+      (b) async {
+    final cola = [
+      _canal(1, 'c', numero: 501),
+      _canal(2, 'c', numero: 2), // no es el segundo de nadie más
+      _canal(3, 'c'),
+    ];
+    await b.reproduce(cola[2], cola: cola);
+    final d = b.controlesTv!.controller.delegate;
+    expect([for (final e in d.queueEntries()) e.displayNumber], [501, 2, 3]);
+    expect(d.queueIndexOfNumber(501), 0);
+    expect(d.queueIndexOfNumber(1), isNull, reason: 'ese puesto es el 501');
+    await b.pulsa(Tecla.dos);
+    await b.pulsa(Tecla.ok);
+    expect(PlayerState.currentContent?.name, 'Canal 2');
   });
 
   group('cómo acabó', () {

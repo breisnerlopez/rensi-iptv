@@ -41,6 +41,49 @@ void main() {
     expect(EpgEntry.fromJson(json, 'ch1')!.title, 'En directo');
   });
 
+  group('titles', () {
+    for (final (what, sent, shown) in [
+      ('without padding', b64('Telediario 1').replaceAll('=', ''),
+          'Telediario 1'),
+      ('without padding, odd length', b64('Las noticias').replaceAll('=', ''),
+          'Las noticias'),
+      ('without padding, needing it', b64('Las noticias!').replaceAll('=', ''),
+          'Las noticias!'),
+      ('broken in lines', '${b64('Telediario 1').substring(0, 8)}\r\n'
+          '${b64('Telediario 1').substring(8)}', 'Telediario 1'),
+      ('a word that is valid base64', 'Cine', 'Cine'),
+      ('nothing, as PHP says it', const <Object>[], ''),
+      ('null', null, ''),
+    ]) {
+      test(what, () {
+        final json = raw(startEpoch: 1000, endEpoch: 4600)..['title'] = sent;
+        expect(EpgEntry.fromJson(json, 'ch1')!.title, shown);
+      });
+    }
+  });
+
+  group('times', () {
+    for (final (what, start, stop) in [
+      ('numbers', 1700000000, 1700003600),
+      ('text', '1700000000', ' 1700003600 '),
+      ('decimals', 1700000000.0, '1700003600.0'),
+      ('milliseconds', 1700000000000, '1700003600000'),
+    ]) {
+      test(what, () {
+        final e = EpgEntry.fromJson(
+            {'title': '', 'start_timestamp': start, 'stop_timestamp': stop},
+            'ch1')!;
+        expect(e.start.millisecondsSinceEpoch, 1700000000000);
+        expect(e.duration, const Duration(hours: 1));
+      });
+    }
+
+    test('an end before the start is no window', () {
+      expect(EpgEntry.fromJson(raw(startEpoch: 4600, endEpoch: 1000), 'c'),
+          isNull);
+    });
+  });
+
   test('times come from the unix fields, not the ambiguous strings', () {
     final e = EpgEntry.fromJson(raw(startEpoch: 1000, endEpoch: 4600), 'ch1')!;
     expect(e.start.toUtc(),

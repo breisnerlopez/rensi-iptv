@@ -44,31 +44,48 @@ void main() {
     }, timeout: const Timeout(Duration(seconds: 60)));
   });
 
-  // El foco se queda en el nodo del reproductor, pero con la tarjeta delante OK
-  // es «Reintentar», ATRÁS sale y ninguna otra tecla maneja el vídeo tapado.
+  // La tarjeta tiene el foco: arriba y abajo van de un botón a otro, OK pulsa el
+  // enfocado, ATRÁS sale y ninguna otra tecla maneja el vídeo tapado.
+  Future<void> recorre(PlayerBench b, List<(Tecla, String)> pasos) async {
+    for (final (k, esperado) in pasos) {
+      b.motor.ordenes.clear();
+      final c = await b.pulsa(k);
+      expect('${c ? 'sí' : 'no'} | ${b.foto()}', esperado, reason: k.name);
+    }
+  }
+
   group('conexión demasiado lenta', () {
-    testReproductor('recorrido con el mando', (b) async {
+    testReproductor('recorrido con el mando: lo primero, ver ya', (b) async {
       await conexionLenta(b);
-      expect(b.foco(), 'mando');
-      const pasos = [
-        (Tecla.arriba, 'sí | - | conexion-lenta | mando | ▶'),
-        (Tecla.abajo, 'sí | - | conexion-lenta | mando | ▶'),
-        (Tecla.izq, 'sí | - | conexion-lenta | mando | ▶'),
-        (Tecla.der, 'sí | - | conexion-lenta | mando | ▶'),
-        (Tecla.canalMas, 'sí | - | conexion-lenta | mando | ▶'),
-        (Tecla.canalMenos, 'sí | - | conexion-lenta | mando | ▶'),
-        (Tecla.guia, 'sí | - | conexion-lenta | mando | ▶'),
-        (Tecla.playPausa, 'sí | - | conexion-lenta | mando | ▶'),
-        (Tecla.menu, 'sí | - | conexion-lenta | mando | ▶'),
-        (Tecla.dos, 'sí | - | conexion-lenta | mando | ▶'),
-        (Tecla.ok, 'sí | open pelicula.mkv @0s | - | mando | ▶'),
+      expect(b.foco(), 'Reproducir ahora');
+      await recorre(b, const [
+        (Tecla.abajo, 'sí | - | conexion-lenta | Reintentar | ▶'),
+        (Tecla.arriba, 'sí | - | conexion-lenta | Reproducir ahora | ▶'),
+        (Tecla.izq, 'sí | - | conexion-lenta | Reproducir ahora | ▶'),
+        (Tecla.der, 'sí | - | conexion-lenta | Reproducir ahora | ▶'),
+        (Tecla.canalMas, 'sí | - | conexion-lenta | Reproducir ahora | ▶'),
+        (Tecla.guia, 'sí | - | conexion-lenta | Reproducir ahora | ▶'),
+        (Tecla.playPausa, 'sí | - | conexion-lenta | Reproducir ahora | ▶'),
+        (Tecla.menu, 'sí | - | conexion-lenta | Reproducir ahora | ▶'),
+        (Tecla.dos, 'sí | - | conexion-lenta | Reproducir ahora | ▶'),
+        (Tecla.ok, 'sí | play | - | mando | ▶'),
         (Tecla.atras, 'no | dispose | FUERA | ambito | ▶'),
-      ];
-      for (final (k, esperado) in pasos) {
-        b.motor.ordenes.clear();
-        final c = await b.pulsa(k);
-        expect('${c ? 'sí' : 'no'} | ${b.foto()}', esperado, reason: k.name);
-      }
+      ]);
+    }, timeout: const Timeout(Duration(seconds: 60)));
+
+    testReproductor('Reintentar con el mando reabre', (b) async {
+      await conexionLenta(b);
+      await recorre(b, const [
+        (Tecla.abajo, 'sí | - | conexion-lenta | Reintentar | ▶'),
+        (Tecla.ok, 'sí | open pelicula.mkv @0s | - | mando | ▶'),
+      ]);
+    }, timeout: const Timeout(Duration(seconds: 60)));
+
+    testReproductor('ATRÁS sale a la primera', (b) async {
+      await conexionLenta(b);
+      await recorre(b, const [
+        (Tecla.atras, 'no | dispose | FUERA | ambito | ▶'),
+      ]);
     }, timeout: const Timeout(Duration(seconds: 60)));
 
     testReproductor('Reintentar reabre; y después «Reproducir ahora»',
@@ -96,6 +113,15 @@ void main() {
       expect(b.capas(), isEmpty);
     }, timeout: const Timeout(Duration(seconds: 60)));
   });
+
+  testReproductor('sin ninguna medida en 25 s: no responde, y OK reintenta',
+      (b) async {
+    await sinRespuesta(b);
+    await recorre(b, const [
+      (Tecla.menu, 'sí | - | sin-respuesta | Reintentar | ▶'),
+      (Tecla.ok, 'sí | open pelicula.mkv @0s | - | mando | ▶'),
+    ]);
+  }, timeout: const Timeout(Duration(seconds: 60)));
 
   group('salto acumulado', () {
     testReproductor('pulsaciones rápidas: suma pasos de 10 s, un solo salto',

@@ -4,7 +4,6 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 
@@ -176,15 +175,27 @@ Future<void> cargando(PlayerBench b) async {
   expect(b.capas(), isEmpty);
 }
 
-/// Tarjeta «Conexión demasiado lenta»: mpv no informa de su caché (lectura
-/// vacía), el vídeo no avanza y pasan 8 s REALES más dos comprobaciones seguidas.
-/// Tarda; por eso sus recorridos encadenan teclas.
-Future<void> conexionLenta(PlayerBench b,
-    {ContentItem? item, List<ContentItem>? cola}) async {
-  b.motor.propiedades['demuxer-cache-duration'] = '';
-  await b.abre(item ?? pelicula(), cola: cola);
-  await b.esperaReal(const Duration(milliseconds: 8100));
-  await b.avanza(const Duration(milliseconds: 1100));
+/// Tarjeta «Conexión demasiado lenta»: 8 s REALES con la caché vacía y una
+/// velocidad MEDIDA que no alcanza. Tarda; por eso sus recorridos encadenan teclas.
+Future<void> conexionLenta(PlayerBench b) => _aviso(b,
+    cache: '0', velocidad: '50000', segundos: 8, capa: 'conexion-lenta');
+
+/// Tarjeta «El servidor está tardando en responder»: mpv no llega a dar ninguna
+/// medida en 25 s REALES. Sin medidas no se culpa a la conexión.
+Future<void> sinRespuesta(PlayerBench b) =>
+    _aviso(b, cache: '', velocidad: '', segundos: 25, capa: 'sin-respuesta');
+
+Future<void> _aviso(PlayerBench b,
+    {required String cache,
+    required String velocidad,
+    required int segundos,
+    required String capa}) async {
+  b.motor.propiedades['demuxer-cache-duration'] = cache;
+  b.motor.propiedades['cache-speed'] = velocidad;
+  await b.abre(pelicula());
+  await b.esperaReal(Duration(milliseconds: segundos * 1000 + 100));
+  // Cuatro medidas para fiarse de la media y dos seguidas por debajo.
+  await b.avanza(const Duration(milliseconds: 2600));
   b.motor.ordenes.clear();
-  expect(b.capas(), ['conexion-lenta']);
+  expect(b.capas(), [capa]);
 }

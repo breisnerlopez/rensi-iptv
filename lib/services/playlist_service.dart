@@ -1,12 +1,16 @@
 import '../models/playlist_model.dart';
+import 'backup/upgrade_guard.dart';
 import 'playlist_secrets_service.dart';
 import 'database_service.dart';
 import 'download_service.dart';
+import 'tv_home_service.dart';
 
 class PlaylistService {
   static final Map<String, Playlist> _hydratedCache = {};
 
   static Future<void> savePlaylist(Playlist playlist) async {
+    // Las credenciales van fuera de la base: sin ella no deben cambiar.
+    UpgradeGuard.ensureWritable();
     await PlaylistSecretsService.save(playlist);
     _hydratedCache[playlist.id] = playlist;
     await DatabaseService.savePlaylist(playlist.withoutSecrets());
@@ -18,6 +22,7 @@ class PlaylistService {
   }
 
   static Future<void> deletePlaylist(String id) async {
+    UpgradeGuard.ensureWritable();
     await PlaylistSecretsService.delete(id);
     _hydratedCache.remove(id);
     // Reap the playlist's offline downloads (files on disk + rows) BEFORE the
@@ -28,9 +33,12 @@ class PlaylistService {
       await DownloadService.instance.deleteDownloadsForPlaylist(id);
     } catch (_) {}
     await DatabaseService.deletePlaylist(id);
+    // Its cards would stay on the TV's home screen (no-op elsewhere).
+    await TvHomeService.instance.playlistDeleted(id);
   }
 
   static Future<void> updatePlaylist(Playlist playlist) async {
+    UpgradeGuard.ensureWritable();
     await PlaylistSecretsService.save(playlist);
     _hydratedCache[playlist.id] = playlist;
     await DatabaseService.updatePlaylist(playlist.withoutSecrets());
