@@ -65,6 +65,7 @@ adb shell pm clear $P | grep -q Success || { echo "la app QA no está instalada"
 adb shell pm grant $P android.permission.POST_NOTIFICATIONS 2>/dev/null
 python3 "$HERE/fake_panel/limited_panel.py" --clips "$CLIPS" --port "$PORT" \
   --max-connections 1 --rate "$RATE" >"$WIRE" 2>&1 & PANEL=$!
+sleep 1; kill -0 "$PANEL" 2>/dev/null || { echo "el puerto $PORT está ocupado: usa QA_PORT"; exit 1; }
 adb reverse tcp:"$PORT" tcp:"$PORT" >/dev/null || { echo "adb reverse"; exit 1; }
 command adb -s "$S" logcat -T 1 -v raw -s RENSI_QA >>"$LOG" 2>/dev/null & LOGGER=$!
 size=$(stat -c %s "$(find "$CLIPS" -maxdepth 1 -type f | sort | head -1)")
