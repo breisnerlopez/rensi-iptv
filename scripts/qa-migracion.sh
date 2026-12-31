@@ -63,10 +63,11 @@ cambia_apk() { # deja otro APK en el sitio del instalado, con sus datos, su uid 
   local ruta x=/data/system/packages.xml
   A shell am force-stop $PKG; ruta=$(A shell pm path $PKG | tr -d '\r' | sed -n 's/^package://p' | head -1)
   A shell 'sync; sleep 12; stop; setprop sys.boot_completed 0; sleep 3'
-  A pull $x "$TRABAJO/p.abx" >/dev/null 2>&1; A shell "abx2xml $x /data/local/tmp/p.xml"; A pull /data/local/tmp/p.xml "$TRABAJO/p.xml" >/dev/null 2>&1
+  # El original lleva fs-verity: no se puede reescribir, hay que sustituirlo.
+  A shell "abx2xml $x /data/local/tmp/p.xml"; A pull /data/local/tmp/p.xml "$TRABAJO/p.xml" >/dev/null 2>&1
   python3 -I "$E/quita_firma.py" "$TRABAJO/p.xml" $PKG
   A push "$TRABAJO/p.xml" /data/local/tmp/p.xml >/dev/null 2>&1
-  A shell "xml2abx /data/local/tmp/p.xml $x && chown system:system $x && chmod 640 $x && restorecon $x; rm -f $x.reservecopy /data/system/packages-backup.xml; rm -rf /data/system/package_cache/*"
+  A shell "xml2abx /data/local/tmp/p.xml /data/local/tmp/p.abx && rm -f $x && cp /data/local/tmp/p.abx $x && chown system:system $x && chmod 640 $x && restorecon $x; rm -f $x.reservecopy /data/system/packages-backup.xml; rm -rf /data/system/package_cache/*"
   A push "$1" /data/local/tmp/otro.apk >/dev/null 2>&1
   A shell "cat /data/local/tmp/otro.apk >$ruta; rm -rf ${ruta%/*}/oat ${ruta%/*}/*.idsig; rm -f /data/local/tmp/otro.apk; start"
   espera_android
@@ -118,10 +119,11 @@ arranca() { # APK sin buzón: se da por abierta si sigue viva tras el reposo
   sleep "$2"; A shell pidof $PKG >/dev/null || { echo "FALLO: la app se cerró ($1)"; malo=1; }
 }
 lee_datos() { # instala el lector encima y recoge lo que dejó el último APK
-  if [ -n "${OFICIAL:-}" ]; then cambia_apk "$TRABAJO/lector-$PKG.apk"; else
+  # Al arrancar Android puede abrir ya la app (reproductor en segundo plano): se cierra otra vez.
+  if [ -n "${OFICIAL:-}" ]; then cambia_apk "$TRABAJO/lector-$PKG.apk"; A shell am force-stop $PKG; else
     A shell am force-stop $PKG; instala -r "$TRABAJO/lector-$PKG.apk"; fi; A shell rm -f $D/lectura.json
   A shell am start -W -n $PKG/info.breisner.rensi.iptv.MainActivity >/dev/null
-  local t=$((SECONDS+180)); until A shell "[ -f $D/lectura.json ]"; do [ $SECONDS -lt $t ] || { echo "FALLO: el lector no responde"; return 1; }; sleep 1; done
+  local t=$((SECONDS+180)); until A shell "[ -f $D/lectura.json ]"; do [ $SECONDS -lt $t ] || { echo "FALLO: el lector no responde"; A logcat -d -b main,system,crash >"$O/lector-logcat.txt"; A shell dumpsys package $PKG >"$O/lector-paquete.txt"; return 1; }; sleep 1; done
   A pull $D/lectura.json "$O/" >/dev/null 2>&1
   ! grep -q '^{"error"' "$O/lectura.json" || { echo "FALLO al leer:"; head -c 1500 "$O/lectura.json"; echo; return 1; }
 }
