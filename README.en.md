@@ -53,7 +53,7 @@ your Xtream Codes and M3U playlists and lays them out with artwork, detail pages
 - **Google Drive**, for your backup and your own videos. This is an advanced feature:
   Google shows an "unverified app" notice and caps the total number of accounts.
 
-No telemetry and no ads. [Privacy policy](PRIVACY_POLICY.md).
+No telemetry and no ads. [Privacy policy](PRIVACY.md).
 
 ## Install
 
@@ -95,7 +95,17 @@ flutter run
 flutter build apk --release --split-per-abi
 ```
 
-## License and credits
+## Credits and third-party services
+
+- **[TMDB](https://www.themoviedb.org/)** (artwork and information): “This product uses
+  the TMDB API but is not endorsed or certified by TMDB.”
+- **[Trakt](https://trakt.tv/)** (optional): “Rensi IPTV uses Trakt but is not endorsed
+  or certified by Trakt.”
+- **Google Drive**, **OpenSubtitles** (optional) and **GitHub** (updates).
+
+What each one receives and when: [privacy policy](PRIVACY.md).
+
+## License
 
 Rensi is released under the [MIT license](LICENSE). It is a fork of
 [Another IPTV Player](https://github.com/bsogulcan/another-iptv-player) by
@@ -105,7 +115,6 @@ Third-party software and fonts, with their licenses and source code, are listed 
 [NOTICE](NOTICE) and inside the app, under About → Licenses. libmpv and FFmpeg are
 distributed under the LGPL.
 
-This product uses the [TMDB](https://www.themoviedb.org/) API but is not endorsed or
-certified by TMDB. Rensi is not affiliated with any IPTV provider. You are responsible
+Rensi is not affiliated with any IPTV provider. You are responsible
 for having the right to watch what you play. For any claim,
 [open an issue](https://github.com/breisnerlopez/rensi-iptv/issues).
