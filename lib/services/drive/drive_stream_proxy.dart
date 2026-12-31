@@ -149,8 +149,16 @@ class DriveStreamProxy {
   Future<void> stop() async {
     if (_closed) return;
     _closed = true;
+    // Se cierra él: matarlo dejaría el puerto abierto, aceptando conexiones que
+    // nadie contesta.
+    final gone = ReceivePort();
+    _isolate.addOnExitListener(gone.sendPort);
     _commands.send('stop');
-    _isolate.kill(priority: Isolate.beforeNextEvent);
+    await gone.first.timeout(
+      const Duration(seconds: 3),
+      onTimeout: () => _isolate.kill(priority: Isolate.immediate),
+    );
+    gone.close();
     _receive.close();
     await _errors.close();
   }
@@ -202,6 +210,7 @@ Future<void> _proxyMain(_ProxyArgs args) async {
         proxy.close();
         await lan.close();
         await server.close(force: true);
+        Isolate.exit();
     }
   });
   server.listen((r) => unawaited(proxy.handle(r, args.secret)),

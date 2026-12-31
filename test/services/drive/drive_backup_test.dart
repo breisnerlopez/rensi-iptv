@@ -98,7 +98,9 @@ void main() {
     expect(entry.deviceName, 'Hisense 65');
     expect(entry.playlists, 1);
     expect(entry.history, 1);
-    final result = await BackupService.importBackupBytes(await b.download(entry));
+    final result = await BackupService.importBackupBytes(
+        await b.download(entry),
+        withoutUndo: true);
     expect(result.created, 1);
     expect((await PlaylistService.getPlaylistById('p1'))!.password,
         'clave-secreta');
@@ -124,7 +126,7 @@ void main() {
           .having((e) => e.code, 'code', 'backup_passphrase_invalid')),
     );
     expect(
-        (await BackupService.importBackupBytes(bytes, passphrase: 'correcta'))
+        (await BackupService.importBackupBytes(bytes, passphrase: 'correcta', withoutUndo: true))
             .updated,
         1);
     expect((entry.playlists, entry.history), (1, 0));
@@ -175,7 +177,7 @@ void main() {
     tv.addListener(() {
       if (tv.libraryConnected && !ready.isCompleted) ready.complete();
     });
-    await BackupService.importBytes(sent);
+    await BackupService.importBackupBytes(sent, withoutUndo: true);
     await ready.future.timeout(const Duration(seconds: 5));
     expect(tv.backupConnected, isTrue);
     expect(tv.library.folders.single.id, 'cine');
@@ -320,7 +322,8 @@ void main() {
     test('tras restaurar no sube una copia idéntica', () async {
       await seed();
       await BackupService.importBackupBytes(
-          await BackupService.exportBackupBytes());
+          await BackupService.exportBackupBytes(),
+          withoutUndo: true);
       await backup().markRestored();
       await scheduler.check();
       clock = clock.add(const Duration(minutes: 30));
