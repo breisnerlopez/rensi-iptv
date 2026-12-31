@@ -12,7 +12,7 @@ el compositor de hardware la escala y la procesa. Flutter pinta los controles en
 | Pieza | Dónde |
 |---|---|
 | Vista, geometría en píxeles, cadencia y huella del fotograma | `videoplane/VideoPlaneView.kt` |
-| Enganchar y soltar mpv en el ciclo de vida de la `Surface` | `videoplane/MpvPlaneBinding.kt` |
+| Enganchar y soltar mpv en el ciclo de vida de la `Surface` | `videoplane/MpvPlaneBinding.kt`, `ColaMpv.kt` |
 | Montaje en la actividad y canal con Dart | `videoplane/VideoPlaneHost.kt` |
 | Puente con libmpv sin pasar por Dart | `src/main/cpp/rensi_mpv.c`, `videoplane/MpvNativo.kt` |
 | Controlador (sustituye a `VideoController`) | `lib/playback/mpv_plane_controller.dart` |
@@ -32,7 +32,21 @@ el compositor de hardware la escala y la procesa. Flutter pinta los controles en
 4. `deinterlace` va en `no` con el plano: el filtro de mpv no lee búferes de MediaCodec.
 5. El modo de transparencia de la vista de Flutter se fija al crear la actividad: cambiar el ajuste exige
    volver a abrir la app.
-6. Lo que el plano no sabe reproducir (`plane_fallback.dart`) se reabre con textura en la misma posición.
+6. Lo que el plano no sabe reproducir (`plane_fallback.dart`) se reabre en la misma posición. Si
+   `motivo.needsSoftware`, con `vo=gpu` y `hwdec=no`: la textura directa tiene los mismos límites.
+7. **El reproductor no se destruye hasta que `MpvPlaneController.dispose` termina.** «cerrar» contesta cuando
+   mpv soltó de verdad, aunque tarde; media_kit lo espera por `platform.release`. Con mpv atascado se
+   queda sin destruir (fuga) en vez de liberarse mientras se usa (SIGSEGV).
+8. **Nada de `getProperty`/`setProperty` desde Dart con el vídeo abierto:** son síncronas y paran el hilo
+   principal. Se lee con `leer`, por la misma cola que el cierre.
+9. El hilo principal espera a mpv solo en `surfaceDestroyed` y al destruir la actividad, 2,5 s como mucho; si
+   vence, las esperas siguientes no se hacen hasta que la cola avance.
+
+## Pruebas
+
+- `flutter test test/playback` (controlador contra libmpv real y lado nativo simulado).
+- `cd android && ./gradlew :app:testQaUnitTest --tests '*videoplane*'` (orden, límites, cierre atascado).
+- `android/app/src/test/puente/probar.sh`: el puente C contra una libmpv de mentira, en el equipo.
 
 ## Sondas QA
 
@@ -47,6 +61,11 @@ Compilar: `rensi-qa-build <árbol> sonda -- -Ptarget=lib/qa/sondas/main_sondas.d
 | S3b ExoPlayer bajo Flutter | `SondaFlutterActivity` | `--es motor exo --es modo <modo>` |
 | S4a mpv sin Flutter | `SondaMpvActivity` | |
 | S4b mpv bajo Flutter | `SondaFlutterActivity` | `--es modo superficie\|intermedia\|textura\|hibrida`, `--ez impeller false` |
+
+**S4d, varias aperturas en el mismo proceso** (S0, S3, S3b, S4a, S4b): `--ei aperturas N`, `--es url2 '<URL>'`,
+`--el inicio2_ms N`, `--ei apertura_ms N`, `--ei entre_ms N`. En S0, `--es cierre directo|ordenado` y
+`--ez lecturas_sync true`. Balizas `APERTURA`, `APERTURA_RESULTADO`, `CERRADO`, `CIERRE_COLGADO`,
+`HILO_PRINCIPAL_BLOQUEADO`, `SERIE_FIN`.
 
 Comunes: `--el inicio_ms N`, `--ei latido_ms N` (5000; 0 lo apaga), `--ez muestra false`,
 `--ez capas false` (Flutter sin nada encima), `--es hwdec …`.
