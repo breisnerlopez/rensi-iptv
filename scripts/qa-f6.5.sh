@@ -59,10 +59,11 @@ press() { # <principio del id>
   sh_ "am start -W '$uri'" >/dev/null
 }
 position() { sed -n 's/.*"posMs":\([0-9]*\).*/\1/p' <<<"$1"; }
-resumes() { # <tarjeta> <regex del id en la baliza> <ms mínimos> <ms máximos>
+resumes() { # <tarjeta> <regex del id en la baliza> <ms mínimos> <ms máximos> [regex de la duración]
   local b p; mark; press "$1" || { bad "tarjeta $1"; return; }
   b=$(expect "\"e\":\"PLAYER\",\"state\":\"first_frame\".*\"id\":\"[^\"]*$2" 40) || { bad "$1: $b"; return; }
   b=$(expect '"e":"PLAYER","state":"stats"' 15) || { bad "$1: $b"; return; }
+  grep -q "\"durMs\":${5:-}" <<<"$b" || { bad "$1: es otro vídeo: $b"; return; }
   p=$(position "$b")
   if [ "${p:-0}" -ge "$3" ] && [ "$p" -le "$4" ]; then ok "$1 → $2, posición $p ms, sin pulsar nada en Rensi"
   else bad "$1: posición ${p:-?}, se esperaba entre $3 y $4"; fi
@@ -156,13 +157,19 @@ eq "direcciones o claves en el proveedor" "$(rows preview_program | grep -c "$MP
 # El episodio, desde la ficha y con el mando, como en la TV.
 SERIE=$(ids preview_program | grep -m1 ^series:)
 mark; press "$SERIE"; expect '"e":"NAV","op":"push"' 20 >/dev/null && ok "la tarjeta de la serie abre su ficha" || bad "ficha de la serie"
-sleep 3; mark; sh_ input keyevent 23
+sleep 3; mark
+# ABAJO pasa por «Atrás» y llega a la temporada; OK abre su lista.
+for k in 20 20 23; do sh_ input keyevent $k; sleep 1; done
+expect '"e":"NAV","op":"push"' 5 >/dev/null || bad "lista de episodios"
+# Segundo episodio.
+sleep 1; for k in 20 20 23; do sh_ input keyevent $k; sleep 1; done
 if expect '"e":"PLAYER","state":"first_frame"' 40 >/dev/null; then
-  URL=$(expect '"state":"first_frame"' 1 | sed -n 's/.*"id":"[^"]*\/\([0-9]*\.mp4\)".*/\1/p')
   order "--es qa_cmd seek --ei qa_ms 70000"; sleep 24; order "--es qa_cmd pause"; sh_ input keyevent 3; sleep 8
   EP=$(ids watch_next_program | head -1); eq "«Seguir viendo» en M3U" "$(count watch_next_program)" 1
-  sh_ am force-stop $PKG; resumes "$EP" "$URL" 65000 125000
-else bad "no se pudo reproducir un episodio M3U con OK"; fi
+  [[ "$EP" == wn:*:1.2 ]] && ok "tarjeta de T1 E2" || bad "tarjeta: $EP"
+  # La baliza tapa las direcciones: el clip de T1 E2 se conoce por durar 180 s.
+  sh_ am force-stop $PKG; resumes "$EP" ".mp4" 65000 125000 "18[0-9][0-9][0-9][0-9],"
+else bad "no se pudo reproducir un episodio M3U con el mando"; fi
 
 echo "Retirada"
 order "--es qa_cmd stop"; sleep 4
