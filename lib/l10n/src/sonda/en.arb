@@ -7,5 +7,8 @@
   "son_fallback_format": "This format uses compatibility mode",
   "son_fallback_image_subs": "Image subtitles: reduced video quality",
   "son_fallback_software": "Your TV has no decoder for this format: playback may be less smooth",
-  "son_dolby_vision_colors": "Dolby Vision without a compatible layer: colours may look wrong"
+  "son_dolby_vision_colors": "Dolby Vision without a compatible layer: colours may look wrong",
+  "son_image_subs_skipped": "This title's subtitles are images. You can turn them on under Subtitles, with lower video quality",
+  "son_image_subs_too_big": "This TV can't show image subtitles at this resolution",
+  "son_playback_stopped": "Playback has stopped. Retrying will reopen it where you left off."
 }

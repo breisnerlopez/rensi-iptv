@@ -103,6 +103,5 @@
         "type": "int"
       }
     }
-  },
-  "nav_refresh_offline": "Couldn't connect to your provider. Your saved catalogue is still available."
+  }
 }

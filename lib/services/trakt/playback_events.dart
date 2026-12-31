@@ -104,6 +104,7 @@ class LegacyPlaybackEvents implements PlaybackEvents {
       bus.on<dynamic>('cast_player_completed').listen((_) => _onCompleted()),
       bus.on<dynamic>('history_changed').listen((_) => _fromHistory()),
     ];
+    PlayerState.incognito.addListener(_onIncognito);
   }
 
   final WatchHistoryService _history;
@@ -150,7 +151,7 @@ class LegacyPlaybackEvents implements PlaybackEvents {
             streamId: c.m3uItem?.id ?? c.id,
             type: c.contentType,
             title: c.name,
-            private: c.isCatchup,
+            private: c.isCatchup || PlayerState.incognito.value,
           );
     if (next == _item) return;
     _close();
@@ -158,6 +159,21 @@ class LegacyPlaybackEvents implements PlaybackEvents {
     if (next == null) return;
     _emit(PlaybackEventType.started);
     _ticker = Timer.periodic(tick, (_) => _onTick());
+  }
+
+  /// Al pasar a incógnito a mitad de un título, ese título entero deja de
+  /// contar, aunque después se quite.
+  void _onIncognito() {
+    final item = _item;
+    if (item == null || item.private || !PlayerState.incognito.value) return;
+    _item = PlaybackItem(
+      playlistId: item.playlistId,
+      streamId: item.streamId,
+      type: item.type,
+      title: item.title,
+      private: true,
+    );
+    _emit(PlaybackEventType.progress);
   }
 
   void _close() {
@@ -238,6 +254,7 @@ class LegacyPlaybackEvents implements PlaybackEvents {
 
   @override
   void dispose() {
+    PlayerState.incognito.removeListener(_onIncognito);
     _close();
     for (final s in _subs) {
       s.cancel();

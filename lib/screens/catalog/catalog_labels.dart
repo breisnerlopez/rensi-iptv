@@ -32,7 +32,7 @@ class CatalogLabels {
         CatalogScopeType.all =>
           series ? loc.cat_all_series : loc.cat_all_movies,
         CatalogScopeType.myList => loc.cat_my_list,
-        CatalogScopeType.continueWatching => loc.cat_continue,
+        CatalogScopeType.continueWatching => loc.continue_watching,
         CatalogScopeType.history => loc.cat_history,
         CatalogScopeType.category =>
           categories.where((c) => c.id == s.categoryId).firstOrNull?.name ?? '',
@@ -60,6 +60,17 @@ class CatalogLabels {
     CatalogWatchState.started => loc.cat_started,
     CatalogWatchState.watched => loc.cat_watched,
   };
+
+  /// «Terror · 7+ · Sin ver»: lo que está filtrando ahora mismo.
+  String filters(CatalogController c) {
+    final f = c.filter;
+    return [
+      if (f.genre != null) c.genreName(f.genre!),
+      if (f.decade != null) decade(f.decade!),
+      if (f.minRating != null) minRating(f.minRating!),
+      if (f.state != CatalogWatchState.any) state(f.state),
+    ].join(' · ');
+  }
 
   String decade(int d) => '$d–${d + 9}';
   String minRating(int r) => '$r+';

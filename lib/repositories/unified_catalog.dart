@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/database/title_cleaner.dart' show foldText;
 import 'package:rensi_iptv/repositories/catalog_repository.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 
@@ -46,14 +47,28 @@ class UnifiedCatalog implements CatalogReader {
   (String, List<Variable>) _works(CatalogQuery q) {
     final parts = <String>[];
     final args = <Variable>[];
-    for (final (i, s) in sources.indexed) {
-      final (sql, a) = s.unifiedRows(q, i);
-      parts.add(sql);
+    void add((String, List<Object>) rows) {
+      parts.add(rows.$1);
       args.addAll([
-        for (final v in a)
+        for (final v in rows.$2)
           v is int ? Variable.withInt(v) : Variable.withString(v as String),
       ]);
     }
+
+    final category = q.scope.categoryId;
+    for (final (i, s) in sources.indexed) {
+      if (category == null) {
+        add(s.unifiedRows(q, i));
+        continue;
+      }
+      for (final id in _members[category]?[i] ?? const <String>[]) {
+        // Bloqueada u oculta en esta lista aunque en otra sea libre.
+        if (q.excludedCategoryIds.contains(id)) continue;
+        add(s.unifiedRows(q.withCategory(id), i));
+      }
+    }
+    // Una categoría que ya no está en ninguna lista: ninguna fila.
+    if (parts.isEmpty) add(sources.first.unifiedRows(q, 0));
     final all = parts.join(' UNION ALL ');
     const columns = 'r.src, r.id, r.rid, r.name, r.year, r.added, r.rating, '
         'r.so, r.at';
@@ -175,7 +190,7 @@ class UnifiedCatalog implements CatalogReader {
             : ('(${_works(q).$1})', _works(q).$2);
         return CatalogRepository.lettersOf(await _db
             .customSelect(
-              "SELECT substr(COALESCE(name, ''), 1, 1) AS c, COUNT(*) AS n "
+              "SELECT ${CatalogRepository.initialOf('name')} AS c, COUNT(*) AS n "
               'FROM $from GROUP BY c ORDER BY c',
               variables: args,
             )
@@ -201,11 +216,37 @@ class UnifiedCatalog implements CatalogReader {
         return null;
       });
 
-  /// Las categorías son de cada proveedor: mezcladas no significan nada. Para
-  /// verlas se elige su fuente.
+  /// Categoría mezclada → fuente → sus categorías con ese nombre.
+  Map<String, Map<int, List<String>>> _members = const {};
+
+  /// Los ids propios de cada lista que forman la categoría [id].
+  Iterable<String> members(String id) =>
+      (_members[id]?.values ?? const <List<String>>[]).expand((e) => e);
+
+  /// Las categorías de todas las listas; las que se llaman igual son una sola.
+  /// Primero las de la lista activa, en su orden.
   @override
-  Future<List<CatalogCategory>> categories(Set<String> excluded) async =>
-      const [];
+  Future<List<CatalogCategory>> categories(Set<String> excluded) async {
+    final members = <String, Map<int, List<String>>>{};
+    final names = <String, String>{};
+    final counts = <String, int?>{};
+    for (final (i, s) in sources.indexed) {
+      for (final c in await s.categories(excluded)) {
+        final folded = foldText(c.name).trim();
+        final id = 'u:${folded.isEmpty ? c.name : folded}';
+        names.putIfAbsent(id, () => c.name);
+        // En varias listas no se suma: lo repetido contaría dos veces, y contar
+        // sin repetir es recorrer el catálogo una vez por categoría.
+        counts[id] = counts.containsKey(id) ? null : c.count;
+        members.putIfAbsent(id, () => {}).putIfAbsent(i, () => []).add(c.id);
+      }
+    }
+    _members = members;
+    return [
+      for (final e in names.entries)
+        CatalogCategory(e.key, e.value, counts[e.key]),
+    ];
+  }
 
   @override
   Future<CatalogFacets> facets(Set<String> excluded) async {

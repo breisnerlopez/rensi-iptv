@@ -267,21 +267,54 @@ class SearchDataLine extends StatelessWidget {
         ),
       _ => ('', const <String?>[]),
     };
-    final rest = facts.whereType<String>().where((s) => s.isNotEmpty);
+    // Si el rótulo del póster ya lo dice entero, repetirlo debajo sobra: queda
+    // lo que el rótulo quita (año, calidad, idioma).
+    final channel = switch (focused) {
+      final LocalContentMatch m =>
+        m.content.contentType == ContentType.liveStream,
+      _ => false,
+    };
+    final keys = channel ? null : deriveKeys(CatalogRaw(name: title));
+    final repeated =
+        _fitsInLabel(context, keys?.title ?? title, wide: channel);
+    final rest = <String>{
+      if (repeated && keys != null) ...[
+        if (keys.year != null) '${keys.year}',
+        ?keys.quality,
+        ?keys.lang,
+      ],
+      for (final s in facts)
+        if (s != null && s.isNotEmpty) s,
+    };
     return SizedBox(
       height: heightOf(context),
       child: Text.rich(
         TextSpan(children: [
-          TextSpan(
-              text: title,
-              style: t.label.weight(700).copyWith(color: c.text)),
-          if (rest.isNotEmpty) TextSpan(text: '  ·  ${rest.join('  ·  ')}'),
+          if (!repeated)
+            TextSpan(
+                text: rest.isEmpty ? title : '$title  ·  ',
+                style: t.label.weight(700).copyWith(color: c.text)),
+          TextSpan(text: rest.join('  ·  ')),
         ]),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: t.label.copyWith(color: c.text2),
       ),
     );
+  }
+
+  bool _fitsInLabel(BuildContext context, String title, {required bool wide}) {
+    final m = RensiMetrics.of(context);
+    final painter = TextPainter(
+      text: TextSpan(
+          text: title, style: RensiType.of(context).label.weight(700)),
+      maxLines: 1,
+      textScaler: MediaQuery.textScalerOf(context),
+      textDirection: Directionality.of(context),
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width <= (wide ? m.landscapeWidth : m.posterWidth);
   }
 
   List<String?> _factsOf(BuildContext context, LocalContentMatch m) {

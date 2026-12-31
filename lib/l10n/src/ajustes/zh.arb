@@ -8,7 +8,7 @@
   "aju_cat_remote": "遥控器",
   "aju_cat_casting": "投屏到电视",
   "aju_cat_backup": "备份",
-  "aju_cat_advanced": "高级与关于",
+  "aju_cat_advanced": "帮助与关于",
   "aju_not_set": "未设置",
   "aju_saved": "已保存",
   "aju_active": "已激活",
@@ -26,7 +26,6 @@
   "aju_sources_manage": "播放列表",
   "aju_sources_manage_help": "切换播放列表，或进行添加、编辑和删除。",
   "aju_refresh_help": "重新下载当前播放列表的频道、电影和电视剧。",
-  "aju_refresh_empty": "返回的播放列表为空，因此保留您当前的列表",
   "aju_refresh_every": "更新目录",
   "aju_refresh_every_help": "打开 Rensi 时重新下载的频率。",
   "aju_only_by_hand": "仅当手动请求时",
@@ -189,5 +188,7 @@
   "aju_access_data_help": "当前列表的服务器、用户名和密码。如已设置 PIN，将先要求输入。",
   "aju_start_last": "上次离开的位置",
   "aju_start_channel": "上一个频道",
-  "aju_double_tap": "双击快进或快退"
+  "aju_double_tap": "双击快进或快退",
+  "aju_drive_preview_help": "测试中的功能：可能出错，或更改你其他设备上的内容。请先备份",
+  "aju_drive_no_password": "没有密码时，备份仅包含设置和来源名称。只有使用密码保护后，才会备份登录信息、账户、PIN、收藏和历史记录。"
 }

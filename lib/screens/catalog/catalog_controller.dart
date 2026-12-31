@@ -11,6 +11,7 @@ import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/repositories/iptv_repository.dart';
 import 'package:rensi_iptv/repositories/unified_catalog.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/screens/catalog/catalog_alphabet.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
@@ -25,6 +26,7 @@ class CatalogSettings {
     this.filter = CatalogFilter.none,
     this.scope = const CatalogScope(CatalogScopeType.recent),
     this.source,
+    this.active,
     this.withCard = false,
   });
 
@@ -37,6 +39,10 @@ class CatalogSettings {
   final String? source;
   static const String allSources = '*';
 
+  /// La lista activa cuando se eligió [source]. Al cambiar de lista activa la
+  /// elección deja de valer: el raíl decía una fuente y el catálogo, otra.
+  final String? active;
+
   /// Vista «con ficha»: una fila de pósteres y arriba los datos del enfocado.
   final bool withCard;
 
@@ -45,20 +51,24 @@ class CatalogSettings {
     CatalogFilter? filter,
     CatalogScope? scope,
     String? Function()? source,
+    String? active,
     bool? withCard,
   }) => CatalogSettings(
     sort: sort ?? this.sort,
     filter: filter ?? this.filter,
     scope: scope ?? this.scope,
     source: source != null ? source() : this.source,
+    active: active ?? this.active,
     withCard: withCard ?? this.withCard,
   );
 
+  /// Los filtros no se guardan: al volver otro día, la sección parecía vacía
+  /// por algo que ya nadie recordaba haber puesto.
   String encode() => jsonEncode({
     'sort': sort.name,
-    'filter': filter.toJson(),
     'scope': scope.key,
     if (source != null) 'source': source,
+    if (source != null && active != null) 'active': active,
     if (withCard) 'card': true,
   });
 
@@ -74,11 +84,11 @@ class CatalogSettings {
           (s) => s.name == j['sort'],
           orElse: () => CatalogSort.name,
         ),
-        filter: CatalogFilter.fromJson(j['filter']),
         scope:
             CatalogScope.parse(scope is String ? scope : null) ??
             const CatalogScope(CatalogScopeType.recent),
         source: source is String ? source : null,
+        active: j['active'] is String ? j['active'] as String : null,
         withCard: j['card'] == true,
       );
     } catch (_) {
@@ -201,7 +211,15 @@ class CatalogController extends ChangeNotifier {
   String? get source => _settings.source;
   bool get isUnified => _sources.length > 1;
 
-  Future<CatalogFacets> facets() => _repo!.facets({..._hidden, ..._locked});
+  Future<CatalogFacets> facets() async {
+    final found = await _repo!.facets({..._hidden, ..._locked});
+    _genreNames = found.genres;
+    return found;
+  }
+
+  /// El nombre del género filtrado, como lo escribe el proveedor.
+  String genreName(String key) => _genreNames[key] ?? key;
+  Map<String, String> _genreNames = const {};
   bool get canSortByRating => _repo?.canSortByRating ?? false;
 
   List<CatalogCategory> categories = const [];
@@ -217,7 +235,23 @@ class CatalogController extends ChangeNotifier {
 
   CatalogStatus status = CatalogStatus.loading;
   int total = 0;
-  List<CatalogLetter> letters = const [];
+
+  /// Iniciales de la lista agrupadas para la tira, según el idioma de la app.
+  CatalogAlphabet _alphabet = CatalogAlphabet.empty;
+  List<CatalogLetter> _initials = const [];
+  List<CatalogLetter> get letters => _alphabet.letters;
+
+  String _language = 'es';
+  set language(String code) {
+    if (code == _language) return;
+    _language = code;
+    _alphabet = CatalogAlphabet(_initials, code);
+  }
+
+  void _setInitials(List<CatalogLetter> raw) {
+    _initials = raw;
+    _alphabet = CatalogAlphabet(raw, _language);
+  }
 
   /// 0–1 mientras se calculan las claves de filas antiguas; null si no toca.
   double? indexing;
@@ -225,6 +259,30 @@ class CatalogController extends ChangeNotifier {
   /// Posición enfocada. Aparte del resto para que moverse no reconstruya la
   /// rejilla: solo la escuchan el contador y la línea de datos.
   final ValueNotifier<int> selected = ValueNotifier(0);
+
+  /// [selected] en reposo: no cambia mientras se mantiene la cruceta. Es la que
+  /// escuchan el contador, la línea de datos, la ficha y la tira.
+  final ValueNotifier<int> settled = ValueNotifier(0);
+
+  /// Ha llegado una página de títulos. Aparte de los avisos del controlador para
+  /// que solo se rehagan los pósteres que la esperaban, no la pantalla.
+  final ValueNotifier<int> pages = ValueNotifier(0);
+
+  /// Lo que depende del título en reposo.
+  late final Listenable settledEntry = Listenable.merge([
+    settled,
+    pages,
+    held,
+  ]);
+
+  /// La cruceta está mantenida: solo se traen los títulos que se enseñan.
+  final ValueNotifier<bool> held = ValueNotifier(false);
+  bool get _moving => held.value;
+  set moving(bool on) {
+    if (_disposed || on == _moving) return;
+    held.value = on;
+    if (!on) select(selected.value);
+  }
 
   /// Cambia cuando la rejilla debe recolocarse en [selected].
   int revision = 0;
@@ -242,7 +300,12 @@ class CatalogController extends ChangeNotifier {
   Timer? _syncPoll;
   final List<StreamSubscription<dynamic>> _subs = [];
 
-  bool isLocked(String categoryId) => _locked.contains(categoryId);
+  bool isLocked(String categoryId) {
+    final repo = _repo;
+    if (repo is! UnifiedCatalog) return _locked.contains(categoryId);
+    final members = repo.members(categoryId);
+    return members.isNotEmpty && members.every(_locked.contains);
+  }
 
   CatalogQuery get query => _queryFor(_settings);
 
@@ -283,6 +346,9 @@ class CatalogController extends ChangeNotifier {
     CatalogFocusMemory.flush();
     unawaited(_repo?.dispose().catchError((_) {}));
     selected.dispose();
+    settled.dispose();
+    held.dispose();
+    pages.dispose();
     super.dispose();
   }
 
@@ -322,6 +388,15 @@ class CatalogController extends ChangeNotifier {
       }
     }
     if (_disposed) return;
+    final chosenWith = _settings.active;
+    if (chosenWith != null && chosenWith != playlist.id) {
+      _settings = _settings.copyWith(
+        source: () => null,
+        scope: scope.type == CatalogScopeType.category
+            ? const CatalogScope(CatalogScopeType.all)
+            : null,
+      );
+    }
     _useSource();
     await _startIndexing();
   }
@@ -352,6 +427,9 @@ class CatalogController extends ChangeNotifier {
     _generation++;
     _settings = _settings.copyWith(
       source: () => next,
+      active: _playlist?.id,
+      // Los géneros y décadas elegidos son de la otra lista.
+      filter: CatalogFilter.none,
       // Las categorías son de cada lista.
       scope: scope.type == CatalogScopeType.category
           ? const CatalogScope(CatalogScopeType.all)
@@ -516,9 +594,9 @@ class CatalogController extends ChangeNotifier {
       _stale.clear();
       if (n > 0) _pages[index ~/ pageSize] = first;
       total = n;
-      letters = marks;
+      _setInitials(marks);
       status = state;
-      selected.value = index;
+      selected.value = settled.value = index;
       _wantFirst = _wantLast = index;
       revision++;
       _pollWhileSyncing();
@@ -538,7 +616,7 @@ class CatalogController extends ChangeNotifier {
   void _clear(CatalogStatus s) {
     _pages.clear();
     _stale.clear();
-    letters = const [];
+    _setInitials(const []);
     total = 0;
     status = s;
     notifyListeners();
@@ -625,7 +703,10 @@ class CatalogController extends ChangeNotifier {
     final lastPage = (total - 1) ~/ pageSize;
     final a = (_wantFirst ~/ pageSize).clamp(0, lastPage);
     final b = (_wantLast ~/ pageSize).clamp(0, lastPage);
-    for (final p in [for (var i = a; i <= b; i++) i, b + 1, a - 1]) {
+    for (final p in [
+      for (var i = a; i <= b; i++) i,
+      if (!_moving) ...[b + 1, a - 1],
+    ]) {
       if (p < 0 || p > lastPage) continue;
       if (!_pages.containsKey(p) || _stale.contains(p)) return p;
     }
@@ -646,7 +727,7 @@ class CatalogController extends ChangeNotifier {
         _stale.remove(p);
         _pages[p] = rows;
         _evict();
-        notifyListeners();
+        if (!_disposed) pages.value++;
       }
     } catch (e) {
       debugPrint('[catálogo] página: ${scrubCredentials(e)}');
@@ -674,6 +755,8 @@ class CatalogController extends ChangeNotifier {
   void select(int index) {
     if (total == 0) return;
     selected.value = index.clamp(0, total - 1);
+    if (_moving) return;
+    settled.value = selected.value;
     final e = entryAt(selected.value);
     if (e != null) {
       CatalogFocusMemory.write(_memoryKey(scope), e.key, selected.value);
@@ -681,12 +764,7 @@ class CatalogController extends ChangeNotifier {
   }
 
   /// Inicial del título en [index], para la burbuja y el selector de letra.
-  String? letterAt(int index) {
-    for (final l in letters) {
-      if (l.count > 0 && index < l.offset + l.count) return l.label;
-    }
-    return null;
-  }
+  String? letterAt(int index) => _alphabet.labelAt(index);
 
   // --------------------------------------------------------------- Cambios
 
@@ -733,7 +811,11 @@ class CatalogController extends ChangeNotifier {
   /// Iniciales a las que [goToLetter] puede ir desde aquí, aunque el orden
   /// actual no sea por nombre.
   Future<List<CatalogLetter>> pickerLetters() async =>
-      query.isAlphabetical ? letters : _repo!.letters(_queryFor(_alphabetical));
+      query.isAlphabetical
+          ? letters
+          : CatalogAlphabet(
+              await _repo!.letters(_queryFor(_alphabetical)), _language,
+            ).letters;
 
   /// Lleva la selección al primer título de [letter]. Si el orden no es por
   /// nombre lo cambia, y devuelve true para que la pantalla lo avise.
@@ -743,10 +825,10 @@ class CatalogController extends ChangeNotifier {
       switched = true;
       await _change(_alphabetical, at: 0);
     }
-    final hit = letters.where((l) => l.label == letter).firstOrNull;
-    if (hit == null || total == 0) return switched;
     // Sin títulos en esa letra, la siguiente que tenga.
-    await jumpTo(hit.offset);
+    final to = _alphabet.offsetOf(letter, from: switched ? -1 : selected.value);
+    if (to == null || total == 0) return switched;
+    await jumpTo(to);
     return switched;
   }
 

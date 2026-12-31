@@ -39,10 +39,17 @@ abstract final class QuickOpen {
 
   static Stream<QuickOpenFailure> get failures => _failures.stream;
 
+  /// Los tests de pantalla llevan un reloj falso y un isolate no les contesta:
+  /// ahí solo se usa si el test da su carpeta.
+  static bool get _off =>
+      cacheDirectory == null && Platform.environment.containsKey('FLUTTER_TEST');
+
   /// Arranca el intermediario si hace falta. No falla nunca.
-  static Future<void> ready() =>
-      (_starting ??= _start()).timeout(const Duration(seconds: 2),
-          onTimeout: () {});
+  static Future<void> ready() async {
+    if (_off) return;
+    await (_starting ??= _start())
+        .timeout(const Duration(seconds: 2), onTimeout: () {});
+  }
 
   static Future<void> _start() async {
     try {

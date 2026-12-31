@@ -44,7 +44,7 @@ class PlaylistErrorState extends StatelessWidget {
         child: RensiStateView.error(
           title: context.loc.error_occurred,
           message: error,
-          actionLabel: context.loc.try_again,
+          actionLabel: context.loc.dis_retry,
           onAction: onRetry,
           autofocus: RensiFormFactor.of(context).isTv,
         ),

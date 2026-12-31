@@ -36,6 +36,7 @@ import '../services/cast/cast_versions.dart';
 import '../services/cast/local_file_server.dart';
 import '../services/cast/phone_sender_service.dart';
 import '../services/cast/standalone_consent_store.dart';
+import '../services/drive/drive_playback.dart';
 import '../services/watch_history_service.dart';
 
 /// Datos para pedir consentimiento contextual de persistencia standalone
@@ -1131,6 +1132,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
   /// Teardown sin efectos hacia la TV (a diferencia de [stopCasting], NO envía
   /// `stop`): la TV ya la controla otro dispositivo.
   Future<void> _teardownSilently() async {
+    DrivePlayback.endCast();
     final sender = _sender;
     _sender = null;
     _localUrl = null;
@@ -2034,6 +2036,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
       await _writeHistory(_lastPos, _lastDur);
       if (!_v2 && _media != null) _emitEvent(CastEventType.stopped);
     }
+    DrivePlayback.endCast();
     final sender = _sender;
     // Sin sesión de reproducción (modo Mando) no hay nada que detener en la TV.
     if (_phase != CastPhase.connected) sender?.sendCommand(CmdType.stop);
@@ -2462,7 +2465,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
         }
       } else if (_localUrl != null) {
         url = _localUrl!;
-      } else if (url.isEmpty && m3u) {
+      } else if (m3u) {
         url = await _directUrl(m, playlist!.id);
       }
       out.add(CastQueueItem(
@@ -2484,8 +2487,13 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
   /// URL de un elemento M3U: la que traiga, su id si ya es una URL, o la de la
   /// base de datos.
   Future<String> _directUrl(CastMedia m, String playlistId) async {
-    if (m.url.isNotEmpty) return m.url;
-    if (m.channelId.startsWith('http')) return m.channelId;
+    final own = m.url.isNotEmpty
+        ? m.url
+        : (m.channelId.startsWith('http') ? m.channelId : '');
+    if (own.isNotEmpty) {
+      // Un vídeo de Drive suena aquí en 127.0.0.1: la TV necesita otra dirección.
+      return await DrivePlayback.castUrlFor(own) ?? own;
+    }
     for (final it in AppState.m3uItems ?? const <M3uItem>[]) {
       if (it.id == m.channelId) return it.url;
     }

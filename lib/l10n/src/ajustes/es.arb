@@ -8,7 +8,7 @@
   "aju_cat_remote": "Mando",
   "aju_cat_casting": "Enviar a la TV",
   "aju_cat_backup": "Copia de seguridad",
-  "aju_cat_advanced": "Avanzado y acerca de",
+  "aju_cat_advanced": "Ayuda y acerca de",
   "aju_not_set": "Sin configurar",
   "aju_saved": "Guardada",
   "aju_active": "Activa",
@@ -26,7 +26,6 @@
   "aju_sources_manage": "Listas",
   "aju_sources_manage_help": "Cambia de lista, o añade, edita y borra las que tengas.",
   "aju_refresh_help": "Vuelve a descargar los canales, películas y series de la lista activa.",
-  "aju_refresh_empty": "La lista llegó vacía: se conserva la que tenías",
   "aju_refresh_every": "Actualizar el catálogo",
   "aju_refresh_every_help": "Cada cuánto se vuelve a descargar al abrir Rensi.",
   "aju_only_by_hand": "Solo cuando lo pida",
@@ -189,5 +188,7 @@
   "aju_access_data_help": "Servidor, usuario y contraseña de la lista activa. Con PIN, lo pide antes.",
   "aju_start_last": "Donde lo dejé",
   "aju_start_channel": "El último canal",
-  "aju_double_tap": "Doble toque para avanzar"
+  "aju_double_tap": "Doble toque para avanzar",
+  "aju_drive_preview_help": "Funciones a prueba: pueden fallar o cambiar cosas en tus otros aparatos. Haz antes una copia",
+  "aju_drive_no_password": "Sin contraseña, la copia solo lleva los ajustes y los nombres de tus fuentes. Claves, cuentas, PIN, favoritos e historial solo se copian si la proteges con contraseña."
 }

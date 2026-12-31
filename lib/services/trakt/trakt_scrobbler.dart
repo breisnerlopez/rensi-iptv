@@ -71,6 +71,16 @@ class TraktScrobbler {
   Future<void> get idle => _chain;
 
   void _on(PlaybackEvent e) {
+    if (e.item.private) {
+      // Ni siquiera lo que ya se llevaba visto.
+      if (_s?.item == e.item) {
+        _pauseTimer?.cancel();
+        _s = null;
+      } else {
+        _finish(e.at);
+      }
+      return;
+    }
     if (e.summary) return _summary(e);
     if (e.type == PlaybackEventType.started || _s?.item != e.item) {
       if (e.type == PlaybackEventType.stopped ||
@@ -78,7 +88,7 @@ class TraktScrobbler {
         return;
       }
       _finish(e.at);
-      if (e.item.type == ContentType.liveStream || e.item.private) return;
+      if (e.item.type == ContentType.liveStream) return;
       _s = _Session(e.item);
       if (e.type == PlaybackEventType.started) return;
     }

@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/database/title_cleaner.dart';
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/navigation/home_shell.dart';
+import 'package:rensi_iptv/navigation/mobile/section_categories.dart';
+import 'package:rensi_iptv/navigation/mobile/share_title.dart';
 import 'package:rensi_iptv/navigation/section_back.dart';
 import 'package:rensi_iptv/redesign/search_redesign.dart';
 import 'package:rensi_iptv/repositories/catalog_repository.dart';
@@ -24,7 +27,7 @@ import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 /// Qué catálogo muestra una [CatalogScreen].
 enum CatalogKind { movies, series }
 
-enum _TileAction { list, letter, watched }
+enum _TileAction { list, letter, watched, share }
 
 /// Catálogo de primer nivel («Películas» o «Series»).
 ///
@@ -87,6 +90,12 @@ class _CatalogScreenState extends State<CatalogScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _c.language = Localizations.localeOf(context).languageCode;
+  }
+
+  @override
   void dispose() {
     _preview?.cancel();
     _c.removeListener(_onController);
@@ -138,6 +147,11 @@ class _CatalogScreenState extends State<CatalogScreen> {
   }
 
   void _openPanel() {
+    if (!RensiFormFactor.of(context).isTv && _panel.currentState == null) {
+      // Tableta estrecha con teclado: no hay panel, a la izquierda está el raíl.
+      HomeShell.maybeOf(context)?.focusRail();
+      return;
+    }
     setState(() => _panelOpen = true);
     _afterFrame(() => _panel.currentState?.focusCurrent());
   }
@@ -265,6 +279,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
   }
 
   bool _onBack() {
+    _grid.currentState?.settle();
     if (_stripOpen) {
       _closeStrip(cancel: true);
       return true;
@@ -341,6 +356,12 @@ class _CatalogScreenState extends State<CatalogScreen> {
           icon: entry.watched ? RensiIcons.watchedOn : RensiIcons.watched,
           value: _TileAction.watched,
         ),
+        if (!RensiFormFactor.of(context).isTv)
+          RensiMenuItem(
+            label: loc.mov_share,
+            icon: RensiIcons.share,
+            value: _TileAction.share,
+          ),
       ],
     );
     if (!mounted) return;
@@ -353,6 +374,9 @@ class _CatalogScreenState extends State<CatalogScreen> {
         await _toggleWatched(entry);
       case _TileAction.letter:
         await _pickLetter();
+      case _TileAction.share:
+        await shareTitle(context,
+            title: entry.title, year: entry.year, series: _series);
     }
   });
 
@@ -526,6 +550,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
 
   bool _remoteJump(int index) {
     if (_c.total == 0) return false;
+    _grid.currentState?.settle();
     if (_stripOpen) setState(() => _stripOpen = false);
     unawaited(_c.jumpTo(index).then((_) {
       if (mounted) _afterFrame(_focusBody);
@@ -553,7 +578,12 @@ class _CatalogScreenState extends State<CatalogScreen> {
 
   Widget _section(BuildContext context) => SectionBack(
     onBack: _onBack,
-    child: RensiTextScale(
+    child: SectionCategories(
+      onOpen: () {
+        // En la tableta ancha el panel ya está a la vista.
+        if (_panel.currentState == null) unawaited(_pickCategory());
+      },
+      child: RensiTextScale(
       child: FocusTraversalGroup(
         policy: RensiTraversalPolicy(),
         child: Material(
@@ -568,6 +598,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
           ),
         ),
       ),
+    ),
     ),
   );
 
@@ -643,7 +674,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
       return RensiStateView.empty(
         icon: RensiIcons.filter,
         title: loc.cat_empty_filter,
-        message: here,
+        message: '$here\n${labels.filters(_c)}',
         actionLabel: loc.cat_clear_filters,
         onAction: () => _c.setFilter(CatalogFilter.none),
       );
@@ -724,7 +755,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
               Padding(
                 padding: EdgeInsetsDirectional.only(start: start, end: end),
                 child: SizedBox(
-                    height: card ? 32 : _barHeight, child: _tvBar(context)),
+                    height: card ? 32 : _barHeight,
+                    child: RepaintBoundary(child: _tvBar(context))),
               ),
               Padding(
                 padding: EdgeInsetsDirectional.only(
@@ -770,9 +802,9 @@ class _CatalogScreenState extends State<CatalogScreen> {
             end: end,
             top: m.marginV,
             bottom: m.marginV,
-            width: 30,
+            width: 36,
             child: ValueListenableBuilder(
-              valueListenable: _c.selected,
+              valueListenable: _c.settled,
               builder: (context, i, _) => CatalogLetterStrip(
                 letters: _c.letters,
                 current: _c.letterAt(i),
@@ -889,11 +921,14 @@ class _CatalogScreenState extends State<CatalogScreen> {
       return Text(labels.loc.cat_indexing((p * 100).round()), style: style);
     }
     if (_c.total == 0) return const SizedBox.shrink();
-    return ValueListenableBuilder(
-      valueListenable: _c.selected,
-      builder: (_, i, __) => Text(
-        '${labels.number(i + 1)} / ${labels.number(_c.total)}',
-        style: style,
+    return ListenableBuilder(
+      listenable: Listenable.merge([_c.settled, _c.held]),
+      builder: (_, __) => Opacity(
+        opacity: _c.held.value ? 0 : 1,
+        child: Text(
+          '${labels.number(_c.settled.value + 1)} / ${labels.number(_c.total)}',
+          style: style,
+        ),
       ),
     );
   }
@@ -903,11 +938,12 @@ class _CatalogScreenState extends State<CatalogScreen> {
     final c = RensiColors.of(context);
     final t = RensiType.of(context);
     final labels = CatalogLabels(context, series: _series);
-    return ValueListenableBuilder(
-      valueListenable: _c.selected,
-      builder: (_, i, __) {
-        final e = _c.entryAt(i);
-        if (e == null) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: _c.settledEntry,
+      builder: (_, __) {
+        final e = _c.entryAt(_c.settled.value);
+        // Con la cruceta mantenida, la posición la da la burbuja.
+        if (e == null || _c.held.value) return const SizedBox.shrink();
         final details = labels.details(e);
         return Text.rich(
           TextSpan(
@@ -933,7 +969,9 @@ class _CatalogScreenState extends State<CatalogScreen> {
   // ----------------------------------------------------- Teléfono y tableta
 
   Widget _touch(BuildContext context, double width) {
-    final wide = width >= 840;
+    // La VENTANA, no el hueco: el raíl no le quita el segundo panel a una
+    // tableta de 840.
+    final wide = MediaQuery.sizeOf(context).width >= 840;
     final gridWidth = wide ? width - _tabletPanel : width;
     final columns = gridWidth < 600 ? 3 : (gridWidth < 1000 ? 5 : 7);
     const margin = RensiSpace.s4;
@@ -959,7 +997,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
             bottom: RensiSpace.s4,
             width: 28,
             child: ValueListenableBuilder(
-              valueListenable: _c.selected,
+              valueListenable: _c.settled,
               builder: (_, i, __) => CatalogLetterStrip(
                 letters: _c.letters,
                 current: _c.letterAt(i),

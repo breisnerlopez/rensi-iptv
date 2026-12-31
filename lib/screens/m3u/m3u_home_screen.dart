@@ -139,7 +139,7 @@ class _M3UHomeScreenState extends State<_M3uHome> {
       return Scaffold(
         body: SafeArea(
           child: PlaylistErrorState(
-            error: controller.errorMessage ?? context.loc.error_occurred,
+            error: context.loc.dat_content_failed,
             onRetry: controller.retry,
           ),
         ),
