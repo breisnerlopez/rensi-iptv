@@ -9,9 +9,11 @@ import 'package:provider/provider.dart';
 import 'package:rensi_iptv/controllers/xtream_code_home_controller.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/models/content_type.dart' as kind;
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/progress_step.dart';
 import 'package:rensi_iptv/navigation/home/home_tv.dart';
+import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/navigation/home_shell.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/app_initializer_screen.dart';
@@ -22,6 +24,7 @@ import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/catalog_sync.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
+import 'package:rensi_iptv/services/watch_history_service.dart';
 
 import '../../integration/harness.dart';
 import 'support.dart';
@@ -318,6 +321,55 @@ void main() {
     expect(find.text(loading), findsNothing);
     await close(tester);
   });
+
+  // Una TV que venía de 2.23.0 y solo recibía: al añadir su primera lista, lo
+  // enviado sigue en el Inicio, arriba y con lo que queda.
+  for (final waits in [true, false]) {
+    testWidgets(
+        'lo enviado sigue en Inicio al añadir una lista '
+        '(${waits ? 'entrando con el catálogo a medias' : 'ya completa'})', (
+      tester,
+    ) async {
+      if (!waits) panel.movies.complete();
+      await tester.runAsync(
+        () => WatchHistoryService().saveWatchHistory(
+          WatchHistory(
+            playlistId: '__cast__:movil-1',
+            contentType: kind.ContentType.vod,
+            streamId: '77',
+            lastWatched: DateTime(2026),
+            title: 'Enviada',
+            watchDuration: const Duration(minutes: 33),
+            totalDuration: const Duration(minutes: 90),
+          ),
+        ),
+      );
+      await open(tester);
+      if (waits) {
+        await until(tester, () => focusKey() == 'sync:explorar');
+        await ok(tester);
+      }
+      await until(tester, () => shown(find.byType(HomeShell)));
+      await real(tester);
+      void sentOnTop() {
+        final row = find.text('Enviado desde el teléfono');
+        expect(row.hitTestable(), findsOneWidget);
+        expect(tester.getTopLeft(row).dy, lessThan(270));
+        expect(focusKey(), 'home:continue:77');
+        expect(find.textContaining('57'), findsWidgets);
+      }
+
+      sentOnTop();
+      if (waits) {
+        panel.movies.complete();
+        await until(tester, () => !CatalogSync.instance.isRunning('x1'));
+        await real(tester);
+        sentOnTop();
+      }
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+  }
 
   testWidgets('al acabar en segundo plano, y al fallar, el aviso SE VE', (
     tester,
