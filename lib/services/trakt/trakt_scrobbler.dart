@@ -19,6 +19,10 @@ class _Session {
   final PlaybackItem item;
   Duration position = Duration.zero;
   Duration duration = Duration.zero;
+
+  /// Hasta dónde se llegó REPRODUCIENDO: un salto, o el motor diciendo «fin»
+  /// porque el servidor cortó, no la mueven.
+  Duration played = Duration.zero;
   Duration effective = Duration.zero;
   (Duration, DateTime)? last;
   Future<TraktRef?>? ref;
@@ -28,16 +32,19 @@ class _Session {
   /// Posición de la última pausa enviada, para no repetirla al salir.
   Duration? pausedAtPosition;
 
-  double get fraction => duration.inMilliseconds <= 0
+  double _of(Duration d) => duration.inMilliseconds <= 0
       ? 0
-      : (position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0);
+      : (d.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0);
+  double get fraction => _of(position);
+  double get playedFraction => _of(played);
 }
 
 /// Convierte la reproducción en avisos a Trakt:
 ///
 /// - «empieza» a los 10 s de reproducción EFECTIVA (saltar no cuenta);
 /// - «pausa» tras más de 30 s en pausa, o al salir por debajo del 95 %;
-/// - «visto» al salir o terminar con el 95 % o más.
+/// - «visto» al salir o terminar habiendo REPRODUCIDO hasta el 95 % o más. Un
+///   «fin» antes de eso es un corte del servidor y se guarda como pausa.
 ///
 /// Nunca directo, incógnito ni títulos sin identificar.
 class TraktScrobbler {
@@ -50,6 +57,9 @@ class TraktScrobbler {
 
   static const startAfter = Duration(seconds: 10);
   static const pauseAfter = Duration(seconds: 30);
+
+  /// Margen para dar por bueno el «fin» de un título corto.
+  static const _endMargin = Duration(seconds: 15);
 
   final TraktScrobbleSink _sink;
   late final StreamSubscription<PlaybackEvent> _sub;
@@ -72,7 +82,9 @@ class TraktScrobbler {
       if (e.type == PlaybackEventType.started) return;
     }
     final s = _s!;
-    if (e.duration > Duration.zero) {
+    // El «fin» no trae una posición fiable: vale la última reproducida.
+    if (e.duration > Duration.zero &&
+        e.type != PlaybackEventType.completed) {
       s.position = e.position;
       s.duration = e.duration;
     }
@@ -86,9 +98,8 @@ class TraktScrobbler {
         _pauseTimer?.cancel();
         _pauseTimer = Timer(pauseAfter, () => _pause(s, e.at));
       case PlaybackEventType.completed:
-        s.position = s.duration;
-        s.everStarted = true;
-        _finish(e.at);
+        s.position = s.played;
+        _finish(e.at, ended: s.duration - s.played <= _endMargin);
       case PlaybackEventType.stopped:
         _finish(e.at);
     }
@@ -106,6 +117,7 @@ class TraktScrobbler {
         moved > wall * 4 + const Duration(seconds: 2)) {
       return;
     }
+    s.played = s.position;
     // En pausa puede llegar algún aviso rezagado sin avance: no la anula.
     _pauseTimer?.cancel();
     s.effective += moved < wall ? moved : wall;
@@ -118,7 +130,7 @@ class TraktScrobbler {
   }
 
   void _pause(_Session s, DateTime at) {
-    if (!s.playingSent || s.fraction >= kTraktWatchedFraction) return;
+    if (!s.playingSent || s.playedFraction >= kTraktWatchedFraction) return;
     s.playingSent = false;
     s.pausedAtPosition = s.position;
     final p = s.fraction;
@@ -126,15 +138,21 @@ class TraktScrobbler {
     if (p >= 0.01) _run(s, (ref) => _sink.scrobblePause(ref, p * 100, at));
   }
 
-  void _finish(DateTime at) {
+  void _finish(DateTime at, {bool ended = false}) {
     _pauseTimer?.cancel();
     final s = _s;
     _s = null;
     if (s == null || !s.everStarted || s.duration <= Duration.zero) return;
-    final p = s.fraction;
-    if (p >= kTraktWatchedFraction) {
-      _run(s, (ref) => _sink.scrobbleWatched(ref, p * 100, at));
-    } else if (p >= 0.01 && s.pausedAtPosition != s.position) {
+    final watched = ended || s.playedFraction >= kTraktWatchedFraction;
+    var p = s.fraction;
+    if (watched) {
+      final seen = p < kTraktWatchedFraction ? kTraktWatchedFraction : p;
+      _run(s, (ref) => _sink.scrobbleWatched(ref, seen * 100, at));
+      return;
+    }
+    // Saltó al final sin verlo: vale por dónde iba.
+    if (p >= kTraktWatchedFraction) p = s.playedFraction;
+    if (p >= 0.01 && s.pausedAtPosition != s.position) {
       _run(s, (ref) => _sink.scrobblePause(ref, p * 100, at));
     }
   }

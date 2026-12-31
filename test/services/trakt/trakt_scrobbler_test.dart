@@ -149,6 +149,26 @@ void main() {
         ..emit(PlaybackEventType.stopped);
     });
 
+    script('un corte del servidor no es el final', ['start 30', 'pause 30'],
+        (p) {
+      p
+        ..open(.3)
+        ..play(20);
+      // El motor puede saltar al final antes de decir «fin».
+      p
+        ..seek(1)
+        ..emit(PlaybackEventType.completed);
+    });
+
+    script('saltar casi al final y salir tampoco es verlo',
+        ['start 30', 'pause 30'], (p) {
+      p
+        ..open(.3)
+        ..play(20)
+        ..seek(.97)
+        ..emit(PlaybackEventType.stopped);
+    });
+
     script('pausa corta no avisa', ['start 30', 'pause 31'], (p) {
       p
         ..open(.3)
@@ -254,6 +274,7 @@ void main() {
 
     test('TV: ver un episodio llega a Trakt una sola vez', () async {
       await h.service.start(
+        delay: Duration.zero,
         events: LegacyPlaybackEvents(
           now: h.clock.call,
           tick: const Duration(milliseconds: 20),
@@ -289,6 +310,7 @@ void main() {
 
     test('móvil: la posición sale del historial', () async {
       await h.service.start(
+        delay: Duration.zero,
         events: LegacyPlaybackEvents(
           now: h.clock.call,
           tick: const Duration(milliseconds: 20),
