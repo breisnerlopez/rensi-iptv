@@ -204,6 +204,42 @@ void main() {
       expect(focusedLabel(), 'Configurar PIN');
     });
 
+    testWidgets('en un armazón con un ámbito por sección, entra al recibirlo',
+        (tester) async {
+      final scope = FocusScopeNode();
+      final rail = FocusNode();
+      addTearDown(scope.dispose);
+      addTearDown(rail.dispose);
+      await _pumpTv(
+        tester,
+        Scaffold(
+          body: Row(children: [
+            TextButton(
+                focusNode: rail,
+                autofocus: true,
+                onPressed: scope.requestFocus,
+                child: const Text('riel')),
+            Expanded(
+              child: FocusScope(
+                node: scope,
+                child: TvPageFocus(
+                    child: ListView(
+                        children: const [GeneralSettingsWidget()])),
+              ),
+            ),
+          ]),
+        ),
+      );
+      expect(focusedLabel(), 'riel', reason: 'cargar no roba el foco');
+      await ok(tester);
+      expect(focusedLabel(), 'Lista de Reproducción');
+      await down(tester);
+      rail.requestFocus();
+      await settle(tester);
+      await ok(tester);
+      expect(focusedLabel(), 'Actualizar Contenido');
+    });
+
     testWidgets('sin control previo al que volver, el foco no muere en la raíz',
         (tester) async {
       var gone = false;

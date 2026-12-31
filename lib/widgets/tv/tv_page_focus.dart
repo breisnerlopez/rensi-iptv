@@ -59,6 +59,7 @@ class _TvPageFocusState extends State<TvPageFocus> {
   );
 
   bool _enabled = false;
+  _TvPageFocusState? _outer;
   bool _inside = false;
   FocusNode? _last;
   double _lastY = 0;
@@ -69,7 +70,13 @@ class _TvPageFocusState extends State<TvPageFocus> {
     FocusManager.instance.addListener(_onPrimaryChange);
     if (widget.autofocus) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_enabled || !_routeIsCurrent) return;
+        if (!mounted) return;
+        if (_outer != null) {
+          // This part finished loading after the page itself was entered.
+          _outer!._claim();
+          return;
+        }
+        if (!_enabled || !_routeIsCurrent) return;
         // Asks the scope, not the manager: while a route is being pushed the
         // manager still reports the button that opened it.
         if (_observer.nearestScope?.focusedChild != null) return;
@@ -82,8 +89,8 @@ class _TvPageFocusState extends State<TvPageFocus> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _enabled = ResponsiveHelper.isTenFoot(context) &&
-        context.findAncestorStateOfType<_TvPageFocusState>() == null;
+    _outer = context.findAncestorStateOfType<_TvPageFocusState>();
+    _enabled = ResponsiveHelper.isTenFoot(context) && _outer == null;
   }
 
   @override
@@ -114,6 +121,21 @@ class _TvPageFocusState extends State<TvPageFocus> {
       node.canRequestFocus &&
       node.ancestors.contains(_observer);
 
+  /// Takes the focus when it was handed to the scope around this page as a whole
+  /// (a shell that gives each section its own scope) and nothing in it holds it.
+  void _claim() {
+    final scope = _observer.nearestScope;
+    if (!mounted ||
+        !_enabled ||
+        scope == null ||
+        !scope.hasPrimaryFocus ||
+        !_routeIsCurrent) {
+      return;
+    }
+    final target = _isStop(_last) ? _last : _stops().firstOrNull;
+    if (target != null) focusAfresh(target);
+  }
+
   void _onPrimaryChange() {
     if (!mounted || !_enabled) return;
     final primary = FocusManager.instance.primaryFocus;
@@ -134,7 +156,13 @@ class _TvPageFocusState extends State<TvPageFocus> {
       return;
     }
 
-    if (!_inside) return;
+    if (!_inside) {
+      if (primary is FocusScopeNode && primary == _observer.nearestScope) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _claim());
+        WidgetsBinding.instance.scheduleFrame();
+      }
+      return;
+    }
     if (primary == null || primary is FocusScopeNode) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _recover());
       WidgetsBinding.instance.scheduleFrame();
