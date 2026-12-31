@@ -58,6 +58,9 @@ class MainActivity : AudioServiceActivity() {
     private val voiceRequestCode = 0x5645 // 'VE'
     private var pendingVoiceResult: MethodChannel.Result? = null
 
+    // Searches coming from the Assistant / Google TV global search.
+    private val assistantSearch = AssistantSearch()
+
     private var pipEventSink: EventChannel.EventSink? = null
     // Last aspect ratio requested by Dart, used by auto-PiP on user-leave.
     private var lastAspectRatio: Rational = Rational(16, 9)
@@ -198,6 +201,7 @@ class MainActivity : AudioServiceActivity() {
         val replayed = restoredFromState ||
             ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
         if (!replayed) tvLinkOf(intent)?.let { pendingTvLink = it }
+        assistantSearch.attach(flutterEngine, if (replayed) null else intent)
 
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, callStateChannel)
             .setStreamHandler(object : EventChannel.StreamHandler {
@@ -227,6 +231,7 @@ class MainActivity : AudioServiceActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        assistantSearch.onNewIntent(intent)
         val link = tvLinkOf(intent) ?: return
         val channel = tvHomeMethodChannel
         if (channel == null) {
@@ -339,6 +344,15 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun onDestroy() {
+        // Same for a dictation in flight: its answer, if any, goes to the next
+        // instance (see onVoiceResult).
+        pendingVoiceResult?.let {
+            pendingVoiceResult = null
+            try {
+                it.error("destroyed", null, null)
+            } catch (_: Throwable) {
+            }
+        }
         // The dialog can't report back to a destroyed activity: don't leave
         // Dart waiting.
         pendingTvBrowsableResult?.let {
@@ -460,7 +474,7 @@ class MainActivity : AudioServiceActivity() {
         // Only one session at a time. If one is already pending, decline the
         // newcomer with null rather than drop the in-flight Result on the floor.
         if (pendingVoiceResult != null) {
-            result.success(null)
+            result.error("busy", null, null)
             return
         }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -476,7 +490,7 @@ class MainActivity : AudioServiceActivity() {
             }
         }
         if (intent.resolveActivity(packageManager) == null) {
-            result.success(null)
+            result.error("unavailable", null, null)
             return
         }
         pendingVoiceResult = result
@@ -484,7 +498,33 @@ class MainActivity : AudioServiceActivity() {
             startActivityForResult(intent, voiceRequestCode)
         } catch (_: Exception) {
             pendingVoiceResult = null
-            result.success(null)
+            result.error("unavailable", null, null)
+        }
+    }
+
+    // Text, null when the user closed it, or an error code that
+    // VoiceSearchService turns into a message.
+    private fun onVoiceResult(resultCode: Int, data: Intent?) {
+        val pending = pendingVoiceResult
+        pendingVoiceResult = null
+        val text = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            ?.firstOrNull()?.takeIf { it.isNotBlank() }
+        if (pending == null) {
+            // The activity was re-created with the overlay on top.
+            if (resultCode == Activity.RESULT_OK && text != null) {
+                assistantSearch.onOrphanDictation(text)
+            }
+            return
+        }
+        when (resultCode) {
+            Activity.RESULT_OK ->
+                if (text != null) pending.success(text) else pending.error("no_match", null, null)
+            RecognizerIntent.RESULT_NO_MATCH -> pending.error("no_match", null, null)
+            RecognizerIntent.RESULT_NETWORK_ERROR -> pending.error("network", null, null)
+            RecognizerIntent.RESULT_AUDIO_ERROR,
+            RecognizerIntent.RESULT_CLIENT_ERROR,
+            RecognizerIntent.RESULT_SERVER_ERROR -> pending.error("recognizer", null, null)
+            else -> pending.success(null)
         }
     }
 
@@ -494,17 +534,7 @@ class MainActivity : AudioServiceActivity() {
             onTvBrowsableResult(resultCode)
             return
         }
-        if (requestCode != voiceRequestCode) return
-        val pending = pendingVoiceResult ?: return
-        pendingVoiceResult = null
-        if (resultCode == Activity.RESULT_OK && data != null) {
-            val matches =
-                data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            pending.success(matches?.firstOrNull())
-        } else {
-            // Cancelled, no match, or error → null so Dart leaves the query be.
-            pending.success(null)
-        }
+        if (requestCode == voiceRequestCode) onVoiceResult(resultCode, data)
     }
 
     override fun onUserLeaveHint() {

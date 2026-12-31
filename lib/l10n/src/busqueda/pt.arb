@@ -12,6 +12,8 @@
   "bus_sources_all": "Todas as listas",
   "bus_no_results_body": "Confira a ortografia ou tente menos palavras.",
   "bus_voice_failed": "Não foi possível abrir o ditado. Use o teclado.",
+  "bus_voice_nothing": "Não foi possível entender. Tente de novo.",
+  "bus_voice_offline": "O ditado precisa de conexão com a internet.",
   "bus_preparing": "Preparando a busca pela primeira vez. Até lá pode ficar mais lenta.",
   "bus_error": "Não foi possível ler o seu catálogo.",
   "bus_clear_query": "Limpar busca",

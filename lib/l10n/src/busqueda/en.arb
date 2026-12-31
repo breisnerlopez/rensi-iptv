@@ -12,6 +12,8 @@
   "bus_sources_all": "All lists",
   "bus_no_results_body": "Check the spelling or try fewer words.",
   "bus_voice_failed": "Voice input could not be opened. Use the keyboard.",
+  "bus_voice_nothing": "Nothing was understood. Try again.",
+  "bus_voice_offline": "Voice input needs an internet connection.",
   "bus_preparing": "Getting search ready for the first time. It may be slower until then.",
   "bus_error": "Your catalogue could not be read.",
   "bus_clear_query": "Clear search",

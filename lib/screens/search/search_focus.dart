@@ -68,6 +68,13 @@ class SearchColumn extends StatelessWidget {
     if (direction == null || current == null || identical(current, node)) {
       return KeyEventResult.ignored;
     }
+    // Dentro de un campo de texto, izquierda y derecha mueven el cursor.
+    if (current.context?.findAncestorWidgetOfExactType<EditableText>() !=
+            null &&
+        (direction == TraversalDirection.left ||
+            direction == TraversalDirection.right)) {
+      return KeyEventResult.ignored;
+    }
     final next = _next(current, direction);
     if (next != null) {
       final vertical = direction == TraversalDirection.up ||
@@ -150,6 +157,17 @@ class SearchColumn extends StatelessWidget {
       if (SearchResultMark.holds(n)) return n;
     }
     return null;
+  }
+
+  /// La tarjeta de [column] más cercana a [spot].
+  static FocusNode? nearestResult(FocusNode column, Rect spot) {
+    (FocusNode, double)? best;
+    for (final n in focusables(column)) {
+      if (!SearchResultMark.holds(n)) continue;
+      final d = (n.rect.center - spot.center).distanceSquared;
+      if (best == null || d < best.$2) best = (n, d);
+    }
+    return best?.$1;
   }
 
   /// El elemento de [column] que cuelga del widget con [key].

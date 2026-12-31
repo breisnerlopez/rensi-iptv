@@ -7,8 +7,14 @@ enum VoiceOutcome {
   /// Hay texto.
   recognized,
 
-  /// La persona lo cerró o no dijo nada: no se avisa de nada.
+  /// La persona lo cerró: no se avisa de nada.
   cancelled,
+
+  /// Se escuchó y no se entendió.
+  nothingHeard,
+
+  /// El reconocedor necesita conexión y no la hay.
+  offline,
 
   /// El equipo no pudo abrir el dictado. Hay que ofrecer otra vía.
   failed,
@@ -43,6 +49,10 @@ class VoiceSearchService {
   /// de búsqueda abierta lo trata igual que un dictado propio.
   Stream<String> get injected => _injected.stream;
 
+  /// Lo pone la pantalla de búsqueda abierta: dice si es la que está a la vista
+  /// y, por tanto, si [inject] escribirá en ella.
+  bool Function()? searchOnTop;
+
   void inject(String text) {
     final clean = cleanDictation(text);
     if (clean.isNotEmpty) _injected.add(clean);
@@ -70,7 +80,6 @@ class VoiceSearchService {
       });
 
   Future<VoiceResult> _dictate(String? localeTag, String? prompt) async {
-    final open = Stopwatch()..start();
     try {
       final res = await _channel.invokeMethod<String>('startVoiceSearch', {
         'locale': localeTag,
@@ -85,11 +94,14 @@ class VoiceSearchService {
       );
       final text = cleanDictation(res ?? '');
       if (text.isNotEmpty) return VoiceResult(VoiceOutcome.recognized, text);
-      // Nadie abre y cierra el dictado en un cuarto de segundo: el sistema lo
-      // rechazó (el reconocedor existe pero está deshabilitado o sin configurar).
-      return VoiceResult(open.elapsedMilliseconds < 250
-          ? VoiceOutcome.failed
-          : VoiceOutcome.cancelled);
+      return const VoiceResult(VoiceOutcome.cancelled);
+    } on PlatformException catch (e) {
+      // Códigos de MainActivity.onVoiceResult.
+      return VoiceResult(switch (e.code) {
+        'no_match' => VoiceOutcome.nothingHeard,
+        'network' => VoiceOutcome.offline,
+        _ => VoiceOutcome.failed,
+      });
     } catch (_) {
       return const VoiceResult(VoiceOutcome.failed);
     }

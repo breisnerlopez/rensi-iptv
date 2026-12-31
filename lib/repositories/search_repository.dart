@@ -12,8 +12,11 @@ import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/series.dart';
 import 'package:rensi_iptv/models/vod_streams.dart';
 import 'package:rensi_iptv/repositories/search_text.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/database_service.dart';
+import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/utils/genre_utils.dart';
 import 'package:rensi_iptv/utils/type_convertions.dart';
@@ -32,7 +35,7 @@ class LocalSearchPage {
 ///
 /// ## Cómo funciona
 ///
-/// Una tabla auxiliar estrecha (`search_index_v1`) guarda, por cada título, su
+/// Una tabla auxiliar estrecha (`search_index_v2`) guarda, por cada título, su
 /// forma normalizada: sin tildes, sin mayúsculas y sin las etiquetas del
 /// proveedor. Cada pulsación recorre SOLO esa tabla y pide al catálogo las
 /// filas completas de la página que se va a ver.
@@ -63,14 +66,15 @@ class SearchRepository {
     return _byDatabase[db] ??= SearchRepository._(db);
   }
 
-  static const _table = 'search_index_v1';
+  static const _table = 'search_index_v2';
+  static const _oldTables = ['search_index_v1'];
 
   /// Cada tipo ocupa su propio rango de ids: recorrer un tipo es recorrer un
   /// tramo contiguo de la tabla, sin índice aparte.
   static const _span = 0x100000000;
 
   /// Filas leídas del catálogo por tanda al indexar.
-  static const _chunk = 500;
+  static const _chunk = 2000;
 
   /// Por debajo de esto, ponerse al día es instantáneo y se espera; por encima
   /// se busca con lo que hay y se avisa por [revision] al terminar.
@@ -94,19 +98,87 @@ class SearchRepository {
   /// Prepara el índice en segundo plano. Llamarlo al abrir Buscar (o al acabar
   /// de sincronizar una lista) hace que la primera pulsación ya sea rápida.
   Future<void> warmUp() async {
+    _pinKnown = false;
     await _ensureTable();
     if (await _isStale()) await _sync();
   }
 
+  static StreamSubscription<dynamic>? _catalogueSub;
+  static Timer? _idleTimer;
+
+  /// Prepara el índice con la app en reposo: poco después de arrancar y tras
+  /// cada sincronización, no cuando la persona ya está escribiendo.
+  static void warmUpWhenIdle({Duration startup = const Duration(seconds: 20)}) {
+    void later(Duration delay) {
+      _idleTimer?.cancel();
+      _idleTimer = Timer(delay, () async {
+        try {
+          await instance.warmUp();
+        } catch (_) {
+          // Buscar lo reintenta al abrirse.
+        }
+      });
+    }
+
+    _catalogueSub ??= EventBus()
+        .on<dynamic>('catalogue_changed')
+        .listen((_) => later(const Duration(seconds: 8)));
+    later(startup);
+  }
+
+  /// Borra del índice los títulos de una lista eliminada: son datos que la
+  /// persona pidió borrar.
+  Future<void> forgetPlaylist(String playlistId) async {
+    await _ensureTable();
+    await _db.customUpdate(
+      'DELETE FROM $_table WHERE pl = ?',
+      variables: [Variable<String>(playlistId)],
+      updateKind: UpdateKind.delete,
+    );
+  }
+
+  // --- Categorías ocultas y bloqueadas ----------------------------------------
+
+  bool _pinKnown = false;
+
+  /// Lo que no puede salir en ningún resultado: categorías ocultas siempre, y
+  /// protegidas mientras no se haya puesto el PIN. Mismo criterio que el
+  /// catálogo.
+  Future<Set<String>> _excluded() async {
+    final hidden = await UserPreferences.getHiddenCategories();
+    final locked = await UserPreferences.getLockedCategories();
+    if (locked.isEmpty || ParentalService.instance.isUnlocked) {
+      return hidden.toSet();
+    }
+    // Leer el almacén seguro en cada letra sería caro: se recuerda que hay PIN.
+    if (!_pinKnown) {
+      try {
+        _pinKnown = await ParentalService.instance.hasPin();
+      } catch (_) {
+        _pinKnown = true; // Ante la duda, no enseñar.
+      }
+    }
+    return {...hidden, if (_pinKnown) ...locked};
+  }
+
+  static String _allowed(String column, Set<String> excluded) => excluded.isEmpty
+      ? '1'
+      : "($column IS NULL OR $column NOT IN (${[
+          for (final c in excluded) "'${c.replaceAll("'", "''")}'",
+        ].join(',')}))";
+
   Future<void> _ensureTable() async {
     if (_tableReady) return;
     // id · tipo y posición; src · tabla de origen; pl/item · identidad;
-    // t · título entre espacios; b · título sin artículo; x · etiquetas, género
+    // cat · categoría, para ocultas y bloqueadas; t · título entre espacios; b · título sin artículo; x · etiquetas, género
     // y reparto; tm · id de TMDb; sig · huella para detectar cambios.
+    for (final old in _oldTables) {
+      await _db.customStatement('DROP TABLE IF EXISTS $old');
+    }
     await _db.customStatement(
       'CREATE TABLE IF NOT EXISTS $_table ('
       'id INTEGER PRIMARY KEY, src INTEGER NOT NULL, pl TEXT NOT NULL, '
-      'item TEXT NOT NULL, t TEXT NOT NULL, b TEXT, x TEXT NOT NULL, '
+      'item TEXT NOT NULL, cat TEXT, t TEXT NOT NULL, b TEXT, x TEXT NOT NULL, '
       'tm INTEGER, sig TEXT, UNIQUE (src, pl, item))',
     );
     final row = await _db
@@ -211,37 +283,46 @@ class SearchRepository {
       src: 0,
       table: 'live_streams',
       item: 'stream_id',
+      clean: 'NULL',
       name: 'v.name',
       kind: '0',
       extra: "''",
+      stamp: "''",
       tmdb: 'NULL',
     ),
     _Source(
       src: 1,
       table: 'vod_streams',
       item: 'stream_id',
+      clean: 'v.clean_title',
       name: 'v.name',
       kind: '1',
       extra: "COALESCE(v.genre, '')",
+      stamp: "COALESCE(v.genre, '')",
       tmdb: 'v.tmdb_id',
     ),
     _Source(
       src: 2,
       table: 'series_streams',
       item: 'series_id',
+      clean: 'v.clean_title',
       name: 'v.name',
       kind: '2',
       extra: "COALESCE(v.genre, '') || ' ' || COALESCE(v.\"cast\", '') || ' ' "
           "|| COALESCE(v.director, '')",
+      stamp: "COALESCE(v.genre, '') || '|' || COALESCE(v.director, '') "
+          "|| '|' || length(COALESCE(v.\"cast\", ''))",
       tmdb: 'v.tmdb_id',
     ),
     _Source(
       src: 3,
       table: 'm3u_items',
       item: 'id',
+      clean: 'v.clean_title',
       name: "COALESCE(v.name, v.tvg_name, '')",
       kind: 'v.content_type',
       extra: "COALESCE(v.group_title, '')",
+      stamp: "COALESCE(v.group_title, '')",
       tmdb: 'NULL',
     ),
   ];
@@ -261,6 +342,7 @@ class SearchRepository {
     while (true) {
       final rows = await _db.customSelect(
         'SELECT v.rowid AS rid, v.playlist_id AS pl, v.${s.item} AS item, '
+        'v.category_id AS cat, ${s.clean} AS clean, '
         '${s.name} AS name, ${s.kind} AS kind, ${s.extra} AS extra, '
         '${s.tmdb} AS tm, ${s.signature} AS sig '
         'FROM ${s.table} v LEFT JOIN $_table i '
@@ -273,39 +355,32 @@ class SearchRepository {
       after = rows.last.read<int>('rid');
       wrote = true;
 
-      final slice = Stopwatch()..start();
+      final texts = await _normalize([
+        for (final row in rows)
+          (
+            row.data['name'] as String? ?? '',
+            row.data['clean'] as String?,
+            row.data['extra'] as String? ?? '',
+          ),
+      ]);
       final args = <List<Object?>>[];
-      for (final row in rows) {
+      for (final (i, row) in rows.indexed) {
         final data = row.data;
         final kind = (data['kind'] as int?) ?? 1;
-        final text = indexTitle(data['name'] as String? ?? '');
-        final extra = foldSearchText(data['extra'] as String? ?? '');
+        final (t, bare, x) = texts[i];
         final id = next[kind] ??= await _nextId(kind);
         next[kind] = id + 1;
         args.add([
-          id,
-          s.src,
-          data['pl'],
-          data['item'],
-          ' ${text.title} ',
-          text.bareTitle == null ? null : ' ${text.bareTitle} ',
-          ' ${text.tags} $extra ',
-          data['tm'],
-          data['sig'],
+          id, s.src, data['pl'], data['item'], data['cat'], //
+          t, bare, x, data['tm'], data['sig'],
         ]);
-        // Un televisor modesto normaliza ~10 veces más despacio que un PC: se
-        // cede el hilo antes de que se note en el foco.
-        if (slice.elapsedMilliseconds >= 5) {
-          await Future<void>.delayed(Duration.zero);
-          slice.reset();
-        }
       }
       await _db.batch((b) {
         for (final a in args) {
           b.customStatement(
             'INSERT OR REPLACE INTO $_table '
-            '(id, src, pl, item, t, b, x, tm, sig) '
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            '(id, src, pl, item, cat, t, b, x, tm, sig) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             a,
           );
         }
@@ -314,6 +389,22 @@ class SearchRepository {
       await Future<void>.delayed(Duration.zero);
     }
     return wrote;
+  }
+
+  /// Un lote grande se normaliza en otro isolate; uno pequeño no compensa, pero
+  /// cede el hilo antes de que se note en el foco.
+  static Future<List<_IndexText>> _normalize(List<_IndexSource> rows) async {
+    if (rows.length >= 1000) return compute(_normalizeAll, rows);
+    final out = <_IndexText>[];
+    final slice = Stopwatch()..start();
+    for (final r in rows) {
+      out.add(_normalizeOne(r));
+      if (slice.elapsedMilliseconds >= 5) {
+        await Future<void>.delayed(Duration.zero);
+        slice.reset();
+      }
+    }
+    return out;
   }
 
   Future<int> _nextId(int kind) async {
@@ -348,10 +439,12 @@ class SearchRepository {
     if (!_complete) {
       return _searchDirect(query, type, playlistId, offset, limit);
     }
+    final allowed = _allowed('cat', await _excluded());
     final rows = await _db.customSelect(
       'SELECT src, pl, item, ${match.rank} AS r, '
       '($_seenKey IN ($_seenSet)) AS seen '
-      'FROM $_table WHERE ${_scope(type, playlistId)} AND ${match.where} '
+      'FROM $_table WHERE ${_scope(type, playlistId)} AND $allowed '
+      'AND ${match.where} '
       'ORDER BY r, seen DESC, length(t), t, id LIMIT ? OFFSET ?',
       variables: [
         ...match.variables,
@@ -369,10 +462,11 @@ class SearchRepository {
     if (match == null) return const {};
     await _prepare();
     if (!_complete) return const {};
+    final allowed = _allowed('cat', await _excluded());
     final rows = await _db.customSelect(
       'SELECT id / $_span AS k, count(*) AS n FROM $_table '
       'WHERE id >= 0 ${playlistId == null ? '' : 'AND pl = ?${_Match.next}'} '
-      'AND ${match.where} GROUP BY k',
+      'AND $allowed AND ${match.where} GROUP BY k',
       variables: [
         ...match.variables,
         if (playlistId != null) Variable<String>(playlistId),
@@ -399,6 +493,7 @@ class SearchRepository {
     if (ids.isEmpty && names.isEmpty) return const [];
     await _prepare();
     if (!_complete) await _syncing;
+    final allowed = _allowed('cat', await _excluded());
     final conditions = [
       if (ids.isNotEmpty) 'tm IN (${ids.join(',')})',
       if (names.isNotEmpty)
@@ -407,7 +502,7 @@ class SearchRepository {
     final rows = await _db.customSelect(
       'SELECT src, pl, item FROM $_table '
       'WHERE id >= $_span AND id < ${3 * _span} '
-      'AND (${conditions.join(' OR ')}) ORDER BY id LIMIT ?',
+      'AND $allowed AND (${conditions.join(' OR ')}) ORDER BY id LIMIT ?',
       variables: [
         for (final n in names) Variable<String>(n),
         Variable<int>(limit),
@@ -418,18 +513,24 @@ class SearchRepository {
 
   /// Títulos parecidos a [query] cuando no hay ninguna coincidencia: tolera una
   /// o dos letras cambiadas por palabra («matriz reloded»).
-  Future<List<LocalContentMatch>> similar(String query, {int limit = 12}) async {
+  Future<List<LocalContentMatch>> similar(
+    String query, {
+    int limit = 12,
+    bool Function()? isCancelled,
+  }) async {
     final q = normalizeQuery(query);
     final words = q.split(' ').where((w) => w.length >= 3).toList();
     if (words.isEmpty) return const [];
     await _prepare();
     if (!_complete) return const [];
+    final allowed = _allowed('cat', await _excluded());
     // Basta con que una palabra comparta el comienzo, o el centro si la primera
     // letra es la equivocada.
     final probe = words.reduce((a, b) => b.length > a.length ? b : a);
     final rows = await _db.customSelect(
       'SELECT src, pl, item, t FROM $_table '
-      'WHERE id >= 0 AND (instr(t, ?1) > 0 OR instr(t, ?2) > 0) LIMIT 4000',
+      'WHERE id >= 0 AND $allowed '
+      'AND (instr(t, ?1) > 0 OR instr(t, ?2) > 0) LIMIT 4000',
       variables: [
         Variable<String>(' ${probe.substring(0, 2)}'),
         Variable<String>(probe.substring(1, probe.length.clamp(3, 4))),
@@ -460,6 +561,7 @@ class SearchRepository {
       if (total >= 0) scored.add((total * 100 + title.length, row));
       if (slice.elapsedMilliseconds >= 8) {
         await Future<void>.delayed(Duration.zero);
+        if (isCancelled?.call() == true) return const [];
         slice.reset();
       }
     }
@@ -499,11 +601,12 @@ class SearchRepository {
   }
 
   Future<List<String>> _genreStrings(String playlistId) async {
+    final allowed = _allowed('category_id', await _excluded());
     final rows = await _db.customSelect(
       'SELECT genre AS g FROM vod_streams WHERE playlist_id = ?1 '
-      "AND genre IS NOT NULL AND genre <> '' "
+      "AND genre IS NOT NULL AND genre <> '' AND $allowed "
       'UNION SELECT genre FROM series_streams WHERE playlist_id = ?1 '
-      "AND genre IS NOT NULL AND genre <> ''",
+      "AND genre IS NOT NULL AND genre <> '' AND $allowed",
       variables: [Variable<String>(playlistId)],
     ).get();
     return [for (final r in rows) r.read<String>('g')];
@@ -523,15 +626,16 @@ class SearchRepository {
         if (splitGenres(raw).any((g) => g.toLowerCase() == target)) raw,
     ];
     if (target.isEmpty || strings.isEmpty) return LocalSearchPage.empty;
+    final allowed = _allowed('category_id', await _excluded());
     final marks = [
       for (var i = 0; i < strings.length; i++) '?${i + 4}',
     ].join(',');
     final rows = await _db.customSelect(
       'SELECT 1 AS src, playlist_id AS pl, stream_id AS item, name '
       'FROM vod_streams WHERE playlist_id = ?1 AND genre IN ($marks) '
-      'UNION ALL SELECT 2, playlist_id, series_id, name '
+      'AND $allowed UNION ALL SELECT 2, playlist_id, series_id, name '
       'FROM series_streams WHERE playlist_id = ?1 AND genre IN ($marks) '
-      'ORDER BY src, name, item LIMIT ?2 OFFSET ?3',
+      'AND $allowed ORDER BY src, name, item LIMIT ?2 OFFSET ?3',
       variables: [
         Variable<String>(playlist.id),
         Variable<int>(limit + 1),
@@ -575,11 +679,14 @@ class SearchRepository {
       if (!playlists.containsKey(pl)) continue;
       (wanted[(r.read<int>('src'), pl)] ??= []).add(r.read<String>('item'));
     }
+    // Otra vez sobre la fila real: el índice puede ir un paso por detrás de un
+    // cambio de categoría.
+    final excluded = (await _excluded()).toList();
     final found = <String, LocalContentMatch>{};
     for (final e in wanted.entries) {
       final (src, pl) = e.key;
       for (final (item, match)
-          in await _load(src, playlists[pl]!, e.value)) {
+          in await _load(src, playlists[pl]!, e.value, excluded)) {
         found['$src|$pl|$item'] = match;
       }
     }
@@ -592,16 +699,31 @@ class SearchRepository {
     return out;
   }
 
+  static Expression<bool> _isAllowed(
+          Expression<String> category, List<String> excluded) =>
+      category.isNull() | category.isNotIn(excluded);
+
+  /// La fila actual de un título concreto, o null si ya no existe o está oculto.
+  Future<LocalContentMatch?> find(
+      Playlist playlist, ContentType type, String id) async {
+    final src = playlist.type == PlaylistType.m3u ? 3 : type.index;
+    final rows =
+        await _load(src, playlist, [id], (await _excluded()).toList());
+    return rows.isEmpty ? null : rows.first.$2;
+  }
+
   Future<List<(String, LocalContentMatch)>> _load(
     int src,
     Playlist playlist,
     List<String> ids,
+    List<String> excluded,
   ) async {
     switch (src) {
       case 0:
         final rows = await (_db.select(_db.liveStreams)
               ..where((t) =>
-                  t.playlistId.equals(playlist.id) & t.streamId.isIn(ids)))
+                  t.playlistId.equals(playlist.id) & t.streamId.isIn(ids) &
+                  _isAllowed(t.categoryId, excluded)))
             .get();
         return [
           for (final r in rows)
@@ -610,7 +732,8 @@ class SearchRepository {
       case 1:
         final rows = await (_db.select(_db.vodStreams)
               ..where((t) =>
-                  t.playlistId.equals(playlist.id) & t.streamId.isIn(ids)))
+                  t.playlistId.equals(playlist.id) & t.streamId.isIn(ids) &
+                  _isAllowed(t.categoryId, excluded)))
             .get();
         return [
           for (final r in rows)
@@ -619,7 +742,8 @@ class SearchRepository {
       case 2:
         final rows = await (_db.select(_db.seriesStreams)
               ..where((t) =>
-                  t.playlistId.equals(playlist.id) & t.seriesId.isIn(ids)))
+                  t.playlistId.equals(playlist.id) & t.seriesId.isIn(ids) &
+                  _isAllowed(t.categoryId, excluded)))
             .get();
         return [
           for (final r in rows)
@@ -631,7 +755,8 @@ class SearchRepository {
       case 3:
         final rows = await (_db.select(_db.m3uItems)
               ..where(
-                  (t) => t.playlistId.equals(playlist.id) & t.id.isIn(ids)))
+                  (t) => t.playlistId.equals(playlist.id) & t.id.isIn(ids) &
+                  _isAllowed(t.categoryId, excluded)))
             .get();
         return [
           for (final r in rows)
@@ -662,6 +787,7 @@ class SearchRepository {
             '%${probe.toUpperCase()}%',
             '%${probe[0].toUpperCase()}${probe.substring(1)}%',
           };
+    final allowed = _allowed('v.category_id', await _excluded());
     final found = <(int, int, QueryRow)>[];
     for (final s in _sources) {
       if (s.src != 3 && s.src != type.index) continue;
@@ -671,7 +797,7 @@ class SearchRepository {
         '(${List.filled(patterns.length, '${s.name} LIKE ?').join(' OR ')}) '
         '${s.src == 3 ? 'AND v.content_type = ${type.index} ' : ''}'
         '${playlistId == null ? '' : 'AND v.playlist_id = ? '}'
-        'LIMIT 400',
+        'AND $allowed LIMIT 400',
         variables: [
           for (final p in patterns) Variable<String>(p),
           if (playlistId != null) Variable<String>(playlistId),
@@ -767,30 +893,55 @@ class SearchRepository {
   }
 }
 
+/// Nombre de la lista, título limpio si se conoce, y género y reparto.
+typedef _IndexSource = (String, String?, String);
+
+/// Columnas `t`, `b` y `x` del índice.
+typedef _IndexText = (String, String?, String);
+
+List<_IndexText> _normalizeAll(List<_IndexSource> rows) =>
+    [for (final r in rows) _normalizeOne(r)];
+
+_IndexText _normalizeOne(_IndexSource row) {
+  final (name, clean, extra) = row;
+  final text = indexTitle(name, clean: clean);
+  return (
+    ' ${text.title} ',
+    text.bareTitle == null ? null : ' ${text.bareTitle} ',
+    ' ${text.tags} ${foldSearchText(extra)} ',
+  );
+}
+
 /// Una tabla del catálogo y cómo se lee para indexarla.
 class _Source {
   const _Source({
     required this.src,
     required this.table,
     required this.item,
+    required this.clean,
     required this.name,
     required this.kind,
     required this.extra,
+    required this.stamp,
     required this.tmdb,
   });
 
   final int src;
   final String table;
   final String item;
+
+  /// Título limpio ya calculado por el catálogo, si la tabla lo tiene.
+  final String clean;
   final String name;
   final String kind;
   final String extra;
+  final String stamp;
   final String tmdb;
 
-  /// Huella barata de lo indexado: el nombre entero y el tamaño del resto.
+  /// Huella de lo indexado. Del reparto, que es largo, solo el tamaño.
   String get signature =>
-      "($name || '|' || length($extra) || '|' || COALESCE($tmdb, 0) "
-      "|| '|' || $kind)";
+      "($name || '|' || $stamp || '|' || COALESCE($tmdb, 0) "
+      "|| '|' || $kind || '|' || COALESCE(v.category_id, ''))";
 }
 
 /// La condición y la relevancia de una consulta, en SQL.

@@ -12,6 +12,8 @@
   "bus_sources_all": "Alle Listen",
   "bus_no_results_body": "Prüfe die Schreibweise oder nimm weniger Wörter.",
   "bus_voice_failed": "Spracheingabe ließ sich nicht öffnen. Nutze die Tastatur.",
+  "bus_voice_nothing": "Nichts verstanden. Versuche es noch einmal.",
+  "bus_voice_offline": "Die Spracheingabe braucht eine Internetverbindung.",
   "bus_preparing": "Die Suche wird erstmals vorbereitet. Bis dahin kann sie langsamer sein.",
   "bus_error": "Dein Katalog konnte nicht gelesen werden.",
   "bus_clear_query": "Suche löschen",

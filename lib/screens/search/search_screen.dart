@@ -62,6 +62,13 @@ class _SearchScreenState extends State<SearchScreen>
   FocusNode? _lastKey;
   FocusNode? _lastResult;
 
+  /// Tarjeta del último resultado enfocado, para reencontrarla si la lista se
+  /// rehace debajo.
+  Key? _lastResultKey;
+
+  /// Se llegó al filtro actual con «Ver todo».
+  bool _fromSeeAll = false;
+
   final ValueNotifier<Object?> _focused = ValueNotifier(null);
   final ValueNotifier<Duration?> _focusedDuration = ValueNotifier(null);
   Timer? _durationTimer;
@@ -96,8 +103,10 @@ class _SearchScreenState extends State<SearchScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _model.addListener(_onModel);
+    _field.addListener(_onFieldFocus);
     _probeVoice();
     _injected = voiceSearchService.injected.listen(_useDictation);
+    voiceSearchService.searchOnTop = _isOnTop;
     _enteredByPerson = widget.initialPerson != null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -129,6 +138,9 @@ class _SearchScreenState extends State<SearchScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _injected?.cancel();
+    if (voiceSearchService.searchOnTop == _isOnTop) {
+      voiceSearchService.searchOnTop = null;
+    }
     _durationTimer?.cancel();
     _model
       ..removeListener(_onModel)
@@ -144,14 +156,26 @@ class _SearchScreenState extends State<SearchScreen>
     super.dispose();
   }
 
+  /// Quien se va a los resultados deja de editar: ATRÁS no debe gastarse en
+  /// cerrar un campo que ya no se está usando.
+  void _onFieldFocus() {
+    if (_editing && !_field.hasFocus && _resultsColumn.hasFocus) {
+      setState(() => _editing = false);
+    }
+  }
+
   // --- Reaccionar al modelo ---------------------------------------------------
 
   void _onModel() {
     if (!mounted) return;
     final hadFocus = _resultsColumn.hasFocus;
+    final focused = FocusManager.instance.primaryFocus;
+    final spot = hadFocus && focused?.context != null ? focused!.rect : null;
+    final key = _lastResultKey;
     if (_shownQuery != _model.answeredQuery) {
       _shownQuery = _model.answeredQuery;
       _lastResult = null;
+      _lastResultKey = null;
       if (_scroll.hasClients) _scroll.jumpTo(0);
     }
     setState(() {});
@@ -165,10 +189,23 @@ class _SearchScreenState extends State<SearchScreen>
           !_keyboardColumn.hasFocus &&
           _routeIsCurrent) {
         // La tarjeta enfocada desapareció (llegó TMDb, se quitó un reciente).
-        if (!_enterResults()) _focusKeyboard();
+        // Se vuelve a la misma si sigue ahí; si no, a la más cercana.
+        final same =
+            key == null ? null : SearchColumn.withKey(_resultsColumn, key);
+        final near = same ??
+            (spot == null
+                ? null
+                : SearchColumn.nearestResult(_resultsColumn, spot));
+        if (near != null) {
+          near.requestFocus();
+        } else if (!_enterResults()) {
+          _focusKeyboard();
+        }
       }
     });
   }
+
+  bool _isOnTop() => mounted && _routeIsCurrent;
 
   bool get _routeIsCurrent => ModalRoute.of(context)?.isCurrent ?? true;
 
@@ -279,6 +316,10 @@ class _SearchScreenState extends State<SearchScreen>
         _useDictation(result.text!);
       case VoiceOutcome.cancelled:
         break;
+      case VoiceOutcome.nothingHeard:
+        RensiToast.show(context, context.loc.bus_voice_nothing);
+      case VoiceOutcome.offline:
+        RensiToast.show(context, context.loc.bus_voice_offline, isError: true);
       case VoiceOutcome.failed:
         RensiToast.show(context, context.loc.bus_voice_failed, isError: true);
     }
@@ -444,16 +485,17 @@ class _SearchScreenState extends State<SearchScreen>
     if (_model.query.trim().isNotEmpty) unawaited(_model.remember());
     _drillOrigin = origin;
     _field.unfocus();
+    _lastResultKey = null;
+    _goToResults = _isTv;
     unawaited(_model.openDrill(drill));
     if (_scroll.hasClients) _scroll.jumpTo(0);
     if (!_isTv) return;
     // Mientras carga, el foco espera en «Volver»; al llegar, al primer título.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || !_goToResults) return;
       SearchColumn.withKey(
               _resultsColumn, const ValueKey('f:buscar:volver'))
           ?.requestFocus();
-      _goToResults = true;
       _tryGoToResults();
     });
   }
@@ -517,7 +559,14 @@ class _SearchScreenState extends State<SearchScreen>
   }
 
   @override
+  void showAllOf(SearchFilter filter) {
+    showFilter(filter);
+    setState(() => _fromSeeAll = true);
+  }
+
+  @override
   void showFilter(SearchFilter filter) {
+    _fromSeeAll = false;
     _enteredByPerson = false;
     _model.setFilter(filter);
     if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -553,12 +602,16 @@ class _SearchScreenState extends State<SearchScreen>
   Widget build(BuildContext context) {
     final drillIsRoute = _enteredByPerson && _model.drill != null;
     return PopScope(
-      canPop: !_editing && (_model.drill == null || drillIsRoute),
+      canPop: !_editing &&
+          !_backToAll &&
+          (_model.drill == null || drillIsRoute),
       onPopInvokedWithResult: (popped, _) {
         if (popped) {
           _returnPlaylist();
         } else if (_editing) {
           _stopEditing(goToResults: false);
+        } else if (_model.drill == null && _backToAll) {
+          showFilter(SearchFilter.all);
         } else {
           closeDrill();
         }
@@ -575,6 +628,8 @@ class _SearchScreenState extends State<SearchScreen>
       ),
     );
   }
+
+  bool get _backToAll => _fromSeeAll && _model.onlyType != null;
 
   bool get _isGrid =>
       _model.drill != null ||
@@ -643,7 +698,14 @@ class _SearchScreenState extends State<SearchScreen>
             isFixed: _isFilter,
             child: _RememberFocus(
               onFocus: (n) {
-                if (!_isFilter(n)) _lastResult = n;
+                if (_isFilter(n)) return;
+                _lastResult = n;
+                _lastResultKey = n.context
+                        ?.findAncestorWidgetOfExactType<SearchOwnedCard>()
+                        ?.key ??
+                    n.context
+                        ?.findAncestorWidgetOfExactType<SearchTmdbCard>()
+                        ?.key;
               },
               child: Column(
                 children: [

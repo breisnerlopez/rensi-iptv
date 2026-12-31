@@ -498,8 +498,8 @@ class UserPreferences {
 
   // Parental-locked categories: content in them asks for the parental PIN when
   // opened/played (gated at the navigate/play choke point and at category-open).
-  // NOT hidden from view — it still appears in rails/search, but won't open
-  // without the PIN until the session is unlocked. Separate from
+  // It still appears in some rails, but won't open without the PIN until the
+  // session is unlocked; the catalogue and search leave it out until then. Separate from
   // hidden_categories (a plain hide toggle).
   static const String _lockedCategoriesKey = 'locked_categories';
 

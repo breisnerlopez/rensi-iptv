@@ -12,6 +12,8 @@
   "bus_sources_all": "Toutes les listes",
   "bus_no_results_body": "Vérifiez l’orthographe ou essayez moins de mots.",
   "bus_voice_failed": "La dictée n’a pas pu s’ouvrir. Utilisez le clavier.",
+  "bus_voice_nothing": "Rien n’a été compris. Réessayez.",
+  "bus_voice_offline": "La dictée nécessite une connexion à internet.",
   "bus_preparing": "Première préparation de la recherche. Elle peut être plus lente en attendant.",
   "bus_error": "Impossible de lire votre catalogue.",
   "bus_clear_query": "Effacer la recherche",

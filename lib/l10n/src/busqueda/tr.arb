@@ -12,6 +12,8 @@
   "bus_sources_all": "Tüm listeler",
   "bus_no_results_body": "Yazımı kontrol et veya daha az kelime dene.",
   "bus_voice_failed": "Sesli giriş açılamadı. Klavyeyi kullan.",
+  "bus_voice_nothing": "Hiçbir şey anlaşılmadı. Tekrar dene.",
+  "bus_voice_offline": "Sesli giriş için internet bağlantısı gerekiyor.",
   "bus_preparing": "Arama ilk kez hazırlanıyor. O zamana kadar yavaş olabilir.",
   "bus_error": "Kataloğun okunamadı.",
   "bus_clear_query": "Aramayı temizle",

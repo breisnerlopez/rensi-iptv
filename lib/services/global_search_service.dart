@@ -1,7 +1,6 @@
 import 'dart:ui';
 
 import 'package:meta/meta.dart';
-import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/global_search_result.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
@@ -96,10 +95,9 @@ class GlobalSearchService {
 
   static String _normalizeTitle(String value) {
     // Provider tags go first: "4K - Dune" and "ES| Dune HD" are "Dune".
-    final squashed = splitProviderTags(value)
-        .title
+    // What is still in brackets after that is part of the title ("[REC] 2").
+    final squashed = cleanTitle(value)
         .toLowerCase()
-        .replaceAll(RegExp(r'\([^)]*\)|\[[^]]*\]'), ' ')
         .replaceAll(RegExp(r'\b(19|20)\d{2}\b'), ' ')
         // Symbol connectors ("&", "+") become the canonical connector word
         // BEFORE the squash below turns them into blank space and their signal
@@ -646,38 +644,20 @@ class GlobalSearchService {
         .byGenre(playlist, genre, offset: offset, limit: limit);
   }
 
-  // Memoized GLOBAL catalogue (every playlist), keyed by the set of playlist
-  // ids. Browse fans out over ALL playlists' full VOD+series catalogue; without
-  // this each Browse rebuild would re-read every row of every playlist on the UI
-  // isolate. The key is the playlist-id set, NOT the active playlist: the global
-  // catalogue is the same regardless of which playlist is active, so merely
-  // switching the active playlist does not invalidate it. Adding/removing a
-  // playlist changes the key → reload. (A content re-sync of an existing
-  // playlist does NOT change the key — same staleness contract as
-  // [_currentPlaylistCatalogue].)
-  List<LocalContentMatch>? _globalCatalogueCache;
-  AppDatabase? _globalCatalogueDb;
-  String? _globalCatalogueCacheKey;
-
   /// The FULL VOD + series catalogue across ALL playlists, each item wrapped as
   /// a [LocalContentMatch] carrying its ORIGIN playlist — the exact shape
   /// [_searchAllLocal] returns, so a caller can play any item through
   /// [openLocalMatch] with the origin playlist's credentials. Fans out per
   /// playlist exactly like [_searchAllLocal] (Xtream reads the DB directly by
-  /// playlist id; M3U reads its stored items), and memoizes the merged result.
+  /// playlist id; M3U reads its stored items).
   ///
-  /// Cost: O(sum of every playlist's VOD+series rows) DB reads on first call,
-  /// then cached. Live channels are excluded — Browse is movies+series only.
+  /// Cost: O(sum of every playlist's VOD+series rows) DB reads per call. NOT
+  /// cached: this service lives as long as the app, so a cache would keep the
+  /// whole catalogue in RAM and go stale after a re-sync. Whoever shows it
+  /// holds it, and lets go with the screen. Live channels are excluded — Browse is movies+series only.
   /// Returns an empty list (never throws) when there are no playlists.
   Future<List<LocalContentMatch>> globalCatalogue() async {
     final playlists = await PlaylistService.getPlaylists();
-    final key = playlists.map((p) => p.id).join('|');
-    final db = DatabaseService.database;
-    if (_globalCatalogueCacheKey == key &&
-        identical(_globalCatalogueDb, db) &&
-        _globalCatalogueCache != null) {
-      return _globalCatalogueCache!;
-    }
     final jobs = <Future<List<LocalContentMatch>>>[];
     for (final playlist in playlists) {
       jobs.add(playlist.type == PlaylistType.xtream
@@ -685,22 +665,11 @@ class GlobalSearchService {
           : _m3uCatalogue(playlist));
     }
     final results = await Future.wait(jobs);
-    final out = results.expand((e) => e).toList();
-    _globalCatalogueCache = out;
-    _globalCatalogueDb = db;
-    _globalCatalogueCacheKey = key;
-    return out;
+    return results.expand((e) => e).toList();
   }
 
-  /// Drops the memoized global catalogue so the next [globalCatalogue] call
-  /// re-reads every playlist from the DB. Called when a playlist's catalogue is
-  /// re-synced (rows added/removed with the SAME playlist-id set, which the
-  /// id-set cache key alone can't detect) so Browse never shows a title whose
-  /// stream was deleted upstream until an app restart.
-  void invalidateGlobalCatalogue() {
-    _globalCatalogueCache = null;
-    _globalCatalogueCacheKey = null;
-  }
+  /// Kept for callers; there is no cache left to drop.
+  void invalidateGlobalCatalogue() {}
 
   /// One playlist's full Xtream VOD + series catalogue, wrapped as
   /// [LocalContentMatch] exactly like [_currentPlaylistCatalogue] and

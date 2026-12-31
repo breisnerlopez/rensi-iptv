@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- El paquete de pruebas se llama distinto; ver src/main/res/values/search.xml. -->
+<resources>
+    <string name="app_search_authority" translatable="false">info.breisner.rensi.iptv.qa.search</string>
+    <string name="app_search_label">Rensi QA</string>
+</resources>

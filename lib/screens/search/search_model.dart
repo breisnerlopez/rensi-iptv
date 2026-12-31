@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
@@ -229,7 +230,9 @@ class SearchModel extends ChangeNotifier {
   /// El catálogo cambió (sincronización, índice terminado): se repite lo que
   /// está en pantalla.
   void _onIndexChanged() {
-    if (_query.trim().isNotEmpty && isTextFilter && _drill == null) _runLocal();
+    if (_query.trim().isEmpty || !isTextFilter || _drill != null) return;
+    _keepLoaded = true;
+    _runLocal();
   }
 
   // --- Escribir --------------------------------------------------------------
@@ -290,6 +293,10 @@ class SearchModel extends ChangeNotifier {
   bool _localBusy = false;
   bool _localDirty = false;
 
+  /// Repetir la consulta sin encoger lo que ya se había cargado: si no, la lista
+  /// se recorta bajo el foco cuando cambia el catálogo.
+  bool _keepLoaded = false;
+
   Future<void> _runLocal() async {
     if (_filter == SearchFilter.wishlist) {
       unawaited(_loadWishlist());
@@ -315,22 +322,31 @@ class SearchModel extends ChangeNotifier {
     final q = _query.trim();
     final source = _source?.id;
     final only = onlyType;
+    final keep = _keepLoaded && q == _answered;
+    _keepLoaded = false;
     final next = <ContentType, SearchSection>{};
     var similar = const <LocalContentMatch>[];
     try {
       for (final type in types) {
         if (q.isEmpty || (only != null && only != type)) continue;
+        final size = only == null ? _railPage : _gridPage;
+        final before = _sections[type]!;
         final page = await _repository.search(
           q,
           type: type,
           playlistId: source,
-          limit: only == null ? _railPage : _gridPage,
+          limit: keep ? math.max(size, before.items.length) : size,
         );
         if (_localDirty || _disposed) return;
-        next[type] = SearchSection(items: page.items, hasMore: page.hasMore);
+        next[type] = SearchSection(
+          items: page.items,
+          hasMore: page.hasMore,
+          total: keep && page.hasMore ? before.total : null,
+        );
       }
       if (q.length >= 3 && next.values.every((s) => s.items.isEmpty)) {
-        similar = await _repository.similar(q);
+        similar = await _repository.similar(q,
+            isCancelled: () => _localDirty || _disposed);
         if (_localDirty || _disposed) return;
       }
       _failed = false;

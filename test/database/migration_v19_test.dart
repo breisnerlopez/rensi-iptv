@@ -6,7 +6,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/repositories/catalog_repository.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/repositories/search_repository.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/playlist_service.dart';
+import 'package:rensi_iptv/services/service_locator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/open.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -31,6 +37,7 @@ const _added = {
 };
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late Directory dir;
   late String path;
 
@@ -112,6 +119,46 @@ void main() {
     expect(raw.select('SELECT COUNT(*) n FROM vod_streams').first['n'], 300);
     expect(raw.select('SELECT COUNT(*) n FROM series_streams').first['n'], 100);
     raw.dispose();
+  });
+
+  test('una base 18 con el índice de búsqueda anterior migra y se reindexa',
+      () async {
+    await buildV18();
+    final raw = sqlite3.open(path)
+      ..execute('CREATE TABLE search_index_v1 (id INTEGER PRIMARY KEY, '
+          'src INTEGER NOT NULL, pl TEXT NOT NULL, item TEXT NOT NULL, '
+          't TEXT NOT NULL, b TEXT, x TEXT NOT NULL, tm INTEGER, sig TEXT, '
+          'UNIQUE (src, pl, item))')
+      ..execute("INSERT INTO search_index_v1 (id, src, pl, item, t, x) "
+          "VALUES (1, 1, 'x', '1', ' fantasma ', '')");
+    raw.dispose();
+    await getIt.reset();
+    PlaylistService.invalidateCache();
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    final db = AppDatabase(NativeDatabase(File(path)));
+    getIt.registerSingleton<AppDatabase>(db);
+    addTearDown(getIt.reset);
+    final repo = SearchRepository.instance;
+    await repo.warmUp();
+    final name = (await db.customSelect(
+                'SELECT name AS n FROM vod_streams LIMIT 1')
+            .getSingle())
+        .read<String>('n');
+    expect((await repo.search(name, type: ContentType.vod)).items, isNotEmpty,
+        reason: 'busca aunque el catálogo no haya rellenado sus claves');
+    expect((await repo.search('fantasma', type: ContentType.vod)).items,
+        isEmpty);
+    await db.close();
+    final after = sqlite3.open(path);
+    expect(after.userVersion, 19);
+    final tables = [
+      for (final t in after.select(
+          "SELECT name FROM sqlite_master WHERE name LIKE 'search_index_v_'"))
+        t['name'],
+    ];
+    expect(tables, ['search_index_v2']);
+    after.dispose();
   });
 
   test('repetir la migración tras un corte no falla', () async {

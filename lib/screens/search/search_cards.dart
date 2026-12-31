@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:rensi_iptv/database/title_cleaner.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/global_search_result.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
-import 'package:rensi_iptv/repositories/search_text.dart';
 
 /// Marca una tarjeta de resultado en el árbol: la tecla «Resultados» y el
 /// dictado llevan el foco a la primera, no a una píldora de filtro.
@@ -42,15 +42,12 @@ class SearchOwnedCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final item = match.content;
-    // «4K - Dune (2021)» se rotula «Dune» y la calidad va en la insignia; el
-    // nombre tal como lo da la lista está en la línea de datos.
-    final (:title, :tags) = splitProviderTags(item.name);
     if (item.contentType == ContentType.liveStream) {
       return SearchResultMark(
         child: RensiLandscapeCard(
-          title: title,
+          // «LA 1 HD» y «LA 1 FHD» son canales distintos: su nombre no se toca.
+          title: item.name,
           subtitle: match.playlist.name,
-          badge: _qualityOf(tags),
           imageUrl: item.imagePath,
           logo: true,
           width: width,
@@ -59,12 +56,20 @@ class SearchOwnedCard extends StatelessWidget {
         ),
       );
     }
+    // «4K - Dune (2021)» se rotula «Dune»; calidad y año van en la insignia, que
+    // no se corta como el rótulo y distingue dos versiones con el mismo título.
+    final keys = deriveKeys(CatalogRaw(
+        name: item.name, releaseDate: item.seriesStream?.releaseDate));
+    final badge = [
+      if (keys.quality == '4K') '4K',
+      if (keys.year != null) '${keys.year}',
+    ].join(' · ');
     return SearchResultMark(
       child: RensiPosterCard(
-        title: title,
+        title: keys.title,
         imageUrl: item.imagePath,
         rating: _ratingOf(context, item),
-        badge: _qualityOf(tags),
+        badge: badge.isEmpty ? null : badge,
         favorite: saved,
         width: width,
         onPressed: onPressed,
@@ -72,12 +77,6 @@ class SearchOwnedCard extends StatelessWidget {
       ),
     );
   }
-
-  static final RegExp _uhd = RegExp(r'\b(?:4K|UHD|8K)\b');
-
-  /// Solo se señala lo que distingue una copia de otra.
-  static String? _qualityOf(String tags) =>
-      _uhd.hasMatch(tags) ? (tags.contains('8K') ? '8K' : '4K') : null;
 
   /// Nota sobre 10, o null. Las listas mandan «0» cuando no la saben.
   static String? _ratingOf(BuildContext context, ContentItem item) {
@@ -112,6 +111,7 @@ class SearchTmdbCard extends StatelessWidget {
         child: RensiPosterCard(
           title: result.tmdb.title,
           imageUrl: result.tmdb.posterUrl,
+          badge: result.tmdb.releaseYear,
           favorite: result.isWishlisted,
           width: width,
           onPressed: onPressed,

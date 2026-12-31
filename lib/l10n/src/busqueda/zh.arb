@@ -12,6 +12,8 @@
   "bus_sources_all": "所有列表",
   "bus_no_results_body": "请检查拼写，或减少关键词。",
   "bus_voice_failed": "无法打开语音输入，请使用键盘。",
+  "bus_voice_nothing": "没有听清，请重试。",
+  "bus_voice_offline": "语音输入需要连接互联网。",
   "bus_preparing": "首次准备搜索，完成前可能较慢。",
   "bus_error": "无法读取你的片库。",
   "bus_clear_query": "清除搜索",

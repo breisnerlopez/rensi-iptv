@@ -1,12 +1,13 @@
 /// Normalización de títulos y consultas para la búsqueda.
 ///
-/// Las listas entregan títulos «sucios»: `[ES] Niño (2019)`, `4K - Dune`,
-/// `ES| LA 1 FHD`. Aquí se separa el título de sus etiquetas (idioma, calidad,
-/// año) y se pliegan mayúsculas, tildes y diéresis, de modo que «nino»
-/// encuentre «Niño» y que «dune» sea prefijo de «4K - Dune».
+/// Las listas entregan títulos «sucios»: `[ES] Niño (2019)`, `4K - Dune`. El
+/// limpiador del catálogo separa la obra de los adornos; aquí se pliegan
+/// mayúsculas, tildes y diéresis, de modo que «nino» encuentre «Niño».
 ///
 /// Es Dart puro y sin estado, para poder medirlo y probarlo aparte.
 library;
+
+import 'package:rensi_iptv/database/title_cleaner.dart';
 
 /// Título ya preparado para indexar.
 class SearchText {
@@ -145,89 +146,24 @@ String? _withoutArticle(String title) {
   return title.substring(i + 1);
 }
 
-/// Etiquetas que los proveedores anteponen o añaden. Solo se reconocen en
-/// MAYÚSCULAS y separadas del título, para no comerse «It», «Es» o «Up».
-const _langTags =
-    r'ES|ESP|SPA|LAT|LATAM|LATINO|CAST|CASTELLANO|EN|ENG|UK|US|USA|FR|FRA|DE|'
-    r'GER|IT|ITA|PT|POR|BR|PE|MX|AR|CO|CL|VE|EC|TR|RU|NL|PL|RO|GR|IN|HI|CA|CAT|'
-    r'EX|EXYU|SE|NO|DK|FI|AL|BG|HU|CZ|JP|KR|CN|MULTI|DUAL|VO|VOSE|VOS|SUB|SUBS';
-const _qualityTags =
-    r'8K|4K|UHD|FHD|HD|SD|HDR|HDR10|HEVC|H265|H\.265|X265|X264|HQ|LQ|RAW|3D|'
-    r'1080P|1080|720P|720|2160P|480P|CAM|TS|HDTS|HDCAM|BLURAY|WEB-?DL|WEBRIP|'
-    r'60FPS|50FPS';
+/// El título sin los adornos del proveedor, con el ÚNICO limpiador de la app: el
+/// mismo que escribe `clean_title` y rotula el catálogo.
+String cleanTitle(String raw) => deriveKeys(CatalogRaw(name: raw)).title;
 
-/// `ES - `, `4K| `, `EN: `, `4K-ES - `. Con guion se exige espacio detrás.
-final RegExp _leadingTag = RegExp(
-  '^\\s*(?:$_langTags|$_qualityTags)'
-  '(?:[\\s\\-/|]{1,3}(?:$_langTags|$_qualityTags))*'
-  r'\s*(?:[|:★•▎┃]+|\s[-–—]\s|[-–—]\s)\s*',
-);
-
-/// `TOP 1 - `, `01. ` de listas numeradas (solo con separador explícito).
-final RegExp _leadingRank =
-    RegExp(r'^\s*TOP\s*\d{1,3}\s*[-–—:|.]\s*', caseSensitive: false);
-
-/// `[ES]`, `(2019)`, `|ES|`, `{4K}`.
-final RegExp _bracketed = RegExp(r'\[[^\]]*\]|\{[^}]*\}|\([^)]*\)|\|[^|]{1,12}\|');
-
-/// Colas sueltas: `Dune 4K`, `La 1 FHD`, `Dune LATINO HDTS`, `Dune - 2021`.
-final RegExp _trailingTag = RegExp(
-  '(?:\\s+[-–—|]?\\s*(?:$_qualityTags|LATINO|CASTELLANO|DUAL|VOSE|MULTI))+\\s*\$',
-);
-final RegExp _trailingYear = RegExp(r'\s[-–—]\s*((?:19|20)\d{2})\s*$');
-
-/// Separa el título de sus etiquetas sin plegarlo. Si al limpiar no queda nada
-/// («[REC]», «4K») se devuelve el original entero: un título nunca desaparece.
-({String title, String tags}) splitProviderTags(String raw) {
-  final tags = StringBuffer();
-  var s = raw;
-
-  // Un corchete solo es etiqueta cuando fuera queda título: «[REC] 2» conserva
-  // «rec» porque también viaja en [tags].
-  s = s.replaceAllMapped(_bracketed, (m) {
-    tags
-      ..write(' ')
-      ..write(m[0]);
-    return ' ';
-  });
-
-  for (var i = 0; i < 3; i++) {
-    final m = _leadingRank.firstMatch(s) ?? _leadingTag.firstMatch(s);
-    if (m == null || m.end >= s.trimRight().length) break;
-    tags
-      ..write(' ')
-      ..write(m[0]);
-    s = s.substring(m.end);
-  }
-
-  for (final re in [_trailingTag, _trailingYear]) {
-    final m = re.firstMatch(s);
-    if (m != null && s.substring(0, m.start).trim().isNotEmpty) {
-      tags
-        ..write(' ')
-        ..write(m[0]);
-      s = s.substring(0, m.start);
-    }
-  }
-  s = s.trim();
-  if (!s.runes.any(_isWordRune)) return (title: raw.trim(), tags: '');
-  return (title: s, tags: tags.toString().trim());
-}
-
-bool _isWordRune(int r) =>
-    (r >= 0x61 && r <= 0x7a) ||
-    (r >= 0x41 && r <= 0x5a) ||
-    (r >= 0x30 && r <= 0x39) ||
-    (r >= 0x80 && _nonAsciiWord.hasMatch(String.fromCharCode(r)));
-
-/// Prepara un título del proveedor para el índice.
-SearchText indexTitle(String raw) {
-  final split = splitProviderTags(raw);
-  final title = _dropConnectors(foldSearchText(split.title), keepLast: true);
+/// Prepara un título del proveedor para el índice. [clean] es su título limpio
+/// si ya se conoce (columna `clean_title`); ahorra volver a calcularlo.
+SearchText indexTitle(String raw, {String? clean}) {
+  final bare =
+      foldSearchText(clean == null || clean.isEmpty ? cleanTitle(raw) : clean);
+  final title = _dropConnectors(bare, keepLast: true);
+  final kept = bare.split(' ').toSet();
   return SearchText(
     title: title,
     bareTitle: _withoutArticle(title),
-    tags: split.tags.isEmpty ? '' : foldSearchText(split.tags),
+    tags: foldSearchText(raw)
+        .split(' ')
+        .where((w) => w.isNotEmpty && !kept.contains(w))
+        .join(' '),
   );
 }
 

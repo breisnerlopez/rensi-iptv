@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Búsqueda global del sistema (Asistente / Google TV). Las sugerencias las da
+     SearchSuggestionsProvider; la búsqueda completa llega a MainActivity como
+     ACTION_SEARCH. -->
+<searchable xmlns:android="http://schemas.android.com/apk/res/android"
+    android:label="@string/app_search_label"
+    android:hint="@string/app_search_label"
+    android:includeInGlobalSearch="true"
+    android:searchSettingsDescription="@string/app_search_description"
+    android:searchSuggestAuthority="@string/app_search_authority"
+    android:searchSuggestIntentAction="android.intent.action.VIEW"
+    android:searchSuggestSelection=" ?"
+    android:searchSuggestThreshold="2" />

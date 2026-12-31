@@ -11,6 +11,7 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/redesign/search_redesign.dart';
+import 'package:rensi_iptv/repositories/search_repository.dart';
 import 'package:rensi_iptv/screens/search/search_cards.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
@@ -517,6 +518,99 @@ void main() {
       expect(find.text('Zorro'), findsWidgets);
     });
 
+    testWidgets('dictado: no entender y no tener red se dicen distinto',
+        (tester) async {
+      var code = 'no_match';
+      await _start(tester,
+          voice: true, onVoice: (_) => throw PlatformException(code: code));
+      await up(tester);
+      await ok(tester);
+      expect(find.text('No se ha entendido nada. Inténtalo otra vez.'),
+          findsOneWidget);
+      await tester.pump(const Duration(seconds: 7));
+      code = 'network';
+      await ok(tester);
+      expect(find.text('El dictado necesita conexión a internet.'),
+          findsOneWidget);
+      await tester.pump(const Duration(seconds: 7));
+    });
+
+    // El catálogo cambia con la rejilla avanzada: ni se recorta ni se pierde el
+    // foco, aunque entren títulos delante o desaparezca el enfocado.
+    testWidgets('cambio de catálogo con la rejilla avanzada', (tester) async {
+      await _start(tester,
+          seed: () => _movies([for (var i = 0; i < 400; i++) 'Sol ${1000 + i}']),
+          initialQuery: 'sol');
+      await tester.tap(find.byKey(const ValueKey('f:buscar:filtro:movies')));
+      await settle(tester);
+      await dpad(tester, LogicalKeyboardKey.mediaPlayPause);
+      if (_card() == null) await down(tester);
+      for (var i = 0; i < 25; i++) {
+        await down(tester);
+      }
+      final before = _card()!;
+      expect(int.parse(before.substring(4)), greaterThan(1100));
+
+      Future<void> change(Future<void> Function() write) async {
+        await tester.runAsync(() async {
+          await write();
+          await SearchRepository.instance.warmUp();
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+        });
+        await settle(tester);
+      }
+
+      await change(() => _movies(['Otra cosa']));
+      expect(_card(), before, reason: 'un título ajeno no mueve nada');
+      await change(() => _movies(['Sol 1', 'Sol 2', 'Sol 3']));
+      expect(_card(), before, reason: 'tres delante: sigue en el mismo título');
+      await change(() => harnessDb.customStatement(
+          'DELETE FROM vod_streams WHERE name = ?', [before]));
+      final near = int.parse(_card()!.substring(4));
+      expect((near - int.parse(before.substring(4))).abs(), lessThan(30),
+          reason: 'desaparece el enfocado: al más cercano');
+      await down(tester);
+      expect(int.parse(_card()!.substring(4)), greaterThan(near));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('editor: las flechas mueven el cursor y no saltan de columna',
+        (tester) async {
+      await _start(tester, seed: () => _movies(['Sol']));
+      for (final c in 'sol'.split('')) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyS, character: c);
+      }
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey('f:buscar:sistema')));
+      await settle(tester);
+      int caret() => tester
+          .widget<TextField>(find.byType(TextField))
+          .controller!
+          .selection
+          .baseOffset;
+      expect(caret(), 3);
+      await left(tester);
+      expect(caret(), 2);
+      await right(tester, times: 3);
+      expect(caret(), 3);
+      expect(find.byType(TextField), findsOneWidget);
+      expect(_card(), isNull);
+      await _back(tester);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.byType(SearchRedesign), findsOneWidget);
+    });
+
+    testWidgets('dos versiones del mismo título se distinguen por el año',
+        (tester) async {
+      await _start(tester,
+          initialQuery: 'rey leon',
+          seed: () => _movies(
+              ['El rey león (1994)', '4K - El rey león (2019)', '[REC] 2']));
+      expect(find.text('1994'), findsOneWidget);
+      expect(find.text('4K · 2019'), findsOneWidget);
+      await _back(tester);
+    });
+
     for (final lang in ['es', 'de', 'ar', 'ru']) {
       testWidgets('sin desbordes a 1,3 en $lang', (tester) async {
         RensiDisplay.instance.debugSet(tvTextScale: 1.3);
@@ -579,6 +673,23 @@ void main() {
       await settle(tester);
       expect(_opened.single.name, 'Luna 7');
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('«Ver todo» y ATRÁS vuelve a todo, no cierra', (tester) async {
+      await _start(tester, tv: false, seed: () async {
+        await _movies([for (var i = 1; i < 20; i++) 'Luna $i']);
+        await _series(['Luna nueva']);
+      });
+      await tester.enterText(find.byType(EditableText), 'luna');
+      await settle(tester);
+      await tester.tap(find.text('Ver todo'), warnIfMissed: false);
+      await settle(tester);
+      expect(find.text('Luna 7'), findsWidgets);
+      await _back(tester);
+      expect(find.byType(SearchRedesign), findsOneWidget);
+      expect(find.text('Ver todo'), findsOneWidget);
+      await _back(tester);
+      expect(find.text('ORIGEN'), findsOneWidget);
     });
 
     testWidgets('recientes con su botón de quitar', (tester) async {

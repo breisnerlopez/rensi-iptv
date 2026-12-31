@@ -20,6 +20,9 @@ abstract interface class SearchActions {
   void openSettings();
   void showFilter(SearchFilter filter);
 
+  /// «Ver todo» de una sección: ATRÁS vuelve a todas.
+  void showAllOf(SearchFilter filter);
+
   /// El elemento enfocado, para la línea de datos. Null al salir.
   void focusItem(Object? item, bool focused);
 }
@@ -252,13 +255,14 @@ class SearchResultsView extends StatelessWidget {
           trailing: total == null ? null : '$total',
           leading: layout.leading,
           onAction: preview && more
-              ? () => actions.showFilter(_filterOf(type))
+              ? () => actions.showAllOf(_filterOf(type))
               : null,
         ),
       ),
       layout.grid(
         count: items.length,
         wide: live,
+        keyOf: (i) => ValueKey('grid:${items[i].dedupKey}'),
         builder: (context, i) {
           if (!preview && i >= items.length - columns * 4) {
             _soon(() => model.loadMore(type));
@@ -828,6 +832,7 @@ class _Layout {
     required int count,
     required IndexedWidgetBuilder builder,
     bool wide = false,
+    ValueKey<String> Function(int index)? keyOf,
   }) =>
       SliverPadding(
         padding: gridPadding,
@@ -838,7 +843,18 @@ class _Layout {
             mainAxisSpacing: gap,
           ),
           itemCount: count,
+          // Si la lista cambia debajo, cada tarjeta sigue siendo la misma y no
+          // pierde el foco por haberse movido de sitio.
+          findChildIndexCallback: keyOf == null
+              ? null
+              : (key) {
+                  for (var i = 0; i < count; i++) {
+                    if (keyOf(i) == key) return i;
+                  }
+                  return null;
+                },
           itemBuilder: (context, i) => Align(
+            key: keyOf?.call(i),
             alignment: AlignmentDirectional.topStart,
             child: builder(context, i),
           ),

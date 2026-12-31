@@ -6,9 +6,13 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/global_search_result.dart';
 import 'package:rensi_iptv/models/m3u_item.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/repositories/search_repository.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/services/global_search_service.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -44,13 +48,16 @@ void main() {
     var n = 0;
 
     Future<void> movies(List<String> names,
-        {String pl = 'a', String genre = '', int? tmdbId}) async {
+        {String pl = 'a',
+        String genre = '',
+        String cat = 'c',
+        int? tmdbId}) async {
       for (final name in names) {
         await db.into(db.vodStreams).insert(VodStreamsCompanion.insert(
               streamId: 'v${n++}',
               name: name,
               streamIcon: '',
-              categoryId: 'c',
+              categoryId: cat,
               rating: '',
               rating5based: 0,
               containerExtension: 'mkv',
@@ -260,6 +267,133 @@ void main() {
         ['Dune'],
       );
       expect(await repo.findOwned(), isEmpty);
+    });
+
+    group('categorías ocultas y protegidas', () {
+      late Playlist playlist;
+
+      setUp(() async {
+        playlist = (await PlaylistService.getPlaylists()).single;
+        await movies(['Prohibida oculta'], cat: 'adult', genre: 'X', tmdbId: 1);
+        await movies(['Prohibida protegida'], cat: 'lock', genre: 'Y', tmdbId: 2);
+        await movies(['Prohibida no'], genre: 'Z', tmdbId: 3);
+        await UserPreferences.setHiddenCategories(['adult']);
+        await UserPreferences.setLockedCategories(['lock']);
+      });
+      tearDown(ParentalService.instance.clearPin);
+
+      Future<void> expectOnly(Set<String> endings) async {
+        Set<String> names(Iterable<LocalContentMatch> r) =>
+            {for (final m in r) m.content.name.split(' ').last};
+        Future<void> all() async {
+          expect((await find('prohibida')).map((n) => n.split(' ').last).toSet(),
+              endings, reason: 'search');
+        }
+
+        await all(); // Sin índice todavía: búsqueda directa o recién hecho.
+        await repo.warmUp();
+        await all();
+        expect(await repo.count('prohibida'),
+            {ContentType.vod: endings.length}, reason: 'count');
+        expect(names(await repo.similar('prohibidu')), endings,
+            reason: 'similar');
+        expect(names(await repo.findOwned(tmdbIds: [1, 2, 3])), endings,
+            reason: 'findOwned por id');
+        expect(
+            names(await repo.findOwned(titles: [
+              'Prohibida oculta', 'Prohibida protegida', 'Prohibida no', //
+            ])),
+            endings,
+            reason: 'findOwned por título');
+        const genreOf = {'oculta': 'X', 'protegida': 'Y', 'no': 'Z'};
+        expect((await repo.genres('a')).toSet(),
+            {for (final e in endings) genreOf[e]}, reason: 'genres');
+        for (final e in genreOf.entries) {
+          expect(names((await repo.byGenre(playlist, e.value)).items),
+              endings.contains(e.key) ? {e.key} : isEmpty, reason: 'byGenre');
+        }
+      }
+
+      test('con PIN y sin desbloquear, ninguna sale', () async {
+        await ParentalService.instance.setPin('1234');
+        ParentalService.instance.relock();
+        await expectOnly({'no'});
+      });
+      test('desbloqueada la sesión, solo falta la oculta', () async {
+        await ParentalService.instance.setPin('1234');
+        await expectOnly({'no', 'protegida'});
+      });
+      test('sin PIN no hay nada protegido, como en el catálogo', () async {
+        await expectOnly({'no', 'protegida'});
+      });
+      test('un canal o un elemento M3U ocultos tampoco salen', () async {
+        await db.into(db.liveStreams).insert(LiveStreamsCompanion.insert(
+              streamId: 'l1', name: 'Prohibida TV', streamIcon: '',
+              categoryId: 'adult', epgChannelId: '', playlistId: 'a', //
+            ));
+        await _playlist('m', type: PlaylistType.m3u);
+        await db.insertM3uItems([
+          M3uItem(
+              id: '1', playlistId: 'm', url: 'https://m.example/1',
+              contentType: ContentType.vod, name: 'Prohibida M3U',
+              categoryId: 'adult', //
+              groupTitle: 'g'),
+        ]);
+        expect(await find('prohibida', type: ContentType.liveStream), isEmpty);
+        expect(await find('m3u'), isEmpty);
+      });
+      test('moverla a otra categoría se nota al momento', () async {
+        expect(await find('prohibida no'), hasLength(1));
+        await db.customStatement("UPDATE vod_streams SET category_id = 'adult'");
+        expect(await find('prohibida'), isEmpty);
+      });
+    });
+
+    test('un título con paréntesis propios sale el primero', () async {
+      await movies(['(500) Días juntos', 'IT: Capítulo Dos', '[REC] 2']);
+      await movies([for (var i = 0; i < 25; i++) '500 dias de verano $i']);
+      await movies([for (var i = 0; i < 25; i++) 'It Girl $i']);
+      expect(await find('500 dias'), contains('(500) Días juntos'));
+      expect((await find('500 dias j')).first, '(500) Días juntos');
+      expect((await find('it capitulo')).first, 'IT: Capítulo Dos');
+      expect((await find('[rec]')).first, '[REC] 2');
+    });
+
+    test('un género cambiado por otro igual de largo se reindexa', () async {
+      await movies(['Uno'], genre: 'Drama');
+      expect(await find('drama'), ['Uno']);
+      await db.customStatement("UPDATE vod_streams SET genre = 'Crime'");
+      expect(await find('drama'), isEmpty);
+      expect(await find('crime'), ['Uno']);
+    });
+
+    test('al borrar una lista no quedan sus títulos en el índice', () async {
+      await movies(['Secreta']);
+      await repo.warmUp();
+      await PlaylistService.deletePlaylist('a');
+      final left = await db
+          .customSelect('SELECT count(*) AS n FROM search_index_v2 '
+              'WHERE src >= 0')
+          .getSingle();
+      expect(left.read<int>('n'), 0);
+    });
+
+    test('Explorar no se queda con un catálogo viejo', () async {
+      await movies(['Vieja']);
+      await GlobalSearchService().globalCatalogue();
+      await db.delete(db.vodStreams).go();
+      await movies(['Nueva']);
+      expect(
+          (await GlobalSearchService().globalCatalogue())
+              .map((m) => m.content.name),
+          ['Nueva']);
+    });
+
+    test('similar se abandona si ya no hace falta', () async {
+      await movies(['Matrix']);
+      await repo.warmUp();
+      expect(await repo.similar('matriz', isCancelled: () => false),
+          hasLength(1));
     });
 
     test('similar tolera erratas y no inventa', () async {
