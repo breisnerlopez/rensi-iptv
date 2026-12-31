@@ -42,9 +42,13 @@ class DownloadRunning extends DownloadEvent {
 }
 
 class DownloadProgressed extends DownloadEvent {
-  const DownloadProgressed(super.rowId, {required this.fraction, this.total});
+  const DownloadProgressed(super.rowId,
+      {required this.fraction, this.total, this.received});
   final double fraction;
   final int? total;
+
+  /// Lo escrito hasta ahora, para cuando el servidor no dice el total.
+  final int? received;
 }
 
 class DownloadPaused extends DownloadEvent {
@@ -66,12 +70,16 @@ class DownloadFailed extends DownloadEvent {
     super.rowId, {
     this.httpCode,
     this.noSpace = false,
+    this.tooBig = false,
     this.detail,
   });
 
   /// Null = no llegó a haber respuesta (red, servidor caído).
   final int? httpCode;
   final bool noSpace;
+
+  /// La unidad no admite un archivo tan grande (FAT32: 4 GB).
+  final bool tooBig;
 
   /// Sin credenciales.
   final String? detail;
@@ -138,25 +146,12 @@ class BackgroundDownloadEngine implements DownloadEngine {
     await FileDownloader().configure(globalConfig: [
       (Config.checkAvailableSpace, 512),
       // Sin servicio en primer plano Android corta cada tarea a los 9 minutos:
-      // se pausa y sigue sola, pero un servidor sin Range empieza de cero.
-      // Desde Android 14 el servicio exige declarar su tipo en el manifiesto.
-      (
-        Config.runInForeground,
-        await _sdk() < 34 ? Config.always : Config.never
-      ),
+      // se pausa y sigue sola, pero un servidor sin Range empieza de cero. Su
+      // tipo, obligatorio desde Android 14, está en el manifiesto.
+      (Config.runInForeground, Config.always),
     ]);
     await FileDownloader().trackTasks();
     await FileDownloader().resumeFromBackground();
-  }
-
-  static Future<int> _sdk() async {
-    try {
-      final out = await Process.run(
-          '/system/bin/getprop', const ['ro.build.version.sdk']);
-      return int.parse('${out.stdout}'.trim());
-    } catch (_) {
-      return 99;
-    }
   }
 
   @override

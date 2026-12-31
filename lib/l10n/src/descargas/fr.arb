@@ -51,6 +51,7 @@
   "des_wait_provider": "Refusé par le fournisseur ; nouvel essai plus tard",
   "des_wait_retry": "Interrompu ; nouvel essai sous peu",
   "des_err_no_space": "Espace insuffisant",
+  "des_err_too_big": "Ce support n'accepte pas les fichiers aussi volumineux (FAT32 : 4 Go maximum)",
   "des_err_unsupported": "Ce titre est diffusé par fragments et ne peut pas être téléchargé",
   "des_notif_running": "Téléchargement en cours",
   "des_notif_complete": "Prêt à regarder hors connexion",

@@ -51,6 +51,7 @@
   "des_wait_provider": "服务商已拒绝，稍后重试",
   "des_wait_retry": "已中断，即将重试",
   "des_err_no_space": "空间不足",
+  "des_err_too_big": "此存储设备不支持这么大的文件（FAT32 最大 4 GB）",
   "des_err_unsupported": "该内容为分段流媒体，无法下载",
   "des_notif_running": "正在下载",
   "des_notif_complete": "可以离线观看",

@@ -19,6 +19,7 @@ class _Server {
   final ranges = <String?>[];
   final agents = <String?>[];
   bool acceptRanges = true;
+  bool chunked = false;
 
   /// Se queda a la mitad del archivo hasta que se complete.
   Completer<void>? gate;
@@ -52,7 +53,7 @@ class _Server {
       out.headers.set(
           'content-range', 'bytes $from-${body.length - 1}/${body.length}');
     }
-    out.contentLength = body.length - from;
+    if (!chunked) out.contentLength = body.length - from;
     final half = from + (body.length - from) ~/ 2;
     out.add(body.sublist(from, half));
     await out.flush();
@@ -167,6 +168,23 @@ void main() {
     await server.close();
     expect((await failed).httpCode, isNull);
     expect(part().lengthSync(), greaterThan(0));
+  });
+
+  test('sin tamaño anunciado cuenta lo escrito', () async {
+    server.chunked = true;
+    final done = next<DownloadFinished>();
+    await engine.start(job());
+    await done;
+    final seen = events.whereType<DownloadProgressed>();
+    expect(seen, isNotEmpty);
+    expect(seen.every((e) => e.total == null && e.received! > 0), isTrue);
+  });
+
+  test('distingue unidad llena de archivo demasiado grande', () {
+    DownloadFailed of(int code) => DirectDownloadEngine.failureOf(
+        1, FileSystemException('write', '/x', OSError('', code)));
+    expect((of(28).noSpace, of(28).tooBig), (true, false));
+    expect((of(27).noSpace, of(27).tooBig), (false, true));
   });
 
   test('un rechazo llega con su código y no crea archivo', () async {

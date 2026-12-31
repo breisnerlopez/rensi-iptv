@@ -115,6 +115,22 @@ const dlAnyNetwork = PrefKey<List<String>>(
   reason: 'permisos puntuales sobre descargas de este aparato',
 );
 
+/// Archivos por borrar de unidades que no estaban conectadas.
+const dlLeftovers = PrefKey<List<String>>(
+  'dl_leftovers',
+  defaultValue: [],
+  scope: PrefScope.device,
+  reason: 'rutas de archivos en unidades de este aparato',
+);
+
+/// Cuentas que descansan tras un rechazo: `huella hasta veces`.
+const dlCooldowns = PrefKey<List<String>>(
+  'dl_cooldowns',
+  defaultValue: [],
+  scope: PrefScope.device,
+  reason: 'freno temporal con el proveedor, caduca en una hora',
+);
+
 final descargasPrefs = PrefsFragment(
   'descargas',
   keys: [
@@ -127,5 +143,7 @@ final descargasPrefs = PrefsFragment(
     dlTvPreview,
     dlPendingDelete,
     dlAnyNetwork,
+    dlLeftovers,
+    dlCooldowns,
   ],
 );

@@ -51,6 +51,7 @@
   "des_wait_provider": "O provedor recusou; nova tentativa mais tarde",
   "des_wait_retry": "Interrompido; nova tentativa em breve",
   "des_err_no_space": "Não há espaço suficiente",
+  "des_err_too_big": "Esta unidade não aceita arquivos tão grandes (FAT32: até 4 GB)",
   "des_err_unsupported": "Este título é transmitido em partes e não pode ser baixado",
   "des_notif_running": "Baixando",
   "des_notif_complete": "Pronto para assistir sem conexão",

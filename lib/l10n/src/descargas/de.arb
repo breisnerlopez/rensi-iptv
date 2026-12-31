@@ -51,6 +51,7 @@
   "des_wait_provider": "Vom Anbieter abgelehnt; späterer Versuch folgt",
   "des_wait_retry": "Unterbrochen; neuer Versuch folgt gleich",
   "des_err_no_space": "Nicht genug Speicherplatz",
+  "des_err_too_big": "Dieses Laufwerk nimmt so große Dateien nicht auf (FAT32: höchstens 4 GB)",
   "des_err_unsupported": "Dieser Titel wird in Teilen gestreamt und kann nicht geladen werden",
   "des_notif_running": "Wird heruntergeladen",
   "des_notif_complete": "Bereit zum Ansehen ohne Verbindung",

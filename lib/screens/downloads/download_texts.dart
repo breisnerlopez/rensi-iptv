@@ -23,6 +23,7 @@ String downloadErrorText(AppLocalizations loc, String? code) {
     'canceled_or_notfound' => loc.download_err_canceled,
     'server_error_page' => loc.download_err_server_page,
     'no_space' => loc.des_err_no_space,
+    'too_big' => loc.des_err_too_big,
     'unsupported' => loc.des_err_unsupported,
     _ => loc.download_err_generic,
   };

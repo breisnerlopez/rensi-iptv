@@ -89,6 +89,7 @@
   "des_wait_provider": "The provider refused; it will try again later",
   "des_wait_retry": "Interrupted; trying again shortly",
   "des_err_no_space": "There is not enough space",
+  "des_err_too_big": "This drive can't hold files this large (FAT32 allows up to 4 GB)",
   "des_err_unsupported": "This title is streamed in pieces and cannot be downloaded",
   "des_notif_running": "Downloading",
   "des_notif_complete": "Ready to watch without connection",

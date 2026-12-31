@@ -27,6 +27,10 @@ class ActivePlayback {
   bool get usesProvider => localPath == null;
 }
 
+/// Conexiones con el proveedor que no son del reproductor ni de una descarga
+/// (la vista previa de la guía): quién la tiene → dirección.
+final sideConnections = <Object, String>{};
+
 /// Lo que se está viendo en este aparato o se está enviando a la TV. Un vídeo
 /// en pausa cuenta: mantiene abierta su conexión.
 List<ActivePlayback> readActivePlayback() {
@@ -42,12 +46,18 @@ List<ActivePlayback> readActivePlayback() {
       ));
     }
   }
+  for (final url in sideConnections.values) {
+    out.add(ActivePlayback(contentId: '', url: url));
+  }
   final context = appNavigatorKey.currentContext;
   if (context != null) {
     try {
       final cast = Provider.of<CastSenderController>(context, listen: false);
       final media = cast.media;
-      if (cast.isCasting && media != null) {
+      // Desde que se elige la TV: cuando empiece a pedir, el hueco ya está libre.
+      if (cast.phase != CastPhase.idle &&
+          cast.phase != CastPhase.error &&
+          media != null) {
         out.add(ActivePlayback(
           contentId: media.channelId,
           localPath: media.contentType == 'file'

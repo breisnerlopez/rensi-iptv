@@ -66,8 +66,15 @@ class FakeEngine implements DownloadEngine {
     _events.add(DownloadCanceled(rowId));
   }
 
-  void progress(int id, double fraction, {int? total}) =>
-      _events.add(DownloadProgressed(id, fraction: fraction, total: total));
+  void progress(int id, double fraction, {int? total, int? received}) =>
+      _events.add(DownloadProgressed(id,
+          fraction: fraction, total: total, received: received));
+
+  /// El sistema (o el aviso) la sigue sin que lo pida la app.
+  void resumed(int id) {
+    running.add(id);
+    _events.add(DownloadRunning(id));
+  }
 
   Future<File> finish(int id, {List<int> bytes = const [0, 0, 0, 24]}) async {
     final job = started.lastWhere((j) => j.rowId == id);
@@ -79,9 +86,10 @@ class FakeEngine implements DownloadEngine {
     return file;
   }
 
-  void fail(int id, {int? http, bool noSpace = false}) {
+  void fail(int id, {int? http, bool noSpace = false, bool tooBig = false}) {
     running.remove(id);
-    _events.add(DownloadFailed(id, httpCode: http, noSpace: noSpace));
+    _events.add(DownloadFailed(id,
+        httpCode: http, noSpace: noSpace, tooBig: tooBig));
   }
 }
 
@@ -115,7 +123,8 @@ class FakeStorage extends DownloadStorage {
 
   @override
   Future<bool> isMounted(String path) async =>
-      !path.contains('/desconectada/');
+      !path.contains('/desconectada/') || plugged;
+  bool plugged = false;
 }
 
 /// Servicio con todo lo de alrededor falso y una base de datos en memoria.

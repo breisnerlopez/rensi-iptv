@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../../utils/credential_scrubber.dart';
 import 'download_engine.dart';
 
@@ -12,6 +14,18 @@ class DirectDownloadEngine implements DownloadEngine {
       : _client = client ?? HttpClient.new;
 
   static const partSuffix = '.part';
+
+  /// ENOSPC y EFBIG: no caben más bytes, o no en un solo archivo.
+  @visibleForTesting
+  static DownloadFailed failureOf(int rowId, Object e) {
+    final os = e is FileSystemException ? e.osError?.errorCode : null;
+    return DownloadFailed(
+      rowId,
+      noSpace: os == 28,
+      tooBig: os == 27,
+      detail: scrubCredentials(e),
+    );
+  }
 
   final HttpClient Function() _client;
   final _events = StreamController<DownloadEvent>.broadcast();
@@ -77,11 +91,7 @@ class _Transfer {
       return await _run(emit);
     } catch (e) {
       if (_stopped) return DownloadPaused(job.rowId);
-      return DownloadFailed(
-        job.rowId,
-        noSpace: e is FileSystemException && e.osError?.errorCode == 28,
-        detail: scrubCredentials(e),
-      );
+      return DirectDownloadEngine.failureOf(job.rowId, e);
     } finally {
       client.close(force: true);
       if (discard) {
@@ -137,10 +147,10 @@ class _Transfer {
         final now = DateTime.now();
         if (now.difference(last) < const Duration(milliseconds: 500)) return;
         last = now;
-        if (total != null) {
-          emit(DownloadProgressed(job.rowId,
-              fraction: written / total, total: total));
-        }
+        emit(DownloadProgressed(job.rowId,
+            fraction: total == null ? 0 : written / total,
+            total: total,
+            received: written));
         // Sin esto, un USB lento acumularía la película en memoria.
         _body!.pause(sink.flush().catchError((Object e) {
           broken = e;

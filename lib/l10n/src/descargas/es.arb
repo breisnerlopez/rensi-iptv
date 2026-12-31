@@ -51,6 +51,7 @@
   "des_wait_provider": "El proveedor la rechazó; se intentará más tarde",
   "des_wait_retry": "Se cortó; se reintentará enseguida",
   "des_err_no_space": "No hay espacio suficiente",
+  "des_err_too_big": "Esta unidad no admite archivos tan grandes (FAT32 llega a 4 GB)",
   "des_err_unsupported": "Este título se emite por fragmentos y no se puede descargar",
   "des_notif_running": "Descargando",
   "des_notif_complete": "Lista para ver sin conexión",

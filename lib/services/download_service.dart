@@ -9,10 +9,12 @@
 // Una fila en cola que no puede empezar lleva en `error` por qué espera (ver
 // [DownloadWait]); una fallida, el código del fallo.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show Locale, PlatformDispatcher;
 
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:drift/drift.dart' show BooleanExpressionOperators, OrderingTerm, Value;
 import 'package:flutter/foundation.dart';
 import 'package:get_it/get_it.dart';
@@ -108,6 +110,13 @@ class _Run {
   bool running = false;
   _Stop? stop;
   DateTime? stopAt;
+
+  /// Cuándo se paró sin que la app lo pidiera (el sistema, o el usuario desde
+  /// el aviso).
+  DateTime? pausedAt;
+
+  /// El servidor no dice cuánto ocupa: hay que vigilar el sitio mientras baja.
+  bool unsized = false;
 }
 
 class _Cooldown {
@@ -164,10 +173,28 @@ class DownloadService {
   /// Lo que se espera a que un motor confirme que ha parado.
   static const _stopGrace = Duration(seconds: 10);
 
+  /// Una pausa del sistema dura alrededor de un segundo. Pasado esto, la pidió
+  /// el usuario desde el aviso.
+  static const _systemPause = Duration(seconds: 30);
+
+  /// Avance que da por superados los cortes anteriores.
+  static const _realProgress = 16 * 1024 * 1024;
+
   final _runs = <int, _Run>{};
   final _attempts = <int, int>{};
   final _notBefore = <int, DateTime>{};
   final _cooling = <String, _Cooldown>{};
+
+  /// Veces que hubo que parar cada descarga porque no cabía.
+  final _misfits = <int, int>{};
+
+  /// Lo más lejos que llegó cada una.
+  final _furthest = <int, int>{};
+
+  /// Páginas de error seguidas de cada cuenta, y la extensión con que empezó
+  /// cada descarga.
+  final _pages = <String, int>{};
+  final _firstExt = <int, String>{};
   final _undo = <int, Timer>{};
 
   final _subs = <StreamSubscription<void>>[];
@@ -184,6 +211,10 @@ class DownloadService {
   /// Cuándo se cortó la última descarga de cada cuenta (ver [providerRelease]).
   final _freed = <String, DateTime>{};
   int _ticks = 0;
+
+  /// Se acaba de cerrar un vídeo: el proveedor aún cuenta su conexión.
+  DateTime? _closing;
+  Set<String> _watchedBefore = const {};
 
   /// Cambia cada vez que lo hace alguna descarga.
   final ValueNotifier<int> revision = ValueNotifier(0);
@@ -239,6 +270,7 @@ class DownloadService {
             onError: (_) {/* el repaso periódico lo cubre */},
           ));
     }
+    await _loadCooldowns();
     await _events;
     await _adopt();
     await _sweepWatched();
@@ -263,7 +295,10 @@ class DownloadService {
       final engine = alive.remove(row.id);
       if (engine != null) {
         _runs[row.id] = _runFor(row, engine)..running = true;
-      } else if (row.status == 'downloading') {
+        continue;
+      }
+      _runs.remove(row.id);
+      if (row.status == 'downloading') {
         await _write(row.id, status: 'queued', error: const Value(null));
       }
     }
@@ -703,6 +738,7 @@ class DownloadService {
         if (!_runs.containsKey(d.id)) d,
     ];
     await _expireStops();
+    await _sweepLeftovers();
     if (waiting.isEmpty && _runs.isEmpty) return _tickWhile(await _hasPending());
 
     final wifiOnly = await dlWifiOnly.read() && !_isTv();
@@ -723,6 +759,15 @@ class DownloadService {
               _reserved.entries.any((r) =>
                   r.value.isAfter(_now()) && sameAccount(r.key, account)),
         );
+    final open = {
+      for (final w in watching)
+        if (w.usesProvider) '${w.url} ${w.playlistId}',
+    };
+    if (_watchedBefore.any((w) => !open.contains(w))) {
+      _closing = _now().add(providerRelease);
+    }
+    _watchedBefore = open;
+    if (!(_closing?.isAfter(_now()) ?? false)) _closing = null;
     int inUse(String? account, String playlistId) => _runs.values
         .where((r) =>
             sameAccount(r.account, account) || r.playlistId == playlistId)
@@ -731,6 +776,15 @@ class DownloadService {
     // 1. Lo que ya no puede seguir, empezando por lo último que empezó.
     for (final MapEntry(key: id, value: run) in _runs.entries.toList().reversed) {
       if (run.stop != null) continue;
+      if (run.pausedAt case final at?
+          when _now().difference(at) >= _systemPause) {
+        // Sin red volverá sola; con ella, la pausó el usuario desde el aviso.
+        final wait = blockedByNetwork(id);
+        _runs.remove(id);
+        await _write(id,
+            status: wait == null ? 'paused' : 'queued', error: Value(wait));
+        continue;
+      }
       // Sin red el motor ya avisa del corte; aquí, cambiar a datos móviles.
       if (network == DownloadNetwork.mobile && blockedByNetwork(id) != null) {
         await _halt(id, run, _Stop.hold, DownloadWait.wifi);
@@ -747,32 +801,59 @@ class DownloadService {
       }
     }
 
+    final quota = await dlQuotaGb.read() * 1024 * 1024 * 1024;
+    for (final MapEntry(key: id, value: run) in _runs.entries.toList()) {
+      if (!run.unsized || run.stop != null) continue;
+      final row = await _rowById(id);
+      final volume = row == null ? null : await _targetOf(row);
+      if (volume != null &&
+          await _makeRoom(row!, volume, quota) != DownloadFit.ok) {
+        // Relanzarla volvería a llenar la unidad: no se sabe cuánto pide.
+        await _abandon(row, run, 'no_space');
+      }
+    }
+
     // 2. Lo que puede empezar, por orden de llegada.
     final max = await dlMaxParallel.read();
-    final quota = await dlQuotaGb.read() * 1024 * 1024 * 1024;
-    DownloadVolume? volume;
-    if (waiting.isNotEmpty) volume = await selectedVolume();
-    for (final row in waiting) {
+    DownloadVolume? selected;
+    if (waiting.isNotEmpty) selected = await selectedVolume();
+    for (var row in waiting) {
+      var volume = await _targetOf(row, selected);
       final account = accountKeyOf(row.url ?? '');
       final allowed = slots(account, row.playlistId);
       final notBefore = _notBefore[row.id];
-      final cooldown = _cooling[account ?? row.playlistId];
+      final cooldown = _cooling[_coolKey(row)];
       final String? wait;
       if (blockedByNetwork(row.id) case final reason?) {
         wait = reason;
       } else if (volume == null) {
         wait = DownloadWait.storage;
-      } else if (allowed == 0) {
+      } else if (allowed == 0 || _closing != null) {
         wait = DownloadWait.playing;
       } else if (cooldown != null && cooldown.until.isAfter(_now())) {
         wait = DownloadWait.provider;
       } else if (notBefore != null && notBefore.isAfter(_now())) {
-        wait = DownloadWait.retry;
+        wait = row.error == DownloadWait.space ? row.error : DownloadWait.retry;
       } else if (_runs.length >= max ||
           inUse(account, row.playlistId) >= allowed) {
         wait = null; // solo espera su turno
       } else {
-        final fit = await _makeRoom(row, volume, quota);
+        var fit = await _makeRoom(row, volume, quota);
+        if (fit != DownloadFit.ok &&
+            selected != null &&
+            selected.id != volume.id) {
+          // No cabe donde empezó y el usuario eligió otro sitio: de cero allí.
+          final fresh = row.copyWith(
+              bytesDownloaded: 0,
+              filePath: const Value(null),
+              taskId: const Value(null));
+          if (await _makeRoom(fresh, selected, quota) == DownloadFit.ok) {
+            await _resetPartial(row, keepTotal: true);
+            row = fresh;
+            volume = selected;
+            fit = DownloadFit.ok;
+          }
+        }
         if (fit == DownloadFit.ok) {
           await _launch(row, account, volume, wifiOnly && !anyNetwork.contains('${row.id}'));
           continue;
@@ -784,6 +865,22 @@ class DownloadService {
       }
     }
     _tickWhile(true);
+  }
+
+  /// Dónde se escribe [row]: la unidad en la que quedó a medias o, si no ha
+  /// empezado, la elegida. Null si esa unidad no está conectada.
+  Future<DownloadVolume?> _targetOf(Download row,
+      [DownloadVolume? selected]) async {
+    selected ??= await selectedVolume();
+    final half = _directPart(row);
+    if (half == null) return selected;
+    if (selected != null && p.isWithin(selected.directory.path, half)) {
+      return selected;
+    }
+    for (final v in await _storage.volumes()) {
+      if (p.isWithin(v.directory.path, half)) return v;
+    }
+    return null;
   }
 
   static String _waitFor(DownloadFit fit) =>
@@ -960,14 +1057,33 @@ class DownloadService {
     }
     switch (event) {
       case DownloadRunning():
-        if (run == null || run.stop != null) return;
+        if (run == null) {
+          // «Reanudar» en el aviso: la cola se entera y le aplica los límites.
+          if ((row.status != 'paused' && row.status != 'queued') ||
+              row.taskId?.startsWith(_directPrefix) != false) {
+            return;
+          }
+          _runs[id] = _runFor(row, _background)..running = true;
+          await _write(id, status: 'downloading', error: const Value(null));
+          return _kick();
+        }
+        run.pausedAt = null;
+        if (run.stop != null) {
+          // La paró el sistema antes que la app, y ahora la ha seguido.
+          if (run.stop != _Stop.discard) await run.engine.pause(id);
+          return;
+        }
         run.running = true;
         await _write(id, status: 'downloading', error: const Value(null));
-      case DownloadProgressed(:final fraction, :final total):
+      case DownloadProgressed(:final fraction, :final total, :final received):
         if (run == null || run.stop != null) return;
-        run.running = true;
-        final bytes = total == null ? null : (fraction * total).round();
+        run
+          ..running = true
+          ..pausedAt = null
+          ..unsized = total == null && row.totalBytes == null;
+        final bytes = total == null ? received : (fraction * total).round();
         if (total != null) run.remaining = total - bytes!;
+        if (bytes != null) _noteProgress(id, bytes);
         final first = total != null && row.totalBytes != total;
         await _write(
           id,
@@ -978,15 +1094,26 @@ class DownloadService {
         // El tamaño se sabe ahora, sin gastar una conexión en preguntarlo.
         if (first) await _checkFits(id, run);
       case DownloadPaused():
-        // Sin haberlo pedido, es el sistema dando un respiro a una tarea larga:
-        // la reanuda él.
-        if (run == null || run.stop == null) return;
+        if (run == null) {
+          // Desde el aviso, con la app cerrada.
+          if (row.status == 'downloading') await _write(id, status: 'paused');
+          return;
+        }
+        // Sin haberlo pedido es el sistema, que la reanuda en un segundo, o el
+        // usuario desde el aviso: lo decide el repaso (ver [_systemPause]).
+        if (run.stop == null) {
+          run.pausedAt = _now();
+          return;
+        }
         _endRun(id);
         _kick();
       case DownloadCanceled():
         _endRun(id);
-        if (run != null && run.stop == null) {
-          await _retryLater(row, null);
+        if (run == null ? row.status == 'downloading' : run.stop == null) {
+          // «Cancelar» en el aviso. No se reinicia, y el usuario decide aquí si
+          // la quita.
+          await _resetPartial(row, keepTotal: true);
+          await _write(id, status: 'paused', error: const Value(null));
         }
         _kick();
       case DownloadFinished():
@@ -1002,13 +1129,58 @@ class DownloadService {
 
   Future<void> _checkFits(int id, _Run run) async {
     final row = await _rowById(id);
-    final volume = await selectedVolume();
+    final volume = row == null ? null : await _targetOf(row);
     if (row == null || volume == null) return;
     final quota = await dlQuotaGb.read() * 1024 * 1024 * 1024;
     final fit = await _makeRoom(row, volume, quota);
-    if (fit != DownloadFit.ok) {
-      await _halt(id, run, _Stop.hold, _waitFor(fit));
+    if (fit == DownloadFit.ok) return;
+    if (!_mayRetryFit(id)) return _abandon(row, run, 'no_space');
+    await _halt(id, run, _Stop.hold, _waitFor(fit));
+  }
+
+  /// Cada intento que acaba en «no cabe» es una petición perdida al proveedor:
+  /// el primero espera a que haya sitio; los demás, además, cada vez más, y al
+  /// cuarto se deja.
+  bool _mayRetryFit(int id) {
+    final n = _misfits[id] = (_misfits[id] ?? 0) + 1;
+    if (n > _maxAttempts) return false;
+    if (n > 1) _notBefore[id] = _now().add(_cooldowns[n - 2]);
+    return true;
+  }
+
+  /// Para una descarga sin remedio y borra lo que llevara.
+  Future<void> _abandon(Download row, _Run run, String error) async {
+    run
+      ..stop = _Stop.discard
+      ..stopAt = _now();
+    await _resetPartial(row);
+    await _giveUp(row, error);
+    try {
+      await run.engine.cancel(row.id);
+    } catch (e) {
+      debugPrint('Descargas: ${scrubCredentials(e)}');
     }
+  }
+
+  /// Un corte cada hora no es lo mismo que cuatro seguidos. Cuenta lo que nunca
+  /// se había bajado: un servidor que corta siempre en el mismo sitio y empieza
+  /// de cero no avanza.
+  void _noteProgress(int id, int bytes) {
+    final best = _furthest[id];
+    if (best == null) {
+      _furthest[id] = bytes;
+    } else if (bytes >= best + _realProgress) {
+      _furthest[id] = bytes;
+      _attempts.remove(id);
+    }
+  }
+
+  void _forget(int id) {
+    _attempts.remove(id);
+    _notBefore.remove(id);
+    _misfits.remove(id);
+    _furthest.remove(id);
+    _firstExt.remove(id);
   }
 
   Future<void> _finish(Download row, DownloadFinished event) async {
@@ -1017,8 +1189,13 @@ class DownloadService {
       // El contenido puede reproducir pero descargar una página de error si el
       // panel sirve una extensión obsoleta: probar la siguiente candidata antes
       // de rendirse (mismo criterio que la auto-corrección del player).
-      if (await _nextExtension(row)) return;
-      return _giveUp(row, 'server_error_page');
+      final account = _coolKey(row);
+      final pages = _pages[account] = (_pages[account] ?? 0) + 1;
+      final moved = await _nextExtension(row);
+      if (pages < 2) return moved ? null : _giveUp(row, 'server_error_page');
+      // Dos seguidas no son un título roto: es la cuenta (límite, caducada).
+      if (!moved) await _firstExtension(row);
+      return _refused(row, 'server_error_page');
     }
     if (await _isPlaylistText(event.path)) {
       await _deleteFile(event.path);
@@ -1028,9 +1205,8 @@ class DownloadService {
     try {
       size = await File(event.path).length();
     } catch (_) {/* se queda con lo anunciado */}
-    _attempts.remove(row.id);
-    _notBefore.remove(row.id);
-    _cooling.remove(accountKeyOf(row.url ?? '') ?? row.playlistId);
+    _forget(row.id);
+    await _endCooldown(row);
     await _removeFrom(dlAnyNetwork, [row.id]);
     await _write(
       row.id,
@@ -1045,11 +1221,21 @@ class DownloadService {
   Future<void> _fail(Download row, DownloadFailed e, _Run? run) async {
     if (run?.stop != null) {
       // Se le pidió parar y el servidor no sabe continuar: empezará de cero.
-      if (run!.stop != _Stop.discard) await _resetPartial(row);
+      if (run!.stop != _Stop.discard) {
+        // El tamaño ya se sabe: olvidarlo haría creer a la cola que cabe.
+        await _resetPartial(row, keepTotal: true);
+      }
       return;
     }
+    if (e.tooBig) {
+      await _resetPartial(row);
+      return _giveUp(row, 'too_big');
+    }
     if (e.noSpace) {
-      if (row.totalBytes == null) return _giveUp(row, 'no_space');
+      if (row.totalBytes == null || !_mayRetryFit(row.id)) {
+        await _resetPartial(row);
+        return _giveUp(row, 'no_space');
+      }
       return _write(row.id,
           status: 'queued', error: const Value(DownloadWait.space));
     }
@@ -1060,19 +1246,54 @@ class DownloadService {
       if (await _nextExtension(row)) return;
       return _giveUp(row, 'http:$code');
     }
-    // El proveedor no quiere (límite de conexiones, bloqueo, saturado).
-    // Insistir empeora las cosas: descansa la cuenta entera.
-    final account = accountKeyOf(row.url ?? '') ?? row.playlistId;
+    return _refused(row, 'http:$code');
+  }
+
+  /// El proveedor no quiere (límite de conexiones, bloqueo, saturado). Insistir
+  /// empeora las cosas: descansa la cuenta entera.
+  Future<void> _refused(Download row, String error) async {
+    final account = _coolKey(row);
     final strikes = _cooling[account]?.strikes ?? 0;
     _cooling[account] = _Cooldown(
       _now().add(_cooldowns[strikes.clamp(0, _cooldowns.length - 1)]),
       strikes + 1,
     );
-    if (_countAttempt(row.id) >= _maxAttempts) {
-      return _giveUp(row, 'http:$code');
-    }
+    await _saveCooldowns();
+    if (_countAttempt(row.id) >= _maxAttempts) return _giveUp(row, error);
     await _write(row.id,
         status: 'queued', error: const Value(DownloadWait.provider));
+  }
+
+  /// La cuenta, sin que se pueda leer: el descanso se guarda.
+  static String _coolKey(Download row) => sha256
+      .convert(utf8.encode(accountKeyOf(row.url ?? '') ?? row.playlistId))
+      .toString()
+      .substring(0, 16);
+
+  /// Cerrar y abrir la app no levanta el descanso.
+  Future<void> _loadCooldowns() async {
+    for (final line in await dlCooldowns.read()) {
+      final [key, until, strikes, ...] = [...line.split(' '), '', '', ''];
+      final at = int.tryParse(until), n = int.tryParse(strikes);
+      if (at == null || n == null) continue;
+      final end = DateTime.fromMillisecondsSinceEpoch(at);
+      // Un reloj cambiado no puede alargarlo.
+      if (end.isAfter(_now()) && end.difference(_now()) <= _cooldowns.last) {
+        _cooling.putIfAbsent(key, () => _Cooldown(end, n));
+      }
+    }
+  }
+
+  Future<void> _saveCooldowns() => dlCooldowns.write([
+        for (final MapEntry(:key, :value) in _cooling.entries)
+          if (value.until.isAfter(_now()))
+            '$key ${value.until.millisecondsSinceEpoch} ${value.strikes}',
+      ]);
+
+  Future<void> _endCooldown(Download row) async {
+    final key = _coolKey(row);
+    _pages.remove(key);
+    if (_cooling.remove(key) != null) await _saveCooldowns();
   }
 
   int _countAttempt(int id) => _attempts[id] = (_attempts[id] ?? 0) + 1;
@@ -1100,8 +1321,7 @@ class DownloadService {
   }
 
   Future<void> _giveUp(Download row, String error) async {
-    _attempts.remove(row.id);
-    _notBefore.remove(row.id);
+    _forget(row.id);
     await _write(row.id, status: 'failed', error: Value(error));
   }
 
@@ -1121,7 +1341,19 @@ class DownloadService {
     if (url == null || !_isXtreamUrl(url)) return false;
     final tried = kVodExtensionCandidates.indexOf((row.ext ?? '').toLowerCase());
     if (tried + 1 >= kVodExtensionCandidates.length) return false; // agotado
-    final ext = kVodExtensionCandidates[tried + 1];
+    _firstExt.putIfAbsent(row.id, () => row.ext ?? '');
+    await _useExtension(row, url, kVodExtensionCandidates[tried + 1]);
+    return true;
+  }
+
+  /// Agotadas las extensiones por culpa de la cuenta, se vuelve a la primera.
+  Future<void> _firstExtension(Download row) async {
+    final ext = _firstExt.remove(row.id);
+    if (ext == null || ext.isEmpty || row.url == null) return;
+    await _useExtension(row, row.url!, ext);
+  }
+
+  Future<void> _useExtension(Download row, String url, String ext) async {
     await _resetPartial(row);
     await (_db.update(_db.downloads)..where((d) => d.id.equals(row.id))).write(
       DownloadsCompanion(
@@ -1132,7 +1364,6 @@ class DownloadService {
       ),
     );
     _changed();
-    return true;
   }
 
   static bool _isXtreamUrl(String url) {
@@ -1140,16 +1371,16 @@ class DownloadService {
     return s.length == 4 && (s[0] == 'movie' || s[0] == 'series');
   }
 
-  /// Olvida lo que hubiera a medias.
-  Future<void> _resetPartial(Download row) async {
+  /// Olvida lo que hubiera a medias. [keepTotal] si es el mismo archivo.
+  Future<void> _resetPartial(Download row, {bool keepTotal = false}) async {
     final part = _directPart(row);
     if (part != null) await _deleteFile(part);
     await (_db.update(_db.downloads)..where((d) => d.id.equals(row.id))).write(
-      const DownloadsCompanion(
-        taskId: Value(null),
-        filePath: Value(null),
-        bytesDownloaded: Value(0),
-        totalBytes: Value(null),
+      DownloadsCompanion(
+        taskId: const Value(null),
+        filePath: const Value(null),
+        bytesDownloaded: const Value(0),
+        totalBytes: keepTotal ? const Value.absent() : const Value(null),
       ),
     );
     _changed();
@@ -1176,7 +1407,7 @@ class DownloadService {
   Future<void> resume(int id) async {
     final row = await _rowById(id);
     if (row == null || row.status != 'paused') return;
-    _forgive(row);
+    await _forgive(row);
     await _write(id, status: 'queued', error: const Value(null));
     _kick();
   }
@@ -1252,16 +1483,15 @@ class DownloadService {
       _changed();
       return;
     }
-    _forgive(row);
+    await _forgive(row);
     await _write(id, status: 'queued', error: const Value(null));
     _kick();
   }
 
   /// El usuario insiste: se olvidan los intentos y el descanso de la cuenta.
-  void _forgive(Download row) {
-    _attempts.remove(row.id);
-    _notBefore.remove(row.id);
-    _cooling.remove(accountKeyOf(row.url ?? '') ?? row.playlistId);
+  Future<void> _forgive(Download row) async {
+    _forget(row.id);
+    await _endCooldown(row);
   }
 
   /// Permite que [id] baje también con datos móviles.
@@ -1285,7 +1515,10 @@ class DownloadService {
     // También si la cola se adelantó y la descarga ya estaba parando.
     final deadline = DateTime.now().add(const Duration(seconds: 2));
     while (_runs.values
-            .any((r) => r.stop != null && sameAccount(r.account, account)) &&
+            .any((r) =>
+                r.stop != null &&
+                r.pausedAt == null &&
+                sameAccount(r.account, account)) &&
         DateTime.now().isBefore(deadline)) {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
@@ -1352,11 +1585,13 @@ class DownloadService {
       final at = run.stopAt;
       if (at == null || _now().difference(at) < _stopGrace) continue;
       _endRun(id);
+      // Ya estaba parada al pedírselo: conserva lo bajado.
+      if (run.pausedAt != null && run.stop != _Stop.discard) continue;
       try {
         await run.engine.cancel(id);
       } catch (_) {/* ya no existe */}
       final row = await _rowById(id);
-      if (row != null) await _resetPartial(row);
+      if (row != null) await _resetPartial(row, keepTotal: true);
     }
   }
 
@@ -1387,8 +1622,7 @@ class DownloadService {
 
   Future<void> _deleteRow(Download row) async {
     await (_db.delete(_db.downloads)..where((d) => d.id.equals(row.id))).go();
-    _attempts.remove(row.id);
-    _notBefore.remove(row.id);
+    _forget(row.id);
     // Primero el motor: si no, volvería a escribir el archivo recién borrado.
     final run = _runs[row.id];
     if (run != null) {
@@ -1404,7 +1638,29 @@ class DownloadService {
       } catch (_) {/* ya había terminado */}
     }
     final path = row.filePath;
-    if (path != null) await _deleteFile(path);
+    if (path == null) return;
+    await _deleteFile(path);
+    if (!await _storage.isMounted(path)) {
+      await dlLeftovers.write([...await dlLeftovers.read(), path]);
+    }
+  }
+
+  /// Borra lo que quedó en una unidad que no estaba conectada. Solo archivos
+  /// apuntados al borrar su fila: nunca lo que la app no reconozca.
+  Future<void> _sweepLeftovers() async {
+    final paths = await dlLeftovers.read();
+    if (paths.isEmpty) return;
+    final owned = {for (final d in await all()) d.filePath};
+    final left = <String>[];
+    for (final path in paths) {
+      if (owned.contains(path)) continue;
+      if (!await _storage.isMounted(path)) {
+        left.add(path);
+      } else {
+        await _deleteFile(path);
+      }
+    }
+    if (left.length != paths.length) await dlLeftovers.write(left);
   }
 
   static Future<void> _deleteFile(String path) async {
@@ -1527,7 +1783,7 @@ class DownloadService {
       _lastPlayback = signature;
       await _sweepWatched();
       await pump();
-    } else if (++_ticks % 15 == 0) {
+    } else if (++_ticks % 15 == 0 || !(_closing?.isAfter(_now()) ?? true)) {
       await pump();
     }
   }
@@ -1622,5 +1878,6 @@ class DownloadService {
     _subs.clear();
     _runs.clear();
     _ready = null;
+    _cooling.clear();
   }
 }

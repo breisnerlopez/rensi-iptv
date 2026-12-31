@@ -193,6 +193,13 @@
             android:stopWithTask="true"
             android:exported="false" />
 
+        <!-- Descargas (background_downloader usa WorkManager): sin el tipo, Android
+             14+ no deja ponerlas en primer plano y las corta cada 9 minutos. -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+
         <!-- Posters of the cards on the TV home screen, read by the launcher
              (it can't load the panels' http:// artwork itself). Read-only,
              not listable; see TvPosterProvider.kt for why it is exported. -->
