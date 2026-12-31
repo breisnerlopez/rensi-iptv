@@ -426,11 +426,11 @@ class LiveRedesignState extends State<LiveRedesign> {
       };
 
   static IconData? _icon(LiveGroup g) => switch (g.kind) {
-        LiveGroupKind.favorites => Icons.star_rounded,
-        LiveGroupKind.recents => Icons.history_rounded,
-        LiveGroupKind.all => Icons.apps_rounded,
-        LiveGroupKind.search => Icons.search_rounded,
-        LiveGroupKind.category => g.locked ? Icons.lock_rounded : null,
+        LiveGroupKind.favorites => RensiIcons.favoriteOn,
+        LiveGroupKind.recents => RensiIcons.history,
+        LiveGroupKind.all => RensiIcons.viewGrid,
+        LiveGroupKind.search => RensiIcons.search,
+        LiveGroupKind.category => g.locked ? RensiIcons.lock : null,
       };
 
   // --- Construcción ---------------------------------------------------------
@@ -558,7 +558,7 @@ class LiveRedesignState extends State<LiveRedesign> {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   child: Row(children: [
-                    Icon(Icons.search_rounded, size: m.iconSize),
+                    Icon(RensiIcons.search, size: m.iconSize),
                     const SizedBox(width: RensiSpace.s2),
                     Expanded(
                       child: Text(context.loc.nav_live_filter,
@@ -691,11 +691,11 @@ class LiveRedesignState extends State<LiveRedesign> {
         textInputAction: TextInputAction.search,
         decoration: InputDecoration(
           hintText: context.loc.nav_live_filter,
-          prefixIcon: Icon(Icons.search_rounded, color: c.text3),
+          prefixIcon: Icon(RensiIcons.search, color: c.text3),
           suffixIcon: _query.isEmpty
               ? null
               : IconButton(
-                  icon: const Icon(Icons.close_rounded),
+                  icon: const Icon(RensiIcons.close),
                   tooltip: context.loc.clear,
                   onPressed: () {
                     _filterField.clear();
@@ -761,7 +761,7 @@ class LiveRedesignState extends State<LiveRedesign> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.lock_rounded, size: 40, color: c.text3),
+            Icon(RensiIcons.lock, size: 40, color: c.text3),
             const SizedBox(height: RensiSpace.s3),
             Text(context.loc.nav_live_locked,
                 textAlign: TextAlign.center,
@@ -817,7 +817,7 @@ class LiveRedesignState extends State<LiveRedesign> {
           height: 48,
           child: Row(children: [
             IconButton(
-              icon: const Icon(Icons.list_rounded),
+              icon: const Icon(RensiIcons.filter),
               tooltip: context.loc.categories,
               onPressed: () => _pickGroup(context),
             ),
@@ -892,7 +892,7 @@ class LiveRedesignState extends State<LiveRedesign> {
           itemBuilder: (context, i) {
             final g = groups[i];
             return ListTile(
-              leading: Icon(_icon(g) ?? Icons.folder_outlined),
+              leading: Icon(_icon(g) ?? RensiIcons.chevronEnd),
               title: Text(_name(g)),
               trailing: Text('${g.count}'),
               selected: g.id == _group?.id,
@@ -914,7 +914,7 @@ class _ChannelLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = RensiColors.of(context);
-    final empty = Icon(Icons.live_tv_rounded, size: size * 0.5, color: c.text3);
+    final empty = Icon(RensiIcons.liveOn, size: size * 0.5, color: c.text3);
     return Container(
       width: size,
       height: size,
@@ -1033,7 +1033,7 @@ class _ChannelRow extends StatelessWidget {
             if (favorite && !touch)
               Padding(
                 padding: const EdgeInsetsDirectional.only(start: 8),
-                child: Icon(Icons.star_rounded,
+                child: Icon(RensiIcons.favoriteOn,
                     size: 16,
                     color: tone.gold,
                     semanticLabel: context.loc.nav_live_favorites),
@@ -1054,7 +1054,7 @@ class _ChannelRow extends StatelessWidget {
         child: ExcludeFocus(
           child: IconButton(
             icon: Icon(
-              favorite ? Icons.star_rounded : Icons.star_border_rounded,
+              favorite ? RensiIcons.favoriteOn : RensiIcons.favorite,
               color: favorite ? c.gold : c.text3,
             ),
             tooltip: favorite
@@ -1154,15 +1154,15 @@ class _ChannelDetail extends StatelessWidget {
             ),
           ),
         ),
-        action('watch', Icons.play_arrow_rounded, loc.nav_live_watch, onPlay),
+        action('watch', RensiIcons.play, loc.nav_live_watch, onPlay),
         action(
           'favorite',
-          favorite ? Icons.star_rounded : Icons.star_border_rounded,
+          favorite ? RensiIcons.favoriteOn : RensiIcons.favorite,
           favorite ? loc.nav_live_fav_remove : loc.nav_live_fav_add,
           onFavorite,
         ),
         if (onGuide != null)
-          action('guide', Icons.calendar_month_rounded, loc.epg_guide,
+          action('guide', RensiIcons.guide, loc.epg_guide,
               onGuide!),
       ],
     );

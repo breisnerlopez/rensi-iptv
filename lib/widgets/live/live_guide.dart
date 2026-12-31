@@ -227,7 +227,7 @@ class LiveProgressBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final tone = RensiTone.of(context);
     return ClipRRect(
-      borderRadius: BorderRadius.circular(2),
+      borderRadius: RensiRadius.badgeAll,
       child: SizedBox(
         width: width,
         height: 3,

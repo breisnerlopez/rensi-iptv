@@ -250,7 +250,7 @@ class HomeTouch extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(40, 30, 40, 40),
       child: Column(children: [
-        Icon(Icons.explore_outlined, size: 40, color: c.text3),
+        Icon(RensiIcons.empty, size: 40, color: c.text3),
         const SizedBox(height: 12),
         Text(context.loc.home_empty_hint,
             textAlign: TextAlign.center,
@@ -258,7 +258,7 @@ class HomeTouch extends StatelessWidget {
         const SizedBox(height: 16),
         OutlinedButton.icon(
           onPressed: onSearch,
-          icon: const Icon(Icons.search, size: 18),
+          icon: const Icon(RensiIcons.search, size: 18),
           label: Text(context.loc.search),
         ),
       ]),
@@ -364,6 +364,8 @@ class _HeroState extends State<_Hero> {
 
   Widget _slide(BuildContext context, WatchHistory? resume, ContentItem? item) {
     final t = RensiType.of(context);
+    // Sobre una imagen mandan siempre los tonos oscuros, también en tema claro.
+    final d = ds.RensiColors.dark();
     final loc = context.loc;
     final info = item == null ? null : HomeSpotlight.item(item);
     final title =
@@ -385,13 +387,15 @@ class _HeroState extends State<_Hero> {
             imagePath: resume.imagePath ?? '',
             titleScale: 0,
           ),
-        const DecoratedBox(
+        DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.bottomCenter,
               end: Alignment.topCenter,
-              colors: [Color(0xF5080808), Color(0x99080808), Color(0x00080808)],
-              stops: [0.0, 0.45, 0.9],
+              colors: [
+                for (final a in const [0.96, 0.6, 0.0]) d.bg.withValues(alpha: a),
+              ],
+              stops: const [0.0, 0.45, 0.9],
             ),
           ),
         ),
@@ -405,13 +409,13 @@ class _HeroState extends State<_Hero> {
                 child: Text(title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: t.title.copyWith(color: Colors.white)),
+                    style: t.title.copyWith(color: d.text)),
               ),
               if (caption.isNotEmpty)
                 Text(caption,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: t.label.copyWith(color: Colors.white70)),
+                    style: t.label.copyWith(color: d.text2)),
               const SizedBox(height: 8),
               Row(children: [
                 Flexible(
@@ -420,11 +424,11 @@ class _HeroState extends State<_Hero> {
                         ? widget.onResume(resume)
                         : widget.onPlay(item!),
                     style: FilledButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: Colors.black,
+                      backgroundColor: d.focus,
+                      foregroundColor: d.onFocus,
                       minimumSize: const Size(0, 48),
                     ),
-                    icon: const Icon(Icons.play_arrow_rounded),
+                    icon: const Icon(RensiIcons.play),
                     label: Text(
                       resume != null ? loc.nav_resume : loc.start_watching,
                       maxLines: 1,
@@ -435,8 +439,8 @@ class _HeroState extends State<_Hero> {
                 if (item != null) ...[
                   const SizedBox(width: 4),
                   IconButton(
-                    icon: const Icon(Icons.info_outline_rounded),
-                    color: Colors.white,
+                    icon: const Icon(RensiIcons.info),
+                    color: d.text,
                     tooltip: loc.info,
                     onPressed: () => widget.onOpen(item),
                   ),

@@ -501,7 +501,7 @@ class _ContextStrip extends StatelessWidget {
                 height: 22,
                 child: Row(children: [
                   if (s.rating != null) ...[
-                    Icon(Icons.star_rounded, size: 16, color: c.gold),
+                    Icon(RensiIcons.favoriteOn, size: 16, color: c.gold),
                     const SizedBox(width: 4),
                     Text(s.rating!, style: t.body.copyWith(color: c.text)),
                     const SizedBox(width: RensiSpace.s3),
@@ -795,7 +795,7 @@ class WatchThumbnail extends StatelessWidget {
             child: LinearProgressIndicator(
               value: watchProgress(entry),
               minHeight: 3,
-              backgroundColor: Colors.black54,
+              backgroundColor: RensiColors.dark().scrim,
               valueColor: AlwaysStoppedAnimation(c.accent),
             ),
           ),
@@ -875,7 +875,7 @@ class _SeeAllCard extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.arrow_forward_rounded, size: 28, color: c.text2),
+            Icon(RensiIcons.chevronEnd, size: 28, color: c.text2),
             const SizedBox(height: RensiSpace.s2),
             Text(context.loc.see_all,
                 maxLines: 2,

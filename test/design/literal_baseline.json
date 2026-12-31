@@ -14,29 +14,17 @@
   "fontSize": 5,
   "radio": 1
  },
- "lib/redesign/browse_redesign.dart": {
-  "color": 4,
-  "radio": 3,
-  "icono": 1
- },
  "lib/redesign/continue_watching_all_screen.dart": {
   "color": 5,
   "radio": 3,
   "icono": 1
- },
- "lib/redesign/home_redesign.dart": {
-  "color": 22,
-  "radio": 14,
-  "icono": 10
  },
  "lib/redesign/list_redesign.dart": {
   "radio": 1,
   "icono": 4
  },
  "lib/redesign/live_redesign.dart": {
-  "color": 7,
-  "radio": 17,
-  "icono": 5
+  "radio": 1
  },
  "lib/redesign/rensi_settings.dart": {
   "radio": 1
@@ -78,10 +66,6 @@
   "color": 26,
   "radio": 5,
   "icono": 7
- },
- "lib/screens/m3u/m3u_home_screen.dart": {
-  "radio": 2,
-  "icono": 12
  },
  "lib/screens/m3u/m3u_player_screen.dart": {
   "color": 1
@@ -154,10 +138,6 @@
   "color": 26,
   "radio": 5,
   "icono": 7
- },
- "lib/screens/xtream-codes/xtream_code_home_screen.dart": {
-  "radio": 2,
-  "icono": 12
  },
  "lib/utils/app_themes.dart": {
   "color": 4,
@@ -234,9 +214,6 @@
  },
  "lib/widgets/info_tile_widget.dart": {
   "color": 1
- },
- "lib/widgets/live/now_playing_line.dart": {
-  "radio": 1
  },
  "lib/widgets/player-buttons/back_button_widget.dart": {
   "color": 1,

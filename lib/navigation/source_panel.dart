@@ -165,7 +165,7 @@ class _SourceList extends StatelessWidget {
                       ),
                     ),
                     if (active)
-                      Icon(Icons.check_rounded,
+                      Icon(RensiIcons.check,
                           size: m.iconSize, color: tone.accent),
                   ]),
                 ),
@@ -179,8 +179,8 @@ class _SourceList extends StatelessWidget {
         row(
           id: p.id,
           icon: p.type == PlaylistType.xtream
-              ? Icons.cloud_queue_rounded
-              : Icons.list_alt_rounded,
+              ? RensiIcons.backup
+              : RensiIcons.source,
           title: p.name,
           detail: p.type == PlaylistType.xtream ? 'Xtream Codes' : 'M3U',
           active: p.id == activeId,
@@ -193,14 +193,14 @@ class _SourceList extends StatelessWidget {
       ),
       row(
         id: 'add',
-        icon: Icons.add_rounded,
+        icon: RensiIcons.add,
         title: loc.nav_source_add,
         autofocus: !hasActive,
         choice: const _AddSource(),
       ),
       row(
         id: 'manage',
-        icon: Icons.tune_rounded,
+        icon: RensiIcons.edit,
         title: loc.nav_source_manage,
         choice: const _ManageSources(),
       ),

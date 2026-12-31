@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/design.dart' show RensiIcons;
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
@@ -145,7 +146,7 @@ class _RedesignHomeState extends State<RedesignHome> {
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: RensiEmptyState(
-            icon: Icons.movie_filter_outlined,
+            icon: RensiIcons.movies,
             title: context.loc.home_empty_title,
             body: context.loc.home_empty_hint,
             actionLabel: context.loc.search,
