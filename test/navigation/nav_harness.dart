@@ -110,6 +110,7 @@ void resetNavigation() {
   GuideBridge.open = (_, {channel}) async {};
   GuideBridge.store = (_) => const NoGuide();
   ResumePoint.reset();
+  ResumePoint.process = 'este';
 }
 
 const allSections = AppSection.values;
