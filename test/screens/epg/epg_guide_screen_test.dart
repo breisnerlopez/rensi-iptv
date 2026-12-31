@@ -209,7 +209,8 @@ void main() {
     testWidgets('las acciones de la guía están encima de los grupos',
         (tester) async {
       await open(tester);
-      await press(tester, LogicalKeyboardKey.guide);
+      await press(tester, _left);
+      await press(tester, _left);
       await settle(tester);
       for (var i = 0; i < 12; i++) {
         await press(tester, _up);

@@ -93,14 +93,14 @@ class _EpgGridState extends State<EpgGrid>
     with SingleTickerProviderStateMixin {
   final ScrollController _scroll = ScrollController();
   final EpgTextCache _texts = EpgTextCache();
-  late final AnimationController _fling =
-      AnimationController.unbounded(vsync: this)..addListener(_onFling);
+  late final AnimationController _fling;
 
   EpgGuideController get _c => widget.controller;
 
   @override
   void initState() {
     super.initState();
+    _fling = AnimationController.unbounded(vsync: this)..addListener(_onFling);
     _c.focus.addListener(_sync);
     _c.addListener(_sync);
     if (widget.touch) _scroll.addListener(_onScroll);
@@ -304,30 +304,34 @@ class _RulerPainter extends CustomPainter {
     final per = metrics.perSecond;
     final step = metrics.hourWidth / 2 < 90 ? 3600 : 1800;
     final first = (view / step).floor() * step;
+    final now = controller.now.value;
+    final nowX = (now - view) * per;
+    final label = texts.get(epgClock(now), 120,
+        style.weight(700).copyWith(color: colors.accentText), scaler,
+        TextDirection.ltr);
+    // En el sentido de lectura; la hora actual no se sale por los bordes.
+    final labelX =
+        (nowX - label.width / 2).clamp(0.0, size.width).toDouble();
+    final showNow = nowX >= 0 && nowX <= size.width;
     for (var t = first; (t - view) * per < size.width; t += step) {
       final p = texts.get(epgClock(t), 120, style.copyWith(color: colors.text2),
           scaler, TextDirection.ltr);
       final x = (t - view) * per;
       if (x < 0 && x > -p.width) continue; // a medias no se lee
+      if (showNow &&
+          x < labelX + label.width + 8 &&
+          x + p.width + 8 > labelX) {
+        continue; // la hora actual manda sobre la marca que pisa
+      }
       p.paint(
           canvas,
           Offset(rtl ? size.width - x - p.width : x,
               (size.height - 4 - p.height) / 2));
     }
-    final now = controller.now.value;
-    final x = (now - view) * per;
-    if (x < 0 || x > size.width) return;
-    final label = texts.get(epgClock(now), 120,
-        style.weight(700).copyWith(color: colors.accentText), scaler,
-        TextDirection.ltr);
-    final at = rtl ? size.width - x : x;
-    // La hora actual tapa la marca que caiga debajo.
-    final left = (at - label.width / 2)
-        .clamp(0.0, math.max(0.0, size.width - label.width))
-        .toDouble();
-    canvas.drawRect(
-        Rect.fromLTWH(left - 6, 0, label.width + 12, size.height - 4),
-        Paint()..color = colors.bg);
+    if (!showNow) return;
+    final at = rtl ? size.width - nowX : nowX;
+    final left = math.min(rtl ? size.width - labelX - label.width : labelX,
+        size.width - label.width);
     label.paint(canvas, Offset(left, (size.height - 4 - label.height) / 2));
     canvas.drawCircle(Offset(at, size.height - 4), 4,
         Paint()..color = colors.accentText);
@@ -528,7 +532,7 @@ class _ChannelCell extends StatelessWidget {
                       : null,
           borderRadius: RensiRadius.controlAll,
         ),
-        child: Stack(children: [
+        child: Stack(fit: StackFit.expand, children: [
           if (playing)
             PositionedDirectional(
               start: 0,
@@ -676,6 +680,19 @@ class EpgRowPainter extends CustomPainter {
             ..restore();
         }
       }
+    }
+    // Línea de «ahora», partida entre filas a propósito: cada una pinta la suya.
+    // Va debajo de los títulos para no tacharlos.
+    final x = (now - controller.viewStart.value) * metrics.perSecond;
+    if (x >= 0 && x <= size.width) {
+      canvas.drawRect(
+          Rect.fromLTWH(rtl ? size.width - x - 1 : x - 1, 0, 2, size.height),
+          fill..color = colors.accentText);
+    }
+    for (final cell in cells) {
+      final rect = _rect(cell, size);
+      final focused = cursor != null && cell.contains(cursor!);
+      final p = cell.programme;
       if (cell.loading || rect.width < 48) continue;
       final past = p != null && p.end <= now && !channel.hasArchive;
       final color = focused
@@ -711,13 +728,6 @@ class EpgRowPainter extends CustomPainter {
           canvas,
           Offset(rtl ? rect.right - 10 - text.width : rect.left + 10,
               (size.height - text.height) / 2));
-    }
-    // Línea de «ahora», partida entre filas a propósito: cada una pinta la suya.
-    final x = (now - controller.viewStart.value) * metrics.perSecond;
-    if (x >= 0 && x <= size.width) {
-      canvas.drawRect(
-          Rect.fromLTWH(rtl ? size.width - x - 1 : x - 1, 0, 2, size.height),
-          fill..color = colors.accentText);
     }
   }
 
