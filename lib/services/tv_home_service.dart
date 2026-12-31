@@ -557,6 +557,9 @@ class TvHomeService {
   /// flag: switching playlist mounts the new home *before* the old one is
   /// disposed, and a plain flag would be switched off by the outgoing screen.
   Object? _homeOwner;
+
+  /// Hay un Inicio en pantalla y se puede navegar (en cualquier plataforma).
+  final ValueNotifier<bool> homeReady = ValueNotifier(false);
   TvHomeLink? _pendingLink;
   Timer? _debounce;
   bool _dueRows = false, _dueWatchNext = false;
@@ -832,6 +835,7 @@ class TvHomeService {
   /// [owner] identifies that screen and is what [onHomeGone] must be given.
   void onHomeReady(Object owner) {
     _homeOwner = owner;
+    homeReady.value = true;
     // Ask first, schedule after: off Android TV no timer is ever created (a
     // pending timer would also fail every widget test that mounts the home).
     unawaited(
@@ -851,6 +855,7 @@ class TvHomeService {
   void onHomeGone(Object owner) {
     if (!identical(_homeOwner, owner)) return;
     _homeOwner = null;
+    homeReady.value = false;
     _debounce?.cancel();
     _artRetry?.cancel();
     _artRetry = null;
@@ -1412,6 +1417,10 @@ class TvHomeService {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
   }
+
+  /// Para otras entradas de fuera de la app (el Asistente): lo mismo que hace
+  /// una tarjeta antes de abrirse.
+  Future<void> backToHome() => _backToHome();
 
   void _popToHome() {
     final owner = _homeOwner;

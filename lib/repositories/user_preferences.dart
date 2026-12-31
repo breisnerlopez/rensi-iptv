@@ -813,6 +813,7 @@ class UserPreferences {
 
   static Future<void> setTraktMatches(String json) async =>
       (await SharedPreferences.getInstance()).setString(_keyTraktMatches, json);
+
   // ── Presentación en TV (ver RensiDisplay, lib/design/rensi_display.dart) ───
 
   static const String _keyTvTextScale = 'tv_text_scale';
