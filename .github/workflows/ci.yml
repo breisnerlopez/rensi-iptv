@@ -62,9 +62,13 @@ jobs:
           cache: true
           pub-cache: true
 
-      # media_kit needs libmpv at runtime for the player/engine tests.
+      # media_kit needs libmpv at runtime for the player/engine tests. Solo la
+      # biblioteca: el paquete `mpv` recomienda yt-dlp, y con él instalado mpv lo
+      # lanza contra cada dirección que falla (peticiones de más y esperas).
       - name: Install libmpv
-        run: sudo apt-get update && sudo apt-get install -y libmpv-dev libmpv2 mpv
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends libmpv2
 
       - name: Install dependencies
         run: dart tool/l10n_merge.dart && flutter pub get

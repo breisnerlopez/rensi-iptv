@@ -1,3 +1,54 @@
+# Integración continua
+
+| Flujo | Qué hace | Cuándo |
+|---|---|---|
+| `ci.yml` | análisis y suite completa | PR y subidas a `main`; a mano en cualquier rama |
+| `emu-smoke.yml` | humo de la app QA en un emulador de Google TV | `integracion/**`, etiquetas `v*` y a mano |
+| `build-qa.yml` | APK QA descargable | solo a mano |
+
+# Análisis y tests (`ci.yml`)
+
+```bash
+gh workflow run ci.yml --ref <rama>
+gh run list --workflow ci.yml --branch <rama> --limit 1
+gh run view <id> --log-failed
+```
+
+La suite se reparte en cuatro trabajos por archivos enteros
+(`scripts/ci/fragmento.sh <n> 4` dice cuáles le tocan a cada uno). El resultado
+único es el trabajo `analyze-and-test`: verde solo si todo lo demás lo está.
+
+Un test que pasa en una máquina y falla en otra suele depender de lo que hay
+instalado, no de la velocidad. Trampas conocidas:
+
+- **`libsqlite3.so`**: los ejecutores la tienen; un Debian sin paquetes `-dev`, no.
+  Sin ella, lo que abra SQLite sin `test/helpers/` falla al instante en vez de
+  funcionar.
+- **yt-dlp**: si está instalado (el paquete `mpv` lo recomienda), libmpv lo lanza
+  contra cada dirección que no abre: el servidor de prueba ve peticiones ajenas y
+  el error tarda. Para los tests basta `libmpv2`, sin recomendados.
+- **Isolates y sockets con `testWidgets`**: el reloj es simulado y su respuesta
+  solo llega dentro de `tester.runAsync`. Se espera a una condición
+  (`pumpUntil`), nunca un número fijo de vueltas, o se sustituye la fuente.
+
+# APK QA (`build-qa.yml`)
+
+```bash
+gh workflow run build-qa.yml --ref <rama>                  # armeabi-v7a y x86_64
+gh workflow run build-qa.yml --ref <rama> -f abi=armeabi-v7a
+gh run download <id> --dir /tmp/qa
+```
+
+Sin secretos: Trakt y la copia en Google Drive no se pueden probar con estos APK.
+Cada ejecución firma con una clave de usar y tirar, así que `install -r` falla
+sobre una app QA de otra procedencia. Se desinstala antes (borra los datos de QA)
+o se vuelve a firmar con la clave habitual, que conserva los datos:
+
+```bash
+apksigner sign --ks "$RENSI_QA_KEYSTORE" --ks-key-alias androiddebugkey \
+  --ks-pass pass:android --key-pass pass:android rensi-qa-armeabi-v7a.apk
+```
+
 # Humo en emulador (`emu-smoke.yml`)
 
 Compila la app QA `x86_64`, la instala en un emulador de Google TV (API 36) de un
@@ -49,9 +100,9 @@ gh workflow run emu-smoke.yml --ref <rama> -f forzar_fallo=true
 Con un emulador `x86_64` ya arrancado, `adb`, `ffmpeg` y el entorno de Flutter:
 
 ```bash
-scripts/ci/compilar-qa.sh /tmp/qa.apk
+scripts/ci/compilar-qa.sh /tmp/qa x86_64
 scripts/ci/clips.sh /tmp/clips
-SALIDA=/tmp/humo scripts/ci/humo.sh /tmp/qa.apk /tmp/clips emulator-5554
+SALIDA=/tmp/humo scripts/ci/humo.sh /tmp/qa/rensi-qa-x86_64.apk /tmp/clips emulator-5554
 ```
 
 Desinstala antes la app QA de ese emulador. `QA_ESCALA=1` deja las esperas sin

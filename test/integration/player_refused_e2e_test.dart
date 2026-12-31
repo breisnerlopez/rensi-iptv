@@ -38,10 +38,12 @@ void main() {
       createdAt: DateTime(2026, 1, 1),
     );
     final asked = <String>[];
+    final agents = <String?>{};
     final server = (await tester.runAsync(
         () => HttpServer.bind(InternetAddress.loopbackIPv4, 0)))!;
     server.listen((r) {
       asked.add(r.uri.path);
+      agents.add(r.headers.value('user-agent'));
       r.response.statusCode = HttpStatus.forbidden;
       r.response.close();
     });
@@ -68,6 +70,9 @@ void main() {
       await tester.pump(const Duration(seconds: 1)); // esperas de los reintentos
       await pumpReal(tester, cycles: 2, ms: 150);
     }
+    expect(agents, {'libmpv'},
+        reason: 'si hay otro, mpv ha lanzado el yt-dlp de esta máquina, que '
+            'pide por su cuenta y retrasa el error (docs/CI.md)');
     // ignore: avoid_dynamic_calls
     expect(state.hasError, isTrue, reason: 'el rechazo tiene que verse');
     // ignore: avoid_dynamic_calls
