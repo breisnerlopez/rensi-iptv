@@ -767,5 +767,8 @@
   "tv_home_row_series": "Rensi · Series",
   "tv_home_row_live": "Rensi · TV en vivo",
   "tv_home_published": "Publicado: {count} tarjetas",
-  "tv_home_not_published": "Sin publicar"
+  "tv_home_not_published": "Sin publicar",
+  "tv_home_published_hidden": "{count} tarjetas · aún no aparece en el inicio",
+  "tv_home_add_row": "Mostrar esta fila en el inicio",
+  "tv_home_add_row_subtitle": "La TV te pedirá que lo confirmes"
 }

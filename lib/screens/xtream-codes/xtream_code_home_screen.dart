@@ -120,7 +120,7 @@ class _XtreamCodeHomeScreenState extends State<XtreamCodeHomeScreen>
             TvHomeRow.series => loc.tv_home_row_series,
             TvHomeRow.live => loc.tv_home_row_live,
           };
-      TvHomeService.instance.onHomeReady();
+      TvHomeService.instance.onHomeReady(this);
     });
   }
 
@@ -177,7 +177,7 @@ class _XtreamCodeHomeScreenState extends State<XtreamCodeHomeScreen>
 
   @override
   void dispose() {
-    TvHomeService.instance.onHomeGone();
+    TvHomeService.instance.onHomeGone(this);
     WidgetsBinding.instance.removeObserver(this);
     _historyChangedSub?.cancel();
     _controller.removeListener(_onTabChanged);

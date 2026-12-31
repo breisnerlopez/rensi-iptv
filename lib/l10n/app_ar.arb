@@ -757,5 +757,8 @@
   "tv_home_row_series": "Rensi · مسلسلات",
   "tv_home_row_live": "Rensi · بث مباشر",
   "tv_home_published": "تم النشر: {count} بطاقة",
-  "tv_home_not_published": "غير منشور"
+  "tv_home_not_published": "غير منشور",
+  "tv_home_published_hidden": "{count} بطاقة · لم تظهر بعد على الشاشة الرئيسية",
+  "tv_home_add_row": "إظهار هذا الصف على الشاشة الرئيسية",
+  "tv_home_add_row_subtitle": "سيطلب منك التلفزيون التأكيد"
 }

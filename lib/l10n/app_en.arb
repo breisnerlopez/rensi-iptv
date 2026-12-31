@@ -774,5 +774,9 @@
   "tv_home_row_live": "Rensi · Live TV",
   "tv_home_published": "Published: {count} cards",
   "@tv_home_published": {"placeholders": {"count": {"type": "int"}}},
-  "tv_home_not_published": "Not published"
+  "tv_home_not_published": "Not published",
+  "tv_home_published_hidden": "{count} cards · not on the home screen yet",
+  "@tv_home_published_hidden": {"placeholders": {"count": {"type": "int"}}},
+  "tv_home_add_row": "Show this row on the home screen",
+  "tv_home_add_row_subtitle": "Your TV will ask you to confirm"
 }

@@ -757,5 +757,8 @@
   "tv_home_row_series": "Rensi · Diziler",
   "tv_home_row_live": "Rensi · Canlı TV",
   "tv_home_published": "Yayınlandı: {count} kart",
-  "tv_home_not_published": "Yayınlanmadı"
+  "tv_home_not_published": "Yayınlanmadı",
+  "tv_home_published_hidden": "{count} kart · henüz ana ekranda değil",
+  "tv_home_add_row": "Bu satırı ana ekranda göster",
+  "tv_home_add_row_subtitle": "TV'niz onaylamanızı isteyecek"
 }

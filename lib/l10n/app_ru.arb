@@ -757,5 +757,8 @@
   "tv_home_row_series": "Rensi · Сериалы",
   "tv_home_row_live": "Rensi · Прямой эфир",
   "tv_home_published": "Опубликовано: {count} карточек",
-  "tv_home_not_published": "Не опубликовано"
+  "tv_home_not_published": "Не опубликовано",
+  "tv_home_published_hidden": "{count} карточек · пока нет на главном экране",
+  "tv_home_add_row": "Показать этот ряд на главном экране",
+  "tv_home_add_row_subtitle": "Телевизор попросит подтверждение"
 }

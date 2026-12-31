@@ -2009,4 +2009,15 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get tv_home_not_published => 'Sin publicar';
+
+  @override
+  String tv_home_published_hidden(int count) {
+    return '$count tarjetas · aún no aparece en el inicio';
+  }
+
+  @override
+  String get tv_home_add_row => 'Mostrar esta fila en el inicio';
+
+  @override
+  String get tv_home_add_row_subtitle => 'La TV te pedirá que lo confirmes';
 }

@@ -2024,4 +2024,16 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get tv_home_not_published => 'Nicht veröffentlicht';
+
+  @override
+  String tv_home_published_hidden(int count) {
+    return '$count Karten · noch nicht auf dem Startbildschirm';
+  }
+
+  @override
+  String get tv_home_add_row => 'Diese Reihe auf dem Startbildschirm anzeigen';
+
+  @override
+  String get tv_home_add_row_subtitle =>
+      'Dein Fernseher bittet dich um Bestätigung';
 }

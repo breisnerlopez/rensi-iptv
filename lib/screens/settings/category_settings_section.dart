@@ -1,5 +1,6 @@
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
+import 'package:rensi_iptv/services/tv_home_service.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:provider/provider.dart';
@@ -48,6 +49,8 @@ class _CategorySettingsScreenState extends State<CategorySettingsScreen> {
       }
     });
     await UserPreferences.setLockedCategories(_lockedCategories.toList());
+    // A locked category must also leave the TV home screen (no-op off TV).
+    TvHomeService.instance.scheduleSync();
     // Locking is a no-op without a PIN — nudge the user to set one so the lock
     // actually gates content (fail-open otherwise).
     if (adding && !await ParentalService.instance.hasPin() && mounted) {
@@ -67,6 +70,7 @@ class _CategorySettingsScreenState extends State<CategorySettingsScreen> {
       }
     });
     await UserPreferences.setHiddenCategories(_hiddenCategories.toList());
+    TvHomeService.instance.scheduleSync();
     await widget.controller.refreshCategoryVisibility();
   }
 
@@ -83,6 +87,7 @@ class _CategorySettingsScreenState extends State<CategorySettingsScreen> {
       }
     });
     await UserPreferences.setHiddenCategories(_hiddenCategories.toList());
+    TvHomeService.instance.scheduleSync();
     await widget.controller.refreshCategoryVisibility();
   }
 

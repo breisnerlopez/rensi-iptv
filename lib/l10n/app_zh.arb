@@ -757,5 +757,8 @@
   "tv_home_row_series": "Rensi · 剧集",
   "tv_home_row_live": "Rensi · 直播电视",
   "tv_home_published": "已发布：{count} 张卡片",
-  "tv_home_not_published": "未发布"
+  "tv_home_not_published": "未发布",
+  "tv_home_published_hidden": "{count} 张卡片 · 尚未显示在主屏幕上",
+  "tv_home_add_row": "在主屏幕上显示此行",
+  "tv_home_add_row_subtitle": "电视会请您确认"
 }

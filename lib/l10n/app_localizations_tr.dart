@@ -1999,4 +1999,15 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get tv_home_not_published => 'Yayınlanmadı';
+
+  @override
+  String tv_home_published_hidden(int count) {
+    return '$count kart · henüz ana ekranda değil';
+  }
+
+  @override
+  String get tv_home_add_row => 'Bu satırı ana ekranda göster';
+
+  @override
+  String get tv_home_add_row_subtitle => 'TV\'niz onaylamanızı isteyecek';
 }

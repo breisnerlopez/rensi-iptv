@@ -1994,4 +1994,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tv_home_not_published => 'Not published';
+
+  @override
+  String tv_home_published_hidden(int count) {
+    return '$count cards · not on the home screen yet';
+  }
+
+  @override
+  String get tv_home_add_row => 'Show this row on the home screen';
+
+  @override
+  String get tv_home_add_row_subtitle => 'Your TV will ask you to confirm';
 }

@@ -1991,4 +1991,15 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get tv_home_not_published => 'غير منشور';
+
+  @override
+  String tv_home_published_hidden(int count) {
+    return '$count بطاقة · لم تظهر بعد على الشاشة الرئيسية';
+  }
+
+  @override
+  String get tv_home_add_row => 'إظهار هذا الصف على الشاشة الرئيسية';
+
+  @override
+  String get tv_home_add_row_subtitle => 'سيطلب منك التلفزيون التأكيد';
 }

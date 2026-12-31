@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/tv_home_service.dart';
 import 'package:rensi_iptv/controllers/watch_history_controller.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/view_state.dart';
@@ -105,6 +106,12 @@ class _M3UHomeScreenState extends State<M3UHomeScreen> {
     _historyChangedSub = EventBus()
         .on<dynamic>('history_changed')
         .listen((_) => mounted ? _history.loadWatchHistory() : null);
+    // Android TV: the home-screen rows are built from an Xtream catalogue, so
+    // under an M3U playlist the ones a previous playlist published are emptied
+    // instead of left pointing at content that is not here (no-op elsewhere).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) TvHomeService.instance.onHomeReady(this);
+    });
   }
 
 
@@ -127,6 +134,7 @@ class _M3UHomeScreenState extends State<M3UHomeScreen> {
 
   @override
   void dispose() {
+    TvHomeService.instance.onHomeGone(this);
     _historyChangedSub?.cancel();
     _controller.removeListener(_onTabChanged);
     _history.removeListener(_onHistoryChanged);

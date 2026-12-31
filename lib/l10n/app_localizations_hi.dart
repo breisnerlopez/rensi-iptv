@@ -2000,4 +2000,15 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get tv_home_not_published => 'प्रकाशित नहीं';
+
+  @override
+  String tv_home_published_hidden(int count) {
+    return '$count कार्ड · अभी होम स्क्रीन पर नहीं';
+  }
+
+  @override
+  String get tv_home_add_row => 'इस पंक्ति को होम स्क्रीन पर दिखाएँ';
+
+  @override
+  String get tv_home_add_row_subtitle => 'आपका टीवी पुष्टि करने के लिए कहेगा';
 }

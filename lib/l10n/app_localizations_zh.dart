@@ -1930,4 +1930,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get tv_home_not_published => '未发布';
+
+  @override
+  String tv_home_published_hidden(int count) {
+    return '$count 张卡片 · 尚未显示在主屏幕上';
+  }
+
+  @override
+  String get tv_home_add_row => '在主屏幕上显示此行';
+
+  @override
+  String get tv_home_add_row_subtitle => '电视会请您确认';
 }

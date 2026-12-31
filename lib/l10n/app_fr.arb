@@ -757,5 +757,8 @@
   "tv_home_row_series": "Rensi · Séries",
   "tv_home_row_live": "Rensi · TV en direct",
   "tv_home_published": "Publié : {count} cartes",
-  "tv_home_not_published": "Non publié"
+  "tv_home_not_published": "Non publié",
+  "tv_home_published_hidden": "{count} cartes · pas encore sur l'écran d'accueil",
+  "tv_home_add_row": "Afficher cette rangée sur l'écran d'accueil",
+  "tv_home_add_row_subtitle": "Votre TV vous demandera de confirmer"
 }

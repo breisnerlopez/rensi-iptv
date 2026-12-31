@@ -3785,6 +3785,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Not published'**
   String get tv_home_not_published;
+
+  /// No description provided for @tv_home_published_hidden.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} cards · not on the home screen yet'**
+  String tv_home_published_hidden(int count);
+
+  /// No description provided for @tv_home_add_row.
+  ///
+  /// In en, this message translates to:
+  /// **'Show this row on the home screen'**
+  String get tv_home_add_row;
+
+  /// No description provided for @tv_home_add_row_subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Your TV will ask you to confirm'**
+  String get tv_home_add_row_subtitle;
 }
 
 class _AppLocalizationsDelegate

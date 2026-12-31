@@ -2007,4 +2007,15 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get tv_home_not_published => 'Não publicado';
+
+  @override
+  String tv_home_published_hidden(int count) {
+    return '$count cartões · ainda não aparece no início';
+  }
+
+  @override
+  String get tv_home_add_row => 'Mostrar esta fila no início';
+
+  @override
+  String get tv_home_add_row_subtitle => 'A TV vai pedir que você confirme';
 }

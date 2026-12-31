@@ -2003,4 +2003,15 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get tv_home_not_published => 'Не опубликовано';
+
+  @override
+  String tv_home_published_hidden(int count) {
+    return '$count карточек · пока нет на главном экране';
+  }
+
+  @override
+  String get tv_home_add_row => 'Показать этот ряд на главном экране';
+
+  @override
+  String get tv_home_add_row_subtitle => 'Телевизор попросит подтверждение';
 }

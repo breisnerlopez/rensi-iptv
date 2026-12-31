@@ -1357,6 +1357,10 @@ class AppDatabase extends _$AppDatabase {
           ..where((ls) =>
               ls.playlistId.equals(playlistId) &
               ls.categoryId.isNotIn(excludedCategoryIds))
+          // The provider's own channel order (rows keep the rowid of their
+          // first import; refreshes update in place): panels list the main
+          // channels first, and without an ORDER BY SQLite may return any 20.
+          ..orderBy([(ls) => OrderingTerm.asc(ls.rowId)])
           ..limit(limit))
         .get();
     return rows.map((row) => LiveStream.fromDriftLiveStream(row)).toList();

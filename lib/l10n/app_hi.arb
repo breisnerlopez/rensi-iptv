@@ -757,5 +757,8 @@
   "tv_home_row_series": "Rensi · सीरीज़",
   "tv_home_row_live": "Rensi · लाइव टीवी",
   "tv_home_published": "प्रकाशित: {count} कार्ड",
-  "tv_home_not_published": "प्रकाशित नहीं"
+  "tv_home_not_published": "प्रकाशित नहीं",
+  "tv_home_published_hidden": "{count} कार्ड · अभी होम स्क्रीन पर नहीं",
+  "tv_home_add_row": "इस पंक्ति को होम स्क्रीन पर दिखाएँ",
+  "tv_home_add_row_subtitle": "आपका टीवी पुष्टि करने के लिए कहेगा"
 }
