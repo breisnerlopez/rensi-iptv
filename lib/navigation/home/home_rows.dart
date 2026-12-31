@@ -523,8 +523,10 @@ class MovieDetail {
     if (id <= 0) return Future.value();
     final type = s.series ? TmdbMediaType.tv : TmdbMediaType.movie;
     final key = '${type.name}|$id|$locale';
-    return _asking[key] ??= _fromTmdb(id, type, locale)
-        .whenComplete(() => _asking.remove(key));
+    // Con llaves: devolver lo que da `remove` sería esperarse a sí mismo.
+    return _asking[key] ??= _fromTmdb(id, type, locale).whenComplete(() {
+      _asking.remove(key);
+    });
   }
 
   static Future<MovieDetail?> _fromTmdb(

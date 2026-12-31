@@ -196,6 +196,7 @@ class _RedesignHomeState extends State<RedesignHome> {
         widget.continueWatching.isEmpty &&
         _shelves.myList.isEmpty &&
         _discovery.upNext.isEmpty &&
+        _discovery.because.isEmpty &&
         _popular.results.isEmpty) {
       return Material(
         color: Theme.of(context).scaffoldBackgroundColor,

@@ -91,6 +91,13 @@ Future<void> _still(WidgetTester t) async {
   }
 }
 
+/// Lo que quede a medias acaba, también la limpieza de la caché de imágenes.
+Future<void> _close(WidgetTester t) async {
+  await t.pumpWidget(const SizedBox());
+  await _still(t);
+  await t.pump(const Duration(seconds: 11));
+}
+
 final _strip = find.byKey(const ValueKey('home_context'));
 Finder _inStrip(String text) =>
     find.descendant(of: _strip, matching: find.textContaining(text));
@@ -117,6 +124,10 @@ void main() {
   setUp(() async {
     await setUpHarness();
     MovieDetail.forget();
+    // Su tarjeta ocupa el sitio de la franja en la primera fila.
+    await UserPreferences.setSetupCardDismissed(true);
+    // Lo sembrado también sale en «Añadido recientemente», que va antes.
+    await UserPreferences.setHomeRows(['-recent_movies', '-recent_series']);
     await harnessDb.insertPlaylist(fakePlaylist);
     AppState.currentPlaylist = fakePlaylist;
   });
@@ -156,8 +167,7 @@ void main() {
       expect(_inStrip('2011 · Drama'), findsOneWidget);
       expect(_inStrip('Sinopsis 1'), findsOneWidget);
       expect(t.takeException(), isNull);
-      await t.pumpWidget(const SizedBox());
-      await _still(t);
+      await _close(t);
     });
 
     testWidgets('«Porque viste…» de películas: lo que falte, de TMDb por su id '
@@ -179,7 +189,8 @@ void main() {
                   ],
                   'vote_average': 8,
                 })),
-                200);
+                200,
+                headers: {'content-type': 'application/json; charset=utf-8'});
           }));
       final items = [for (var i = 0; i < 5; i++) _entry('m$i', 'Peli $i')];
       DiscoveryService.instance = _Discovery([
@@ -205,10 +216,9 @@ void main() {
       expect(
           t.getRect(synopsis).bottom,
           lessThanOrEqualTo(
-              t.getRect(find.text('Porque viste «Otra»')).top));
+              t.getRect(find.textContaining('Porque viste')).top));
       await shot(t, 'nav_home_porque_viste.png');
-      await t.pumpWidget(const SizedBox());
-      await _still(t);
+      await _close(t);
     });
 
     for (final scale in [1.0, 1.3]) {
@@ -235,8 +245,7 @@ void main() {
         await _still(t);
         expect(_paragraph(t, _inStrip(title)).didExceedMaxLines, isFalse);
         expect(t.takeException(), isNull);
-        await t.pumpWidget(const SizedBox());
-        await _still(t);
+        await _close(t);
       });
     }
 
@@ -256,8 +265,7 @@ void main() {
       await _still(t);
       expect(_inStrip('Quedan 34 min'), findsOneWidget);
       expect(_inStrip('Una serie de faros.'), findsOneWidget);
-      await t.pumpWidget(const SizedBox());
-      await _still(t);
+      await _close(t);
     });
 
     test('de una categoría protegida no sale nada hacia TMDb', () async {
@@ -305,8 +313,7 @@ void main() {
       expect(row.isFinished, isTrue);
       expect(log, isEmpty);
       await t.pump(const Duration(seconds: 6));
-      await t.pumpWidget(const SizedBox());
-      await _still(t);
+      await _close(t);
     });
 
     testWidgets('lo que ya no está en la lista solo se reanuda, marca o quita; '
@@ -321,8 +328,7 @@ void main() {
       expect(log, isEmpty, reason: 'el foco nace en Cancelar');
       await _still(t);
       expect(focusedKey(), 'f:home:continue:perdida');
-      await t.pumpWidget(const SizedBox());
-      await _still(t);
+      await _close(t);
     });
   });
 

@@ -55,6 +55,13 @@ class _ListRedesignState extends State<ListRedesign> {
   /// Lo que se enseña; null = todo.
   ContentType? _filter;
 
+  /// Los chips de filtro. Siempre están: en el puesto queda el foco cuando
+  /// «Vaciar esta lista» desaparece con lo que ha vaciado.
+  final Map<ContentType?, FocusNode> _filterNodes = {
+    for (final type in [null, ...ContentType.values])
+      type: FocusNode(debugLabel: 'mi lista:${type?.name}'),
+  };
+
   @override
   void initState() {
     super.initState();
@@ -68,6 +75,9 @@ class _ListRedesignState extends State<ListRedesign> {
 
   @override
   void dispose() {
+    for (final n in _filterNodes.values) {
+      n.dispose();
+    }
     HardwareKeyboard.instance.removeHandler(_onKey);
     for (final s in _subs) {
       s.cancel();
@@ -148,7 +158,8 @@ class _ListRedesignState extends State<ListRedesign> {
         ),
       ],
     );
-    if (ok != true) return;
+    if (ok != true || !mounted) return;
+    _filterNodes[_filter]!.requestFocus();
     try {
       await FavoritesRepository().removeByIds([
         for (final f in mine) ...f.favIds,
@@ -272,6 +283,7 @@ class _ListRedesignState extends State<ListRedesign> {
       label,
       () => setState(() => _filter = type),
       selected: _filter == type,
+      focusNode: _filterNodes[type],
     );
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -326,12 +338,14 @@ class _ListRedesignState extends State<ListRedesign> {
     VoidCallback onTap, {
     IconData? icon,
     bool selected = false,
+    FocusNode? focusNode,
   }) {
     final m = RensiMetrics.of(context);
     return Padding(
       padding: const EdgeInsetsDirectional.only(end: RensiSpace.s2),
       child: RensiFocusable(
         key: ValueKey('f:list:chip:$id'),
+        focusNode: focusNode,
         selected: selected,
         fill: RensiColors.of(context).surface2,
         onPressed: onTap,
