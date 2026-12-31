@@ -26,6 +26,7 @@ import '../l10n/app_localizations.dart';
 import '../repositories/prefs/descargas_prefs.dart';
 import '../repositories/prefs/pref_key.dart';
 import '../repositories/user_preferences.dart';
+import '../widgets/player/controls/player_links.dart';
 import '../utils/build_media_url.dart' show kVodExtensionCandidates, swapUrlExtension;
 import '../utils/connectivity_helper.dart';
 import '../utils/credential_scrubber.dart';
@@ -242,6 +243,8 @@ class DownloadService {
   Future<void> _start() => _ready ??= _startOnce();
 
   Future<void> _startOnce() async {
+    // Antes de arrancar no hay ninguna descarga que apartar.
+    PlayerLinks.beforeOpen = yieldTo;
     for (final engine in [_background, _direct]) {
       try {
         _subs.add(engine.events.listen((e) {
@@ -1884,5 +1887,6 @@ class DownloadService {
     _runs.clear();
     _ready = null;
     _cooling.clear();
+    if (PlayerLinks.beforeOpen == yieldTo) PlayerLinks.beforeOpen = null;
   }
 }

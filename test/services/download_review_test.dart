@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/repositories/prefs/descargas_prefs.dart';
 import 'package:rensi_iptv/services/download_service.dart';
 import 'package:rensi_iptv/services/downloads/download_playback.dart';
+import 'package:rensi_iptv/widgets/player/controls/player_links.dart';
 
 import '../helpers/download_harness.dart';
 
@@ -333,5 +334,17 @@ void main() {
     await h.service.tick();
     await h.settle();
     expect(h.engine.started, hasLength(1));
+  });
+
+  test('el reproductor cede por su gancho antes de abrir', () async {
+    await h.account('p', 1);
+    await h.service.enqueueAll([h.movie('1')]);
+    await h.settle();
+    expect(h.engine.running, hasLength(1));
+    await PlayerLinks.beforeOpen!('http://panel/movie/u/p/5.mkv');
+    await h.settle();
+    expect(h.engine.running, isEmpty);
+    await h.service.disposeForTesting();
+    expect(PlayerLinks.beforeOpen, isNull);
   });
 }
