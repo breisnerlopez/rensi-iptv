@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
@@ -38,7 +41,7 @@ class _FocusHighlightState extends State<FocusHighlight> {
   bool _focused = false;
 
   void _onFocusChange(bool focused) {
-    if (focused && !_isFullyVisible()) {
+    if (focused) {
       // Pull the freshly focused tile into view across every enclosing
       // scrollable (the vertical category list *and* the horizontal
       // carousel), so D-pad travel never leaves the highlight off-screen.
@@ -49,34 +52,27 @@ class _FocusHighlightState extends State<FocusHighlight> {
       // (logo, search, avatar) out of the list's build range, so it stopped
       // existing. Netflix and Google TV anchor the focused row instead of
       // recentring on every focus change.
-      Scrollable.ensureVisible(
+      final box = context.findRenderObject();
+      final size = box is RenderBox && box.hasSize ? box.size : Size.zero;
+      final big = ResponsiveHelper.isDesktopOrTV(context);
+      // The ring is painted on the element once GROWN, so that is the box that
+      // has to fit, not the one the layout knows about.
+      final growth = big ? (widget.scale - 1) / 2 : 0.0;
+      FocusReveal.reveal(
         context,
+        margin: EdgeInsets.symmetric(
+          horizontal: size.width * growth,
+          vertical: size.height * growth,
+        ),
         alignment: 0.5,
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeInOut,
+        // Inside a [FocusRevealRow] the row owns the vertical position.
+        horizontalOnly:
+            context.findAncestorWidgetOfExactType<FocusRevealRow>() != null,
       );
     }
     if (focused != _focused) {
       setState(() => _focused = focused);
     }
-  }
-
-  /// True when this element already sits entirely inside every enclosing
-  /// viewport, i.e. there is nothing to scroll into view.
-  bool _isFullyVisible() {
-    final box = context.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize) return false;
-    final viewport = RenderAbstractViewport.maybeOf(box);
-    if (viewport == null) return true; // not inside a scrollable at all
-    final scrollable = Scrollable.maybeOf(context);
-    if (scrollable == null) return true;
-
-    final target = MatrixUtils.transformRect(
-      box.getTransformTo(viewport as RenderObject),
-      Offset.zero & box.size,
-    );
-    final bounds = Offset.zero & (viewport as RenderBox).size;
-    return bounds.contains(target.topLeft) && bounds.contains(target.bottomRight);
   }
 
   @override
@@ -133,6 +129,113 @@ class _FocusHighlightState extends State<FocusHighlight> {
           child: RepaintBoundary(child: observer),
         ),
       ),
+    );
+  }
+}
+
+/// Top/bottom margin a television may crop: 5% of the panel, 27dp at 540dp.
+double tvVerticalInset(BuildContext context) => math.max(
+    27.0,
+    MediaQuery.sizeOf(context).height * ResponsiveHelper.overscanFraction);
+
+/// Scrolls focused things into view, one scrollable at a time.
+abstract final class FocusReveal {
+  /// Brings the box of [context], grown by [margin], inside every enclosing
+  /// viewport. Viewports that already show it whole are left alone.
+  ///
+  /// Works from scroll offsets rather than painted positions: directional
+  /// traversal jumps the scrollables just before the focus change is notified,
+  /// so whatever is on screen at this point is one frame out of date. The old
+  /// check read those stale positions, and only for the innermost viewport —
+  /// a poster cut by the bottom of the page counted as visible because its
+  /// horizontal carousel showed it whole.
+  ///
+  /// With [alignment] null it scrolls the minimum distance; otherwise it places
+  /// the box at that fraction of the viewport.
+  static void reveal(
+    BuildContext context, {
+    EdgeInsets margin = EdgeInsets.zero,
+    double? alignment,
+    bool horizontalOnly = false,
+  }) {
+    final target = context.findRenderObject();
+    if (target is! RenderBox || !target.hasSize) return;
+    final rect = margin.inflateRect(Offset.zero & target.size);
+
+    var scrollable = Scrollable.maybeOf(context);
+    while (scrollable != null) {
+      final position = scrollable.position;
+      final vertical = axisDirectionToAxis(scrollable.axisDirection) ==
+          Axis.vertical;
+      final viewport = _viewportOf(target, scrollable);
+      if (viewport != null &&
+          position.hasContentDimensions &&
+          !(vertical && horizontalOnly)) {
+        double offsetAt(double a) =>
+            viewport.getOffsetToReveal(target, a, rect: rect).offset;
+        final start = offsetAt(0); // leading edge flush with the viewport's
+        final end = offsetAt(1); // trailing edge flush with the viewport's
+        final now = position.pixels;
+        final fits = end <= start + precisionErrorTolerance;
+        final visible = fits &&
+            now >= end - precisionErrorTolerance &&
+            now <= start + precisionErrorTolerance;
+        if (!visible) {
+          final to = alignment != null
+              ? offsetAt(alignment)
+              // Too tall to fit: keep the trailing edge, where a row has its
+              // posters, rather than the title.
+              : (!fits || now < end ? end : start);
+          position.animateTo(
+            to.clamp(position.minScrollExtent, position.maxScrollExtent),
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeInOut,
+          );
+        }
+      }
+      scrollable = Scrollable.maybeOf(scrollable.context);
+    }
+  }
+
+  /// The viewport that belongs to [scrollable], walking up from [target].
+  static RenderAbstractViewport? _viewportOf(
+      RenderObject target, ScrollableState scrollable) {
+    final limit = scrollable.context.findRenderObject();
+    RenderAbstractViewport? found;
+    RenderObject? node = target;
+    while (node != null && node != limit) {
+      node = node.parent;
+      if (node is RenderAbstractViewport) found = node;
+    }
+    return found;
+  }
+}
+
+/// A block (title + carousel, or the hero) that scrolls into view as a unit
+/// when the focus enters it, clear of the overscan margin.
+class FocusRevealRow extends StatelessWidget {
+  const FocusRevealRow({super.key, required this.child, this.topMargin});
+
+  final Widget child;
+
+  /// Room kept above the block. Defaults to the overscan margin.
+  final double? topMargin;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!ResponsiveHelper.isDesktopOrTV(context)) return child;
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onFocusChange: (focused) {
+        if (!focused) return;
+        final safe = tvVerticalInset(context);
+        FocusReveal.reveal(
+          context,
+          margin: EdgeInsets.only(top: topMargin ?? safe, bottom: safe),
+        );
+      },
+      child: child,
     );
   }
 }
