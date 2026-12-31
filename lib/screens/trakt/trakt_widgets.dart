@@ -80,7 +80,6 @@ class TraktButton extends StatelessWidget {
     final text = Text(label, textAlign: TextAlign.center);
     return FocusHighlight(
       borderRadius: BorderRadius.circular(12),
-      scale: 1,
       child: primary
           ? FilledButton(
               autofocus: autofocus,
@@ -130,7 +129,6 @@ class TraktRow extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 6),
       child: FocusHighlight(
         borderRadius: BorderRadius.circular(12),
-        scale: 1,
         child: Material(
           color: r.surface2,
           borderRadius: BorderRadius.circular(10),
