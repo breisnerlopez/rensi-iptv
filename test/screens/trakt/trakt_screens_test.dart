@@ -7,6 +7,7 @@ import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/design/design.dart'
     show RensiListRow, RensiSwitchMark;
 import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/settings/trakt_settings_card.dart';
 import 'package:rensi_iptv/screens/trakt/trakt_connect_screen.dart';
 import 'package:rensi_iptv/screens/trakt/trakt_review_screen.dart';
@@ -537,10 +538,13 @@ void main() {
         h.service = h.create();
       });
       await show(tester, card(), tv: true);
-      final row = tester.widget<SwitchListTile>(
-          find.byKey(const ValueKey('f:trakt:enviar_lo_visto')));
-      expect(row.value, isFalse);
-      expect(row.onChanged, isNotNull);
+      expect(h.service.settings.send, isFalse);
+      expect(await UserPreferences.getTraktSend(), isFalse);
+      final row = find.byKey(const ValueKey('f:trakt:enviar_lo_visto'));
+      final mark = find.descendant(
+          of: row, matching: find.byType(RensiSwitchMark));
+      expect(tester.widget<RensiSwitchMark>(mark).on, isFalse);
+      expect(tester.widget<RensiListRow>(row).onPressed, isNotNull);
     });
 
     testWidgets('interruptor de envío y línea de última sincronización',
