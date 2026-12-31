@@ -2,10 +2,14 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:rensi_iptv/models/category.dart';
+import 'package:rensi_iptv/models/category_type.dart';
 import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/live_stream.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/series.dart';
@@ -22,9 +26,12 @@ import 'package:rensi_iptv/repositories/catalog_repository.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/settings/settings_screen.dart';
+import 'package:rensi_iptv/screens/xtream-codes/xtream_code_home_screen.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/discovery/discovery_service.dart';
 import 'package:rensi_iptv/services/discovery/discovery_storage.dart';
+import 'package:rensi_iptv/services/live/live_rules.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/tmdb_credentials_service.dart';
 import 'package:rensi_iptv/services/tmdb_service.dart';
 import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
@@ -273,9 +280,160 @@ void main() {
       final h = _watch('m');
       expect((await spotlightOfWatched(h))!.tmdbId, 603);
       await UserPreferences.setHiddenCategories(['c']);
-      final hidden = (await spotlightOfWatched(h))!;
-      expect(hidden.tmdbId, isNull);
-      expect(hidden.movie, isNotNull);
+      expect(await spotlightOfWatched(h), isNull);
+      await UserPreferences.setHiddenCategories([]);
+      await UserPreferences.setLockedCategories(['c']);
+      expect(await spotlightOfWatched(h), isNull);
+      // Con el PIN abierto se ve aquí, pero no se pregunta por ella.
+      addTearDown(ParentalService.instance.relock);
+      await ParentalService.instance.setPin('1234');
+      final open = (await spotlightOfWatched(h))!;
+      expect(open.tmdbId, isNull);
+      expect(open.movie, isNotNull);
+    });
+  });
+
+  group('nada privado asoma en el Inicio sin el PIN:', () {
+    /// Una película, una serie y un canal de la categoría «z», a medias y en Mi
+    /// lista. Devuelve lo que se pidió a TMDb.
+    Future<List<Uri>> open(WidgetTester t, String how, ContentType type,
+        {bool pin = false}) async {
+      late Playlist p;
+      final asked = <Uri>[];
+      TmdbCredentialsService.debugDefaultOverride = 'clave';
+      MovieDetail.tmdb = () => TmdbService(client: MockClient((r) async {
+            asked.add(r.url);
+            return http.Response('{}', 404);
+          }));
+      DiscoveryService.instance = _Discovery(const []);
+      await UserPreferences.setHomeRows([]);
+      await t.runAsync(() async {
+        await harnessDb.deletePlaylistById('p1');
+        p = await seedXtreamHome(harnessDb);
+        AppState.currentPlaylist = p;
+        await harnessDb.insertCategories([
+          for (final k in CategoryType.values)
+            Category(
+                categoryId: 'z',
+                categoryName: how == 'adultos' ? 'XXX Adultos' : 'Zeta',
+                parentId: 0,
+                playlistId: p.id,
+                type: k),
+        ]);
+        final repo = FavoritesRepository();
+        switch (type) {
+          case ContentType.vod:
+            await harnessDb.insertVodStreams([
+              VodStream(
+                  streamId: 'zz',
+                  name: 'Prohibida',
+                  streamIcon: '',
+                  categoryId: 'z',
+                  rating: '7',
+                  rating5based: 3.5,
+                  containerExtension: 'mp4',
+                  playlistId: p.id,
+                  tmdbId: 5,
+                  createdAt: DateTime(2027)),
+            ]);
+          case ContentType.series:
+            await harnessDb.insertSeriesStreams([
+              SeriesStream(
+                  playlistId: p.id,
+                  seriesId: 'zz',
+                  name: 'Prohibida',
+                  categoryId: 'z',
+                  plot: 'SINOPSIS PROHIBIDA',
+                  tmdbId: 5,
+                  lastModified: '1900000000',
+                  backdropPath: const ['http://img/prohibido.jpg']),
+            ]);
+          case ContentType.liveStream:
+            await harnessDb.insertLiveStreams([
+              LiveStream(
+                  streamId: 'zz',
+                  name: 'Prohibida',
+                  streamIcon: '',
+                  categoryId: 'z',
+                  epgChannelId: '',
+                  playlistId: p.id),
+            ]);
+        }
+        await repo.addFavorite(ContentItem('zz', 'Prohibida', '', type));
+        await WatchHistoryService().saveWatchHistory(WatchHistory(
+            playlistId: p.id,
+            contentType: type,
+            streamId: type == ContentType.series ? 'ze' : 'zz',
+            seriesId: type == ContentType.series ? 'zz' : null,
+            title: 'Prohibida a medias',
+            watchDuration: const Duration(minutes: 30),
+            totalDuration: const Duration(minutes: 64),
+            lastWatched: DateTime(2026)));
+        if (how == 'bloqueada') await UserPreferences.setLockedCategories(['z']);
+        if (how == 'oculta') await UserPreferences.setHiddenCategories(['z']);
+        if (how == 'canal bloqueado' || how == 'canal oculto') {
+          final item = (await FavoritesRepository().resolveFavorite(
+                  (await FavoritesRepository().getAllFavorites()).single))!
+              .content;
+          await (how == 'canal bloqueado'
+              ? LiveRules.setLocked
+              : LiveRules.setHidden)(p.id, [LiveRules.keyOf(item)], true);
+        }
+        if (pin) await ParentalService.instance.setPin('1234');
+      });
+      addTearDown(ParentalService.instance.relock);
+      // Alta, para que se construyan todas las filas de arriba.
+      await pumpAt(t, XtreamCodeHomeScreen(playlist: p), const Size(960, 2400));
+      await _still(t);
+      return asked;
+    }
+
+    final title = find.textContaining('Prohibida', skipOffstage: false);
+    final plot = find.textContaining('SINOPSIS', skipOffstage: false);
+    final art = find.byKey(const ValueKey('http://img/prohibido.jpg'),
+        skipOffstage: false);
+
+    for (final type in ContentType.values) {
+      testWidgets('${type.name}: sin restricción sí se ve', (t) async {
+        await open(t, 'nada', type);
+        expect(title, findsWidgets);
+        if (type == ContentType.series) expect(plot, findsWidgets);
+        await _close(t);
+      });
+
+      for (final how in [
+        'bloqueada', 'oculta', 'adultos', //
+        if (type == ContentType.liveStream) ...['canal bloqueado', 'canal oculto'],
+      ]) {
+        testWidgets('${type.name}, $how', (t) async {
+          final asked = await open(t, how, type);
+          expect(find.byType(RedesignHome), findsOneWidget);
+          expect(title, findsNothing);
+          expect(plot, findsNothing);
+          expect(art, findsNothing);
+          expect(asked.where((u) => u.path.endsWith('/5')), isEmpty);
+          await _close(t);
+        });
+      }
+    }
+
+    testWidgets('con el PIN abierto se ve lo bloqueado, sin preguntar a TMDb; '
+        'al cerrarlo se va', (t) async {
+      final asked = await open(t, 'bloqueada', ContentType.series, pin: true);
+      expect(title, findsWidgets);
+      expect(plot, findsWidgets);
+      expect(asked.where((u) => u.path.endsWith('/5')), isEmpty);
+      ParentalService.instance.relock();
+      // Como al volver de Ajustes: el Inicio deja de verse y vuelve.
+      final navigator = t.state<NavigatorState>(find.byType(Navigator).first);
+      navigator.push(MaterialPageRoute<void>(builder: (_) => const Material()));
+      await _still(t);
+      navigator.pop();
+      await _still(t);
+      await _still(t);
+      expect(title, findsNothing);
+      expect(plot, findsNothing);
+      await _close(t);
     });
   });
 
@@ -313,6 +471,25 @@ void main() {
       expect(row.isFinished, isTrue);
       expect(log, isEmpty);
       await t.pump(const Duration(seconds: 6));
+      await _close(t);
+    });
+
+    testWidgets('MENU dos veces seguidas abre un solo menú', (t) async {
+      await harnessDb.insertVodStreams([_movie('m', 'Peli')]);
+      DiscoveryService.instance = _Discovery(const []);
+      await pumpAt(t, _home(watching: [_watch('m')]), tv960);
+      await _still(t);
+      await t.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+      await t.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+      await _still(t);
+      expect(find.text('Reanudar'), findsOneWidget);
+      await androidBack(t);
+      await _still(t);
+      expect(find.text('Reanudar'), findsNothing);
+      // Y cerrado, vuelve a abrirse.
+      await t.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+      await _still(t);
+      expect(find.text('Reanudar'), findsOneWidget);
       await _close(t);
     });
 

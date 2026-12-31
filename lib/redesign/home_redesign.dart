@@ -190,9 +190,13 @@ class _RedesignHomeState extends State<RedesignHome> {
 
   @override
   Widget build(BuildContext context) {
-    final categories =
-        homeCategories(widget.movieCategories, widget.seriesCategories);
-    if (categories.isEmpty &&
+    final filter = _shelves.filter;
+    final categories = filter == null
+        ? const <CategoryViewModel>[]
+        : homeCategories(filter.categories(widget.movieCategories),
+            filter.categories(widget.seriesCategories));
+    if (filter != null &&
+        categories.isEmpty &&
         widget.continueWatching.isEmpty &&
         _shelves.myList.isEmpty &&
         _discovery.upNext.isEmpty &&

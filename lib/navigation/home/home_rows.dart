@@ -18,7 +18,7 @@ import 'package:rensi_iptv/navigation/home/home_layout.dart';
 import 'package:rensi_iptv/repositories/catalog_repository.dart'
     show CatalogEntry;
 import 'package:rensi_iptv/services/app_state.dart';
-import 'package:rensi_iptv/services/discovery/discovery_service.dart';
+import 'package:rensi_iptv/services/home_filter.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/tmdb_service.dart';
@@ -128,7 +128,8 @@ Future<Map<String, EpisodeLabel>> loadEpisodeLabels(
 enum _WatchPick { resume, restart, detail, watched, remove }
 
 /// «Más opciones» de una tarjeta de «Seguir viendo» (OK mantenido, MENU o toque
-/// largo). [onRemove] la quita, ya confirmado.
+/// largo). [onRemove] la quita, ya confirmado. Antes de abrirse lee la base: otra
+/// pulsación mientras tanto no abre un segundo menú.
 Future<void> showWatchMenu(
   BuildContext tile,
   WatchHistory h, {
@@ -136,39 +137,22 @@ Future<void> showWatchMenu(
   required VoidCallback onResume,
   required VoidCallback onRemove,
 }) async {
-  final loc = tile.loc;
+  if (_watchMenuOn?.mounted ?? false) return;
+  final _WatchPick? pick;
+  final ContentItem? item;
   // La tarjeta puede desaparecer con el menú abierto (llega otro historial).
-  final navigator = Navigator.of(tile);
-  final item = await _titleOf(h);
-  if (!tile.mounted) return;
-  final movie = h.contentType == ContentType.vod;
-  final pick = await showRensiMenu<_WatchPick>(tile, title: title, items: [
-    RensiMenuItem(
-        label: loc.nav_resume,
-        icon: RensiIcons.play,
-        value: _WatchPick.resume),
-    // De un episodio, en su ficha: aquí no está la cola de la temporada.
-    if (movie && item != null)
-      RensiMenuItem(
-          label: loc.fic_from_start,
-          icon: RensiIcons.restart,
-          value: _WatchPick.restart),
-    if (item != null)
-      RensiMenuItem(
-          label: loc.nav_go_to_detail,
-          icon: RensiIcons.info,
-          value: _WatchPick.detail),
-    RensiMenuItem(
-        label: loc.cat_mark_watched,
-        icon: RensiIcons.watched,
-        value: _WatchPick.watched),
-    RensiMenuItem(
-        label: loc.remove_from_history,
-        icon: RensiIcons.close,
-        value: _WatchPick.remove),
-  ]);
+  final navigator = _watchMenuOn = Navigator.of(tile);
+  try {
+    item = await _titleOf(h);
+    if (!tile.mounted) return;
+    pick = await _askWatchMenu(tile, h, item, title);
+  } finally {
+    _watchMenuOn = null;
+  }
   final context = navigator.context;
-  if (pick == null || !context.mounted) return;
+  if (!context.mounted) return;
+  final loc = context.loc;
+  if (pick == null) return;
   switch (pick) {
     case _WatchPick.resume:
       onResume();
@@ -210,6 +194,41 @@ Future<void> showWatchMenu(
     case _WatchPick.remove:
       if (await confirmRemoveFromHistory(context)) onRemove();
   }
+}
+
+/// Dónde está abierto (o abriéndose) el menú. Si ese navegador desaparece con él
+/// puesto, no deja bloqueados los siguientes.
+NavigatorState? _watchMenuOn;
+
+Future<_WatchPick?> _askWatchMenu(
+    BuildContext tile, WatchHistory h, ContentItem? item, String title) {
+  final loc = tile.loc;
+  final movie = h.contentType == ContentType.vod;
+  return showRensiMenu<_WatchPick>(tile, title: title, items: [
+    RensiMenuItem(
+        label: loc.nav_resume,
+        icon: RensiIcons.play,
+        value: _WatchPick.resume),
+    // De un episodio, en su ficha: aquí no está la cola de la temporada.
+    if (movie && item != null)
+      RensiMenuItem(
+          label: loc.fic_from_start,
+          icon: RensiIcons.restart,
+          value: _WatchPick.restart),
+    if (item != null)
+      RensiMenuItem(
+          label: loc.nav_go_to_detail,
+          icon: RensiIcons.info,
+          value: _WatchPick.detail),
+    RensiMenuItem(
+        label: loc.cat_mark_watched,
+        icon: RensiIcons.watched,
+        value: _WatchPick.watched),
+    RensiMenuItem(
+        label: loc.remove_from_history,
+        icon: RensiIcons.close,
+        value: _WatchPick.remove),
+  ]);
 }
 
 /// La película o la serie de [h] en la lista activa; null si ya no está.
@@ -428,46 +447,32 @@ class HomeSpotlight {
       );
 }
 
-/// Lo guardado de la película o la serie de [h]. Si su categoría está oculta,
-/// protegida o es de adultos, sin id de TMDb: no se le pregunta por ella.
+/// Lo guardado de la película o la serie de [h]; nada si no puede asomar sin el
+/// PIN. Con él abierto se ve, pero sin id de TMDb: no se le pregunta por ella.
 Future<HomeSpotlight?> spotlightOfWatched(WatchHistory h) async {
   final db = getIt<AppDatabase>();
-  final HomeSpotlight found;
-  final String? category;
   final series = h.contentType == ContentType.series;
-  if (series) {
-    final s = h.seriesId == null
-        ? null
-        : await db.findSeriesById(h.seriesId!, h.playlistId);
-    if (s == null) return null;
-    final plot = (s.plot ?? '').trim();
-    final art = s.backdropPath?.firstOrNull ?? '';
-    category = s.categoryId;
-    found = HomeSpotlight(
-      id: '',
-      title: s.name,
-      synopsis: plot.isEmpty ? null : plot,
-      backdrop: art.isEmpty ? null : art,
-      tmdbId: s.tmdbId,
-      series: true,
-    );
-  } else {
-    final m = await db.findMovieById(h.streamId, h.playlistId);
-    if (m == null) return null;
-    category = m.categoryId;
-    found = HomeSpotlight(id: '', title: m.name, tmdbId: m.tmdbId, movie: m);
-  }
-  if (found.tmdbId == null) return found;
-  final scope = await DiscoveryService.instance.scope();
-  return scope.isPublic(h.playlistId, category, series: series)
-      ? found
-      : HomeSpotlight(
-          id: '',
-          title: found.title,
-          synopsis: found.synopsis,
-          backdrop: found.backdrop,
-          movie: found.movie,
-        );
+  final s = series && h.seriesId != null
+      ? await db.findSeriesById(h.seriesId!, h.playlistId)
+      : null;
+  final m = series ? null : await db.findMovieById(h.streamId, h.playlistId);
+  if (s == null && m == null) return null;
+  final category = s?.categoryId ?? m?.categoryId;
+  final filter = await HomeFilter.load();
+  if (!filter.shows(h.playlistId, category, h.contentType)) return null;
+  final plot = (s?.plot ?? '').trim();
+  final art = s?.backdropPath?.firstOrNull ?? '';
+  return HomeSpotlight(
+    id: '',
+    title: s?.name ?? m!.name,
+    synopsis: plot.isEmpty ? null : plot,
+    backdrop: art.isEmpty ? null : art,
+    tmdbId: filter.isPublic(h.playlistId, category, h.contentType)
+        ? s?.tmdbId ?? m?.tmdbId
+        : null,
+    series: series,
+    movie: m,
+  );
 }
 
 /// Sinopsis y fondo de una película o serie: las listas no los traen. Primero TMDb (en
