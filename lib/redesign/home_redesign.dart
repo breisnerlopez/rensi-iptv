@@ -163,19 +163,31 @@ class RedesignHome extends StatelessWidget {
           onDownloads: onDownloads,
           playlistSwitcher: playlistSwitcher),
       if (hero != null)
-        _Hero(item: hero, onOpen: onOpen, onPlay: onPlay, tv: tv),
+        FocusRevealRow(
+          // Returning to the hero also brings back the bar above it.
+          topMargin: 80,
+          child: _Hero(item: hero, onOpen: onOpen, onPlay: onPlay, tv: tv),
+        ),
       const SizedBox(height: 8),
       if (continueWatching.isNotEmpty) ...[
-        SectionHeader(
-          title: context.loc.continue_watching,
-          sidePad: sidePad,
-          actionLabel: onSeeAllContinue != null ? context.loc.see_all : null,
-          onAction: onSeeAllContinue,
+        FocusRevealRow(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SectionHeader(
+                title: context.loc.continue_watching,
+                sidePad: sidePad,
+                actionLabel:
+                    onSeeAllContinue != null ? context.loc.see_all : null,
+                onAction: onSeeAllContinue,
+              ),
+              _ContinueRail(
+                  items: continueWatching,
+                  onResume: onResume,
+                  onRemove: onRemove),
+            ],
+          ),
         ),
-        _ContinueRail(
-            items: continueWatching,
-            onResume: onResume,
-            onRemove: onRemove),
         const SizedBox(height: 26),
       ],
       // "Popular" (this month / year / all time) — self-contained; hides itself
@@ -202,7 +214,7 @@ class RedesignHome extends StatelessWidget {
       body: SafeArea(
         bottom: false,
         child: ListView.builder(
-          padding: const EdgeInsets.only(bottom: 18),
+          padding: EdgeInsets.only(bottom: tv ? tvVerticalInset(context) : 18),
           itemCount: leading.length +
               (showEmpty ? 1 : cats.length + (showSparseHint ? 1 : 0)),
           itemBuilder: (context, index) {
@@ -327,24 +339,31 @@ class _CategoryRail extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SectionHeader(
-          title: RedesignHome._railTitle(context, category),
-          sidePad: sidePad,
-          actionLabel: hasMore ? context.loc.see_all : null,
-          onAction: hasMore ? () => onSeeAll!(category) : null,
-        ),
-        RensiRail(
-          sidePadding: sidePad,
-          posterWidth: posterWidth,
-          children: [
-            for (var i = 0; i < items.length; i++)
-              RensiPoster(
-                item: items[i],
-                width: posterWidth,
-                autofocus: autofocusFirst && i == 0,
-                onTap: () => onOpen(items[i]),
+        FocusRevealRow(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SectionHeader(
+                title: RedesignHome._railTitle(context, category),
+                sidePad: sidePad,
+                actionLabel: hasMore ? context.loc.see_all : null,
+                onAction: hasMore ? () => onSeeAll!(category) : null,
               ),
-          ],
+              RensiRail(
+                sidePadding: sidePad,
+                posterWidth: posterWidth,
+                children: [
+                  for (var i = 0; i < items.length; i++)
+                    RensiPoster(
+                      item: items[i],
+                      width: posterWidth,
+                      autofocus: autofocusFirst && i == 0,
+                      onTap: () => onOpen(items[i]),
+                    ),
+                ],
+              ),
+            ],
+          ),
         ),
         SizedBox(height: tv ? 34 : 26),
       ],
@@ -839,6 +858,7 @@ class _ContinueRail extends StatelessWidget {
         content: Text(context.loc.remove_from_history_confirmation),
         actions: [
           TextButton(
+            autofocus: true,
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: Text(context.loc.cancel),
           ),
@@ -855,11 +875,18 @@ class _ContinueRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final r = rensi(context);
+    // Same clipping as RensiRail: on TV the 130dp card gains a 3dp ring and
+    // grows 6% inside a list that cuts at its bounds, and 20dp of side padding
+    // left the first card inside the overscan crop (and out of line with the
+    // title above it).
+    final tv = ResponsiveHelper.isDesktopOrTV(context);
     return SizedBox(
-      height: 134,
+      height: tv ? 136 + 2 * 6 : 134,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+        padding: tv
+            ? const EdgeInsets.symmetric(horizontal: 48, vertical: 6)
+            : const EdgeInsets.fromLTRB(20, 0, 20, 4),
         itemCount: items.length,
         separatorBuilder: (_, __) => const SizedBox(width: 12),
         itemBuilder: (_, i) {
@@ -1193,14 +1220,21 @@ class _PopularRailState extends State<_PopularRail> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SectionHeader(title: context.loc.popular_section_title, sidePad: widget.sidePad),
-        _chipRow(),
-        FocusScope(
-          node: _railScope,
-          child: RensiRail(
-            sidePadding: widget.sidePad,
-            posterWidth: widget.posterWidth,
-            children: [for (final gsr in results) _poster(gsr)],
+        FocusRevealRow(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SectionHeader(title: context.loc.popular_section_title, sidePad: widget.sidePad),
+              _chipRow(),
+              FocusScope(
+                node: _railScope,
+                child: RensiRail(
+                  sidePadding: widget.sidePad,
+                  posterWidth: widget.posterWidth,
+                  children: [for (final gsr in results) _poster(gsr)],
+                ),
+              ),
+            ],
           ),
         ),
         SizedBox(height: widget.tv ? 34 : 26),

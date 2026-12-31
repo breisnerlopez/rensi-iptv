@@ -381,16 +381,24 @@ String _videoDecoder = 'auto';
       context: context,
       builder: (ctx) {
         String? err;
-        return StatefulBuilder(
+        return _DisposeWithDialog(
+          disposables: [c1, c2],
+          child: StatefulBuilder(
           builder: (ctx, setLocal) => AlertDialog(
+            // The keyboard leaves half a panel on TV.
+            scrollable: true,
             title: Text(context.loc.parental_set_pin),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TvFieldTraversal(
-                  child: TextField(
+                TvFieldTraversal.editOnOk(
+                    builder: (context, field) => TextField(
                     controller: c1,
                     autofocus: true,
+                    focusNode: field.focusNode,
+                    readOnly: field.readOnly,
+                    onTap: field.onTap,
+                    onEditingComplete: field.onEditingComplete,
                     obscureText: true,
                     keyboardType: TextInputType.number,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
@@ -401,9 +409,13 @@ String _videoDecoder = 'auto';
                     ),
                   ),
                 ),
-                TvFieldTraversal(
-                  child: TextField(
+                TvFieldTraversal.editOnOk(
+                    builder: (context, field) => TextField(
                     controller: c2,
+                    focusNode: field.focusNode,
+                    readOnly: field.readOnly,
+                    onTap: field.onTap,
+                    onEditingComplete: field.onEditingComplete,
                     obscureText: true,
                     keyboardType: TextInputType.number,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
@@ -433,6 +445,7 @@ String _videoDecoder = 'auto';
               ),
             ],
           ),
+          ),
         );
       },
     );
@@ -446,6 +459,7 @@ String _videoDecoder = 'auto';
         content: Text(context.loc.clear_all_history_confirmation),
         actions: [
           TextButton(
+            autofocus: true,
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: Text(context.loc.cancel),
           ),
@@ -540,112 +554,123 @@ String _videoDecoder = 'auto';
   }) async {
     final controller = TextEditingController();
     final confirmController = TextEditingController();
+    // Outside the builder: a rebuild must not swap (and leak) the focused node.
+    final confirmNode = FocusNode();
     String? errorText;
-    try {
-      return await showDialog<String?>(
-        context: context,
-        builder: (dialogContext) {
-          final confirmNode = FocusNode();
-          return StatefulBuilder(
-            builder: (statefulContext, setLocal) {
-              void confirmSubmit() {
-                final value = controller.text;
-                if (requireConfirm && value != confirmController.text) {
-                  setLocal(() {
-                    errorText = context.loc.backup_passphrase_mismatch;
-                  });
-                  return;
-                }
-                Navigator.pop(dialogContext, value);
+    return showDialog<String?>(
+      context: context,
+      builder: (dialogContext) {
+        return _DisposeWithDialog(
+          disposables: [controller, confirmController, confirmNode],
+          child: StatefulBuilder(
+          builder: (statefulContext, setLocal) {
+            void confirmSubmit() {
+              final value = controller.text;
+              if (requireConfirm && value != confirmController.text) {
+                setLocal(() {
+                  errorText = context.loc.backup_passphrase_mismatch;
+                });
+                return;
               }
+              Navigator.pop(dialogContext, value);
+            }
 
-              return AlertDialog(
-                title: Text(title),
-                content: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(subtitle),
-                    const SizedBox(height: 12),
-                    TvFieldTraversal(child: TextField(
-                      controller: controller,
-                      autofocus: true,
+            return AlertDialog(
+              // The keyboard leaves half a panel on TV.
+              scrollable: true,
+              title: Text(title),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(subtitle),
+                  const SizedBox(height: 12),
+                  TvFieldTraversal.editOnOk(
+                    builder: (context, field) => TextField(
+                    controller: controller,
+                    autofocus: true,
+                    focusNode: field.focusNode,
+                    readOnly: field.readOnly,
+                    onTap: field.onTap,
+                    onEditingComplete: field.onEditingComplete,
+                    obscureText: true,
+                    textInputAction: requireConfirm
+                        ? TextInputAction.next
+                        : TextInputAction.done,
+                    onSubmitted: (_) {
+                      if (requireConfirm) {
+                        confirmNode.requestFocus();
+                      } else {
+                        confirmSubmit();
+                      }
+                    },
+                    decoration: InputDecoration(
+                      labelText: context.loc.backup_passphrase_field,
+                      prefixIcon: Icon(Icons.lock_outline,
+                          color: Theme.of(context).colorScheme.primary),
+                      errorText: errorText,
+                    ),
+                  )),
+                  if (requireConfirm) ...[
+                    const SizedBox(height: 8),
+                    TvFieldTraversal.editOnOk(
+                      focusNode: confirmNode,
+                      builder: (context, field) => TextField(
+                      controller: confirmController,
+                      focusNode: field.focusNode,
+                      readOnly: field.readOnly,
+                      onTap: field.onTap,
+                      onEditingComplete: field.onEditingComplete,
                       obscureText: true,
-                      textInputAction: requireConfirm
-                          ? TextInputAction.next
-                          : TextInputAction.done,
-                      onSubmitted: (_) {
-                        if (requireConfirm) {
-                          confirmNode.requestFocus();
-                        } else {
-                          confirmSubmit();
-                        }
-                      },
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => confirmSubmit(),
                       decoration: InputDecoration(
-                        labelText: context.loc.backup_passphrase_field,
+                        labelText: context.loc.backup_passphrase_confirm,
                         prefixIcon: Icon(Icons.lock_outline,
                             color: Theme.of(context).colorScheme.primary),
-                        errorText: errorText,
                       ),
                     )),
-                    if (requireConfirm) ...[
-                      const SizedBox(height: 8),
-                      TvFieldTraversal(child: TextField(
-                        controller: confirmController,
-                        focusNode: confirmNode,
-                        obscureText: true,
-                        textInputAction: TextInputAction.done,
-                        onSubmitted: (_) => confirmSubmit(),
-                        decoration: InputDecoration(
-                          labelText: context.loc.backup_passphrase_confirm,
-                          prefixIcon: Icon(Icons.lock_outline,
-                              color: Theme.of(context).colorScheme.primary),
-                        ),
-                      )),
-                      const SizedBox(height: 8),
-                      Text(
-                        context.loc.backup_plain_warning,
-                        style: TextStyle(
-                          color: Theme.of(statefulContext).colorScheme.error,
-                          fontSize: 12,
-                        ),
+                    const SizedBox(height: 8),
+                    Text(
+                      context.loc.backup_plain_warning,
+                      style: TextStyle(
+                        color: Theme.of(statefulContext).colorScheme.error,
+                        fontSize: 12,
                       ),
-                    ],
+                    ),
                   ],
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(dialogContext, null),
-                    child: Text(context.loc.cancel),
-                  ),
-                  if (!forImport && !requireConfirm)
-                    TextButton(
-                      onPressed: () => Navigator.pop(dialogContext, ''),
-                      child: Text(context.loc.backup_skip_encryption),
-                    ),
-                  if (requireConfirm)
-                    TextButton(
-                      onPressed: () => Navigator.pop(dialogContext, ''),
-                      child: Text(context.loc.backup_skip_encryption),
-                    ),
-                  FilledButton(
-                    onPressed: confirmSubmit,
-                    child: Text(
-                      forImport
-                          ? context.loc.tmdb_search_button
-                          : context.loc.backup_encrypt,
-                    ),
-                  ),
                 ],
-              );
-            },
-          );
-        },
-      );
-    } finally {
-      controller.dispose();
-      confirmController.dispose();
-    }
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, null),
+                  child: Text(context.loc.cancel),
+                ),
+                if (!forImport && !requireConfirm)
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext, ''),
+                    child: Text(context.loc.backup_skip_encryption),
+                  ),
+                if (requireConfirm)
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext, ''),
+                    child: Text(context.loc.backup_skip_encryption),
+                  ),
+                FilledButton(
+                  onPressed: confirmSubmit,
+                  child: Text(
+                    forImport
+                        ? context.loc.tmdb_search_button
+                        : context.loc.backup_encrypt,
+                  ),
+                ),
+              ],
+            );
+          },
+          ),
+        );
+      },
+    );
   }
 
   @override
@@ -768,7 +793,12 @@ String _videoDecoder = 'auto';
                                 else
                                   Text(context.loc.tmdb_credential_missing),
                                 const SizedBox(height: 8),
-                                TvFieldTraversal(child: TextField(
+                                TvFieldTraversal.editOnOk(
+                                  builder: (context, field) => TextField(
+                                  focusNode: field.focusNode,
+                                  readOnly: field.readOnly,
+                                  onTap: field.onTap,
+                                  onEditingComplete: field.onEditingComplete,
                                   obscureText: true,
                                   textInputAction: TextInputAction.done,
                                   onChanged: (v) => _tmdbToken = v,
@@ -817,9 +847,13 @@ String _videoDecoder = 'auto';
                                   .colorScheme
                                   .onSurfaceVariant)),
                       const SizedBox(height: 10),
-                      TvFieldTraversal(
-                        child: TextField(
+                      TvFieldTraversal.editOnOk(
+                          builder: (context, field) => TextField(
                           controller: _xmltvController,
+                          focusNode: field.focusNode,
+                          readOnly: field.readOnly,
+                          onTap: field.onTap,
+                          onEditingComplete: field.onEditingComplete,
                           keyboardType: TextInputType.url,
                           decoration: InputDecoration(
                             labelText: context.loc.epg_xmltv_url,
@@ -1426,6 +1460,33 @@ String _videoDecoder = 'auto';
 
     return updatedItems;
   }
+}
+
+/// Disposes a dialog's controllers and focus nodes once it is unmounted.
+///
+/// Doing it when `showDialog` completes is too early: the fields stay mounted,
+/// and keep using them, for the whole closing transition.
+class _DisposeWithDialog extends StatefulWidget {
+  const _DisposeWithDialog({required this.disposables, required this.child});
+
+  final List<ChangeNotifier> disposables;
+  final Widget child;
+
+  @override
+  State<_DisposeWithDialog> createState() => _DisposeWithDialogState();
+}
+
+class _DisposeWithDialogState extends State<_DisposeWithDialog> {
+  @override
+  void dispose() {
+    super.dispose();
+    for (final d in widget.disposables) {
+      d.dispose();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// F4 — muestra de un preset de acento: un círculo relleno del color, con un

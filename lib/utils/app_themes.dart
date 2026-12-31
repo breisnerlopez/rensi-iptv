@@ -1,125 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/rensi_tokens.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 
-/// Extra design tokens from the cinematic redesign that don't map onto a
-/// standard [ColorScheme] slot (accent ramp, rating gold, live red, the
-/// surface-2/3 steps and muted text tints). Read them with
-/// `Theme.of(context).extension<RensiColors>()!`.
-@immutable
-class RensiColors extends ThemeExtension<RensiColors> {
-  const RensiColors({
-    required this.accent,
-    required this.accentInk,
-    required this.accent2,
-    required this.accentSoft,
-    required this.accentGlow,
-    required this.onAccent,
-    required this.gold,
-    required this.live,
-    required this.surface2,
-    required this.surface3,
-    required this.text2,
-    required this.text3,
-    required this.hairline,
-    required this.hairline2,
-  });
-
-  final Color accent;
-  /// Relleno oscurecido del acento para superficies que llevan TEXTO normal
-  /// (botones/chips): `onAccent` sobre el `accent` crudo mide ~3.9:1 (&lt;4.5),
-  /// sobre `accentInk` ≥4.5. Nunca uses `accent` crudo como fondo de texto.
-  final Color accentInk;
-  final Color accent2;
-  final Color accentSoft;
-  final Color accentGlow;
-  final Color onAccent;
-  final Color gold;
-  final Color live;
-  final Color surface2;
-  final Color surface3;
-  final Color text2;
-  final Color text3;
-  final Color hairline;
-  final Color hairline2;
-
-  @override
-  RensiColors copyWith({
-    Color? accent,
-    Color? accentInk,
-    Color? accent2,
-    Color? accentSoft,
-    Color? accentGlow,
-    Color? onAccent,
-    Color? gold,
-    Color? live,
-    Color? surface2,
-    Color? surface3,
-    Color? text2,
-    Color? text3,
-    Color? hairline,
-    Color? hairline2,
-  }) {
-    return RensiColors(
-      accent: accent ?? this.accent,
-      accentInk: accentInk ?? this.accentInk,
-      accent2: accent2 ?? this.accent2,
-      accentSoft: accentSoft ?? this.accentSoft,
-      accentGlow: accentGlow ?? this.accentGlow,
-      onAccent: onAccent ?? this.onAccent,
-      gold: gold ?? this.gold,
-      live: live ?? this.live,
-      surface2: surface2 ?? this.surface2,
-      surface3: surface3 ?? this.surface3,
-      text2: text2 ?? this.text2,
-      text3: text3 ?? this.text3,
-      hairline: hairline ?? this.hairline,
-      hairline2: hairline2 ?? this.hairline2,
-    );
-  }
-
-  @override
-  RensiColors lerp(ThemeExtension<RensiColors>? other, double t) {
-    if (other is! RensiColors) return this;
-    return RensiColors(
-      accent: Color.lerp(accent, other.accent, t)!,
-      accentInk: Color.lerp(accentInk, other.accentInk, t)!,
-      accent2: Color.lerp(accent2, other.accent2, t)!,
-      accentSoft: Color.lerp(accentSoft, other.accentSoft, t)!,
-      accentGlow: Color.lerp(accentGlow, other.accentGlow, t)!,
-      onAccent: Color.lerp(onAccent, other.onAccent, t)!,
-      gold: Color.lerp(gold, other.gold, t)!,
-      live: Color.lerp(live, other.live, t)!,
-      surface2: Color.lerp(surface2, other.surface2, t)!,
-      surface3: Color.lerp(surface3, other.surface3, t)!,
-      text2: Color.lerp(text2, other.text2, t)!,
-      text3: Color.lerp(text3, other.text3, t)!,
-      hairline: Color.lerp(hairline, other.hairline, t)!,
-      hairline2: Color.lerp(hairline2, other.hairline2, t)!,
-    );
-  }
-}
-
-/// F4 — un preset de acento curado (pre-validado WCAG en las 3 rampas). Ver
-/// [AppThemes.accents]. Inmutable; cada tupla se elige para que el `accent` pase
-/// ≥3:1 sobre cada surface (iconos/formas) y `onAccent` sobre `accentInk` pase
-/// ≥4.5:1 (texto de botones/chips). `test/utils/contrast_test.dart` lo verifica.
-class AccentSet {
-  const AccentSet({
-    required this.id,
-    required this.accent,
-    required this.accentInk,
-    required this.onAccent,
-    required this.accent2,
-  });
-
-  /// Clave estable persistida en preferencias (no el índice, que podría cambiar
-  /// si se reordena la paleta).
-  final String id;
-  final Color accent;
-  final Color accentInk;
-  final Color onAccent;
-  final Color accent2;
-}
+// Los tokens viven en lib/design/; se reexportan para el código anterior.
+export 'package:rensi_iptv/design/rensi_tokens.dart' show AccentSet, RensiColors;
 
 class AppThemes {
   static const String _displayFont = 'Bricolage Grotesque';
@@ -135,90 +19,8 @@ class AppThemes {
   // La mayoría de los usos de colorScheme.primary son iconos/bordes/fondos
   // (3:1). Los pocos que llevan TEXTO (CTA "guardar", selector de fuente) usan
   // rensi.accentInk como relleno (onAccent encima ≥4.5), NUNCA el accent crudo.
-  static const AccentSet defaultAccent = AccentSet(
-    id: 'terracotta',
-    accent: Color(0xFFC75F41),
-    accentInk: Color(0xFFB04C2E),
-    onAccent: Color(0xFFFFF5F0),
-    accent2: Color(0xFFDA8A56),
-  );
-
-  static const List<AccentSet> accents = [
-    defaultAccent,
-    AccentSet(
-      id: 'teal',
-      accent: Color(0xFF2E857C),
-      accentInk: Color(0xFF2C7B74),
-      onAccent: Color(0xFFF2FFFD),
-      accent2: Color(0xFF6FD0C6),
-    ),
-    AccentSet(
-      id: 'violet',
-      accent: Color(0xFF8A6AD0),
-      accentInk: Color(0xFF5E44A8),
-      onAccent: Color(0xFFF7F4FF),
-      accent2: Color(0xFFB9A2F2),
-    ),
-    AccentSet(
-      id: 'rose',
-      accent: Color(0xFFCB5074),
-      accentInk: Color(0xFFB84666),
-      onAccent: Color(0xFFFFF4F8),
-      accent2: Color(0xFFEE93AE),
-    ),
-    AccentSet(
-      id: 'amber',
-      accent: Color(0xFFA9761F),
-      accentInk: Color(0xFF7E5713),
-      onAccent: Color(0xFFFFFBF2),
-      accent2: Color(0xFFE7BE72),
-    ),
-    AccentSet(
-      id: 'ocean',
-      accent: Color(0xFF4380D0),
-      accentInk: Color(0xFF356FBE),
-      onAccent: Color(0xFFF3F8FF),
-      accent2: Color(0xFF83B4EF),
-    ),
-  ];
-
-  static const Color _gold = Color(0xFFD8A34A);
-  static const Color _live = Color(0xFFE0563E);
-
-  // ---- Dark (default) tokens ----
-  // Warm neutrals (hue ~25-30°), not the blue-violet ramp these used to be
-  // (~250°). A terracotta brand sitting on slate-blue surfaces is what made the
-  // product read as "generic dark mode with an orange on top" instead of the
-  // warm, cinematic look the rest of the design is reaching for.
-  static const Color _dBg = Color(0xFF0C0A09);
-  static const Color _dSurface = Color(0xFF17130F);
-  static const Color _dSurface2 = Color(0xFF221D18);
-  // Slightly lighter than the first warm retint: that pass dropped the
-  // card-vs-background separation from 1.091 to 1.069, flattening borders that
-  // were already subtle at 3m. This restores it without going back to cold.
-  static const Color _dSurface3 = Color(0xFF332C25);
-  static const Color _dText = Color(0xFFF3F1EE);
-  static const Color _dText2 = Color(0xFFB9B2A8);
-  // Passes AA (4.5:1) against EVERY surface in the ramp, not just the
-  // background: bg 6.61, surface 6.18, surface2 5.59, surface3 4.60. Two
-  // earlier attempts failed — #76747E was 4.28:1 even on the background, and
-  // #968D81 passed only until surface3 was lightened, which is why
-  // test/utils/contrast_test.dart checks the whole ramp instead of one pair.
-  static const Color _dText3 = Color(0xFF9D9488);
-
-  // ---- Light tokens ----
-  static const Color _lBg = Color(0xFFF4F1EC);
-  static const Color _lSurface = Color(0xFFFFFFFF);
-  static const Color _lSurface2 = Color(0xFFF3EFE8);
-  static const Color _lSurface3 = Color(0xFFE8E2D8);
-  static const Color _lText = Color(0xFF1B1813);
-  static const Color _lText2 = Color(0xFF59534B);
-  // Clears AA against the whole light ramp, not just the background: bg 5.28,
-  // surface 5.95, surface2 5.19, surface3 4.62. Two earlier values fell short —
-  // #908A80 at 3.04:1 on the background, then #726C62 which passed there but
-  // measured 4.04:1 on surface3, where this token actually lives (cards, rows).
-  // Only found because the test was widened to walk the ramp.
-  static const Color _lText3 = Color(0xFF696359);
+  static const AccentSet defaultAccent = RensiAccents.terracotta;
+  static const List<AccentSet> accents = RensiAccents.all;
 
   static final ThemeData darkTheme = _build(Brightness.dark);
   static final ThemeData lightTheme = _build(Brightness.light);
@@ -227,16 +29,6 @@ class AppThemes {
   // unchanged — light text on black is trivially above AA — so no accent/contrast
   // retune is involved. Built once, selected via ThemeProvider.amoled.
   static final ThemeData amoledTheme = _build(Brightness.dark, amoled: true);
-
-  // AMOLED dark surfaces: pure-black background (the OLED power win, most of the
-  // screen) with surfaces lifted enough to stay visible as cards. Card-vs-bg
-  // separation also rests on the RensiColors hairline borders (surface alone,
-  // near-black, would be too subtle) — the surfaces are lifted here so the
-  // combination reads, not the surface colour on its own.
-  static const Color _aBg = Color(0xFF000000);
-  static const Color _aSurface = Color(0xFF181818);
-  static const Color _aSurface2 = Color(0xFF202020);
-  static const Color _aSurface3 = Color(0xFF2A2A2A);
 
   /// Fábrica pública parametrizada por acento (F4): reconstruye el tema al
   /// cambiar el preset elegido. `darkTheme`/`lightTheme`/`amoledTheme` siguen
@@ -249,19 +41,20 @@ class AppThemes {
       {bool amoled = false, AccentSet accent = defaultAccent}) {
     final isDark = brightness == Brightness.dark;
 
-    final bg = isDark ? (amoled ? _aBg : _dBg) : _lBg;
-    final surface = isDark ? (amoled ? _aSurface : _dSurface) : _lSurface;
-    final surface2 = isDark ? (amoled ? _aSurface2 : _dSurface2) : _lSurface2;
-    final surface3 = isDark ? (amoled ? _aSurface3 : _dSurface3) : _lSurface3;
-    final text = isDark ? _dText : _lText;
-    final text2 = isDark ? _dText2 : _lText2;
-    final text3 = isDark ? _dText3 : _lText3;
-    final hairline = isDark
-        ? Colors.white.withValues(alpha: 0.09)
-        : const Color(0xFF1C1612).withValues(alpha: 0.10);
-    final hairline2 = isDark
-        ? Colors.white.withValues(alpha: 0.14)
-        : const Color(0xFF1C1612).withValues(alpha: 0.16);
+    final rensi = isDark
+        ? RensiColors.dark(accent: accent, amoled: amoled)
+        : RensiColors.light(accent: accent);
+    final RensiColors(
+      :bg,
+      :surface,
+      :surface2,
+      :surface3,
+      :text,
+      :text2,
+      :text3,
+      :hairline,
+      :hairline2,
+    ) = rensi;
 
     final scheme = ColorScheme(
       brightness: brightness,
@@ -276,19 +69,15 @@ class AppThemes {
       onSecondary: accent.onAccent,
       secondaryContainer: surface2,
       onSecondaryContainer: text,
-      tertiary: _gold,
+      tertiary: rensi.gold,
       onTertiary: const Color(0xFF1B1813),
-      error: const Color(0xFFE5484D),
+      error: rensi.error,
       onError: Colors.white,
       surface: surface,
       onSurface: text,
       onSurfaceVariant: text2,
       surfaceContainerLowest: bg,
-      // Retinted with the rest of the ramp; it was the one step left at the
-      // old blue-violet hue. AMOLED gets a near-black step too (not the warm one).
-      surfaceContainerLow: isDark
-          ? (amoled ? const Color(0xFF101010) : const Color(0xFF120F0D))
-          : _lBg,
+      surfaceContainerLow: rensi.surfaceLow,
       surfaceContainer: surface,
       surfaceContainerHigh: surface2,
       surfaceContainerHighest: surface3,
@@ -317,23 +106,6 @@ class AppThemes {
           headlineSmall: _display(24, FontWeight.w700, text),
           titleLarge: _display(22, FontWeight.w700, text),
         );
-
-    final rensi = RensiColors(
-      accent: accent.accent,
-      accentInk: accent.accentInk,
-      accent2: accent.accent2,
-      accentSoft: accent.accent.withValues(alpha: 0.16),
-      accentGlow: accent.accent.withValues(alpha: 0.45),
-      onAccent: accent.onAccent,
-      gold: _gold,
-      live: _live,
-      surface2: surface2,
-      surface3: surface3,
-      text2: text2,
-      text3: text3,
-      hairline: hairline,
-      hairline2: hairline2,
-    );
 
     return ThemeData(
       useMaterial3: true,
