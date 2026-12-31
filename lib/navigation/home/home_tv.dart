@@ -1063,6 +1063,7 @@ class _SeeAllCard extends StatelessWidget {
     final t = RensiType.of(context);
     final c = RensiColors.of(context);
     return RensiFocusable(
+      key: const ValueKey('f:home:more'),
       focusNode: node,
       kind: RensiFocusKind.ring,
       reveal: const RensiReveal.none(),
