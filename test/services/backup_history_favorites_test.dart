@@ -8,6 +8,7 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/favorite.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/services/backup/backup_format.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
@@ -15,6 +16,7 @@ import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/test_database.dart';
+import 'backup/backup_env.dart';
 
 WatchHistory _wh({
   String playlist = 'pl-1',
@@ -64,6 +66,8 @@ void main() {
   late AppDatabase database;
 
   setUp(() async {
+    // Sin carpeta de datos no hay instantánea, y sin ella no se restaura.
+    mockSupportDirectory();
     await getIt.reset();
     PlaylistService.invalidateCache();
     SharedPreferences.setMockInitialValues({});
@@ -93,10 +97,12 @@ void main() {
       await database.insertFavorite(_fav());
 
       final bytes = await BackupService.exportBytes();
-      final payload = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
-
-      final wh = payload['watchHistory'] as List<dynamic>;
-      final fav = payload['favorites'] as List<dynamic>;
+      final tables = {
+        for (final p in (await BackupCodec.decode(bytes)).pages())
+          p.table: p.rows,
+      };
+      final wh = tables['watch_histories'] as List<dynamic>;
+      final fav = tables['favorites'] as List<dynamic>;
       expect(wh, hasLength(1));
       expect(fav, hasLength(1));
       expect(wh.single['stream_id'], 's-1');
@@ -111,10 +117,9 @@ void main() {
       await database.insertFavorite(_fav());
 
       final bytes = await BackupService.exportBytes(includeSecrets: false);
-      final payload = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+      final backup = await BackupCodec.decode(bytes);
 
-      expect(payload.containsKey('watchHistory'), isFalse);
-      expect(payload.containsKey('favorites'), isFalse);
+      expect(backup.pages(), isEmpty);
     });
   });
 

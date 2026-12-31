@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/services/backup/backup_format.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
@@ -13,11 +14,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/test_database.dart';
+import 'backup/backup_env.dart';
 
 void main() {
   late AppDatabase database;
 
   setUp(() async {
+    // Sin carpeta de datos no hay instantánea, y sin ella no se restaura.
+    mockSupportDirectory();
     await getIt.reset();
     PlaylistService.invalidateCache();
     SharedPreferences.setMockInitialValues({});
@@ -52,12 +56,11 @@ void main() {
       final bytes = await BackupService.exportBytes();
       expect(BackupService.looksEncrypted(bytes), isFalse);
 
-      final payload = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+      final payload = (await BackupCodec.decode(bytes)).payload;
       final playlists = payload['playlists'] as List<dynamic>;
       final settings = payload['settings'] as Map<String, dynamic>;
 
-      expect(payload['schemaVersion'], 1);
-      expect(payload['includesSecrets'], isTrue);
+      expect((await BackupCodec.decode(bytes)).header.includesSecrets, isTrue);
       expect(playlists, hasLength(1));
       expect(playlists.single['id'], 'playlist-1');
       expect(playlists.single['url'], 'https://example.com/list.m3u');
@@ -82,9 +85,9 @@ void main() {
       );
 
       final bytes = await BackupService.exportBytes(includeSecrets: false);
-      final payload = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+      final payload = (await BackupCodec.decode(bytes)).payload;
       final entry = (payload['playlists'] as List).single as Map;
-      expect(payload['includesSecrets'], isFalse);
+      expect((await BackupCodec.decode(bytes)).header.includesSecrets, isFalse);
       expect(entry.containsKey('url'), isFalse);
       expect(entry.containsKey('username'), isFalse);
       expect(entry.containsKey('password'), isFalse);
@@ -245,16 +248,16 @@ void main() {
         () async {
       await TmdbCredentialsService.saveCredential('tmdb-secret-token');
       final bytes = await BackupService.exportBytes();
-      final payload = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+      final payload = (await BackupCodec.decode(bytes)).payload;
       final creds = payload['credentials'] as Map<String, dynamic>;
-      expect(creds['tmdb'], 'tmdb-secret-token');
+      expect(creds['tmdb.credential'], 'tmdb-secret-token');
     });
 
     test('exportBytes omits credentials when includeSecrets is false',
         () async {
       await TmdbCredentialsService.saveCredential('tmdb-secret-token');
       final bytes = await BackupService.exportBytes(includeSecrets: false);
-      final payload = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+      final payload = (await BackupCodec.decode(bytes)).payload;
       expect(payload.containsKey('credentials'), isFalse);
     });
 
@@ -298,9 +301,9 @@ void main() {
       expect(await TmdbCredentialsService.getStoredCredential(), isNull);
 
       final bytes = await BackupService.exportBytes();
-      final payload = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+      final payload = (await BackupCodec.decode(bytes)).payload;
       final creds = payload['credentials'] as Map<String, dynamic>?;
-      expect(creds?.containsKey('tmdb') ?? false, isFalse);
+      expect(creds?.containsKey('tmdb.credential') ?? false, isFalse);
     });
 
     // Regression (F3 gate): on a fresh install (shared default active, no user
