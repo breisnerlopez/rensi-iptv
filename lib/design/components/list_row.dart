@@ -111,7 +111,11 @@ class RensiListRow extends StatelessWidget {
             _ => 0,
           };
           if (step == 0) return KeyEventResult.ignored;
-          if (event is! KeyUpEvent) onStep(step);
+          // De derecha a izquierda, «más» queda a la izquierda.
+          final context = node.context;
+          final rtl = context != null &&
+              Directionality.of(context) == TextDirection.rtl;
+          if (event is! KeyUpEvent) onStep(rtl ? -step : step);
           return KeyEventResult.handled;
         });
 
@@ -172,7 +176,7 @@ class RensiListRow extends StatelessWidget {
                 : tone.primary;
             final strong = selected || tone.onPlate;
             final base = m.isTv ? t.body : t.bodyLarge;
-            return Row(
+            return LayoutBuilder(builder: (context, box) => Row(
               children: [
                 if (leading != null)
                   Padding(
@@ -209,7 +213,9 @@ class RensiListRow extends StatelessWidget {
                   ),
                 ),
                 if (value != null && trailing == null)
-                  Flexible(
+                  ConstrainedBox(
+                    // El valor nunca se come más de media fila.
+                    constraints: BoxConstraints(maxWidth: box.maxWidth / 2),
                     child: Padding(
                       padding: const EdgeInsetsDirectional.only(
                           start: RensiSpace.s3),
@@ -233,7 +239,7 @@ class RensiListRow extends StatelessWidget {
                   Icon(RensiIcons.chevronEnd,
                       size: m.iconSize, color: tone.secondary),
               ],
-            );
+            ));
           }),
         ),
       ),
