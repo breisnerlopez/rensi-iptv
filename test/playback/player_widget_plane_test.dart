@@ -535,7 +535,8 @@ void main() {
     await settle(t, 3000);
     expect(names(), contains('abrir'));
     expect(find.byType(PlaneVideoView), findsOneWidget);
-    expect(engine.ordenes.last, 'play');
+    expect(engine.ordenes.last, startsWith('open canal2'),
+        reason: 'el enganche se hace antes de reabrir');
     await close(t);
   });
 }
