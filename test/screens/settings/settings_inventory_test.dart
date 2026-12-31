@@ -205,7 +205,7 @@ void main() {
     expect(tv.difference(phone), {
       'tv_home', 'tv_text_scale', 'remote', //
       'home_context_strip', 'zap_invert', 'dl_tv_preview',
-      'video_surface',
+      'video_surface', 'index_ahead',
     });
     // Con tema claro no hay negro puro; en la TV el tema es siempre oscuro.
     await tester.runAsync(() => store.write('theme_mode', 'light'));

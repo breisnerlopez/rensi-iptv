@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/navigation/home/home_rows.dart' show displayName;
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -58,7 +59,7 @@ abstract final class TitleMenu {
         if (!tile.mounted) return;
         final loc = tile.loc;
         final overlay = Navigator.of(tile).overlay!.context;
-        final pick = await showRensiMenu<_Pick>(tile, title: item.name, items: [
+        final pick = await showRensiMenu<_Pick>(tile, title: displayName(item), items: [
           _listItem(tile, saved),
           if (catalog != null)
             RensiMenuItem(

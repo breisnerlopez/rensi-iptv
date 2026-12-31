@@ -196,5 +196,7 @@
   "aju_drive_sync_locked": "Para sincronizar, protege antes las copias con una contraseña",
   "aju_list_edit": "Editar lista",
   "aju_list_no_access": "Faltan los datos de acceso",
-  "aju_list_no_access_help": "Esta lista se restauró sin sus datos de acceso. Complétalos para volver a verla: tus favoritos y tu historial siguen guardados."
+  "aju_list_no_access_help": "Esta lista se restauró sin sus datos de acceso. Complétalos para volver a verla: tus favoritos y tu historial siguen guardados.",
+  "aju_ahead": "Preparar la película en la ficha",
+  "aju_ahead_help": "Al quedarte unos segundos en «Reproducir», la app va bajando el índice para que empiece antes. Solo actúa si tu cuenta admite dos conexiones o más."
 }

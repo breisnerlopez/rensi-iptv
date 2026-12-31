@@ -1,7 +1,9 @@
 // Lo que el reproductor mide con el reloj REAL (`Stopwatch`, `DateTime.now()`),
 // que `flutter_test` no puede adelantar: velo de pre-búfer, tarjeta de conexión
 // lenta, aceleración del salto. Estos tests esperan de verdad.
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/widgets/player_widget.dart';
 
 import '../../../helpers/player/player_bench.dart';
 import 'estados.dart';
@@ -25,6 +27,28 @@ void main() {
       await b.esperaReal(_ms * 1600);
       await b.avanza(_ms * 600);
       expect(b.capas(), isEmpty);
+    });
+
+    testReproductor(
+        '«Reproducir ahora» sin datos: el aviso sigue hasta que se mueve',
+        (b) async {
+      b.motor.cargaSolo = false; // el servidor aún no ha dado nada
+      await b.abre(pelicula());
+      await b.quitaPrebufer();
+      expect(b.capas(), ['rebufer']);
+      final aviso = find.descendant(
+          of: find.byType(PlayerBufferingIndicator),
+          matching: find.byType(CircularProgressIndicator));
+      expect(aviso, findsOneWidget, reason: 'nunca en negro sin decir nada');
+      await b.avanza(const Duration(seconds: 5));
+      expect(aviso, findsOneWidget);
+      b.motor.emitePosicion(const Duration(seconds: 100));
+      await b.asienta();
+      expect(aviso, findsOneWidget, reason: 'un salto no es imagen');
+      await b.esperaReal(_ms * 300);
+      b.motor.emitePosicion(const Duration(milliseconds: 100300));
+      await b.asienta();
+      expect(aviso, findsNothing);
     });
 
     testReproductor('directo: el objetivo es 4 s', (b) async {
@@ -77,7 +101,7 @@ void main() {
       await conexionLenta(b);
       await recorre(b, const [
         (Tecla.abajo, 'sí | - | conexion-lenta | Reintentar | ▶'),
-        (Tecla.ok, 'sí | open pelicula.mkv @0s | - | mando | ▶'),
+        (Tecla.ok, 'sí | open pelicula.mkv | - | mando | ▶'),
       ]);
     }, timeout: const Timeout(Duration(seconds: 60)));
 
@@ -94,7 +118,7 @@ void main() {
       expect(find.text('Reproducir ahora'), findsOneWidget);
       await b.t.tap(find.text('Reintentar'));
       await b.asienta();
-      expect(b.motor.ordenes, ['open pelicula.mkv @0s']);
+      expect(b.motor.ordenes, ['open pelicula.mkv']);
       // El reintento no vuelve a poner el velo de pre-búfer.
       expect(b.capas(), isEmpty);
     }, timeout: const Timeout(Duration(seconds: 60)));
@@ -119,7 +143,7 @@ void main() {
     await sinRespuesta(b);
     await recorre(b, const [
       (Tecla.menu, 'sí | - | sin-respuesta | Reintentar | ▶'),
-      (Tecla.ok, 'sí | open pelicula.mkv @0s | - | mando | ▶'),
+      (Tecla.ok, 'sí | open pelicula.mkv | - | mando | ▶'),
     ]);
   }, timeout: const Timeout(Duration(seconds: 60)));
 

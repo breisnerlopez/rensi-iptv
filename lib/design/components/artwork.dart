@@ -22,6 +22,9 @@ class RensiArtwork extends StatelessWidget {
     this.radius = RensiRadius.image,
     this.circle = false,
     this.logo = false,
+    this.logoInset = 0,
+    this.framed = false,
+    this.compactFallback = false,
     this.maxDecodeWidth = 960,
     this.imageProvider,
     this.titleInset = 0,
@@ -39,6 +42,17 @@ class RensiArtwork extends StatelessWidget {
   /// Logo de canal: sin recorte, con aire, y las iniciales si falta.
   final bool logo;
 
+  /// Aire alrededor del logo en un hueco grande (un póster); con él, si falta la
+  /// imagen se pinta el nombre y no solo la inicial.
+  final double logoInset;
+
+  /// La imagen puede no tener la forma del hueco (una carátula vertical en una
+  /// tarjeta apaisada): se ve entera, sobre ella misma ampliada y desenfocada.
+  final bool framed;
+
+  /// Sin imagen, solo la inicial: el nombre ya se lee al lado.
+  final bool compactFallback;
+
   /// Tope en píxeles del ancho decodificado (fondos: 960 en TV).
   final int maxDecodeWidth;
 
@@ -48,13 +62,45 @@ class RensiArtwork extends StatelessWidget {
   /// Aire bajo el título de la carátula tipográfica (insignias, progreso).
   final double titleInset;
 
+  static const int _blurWidth = 12;
+
+  Widget _compose(ImageProvider provider, ImageProvider soft) {
+    if (framed && !logo) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          Image(
+              image: soft,
+              fit: BoxFit.cover,
+              filterQuality: FilterQuality.medium,
+              excludeFromSemantics: true),
+          ColoredBox(color: RensiColors.dark().scrim),
+          Image(image: provider, fit: BoxFit.contain, gaplessPlayback: true),
+        ],
+      );
+    }
+    final image = Image(
+      image: provider,
+      fit: logo ? BoxFit.contain : fit,
+      alignment: alignment,
+    );
+    return logoInset == 0
+        ? image
+        : Padding(
+            padding: EdgeInsets.all(logoInset),
+            child: SizedBox.expand(child: image));
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = RensiColors.of(context);
     final fallback = RensiTitleArt(
-        title: title, compact: logo || circle, bottomInset: titleInset);
+        title: title,
+        compact: compactFallback || logo && logoInset == 0 || circle,
+        bottomInset: titleInset);
     final provider = imageProvider;
-    final address = url?.trim() ?? '';
+    final raw = url?.trim() ?? '';
+    final address = raw.isEmpty ? raw : upgradeSecureService(raw);
     if (!circle &&
         !logo &&
         fit == BoxFit.cover &&
@@ -64,25 +110,43 @@ class RensiArtwork extends StatelessWidget {
     }
     Widget image;
     if (provider != null) {
-      image = Image(image: provider, fit: fit, alignment: alignment);
+      image = _compose(provider, provider);
     } else if (url == null || url!.trim().isEmpty) {
       image = fallback;
     } else {
       image = LayoutBuilder(builder: (context, box) {
         final dpr = MediaQuery.devicePixelRatioOf(context);
         final w = box.maxWidth.isFinite ? box.maxWidth * dpr : 0.0;
+        // La misma dirección para la imagen y su fondo: una sola descarga.
+        final source = upgradeSecureService(url!.trim());
+        final decode =
+            w > 0 ? w.round().clamp(1, maxDecodeWidth) : maxDecodeWidth;
         return CachedNetworkImage(
-          imageUrl: upgradeSecureService(url!.trim()),
+          imageUrl: source,
           fit: logo ? BoxFit.contain : fit,
           alignment: alignment,
-          memCacheWidth:
-              w > 0 ? w.round().clamp(1, maxDecodeWidth) : maxDecodeWidth,
+          imageBuilder: !framed && logoInset == 0
+              ? null
+              : (_, provider) => _compose(
+                    // `imageBuilder` recibe la imagen SIN `memCacheWidth`.
+                    ResizeImage.resizeIfNeeded(decode, null, provider),
+                    // Decodificada a unos pocos píxeles y ampliada, ya es un
+                    // desenfoque: no cuesta ningún filtro.
+                    framed
+                        ? ResizeImage(CachedNetworkImageProvider(source),
+                            width: _blurWidth)
+                        : provider,
+                  ),
+          memCacheWidth: decode,
           fadeInDuration: RensiMotion.resolve(context, RensiMotion.image),
           fadeOutDuration: Duration.zero,
           // Mientras carga, el tinte sin título: el título apareciendo y
           // desapareciendo se leería como un parpadeo.
           placeholder: (_, __) =>
-              RensiTitleArt(title: title, compact: logo, showTitle: false),
+              RensiTitleArt(
+                  title: title,
+                  compact: compactFallback || logo && logoInset == 0,
+                  showTitle: false),
           errorWidget: (_, __, ___) => fallback,
         );
       });
@@ -98,12 +162,14 @@ class RensiArtwork extends StatelessWidget {
       LayoutBuilder(builder: (context, box) {
         final dpr = MediaQuery.devicePixelRatioOf(context);
         final w = box.maxWidth.isFinite ? (box.maxWidth * dpr).round() : 0;
+        final source = provider ?? CachedNetworkImageProvider(address);
+        final sized = provider ??
+            ResizeImage.resizeIfNeeded(
+                w > 0 ? w.clamp(1, maxDecodeWidth) : maxDecodeWidth,
+                null,
+                source);
         return Image(
-          image: provider ??
-              ResizeImage.resizeIfNeeded(
-                  w > 0 ? w.clamp(1, maxDecodeWidth) : maxDecodeWidth,
-                  null,
-                  CachedNetworkImageProvider(address)),
+          image: sized,
           fit: fit,
           alignment: alignment,
           filterQuality: FilterQuality.low,
@@ -115,11 +181,23 @@ class RensiArtwork extends StatelessWidget {
               return _framed(
                   c, RensiTitleArt(title: title, showTitle: false));
             }
+            // Solo la que no tiene la forma del hueco paga el fondo.
+            if (framed && !_sameShape(child.image!, box.biggest)) {
+              return _framed(
+                  c, _compose(sized, ResizeImage(source, width: _blurWidth)));
+            }
             return _RoundedImage(child,
                 radius: radius, ground: c.surface2, edge: c.hairline);
           },
         );
       });
+
+  /// Recortarla para llenar el hueco quita menos de una cuarta parte.
+  static bool _sameShape(ui.Image image, Size box) {
+    if (!box.isFinite || box.isEmpty) return true;
+    final ratio = (image.width / image.height) / box.aspectRatio;
+    return ratio > .75 && ratio < 1 / .75;
+  }
 
   Widget _framed(RensiColors c, Widget image) {
     // Recorte de rectángulo redondeado y no de trazado (el de `Container` con

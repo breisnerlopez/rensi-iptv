@@ -234,10 +234,17 @@ String scrubTitle(String title) {
   if (title.length > _maxScanLength) {
     title = '${title.substring(0, _maxScanLength)}…';
   }
-  return redactAddresses(title.replaceAllMapped(
+  final clean = redactAddresses(title.replaceAllMapped(
     _urlInText,
     (m) => _maskUrlSafely(m[0]!),
   ));
+  // «Rock.FM:101» is a station; the panel's own `host:port` is not a name.
+  final host = Uri.tryParse(AppState.currentPlaylist?.url ?? '')?.host ?? '';
+  if (!host.contains('.') || clean.contains('://')) return clean;
+  return clean.replaceAll(
+    RegExp('(?<![\\w.\\-])${RegExp.escape(host)}:\\d+', caseSensitive: false),
+    _mask,
+  );
 }
 
 final RegExp _addressMark = RegExp('[/@%=]|:[0-9]');

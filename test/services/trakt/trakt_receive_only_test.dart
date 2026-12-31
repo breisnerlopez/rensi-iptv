@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/favorite.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
@@ -23,6 +24,7 @@ import 'package:rensi_iptv/services/trakt/trakt_endpoints.dart';
 import 'package:rensi_iptv/services/trakt/trakt_models.dart';
 import 'package:rensi_iptv/services/trakt/trakt_service.dart';
 import 'package:rensi_iptv/services/trakt/trakt_store.dart';
+import 'package:rensi_iptv/services/trakt/watched_mark.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -548,6 +550,69 @@ void main() {
       h.http.offline = false;
       await reopenAsOld();
     }
+
+    // En la 2.24.0 el interruptor era «Registrar lo que veo», y `trakt_send`
+    // no existía.
+    for (final scrobble in [false, true]) {
+      test('preferencias de la 2.24.0 con el registro '
+          '${scrobble ? 'encendido: envía' : 'apagado: solo recibe'}',
+          () async {
+        await h.connect();
+        SharedPreferences.setMockInitialValues({
+          'trakt_enabled': true,
+          'trakt_sync_scrobble': scrobble,
+        });
+        await reopenAsOld();
+        expect(h.service.settings.send, scrobble);
+        expect(await UserPreferences.getTraktSend(), scrobble);
+        await h.service.start(delay: const Duration(hours: 1));
+        h.server.log.clear();
+
+        await seedMovie(db, 'f', 'Favorita', tmdb: 550);
+        await db.insertFavorite(Favorite(
+          id: 'f',
+          playlistId: 'p1',
+          contentType: ContentType.vod,
+          streamId: 'f',
+          name: 'Favorita',
+          createdAt: h.clock.value,
+          updatedAt: h.clock.value,
+        ));
+        h.clock.advance(const Duration(minutes: 1));
+        await seedMovie(db, 'm', 'Marcada', tmdb: 603);
+        final row = historyRow('m', 1, h.clock.value);
+        await history.saveWatchHistory(row);
+        WatchedMark(watched: [row]).emit();
+        await _settle();
+        await h.service.syncNow();
+        if (scrobble) {
+          expect(h.server.watchlist, [('movie', 550)]);
+          expect(plays(), {'m:603'});
+          return;
+        }
+        await doEverything('z', 700);
+        expect(writes(), isEmpty);
+        expect(h.service.pendingCount, 0);
+        // Y sigue así al volver a abrir la app.
+        h.service.dispose();
+        h.service = h.create();
+        await h.service.syncNow();
+        expect(h.service.settings.send, isFalse);
+        expect(writes(), isEmpty);
+        // Encenderlo a mano se respeta, con el registro aún apagado.
+        await send(true);
+        h.service.dispose();
+        h.service = h.create();
+        await h.service.load();
+        expect(h.service.settings.send, isTrue);
+      });
+    }
+
+    test('instalación nueva: envía de fábrica', () async {
+      await h.connect();
+      expect(h.service.settings.send, isTrue);
+      expect(h.service.settings.scrobble, isTrue);
+    });
 
     test('la cola espera la respuesta: nada sale mientras tanto', () async {
       await withQueue();

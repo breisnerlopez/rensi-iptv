@@ -8,6 +8,7 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/repositories/prefs/copia_prefs.dart';
 import 'package:rensi_iptv/services/backup/auto_backup.dart';
+import 'package:rensi_iptv/services/backup/backup_defaults.dart';
 import 'package:rensi_iptv/services/backup/backup_local_store.dart';
 import 'package:rensi_iptv/services/backup/upgrade_guard.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
@@ -96,12 +97,15 @@ class _BackupScreenState extends State<BackupScreen> {
 
   /// Contraseña y bytes de una copia nueva, o null si se cancela o falla.
   /// [settingsOnly] no lleva secretos: no hace falta protegerla. [local]: se
-  /// queda en este aparato y lo lleva todo.
+  /// queda en este aparato y lo lleva todo. [asked]: la contraseña, si ya se
+  /// preguntó.
   Future<Uint8List?> _build({
     bool settingsOnly = false,
     bool local = false,
+    String? asked,
   }) async {
-    final password = settingsOnly ? '' : await _askPassword(local: local);
+    final password =
+        settingsOnly ? '' : asked ?? await _askPassword(local: local);
     if (password == null || !mounted) return null;
     return withBackupProgress(
       context,
@@ -141,12 +145,18 @@ class _BackupScreenState extends State<BackupScreen> {
         final locations = await _locations();
         if (!mounted) return;
         if (locations.isEmpty) return showBackupMessage(context, loc.bak_no_place);
+        String? password;
+        if (!settingsOnly && BackupDefaults.byProtection) {
+          password = await _askPassword(local: true);
+          if (password == null || !mounted) return;
+        }
         final location = locations.length == 1
             ? locations.single
             : await askBackupLocation(context, locations,
-                selected: BackupPlace.downloads);
+                selected: BackupDefaults.place(plain: password == ''));
         if (location == null || !mounted) return;
-        final bytes = await _build(settingsOnly: settingsOnly, local: true);
+        final bytes = await _build(
+            settingsOnly: settingsOnly, local: true, asked: password);
         if (bytes == null) return;
         await store.save(bytes, location);
         await _load();

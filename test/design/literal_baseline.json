@@ -9,9 +9,6 @@
   "color": 1,
   "fontSize": 1
  },
- "lib/playback/video_surface_setting_tile.dart": {
-  "icono": 1
- },
  "lib/qa/qa_runtime.dart": {
   "color": 1
  },
@@ -20,9 +17,6 @@
   "fontSize": 2
  },
  "lib/redesign/live_redesign.dart": {
-  "radio": 1
- },
- "lib/redesign/rensi_settings.dart": {
   "radio": 1
  },
  "lib/redesign/rensi_widgets.dart": {
@@ -59,13 +53,8 @@
   "radio": 1,
   "icono": 1
  },
- "lib/screens/settings/trakt_settings_card.dart": {
-  "fontSize": 1,
-  "icono": 15
- },
  "lib/screens/settings/tv_home_settings_card.dart": {
-  "fontSize": 1,
-  "icono": 7
+  "fontSize": 1
  },
  "lib/screens/tmdb_onboarding_screen.dart": {
   "radio": 3,
@@ -181,10 +170,10 @@
   "color": 1
  },
  "lib/widgets/player_widget.dart": {
-  "color": 84,
+  "color": 65,
   "fontSize": 1,
-  "radio": 14,
-  "icono": 27
+  "radio": 13,
+  "icono": 25
  },
  "lib/widgets/playlist_switcher_button.dart": {
   "icono": 4

@@ -232,9 +232,10 @@ class UnifiedCatalog implements CatalogReader {
     final counts = <String, int?>{};
     for (final (i, s) in sources.indexed) {
       for (final c in await s.categories(excluded)) {
-        final folded = foldText(c.name).trim();
-        final id = 'u:${folded.isEmpty ? c.name : folded}';
-        names.putIfAbsent(id, () => c.name);
+        // Con el nombre original: el rótulo limpio no identifica a nadie.
+        final folded = foldText(c.rawName).trim();
+        final id = 'u:${folded.isEmpty ? c.rawName : folded}';
+        names.putIfAbsent(id, () => c.rawName);
         // En varias listas no se suma: lo repetido contaría dos veces, y contar
         // sin repetir es recorrer el catálogo una vez por categoría.
         counts[id] = counts.containsKey(id) ? null : c.count;
@@ -242,10 +243,9 @@ class UnifiedCatalog implements CatalogReader {
       }
     }
     _members = members;
-    return [
-      for (final e in names.entries)
-        CatalogCategory(e.key, e.value, counts[e.key]),
-    ];
+    return CatalogCategory.labelled([
+      for (final e in names.entries) (e.key, e.value, counts[e.key]),
+    ]);
   }
 
   @override

@@ -205,7 +205,7 @@ class NewXtreamCodePlaylistScreenState
                 // Capping the measure keeps the text beside the caret visible.
                 constraints: BoxConstraints(
                   maxWidth: ResponsiveHelper.isDesktopOrTV(context)
-                      ? 620
+                      ? 720
                       : double.infinity,
                 ),
                 child: Form(
@@ -254,19 +254,9 @@ class NewXtreamCodePlaylistScreenState
   }
 
   Widget _buildPlaylistNameField(ColorScheme colorScheme) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          context.loc.playlist_name,
-          style: TextStyle(
-            fontSize: AppThemes.bodySmallSize,
-            fontWeight: FontWeight.w600,
-            color: colorScheme.onSurface,
-          ),
-        ),
-        SizedBox(height: 8),
-        TvFieldTraversal.editOnOk(
+    return PlaylistFormField(
+      label: context.loc.playlist_name,
+      child: TvFieldTraversal.editOnOk(
           focusNode: _nameNode,
           builder: (context, field) => TextFormField(
           controller: _nameController,
@@ -306,24 +296,13 @@ class NewXtreamCodePlaylistScreenState
             return null;
           },
         )),
-      ],
     );
   }
 
   Widget _buildUrlField(ColorScheme colorScheme) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          context.loc.dat_server_address,
-          style: TextStyle(
-            fontSize: AppThemes.bodySmallSize,
-            fontWeight: FontWeight.w600,
-            color: colorScheme.onSurface,
-          ),
-        ),
-        SizedBox(height: 8),
-        TvFieldTraversal.editOnOk(
+    return PlaylistFormField(
+      label: context.loc.dat_server_address,
+      child: TvFieldTraversal.editOnOk(
           focusNode: _urlNode,
           trailingNodes: [if (!_tv) _urlPasteNode],
           builder: (context, field) => TextFormField(
@@ -377,24 +356,13 @@ class NewXtreamCodePlaylistScreenState
             return null;
           },
         )),
-      ],
     );
   }
 
   Widget _buildUsernameField(ColorScheme colorScheme) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          context.loc.username,
-          style: TextStyle(
-            fontSize: AppThemes.bodySmallSize,
-            fontWeight: FontWeight.w600,
-            color: colorScheme.onSurface,
-          ),
-        ),
-        SizedBox(height: 8),
-        TvFieldTraversal.editOnOk(
+    return PlaylistFormField(
+      label: context.loc.username,
+      child: TvFieldTraversal.editOnOk(
           focusNode: _usernameNode,
           trailingNodes: [if (!_tv) _usernamePasteNode],
           builder: (context, field) => TextFormField(
@@ -435,24 +403,13 @@ class NewXtreamCodePlaylistScreenState
             return null;
           },
         )),
-      ],
     );
   }
 
   Widget _buildPasswordField(ColorScheme colorScheme) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          context.loc.password,
-          style: TextStyle(
-            fontSize: AppThemes.bodySmallSize,
-            fontWeight: FontWeight.w600,
-            color: colorScheme.onSurface,
-          ),
-        ),
-        SizedBox(height: 8),
-        TvFieldTraversal.editOnOk(
+    return PlaylistFormField(
+      label: context.loc.password,
+      child: TvFieldTraversal.editOnOk(
           focusNode: _passwordNode,
           trailingNodes: [
             if (!_tv) _passwordPasteNode,
@@ -519,7 +476,6 @@ class NewXtreamCodePlaylistScreenState
             return null;
           },
         )),
-      ],
     );
   }
 

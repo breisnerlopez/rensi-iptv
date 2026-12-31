@@ -216,15 +216,35 @@ void main() {
       Rect rail() => tester.getRect(find.byType(TvNavRail));
       final before =
           tester.getRect(find.byKey(const ValueKey('f:home:00'))).left;
-      expect(rail().width, 64);
+      expect(rail().width, TvNavRail.width);
       expect(find.text('Películas'), findsNothing);
       await key(tester, kLeft);
-      expect(rail().width, 240);
+      expect(rail().width, TvNavRail.expandedWidth);
       expect(find.text('Películas'), findsOneWidget);
       expect(tester.getRect(find.byKey(const ValueKey('f:home:00'))).left,
           before);
       await key(tester, kRight);
-      expect(rail().width, 64);
+      expect(rail().width, TvNavRail.width);
+    });
+
+    testWidgets('los iconos caen dentro del margen del 5 %', (tester) async {
+      for (final locale in const [Locale('es'), Locale('ar')]) {
+        await pumpAt(tester, _app(), tv960, locale: locale);
+        for (final open in [false, true]) {
+          if (open) {
+            await key(tester, locale.languageCode == 'ar' ? kRight : kLeft);
+          }
+          final marks = find.descendant(
+              of: find.byType(TvNavRail), matching: find.byType(Icon));
+          expect(marks, findsWidgets);
+          for (final e in marks.evaluate()) {
+            final r = tester.getRect(find.byWidget(e.widget).first);
+            expect(r.left, greaterThanOrEqualTo(48));
+            expect(r.right, lessThanOrEqualTo(960 - 48));
+          }
+        }
+        await tester.pumpWidget(const SizedBox());
+      }
     });
 
     testWidgets('en árabe el raíl está a la derecha y las flechas se invierten',

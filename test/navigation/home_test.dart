@@ -1,5 +1,7 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/category.dart';
 import 'package:rensi_iptv/models/category_type.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
@@ -9,6 +11,8 @@ import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/navigation/app_section.dart';
+import 'package:rensi_iptv/navigation/home/home_rows.dart'
+    show loadEpisodeLabels;
 import 'package:rensi_iptv/navigation/home_shell.dart';
 import 'package:rensi_iptv/redesign/continue_watching_all_screen.dart';
 import 'package:rensi_iptv/redesign/home_redesign.dart';
@@ -102,14 +106,94 @@ void main() {
   });
   tearDown(tearDownHarness);
 
+  testWidgets('«Seguir viendo»: fondo de la serie si solo hay carátula',
+      (tester) async {
+    WatchHistory episode(String id, String image) => WatchHistory(
+          playlistId: 'p1',
+          contentType: ContentType.series,
+          streamId: id,
+          seriesId: 's1',
+          title: 'Episodio',
+          imagePath: image,
+          lastWatched: DateTime(2026),
+        );
+    final labels = await tester.runAsync(() async {
+      await harnessDb.into(harnessDb.seriesStreams).insert(
+          SeriesStreamsCompanion.insert(
+              seriesId: 's1',
+              name: 'Serie de muestra',
+              playlistId: 'p1',
+              cover: const Value('caratula'),
+              backdropPath: const Value('["", "fondo"]')));
+      for (final id in ['e1', 'e2']) {
+        await harnessDb.into(harnessDb.episodes).insert(
+            EpisodesCompanion.insert(
+                seriesId: 's1',
+                playlistId: 'p1',
+                episodeId: id,
+                episodeNum: 1,
+                title: 'Episodio',
+                season: 1));
+      }
+      return loadEpisodeLabels(
+          [episode('e1', 'caratula'), episode('e2', 'fotograma')]);
+    });
+    expect(labels!['e1']!.art, 'fondo');
+    expect(labels['e2']!.art, isNull, reason: 'el fotograma ya es apaisado');
+  });
+
   group('Inicio en TV 960×540', () {
+    for (final (name, size) in [('TV', tv960), ('móvil', phone390)]) {
+      testWidgets('$name: los nombres del proveedor salen limpios',
+          (tester) async {
+        await pumpAt(
+            tester,
+            HomeShell(
+              playlist: fakePlaylist,
+              sections: AppSection.values,
+              onSearch: () {},
+              onDownloads: () {},
+              pageBuilder: (_, s) => s != AppSection.home
+                  ? const SizedBox()
+                  : RedesignHome(
+                      movieCategories: [
+                        CategoryViewModel(
+                          category: Category(
+                              categoryId: 'c',
+                              categoryName: '★VOD-EJEMPLOS★',
+                              parentId: 0,
+                              playlistId: 'p1',
+                              type: CategoryType.vod),
+                          contentItems: [
+                            ContentItem('1', 'La Muestra [60 FPS] (DUAL) (2024)',
+                                '', ContentType.vod),
+                          ],
+                        ),
+                      ],
+                      seriesCategories: const [],
+                      onOpen: (_) {},
+                      onPlay: (_) {},
+                      onResume: (_) {},
+                      onRemove: (_) {},
+                    ),
+            ),
+            size);
+        expect(find.text('La Muestra'), findsWidgets);
+        expect(find.text('EJEMPLOS'), findsWidgets);
+        for (final raw in ['★', 'DUAL)', '[60', '(2024']) {
+          expect(find.textContaining(raw), findsNothing, reason: raw);
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     testWidgets('«Seguir viendo» entero, el foco en él y asoma el siguiente',
         (tester) async {
       await pumpAt(tester, const _Host(), tv960);
       await shot(tester, 'nav_home_tv.png');
       expect(focusedKey(), 'f:home:continue:h0');
       final first = _card(tester, 'f:home:continue:h0');
-      expect(first.left, closeTo(75, 1), reason: 'imagen en x=80 + anillo');
+      expect(first.left, closeTo(83, 1), reason: 'imagen en x=88 + anillo');
       expect(first.top, greaterThan(190));
       expect(first.bottom, lessThan(420));
       final fourth = _card(tester, 'f:home:continue:h3');

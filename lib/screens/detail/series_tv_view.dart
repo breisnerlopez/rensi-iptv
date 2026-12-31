@@ -17,6 +17,7 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
   static const _page = 6;
 
   final _primary = FocusNode(debugLabel: 'ficha:principal');
+  late final IndexAhead _ahead;
   final _info = FocusNode(
     debugLabel: 'ficha:info',
     canRequestFocus: false,
@@ -42,6 +43,12 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
   @override
   void initState() {
     super.initState();
+    _ahead = IndexAhead(_primary, () {
+      final next = host.upNext?.episode;
+      return next == null
+          ? null
+          : episodeItem(context.loc, '', host.view(next)).url;
+    });
     _afterFrame(_land);
   }
 
@@ -54,6 +61,7 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
   @override
   void dispose() {
     _seasonDelay?.cancel();
+    _ahead.dispose();
     _primary.dispose();
     _info.dispose();
     _side.dispose();
@@ -735,11 +743,18 @@ class _EpisodeTile extends StatelessWidget {
   static int _plotLines(BuildContext context) =>
       RensiFormFactor.of(context).isTv ? 1 : 2;
 
+  /// En TV, el suelo de lectura a 3 m; `caption` es para ayudas.
+  static TextStyle _plotStyle(BuildContext context) {
+    final t = RensiType.of(context);
+    return RensiFormFactor.of(context).isTv ? t.label : t.caption;
+  }
+
   static double heightOf(BuildContext context) {
     final t = RensiType.of(context);
     final text =
         linesHeight(context, t.bodyStrong, 1) +
-        linesHeight(context, t.caption, 1 + _plotLines(context));
+        linesHeight(context, t.caption, 1) +
+        linesHeight(context, _plotStyle(context), _plotLines(context));
     return math.max(72, (text + 18).ceilToDouble());
   }
 
@@ -854,7 +869,7 @@ class _EpisodeTile extends StatelessWidget {
                               e.plot!,
                               maxLines: _plotLines(context),
                               overflow: TextOverflow.ellipsis,
-                              style: t.caption.copyWith(color: tone.secondary),
+                              style: _plotStyle(context).copyWith(color: tone.secondary),
                             ),
                         ],
                       );

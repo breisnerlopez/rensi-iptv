@@ -17,6 +17,14 @@ name order: movie 1001 plays the first, 1002 the second, and so on, wrapping
 around. They are also at /clips/<name>. Without it streams answer 404.
 The same catalogue is available as M3U at /list.m3u.
 
+Slow provider, for measuring how long a title takes to start:
+    --latency 1.5    every clip request waits this long before answering
+    --redirect       clip URLs answer 302 to a one-use address, as many panels do
+                     (each half pays the latency)
+    --rate 1500      KiB/s per connection
+    --max-conns 1    refuse (403) a clip request while another one is open
+Every clip request is then printed: time, kind, Range, and bytes sent.
+
 Then point the capture at it:
     flutter drive ... --dart-define=EPG_PANEL_URL=http://10.0.2.2:8799
 """
@@ -206,7 +214,7 @@ class H(BaseHTTPRequestHandler):
         if not url.path.endswith("player_api.php"):
             clip = self.clip_for(url.path)
             if clip:
-                return self.send_file(clip)
+                return self.serve_clip(clip, url.path)
         action = q.get("action", [""])[0]
         if url.path.endswith("player_api.php") and action != "get_short_epg":
             user, password = q.get("username", [""])[0], q.get("password", [""])[0]
@@ -307,6 +315,42 @@ class H(BaseHTTPRequestHandler):
             n -= LIVE0
         return self.clips[n % len(self.clips)]
 
+    latency = 0.0
+    rate = 0
+    redirect = False
+    max_conns = 0
+    watching = False
+    open_conns = 0
+    lock = threading.Lock()
+
+    def note(self, what):
+        if self.watching:
+            print("%.3f %s" % (time.time(), what), flush=True)
+
+    def serve_clip(self, clip, path):
+        ask = self.headers.get("Range", "-")
+        with H.lock:
+            H.open_conns += 1
+            now = H.open_conns
+        try:
+            time.sleep(self.latency)
+            if self.max_conns and now > self.max_conns:
+                self.note("REFUSED %s" % ask)
+                return self.fail(403, "too many connections")
+            if self.redirect and not path.startswith("/clips/"):
+                self.note("302 %s" % ask)
+                self.send_response(302)
+                self.send_header("Location", "%s/clips/%s" % (self.base(), os.path.basename(clip)))
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
+            self.note("GET %s" % ask)
+            self.sent = 0
+            self.send_file(clip)
+            self.note("END %s sent=%d" % (ask, self.sent))
+        finally:
+            with H.lock:
+                H.open_conns -= 1
+
     def send_file(self, path):
         size = os.path.getsize(path)
         start, end, code = 0, size - 1, 200
@@ -354,13 +398,17 @@ class H(BaseHTTPRequestHandler):
         with open(path, "rb") as f:
             f.seek(start)
             left = end - start + 1
+            step = (1 << 14) if self.rate else (1 << 18)
             try:
                 while left > 0:
-                    block = f.read(min(1 << 18, left))
+                    block = f.read(min(step, left))
                     if not block:
                         break
                     self.wfile.write(block)
                     left -= len(block)
+                    self.sent = getattr(self, "sent", 0) + len(block)
+                    if self.rate:
+                        time.sleep(len(block) / 1024 / self.rate)
             except (BrokenPipeError, ConnectionResetError):
                 pass  # The player closed or seeked: normal.
 
@@ -406,7 +454,13 @@ if __name__ == "__main__":
     ap.add_argument("--connections", type=int, default=2, help="max_connections of the account")
     ap.add_argument("--log", action="store_true", help="print every request (user and password masked)")
     ap.add_argument("--clips", help="directory whose files are served as the streams")
+    ap.add_argument("--latency", type=float, default=0, help="seconds before each clip answer")
+    ap.add_argument("--rate", type=int, default=0, help="KiB/s per clip connection")
+    ap.add_argument("--redirect", action="store_true", help="clips answer 302 first")
+    ap.add_argument("--max-conns", type=int, default=0, help="clip connections allowed at once")
     args = ap.parse_args()
+    H.latency, H.rate, H.redirect, H.max_conns = args.latency, args.rate, args.redirect, args.max_conns
+    H.watching = bool(args.latency or args.rate or args.redirect or args.max_conns)
     H.movies, H.series, H.live = args.movies, args.series, args.live
     H.archive, H.connections, H.log = args.archive, args.connections, args.log
     if args.clips:

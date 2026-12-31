@@ -213,7 +213,7 @@ class _ContinueWatchingAllScreenState extends State<ContinueWatchingAllScreen> {
               ),
               child: ExcludeSemantics(
                 child: WatchThumbnail(
-                    entry: h, width: card, height: card * 9 / 16),
+                    entry: h, wideArt: e?.art, width: card, height: card * 9 / 16),
               ),
             )),
           );
