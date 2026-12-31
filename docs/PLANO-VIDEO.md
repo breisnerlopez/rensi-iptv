@@ -55,11 +55,15 @@ el compositor de hardware la escala y la procesa. Flutter pinta los controles en
     |---|---|---|---|---|
     | quieta | quieto | menos de 1 s | corte de red | aviso «Sin datos»; vuelve solo |
     | quieta | quieto | 1 s o más | parado con datos | a los 10 s reabre; si se repite, textura |
-    | quieta, o avanza con `avsync` en 0 exacto | avanza | da igual | imagen perdida | a los 10 s reabre; si se repite, textura |
+    | quieta | avanza | da igual | imagen perdida | a los 10 s reabre; si se repite, textura |
+    | avanza, con `avsync` en 0 **y la misma imagen en la superficie** | avanza | da igual | imagen perdida | a los 30 s reabre; si se repite, textura |
     | avanza, sin primera imagen | avanza | da igual | no llega la imagen | a los 8 s, textura |
 
     En directo hay 10 s más de margen tras cada enganche. La reapertura se repone tras 5 min avanzando bien.
 
+    `avsync` en 0 no basta: mpv lo da con seis decimales y tras un salto un vídeo sano puede leer 0 sin parar. Hasta la
+    2.24.1 bastaba, y se reabrían vídeos sanos. Ahora, solo si vale 0, se compara la huella de la superficie
+    (`PixelCopy`) entre latidos; si no se puede leer, no se reabre.
     Con `cache-pause=no`, `paused-for-cache` no se activa nunca. `estimated-frame-number` y los contadores de
     fotogramas tirados no sirven: el primero sale de la posición y los otros no cambian. Límite: mpv solo sabe lo que
     entrega al códec; si el compositor de la TV deja de pintar, nada de esto lo ve.

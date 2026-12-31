@@ -281,6 +281,18 @@ void main() {
       await _close(t);
     });
 
+    test('la franja: sin estrella final, ni la plataforma como género', () {
+      final item = HomeSpotlight.item(ContentItem(
+          '1', '★ Una Obra ★ (1984)', '', ContentType.vod,
+          vodStream: _movie('1', '★ Una Obra ★ (1984)')));
+      expect(item.title, 'Una Obra');
+      final entry = HomeSpotlight.entry(
+          _entry('2', 'Una Serie', year: 1990, genre: 'AMZN | Series'),
+          series: true,
+          resolve: () async => null);
+      expect(entry.meta, ['1990']);
+    });
+
     test('de una categoría protegida no sale nada hacia TMDb', () async {
       await harnessDb.insertVodStreams([_movie('m', 'Peli', tmdb: 603)]);
       final h = _watch('m');

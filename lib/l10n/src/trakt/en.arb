@@ -195,5 +195,9 @@
     }
   },
   "trk_unmark_here": "Only here",
-  "trk_unmark_both": "Here and on Trakt"
+  "trk_unmark_both": "Here and on Trakt",
+  "trk_send_off_q": "Sending to Trakt is off",
+  "trk_send_off_body": "Rensi may have turned it off by mistake when it updated. If you turn it on, what you watch from now on is sent.",
+  "trk_send_off_keep": "Leave it off",
+  "trk_send_off_on": "Turn on"
 }

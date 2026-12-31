@@ -50,6 +50,32 @@ Future<void> askTraktHeld(BuildContext context, TraktService service) async {
   if (send != null) await service.answerHeld(send: send);
 }
 
+/// «El envío a Trakt está apagado». ATRÁS deja la pregunta para luego.
+Future<void> askTraktSendOff(BuildContext context, TraktService service) async {
+  final loc = context.loc;
+  final on = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(loc.trk_send_off_q),
+      content: Text(loc.trk_send_off_body),
+      actions: [
+        TraktButton(
+          key: const ValueKey('f:trakt:envio_sigue_apagado'),
+          label: loc.trk_send_off_keep,
+          autofocus: true,
+          onPressed: () => Navigator.pop(context, false),
+        ),
+        TraktButton(
+          key: const ValueKey('f:trakt:envio_encender'),
+          label: loc.trk_send_off_on,
+          onPressed: () => Navigator.pop(context, true),
+        ),
+      ],
+    ),
+  );
+  if (on != null) await service.answerSendOff(turnOn: on);
+}
+
 /// QR oscuro sobre crema con el margen de cuatro módulos que piden los
 /// lectores: sobre el fondo oscuro de la app no se leería.
 class TraktQr extends StatelessWidget {

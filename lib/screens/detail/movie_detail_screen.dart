@@ -3,7 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show DateFormat;
-import 'package:rensi_iptv/utils/provider_title.dart' show cleanGroupName;
+import 'package:rensi_iptv/utils/provider_title.dart'
+    show cleanGenre, cleanGroupName;
 import 'package:rensi_iptv/screens/trakt/trakt_unmark.dart';
 import 'package:rensi_iptv/database/database.dart' show Download;
 import 'package:rensi_iptv/design/design.dart';
@@ -517,7 +518,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
   List<String> _metaTexts() => [
     if (_movie.year != null) '${_movie.year}',
     if (_movie.duration != null) formatRuntime(context.loc, _movie.duration!),
-    if (_movie.genre != null) _movie.genre!,
+    ?cleanGenre(_movie.genre),
   ];
 
   Widget _meta({WrapAlignment alignment = WrapAlignment.start}) =>

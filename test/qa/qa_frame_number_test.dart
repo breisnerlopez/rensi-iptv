@@ -4,31 +4,30 @@ import 'package:rensi_iptv/qa/qa_player_probe.dart';
 void main() {
   test('con cadencia declarada, el fotograma de mpv', () {
     expect(
-        qaFrameNumber(const {
+        qaPictureProgress(const {
           'container-fps': '24.000000',
           'estimated-frame-number': '48',
-          'estimated-vf-fps': '23.9',
+          'video-params/w': '1920',
           'time-pos': '2.0',
         }),
         48);
   });
 
-  // Medido con mpv: sin cadencia en el archivo, `estimated-frame-number` es
-  // siempre 0 y la sonda anotaba `no_video` con la imagen a la vista (pedido 061).
-  test('sin cadencia declarada, avanza con los fotogramas que salen', () {
-    int? at(String pos) => qaFrameNumber({
-          'container-fps': '',
+  // Lo que se leyó en la TV (066): ni `container-fps` ni `estimated-vf-fps`, y el
+  // contador en 0 con la imagen a la vista.
+  test('sin ninguna cadencia, avanza con la posición', () {
+    int? at(String pos) => qaPictureProgress({
           'estimated-frame-number': '0',
-          'estimated-vf-fps': '25.000000',
+          'video-params/w': '640',
           'time-pos': pos,
         });
     expect(at('0.000000'), 0);
-    expect(at('1.160000'), 29);
+    expect(at('1.160000'), 1160);
   });
 
-  test('sin imagen no hay fotograma', () {
+  test('suena pero no se ha decodificado imagen: nada', () {
     expect(
-        qaFrameNumber(const {
+        qaPictureProgress(const {
           'estimated-frame-number': '0',
           'time-pos': '7.0',
         }),

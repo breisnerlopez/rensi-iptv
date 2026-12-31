@@ -100,6 +100,11 @@ void main() {
   late Map<String, String> props;
   var answers = true;
 
+  // Lo que se ve en la superficie: cambia en cada lectura, salvo con [frozen].
+  var frozen = false;
+  var sampleCode = 0;
+  var samples = 0;
+
   List<String> names() => [for (final c in native) c.method];
 
   setUpAll(MediaKit.ensureInitialized);
@@ -136,6 +141,8 @@ void main() {
     engine = _Engine();
     native = [];
     answers = true;
+    frozen = false;
+    sampleCode = samples = 0;
     props = {
       'vo-configured': 'yes',
       'video-params/w': '1280',
@@ -178,6 +185,13 @@ void main() {
                 (_) {}));
           }
           return {'ancho': 1920, 'alto': 1080};
+        case 'muestra':
+          samples++;
+          return {
+            'codigo': sampleCode,
+            'luma': 90,
+            'huella': sampleCode != 0 ? '-' : frozen ? 'fija' : 'f$samples',
+          };
         case 'leer':
           return {
             for (final n in (c.arguments as Map)['nombres'] as List)
@@ -574,16 +588,76 @@ void main() {
     testPlane('sonido sin imagen a mitad ($name): reabre y luego textura',
         (t) async {
       await openPlaying(t);
-      await play(t, 14, picture: picture, avsync: avsync);
+      frozen = true;
+      await play(t, picture ? 34 : 14, picture: picture, avsync: avsync);
       expect(engine.ordenes.where((o) => o.startsWith('open')), hasLength(1));
       expect(find.byType(PlaneVideoView), findsOneWidget);
+      frozen = false;
       await play(t, 3, avsync: '0.000014');
-      await play(t, 14, picture: picture, avsync: avsync);
+      frozen = true;
+      await play(t, picture ? 34 : 14, picture: picture, avsync: avsync);
       expect(find.byType(PlaneVideoView), findsNothing);
       expect(find.byType(Video), findsOneWidget);
       await close(t);
     });
   }
+
+  // Medido con la libmpv de la app: antes de saltar `avsync` ronda 0.00001; después
+  // decae y se queda en «-0.000000», con la imagen avanzando.
+  testPlane('vídeo sano con `avsync` en 0 tras un salto: no se reabre nunca',
+      (t) async {
+    await openPlaying(t);
+    await play(t, 6, avsync: '0.000009');
+    engine.state =
+        engine.state.copyWith(position: const Duration(seconds: 60));
+    await play(t, 2, avsync: '-0.000001');
+    final lines =
+        await logged(() => play(t, 11 * 60, avsync: '-0.000000'));
+    expect(lines, isEmpty);
+    expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty);
+    expect(find.byType(PlaneVideoView), findsOneWidget);
+    expect(samples, greaterThan(0));
+    // El cero no se va: una escena quieta (créditos, un rótulo) tampoco cuenta.
+    for (var i = 0; i < 5; i++) {
+      frozen = true;
+      await play(t, 26);
+      frozen = false;
+      await play(t, 4);
+    }
+    expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty);
+    await close(t);
+  });
+
+  for (final fps in [null, '0.000000']) {
+    testPlane('sin cadencia (${fps ?? 'vacía'}) y `avsync` en 0: sano no reabre, '
+        'parado sí', (t) async {
+      await openPlaying(t);
+      props.remove('container-fps');
+      if (fps != null) props['container-fps'] = fps;
+      props['estimated-frame-number'] = '0';
+      await play(t, 120, avsync: '-0.000000');
+      expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty);
+      frozen = true;
+      await play(t, 34);
+      expect(engine.ordenes.where((o) => o.startsWith('open')), hasLength(1));
+      await close(t);
+    });
+  }
+
+  testPlane('sin poder leer la superficie, `avsync` en 0 no reabre', (t) async {
+    await openPlaying(t);
+    sampleCode = 3;
+    await play(t, 60, avsync: '0.000000');
+    expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty);
+    await close(t);
+  });
+
+  testPlane('con `avsync` normal no se mira la superficie', (t) async {
+    await openPlaying(t);
+    await play(t, 60);
+    expect(samples, 0);
+    await close(t);
+  });
 
   testPlane('directo con fotogramas clave cada 14 s: volver no reabre el canal',
       (t) async {
