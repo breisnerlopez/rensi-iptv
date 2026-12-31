@@ -319,6 +319,14 @@ class _Details extends StatelessWidget {
               loc.map_test_missing_note,
               style: text.bodySmall?.copyWith(color: r.text2),
             ),
+            if (missing.any(RemoteKeys.tvOwned.contains)) ...[
+              const SizedBox(height: 4),
+              Text(
+                loc.vivo_keys_system_note,
+                key: const ValueKey('remoteTestTvOwned'),
+                style: text.bodySmall?.copyWith(color: r.text2),
+              ),
+            ],
           ],
           if (store.device.remotes.isNotEmpty) ...[
             const SizedBox(height: 12),

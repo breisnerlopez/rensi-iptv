@@ -37,5 +37,7 @@
   "vivo_preview_off": "Desativar prévia",
   "vivo_preview_single": "A sua conta permite uma só ligação: a pré-visualização para ao reproduzir e durante as transferências",
   "vivo_fav_empty": "Ainda não tem canais favoritos. Mantenha OK num canal e escolha «Adicionar aos favoritos».",
-  "vivo_this_source": "Só esta fonte"
+  "vivo_this_source": "Só esta fonte",
+  "vivo_keys_system_note": "“TV/Guia” e “Live TV”: algumas TVs usam esses botões para a própria TV ao vivo e não os entregam ao Rensi. Se não aparecerem aqui ao pressioná-los, não podem ser usados como atalhos.",
+  "vivo_preview_busy": "A prévia ainda não liberou a conexão. Tente de novo."
 }

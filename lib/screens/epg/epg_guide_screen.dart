@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:rensi_iptv/services/live/live_zap_queue.dart';
 import 'package:rensi_iptv/controllers/cast_sender_controller.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/design/design.dart';
@@ -423,7 +424,20 @@ class _EpgGuideScreenState extends State<EpgGuideScreen> {
   Future<void> _tuneTo(EpgChannelRef channel) async {
     await _video?.release(); // antes: es la misma conexión y el mismo chip
     if (!mounted) return;
-    await epgTune(context, _playlist, channel, tune: widget.tune);
+    // CH± sigue por las filas de la guía. Con miles basta con las cercanas.
+    final rows = _c.channels;
+    final at = rows.indexWhere((c) => c.id == channel.id);
+    LiveZapQueue.openingFromChannels([
+      if (at >= 0)
+        for (final c in rows.sublist(
+            math.max(0, at - 500), math.min(rows.length, at + 500)))
+          (_playlist, c.id),
+    ]);
+    try {
+      await epgTune(context, _playlist, channel, tune: widget.tune);
+    } finally {
+      LiveZapQueue.openingFrom(null);
+    }
     if (mounted) _c.refreshClock();
   }
 

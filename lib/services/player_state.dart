@@ -55,6 +55,10 @@ abstract class PlayerState {
   /// Termina cuando el último reproductor cerrado ha soltado su conexión y su
   /// decodificador, no solo su pantalla.
   static Future<void> released = Future.value();
+
+  /// Lo que se ve ahora no debe dejar rastro. Lo pone el reproductor al pasar
+  /// a incógnito y lo quita al cerrarse.
+  static final ValueNotifier<bool> incognito = ValueNotifier(false);
   static bool showChannelList = false;
   static bool showVideoInfo = false;
   static bool showVideoSettings = false;

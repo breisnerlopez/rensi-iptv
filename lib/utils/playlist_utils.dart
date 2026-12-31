@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:rensi_iptv/l10n/localization_extension.dart';
 import '../../../../models/playlist_model.dart';
 
 class PlaylistUtils {
@@ -16,18 +18,21 @@ class PlaylistUtils {
     };
   }
 
-  static String formatDate(DateTime date) {
-    final now = DateTime.now();
-    final difference = now.difference(date);
-
-    if (difference.inDays == 0) {
-      return 'Bugün';
-    } else if (difference.inDays == 1) {
-      return 'Dün';
-    } else if (difference.inDays < 7) {
-      return '${difference.inDays} gün önce';
-    } else {
-      return '${date.day}.${date.month}.${date.year}';
-    }
+  /// «Hoy», «Ayer» o la fecha, en el idioma de la app y por días de calendario:
+  /// lo añadido anoche es «Ayer» aunque no hayan pasado 24 horas.
+  static String formatDate(BuildContext context, DateTime date,
+      {DateTime? now}) {
+    final today = now ?? DateTime.now();
+    final local = date.toLocal();
+    // En UTC: con el cambio de hora un día puede tener 23 horas.
+    final days = DateTime.utc(today.year, today.month, today.day)
+        .difference(DateTime.utc(local.year, local.month, local.day))
+        .inDays;
+    return switch (days) {
+      0 => context.loc.epg_today,
+      1 => context.loc.epg_yesterday,
+      _ => DateFormat.yMMMd(Localizations.localeOf(context).toString())
+          .format(local),
+    };
   }
 }

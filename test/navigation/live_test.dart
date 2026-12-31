@@ -10,7 +10,9 @@ import 'package:rensi_iptv/models/live_stream.dart';
 import 'package:rensi_iptv/models/m3u_item.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/navigation/app_section.dart';
+import 'package:rensi_iptv/navigation/guide_bridge.dart';
 import 'package:rensi_iptv/navigation/home_shell.dart';
 import 'package:rensi_iptv/redesign/live_redesign.dart';
 import 'package:rensi_iptv/services/app_state.dart';
@@ -198,8 +200,45 @@ void main() {
       await androidBack(tester); // al teclado
       await androidBack(tester); // cierra el filtro
       expect(focusedKey(), 'f:live:filter');
-      expect(_live(tester).pager!.group.id, 'favorites',
-          reason: 'vuelve al grupo que había al abrir el filtro');
+      expect(_live(tester).pager!.group.kind, LiveGroupKind.all,
+          reason: 'pasar por Favoritos de camino al filtro no lo elige');
+    });
+
+    testWidgets('subir al filtro y bajar no cambia de grupo; la tecla GUÍA abre '
+        'en el canal enfocado', (tester) async {
+      await tester.runAsync(() => _seed(harnessDb));
+      final asked = <String?>[];
+      final before = GuideBridge.open;
+      GuideBridge.open = (_, {channel}) async => asked.add(channel?.name);
+      addTearDown(() => GuideBridge.open = before);
+      await pumpLive(tester, tv960);
+      await key(tester, kDown, times: 5);
+      await settle(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.guide,
+          physicalKey: PhysicalKeyboardKey.select);
+      expect(asked, ['Canal 5']);
+
+      await key(tester, kLeft);
+      for (var i = 0; i < 6 && focusedKey() != 'f:live:filter'; i++) {
+        await key(tester, kUp);
+        await tester.pump(LiveRedesign.groupDelay * 2);
+      }
+      await settle(tester);
+      expect(focusedKey(), 'f:live:filter');
+      expect(_live(tester).pager!.group.kind, LiveGroupKind.all);
+      await key(tester, kDown);
+      expect(focusedKey(), 'f:live:group:all');
+    });
+
+    testWidgets('sin canales: icono, explicación y botón', (tester) async {
+      await tester.runAsync(() async {
+        await harnessDb.insertPlaylist(fakePlaylist);
+        AppState.currentPlaylist = fakePlaylist;
+      });
+      await pumpLive(tester, tv960);
+      expect(find.byType(RensiStateView), findsOneWidget);
+      expect(find.text('Reintentar'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('favoritos y recientes son grupos; el menú añade',
@@ -230,8 +269,7 @@ void main() {
       await settle(tester);
       expect(focusedKey(), 'f:live:channel:2', reason: 'vuelve a su fila');
       await key(tester, kLeft);
-      await key(tester, kUp, times: 6);
-      await key(tester, kDown);
+      await key(tester, kUp, times: 2);
       expect(focusedKey(), 'f:live:group:favorites');
       await settle(tester);
       expect(_live(tester).pager!.length, 1);

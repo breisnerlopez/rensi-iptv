@@ -181,6 +181,8 @@ class LiveChannelSource {
     if (now == _indexOf) return;
     _indexOf = now;
     _index = null;
+    _allRows = null;
+    _positions.clear();
   }
 
   LiveRules rulesOf(ContentItem item) => _rules;
@@ -195,8 +197,86 @@ class LiveChannelSource {
   Future<bool> toggleFavorite(ContentItem item) =>
       LiveFavorites(_db, playlistOf(item)).toggle(item);
 
+  /// EL número de un canal en toda la app (lista, guía, zapeo, rótulo): el del
+  /// proveedor y, si no trae, su puesto en la lista completa tal como llegó. No
+  /// depende del grupo, del orden elegido ni de lo oculto. Igual en
+  /// `EpgChannels`. Null si aún no se ha leído con [page].
+  int? numberOf(ContentItem item) =>
+      _provided(item) ?? _positions[idOf(item)];
+
+  final Map<String, int> _positions = {};
+
+  /// `rowid` de TODOS los canales de la lista: con él, el puesto de cualquiera
+  /// sale por bisección. Solo se carga si hay canales sin número.
+  Future<List<int>>? _allRows;
+
+  Future<List<int>> _loadAllRows() async {
+    final out = <int>[];
+    const step = 5000;
+    while (true) {
+      final rows = await (_db.selectOnly(_table)
+            ..addColumns([_rowId])
+            ..where(_whole & _rowId.isBiggerThanValue(out.lastOrNull ?? -1))
+            ..orderBy([_rowOrder])
+            ..limit(step))
+          .get();
+      for (final r in rows) {
+        out.add(r.read(_rowId)!);
+      }
+      if (rows.length < step) return out;
+      await Future<void>.delayed(Duration.zero);
+    }
+  }
+
+  Expression<bool> get _whole => _xtream
+      ? _db.liveStreams.playlistId.equals(playlist.id)
+      : _isLiveM3u(_db.m3uItems);
+
+  Expression<String> get _idColumn =>
+      _xtream ? _db.liveStreams.streamId : _db.m3uItems.id;
+
+  /// Primer puesto de [rows] con un `rowid` de al menos [row].
+  static int _lowerBound(List<int> rows, int row) {
+    var lo = 0, hi = rows.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      rows[mid] < row ? lo = mid + 1 : hi = mid;
+    }
+    return lo;
+  }
+
+  /// Número de cada uno de [ids].
+  Future<Map<String, int>> numbersOf(List<String> ids) async {
+    final out = <String, int>{};
+    final unnumbered = <String, int>{};
+    for (final chunk in _chunks(ids)) {
+      final rows = await (_db.selectOnly(_table)
+            ..addColumns([_idColumn, _number, _rowId])
+            ..where(_whole & _idColumn.isIn(chunk)))
+          .get();
+      for (final r in rows) {
+        final id = r.read(_idColumn)!, n = r.read(_number);
+        n == null ? unnumbered[id] = r.read(_rowId)! : out[id] = n;
+      }
+    }
+    if (unnumbered.isNotEmpty) {
+      final all = await (_allRows ??= _loadAllRows());
+      unnumbered.forEach((id, row) => out[id] = _lowerBound(all, row) + 1);
+    }
+    return out;
+  }
+
+  Future<List<ContentItem>> _numbered(List<ContentItem> items) async {
+    final missing = [
+      for (final i in items)
+        if (_provided(i) == null && !_positions.containsKey(idOf(i))) idOf(i),
+    ];
+    if (missing.isNotEmpty) _positions.addAll(await numbersOf(missing));
+    return items;
+  }
+
   /// Número del proveedor: el de Xtream o el `tvg-chno` de M3U. Null si no hay.
-  static int? numberOf(ContentItem item) =>
+  static int? _provided(ContentItem item) =>
       item.liveStream?.number ?? M3uCatchup.numberOf(item.m3uItem?.tvgRec);
 
   Expression<int> get _number => _xtream
@@ -264,7 +344,11 @@ class LiveChannelSource {
 
   /// Canales [offset], [offset]+1… de [group], en su orden.
   Future<List<ContentItem>> page(LiveGroup group, int offset,
-      {int limit = pageSize}) async {
+          {int limit = pageSize}) async =>
+      _numbered(await _page(group, offset, limit));
+
+  Future<List<ContentItem>> _page(
+      LiveGroup group, int offset, int limit) async {
     final ids = group.ids;
     if (ids != null) {
       return _byIds(ids.skip(offset).take(limit).toList());
@@ -327,58 +411,67 @@ class LiveChannelSource {
         : _rank(_db.m3uItems, group, _db.m3uItems.id.equals(id));
   }
 
-  /// Posición a la que lleva escribir [number]: el canal con ese número del
-  /// proveedor; si no existe, el siguiente que lo tenga; y si la lista no trae
-  /// números, el que ocupa ese puesto. Null si se pasa del final.
+  /// Posición a la que lleva escribir [number]: el canal con ese número (ver
+  /// [numberOf]); si no está en el grupo, el siguiente que sí. Null si se pasa
+  /// del final.
   Future<int?> indexOfNumber(LiveGroup group, int number) async {
+    final ids = group.ids;
+    if (ids != null) return nearest(ids, await numbersOf(ids), number);
     final table = _table;
     final field = _number;
-    final ids = group.ids;
-    if (ids != null) {
-      final id = _xtream ? _db.liveStreams.streamId : _db.m3uItems.id;
-      final owner =
-          _xtream ? _db.liveStreams.playlistId : _db.m3uItems.playlistId;
-      final numbers = <String, int>{};
-      for (final chunk in _chunks(ids)) {
-        final rows = await (_db.selectOnly(table)
-              ..addColumns([id, field])
-              ..where(owner.equals(playlist.id) &
-                  id.isIn(chunk) &
-                  field.isNotNull()))
-            .get();
-        for (final r in rows) {
-          numbers[r.read(id)!] = r.read(field)!;
-        }
+    final here = _in(group);
+    final next = await (_db.selectOnly(table)
+          ..addColumns([field])
+          ..where(here & field.isBiggerOrEqualValue(number))
+          ..orderBy([OrderingTerm.asc(field)])
+          ..limit(1))
+        .getSingleOrNull();
+    final provided = next?.read(field);
+    if (provided != number && await _hasUnnumbered(here)) {
+      final all = await (_allRows ??= _loadAllRows());
+      final from = number < 1 ? 1 : number;
+      final row = from > all.length
+          ? null
+          : await (_db.selectOnly(table)
+                ..addColumns([_rowId])
+                ..where(here &
+                    field.isNull() &
+                    _rowId.isBiggerOrEqualValue(all[from - 1]))
+                ..orderBy([_rowOrder])
+                ..limit(1))
+              .getSingleOrNull();
+      final at = row?.read(_rowId);
+      if (at != null &&
+          (provided == null || _lowerBound(all, at) + 1 < provided)) {
+        return _rank(table, group, _rowId.equals(at));
       }
-      if (numbers.isNotEmpty) {
-        int? best;
-        for (var i = 0; i < ids.length; i++) {
-          final n = numbers[ids[i]];
-          if (n == null || n < number) continue;
-          if (best == null || n < numbers[ids[best]]!) best = i;
-        }
-        return best;
-      }
-    } else {
-      final here = _in(group);
-      final next = await (_db.selectOnly(table)
-            ..addColumns([field])
-            ..where(here & field.isBiggerOrEqualValue(number))
-            ..orderBy([OrderingTerm.asc(field)])
-            ..limit(1))
-          .getSingleOrNull();
-      if (next != null) {
-        return _rank(table, group, field.equals(next.read(field)!));
-      }
-      final any = await (_db.selectOnly(table)
-            ..addColumns([field])
-            ..where(here & field.isNotNull())
-            ..limit(1))
-          .getSingleOrNull();
-      if (any != null) return null;
     }
-    return number >= 1 && number <= group.count ? number - 1 : null;
+    return provided == null
+        ? null
+        : _rank(table, group, field.equals(provided));
   }
+
+  Future<bool> _hasUnnumbered(Expression<bool> here) async =>
+      await (_db.selectOnly(_table)
+            ..addColumns([_rowId])
+            ..where(here & _number.isNull())
+            ..limit(1))
+          .getSingleOrNull() !=
+      null;
+
+  /// De [ids], el puesto del que tiene [number] o el siguiente número que haya.
+  static int? nearest(List<String> ids, Map<String, int> numbers, int number) {
+    int? best;
+    for (var i = 0; i < ids.length; i++) {
+      final n = numbers[ids[i]];
+      if (n == null || n < number) continue;
+      if (best == null || n < numbers[ids[best]]!) best = i;
+    }
+    return best;
+  }
+
+  /// De [ids], los que siguen en la lista y se pueden enseñar, en su orden.
+  Future<List<String>> visible(List<String> ids) => _existing(ids);
 
   /// Puesto en [group] de la primera fila que cumple [target].
   Future<int?> _rank<T extends HasResultSet, R>(ResultSetImplementation<T, R> table,
@@ -579,7 +672,6 @@ class LiveChannelSource {
     return _bake(() => [for (final r in rows) _m3uItem(r)]);
   }
 
-  /// De [ids], los que siguen en la lista y se pueden enseñar, en su orden.
   Future<List<String>> _existing(List<String> ids) async {
     if (ids.isEmpty) return const [];
     final excluded = _excluded;

@@ -58,5 +58,7 @@
   "vivo_preview_off": "Turn off preview",
   "vivo_preview_single": "Your account allows one connection: the preview stops before playing and during downloads",
   "vivo_fav_empty": "No favorite channels yet. Hold OK on a channel and choose “Add to favorites”.",
-  "vivo_this_source": "This source only"
+  "vivo_this_source": "This source only",
+  "vivo_keys_system_note": "“TV/guide” and “Live TV”: some TVs use them for their own live TV and don’t pass them to Rensi. If they don’t show up here when pressed, they can’t be used as shortcuts.",
+  "vivo_preview_busy": "The preview hasn’t released the connection yet. Try again."
 }

@@ -13,6 +13,11 @@ import 'package:rensi_iptv/navigation/focus_edge.dart';
 import 'package:rensi_iptv/navigation/guide_bridge.dart';
 import 'package:rensi_iptv/redesign/live_redesign.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/navigation/mobile/cast_entry.dart';
+import 'package:rensi_iptv/navigation/mobile/phone_bars.dart';
+import 'package:rensi_iptv/navigation/mobile/section_categories.dart';
+import 'package:rensi_iptv/navigation/mobile/shell_shortcuts.dart';
+import 'package:rensi_iptv/navigation/mobile/touch_chrome.dart';
 import 'package:rensi_iptv/navigation/resume_point.dart';
 import 'package:rensi_iptv/navigation/section_back.dart';
 import 'package:rensi_iptv/navigation/source_panel.dart';
@@ -32,7 +37,10 @@ import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 ///  - cada sección recuerda su estado y su foco.
 ///
 /// Contrato de ATRÁS: capa de la sección → raíl → aviso → salir. En el
-/// teléfono: capa de la sección → Inicio → salir.
+/// teléfono y la tableta: capa de la sección → Inicio → salir.
+///
+/// Al tacto, tocar la sección en la que ya se está sube al principio; tocarla
+/// otra vez, ya arriba, abre sus categorías.
 class HomeShell extends StatefulWidget {
   const HomeShell({
     super.key,
@@ -81,6 +89,12 @@ class HomeShellState extends State<HomeShell>
   final Set<AppSection> _visited = {};
   final Map<AppSection, FocusScopeNode> _scopes = {};
   final Map<AppSection, SectionBackController> _backs = {};
+  final Map<AppSection, SectionCategoriesController> _categories = {};
+
+  /// Ya se ha vuelto a tocar la sección activa: el toque siguiente, si no queda
+  /// nada que subir, abre las categorías.
+  bool _reselected = false;
+  bool _firstLayout = true;
   final Map<Object, FocusNode> _railNodes = {};
 
   /// Conserva las secciones al pasar de barra inferior a raíl (rotación).
@@ -119,6 +133,9 @@ class HomeShellState extends State<HomeShell>
   SectionBackController _back(AppSection s) =>
       _backs.putIfAbsent(s, SectionBackController.new);
 
+  SectionCategoriesController _categoriesOf(AppSection s) =>
+      _categories.putIfAbsent(s, SectionCategoriesController.new);
+
   /// Mando a distancia (3 m) y no «pantalla ancha»: decide foco y ATRÁS.
   bool get _remote => ResponsiveHelper.isTenFoot(context);
 
@@ -143,6 +160,14 @@ class HomeShellState extends State<HomeShell>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (_firstLayout) {
+      _firstLayout = false;
+      // «Donde lo dejé» en Ajustes, pero en un teléfono: ahí no es una sección.
+      if (_current == AppSection.settings &&
+          !ResponsiveHelper.useNavigationRail(context)) {
+        _current = AppSection.home;
+      }
+    }
     if ((ModalRoute.isCurrentOf(context) ?? true) && _focusOnReturn) {
       _focusOnReturn = false;
       _focusContent();
@@ -164,8 +189,10 @@ class HomeShellState extends State<HomeShell>
     return false;
   }
 
-  /// No consume nada: solo anota que alguien está usando la sección.
+  /// Anota que alguien está usando la sección. Solo consume los atajos del
+  /// teclado físico, que en TV no existen.
   bool _onAnyKey(KeyEvent event) {
+    if (mounted && !_remote && _onShortcut(event)) return true;
     if (event is KeyDownEvent && !_railFocused && _scope(_current).hasFocus) {
       _touched.add(_current);
     }
@@ -199,16 +226,62 @@ class HomeShellState extends State<HomeShell>
 
   // --- Cambio de sección ----------------------------------------------------
 
+  bool _onShortcut(KeyEvent event) {
+    final shortcut = ShellShortcut.of(event, HardwareKeyboard.instance);
+    if (shortcut == null || ModalRoute.of(context)?.isCurrent == false) {
+      return false;
+    }
+    switch (shortcut) {
+      case ShortcutSection(:final index):
+        final all = _destinations;
+        if (index >= all.length) return false;
+        goTo(all[index]);
+      case ShortcutSearch():
+        widget.onSearch();
+      case ShortcutSettings():
+        goTo(AppSection.settings);
+    }
+    return true;
+  }
+
+  /// Las secciones con pestaña propia.
+  List<AppSection> get _destinations => [
+        for (final s in widget.sections)
+          if (s != AppSection.settings) s,
+      ];
+
+  /// Un toque en la barra inferior o en el raíl de la tableta.
+  void _tapSection(AppSection section) {
+    if (section != _current) return goTo(section);
+    final node = _railNodes[section];
+    if (node != null &&
+        node.hasFocus &&
+        FocusManager.instance.highlightMode == FocusHighlightMode.traditional) {
+      // INTRO con teclado: entra en el contenido, como el OK del mando.
+      return goTo(section);
+    }
+    final page = _scope(section).context;
+    final moved = page != null &&
+        scrollSectionToTop(page,
+            duration: RensiMotion.resolve(context, RensiMotion.panelIn));
+    if (!moved && _reselected) {
+      _categoriesOf(section).open();
+      return;
+    }
+    _reselected = true;
+  }
+
   /// Abre [section] y lleva el foco a su contenido.
   void goTo(AppSection section) {
     if (!widget.sections.contains(section)) return;
     if (section == AppSection.settings &&
         !ResponsiveHelper.useNavigationRail(context)) {
-      _openSettingsRoute();
+      if (_current != AppSection.settings) _openSettingsRoute();
       return;
     }
     _disarmExit();
     if (section != _current) {
+      _reselected = false;
       setState(() => _current = section);
       ResumePoint.rememberSection(widget.playlist.id, section);
       widget.onSectionChanged?.call(section);
@@ -262,6 +335,12 @@ class HomeShellState extends State<HomeShell>
   }
 
   // --- Foco -----------------------------------------------------------------
+
+  /// Teclado físico en tableta: una sección que gestiona sus flechas y no tiene
+  /// nada más a la izquierda.
+  void focusRail() {
+    if (ResponsiveHelper.useNavigationRail(context)) _focusRail();
+  }
 
   void _focusContent() {
     _railOwned = false;
@@ -509,8 +588,7 @@ class HomeShellState extends State<HomeShell>
   @override
   Widget build(BuildContext context) {
     final rail = ResponsiveHelper.useNavigationRail(context);
-    if (!rail && _current == AppSection.settings) _current = AppSection.home;
-    return PopScope<Object?>(
+    final shell = PopScope<Object?>(
       // En el teléfono, desde Inicio, ATRÁS es del sistema (sale sin aviso y
       // con el gesto predictivo).
       canPop: !_remote && _current == AppSection.home,
@@ -527,6 +605,11 @@ class HomeShellState extends State<HomeShell>
         ),
       ),
     );
+    if (_remote) return shell;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: TouchChrome.barsFor(Theme.of(context).brightness),
+      child: shell,
+    );
   }
 
   Widget _withRail(BuildContext context) {
@@ -534,22 +617,35 @@ class HomeShellState extends State<HomeShell>
     final expandable = _remote;
     final width = expandable ? TvNavRail.width : TvNavRail.tabletWidth;
     final expanded = expandable && _railFocused;
+    // Al tacto, el recorte de la cámara (apaisado) o la barra de navegación
+    // pueden caer en el lado del raíl: se suma a su ancho. En TV es siempre 0.
+    final insets = MediaQuery.paddingOf(context);
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final lead = _remote ? 0.0 : (rtl ? insets.right : insets.left);
     final dim = Color.alphaBlend(c.scrim, c.bg);
     return Scaffold(
       backgroundColor: c.bg,
       body: Stack(
         children: [
           PositionedDirectional(
-            start: width,
+            start: width + lead,
             end: 0,
             top: 0,
-            bottom: 0,
+            bottom: _remote ? 0 : insets.bottom,
             child: Focus(
               canRequestFocus: false,
               skipTraversal: true,
               onFocusChange: _onContentFocus,
               onKeyEvent: _onContentKey,
-              child: _pages(),
+              child: _remote
+                  ? _pages()
+                  : MediaQuery.removePadding(
+                      context: context,
+                      removeLeft: !rtl,
+                      removeRight: rtl,
+                      removeBottom: true,
+                      child: _pages(),
+                    ),
             ),
           ),
           if (expandable)
@@ -589,7 +685,7 @@ class HomeShellState extends State<HomeShell>
             start: 0,
             top: 0,
             bottom: 0,
-            width: expanded ? TvNavRail.expandedWidth : width,
+            width: expanded ? TvNavRail.expandedWidth : width + lead,
             child: FocusScope(
               // Ámbito propio: ni el raíl ve el contenido ni al revés; solo se
               // cruza por donde dice este armazón.
@@ -606,6 +702,16 @@ class HomeShellState extends State<HomeShell>
                   ),
                   for (final s in widget.sections)
                     if (s != AppSection.settings) _sectionEntry(context, s),
+                  if (!_remote && CastEntry.available)
+                    RailEntry(
+                      id: 'cast',
+                      label: context.loc.mov_cast_short,
+                      hint: context.loc.cast_to_tv,
+                      icon: CastEntry.activeIn(context)
+                          ? RensiIcons.castOn
+                          : RensiIcons.cast,
+                      onSelect: () => CastEntry.openRemote?.call(context),
+                    ),
                 ],
                 footer: _sectionEntry(context, AppSection.settings),
                 nodeFor: _railNode,
@@ -634,7 +740,7 @@ class HomeShellState extends State<HomeShell>
         label: s.label(context),
         icon: s.resolve(s == _current),
         selected: s == _current,
-        onSelect: () => goTo(s),
+        onSelect: () => _remote ? goTo(s) : _tapSection(s),
       );
 
   RailEntry _sourceEntry(BuildContext context) => RailEntry(
@@ -677,26 +783,26 @@ class HomeShellState extends State<HomeShell>
   }
 
   Widget _phone(BuildContext context) {
-    final bar = [
-      for (final s in widget.sections)
-        if (s != AppSection.settings) s,
-    ];
+    // Una tableta o un plegable que se estrecha con Ajustes abierto: siguen ahí,
+    // con su estado. Traen su propio título, así que la barra superior sobra.
+    final settings = _current == AppSection.settings;
     return Scaffold(
       body: Stack(
         children: [
           Column(
             children: [
-              PhoneTopBar(
-                playlist: widget.playlist,
-                onSource: _openSources,
-                onDownloads: widget.onDownloads,
-                onSearch: widget.onSearch,
-                onSettings: _openSettingsRoute,
-              ),
+              if (!settings)
+                PhoneTopBar(
+                  playlist: widget.playlist,
+                  onSource: _openSources,
+                  onDownloads: widget.onDownloads,
+                  onSearch: widget.onSearch,
+                  onSettings: _openSettingsRoute,
+                ),
               Expanded(
                 child: MediaQuery.removePadding(
                   context: context,
-                  removeTop: true,
+                  removeTop: !settings,
                   child: _pages(),
                 ),
               ),
@@ -706,18 +812,10 @@ class HomeShellState extends State<HomeShell>
             Positioned(top: 0, left: 0, right: 0, child: widget.overlay!),
         ],
       ),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: bar.indexOf(_current).clamp(0, bar.length - 1),
-        onTap: (i) => goTo(bar[i]),
-        type: BottomNavigationBarType.fixed,
-        items: [
-          for (final s in bar)
-            BottomNavigationBarItem(
-              icon: Icon(s.iconOutlined),
-              activeIcon: Icon(s.icon),
-              label: s.label(context),
-            ),
-        ],
+      bottomNavigationBar: PhoneBottomBar(
+        sections: _destinations,
+        current: _current,
+        onTap: _tapSection,
       ),
     );
   }
@@ -725,6 +823,17 @@ class HomeShellState extends State<HomeShell>
   Widget _pages() {
     _visited.add(_current);
     final index = widget.sections.indexOf(_current);
+    if (!_remote) {
+      // Teclado físico: el recorrido no se queda encerrado en la sección.
+      final rail = ResponsiveHelper.useNavigationRail(context);
+      for (final s in widget.sections) {
+        _scope(s)
+          ..traversalEdgeBehavior = TraversalEdgeBehavior.parentScope
+          ..directionalTraversalEdgeBehavior = rail
+              ? TraversalEdgeBehavior.stop
+              : TraversalEdgeBehavior.parentScope;
+      }
+    }
     return IndexedStack(
       key: _pagesKey,
       index: index < 0 ? 0 : index,
@@ -741,10 +850,14 @@ class HomeShellState extends State<HomeShell>
               child: _visited.contains(s)
                   ? SectionBackScope(
                       controller: _back(s),
-                      child: FocusScope(
-                        node: _scope(s),
-                        child: Builder(
-                          builder: (context) => widget.pageBuilder(context, s),
+                      child: SectionCategoriesScope(
+                        controller: _categoriesOf(s),
+                        child: FocusScope(
+                          node: _scope(s),
+                          child: Builder(
+                            builder: (context) =>
+                                widget.pageBuilder(context, s),
+                          ),
                         ),
                       ),
                     )
@@ -752,89 +865,6 @@ class HomeShellState extends State<HomeShell>
             ),
           ),
       ],
-    );
-  }
-}
-
-/// Barra superior del teléfono, común a todas las secciones: fuente activa a la
-/// izquierda; Descargas, Buscar y Ajustes a la derecha.
-class PhoneTopBar extends StatelessWidget {
-  const PhoneTopBar({
-    super.key,
-    required this.playlist,
-    required this.onSource,
-    required this.onDownloads,
-    required this.onSearch,
-    required this.onSettings,
-  });
-
-  final Playlist playlist;
-  final VoidCallback onSource;
-  final VoidCallback onDownloads;
-  final VoidCallback onSearch;
-  final VoidCallback onSettings;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = RensiColors.of(context);
-    final loc = context.loc;
-    Widget action(IconData icon, String label, VoidCallback onTap) => IconButton(
-          icon: Icon(icon, size: 24),
-          tooltip: label,
-          onPressed: onTap,
-          color: c.text2,
-          constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-        );
-    return SafeArea(
-      bottom: false,
-      child: SizedBox(
-        height: 56,
-        child: Padding(
-          padding: const EdgeInsetsDirectional.only(start: 8, end: 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Tooltip(
-                    message: loc.nav_source_change,
-                    child: InkWell(
-                      onTap: onSource,
-                      borderRadius: RensiRadius.controlAll,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 48),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  playlist.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: RensiType.of(context)
-                                      .heading
-                                      .copyWith(color: c.text),
-                                ),
-                              ),
-                              Icon(RensiIcons.chevronDown, color: c.text3),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              action(RensiIcons.download, loc.downloads_title,
-                  onDownloads),
-              action(RensiIcons.search, loc.search, onSearch),
-              action(RensiIcons.settings, loc.nav_settings, onSettings),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

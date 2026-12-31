@@ -277,6 +277,61 @@ void main() {
     });
   });
 
+  group('CH± recorre la lista desde la que se abrió', () {
+    test('todos, categoría, favoritos, recientes y filtro', () async {
+      final source = LiveChannelSource(p);
+      final sport = await source.page(await groupOf(source, 'c:p1d'), 0);
+      final news = await source.page(await groupOf(source, 'c:p1n'), 0);
+      for (final i in [sport[7], news[1], sport[2]]) {
+        await source.toggleFavorite(i);
+        await LiveRecents.add('p1', i);
+      }
+      final groups = [
+        for (final id in ['all', 'c:p1n', 'favorites', 'recents'])
+          await groupOf(source, id),
+        await source.search('a'),
+      ];
+      for (final g in groups) {
+        final expected = [for (final i in await source.page(g, 0)) i.id];
+        expect(expected, contains('n2'));
+        LiveZapQueue.openingFrom(source, g);
+        final zap = (await LiveZapQueue.open(news[1]))!;
+        // La primera ventana: 30 canales a cada lado.
+        expect([for (final i in zap.items) i.id], expected.take(32),
+            reason: g.id);
+      }
+      // Desde fuera de una lista (Inicio, Google TV, un enlace): su categoría.
+      final outside = (await LiveZapQueue.open(news[1]))!;
+      expect([for (final i in outside.items) i.id], ['n1', 'n2', 'n3']);
+    });
+
+    test('resultados de la búsqueda, también de varias listas, sin los ocultos',
+        () async {
+      final q = xtreamList('p2', 'Otra');
+      await harnessDb.insertPlaylist(q);
+      await seedXtream(harnessDb, playlistId: 'p2');
+      await LiveRules.setHidden('p1', ['d4'], true);
+      final own = LiveChannelSource(p);
+      final zeta = (await own.page(await own.search('zeta'), 0)).single;
+      LiveZapQueue.openingFromChannels([(p, 'd3'), (p, 'd4'), (p, 'n1')]);
+      var zap = (await LiveZapQueue.open(zeta))!;
+      expect([for (final i in zap.items) i.id], ['d3', 'n1']);
+      expect(zap.isWhole, isTrue);
+
+      LiveZapQueue.openingFromChannels([(q, 'n1'), (p, 'n1'), (q, 'd2')]);
+      zap = (await LiveZapQueue.open(zeta))!;
+      expect([for (final i in zap.items) zap.playlistOf(i).id],
+          ['p2', 'p1', 'p2']);
+      expect(zap.items.last.url, startsWith('http://p2.test/'));
+      expect(zap.reaches(q), isTrue);
+
+      LiveZapQueue.openingFromChannels([(p, 'd3')]);
+      LiveZapQueue.openingFrom(null);
+      zap = (await LiveZapQueue.open(zeta))!;
+      expect(zap.items, hasLength(3), reason: 'cancelada: la categoría');
+    });
+  });
+
   group('todas las fuentes', () {
     test('mezcla favoritos y filtro, y cada canal sigue siendo de su lista',
         () async {
@@ -403,6 +458,67 @@ void main() {
           reason: 'lo del canal manda');
     });
 
+    // Lista, guía, zapeo (y con él, el rótulo) en los dos tipos de lista.
+    for (final xtream in [true, false]) {
+      test('un canal tiene UN número en toda la app (${xtream ? 'Xtream' : 'M3U'})',
+          () async {
+        final l = xtream ? xtreamList('u') : m3uList('u');
+        AppState.currentPlaylist = l;
+        await harnessDb.insertPlaylist(l);
+        await harnessDb.insertCategories([
+          for (final c in ['a', 'b', 'oculta']) liveCategory('u', c, c),
+        ]);
+        // Los tres primeros, ocultos; los pares, sin número del proveedor.
+        String cat(int i) => i < 3 ? 'oculta' : (i.isEven ? 'a' : 'b');
+        int? own(int i) => i.isEven ? null : 500 + i;
+        if (xtream) {
+          await harnessDb.insertLiveStreams([
+            for (var i = 0; i < 12; i++)
+              channel('i$i', 'N${99 - i}', cat(i),
+                  playlistId: 'u', number: own(i)),
+          ]);
+        } else {
+          await harnessDb.insertM3uItems([
+            for (var i = 0; i < 12; i++)
+              m3uChannel('i$i', 'N${99 - i}',
+                  playlistId: 'u',
+                  category: cat(i),
+                  rec: own(i) == null ? null : '0;;;#${own(i)}'),
+          ]);
+        }
+        await UserPreferences.setHiddenCategories(['oculta']);
+        final guide = {
+          for (final r in await EpgChannels(harnessDb).load('u', l.type))
+            r.id: r.number,
+        };
+        expect(guide['i3'], 503);
+        expect(guide['i4'], 5);
+        for (final order in LiveChannelOrder.values) {
+          await LiveRules.setChannelOrder('u', order);
+          final source = LiveChannelSource(l);
+          await source.toggleFavorite((await source.page(
+                  await groupOf(source, 'all'), 0))
+              .firstWhere((i) => source.idOf(i) == 'i8'));
+          for (final id in ['all', 'c:a', 'c:b', 'favorites']) {
+            final g = await groupOf(source, id);
+            final items = await source.page(g, 0);
+            if (items.isEmpty) continue;
+            LiveZapQueue.openingFrom(source, g);
+            final zap = (await LiveZapQueue.open(items.first))!;
+            expect(zap.items, hasLength(items.length));
+            for (final (at, i) in items.indexed) {
+              final n = guide[source.idOf(i)];
+              expect(source.numberOf(i), n, reason: '$order $id $at');
+              expect(zap.numberOf(i), n, reason: '$order $id $at');
+              expect(await source.indexOfNumber(g, n!), at,
+                  reason: 'escribirlo lleva a él: $order $id');
+              expect((await zap.reach(n))!.id, i.id);
+            }
+          }
+        }
+      });
+    }
+
     test('M3U: el número va en el cuarto campo y lo guardado antes se lee igual',
         () async {
       String? rec(String attributes) => M3uParser.parseM3u('m1',
@@ -460,7 +576,11 @@ void main() {
       expect(await source.indexOfNumber(g, 4), 1);
       expect(await source.indexOfNumber(g, 5), 0, reason: 'el siguiente: 30');
       expect(await source.indexOfNumber(g, 101), isNull);
-      expect(await source.indexOfNumber(await groupOf(source, 'c:v'), 2), 1);
+      // Las viejas son la 5.ª y la 6.ª de la lista: ese es su número.
+      final old = await groupOf(source, 'c:v');
+      expect(await source.indexOfNumber(old, 6), 1);
+      expect(await source.indexOfNumber(old, 2), 0, reason: 'el siguiente: 5');
+      expect(await source.indexOfNumber(old, 7), isNull);
 
       final items = await source.page(g, 0);
       LiveZapQueue.openingFrom(source, g);

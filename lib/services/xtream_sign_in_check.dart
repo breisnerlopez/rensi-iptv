@@ -41,7 +41,8 @@ class XtreamSignInCheck {
   @visibleForTesting
   static Future<http.Response> Function(Uri uri)? debugGet;
 
-  static Future<XtreamSignInResult> run(ApiConfig config) async {
+  static Future<XtreamSignInResult> run(ApiConfig config,
+      {Duration timeout = XtreamSignInCheck.timeout}) async {
     final http.Response response;
     try {
       final uri = Uri.parse('${config.baseUrl}/player_api.php')

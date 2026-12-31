@@ -5,6 +5,7 @@ import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/widgets/live/live_channel_source.dart';
+import 'package:rensi_iptv/widgets/live/live_multi_source.dart';
 
 /// Los canales por los que se hace zapping: los del MISMO grupo desde el que se
 /// abrió (Favoritos, Todos, una categoría, un filtro…), en su mismo orden.
@@ -27,35 +28,71 @@ class LiveZapQueue {
   /// La del reproductor abierto, si es de directo.
   static LiveZapQueue? current;
 
-  static (LiveChannelSource, LiveGroup)? _origin;
+  static Future<(LiveChannelSource, LiveGroup)> Function()? _origin;
 
   /// Lo llama la lista antes de abrir un canal: «se viene de este grupo».
   /// Null cuando esa apertura termina.
   static void openingFrom(LiveChannelSource? source, [LiveGroup? group]) =>
-      _origin = source == null || group == null ? null : (source, group);
+      _origin = source == null || group == null
+          ? null
+          : () async => (source, group);
+
+  /// Lo mismo para una lista que no es un grupo de En vivo (resultados de la
+  /// búsqueda, filas de la guía): [channels] tal como se ven, de una o de varias
+  /// listas. Al terminar la apertura, `openingFrom(null)`.
+  static void openingFromChannels(List<(Playlist, String id)> channels) {
+    if (channels.isEmpty) return openingFrom(null);
+    // Se resuelve al abrir: el PIN puede haber cambiado lo que se enseña.
+    _origin = () async {
+      final lists = {for (final (p, _) in channels) p.id: p}.values.toList();
+      final many = lists.length > 1;
+      final source = many
+          ? LiveMultiSource(lists.first, lists)
+          : LiveChannelSource(lists.first);
+      await source.groups();
+      final ids = await source.visible([
+        for (final (p, id) in channels)
+          many ? LiveMultiSource.idIn(p.id, id) : id,
+      ]);
+      return (
+        source,
+        LiveGroup(
+            kind: LiveGroupKind.search,
+            id: 'opened',
+            count: ids.length,
+            ids: ids),
+      );
+    };
+  }
+
+  /// ¿La ventana es el grupo entero? Si no, en su borde no se da la vuelta.
+  bool get isWhole => _lo == 0 && _hi >= group.count;
+
+  /// ¿Puede haber llevado el zapeo a [playlist]?
+  bool reaches(Playlist playlist) =>
+      _items.any((i) => _source.playlistOf(i).id == playlist.id);
 
   int _lo = 0, _hi = 0;
   List<ContentItem> _items = const [];
-  Map<String, int> _numbers = const {};
 
   /// La ventana actual. Cada cambio es una lista NUEVA (el reproductor compara
   /// por identidad).
   List<ContentItem> get items => _items;
 
-  /// El que se ve en la lista: el del proveedor o, si no hay, el puesto en el
-  /// GRUPO (no en la ventana).
-  int? numberOf(ContentItem item) => _numbers[_source.idOf(item)];
+  /// El mismo que en la lista y en la guía ([LiveChannelSource.numberOf]).
+  int? numberOf(ContentItem item) => _source.numberOf(item);
 
   Playlist playlistOf(ContentItem item) => _source.playlistOf(item);
 
-  /// Cola para [content], desde su grupo de origen o, si se abrió desde otro
-  /// sitio (guía, búsqueda, Inicio), desde su categoría. Null si el canal no
+  /// Cola para [content]: la lista desde la que se abrió o, si se viene de fuera
+  /// de una (Inicio, Google TV, un enlace), su categoría. Null si el canal no
   /// está en la base: se reproduce solo.
   static Future<LiveZapQueue?> open(ContentItem content) async {
     final origin = _origin;
     _origin = null;
     if (origin != null) {
-      final queue = LiveZapQueue._(origin.$1, origin.$2);
+      final (source, group) = await origin();
+      final queue = LiveZapQueue._(source, group);
       if (await queue._start(content)) return queue;
     }
     final playlist = AppState.currentPlaylist;
@@ -115,13 +152,10 @@ class LiveZapQueue {
     final lo = math.max(0, from), hi = math.min(group.count, to);
     final keepId = _source.idOf(keep);
     final next = <ContentItem>[];
-    final numbers = <String, int>{};
     for (var i = lo; i < hi; i += _chunk) {
       final page =
           await _source.page(group, i, limit: math.min(_chunk, hi - i));
-      for (final (at, item) in page.indexed) {
-        numbers[_source.idOf(item)] =
-            LiveChannelSource.numberOf(item) ?? i + at + 1;
+      for (final item in page) {
         if (!_source.rulesOf(item).asksPin(item) ||
             _source.idOf(item) == keepId) {
           next.add(item);
@@ -131,6 +165,5 @@ class LiveZapQueue {
     _lo = lo;
     _hi = hi;
     _items = next;
-    _numbers = numbers;
   }
 }

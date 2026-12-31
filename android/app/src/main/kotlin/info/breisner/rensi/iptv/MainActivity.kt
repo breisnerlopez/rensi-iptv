@@ -62,6 +62,9 @@ class MainActivity : AudioServiceActivity() {
     // Searches coming from the Assistant / Google TV global search.
     private val assistantSearch = AssistantSearch()
 
+    // Playlists and videos opened from another app ("Open with Rensi").
+    private val openWith = OpenWith()
+
     private var pipEventSink: EventChannel.EventSink? = null
     // Last aspect ratio requested by Dart, used by auto-PiP on user-leave.
     private var lastAspectRatio: Rational = Rational(16, 9)
@@ -130,8 +133,21 @@ class MainActivity : AudioServiceActivity() {
                     // Último recurso si el decodificador se queda bloqueado: solo
                     // terminar el proceso lo libera.
                     "restartApp" -> {
-                        startActivity(android.content.Intent.makeRestartActivityTask(componentName))
+                        val again = Intent.makeRestartActivityTask(componentName)
+                        // Con un enlace rensi://open, la app vuelve a ese título.
+                        (call.arguments as? String)?.let {
+                            again.action = Intent.ACTION_VIEW
+                            again.data = android.net.Uri.parse(it)
+                        }
+                        startActivity(again)
                         Runtime.getRuntime().exit(0)
+                    }
+                    "videoImages" -> try {
+                        result.success(
+                            VideoImages.inspect(
+                                flutterEngine.renderer, call.arguments == true))
+                    } catch (e: Exception) {
+                        result.error("videoImages", e.toString(), null)
                     }
                     "setAutoEnter" -> {
                         autoPipEnabled = (call.arguments as? Boolean) ?: false
@@ -279,6 +295,7 @@ class MainActivity : AudioServiceActivity() {
             ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
         if (!replayed) tvLinkOf(intent)?.let { pendingTvLink = it }
         assistantSearch.attach(flutterEngine, if (replayed) null else intent)
+        openWith.attach(applicationContext, flutterEngine, if (replayed) null else intent)
 
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, callStateChannel)
             .setStreamHandler(object : EventChannel.StreamHandler {
@@ -309,6 +326,7 @@ class MainActivity : AudioServiceActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         assistantSearch.onNewIntent(intent)
+        openWith.onNewIntent(applicationContext, intent)
         val link = tvLinkOf(intent) ?: return
         val channel = tvHomeMethodChannel
         if (channel == null) {

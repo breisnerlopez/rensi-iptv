@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
@@ -13,6 +14,7 @@ import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/download_service.dart';
 import 'package:rensi_iptv/utils/connectivity_helper.dart';
 import 'package:rensi_iptv/widgets/download_button.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/test_database.dart';
 
@@ -20,6 +22,7 @@ void main() {
   late AppDatabase db;
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     db = createTestDatabase();
     if (GetIt.instance.isRegistered<AppDatabase>()) {
       GetIt.instance.unregister<AppDatabase>();
@@ -57,7 +60,7 @@ void main() {
     await tester.pumpWidget(wrap(item));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byIcon(Icons.download_outlined));
+    await tester.tap(find.byIcon(RensiIcons.download));
     await tester.pumpAndSettle();
 
     expect(find.text('¿Descargar con datos móviles?'), findsOneWidget,

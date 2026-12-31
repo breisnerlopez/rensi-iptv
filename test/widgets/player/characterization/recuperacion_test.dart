@@ -36,7 +36,7 @@ void main() {
       b.motor.emiteError('Failed to open http://panel.invalid/pelicula.mkv.');
       await b.asienta();
       expect(b.capas(), ['error']);
-      expect(b.foco(), 'Intentar de Nuevo');
+      expect(b.foco(), 'Intentar de nuevo');
     });
 
     // Reabrir pone la posición del motor a 0; ese 0 no es avance y no debe borrar
@@ -212,7 +212,7 @@ void main() {
       expect(find.textContaining('Fallo en'), findsOneWidget);
     });
 
-    testReproductor('«Intentar de Nuevo» reabre y devuelve el foco al mando',
+    testReproductor('«Intentar de nuevo» reabre y devuelve el foco al mando',
         (b) async {
       await conError(b);
       await b.pulsa(Tecla.ok);

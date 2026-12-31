@@ -8,7 +8,7 @@
   "aju_cat_remote": "Télécommande",
   "aju_cat_casting": "Envoyer sur la TV",
   "aju_cat_backup": "Sauvegarde",
-  "aju_cat_advanced": "Avancé et À propos",
+  "aju_cat_advanced": "Aide et À propos",
   "aju_not_set": "Non défini",
   "aju_saved": "Enregistré",
   "aju_active": "Actif",
@@ -26,7 +26,6 @@
   "aju_sources_manage": "Listes de lecture",
   "aju_sources_manage_help": "Changer de liste, ou ajouter, modifier et supprimer des listes.",
   "aju_refresh_help": "Télécharge à nouveau les chaînes, films et séries de la liste active.",
-  "aju_refresh_empty": "La liste est revenue vide, celle que vous aviez est donc conservée",
   "aju_refresh_every": "Mettre à jour le catalogue",
   "aju_refresh_every_help": "Fréquence de téléchargement à l'ouverture de Rensi.",
   "aju_only_by_hand": "Uniquement sur demande",
@@ -189,5 +188,7 @@
   "aju_access_data_help": "Serveur, utilisateur et mot de passe de la liste active. Demande d’abord le code, s’il y en a un.",
   "aju_start_last": "Là où j’en étais",
   "aju_start_channel": "La dernière chaîne",
-  "aju_double_tap": "Double appui pour avancer"
+  "aju_double_tap": "Double appui pour avancer",
+  "aju_drive_preview_help": "Fonctions à l’essai : elles peuvent échouer ou modifier vos autres appareils. Faites d’abord une sauvegarde",
+  "aju_drive_no_password": "Sans mot de passe, la sauvegarde ne contient que les réglages et les noms de vos sources. Identifiants, comptes, code PIN, favoris et historique ne sont inclus que si vous la protégez par un mot de passe."
 }

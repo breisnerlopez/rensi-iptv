@@ -14,7 +14,9 @@ import 'package:rensi_iptv/navigation/app_section.dart';
 import 'package:rensi_iptv/navigation/focus_edge.dart';
 import 'package:rensi_iptv/input/input.dart';
 import 'package:rensi_iptv/navigation/guide_bridge.dart';
+import 'package:rensi_iptv/screens/epg/epg_format.dart';
 import 'package:rensi_iptv/navigation/resume_point.dart';
+import 'package:rensi_iptv/navigation/mobile/section_categories.dart';
 import 'package:rensi_iptv/navigation/section_back.dart';
 import 'package:rensi_iptv/repositories/prefs/vivo_prefs.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
@@ -415,9 +417,10 @@ class LiveRedesignState extends State<LiveRedesign> {
   }
 
   void _onPage() {
-    if (!mounted) return;
+    // Las filas se enteran solas ([_PagedRow]). Rehacer la pantalla entera por
+    // cada página se notaba al bajar deprisa.
+    if (!mounted || (_detail != null && !_detailStale)) return;
     setState(() {
-      if (_detail != null && !_detailStale) return;
       final focused = _pager?.at(_remembered[_group?.id] ?? 0);
       if (focused == null) return;
       _detail = focused;
@@ -434,10 +437,24 @@ class LiveRedesignState extends State<LiveRedesign> {
   /// Enfocar un grupo lo abre, pero no al pasar de largo.
   void _onGroupFocus(LiveGroup group) {
     _entered = true;
+    _lastGroup ??= _group?.id;
     _column = _Column.side;
     _groupTimer?.cancel();
     _pendingGroup = group;
     _groupTimer = Timer(LiveRedesign.groupDelay, _openPending);
+  }
+
+  /// El grupo que había al entrar en la columna. Quien la sube hasta «Filtrar
+  /// canales» pasa por los de encima, y no por eso los ha elegido.
+  String? _lastGroup;
+
+  void _toFilterButton() {
+    _groupTimer?.cancel();
+    _pendingGroup = null;
+    final before =
+        _groups?.where((g) => g.id == _lastGroup && !g.locked).firstOrNull;
+    if (before != null) _selectGroup(before);
+    _filterButton.requestFocus();
   }
 
   /// Abre ya el grupo enfocado, sin esperar al reposo.
@@ -467,6 +484,7 @@ class LiveRedesignState extends State<LiveRedesign> {
     if (_channelScope.hasFocus) _column = _Column.channels;
     _remembered[group.id] = index;
     _position.value = index;
+    _pager?.warm(index);
     _detailTimer?.cancel();
     _detailTimer = Timer(LiveRedesign.detailDelay, () {
       if (!mounted) return;
@@ -851,6 +869,11 @@ class LiveRedesignState extends State<LiveRedesign> {
       }
       return KeyEventResult.handled;
     }
+    // Tecla GUÍA: en el canal que se está mirando, no en el primero.
+    if (event.logicalKey == LogicalKeyboardKey.guide) {
+      if (event is KeyDownEvent) _openGuide(_detail);
+      return KeyEventResult.handled;
+    }
     final digit = _digitKeys[event.logicalKey];
     if (digit == null || _filtering || !ResponsiveHelper.isTenFoot(context)) {
       return KeyEventResult.ignored;
@@ -876,6 +899,8 @@ class LiveRedesignState extends State<LiveRedesign> {
         ? {..._favorites, key}
         : _favorites.where((id) => id != key).toSet());
   }
+
+  final Map<String, GlobalKey> _touchLists = {};
 
   String _key(ContentItem item) => _source.idOf(item);
 
@@ -918,8 +943,16 @@ class LiveRedesignState extends State<LiveRedesign> {
     try {
       // También si ya no se ve: puede estar aún cerrándose.
       if (_previewOn) {
-        await _video.release(within: await _closeLimit(item));
+        final max = await LiveConnections.max(_source.playlistOf(item)) ?? 1;
+        // Con una sola conexión hay que esperar a que la suelte de verdad: si
+        // no, el panel rechaza la segunda (o castiga la cuenta).
+        await _video.release(within: Duration(seconds: max > 1 ? 2 : 6));
         if (!mounted) return;
+        if (max <= 1 && _video.isOpen) {
+          RensiToast.show(context, context.loc.vivo_preview_busy,
+              isError: true);
+          return;
+        }
       }
       await _onPlaylistOf(item, run);
     } finally {
@@ -928,14 +961,6 @@ class LiveRedesignState extends State<LiveRedesign> {
       if (mounted) _syncPreview();
     }
   }
-
-  /// Con una sola conexión hay que esperar a que la vista previa la suelte de
-  /// verdad: si no, el panel rechaza la segunda (o castiga la cuenta).
-  Future<Duration> _closeLimit(ContentItem item) async => Duration(
-      seconds:
-          (await LiveConnections.max(_source.playlistOf(item)) ?? 1) > 1
-              ? 2
-              : 6);
 
   Future<void> _playArchive(ContentItem item, EpgProgramme programme) =>
       _launch(
@@ -1048,6 +1073,7 @@ class LiveRedesignState extends State<LiveRedesign> {
   // --- Foco -----------------------------------------------------------------
 
   void _toChannels() {
+    _lastGroup = null;
     // DERECHA antes de que el grupo enfocado se abra: se abre ya. Si no, el
     // foco entraba en los canales del grupo anterior y se perdía con ellos.
     _openPending();
@@ -1182,7 +1208,14 @@ class LiveRedesignState extends State<LiveRedesign> {
   Widget _section(BuildContext context) {
     return SectionBack(
       onBack: _onBack,
-      child: RensiScreen(
+      child: SectionCategories(
+        onOpen: () {
+          // Con columnas, los grupos ya están a la vista.
+          if (_groups != null && !ResponsiveHelper.useNavigationRail(context)) {
+            unawaited(_pickGroup(context));
+          }
+        },
+        child: RensiScreen(
         resizeToAvoidBottomInset: false,
         child: Focus(
           canRequestFocus: false,
@@ -1199,6 +1232,7 @@ class LiveRedesignState extends State<LiveRedesign> {
           );
         }),
         ),
+      ),
       ),
     );
   }
@@ -1377,7 +1411,12 @@ class LiveRedesignState extends State<LiveRedesign> {
   KeyEventResult _aboveGroups(KeyEvent e, {VoidCallback? onEnd}) {
     if (e is KeyUpEvent) return KeyEventResult.ignored;
     if (e.logicalKey == LogicalKeyboardKey.arrowDown) {
-      if (e is KeyDownEvent) _groupList.focusIndex(0);
+      // Al grupo abierto: ir al primero lo cambiaría.
+      if (e is KeyDownEvent) {
+        final open =
+            _groups?.indexWhere((g) => g.id == _group?.id) ?? -1;
+        _groupList.focusIndex(open < 0 ? 0 : open);
+      }
       return KeyEventResult.handled;
     }
     if (e.logicalKey == LogicalKeyboardKey.arrowUp) {
@@ -1432,7 +1471,7 @@ class LiveRedesignState extends State<LiveRedesign> {
             itemExtent: m.rowHeight,
             padding: EdgeInsets.only(bottom: vertical),
             onFocusIndex: tv ? (i) => _onGroupFocus(groups[i]) : null,
-            onTop: tv ? _filterButton.requestFocus : null,
+            onTop: tv ? _toFilterButton : null,
             onEnd: _toChannels,
             itemBuilder: (context, i, node) {
               final g = groups[i];
@@ -1570,8 +1609,13 @@ class LiveRedesignState extends State<LiveRedesign> {
     if (group == null || pager == null || pager.length == 0) {
       return _emptyPanel(context, group);
     }
-    return RemoteList(
-      key: ValueKey('channels:${group.id}'),
+    final list = RemoteList(
+      // Al tacto la fila de arriba solo la sabe la propia lista: se conserva
+      // entera al pasar de una columna a tres (girar, plegar).
+      key: touch
+          ? _touchLists.putIfAbsent(
+              group.id, () => GlobalKey(debugLabel: 'channels:${group.id}'))
+          : ValueKey('channels:${group.id}'),
       controller: _channelList,
       itemKey: group.ids == null ? null : (i) => group.ids![i],
       onMoved: _onChannelMoved,
@@ -1586,25 +1630,35 @@ class LiveRedesignState extends State<LiveRedesign> {
           ? null
           : _toSide,
       onEnd: onEnd,
-      itemBuilder: (context, i, node) => _ChannelRow(
-        // Con identidad propia (favoritos, recientes), la fila la conserva al
-        // cambiar de puesto; así su foco no se queda sin pintar.
-        key: ValueKey('f:live:channel:${group.ids?[i] ?? i}'),
-        node: node,
-        number: pager.at(i) == null
-            ? i + 1
-            : LiveChannelSource.numberOf(pager.at(i)!) ?? i + 1,
-        item: pager.at(i),
-        guide: pager.at(i) == null ? _guide : _guideOf(pager.at(i)!),
-        rules: pager.at(i) == null
-            ? const LiveRules()
-            : _source.rulesOf(pager.at(i)!),
-        touch: touch,
-        favorite: pager.at(i) != null && _isFavorite(pager.at(i)!),
-        onPlay: (item) => unawaited(_play(item)),
-        onFavorite: _toggleFavorite,
-        onMenu: (item) => unawaited(_channelMenu(item, anchor: node.context)),
+      itemBuilder: (context, i, node) => _PagedRow(
+        pager: pager,
+        index: i,
+        builder: (context, item) => _ChannelRow(
+          // Con identidad propia (favoritos, recientes), la fila la conserva al
+          // cambiar de puesto; así su foco no se queda sin pintar.
+          key: ValueKey('f:live:channel:${group.ids?[i] ?? i}'),
+          node: node,
+          number: item == null ? null : _source.numberOf(item),
+          item: item,
+          guide: item == null ? _guide : _guideOf(item),
+          rules: item == null ? const LiveRules() : _source.rulesOf(item),
+          touch: touch,
+          favorite: item != null && _isFavorite(item),
+          onPlay: (item) => unawaited(_play(item)),
+          onFavorite: _toggleFavorite,
+          onMenu: (item) => unawaited(_channelMenu(item, anchor: node.context)),
+        ),
       ),
+    );
+    if (!touch) return list;
+    // Al tacto no hay canal enfocado: el contador dice por dónde se va.
+    return NotificationListener<ScrollUpdateNotification>(
+      onNotification: (n) {
+        _position.value =
+            (n.metrics.pixels / extent).round().clamp(0, pager.length - 1);
+        return false;
+      },
+      child: list,
     );
   }
 
@@ -1643,19 +1697,58 @@ class LiveRedesignState extends State<LiveRedesign> {
 
   Widget _emptyPanel(BuildContext context, LiveGroup? group) {
     final loc = context.loc;
-    final text = switch (group?.kind) {
-      LiveGroupKind.favorites => loc.vivo_fav_empty,
-      LiveGroupKind.search => loc.nav_live_no_match(_query.trim()),
-      _ => loc.no_channels,
+    final kind = group?.kind;
+    final all = _groups
+        ?.where((g) => g.kind == LiveGroupKind.all && g.count > 0)
+        .firstOrNull;
+    void showAll() {
+      if (all != null) _selectGroup(all);
+      _toChannels();
+    }
+
+    final (icon, title, message) = switch (kind) {
+      LiveGroupKind.favorites => (
+          RensiIcons.favorite,
+          loc.nav_live_favorites,
+          loc.vivo_fav_empty,
+        ),
+      LiveGroupKind.recents => (
+          RensiIcons.history,
+          loc.nav_live_recents,
+          loc.dat_live_no_recents,
+        ),
+      LiveGroupKind.search => (
+          RensiIcons.search,
+          loc.nav_live_results,
+          loc.nav_live_no_match(_query.trim()),
+        ),
+      _ => (RensiIcons.live, loc.epg_no_channels, loc.dat_live_empty_hint),
     };
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(RensiSpace.s5),
-        child: Text(text,
-            textAlign: TextAlign.center,
-            style: RensiType.of(context)
-                .bodyLarge
-                .copyWith(color: RensiColors.of(context).text2)),
+    final search = kind == LiveGroupKind.search;
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: (_, e) => _edgeKeys(e, onStart: _toSide, onEnd: () {}),
+      child: RensiStateView.empty(
+        key: ValueKey('live_empty:${kind?.name}'),
+        icon: icon,
+        title: title,
+        message: message,
+        autofocus: false,
+        actionLabel: search
+            ? loc.clear
+            : all != null
+                ? loc.nav_live_all
+                : loc.dis_retry,
+        onAction: search
+            ? () {
+                _filterField.clear();
+                _setQuery('');
+                _toSide();
+              }
+            : all != null
+                ? showAll
+                : () => unawaited(_reload(content: true)),
       ),
     );
   }
@@ -1810,6 +1903,57 @@ class _ChannelLogo extends StatelessWidget {
   }
 }
 
+/// Fila de una lista paginada: mientras no llega su página escucha; después, las
+/// páginas de otras filas no la rehacen.
+class _PagedRow extends StatefulWidget {
+  const _PagedRow(
+      {required this.pager, required this.index, required this.builder});
+  final LiveChannelPager pager;
+  final int index;
+  final Widget Function(BuildContext context, ContentItem? item) builder;
+
+  @override
+  State<_PagedRow> createState() => _PagedRowState();
+}
+
+class _PagedRowState extends State<_PagedRow> {
+  bool _waiting = false;
+
+  void _wait(bool on) {
+    if (on == _waiting) return;
+    _waiting = on;
+    on
+        ? widget.pager.addListener(_arrived)
+        : widget.pager.removeListener(_arrived);
+  }
+
+  void _arrived() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void didUpdateWidget(_PagedRow old) {
+    super.didUpdateWidget(old);
+    if (old.pager != widget.pager && _waiting) {
+      old.pager.removeListener(_arrived);
+      _waiting = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _wait(false);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.pager.at(widget.index);
+    _wait(item == null);
+    return widget.builder(context, item);
+  }
+}
+
 class _ChannelRow extends StatelessWidget {
   const _ChannelRow({
     super.key,
@@ -1826,7 +1970,7 @@ class _ChannelRow extends StatelessWidget {
   });
 
   final FocusNode node;
-  final int number;
+  final int? number;
 
   /// Null mientras llega su página: la fila ya ocupa su sitio y recibe foco.
   final ContentItem? item;
@@ -1858,7 +2002,7 @@ class _ChannelRow extends StatelessWidget {
               width: 36,
               child: FittedBox(
                 fit: BoxFit.scaleDown,
-                child: Text('$number',
+                child: Text(number == null ? '' : '$number',
                     style: t.label.copyWith(color: tone.tertiary)),
               ),
             ),
@@ -2004,10 +2148,8 @@ class _ChannelDetail extends StatelessWidget {
   final ValueChanged<int> onPage;
 
   static String _time(BuildContext context, DateTime at) =>
-      MaterialLocalizations.of(context).formatTimeOfDay(
-        TimeOfDay.fromDateTime(at),
-        alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
-      );
+      // Como en la guía: «06:12», no «6:12» aquí y «06:12» allí.
+      epgClock(at.millisecondsSinceEpoch ~/ 1000);
 
   @override
   Widget build(BuildContext context) {

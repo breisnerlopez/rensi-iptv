@@ -37,5 +37,7 @@
   "vivo_preview_off": "Vorschau ausschalten",
   "vivo_preview_single": "Dein Konto erlaubt nur eine Verbindung: Die Vorschau endet beim Abspielen und bei Downloads",
   "vivo_fav_empty": "Noch keine Lieblingssender. Halte OK auf einem Sender gedrückt und wähle „Zu Favoriten hinzufügen“.",
-  "vivo_this_source": "Nur diese Quelle"
+  "vivo_this_source": "Nur diese Quelle",
+  "vivo_keys_system_note": "„TV/Guide“ und „Live TV“: Manche Fernseher nutzen sie für ihr eigenes Live-TV und geben sie nicht an Rensi weiter. Erscheinen sie hier beim Drücken nicht, sind sie nicht als Kurzbefehle nutzbar.",
+  "vivo_preview_busy": "Die Vorschau hat die Verbindung noch nicht freigegeben. Versuche es erneut."
 }

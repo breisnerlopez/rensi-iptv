@@ -108,6 +108,7 @@ Future<void> navigateByContentType(
   // abre su lista de episodios más abajo.
   if (isM3u &&
       content.m3uItem != null &&
+      content.contentType != ContentType.liveStream && // con su zapping, abajo
       (content.m3uItem!.groupTitle == null ||
           content.contentType == ContentType.series)) {
     return Navigator.push<void>(

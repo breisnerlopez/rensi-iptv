@@ -37,5 +37,7 @@
   "vivo_preview_off": "Önizlemeyi kapat",
   "vivo_preview_single": "Hesabınız tek bağlantıya izin veriyor: önizleme oynatırken ve indirme sırasında durur",
   "vivo_fav_empty": "Henüz favori kanal yok. Bir kanalda OK’a basılı tutup “Favorilere ekle”yi seçin.",
-  "vivo_this_source": "Yalnızca bu kaynak"
+  "vivo_this_source": "Yalnızca bu kaynak",
+  "vivo_keys_system_note": "“TV/Rehber” ve “Live TV”: Bazı televizyonlar bu tuşları kendi canlı TV’si için kullanır ve Rensi’ye iletmez. Bastığında burada görünmüyorlarsa kısayol olarak kullanılamazlar.",
+  "vivo_preview_busy": "Önizleme bağlantıyı henüz bırakmadı. Yeniden dene."
 }

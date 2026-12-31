@@ -8,7 +8,7 @@
   "aju_cat_remote": "Fernbedienung",
   "aju_cat_casting": "Auf TV übertragen",
   "aju_cat_backup": "Sicherung",
-  "aju_cat_advanced": "Erweitert und Info",
+  "aju_cat_advanced": "Hilfe und Info",
   "aju_not_set": "Nicht festgelegt",
   "aju_saved": "Gespeichert",
   "aju_active": "Aktiv",
@@ -26,7 +26,6 @@
   "aju_sources_manage": "Playlists",
   "aju_sources_manage_help": "Playlist wechseln oder hinzufügen, bearbeiten und löschen.",
   "aju_refresh_help": "Lädt die Kanäle, Filme und Serien der aktiven Playlist erneut herunter.",
-  "aju_refresh_empty": "Die Playlist kam leer zurück, daher wird die aktuelle beibehalten",
   "aju_refresh_every": "Katalog aktualisieren",
   "aju_refresh_every_help": "Wie oft er beim Öffnen von Rensi erneut heruntergeladen wird.",
   "aju_only_by_hand": "Nur auf Anfrage",
@@ -189,5 +188,7 @@
   "aju_access_data_help": "Server, Benutzername und Passwort der aktiven Liste. Fragt zuerst nach der PIN, falls gesetzt.",
   "aju_start_last": "Wo ich aufgehört habe",
   "aju_start_channel": "Der letzte Sender",
-  "aju_double_tap": "Doppeltippen zum Springen"
+  "aju_double_tap": "Doppeltippen zum Springen",
+  "aju_drive_preview_help": "Funktionen im Test: Sie können fehlschlagen oder auf deinen anderen Geräten etwas ändern. Sichere vorher",
+  "aju_drive_no_password": "Ohne Passwort enthält die Sicherung nur Einstellungen und die Namen deiner Quellen. Zugangsdaten, Konten, PIN, Favoriten und Verlauf werden nur mit Passwortschutz gesichert."
 }

@@ -53,6 +53,40 @@ class LiveMultiSource implements LiveChannelSource {
     return false;
   }
 
+  @override
+  int? numberOf(ContentItem item) => _of(item).numberOf(item);
+
+  Map<String, List<String>> _byPlaylist(List<String> ids) {
+    final out = <String, List<String>>{};
+    for (final id in ids) {
+      final (p, own) = _split(id);
+      if (_children.containsKey(p)) (out[p] ??= []).add(own);
+    }
+    return out;
+  }
+
+  @override
+  Future<Map<String, int>> numbersOf(List<String> ids) async => {
+        for (final MapEntry(key: p, value: own) in _byPlaylist(ids).entries)
+          for (final e in (await _children[p]!.numbersOf(own)).entries)
+            _join(p, e.key): e.value,
+      };
+
+  @override
+  Future<List<String>> visible(List<String> ids) async {
+    final ok = {
+      for (final MapEntry(key: p, value: own) in _byPlaylist(ids).entries)
+        for (final id in await _children[p]!.visible(own)) _join(p, id),
+    };
+    return [
+      for (final id in ids)
+        if (ok.contains(id)) id,
+    ];
+  }
+
+  /// Id de grupo del canal [id] de la lista [playlistId].
+  static String idIn(String playlistId, String id) => _join(playlistId, id);
+
   /// ¿Son estas mismas listas?
   bool covers(List<Playlist> playlists) {
     final now = {playlist.id, for (final p in playlists) p.id};
@@ -184,11 +218,12 @@ class LiveMultiSource implements LiveChannelSource {
 
   @override
   Future<int?> indexOfNumber(LiveGroup group, int number) async {
-    if (group.ids == null) {
+    final ids = group.ids;
+    if (ids == null) {
       return _children[group.playlist!.id]!.indexOfNumber(group, number);
     }
-    // Mezclados, el número del proveedor se repite: vale el puesto.
-    return number >= 1 && number <= group.count ? number - 1 : null;
+    // Entre listas un número se puede repetir: vale el primero.
+    return LiveChannelSource.nearest(ids, await numbersOf(ids), number);
   }
 
   @override

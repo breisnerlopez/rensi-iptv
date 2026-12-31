@@ -120,7 +120,11 @@ class M3uCatchup {
       case 'default':
         return source.isEmpty ? _shift(live, fill) : _absolute(live, fill(source));
       case 'append':
-        return source.isEmpty ? _shift(live, fill) : '$live${fill(source)}';
+        if (source.isEmpty) return _shift(live, fill);
+        final tail = fill(source);
+        return live.contains('?') && tail.startsWith('?')
+            ? '$live&${tail.substring(1)}'
+            : '$live$tail';
       case 'shift' || 'timeshift':
         return _shift(live, fill);
       case 'flussonic' || 'flussonic-hls' || 'flussonic-ts' || 'fs':

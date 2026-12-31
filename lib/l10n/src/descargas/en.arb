@@ -1,0 +1,115 @@
+{
+  "@@locale": "en",
+  "des_preview_entry": "Downloads (preview)",
+  "des_preview_title": "Downloads on the TV",
+  "des_preview_help": "Preview: adds a download button to movies and episodes.",
+  "des_settings": "Download settings",
+  "des_wifi_only": "Wi-Fi only",
+  "des_wifi_only_help": "On mobile data, downloads wait.",
+  "des_max_parallel": "Downloads at once",
+  "des_max_parallel_help": "Fewer if your account allows fewer connections.",
+  "des_quota": "Space for downloads",
+  "des_quota_auto": "Automatic",
+  "des_quota_help": "Automatic always leaves 1 GB free.",
+  "des_quota_now": "Limit {size}",
+  "@des_quota_now": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "des_delete_watched": "Delete after watching",
+  "des_delete_watched_help": "Deleted when you close the player, never while playing.",
+  "des_smart": "Download the next episode",
+  "des_smart_help": "When you finish a downloaded episode.",
+  "des_location": "Save to",
+  "des_location_internal": "Internal storage",
+  "des_location_unit": "SD or USB {name}",
+  "@des_location_unit": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "des_location_only": "Connect a USB drive or an SD card to choose another",
+  "des_not_connected": "not connected",
+  "des_used": "{size} used",
+  "@des_used": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "des_free": "{size} free",
+  "@des_free": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "des_size_of": "{done} of {total}",
+  "@des_size_of": {
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "des_watched": "Watched",
+  "des_in_progress": "In progress",
+  "des_on_device": "Ready to watch",
+  "des_empty_help": "Movies and episodes you download appear here, to watch without a connection.",
+  "des_offline": "No connection. You can watch what you have downloaded.",
+  "des_pause_all": "Pause all",
+  "des_resume_all": "Resume all",
+  "des_play_offline": "Watch without connection",
+  "des_cancel": "Cancel download",
+  "des_retry_now": "Try now",
+  "des_more": "More options",
+  "des_deleted": "Deleted",
+  "des_undo": "Undo",
+  "des_delete_later": "It will be deleted when you stop watching it",
+  "des_unplugged": "It is on a drive that is not connected",
+  "des_mobile_body": "You are not on Wi-Fi. A movie can use more than 1 GB.",
+  "des_wait_for_wifi": "Wait for Wi-Fi",
+  "des_use_mobile": "Use mobile data",
+  "des_wait_wifi": "Waiting for Wi-Fi",
+  "des_wait_network": "Waiting for a connection",
+  "des_wait_playing": "Waiting until you finish watching: your account allows one connection",
+  "des_wait_quota": "Your download space is full",
+  "des_wait_space": "Waiting for free storage",
+  "des_wait_storage": "Connect the chosen drive",
+  "des_wait_provider": "The provider refused; it will try again later",
+  "des_wait_retry": "Interrupted; trying again shortly",
+  "des_err_no_space": "There is not enough space",
+  "des_err_too_big": "This drive can't hold files this large (FAT32 allows up to 4 GB)",
+  "des_err_unsupported": "This title is streamed in pieces and cannot be downloaded",
+  "des_notif_running": "Downloading",
+  "des_notif_complete": "Ready to watch without connection",
+  "des_notif_failed": "The download failed",
+  "des_notif_paused": "Download paused",
+  "des_episode_title": "{series} · S{season} E{episode} · {title}",
+  "@des_episode_title": {
+    "placeholders": {
+      "series": {
+        "type": "String"
+      },
+      "season": {
+        "type": "int"
+      },
+      "episode": {
+        "type": "int"
+      },
+      "title": {
+        "type": "String"
+      }
+    }
+  }
+}

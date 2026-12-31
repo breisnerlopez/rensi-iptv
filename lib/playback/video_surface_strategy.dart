@@ -31,7 +31,8 @@ enum VideoSurfaceStrategy {
 const bool kAutoUsesPlane = false;
 
 /// Decisión pura, sin mirar la imagen. El plano exige TV, pantalla completa y un
-/// decodificador directo a superficie: con `software` no hay búfer que darle.
+/// decodificador directo a superficie: con `software` no hay búfer que darle, y con
+/// `hw_copy` el usuario ha pedido justo lo contrario.
 VideoSurfaceStrategy resolveVideoSurface({
   required VideoSurfaceMode mode,
   required bool isTelevision,
@@ -51,7 +52,7 @@ VideoSurfaceStrategy resolveVideoSurface({
           fullscreen &&
           planeAvailable &&
           !titleNeedsTexture &&
-          decoderMode != 'software'
+          const {'auto', 'hw_direct'}.contains(decoderMode)
       ? VideoSurfaceStrategy.hardwarePlane
       : VideoSurfaceStrategy.texture;
 }

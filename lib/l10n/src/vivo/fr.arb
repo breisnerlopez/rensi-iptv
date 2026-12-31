@@ -37,5 +37,7 @@
   "vivo_preview_off": "Couper l’aperçu",
   "vivo_preview_single": "Votre compte n’autorise qu’une connexion : l’aperçu s’arrête à la lecture et pendant les téléchargements",
   "vivo_fav_empty": "Aucune chaîne favorite. Maintenez OK sur une chaîne et choisissez « Ajouter aux favoris ».",
-  "vivo_this_source": "Cette source seulement"
+  "vivo_this_source": "Cette source seulement",
+  "vivo_keys_system_note": "« TV/Guide » et « Live TV » : certains téléviseurs les utilisent pour leur propre TV en direct et ne les transmettent pas à Rensi. S’ils n’apparaissent pas ici, ils ne peuvent pas servir de raccourcis.",
+  "vivo_preview_busy": "L’aperçu n’a pas encore libéré la connexion. Réessayez."
 }

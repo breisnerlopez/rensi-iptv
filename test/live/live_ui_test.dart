@@ -22,11 +22,9 @@ import 'package:rensi_iptv/services/live/live_rules.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/widgets/live/live_channel_source.dart';
-import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
-import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
+import 'package:rensi_iptv/widgets/player/controls/player_links.dart';
 
 import '../navigation/nav_harness.dart';
-import '../widgets/player/controls/fake_controls_delegate.dart';
 import 'live_support.dart';
 
 /// Tarda en cerrar, como un descodificador de verdad.
@@ -373,6 +371,37 @@ void main() {
 
   group('pantalla del canal', () {
     setUp(() => setUpHarness());
+    testWidgets('llega una página: solo se rehacen las filas que la esperaban',
+        (tester) async {
+      await tester.runAsync(() async {
+        await harnessDb.insertPlaylist(fakePlaylist);
+        AppState.currentPlaylist = fakePlaylist;
+        await harnessDb.insertCategories([liveCategory('p1', 'x', 'X')]);
+        await harnessDb.insertLiveStreams([
+          for (var i = 0; i < 1000; i++) channel('$i', 'Canal $i', 'x'),
+        ]);
+      });
+      await pumpLive(tester, tv960);
+      final state = tester.state<LiveRedesignState>(find.byType(LiveRedesign));
+      final pager = state.pager!;
+      final before = pager.loadedItems;
+      final rebuilt = <String>[];
+      debugOnRebuildDirtyWidget =
+          (e, _) => rebuilt.add('${e.widget.runtimeType}');
+      addTearDown(() => debugOnRebuildDirtyWidget = null);
+      pager.warm(80); // cerca del borde: trae la siguiente
+      for (var i = 0; i < 20 && pager.loadedItems == before; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump();
+      }
+      await tester.pump();
+      debugOnRebuildDirtyWidget = null;
+      expect(pager.loadedItems, greaterThan(before));
+      expect(rebuilt, isEmpty, reason: 'nadie la esperaba en pantalla');
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('en incógnito no se apunta nada; al quitarlo, sí',
         (tester) async {
       await seed(tester);
@@ -381,21 +410,20 @@ void main() {
         final source = LiveChannelSource(fakePlaylist);
         sport = await source.page(await groupOf(source, 'c:p1d'), 0);
       });
-      final d = FakeControlsDelegate.live()..setIncognito(true);
-      final c = TvPlayerController(delegate: d);
-      addTearDown(c.dispose);
+      PlayerState.incognito.value = true;
+      addTearDown(() => PlayerState.incognito.value = false);
       await pumpAt(
           tester,
           LiveStreamScreen(
-              content: sport[0],
-              player: (_, __) => TvPlayerControls(controller: c)),
+              content: sport[0], player: (_, __) => const SizedBox()),
           tv960);
       await tester.pump(const Duration(milliseconds: 200));
-      expect(c.snap.incognito, isTrue);
+      expect(PlayerLinks.channelNumber!(sport[0]), 100,
+          reason: 'el rótulo toma el número de la lista');
       await tester.pump(const Duration(seconds: 12));
       expect(await LiveRecents.read('p1'), isNull);
       expect(await LiveRecents.last(), isNull);
-      d.setIncognito(false);
+      PlayerState.incognito.value = false;
       EventBus().emit('player_content_item', sport[1]);
       await tester.pump(const Duration(seconds: 12));
       expect(await LiveRecents.read('p1'), ['d1']);

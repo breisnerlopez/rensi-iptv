@@ -37,5 +37,7 @@
   "vivo_preview_off": "Quitar vista previa",
   "vivo_preview_single": "Tu cuenta admite una sola conexión: la vista previa se corta al reproducir y durante las descargas",
   "vivo_fav_empty": "Aún no tienes canales favoritos. Mantén OK sobre un canal y elige «Añadir a favoritos».",
-  "vivo_this_source": "Solo los canales de esta fuente"
+  "vivo_this_source": "Solo los canales de esta fuente",
+  "vivo_keys_system_note": "«TV/guía» y «Live TV»: algunos televisores los usan para su propia TV en vivo y no los entregan a Rensi. Si al pulsarlos no aparecen aquí, no se pueden usar como atajos.",
+  "vivo_preview_busy": "La vista previa aún no ha soltado la conexión. Inténtalo de nuevo."
 }

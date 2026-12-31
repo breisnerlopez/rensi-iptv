@@ -37,5 +37,7 @@
   "vivo_preview_off": "关闭预览",
   "vivo_preview_single": "您的账户仅允许一个连接：播放或下载时预览会停止",
   "vivo_fav_empty": "还没有收藏频道。在频道上长按 OK 并选择“添加到收藏”。",
-  "vivo_this_source": "仅此来源"
+  "vivo_this_source": "仅此来源",
+  "vivo_keys_system_note": "“电视/指南”和“Live TV”：部分电视会将其用于自带的直播功能，不会传给 Rensi。如果按下后这里没有显示，就不能用作快捷键。",
+  "vivo_preview_busy": "预览尚未释放连接，请重试。"
 }
