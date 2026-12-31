@@ -1,81 +1,974 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:rensi_iptv/database/database.dart';
-import 'package:rensi_iptv/models/content_type.dart';
-import 'package:rensi_iptv/models/playlist_content_model.dart';
-import 'package:rensi_iptv/redesign/rensi_widgets.dart';
-import 'package:rensi_iptv/services/app_state.dart';
-import 'package:rensi_iptv/services/service_locator.dart';
+import 'package:flutter/services.dart';
+import 'package:rensi_iptv/database/title_cleaner.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/navigation/section_back.dart';
+import 'package:rensi_iptv/redesign/search_redesign.dart';
+import 'package:rensi_iptv/repositories/catalog_repository.dart';
+import 'package:rensi_iptv/screens/catalog/catalog_controller.dart';
+import 'package:rensi_iptv/screens/catalog/catalog_filter_panel.dart';
+import 'package:rensi_iptv/screens/catalog/catalog_grid.dart';
+import 'package:rensi_iptv/screens/catalog/catalog_labels.dart';
+import 'package:rensi_iptv/screens/catalog/catalog_letters.dart';
+import 'package:rensi_iptv/screens/catalog/catalog_panel.dart';
 import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
+import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 
 /// Qué catálogo muestra una [CatalogScreen].
 enum CatalogKind { movies, series }
+
+enum _TileAction { list, letter, watched }
 
 /// Catálogo de primer nivel («Películas» o «Series»).
 ///
 /// Contrato para quien lo monta: es CONTENIDO de sección, sin `Scaffold` ni
 /// barra propia, y ocupa el espacio que le den a la derecha del raíl. Con
-/// IZQUIERDA en la primera columna del panel de categorías (y con ATRÁS en él)
-/// no consume la tecla: la deja subir para que la sección vuelva al raíl.
+/// IZQUIERDA en el panel de categorías (y con ATRÁS en él) no consume la tecla:
+/// la deja subir para que la sección vuelva al raíl.
 class CatalogScreen extends StatefulWidget {
-  const CatalogScreen({super.key, required this.kind});
+  const CatalogScreen({super.key, required this.kind, this.initialScope});
 
   final CatalogKind kind;
+
+  /// Solo al abrirlo como ruta («Ver todo» de una categoría): empieza ahí y
+  /// ATRÁS cierra en vez de abrir el panel.
+  final CatalogScope? initialScope;
 
   @override
   State<CatalogScreen> createState() => _CatalogScreenState();
 }
 
 class _CatalogScreenState extends State<CatalogScreen> {
-  late final Future<List<ContentItem>> _items = _load();
+  static const double _barHeight = 36;
+  static const double _tabletPanel = 240;
 
-  Future<List<ContentItem>> _load() async {
-    final playlist = AppState.currentPlaylist;
-    if (playlist == null) return const [];
-    final db = getIt<AppDatabase>();
-    if (widget.kind == CatalogKind.movies) {
-      final rows = await db.getTvHomeMovies(playlist.id, limit: 140);
-      return [
-        for (final m in rows)
-          ContentItem(m.streamId, m.name, m.streamIcon, ContentType.vod,
-              containerExtension: m.containerExtension, vodStream: m),
-      ];
-    }
-    final rows = await db.getTvHomeSeries(playlist.id, limit: 140);
-    return [
-      for (final s in rows)
-        ContentItem(s.seriesId, s.name, s.cover ?? '', ContentType.series,
-            seriesStream: s),
-    ];
+  late final CatalogController _c = CatalogController(
+    series: _series,
+    initialScope: widget.initialScope,
+  );
+  final GlobalKey<CatalogGridState> _grid = GlobalKey();
+  final GlobalKey<CatalogPanelState> _panel = GlobalKey();
+
+  /// Envuelve la rejilla y lo que la sustituya (esqueleto, vacío, error).
+  final FocusNode _holder = FocusNode(debugLabel: 'catálogo');
+  final FocusNode _strip = FocusNode(debugLabel: 'catálogo:tira');
+  final Map<String, FocusNode> _bar = {
+    for (final b in const ['buscar', 'ordenar', 'filtrar', 'letra'])
+      b: FocusNode(debugLabel: 'catálogo:$b'),
+  };
+
+  bool _panelOpen = false;
+  bool _stripOpen = false;
+  int _stripOrigin = 0;
+  CatalogStatus? _lastStatus;
+  Timer? _preview;
+  bool _busy = false;
+
+  bool get _series => widget.kind == CatalogKind.series;
+
+  @override
+  void initState() {
+    super.initState();
+    _holder.addListener(_onHolder);
+    _c.addListener(_onController);
+    unawaited(_c.init());
   }
 
   @override
-  Widget build(BuildContext context) {
-    return FutureBuilder<List<ContentItem>>(
-      future: _items,
-      builder: (context, snapshot) {
-        final items = snapshot.data;
-        if (items == null) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        return LayoutBuilder(
-          builder: (context, box) => GridView.builder(
-            padding: const EdgeInsets.fromLTRB(16, 24, 32, 24),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: box.maxWidth >= 840 ? 7 : (box.maxWidth >= 600 ? 5 : 3),
-              childAspectRatio: 2 / 3,
-              crossAxisSpacing: 13,
-              mainAxisSpacing: 13,
-            ),
-            itemCount: items.length,
-            itemBuilder: (context, i) => RensiPoster(
-              item: items[i],
-              width: double.infinity,
-              autofocus: i == 0,
-              onTap: () => navigateByContentType(context, items[i]),
+  void dispose() {
+    _preview?.cancel();
+    _c.removeListener(_onController);
+    _c.dispose();
+    _holder.dispose();
+    _strip.dispose();
+    for (final n in _bar.values) {
+      n.dispose();
+    }
+    super.dispose();
+  }
+
+  // ------------------------------------------------------------------ Foco
+
+  void _onController() {
+    if (_lastStatus == _c.status) return;
+    _lastStatus = _c.status;
+    // Al cambiar lo que ocupa el hueco, el foco pasa a lo nuevo, pero solo si
+    // ya estaba aquí: nunca se le quita al raíl ni al panel.
+    if (_holder.hasFocus) _afterFrame(_focusBody);
+  }
+
+  void _onHolder() {
+    if (_holder.hasPrimaryFocus) {
+      _afterFrame(() {
+        if (_holder.hasPrimaryFocus) _focusBody();
+      });
+    }
+  }
+
+  void _afterFrame(VoidCallback f) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) f();
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  void _focusBody() {
+    final grid = _grid.currentState;
+    if (grid != null) return grid.focusSelected();
+    (_holder.traversalDescendants.where((n) => n.canRequestFocus).firstOrNull ??
+            _holder)
+        .requestFocus();
+  }
+
+  void _openPanel() {
+    setState(() => _panelOpen = true);
+    _afterFrame(() => _panel.currentState?.focusCurrent());
+  }
+
+  void _focusBar() {
+    for (final b in const ['ordenar', 'filtrar', 'buscar']) {
+      if (_bar[b]!.canRequestFocus && _bar[b]!.context != null) {
+        return _bar[b]!.requestFocus();
+      }
+    }
+  }
+
+  void _onEdge(CatalogGridEdge edge) {
+    switch (edge) {
+      case CatalogGridEdge.start:
+        _openPanel();
+      case CatalogGridEdge.up:
+        _focusBar();
+      case CatalogGridEdge.end:
+        if (!RensiFormFactor.of(context).isTv || _c.letters.isEmpty) return;
+        setState(() {
+          _stripOrigin = _c.selected.value;
+          _stripOpen = true;
+        });
+        _afterFrame(_strip.requestFocus);
+    }
+  }
+
+  void _closeStrip({required bool cancel}) {
+    if (!_stripOpen) return;
+    if (cancel) unawaited(_c.jumpTo(_stripOrigin));
+    _focusBody();
+    setState(() => _stripOpen = false);
+  }
+
+  /// Teclas de lo que ocupa el hueco de la rejilla.
+  KeyEventResult _onBodyKey(FocusNode _, KeyEvent event) {
+    final grid = _grid.currentState;
+    if (grid != null) return grid.onKey(event);
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final key = event.logicalKey;
+    if (key ==
+        (rtl ? LogicalKeyboardKey.arrowRight : LogicalKeyboardKey.arrowLeft)) {
+      _openPanel();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowUp) {
+      _focusBar();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  KeyEventResult _onBarKey(FocusNode _, KeyEvent event) {
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.arrowDown) {
+      _focusBody();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowUp) return KeyEventResult.handled;
+    if (key != LogicalKeyboardKey.arrowLeft &&
+        key != LogicalKeyboardKey.arrowRight) {
+      return KeyEventResult.ignored;
+    }
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final step = (key == LogicalKeyboardKey.arrowRight) != rtl ? 1 : -1;
+    final live = [
+      for (final n in _bar.values)
+        if (n.context != null && n.canRequestFocus) n,
+    ];
+    final next = live.indexWhere((n) => n.hasFocus) + step;
+    if (next >= 0 && next < live.length) {
+      live[next].requestFocus();
+    } else if (next < 0 && event is KeyDownEvent) {
+      _openPanel();
+    }
+    return KeyEventResult.handled;
+  }
+
+  bool _onBack() {
+    if (_stripOpen) {
+      _closeStrip(cancel: true);
+      return true;
+    }
+    if (!RensiFormFactor.of(context).isTv ||
+        _panelOpen ||
+        widget.initialScope != null) {
+      return false;
+    }
+    _openPanel();
+    return true;
+  }
+
+  // --------------------------------------------------------------- Acciones
+
+  void _toast(String message, {bool error = false}) {
+    if (mounted) RensiToast.show(context, message, isError: error);
+  }
+
+  Future<void> _once(Future<void> Function() action) async {
+    if (_busy) return;
+    _busy = true;
+    try {
+      await action();
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<void> _open(BuildContext _, CatalogEntry entry) => _once(() async {
+    final item = await _c.resolve(entry);
+    if (!mounted) return;
+    if (item == null) {
+      return _toast(
+        CatalogLabels(context, series: _series).loc.cat_toast_gone,
+        error: true,
+      );
+    }
+    await navigateByContentType(context, item);
+  });
+
+  Future<void> _menu(BuildContext tile, CatalogEntry entry) => _once(() async {
+    final loc = CatalogLabels(context, series: _series).loc;
+    final picked = await showRensiMenu<_TileAction>(
+      tile,
+      title: entry.title,
+      items: [
+        RensiMenuItem(
+          label: entry.favorite ? loc.cat_remove_list : loc.cat_add_list,
+          icon: entry.favorite ? RensiIcons.myListOn : RensiIcons.myList,
+          value: _TileAction.list,
+        ),
+        if (_c.canJumpToLetter)
+          RensiMenuItem(
+            label: loc.cat_go_to_letter,
+            icon: RensiIcons.letter,
+            value: _TileAction.letter,
+          ),
+        RensiMenuItem(
+          label: entry.watched ? loc.cat_mark_unwatched : loc.cat_mark_watched,
+          icon: entry.watched ? RensiIcons.watchedOn : RensiIcons.watched,
+          value: _TileAction.watched,
+        ),
+      ],
+    );
+    if (!mounted) return;
+    switch (picked) {
+      case null:
+        return;
+      case _TileAction.list:
+        _report(
+          await _c.toggleFavorite(entry),
+          loc.cat_toast_added,
+          loc.cat_toast_removed,
+        );
+      case _TileAction.watched:
+        _report(
+          await _c.setWatched(entry, !entry.watched),
+          loc.cat_toast_watched,
+          loc.cat_toast_unwatched,
+        );
+      case _TileAction.letter:
+        await _pickLetter();
+    }
+  });
+
+  void _report(CatalogActionResult r, String on, String off) {
+    if (!mounted) return;
+    switch (r) {
+      case CatalogActionResult.on:
+        _toast(on);
+      case CatalogActionResult.off:
+        _toast(off);
+      case CatalogActionResult.failed:
+        _toast(
+          CatalogLabels(context, series: _series).loc.cat_toast_failed,
+          error: true,
+        );
+    }
+  }
+
+  Future<void> _pickLetter() async {
+    final letters = await _c.pickerLetters();
+    if (!mounted || !letters.any((l) => l.count > 0)) return;
+    final picked = await showCatalogLetterPicker(
+      context,
+      letters: letters,
+      current: _c.letterAt(_c.selected.value),
+    );
+    if (picked == null || !mounted) return;
+    final switched = await _c.goToLetter(picked);
+    if (!mounted) return;
+    if (switched) {
+      _toast(CatalogLabels(context, series: _series).loc.cat_toast_sorted);
+    }
+    if (RensiFormFactor.of(context).isTv) _afterFrame(_focusBody);
+  }
+
+  Future<void> _pickSort() async {
+    final labels = CatalogLabels(context, series: _series);
+    final picked = await showRensiChoice<CatalogSort>(
+      context,
+      title: labels.loc.cat_sort,
+      current: _c.query.effectiveSort,
+      options: [for (final s in _c.availableSorts) (s, labels.sort(s))],
+    );
+    if (picked != null && picked != _c.sort && mounted) {
+      await _c.setSort(picked);
+    }
+  }
+
+  void _search() => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (context) => SearchRedesign(
+        onOpen: (item) => navigateByContentType(context, item),
+      ),
+    ),
+  );
+
+  void _previewScope(CatalogPanelItem item) {
+    _preview?.cancel();
+    if (item.scope == _c.scope) return;
+    _preview = Timer(
+      const Duration(milliseconds: 150),
+      () => unawaited(_c.setScope(item.scope)),
+    );
+  }
+
+  Future<void> _enterScope(CatalogPanelItem item) async {
+    _preview?.cancel();
+    if (item.locked && !await _unlock()) return;
+    await _c.setScope(item.scope);
+    if (!mounted) return;
+    setState(() => _panelOpen = false);
+    if (RensiFormFactor.of(context).isTv) _afterFrame(_focusBody);
+  }
+
+  Future<bool> _unlock() async {
+    if (!await showParentalPinDialog(context) || !mounted) return false;
+    await _c.reload();
+    return mounted;
+  }
+
+  Future<void> _refresh() async {
+    final ok = await _c.refreshFromProvider();
+    if (!ok && mounted) {
+      _toast(
+        CatalogLabels(context, series: _series).loc.cat_toast_failed,
+        error: true,
+      );
+    }
+  }
+
+  // ---------------------------------------------------------------- Dibujo
+
+  @override
+  Widget build(BuildContext context) => SectionBack(
+    onBack: _onBack,
+    child: RensiTextScale(
+      child: FocusTraversalGroup(
+        policy: RensiTraversalPolicy(),
+        child: Material(
+          type: MaterialType.transparency,
+          child: ListenableBuilder(
+            listenable: _c,
+            builder: (context, _) => LayoutBuilder(
+              builder: (context, box) => RensiFormFactor.of(context).isTv
+                  ? _tv(context, box.maxWidth)
+                  : _touch(context, box.maxWidth),
             ),
           ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _body(
+    BuildContext context, {
+    required int columns,
+    required double start,
+    required double end,
+  }) {
+    final Widget child = switch (_c.status) {
+      CatalogStatus.loading => CatalogGridSkeleton(
+        columns: columns,
+        startMargin: start,
+        endMargin: end,
+      ),
+      CatalogStatus.ready => CatalogGrid(
+        key: _grid,
+        controller: _c,
+        holder: _holder,
+        series: _series,
+        columns: columns,
+        startMargin: start,
+        endMargin: end,
+        onOpen: _open,
+        onMenu: _menu,
+        onEdge: _onEdge,
+      ),
+      _ => _stateView(context),
+    };
+    return Focus(
+      focusNode: _holder,
+      autofocus: true,
+      // Con pósteres o botones dentro, la cruceta debe ir a ellos.
+      skipTraversal: _c.status != CatalogStatus.loading,
+      onKeyEvent: _onBodyKey,
+      child: child,
+    );
+  }
+
+  Widget _stateView(BuildContext context) {
+    final labels = CatalogLabels(context, series: _series);
+    final loc = labels.loc;
+    final scope = _c.scope;
+    final here = labels.scope(scope, _c.categories);
+    void showAll() => _c.setScope(const CatalogScope(CatalogScopeType.all));
+    switch (_c.status) {
+      case CatalogStatus.error:
+        return RensiStateView.error(
+          title: loc.cat_error,
+          message: here,
+          actionLabel: loc.cat_retry,
+          onAction: _c.retry,
+        );
+      case CatalogStatus.locked:
+        return RensiStateView.empty(
+          icon: RensiIcons.lock,
+          title: loc.cat_locked,
+          message: here,
+          actionLabel: loc.cat_unlock,
+          onAction: _unlock,
+        );
+      case CatalogStatus.syncing:
+        return RensiStateView.empty(
+          icon: RensiIcons.refresh,
+          title: loc.cat_syncing,
+          message: loc.cat_syncing_hint,
+          actionLabel: loc.cat_retry,
+          onAction: _c.retry,
+        );
+      default:
+    }
+    if (_c.filter.isActive && !scope.isPersonal) {
+      return RensiStateView.empty(
+        icon: RensiIcons.filter,
+        title: loc.cat_empty_filter,
+        message: here,
+        actionLabel: loc.cat_clear_filters,
+        onAction: () => _c.setFilter(CatalogFilter.none),
+      );
+    }
+    if (_c.allCount == 0) {
+      return RensiStateView.empty(
+        title: loc.cat_empty_source,
+        message: _series ? loc.cat_series : loc.cat_movies,
+        actionLabel: loc.cat_retry,
+        onAction: () async {
+          await _refresh();
+        },
+      );
+    }
+    final (icon, title, message) = switch (scope.type) {
+      CatalogScopeType.myList => (
+        RensiIcons.myList,
+        loc.cat_empty_list,
+        loc.cat_empty_list_hint,
+      ),
+      CatalogScopeType.continueWatching => (
+        RensiIcons.play,
+        loc.cat_empty_continue,
+        here,
+      ),
+      CatalogScopeType.history => (
+        RensiIcons.history,
+        loc.cat_empty_history,
+        here,
+      ),
+      _ => (RensiIcons.empty, loc.cat_empty_category, here),
+    };
+    return RensiStateView.empty(
+      icon: icon,
+      title: title,
+      message: message,
+      actionLabel: loc.cat_view_all,
+      onAction: showAll,
+    );
+  }
+
+  // -------------------------------------------------------------------- TV
+
+  Widget _tv(BuildContext context, double width) {
+    final m = RensiMetrics.of(context);
+    // Junto al raíl basta con 16; a pantalla completa, la zona segura.
+    final start = width > 930 ? m.marginH : RensiSpace.s4;
+    final end = m.marginH;
+    final slide = RensiMotion.resolve(context, RensiMotion.panelIn);
+    final reserve = RensiFocusSpec.reserveOf(context);
+    return Stack(
+      children: [
+        // La rejilla se aparta sin cambiar de tamaño: nada se redistribuye.
+        AnimatedPositionedDirectional(
+          duration: slide,
+          curve: RensiMotion.enter,
+          start: _panelOpen ? RensiPanelWidth.categories : 0,
+          top: 0,
+          bottom: 0,
+          width: width,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: EdgeInsetsDirectional.only(
+                  start: start,
+                  end: end,
+                  top: m.marginV,
+                ),
+                child: SizedBox(height: _barHeight, child: _tvBar(context)),
+              ),
+              Padding(
+                padding: EdgeInsetsDirectional.only(
+                  start: start,
+                  end: end,
+                  top: RensiSpace.s2,
+                ),
+                child: SizedBox(height: 20, child: _focusedLine(context)),
+              ),
+              SizedBox(height: RensiSpace.s3 - reserve),
+              Expanded(
+                child: _body(context, columns: 7, start: start, end: end),
+              ),
+            ],
+          ),
+        ),
+        AnimatedPositionedDirectional(
+          duration: slide,
+          curve: RensiMotion.enter,
+          start: _panelOpen ? 0 : -RensiPanelWidth.categories,
+          top: 0,
+          bottom: 0,
+          width: RensiPanelWidth.categories,
+          child: ExcludeFocus(
+            excluding: !_panelOpen,
+            child: ExcludeSemantics(
+              excluding: !_panelOpen,
+              child: CatalogPanel(
+                key: _panel,
+                controller: _c,
+                series: _series,
+                current: _c.scope,
+                onFocused: _previewScope,
+                onEnter: _enterScope,
+              ),
+            ),
+          ),
+        ),
+        if (_stripOpen)
+          PositionedDirectional(
+            end: end,
+            top: m.marginV,
+            bottom: m.marginV,
+            width: 30,
+            child: ValueListenableBuilder(
+              valueListenable: _c.selected,
+              builder: (context, i, _) => CatalogLetterStrip(
+                letters: _c.letters,
+                current: _c.letterAt(i),
+                focusNode: _strip,
+                onLetter: (l) => unawaited(_c.goToLetter(l)),
+                onAccept: () => _closeStrip(cancel: false),
+                onCancel: () => _closeStrip(cancel: true),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _tvBar(BuildContext context) {
+    final c = RensiColors.of(context);
+    final t = RensiType.of(context);
+    final labels = CatalogLabels(context, series: _series);
+    final loc = labels.loc;
+    final active = _c.scope.isPersonal ? 0 : _c.filter.activeCount;
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: _onBarKey,
+      child: Row(
+        children: [
+          // Las categorías están a la izquierda.
+          if (!_panelOpen && widget.initialScope == null)
+            Icon(RensiIcons.chevronStart, size: 20, color: c.text3),
+          Expanded(
+            child: Text(
+              labels.scope(_c.scope, _c.categories),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: t.title.copyWith(color: c.text),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: RensiSpace.s4),
+            child: _counter(context, labels),
+          ),
+          RensiIconButton(
+            key: const ValueKey('f:catalogo:buscar'),
+            focusNode: _bar['buscar'],
+            icon: RensiIcons.search,
+            label: loc.cat_search,
+            size: 32,
+            onPressed: _search,
+          ),
+          const SizedBox(width: RensiSpace.s2),
+          RensiButton(
+            key: const ValueKey('f:catalogo:ordenar'),
+            focusNode: _bar['ordenar'],
+            compact: true,
+            icon: RensiIcons.sort,
+            label: _c.scope.isSortable
+                ? labels.sort(_c.query.effectiveSort)
+                : loc.cat_sort,
+            onPressed: _c.scope.isSortable ? _pickSort : null,
+          ),
+          const SizedBox(width: RensiSpace.s2),
+          RensiButton(
+            key: const ValueKey('f:catalogo:filtrar'),
+            focusNode: _bar['filtrar'],
+            compact: true,
+            icon: RensiIcons.filter,
+            selected: active > 0,
+            label: active > 0 ? '${loc.cat_filter} · $active' : loc.cat_filter,
+            onPressed: _c.scope.isPersonal ? null : _filter,
+          ),
+          const SizedBox(width: RensiSpace.s2),
+          RensiButton(
+            key: const ValueKey('f:catalogo:letra'),
+            focusNode: _bar['letra'],
+            compact: true,
+            label: 'A–Z',
+            onPressed: _c.canJumpToLetter ? _pickLetter : null,
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _filter() =>
+      unawaited(showCatalogFilterPanel(context, _c, series: _series));
+
+  /// «312 / 40 000», o el avance mientras se ordena un catálogo antiguo.
+  Widget _counter(BuildContext context, CatalogLabels labels) {
+    final style = RensiType.of(
+      context,
+    ).label.copyWith(color: RensiColors.of(context).text2);
+    final p = _c.indexing;
+    if (p != null) {
+      return Text(labels.loc.cat_indexing((p * 100).round()), style: style);
+    }
+    if (_c.total == 0) return const SizedBox.shrink();
+    return ValueListenableBuilder(
+      valueListenable: _c.selected,
+      builder: (_, i, __) => Text(
+        '${labels.number(i + 1)} / ${labels.number(_c.total)}',
+        style: style,
+      ),
+    );
+  }
+
+  /// Título completo y datos del póster enfocado.
+  Widget _focusedLine(BuildContext context) {
+    final c = RensiColors.of(context);
+    final t = RensiType.of(context);
+    final labels = CatalogLabels(context, series: _series);
+    return ValueListenableBuilder(
+      valueListenable: _c.selected,
+      builder: (_, i, __) {
+        final e = _c.entryAt(i);
+        if (e == null) return const SizedBox.shrink();
+        final details = labels.details(e);
+        return Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: e.title,
+                style: t.bodyStrong.copyWith(color: c.text),
+              ),
+              if (details.isNotEmpty)
+                TextSpan(
+                  text: '   $details',
+                  style: t.label.copyWith(color: c.text2),
+                ),
+            ],
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         );
       },
+    );
+  }
+
+  // ----------------------------------------------------- Teléfono y tableta
+
+  Widget _touch(BuildContext context, double width) {
+    final wide = width >= 840;
+    final gridWidth = wide ? width - _tabletPanel : width;
+    final columns = gridWidth < 600 ? 3 : (gridWidth < 1000 ? 5 : 7);
+    const margin = RensiSpace.s4;
+    // Con la tira a la vista, los pósteres no se meten debajo.
+    final strip = _c.letters.isNotEmpty && _c.total > columns * 6;
+    final body = Stack(
+      children: [
+        Positioned.fill(
+          child: RefreshIndicator(
+            onRefresh: _refresh,
+            child: _body(
+              context,
+              columns: columns,
+              start: margin,
+              end: strip ? 28 : margin,
+            ),
+          ),
+        ),
+        if (strip)
+          PositionedDirectional(
+            end: 0,
+            top: 0,
+            bottom: RensiSpace.s4,
+            width: 28,
+            child: ValueListenableBuilder(
+              valueListenable: _c.selected,
+              builder: (_, i, __) => CatalogLetterStrip(
+                letters: _c.letters,
+                current: _c.letterAt(i),
+                onLetter: (l) => unawaited(_c.goToLetter(l)),
+              ),
+            ),
+          ),
+      ],
+    );
+    final content = Column(
+      children: [
+        _touchBar(context, wide: wide),
+        if (!wide) _chips(context),
+        Expanded(child: body),
+      ],
+    );
+    return SafeArea(
+      bottom: false,
+      child: wide
+          ? Row(
+              children: [
+                SizedBox(
+                  width: _tabletPanel,
+                  child: CatalogPanel(
+                    key: _panel,
+                    controller: _c,
+                    series: _series,
+                    current: _c.scope,
+                    touch: true,
+                    onFocused: _previewScope,
+                    onEnter: _enterScope,
+                  ),
+                ),
+                Expanded(child: content),
+              ],
+            )
+          : content,
+    );
+  }
+
+  Widget _touchBar(BuildContext context, {required bool wide}) {
+    final c = RensiColors.of(context);
+    final t = RensiType.of(context);
+    final labels = CatalogLabels(context, series: _series);
+    final loc = labels.loc;
+    final p = _c.indexing;
+    Widget button(
+      String id,
+      IconData icon,
+      String label,
+      VoidCallback? onTap, {
+      bool selected = false,
+    }) => RensiIconButton(
+      key: ValueKey('f:catalogo:$id'),
+      icon: icon,
+      label: label,
+      filled: false,
+      selected: selected,
+      onPressed: onTap,
+    );
+    return Padding(
+      padding: EdgeInsetsDirectional.only(
+        start: widget.initialScope == null ? RensiSpace.s4 : 0,
+        end: RensiSpace.s1,
+      ),
+      child: Row(
+        children: [
+          if (widget.initialScope != null) const BackButton(),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  wide
+                      ? labels.scope(_c.scope, _c.categories)
+                      : (_series ? loc.cat_series : loc.cat_movies),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.title.copyWith(color: c.text),
+                ),
+                if (p != null)
+                  Text(
+                    loc.cat_indexing((p * 100).round()),
+                    style: t.caption.copyWith(color: c.text2),
+                  ),
+              ],
+            ),
+          ),
+          button('buscar', RensiIcons.search, loc.cat_search, _search),
+          button(
+            'ordenar',
+            RensiIcons.sort,
+            loc.cat_sort,
+            _c.scope.isSortable ? _pickSort : null,
+          ),
+          button(
+            'filtrar',
+            RensiIcons.filter,
+            loc.cat_filter,
+            _c.scope.isPersonal ? null : _filter,
+            selected: _c.filter.isActive && !_c.scope.isPersonal,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _chips(BuildContext context) {
+    final labels = CatalogLabels(context, series: _series);
+    final items = catalogPanelItems(_c, labels);
+    // La activa va la primera, a la vista aunque sea la categoría 80.
+    final at = items.indexWhere((i) => i.scope == _c.scope);
+    final ordered = at <= 0
+        ? items
+        : [items[at], ...items.take(at), ...items.skip(at + 1)];
+    return SizedBox(
+      height: 48,
+      child: ListView.separated(
+        // Al cambiar de categoría, la fila vuelve al principio.
+        key: ValueKey(_c.scope),
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: RensiSpace.s4),
+        itemCount: ordered.length + 1,
+        separatorBuilder: (_, __) => const SizedBox(width: RensiSpace.s2),
+        itemBuilder: (context, i) {
+          if (i == 0) {
+            return RensiPill(
+              key: const ValueKey('f:catalogo:categorias'),
+              label: labels.loc.cat_categories,
+              icon: RensiIcons.chevronDown,
+              onPressed: _pickCategory,
+            );
+          }
+          final item = ordered[i - 1];
+          return RensiPill(
+            key: ValueKey('f:chip:${item.scope.key}'),
+            label: item.label,
+            icon: item.locked ? RensiIcons.lock : null,
+            selected: item.scope == _c.scope,
+            onPressed: () => _enterScope(item),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _pickCategory() async {
+    final labels = CatalogLabels(context, series: _series);
+    final picked = await showRensiPanel<CatalogPanelItem>(
+      context,
+      title: labels.loc.cat_categories,
+      builder: (_) => _CategorySheet(
+        items: catalogPanelItems(_c, labels),
+        current: _c.scope,
+        labels: labels,
+      ),
+    );
+    if (picked != null && mounted) await _enterScope(picked);
+  }
+}
+
+/// Todas las categorías, con buscador (teléfono).
+class _CategorySheet extends StatefulWidget {
+  const _CategorySheet({
+    required this.items,
+    required this.current,
+    required this.labels,
+  });
+  final List<CatalogPanelItem> items;
+  final CatalogScope current;
+  final CatalogLabels labels;
+
+  @override
+  State<_CategorySheet> createState() => _CategorySheetState();
+}
+
+class _CategorySheetState extends State<_CategorySheet> {
+  String _filter = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final q = foldText(_filter);
+    final shown = [
+      for (final i in widget.items)
+        if (q.isEmpty || foldText(i.label).contains(q)) i,
+    ];
+    return Column(
+      children: [
+        TextField(
+          key: const ValueKey('f:categorias:buscar'),
+          decoration: InputDecoration(
+            hintText: widget.labels.loc.cat_search_category,
+            prefixIcon: const Icon(RensiIcons.search),
+          ),
+          onChanged: (v) => setState(() => _filter = v),
+        ),
+        const SizedBox(height: RensiSpace.s2),
+        Expanded(
+          child: ListView.builder(
+            itemCount: shown.length,
+            itemBuilder: (context, i) => RensiListRow(
+              title: shown[i].label,
+              icon: shown[i].locked ? RensiIcons.lock : shown[i].icon,
+              value: shown[i].locked || shown[i].count == null
+                  ? null
+                  : widget.labels.number(shown[i].count!),
+              selected: shown[i].scope == widget.current,
+              onPressed: () => Navigator.of(context).pop(shown[i]),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
