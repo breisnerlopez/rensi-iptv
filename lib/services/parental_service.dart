@@ -62,16 +62,22 @@ class ParentalService {
   /// End of the grace period; null while unlocked = until the app closes.
   DateTime? _until;
 
+  /// Times it has been locked: a check started before the last one is void.
+  int get locks => _locks;
+  int _locks = 0;
+
   bool get isUnlocked {
     if (!_unlocked) return false;
     final until = _until;
     return until == null || clock().isBefore(until);
   }
 
-  Future<void> _unlock() async {
+  Future<bool> _unlock({bool Function()? unless}) async {
     final minutes = await parentalGraceMinutes.read();
+    if (unless?.call() ?? false) return false;
     _until = minutes < 0 ? null : clock().add(Duration(minutes: minutes));
     _unlocked = true;
+    return true;
   }
 
   /// How long until another PIN can be tried; zero if it can be tried now.
@@ -112,20 +118,23 @@ class ParentalService {
   Future<void>? _verifying;
 
   /// One at a time: checked in parallel, several guesses would count as one.
-  Future<bool> verifyPin(String pin) async {
+  ///
+  /// A right PIN that arrives once [cancelled] unlocks nothing; a wrong one
+  /// still counts, or leaving in time would give endless attempts.
+  Future<bool> verifyPin(String pin, {bool Function()? cancelled}) async {
     final previous = _verifying;
     final done = Completer<void>();
     final mine = _verifying = done.future;
     try {
       if (previous != null) await previous;
-      return await _verifyPin(pin);
+      return await _verifyPin(pin, cancelled ?? () => false);
     } finally {
       if (identical(_verifying, mine)) _verifying = null;
       done.complete();
     }
   }
 
-  Future<bool> _verifyPin(String pin) async {
+  Future<bool> _verifyPin(String pin, bool Function() cancelled) async {
     if (await blockedFor() > Duration.zero) return false;
     final stored = await _storage.read(key: _key);
     if (stored == null) return false;
@@ -143,10 +152,10 @@ class ParentalService {
       }
       return false;
     }
+    if (cancelled()) return false;
     if (better != null) await _replace(stored, better);
     await _resetAttempts();
-    await _unlock();
-    return true;
+    return _unlock(unless: cancelled);
   }
 
   /// How long a PIN given for a restore is good for: enough to be told there is
@@ -176,6 +185,7 @@ class ParentalService {
 
   /// Re-lock for this session (e.g. from a "lock now" action).
   void relock() {
+    _locks++;
     _unlocked = false;
     _until = null;
     _restoreUntil = null;
