@@ -149,7 +149,7 @@ void main() {
   test('lo que espera consumidor existe y no se enseña', () {
     final ids = byId();
     for (final name in awaitingConsumer) {
-      expect(PrefsRegistry.find(name)?.setting, isNotNull, reason: name);
+      expect(PrefsRegistry.find(name), isNotNull, reason: name);
       expect(ids, isNot(contains(name)), reason: name);
     }
   });
@@ -186,7 +186,7 @@ void main() {
       'licences',
       'github',
     });
-    expect(tv.difference(phone), {'tv_home', 'tv_text_scale', 'zap_invert'});
+    expect(tv.difference(phone), {'tv_home', 'tv_text_scale'});
     // Con tema claro no hay negro puro; en la TV el tema es siempre oscuro.
     await tester.runAsync(() => store.write('theme_mode', 'light'));
     final amoled = byId()['amoled_enabled']!;

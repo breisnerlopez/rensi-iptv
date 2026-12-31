@@ -7,14 +7,15 @@ final _root = File.fromUri(Platform.script).parent.parent.path;
 final _file = '$_root/lib/screens/settings/registry/external_entries.dart';
 
 /// Los flujos que esta herramienta conoce, activados o no.
-const _flows = {'trakt', 'drive', 'mando', 'casting', 'decoder'};
+const _flows = {'trakt', 'drive', 'mando', 'casting', 'decoder', 'controles'};
 
 void main(List<String> flows) {
   final file = File(_file);
   var source = file.readAsStringSync();
   final known = {
-    for (final m in RegExp(r'^ *// @(\w+) ', multiLine: true).allMatches(source))
-      m[1]!,
+    for (final m in RegExp(r'^ *// @(\w+) |// espera @(\w+)$', multiLine: true)
+        .allMatches(source))
+      m[1] ?? m[2]!,
   };
   if (flows.isEmpty) {
     stdout.writeln('Pendientes: ${known.join(', ')}');
@@ -40,8 +41,11 @@ void main(List<String> flows) {
       exitCode = 1;
       continue;
     }
-    source = source.replaceAllMapped(
-        RegExp('^( *)// @$flow ', multiLine: true), (m) => m[1]!);
+    source = source
+        .replaceAllMapped(
+            RegExp('^( *)// @$flow ', multiLine: true), (m) => m[1]!)
+        // Sus ajustes ya tienen quien los lea.
+        .replaceAll(RegExp('^.*// espera @$flow\n', multiLine: true), '');
   }
   file.writeAsStringSync(source);
 }

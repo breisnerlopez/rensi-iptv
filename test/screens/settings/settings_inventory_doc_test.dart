@@ -49,8 +49,10 @@ String _table(AppLocalizations loc) {
     ..writeln('|---|---|---|');
   for (final name in awaitingConsumer) {
     final PrefKey<Object> k = PrefsRegistry.find(name)!;
+    final section = k.setting?.section;
     out.writeln('| `$name` '
-        '| ${SettingsCategory.of(k.setting!.section).title(loc)} '
+        // Sin `setting:` la fila está escrita en external_entries.dart.
+        '| ${section == null ? 'fila de otro flujo' : SettingsCategory.of(section).title(loc)} '
         '| `${k.defaultValue}` |');
   }
   return out.toString();

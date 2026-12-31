@@ -37,10 +37,16 @@ const awaitingConsumer = <String>{
   'sources_refresh_h', // Duration de `_staleAfter` en la pantalla de inicio
   'user_agent_global', // resolveUserAgent() en reproductor y descargas
   'launch_on_boot', // parte nativa: receptor de BOOT_COMPLETED
+  'player_menu_duration', // espera @controles
+  'autoplay_next', // espera @controles
+  'next_episode_card_s', // espera @controles
+  'still_there_enabled', // espera @controles
+  'zap_invert', // espera @controles
 };
 
-/// La clave la aporta otra rama: la fila aparece sola al fusionarla.
-bool _declared(String name) => PrefsRegistry.find(name) != null;
+/// La clave la aporta otra rama, y ya hay quien la lea.
+bool _declared(String name) =>
+    PrefsRegistry.find(name) != null && !awaitingConsumer.contains(name);
 
 final externalEntries = <SettingsEntry>[
   CardEntry(

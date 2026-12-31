@@ -73,7 +73,7 @@
   "aju_menu_never": "No ocultar",
   "aju_autoplay_next": "Reproducir el siguiente episodio",
   "aju_autoplay_next_help": "Al terminar un episodio empieza el siguiente.",
-  "aju_next_card": "Ofrecer el siguiente episodio",
+  "aju_next_card": "Ofrecer el siguiente",
   "aju_next_card_help": "Cuándo aparece la tarjeta con el siguiente episodio.",
   "aju_seconds_before": "{n} s antes del final",
   "aju_still_there": "Preguntar si sigues ahí",

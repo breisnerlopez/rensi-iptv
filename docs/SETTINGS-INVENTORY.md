@@ -55,10 +55,6 @@ montado.
 | Tamaño de la imagen | `video_fit` | sí | sí | `video_fit` | `contain` |
 | Seguir en segundo plano | `background_play` | no | sí | `background_play` | `true` |
 | Picture-in-Picture al salir | `auto_pip_on_home` | no | sí | `auto_pip_on_home` | `true` |
-| Controles en pantalla | `player_menu_duration` | sí | sí | `player_menu_duration` | `normal` |
-| Reproducir el siguiente episodio | `autoplay_next` | sí | sí | `autoplay_next` | `true` |
-| Ofrecer el siguiente episodio | `next_episode_card_s` | sí | sí | `next_episode_card_s` | `30` |
-| Preguntar si sigues ahí | `still_there_enabled` | sí | sí | `still_there_enabled` | `true` |
 | Gesto de brillo | `brightness_gesture` | no | sí | `brightness_gesture` | `true` |
 | Gesto de volumen | `volume_gesture` | no | sí | `volume_gesture` | `true` |
 | Gesto de búsqueda | `seek_gesture` | no | sí | `seek_gesture` | `true` |
@@ -89,7 +85,6 @@ montado.
 |---|---|---|---|---|---|
 | URL de guía XMLTV | `xmltv_url` | sí | sí | `xmltv_url` | — |
 | Actualizar la guía ahora | `epg_refresh` | sí | sí | — | — |
-| Invertir el cambio de canal | `zap_invert` | sí | no | `zap_invert` | `false` |
 
 ### Apariencia
 
@@ -166,6 +161,11 @@ montado.
 | `sources_refresh_h` | Fuentes | `4` |
 | `user_agent_global` | Fuentes | `` |
 | `launch_on_boot` | Avanzado y acerca de | `false` |
+| `player_menu_duration` | fila de otro flujo | `normal` |
+| `autoplay_next` | fila de otro flujo | `true` |
+| `next_episode_card_s` | fila de otro flujo | `30` |
+| `still_there_enabled` | fila de otro flujo | `true` |
+| `zap_invert` | fila de otro flujo | `false` |
 
 <!-- tabla generada: fin -->
 
