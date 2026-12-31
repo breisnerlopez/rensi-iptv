@@ -173,7 +173,7 @@ class CineChannel(private val actividad: Activity, mensajero: BinaryMessenger) :
         return mapOf(
             "activo" to p.mode.modeId,
             "modos" to p.supportedModes.map { m ->
-                mapOf(
+                mapOf<String, Any>(
                     "id" to m.modeId,
                     "ancho" to m.physicalWidth,
                     "alto" to m.physicalHeight,
@@ -182,7 +182,7 @@ class CineChannel(private val actividad: Activity, mensajero: BinaryMessenger) :
                     "suaves" to if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         m.alternativeRefreshRates.map { it.toDouble() }
                     } else {
-                        emptyList()
+                        emptyList<Double>()
                     },
                 )
             },
