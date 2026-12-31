@@ -30,6 +30,7 @@ void main() {
       auth: auth,
       httpClient: http.client,
       delay: (d) async => clock.advance(d),
+      elapsed: clock.elapsed,
       now: clock.call,
     );
   });

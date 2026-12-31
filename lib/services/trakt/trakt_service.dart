@@ -15,7 +15,9 @@ import 'package:rensi_iptv/services/tmdb_service.dart';
 
 import 'playback_events.dart';
 import 'trakt_auth.dart';
+import 'trakt_cast.dart';
 import 'trakt_client.dart';
+import 'trakt_clock.dart';
 import 'trakt_endpoints.dart';
 import 'trakt_library.dart';
 import 'trakt_match.dart';
@@ -79,6 +81,7 @@ class TraktService extends ChangeNotifier
     TraktPosterLookup? posterOf,
     Future<void> Function(Duration)? delay,
     DateTime Function()? now,
+    this.elapsed = monotonic,
   })  : _http = httpClient ?? http.Client(),
         _tokens = tokens ?? const SecureTraktTokenStore(),
         store = TraktStore(storage ?? FileTraktStorage()),
@@ -101,6 +104,7 @@ class TraktService extends ChangeNotifier
   final TraktPosterLookup _posterOf;
   final Future<void> Function(Duration)? _delay;
   final DateTime Function() _now;
+  final Elapsed elapsed;
 
   late final TraktAuth auth = TraktAuth(
     config: const TraktConfig(clientId: ''),
@@ -113,6 +117,7 @@ class TraktService extends ChangeNotifier
     httpClient: _http,
     delay: _delay,
     now: _now,
+    elapsed: elapsed,
     onServerDate: (offset) {
       // Por debajo de un minuto es la latencia; y sin cambios de un minuto no
       // se mueve, para que las fechas guardadas sigan cuadrando.
@@ -125,6 +130,7 @@ class TraktService extends ChangeNotifier
     store: store,
     client: client,
     refresh: () => _sync.refreshRemote(),
+    elapsed: elapsed,
     now: _now,
   );
   late final TraktLibrary library =
@@ -161,7 +167,8 @@ class TraktService extends ChangeNotifier
   TraktScrobbler? _scrobbler;
   Timer? _syncTimer, _retryTimer, _episodesTimer, _firstSync;
   final List<StreamSubscription<dynamic>> _subs = [];
-  DateTime? _positionsAt;
+  Duration? _positionsAt;
+  Duration? _blockedFor;
 
   String get username => store.username;
   DateTime? get lastSyncAt => store.lastSyncAt;
@@ -176,11 +183,23 @@ class TraktService extends ChangeNotifier
 
   /// Trakt rechaza a la app o a la cuenta: no se le habla hasta pasado un rato.
   bool get _blocked {
+    final until = _blockedFor;
+    return until != null && elapsed() < until;
+  }
+
+  /// Al abrir la app: lo que quede del bloqueo guardado, sin fiarse de más de
+  /// lo que dura (el reloj pudo cambiar).
+  void _resumeBlock() {
     final until = store.blockedUntil;
-    return until != null && _now().isBefore(until);
+    if (until == null) return;
+    var left = until.difference(_now());
+    if (left > TraktOutbox.blockedWait) left = TraktOutbox.blockedWait;
+    _blockedFor = elapsed() + left;
+    if (_blocked) lastError = store.blockedBy;
   }
 
   void _unblock() {
+    _blockedFor = null;
     store.blockedUntil = null;
     store.blockedBy = null;
     lastError = null;
@@ -206,7 +225,7 @@ class TraktService extends ChangeNotifier
     _settings = await TraktSettings.load();
     await store.load();
     await _loadMatches();
-    if (_blocked) lastError = store.blockedBy;
+    _resumeBlock();
     try {
       auth.userAgent =
           'RensiIPTV/${(await PackageInfo.fromPlatform()).version}';
@@ -237,11 +256,17 @@ class TraktService extends ChangeNotifier
   /// primera espera [delay] para no competir con el Inicio.
   Future<void> start({
     PlaybackEvents? events,
+    TraktCastSource? cast,
     Duration delay = const Duration(seconds: 8),
   }) async {
     if (_started) return;
     _started = true;
-    final playback = _events = events ?? LegacyPlaybackEvents();
+    var playback = events ?? LegacyPlaybackEvents();
+    if (cast != null) {
+      cast.isConnected = () => _scrobbling;
+      playback = CastAwarePlaybackEvents(playback, cast, elapsed: elapsed);
+    }
+    _events = playback;
     _scrobbler = TraktScrobbler(events: playback, sink: this);
     WidgetsBinding.instance.addObserver(this);
     _subs.add(library.episodesChanged.listen((_) => _onEpisodes()));
@@ -265,7 +290,9 @@ class TraktService extends ChangeNotifier
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
     final last = store.lastSyncAt;
-    if (last == null || _now().difference(last) >= syncEvery) {
+    final since = last == null ? null : _now().difference(last);
+    // Negativo: el reloj se atrasó desde la última vez.
+    if (since == null || since.isNegative || since >= syncEvery) {
       syncNow();
     } else {
       flushOutbox();
@@ -393,7 +420,10 @@ class TraktService extends ChangeNotifier
         _settings.sync,
         preferred: AppState.currentPlaylist?.id,
       );
-      plan = r.plan;
+      // Con una vista previa sin contestar, lo nuevo espera a la siguiente: lo
+      // que se enseñó es lo único que se puede aprobar.
+      final still = r.plan.only(plan);
+      plan = still.isEmpty ? r.plan : still;
       lastError = null;
       if (r.localWrites > 0) EventBus().emit('history_changed', null);
     } on TraktException catch (e) {
@@ -414,6 +444,7 @@ class TraktService extends ChangeNotifier
       await store.save();
       await _refreshStatus();
     } else if (e.isBlocked) {
+      _blockedFor = elapsed() + TraktOutbox.blockedWait;
       store.blockedUntil = _now().add(TraktOutbox.blockedWait);
       store.blockedBy = e.kind;
       await store.save();
@@ -442,11 +473,11 @@ class TraktService extends ChangeNotifier
   void _scheduleRetry() {
     _retryTimer?.cancel();
     if (!_started || _disposed || !isConnected || !_settings.enabled) return;
-    var next = outbox.nextAttempt;
+    final next = outbox.nextAttempt;
     if (next == null) return;
-    final until = store.blockedUntil;
-    if (until != null && until.isAfter(next)) next = until;
-    final wait = next.difference(_now());
+    var wait = next.difference(_now());
+    final blocked = (_blockedFor ?? Duration.zero) - elapsed();
+    if (blocked > wait) wait = blocked;
     _retryTimer = Timer(
       wait < const Duration(seconds: 30) ? const Duration(seconds: 30) : wait,
       flushOutbox,
@@ -458,8 +489,8 @@ class TraktService extends ChangeNotifier
   Future<void> refreshPositions() async {
     if (!isConnected || !_settings.enabled || _syncing || _blocked) return;
     final last = _positionsAt;
-    if (last != null && _now().difference(last).inSeconds < 60) return;
-    _positionsAt = _now();
+    if (last != null && (elapsed() - last).inSeconds < 60) return;
+    _positionsAt = elapsed();
     try {
       final n = await _sync.pullPositions(
         _settings.sync,
@@ -471,12 +502,14 @@ class TraktService extends ChangeNotifier
     }
   }
 
-  /// Respuesta a la vista previa. [skip]: claves que el usuario desmarcó.
+  /// Respuesta a la vista previa. [shown]: lo que se enseñó, si una
+  /// sincronización pudo cambiar [plan] después. [skip]: lo desmarcado.
   Future<void> decideUpload({
     required bool send,
+    TraktUploadPlan? shown,
     Set<String> skip = const {},
   }) async {
-    final ops = plan.ops;
+    final ops = (shown == null ? plan : plan.only(shown)).ops;
     plan = TraktUploadPlan.empty;
     if (send) {
       store.decision = TraktUploadDecision.send;
@@ -602,7 +635,9 @@ class TraktService extends ChangeNotifier
     if (watched) {
       if (store.remote.watched.containsKey(ref.key)) return;
       store.excluded.remove(ref.key);
+      store.unwatched.remove(ref.key);
     } else {
+      store.unwatched[ref.key] = now.millisecondsSinceEpoch;
       store.remote.watched.remove(ref.key);
       store.sent.removeWhere((s) => s.key == ref.key);
     }
@@ -737,10 +772,14 @@ class TraktService extends ChangeNotifier
 
   /// Envía ahora y, si no hay red, deja [fallback] en la cola.
   Future<void> _deliver(Future<void> Function() send, TraktOp fallback) async {
-    if (_blocked || store.unverifiedAccount) {
+    // Trakt fecha los avisos al recibirlos: lo que pasó hace rato va por la
+    // cola, que lleva su hora y respeta lo más nuevo.
+    final late = store.toServer(_now()).difference(fallback.at) >
+        const Duration(minutes: 2);
+    if (_blocked || store.unverifiedAccount || late) {
       outbox.add(fallback);
       await store.save();
-      return _notify();
+      return late ? flushOutbox() : _notify();
     }
     try {
       await send();
@@ -819,6 +858,7 @@ class TraktService extends ChangeNotifier
     store
       ..wishBase.clear()
       ..wishBefore = null
+      ..approved.clear()
       ..decision = TraktUploadDecision.pending
       ..outbox.removeWhere((o) =>
           o.type == TraktOpType.wishAdd || o.type == TraktOpType.wishRemove);

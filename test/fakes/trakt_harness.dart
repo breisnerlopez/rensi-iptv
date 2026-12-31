@@ -17,7 +17,16 @@ export '../../scripts/fake_panel/trakt_server.dart';
 class FakeClock {
   DateTime value = DateTime(2026, 6, 15, 20);
   DateTime call() => value;
-  void advance(Duration d) => value = value.add(d);
+  Duration _elapsed = Duration.zero;
+
+  /// Como el reloj monótono del aparato: no retrocede con la hora.
+  Duration elapsed() => _elapsed;
+
+  /// Negativo: alguien corrige la hora hacia atrás.
+  void advance(Duration d) {
+    value = value.add(d);
+    if (!d.isNegative) _elapsed += d;
+  }
 }
 
 /// Cliente HTTP conectado al Trakt simulado, sin sockets. Con [offline] a true
@@ -69,6 +78,7 @@ class TraktHarness {
         posterOf: (_) async => null,
         delay: (d) async => clock.advance(d),
         now: clock.call,
+        elapsed: clock.elapsed,
       );
 
   Future<void> connect() async {

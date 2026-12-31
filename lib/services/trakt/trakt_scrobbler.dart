@@ -71,6 +71,7 @@ class TraktScrobbler {
   Future<void> get idle => _chain;
 
   void _on(PlaybackEvent e) {
+    if (e.summary) return _summary(e);
     if (e.type == PlaybackEventType.started || _s?.item != e.item) {
       if (e.type == PlaybackEventType.stopped ||
           e.type == PlaybackEventType.completed) {
@@ -103,6 +104,37 @@ class TraktScrobbler {
       case PlaybackEventType.stopped:
         _finish(e.at);
     }
+  }
+
+  (PlaybackItem, DateTime)? _lastSummary;
+
+  void _summary(PlaybackEvent e) {
+    final live = _s?.item == e.item ? _s : null;
+    if (live != null) {
+      _pauseTimer?.cancel();
+      _s = null;
+    }
+    // Una TV antigua solo dice «terminó», y el teléfono lo cuenta con la
+    // posición puesta al final: si se venía siguiendo, vale lo que se siguió.
+    final forced = live != null &&
+        e.type == PlaybackEventType.completed &&
+        e.position >= e.duration;
+    final reached = forced ? live.played : e.position;
+    // El mismo final puede llegar dos veces: por el canal y al reconectar.
+    final last = _lastSummary;
+    if (last != null &&
+        last.$1 == e.item &&
+        last.$2.difference(e.at).abs() < const Duration(minutes: 2)) {
+      return;
+    }
+    _lastSummary = (e.item, e.at);
+    final s = _Session(e.item)
+      ..position = reached
+      ..played = reached
+      ..duration = e.duration
+      ..everStarted = true;
+    // Sin tocar lo que se esté viendo ahora.
+    _close(s, e.at, ended: forced && e.duration - reached <= _endMargin);
   }
 
   void _progress(_Session s, DateTime at) {
@@ -142,7 +174,11 @@ class TraktScrobbler {
     _pauseTimer?.cancel();
     final s = _s;
     _s = null;
-    if (s == null || !s.everStarted || s.duration <= Duration.zero) return;
+    if (s != null) _close(s, at, ended: ended);
+  }
+
+  void _close(_Session s, DateTime at, {bool ended = false}) {
+    if (!s.everStarted || s.duration <= Duration.zero) return;
     final watched = ended || s.playedFraction >= kTraktWatchedFraction;
     var p = s.fraction;
     if (watched) {

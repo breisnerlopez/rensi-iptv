@@ -186,7 +186,8 @@ class TraktAuth {
         final r = await _http.send(req).timeout(_timeout);
         await r.stream.drain<void>();
         final next = r.headers['location'];
-        if (next == null) return r.statusCode < 400 || r.statusCode >= 500;
+        // Un rechazo pasajero (403, 429) no dice nada de la app.
+        if (next == null) return true;
         uri = uri.resolve(next);
         if (uri.queryParameters.containsKey('error')) return false;
         if (uri.path.endsWith('/signin')) return true;

@@ -27,7 +27,7 @@ class _TraktReviewScreenState extends State<TraktReviewScreen> {
 
   void _decide(bool send) {
     // El envío (una petición por segundo) sigue en segundo plano.
-    _service.decideUpload(send: send, skip: _skip);
+    _service.decideUpload(send: send, shown: _plan, skip: _skip);
     Navigator.of(context).pop(true);
   }
 

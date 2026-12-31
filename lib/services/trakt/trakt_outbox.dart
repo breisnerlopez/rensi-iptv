@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'trakt_client.dart';
+import 'trakt_clock.dart';
 import 'trakt_models.dart';
 import 'trakt_store.dart';
 
@@ -11,6 +12,7 @@ class TraktOutbox {
     required this.store,
     required this.client,
     this.refresh,
+    this.elapsed = monotonic,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now;
 
@@ -21,6 +23,7 @@ class TraktOutbox {
   /// Trakt la fecharía ahora y taparía lo que otro aparato hizo después.
   final Future<void> Function()? refresh;
   final DateTime Function() _now;
+  final Elapsed elapsed;
 
   static const _batch = 100;
 
@@ -32,13 +35,16 @@ class TraktOutbox {
   static const blockedWait = Duration(hours: 6);
 
   int _failures = 0;
-  DateTime? _notBefore;
+  Duration? _notBefore;
   Future<void>? _running;
 
   /// Cuándo tiene sentido volver a intentarlo, o null si no hay nada pendiente.
   DateTime? get nextAttempt {
     final ready = store.outbox.any((o) => !o.bulk || _bulkAllowance() > 0);
-    if (ready) return _notBefore ?? _now();
+    if (ready) {
+      final wait = (_notBefore ?? Duration.zero) - elapsed();
+      return _now().add(wait > Duration.zero ? wait : Duration.zero);
+    }
     if (store.outbox.isEmpty) return null;
     return store.firstUploadAt!.add(const Duration(days: 1));
   }
@@ -105,7 +111,10 @@ class TraktOutbox {
 
   Future<void> _flush(bool fresh) async {
     final wait = _notBefore;
-    if (wait != null && _now().isBefore(wait)) return;
+    if (wait != null && elapsed() < wait) return;
+    // Una fecha futura es que el reloj se atrasó: no alargar el primer día.
+    final first = store.firstUploadAt;
+    if (first != null && first.isAfter(_now())) store.firstUploadAt = _now();
     final now = store.toServer(_now());
     store.outbox.removeWhere((o) =>
         o.type == TraktOpType.pause && now.difference(o.at) > _pauseTtl);
@@ -127,11 +136,11 @@ class TraktOutbox {
         final backoff = Duration(
           seconds: min(3600, 30 * pow(2, min(_failures - 1, 7)).toInt()),
         );
-        _notBefore = _now().add(e.retryAfter ?? backoff);
+        _notBefore = elapsed() + (e.retryAfter ?? backoff);
         await store.save();
         return;
       }
-      if (e.isBlocked) _notBefore = _now().add(blockedWait);
+      if (e.isBlocked) _notBefore = elapsed() + blockedWait;
       await store.save();
       rethrow;
     }
@@ -213,8 +222,12 @@ class TraktOutbox {
   }
 
   /// Envía [ops] y, si Trakt rechaza el lote por su contenido, lo va partiendo
-  /// hasta aislar lo que no acepta, que devuelve. Si no acepta nada, el
-  /// problema no son los títulos: se deja para más tarde.
+  /// hasta aislar lo que no acepta, que devuelve. Prueba todos los trozos de un
+  /// tamaño antes de partirlos más, para dar pronto con uno bueno.
+  ///
+  /// Tras varios rechazos sin ningún acierto quizá el problema no sean los
+  /// títulos: se deja para más tarde sin descartar nada, con los rechazados al
+  /// final de la cola para que la próxima vez se prueben otros.
   Future<Set<TraktOp>> _split(
     List<TraktOp> ops,
     Future<void> Function(List<TraktOp>) send,
@@ -223,7 +236,7 @@ class TraktOutbox {
     var accepted = false;
     final todo = [ops];
     while (todo.isNotEmpty) {
-      final part = todo.removeLast();
+      final part = todo.removeAt(0);
       try {
         await send(part);
         accepted = true;
@@ -235,13 +248,16 @@ class TraktOutbox {
         if (part.length == 1) {
           bad.add(part.single);
           if (!accepted && bad.length >= 5) {
+            store.outbox
+              ..removeWhere(bad.contains)
+              ..addAll(bad);
             throw TraktException(TraktErrorKind.server, status: e.status);
           }
         } else {
           final half = part.length ~/ 2;
           todo
-            ..add(part.sublist(half))
-            ..add(part.sublist(0, half));
+            ..add(part.sublist(0, half))
+            ..add(part.sublist(half));
         }
       }
     }

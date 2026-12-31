@@ -385,6 +385,13 @@ class TraktStore {
 
   /// Títulos que el usuario desmarcó en la vista previa: nunca se envían.
   final Set<String> excluded = {};
+  /// Clave → cuándo se marcó «no visto» (hora de Trakt): lo que se vio antes no
+  /// se vuelve a subir aunque siga entero en el historial de aquí.
+  final Map<String, int> unwatched = {};
+
+  /// Lo que el usuario aprobó en una vista previa. Lo que no esté aquí y sea
+  /// anterior a conectar no sube sin preguntar.
+  final Set<String> approved = {};
   final Set<String> wishBase = {};
 
   /// Deseos que ya estaban aquí al conectar (o al restaurar una copia): suben
@@ -469,6 +476,13 @@ class TraktStore {
     for (final e in map(s['agreed']).entries) {
       if (e.value is int) agreed[e.key] = e.value as int;
     }
+    unwatched.clear();
+    for (final e in map(s['unwatched']).entries) {
+      if (e.value is int) unwatched[e.key] = e.value as int;
+    }
+    approved
+      ..clear()
+      ..addAll(list('approved').whereType<String>());
 
     remote.loadJson(c == null ? null : map(c['remote']));
     scannedTitles
@@ -518,6 +532,8 @@ class TraktStore {
           'wishBase': wishBase.toList(),
           'wishBefore': wishBefore?.toList(),
           'agreed': agreed,
+          'unwatched': unwatched,
+          'approved': approved.toList(),
         };
       });
 
@@ -554,6 +570,8 @@ class TraktStore {
     wishBase.clear();
     wishBefore = null;
     agreed.clear();
+    unwatched.clear();
+    approved.clear();
     remote.loadJson(null);
     applied.clear();
     scannedTitles.clear();

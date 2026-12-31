@@ -5,6 +5,7 @@ import 'dart:io' show HttpDate;
 import 'package:http/http.dart' as http;
 
 import 'trakt_auth.dart';
+import 'trakt_clock.dart';
 import 'trakt_models.dart';
 
 /// Marcas de `sync/last_activities` que deciden qué hay que volver a bajar.
@@ -88,6 +89,7 @@ class TraktClient {
     DateTime Function()? now,
     this.writeInterval = const Duration(seconds: 1),
     this.onServerDate,
+    this.elapsed = monotonic,
   })  : _http = httpClient,
         _delay = delay ?? Future<void>.delayed,
         _now = now ?? DateTime.now;
@@ -101,12 +103,14 @@ class TraktClient {
   /// Cuánto va Trakt por delante de este aparato, según cada respuesta.
   final void Function(Duration offset)? onServerDate;
 
+  final Elapsed elapsed;
+
   static const _timeout = Duration(seconds: 25);
   static const _pageSize = 250;
   static const _maxPages = 400;
 
   Future<void> _writeGate = Future.value();
-  DateTime? _lastWrite;
+  Duration? _lastWrite;
 
   /// Espera turno para escribir: Trakt admite una escritura por segundo. El
   /// turno se devuelve con la función recibida al llegar la respuesta: contar
@@ -118,11 +122,11 @@ class TraktClient {
     await prev;
     final last = _lastWrite;
     if (last != null) {
-      final wait = writeInterval - _now().difference(last);
+      final wait = writeInterval - (elapsed() - last);
       if (wait > Duration.zero) await _delay(wait);
     }
     return () {
-      _lastWrite = _now();
+      _lastWrite = elapsed();
       turn.complete();
     };
   }

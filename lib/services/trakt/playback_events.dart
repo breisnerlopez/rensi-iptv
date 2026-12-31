@@ -7,6 +7,8 @@ import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 
+import 'trakt_clock.dart';
+
 /// Lo que se está reproduciendo, en los mismos términos que el historial.
 class PlaybackItem {
   const PlaybackItem({
@@ -55,12 +57,17 @@ class PlaybackEvent {
     this.position = Duration.zero,
     this.duration = Duration.zero,
     required this.at,
+    this.summary = false,
   });
   final PlaybackEventType type;
   final PlaybackItem item;
   final Duration position;
   final Duration duration;
   final DateTime at;
+
+  /// Fin contado por otro aparato: su posición es la buena aunque aquí no se
+  /// siguiera la reproducción, y [at] puede ser de hace rato.
+  final bool summary;
 }
 
 /// Contrato mínimo que Trakt necesita del reproductor. Cuando exista
@@ -82,6 +89,7 @@ class LegacyPlaybackEvents implements PlaybackEvents {
   LegacyPlaybackEvents({
     WatchHistoryService? history,
     DateTime Function()? now,
+    this.elapsed = monotonic,
     this.tick = const Duration(seconds: 5),
   })  : _history = history ?? WatchHistoryService(),
         _now = now ?? DateTime.now {
@@ -100,6 +108,7 @@ class LegacyPlaybackEvents implements PlaybackEvents {
 
   final WatchHistoryService _history;
   final DateTime Function() _now;
+  final Elapsed elapsed;
   final Duration tick;
   final _out = StreamController<PlaybackEvent>.broadcast();
   late final List<StreamSubscription<dynamic>> _subs;
@@ -111,8 +120,8 @@ class LegacyPlaybackEvents implements PlaybackEvents {
   PlaybackItem? _item;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
-  DateTime? _lastProgress;
-  DateTime? _lastEmit;
+  Duration? _lastProgress;
+  Duration? _lastEmit;
   bool _live = false;
   bool _paused = false;
 
@@ -166,11 +175,11 @@ class LegacyPlaybackEvents implements PlaybackEvents {
     _live = true;
     _position = Duration(milliseconds: posMs);
     _duration = Duration(milliseconds: durMs);
-    final now = _now();
+    final now = elapsed();
     _lastProgress = now;
     // El reproductor avisa varias veces por segundo; aquí basta una.
     if (_lastEmit != null &&
-        now.difference(_lastEmit!) < const Duration(seconds: 1)) {
+        now - _lastEmit! < const Duration(seconds: 1)) {
       return;
     }
     _lastEmit = now;
@@ -203,7 +212,7 @@ class LegacyPlaybackEvents implements PlaybackEvents {
     if (_now().difference(row.lastWatched) > _silence) return; // fila antigua
     _position = pos;
     _duration = total;
-    _lastProgress = _now();
+    _lastProgress = elapsed();
     _paused = false;
     _emit(PlaybackEventType.progress);
   }
@@ -221,7 +230,7 @@ class LegacyPlaybackEvents implements PlaybackEvents {
     if (!_live &&
         !_paused &&
         last != null &&
-        _now().difference(last) > _silence) {
+        elapsed() - last > _silence) {
       _paused = true;
       _emit(PlaybackEventType.paused);
     }

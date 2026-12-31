@@ -277,6 +277,7 @@ void main() {
         delay: Duration.zero,
         events: LegacyPlaybackEvents(
           now: h.clock.call,
+          elapsed: h.clock.elapsed,
           tick: const Duration(milliseconds: 20),
         ),
       );
@@ -313,6 +314,7 @@ void main() {
         delay: Duration.zero,
         events: LegacyPlaybackEvents(
           now: h.clock.call,
+          elapsed: h.clock.elapsed,
           tick: const Duration(milliseconds: 20),
         ),
       );

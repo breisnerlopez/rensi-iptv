@@ -36,6 +36,15 @@ class TraktUploadPlan {
   int get positions => _count(TraktOpType.pause);
   int get wishes => _count(TraktOpType.wishAdd);
   bool get isEmpty => ops.isEmpty;
+
+  /// Lo de aquí que también estaba en [other].
+  TraktUploadPlan only(TraktUploadPlan other) {
+    final keys = {for (final o in other.ops) (o.type, o.target)};
+    return TraktUploadPlan([
+      for (final o in ops)
+        if (keys.contains((o.type, o.target))) o,
+    ]);
+  }
 }
 
 class TraktSyncResult {
@@ -98,16 +107,16 @@ class TraktSync {
     }
     store.lastSyncAt = _now();
 
-    // Lo de antes de conectar (o de restaurar una copia) pide permiso. Si ya lo
-    // dio, un goteo pequeño pasa; un lote grande vuelve a preguntar.
-    var plan = TraktUploadPlan.empty;
-    if (up.old.isNotEmpty &&
-        store.decision == TraktUploadDecision.send &&
-        up.old.length <= maxSilent) {
-      up.recent.addAll(up.old);
-    } else if (up.old.isNotEmpty) {
-      plan = TraktUploadPlan(up.old..sort((a, b) => a.at.compareTo(b.at)));
-    }
+    // Lo de antes de conectar (o de restaurar una copia) pide permiso, salvo
+    // que ya lo diera y no cupiera entonces en la cola.
+    final ask = [
+      for (final o in up.old)
+        if (!store.approved.contains(o.target) &&
+            store.decision != TraktUploadDecision.downloadOnly)
+          o,
+    ]..sort((a, b) => a.at.compareTo(b.at));
+    final plan = TraktUploadPlan(ask);
+    _queue(up.old.where((o) => store.approved.contains(o.target)));
     (up.recent..sort((a, b) => a.at.compareTo(b.at))).forEach(outbox.add);
     await store.save();
     await store.saveCache();
@@ -115,12 +124,14 @@ class TraktSync {
     return TraktSyncResult(localWrites: writes, plan: plan);
   }
 
-  /// Más títulos antiguos que estos no suben sin enseñarlos antes.
-  static const maxSilent = 20;
-
   /// Lo aprobado en la vista previa: un envío que se puede deshacer.
   void enqueue(List<TraktOp> ops) {
     store.session++;
+    store.approved.addAll(ops.map((o) => o.target));
+    _queue(ops);
+  }
+
+  void _queue(Iterable<TraktOp> ops) {
     for (final o in ops) {
       outbox.add(TraktOp(
         type: o.type,
@@ -337,6 +348,11 @@ class TraktSync {
         e.row.lastWatched.isAfter(since);
   }
 
+  bool _markedUnwatched(String key, DateTime at) {
+    final since = store.unwatched[key];
+    return since != null && at.millisecondsSinceEpoch <= since;
+  }
+
   bool _queued(String key, TraktOpType type) =>
       store.outbox.any((o) => o.target == key && o.type == type);
 
@@ -361,6 +377,7 @@ class TraktSync {
     final at = store.toServer(e.row.lastWatched);
     if (!_mayUpload(e) ||
         store.alreadySent(ref.key, at) ||
+        _markedUnwatched(ref.key, at) ||
         _cameFromTrakt(ref.key, at) ||
         _queued(ref.key, TraktOpType.history)) {
       return;
