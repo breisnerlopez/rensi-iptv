@@ -498,6 +498,7 @@ class HomeShellState extends State<HomeShell>
     final expandable = _remote;
     final width = expandable ? TvNavRail.width : TvNavRail.tabletWidth;
     final expanded = expandable && _railFocused;
+    final dim = Color.alphaBlend(c.scrim, c.bg);
     return Scaffold(
       backgroundColor: c.bg,
       body: Stack(
@@ -538,7 +539,7 @@ class HomeShellState extends State<HomeShell>
                           gradient: LinearGradient(
                             begin: AlignmentDirectional.centerStart,
                             end: AlignmentDirectional.centerEnd,
-                            colors: [c.bg, c.bg, c.bg.withValues(alpha: 0)],
+                            colors: [dim, dim, dim.withValues(alpha: 0)],
                             stops: const [0, 0.92, 1],
                           ),
                         ),
