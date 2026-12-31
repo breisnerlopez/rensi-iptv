@@ -80,6 +80,30 @@ void main() {
     play.close();
   });
 
+  test('un índice de 20 MB también se guarda: la segunda vez no se vuelve a bajar',
+      () async {
+    Uint8List box(int size, String kind) => Uint8List(size)
+      ..buffer.asByteData().setUint32(0, size)
+      ..setRange(4, 8, kind.codeUnits);
+    final moov = box(20 * _mega, 'moov');
+    for (var i = 8; i < moov.length; i += 997) {
+      moov[i] = i & 0xff;
+    }
+    film = Uint8List.fromList(
+        [...box(32, 'ftyp'), ...box(3 * _mega, 'mdat'), ...moov]);
+    index = film.length - moov.length;
+    provider.files['1.mp4'] = film;
+    final url = QuickOpen.urlFor(provider.url('1.mp4'), resume: false);
+    (await openLikeMpv(url, 48)).close();
+    await Future<void>.delayed(const Duration(seconds: 1));
+    provider.asked.clear();
+
+    (await openLikeMpv(
+            QuickOpen.urlFor(provider.url('1.mp4'), resume: false), 48))
+        .close();
+    expect(provider.asked, isNot(contains(index)));
+  });
+
   test('si el archivo cambió, no se mezcla con lo guardado: avisa y lo olvida',
       () async {
     final url = provider.url('1.mp4');

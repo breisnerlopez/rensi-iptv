@@ -21,8 +21,9 @@ const _headWait = Duration(milliseconds: 400);
 /// Tras la apertura solo se lee por delante esto; lo demás lo guarda mpv.
 const _ahead = 1 * _mega;
 
-/// Un índice mayor no se guarda (el de una película de 2 h ocupa unos 5 MB).
-const _maxIndex = 16 * _mega;
+/// Un índice mayor no se guarda. El de una película de 2 h ocupa unos 4 MB, y con
+/// muchas pistas pasa de 15: justo los que más tardan en bajar.
+const _maxIndex = 40 * _mega;
 
 /// Punto de entrada del isolate. Mensajes: `(id, url, reanuda)` da de alta un
 /// título; `null` termina.
@@ -790,7 +791,7 @@ int neededBytes(Uint8List bytes, int start, int total) {
 /// borrarla cuando quiera. El nombre es un resumen de la dirección, que lleva la
 /// clave de la cuenta.
 class IndexCache {
-  IndexCache(this.directory, {this.maxBytes = 48 * _mega});
+  IndexCache(this.directory, {this.maxBytes = 96 * _mega});
   final Directory directory;
   final int maxBytes;
 
@@ -818,16 +819,16 @@ class IndexCache {
       await directory.create(recursive: true);
       final file = _file(url, tail);
       final part = File('${file.path}.parte');
-      await part.writeAsBytes([
-        ...utf8.encode(jsonEncode({
+      final out = part.openWrite()
+        ..write(jsonEncode({
           'start': p.start,
           'total': p.total,
           'type': p.type,
           'n': p.bytes.length,
-        })),
-        10,
-        ...p.bytes,
-      ]);
+        }))
+        ..write('\n')
+        ..add(p.bytes); // tal cual: son megas
+      await out.close();
       await part.rename(file.path);
       await _trim();
     } catch (_) {
