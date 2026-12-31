@@ -6,6 +6,8 @@ import '../../redesign/rensi_widgets.dart';
 import '../../widgets/color_picker_tile_widget.dart';
 import '../../widgets/dropdown_tile_widget.dart';
 import '../../widgets/slider_tile_widget.dart';
+import 'package:rensi_iptv/utils/responsive_helper.dart';
+import 'package:rensi_iptv/widgets/tv/tv_page_focus.dart';
 
 class SubtitleSettingsScreen extends StatefulWidget {
   const SubtitleSettingsScreen({super.key});
@@ -125,6 +127,7 @@ class _SubtitleSettingsScreenState extends State<SubtitleSettingsScreen> {
   /// the value in coarse, reasonable increments instead of walking through
   /// every one of the slider's (up to 120) divisions one nudge at a time.
   /// The [Slider] itself is untouched, so touch/drag behaviour is preserved.
+  /// (Off television; see [SliderTileWidget] for the remote.)
   Widget _buildSteppedSlider({
     required IconData icon,
     required String label,
@@ -135,6 +138,19 @@ class _SubtitleSettingsScreenState extends State<SubtitleSettingsScreen> {
     required double step,
     required ValueChanged<double> onChanged,
   }) {
+    final slider = SliderTileWidget(
+      icon: icon,
+      label: label,
+      value: value,
+      min: min,
+      max: max,
+      divisions: divisions,
+      step: step,
+      onChanged: onChanged,
+    );
+    // With a remote LEFT/RIGHT on the tile already step by [step]; the buttons
+    // would be two more stops per row, and vanish as such at either end.
+    if (ResponsiveHelper.isTenFoot(context)) return slider;
     return Row(
       children: [
         IconButton(
@@ -145,15 +161,7 @@ class _SubtitleSettingsScreenState extends State<SubtitleSettingsScreen> {
               : () => onChanged((value - step).clamp(min, max)),
         ),
         Expanded(
-          child: SliderTileWidget(
-            icon: icon,
-            label: label,
-            value: value,
-            min: min,
-            max: max,
-            divisions: divisions,
-            onChanged: onChanged,
-          ),
+          child: slider,
         ),
         IconButton(
           icon: const Icon(Icons.add_circle_outline),
@@ -234,11 +242,16 @@ class _SubtitleSettingsScreenState extends State<SubtitleSettingsScreen> {
               onPressed: _resetToDefaults,
               child: Text(context.loc.reset),
             ),
+          // Clear of the overscan crop.
+          if (ResponsiveHelper.isTenFoot(context))
+            SizedBox(width: ResponsiveHelper.safeInset(context)),
         ],
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
-          : RensiSafeColumn(
+          : TvPageFocus(
+              autofocus: true,
+              child: RensiSafeColumn(
               verticalPadding: 8,
               child: Column(
               children: [
@@ -465,6 +478,7 @@ class _SubtitleSettingsScreenState extends State<SubtitleSettingsScreen> {
                 ),
               ],
               ),
+            ),
             ),
     );
   }

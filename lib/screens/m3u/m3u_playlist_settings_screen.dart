@@ -7,6 +7,8 @@ import '../../widgets/playlist_info_widget.dart';
 import '../../widgets/server_info_widget.dart';
 import '../../widgets/status_card_widget.dart';
 import '../../widgets/subscription_info_widget.dart';
+import 'package:rensi_iptv/redesign/rensi_settings.dart';
+import 'package:rensi_iptv/widgets/tv/tv_page_focus.dart';
 import '../settings/general_settings_section.dart';
 
 class M3uPlaylistSettingsScreen extends StatefulWidget {
@@ -43,19 +45,22 @@ class _N3uPlaylistSettingsScreenState extends State<M3uPlaylistSettingsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: SelectableText(
+        // Not selectable: that made the title a focus stop with no function.
+        title: Text(
           context.loc.settings,
           style: const TextStyle(fontWeight: FontWeight.bold),
         ),
         actions: [],
       ),
-      body: ListView(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+      body: TvPageFocus(
+        child: ListView(
+        padding: settingsPagePadding(context),
         children: [
           const GeneralSettingsWidget(),
           const SizedBox(height: 16),
           PlaylistInfoWidget(playlist: widget.playlist),
         ],
+      ),
       ),
     );
   }

@@ -7,7 +7,10 @@ import 'package:provider/provider.dart';
 import '../../../../controllers/playlist_controller.dart';
 import '../../../../models/api_configuration_model.dart';
 import '../../../../models/playlist_model.dart';
-import '../../../../repositories/iptv_repository.dart';
+import 'package:rensi_iptv/screens/playlist_form_support.dart';
+import 'package:rensi_iptv/services/xtream_sign_in_check.dart';
+import 'package:rensi_iptv/widgets/tv/tv_page_focus.dart';
+import 'package:rensi_iptv/widgets/tv/focus_highlight.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/redesign/rensi_widgets.dart';
@@ -24,7 +27,7 @@ class NewXtreamCodePlaylistScreen extends StatefulWidget {
 class NewXtreamCodePlaylistScreenState
     extends State<NewXtreamCodePlaylistScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController(text: 'Playlist-1');
+  final _nameController = TextEditingController();
   final _urlController = TextEditingController();
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
@@ -36,13 +39,35 @@ class NewXtreamCodePlaylistScreenState
   final _usernameNode = FocusNode(debugLabel: 'xc-username');
   final _passwordNode = FocusNode(debugLabel: 'xc-password');
   final _submitNode = FocusNode(debugLabel: 'xc-submit');
+  // Buttons inside the fields: off the up/down path on TV, reached with RIGHT.
+  final _urlPasteNode = FocusNode(debugLabel: 'xc-url-paste');
+  final _usernamePasteNode = FocusNode(debugLabel: 'xc-username-paste');
+  final _passwordPasteNode = FocusNode(debugLabel: 'xc-password-paste');
+  final _passwordRevealNode = FocusNode(debugLabel: 'xc-password-reveal');
 
   bool _obscurePassword = true;
   bool _isFormValid = false;
 
+  /// The account is being checked or saved.
+  bool _submitting = false;
+
+  /// What the server or the store objected to, shown on the field to blame.
+  /// Kept here and not in the shared PlaylistController, whose error replaces
+  /// the whole playlist list when the viewer goes back.
+  String? _nameError;
+  String? _urlError;
+  String? _credentialsError;
+  String? _formError;
+
+  void _clearServerErrors() {
+    _nameError = _urlError = _credentialsError = _formError = null;
+  }
+
   @override
   void initState() {
     super.initState();
+    _nameController.text = suggestPlaylistName(
+        'Playlist-', context.read<PlaylistController>().playlists);
     _nameController.addListener(_validateForm);
     _urlController.addListener(_validateForm);
     _usernameController.addListener(_validateForm);
@@ -60,6 +85,10 @@ class NewXtreamCodePlaylistScreenState
     _usernameNode.dispose();
     _passwordNode.dispose();
     _submitNode.dispose();
+    _urlPasteNode.dispose();
+    _usernamePasteNode.dispose();
+    _passwordPasteNode.dispose();
+    _passwordRevealNode.dispose();
     super.dispose();
   }
 
@@ -86,13 +115,25 @@ class NewXtreamCodePlaylistScreenState
     });
   }
 
+  /// Any edit answers the complaint; leaving it up would keep blaming a value
+  /// that is no longer there.
+  void _onEdited(String _) {
+    if (_nameError == null &&
+        _urlError == null &&
+        _credentialsError == null &&
+        _formError == null) {
+      return;
+    }
+    setState(_clearServerErrors);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: Text('XStream Playlist')),
+      appBar: AppBar(title: Text(context.loc.foc_xtream_title)),
       body: Consumer<PlaylistController>(
         builder: (context, controller, child) {
           return SingleChildScrollView(
@@ -100,8 +141,15 @@ class NewXtreamCodePlaylistScreenState
             // Without it the IME simply covers the middle of the form: the TV
             // keyboard is a large overlay and the fields ran the full width, so
             // the user could not read what they were typing.
+            //
+            // On a TV, always leave half a panel after the form: some TV
+            // keyboards never report their height, so nothing shrinks and the
+            // last fields could not scroll above them.
             padding: EdgeInsets.only(
-                bottom: MediaQuery.viewInsetsOf(context).bottom),
+                bottom: MediaQuery.viewInsetsOf(context).bottom +
+                    (ResponsiveHelper.isTenFoot(context)
+                        ? MediaQuery.sizeOf(context).height * 0.5
+                        : 0)),
             // RensiSafeColumn instead of a flat 24dp: on TV that margin sat
             // inside the 5% overscan crop, so the form's own focus rings were
             // partly off the picture.
@@ -130,12 +178,15 @@ class NewXtreamCodePlaylistScreenState
                   _buildPasswordField(colorScheme),
                   SizedBox(height: 32),
                   _buildSaveButton(controller, colorScheme),
-                  if (controller.error != null) ...[
+                  if (_formError != null) ...[
                     SizedBox(height: 20),
-                    _buildErrorCard(controller.error!, colorScheme),
+                    PlaylistFormErrorCard(
+                      title: context.loc.error_occurred,
+                      message: _formError!,
+                    ),
                   ],
                   SizedBox(height: 20),
-                  _buildInfoCard(colorScheme),
+                  TvReadable(child: _buildInfoCard(colorScheme)),
                 ],
               ),
             ),
@@ -162,7 +213,7 @@ class NewXtreamCodePlaylistScreenState
         ),
         SizedBox(height: 16),
         Text(
-          'XStream Code Playlist',
+          context.loc.foc_xtream_title,
           style: TextStyle(
             fontFamily: 'Bricolage Grotesque',
             letterSpacing: -0.7,
@@ -179,6 +230,14 @@ class NewXtreamCodePlaylistScreenState
             color: colorScheme.onSurface.withOpacity(0.7),
           ),
         ),
+        if (ResponsiveHelper.isTenFoot(context))
+          Text(
+            context.loc.foc_form_remote_hint,
+            style: TextStyle(
+              fontSize: AppThemes.bodySmallSize,
+              color: colorScheme.onSurface.withValues(alpha: 0.7),
+            ),
+          ),
       ],
     );
   }
@@ -196,19 +255,23 @@ class NewXtreamCodePlaylistScreenState
           ),
         ),
         SizedBox(height: 8),
-        TvFieldTraversal(child: TextFormField(
-          controller: _nameController,
+        TvFieldTraversal.editOnOk(
           focusNode: _nameNode,
-          // Focus the first field on every platform. On TV the IME does pop
-          // up with it, which is not ideal, but the alternative shipped worse:
-          // no autofocus left the screen with NOTHING focused, and the submit
-          // button starts disabled so it cannot take focus either — a remote
-          // user was stranded. TvFieldTraversal below is what lets the D-pad
-          // leave the field once the keyboard is dismissed.
+          builder: (context, field) => TextFormField(
+          controller: _nameController,
+          focusNode: field.focusNode,
+          readOnly: field.readOnly,
+          onTap: field.onTap,
+          onEditingComplete: field.onEditingComplete,
+          onChanged: _onEdited,
+          // Focus the first field on every platform. On TV this only places
+          // the ring: the keyboard waits for OK (see TvFieldTraversal).
           autofocus: true,
           textInputAction: TextInputAction.next,
           onFieldSubmitted: (_) => _urlNode.requestFocus(),
           decoration: InputDecoration(
+            errorText: _nameError,
+            errorMaxLines: 2,
             hintText: context.loc.playlist_name_placeholder,
             prefixIcon: Icon(Icons.playlist_add, color: colorScheme.primary),
             border: OutlineInputBorder(
@@ -249,9 +312,16 @@ class NewXtreamCodePlaylistScreenState
           ),
         ),
         SizedBox(height: 8),
-        TvFieldTraversal(child: TextFormField(
-          controller: _urlController,
+        TvFieldTraversal.editOnOk(
           focusNode: _urlNode,
+          trailingNodes: [_urlPasteNode],
+          builder: (context, field) => TextFormField(
+          controller: _urlController,
+          focusNode: field.focusNode,
+          readOnly: field.readOnly,
+          onTap: field.onTap,
+          onEditingComplete: field.onEditingComplete,
+          onChanged: _onEdited,
           keyboardType: TextInputType.url,
           // An M3U URL carries username= and password=. Without these the IME
           // learns the credential into its dictionary and then offers it as a
@@ -262,14 +332,17 @@ class NewXtreamCodePlaylistScreenState
           textInputAction: TextInputAction.next,
           onFieldSubmitted: (_) => _usernameNode.requestFocus(),
           decoration: InputDecoration(
+            errorText: _urlError,
+            errorMaxLines: 2,
             hintText: 'http://example.com:8080',
             prefixIcon: Icon(Icons.link, color: colorScheme.primary),
             suffixIcon: IconButton(
+              focusNode: _urlPasteNode,
               icon: Icon(
                 Icons.content_paste,
                 color: colorScheme.onSurface.withOpacity(0.6),
               ),
-              tooltip: 'Pegar',
+              tooltip: context.loc.paste,
               onPressed: () => _pasteInto(_urlController),
             ),
             border: OutlineInputBorder(
@@ -288,8 +361,8 @@ class NewXtreamCodePlaylistScreenState
               return context.loc.api_url_required;
             }
 
-            final uri = Uri.tryParse(value.trim());
-            if (uri == null || !uri.hasScheme || !uri.hasAuthority) {
+            final uri = Uri.tryParse(withHttpScheme(value));
+            if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
               return context.loc.url_format_validate_error;
             }
 
@@ -317,22 +390,32 @@ class NewXtreamCodePlaylistScreenState
           ),
         ),
         SizedBox(height: 8),
-        TvFieldTraversal(child: TextFormField(
-          controller: _usernameController,
+        TvFieldTraversal.editOnOk(
           focusNode: _usernameNode,
+          trailingNodes: [_usernamePasteNode],
+          builder: (context, field) => TextFormField(
+          controller: _usernameController,
+          focusNode: field.focusNode,
+          readOnly: field.readOnly,
+          onTap: field.onTap,
+          onEditingComplete: field.onEditingComplete,
+          onChanged: _onEdited,
           autocorrect: false,
           enableSuggestions: false,
           textInputAction: TextInputAction.next,
           onFieldSubmitted: (_) => _passwordNode.requestFocus(),
           decoration: InputDecoration(
+            errorText: _credentialsError,
+            errorMaxLines: 2,
             hintText: context.loc.username_placeholder,
             prefixIcon: Icon(Icons.person, color: colorScheme.primary),
             suffixIcon: IconButton(
+              focusNode: _usernamePasteNode,
               icon: Icon(
                 Icons.content_paste,
                 color: colorScheme.onSurface.withOpacity(0.6),
               ),
-              tooltip: 'Pegar',
+              tooltip: context.loc.paste,
               onPressed: () => _pasteInto(_usernameController),
             ),
             border: OutlineInputBorder(
@@ -373,14 +456,23 @@ class NewXtreamCodePlaylistScreenState
           ),
         ),
         SizedBox(height: 8),
-        TvFieldTraversal(child: TextFormField(
-          controller: _passwordController,
+        TvFieldTraversal.editOnOk(
           focusNode: _passwordNode,
+          trailingNodes: [_passwordPasteNode, _passwordRevealNode],
+          builder: (context, field) => TextFormField(
+          controller: _passwordController,
+          focusNode: field.focusNode,
+          readOnly: field.readOnly,
+          onTap: field.onTap,
+          onEditingComplete: field.onEditingComplete,
+          onChanged: _onEdited,
           autocorrect: false,
           enableSuggestions: false,
           obscureText: _obscurePassword,
           textInputAction: TextInputAction.done,
           onFieldSubmitted: (_) {
+            // With a remote, "done" closes the keyboard and stays here.
+            if (ResponsiveHelper.isTenFoot(context)) return;
             _passwordNode.unfocus();
             _submitNode.requestFocus();
           },
@@ -391,6 +483,7 @@ class NewXtreamCodePlaylistScreenState
               mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(
+                  focusNode: _passwordPasteNode,
                   icon: Icon(
                     Icons.content_paste,
                     color: colorScheme.onSurface.withOpacity(0.6),
@@ -399,6 +492,7 @@ class NewXtreamCodePlaylistScreenState
                   onPressed: () => _pasteInto(_passwordController),
                 ),
                 IconButton(
+                  focusNode: _passwordRevealNode,
                   icon: Icon(
                     _obscurePassword ? Icons.visibility : Icons.visibility_off,
                     color: colorScheme.onSurface.withOpacity(0.6),
@@ -445,105 +539,75 @@ class NewXtreamCodePlaylistScreenState
     PlaylistController controller,
     ColorScheme colorScheme,
   ) {
+    final tv = ResponsiveHelper.isTenFoot(context);
+    final busy = _submitting || controller.isLoading;
     return SizedBox(
-      height: 56,
+      height: tv ? 62 : 56, // + the ring's 3dp on each side
       // F4: FilledButton toma accentInk (relleno) + onAccent (texto) del tema →
       // el label pasa AA (≥4.5) en los 6 presets. Antes ElevatedButton con
       // backgroundColor: primary (accent crudo) daba ~3.8:1 (fallaba AA).
-      child: FilledButton(
-        focusNode: _submitNode,
-        onPressed: controller.isLoading
-            ? null
-            : (_isFormValid ? _savePlaylist : null),
-        style: FilledButton.styleFrom(
-          disabledBackgroundColor: colorScheme.onSurface.withOpacity(0.12),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+      child: FocusHighlight(
+        borderRadius: BorderRadius.circular(12),
+        child: FilledButton(
+          focusNode: _submitNode,
+          // A disabled button cannot hold focus, so with a remote it stays
+          // enabled: DOWN from the last field must always land here (pressing it
+          // early shows what is missing), and it must keep the focus while the
+          // request is in flight.
+          onPressed: busy
+              ? (tv ? () {} : null)
+              : (_isFormValid || tv ? _savePlaylist : null),
+          style: FilledButton.styleFrom(
+            disabledBackgroundColor: colorScheme.onSurface.withOpacity(0.12),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            elevation: busy ? 0 : 2,
           ),
-          elevation: controller.isLoading ? 0 : 2,
-        ),
-        child: controller.isLoading
-            ? Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation<Color>(
-                        colorScheme.onPrimary,
+          child: busy
+              ? Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          colorScheme.onPrimary,
+                        ),
                       ),
                     ),
-                  ),
-                  SizedBox(width: 12),
-                  Flexible(
-                    child: Text(
-                      context.loc.submitting,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: AppThemes.bodySmallSize, fontWeight: FontWeight.w600),
+                    SizedBox(width: 12),
+                    Flexible(
+                      child: Text(
+                        context.loc.foc_checking_server,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: AppThemes.bodySmallSize, fontWeight: FontWeight.w600),
+                      ),
                     ),
-                  ),
-                ],
-              )
-            : Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.save, size: 20),
-                  SizedBox(width: 8),
-                  // Flexible+ellipsis: long localisations (e.g. de) overflowed the
-                  // button on narrow phones — mirror of the M3U save-button fix.
-                  Flexible(
-                    child: Text(
-                      context.loc.submit_create_playlist,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: AppThemes.bodySmallSize, fontWeight: FontWeight.w600),
+                  ],
+                )
+              : Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.save, size: 20),
+                    SizedBox(width: 8),
+                    // Flexible+ellipsis: long localisations (e.g. de) overflowed the
+                    // button on narrow phones — mirror of the M3U save-button fix.
+                    Flexible(
+                      child: Text(
+                        context.loc.submit_create_playlist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: AppThemes.bodySmallSize, fontWeight: FontWeight.w600),
+                      ),
                     ),
-                  ),
-                ],
-              ),
-      ),
-    );
-  }
-
-  Widget _buildErrorCard(String error, ColorScheme colorScheme) {
-    return Container(
-      padding: EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: colorScheme.errorContainer,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colorScheme.error),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.error_outline, color: colorScheme.error),
-          SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  context.loc.error_occurred,
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: colorScheme.onErrorContainer,
-                  ),
+                  ],
                 ),
-                SizedBox(height: 4),
-                Text(
-                  error,
-                  style: TextStyle(
-                    color: colorScheme.onErrorContainer,
-                    fontSize: AppThemes.labelSize,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -587,62 +651,122 @@ class NewXtreamCodePlaylistScreenState
   }
 
   Future<void> _savePlaylist() async {
-    if (_formKey.currentState!.validate()) {
-      final controller = Provider.of<PlaylistController>(
-        context,
-        listen: false,
-      );
+    // One request at a time: the check can take 20 s, and every extra OK used to
+    // start another one (and could save the playlist twice).
+    if (_submitting) return;
+    setState(_clearServerErrors);
+    if (!validateAndFocusError(context, _formKey)) return;
+    setState(() => _submitting = true);
+    try {
+      await _checkAndSave();
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
 
-      controller.clearError();
+  Future<void> _checkAndSave() async {
+    final controller = context.read<PlaylistController>();
+    final loc = context.loc;
+    final url =
+        withHttpScheme(_urlController.text).replaceFirst(RegExp(r'/+$'), '');
+    final username = _usernameController.text.trim();
+    final password = _passwordController.text.trim();
 
-      final repository = IptvRepository(
-        ApiConfig(
-          baseUrl: _urlController.text.trim(),
-          username: _usernameController.text.trim(),
-          password: _passwordController.text.trim(),
-        ),
-        _nameController.text.trim(),
-      );
-
-      var playerInfo = await repository.getPlayerInfo(forceRefresh: true);
-
-      if (playerInfo == null) {
-        if (!mounted) return;
-        // getPlayerInfo() collapses every failure (timeout, DNS, server down,
-        // bad password) to null. Don't blame the credentials when the device is
-        // simply offline — that's the most common and most misleading case.
-        final conn = await Connectivity().checkConnectivity();
-        final offline =
-            conn.isEmpty || conn.every((c) => c == ConnectivityResult.none);
-        if (!mounted) return;
-        controller.setError(offline
-            ? context.loc.no_connection
-            : context.loc.invalid_credentials);
+    final check = await XtreamSignInCheck.run(
+        ApiConfig(baseUrl: url, username: username, password: password));
+    if (!mounted) return;
+    if (check.status != XtreamSignInStatus.ok) {
+      // Don't blame the address when the device is simply offline.
+      final unreachable = check.status == XtreamSignInStatus.unreachable ||
+          check.status == XtreamSignInStatus.timeout;
+      if (unreachable && await _isOffline()) {
+        if (mounted) setState(() => _formError = loc.no_connection);
         return;
       }
+      if (mounted) _showSignInError(check);
+      return;
+    }
 
-      final playlist = await controller.createPlaylist(
-        name: _nameController.text.trim(),
-        type: PlaylistType.xtream,
-        url: _urlController.text.trim(),
-        username: _usernameController.text.trim(),
-        password: _passwordController.text.trim(),
+    controller.clearError();
+    final playlist = await controller.createPlaylist(
+      name: _nameController.text.trim(),
+      type: PlaylistType.xtream,
+      url: url,
+      username: username,
+      password: password,
+    );
+    final errorKey = controller.errorKey;
+    if (playlist == null) controller.clearError();
+
+    if (!mounted) return; // createPlaylist awaited; guard before navigating
+    if (playlist != null) {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => XtreamCodeDataLoaderScreen(playlist: playlist),
+        ),
       );
+      return;
+    }
+    // Say what went wrong, where it can be fixed.
+    final message = playlistErrorMessage(loc, errorKey);
+    if (errorKey == 'playlist_name_already_exists') {
+      setState(() => _nameError = message);
+      _goTo(_nameNode);
+    } else {
+      setState(() => _formError = message);
+    }
+  }
 
-      if (!mounted) return; // createPlaylist awaited; guard before navigating
-      if (playlist != null) {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (context) =>
-                XtreamCodeDataLoaderScreen(playlist: playlist),
-          ),
-        );
-      } else {
-        // Don't leave the user tapping "Guardar" with nothing happening when
-        // createPlaylist returns null (persistence failure).
-        controller.setError(context.loc.error_occurred);
-      }
+  static Future<bool> _isOffline() async {
+    try {
+      final conn = await Connectivity().checkConnectivity();
+      return conn.isEmpty || conn.every((c) => c == ConnectivityResult.none);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _showSignInError(XtreamSignInResult result) {
+    final loc = context.loc;
+    switch (result.status) {
+      case XtreamSignInStatus.ok:
+        return;
+      case XtreamSignInStatus.badCredentials:
+        setState(() => _credentialsError = loc.foc_signin_bad_credentials);
+        _goTo(_usernameNode);
+      case XtreamSignInStatus.expired:
+        setState(() => _credentialsError = loc.foc_signin_expired);
+        _goTo(_usernameNode);
+      case XtreamSignInStatus.disabled:
+        setState(() => _credentialsError = loc.foc_signin_disabled);
+        _goTo(_usernameNode);
+      case XtreamSignInStatus.unreachable:
+        setState(() => _urlError = loc.foc_signin_unreachable);
+        _goTo(_urlNode);
+      case XtreamSignInStatus.timeout:
+        setState(() => _urlError = loc.foc_signin_timeout);
+        _goTo(_urlNode);
+      case XtreamSignInStatus.notAPanel:
+        setState(() => _urlError = loc.foc_signin_not_panel);
+        _goTo(_urlNode);
+      case XtreamSignInStatus.httpError:
+        setState(() =>
+            _formError = loc.foc_signin_http_error(result.httpCode ?? 0));
+    }
+  }
+
+  /// Takes the viewer to the field that has to change. With touch it only
+  /// scrolls there: focusing it would throw the keyboard over the message.
+  void _goTo(FocusNode node) {
+    if (ResponsiveHelper.isTenFoot(context)) {
+      focusAfresh(node);
+      return;
+    }
+    final target = node.context;
+    if (target != null) {
+      Scrollable.ensureVisible(target,
+          alignment: 0.3, duration: const Duration(milliseconds: 200));
     }
   }
 }
