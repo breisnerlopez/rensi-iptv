@@ -206,7 +206,11 @@ class _Brand extends StatelessWidget {
           ),
         const SizedBox(height: RensiSpace.s4),
         Text(loc.mar_no_content, style: t.bodyLarge.copyWith(color: c.text)),
-        for (final notice in [loc.mar_tmdb_notice, loc.mar_trakt_notice])
+        for (final notice in [
+          loc.mar_tmdb_notice,
+          loc.mar_trakt_notice,
+          loc.mar_opensubtitles_notice,
+        ])
           Padding(
             padding: const EdgeInsets.only(top: RensiSpace.s3),
             child: Text(notice, style: t.label.copyWith(color: c.text2)),

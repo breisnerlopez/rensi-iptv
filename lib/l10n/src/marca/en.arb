@@ -30,5 +30,6 @@
   "mar_tmdb_notice": "This product uses the TMDB API but is not endorsed or certified by TMDB.",
   "mar_trakt_notice": "Rensi uses the Trakt API but is not endorsed or certified by Trakt.",
   "mar_about": "About Rensi and licenses",
-  "mar_about_help": "Version, original project, privacy and third-party software"
+  "mar_about_help": "Version, original project, privacy and third-party software",
+  "mar_opensubtitles_notice": "Online subtitles come from OpenSubtitles.com."
 }

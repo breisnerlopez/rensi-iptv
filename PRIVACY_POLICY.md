@@ -15,7 +15,7 @@ Versión publicada, con la misma información y su fecha:
   [Política de Datos de Usuario de los Servicios de API de Google](https://developers.google.com/terms/api-services-user-data-policy),
   incluidos los requisitos de **Uso Limitado**.
 - **Trakt (opcional):** recibe lo que ves y tu progreso, y devuelve tu historial.
-- **OpenSubtitles (opcional, en las versiones que lo incluyen):** si buscas subtítulos en línea, recibe el título o
+- **OpenSubtitles (opcional):** si buscas subtítulos en línea, recibe el título o
   el identificador de lo que ves.
 
 Dudas o reclamaciones: [abre una incidencia](https://github.com/breisnerlopez/rensi-iptv/issues).

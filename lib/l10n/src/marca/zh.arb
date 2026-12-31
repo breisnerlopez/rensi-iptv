@@ -16,5 +16,6 @@
   "mar_tmdb_notice": "本产品使用 TMDB API，但未获得 TMDB 的认可或认证。",
   "mar_trakt_notice": "Rensi 使用 Trakt API，但未获得 Trakt 的认可或认证。",
   "mar_about": "关于 Rensi 与许可证",
-  "mar_about_help": "版本、原始项目、隐私和第三方软件"
+  "mar_about_help": "版本、原始项目、隐私和第三方软件",
+  "mar_opensubtitles_notice": "在线字幕来自 OpenSubtitles.com。"
 }

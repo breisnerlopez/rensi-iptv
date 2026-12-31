@@ -16,5 +16,6 @@
   "mar_tmdb_notice": "Bu ürün TMDB API’sini kullanır ancak TMDB tarafından onaylanmamış veya sertifikalandırılmamıştır.",
   "mar_trakt_notice": "Rensi, Trakt API’sini kullanır ancak Trakt tarafından onaylanmamış veya sertifikalandırılmamıştır.",
   "mar_about": "Rensi hakkında ve lisanslar",
-  "mar_about_help": "Sürüm, özgün proje, gizlilik ve üçüncü taraf yazılımlar"
+  "mar_about_help": "Sürüm, özgün proje, gizlilik ve üçüncü taraf yazılımlar",
+  "mar_opensubtitles_notice": "Çevrimiçi altyazılar OpenSubtitles.com’dan gelir."
 }
