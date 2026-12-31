@@ -284,6 +284,11 @@ class Run:
             return self.say("catálogo: NO se llegó a «Películas» desde el raíl")
         tv.key(OK)
         time.sleep(4)
+        # Recuerda dónde se quedó la pasada anterior: siempre desde arriba.
+        tv.order("hold", arg="19", ms=7000)
+        time.sleep(9)
+        tv.key(DOWN)
+        time.sleep(1)
         tv.key(DOWN)
 
         def single():
