@@ -90,5 +90,9 @@
   "trk_held_body": "Sie warteten in einer früheren Version auf das Senden an Trakt. Verwirfst du sie, bleiben sie auf diesem Gerät.",
   "trk_held_discard": "Verwerfen",
   "trk_list_both": "Wird mit deiner Trakt-Merkliste synchronisiert",
-  "trk_list_receive": "Nur auf diesem Gerät. Mit „Trakt“ Markiertes steht auf deiner Trakt-Merkliste"
+  "trk_list_receive": "Nur auf diesem Gerät. Mit „Trakt“ Markiertes steht auf deiner Trakt-Merkliste",
+  "trk_unmark_q": "Wird auch aus deinem Trakt-Verlauf entfernt",
+  "trk_unmark_body": "{count, plural, =0{Trakt löscht alle vorhandenen Wiedergaben samt Datum. Rensi kann nicht alle wiederherstellen.} other{Trakt löscht alle Wiedergaben samt Datum: {count} laut letzter Synchronisierung. Rensi kann nicht alle wiederherstellen.}}",
+  "trk_unmark_here": "Nur hier",
+  "trk_unmark_both": "Hier und bei Trakt"
 }

@@ -332,10 +332,7 @@ class TraktOutbox {
       watchedAt: o.at,
       session: o.session,
     ));
-    final had = store.remote.watched[o.target];
-    if (had == null || had.isBefore(o.at)) {
-      store.remote.watched[o.target] = o.at;
-    }
+    store.remote.played(o.target, o.at);
   }
 
   /// Busca en el historial de Trakt cada visto dudoso. Un `stop` que sí llegó

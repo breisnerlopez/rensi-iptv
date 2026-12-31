@@ -90,5 +90,9 @@
   "trk_held_body": "Quedaron pendientes de enviar a Trakt en una versión anterior. Si los descartas, siguen en este aparato.",
   "trk_held_discard": "Descartar",
   "trk_list_both": "Se sincroniza con tu lista de Trakt",
-  "trk_list_receive": "Solo en este aparato. Lo marcado «Trakt» está en tu lista de Trakt"
+  "trk_list_receive": "Solo en este aparato. Lo marcado «Trakt» está en tu lista de Trakt",
+  "trk_unmark_q": "También se quitará de tu historial de Trakt",
+  "trk_unmark_body": "{count, plural, =0{Trakt borrará todas las reproducciones que tenga, con sus fechas. Rensi no podrá recuperarlas todas.} other{Trakt borrará todas las reproducciones, con sus fechas: {count} según la última sincronización. Rensi no podrá recuperarlas todas.}}",
+  "trk_unmark_here": "Solo aquí",
+  "trk_unmark_both": "Aquí y en Trakt"
 }

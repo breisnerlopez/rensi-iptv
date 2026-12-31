@@ -79,6 +79,51 @@ void main() {
       expect(focusedLabel(), 'Fuentes');
     });
 
+    testWidgets('con ABAJO mantenida el panel espera a que se pare', (tester) async {
+      await seedSource(tester);
+      await pumpTv(tester, const SettingsScreen());
+      const key = LogicalKeyboardKey.arrowDown;
+      Finder title(String s) => find.text(s);
+      await tester.sendKeyDownEvent(key);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(title('Cuentas'), findsNWidgets(2), reason: 'la primera, enseguida');
+      final seen = <String>{};
+      for (var i = 0; i < 10; i++) {
+        await tester.sendKeyRepeatEvent(key);
+        await tester.pump(const Duration(milliseconds: 50));
+        seen.add(focusedLabel()!);
+        // La primera repetición llega con el dedo ya parado 500 ms: aún se monta.
+        if (seen.length > 2) {
+          expect(title(focusedLabel()!), findsOneWidget,
+              reason: 'su panel no está montado');
+        }
+      }
+      expect(seen.length, greaterThan(4), reason: 'el índice no espera');
+      final last = focusedLabel()!;
+      await tester.sendKeyUpEvent(key);
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(title(last), findsNWidgets(2));
+    });
+
+    testWidgets('DERECHA antes de que se monte entra en la sección enfocada, '
+        'no en la anterior', (tester) async {
+      await seedSource(tester);
+      await pumpTv(tester, const SettingsScreen());
+      const key = LogicalKeyboardKey.arrowDown;
+      await tester.sendKeyDownEvent(key);
+      for (var i = 0; i < 20 && focusedLabel() != 'Audio y subtítulos'; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.sendKeyRepeatEvent(key);
+      }
+      await tester.sendKeyUpEvent(key);
+      await tester.pump();
+      expect(focusedLabel(), 'Audio y subtítulos');
+      await right(tester);
+      expect(focusedLabel(), 'Audio preferido');
+      await left(tester);
+      expect(focusedLabel(), 'Audio y subtítulos');
+    });
+
     testWidgets('DERECHA u OK entran; IZQUIERDA o ATRÁS vuelven a la sección',
         (tester) async {
       await seedSource(tester);

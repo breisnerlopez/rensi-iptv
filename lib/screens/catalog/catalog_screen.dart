@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:rensi_iptv/screens/trakt/trakt_unmark.dart';
 import 'package:rensi_iptv/database/title_cleaner.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/navigation/home_shell.dart';
@@ -382,8 +383,15 @@ class _CatalogScreenState extends State<CatalogScreen> {
 
   Future<void> _toggleWatched(CatalogEntry entry) async {
     final loc = CatalogLabels(context, series: _series).loc;
-    _report(await _c.setWatched(entry, !entry.watched), loc.cat_toast_watched,
-        loc.cat_toast_unwatched);
+    var inTrakt = false;
+    if (entry.watched) {
+      final answer =
+          await askTraktUnmark(context, () => _c.watchedRows(entry));
+      if (answer == null || !mounted) return;
+      inTrakt = answer.inTrakt;
+    }
+    _report(await _c.setWatched(entry, !entry.watched, inTrakt: inTrakt),
+        loc.cat_toast_watched, loc.cat_toast_unwatched);
   }
 
   Future<void> _toggleList(CatalogEntry entry) async {

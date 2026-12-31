@@ -8,6 +8,7 @@ import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/repositories/catalog_repository.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
+import 'package:rensi_iptv/screens/trakt/trakt_unmark.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
@@ -74,6 +75,18 @@ abstract final class TitleMenu {
             ),
         ]);
         if (pick == null) return;
+        var inTrakt = false;
+        if (pick == _Pick.watched && watched) {
+          // Desde el navegador: la tarjeta pudo irse al recargarse el Inicio.
+          if (!overlay.mounted) return;
+          final answer = await askTraktUnmark(
+              overlay,
+              () => series
+                  ? catalog!.seriesRows(item.id)
+                  : catalog!.movieRows(item));
+          if (answer == null) return;
+          inTrakt = answer.inTrakt;
+        }
         var ok = true;
         try {
           switch (pick) {
@@ -83,9 +96,11 @@ abstract final class TitleMenu {
               await _as(playlist, () => favorites.toggleFavorite(item));
             case _Pick.watched:
               if (series) {
-                ok = await catalog!.setSeriesWatched(item.id, !watched);
+                ok = await catalog!.setSeriesWatched(item.id, !watched,
+                    inTrakt: inTrakt);
               } else {
-                await catalog!.setMovieWatched(item, !watched);
+                await catalog!.setMovieWatched(item, !watched,
+                    inTrakt: inTrakt);
               }
               EventBus().emit('history_changed', null);
             case _Pick.first:

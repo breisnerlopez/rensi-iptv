@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/database/database.dart' show AppDatabase;
 import 'package:rensi_iptv/models/api_configuration_model.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
@@ -919,11 +920,21 @@ class CatalogController extends ChangeNotifier {
     }
   }
 
-  Future<CatalogActionResult> setWatched(CatalogEntry e, bool watched) async {
+  /// Lo que se quitaría del historial al desmarcar [e].
+  Future<List<WatchHistory>> watchedRows(CatalogEntry e) async {
+    final repo = _sourceOf(e);
+    if (series) return repo.seriesRows(e.id);
+    final item = await resolve(e);
+    return item == null ? const [] : repo.movieRows(item);
+  }
+
+  Future<CatalogActionResult> setWatched(CatalogEntry e, bool watched,
+      {bool inTrakt = false}) async {
     try {
       final repo = _sourceOf(e);
       if (series) {
-        var done = await repo.setSeriesWatched(e.id, watched);
+        var done =
+            await repo.setSeriesWatched(e.id, watched, inTrakt: inTrakt);
         if (!done) {
           // Episodios aún desconocidos: pedírselos al panel una vez.
           await _panelOf(e.playlist)?.getSeriesInfo(e.id);
@@ -933,7 +944,7 @@ class CatalogController extends ChangeNotifier {
       } else {
         final item = await resolve(e);
         if (item == null) return CatalogActionResult.failed;
-        await repo.setMovieWatched(item, watched);
+        await repo.setMovieWatched(item, watched, inTrakt: inTrakt);
       }
       EventBus().emit('history_changed', null);
       return watched ? CatalogActionResult.on : CatalogActionResult.off;

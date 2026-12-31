@@ -36,11 +36,18 @@ class FakeTraktHttp {
   final FakeTrakt server;
   bool offline = false;
 
+  /// Lo que contesta Trakt al renovar la sesión, si no es lo normal.
+  (int, String)? refreshAnswer;
+
   /// La respuesta tarda, pero el servidor ya ha procesado la petición.
   Duration latency = Duration.zero;
 
   late final http.Client client = MockClient((req) async {
     if (offline) throw http.ClientException('sin red', req.url);
+    if (refreshAnswer case (final status, final body)?
+        when req.body.contains('refresh_token')) {
+      return http.Response(body, status);
+    }
     final r = server.handle(req.method, req.url, req.headers, req.body);
     if (latency > Duration.zero) await Future<void>.delayed(latency);
     return http.Response.bytes(

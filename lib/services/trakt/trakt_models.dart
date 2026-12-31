@@ -141,9 +141,15 @@ class TraktException implements Exception {
 
 /// Una película o serie vista en Trakt.
 class TraktWatchedMovie {
-  const TraktWatchedMovie(this.ref, this.watchedAt, {this.runtimeMinutes});
+  const TraktWatchedMovie(
+    this.ref,
+    this.watchedAt, {
+    this.plays = 1,
+    this.runtimeMinutes,
+  });
   final TraktRef ref;
   final DateTime watchedAt;
+  final int plays;
   final int? runtimeMinutes;
 }
 
@@ -152,6 +158,7 @@ class TraktWatchedShow {
     required this.tmdb,
     required this.title,
     required this.episodes,
+    this.plays = const {},
     this.year,
     this.runtimeMinutes,
   });
@@ -162,6 +169,9 @@ class TraktWatchedShow {
 
   /// `(temporada, número)` → última vez visto.
   final Map<(int, int), DateTime> episodes;
+
+  /// Cuántas veces consta cada episodio.
+  final Map<(int, int), int> plays;
 }
 
 /// Un punto de reanudación guardado en Trakt.

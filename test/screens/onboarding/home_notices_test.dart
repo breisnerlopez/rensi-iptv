@@ -105,6 +105,43 @@ void main() {
     expect(h.server.plays, isEmpty);
   });
 
+  testWidgets('Trakt cerró la sesión: lo dice y ofrece volver a conectar', (
+    tester,
+  ) async {
+    TraktConfig.debugClientId = 'app';
+    addTearDown(() => TraktConfig.debugClientId = null);
+    late final TraktHarness h;
+    addTearDown(() => h.service.dispose());
+    await tester.runAsync(() async {
+      h = TraktHarness(db: GetIt.instance<AppDatabase>());
+      await h.connect();
+      h.server.accessExpires = h.clock.value;
+      h.http.refreshAnswer = (401, '');
+      await h.service.syncNow();
+    });
+    await pumpOn(
+      tester,
+      tv: true,
+      RensiScreen(
+        child: ListView(
+          children: [
+            HomeNotices(updater: updater(), trakt: h.service),
+            RensiButton(label: 'Película', autofocus: true, onPressed: () {}),
+          ],
+        ),
+      ),
+    );
+    await settle(tester);
+    expect(find.textContaining('Trakt cerró la sesión'), findsOneWidget);
+    expect(focusedLabel(), 'Película', reason: 'no roba el foco');
+    await up(tester);
+    expect(focusedLabel(), 'Volver a conectar');
+    await right(tester);
+    await ok(tester);
+    expect(find.textContaining('Trakt cerró la sesión'), findsNothing);
+    expect(focusedLabel(), 'Película');
+  });
+
   testWidgets('tras un cierre: avisa sin robar el foco, y se descarta', (
     tester,
   ) async {
