@@ -411,7 +411,9 @@ class InfoEntry extends SettingsEntry {
       );
 }
 
-/// Una tarjeta ya hecha de otro flujo, con sus propios controles.
+/// Filas ya hechas de otro flujo, con su propio estado. Se pintan como las
+/// demás: `RensiListRow` sin caja, y `RensiRowGroup(flat: true)` si llevan
+/// título.
 ///
 /// Dentro solo hace falta que los controles sean enfocables: la pantalla se
 /// ocupa de llevarlos a la vista y de recordar cuál tenía el foco. [title] se
@@ -423,6 +425,7 @@ class CardEntry extends SettingsEntry {
     required super.title,
     required this.builder,
     this.pinned = false,
+    super.help,
     super.order,
     super.audience,
     super.visibleWhen,

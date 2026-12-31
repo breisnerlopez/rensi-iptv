@@ -148,6 +148,7 @@ Widget _grants(BuildContext context, SettingsStore store) {
   };
   return RensiRowGroup(
     title: loc.aju_trusted_tvs,
+    flat: true,
     children: [
       if (store.grants.isEmpty)
         RensiListRow(title: loc.aju_no_trusted, onPressed: null),

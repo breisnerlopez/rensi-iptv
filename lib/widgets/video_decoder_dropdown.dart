@@ -3,7 +3,6 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/services/video_decoder_service.dart';
 import 'package:rensi_iptv/utils/video_decoder_policy.dart';
-import 'package:rensi_iptv/widgets/dropdown_tile_widget.dart';
 
 /// Ajuste "Decodificación de video". "Automático" dice en qué modo resuelve en
 /// este equipo; sin datos del equipo se queda en "Automático" a secas.
@@ -46,23 +45,27 @@ class _VideoDecoderDropdownState extends State<VideoDecoderDropdown> {
       VideoDecoderMode.software =>
         loc.dec_auto_resolved(loc.dec_mode_software),
     };
-    return DropdownTileWidget<String>(
-      icon: RensiIcons.quality,
-      label: loc.video_decoding_label,
-      description: loc.video_decoding_description,
-      // Un valor que esta versión no conoce no debe romper el desplegable.
-      value: videoDecoderPreferences.contains(widget.value)
-          ? widget.value
-          : 'auto',
-      items: [
-        DropdownMenuItem(value: 'auto', child: Text(auto)),
-        DropdownMenuItem(
-            value: 'hw_direct', child: Text(loc.video_decoding_hw)),
-        DropdownMenuItem(value: 'hw_copy', child: Text(loc.dec_hw_copy)),
-        DropdownMenuItem(
-            value: 'software', child: Text(loc.video_decoding_software)),
-      ],
-      onChanged: widget.onChanged,
+    final options = [
+      ('auto', auto),
+      ('hw_direct', loc.video_decoding_hw),
+      ('hw_copy', loc.dec_hw_copy),
+      ('software', loc.video_decoding_software),
+    ];
+    // Un valor que esta versión no conoce se enseña como «Automático».
+    final value =
+        videoDecoderPreferences.contains(widget.value) ? widget.value : 'auto';
+    final label = options.firstWhere((o) => o.$1 == value).$2;
+    // En el teléfono no cabe al lado del nombre: va debajo.
+    final tv = RensiFormFactor.of(context).isTv;
+    return RensiListRow(
+      title: loc.video_decoding_label,
+      value: tv ? label : null,
+      subtitle: tv ? null : label,
+      onPressed: () async {
+        final chosen = await showRensiChoice<String>(context,
+            title: loc.video_decoding_label, options: options, current: value);
+        if (chosen != null) widget.onChanged(chosen);
+      },
     );
   }
 }

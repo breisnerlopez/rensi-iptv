@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:rensi_iptv/controllers/playlist_controller.dart';
-import 'package:rensi_iptv/design/design.dart' show RensiButton;
+import 'package:rensi_iptv/design/design.dart' show RensiButton, RensiListRow;
 import 'package:rensi_iptv/screens/backup/backup_widgets.dart';
 import 'package:rensi_iptv/screens/drive/drive_passphrase.dart';
 import 'package:rensi_iptv/screens/epg/epg_text_field.dart';
@@ -64,6 +64,7 @@ bool _onButton() {
   if (context == null || node is FocusScopeNode) return false;
   if (_focusedField() >= 0) return false;
   return context.findAncestorWidgetOfExactType<RensiButton>() != null ||
+      context.findAncestorWidgetOfExactType<RensiListRow>() != null ||
       context.findAncestorWidgetOfExactType<InkWell>() != null ||
       context.widget is InkWell ||
       context.findAncestorStateOfType<State<ButtonStyleButton>>() != null;
@@ -152,7 +153,7 @@ void main() {
     ),
     'clave de OpenSubtitles': (
       () => page(const OpenSubtitlesKeyCard()),
-      opens: false,
+      opens: true,
     ),
     'alta Xtream': (() => const NewXtreamCodePlaylistScreen(), opens: false),
     'alta M3U': (() => const NewM3uPlaylistScreen(), opens: false),

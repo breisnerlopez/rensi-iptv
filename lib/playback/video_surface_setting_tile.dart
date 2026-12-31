@@ -1,13 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
 import 'package:rensi_iptv/playback/plane_fallback.dart';
 import 'package:rensi_iptv/playback/plane_hookup.dart';
 import 'package:rensi_iptv/playback/video_surface_strategy.dart';
 import 'package:rensi_iptv/services/video_decoder_service.dart';
-import 'package:rensi_iptv/widgets/dropdown_tile_widget.dart';
 
 /// Fila de Ajustes «Salida de vídeo» (solo en una TV). La ventana nace opaca o
 /// transparente según el ajuste, así que pasar a «Plano» puede pedir un reinicio;
@@ -69,20 +69,24 @@ class _VideoSurfaceSettingTileState extends State<VideoSurfaceSettingTile> {
       true => loc.dec_auto_resolved(loc.son_surface_plane),
       false => loc.dec_auto_resolved(loc.son_surface_texture),
     };
-    return DropdownTileWidget<VideoSurfaceMode>(
-      icon: Icons.tv,
-      label: loc.son_surface_label,
-      description: loc.son_surface_description,
-      value: VideoSurfaceMode.parse(widget.value),
-      items: [
-        DropdownMenuItem(value: VideoSurfaceMode.auto, child: Text(auto)),
-        DropdownMenuItem(
-            value: VideoSurfaceMode.plano, child: Text(loc.son_surface_plane)),
-        DropdownMenuItem(
-            value: VideoSurfaceMode.textura,
-            child: Text(loc.son_surface_texture)),
-      ],
-      onChanged: _save,
+    final options = [
+      (VideoSurfaceMode.auto, auto),
+      (VideoSurfaceMode.plano, loc.son_surface_plane),
+      (VideoSurfaceMode.textura, loc.son_surface_texture),
+    ];
+    final value = VideoSurfaceMode.parse(widget.value);
+    final label = options.firstWhere((o) => o.$1 == value).$2;
+    // En el teléfono no cabe al lado del nombre: va debajo.
+    final tv = RensiFormFactor.of(context).isTv;
+    return RensiListRow(
+      title: loc.son_surface_label,
+      value: tv ? label : null,
+      subtitle: tv ? null : label,
+      onPressed: () async => _save(await showRensiChoice<VideoSurfaceMode>(
+          context,
+          title: loc.son_surface_label,
+          options: options,
+          current: value)),
     );
   }
 }

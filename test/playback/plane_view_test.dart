@@ -6,13 +6,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit_video/media_kit_video.dart'
     show SubtitleViewConfiguration;
+import 'package:rensi_iptv/design/design.dart' show RensiListRow;
 import 'package:rensi_iptv/repositories/prefs/core_prefs.dart';
 import 'package:rensi_iptv/repositories/prefs/pref_key.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/playback/plane_view.dart';
 import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
 import 'package:rensi_iptv/playback/video_surface_setting_tile.dart';
-import 'package:rensi_iptv/playback/video_surface_strategy.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -21,6 +21,13 @@ void _surface(WidgetTester tester, Size size, double dpr) {
     ..devicePixelRatio = dpr
     ..physicalSize = size * dpr;
   addTearDown(tester.view.reset);
+}
+
+/// Con la letra de los tests el nombre no cabe y su marquesina no para nunca.
+Future<void> _shortly(WidgetTester tester) async {
+  for (var i = 0; i < 4; i++) {
+    await tester.pump(const Duration(milliseconds: 200));
+  }
 }
 
 Widget _settings({required bool tv}) => MaterialApp(
@@ -113,18 +120,18 @@ void main() {
     testWidgets('en TV: se elige con la cruceta y se guarda', (tester) async {
       _surface(tester, const Size(960, 540), 2);
       await tester.pumpWidget(_settings(tv: true));
-      await tester.pumpAndSettle();
+      await _shortly(tester);
       await tester.pump(const Duration(seconds: 3)); // tope de deviceFacts
       expect(find.text('Salida de vídeo'), findsOneWidget);
       expect(find.text('Automático (Textura)'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
+      await _shortly(tester);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
+      await _shortly(tester);
       expect(await UserPreferences.getVideoSurface(), 'plano');
       expect(tester.takeException(), isNull);
     });
@@ -146,14 +153,14 @@ void main() {
           () => m.setMockMethodCallHandler(MpvPlaneController.channel, null));
       _surface(tester, const Size(960, 540), 2);
       await tester.pumpWidget(_settings(tv: true));
-      await tester.pumpAndSettle();
+      await _shortly(tester);
       await tester.pump(const Duration(seconds: 3)); // tope de deviceFacts
       Future<void> pick(String option) async {
-        tester
-            .widget<DropdownButton<VideoSurfaceMode>>(
-                find.byType(DropdownButton<VideoSurfaceMode>))
-            .onChanged!(VideoSurfaceMode.parse(option));
-        await tester.pumpAndSettle();
+        await tester.tap(find.byType(RensiListRow));
+        await _shortly(tester);
+        final label = option == 'plano' ? 'Plano' : 'Textura';
+        await tester.tap(find.textContaining(label).last);
+        await _shortly(tester);
       }
 
       await pick('textura');
@@ -162,7 +169,7 @@ void main() {
       await pick('plano');
       expect(find.byType(AlertDialog), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
+      await _shortly(tester);
       expect(restarts, hasLength(1));
 
       plane = true; // la ventana ya nació transparente

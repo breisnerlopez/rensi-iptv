@@ -27,16 +27,20 @@ class CastSettingsSection extends StatelessWidget {
 /// emparejados. Se abre desde el código de emparejamiento, sin pasar por Ajustes.
 void openCastReceiverScreen(NavigatorState nav, CastReceiverRuntime runtime) {
   nav.push(MaterialPageRoute<void>(
-    builder: (context) => Scaffold(
-      body: SingleChildScrollView(
-        padding: EdgeInsets.all(ResponsiveHelper.safeInset(context)),
+    builder: (context) => RensiScreen(
+      child: SingleChildScrollView(
+        padding: RensiMetrics.of(context).screenPadding,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsetsDirectional.only(start: 16, bottom: 8),
-              child: Text(context.loc.cst_settings_title,
-                  style: Theme.of(context).textTheme.headlineSmall),
+              padding: EdgeInsetsDirectional.only(
+                  start: RensiMetrics.of(context).rowPadding,
+                  bottom: RensiSpace.s2),
+              child: Builder(
+                builder: (context) => Text(context.loc.cst_settings_title,
+                    style: RensiType.of(context).heading),
+              ),
             ),
             _TvCastSettings(runtime, autofocus: true),
           ],
@@ -60,26 +64,24 @@ class _TvCastSettings extends StatelessWidget {
         final on = runtime.status != ReceiverStatus.error &&
             runtime.address.isNotEmpty;
         final phones = runtime.trustedPhones;
-        return Column(
-          mainAxisSize: MainAxisSize.min,
+        return RensiRowGroup(
+          flat: true,
           children: [
-            ListTile(
+            RensiListRow(
               autofocus: autofocus,
-              leading: const Icon(RensiIcons.castOn),
-              title: Text(loc.cst_tv_name),
-              subtitle: Text(runtime.deviceName),
-              onTap: () async {
+              title: loc.cst_tv_name,
+              value: runtime.deviceName,
+              onPressed: () async {
                 final name = await _askName(context, runtime.deviceName);
                 if (name != null) await runtime.rename(name);
               },
             ),
-            ListTile(
-              leading: Icon(on ? RensiIcons.castOn : RensiIcons.offline),
-              title: Text(on
+            RensiListRow(
+              title: on
                   ? loc.cst_receiver_on(runtime.address)
-                  : loc.cst_receiver_off),
-              subtitle: on ? null : Text(loc.cast_retry),
-              onTap: runtime.starting ? null : runtime.start,
+                  : loc.cst_receiver_off,
+              subtitle: on ? null : loc.cast_retry,
+              onPressed: runtime.starting ? null : runtime.start,
             ),
             _OpenAloneTile(runtime.background),
             _Trusted(
@@ -142,11 +144,11 @@ class _OpenAloneTileState extends State<_OpenAloneTile> {
   @override
   Widget build(BuildContext context) {
     final loc = context.loc;
-    return ListTile(
-      leading: Icon(_allowed ? RensiIcons.watchedOn : RensiIcons.info),
-      title: Text(loc.cst_open_alone),
-      subtitle: Text(_allowed ? loc.cst_open_alone_on : loc.cst_open_alone_off),
-      onTap: widget.background.askOpen,
+    return RensiListRow(
+      title: loc.cst_open_alone,
+      subtitle: _allowed ? loc.cst_open_alone_on : loc.cst_open_alone_off,
+      subtitleLines: 3,
+      onPressed: widget.background.askOpen,
     );
   }
 }
@@ -228,28 +230,27 @@ class _PhoneCastSettingsState extends State<_PhoneCastSettings> {
   @override
   Widget build(BuildContext context) {
     final loc = context.loc;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
+    return RensiRowGroup(
+      flat: true,
       children: [
-        ListTile(
-          leading: const Icon(RensiIcons.remote),
-          title: Text(loc.cst_remote_mode),
-          onTap: () => startCastRemote(context),
+        RensiListRow(
+          title: loc.cst_remote_mode,
+          chevron: true,
+          onPressed: () => startCastRemote(context),
         ),
-        SwitchListTile(
-          secondary: const Icon(RensiIcons.volume),
-          title: Text(loc.cst_volume_keys),
-          subtitle: Text(loc.cst_volume_keys_sub),
-          value: _volumeKeys,
+        RensiListRow.toggle(
+          title: loc.cst_volume_keys,
+          subtitle: loc.cst_volume_keys_sub,
+          subtitleLines: 2,
+          on: _volumeKeys,
           onChanged: (v) {
             setState(() => _volumeKeys = v);
             UserPreferences.setCastVolumeKeys(v);
           },
         ),
-        SwitchListTile(
-          secondary: const Icon(RensiIcons.episodes),
-          title: Text(loc.cst_auto_next),
-          value: _autoNext,
+        RensiListRow.toggle(
+          title: loc.cst_auto_next,
+          on: _autoNext,
           onChanged: (v) {
             setState(() => _autoNext = v);
             UserPreferences.setCastAutoNext(v);
@@ -287,36 +288,37 @@ class _Trusted extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final loc = context.loc;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
+    final m = RensiMetrics.of(context);
+    return RensiRowGroup(
+      flat: true,
+      title: entries.isEmpty ? null : title,
       children: [
-        ListTile(
-          leading: const Icon(RensiIcons.lock),
-          title: Text(title),
-          subtitle: entries.isEmpty
-              ? Text(loc.cst_none_trusted)
-              : note == null
-                  ? null
-                  : Text(note!),
-        ),
+        if (entries.isEmpty)
+          RensiListRow(
+              title: title, value: loc.cst_none_trusted, onPressed: null)
+        else if (note != null)
+          Padding(
+            padding: EdgeInsetsDirectional.fromSTEB(
+                m.rowPadding, 0, m.rowPadding, RensiSpace.s1),
+            child: Text(note!,
+                style: RensiType.of(context)
+                    .caption
+                    .copyWith(color: RensiColors.of(context).text2)),
+          ),
         // La fila entera se activa con OK: un botón al final obligaría a
         // apuntar con la cruceta.
         for (final (name, forget) in entries)
-          ListTile(
-            contentPadding:
-                const EdgeInsetsDirectional.only(start: 56, end: 16),
-            title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
-            trailing: Text(loc.cst_forget,
-                style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            onTap: forget,
+          RensiListRow(
+            title: name,
+            value: loc.cst_forget,
+            destructive: true,
+            onPressed: forget,
           ),
         if (onForgetAll != null && entries.length > 1)
-          ListTile(
-            contentPadding:
-                const EdgeInsetsDirectional.only(start: 56, end: 16),
-            title: Text(loc.cst_forget_all,
-                style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            onTap: onForgetAll,
+          RensiListRow(
+            title: loc.cst_forget_all,
+            destructive: true,
+            onPressed: onForgetAll,
           ),
       ],
     );

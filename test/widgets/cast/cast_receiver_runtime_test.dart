@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/design/design.dart' show RensiListRow;
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
@@ -385,12 +386,12 @@ void main() {
     await settle(t);
     expect(find.text('Pixel'), findsOneWidget);
     expect(t.takeException(), isNull);
-    // Nombre · estado · título de la lista (sin acción) · primer teléfono.
+    // Nombre · estado · abrirse sola · primer teléfono.
     for (var i = 0; i < 4 && tv.trustedPhones.isNotEmpty; i++) {
       await down(t);
       final focused = FocusManager.instance.primaryFocus!.context!;
-      final tile = focused.findAncestorWidgetOfExactType<ListTile>();
-      if (tile?.title is Text && (tile!.title! as Text).data == 'Pixel') {
+      final tile = focused.findAncestorWidgetOfExactType<RensiListRow>();
+      if (tile?.title == 'Pixel') {
         await ok(t);
       }
     }

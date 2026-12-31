@@ -6,9 +6,12 @@ import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/services/video_decoder_service.dart';
 import 'package:rensi_iptv/widgets/video_decoder_dropdown.dart';
 
+import '../design/design_harness.dart';
+
 const _channel = MethodChannel('info.breisner.rensi.iptv/pip');
 
 void main() {
+  setUpAll(loadDesignFonts);
   setUp(VideoDecoderService.resetForTests);
 
   Future<void> pump(WidgetTester tester, Map<String, Object>? info,
@@ -24,8 +27,23 @@ void main() {
       locale: locale,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
+      builder: (context, app) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+            navigationMode: size.width > 900
+                ? NavigationMode.directional
+                : NavigationMode.traditional),
+        child: app!,
+      ),
+      // En TV, el ancho del panel de Ajustes.
       home: Scaffold(
-          body: VideoDecoderDropdown(value: 'auto', onChanged: (_) {})),
+        body: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: size.width > 900 ? 560 : null,
+            child: VideoDecoderDropdown(value: 'auto', onChanged: (_) {}),
+          ),
+        ),
+      ),
     ));
     await tester.pumpAndSettle();
   }

@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/playback/video_surface_setting_tile.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
-import 'package:rensi_iptv/redesign/rensi_settings.dart' show RensiSettingsCard;
+import 'package:rensi_iptv/screens/settings/settings_entry_list.dart';
 import 'package:rensi_iptv/screens/about/about_screen.dart';
 import 'package:rensi_iptv/screens/settings/category_settings_section.dart';
 import 'package:rensi_iptv/screens/settings/overscan_screen.dart';
@@ -540,21 +540,34 @@ void main() {
     expect(find.byType(AboutScreen), findsOneWidget);
   });
 
-  testWidgets('en las tarjetas el foco es el anillo de la marca, no un gris',
+  testWidgets('las secciones de otros flujos son filas como las demás',
       (tester) async {
     await pumpTv(tester, const SettingsScreen());
     for (final (section, row) in [
       ('Mando', 'Probar mando'),
       ('Enviar a la TV', 'Teléfonos emparejados'),
+      ('Reproducción', 'Decodificación de vídeo'),
+      ('Cuentas', 'Subtítulos en línea'),
     ]) {
       await enterSection(tester, section);
       await letDataIn(tester);
-      if (section == 'Mando') await down(tester);
-      final card = find.byType(RensiSettingsCard);
-      final ring = RensiColors.of(tester.element(card)).focus;
-      expect(find.descendant(of: card, matching: find.text(row)), findsOneWidget);
-      expect(card, paints..rrect()..rrect()..rrect(color: ring),
-          reason: '$section: ${focusedLabel()}');
+      expect(find.descendant(
+              of: find.byType(SettingsEntryList), matching: find.byType(ListTile)),
+          findsNothing, reason: section);
+      expect(
+          find.descendant(
+              of: find.byType(SettingsEntryList),
+              matching: find.widgetWithText(RensiListRow, row)),
+          findsOneWidget, reason: section);
+      // Placa crema, no un anillo sobre gris.
+      await downTo(tester, row);
+      expect(
+          tester.renderObject(find.widgetWithText(RensiFocusable, row).last),
+          paints..rrect(
+              color: RensiColors.of(tester.element(find.text(row))).focus),
+          reason: section);
+      // El nombre de la sección sale en el índice y en la cabecera: ni uno más.
+      expect(find.text(section), findsNWidgets(2), reason: section);
       await left(tester);
     }
   });
