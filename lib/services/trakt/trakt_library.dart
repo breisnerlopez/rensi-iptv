@@ -586,6 +586,26 @@ class TraktLibrary {
     };
     for (final ids in _chunks(linkedMovies)) {
       await movies(v.streamId.isIn(ids), (r) => _store.links[linkOf(r)]?.tmdb);
+      final i = _db.m3uItems;
+      final q = _db.selectOnly(i)
+        ..addColumns([i.id, i.playlistId, i.name, i.tvgLogo])
+        ..where(i.id.isIn(ids) & i.contentType.equals(ContentType.vod.index));
+      for (final r in await q.get()) {
+        final pid = r.read(i.playlistId)!, id = r.read(i.id)!;
+        final tmdb = _store
+            .links[traktLinkKey(isShow: false, playlistId: pid, id: id)]?.tmdb;
+        if (tmdb == null || !movieIds.contains(tmdb)) continue;
+        offer(
+          'm:$tmdb',
+          TraktLocalTarget(
+            playlistId: pid,
+            streamId: id,
+            title: r.read(i.name) ?? '',
+            type: ContentType.vod,
+            image: r.read(i.tvgLogo),
+          ),
+        );
+      }
     }
 
     if (wanted.isNotEmpty) await _locateEpisodes(wanted, offer);
@@ -651,6 +671,48 @@ class TraktLibrary {
             ),
           );
         }
+        await _locateM3uEpisodes(p.key, sids, series, wanted, offer);
+      }
+    }
+  }
+
+  /// Un episodio M3U se guarda en el historial con el id de su entrada, que se
+  /// encuentra por la dirección.
+  Future<void> _locateM3uEpisodes(
+    String pid,
+    List<String> sids,
+    Map<(String, String), (int, String?)> series,
+    Map<int, Set<(int, int)>> wanted,
+    void Function(String, TraktLocalTarget) offer,
+  ) async {
+    final eps = {
+      for (final e in await (_db.select(_db.m3uEpisodes)
+            ..where((t) => t.playlistId.equals(pid) & t.seriesId.isIn(sids)))
+          .get())
+        if (wanted[series[(pid, e.seriesId)]!.$1]
+                ?.contains((e.seasonNumber, e.episodeNumber)) ??
+            false)
+          e.url: e,
+    };
+    final i = _db.m3uItems;
+    for (final urls in _chunks(eps.keys)) {
+      final q = _db.selectOnly(i)
+        ..addColumns([i.id, i.url])
+        ..where(i.playlistId.equals(pid) & i.url.isIn(urls));
+      for (final r in await q.get()) {
+        final e = eps[r.read(i.url)!]!;
+        final id = series[(pid, e.seriesId)]!.$1;
+        offer(
+          'e:$id:${e.seasonNumber}:${e.episodeNumber}',
+          TraktLocalTarget(
+            playlistId: pid,
+            streamId: r.read(i.id)!,
+            title: e.name,
+            type: ContentType.series,
+            image: e.cover,
+            seriesId: e.seriesId,
+          ),
+        );
       }
     }
   }
@@ -662,6 +724,18 @@ class TraktLibrary {
   /// como correspondencia automática. Solo busca los títulos que no se buscaron
   /// antes en este catálogo, en una pasada paginada y cediendo el hilo.
   Future<int> linkByTitle() async {
+    if (_store.remote.titles.keys.every(_store.scannedTitles.contains)) {
+      return 0;
+    }
+    // Con el catálogo aún sin cargar no hay donde buscar: no darlos por hechos.
+    if (!(await _db.customSelect(
+      'SELECT EXISTS(SELECT 1 FROM vod_streams) '
+      'OR EXISTS(SELECT 1 FROM series_streams) '
+      'OR EXISTS(SELECT 1 FROM m3u_items) AS e',
+    ).getSingle())
+        .read<bool>('e')) {
+      return 0;
+    }
     // Año → inicial → títulos: comparar cada fila con todos los del año sería
     // demasiado para la TV.
     final movies = <int, Map<String, List<(int, String, String)>>>{};
@@ -671,7 +745,8 @@ class TraktLibrary {
       final (title, year, _) = e.value;
       final norm = TraktMatch.normalize(title);
       if (year == null || norm.isEmpty) continue;
-      final id = int.parse(e.key.substring(2));
+      final id = e.key.length > 2 ? int.tryParse(e.key.substring(2)) : null;
+      if (id == null) continue; // copia guardada dañada
       ((((e.key.startsWith('m') ? movies : shows)[year] ??= {})[norm[0]] ??=
               []))
           .add((id, title, norm));
@@ -682,21 +757,22 @@ class TraktLibrary {
       String idColumn,
       String yearColumn,
       bool isShow,
-      Map<int, Map<String, List<(int, String, String)>>> index,
-    ) async {
+      Map<int, Map<String, List<(int, String, String)>>> index, {
+      String where = 'tmdb_id IS NULL',
+    }) async {
       if (index.isEmpty) return;
       var after = 0;
       while (true) {
         final rows = await _db.customSelect(
           'SELECT rowid AS r, $idColumn AS id, playlist_id AS p, name AS n, '
           '$yearColumn AS d FROM $table '
-          'WHERE rowid > ? AND tmdb_id IS NULL ORDER BY rowid LIMIT 200',
+          'WHERE rowid > ? AND $where ORDER BY rowid LIMIT 200',
           variables: [Variable.withInt(after)],
         ).get();
         if (rows.isEmpty) return;
         for (final row in rows) {
           after = row.read<int>('r');
-          final name = row.read<String>('n');
+          final name = row.readNullable<String>('n') ?? '';
           final year = TraktMatch.yearOf(name) ??
               _yearFrom(row.readNullable<String>('d'));
           final sameYear = index[year];
@@ -731,12 +807,20 @@ class TraktLibrary {
       }
     }
 
-    await pass('vod_streams', 'stream_id', 'NULL', false, movies);
-    await pass('series_streams', 'series_id', 'release_date', true, shows);
+    // `release_year` sale del propio título al guardar el catálogo.
+    const year = 'CAST(release_year AS TEXT)';
+    await pass('vod_streams', 'stream_id', year, false, movies);
+    await pass('series_streams', 'series_id', 'COALESCE(release_date, $year)',
+        true, shows);
+    // Una lista M3U nunca trae ids de TMDb: solo se puede por título y año.
+    await pass('m3u_items', 'id', year, false, movies,
+        where: 'content_type = ${ContentType.vod.index}');
+    await pass('m3u_series', 'series_id', year, true, shows, where: '1');
     return added;
   }
 
-  /// Cuáles de estos deseos (`603|movie`) están en alguna lista.
+  /// Cuáles de estos deseos (`603|movie`) están en alguna lista, por su id o
+  /// por una correspondencia (a mano o por título y año).
   Future<Set<String>> availableWishes(Iterable<String> keys) async {
     final titles = [
       for (final k in keys)
@@ -755,6 +839,20 @@ class TraktLibrary {
         ..addColumns([s.tmdbId])
         ..where(s.tmdbId.isIn(ids));
       out.addAll([for (final r in await q.get()) '${r.read(s.tmdbId)}|tv']);
+    }
+    // Una correspondencia puede haber sobrevivido a su lista.
+    final linked = <String, String>{
+      for (final e in _store.links.entries)
+        e.key: '${e.value.tmdb}|${e.key.startsWith('s|') ? 'tv' : 'movie'}',
+    }..removeWhere((_, wish) => out.contains(wish) || !keys.contains(wish));
+    if (linked.isNotEmpty) {
+      final sources = await existingSources(
+          {for (final k in linked.keys) k.substring(2, k.lastIndexOf('|'))});
+      for (final e in linked.entries) {
+        if (sources.contains(e.key.substring(2, e.key.lastIndexOf('|')))) {
+          out.add(e.value);
+        }
+      }
     }
     return out;
   }

@@ -175,6 +175,7 @@ class UserPreferences {
     _keyRemoteHintCounts,
     _keySetupCardDismissed,
     _keyTraktEnabled,
+    _keyTraktSend,
     _keyTraktSyncScrobble,
     _keyTraktSyncHistory,
     _keyTraktSyncProgress,
@@ -1355,6 +1356,7 @@ class UserPreferences {
 
   // ── Trakt (ver lib/services/trakt/) ────────────────────────────────────────
   static const String _keyTraktEnabled = 'trakt_enabled';
+  static const String _keyTraktSend = 'trakt_send';
   static const String _keyTraktSyncScrobble = 'trakt_sync_scrobble';
   static const String _keyTraktSyncHistory = 'trakt_sync_history';
   static const String _keyTraktSyncProgress = 'trakt_sync_progress';
@@ -1372,6 +1374,10 @@ class UserPreferences {
   static Future<bool> getTraktEnabled() => _traktFlag(_keyTraktEnabled);
   static Future<void> setTraktEnabled(bool v) =>
       _setTraktFlag(_keyTraktEnabled, v);
+
+  /// ¿Se envía a Trakt lo que se ve? Apagado, Rensi solo recibe.
+  static Future<bool> getTraktSend() => _traktFlag(_keyTraktSend);
+  static Future<void> setTraktSend(bool v) => _setTraktFlag(_keyTraktSend, v);
 
   static Future<bool> getTraktSyncScrobble() =>
       _traktFlag(_keyTraktSyncScrobble);

@@ -106,15 +106,19 @@ class TraktSync {
       // La marca solo avanza si todo lo anterior salió bien; apagado, conserva
       // la suya para bajarlo al encenderlo.
       store.activities = store.activities.withWatchlist(act.watchlist);
+      // La lista de seguimiento trae títulos que quizá no se habían visto.
+      await library.linkByTitle();
     }
     store.lastSyncAt = _now();
+    await _countReceived(options);
 
     // Lo de antes de conectar (o de restaurar una copia) pide permiso, salvo
     // que ya lo diera y no cupiera entonces en la cola.
     final ask = [
       for (final o in up.old)
         if (!store.approved.contains(o.target) &&
-            store.decision != TraktUploadDecision.downloadOnly)
+            store.decision != TraktUploadDecision.downloadOnly &&
+            outbox.admits(o))
           o,
     ]..sort((a, b) => a.at.compareTo(b.at));
     final plan = TraktUploadPlan(ask);
@@ -124,6 +128,18 @@ class TraktSync {
     await store.saveCache();
     await outbox.flush(fresh: media);
     return TraktSyncResult(localWrites: writes, plan: plan);
+  }
+
+  /// Cuánto hay de Trakt aquí y cuánto está en las listas: lo que enseña la
+  /// línea «Última sincronización».
+  Future<void> _countReceived(TraktSyncOptions options) async {
+    final all = store.remote.received(
+      history: options.history,
+      progress: options.progress,
+      watchlist: options.watchlist,
+    );
+    store.received = all.length;
+    store.matched = (await library.availableWishes(all)).length;
   }
 
   /// Quita de la cola lo que se ocultó o bloqueó mientras esperaba. Quitar algo
@@ -164,6 +180,7 @@ class TraktSync {
         at: o.at,
         progress: o.progress,
         bulk: true,
+        ambiguous: o.ambiguous,
         session: store.session,
       ));
     }
@@ -185,7 +202,12 @@ class TraktSync {
         act.episodesPaused != old.episodesPaused;
     if (moviesNew) await _pullMovies();
     if (showsNew) await _pullShows();
-    if (!playbackNew) return act;
+    if (!playbackNew) {
+      // Aunque en Trakt no haya cambiado nada, el catálogo de aquí sí pudo: los
+      // títulos se buscaron quizá antes de que se cargara.
+      if (await library.linkByTitle() > 0) await store.saveCache();
+      return act;
+    }
     await _pullPlayback();
     await library.linkByTitle();
     // Primero la copia y luego la marca: al revés, un cierre entre medias daría
@@ -364,9 +386,15 @@ class TraktSync {
     );
   }
 
-  /// Lo anterior a «Solo descargar» no se envía nunca.
+  /// Lo anterior a «Solo lo nuevo» no se envía nunca. Lo visto con el envío
+  /// apagado lo para después [TraktOutbox.admits].
   bool _mayUpload(TraktLocalEntry e) {
     final ref = e.id.ref!;
+    // Fechado en el futuro (el reloj de la TV estaba mal): no se sabe si se vio
+    // con el envío encendido, y Trakt lo registraría en una fecha absurda.
+    if (e.row.lastWatched.difference(_now()) > const Duration(days: 1)) {
+      return false;
+    }
     if (e.id.private || !e.id.confident || store.excluded.contains(ref.key)) return false;
     final since = store.connectedAt;
     return store.decision != TraktUploadDecision.downloadOnly ||
@@ -512,9 +540,12 @@ class TraktSync {
 
   /// Reaplica lo ya bajado, sin red: tras abrir por primera vez una serie, sus
   /// episodios acaban de aparecer en el catálogo.
+  /// O tras cargar el catálogo: los títulos sin id se buscan en él otra vez.
   Future<int> applyKnown(TraktSyncOptions options, {String? preferred}) async {
+    final linked = await library.linkByTitle();
     final n = await _merge(options, preferred, _Uploads());
-    if (n > 0) {
+    if (store.lastSyncAt != null) await _countReceived(options);
+    if (n > 0 || linked > 0) {
       await store.save();
       await store.saveCache();
     }
@@ -531,6 +562,33 @@ class TraktSync {
     return applyKnown(options, preferred: preferred);
   }
 
+  /// El envío se enciende de nuevo: lo añadido y quitado en «Mi lista» mientras
+  /// estuvo apagado se queda solo aquí.
+  Future<void> muteWishes() async {
+    // Sin copia común aún no se ha comparado nada: ya se pedirá permiso.
+    if (store.wishBefore == null) return;
+    final local = {
+      for (final i in await TmdbWishlistService.getItems())
+        '${i.id}|${i.mediaType.name}',
+    };
+    store.mutedAdds.addAll(local.difference(store.wishBase));
+    store.mutedRemovals.addAll(store.wishBase.difference(local));
+  }
+
+  /// Hasta cuándo llega lo visto aquí. Con el reloj atrasado respecto a cuando
+  /// se vio, «ahora» no bastaría para dejarlo atrás.
+  Future<DateTime> seenUntil() async {
+    final now = _now();
+    var last = now;
+    for (final r in await _history.getAllWatchHistory()) {
+      if (r.lastWatched.isAfter(last) &&
+          r.lastWatched.difference(now) <= const Duration(days: 1)) {
+        last = r.lastWatched;
+      }
+    }
+    return last;
+  }
+
   // ── Deseos ────────────────────────────────────────────────────────────────
 
   Future<void> _syncWatchlist(
@@ -542,12 +600,21 @@ class TraktSync {
     final byKey = {for (final i in items) keyOf(i): i};
     final local = byKey.keys.toSet();
     final before = store.wishBefore ??= {...local};
-    if (!changed && local.length == store.wishBase.length &&
+    // Callados mientras sigan como estaban: si después se quita y se vuelve a
+    // añadir con el envío encendido, eso ya es algo nuevo.
+    store.mutedAdds.retainAll(local);
+    store.mutedRemovals.removeAll(local);
+    if (!changed && store.remote.wishes != null && local.length == store.wishBase.length &&
         local.containsAll(store.wishBase)) {
       return;
     }
     final remoteItems = await client.watchlist();
     final remote = {for (final t in remoteItems) t.wishKey: t};
+    store.remote.wishes = remote.keys.toSet();
+    for (final t in remoteItems) {
+      store.remote.titles['${t.isShow ? 's' : 'm'}:${t.tmdb}'] ??=
+          (t.title, t.year, null);
+    }
     // Lo que espera en la cola ya cuenta como hecho.
     final there = remote.keys.toSet();
     for (final o in store.outbox) {

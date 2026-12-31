@@ -18,31 +18,6 @@
   "trk_connected": "Connected",
   "trk_syncing": "Syncing…",
   "trk_never_synced": "Not synced yet",
-  "trk_synced_now": "Synced just now",
-  "trk_synced_min": "Synced {n} min ago",
-  "@trk_synced_min": {
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
-  },
-  "trk_synced_hours": "Synced {n} h ago",
-  "@trk_synced_hours": {
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
-  },
-  "trk_synced_days": "Synced {n} d ago",
-  "@trk_synced_days": {
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
-  },
   "trk_sync_now": "Sync now",
   "trk_pending": "Waiting to be sent: {n}",
   "@trk_pending": {
@@ -53,8 +28,8 @@
     }
   },
   "trk_opt_enabled": "Use Trakt",
-  "trk_opt_enabled_sub": "Turn it off to pause everything without disconnecting",
-  "trk_opt_scrobble": "Record what I watch",
+  "trk_opt_enabled_sub": "Turn it off to pause everything without disconnecting. What you watch meanwhile will not be sent later",
+  "trk_opt_scrobble": "Tell Trakt while I watch",
   "trk_opt_scrobble_sub": "Movies and series only; never live TV",
   "trk_opt_history": "Sync watched titles",
   "trk_opt_progress": "Sync where I left off",
@@ -71,7 +46,7 @@
   "trk_client_id_hint": "Leave empty to use the one in the app",
   "trk_review_title": "Your account is ready",
   "trk_review_tile": "Review what will be sent to Trakt",
-  "trk_review_body": "This device has titles your Trakt account does not. Nothing is sent without your permission.",
+  "trk_review_body": "This device has titles your Trakt account does not. Choose what is sent; you can change it in Settings → Trakt.",
   "trk_review_watched": "Watched: {n}",
   "@trk_review_watched": {
     "placeholders": {
@@ -105,7 +80,6 @@
     }
   },
   "trk_review_send": "Send",
-  "trk_review_download": "Download only",
   "trk_review_list": "Review",
   "trk_undo": "Undo the last upload",
   "trk_undo_sub": "Removes {n} from Trakt; nothing changes on this device",
@@ -171,5 +145,42 @@
   "trk_err_client": "Trakt does not accept this app’s identifier",
   "trk_err_locked": "Your Trakt account is locked; contact Trakt support",
   "trk_limit": "Your Trakt watchlist is full; new wishes stay on this device",
-  "trk_attribution": "Rensi IPTV uses Trakt but is not endorsed or certified by Trakt."
+  "trk_attribution": "Rensi IPTV uses Trakt but is not endorsed or certified by Trakt.",
+  "trk_last_sync": "Last sync: {time} · {count} received",
+  "@trk_last_sync": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "trk_last_sync_in_lists": "{count} in your playlists",
+  "@trk_last_sync_in_lists": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "trk_opt_send": "Send what I watch to Trakt",
+  "trk_opt_send_sub": "When off, Rensi only receives from Trakt. What you watch meanwhile will not be sent later",
+  "trk_review_all": "Send everything",
+  "trk_review_all_sub": "These and whatever you watch from now on",
+  "trk_review_new": "Only new items",
+  "trk_review_new_sub": "Not these; whatever you watch from now on, yes",
+  "trk_review_receive": "Receive only",
+  "trk_review_receive_sub": "Nothing: Rensi sends neither these nor what you watch",
+  "trk_held_q": "{count, plural, =1{1 watched item has not been sent} other{{count} watched items have not been sent}}",
+  "@trk_held_q": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "trk_held_body": "They were waiting to be sent to Trakt in an earlier version. If you discard them, they stay on this device.",
+  "trk_held_discard": "Discard"
 }

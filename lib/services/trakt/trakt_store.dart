@@ -261,6 +261,27 @@ class TraktRemoteCache {
   final Map<String, DateTime> watched = {};
   final Map<String, TraktPlayback> playback = {};
 
+  /// Lista de seguimiento de Trakt (`603|movie`). Null = aún sin bajar.
+  Set<String>? wishes;
+
+  /// Títulos distintos que se tienen de Trakt, como claves de deseo.
+  Set<String> received({
+    bool history = true,
+    bool progress = true,
+    bool watchlist = true,
+  }) {
+    String of(String key) {
+      final p = key.split(':'); // m:603, e:1399:1:2
+      return '${p[1]}|${p[0] == 'm' ? 'movie' : 'tv'}';
+    }
+
+    return {
+      if (history) ...watched.keys.map(of),
+      if (progress) ...playback.keys.map(of),
+      if (watchlist) ...?wishes,
+    };
+  }
+
   /// `m:603` / `s:1399` → título, año y duración (para emparejar y mostrar).
   final Map<String, (String, int?, int?)> titles = {};
 
@@ -293,13 +314,18 @@ class TraktRemoteCache {
           for (final e in titles.entries)
             e.key: [e.value.$1, e.value.$2, e.value.$3],
         },
+        if (wishes case final w?) 'wishes': w.toList(),
       };
 
   void loadJson(Map<String, dynamic>? j) {
     watched.clear();
     playback.clear();
     titles.clear();
+    wishes = null;
     if (j == null) return;
+    if (j['wishes'] case final List<dynamic> l) {
+      wishes = l.whereType<String>().toSet();
+    }
     final w = j['watched'], p = j['playback'], t = j['titles'];
     if (t is Map) {
       for (final e in t.entries) {
@@ -315,7 +341,7 @@ class TraktRemoteCache {
     }
     if (w is Map) {
       for (final e in w.entries) {
-        if (e.value is int) {
+        if (e.value is int && TraktRef.fromKey('${e.key}') != null) {
           watched['${e.key}'] =
               DateTime.fromMillisecondsSinceEpoch(e.value as int);
         }
@@ -376,6 +402,27 @@ class TraktStore {
   DateTime? firstUploadAt;
   int firstDayUploads = 0;
   int session = 0;
+
+  /// ¿Se enviaba la última vez que se miró? Null = estado de una versión que
+  /// aún no tenía «Enviar a Trakt lo que veo».
+  bool? sending;
+
+  /// Cuándo se volvió a encender el envío (hora de este aparato): lo visto
+  /// antes no sube, porque se vio con el envío apagado.
+  DateTime? sendFrom;
+
+  /// Deseos añadidos o quitados aquí con el envío apagado: se quedan aquí.
+  final Set<String> mutedAdds = {};
+  final Set<String> mutedRemovals = {};
+
+  /// Cola heredada de una versión anterior, apartada hasta que el usuario diga
+  /// si se envía o se descarta.
+  final List<TraktOp> held = [];
+
+  /// Títulos recibidos en la última sincronización, y cuántos de ellos están en
+  /// alguna lista de este aparato. Null = no se ha contado.
+  int? received;
+  int? matched;
 
   final List<TraktOp> outbox = [];
   final List<TraktSent> sent = [];
@@ -466,6 +513,19 @@ class TraktStore {
     firstDayUploads =
         s['firstDayUploads'] is int ? s['firstDayUploads'] as int : 0;
     session = s['session'] is int ? s['session'] as int : 0;
+    sending = s['sending'] is bool ? s['sending'] as bool : null;
+    sendFrom = date('sendFrom');
+    mutedAdds
+      ..clear()
+      ..addAll(list('mutedAdds').whereType<String>());
+    mutedRemovals
+      ..clear()
+      ..addAll(list('mutedRemovals').whereType<String>());
+    held
+      ..clear()
+      ..addAll(list('held').map(TraktOp.fromJson).nonNulls);
+    received = s['received'] is int ? s['received'] as int : null;
+    matched = s['matched'] is int ? s['matched'] as int : null;
     outbox
       ..clear()
       ..addAll(list('outbox').map(TraktOp.fromJson).nonNulls);
@@ -508,7 +568,9 @@ class TraktStore {
     scannedTitles
       ..clear()
       ..addAll([
-        if (c?['scanned'] case final List<dynamic> l) ...l.whereType<String>(),
+        // Otra clave que antes: las versiones anteriores daban por buscados
+        // títulos que miraron en un catálogo todavía vacío.
+        if (c?['scanned2'] case final List<dynamic> l) ...l.whereType<String>(),
       ]);
     applied.clear();
     for (final e in map(c?['applied']).entries) {
@@ -524,7 +586,8 @@ class TraktStore {
     }
   }
 
-  Future<void> _saving = Future.value();
+  // Se crea al usarla: así cuelga de quien guarda y no de quien construye.
+  late Future<void> _saving = Future.value();
 
   Future<void> _write(String name, Map<String, dynamic>? Function() value) =>
       _saving = _saving.then((_) => _storage.write(name, value())).catchError(
@@ -551,6 +614,13 @@ class TraktStore {
           'firstUploadAt': firstUploadAt?.millisecondsSinceEpoch,
           'firstDayUploads': firstDayUploads,
           'session': session,
+          'sending': sending,
+          'sendFrom': sendFrom?.millisecondsSinceEpoch,
+          'mutedAdds': mutedAdds.toList(),
+          'mutedRemovals': mutedRemovals.toList(),
+          'held': [for (final o in held) o.toJson()],
+          'received': received,
+          'matched': matched,
           'outbox': [for (final o in outbox) o.toJson()],
           'sent': [for (final o in sent) o.toJson()],
           'unmatched': [for (final o in unmatched) o.toJson()],
@@ -577,7 +647,7 @@ class TraktStore {
                 for (final e in appliedTo.entries) if (e.value == p) e.key,
               ],
           },
-          'scanned': scannedTitles.toList(),
+          'scanned2': scannedTitles.toList(),
         },
       );
 
@@ -596,6 +666,13 @@ class TraktStore {
     decision = TraktUploadDecision.pending;
     firstUploadAt = null;
     firstDayUploads = 0;
+    // Con otra cuenta se vuelve a preguntar por todo lo de este aparato.
+    sendFrom = null;
+    mutedAdds.clear();
+    mutedRemovals.clear();
+    held.clear();
+    received = null;
+    matched = null;
     outbox.clear();
     sent.clear();
     unmatched.clear();
