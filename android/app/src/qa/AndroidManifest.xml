@@ -2,11 +2,6 @@
 <!-- Solo en la variante QA (info.breisner.rensi.iptv.qa). Ver docs/QA.md. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
-        <!-- Motor de dibujo: ver `rensiQaImpeller` en build.gradle.kts. -->
-        <meta-data
-            android:name="io.flutter.embedding.android.EnableImpeller"
-            android:value="${qaImpeller}" />
-
         <!-- Órdenes por enlace: rensi://qa/<orden>?… Lanzarlas siempre con
              `-p info.breisner.rensi.iptv.qa`. -->
         <activity android:name="info.breisner.rensi.iptv.MainActivity">

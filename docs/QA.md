@@ -35,8 +35,7 @@ RENSI_QA_KEYSTORE=/ruta/clave.keystore ./gradlew assembleQa \
   de la máquina. Todos los APK QA deben llevar la misma o `install -r` fallará.
 - `versionCode` sale de `pubspec.yaml`. Para instalar un APK más antiguo:
   `adb uninstall info.breisner.rensi.iptv.qa` (borra solo los datos de QA).
-- Comparar motores de dibujo: `-PrensiQaImpeller=false` compila la QA con Skia en vez de
-  Impeller (logcat lo dice al arrancar).
+- Comparar motores de dibujo: el mismo APK, con `qa_pref qa_motor=skia` (abajo).
 - `tool/perf/perf_tv.py SERIE ETIQUETA` mide arranque, Inicio, catálogo, fichas, búsqueda y
   memoria en una TV con la app QA ya sembrada.
 - Dependencias solo para pruebas: `"qaImplementation"(…)`, en el lugar marcado de
