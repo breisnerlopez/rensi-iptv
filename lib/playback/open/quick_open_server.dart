@@ -37,6 +37,21 @@ Future<void> quickOpenMain((SendPort, String, String) args) async {
       proxy.register(id, url, resume: resume);
       return;
     }
+    if (message case (
+      'ahead',
+      final int id,
+      final String url,
+      final String agent,
+      final SendPort done
+    )) {
+      unawaited(proxy.ahead(id, url, agent).then((_) => done.send(null)));
+      return;
+    }
+    if (message case ('stop', final SendPort done)) {
+      proxy.stopAhead();
+      done.send(null);
+      return;
+    }
     commands.close();
     proxy.close();
     await server.close(force: true);
@@ -57,6 +72,9 @@ class _Title {
   int requests = 0; // desde que se dio de alta para abrir
   IndexPiece? cachedHead, cachedTail;
   Future<void>? loading;
+
+  /// Ya se intentó adelantar su índice: no se insiste.
+  bool tried = false;
 }
 
 /// La conexión del reproductor, sin la capa HTTP: así se sabe en el acto si la
@@ -152,8 +170,12 @@ class _Proxy {
   }
 
   Future<void> _load(_Title t) async {
-    t.cachedHead = await cache.read(t.url, tail: false);
-    t.cachedTail = await cache.read(t.url, tail: true);
+    final savedHead = await cache.read(t.url, tail: false);
+    final savedTail = await cache.read(t.url, tail: true);
+    // Lo recién bajado puede no estar aún en el disco, y puede llegar mientras se
+    // lee: manda lo que haya en memoria.
+    t.cachedHead ??= savedHead;
+    t.cachedTail ??= savedTail;
     // Piezas de versiones distintas del archivo: no se mezclan. El índice sirve sin
     // el principio, que con una red lenta no llega a guardarse: al abrir se
     // comprueba que el archivo mide lo mismo.
@@ -246,6 +268,88 @@ class _Proxy {
 
   static const _closing = Duration(milliseconds: 40);
 
+  _Source? _early;
+  Object? _errand;
+
+  /// Sin haber adelantado nada, abrir se comporta como si esto no existiera.
+  bool _aheadUsed = false;
+
+  /// Baja el índice del final de [url] sin que haya empezado a verse, para que al
+  /// darle a reproducir ya esté. Dos peticiones, una detrás de otra: el principio
+  /// dice dónde está el índice. Cualquier petición del reproductor lo corta, con
+  /// [_alone], antes de abrir la suya; lo que hubiera bajado le sirve.
+  ///
+  /// Al primer corte o rechazo se abandona y se avisa: puede ser otro aparato con
+  /// la misma cuenta, e insistir sería echarlo.
+  Future<void> ahead(int id, String url, String agent) async {
+    if (_errand != null || _clients.isNotEmpty || _live > 0) return;
+    final errand = _errand = Object();
+    bool stopped() => !identical(_errand, errand) || _clients.isNotEmpty;
+    _aheadUsed = true;
+    cache.maxAge = const Duration(days: 14);
+    final t = _titles[id] ??= _Title(url);
+    final clock = Stopwatch()..start();
+    try {
+      await _load(t);
+      if (t.tried || t.cachedTail != null || stopped()) return;
+      t.tried = true;
+      final headers = {HttpHeaders.userAgentHeader: agent};
+      var far = await _take(t, 0, headers, stopped);
+      // Entre los datos y el índice puede haber una caja de relleno.
+      for (var hops = 0; far != null && hops < 2; hops++) {
+        await Future<void>.delayed(_closing);
+        if (stopped()) return;
+        far = await _take(t, far, headers, stopped);
+      }
+    } catch (_) {
+      if (!stopped()) main.send('dropped');
+    } finally {
+      final got = t.cachedTail;
+      if (got != null) {
+        main.send(('ahead', got.bytes.length, clock.elapsedMilliseconds, got.whole));
+      }
+      await _written;
+      if (identical(_errand, errand)) _errand = null;
+      // Son megas: si nadie lo está viendo, basta con el disco.
+      if (t.clients.isEmpty) t.cachedHead = t.cachedTail = null;
+    }
+  }
+
+  void stopAhead() {
+    _errand = null;
+    if (_early?.retire() ?? false) _lastClosed = DateTime.now();
+  }
+
+  /// Pide desde [from] hasta tener la pieza y cierra. Devuelve dónde buscar el
+  /// índice; null si es esto, si va delante o si no es un MP4.
+  Future<int?> _take(_Title t, int from, Map<String, String> headers,
+      bool Function() stopped) async {
+    final source = _early = _source(t, from, headers)..once = true;
+    int? far;
+    _Recorder? record;
+    try {
+      await source.open();
+      if (!source.partial) return null;
+      record = _recorder(t, source);
+      for (var at = from; !record.over && !stopped();) {
+        final chunk = await source.chunkAt(at, stopped);
+        if (chunk == null) break;
+        if (at == from) far = farIndex(chunk, source.total, from);
+        record.add(chunk);
+        source.consumed(at += chunk.length);
+      }
+      if (source.dropped && !stopped()) throw const _Refused(HttpStatus.badGateway);
+    } finally {
+      if (source.live) _lastClosed = DateTime.now();
+      t.sources.remove(source..cancel());
+      _early = null;
+      record?.finish();
+    }
+    return far;
+  }
+
+  Future<void> _written = Future.value();
+
   Future<void> _serve(
       _Title t, _Client client, int from, Map<String, String> headers) async {
     await (t.loading ??= _load(t));
@@ -268,9 +372,13 @@ class _Proxy {
       if (from >= piece.total) return client.gone;
       // Lo normal es que se vaya a otro punto: solo si se queda hace falta pedir
       // la continuación.
-      await Future.any(
-          [client.gone, Future<void>.delayed(const Duration(milliseconds: 800))]);
-      if (client.isGone) return;
+      if (piece.whole || !_aheadUsed) {
+        await Future.any([
+          client.gone,
+          Future<void>.delayed(const Duration(milliseconds: 800)),
+        ]);
+        if (client.isGone) return;
+      }
       if (t.requests != order) {
         await Future.any(
             [client.gone, Future<void>.delayed(const Duration(seconds: 10))]);
@@ -416,7 +524,7 @@ class _Proxy {
           }
         }
         network.start();
-        final chunk = await source.chunkAt(at, client);
+        final chunk = await source.chunkAt(at, () => client.isGone);
         network.stop();
         if (chunk == null) {
           if (client.isGone) break;
@@ -484,7 +592,7 @@ class _Proxy {
           } else {
             t.cachedHead = piece;
           }
-          unawaited(cache.write(t.url, piece, tail: tail));
+          _written = cache.write(t.url, piece, tail: tail);
         },
       );
 
@@ -522,6 +630,9 @@ class _Source {
   String type = 'application/octet-stream';
   bool partial = false;
   bool opened = false;
+
+  /// No continuar si el proveedor corta; [dropped] dice que cortó.
+  bool once = false, dropped = false;
 
   /// El último que se puso a leer de aquí.
   _Client? reader;
@@ -660,6 +771,10 @@ class _Source {
         _notify();
         continue;
       }
+      if (partial && _end < total && once) {
+        dropped = true;
+        break;
+      }
       if (!partial || _end >= total || ++drops > 4) break;
       unawaited(_body!.cancel().catchError((Object _) {}));
       await Future<void>.delayed(Duration(milliseconds: 250 << drops));
@@ -688,8 +803,8 @@ class _Source {
       : _end - (_wanted > _first ? _wanted : _first) >= _ahead;
 
   /// El trozo que empieza en [at], cuando llegue; null si ya no llegará.
-  Future<Uint8List?> chunkAt(int at, _Client client) async {
-    while (!_cancelled && !client.isGone && at >= _first) {
+  Future<Uint8List?> chunkAt(int at, bool Function() gone) async {
+    while (!_cancelled && !gone() && at >= _first) {
       var p = _first;
       for (final c in _chunks) {
         if (at < p + c.length) return Uint8List.sublistView(c, at - p);
@@ -732,6 +847,14 @@ class IndexPiece {
   final String type;
   final Uint8List bytes;
   int get end => start + bytes.length;
+
+  /// Un índice de MP4 puede haberse quedado a medias: se cortó para reproducir.
+  bool get whole =>
+      start == 0 ||
+      bytes.length < 8 ||
+      String.fromCharCodes(bytes, 4, 8) != 'moov' ||
+      end >= total ||
+      ByteData.sublistView(bytes).getUint32(0) <= bytes.length;
   bool covers(int at) => at >= start && at < end;
 
   /// Lo que se manda de una vez.
@@ -755,6 +878,7 @@ class _Recorder {
   final _bytes = BytesBuilder(copy: false);
   int? _need;
   bool _over = false;
+  bool get over => _over;
 
   /// Para el registro: la primera caja y lo que pesa la pieza.
   String first = '';
@@ -821,6 +945,24 @@ int neededBytes(Uint8List bytes, int start, int total) {
   return 0;
 }
 
+/// Dónde puede estar el índice de un MP4 que lo lleva al final, según los [bytes]
+/// que hay en [start]: tras los datos, o tras un relleno.
+int? farIndex(Uint8List bytes, int total, int start) {
+  final data = ByteData.sublistView(bytes);
+  for (var at = 0; at + 16 <= bytes.length;) {
+    final kind = String.fromCharCodes(bytes, at + 4, at + 8);
+    if (kind == 'moov' || at == 0 && start == 0 && kind != 'ftyp') return null;
+    var size = data.getUint32(at);
+    if (size == 1) size = data.getUint32(at + 8) * 0x100000000 + data.getUint32(at + 12);
+    if (size < 8) return null;
+    at += size;
+    if (kind == 'mdat' || start > 0) {
+      return start + at < total ? start + at : null;
+    }
+  }
+  return null;
+}
+
 /// Índices de lo último que se abrió, en la carpeta temporal: el sistema puede
 /// borrarla cuando quiera. El nombre es un resumen de la dirección, que lleva la
 /// clave de la cuenta.
@@ -828,6 +970,9 @@ class IndexCache {
   IndexCache(this.directory, {this.maxBytes = 96 * _mega});
   final Directory directory;
   final int maxBytes;
+
+  /// Lo que no se ha vuelto a abrir en este tiempo se borra. Null = no caduca.
+  Duration? maxAge;
 
   File _file(String url, bool tail) =>
       File('${directory.path}/${sha1.convert(utf8.encode(url))}.${tail ? 'f' : 'p'}');
@@ -886,7 +1031,11 @@ class IndexCache {
     var sum = 0;
     for (final (file, stat) in files) {
       sum += stat.size;
-      if (sum > maxBytes) await file.delete();
+      final age = maxAge;
+      if (sum > maxBytes ||
+          age != null && DateTime.now().difference(stat.modified) > age) {
+        await file.delete();
+      }
     }
   }
 }

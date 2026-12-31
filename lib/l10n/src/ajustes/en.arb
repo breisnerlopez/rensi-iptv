@@ -258,5 +258,7 @@
   "aju_drive_sync_locked": "To sync, first protect your backups with a password",
   "aju_list_edit": "Edit list",
   "aju_list_no_access": "Login details missing",
-  "aju_list_no_access_help": "This list was restored without its login details. Fill them in to watch it again: your favorites and history are still saved."
+  "aju_list_no_access_help": "This list was restored without its login details. Fill them in to watch it again: your favorites and history are still saved.",
+  "aju_ahead": "Prepare movies on their page",
+  "aju_ahead_help": "When you stay on “Play” for a few seconds, the app starts downloading the index so playback begins sooner. Only works if your account allows two or more connections."
 }

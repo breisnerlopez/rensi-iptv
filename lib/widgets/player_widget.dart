@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:rensi_iptv/qa/qa_mode.dart';
+import 'package:rensi_iptv/repositories/prefs/qa_prefs.dart';
 import 'package:rensi_iptv/services/playlist_problem.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
@@ -2306,10 +2308,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// En la TV las películas y los episodios se abren por [QuickOpen], también al
   /// reabrir: nunca hay dos conexiones con el proveedor.
   Future<void> _prepareQuickOpen() async {
-    if (!ResponsiveHelper.isTelevisionDevice ||
-        contentItem.contentType == ContentType.liveStream) {
-      return;
-    }
+    if (!ResponsiveHelper.isTelevisionDevice) return;
+    // También ante un directo, que no pasa por el intermediario.
+    await QuickOpen.stopAhead();
+    if (contentItem.contentType == ContentType.liveStream) return;
     await QuickOpen.ready();
     if (!QuickOpen.running) return;
     await _setQuickTimeout(true);
@@ -4563,11 +4565,18 @@ class _PlayerWidgetState extends State<PlayerWidget>
         resumeOnReturn: resumeOnReturn);
   }
 
+  /// Solo en la app de pruebas: [qaLavf].
+  static String _qaLavf = '';
+
   /// Tune libmpv (via media_kit) for smooth IPTV playback on low-power Android
   /// TV boxes (e.g. Amlogic Mi Box). NOTE: `hwdec`/`vo` are intentionally NOT set
   /// here: VideoDecoderSession owns them, and the AndroidVideoController writes
   /// them AFTER this runs.
   Future<void> _tuneForPerformance() async {
+    if (kRensiQa) {
+      final more = await qaLavf.read();
+      _qaLavf = more.isEmpty ? '' : ',$more';
+    }
     if (_player.platform is NativePlayer) {
       final isLive =
           widget.contentItem.contentType == ContentType.liveStream;
@@ -4604,7 +4613,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         set(
             'demuxer-lavf-o',
             'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,'
-                'reconnect_delay_max=5');
+                'reconnect_delay_max=5$_qaLavf');
         // DESENTRELAZADO: mucho contenido IPTV es ENTRELAZADO (1080i/576i) y sin
         // desentrelazar se ve con microcortes/"peine" — justo el síntoma de
         // "algunos formatos cortan". mpv solo desentrelaza los frames MARCADOS
