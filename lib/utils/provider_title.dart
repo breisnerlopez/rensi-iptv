@@ -60,6 +60,13 @@ final _article = RegExp(
 /// ÚLTIMO SUB».
 const _words = {'SUB', 'CAM', 'TS', 'MULTI'};
 
+/// Competiciones cuyo nombre va delante de la barra: «WWE | RAW», «UFC | 300».
+const _events = {
+  'WWE', 'AEW', 'UFC', 'NBA', 'WNBA', 'NFL', 'MLB', 'NHL', 'MLS', 'NXT', //
+  'TNA', 'PFL', 'UEFA', 'FIFA', 'ATP', 'WTA', 'NASCAR',
+};
+final _eventPrefix = RegExp(r'^\W*([A-Z]+)\s*[|┃│]');
+
 /// Queda algo que leer: un corte que deja una sola letra o cifra no vale.
 bool _readable(String s) =>
     RegExp(r'[\p{L}\p{N}]', unicode: true).allMatches(s).length > 1;
@@ -130,7 +137,14 @@ List<String>? _allTags(String text) {
   return out;
 }
 
-DetailTitle parseProviderTitle(String raw) {
+/// Para enseñar.
+DetailTitle parseProviderTitle(String raw) => _parse(raw);
+
+/// Para buscar en TMDb. Va aparte a propósito: retocar cómo se enseña un nombre
+/// no debe cambiar qué se pregunta.
+String searchTitle(String raw) => _parse(raw, trimDecor: false).title;
+
+DetailTitle _parse(String raw, {bool trimDecor = true}) {
   final original = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
   var t = original.replaceAll(_extension, '').trim();
   int? year;
@@ -163,6 +177,10 @@ DetailTitle parseProviderTitle(String raw) {
   });
   t = t.replaceAll(RegExp(r'\s+'), ' ').trim();
 
+  // «Título ★ (2024)»: sin lo de detrás, la estrella queda al final.
+  String bare(String s) => trimDecor ? s.replaceAll(_edgeDecor, '') : s;
+  t = bare(t);
+
   // Etiquetas sueltas al final. Solo en MAYÚSCULAS (o con cifras): así «Cam»
   // como nombre propio al final de un título sobrevive.
   while (true) {
@@ -173,7 +191,7 @@ DetailTitle parseProviderTitle(String raw) {
     final previous = words[words.length - 2];
     if (last.toUpperCase() == 'FPS' && previous == '60') {
       addAll(const ['60 FPS']);
-      t = words.sublist(0, words.length - 2).join(' ');
+      t = bare(words.sublist(0, words.length - 2).join(' '));
       continue;
     }
     final tag = _tags[last.toUpperCase()];
@@ -186,7 +204,7 @@ DetailTitle parseProviderTitle(String raw) {
         break;
       }
       if (tag.isNotEmpty) addAll([tag]);
-      t = words.sublist(0, words.length - 1).join(' ');
+      t = bare(words.sublist(0, words.length - 1).join(' '));
       continue;
     }
     break;
@@ -228,11 +246,47 @@ DetailTitle providerTitle(String raw) =>
 /// Solo el título, para tarjetas y rótulos.
 String cleanProviderTitle(String raw) => providerTitle(raw).title;
 
-/// La insignia que cabe en una tarjeta: la calidad que distingue la copia.
-String? cardBadge(String raw) => providerTitle(raw)
+/// El título del catálogo. [clean] es la columna ya limpia, que quita cualquier
+/// código corto antes de una barra, también el que es parte del nombre.
+String catalogTitle(String raw, String clean) => cleanProviderTitle(
+    _events.contains(_eventPrefix.firstMatch(raw)?[1]) ? raw : clean);
+
+/// Copia grabada en un cine, con la marca que trae su nombre.
+String? filmedBadge(String raw) => providerTitle(raw)
     .badges
-    .where(const {'4K', '60 FPS', 'IMAX', 'CAM', 'HDTS', 'TS'}.contains)
+    .where(const {'CAM', 'HDTS', 'TS'}.contains)
     .firstOrNull;
+
+/// La calidad que guarda el catálogo, que junta en «CAM» todo lo grabado en un
+/// cine, con la misma palabra que en el Inicio y la ficha.
+String? qualityLabel(String raw, String? quality) =>
+    quality == 'CAM' ? filmedBadge(raw) ?? quality : quality;
+
+/// La insignia que cabe en una tarjeta: la calidad que distingue la copia. Que
+/// esté grabada en un cine pesa más que la resolución que declare.
+String? cardBadge(String raw) =>
+    filmedBadge(raw) ??
+    providerTitle(raw)
+        .badges
+        .where(const {'4K', '60 FPS', 'IMAX'}.contains)
+        .firstOrNull;
+
+final _kindOnly =
+    RegExp(r'^(series?|pel[ií]culas?|movies?|vod|tv)$', caseSensitive: false);
+
+/// Géneros para leer. Algún proveedor repite ahí su categoría («AMZN | Series»):
+/// se va la plataforma, y si solo queda «Series», no dice nada y se va entero.
+/// Null si no queda ninguno.
+String? cleanGenre(String? raw) {
+  final out = [
+    for (final g in (raw ?? '').split(','))
+      if (g.trim() case final own when own.isNotEmpty)
+        if (own.replaceFirst(_langPrefix, '') case final cut
+            when cut == own || !_kindOnly.hasMatch(cut))
+          cut,
+  ];
+  return out.isEmpty ? null : out.join(', ');
+}
 
 // «#1 HITS» y «-18» llevan ahí parte del nombre.
 final _groupEdges = RegExp(

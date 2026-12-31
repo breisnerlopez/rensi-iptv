@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/database/title_cleaner.dart';
 import 'package:rensi_iptv/utils/provider_title.dart';
 
 void main() {
@@ -86,6 +87,80 @@ void main() {
     ]) {
       expect(cleanGroupName(raw), clean, reason: raw);
       expect(cleanGroupName(clean), clean, reason: 'dos veces: $raw');
+    }
+  });
+
+  test('la estrella final se va también delante del año y de las marcas', () {
+    for (final (raw, title) in [
+      ('★ Una Obra ★ (1984)', 'Una Obra'),
+      ('Una Obra ★ LATINO HDTS (1984)', 'Una Obra'),
+      ('Una Obra ★ [60 FPS]', 'Una Obra'),
+      ('Una Obra ★ 60 FPS', 'Una Obra'),
+      ('WALL★E (2008)', 'WALL★E'),
+      ('★★★ (1984)', '★★★ (1984)'),
+    ]) {
+      expect(cleanProviderTitle(raw), title, reason: raw);
+    }
+  });
+
+  test('lo que se pregunta a TMDb no cambia con lo que se enseña', () {
+    for (final (raw, asked) in [
+      ('★ Una Obra ★ (1984)', 'Una Obra ★'),
+      ('Una Obra ★ LATINO HDTS', 'Una Obra ★'),
+      ('NF | Una Obra (1984)', 'Una Obra'),
+      ('WWE | RAW', 'WWE | RAW'),
+      ('Una Obra LATINO HDTS (1984)', 'Una Obra'),
+    ]) {
+      expect(searchTitle(raw), asked, reason: raw);
+    }
+  });
+
+  test('el catálogo no corta el nombre de una competición', () {
+    String shown(String raw) =>
+        catalogTitle(raw, deriveKeys(CatalogRaw(name: raw)).title);
+    for (final (raw, title) in [
+      ('WWE | RAW', 'WWE | RAW'),
+      ('WWE | RAW [60 FPS] (2019)', 'WWE | RAW'),
+      ('★ UFC | 300 HD', 'UFC | 300'),
+      ('NF | Una Obra', 'Una Obra'),
+      ('XYZ | Una Obra', 'Una Obra'),
+    ]) {
+      expect(shown(raw), title, reason: raw);
+    }
+    // La columna, que es la que ordena y la que sale hacia fuera, no cambia.
+    expect(deriveKeys(const CatalogRaw(name: 'WWE | RAW')).title, 'RAW');
+  });
+
+  test('una copia de cine lleva la misma insignia en todas partes', () {
+    for (final (raw, badge) in [
+      ('Una Obra LATINO HDTS (1982)', 'HDTS'),
+      ('Una Obra 4K HDTS', 'HDTS'),
+      ('Una Obra HDCAM', 'CAM'),
+      ('Una Obra (CAM)', 'CAM'),
+    ]) {
+      final stored = deriveKeys(CatalogRaw(name: raw)).quality;
+      expect(stored, 'CAM', reason: raw);
+      expect(cardBadge(raw), badge, reason: raw);
+      expect(qualityLabel(raw, stored), badge, reason: raw);
+      expect(cleanProviderTitle(raw), 'Una Obra', reason: raw);
+    }
+    expect(qualityLabel('Una Obra', 'CAM'), 'CAM');
+    expect(qualityLabel('Una Obra 4K', '4K'), '4K');
+    expect(qualityLabel('Una Obra', null), isNull);
+  });
+
+  test('el género no enseña la plataforma', () {
+    for (final (raw, shown) in [
+      ('AMZN | Series', null),
+      ('NF | Drama', 'Drama'),
+      ('AMZN | Series, Comedia', 'Comedia'),
+      ('Acción, Aventura', 'Acción, Aventura'),
+      ('Action | Comedy', 'Action | Comedy'),
+      ('Series', 'Series'),
+      (' ', null),
+      (null, null),
+    ]) {
+      expect(cleanGenre(raw), shown, reason: raw);
     }
   });
 }

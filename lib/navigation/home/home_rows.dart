@@ -391,7 +391,7 @@ class HomeSpotlight {
     final live = item.contentType == ContentType.liveStream;
     final series = item.seriesStream;
     final rating = (item.vodStream?.rating ?? series?.rating ?? '').trim();
-    final genre = (item.vodStream?.genre ?? series?.genre ?? '')
+    final genre = (cleanGenre(item.vodStream?.genre ?? series?.genre) ?? '')
         .split(',')
         .first
         .trim();
@@ -434,7 +434,7 @@ class HomeSpotlight {
         rating: (e.rating ?? 0) > 0 ? '${e.rating}' : null,
         meta: [
           if (e.year != null) '${e.year}',
-          if ((e.genre ?? '').split(',').first.trim() case final g
+          if ((cleanGenre(e.genre) ?? '').split(',').first.trim() case final g
               when g.isNotEmpty)
             g,
           ...providerTitle(e.rawName).badges,
