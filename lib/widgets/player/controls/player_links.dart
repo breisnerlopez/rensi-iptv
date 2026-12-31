@@ -1,6 +1,8 @@
 // Lo que los controles usan de otros módulos sin importarlos. Cada función la
 // conecta su dueño una vez al arrancar la app; mientras esté a null, la opción
 // correspondiente no aparece.
+import 'dart:io';
+
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 
 import 'player_controls_delegate.dart';
@@ -14,6 +16,30 @@ abstract final class PlayerLinks {
   /// descargas ceden la conexión de esa cuenta. Se conecta con
   /// `PlayerLinks.beforeOpen = DownloadService.instance.yieldTo`.
   static Future<void> Function(String url)? beforeOpen;
+
+  /// Qué contesta el servidor a [url], o null si calla o no se llega a él. Solo
+  /// se lee el código: la conexión se corta sin bajar nada.
+  static Future<int?> Function(String url, String userAgent) httpStatus =
+      _httpStatus;
+
+  static Future<int?> _httpStatus(String url, String userAgent) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null || !uri.isScheme('http') && !uri.isScheme('https')) {
+      return null;
+    }
+    final client = HttpClient()..userAgent = userAgent;
+    try {
+      return await client
+          .getUrl(uri)
+          .then((r) => r.close())
+          .then((r) => r.statusCode)
+          .timeout(const Duration(seconds: 5));
+    } catch (_) {
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
 
   /// Identidad en la cola: dos listas pueden usar el mismo id para canales
   /// distintos, y la búsqueda las mezcla.
