@@ -59,7 +59,9 @@ class LiveStream {
       playlistId: driftLiveStream.playlistId,
       tvArchive: driftLiveStream.tvArchive,
       tvArchiveDuration: driftLiveStream.tvArchiveDuration,
-      number: driftLiveStream.channelNumber,
+      number: driftLiveStream.channelNumber == 0
+          ? null
+          : driftLiveStream.channelNumber,
     );
   }
 

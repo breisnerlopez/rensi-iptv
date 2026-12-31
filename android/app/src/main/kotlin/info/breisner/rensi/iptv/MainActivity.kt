@@ -302,6 +302,7 @@ class MainActivity : AudioServiceActivity() {
             ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
         if (!replayed) tvLinkOf(intent)?.let { pendingTvLink = it }
         assistantSearch.attach(flutterEngine, if (replayed) null else intent)
+        VisibleFiles.attach(applicationContext, flutterEngine)
         openWith.attach(applicationContext, flutterEngine, if (replayed) null else intent)
 
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, callStateChannel)

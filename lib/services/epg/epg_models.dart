@@ -108,7 +108,7 @@ class EpgChannelRef {
   /// `tvg-shift` del M3U.
   final int shiftSeconds;
 
-  /// Posición en la lista del proveedor, desde 1.
+  /// Número del proveedor o, si no lo da, posición en su lista desde 1.
   final int number;
 
   bool get hasArchive => archiveDays > 0;

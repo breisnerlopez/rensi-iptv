@@ -148,6 +148,77 @@ void main() {
       expect(pressed, 1, reason: 'una pulsación nueva sí cuenta');
     });
 
+    testWidgets('OK con ABAJO apretado: ni otra fila aquí ni pasos allí',
+        (t) async {
+      await pumpAt(
+          t,
+          Builder(
+            builder: (context) => RensiScreen(
+              child: ListView(children: [
+                for (var i = 0; i < 9; i++)
+                  RensiFocusable(
+                    key: ValueKey('f:row:$i'),
+                    autofocus: i == 0,
+                    // Como la ficha: tarda un poco en abrirse.
+                    onPressed: () => Future<void>.delayed(
+                        const Duration(milliseconds: 200),
+                        () => context.mounted
+                            ? Navigator.of(context).push(MaterialPageRoute<void>(
+                                builder: (_) => RensiScreen(
+                                      child: Column(children: [
+                                        for (var j = 0; j < 9; j++)
+                                          RensiFocusable(
+                                            key: ValueKey('f:ficha:$j'),
+                                            autofocus: j == 0,
+                                            onPressed: () {},
+                                            child: Text('$j'),
+                                          ),
+                                      ]),
+                                    )))
+                            : null),
+                    child: SizedBox(height: 40, child: Text('$i')),
+                  ),
+              ]),
+            ),
+          ),
+          tv960);
+      await t.pump();
+      Future<void> hold(int times) async {
+        for (var i = 0; i < times; i++) {
+          await t.sendKeyRepeatEvent(kDown);
+          await t.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      await t.sendKeyDownEvent(kDown);
+      await hold(2);
+      final row = focusedKey();
+      expect(row, isNot('f:row:0'));
+      await t.sendKeyDownEvent(kOk);
+      await t.sendKeyUpEvent(kOk);
+      await hold(10);
+      expect(focusedKey(), 'f:ficha:0');
+      await t.sendKeyUpEvent(kDown);
+      await key(t, kDown);
+      expect(focusedKey(), 'f:ficha:1', reason: 'una pulsación nueva sí');
+      await androidBack(t);
+      await settle(t);
+      expect(focusedKey(), row);
+
+      // La pantalla se abre sola con la flecha ya apretada.
+      await key(t, kOk);
+      await t.sendKeyDownEvent(kUp);
+      final up = focusedKey();
+      await hold(0);
+      for (var i = 0; i < 8; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+        await t.sendKeyRepeatEvent(kUp);
+      }
+      expect(focusedKey(), 'f:ficha:0');
+      await t.sendKeyUpEvent(kUp);
+      expect(up, isNotNull);
+    });
+
     testWidgets('en un póster del Inicio y de Mi lista: «Más opciones»',
         (t) async {
       late Playlist p;

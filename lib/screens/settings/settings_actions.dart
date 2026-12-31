@@ -162,7 +162,7 @@ Future<List<M3uItem>?> _parsed(Future<List<M3uItem>> Function() parse) async {
 
 /// Da a cada elemento recién leído el id que ya tenía (misma dirección y mismo
 /// nombre, en orden de aparición): favoritos e historial apuntan a ese id. Con
-/// [byName], al que cambió de dirección lo identifica su título, si es único.
+/// [byName], también a lo que cambió de dirección: ver [_matchChanged].
 List<M3uItem> keepM3uItemIds({
   required List<M3uItem> oldItems,
   required List<M3uItem> newItems,
@@ -187,28 +187,89 @@ List<M3uItem> keepM3uItemIds({
   ];
   if (!byName) return kept;
 
-  final taken = {for (final i in kept) i.id};
-  Map<(Object, String), List<M3uItem>> titles(Iterable<M3uItem> items) {
-    final out = <(Object, String), List<M3uItem>>{};
-    for (final i in items) {
-      final name = i.name ?? '';
-      if (name.isNotEmpty) (out[(i.contentType, name)] ??= []).add(i);
+  return _matchChanged(oldItems, newItems, kept);
+}
+
+/// Empareja lo que cambió de dirección al cambiar la clave, de la pista más
+/// segura a la menos. Lo que admita más de una pareja se queda sin enlazar.
+List<M3uItem> _matchChanged(
+  List<M3uItem> oldItems,
+  List<M3uItem> newItems,
+  List<M3uItem> kept,
+) {
+  final oldIds = {for (final o in oldItems) o.id};
+  // Posición en la lista nueva → id que ya tenía.
+  final ids = {
+    for (final (n, i) in kept.indexed)
+      if (oldIds.contains(i.id)) n: i.id,
+  };
+  final taken = ids.values.toSet();
+
+  Map<Object, List<int>> group(
+      List<M3uItem> items, Object? Function(M3uItem) keyOf) {
+    final out = <Object, List<int>>{};
+    for (final (n, item) in items.indexed) {
+      if (keyOf(item) case final key?) (out[key] ??= []).add(n);
     }
     return out;
   }
 
-  final before = titles(oldItems.where((i) => !taken.contains(i.id)));
-  final now = titles(newItems);
+  void match(Object? Function(M3uItem) keyOf, {bool byPosition = false}) {
+    final before = group(oldItems, keyOf);
+    group(newItems, keyOf).forEach((key, now) {
+      final was = before[key];
+      if (was == null || was.length != now.length) return;
+      if (was.length > 1) {
+        if (!byPosition) return;
+        // Si a alguno lo distingue su dirección, el orden no dice nada.
+        if (now.any(ids.containsKey) ||
+            was.any((n) => taken.contains(oldItems[n].id))) {
+          return;
+        }
+      }
+      for (final (k, n) in now.indexed) {
+        final id = oldItems[was[k]].id;
+        if (!ids.containsKey(n) && taken.add(id)) ids[n] = id;
+      }
+    });
+  }
+
+  String? name(M3uItem i) => (i.name ?? '').isEmpty ? null : i.name;
+  // Lo que no cambia con la clave: el número del vídeo, al final de la ruta.
+  final files = {
+    for (final i in oldItems.followedBy(newItems)) i.url: _streamFile(i.url),
+  };
+  match((i) => switch ((name(i), files[i.url])) {
+        (final n?, final f?) => (i.contentType, n, i.groupTitle, f.file),
+        _ => null,
+      });
+  match((i) => switch ((name(i), files[i.url])) {
+        (final n?, final f?) => (i.contentType, n, f.file),
+        _ => null,
+      });
+  match((i) => name(i) == null ? null : (i.contentType, i.name));
+  // Renombrado: mismo número y mismo servidor; en otro sería otro vídeo.
+  match((i) => switch (files[i.url]) {
+        final f? => (i.contentType, f.host, f.file),
+        _ => null,
+      });
+  match((i) => name(i) == null ? null : (i.contentType, i.name, i.groupTitle),
+      byPosition: true);
+
   return [
-    for (final i in kept)
-      switch ((
-        before[(i.contentType, i.name ?? '')],
-        now[(i.contentType, i.name ?? '')],
-      )) {
-        ([final old], [_]) => i.copyWith(id: old.id),
-        _ => i,
-      },
+    for (final (n, item) in newItems.indexed)
+      ids[n] == null ? item : item.copyWith(id: ids[n]),
   ];
+}
+
+final _numbered = RegExp(r'^\d+(\.\w+)?$');
+
+({String host, String file})? _streamFile(String url) {
+  final uri = Uri.tryParse(url);
+  final file = uri?.pathSegments.lastOrNull;
+  return uri == null || file == null || !_numbered.hasMatch(file)
+      ? null
+      : (host: uri.host.toLowerCase(), file: file);
 }
 
 Future<void> openCategories(BuildContext context, SettingsStore store) async {

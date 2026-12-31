@@ -22,6 +22,7 @@ import 'package:rensi_iptv/navigation/source_panel.dart';
 import 'package:rensi_iptv/redesign/list_redesign.dart';
 import 'package:rensi_iptv/redesign/live_redesign.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
+import 'package:rensi_iptv/repositories/prefs/ajustes_prefs.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/m3u/m3u_home_screen.dart';
 import 'package:rensi_iptv/screens/xtream-codes/xtream_code_home_screen.dart';
@@ -376,17 +377,80 @@ void main() {
       expect(await launch(), isNull, reason: 'solo una vez por arranque');
     });
 
-    test('si Android la mató hace poco, se vuelve a donde se estaba',
-        () async {
-      ResumePoint.rememberSection('p1', AppSection.series);
-      ResumePoint.rememberFocus('p1', AppSection.series, 'algo');
-      await ResumePoint.save();
+    /// Se estaba en Películas, en «algo», y la app deja de estar.
+    Future<void> leaveFromMovies({bool closed = false}) async {
+      ResumePoint.rememberSection('p1', AppSection.movies);
+      ResumePoint.rememberFocus('p1', AppSection.movies, 'algo');
+      await ResumePoint.save(closed: closed);
       ResumePoint.reset();
-      final plan = (await launch())!;
-      expect(plan.section, AppSection.series);
-      expect(ResumePoint.takeFocus('p1', AppSection.series), 'algo');
-      expect(ResumePoint.takeFocus('p1', AppSection.series), isNull);
-    });
+    }
+
+    const expected = {
+      'home': AppSection.home,
+      'movies': AppSection.movies,
+      'series': AppSection.series,
+      'live': AppSection.live,
+      'channel': AppSection.live,
+      'last': AppSection.movies,
+    };
+    test('hay una prueba por valor del ajuste',
+        () => expect(expected.keys, unorderedEquals(startSectionValues)));
+
+    for (final MapEntry(key: value, value: section) in expected.entries) {
+      for (final closed in [false, true]) {
+        test('en frío con «$value», ${closed ? 'tras ATRÁS' : 'la cerró el sistema'}: '
+            'manda el ajuste', () async {
+          await UserPreferences.setStartSection(value);
+          await leaveFromMovies(closed: closed);
+          ResumePoint.process = 'otro';
+          final plan = (await launch())!;
+          expect(plan.section, section);
+          expect(plan.playLastChannel, value == 'channel');
+          expect(plan.restoreFocus, value == 'last');
+          expect(ResumePoint.takeFocus('p1', AppSection.movies),
+              value == 'last' ? 'algo' : isNull);
+        });
+      }
+
+      test('proceso vivo con «$value»: se retoma donde se estaba', () async {
+        await UserPreferences.setStartSection(value);
+        await leaveFromMovies();
+        final plan = (await launch())!;
+        expect(plan.section, AppSection.movies);
+        expect(plan.playLastChannel, isFalse);
+        expect(ResumePoint.takeFocus('p1', AppSection.movies), 'algo');
+      });
+
+      testWidgets('volver de segundo plano con «$value» no mueve nada',
+          (t) async {
+        final b = t.binding;
+        addTearDown(
+            () => b.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+        await UserPreferences.setStartSection(value);
+        late Playlist p;
+        await t.runAsync(() async => p = await seedXtreamHome(harnessDb));
+        await pumpAt(t, XtreamCodeHomeScreen(playlist: p), tv960);
+        await settle(t);
+        shell(t).goTo(AppSection.settings);
+        await settle(t);
+        final was = focusedKey();
+        for (final s in [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          b.handleAppLifecycleStateChanged(s);
+          await t.pump(const Duration(milliseconds: 100));
+        }
+        await settle(t);
+        expect(shell(t).current, AppSection.settings);
+        expect(focusedKey(), was);
+        await t.pump(const Duration(seconds: 2));
+      });
+    }
 
     test('si se salió con ATRÁS, o era otra lista, no', () async {
       ResumePoint.rememberSection('p1', AppSection.series);
@@ -495,7 +559,7 @@ void main() {
     b.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     b.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     await t.pump(const Duration(seconds: 2));
-    ResumePoint.reset(); // el proceso muere
+    ResumePoint.reset();
     final plan = await ResumePoint.launch('p1');
     expect(plan!.section, AppSection.home, reason: 'manda start_section');
   });
