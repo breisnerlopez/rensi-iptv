@@ -1,0 +1,253 @@
+{
+ "schemaVersion": 1,
+ "exportedAt": "2026-12-31T13:48:51.240778Z",
+ "includesSecrets": true,
+ "playlists": [
+  {
+   "id": "lista-xtream",
+   "name": "Casa Ñandú",
+   "type": "PlaylistType.xtream",
+   "url": "http://10.0.2.2:8961",
+   "username": "qa",
+   "password": "qa",
+   "createdAt": "2026-12-31T08:48:49.475320"
+  },
+  {
+   "id": "lista-m3u",
+   "name": "Lista M3U",
+   "type": "PlaylistType.m3u",
+   "url": "http://10.0.2.2:8962/list.m3u",
+   "username": null,
+   "password": null,
+   "createdAt": "2026-12-31T08:48:49.475320"
+  }
+ ],
+ "settings": {
+  "last_playlist": "lista-xtream",
+  "volume": 63.0,
+  "audio_track": "spa",
+  "subtitle_track": "eng",
+  "video_quality": "1080",
+  "background_play": false,
+  "subtitle_font_size": 41.0,
+  "subtitle_height": 1.7,
+  "subtitle_letter_spacing": 1.5,
+  "subtitle_word_spacing": 2.5,
+  "subtitle_text_color": 4294962688,
+  "subtitle_background_color": 855638016,
+  "subtitle_font_weight": 6,
+  "subtitle_text_align": 0,
+  "subtitle_padding": 30.0,
+  "locale": "es",
+  "hidden_categories": [
+   "101",
+   "301"
+  ],
+  "theme_mode": "system",
+  "brightness_gesture": false,
+  "volume_gesture": false,
+  "seek_gesture": false,
+  "speed_up_on_long_press": false,
+  "seek_on_double_tap": false,
+  "auto_pip_on_home": false,
+  "tv_standalone_allowed": true,
+  "pause_cast_on_call": false
+ },
+ "credentials": {
+  "tmdb": "0123456789abcdef0123456789abcdef"
+ },
+ "watchHistory": [
+  {
+   "playlist_id": "lista-xtream",
+   "content_type": 1,
+   "stream_id": "1002",
+   "series_id": null,
+   "watch_duration": 2407000,
+   "total_duration": 5400000,
+   "last_watched": "2026-12-31T10:48:49.000Z",
+   "image_path": null,
+   "title": "A medias",
+   "container_extension": null,
+   "provider_id": null
+  },
+  {
+   "playlist_id": "lista-xtream",
+   "content_type": 1,
+   "stream_id": "1003",
+   "series_id": null,
+   "watch_duration": 5347000,
+   "total_duration": 5400000,
+   "last_watched": "2026-12-30T11:48:49.000Z",
+   "image_path": null,
+   "title": "Terminada",
+   "container_extension": null,
+   "provider_id": null
+  },
+  {
+   "playlist_id": "lista-xtream",
+   "content_type": 2,
+   "stream_id": "5003101",
+   "series_id": "5003",
+   "watch_duration": 2707000,
+   "total_duration": 2700000,
+   "last_watched": "2026-12-30T09:48:49.000Z",
+   "image_path": null,
+   "title": "Episodio 1",
+   "container_extension": null,
+   "provider_id": null
+  },
+  {
+   "playlist_id": "lista-xtream",
+   "content_type": 2,
+   "stream_id": "5003102",
+   "series_id": "5003",
+   "watch_duration": 1207000,
+   "total_duration": 2700000,
+   "last_watched": "2026-12-30T10:48:49.000Z",
+   "image_path": null,
+   "title": "Episodio 2",
+   "container_extension": null,
+   "provider_id": null
+  },
+  {
+   "playlist_id": "lista-xtream",
+   "content_type": 2,
+   "stream_id": "5004101",
+   "series_id": null,
+   "watch_duration": 607000,
+   "total_duration": 2700000,
+   "last_watched": "2026-12-29T11:48:49.000Z",
+   "image_path": null,
+   "title": "Episodio sin serie",
+   "container_extension": null,
+   "provider_id": null
+  },
+  {
+   "playlist_id": "lista-xtream",
+   "content_type": 0,
+   "stream_id": "9001",
+   "series_id": null,
+   "watch_duration": 307000,
+   "total_duration": 0,
+   "last_watched": "2026-12-31T08:48:49.000Z",
+   "image_path": null,
+   "title": "Canal 1",
+   "container_extension": null,
+   "provider_id": null
+  },
+  {
+   "playlist_id": "lista-m3u",
+   "content_type": 0,
+   "stream_id": "f0454f7d-fb29-4e69-b8bf-b5a50afe76e9",
+   "series_id": null,
+   "watch_duration": 187000,
+   "total_duration": 0,
+   "last_watched": "2026-12-31T07:48:49.000Z",
+   "image_path": null,
+   "title": "Canal 1",
+   "container_extension": null,
+   "provider_id": null
+  },
+  {
+   "playlist_id": "__cast__:movil-1",
+   "content_type": 1,
+   "stream_id": "1005",
+   "series_id": null,
+   "watch_duration": 1987000,
+   "total_duration": 5400000,
+   "last_watched": "2026-12-31T12:48:49.000Z",
+   "image_path": null,
+   "title": "Enviada con cuenta",
+   "container_extension": "mkv",
+   "provider_id": "lista-xtream"
+  },
+  {
+   "playlist_id": "__cast__:movil-1",
+   "content_type": 2,
+   "stream_id": "5003102",
+   "series_id": "5003",
+   "watch_duration": 727000,
+   "total_duration": 2700000,
+   "last_watched": "2026-12-31T11:48:49.000Z",
+   "image_path": null,
+   "title": "Episodio enviado",
+   "container_extension": "mp4",
+   "provider_id": "lista-xtream"
+  },
+  {
+   "playlist_id": "__cast__",
+   "content_type": 1,
+   "stream_id": "1009",
+   "series_id": null,
+   "watch_duration": 3007000,
+   "total_duration": 6000000,
+   "last_watched": "2026-12-30T07:48:49.000Z",
+   "image_path": null,
+   "title": "Enviada antigua",
+   "container_extension": null,
+   "provider_id": null
+  }
+ ],
+ "favorites": [
+  {
+   "id": "2730f615-901b-4935-882d-64cb250b5d83",
+   "playlist_id": "lista-xtream",
+   "content_type": 1,
+   "stream_id": "1001",
+   "episode_id": null,
+   "m3u_item_id": null,
+   "name": "Película favorita",
+   "image_path": "http://10.0.2.2:8961/img/m1.png",
+   "created_at": "2026-12-31T13:48:50.000Z",
+   "updated_at": "2026-12-31T13:48:50.000Z"
+  },
+  {
+   "id": "8419834d-fcf4-4ef8-a9b8-df584fd42f52",
+   "playlist_id": "lista-xtream",
+   "content_type": 1,
+   "stream_id": "1044",
+   "episode_id": null,
+   "m3u_item_id": null,
+   "name": "Otra película",
+   "image_path": "http://10.0.2.2:8961/img/m1.png",
+   "created_at": "2026-12-31T13:48:50.000Z",
+   "updated_at": "2026-12-31T13:48:50.000Z"
+  },
+  {
+   "id": "a4fee15c-4903-42e0-97f0-661b0dc422c3",
+   "playlist_id": "lista-xtream",
+   "content_type": 2,
+   "stream_id": "5003",
+   "episode_id": null,
+   "m3u_item_id": null,
+   "name": "Serie favorita",
+   "image_path": "http://10.0.2.2:8961/img/m1.png",
+   "created_at": "2026-12-31T13:48:50.000Z",
+   "updated_at": "2026-12-31T13:48:50.000Z"
+  },
+  {
+   "id": "c12bca1f-23c8-4e5d-bd87-a84be1055654",
+   "playlist_id": "lista-xtream",
+   "content_type": 0,
+   "stream_id": "9002",
+   "episode_id": null,
+   "m3u_item_id": null,
+   "name": "Canal 2",
+   "image_path": "http://10.0.2.2:8961/img/m1.png",
+   "created_at": "2026-12-31T13:48:50.000Z",
+   "updated_at": "2026-12-31T13:48:50.000Z"
+  },
+  {
+   "id": "5d1430da-5ecd-4643-b77f-432a098c9cc0",
+   "playlist_id": "lista-m3u",
+   "content_type": 0,
+   "stream_id": "f0454f7d-fb29-4e69-b8bf-b5a50afe76e9",
+   "episode_id": null,
+   "m3u_item_id": "f0454f7d-fb29-4e69-b8bf-b5a50afe76e9",
+   "name": "Canal 1",
+   "image_path": "",
+   "created_at": "2026-12-31T13:48:50.000Z",
+   "updated_at": "2026-12-31T13:48:50.000Z"
+  }
+ ]
+}
