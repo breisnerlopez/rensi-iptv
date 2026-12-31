@@ -1,0 +1,243 @@
+{
+  "fic_movie_kicker": "Movie",
+  "fic_series_kicker": "Series",
+  "fic_play": "Play",
+  "fic_resume_from": "Resume from {time}",
+  "@fic_resume_from": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "fic_from_start": "From the beginning",
+  "fic_watch_again": "Watch again",
+  "fic_time_left": "{time} left",
+  "@fic_time_left": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "fic_my_list": "My list",
+  "fic_in_my_list": "In my list",
+  "fic_mark_watched": "Mark watched",
+  "fic_watched": "Watched",
+  "fic_more": "More",
+  "fic_more_info": "More information",
+  "fic_download": "Download",
+  "fic_downloading": "Downloading {percent}%",
+  "@fic_downloading": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "fic_download_pause": "Pause download",
+  "fic_download_resume": "Resume download",
+  "fic_download_retry": "Retry download",
+  "fic_download_delete": "Delete download",
+  "fic_downloaded": "Downloaded",
+  "fic_download_started": "Added to downloads",
+  "fic_action_failed": "That didn’t work. Try again.",
+  "fic_remove_history": "Remove from history",
+  "fic_history_removed": "Removed from history",
+  "fic_undo": "Undo last change",
+  "fic_undone": "Change undone",
+  "fic_similar": "More like this",
+  "fic_no_synopsis": "No synopsis available.",
+  "fic_read_more": "Read more",
+  "fic_read_less": "Show less",
+  "fic_country": "Country",
+  "fic_video": "Video",
+  "fic_audio": "Audio",
+  "fic_container": "Format",
+  "fic_added": "Added",
+  "fic_ep_code": "S{season} E{episode}",
+  "@fic_ep_code": {
+    "placeholders": {
+      "season": {
+        "type": "int"
+      },
+      "episode": {
+        "type": "int"
+      }
+    }
+  },
+  "fic_special_code": "Special {episode}",
+  "@fic_special_code": {
+    "placeholders": {
+      "episode": {
+        "type": "int"
+      }
+    }
+  },
+  "fic_season": "Season {number}",
+  "@fic_season": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "fic_specials": "Specials",
+  "fic_episode": "Episode {number}",
+  "@fic_episode": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "fic_continue_ep": "Continue {code}",
+  "@fic_continue_ep": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "fic_start_ep": "Start {code}",
+  "@fic_start_ep": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "fic_next_ep": "Next episode · {code}",
+  "@fic_next_ep": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "fic_rewatch_ep": "Watch again {code}",
+  "@fic_rewatch_ep": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "fic_goto_episode": "Go to episode…",
+  "fic_goto_title": "Go to episode",
+  "fic_goto_range": "From {first} to {last}",
+  "@fic_goto_range": {
+    "placeholders": {
+      "first": {
+        "type": "int"
+      },
+      "last": {
+        "type": "int"
+      }
+    }
+  },
+  "fic_goto_go": "Go",
+  "fic_goto_erase": "Erase",
+  "fic_goto_missing": "There is no episode {number} in this season",
+  "@fic_goto_missing": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "fic_ep_actions": "Episode options",
+  "fic_season_actions": "Season options",
+  "fic_mark_ep_watched": "Mark as watched",
+  "fic_mark_ep_unwatched": "Mark as unwatched",
+  "fic_mark_until": "Watched up to here",
+  "fic_mark_season_watched": "Mark season as watched",
+  "fic_mark_season_unwatched": "Mark season as unwatched",
+  "fic_mark_series_watched": "Mark series as watched",
+  "fic_mark_series_unwatched": "Mark series as unwatched",
+  "fic_confirm_watched": "{count,plural, =1{Mark 1 episode as watched?} other{Mark {count} episodes as watched?}}",
+  "@fic_confirm_watched": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "fic_confirm_unwatched": "{count,plural, =1{Mark 1 episode as unwatched?} other{Mark {count} episodes as unwatched?}}",
+  "@fic_confirm_unwatched": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "fic_confirm_body": "You can undo it from «More».",
+  "fic_confirm_yes": "Mark",
+  "fic_done_watched": "{count,plural, =1{Marked as watched} other{{count} episodes marked as watched}}",
+  "@fic_done_watched": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "fic_done_unwatched": "{count,plural, =1{Marked as unwatched} other{{count} episodes marked as unwatched}}",
+  "@fic_done_unwatched": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "fic_seasons_count": "{count,plural, =1{1 season} other{{count} seasons}}",
+  "@fic_seasons_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "fic_episodes_count": "{count,plural, =1{1 episode} other{{count} episodes}}",
+  "@fic_episodes_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "fic_new": "New",
+  "fic_error_title": "Couldn’t load the series",
+  "fic_error_body": "Check your connection and try again.",
+  "fic_retry": "Retry",
+  "fic_empty_title": "No episodes yet",
+  "fic_empty_body": "Your provider hasn’t published any for this series.",
+  "fic_loading": "Loading",
+  "fic_trailer_failed": "Couldn’t open the trailer",
+  "fic_h_m": "{h} h {m} min",
+  "@fic_h_m": {
+    "placeholders": {
+      "h": {
+        "type": "int"
+      },
+      "m": {
+        "type": "int"
+      }
+    }
+  },
+  "fic_h": "{h} h",
+  "@fic_h": {
+    "placeholders": {
+      "h": {
+        "type": "int"
+      }
+    }
+  },
+  "fic_m": "{m} min",
+  "@fic_m": {
+    "placeholders": {
+      "m": {
+        "type": "int"
+      }
+    }
+  }
+}
