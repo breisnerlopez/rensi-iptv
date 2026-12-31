@@ -39,7 +39,7 @@ void main() {
     ('Acerca de Rensi y licencias', AboutScreen),
   ]) {
     testWidgets('Avanzado → $row', (tester) async {
-      await open(tester, 'Avanzado y acerca de', row);
+      await open(tester, 'Ayuda y acerca de', row);
       await ok(tester);
       await letDataIn(tester);
       expect(find.byType(screen), findsOneWidget);
@@ -67,7 +67,7 @@ void main() {
 
   testWidgets('actualizaciones: cada cuánto se busca y versiones de prueba',
       (tester) async {
-    await open(tester, 'Avanzado y acerca de', 'Buscar versiones nuevas');
+    await open(tester, 'Ayuda y acerca de', 'Buscar versiones nuevas');
     await ok(tester);
     await downTo(tester, 'Cada semana');
     await ok(tester);
@@ -84,7 +84,7 @@ void main() {
   });
 
   testWidgets('lo cambiado en Actualizaciones se ve al volver', (tester) async {
-    await open(tester, 'Avanzado y acerca de', 'Actualizaciones');
+    await open(tester, 'Ayuda y acerca de', 'Actualizaciones');
     await ok(tester);
     await letDataIn(tester);
     await tester.runAsync(() => UserPreferences.setUpdateCheck('never'));
