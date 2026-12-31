@@ -71,7 +71,7 @@ class QaPlayUrl extends QaCommand {
   const QaPlayUrl(this.url, {this.title = 'QA', this.live = false, this.positionMs});
 }
 
-enum QaAction { pause, resume, stop, state }
+enum QaAction { pause, resume, stop, state, reset, keep, texts, focusables, audio }
 
 class QaControl extends QaCommand {
   final QaAction action;
@@ -81,6 +81,50 @@ class QaControl extends QaCommand {
 class QaSeek extends QaCommand {
   final int positionMs;
   const QaSeek(this.positionMs);
+}
+
+/// Tecla mantenida: [key] es un código de Android o su nombre (`DPAD_DOWN`).
+class QaHold extends QaCommand {
+  final String key;
+  final int ms;
+  const QaHold(this.key, this.ms);
+}
+
+/// Pausa en un fotograma concreto.
+class QaFrame extends QaCommand {
+  final int number;
+  const QaFrame(this.number);
+}
+
+class QaLocale extends QaCommand {
+  final String code;
+  const QaLocale(this.code);
+}
+
+/// Publica o retira las filas de Google TV y «Seguir viendo».
+class QaTvRows extends QaCommand {
+  final bool on;
+  const QaTvRows(this.on);
+}
+
+/// Hace como si el dictado hubiera devuelto [text].
+class QaVoice extends QaCommand {
+  final String text;
+  const QaVoice(this.text);
+}
+
+/// Catálogo sintético escrito directamente en la base de datos, sin red.
+class QaSeedDb extends QaCommand {
+  final int movies, series, live;
+
+  /// Panel del que saldrían carátulas y vídeos (los ids son los de fake_panel.py).
+  final String url;
+  const QaSeedDb({
+    this.movies = 40000,
+    this.series = 5000,
+    this.live = 2900,
+    this.url = 'http://127.0.0.1:8799',
+  });
 }
 
 /// Traduce un intent a órdenes, siempre en este orden: preferencias, siembra y
@@ -137,7 +181,7 @@ List<QaCommand> parseQaIntent({
     ));
   }
   if (extras['qa_cmd'] case final raw?) {
-    out.add(_control(raw, extras['qa_ms']));
+    out.add(_control(raw, extras['qa_ms'], extras['qa_arg']));
   }
   if (uri != null) out.addAll(_parseUri(uri));
   if (out.isEmpty) out.add(const QaInvalid('extra qa_* desconocido'));
@@ -220,7 +264,23 @@ List<QaCommand> _parseUri(String raw) {
         ),
       ];
     default:
-      return [_control(order, q['ms'])];
+      return [
+        _control(
+          order,
+          q['ms'],
+          switch (order) {
+            'hold' => q['key'],
+            'frame' => q['n'],
+            'tv-rows' => q['on'],
+            'locale' => q['code'],
+            'voice-result' => q['text'],
+            'seed-db' => [q['movies'], q['series'], q['live'], q['url']]
+                .map((v) => v ?? '')
+                .join('|'),
+            _ => null,
+          },
+        ),
+      ];
   }
 }
 
@@ -273,14 +333,53 @@ QaCommand _playUrl(String url, {String? title, required bool live, String? ms}) 
   );
 }
 
-QaCommand _control(String raw, String? ms) {
-  if (raw == 'seek') {
-    final at = int.tryParse(ms ?? '');
-    return at == null || at < 0
-        ? const QaInvalid('seek: falta ms')
-        : QaSeek(at);
+QaCommand _control(String raw, String? ms, [String? arg]) {
+  final at = int.tryParse(ms ?? '');
+  switch (raw) {
+    case 'seek':
+      return at == null || at < 0 ? const QaInvalid('seek: falta ms') : QaSeek(at);
+    case 'hold':
+      return arg == null || arg.isEmpty || at == null || at <= 0 || at > 60000
+          ? const QaInvalid('hold: faltan tecla y ms (1-60000)')
+          : QaHold(arg, at);
+    case 'frame':
+      final n = int.tryParse(arg ?? '');
+      return n == null || n < 0 ? const QaInvalid('frame: falta n') : QaFrame(n);
+    case 'tv-rows':
+      return QaTvRows(_bool(arg));
+    case 'locale':
+      return RegExp(r'^[a-z]{2}$').hasMatch(arg ?? '')
+          ? QaLocale(arg!)
+          : const QaInvalid('locale: código de dos letras');
+    case 'voice-result':
+      return (arg ?? '').trim().isEmpty
+          ? const QaInvalid('voice-result: falta text')
+          : QaVoice(arg!);
+    case 'seed-db':
+      final p = (arg ?? '').split('|');
+      int count(int i, int otherwise) =>
+          (p.length > i ? int.tryParse(p[i]) : null)?.clamp(0, 200000) ??
+          otherwise;
+      final url = p.length > 3 ? p[3].replaceAll(RegExp(r'/+$'), '') : '';
+      if (url.isNotEmpty && !_isHttp(url)) {
+        return const QaInvalid('seed-db: url no válida');
+      }
+      const base = QaSeedDb();
+      return QaSeedDb(
+        movies: count(0, base.movies),
+        series: count(1, base.series),
+        live: count(2, base.live),
+        url: url.isEmpty ? base.url : url,
+      );
   }
-  final action = QaAction.values.asNameMap()[raw];
+  // `dump-state` y `keep-real-playlist` son los nombres del plan.
+  final name = switch (raw) {
+    'dump-state' => 'state',
+    'audio-probe' => 'audio',
+    'keep-real-playlist' => 'keep',
+    _ => raw,
+  };
+  final action = QaAction.values.asNameMap()[name];
   return action == null
       ? const QaInvalid('orden desconocida')
       : QaControl(action);
