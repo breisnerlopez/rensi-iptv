@@ -10,7 +10,6 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
-import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/navigation/app_section.dart';
 import 'package:rensi_iptv/navigation/home/home_layout.dart';
@@ -23,8 +22,8 @@ import 'package:rensi_iptv/navigation/resume_point.dart';
 import 'package:rensi_iptv/redesign/home_redesign.dart';
 import 'package:rensi_iptv/screens/catalog/catalog_labels.dart';
 import 'package:rensi_iptv/redesign/rensi_widgets.dart' show RensiKeyArt;
-import 'package:rensi_iptv/services/tmdb_service.dart';
 import 'package:rensi_iptv/widgets/live/remote_list.dart';
+import 'package:rensi_iptv/services/tmdb_service.dart' show PopularWindow;
 
 /// Una fila del Inicio de TV. Todas tienen alto conocido, así que la página se
 /// ancla por cálculo y no midiendo widgets que aún no existen.
@@ -267,7 +266,12 @@ class _HomeTvState extends State<HomeTv> {
       ? '${h.contentType.name}:${h.streamId}'
       : 'series:${h.seriesId}';
 
+  VoidCallback? _seeAll(CategoryViewModel? c) =>
+      c == null || widget.onSeeAll == null ? null : () => widget.onSeeAll!(c);
+
   List<_HomeRow> _buildRows() {
+    final rows = HomeCategoryRows.of(widget.categories, widget.layout,
+        movies: widget.shelves.movies, series: widget.shelves.series);
     _posterRow =
         RensiPosterCard.sizeOf(context, width: RensiMetrics.tv.posterWidth)
             .height;
@@ -277,19 +281,19 @@ class _HomeTvState extends State<HomeTv> {
             HomeBlock.continueWatching => _continueRow(),
             HomeBlock.myList => _myListRow(),
             HomeBlock.recentMovies => _itemsRow('recent_movies',
-                block.title(context), widget.shelves.movies),
+                block.title(context), widget.shelves.movies,
+                onMore: _seeAll(rows.allMovies)),
             HomeBlock.recentSeries => _itemsRow('recent_series',
-                block.title(context), widget.shelves.series),
+                block.title(context), widget.shelves.series,
+                onMore: _seeAll(rows.allSeries)),
             HomeBlock.popular => _popularRows(),
             HomeBlock.categories => [
-                for (final c in widget.categories)
+                for (final c in rows.shown)
                   ..._itemsRow(
                     'c:${c.category.type.name}:${c.category.categoryId}',
                     homeRowTitle(context, c),
                     c.contentItems,
-                    onMore: widget.onSeeAll == null
-                        ? null
-                        : () => widget.onSeeAll!(c),
+                    onMore: _seeAll(c),
                   ),
               ],
           },
@@ -377,7 +381,7 @@ class _HomeTvState extends State<HomeTv> {
         keys: [for (final w in PopularWindow.values) w.name],
         gap: false,
         spotlight: (_) =>
-            HomeSpotlight.item(PopularController.itemOf(popular.first)),
+            PopularController.spotlightOf(popular.first),
         build: (context, node, i) {
           final w = PopularWindow.values[i];
           return _WindowChip(
@@ -399,7 +403,7 @@ class _HomeTvState extends State<HomeTv> {
           for (final r in popular) '${r.tmdb.mediaType.name}:${r.tmdb.id}',
         ],
         spotlight: (i) =>
-            HomeSpotlight.item(PopularController.itemOf(popular[i])),
+            PopularController.spotlightOf(popular[i]),
         build: (context, node, i) => _PosterCard(
           node: node,
           item: PopularController.itemOf(popular[i]),
@@ -762,6 +766,29 @@ class _Backdrop extends StatelessWidget {
               final url = s?.backdrop;
               return AnimatedSwitcher(
                 duration: RensiMotion.resolve(context, RensiMotion.backdrop),
+                // Los degradados, solo con imagen: son media pantalla de
+                // mezcla en cada cuadro.
+                layoutBuilder: (current, previous) => Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ...previous,
+                    if (current != null) current,
+                    if (url != null || previous.isNotEmpty) ...[
+                      _fade(
+                        begin: AlignmentDirectional.centerStart,
+                        end: AlignmentDirectional.centerEnd,
+                        colors: [bg, bg.withValues(alpha: 0.35), clear],
+                        stops: const [0, 0.5, 1],
+                      ),
+                      _fade(
+                        begin: Alignment.bottomCenter,
+                        end: Alignment.topCenter,
+                        colors: [bg, bg.withValues(alpha: 0.6), clear],
+                        stops: const [0, 0.45, 1],
+                      ),
+                    ],
+                  ],
+                ),
                 child: url == null
                     ? const SizedBox.expand(key: ValueKey('none'))
                     : CachedNetworkImage(
@@ -771,42 +798,33 @@ class _Backdrop extends StatelessWidget {
                         width: double.infinity,
                         height: double.infinity,
                         memCacheWidth: 960,
-                        fadeInDuration: RensiMotion.backdrop,
+                        // Ya lo funde el AnimatedSwitcher.
+                        fadeInDuration: Duration.zero,
                         errorWidget: (_, __, ___) => const SizedBox.expand(),
                       ),
               );
             },
           ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: AlignmentDirectional.centerStart
-                    .resolve(Directionality.of(context)),
-                end: AlignmentDirectional.centerEnd
-                    .resolve(Directionality.of(context)),
-                colors: [bg, bg.withValues(alpha: 0.35), clear],
-                stops: const [0, 0.5, 1],
-              ),
-            ),
-          ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.bottomCenter,
-                end: Alignment.topCenter,
-                colors: [bg, bg.withValues(alpha: 0.6), clear],
-                stops: const [0, 0.45, 1],
-              ),
-            ),
-          ),
         ]),
       ),
     );
   }
+
+  static Widget _fade({
+    required AlignmentGeometry begin,
+    required AlignmentGeometry end,
+    required List<Color> colors,
+    required List<double> stops,
+  }) =>
+      DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+              begin: begin, end: end, colors: colors, stops: stops),
+        ),
+      );
 }
 
-/// Completa la película enfocada con su sinopsis y fondo de TMDb. El servicio
-/// guarda en caché cada ficha; sin clave o sin red se queda como estaba.
+/// Completa la película enfocada con su sinopsis y fondo ([MovieDetail]).
 class _SpotlightDetail extends StatefulWidget {
   const _SpotlightDetail({required this.spotlight, required this.builder});
   final ValueNotifier<HomeSpotlight?> spotlight;
@@ -852,22 +870,13 @@ class _SpotlightDetailState extends State<_SpotlightDetail> {
 
   Future<void> _complete() async {
     final s = _shown;
-    final id = s?.tmdbId;
-    if (!mounted || s == null || id == null || id <= 0) return;
-    if (s.synopsis != null && s.backdrop != null) return;
-    try {
-      final d = await TmdbService().detail(id, TmdbMediaType.movie,
-          locale: Localizations.localeOf(context));
-      if (!mounted || _shown?.id != s.id) return;
-      final overview = d.overview?.trim() ?? '';
-      setState(() => _shown = s.withDetail(
-            synopsis: overview.isEmpty ? null : overview,
-            backdrop:
-                (d.backdropPath ?? '').isEmpty ? null : d.backdropUrl,
-          ));
-    } catch (_) {
-      // Opcional: sin ficha no hay sinopsis, y no es un error que enseñar.
+    if (!mounted || s == null || (s.synopsis != null && s.backdrop != null)) {
+      return;
     }
+    final d = await MovieDetail.of(s, Localizations.localeOf(context));
+    if (!mounted || d == null || _shown?.id != s.id) return;
+    setState(() =>
+        _shown = s.withDetail(synopsis: d.synopsis, backdrop: d.backdrop));
   }
 
   @override
