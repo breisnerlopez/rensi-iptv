@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:rensi_iptv/design/design.dart' show RensiIcons, RensiMetrics;
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
@@ -19,6 +19,7 @@ import 'package:rensi_iptv/redesign/rensi_widgets.dart';
 import 'package:rensi_iptv/screens/onboarding/home_notices.dart';
 import 'package:rensi_iptv/screens/onboarding/setup_tasks.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/catalog_sync.dart';
 import 'package:rensi_iptv/services/discovery/discovery_service.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 
@@ -38,6 +39,9 @@ class RedesignHome extends StatefulWidget {
     this.onSearch,
     this.onSeeAll,
     this.onSeeAllContinue,
+    this.loading = false,
+    this.failed = false,
+    this.onRetry,
   });
 
   final List<CategoryViewModel> movieCategories;
@@ -67,6 +71,13 @@ class RedesignHome extends StatefulWidget {
   final void Function(CategoryViewModel)? onSeeAll;
   final VoidCallback? onSeeAllContinue;
 
+  /// Aún no se sabe qué trae la lista: sin nada que enseñar, se dice «cargando».
+  final bool loading;
+
+  /// No se pudo cargar: sin nada que enseñar, se dice y se ofrece [onRetry].
+  final bool failed;
+  final VoidCallback? onRetry;
+
   /// Carriles de categoría CONSTRUIDOS. Solo lo leen los tests, para demostrar
   /// que son perezosos.
   static int debugRailBuilds = 0;
@@ -91,6 +102,7 @@ class _RedesignHomeState extends State<RedesignHome> {
     _shelves.addListener(_onPopular);
     unawaited(_shelves.load());
     _discovery.addListener(_onDiscovery);
+    CatalogSync.instance.pending.addListener(_onPopular);
     unawaited(_discovery.start());
     _loadEpisodes();
   }
@@ -144,6 +156,7 @@ class _RedesignHomeState extends State<RedesignHome> {
     _shelves
       ..removeListener(_onPopular)
       ..dispose();
+    CatalogSync.instance.pending.removeListener(_onPopular);
     // El servicio es de la app: sigue vivo al cambiar de lista.
     _discovery.removeListener(_onDiscovery);
     super.dispose();
@@ -177,6 +190,49 @@ class _RedesignHomeState extends State<RedesignHome> {
     if (ok && mounted) widget.onRemove(h);
   }
 
+  /// Lo que se enseña en vez de «no hay nada» mientras eso no se sepa.
+  Widget? _waiting(BuildContext context) {
+    final playlist = AppState.currentPlaylist;
+    final sync = CatalogSync.instance;
+    final c = RensiColors.of(context);
+    if (widget.loading ||
+        playlist != null && sync.pending.value == playlist.id) {
+      return Material(
+        color: c.bg,
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RensiLoadingDots(color: c.text2),
+              const SizedBox(height: RensiSpace.s4),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  context.loc.nav_home_loading,
+                  textAlign: TextAlign.center,
+                  style: RensiType.of(context)
+                      .bodyLarge
+                      .copyWith(color: c.text2),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final syncFailed = playlist != null && sync.hasFailed(playlist.id);
+    if (!widget.failed && !syncFailed) return null;
+    return Material(
+      color: c.bg,
+      child: RensiStateView.error(
+        message: context.loc.dat_content_failed,
+        onAction: () => syncFailed
+            ? unawaited(sync.resume(playlist))
+            : widget.onRetry?.call(),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final categories =
@@ -186,6 +242,8 @@ class _RedesignHomeState extends State<RedesignHome> {
         _shelves.myList.isEmpty &&
         _discovery.upNext.isEmpty &&
         _popular.results.isEmpty) {
+      final waiting = _waiting(context);
+      if (waiting != null) return waiting;
       return Material(
         color: Theme.of(context).scaffoldBackgroundColor,
         child: Padding(

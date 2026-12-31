@@ -50,5 +50,6 @@
   "nav_show": "Göster",
   "nav_hide": "Gizle",
   "nav_order_done": "Bitti",
-  "nav_settings_no_list_help": "Dil, metin boyutu, TV'ye gönderme, Drive ve tanılama"
+  "nav_settings_no_list_help": "Dil, metin boyutu, TV'ye gönderme, Drive ve tanılama",
+  "nav_home_loading": "Listeniz yükleniyor…"
 }

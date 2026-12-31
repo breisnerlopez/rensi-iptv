@@ -104,5 +104,6 @@
       }
     }
   },
-  "nav_settings_no_list_help": "Language, text size, casting, Drive and diagnostics"
+  "nav_settings_no_list_help": "Language, text size, casting, Drive and diagnostics",
+  "nav_home_loading": "Loading your playlist…"
 }

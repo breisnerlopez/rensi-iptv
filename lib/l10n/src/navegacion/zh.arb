@@ -50,5 +50,6 @@
   "nav_show": "显示",
   "nav_hide": "隐藏",
   "nav_order_done": "完成",
-  "nav_settings_no_list_help": "语言、文字大小、投屏到电视、Drive 和诊断"
+  "nav_settings_no_list_help": "语言、文字大小、投屏到电视、Drive 和诊断",
+  "nav_home_loading": "正在加载您的列表…"
 }

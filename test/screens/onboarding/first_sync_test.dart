@@ -11,8 +11,10 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/progress_step.dart';
+import 'package:rensi_iptv/navigation/home/home_tv.dart';
 import 'package:rensi_iptv/navigation/home_shell.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/screens/app_initializer_screen.dart';
 import 'package:rensi_iptv/screens/onboarding/first_sync_view.dart';
 import 'package:rensi_iptv/screens/xtream-codes/xtream_code_data_loader_screen.dart';
 import 'package:rensi_iptv/screens/xtream-codes/xtream_code_home_screen.dart';
@@ -28,7 +30,7 @@ import 'support.dart';
 class _Panel {
   late HttpServer server;
   var movies = Completer<void>();
-  bool fail = false;
+  bool fail = false, empty = false;
   int movieRequests = 0;
 
   Future<void> start() async {
@@ -79,6 +81,7 @@ class _Panel {
         default:
           body = <Object>[];
       }
+      if (empty && r.uri.queryParameters['action'] != null) body = <Object>[];
       r.response.statusCode = fail ? 500 : 200;
       r.response.headers.contentType = ContentType.json;
       r.response.write(jsonEncode(body));
@@ -201,6 +204,118 @@ void main() {
     await until(tester, () => home.movieCategories.isNotEmpty);
     expect(identical(tester.state(find.byType(HomeShell)), shell), isTrue);
     expect(panel.movieRequests, 1);
+    await close(tester);
+  });
+
+  // «Todavía no hay películas ni series» solo cuando se sabe que no las hay.
+  const nothing = 'Todavía no hay películas ni series en esta lista.';
+  const loading = 'Cargando tu lista…';
+  const failed = 'Reintentar';
+
+  /// Avanza cuadro a cuadro: el mensaje de vacío no puede salir en ninguno.
+  Future<void> watch(WidgetTester tester, bool Function() done) async {
+    for (var i = 0; i < 300 && !done(); i++) {
+      expect(find.text(nothing), findsNothing);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(done(), isTrue);
+  }
+
+  /// Arranque con la lista guardada y abierta la última vez, como tras
+  /// actualizar la app.
+  Future<void> boot(
+    WidgetTester tester, {
+    bool stored = false,
+    bool pending = false,
+  }) async {
+    await tester.runAsync(() async {
+      await panel.start();
+      await PlaylistService.savePlaylist(panel.playlist);
+      await UserPreferences.setLastPlaylist('x1');
+      if (pending) await UserPreferences.setFirstSyncPending('x1');
+      if (stored) {
+        await UserPreferences.setLastSync('x1', DateTime.now());
+        for (var i = 0; i < 30; i++) {
+          await harnessDb.customStatement(
+            'INSERT INTO categories (category_id, category_name, parent_id, '
+            "playlist_id, type) VALUES ('$i', 'Cine $i', 0, 'x1', 'vod')",
+          );
+          await harnessDb.customStatement(
+            'INSERT INTO vod_streams (stream_id, name, stream_icon, '
+            'category_id, rating, rating5based, container_extension, '
+            "playlist_id) VALUES ('$i', 'Peli $i', '', '$i', '5', 2.5, 'mp4', "
+            "'x1')",
+          );
+        }
+      }
+    });
+    addTearDown(() => panel.server.close(force: true));
+    await pumpOn(tester, const AppInitializerScreen(), tv: true);
+  }
+
+  testWidgets('arranque tras actualizar: cargando hasta leer lo guardado', (
+    tester,
+  ) async {
+    await boot(tester, stored: true);
+    var seen = false;
+    await watch(tester, () {
+      seen = seen || shown(find.text(loading));
+      return shown(find.byType(HomeTv));
+    });
+    expect(seen, isTrue, reason: 'mientras tanto se dice que carga');
+    await real(tester);
+    expect(focusKey(), startsWith('home:'), reason: 'el foco acaba en Inicio');
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
+  testWidgets('catálogo sin bajar: cargando, error con Reintentar, y llega', (
+    tester,
+  ) async {
+    panel.fail = true;
+    await boot(tester, pending: true);
+    await watch(tester, () => shown(find.text(failed)));
+    await real(tester);
+    expect(focusedLabel(), failed);
+
+    panel.fail = false;
+    await ok(tester);
+    await watch(tester, () => shown(find.text(loading)));
+    panel.movies.complete();
+    await watch(tester, () => shown(find.byType(HomeTv)));
+    await real(tester);
+    expect(focusKey(), startsWith('home:'));
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
+  testWidgets('sin nada guardado ni anotado también se espera a la descarga', (
+    tester,
+  ) async {
+    panel.fail = true;
+    await boot(tester);
+    await watch(tester, () => shown(find.text(failed)));
+    panel.fail = false;
+    panel.movies.complete();
+    await real(tester);
+    await ok(tester);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(seconds: 1));
+      await real(tester, times: 3);
+    }
+    await watch(tester, () => shown(find.byType(HomeTv)));
+    await close(tester);
+  });
+
+  testWidgets('si de verdad no hay nada, se dice', (tester) async {
+    panel.empty = true;
+    panel.movies.complete();
+    await boot(tester, pending: true);
+    await until(tester, () => shown(find.text(nothing)));
+    expect(find.text(loading), findsNothing);
     await close(tester);
   });
 

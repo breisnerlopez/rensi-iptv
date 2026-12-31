@@ -50,5 +50,6 @@
   "nav_show": "दिखाएँ",
   "nav_hide": "छिपाएँ",
   "nav_order_done": "हो गया",
-  "nav_settings_no_list_help": "भाषा, टेक्स्ट का आकार, टीवी पर भेजना, Drive और डायग्नोस्टिक्स"
+  "nav_settings_no_list_help": "भाषा, टेक्स्ट का आकार, टीवी पर भेजना, Drive और डायग्नोस्टिक्स",
+  "nav_home_loading": "आपकी सूची लोड हो रही है…"
 }

@@ -50,5 +50,6 @@
   "nav_show": "Afficher",
   "nav_hide": "Masquer",
   "nav_order_done": "Terminé",
-  "nav_settings_no_list_help": "Langue, taille du texte, envoi vers la TV, Drive et diagnostic"
+  "nav_settings_no_list_help": "Langue, taille du texte, envoi vers la TV, Drive et diagnostic",
+  "nav_home_loading": "Chargement de votre liste…"
 }

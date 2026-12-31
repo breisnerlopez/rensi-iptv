@@ -50,5 +50,6 @@
   "nav_show": "إظهار",
   "nav_hide": "إخفاء",
   "nav_order_done": "تم",
-  "nav_settings_no_list_help": "اللغة وحجم النص والإرسال إلى التلفاز وDrive والتشخيص"
+  "nav_settings_no_list_help": "اللغة وحجم النص والإرسال إلى التلفاز وDrive والتشخيص",
+  "nav_home_loading": "جارٍ تحميل قائمتك…"
 }
