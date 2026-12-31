@@ -7,7 +7,11 @@ import 'package:flutter_test/flutter_test.dart';
 /// frentes está en [_pending], con su sustituto; al arreglarlo, borra su línea
 /// (que sobre una no hace fallar la prueba; que aparezca otro texto, sí).
 const _pending = {
-  // Lo corrige otro frente.
+  // Los corrige `fix/validacion-datos`: al fusionarla sobran estas tres.
+  'lib/screens/xtream-codes/new_xtream_code_playlist_screen.dart': [
+    'Playlist-',
+  ],
+  'lib/screens/m3u/new_m3u_playlist_screen.dart': ['M3U Playlist-', 'Playlist-'],
   'lib/utils/playlist_utils.dart': ['Bugün', 'Dün', r'${difference.inDays} gün önce'],
   // tv_ready_subtitle, cast_enter_pin (la entrada antigua de la TV).
   'lib/main_tv.dart': [
@@ -35,7 +39,7 @@ final _brand = RegExp(
 
 /// Un literal donde se pinta o se lee en voz alta.
 final _painted = RegExp(
-    r"\b(?:(?:Text|SelectableText|RensiBadge(?:\.\w+)?)\(\s*|"
+    r"\b(?:(?:Text|SelectableText|RensiBadge(?:\.\w+)?|suggestPlaylistName)\(\s*|"
     r'(?:label|title|subtitle|message|hintText|labelText|helperText|errorText|'
     r'tooltip|semanticLabel|semanticsLabel|actionLabel|channelName|'
     r'channelDescription):\s*(?:const\s+)?(?:Text\(\s*)?)'
