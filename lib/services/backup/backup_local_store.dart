@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:path_provider/path_provider.dart';
@@ -71,7 +72,15 @@ class LocalBackupStore {
   /// un `.json`; y en una TV no hay selector con el que abrirlo. Por eso las
   /// copias de esa carpeta se llaman `….json.srt`: es lo que permite volver a
   /// encontrarlas (comprobado en Google TV 12 y 16).
+  ///
+  /// También las ven otras apps con ese permiso, así que la llevan solo las
+  /// copias nuevas cifradas o sin claves ([save]). Nunca se le pone a un archivo
+  /// que ya estuviera: las copias antiguas sin contraseña llevan las claves, y
+  /// con `.json` Android 11 y posteriores no se las enseñan a nadie.
   static const visibleMark = '.srt';
+
+  /// La cabecera cabe de sobra en el principio del archivo.
+  static const _headerBytes = 4096;
 
   static const _folder = 'backups';
   static const _downloadFolder = 'Rensi';
@@ -162,7 +171,12 @@ class LocalBackupStore {
       automatic: automatic,
       now: now,
     );
-    final name = location.place == BackupPlace.downloads
+    final safe = BackupCodec.looksEncrypted(bytes) ||
+        BackupCodec.peekHeader(Uint8List.sublistView(
+                    bytes, 0, min(bytes.length, _headerBytes)))
+                ?.includesSecrets ==
+            false;
+    final name = location.place == BackupPlace.downloads && safe
         ? '$plain$visibleMark'
         : plain;
     final part = File('${location.directory.path}/$name.part');
@@ -214,31 +228,9 @@ class LocalBackupStore {
     return name.endsWith('.json') || name.endsWith('.aipbak');
   }
 
-  /// Pone [visibleMark] a las copias que versiones anteriores dejaron en
-  /// Descargas. Solo puede hacerse mientras son de esta instalación.
-  Future<void> keepFindable() async {
-    for (final root in _downloadRoots) {
-      try {
-        final dir = Directory('$root/$_downloadFolder');
-        if (!await dir.exists()) continue;
-        final old = await dir
-            .list(followLinks: false)
-            .where((e) =>
-                e is File &&
-                _isBackupName(e.path) &&
-                !e.path.toLowerCase().endsWith(visibleMark))
-            .toList();
-        for (final file in old) {
-          await file.rename('${file.path}$visibleMark');
-        }
-      } on FileSystemException {/* sin permiso: siguen como estaban */}
-    }
-  }
-
   /// Las copias que hay en este aparato, de la más reciente a la más antigua.
   /// Incluye las que el usuario haya dejado en Descargas con su propio nombre.
   Future<List<LocalBackup>> list() async {
-    await keepFindable();
     final folders = <(BackupPlace, Directory)>[
       for (final l in await locations()) (l.place, l.directory),
       for (final root in _downloadRoots)
@@ -264,7 +256,7 @@ class LocalBackupStore {
       final reader = await file.open();
       final Uint8List prefix;
       try {
-        prefix = await reader.read(4096);
+        prefix = await reader.read(_headerBytes);
       } finally {
         await reader.close();
       }

@@ -92,7 +92,7 @@ void main() {
     ));
     final store = LocalBackupStore.instance;
     final file = await store.save(
-      await BackupService.exportBackupBytes(),
+      await BackupService.exportBackupBytes(includeSecrets: false),
       (await store.locationFor('downloads'))!,
     );
     await PlaylistService.deletePlaylist('a');
@@ -294,21 +294,62 @@ void main() {
     expect(await AutoBackup.target(), BackupPlace.app);
   });
 
-  testWidgets('las copias viejas de Descargas se renombran a tiempo',
+  testWidgets('lo que ya había en Descargas no se renombra: puede llevar claves',
       (tester) async {
     await start();
     await tester.runAsync(() async {
-      final file = await saveInDownloads();
-      expect(file.path, endsWith('.json${LocalBackupStore.visibleMark}'));
-      final Uint8List bytes = await file.readAsBytes();
-      await file.delete();
-      final old = File('${downloads.path}/Rensi/vieja.json')
-        ..writeAsBytesSync(bytes);
-      final other = File('${downloads.path}/Rensi/nota.txt')
-        ..writeAsStringSync('x');
+      await PlaylistService.savePlaylist(Playlist(
+        id: 'x',
+        name: 'Con clave',
+        type: PlaylistType.xtream,
+        url: 'http://tv.example',
+        username: 'ana',
+        password: 'secreta',
+        createdAt: DateTime(2026),
+      ));
+      final open = await BackupService.exportBackupBytes();
+      final folder = Directory('${downloads.path}/Rensi')..createSync();
+      final before = {
+        'antigua.json': open,
+        // Decían no llevar secretos, pero sí la dirección de la guía.
+        'ajustes.json': await BackupService.exportBackupBytes(settingsOnly: true),
+        'cifrada.aipbak': await BackupService.exportBackupBytes(passphrase: 'x'),
+        'ajena.json': 'de otra app'.codeUnits,
+      };
+      before.forEach((name, bytes) =>
+          File('${folder.path}/$name').writeAsBytesSync(bytes));
+
       final found = await LocalBackupStore.instance.list();
-      expect(found.single.file.path, '${old.path}.srt');
-      expect(other.existsSync(), isTrue);
+      expect(found, hasLength(3), reason: 'se siguen pudiendo restaurar');
+      expect(await AutoBackup.runIfDue(), isTrue);
+      final names = [
+        for (final f in folder.listSync()) f.path.split('/').last,
+      ];
+      expect(names, containsAll(before.keys));
+      expect(names.where((n) => n.endsWith('.srt') && !n.contains('-auto.')),
+          isEmpty);
+    });
+  });
+
+  testWidgets('solo una copia cifrada o sin claves se deja a la vista',
+      (tester) async {
+    await start();
+    await tester.runAsync(() async {
+      final store = LocalBackupStore.instance;
+      final place = (await store.locationFor('downloads'))!;
+      Future<bool> visible(Uint8List bytes, int day) async =>
+          (await store.save(bytes, place, now: DateTime(2026, 1, day)))
+              .path
+              .endsWith(LocalBackupStore.visibleMark);
+      expect(await visible(await BackupService.exportBackupBytes(), 1), isFalse);
+      expect(
+          await visible(
+              await BackupService.exportBackupBytes(passphrase: 'x'), 2),
+          isTrue);
+      expect(
+          await visible(
+              await BackupService.exportBackupBytes(includeSecrets: false), 3),
+          isTrue);
     });
   });
 }

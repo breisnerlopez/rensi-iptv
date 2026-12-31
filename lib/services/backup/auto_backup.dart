@@ -53,7 +53,6 @@ abstract final class AutoBackup {
       if (PlayerState.isPlayerActive) {
         _schedule(const Duration(minutes: 5));
       } else {
-        unawaited(LocalBackupStore.instance.keepFindable());
         unawaited(runIfDue());
       }
     });
