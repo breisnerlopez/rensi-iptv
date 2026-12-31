@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
@@ -218,7 +219,7 @@ Future<String?> showNewParentalPinDialog(BuildContext context) {
                 onSubmitted: autofocus ? null : (_) => submit(),
                 decoration: InputDecoration(
                   labelText: label,
-                  prefixIcon: Icon(Icons.lock_outline, color: color),
+                  prefixIcon: Icon(RensiIcons.lock, color: color),
                   errorText: errorText,
                 ),
               );

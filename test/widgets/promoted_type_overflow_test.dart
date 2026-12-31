@@ -56,6 +56,7 @@ Future<void> _expectNothingClipped(
 }
 
 void main() {
+  setUpAll(loadFonts);
   tearDown(tearDownHarness);
 
   testWidgets('a television promotes the poster title too', (tester) async {

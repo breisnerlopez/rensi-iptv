@@ -217,18 +217,57 @@ class StepperEntry extends SettingsEntry {
         focusNode: host.focusNode,
       );
     }
+    void move(int dir) {
+      // Redondeado al paso: sumar 0,1 veinte veces no da 2.
+      final steps = ((value(store) - min) / step).round() + dir;
+      final next = (min + steps * step).clamp(min, max).toDouble();
+      final clean = double.parse(next.toStringAsFixed(4));
+      if (clean != value(store)) onChanged(context, store, clean);
+    }
+
+    if (!host.tv) return _touchRow(context, format(loc, now), move);
     return RensiListRow.stepper(
       title: title(loc),
       value: format(loc, now),
-      onStep: (dir) {
-        // Redondeado al paso: sumar 0,1 veinte veces no da 2.
-        final steps = ((value(store) - min) / step).round() + dir;
-        final next = (min + steps * step).clamp(min, max).toDouble();
-        final clean = double.parse(next.toStringAsFixed(4));
-        if (clean != value(store)) onChanged(context, store, clean);
-      },
+      onStep: move,
       focusNode: host.focusNode,
       onFocusChange: host.onFocusChange,
+    );
+  }
+
+  /// En táctil los botones van FUERA de la fila: `RensiFocusable` pone su zona
+  /// de toque encima del contenido y se tragaría las pulsaciones de ‹ ›.
+  Widget _touchRow(BuildContext context, String shown, ValueChanged<int> move) {
+    final m = RensiMetrics.of(context);
+    final t = RensiType.of(context);
+    final c = RensiColors.of(context);
+    final name = title(context.loc);
+    Widget arrow(IconData icon, int dir) => Semantics(
+          label: name,
+          child: IconButton(
+              onPressed: () => move(dir), icon: Icon(icon, color: c.text1)),
+        );
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: m.rowHeight),
+      child: Padding(
+        padding: EdgeInsetsDirectional.only(start: m.rowPadding),
+        child: Row(children: [
+          Expanded(
+            child: Text(name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: t.bodyLarge),
+          ),
+          arrow(RensiIcons.chevronStart, -1),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 48),
+            child: Text(shown,
+                textAlign: TextAlign.center,
+                style: t.body.copyWith(color: c.text2)),
+          ),
+          arrow(RensiIcons.chevronEnd, 1),
+        ]),
+      ),
     );
   }
 }

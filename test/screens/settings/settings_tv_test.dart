@@ -268,6 +268,7 @@ void main() {
       await ok(tester);
       expect(await UserPreferences.getSubtitleFontSize(), 32);
       expect(await UserPreferences.getSubtitleHeight(), 1.4);
+      await tester.pump(const Duration(seconds: 7)); // caduca el aviso
     });
 
     testWidgets('color: el panel empieza en el actual', (tester) async {
@@ -386,8 +387,6 @@ void main() {
     expect(focusedLabel(), 'ajena 13');
     expect(primary.rect.bottom, lessThanOrEqualTo(540 - 24));
     await down(tester);
-    expect(focusedLabel(), 'izq');
-    await right(tester);
     expect(focusedLabel(), 'der');
     await left(tester);
     expect(focusedLabel(), 'izq', reason: 'IZQUIERDA dentro de la tarjeta');

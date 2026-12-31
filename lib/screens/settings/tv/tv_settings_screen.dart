@@ -59,6 +59,9 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
   void initState() {
     super.initState();
     FocusManager.instance.addListener(_onPrimaryFocus);
+    // Sin `autofocus`: los datos llegan tarde y le quitaría el foco al raíl.
+    // Aquí solo se recoge si ya se lo habían dado a este ámbito.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onPrimaryFocus());
   }
 
   @override
@@ -282,7 +285,6 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
                     RensiListRow(
                       key: ValueKey('f:ajustes:indice:${c.name}'),
                       focusNode: _indexNode(c),
-                      autofocus: m.isTv && c == _category,
                       icon: c.icon,
                       title: c.title(loc),
                       selected: c == _category,

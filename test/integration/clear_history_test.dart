@@ -56,7 +56,7 @@ void main() {
 
     await _openClear(tester);
     await tester.tap(find.widgetWithText(RensiButton, 'Borrar'));
-    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await _letDataIn(tester);
 
     expect(await _rowCount(), 0,
         reason: 'confirmar el borrado debe vaciar watch_histories');
@@ -74,7 +74,7 @@ void main() {
 
     await _openClear(tester);
     await tester.tap(find.widgetWithText(RensiButton, 'Cancelar'));
-    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await _letDataIn(tester);
 
     expect(await _rowCount(), 1,
         reason: 'un diálogo cancelado no puede borrar datos');
@@ -85,15 +85,19 @@ void main() {
 Future<void> _openClear(WidgetTester tester) async {
   await pumpScreen(
       tester, const SettingsScreen(initial: SettingsCategory.advanced));
-  for (var i = 0; i < 4; i++) {
-    await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)));
-    await tester.pump();
-  }
-  await settle(tester);
+  await _letDataIn(tester);
   final row = find.text('Limpiar todo el historial');
   await tester.ensureVisible(row);
   await settle(tester);
   await tester.tap(row);
+  await settle(tester);
+}
+
+Future<void> _letDataIn(WidgetTester tester) async {
+  for (var i = 0; i < 6; i++) {
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump(const Duration(milliseconds: 50));
+  }
   await settle(tester);
 }
