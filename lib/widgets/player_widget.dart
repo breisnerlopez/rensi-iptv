@@ -484,7 +484,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
     _player.stream.playing.listen((playing) {
       // La apertura o el velo pueden arrancar cuando ya se pulsó INICIO.
-      if (!playing || !_tvInBackground) return;
+      if (!playing || !_tvInBackground || _planeFailed) return;
       _tvResumeOnReturn = true;
       unawaited(_suspendTv(opening: true));
     });
@@ -2308,6 +2308,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (_planeFailed) {
       _planeFailed = false;
       _planeRetried = null;
+      // Vuelve a haber imagen: que no suene bajo la pantalla de error.
+      if (hasError && mounted) setState(() => hasError = false);
       return _remountOutput(startAt);
     }
     _reopenInProgress = true;
@@ -3419,6 +3421,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // Arranque quien arranque (reconexión, siguiente episodio, una orden de
       // fuera): con la app cerrada con PIN no suena nada.
       if (playing && AppLock.locked.value) unawaited(_player.pause());
+      // Ni con el error del plano a la vista: no hay por dónde sacar la imagen.
+      if (playing && _planeFailed) {
+        unawaited(_unlessDisposed(_player.pause));
+        return;
+      }
       // FIX-2: la TV receptora reenvía su estado play/pausa REAL al móvil (junto
       // al 'cast_player_position'), para que el emisor no lo tenga que INFERIR por
       // el avance de la posición (que en pausa se congela y no distingue bien).
@@ -3640,7 +3647,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
     _player.stream.completed.listen((completed) async {
       if (contentItem.contentType == ContentType.liveStream) {
-        if (_tvInBackground) return; // parado a propósito
+        if (_tvInBackground || _planeFailed) return; // parado a propósito
         await _player.open(Media(contentItem.url));
         return;
       }
@@ -3891,7 +3898,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// pausado el usuario, solo se pausa.
   Future<void> _suspendTv({required bool opening}) async {
     final live = contentItem.contentType == ContentType.liveStream;
-    if (live && !_recording && (opening || _player.state.playing)) {
+    if (live &&
+        !_planeFailed && // ya parado: al volver sigue el error
+        !_recording && (opening || _player.state.playing)) {
       _tvResumeOnReturn = true;
       await _player.stop();
     } else {
@@ -3939,7 +3948,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         if (pauses) {
           _tvInBackground = true;
           _tvControls?.inBackground = true;
-          if (_player.state.playing) _tvResumeOnReturn = true;
+          if (_player.state.playing && !_planeFailed) _tvResumeOnReturn = true;
           if (_errorHandler.cancelPending()) {
             _tvResumeOnReturn = _tvReopenOnReturn = true;
           }

@@ -985,6 +985,61 @@ void main() {
       });
     }
 
+    testPlane('directo HEVC agotado: ni «play» de fuera ni INICIO lo reanudan',
+        (t) async {
+      Future<void> life(List<AppLifecycleState> states) async {
+        for (final s in states) {
+          t.binding.handleAppLifecycleStateChanged(s);
+          await settle(t, 500);
+        }
+      }
+
+      Future<void> home() => life(const [
+            AppLifecycleState.inactive,
+            AppLifecycleState.hidden,
+            AppLifecycleState.paused,
+          ]);
+      Future<void> back() => life(const [
+            AppLifecycleState.hidden,
+            AppLifecycleState.inactive,
+            AppLifecycleState.resumed,
+          ]);
+      void silent(String when) {
+        expect(find.text('Intentar de nuevo'), findsOneWidget, reason: when);
+        expect(engine.state.playing, isFalse, reason: when);
+        expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty,
+            reason: when);
+      }
+
+      final q = canales();
+      await start(t, 'hevc', item: q.first, queue: q);
+      await failLive(t);
+      engine.ordenes.clear();
+      // La sesión de medios (Bluetooth, asistente) va directa al motor.
+      await engine.play();
+      await settle(t, 500);
+      silent('play');
+      await settle(t, 30000);
+      silent('vigilante del directo');
+      engine.emiteCompletado(true);
+      await settle(t, 500);
+      silent('fin de archivo');
+      await engine.play();
+      await home();
+      await engine.play();
+      await settle(t, 500);
+      await back();
+      await settle(t, 5000);
+      silent('INICIO y volver');
+      // «Intentar de nuevo» sigue sirviendo, y quita el error.
+      await t.tap(find.text('Intentar de nuevo'));
+      await settle(t, 5000);
+      expect(find.byType(PlaneVideoView), findsOneWidget);
+      expect(find.text('Intentar de nuevo'), findsNothing);
+      expect(engine.state.playing, isTrue);
+      await close(t);
+    });
+
     testPlane('episodio HEVC agotado y reelegido: plano y por donde iba',
         (t) async {
       final eps = episodios();
