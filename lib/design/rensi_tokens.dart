@@ -13,6 +13,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/rensi_display.dart';
+import 'package:rensi_iptv/utils/app_themes.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 
 // ---------------------------------------------------------------------------
@@ -381,10 +382,13 @@ class RensiDarkScope extends StatelessWidget {
       (a) => a.accent == current.accent,
       orElse: () => RensiAccents.terracotta,
     );
+    // El tema ENTERO, no solo los tokens: iconos y widgets de Material sobre el
+    // vídeo leen `colorScheme` e `iconTheme`.
+    final dark = AppThemes.themeFor(Brightness.dark, accent: accent);
     return Theme(
-      data: Theme.of(context).copyWith(
-        extensions: [RensiColors.dark(accent: accent)],
-      ),
+      data: ResponsiveHelper.isTenFoot(context)
+          ? AppThemes.applyTvOverrides(dark)
+          : dark,
       child: child,
     );
   }

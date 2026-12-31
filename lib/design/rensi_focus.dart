@@ -36,6 +36,32 @@ abstract final class RensiFocusSpec {
   /// `RensiMetrics.cardGap - 2 * ringReserve`.
   static const double ringReserve = ringWidth + ringGap;
 
+  /// Filo oscuro por FUERA del anillo: con el hueco oscuro de dentro, la crema
+  /// queda entre dos líneas oscuras y se ve también sobre blanco.
+  static const double ringEdge = 1;
+
+  /// ¿Debe verse el foco? En TV siempre; en móvil/tableta, solo si se navega con
+  /// teclado o mando.
+  static bool shows(BuildContext context) =>
+      ResponsiveHelper.isTenFoot(context) ||
+      FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+
+  /// Pinta el anillo de TV dentro de [outer], que incluye [ringReserve].
+  static void paintRing(Canvas canvas, RRect outer,
+      {required Color ring, required Color dark, double opacity = 1}) {
+    void stroke(double inset, double width, Color color) => canvas.drawRRect(
+          outer.deflate(inset),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = width
+            ..color = color.withValues(alpha: color.a * opacity),
+        );
+    stroke(-ringEdge / 2, ringEdge, dark);
+    // Medio punto de solape: sin él asoma el fondo entre las dos líneas.
+    stroke(ringWidth + ringGap / 2 - 0.25, ringGap + 0.5, dark);
+    stroke(ringWidth / 2, ringWidth, ring);
+  }
+
   /// Anillo en móvil/tableta con teclado o mando.
   static const double touchRingWidth = 2;
 
@@ -238,8 +264,9 @@ void _reveal(BuildContext context, double? anchorTop, bool horizontalOnly) {
         AxisDirection.left => safe.left - port.left,
       };
       final rv = viewport as RenderAbstractViewport;
+      final inset = vertical ? 0.0 : RensiRevealInset._of(context);
       final lead = rv.getOffsetToReveal(target, 0).offset;
-      final start = lead - math.max(0, before);
+      final start = lead - math.max(inset, before);
       final end = rv.getOffsetToReveal(target, 1).offset + math.max(0, after);
       final now = position.pixels;
 
@@ -285,6 +312,24 @@ RenderAbstractViewport? _viewportOf(
     if (node is RenderAbstractViewport) found = node;
   }
   return found;
+}
+
+/// Margen inicial de un carril: al retroceder, la tarjeta enfocada se detiene ahí,
+/// alineada con su cabecera, y no contra el borde. `RensiCarousel` ya lo pone.
+class RensiRevealInset extends InheritedWidget {
+  const RensiRevealInset({
+    super.key,
+    required this.start,
+    required super.child,
+  });
+
+  final double start;
+
+  static double _of(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<RensiRevealInset>()?.start ?? 0;
+
+  @override
+  bool updateShouldNotify(RensiRevealInset old) => old.start != start;
 }
 
 /// Un bloque (cabecera + carril, franja, grupo) que entra en pantalla como una
@@ -367,13 +412,88 @@ class RensiTraversalPolicy extends ReadingOrderTraversalPolicy {
   RensiTraversalPolicy()
       : super(requestFocusCallback: (node,
             {alignmentPolicy, alignment, duration, curve}) {
-          if (_blocked(node)) return;
-          RensiFocusMemory.redirect(node).requestFocus();
+          final target = _nearestRow(node);
+          if (_blocked(target)) return;
+          RensiFocusMemory.redirect(target).requestFocus();
         });
 
   /// Dirección en curso, solo mientras dura [inDirection].
   static TraversalDirection? _moving;
   static bool _rejected = false;
+
+  /// Al subir o bajar, Flutter prefiere lo que está en la MISMA columna aunque
+  /// quede dos filas más allá: desde la 6.ª tarjeta, un carril de una sola se
+  /// saltaba. Aquí, si entre el origen y [found] hay una fila cuya BANDA (el
+  /// carril o `Row` entero, no solo sus tarjetas) pasa por debajo del origen, el
+  /// foco va a ella. Una columna vecina no cuenta: su banda no pasa por debajo.
+  static FocusNode _nearestRow(FocusNode found) {
+    final direction = _moving;
+    final origin = FocusManager.instance.primaryFocus;
+    final scope = origin?.nearestScope;
+    if (origin == null ||
+        scope == null ||
+        origin == scope ||
+        direction == null ||
+        direction == TraversalDirection.left ||
+        direction == TraversalDirection.right) {
+      return found;
+    }
+    final down = direction == TraversalDirection.down;
+    final from = origin.rect;
+    final to = found.rect;
+    const slack = 1.0;
+    double gap(Rect r) => down ? r.top - from.bottom : from.top - r.bottom;
+    final limit = gap(to) - slack;
+    if (limit <= 0) return found;
+
+    // Entre medias DEL TODO: ni solapa con el origen ni con el destino.
+    bool between(Rect r) =>
+        !r.isEmpty &&
+        gap(r) >= -slack &&
+        (down ? r.bottom <= to.top + slack : r.top >= to.bottom - slack);
+    final rows = [
+      for (final n in scope.traversalDescendants)
+        if (n != found && n != origin && n.context != null && between(n.rect))
+          n,
+    ]..sort((a, b) => gap(a.rect).compareTo(gap(b.rect)));
+
+    Rect? row;
+    FocusNode? best;
+    var bestDistance = double.infinity;
+    for (final n in rows) {
+      final r = n.rect;
+      if (row != null && (r.center.dy < row.top || r.center.dy > row.bottom)) {
+        continue;
+      }
+      final band = _bandOf(n);
+      if (band.right <= from.left || band.left >= from.right) continue;
+      row ??= r;
+      final distance = (r.center.dx - from.center.dx).abs();
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = n;
+      }
+    }
+    return best ?? found;
+  }
+
+  /// La caja más ancha que contiene a [node] sin ser mucho más alta que él: su
+  /// carril, su `Row` o su `Wrap`.
+  static Rect _bandOf(FocusNode node) {
+    final own = node.rect;
+    var band = own;
+    RenderObject? box = node.context?.findRenderObject()?.parent;
+    while (box != null) {
+      if (box is RenderBox && box.hasSize) {
+        if (box.size.height > own.height * 1.5) break;
+        final r = MatrixUtils.transformRect(
+            box.getTransformTo(null), Offset.zero & box.size);
+        if (r.width > band.width) band = r;
+      }
+      box = box.parent;
+    }
+    return band;
+  }
 
   static bool _blocked(FocusNode target) {
     final direction = _moving;
@@ -518,6 +638,7 @@ class _FocusVisualState extends State<_FocusVisual>
       kind: widget.kind,
       tenFoot: tenFoot,
       focusColor: tenFoot ? c.focus : c.accentText,
+      ringGapColor: c.bg,
       pressed: widget.pressed,
       fill: widget.enabled ? widget.fill : null,
       // En claro los rellenos casi no se separan del fondo: llevan filo.
@@ -563,6 +684,7 @@ class _FocusPainter extends CustomPainter {
     required this.kind,
     required this.tenFoot,
     required this.focusColor,
+    required this.ringGapColor,
     required this.pressed,
     required this.fill,
     required this.edge,
@@ -576,7 +698,7 @@ class _FocusPainter extends CustomPainter {
   final Animation<double> alpha;
   final RensiFocusKind kind;
   final bool tenFoot, pressed, circle, rtl, foreground;
-  final Color focusColor;
+  final Color focusColor, ringGapColor;
   final Color? fill, edge, ember;
   final double radius;
 
@@ -585,6 +707,7 @@ class _FocusPainter extends CustomPainter {
         kind: kind,
         tenFoot: tenFoot,
         focusColor: focusColor,
+        ringGapColor: ringGapColor,
         pressed: pressed,
         fill: fill,
         edge: edge,
@@ -628,18 +751,25 @@ class _FocusPainter extends CustomPainter {
     }
 
     if (a > 0 && (kind == RensiFocusKind.ring || !tenFoot)) {
-      final w = tenFoot
-          ? RensiFocusSpec.ringWidth
-          : RensiFocusSpec.touchRingWidth;
-      final outer =
-          tenFoot ? radius + RensiFocusSpec.ringReserve : radius;
-      canvas.drawRRect(
-        shape(w / 2, outer - w / 2),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = w
-          ..color = focusColor.withValues(alpha: a * (pressed ? 0.85 : 1)),
-      );
+      final opacity = a * (pressed ? 0.85 : 1);
+      if (tenFoot) {
+        RensiFocusSpec.paintRing(
+          canvas,
+          shape(0, radius + RensiFocusSpec.ringReserve),
+          ring: focusColor,
+          dark: ringGapColor,
+          opacity: opacity,
+        );
+      } else {
+        const w = RensiFocusSpec.touchRingWidth;
+        canvas.drawRRect(
+          shape(w / 2, radius - w / 2),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = w
+            ..color = focusColor.withValues(alpha: opacity),
+        );
+      }
     }
     final e = ember;
     if (e != null) {
@@ -661,6 +791,7 @@ class _FocusPainter extends CustomPainter {
       old.kind != kind ||
       old.tenFoot != tenFoot ||
       old.focusColor != focusColor ||
+      old.ringGapColor != ringGapColor ||
       old.pressed != pressed ||
       old.fill != fill ||
       old.edge != edge ||
@@ -670,11 +801,7 @@ class _FocusPainter extends CustomPainter {
       old.rtl != rtl;
 }
 
-/// ¿Debe verse el foco? En TV siempre; en móvil/tableta, solo si se navega con
-/// teclado o mando.
-bool _showsFocus(BuildContext context) =>
-    ResponsiveHelper.isTenFoot(context) ||
-    FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+bool _showsFocus(BuildContext context) => RensiFocusSpec.shows(context);
 
 mixin _HighlightModeAware<T extends StatefulWidget> on State<T> {
   @override
