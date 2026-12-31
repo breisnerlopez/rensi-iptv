@@ -7,6 +7,7 @@ import 'package:rensi_iptv/screens/drive/drive_backup_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_library_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_ui.dart';
 import 'package:rensi_iptv/services/drive/drive_backup.dart';
+import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_service.dart';
 
 /// Ajustes → «Google Drive»: copia de seguridad, vídeos propios y cuenta. No
@@ -75,6 +76,34 @@ class _DriveSettingsCardState extends State<DriveSettingsCard> {
     if (ok == true) await _service!.disconnect();
   }
 
+  Future<void> _revoke() async {
+    final l = context.loc;
+    final ok = await showRensiDialog<bool>(
+      context,
+      title: l.drv_revoke_title,
+      message: l.drv_revoke_body,
+      actions: [
+        RensiDialogAction(label: l.drv_cancel, value: false, autofocus: true),
+        RensiDialogAction(
+          label: l.drv_revoke_confirm,
+          value: true,
+          style: RensiButtonStyle.destructive,
+        ),
+      ],
+    );
+    if (ok != true) return;
+    try {
+      await _service!.disconnectEverywhere();
+      if (mounted) {
+        RensiToast.show(context, l.drv_revoke_done, icon: RensiIcons.check);
+      }
+    } on DriveException catch (e) {
+      if (mounted) {
+        RensiToast.show(context, driveErrorText(l, e.error), isError: true);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = _service;
@@ -120,6 +149,15 @@ class _DriveSettingsCardState extends State<DriveSettingsCard> {
             icon: RensiIcons.close,
             destructive: true,
             onPressed: _disconnect,
+          ),
+        if (s.isConnected)
+          RensiListRow(
+            key: const ValueKey('f:ajustes:drive-retirar'),
+            title: l.drv_revoke_all,
+            subtitle: l.drv_revoke_all_help,
+            icon: RensiIcons.lock,
+            destructive: true,
+            onPressed: _revoke,
           ),
       ]),
     );

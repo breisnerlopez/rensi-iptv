@@ -466,6 +466,12 @@ class DriveLibrary extends ChangeNotifier {
     _notify();
   }
 
+  /// Tras restaurar una copia: vuelve a leer las carpetas elegidas.
+  Future<void> reload() async {
+    _loaded = false;
+    await load();
+  }
+
   Future<void> setFolders(List<DriveFolderRef> folders) async {
     _folders = List.unmodifiable(folders);
     await UserPreferences.setDriveFolders(

@@ -8,7 +8,7 @@ enum DriveGrant {
   /// Copia de seguridad: cliente de TV, `drive.file`.
   backup,
 
-  /// Vídeos propios: cliente de escritorio, `drive.readonly` + `drive.file`.
+  /// Vídeos propios: cliente de escritorio, `drive.readonly`.
   library,
 }
 

@@ -4,21 +4,15 @@ import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/screens/drive/drive_ui.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 
-/// Pide la contraseña de las copias. Con [confirm] exige repetirla: si se
-/// pierde o se teclea mal, la copia no se puede abrir.
-Future<String?> askDrivePassphrase(
-  BuildContext context, {
-  bool confirm = false,
-  bool wrong = false,
-}) =>
-    Navigator.of(context).push<String>(MaterialPageRoute(
-      builder: (_) => _PassphraseScreen(confirm: confirm, wrong: wrong),
-    ));
+/// Pide una contraseña nueva para las copias, dos veces: si se teclea mal, la
+/// copia no se podría abrir.
+Future<String?> askNewDrivePassphrase(BuildContext context) =>
+    Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => const _PassphraseScreen()),
+    );
 
 class _PassphraseScreen extends StatefulWidget {
-  const _PassphraseScreen({required this.confirm, required this.wrong});
-  final bool confirm;
-  final bool wrong;
+  const _PassphraseScreen();
 
   @override
   State<_PassphraseScreen> createState() => _PassphraseScreenState();
@@ -43,13 +37,12 @@ class _PassphraseScreenState extends State<_PassphraseScreen> {
 
   void _submit() {
     final l = context.loc;
-    if (widget.confirm && _first.text.length < _minLength) {
+    if (_first.text.length < _minLength) {
       return setState(() => _error = l.drv_pass_short(_minLength));
     }
-    if (widget.confirm && _first.text != _second.text) {
+    if (_first.text != _second.text) {
       return setState(() => _error = l.drv_pass_mismatch);
     }
-    if (_first.text.isEmpty) return;
     Navigator.of(context).pop(_first.text);
   }
 
@@ -85,30 +78,27 @@ class _PassphraseScreenState extends State<_PassphraseScreen> {
     final l = context.loc;
     final t = RensiType.of(context);
     final c = RensiColors.of(context);
-    final error = _error ?? (widget.wrong ? l.drv_pass_wrong : null);
+    final error = _error;
     return DrivePage(
       title: l.drv_pass_title,
       child: DriveSettingsList(children: [
-        Text(widget.confirm ? l.drv_pass_new_help : l.drv_pass_open_help,
-            style: t.bodyLarge),
+        Text(l.drv_pass_new_help, style: t.bodyLarge),
         const SizedBox(height: RensiSpace.s4),
         _field(
           _first,
           l.drv_pass_field,
           key: const ValueKey('f:drive-clave:campo'),
           autofocus: true,
-          action:
-              widget.confirm ? TextInputAction.next : TextInputAction.done,
-          onDone: widget.confirm ? _secondFocus.requestFocus : _submit,
+          action: TextInputAction.next,
+          onDone: _secondFocus.requestFocus,
         ),
-        if (widget.confirm)
-          _field(
-            _second,
-            l.drv_pass_repeat,
-            key: const ValueKey('f:drive-clave:repetir'),
-            focusNode: _secondFocus,
-            onDone: _submit,
-          ),
+        _field(
+          _second,
+          l.drv_pass_repeat,
+          key: const ValueKey('f:drive-clave:repetir'),
+          focusNode: _secondFocus,
+          onDone: _submit,
+        ),
         if (error != null)
           Padding(
             padding: const EdgeInsets.only(bottom: RensiSpace.s3),

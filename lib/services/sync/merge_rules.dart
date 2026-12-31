@@ -1,27 +1,54 @@
 import 'dart:convert';
 import 'dart:math';
 
-/// Un elemento sincronizable: su contenido y cuándo cambió. Sin contenido es
-/// una lápida: alguien lo quitó a propósito.
+/// Un elemento sincronizable. Lleva tres fechas independientes (milisegundos
+/// desde 1970, en la hora de Google) y cada una solo crece, así que fusionar es
+/// quedarse con la mayor de cada una: da igual el orden, repetir no cambia nada
+/// y ningún aparato puede deshacer por antigüedad lo que hizo otro.
 class SyncRecord {
-  const SyncRecord(this.at, this.data);
+  const SyncRecord({this.at = 0, this.data, this.del = 0, this.rev = 0});
 
-  /// Milisegundos desde 1970.
+  /// Cuándo cambió el contenido.
   final int at;
   final Map<String, dynamic>? data;
 
-  bool get isDeleted => data == null;
+  /// Cuándo lo quitó el usuario a propósito; 0 = nunca. La ausencia en un
+  /// aparato NUNCA es una baja: solo lo es el borrado que hizo la persona.
+  final int del;
 
-  bool sameData(SyncRecord other) =>
-      jsonEncode(data) == jsonEncode(other.data);
+  /// Cuándo reapareció (se volvió a añadir o lo trajo una copia restaurada).
+  final int rev;
 
-  Map<String, dynamic> toJson() => {'a': at, if (data != null) 'd': data};
+  int get stamp => max(at, rev);
+  bool get isAlive => data != null && stamp >= del;
+
+  bool sameData(Map<String, dynamic>? other) =>
+      jsonEncode(data) == jsonEncode(other);
+
+  SyncRecord copyWith({int? del, int? rev}) => SyncRecord(
+      at: at, data: data, del: del ?? this.del, rev: rev ?? this.rev);
+
+  // Lo borrado se guarda sin contenido: quitar algo del historial lo quita
+  // también del archivo de Drive.
+  Map<String, dynamic> toJson() => {
+        if (isAlive) ...{'a': at, 'd': data},
+        if (del > 0) 'x': del,
+        if (rev > 0 && isAlive) 'r': rev,
+      };
 
   static SyncRecord? tryParse(Object? j) {
-    if (j is! Map || j['a'] is! int) return null;
-    final d = j['d'];
+    if (j is! Map) return null;
+    int? time(String k) {
+      final v = j[k] ?? 0;
+      return v is int && v >= 0 ? v : null;
+    }
+
+    final at = time('a'), del = time('x'), rev = time('r'), d = j['d'];
+    if (at == null || del == null || rev == null) return null;
     if (d != null && d is! Map<String, dynamic>) return null;
-    return SyncRecord(j['a'] as int, d as Map<String, dynamic>?);
+    if (d == null && del == 0) return null;
+    return SyncRecord(
+        at: at, data: d as Map<String, dynamic>?, del: del, rev: rev);
   }
 }
 
@@ -31,12 +58,23 @@ typedef SyncRecords = Map<String, SyncRecord>;
 /// fecha real del cambio.
 typedef SyncLocalItem = ({Map<String, dynamic> data, int? at});
 
-/// Gana el más reciente. A igual fecha gana conservar, y entre dos contenidos,
-/// uno fijo: todos los aparatos deben elegir lo mismo.
-SyncRecord newerRecord(SyncRecord a, SyncRecord b) {
-  if (a.at != b.at) return a.at > b.at ? a : b;
-  if (a.isDeleted != b.isDeleted) return a.isDeleted ? b : a;
-  return jsonEncode(a.data).compareTo(jsonEncode(b.data)) >= 0 ? a : b;
+SyncRecord mergeRecord(SyncRecord a, SyncRecord b) {
+  final SyncRecord content;
+  if (a.data == null || b.data == null) {
+    content = a.data == null ? b : a;
+  } else if (a.at != b.at) {
+    content = a.at > b.at ? a : b;
+  } else {
+    // A igual fecha, uno fijo: todos los aparatos deben elegir lo mismo.
+    content =
+        jsonEncode(a.data).compareTo(jsonEncode(b.data)) >= 0 ? a : b;
+  }
+  return SyncRecord(
+    at: content.at,
+    data: content.data,
+    del: max(a.del, b.del),
+    rev: max(a.rev, b.rev),
+  );
 }
 
 SyncRecords mergeRecords(Iterable<SyncRecords> sources) {
@@ -44,96 +82,190 @@ SyncRecords mergeRecords(Iterable<SyncRecords> sources) {
   for (final s in sources) {
     s.forEach((k, r) {
       final mine = out[k];
-      out[k] = mine == null ? r : newerRecord(mine, r);
+      out[k] = mine == null ? r : mergeRecord(mine, r);
     });
   }
   return out;
 }
 
-/// Pasa las fechas de otro reloj al nuestro.
-SyncRecords shiftClock(SyncRecords records, int byMs) => byMs == 0
-    ? records
-    : records.map((k, r) => MapEntry(k, SyncRecord(r.at + byMs, r.data)));
-
-/// Una caída de más de esto, y de más de la mitad, no se toma por una decisión
-/// sobre cada elemento (se vació la lista, se restauró otra copia…).
-const _massDrop = 5;
+/// La base de datos guarda segundos: una diferencia menor no es un cambio.
+const _rounding = 2000;
 const _tombstoneLife = Duration(days: 180);
 
-class SyncObservation {
-  const SyncObservation(this.records, this.ignored);
+/// Lo que un aparato recuerda de una familia de elementos.
+class SyncMemory {
+  const SyncMemory({
+    this.records = const {},
+    this.ignored = const {},
+    this.pending = const {},
+  });
 
   final SyncRecords records;
 
-  /// Lo que desapareció de aquí sin ser una baja explícita: no se borra en los
-  /// demás aparatos, pero tampoco vuelve a este salvo que cambie.
+  /// Lo que falta aquí sin que nadie lo borrara a propósito (se restauró una
+  /// copia sin ello, se vació por otra vía): en los demás aparatos sigue, y
+  /// aquí solo vuelve si allí cambia después de esta fecha.
   final Map<String, int> ignored;
+
+  /// Lo que se conoce pero ahora no se puede tener: falta su fuente o el
+  /// catálogo que da su identificador. Se pondrá cuando se pueda.
+  final Set<String> pending;
 }
 
-/// Compara lo que hay con lo que había tras la última sincronización.
-///
-/// [deletionsTravel] dice si la falta de un elemento es una baja que deba llegar
-/// a los demás aparatos. [firstSeenAt] fecha lo que nunca se había visto y no
-/// trae fecha propia.
+/// Pone al día lo que se recuerda con lo que hay en el aparato.
+class SyncObservation {
+  const SyncObservation(this.records, this.localAt, this.ignored, this.pending);
+
+  final SyncRecords records;
+
+  /// Fecha del contenido que hay de verdad en el aparato, por elemento
+  /// presente.
+  final Map<String, int> localAt;
+  final Map<String, int> ignored;
+  final Set<String> pending;
+}
+
+/// [removed] devuelve cuándo borró el usuario un elemento que ya no está, o
+/// null si no consta. [unavailable] dice que un elemento puede faltar solo
+/// porque su fuente no está lista. [restored]: se restauró una copia desde la
+/// última vez, y lo que trajo vence a cualquier borrado anterior. [firstSeenAt]
+/// fecha lo nunca visto que no debe imponerse a los demás.
 SyncObservation observeLocal({
-  required SyncRecords previous,
+  required SyncMemory previous,
   required Map<String, SyncLocalItem> current,
   required int now,
-  Map<String, int> ignored = const {},
-  bool deletionsTravel = true,
+  int? Function(String key)? removed,
+  bool Function(String key)? unavailable,
+  bool restored = false,
   int? firstSeenAt,
 }) {
   final out = <String, SyncRecord>{};
+  final localAt = <String, int>{};
+  final ignored = <String, int>{};
+  final pending = <String>{};
+
   current.forEach((key, item) {
-    final was = previous[key];
-    final record = SyncRecord(item.at ?? now, item.data);
-    if (was == null) {
-      out[key] = item.at == null && firstSeenAt != null
-          ? SyncRecord(firstSeenAt, item.data)
-          : record;
-    } else if (was.isDeleted) {
-      // Se volvió a añadir: tiene que ganar a su propia lápida.
-      out[key] = SyncRecord(max(record.at, was.at + 1), item.data);
-    } else if (was.sameData(record) || record.at <= was.at) {
-      out[key] = was;
-    } else {
+    final was = previous.records[key];
+    // Un reloj adelantado no puede ganar a todos durante un año.
+    final own = item.at == null ? null : min(item.at!, now);
+    if (was == null || was.data == null) {
+      final record = SyncRecord(
+        at: own ?? firstSeenAt ?? now,
+        data: item.data,
+        del: was?.del ?? 0,
+        rev: firstSeenAt == null ? max(now, (was?.del ?? 0) + 1) : 0,
+      );
       out[key] = record;
+      localAt[key] = record.at;
+      return;
     }
+    var next = was;
+    if (!was.sameData(item.data)) {
+      if (own == null) {
+        next = SyncRecord(
+          at: max(now, was.at + 1),
+          data: item.data,
+          del: was.del,
+          rev: was.rev,
+        );
+      } else if (own > was.at + _rounding) {
+        next = SyncRecord(
+            at: own, data: item.data, del: was.del, rev: was.rev);
+      } else if (own < was.at - _rounding) {
+        // Más viejo que lo conocido (lo trajo una copia): no se pierde el
+        // avance; se volverá a poner lo más reciente.
+        localAt[key] = own;
+      }
+    }
+    if (!next.isAlive || (restored && firstSeenAt == null)) {
+      next = next.copyWith(rev: max(now, next.del + 1));
+    }
+    out[key] = next;
+    localAt.putIfAbsent(key, () => next.at);
   });
 
-  final gone = [
-    for (final MapEntry(:key, :value) in previous.entries)
-      if (!value.isDeleted && !current.containsKey(key)) key,
-  ];
-  final alive = previous.values.where((r) => !r.isDeleted).length;
-  final mass = gone.length > _massDrop && gone.length * 2 > alive;
-  final skipped = {
-    for (final MapEntry(:key, :value) in ignored.entries)
-      if (!current.containsKey(key)) key: value,
-  };
-  for (final key in gone) {
-    if (deletionsTravel && !mass) {
-      out[key] = SyncRecord(max(now, previous[key]!.at + 1), null);
-    } else {
-      skipped[key] = now;
-    }
-  }
   final oldest = now - _tombstoneLife.inMilliseconds;
-  previous.forEach((key, r) {
-    if (r.isDeleted && r.at > oldest) out.putIfAbsent(key, () => r);
+  previous.records.forEach((key, r) {
+    if (current.containsKey(key)) return;
+    if (!r.isAlive) {
+      if (r.del > oldest) out[key] = r;
+      return;
+    }
+    final at = removed?.call(key);
+    if (at != null) {
+      out[key] = r.copyWith(del: max(min(at, now), r.stamp + 1));
+    } else if (previous.pending.contains(key) ||
+        (unavailable?.call(key) ?? false)) {
+      out[key] = r;
+      pending.add(key);
+    } else {
+      ignored[key] = r.stamp;
+    }
   });
-  return SyncObservation(out, skipped);
+  previous.ignored.forEach((key, at) {
+    if (!current.containsKey(key) && !out.containsKey(key)) ignored[key] = at;
+  });
+  return SyncObservation(out, localAt, ignored, pending);
 }
 
-/// Lo que hay que cambiar aquí para quedar como [merged].
+/// Lo que hay que cambiar en el aparato para quedar como [merged].
+/// [returns]: si lo que se quitó de aquí vuelve cuando cambia en otro.
 SyncRecords changesToApply({
   required SyncRecords merged,
   required SyncObservation local,
-}) =>
-    {
-      for (final MapEntry(:key, value: r) in merged.entries)
-        if (r.at > (local.records[key]?.at ?? -1) &&
-            r.at > (local.ignored[key] ?? -1) &&
-            !(local.records[key]?.sameData(r) ?? false))
-          key: r,
-    };
+  required Map<String, SyncLocalItem> current,
+  bool returns = true,
+}) {
+  final out = <String, SyncRecord>{};
+  merged.forEach((key, r) {
+    final here = current[key];
+    if (here == null) {
+      if (!r.isAlive) return;
+      final skipped = local.ignored[key];
+      if (skipped != null && (!returns || r.stamp <= skipped)) return;
+      out[key] = r;
+    } else if (!r.isAlive) {
+      out[key] = r;
+    } else if (!r.sameData(here.data)) {
+      final at = local.localAt[key]!;
+      // A igual fecha solo manda el otro si ganó el desempate.
+      if (r.at > at ||
+          (r.at == at && !r.sameData(local.records[key]!.data))) {
+        out[key] = r;
+      }
+    }
+  });
+  return out;
+}
+
+/// Lo que se recuerda tras fusionar y aplicar.
+SyncMemory memoryAfter({
+  required SyncRecords merged,
+  required SyncObservation local,
+  required SyncRecords changes,
+  required Set<String> applied,
+}) {
+  final records = <String, SyncRecord>{};
+  final ignored = <String, int>{...local.ignored};
+  final pending = <String>{};
+  merged.forEach((key, r) {
+    if (changes.containsKey(key) && !applied.contains(key)) {
+      // No se pudo poner aquí todavía. Lo que hay en el aparato sigue siendo
+      // lo propio; lo que no está, queda pendiente.
+      final own = local.records[key];
+      if (local.localAt.containsKey(key)) {
+        records[key] = own!;
+      } else {
+        records[key] = r;
+        pending.add(key);
+      }
+      return;
+    }
+    if (ignored.containsKey(key) && !applied.contains(key) && r.isAlive) {
+      return;
+    }
+    ignored.remove(key);
+    records[key] = r;
+  });
+  return SyncMemory(records: records, ignored: ignored, pending: pending);
+}

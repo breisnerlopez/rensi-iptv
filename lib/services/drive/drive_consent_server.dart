@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_tokens.dart';
@@ -57,6 +58,7 @@ class DriveConsentServer {
     InternetAddress? bindAddress,
     this.host,
     this.onLink,
+    this.lockTime = const Duration(seconds: 30),
   }) : _bind = bindAddress ?? InternetAddress.anyIPv4;
 
   final DriveAuth auth;
@@ -72,9 +74,19 @@ class DriveConsentServer {
 
   static const _redirect = 'http://127.0.0.1:8976/';
   static const _maxWrongCodes = 10;
+  static const _maxBody = 16384;
+
+  /// Pausa tras demasiados códigos erróneos.
+  final Duration lockTime;
 
   final _result = Completer<DriveTokens?>();
-  final String pin = '${1000 + Random.secure().nextInt(9000)}';
+
+  /// El código que enseña la pantalla. Cambia si alguien falla demasiadas
+  /// veces: así nadie de la red puede dejar la página bloqueada.
+  final ValueNotifier<String> pinChanges = ValueNotifier(_newPin());
+  String get pin => pinChanges.value;
+  static String _newPin() => '${1000 + Random.secure().nextInt(9000)}';
+  DateTime? _lockedUntil;
   HttpServer? _server;
   late DriveConsentRequest _request = auth.startConsent(_redirect);
   int _wrongCodes = 0;
@@ -109,17 +121,38 @@ class DriveConsentServer {
     }
   }
 
+  /// La dirección de este aparato en la red de casa, o null. Con wifi y datos
+  /// a la vez hay varias: la de los datos no sirve a nadie más.
   static Future<String?> lanIp() async {
     try {
-      for (final i in await NetworkInterface.list(
-        type: InternetAddressType.IPv4,
-      )) {
-        for (final a in i.addresses) {
-          if (!a.isLoopback) return a.address;
-        }
+      final all = await NetworkInterface.list(type: InternetAddressType.IPv4);
+      return pickLanIp([
+        for (final i in all)
+          for (final a in i.addresses)
+            if (!a.isLoopback) (i.name, a.address),
+      ]);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @visibleForTesting
+  static String? pickLanIp(List<(String, String)> addresses) {
+    int rank((String, String) a) {
+      final (name, ip) = a;
+      if (RegExp(r'^(wl|eth|en|ap|swlan)').hasMatch(name)) return 0;
+      if (RegExp(r'^(rmnet|ccmni|pdp|tun|ppp|tailscale|docker|veth|br-)')
+          .hasMatch(name)) {
+        return 2;
       }
-    } catch (_) {}
-    return null;
+      return RegExp(r'^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\.').hasMatch(ip)
+          ? 1
+          : 2;
+    }
+
+    final usable = addresses.where((a) => rank(a) < 2).toList()
+      ..sort((a, b) => rank(a) - rank(b));
+    return usable.firstOrNull?.$2;
   }
 
   Future<void> _handle(HttpRequest r) async {
@@ -136,10 +169,14 @@ class DriveConsentServer {
         }
         return await _reply(r, HttpStatus.ok, _formPage());
       }
-      if (r.method != 'POST' || r.contentLength > 16384) {
+      if (r.method != 'POST') {
         return await _reply(r, HttpStatus.methodNotAllowed, '');
       }
-      final form = Uri.splitQueryString(await utf8.decodeStream(r));
+      final body = await _readBody(r);
+      if (body == null) {
+        return await _reply(r, HttpStatus.requestEntityTooLarge, '');
+      }
+      final form = Uri.splitQueryString(body);
       if (!_checkPin(form['k'] ?? '')) {
         return await _reply(r, HttpStatus.forbidden, _pinPage(texts.wrongCode));
       }
@@ -174,10 +211,26 @@ class DriveConsentServer {
     }
   }
 
+  /// Null si pasa del tope, contado al leer: por trozos no se anuncia tamaño.
+  static Future<String?> _readBody(HttpRequest r) async {
+    if (r.contentLength > _maxBody) return null;
+    final bytes = <int>[];
+    await for (final chunk in r) {
+      if (bytes.length + chunk.length > _maxBody) return null;
+      bytes.addAll(chunk);
+    }
+    return utf8.decode(bytes);
+  }
+
   bool _checkPin(String value) {
-    if (_wrongCodes >= _maxWrongCodes) return false;
+    final until = _lockedUntil;
+    if (until != null && DateTime.now().isBefore(until)) return false;
     if (value.trim() == pin) return true;
-    _wrongCodes++;
+    if (++_wrongCodes >= _maxWrongCodes) {
+      _wrongCodes = 0;
+      _lockedUntil = DateTime.now().add(lockTime);
+      pinChanges.value = _newPin();
+    }
     return false;
   }
 

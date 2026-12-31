@@ -74,7 +74,7 @@
   "drv_continue_with_google": "Continue with Google",
   "drv_copy_and_open": "Copy code and open Google",
   "drv_disconnect": "Disconnect Google Drive",
-  "drv_disconnect_body": "Automatic backups stop and your Drive videos disappear from this device. Nothing is deleted from your Drive.",
+  "drv_disconnect_body": "Automatic backups stop and your Drive videos disappear from this device. Your other devices stay connected and nothing in your Drive is deleted.",
   "drv_disconnect_title": "Disconnect Google Drive?",
   "drv_episode": "Episode {n}",
   "@drv_episode": {
@@ -194,7 +194,6 @@
   "drv_pass_field": "Password",
   "drv_pass_mismatch": "The two passwords are different.",
   "drv_pass_new_help": "You will need it to restore the backup on another device. If you lose it, the backup cannot be opened.",
-  "drv_pass_open_help": "This backup is protected. Enter the password it was made with.",
   "drv_pass_repeat": "Repeat the password",
   "drv_pass_short": "Use at least {n} characters.",
   "@drv_pass_short": {
@@ -206,7 +205,6 @@
   },
   "drv_pass_show": "Show password",
   "drv_pass_title": "Backup password",
-  "drv_pass_wrong": "That is not the password of this backup.",
   "drv_pick_hint": "OK chooses · RIGHT opens · BACK goes up",
   "drv_play": "Play",
   "drv_preparing": "Preparing…",
@@ -214,13 +212,6 @@
   "drv_reconnect": "Reconnect",
   "drv_reindex": "Look for new videos",
   "drv_restore": "Restore…",
-  "drv_restore_confirm": "Restore",
-  "drv_restore_confirm_body": "It replaces the current settings of this device.",
-  "drv_restore_confirm_title": "Restore this backup?",
-  "drv_restore_done": "Backup restored",
-  "drv_restore_invalid": "The backup could not be read.",
-  "drv_restore_newer": "Update Rensi to restore this backup.",
-  "drv_restoring": "Restoring. Do not close the app…",
   "drv_resume_at": "Resume · {time}",
   "@drv_resume_at": {
     "placeholders": {
@@ -261,7 +252,7 @@
   "drv_unverified_note": "Google may warn that it has not verified the app. Tap “Advanced” and then “Go to Rensi IPTV”.",
   "drv_preview": "Preview",
   "drv_sync": "Sync between devices",
-  "drv_sync_help": "Favorites, My list, progress and sources, through your Drive",
+  "drv_sync_help": "Favorites, My list, progress and sources, through your Drive. Only what you delete on purpose is deleted on the others",
   "drv_sync_now": "Sync now",
   "drv_link_action": "Add a shared link (preview)",
   "drv_link_add": "Add folder",
@@ -272,10 +263,42 @@
   "drv_link_title": "Folder shared by link",
   "drv_link_unreadable": "The folder cannot be read. Check that anyone with the link can view it.",
   "drv_own_client": "Use my own Google client (preview)",
-  "drv_own_client_help": "For advanced users. Create a “Desktop app” OAuth client in Google Cloud, with the Drive API enabled, and enter its details. The current video permission will be removed.",
+  "drv_own_client_help": "For advanced users. In Google Cloud, create a “Desktop app” OAuth client with the Drive API enabled and enter its details. You will then need to connect your videos again.",
   "drv_own_client_id": "Client ID",
   "drv_own_client_invalid": "Enter an ID ending in .apps.googleusercontent.com and its secret.",
   "drv_own_client_remove": "Use the app’s client",
   "drv_own_client_secret": "Client secret",
-  "drv_with_password": "password"
+  "drv_with_password": "password",
+  "drv_revoke_all": "Remove access on all devices",
+  "@drv_revoke_all": {
+    "description": "Settings row: revoke Google permission for the whole account"
+  },
+  "drv_revoke_all_help": "Also disconnects your other TVs and phones",
+  "@drv_revoke_all_help": {
+    "description": "Subtitle"
+  },
+  "drv_revoke_title": "Disconnect all your devices?",
+  "@drv_revoke_title": {
+    "description": "Dialog title"
+  },
+  "drv_revoke_body": "Google removes Rensi’s permission completely: this and every other device is disconnected and stops backing up until you connect it again. Nothing in your Drive is deleted.",
+  "@drv_revoke_body": {
+    "description": "Dialog body"
+  },
+  "drv_revoke_confirm": "Disconnect all",
+  "@drv_revoke_confirm": {
+    "description": "Destructive dialog button"
+  },
+  "drv_revoke_done": "Rensi no longer has access to your Google Drive",
+  "@drv_revoke_done": {
+    "description": "Toast"
+  },
+  "drv_opening_backup": "Opening the backup…",
+  "@drv_opening_backup": {
+    "description": "Busy label while downloading a backup"
+  },
+  "drv_from_phone_hint": "Already connected in Rensi on your phone? Use “Send my settings to the TV” there and skip this step.",
+  "@drv_from_phone_hint": {
+    "description": "TV: alternative to the QR. The phone action is in the cast remote"
+  }
 }

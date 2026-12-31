@@ -41,16 +41,15 @@ class DriveStreamProxy {
 
   Stream<DriveStreamError> get errors => _errors.stream;
 
-  /// [lanHost] publica el servidor en la red local con esa IP, para que
-  /// «enviar a la TV» funcione desde el teléfono; sin él solo escucha en
-  /// 127.0.0.1.
+  /// Escucha solo en 127.0.0.1: la dirección vale con cualquier red, y al pasar
+  /// de wifi a datos sigue siendo la misma. Para otros aparatos, [publish].
   static Future<DriveStreamProxy> start({
     required String apiBase,
     required DriveTokenProvider token,
     String apiKey = '',
-    String? lanHost,
     Duration stallTimeout = const Duration(seconds: 30),
     Duration retryDelay = const Duration(milliseconds: 500),
+    Duration lanIdle = const Duration(minutes: 15),
   }) async {
     final receive = ReceivePort();
     final errors = StreamController<DriveStreamError>.broadcast();
@@ -91,9 +90,9 @@ class DriveStreamProxy {
         apiBase: apiBase,
         apiKey: apiKey,
         secret: secret,
-        lan: lanHost != null,
         stallTimeout: stallTimeout,
         retryDelay: retryDelay,
+        lanIdle: lanIdle,
       ),
       debugName: 'drive-proxy',
     );
@@ -101,7 +100,7 @@ class DriveStreamProxy {
       final (commands, port) =
           await ready.future.timeout(const Duration(seconds: 10));
       return DriveStreamProxy._(isolate, commands, receive,
-          'http://${lanHost ?? '127.0.0.1'}:$port/$secret', errors);
+          'http://127.0.0.1:$port/$secret', errors);
     } catch (_) {
       isolate.kill(priority: Isolate.immediate);
       receive.close();
@@ -115,6 +114,37 @@ class DriveStreamProxy {
   /// [byLink]: compartido por enlace, se pide con la clave y no con la cuenta.
   String urlFor(String fileId, String fileName, {bool byLink = false}) =>
       '$_base/${byLink ? _linkMark : ''}${Uri.encodeComponent(fileId)}/${Uri.encodeComponent(fileName)}';
+
+  /// La dirección con la que OTRO aparato de la red (la TV a la que se envía)
+  /// puede pedir el archivo de [localUrl], o null si no es de este servidor o
+  /// no se pudo abrir la red. Se escucha en [lanIp] con otro secreto y solo
+  /// para los archivos publicados; se cierra solo cuando nadie lo usa.
+  Future<String?> publish(String localUrl, String lanIp) async {
+    if (_closed || !owns(localUrl)) return null;
+    final path = localUrl.substring(_base.length + 1);
+    final reply = ReceivePort();
+    _commands.send((
+      'publish',
+      lanIp,
+      Uri.decodeComponent(path.split('/').first),
+      reply.sendPort,
+    ));
+    try {
+      final base = await reply.first.timeout(const Duration(seconds: 5));
+      return base is String ? '$base/$path' : null;
+    } on TimeoutException {
+      return null;
+    } finally {
+      reply.close();
+    }
+  }
+
+  bool owns(String url) => url.startsWith('$_base/');
+
+  /// Deja de servir a la red local.
+  void unpublish() {
+    if (!_closed) _commands.send('unpublish');
+  }
 
   Future<void> stop() async {
     if (_closed) return;
@@ -137,39 +167,110 @@ class _ProxyArgs {
     required this.apiBase,
     required this.apiKey,
     required this.secret,
-    required this.lan,
     required this.stallTimeout,
     required this.retryDelay,
+    required this.lanIdle,
   });
   final SendPort main;
   final String apiBase;
   final String apiKey;
   final String secret;
-  final bool lan;
   final Duration stallTimeout;
   final Duration retryDelay;
+  final Duration lanIdle;
 }
 
 Future<void> _proxyMain(_ProxyArgs args) async {
   final HttpServer server;
   try {
-    server = await HttpServer.bind(
-      args.lan ? InternetAddress.anyIPv4 : InternetAddress.loopbackIPv4,
-      0,
-    );
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   } catch (_) {
     args.main.send(('failed', 'bind'));
     return;
   }
   final proxy = _ProxyServer(args);
+  final lan = _LanShare(proxy, args.lanIdle);
   final commands = ReceivePort();
-  commands.listen((_) async {
-    commands.close();
-    proxy.close();
-    await server.close(force: true);
+  commands.listen((message) async {
+    switch (message) {
+      case ('publish', final String ip, final String file, final SendPort to):
+        to.send(await lan.publish(ip, file));
+      case 'unpublish':
+        await lan.close();
+      default:
+        commands.close();
+        proxy.close();
+        await lan.close();
+        await server.close(force: true);
+    }
   });
-  server.listen((r) => unawaited(proxy.handle(r)), onError: (_) {});
+  server.listen((r) => unawaited(proxy.handle(r, args.secret)),
+      onError: (_) {});
   args.main.send(('ready', commands.sendPort, server.port));
+}
+
+/// Lo que se ofrece a la red local mientras dura un envío a la TV.
+class _LanShare {
+  _LanShare(this.proxy, this.idle);
+
+  final _ProxyServer proxy;
+  final Duration idle;
+
+  HttpServer? _server;
+  String _ip = '';
+  String _secret = '';
+  final _files = <String>{};
+  int _active = 0;
+  Timer? _timer;
+
+  /// Base de la dirección, o null si esa IP ya no es de este aparato.
+  Future<String?> publish(String ip, String file) async {
+    if (_server == null || _ip != ip) {
+      await close();
+      try {
+        final server = await HttpServer.bind(ip, 0);
+        _server = server;
+        _ip = ip;
+        final random = Random.secure();
+        _secret = [
+          for (var i = 0; i < 16; i++)
+            random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+        ].join();
+        server.listen(_serve, onError: (_) {});
+      } catch (_) {
+        return null;
+      }
+    }
+    _files.add(file);
+    _rest();
+    return 'http://$ip:${_server!.port}/$_secret';
+  }
+
+  Future<void> _serve(HttpRequest r) async {
+    _active++;
+    _timer?.cancel();
+    try {
+      await proxy.handle(r, _secret, only: _files);
+    } finally {
+      _active--;
+      _rest();
+    }
+  }
+
+  void _rest() {
+    _timer?.cancel();
+    if (_active == 0 && _server != null) {
+      _timer = Timer(idle, () => unawaited(close()));
+    }
+  }
+
+  Future<void> close() async {
+    _timer?.cancel();
+    _files.clear();
+    final s = _server;
+    _server = null;
+    await s?.close(force: true);
+  }
 }
 
 class _Failure implements Exception {
@@ -218,10 +319,16 @@ class _ProxyServer {
     return c.future;
   }
 
-  Future<void> handle(HttpRequest request) async {
+  Future<void> handle(
+    HttpRequest request,
+    String secret, {
+    Set<String>? only,
+  }) async {
     final response = request.response;
     final segments = request.uri.pathSegments;
-    if (segments.length != 3 || segments[0] != args.secret) {
+    if (segments.length != 3 ||
+        segments[0] != secret ||
+        !(only?.contains(segments[1]) ?? true)) {
       return _finish(response, HttpStatus.notFound);
     }
     if (request.method != 'GET' && request.method != 'HEAD') {

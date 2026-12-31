@@ -130,7 +130,10 @@ class _DriveLibraryConnectScreenState extends State<DriveLibraryConnectScreen> {
           : tv
               ? server == null
                   ? DriveBusy(label: l.drv_preparing)
-                  : _qrView(context, server)
+                  : ValueListenableBuilder(
+                      valueListenable: server.pinChanges,
+                      builder: (context, _, __) => _qrView(context, server),
+                    )
               : _phoneView(context),
     );
   }
@@ -162,6 +165,9 @@ class _DriveLibraryConnectScreenState extends State<DriveLibraryConnectScreen> {
                 step(1, l.drv_library_step_scan),
                 step(2, l.drv_library_step_accept),
                 step(3, l.drv_library_step_paste),
+                Text(l.drv_from_phone_hint,
+                    style: t.body.copyWith(color: c.text2)),
+                const SizedBox(height: RensiSpace.s3),
                 Text(l.drv_library_address(server.address, server.pin),
                     style: t.body.copyWith(color: c.text2)),
                 const SizedBox(height: RensiSpace.s3),

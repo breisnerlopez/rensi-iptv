@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show HttpDate;
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -26,7 +27,11 @@ http.Client fakeHttp(FakeGoogleDrive drive) => MockClient((r) async {
                 .replaceAll('=', '') ==
             challenge,
       );
-      return http.Response.bytes(out.body, out.status, headers: out.headers);
+      if (out.status == 0) throw http.ClientException('corte simulado');
+      return http.Response.bytes(out.body, out.status, headers: {
+        'date': HttpDate.format(drive.now()),
+        ...out.headers,
+      });
     });
 
 const fakeConfig = DriveConfig(

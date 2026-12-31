@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -9,12 +10,17 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
-import 'package:rensi_iptv/services/backup_service.dart';
+import 'package:rensi_iptv/services/backup/backup_format.dart';
+import 'package:rensi_iptv/services/backup_service.dart'
+    hide BackupFormatException;
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
 import 'package:rensi_iptv/services/drive/drive_backup.dart';
 import 'package:rensi_iptv/services/drive/drive_backup_scheduler.dart';
+import 'package:rensi_iptv/services/drive/drive_client.dart';
 import 'package:rensi_iptv/services/drive/drive_device.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
+import 'package:rensi_iptv/services/drive/drive_library.dart';
+import 'package:rensi_iptv/services/drive/drive_service.dart';
 import 'package:rensi_iptv/services/drive/drive_tokens.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
@@ -92,7 +98,7 @@ void main() {
     expect(entry.deviceName, 'Hisense 65');
     expect(entry.playlists, 1);
     expect(entry.history, 1);
-    final result = await b.restore(await b.download(entry));
+    final result = await BackupService.importBackupBytes(await b.download(entry));
     expect(result.created, 1);
     expect((await PlaylistService.getPlaylistById('p1'))!.password,
         'clave-secreta');
@@ -113,20 +119,73 @@ void main() {
     expect(latin1.decode(stored), isNot(contains('clave-secreta')));
     final bytes = await b.download(entry);
     await expectLater(
-      b.restore(bytes, passphrase: 'otra'),
+      BackupService.importBackupBytes(bytes, passphrase: 'otra'),
       throwsA(isA<BackupFormatException>()
           .having((e) => e.code, 'code', 'backup_passphrase_invalid')),
     );
-    expect((await b.restore(bytes, passphrase: 'correcta')).updated, 1);
+    expect(
+        (await BackupService.importBackupBytes(bytes, passphrase: 'correcta'))
+            .updated,
+        1);
+    expect((entry.playlists, entry.history), (1, 0));
   });
 
   test('el permiso de Drive no viaja dentro de la copia', () async {
     await seed();
     final entry = await backup().backupNow();
-    final text = utf8.decode(drive.files[entry.id]!.bytes);
+    // El contenido va comprimido: se mira lo que de verdad lleva dentro.
+    Future<String> inside(List<int> bytes) async => jsonEncode(
+        (await BackupCodec.decode(Uint8List.fromList(bytes))).payload);
     final refresh = (await auth.tokens(DriveGrant.backup))!.refreshToken;
+    final text = await inside(drive.files[entry.id]!.bytes);
+    expect(text, contains('clave-secreta'));
     expect(text, isNot(contains(refresh)));
-    expect(text, isNot(contains('drive_backup_state')));
+    for (final k in [
+      'drive_backup_state',
+      'drive_sync_enabled',
+      'drive.backup.passphrase',
+    ]) {
+      expect(text, isNot(contains(k)));
+    }
+    // En un archivo (o hacia la TV) sí viaja: es una cuenta del usuario.
+    expect(await inside(await BackupService.exportBackupBytes()),
+        contains(refresh));
+  });
+
+  test('del teléfono a la TV: enviar la configuración lleva el permiso',
+      () async {
+    // Lo que hace «Enviar mi configuración a la TV»: una copia completa por el
+    // canal cifrado de casting.
+    await seed();
+    await connect(drive, auth, DriveGrant.library);
+    await UserPreferences.setDriveFolders('[{"id":"cine","name":"Cine"}]');
+    final sent = await BackupService.exportBytes();
+
+    resetDriveStorage();
+    await freshInstall();
+    final tv = DriveService(
+      auth: fakeAuth(drive),
+      library: DriveLibrary(
+          auth: fakeAuth(drive), store: _NoIndex(), retryDelay: Duration.zero),
+    );
+    addTearDown(tv.dispose);
+    await tv.refresh();
+    expect(tv.isConnected, isFalse);
+    final ready = Completer<void>();
+    tv.addListener(() {
+      if (tv.libraryConnected && !ready.isCompleted) ready.complete();
+    });
+    await BackupService.importBytes(sent);
+    await ready.future.timeout(const Duration(seconds: 5));
+    expect(tv.backupConnected, isTrue);
+    expect(tv.library.folders.single.id, 'cine');
+    // Y funciona, también al renovarse, sin que el teléfono pierda el suyo.
+    clock = clock.add(const Duration(hours: 2));
+    final client = DriveClient(
+        auth: tv.auth, grant: DriveGrant.library, retryDelay: Duration.zero);
+    expect((await client.about()).account, drive.account);
+    clock = clock.add(const Duration(hours: 2));
+    expect(await auth.accessToken(DriveGrant.library), isNotEmpty);
   });
 
   test('conserva 10 por aparato y no toca las de otros', () async {
@@ -260,8 +319,9 @@ void main() {
 
     test('tras restaurar no sube una copia idéntica', () async {
       await seed();
-      final bytes = Uint8List.fromList(await BackupService.exportBytes());
-      await backup().restore(bytes);
+      await BackupService.importBackupBytes(
+          await BackupService.exportBackupBytes());
+      await backup().markRestored();
       await scheduler.check();
       clock = clock.add(const Duration(minutes: 30));
       expect(await scheduler.check(), isFalse);
@@ -272,4 +332,12 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({'drive.tokens.backup': '{x'});
     expect(await fakeAuth(drive).tokens(DriveGrant.backup), isNull);
   });
+}
+
+class _NoIndex extends DriveIndexStore {
+  @override
+  Future<(DateTime?, List<DriveVideo>)> read() async =>
+      (null, const <DriveVideo>[]);
+  @override
+  Future<void> clear() async {}
 }

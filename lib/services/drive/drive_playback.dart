@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/m3u_item.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
@@ -12,7 +13,6 @@ import 'package:rensi_iptv/services/drive/drive_service.dart';
 import 'package:rensi_iptv/services/drive/drive_stream_proxy.dart';
 import 'package:rensi_iptv/services/drive/drive_tokens.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
-import 'package:rensi_iptv/utils/responsive_helper.dart';
 
 /// Lleva los vídeos de Drive al reproductor de siempre: dirección local,
 /// historial y cola de episodios.
@@ -43,6 +43,7 @@ class DrivePlayback {
 
   /// El servidor se comparte entre reproducciones y vive mientras la app: en el
   /// teléfono, cerrar el reproductor no puede cortar lo que se envió a la TV.
+  /// Solo escucha en 127.0.0.1; ver [castUrlFor].
   Future<DriveStreamProxy> proxy() async {
     final running = _proxy;
     if (running != null && _proxyBase == service.config.apiBase) return running;
@@ -54,11 +55,6 @@ class DrivePlayback {
           apiKey: service.config.apiKey,
           token: ({rejected}) =>
               service.auth.accessToken(DriveGrant.library, rejected: rejected),
-          // En el teléfono se publica en la red local para poder enviarlo a la
-          // TV; en la TV no hace falta y solo escucha en 127.0.0.1.
-          lanHost: ResponsiveHelper.isTelevisionDevice
-              ? null
-              : await DriveConsentServer.lanIp(),
         );
         _proxyBase = service.config.apiBase;
         return _proxy = p;
@@ -67,6 +63,24 @@ class DrivePlayback {
       }
     }();
   }
+
+  @visibleForTesting
+  static Future<String?> Function() lanIp = DriveConsentServer.lanIp;
+
+  /// Para «enviar a la TV»: la dirección con la que la TV puede abrir el vídeo
+  /// de Drive que aquí se reproduce como [url] (el `id`/`url` del elemento), o
+  /// null si [url] no es de Drive o no hay red local. Se pide al ENVIAR y otra
+  /// vez al reintentar: la IP del teléfono puede haber cambiado.
+  static Future<String?> castUrlFor(String url) async {
+    final p = _proxy;
+    if (p == null || !p.owns(url)) return null;
+    final ip = await lanIp();
+    return ip == null ? null : p.publish(url, ip);
+  }
+
+  /// Al terminar el envío. Si no se llama, se cierra solo a los 15 minutos sin
+  /// que nadie pida nada.
+  static void endCast() => _proxy?.unpublish();
 
   static Future<void> stopProxy() async {
     final p = _proxy;

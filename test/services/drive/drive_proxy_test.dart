@@ -4,8 +4,11 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
+import 'package:rensi_iptv/services/drive/drive_consent_server.dart';
 import 'package:rensi_iptv/services/drive/drive_endpoints.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
+import 'package:rensi_iptv/services/drive/drive_playback.dart';
+import 'package:rensi_iptv/services/drive/drive_service.dart';
 import 'package:rensi_iptv/services/drive/drive_stream_proxy.dart';
 import 'package:rensi_iptv/services/drive/drive_tokens.dart';
 
@@ -208,5 +211,93 @@ void main() {
     player.close(force: true);
     player = HttpClient();
     expect(await bytes(await open(range: 'bytes=0-9')), data.sublist(0, 10));
+  });
+
+  group('cambio de red y envío a la TV', () {
+    late DriveService service;
+    late String? ip;
+
+    setUp(() async {
+      await connect(drive, auth, DriveGrant.library);
+      service = DriveService(auth: auth);
+      ip = '127.0.0.2'; // hace de wifi: todo 127/8 es de este equipo
+      DrivePlayback.lanIp = () async => ip;
+      addTearDown(() async {
+        DrivePlayback.lanIp = DriveConsentServer.lanIp;
+        await DrivePlayback.stopProxy();
+        service.dispose();
+      });
+    });
+
+    Future<(int, List<int>)> fetch(String url) async {
+      final r = await (await player.getUrl(Uri.parse(url))).close();
+      return (r.statusCode, await bytes(r));
+    }
+
+    test('la reproducción local no depende de la red', () async {
+      final p = await DrivePlayback(service).proxy();
+      final url = p.urlFor('v1', 'Peli (2020).mkv');
+      expect(Uri.parse(url).host, '127.0.0.1');
+      expect((await fetch(url)).$2, data);
+      ip = null; // de wifi a datos
+      expect((await fetch(url)).$2, data);
+      expect(await DrivePlayback(service).proxy(), same(p));
+      expect((await fetch(p.urlFor('v1', 'otra.mkv'))).$1, 200);
+    });
+
+    test('a la TV se le da la IP del momento, y solo ese archivo', () async {
+      drive.add(FakeFile(id: 'v2', name: 'B.mkv', bytes: [1, 2, 3]));
+      final p = await DrivePlayback(service).proxy();
+      final url = p.urlFor('v1', 'Peli (2020).mkv');
+      final cast = (await DrivePlayback.castUrlFor(url))!;
+      expect(Uri.parse(cast).host, '127.0.0.2');
+      expect((await fetch(cast)).$2, data);
+      // Con esa dirección no se llega a nada más del Drive.
+      expect((await fetch(cast.replaceFirst('/v1/', '/v2/'))).$1, 404);
+      expect(cast, isNot(contains(Uri.parse(url).pathSegments.first)));
+
+      ip = '127.0.0.3'; // otra wifi
+      final again = (await DrivePlayback.castUrlFor(url))!;
+      expect(Uri.parse(again).host, '127.0.0.3');
+      expect((await fetch(again)).$2, data);
+      await expectLater(fetch(cast), throwsA(isA<SocketException>()));
+
+      DrivePlayback.endCast();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await expectLater(fetch(again), throwsA(isA<SocketException>()));
+      expect((await fetch(url)).$1, 200, reason: 'aquí se sigue viendo');
+    });
+
+    test('sin red local, o si no es de Drive, no hay dirección', () async {
+      final p = await DrivePlayback(service).proxy();
+      final url = p.urlFor('v1', 'a.mkv');
+      expect(await DrivePlayback.castUrlFor('http://example.org/a'), isNull);
+      ip = null;
+      expect(await DrivePlayback.castUrlFor(url), isNull);
+    });
+
+    test('al desvincular se cierra', () async {
+      final p = await DrivePlayback(service).proxy();
+      final url = p.urlFor('v1', 'a.mkv');
+      await service.disconnect();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await expectLater(fetch(url), throwsA(isA<SocketException>()));
+    });
+  });
+
+  test('lo publicado se cierra solo cuando nadie lo usa', () async {
+    await proxy.stop();
+    proxy = await DriveStreamProxy.start(
+      apiBase: drive.base,
+      token: ({rejected}) =>
+          auth.accessToken(DriveGrant.library, rejected: rejected),
+      lanIdle: const Duration(milliseconds: 150),
+    );
+    final url = (await proxy.publish(proxy.urlFor('v1', 'a.mkv'), '127.0.0.2'))!;
+    final r = await (await player.getUrl(Uri.parse(url))).close();
+    expect(await bytes(r), data);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    await expectLater(
+        player.getUrl(Uri.parse(url)), throwsA(isA<SocketException>()));
   });
 }

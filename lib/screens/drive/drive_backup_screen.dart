@@ -107,7 +107,7 @@ class _DriveBackupScreenState extends State<DriveBackupScreen> {
     if (!on) {
       await _service.auth.store.writePassphrase(null);
     } else {
-      final value = await askDrivePassphrase(context, confirm: true);
+      final value = await askNewDrivePassphrase(context);
       if (value == null) return;
       await _service.auth.store.writePassphrase(value);
     }

@@ -10,8 +10,10 @@ import 'package:rensi_iptv/services/drive/drive_client.dart';
 import 'package:rensi_iptv/services/drive/drive_endpoints.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_library.dart';
+import 'package:rensi_iptv/services/drive/drive_playback.dart';
 import 'package:rensi_iptv/services/drive/drive_sync.dart';
 import 'package:rensi_iptv/services/drive/drive_tokens.dart';
+import 'package:rensi_iptv/services/event_bus.dart';
 
 /// Punto de entrada único a Google Drive: qué está configurado, qué está
 /// conectado, la copia y la biblioteca de vídeos.
@@ -25,6 +27,30 @@ class DriveService extends ChangeNotifier {
         library = library ?? DriveLibrary(auth: auth),
         sync = sync ?? DriveSync(auth: auth) {
     scheduler = DriveBackupScheduler(backup: this.backup);
+    _restored = EventBus()
+        .on<dynamic>('backup_restored')
+        .listen((_) => unawaited(_afterRestore()));
+  }
+
+  late final StreamSubscription<void> _restored;
+
+  @override
+  void dispose() {
+    unawaited(_restored.cancel());
+    super.dispose();
+  }
+
+  /// La copia restaurada puede traer la cuenta, las carpetas y el cliente.
+  Future<void> _afterRestore() async {
+    try {
+      auth.forgetCache();
+      await auth.loadDesktopClient();
+      await library.reload();
+      await backup.markRestored();
+      await refresh();
+    } catch (_) {
+      // Se leerá al volver a abrir la app.
+    }
   }
 
   /// La de [auth]: cambia si el usuario pone su propio cliente.
@@ -129,13 +155,25 @@ class DriveService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Desvincula ESTE aparato. Los demás siguen conectados.
   Future<void> disconnect() async {
-    sync.stop();
-    await sync.forgetLocal();
-    await UserPreferences.setDriveSyncEnabled(false);
     for (final g in DriveGrant.values) {
       await auth.disconnect(g);
     }
+    await _forgetAccount();
+  }
+
+  /// Retira el acceso de Rensi en Google y desconecta todos los aparatos.
+  Future<void> disconnectEverywhere() async {
+    await auth.revokeEverywhere();
+    await _forgetAccount();
+  }
+
+  Future<void> _forgetAccount() async {
+    sync.stop();
+    await UserPreferences.setDriveSyncEnabled(false);
+    await sync.forgetLocal();
+    await DrivePlayback.stopProxy();
     await library.forget();
     await backup.clearState();
     await UserPreferences.setDriveAccountLabel('');

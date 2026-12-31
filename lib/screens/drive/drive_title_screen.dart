@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/global_search_result.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/screens/drive/drive_player_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_ui.dart';
+import 'package:rensi_iptv/services/drive/drive_catalog.dart';
 import 'package:rensi_iptv/services/drive/drive_library.dart';
 import 'package:rensi_iptv/services/drive/drive_playback.dart';
 import 'package:rensi_iptv/services/drive/drive_service.dart';
@@ -22,6 +24,29 @@ String driveVideoFacts(BuildContext context, DriveVideo v) {
     if (v.extension.isNotEmpty) v.extension.toUpperCase(),
     if (v.subtitles.isNotEmpty) l.drv_has_subtitles,
   ].join(' · ');
+}
+
+/// Abre un resultado de `DriveCatalog`. Falso si [match] no es de Drive: se abre
+/// como siempre.
+Future<bool> openDriveMatch(
+  BuildContext context,
+  LocalContentMatch match, {
+  DriveService? service,
+}) async {
+  if (!DriveCatalog.owns(match)) return false;
+  final s = service ?? await DriveService.instance();
+  await s.library.load();
+  final found = DriveCatalog.resolve(s.library, match);
+  if (!context.mounted) return true;
+  if (found == null) {
+    RensiToast.show(context, context.loc.drv_err_not_found, isError: true);
+    return true;
+  }
+  await Navigator.of(context).push<void>(MaterialPageRoute(
+    builder: (_) =>
+        DriveTitleScreen(service: s, video: found.$1, series: found.$2),
+  ));
+  return true;
 }
 
 /// Ficha de una película o de una serie de Drive.

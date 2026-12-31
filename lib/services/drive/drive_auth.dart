@@ -111,7 +111,7 @@ class DriveAuth {
 
   /// Cambia el cliente de Google del permiso de vídeos (null → el de la app).
   /// El permiso anterior era del otro cliente y ya no se podría renovar: se
-  /// retira.
+  /// olvida aquí. No se retira en Google: eso anularía también el de la copia.
   Future<void> useDesktopClient(DriveOAuthClient? client) async {
     await disconnect(DriveGrant.library);
     _ownClient(client);
@@ -129,6 +129,7 @@ class DriveAuth {
         ? base
         : base.withDesktopClient(client);
   }
+
   final http.Client client;
   final DriveTokenStore store;
   final DateTime Function() now;
@@ -164,17 +165,16 @@ class DriveAuth {
     await store.delete(grant);
   }
 
-  /// Permiso que sirve para guardar copias: el suyo o, si no hay, el de vídeos
-  /// (que se pide también con `drive.file`).
-  Future<DriveGrant?> backupGrant() async {
-    if ((await tokens(DriveGrant.backup))?.canWriteBackups ?? false) {
-      return DriveGrant.backup;
-    }
-    if ((await tokens(DriveGrant.library))?.canWriteBackups ?? false) {
-      return DriveGrant.library;
-    }
-    return null;
-  }
+  /// El permiso con el que se guardan las copias, o null. El de vídeos no vale
+  /// aunque pudiera escribir: es de otro cliente de Google y puede que no viera
+  /// las copias de los demás aparatos.
+  Future<DriveGrant?> backupGrant() async =>
+      (await tokens(DriveGrant.backup))?.canWriteBackups ?? false
+          ? DriveGrant.backup
+          : null;
+
+  /// Tras restaurar una copia el almacén seguro puede traer otros permisos.
+  void forgetCache() => _cache.clear();
 
   /// Token de acceso válido. [rejected] es el que Google acaba de rechazar con
   /// 401: si sigue siendo el guardado se renueva; si otra petición ya lo
@@ -221,16 +221,26 @@ class DriveAuth {
     return next;
   }
 
-  /// Retira el permiso en Google (mejor esfuerzo) y lo borra del aparato.
-  Future<void> disconnect(DriveGrant grant) async {
-    final t = await tokens(grant);
-    await _forget(grant);
-    if (t == null) return;
-    try {
-      await _post(config.revokeUri, {'token': t.refreshToken});
-    } on DriveException {
-      // Sin red: el permiso queda olvidado aquí; en la cuenta de Google puede
-      // retirarse a mano.
+  /// Olvida el permiso en este aparato. Los demás siguen conectados.
+  Future<void> disconnect(DriveGrant grant) => _forget(grant);
+
+  /// Retira el acceso en Google. Google lo quita de golpe para todos los
+  /// clientes del proyecto, así que se desconectan TODOS los aparatos: solo si
+  /// el usuario lo pide así. Si no se pudo avisar a Google lanza y no olvida
+  /// nada, para poder repetirlo.
+  Future<void> revokeEverywhere() async {
+    for (final g in DriveGrant.values) {
+      final t = await tokens(g);
+      if (t == null) continue;
+      final (status, body) =
+          await _post(config.revokeUri, {'token': t.refreshToken});
+      // `invalid_token`: ya estaba retirado (p. ej. con el permiso anterior).
+      if (status != 200 && body['error'] != 'invalid_token') {
+        throw _oauthError(status, body);
+      }
+    }
+    for (final g in DriveGrant.values) {
+      await _forget(g);
     }
   }
 
@@ -338,7 +348,7 @@ class DriveAuth {
         'client_id': config.desktopClient.id,
         'redirect_uri': redirectUri,
         'response_type': 'code',
-        'scope': '${DriveScopes.readonly} ${DriveScopes.file}',
+        'scope': DriveScopes.readonly,
         'code_challenge': challenge,
         'code_challenge_method': 'S256',
         'state': state,
@@ -405,7 +415,8 @@ class DriveAuth {
   }
 
   DriveException _oauthError(int status, Map<String, dynamic> body) {
-    final reason = '${body['error'] ?? status}';
+    // El límite de códigos de dispositivo llega en `error_code`.
+    final reason = '${body['error'] ?? body['error_code'] ?? status}';
     return DriveException(
       switch (reason) {
         'invalid_client' || 'unauthorized_client' => DriveError.notConfigured,

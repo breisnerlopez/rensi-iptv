@@ -259,6 +259,22 @@ class DriveClient {
     String mimeType,
     Map<String, dynamic> metadata,
   ) async {
+    for (var session = 0; session < 3; session++) {
+      final file =
+          await _uploadOnce(method, path, bytes, mimeType, metadata);
+      if (file != null) return file;
+    }
+    throw const DriveException(DriveError.server, 'upload_session');
+  }
+
+  /// Null si la sesión de subida caducó y hay que abrir otra.
+  Future<DriveFile?> _uploadOnce(
+    String method,
+    String path,
+    Uint8List bytes,
+    String mimeType,
+    Map<String, dynamic> metadata,
+  ) async {
     final start = await _send(
       method,
       auth.config.api(path, {'uploadType': 'resumable', 'fields': _fields}),
@@ -273,17 +289,77 @@ class DriveClient {
     if (location == null) {
       throw const DriveException(DriveError.invalidResponse, 'upload_session');
     }
-    // La sesión reanudable hace idempotente el reintento: repetir el PUT no
-    // duplica el archivo.
-    final done = await _send(
-      'PUT',
-      Uri.parse(location),
-      body: bytes,
-      headers: {'content-type': mimeType},
-      timeout: _transferTimeout,
-    );
-    return DriveFile.fromJson(_decode(done));
+    return _sendContent(Uri.parse(location), bytes, mimeType);
   }
+
+  /// Manda el contenido a una sesión reanudable. Tras un corte pregunta cuánto
+  /// llegó y sigue desde ahí. Devuelve null si la sesión caducó.
+  Future<DriveFile?> _sendContent(
+      Uri session, Uint8List bytes, String mimeType) async {
+    final total = bytes.length;
+    var offset = 0, failures = 0, ask = false;
+    while (true) {
+      DriveException error;
+      try {
+        // La dirección de la sesión ya lleva la autorización.
+        final request = http.Request('PUT', session)..followRedirects = false;
+        if (ask) {
+          request.headers['content-range'] = 'bytes */$total';
+        } else {
+          request.headers['content-type'] = mimeType;
+          if (offset > 0) {
+            request.headers['content-range'] =
+                'bytes $offset-${total - 1}/$total';
+          }
+          request.bodyBytes = Uint8List.sublistView(bytes, offset);
+        }
+        final r = await _fetch(request, null).timeout(_transferTimeout);
+        if (r.statusCode >= 200 && r.statusCode < 300) {
+          return DriveFile.fromJson(_decode(r));
+        }
+        if (r.statusCode == 308) {
+          final m = RegExp(r'(\d+)\s*$').firstMatch(r.headers['range'] ?? '');
+          final received = m == null ? 0 : int.parse(m.group(1)!) + 1;
+          final asked = ask;
+          if (received > offset) failures = 0;
+          offset = min(received, total);
+          // Todo entregado y aún sin respuesta final: se vuelve a preguntar.
+          ask = offset >= total;
+          if (asked && !ask) continue;
+          if (++failures > _attempts) {
+            throw const DriveException(DriveError.server, 'upload_stuck');
+          }
+          await _wait(failures);
+          continue;
+        }
+        error = DriveException.fromResponse(r.statusCode, r.body);
+        // Google pide empezar otra sesión ante cualquier otro 4xx.
+        if (r.statusCode < 500 &&
+            error.error != DriveError.rateLimited &&
+            error.error != DriveError.storageFull) {
+          return null;
+        }
+      } on TimeoutException {
+        error = const DriveException(DriveError.offline, 'timeout');
+      } on SocketException {
+        error = const DriveException(DriveError.offline);
+      } on http.ClientException {
+        error = const DriveException(DriveError.offline);
+      } on HandshakeException {
+        error = const DriveException(DriveError.offline, 'tls');
+      }
+      if (error.error == DriveError.storageFull || ++failures >= _attempts) {
+        throw error;
+      }
+      await _wait(failures);
+      ask = true;
+    }
+  }
+
+  Future<void> _wait(int attempt) => Future<void>.delayed(
+        retryDelay * (1 << (attempt - 1)) +
+            Duration(milliseconds: Random().nextInt(250)),
+      );
 
   Future<Uint8List> download(String id, {int maxBytes = 50 << 20}) async {
     final r = await _send(
@@ -377,10 +453,7 @@ class DriveClient {
         _ => false,
       };
       if (!retriable || attempt >= _attempts) throw error;
-      final jitter = Random().nextInt(250);
-      await Future<void>.delayed(
-        retryDelay * (1 << (attempt - 1)) + Duration(milliseconds: jitter),
-      );
+      await _wait(attempt);
     }
   }
 
@@ -389,8 +462,17 @@ class DriveClient {
         'key': auth.config.apiKey,
       });
 
+  /// Cuánto va atrasado el reloj de este aparato respecto al de Google, según
+  /// la última respuesta.
+  Duration clockSkew = Duration.zero;
+
   Future<http.Response> _fetch(http.Request request, int? maxBytes) async {
     final s = await auth.client.send(request);
+    try {
+      clockSkew = HttpDate.parse(s.headers['date']!).difference(auth.now());
+    } catch (_) {
+      // Sin fecha (o ilegible): vale la última conocida.
+    }
     if (maxBytes == null) return http.Response.fromStream(s);
     final out = BytesBuilder(copy: false);
     await for (final chunk in s.stream) {

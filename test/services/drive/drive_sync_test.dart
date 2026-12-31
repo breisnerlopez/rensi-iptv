@@ -16,7 +16,9 @@ import 'package:rensi_iptv/services/drive/drive_device.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_sync.dart';
 import 'package:rensi_iptv/services/drive/drive_tokens.dart';
+import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
+import 'package:rensi_iptv/services/sync/sync_journal.dart';
 import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -41,11 +43,13 @@ class _Device {
   late DriveSync sync;
   Duration skew = Duration.zero;
   bool busy = false;
+  DateTime? restorePoint;
 
   static _Device? _on;
 
   Future<void> use() async {
     final last = _on;
+    last?.sync.dispose();
     if (last != null) {
       final p = await SharedPreferences.getInstance();
       last.prefs = {for (final k in p.getKeys()) k: p.get(k)!};
@@ -66,6 +70,7 @@ class _Device {
       auth: auth,
       store: DriveSyncStore(directory: dir),
       device: () async => DriveDevice(id: id, name: id),
+      restorePoint: () async => restorePoint,
       retryDelay: Duration.zero,
       isBusy: () => busy,
     );
@@ -87,6 +92,8 @@ void main() {
 
   setUp(() async {
     _Device._on = null;
+    SyncJournal.now = () => _Device._on!.auth.now();
+    addTearDown(() => SyncJournal.now = DateTime.now);
     clock = DateTime(2026, 5, 1, 12);
     drive = FakeGoogleDrive()
       ..now = (() => clock)
@@ -141,6 +148,47 @@ void main() {
         createdAt: clock,
         updatedAt: clock,
       ));
+
+  /// (Re)lee la lista: Rensi inventa identificadores nuevos.
+  Future<void> catalogue(_Device d, String playlist, int items,
+      {String prefix = ''}) async {
+    await d.db.deleteAllM3uItems(playlist);
+    await d.db.insertM3uItems([
+      for (var i = 0; i < items; i++)
+        M3uItem(
+          id: '$prefix$playlist-$i',
+          playlistId: playlist,
+          url: 'http://example.org/peli$i.mp4',
+          contentType: ContentType.vod,
+          name: 'Peli $i',
+        ),
+    ]);
+  }
+
+  Future<List<Favorite>> favorites() =>
+      _Device._on!.db.getAllFavorites();
+
+  /// Como «quitar de favoritos» en la app: se anota y se borra.
+  Future<void> removeFavorite(String id) async {
+    final f = (await favorites()).firstWhere((f) => f.streamId == id);
+    await SyncJournal.favoriteRemoved(f);
+    await _Device._on!.db.deleteFavorite(f.id);
+  }
+
+  Future<int> historySize() async =>
+      (await WatchHistoryService().getAllWatchHistory()).length;
+
+  Future<void> m3u(_Device d, String playlist, int items,
+      {String prefix = ''}) async {
+    await PlaylistService.savePlaylist(Playlist(
+      id: playlist,
+      name: 'M3U',
+      type: PlaylistType.m3u,
+      url: 'http://example.org/l.m3u',
+      createdAt: DateTime(2026),
+    ));
+    await catalogue(d, playlist, items, prefix: prefix);
+  }
 
   test('una película al 40 % en la TV aparece al 40 % en el móvil', () async {
     await tv.use();
@@ -197,8 +245,7 @@ void main() {
     await phone.run();
     expect(await phone.db.getAllFavorites(), hasLength(2));
     later();
-    await phone.db.deleteFavorite(
-        (await phone.db.getAllFavorites()).firstWhere((f) => f.streamId == '1').id);
+    await removeFavorite('1');
     await phone.run();
     later();
     await tv.run();
@@ -280,33 +327,21 @@ void main() {
   });
 
   test('listas M3U: se emparejan por dirección, no por identificador', () async {
-    Future<void> m3u(_Device d, String playlist, String item) async {
-      await PlaylistService.savePlaylist(Playlist(
-        id: playlist,
-        name: 'M3U',
-        type: PlaylistType.m3u,
-        url: 'http://example.org/l.m3u',
-        createdAt: DateTime(2026),
-      ));
-      await d.db.insertM3uItems([
-        M3uItem(
-          id: item,
-          playlistId: playlist,
-          url: 'http://example.org/peli.mp4',
-          contentType: ContentType.vod,
-          name: 'Peli',
-        ),
-      ]);
-    }
-
     await tv.use();
-    await m3u(tv, 'a', 'uuid-tv');
-    await watch('a', 'uuid-tv', 25);
+    await m3u(tv, 'a', 1);
+    await watch('a', 'a-0', 25);
     await tv.run();
     await phone.use();
-    await m3u(phone, 'b', 'uuid-movil');
+    await m3u(phone, 'b', 1);
     await phone.run();
-    expect(await minutes('b', 'uuid-movil'), 25);
+    expect(await minutes('b', 'b-0'), 25);
+    // Quitarla del historial también se empareja.
+    later();
+    await SyncJournal.historyRemoved('b', 'b-0');
+    await WatchHistoryService().deleteWatchHistory('b', 'b-0');
+    await phone.run();
+    await tv.run();
+    expect(await minutes('a', 'a-0'), isNull);
   });
 
   test('subida cortada: lo aplicado no se pierde y se completa después',
@@ -353,19 +388,198 @@ void main() {
     expect(tv.sync.error, isNull);
   });
 
-  test('tras restaurar una copia, lo que falta no se da por borrado', () async {
+  // Las cuatro sondas de la revisión: cada una perdía datos.
+  group('nunca se pierde lo que nadie borró', () {
+    Future<void> favoritesOnBoth(int n) async {
+      await tv.use();
+      await source('a');
+      for (var i = 0; i < n; i++) {
+        await favorite(tv.db, 'a', '$i');
+      }
+      await tv.run();
+      await phone.use();
+      await source('b');
+      await phone.run();
+      expect(await favorites(), hasLength(n));
+      later();
+      await tv.run();
+    }
+
+    test('restaurar en la TV una copia con 30 de 40 favoritos no quita nada '
+        'del móvil', () async {
+      await favoritesOnBoth(40);
+      for (var i = 30; i < 40; i++) {
+        await tv.db.deleteFavorite('a-$i'); // sin pasar por la app
+      }
+      // Ni avisando de la restauración ni sin aviso alguno.
+      await tv.run();
+      later();
+      tv.restorePoint = clock;
+      await tv.run();
+      expect(await favorites(), hasLength(30));
+      await phone.run();
+      expect(await favorites(), hasLength(40));
+    });
+
+    test('borrar 10 por error, sincronizar y restaurar los recupera en todos',
+        () async {
+      await favoritesOnBoth(40);
+      final backup = await favorites();
+      for (var i = 0; i < 10; i++) {
+        await removeFavorite('$i');
+      }
+      await tv.run();
+      later();
+      await phone.run();
+      expect(await favorites(), hasLength(30), reason: 'borrar sí viaja');
+      later();
+      await tv.use();
+      for (final f in backup) {
+        await tv.db.restoreFavorite(f);
+      }
+      await tv.run();
+      expect(await favorites(), hasLength(40));
+      later();
+      await phone.run();
+      expect(await favorites(), hasLength(40));
+      await tv.run();
+      expect(await favorites(), hasLength(40));
+    });
+
+    test('restaurar gana a un borrado de otro aparato que aún no había llegado',
+        () async {
+      await favoritesOnBoth(5);
+      later();
+      await phone.use();
+      await removeFavorite('1');
+      await phone.run();
+      later();
+      await tv.use();
+      EventBus().emit('backup_restored', null);
+      await Future<void>.delayed(Duration.zero);
+      await tv.run();
+      expect(await favorites(), hasLength(5));
+      later();
+      await phone.run();
+      expect(await favorites(), hasLength(5));
+    });
+
+    test('con 3.000 títulos en el historial, ver 5 más no borra los antiguos',
+        () async {
+      Future<void> many(String playlist, int from, int n) async {
+        await _Device._on!.db.batch((b) => b.insertAll(
+              _Device._on!.db.watchHistories,
+              [
+                for (var i = from; i < from + n; i++)
+                  WatchHistory(
+                    playlistId: playlist,
+                    contentType: ContentType.vod,
+                    streamId: '$i',
+                    watchDuration: const Duration(minutes: 40),
+                    totalDuration: const Duration(minutes: 100),
+                    lastWatched:
+                        clock.subtract(Duration(minutes: 100000 - i)),
+                    title: 'Película $i',
+                  ).toDriftCompanion(),
+              ],
+            ));
+      }
+
+      await tv.use();
+      await source('a');
+      await many('a', 0, 3000);
+      await tv.run();
+      await phone.use();
+      await source('b');
+      await phone.run();
+      expect(await historySize(), 3000);
+      later();
+      await tv.use();
+      await many('a', 3000, 5);
+      await tv.run();
+      later();
+      await phone.run();
+      expect(await historySize(), 3005);
+      later();
+      await tv.run();
+      expect(await historySize(), 3005);
+    });
+
+    test('recargar una lista M3U no borra su historial en ningún sitio',
+        () async {
+      await tv.use();
+      await m3u(tv, 'a', 5);
+      for (var i = 0; i < 5; i++) {
+        await watch('a', 'a-$i', 10 + i);
+      }
+      await tv.run();
+      await phone.use();
+      await m3u(phone, 'b', 5);
+      await phone.run();
+      expect(await historySize(), 5);
+      later();
+      await tv.use();
+      await catalogue(tv, 'a', 0); // a medio recargar
+      await tv.run();
+      await phone.run();
+      expect(await historySize(), 5);
+      later();
+      await tv.use();
+      await catalogue(tv, 'a', 5, prefix: 'nuevo-');
+      await tv.run();
+      expect(await minutes('a', 'nuevo-a-3'), 13,
+          reason: 'y la TV lo recupera con los identificadores nuevos');
+      await phone.run();
+      expect(await historySize(), 5);
+    });
+
+    test('un borrado con sesión apagada o sin anotar se queda en casa',
+        () async {
+      await favoritesOnBoth(3);
+      await UserPreferences.setDriveSyncEnabled(false);
+      await removeFavorite('0');
+      await UserPreferences.setDriveSyncEnabled(true);
+      await tv.run();
+      expect(await favorites(), hasLength(2));
+      await phone.run();
+      expect(await favorites(), hasLength(3));
+      later();
+      await tv.run();
+      expect(await favorites(), hasLength(2), reason: 'aquí tampoco vuelve');
+    });
+  });
+
+  test('vaciar el historial lo vacía en todos', () async {
     await tv.use();
     await source('a');
-    await favorite(tv.db, 'a', '1');
+    await watch('a', '1', 10);
+    await watch('a', '2', 20);
     await tv.run();
     await phone.use();
     await source('b');
     await phone.run();
     later();
-    await tv.use();
-    await tv.db.deleteFavorite('a-1'); // la copia antigua no lo tenía
-    await tv.sync.forgetLocal();
+    await phone.use();
+    await SyncJournal.historyCleared();
+    await WatchHistoryService().clearAllHistory();
+    await phone.run();
+    later();
     await tv.run();
-    expect(await tv.db.getAllFavorites(), hasLength(1));
+    expect(await historySize(), 0);
+    final text = String.fromCharCodes(drive.files.values
+        .firstWhere((f) => f.name.contains('movil'))
+        .bytes);
+    expect(text, isNot(contains('Película')));
+  });
+
+  test('lo que borra la propia sincronización no se anota otra vez', () async {
+    await tv.use();
+    await source('a');
+    await favorite(tv.db, 'a', '1');
+    final f = (await favorites()).single;
+    await SyncJournal.silenced(() => SyncJournal.favoriteRemoved(f));
+    expect(await SyncJournal.read(), isEmpty);
+    await SyncJournal.favoriteRemoved(f);
+    expect(await SyncJournal.read(), hasLength(1));
   });
 }

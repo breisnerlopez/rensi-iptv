@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -5,19 +7,24 @@ import 'package:get_it/get_it.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/global_search_result.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/screens/backup/restore_preview_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_backup_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_connect_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_library_connect_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_link_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_library_screen.dart';
+import 'package:rensi_iptv/screens/drive/drive_title_screen.dart';
 import 'package:rensi_iptv/screens/settings/drive_settings_card.dart';
+import 'package:rensi_iptv/services/backup/device_model.dart';
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
 import 'package:rensi_iptv/services/drive/drive_backup.dart';
 import 'package:rensi_iptv/services/drive/drive_endpoints.dart';
+import 'package:rensi_iptv/services/drive/drive_catalog.dart';
 import 'package:rensi_iptv/services/drive/drive_consent_server.dart';
 import 'package:rensi_iptv/services/drive/drive_device.dart';
 import 'package:rensi_iptv/services/drive/drive_library.dart';
@@ -64,6 +71,9 @@ void main() {
   setUpAll(loadDesignFonts);
 
   setUp(() async {
+    // Su caché es un futuro, y no avanza fuera de la prueba que lo creó.
+    DeviceModel.override = 'Hisense 65';
+    addTearDown(() => DeviceModel.override = null);
     resetDriveStorage();
     // La memoria del foco es de toda la app: cada prueba empieza sin ella.
     for (final g in ['secciones', 'resume', 'movies', 'series', 'others']) {
@@ -108,6 +118,16 @@ void main() {
     for (var i = 0; i < 12; i++) {
       await tester.pump(const Duration(milliseconds: 60));
     }
+  }
+
+  /// Crear y leer copias usa isolates: hace falta tiempo de verdad.
+  Future<void> settleReal(WidgetTester tester, bool Function() until) async {
+    for (var i = 0; i < 1000 && !until(); i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    await settle(tester);
   }
 
   Future<void> show(WidgetTester tester, Widget screen, Size surface) async {
@@ -235,7 +255,8 @@ void main() {
         );
         expect(focused(), 'f:drive-copia:ahora');
         await key(tester, _ok);
-        await settle(tester);
+        await settleReal(tester,
+            () => find.textContaining('Copia más reciente').evaluate().isNotEmpty);
         expect((await service.backup.list()).length, 1);
         expect(find.textContaining('Copia más reciente'), findsOneWidget);
 
@@ -245,17 +266,14 @@ void main() {
         expect(focused(), startsWith('f:drive-restaurar:'));
         expect(find.textContaining('Hisense 65'), findsOneWidget);
         await key(tester, _ok);
-        // El foco cae en Cancelar: OK no puede destruir nada.
-        expect(focused(), 'f:dialogo:0');
-        await key(tester, _ok);
+        await settleReal(tester,
+            () => find.byType(RestorePreviewScreen).evaluate().isNotEmpty);
+        // La misma vista previa que las copias de archivo: nada cambia aún.
+        expect(find.byType(RestorePreviewScreen), findsOneWidget);
+        expect(find.textContaining('Casa'), findsWidgets);
         expect(restarted, 0);
-        await key(tester, _ok);
-        await key(tester, _right);
-        expect(focused(), 'f:dialogo:1');
-        await UserPreferences.setVideoFit('fill');
-        await key(tester, _ok);
-        await settle(tester);
-        expect(restarted, 1);
+        await back(tester);
+        expect(focused(), startsWith('f:drive-restaurar:'));
         await finish(tester);
       });
 
@@ -272,13 +290,14 @@ void main() {
         ));
         await tester
             .tap(find.byKey(const ValueKey('f:drive-copia:ahora')));
-        await settle(tester);
+        await settleReal(tester,
+            () => find.textContaining('No queda espacio').evaluate().isNotEmpty);
         expect(find.textContaining('No queda espacio en tu Drive.'),
             findsWidgets);
         drive.revokeAll();
         await tester
             .tap(find.byKey(const ValueKey('f:drive-copia:ahora')));
-        await settle(tester);
+        await settleReal(tester, () => !service.backupConnected);
         expect(find.text('Reconectar'), findsWidgets);
         await finish(tester);
       });
@@ -358,6 +377,36 @@ void main() {
         await back(tester);
         await tester
             .tap(find.byKey(const ValueKey('f:ajustes:drive-desvincular')));
+        await settle(tester);
+        await tester.tap(find.byKey(const ValueKey('f:dialogo:1')));
+        await settle(tester);
+        expect(service.isConnected, isFalse);
+        expect(drive.log, isNot(contains('POST /revoke')));
+        await finish(tester);
+      });
+
+      testWidgets('ajustes: retirar en todos avisa antes, con el foco en '
+          'Cancelar', (tester) async {
+        await grantBackup();
+        await show(
+          tester,
+          Scaffold(
+            body: SingleChildScrollView(
+              child: DriveSettingsCard(service: service),
+            ),
+          ),
+          surface,
+        );
+        final row = find.byKey(const ValueKey('f:ajustes:drive-retirar'));
+        await tester.ensureVisible(row);
+        await tester.tap(row);
+        await settle(tester);
+        expect(find.textContaining('todos los demás aparatos'), findsOneWidget);
+        expect(focused(), 'f:dialogo:0');
+        await tester.tap(find.byKey(const ValueKey('f:dialogo:0')));
+        await settle(tester);
+        expect(service.isConnected, isTrue);
+        await tester.tap(row);
         await settle(tester);
         await tester.tap(find.byKey(const ValueKey('f:dialogo:1')));
         await settle(tester);
@@ -563,6 +612,47 @@ void main() {
       expect(service.library.folders.map((f) => f.id), ['cine', 'series']);
       expect(focused(), startsWith('f:drive'));
       expect(service.library.videos, hasLength(49));
+      await finish(tester);
+    });
+
+    testWidgets('búsqueda y catálogo: Drive como una fuente más, y se abre',
+        (tester) async {
+      await indexed(tester);
+      final all = await DriveCatalog.all(service: service);
+      expect(all.map((m) => m.content.name),
+          containsAll(['Título 00 (2019)', 'Puerto Gris']));
+      expect(all, hasLength(25), reason: 'la serie cuenta una vez');
+      Future<List<String>> find_(String q) async => [
+            for (final m in await DriveCatalog.search(q, service: service))
+              m.content.name,
+          ];
+      expect(await find_('gris puerto'), ['Puerto Gris']);
+      expect(await find_('TITULO 03'), ['Título 03 (2019)']);
+      expect(await find_('cumpleanos'), ['Cumpleaños de Ana']);
+      expect(await find_('nada de esto'), isEmpty);
+      expect(await find_('  '), isEmpty);
+
+      late BuildContext context;
+      await show(tester, Builder(builder: (c) {
+        context = c;
+        return const SizedBox();
+      }), tvSurface);
+      final serie =
+          (await DriveCatalog.search('puerto', service: service)).single;
+      unawaited(openDriveMatch(context, serie, service: service));
+      await settle(tester);
+      expect(find.byType(DriveTitleScreen), findsOneWidget);
+      expect(focused(), 'f:drive-ficha:s1e1');
+      final other = LocalContentMatch(
+        playlist: Playlist(
+            id: 'x',
+            name: 'x',
+            type: PlaylistType.m3u,
+            createdAt: DateTime(2026)),
+        content: serie.content,
+      );
+      if (!context.mounted) return;
+      expect(await openDriveMatch(context, other, service: service), isFalse);
       await finish(tester);
     });
 

@@ -17,11 +17,11 @@ class MemoryIndexStore extends DriveIndexStore {
 /// Lo mismo para lo que recuerda la sincronización.
 class MemorySyncStore extends DriveSyncStore {
   MemorySyncStore();
-  DriveSyncMemory data = DriveSyncMemory();
+  DriveSyncMemory data = const DriveSyncMemory();
   @override
   Future<DriveSyncMemory> read() async => data;
   @override
   Future<void> write(DriveSyncMemory m) async => data = m;
   @override
-  Future<void> clear() async => data = DriveSyncMemory();
+  Future<void> clear() async => data = const DriveSyncMemory();
 }

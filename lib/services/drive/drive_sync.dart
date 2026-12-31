@@ -1,81 +1,100 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show max;
 
+import 'package:crypto/crypto.dart' show md5;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/repositories/prefs/drive_prefs.dart';
+import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
 import 'package:rensi_iptv/services/drive/drive_backup.dart';
 import 'package:rensi_iptv/services/drive/drive_client.dart';
 import 'package:rensi_iptv/services/drive/drive_device.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
+import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/sync/merge_rules.dart';
 import 'package:rensi_iptv/services/sync/sync_collections.dart';
+import 'package:rensi_iptv/services/sync/sync_journal.dart';
 
 /// Lo que este aparato recuerda de la última sincronización.
 class DriveSyncMemory {
-  DriveSyncMemory({
-    this.records = const {},
-    this.ignored = const {},
-    this.fileId = '',
+  const DriveSyncMemory({
+    this.collections = const {},
+    this.sources = const {},
+    this.restorePoint = 0,
     this.uploaded = '',
     this.skewMs = 0,
-    this.lastAt = 0,
   });
 
-  final Map<String, SyncRecords> records;
-  final Map<String, Map<String, int>> ignored;
-  final String fileId;
+  static const version = 2;
+
+  final Map<String, SyncMemory> collections;
+
+  /// Fuente → lista que era.
+  final Map<String, String> sources;
+
+  /// La última restauración de una copia que ya se tuvo en cuenta.
+  final int restorePoint;
 
   /// Lo último subido, para no repetir una subida sin cambios.
   final String uploaded;
 
   /// Cuánto va atrasado este reloj respecto al de Google.
   final int skewMs;
-  final int lastAt;
+
+  DriveSyncMemory withUploaded(String value) => DriveSyncMemory(
+        collections: collections,
+        sources: sources,
+        restorePoint: restorePoint,
+        uploaded: value,
+        skewMs: skewMs,
+      );
 
   Map<String, dynamic> toJson() => {
-        'v': 1,
-        'records': encode(records),
-        'ignored': ignored,
-        'file': fileId,
+        'v': version,
+        for (final MapEntry(key: name, value: m) in collections.entries)
+          'c:$name': {
+            'records': encode(m.records),
+            'ignored': m.ignored,
+            'pending': m.pending.toList(),
+          },
+        'sources': sources,
+        'restore': restorePoint,
         'uploaded': uploaded,
         'skew': skewMs,
-        'at': lastAt,
       };
 
-  static Map<String, dynamic> encode(Map<String, SyncRecords> records) =>
-      records.map(
-        (name, r) => MapEntry(name, r.map((k, v) => MapEntry(k, v.toJson()))),
-      );
+  static Map<String, dynamic> encode(SyncRecords records) =>
+      records.map((k, v) => MapEntry(k, v.toJson()));
 
-  static Map<String, SyncRecords> decode(Object? json) => {
+  static SyncRecords decode(Object? json) => {
         if (json is Map)
-          for (final MapEntry(:key, :value) in json.entries)
-            if (value is Map)
-              '$key': {
-                for (final e in value.entries)
-                  if (SyncRecord.tryParse(e.value) case final r?) '${e.key}': r,
-              },
+          for (final e in json.entries)
+            if (SyncRecord.tryParse(e.value) case final r?) '${e.key}': r,
       };
 
-  factory DriveSyncMemory.fromJson(Map<String, dynamic> j) => DriveSyncMemory(
-        records: decode(j['records']),
-        ignored: {
-          for (final e in (j['ignored'] as Map? ?? const {}).entries)
-            '${e.key}': {
-              for (final x in (e.value as Map).entries)
-                '${x.key}': x.value as int,
-            },
-        },
-        fileId: '${j['file'] ?? ''}',
-        uploaded: '${j['uploaded'] ?? ''}',
-        skewMs: j['skew'] as int? ?? 0,
-        lastAt: j['at'] as int? ?? 0,
-      );
+  factory DriveSyncMemory.fromJson(Map<String, dynamic> j) {
+    if (j['v'] != version) return const DriveSyncMemory();
+    return DriveSyncMemory(
+      collections: {
+        for (final MapEntry(:key, :value) in j.entries)
+          if (key.startsWith('c:') && value is Map)
+            key.substring(2): SyncMemory(
+              records: decode(value['records']),
+              ignored: (value['ignored'] as Map).cast<String, int>(),
+              pending: (value['pending'] as List).cast<String>().toSet(),
+            ),
+      },
+      sources: (j['sources'] as Map).cast<String, String>(),
+      restorePoint: j['restore'] as int,
+      uploaded: j['uploaded'] as String,
+      skewMs: j['skew'] as int,
+    );
+  }
 }
 
 class DriveSyncStore {
@@ -89,11 +108,11 @@ class DriveSyncStore {
   Future<DriveSyncMemory> read() async {
     try {
       final f = await _file();
-      if (!f.existsSync()) return DriveSyncMemory();
+      if (!f.existsSync()) return const DriveSyncMemory();
       return DriveSyncMemory.fromJson(
           jsonDecode(await f.readAsString()) as Map<String, dynamic>);
     } catch (_) {
-      return DriveSyncMemory();
+      return const DriveSyncMemory();
     }
   }
 
@@ -116,16 +135,18 @@ class DriveSyncStore {
 /// apagada por defecto).
 ///
 /// Cada aparato escribe UN archivo, el suyo, con lo que tiene y lo que quitó;
-/// lee los de los demás y se queda con lo más reciente de cada elemento. Como
-/// nadie escribe en el archivo de otro no hay conflictos de escritura, y una
-/// sincronización cortada a medias se completa en la siguiente.
+/// lee los de los demás y se queda con lo más reciente de cada elemento (ver
+/// [SyncRecord]). Como nadie escribe en el archivo de otro no hay conflictos de
+/// escritura, y una sincronización cortada a medias se completa en la
+/// siguiente. Solo se borra en los demás lo que el usuario borró a propósito
+/// ([SyncJournal]); que algo falte aquí no borra nada en ningún sitio.
 class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
   DriveSync({
     required this.auth,
     this.store = const DriveSyncStore(),
     List<SyncCollection>? collections,
     Future<DriveDevice> Function()? device,
-    Future<SyncSources> Function()? sources,
+    Future<DateTime?> Function()? restorePoint,
     this.retryDelay = const Duration(seconds: 1),
     bool Function()? isBusy,
   })  : collections = collections ??
@@ -138,14 +159,22 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
               SettingsSync(),
             ],
         _device = device ?? DriveDevice.current,
-        _sources = sources ?? SyncSources.load,
-        _isBusy = isBusy ?? (() => PlayerState.isPlayerActive);
+        _restorePoint = restorePoint ?? BackupService.undoPoint,
+        _isBusy = isBusy ?? (() => PlayerState.isPlayerActive) {
+    // La fecha del punto de restauración cubre que la app muera antes de esto;
+    // esto cubre «deshacer», que no deja punto nuevo.
+    _restored = EventBus()
+        .on<dynamic>('backup_restored')
+        .listen((_) => unawaited(driveSyncRestored.write(true)));
+  }
+
+  late final StreamSubscription<void> _restored;
 
   final DriveAuth auth;
   final DriveSyncStore store;
   final List<SyncCollection> collections;
   final Future<DriveDevice> Function() _device;
-  final Future<SyncSources> Function() _sources;
+  final Future<DateTime?> Function() _restorePoint;
   final Duration retryDelay;
   final bool Function() _isBusy;
 
@@ -153,8 +182,7 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
   static const _interval = Duration(minutes: 15);
   static const _startDelay = Duration(seconds: 15);
 
-  /// Diferencias menores son lo que tarda en subir el archivo, no un reloj mal
-  /// puesto.
+  /// Diferencias menores son lo que tarda la respuesta, no un reloj mal puesto.
   static const _skewTolerance = Duration(minutes: 2);
 
   Timer? _timer;
@@ -187,6 +215,7 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void dispose() {
     stop();
+    unawaited(_restored.cancel());
     super.dispose();
   }
 
@@ -198,10 +227,12 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// Tras restaurar una copia: lo que falte ya no significa que se quitó.
+  /// Al desvincular la cuenta.
   Future<void> forgetLocal() async {
     await _running?.catchError((_) => false);
     await store.clear();
+    await driveSyncJournal.remove();
+    await driveSyncRestored.remove();
   }
 
   /// Sincroniza ahora. Devuelve si terminó bien; el motivo queda en [error].
@@ -211,11 +242,13 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
       });
 
   Future<bool> _guarded() async {
-    if (_isBusy() || !await UserPreferences.getDriveSyncEnabled()) return false;
+    if (_isBusy() || !await driveSyncEnabled.read()) return false;
     final grant = await auth.backupGrant();
     if (grant == null) return false;
     try {
-      await _sync(DriveClient(auth: auth, grant: grant, retryDelay: retryDelay));
+      final client =
+          DriveClient(auth: auth, grant: grant, retryDelay: retryDelay);
+      if (!await _sync(client)) return false;
       _error = null;
       _lastAt = auth.now();
       return true;
@@ -228,10 +261,10 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     return false;
   }
 
-  Future<void> _sync(DriveClient client) async {
+  /// Falso si se dejó para después: empezó un vídeo mientras se descargaba.
+  Future<bool> _sync(DriveClient client) async {
     final memory = await store.read();
     final device = await _device();
-    final now = auth.now().millisecondsSinceEpoch;
     // Con contraseña en las copias, las credenciales de las fuentes tampoco
     // van en claro aquí.
     final secret = await auth.store.readPassphrase() != null;
@@ -253,128 +286,163 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
         continue;
       }
       try {
-        others.add(_parse(await client.download(f.id), f, memory.skewMs));
+        others.add(_parse(await client.download(f.id)));
       } on FormatException {
         // De una versión posterior o dañado: se ignora solo ese aparato.
       }
     }
 
-    var sources = await _sources();
-    final records = {...memory.records};
-    final ignored = {...memory.ignored};
+    if (_isBusy()) return false;
+
+    // Todas las fechas van en la hora de Google, que es la misma para todos.
+    final skew = _skew(client.clockSkew.inMilliseconds, memory.skewMs);
+    final now = auth.now().millisecondsSinceEpoch + skew;
+    final removals = await SyncJournal.read();
+    final restorePoint =
+        (await _restorePoint())?.millisecondsSinceEpoch ?? 0;
+    final restored = await driveSyncRestored.read() ||
+        (restorePoint != 0 && restorePoint != memory.restorePoint);
+
+    Future<SyncSources> load() =>
+        SyncSources.load(skewMs: skew, withM3u: !secret);
+    var sources = await load();
+    final after = {...memory.collections};
     for (final c in active) {
+      final previous = memory.collections[c.name] ?? const SyncMemory();
+      final contents = await c.read(sources);
+      final mineOf = [
+        for (final r in removals)
+          if (r.collection == c.name) r,
+      ];
       final seen = observeLocal(
-        previous: {
-          for (final MapEntry(:key, :value)
-              in (memory.records[c.name] ?? const <String, SyncRecord>{})
-                  .entries)
-            if (c.belongs(key, sources)) key: value,
-        },
-        ignored: memory.ignored[c.name] ?? const {},
-        current: await c.read(sources),
+        previous: previous,
+        current: contents.items,
         now: now,
-        deletionsTravel: c.deletionsTravel,
-        firstSeenAt: memory.records.containsKey(c.name) ? null : c.firstSeenAt,
+        restored: restored,
+        firstSeenAt: c.firstSeenAt,
+        removed: (key) {
+          int? at;
+          for (final r in mineOf) {
+            final when = r.at + skew;
+            final hit = r.key == key ||
+                // «Se vació todo» no alcanza a lo que aquí no se veía.
+                (r.key == null &&
+                    !previous.pending.contains(key) &&
+                    c.belongs(key, sources));
+            if (hit && (at == null || when > at)) at = when;
+          }
+          return at;
+        },
+        unavailable: (key) {
+          final source = c.sourceOf(key);
+          return source != null &&
+              (!c.belongs(key, sources) ||
+                  contents.incomplete.contains(source) ||
+                  // La lista se quitó y se volvió a añadir: vino vacía.
+                  (sources.ids[source] != memory.sources[source]));
+        },
       );
       final merged = mergeRecords([
         seen.records,
         for (final o in others) o[c.name] ?? const {},
       ]);
-      final changes = changesToApply(merged: merged, local: seen);
-      final next = {...seen.records};
+      final changes = changesToApply(
+        merged: merged,
+        local: seen,
+        current: contents.items,
+        returns: c.returns,
+      );
+      var applied = const <String>{};
       if (changes.isNotEmpty) {
-        final done = await c.apply(changes, sources);
-        for (final k in done) {
-          next[k] = changes[k]!;
-        }
-        if (done.isNotEmpty) c.announce();
-        if (c is PlaylistsSync) sources = await _sources();
+        applied = await SyncJournal.silenced(() => c.apply(changes, sources));
+        if (applied.isNotEmpty) c.announce();
+        if (c is PlaylistsSync) sources = await load();
       }
-      records[c.name] = next;
-      ignored[c.name] = {
-        for (final MapEntry(:key, :value) in seen.ignored.entries)
-          if (!next.containsKey(key)) key: value,
-      };
+      after[c.name] = memoryAfter(
+        merged: merged,
+        local: seen,
+        changes: changes,
+        applied: applied,
+      );
     }
 
     // Se guarda antes de subir: si la subida falla, lo aplicado no debe
     // parecer mañana un cambio hecho aquí.
-    var next = DriveSyncMemory(
-      records: records,
-      ignored: ignored,
-      fileId: mine?.id ?? '',
+    final next = DriveSyncMemory(
+      collections: after,
+      sources: {...memory.sources, ...sources.ids},
+      restorePoint: restorePoint,
       uploaded: mine == null ? '' : memory.uploaded,
-      skewMs: memory.skewMs,
-      lastAt: now,
+      skewMs: skew,
     );
     await store.write(next);
+    await SyncJournal.forget(removals);
+    if (restored) await driveSyncRestored.write(false);
 
-    // Ordenado: el mismo contenido en otro orden no es un cambio que subir.
-    final body = {
+    final records = jsonEncode({
       for (final c in active)
-        c.name: Map.fromEntries(
-          (records[c.name] ?? const <String, SyncRecord>{}).entries.toList()
-            ..sort((a, b) => a.key.compareTo(b.key)),
-        ),
-    };
-    final signature = '${secret ? 1 : 0}${jsonEncode(DriveSyncMemory.encode(body))}';
-    final hash = '${signature.length}:${_fnv(signature)}';
-    if (mine != null && hash == memory.uploaded) return;
-    final written = auth.now().millisecondsSinceEpoch;
-    final bytes = utf8.encode(jsonEncode({
-      'v': 1,
-      'written': written,
-      'records': DriveSyncMemory.encode(body),
-    }));
-    final file = mine == null
-        ? await client.upload(
-            name: 'rensi-sync-${device.id}.json',
-            bytes: bytes,
-            mimeType: 'application/json',
-            parentId: await DriveBackup.folderIn(client),
-            properties: {
-              DriveBackupEntry.kindKey: kind,
-              DriveBackupEntry.deviceIdKey: device.id,
-            },
-          )
-        : await client.replace(mine.id, bytes, 'application/json');
-    next = DriveSyncMemory(
-      records: records,
-      ignored: ignored,
-      fileId: file.id,
-      uploaded: hash,
-      skewMs: _skew(file.modified, written),
-      lastAt: now,
-    );
-    await store.write(next);
+        c.name: DriveSyncMemory.encode(
+            _published(c, after[c.name]!.records, sources)),
+    });
+    final hash = md5.convert(utf8.encode(records)).toString();
+    if (mine != null && hash == memory.uploaded) return true;
+    final bytes = utf8.encode('{"v":$_format,"records":$records}');
+    if (mine == null) {
+      await client.upload(
+        name: 'rensi-sync-${device.id}.json',
+        bytes: bytes,
+        mimeType: 'application/json',
+        parentId: await DriveBackup.folderIn(client),
+        properties: {
+          DriveBackupEntry.kindKey: kind,
+          DriveBackupEntry.deviceIdKey: device.id,
+        },
+      );
+    } else {
+      await client.replace(mine.id, bytes, 'application/json');
+    }
+    await store.write(next.withUploaded(hash));
+    return true;
   }
 
-  /// Lee el archivo de otro aparato con sus fechas pasadas a nuestro reloj.
-  static Map<String, SyncRecords> _parse(
-    Uint8List bytes,
-    DriveFile file,
-    int ownSkew,
-  ) {
+  /// Lo que se sube, siempre en el mismo orden: el mismo contenido en otro
+  /// orden no es un cambio.
+  static SyncRecords _published(
+      SyncCollection c, SyncRecords records, SyncSources sources) {
+    var keys = [
+      for (final k in records.keys)
+        if (c.belongs(k, sources)) k,
+    ];
+    final limit = c.publishLimit;
+    if (limit != null && keys.length > limit) {
+      keys.sort((a, b) {
+        final x = records[a]!, y = records[b]!;
+        final d = max(y.stamp, y.del).compareTo(max(x.stamp, x.del));
+        return d != 0 ? d : a.compareTo(b);
+      });
+      keys = keys.sublist(0, limit);
+    }
+    return {for (final k in keys..sort()) k: records[k]!};
+  }
+
+  static const _format = 2;
+
+  static Map<String, SyncRecords> _parse(Uint8List bytes) {
     final Object? j = jsonDecode(utf8.decode(bytes));
-    if (j is! Map || j['v'] != 1 || j['written'] is! int) {
+    if (j is! Map || j['v'] != _format || j['records'] is! Map) {
       throw const FormatException('sync');
     }
-    final shift = _skew(file.modified, j['written'] as int) - ownSkew;
-    return DriveSyncMemory.decode(j['records'])
-        .map((k, r) => MapEntry(k, shiftClock(r, shift)));
+    return {
+      for (final e in (j['records'] as Map).entries)
+        '${e.key}': DriveSyncMemory.decode(e.value),
+    };
   }
 
-  static int _skew(DateTime? modified, int written) {
-    if (modified == null) return 0;
-    final ms = modified.millisecondsSinceEpoch - written;
-    return ms.abs() < _skewTolerance.inMilliseconds ? 0 : ms;
-  }
-
-  static int _fnv(String s) {
-    var h = 0x811c9dc5;
-    for (final c in s.codeUnits) {
-      h = ((h ^ c) * 0x01000193) & 0xffffffff;
-    }
-    return h;
+  /// Se conserva el desfase conocido mientras el medido no se aparte: si
+  /// bailara unos segundos en cada pasada, todo parecería haber cambiado.
+  static int _skew(int measured, int known) {
+    final tolerance = _skewTolerance.inMilliseconds;
+    if ((measured - known).abs() < tolerance) return known;
+    return measured.abs() < tolerance ? 0 : measured;
   }
 }

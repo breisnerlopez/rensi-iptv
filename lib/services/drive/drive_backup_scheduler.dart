@@ -72,7 +72,7 @@ class DriveBackupScheduler {
           : now.difference(last) >= maxAge;
       if (!settled && !stale) return false;
       try {
-        await backup.backupNow();
+        await backup.backupNow(automatic: true);
         _failedAt = _pending = _pendingSince = null;
         return true;
       } on DriveException {

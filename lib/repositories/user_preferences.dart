@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
+import 'prefs/drive_prefs.dart';
 import 'prefs/pref_key.dart';
 import 'prefs/prefs_registry.dart';
 
@@ -71,8 +72,6 @@ class UserPreferences {
     // One-shot onboarding/hint counters: per-install UX state.
     _keyOkHintCount,
     _keyTmdbOnboardingSeen,
-    // When THIS device last uploaded a copy to Drive, and its last error.
-    _keyDriveBackupState,
   ];
 
   /// Every key declared here that a backup carries (read-only view).
@@ -118,10 +117,6 @@ class UserPreferences {
     _keyTvHomeSeries,
     _keyTvHomeLive,
     _keyTvHomeWatchNext,
-    _keyDriveBackupAuto,
-    _keyDriveAccountLabel,
-    _keyDriveFolders,
-    _keyDriveSyncEnabled,
     _keyTvTextScale,
     _keyTvReduceMotion,
   ];
@@ -222,10 +217,6 @@ class UserPreferences {
         return null;
       }
     },
-    _keyDriveBackupAuto: (v) => v is bool ? v : null,
-    _keyDriveSyncEnabled: (v) => v is bool ? v : null,
-    _keyDriveAccountLabel: (v) => v is String ? v : null,
-    _keyDriveFolders: (v) => v is String ? v : null,
   };
 
   /// Read by [PrefsRegistry]; a key declared there may add its own check.
@@ -739,12 +730,6 @@ class UserPreferences {
 
   // ── Google Drive (lib/services/drive) ─────────────────────────────────────
 
-  static const String _keyDriveBackupAuto = 'drive_backup_auto';
-  static const String _keyDriveAccountLabel = 'drive_account_label';
-  static const String _keyDriveFolders = 'drive_folders';
-  static const String _keyDriveBackupState = 'drive_backup_state';
-  static const String _keyDriveSyncEnabled = 'drive_sync_enabled';
-
   /// Ajustes que la sincronización por Drive lleva de un aparato a otro: los de
   /// la persona. Tamaños, gestos, volumen o decodificador son del aparato.
   static const List<String> driveSyncedKeys = [
@@ -757,49 +742,19 @@ class UserPreferences {
     _keyXmltvUrl,
   ];
 
-  /// Sincronizar entre aparatos por Drive (vista previa: nace apagada).
-  static Future<bool> getDriveSyncEnabled() async =>
-      (await SharedPreferences.getInstance()).getBool(_keyDriveSyncEnabled) ??
-      false;
-
-  static Future<void> setDriveSyncEnabled(bool value) async =>
-      (await SharedPreferences.getInstance())
-          .setBool(_keyDriveSyncEnabled, value);
-
-  /// Copia automática en Drive. Activada por defecto: solo actúa cuando el
-  /// usuario ya conectó su cuenta.
-  static Future<bool> getDriveBackupAuto() async =>
-      (await SharedPreferences.getInstance()).getBool(_keyDriveBackupAuto) ??
-      true;
-
-  static Future<void> setDriveBackupAuto(bool value) async =>
-      (await SharedPreferences.getInstance())
-          .setBool(_keyDriveBackupAuto, value);
-
-  /// Cuenta conectada la última vez, para ofrecer «Reconectar ‹cuenta›».
-  static Future<String> getDriveAccountLabel() async =>
-      (await SharedPreferences.getInstance())
-          .getString(_keyDriveAccountLabel) ??
-      '';
-
-  static Future<void> setDriveAccountLabel(String value) async =>
-      (await SharedPreferences.getInstance())
-          .setString(_keyDriveAccountLabel, value);
-
-  /// Carpetas de vídeos elegidas: JSON `[{"id": …, "name": …}]`.
-  static Future<String> getDriveFolders() async =>
-      (await SharedPreferences.getInstance()).getString(_keyDriveFolders) ?? '';
-
-  static Future<void> setDriveFolders(String json) async =>
-      (await SharedPreferences.getInstance()).setString(_keyDriveFolders, json);
-
-  static Future<String> getDriveBackupState() async =>
-      (await SharedPreferences.getInstance()).getString(_keyDriveBackupState) ??
-      '';
-
-  static Future<void> setDriveBackupState(String json) async =>
-      (await SharedPreferences.getInstance())
-          .setString(_keyDriveBackupState, json);
+  // Declaradas en `prefs/drive_prefs.dart`; aquí, los nombres de siempre.
+  static Future<bool> getDriveSyncEnabled() => driveSyncEnabled.read();
+  static Future<void> setDriveSyncEnabled(bool v) => driveSyncEnabled.write(v);
+  static Future<bool> getDriveBackupAuto() => driveBackupAuto.read();
+  static Future<void> setDriveBackupAuto(bool v) => driveBackupAuto.write(v);
+  static Future<String> getDriveAccountLabel() => driveAccountLabel.read();
+  static Future<void> setDriveAccountLabel(String v) =>
+      driveAccountLabel.write(v);
+  static Future<String> getDriveFolders() => driveFolders.read();
+  static Future<void> setDriveFolders(String v) => driveFolders.write(v);
+  static Future<String> getDriveBackupState() => driveBackupState.read();
+  static Future<void> setDriveBackupState(String v) =>
+      driveBackupState.write(v);
 
   // ── Presentación en TV (ver RensiDisplay, lib/design/rensi_display.dart) ───
 

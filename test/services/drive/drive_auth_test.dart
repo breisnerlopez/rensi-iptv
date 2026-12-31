@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -166,8 +167,8 @@ void main() {
       final landed = drive.consent(request.url);
       final t = await auth.finishConsent(request, request.readCode('$landed'));
       expect(t.canReadLibrary, isTrue);
-      // El mismo permiso vale para las copias.
-      expect(await auth.backupGrant(), DriveGrant.library);
+      // Es de otro cliente: no sirve para las copias.
+      expect(await auth.backupGrant(), isNull);
     });
 
     test('acepta el código suelto o solo los parámetros', () {
@@ -262,11 +263,47 @@ void main() {
       expect(await offline.tokens(DriveGrant.backup), isNotNull);
     });
 
-    test('desvincular retira el permiso en Google y lo borra', () async {
+    test('desvincular solo olvida aquí: los demás aparatos siguen', () async {
       await connect(drive, auth, DriveGrant.backup);
+      final tv = await auth.tokens(DriveGrant.backup);
       await auth.disconnect(DriveGrant.backup);
-      expect(drive.log, contains('POST /revoke'));
+      expect(drive.log, isNot(contains('POST /revoke')));
       expect(await fakeAuth(drive).tokens(DriveGrant.backup), isNull);
+      // «La TV», con el permiso que ya tenía.
+      await auth.save(DriveGrant.backup, tv!);
+      clock = clock.add(const Duration(hours: 2));
+      expect(await auth.accessToken(DriveGrant.backup), isNotEmpty);
+    });
+
+    test('cambiar de cliente de vídeos no toca el permiso de copia', () async {
+      await connect(drive, auth, DriveGrant.backup);
+      await connect(drive, auth, DriveGrant.library);
+      await auth.useDesktopClient(const DriveOAuthClient(id: 'yo', secret: 's'));
+      expect(await auth.tokens(DriveGrant.library), isNull);
+      clock = clock.add(const Duration(hours: 2));
+      expect(await auth.accessToken(DriveGrant.backup), isNotEmpty);
+    });
+
+    test('retirar en todos: Google anula todo y aquí se olvida', () async {
+      await connect(drive, auth, DriveGrant.backup);
+      await connect(drive, auth, DriveGrant.library);
+      final tv = (await auth.tokens(DriveGrant.backup))!;
+      await auth.revokeEverywhere();
+      expect(await auth.tokens(DriveGrant.backup), isNull);
+      expect(await auth.tokens(DriveGrant.library), isNull);
+      await auth.save(DriveGrant.backup, tv);
+      clock = clock.add(const Duration(hours: 2));
+      await expectLater(auth.accessToken(DriveGrant.backup),
+          throwsA(driveError(DriveError.reconnect)));
+    });
+
+    test('retirar en todos sin red falla y no olvida nada', () async {
+      await connect(drive, auth, DriveGrant.backup);
+      final offline = fakeAuth(drive,
+          client: MockClient((_) async => throw const SocketException('x')));
+      await expectLater(offline.revokeEverywhere(),
+          throwsA(driveError(DriveError.offline)));
+      expect(await offline.tokens(DriveGrant.backup), isNotNull);
     });
 
     test('desvincular durante una renovación no resucita la cuenta', () async {
@@ -277,6 +314,64 @@ void main() {
       await auth.disconnect(DriveGrant.backup);
       await pending.then((_) {}, onError: (_) {});
       expect(await auth.tokens(DriveGrant.backup), isNull);
+    });
+  });
+
+  test('límite de códigos: Google lo manda en `error_code`', () async {
+    final limited = fakeAuth(drive,
+        client: MockClient((_) async =>
+            http.Response('{"error_code":"rate_limit_exceeded"}', 403)));
+    await expectLater(limited.requestDeviceCode(),
+        throwsA(driveError(DriveError.rateLimited)));
+  });
+
+  group('subida reanudable', () {
+    final data = Uint8List.fromList(List.generate(1000, (i) => i % 251));
+    late DriveClient client;
+    setUp(() async {
+      await connect(drive, auth, DriveGrant.backup);
+      client = DriveClient(
+          auth: auth, grant: DriveGrant.backup, retryDelay: Duration.zero);
+    });
+    Future<void> uploads() async {
+      final f = await client.upload(
+          name: 'x', bytes: data, mimeType: 'application/json');
+      expect(drive.files[f.id]!.bytes, data);
+      expect(drive.files, hasLength(1), reason: 'sin duplicados');
+    }
+
+    test('tras un corte sigue donde se quedó', () async {
+      drive.uploadCuts.addAll([300, 0, 500]);
+      await uploads();
+    });
+
+    test('llegó todo pero se perdió la respuesta', () async {
+      drive.uploadCuts.add(1000);
+      await uploads();
+    });
+
+    test('la sesión caduca a mitad: se abre otra', () async {
+      drive.uploadCuts.add(300);
+      drive.onUploadCut = drive.expireUploads;
+      await uploads();
+      expect(drive.log.where((l) => l == 'POST /upload/drive/v3/files'),
+          hasLength(2));
+    });
+
+    test('sin espacio no se insiste', () async {
+      drive.failures.add((
+        '/upload-session/',
+        FakeGoogleDrive.apiError(403, 'storageQuotaExceeded'),
+      ));
+      await expectLater(uploads(), throwsA(driveError(DriveError.storageFull)));
+    });
+
+    test('si la red no vuelve, se rinde', () async {
+      drive.uploadCuts.addAll(List.filled(50, 0));
+      drive.failures.addAll([
+        for (var i = 0; i < 50; i++) ('/upload-session/', FakeResponse(0, const [])),
+      ]);
+      await expectLater(uploads(), throwsA(driveError(DriveError.offline)));
     });
   });
 

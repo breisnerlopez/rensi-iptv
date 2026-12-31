@@ -74,6 +74,7 @@ void main() {
         texts: texts,
         bindAddress: InternetAddress.loopbackIPv4,
         host: '127.0.0.1',
+        lockTime: const Duration(milliseconds: 200),
       );
       await server.start();
       addTearDown(server.stop);
@@ -129,14 +130,51 @@ void main() {
       expect((await post('${drive.consent(second)}')).$1, 200);
     });
 
-    test('sin el código de la TV no se ve nada; diez fallos la cierran',
+    test('sin el código no se ve nada; tras diez fallos cambia y se pausa',
         () async {
       expect((await get(server.address)).$2, isNot(contains('href')));
+      final first = server.pin;
+      var changes = 0;
+      server.pinChanges.addListener(() => changes++);
       for (var i = 0; i < 10; i++) {
         expect((await get('${server.address}?k=0000')).$1, 403);
       }
+      expect(changes, 1);
       expect((await get(server.qrData)).$1, 403);
       expect((await post('x')).$1, 403);
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      expect((await get(server.qrData)).$1, 200, reason: 'nadie la bloquea');
+      expect((await get('${server.address}?k=$first')).$1, 403);
+    });
+
+    test('un envío enorme por trozos se corta', () async {
+      final r = await phone.postUrl(Uri.parse(server.address));
+      r.headers.chunkedTransferEncoding = true;
+      Object? error;
+      int? status;
+      try {
+        for (var i = 0; i < 40; i++) {
+          r.add(List.filled(1024, 65));
+          await r.flush();
+        }
+        status = (await r.close()).statusCode;
+      } catch (e) {
+        error = e;
+      }
+      expect(error != null || status == 413, isTrue);
+      expect((await get(server.qrData)).$1, 200);
+    });
+
+    test('la IP que se enseña es la de casa, no la de los datos', () {
+      expect(
+        DriveConsentServer.pickLanIp([
+          ('rmnet_data0', '10.55.1.2'),
+          ('tun0', '10.8.0.2'),
+          ('wlan0', '192.168.1.20'),
+        ]),
+        '192.168.1.20',
+      );
+      expect(DriveConsentServer.pickLanIp([('rmnet0', '100.70.1.2')]), isNull);
     });
   });
 

@@ -1,120 +1,209 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/services/sync/merge_rules.dart';
 
-SyncRecord r(int at, [String? v]) => SyncRecord(at, v == null ? null : {'v': v});
+SyncRecord r(int at, String v, {int del = 0, int rev = 0}) =>
+    SyncRecord(at: at, data: {'v': v}, del: del, rev: rev);
 SyncLocalItem item(String v, [int? at]) => (data: {'v': v}, at: at);
 
 void main() {
-  test('gana el más reciente y el resultado no depende del orden', () {
-    for (final (a, b, want) in [
-      (r(1, 'a'), r(2, 'b'), 'b'),
-      (r(3, 'a'), r(2, 'b'), 'a'),
-      (r(3), r(2, 'b'), null),
-      (r(2), r(3, 'b'), 'b'),
-      (r(2), r(2, 'b'), 'b'), // empate: se conserva
-      (r(2, 'x'), r(2, 'b'), 'x'),
-    ]) {
-      final ab = mergeRecords([{'k': a}, {'k': b}])['k']!;
-      final ba = mergeRecords([{'k': b}, {'k': a}])['k']!;
-      expect(ab.data?['v'], want);
-      expect(ba.data?['v'], want);
-    }
+  group('fusión', () {
+    test('contenido más reciente, y a igual fecha el mismo en todos', () {
+      for (final (a, b, want) in [
+        (r(1, 'a'), r(2, 'b'), 'b'),
+        (r(3, 'a'), r(2, 'b'), 'a'),
+        (r(2, 'x'), r(2, 'b'), 'x'),
+        (const SyncRecord(del: 9), r(2, 'b'), 'b'),
+      ]) {
+        expect(mergeRecord(a, b).data!['v'], want);
+        expect(mergeRecord(b, a).data!['v'], want);
+      }
+    });
+
+    test('borrar, volver a añadir y cambiar después', () {
+      expect(mergeRecord(r(5, 'a'), const SyncRecord(del: 9)).isAlive, isFalse);
+      expect(mergeRecord(r(10, 'a'), const SyncRecord(del: 9)).isAlive, isTrue);
+      expect(
+          mergeRecord(r(5, 'a', rev: 10), const SyncRecord(del: 9)).isAlive,
+          isTrue);
+      expect(mergeRecord(r(5, 'a', rev: 10), const SyncRecord(del: 11)).isAlive,
+          isFalse);
+    });
+
+    test('el orden, los grupos y repetir no cambian el resultado', () {
+      final random = Random(7);
+      SyncRecord any() => SyncRecord(
+            at: random.nextInt(5),
+            data: random.nextInt(4) == 0
+                ? null
+                : {'v': 'abc'[random.nextInt(3)]},
+            del: random.nextInt(5),
+            rev: random.nextInt(5),
+          );
+      String show(SyncRecord x) => '${x.at} ${x.data} ${x.del} ${x.rev}';
+      for (var i = 0; i < 3000; i++) {
+        // Sin contenido no hay fecha de contenido.
+        SyncRecord ok(SyncRecord x) =>
+            x.data == null ? SyncRecord(del: x.del, rev: x.rev) : x;
+        final a = ok(any()), b = ok(any()), c = ok(any());
+        expect(show(mergeRecord(a, b)), show(mergeRecord(b, a)));
+        expect(show(mergeRecord(a, mergeRecord(b, c))),
+            show(mergeRecord(mergeRecord(a, b), c)));
+        expect(show(mergeRecord(a, a)), show(a));
+      }
+    });
   });
 
   SyncObservation observe(
-    SyncRecords previous,
+    SyncRecords known,
     Map<String, SyncLocalItem> current, {
-    int now = 1000,
+    int now = 100000,
     Map<String, int> ignored = const {},
-    bool deletionsTravel = true,
+    Set<String> pending = const {},
+    int? removedAt,
+    bool unavailable = false,
+    bool restored = false,
     int? firstSeenAt,
   }) =>
       observeLocal(
-        previous: previous,
+        previous:
+            SyncMemory(records: known, ignored: ignored, pending: pending),
         current: current,
         now: now,
-        ignored: ignored,
-        deletionsTravel: deletionsTravel,
+        removed: (_) => removedAt,
+        unavailable: (_) => unavailable,
+        restored: restored,
         firstSeenAt: firstSeenAt,
       );
 
-  test('sin cambios conserva la fecha; con cambios, la de ahora o la propia',
-      () {
-    final prev = {'a': r(5, 'x'), 'b': r(5, 'x'), 'c': r(5, 'x')};
-    final o = observe(prev, {
-      'a': item('x'),
-      'b': item('y'),
-      'c': item('y', 700),
-      'd': item('z'),
+  group('lo que hay en el aparato', () {
+    test('sin cambios conserva la fecha; con ellos, la propia o la de ahora',
+        () {
+      final o = observe({
+        'a': r(5, 'x'),
+        'b': r(5, 'x'),
+        'c': r(5, 'x'),
+      }, {
+        'a': item('x'),
+        'b': item('y'),
+        'c': item('y', 70000),
+        'd': item('z', 60000),
+      });
+      expect(o.records.map((k, v) => MapEntry(k, v.at)),
+          {'a': 5, 'b': 100000, 'c': 70000, 'd': 60000});
     });
-    expect(o.records.map((k, v) => MapEntry(k, v.at)),
-        {'a': 5, 'b': 1000, 'c': 700, 'd': 1000});
-  });
 
-  test('una fecha propia que no avanza no es un cambio (redondeo a segundos)',
-      () {
-    final o = observe({'a': r(5500, 'x')}, {'a': item('y', 5000)}, now: 9000);
-    expect(o.records['a']!.at, 5500);
-    expect(o.records['a']!.data!['v'], 'x');
-  });
+    test('el redondeo a segundos no es un cambio', () {
+      final o = observe({'a': r(5500, 'x')}, {'a': item('y', 5000)});
+      expect(o.records['a']!.data!['v'], 'x');
+      final m = mergeRecords([o.records]);
+      expect(
+          changesToApply(
+              merged: m, local: o, current: {'a': item('y', 5000)}),
+          isEmpty);
+    });
 
-  test('quitar algo deja lápida; volver a ponerlo la vence', () {
-    final gone = observe({'a': r(5, 'x')}, {});
-    expect(gone.records['a']!.isDeleted, isTrue);
-    expect(gone.records['a']!.at, 1000);
-    final again = observe(gone.records, {'a': item('x', 10)}, now: 1001);
-    expect(again.records['a']!.isDeleted, isFalse);
-    expect(again.records['a']!.at, greaterThan(1000));
-  });
+    test('una fecha del futuro se acota', () {
+      expect(observe({}, {'a': item('x', 999999999)}).records['a']!.at, 100000);
+    });
 
-  test('una caída en masa no borra en los demás, ni vuelve aquí', () {
-    final prev = {for (var i = 0; i < 10; i++) 'k$i': r(5, 'x')};
-    final o = observe(prev, {'k0': item('x')});
-    expect(o.records.values.where((r) => r.isDeleted), isEmpty);
-    expect(o.ignored, hasLength(9));
-    final merged = mergeRecords([o.records, prev]);
-    expect(changesToApply(merged: merged, local: o), isEmpty);
-    // Si en otro aparato se toca uno, ese sí vuelve.
-    final touched = mergeRecords([merged, {'k3': r(2000, 'y')}]);
-    expect(changesToApply(merged: touched, local: o).keys, ['k3']);
-  });
+    test('un contenido más viejo que el conocido se repone', () {
+      final current = {'a': item('viejo', 1000)};
+      final o = observe({'a': r(50000, 'nuevo')}, current);
+      final changes = changesToApply(
+          merged: mergeRecords([o.records]), local: o, current: current);
+      expect(changes['a']!.data!['v'], 'nuevo');
+    });
 
-  test('vaciar una lista pequeña sí es quitar cada cosa', () {
-    final o = observe({'a': r(5, 'x'), 'b': r(5, 'x')}, {});
-    expect(o.records.values.every((r) => r.isDeleted), isTrue);
-  });
+    test('faltar NO es borrar: ni uno ni todos', () {
+      final known = {for (var i = 0; i < 10; i++) 'k$i': r(5, 'x')};
+      final o = observe(known, {'k0': item('x')});
+      expect(o.records.values.where((x) => !x.isAlive), isEmpty);
+      expect(o.ignored, hasLength(9));
+      // Aquí no vuelve solo…
+      final merged = mergeRecords([o.records, known]);
+      final current = {'k0': item('x')};
+      expect(changesToApply(merged: merged, local: o, current: current),
+          isEmpty);
+      // …salvo que en otro aparato cambie.
+      final touched = mergeRecords([merged, {'k3': r(200000, 'y')}]);
+      expect(
+          changesToApply(merged: touched, local: o, current: current).keys,
+          ['k3']);
+      expect(
+          changesToApply(
+              merged: touched, local: o, current: current, returns: false),
+          isEmpty);
+    });
 
-  test('las bajas que no viajan se recuerdan solo aquí', () {
-    final o = observe({'a': r(5, 'x')}, {}, deletionsTravel: false);
-    expect(o.records, isEmpty);
-    expect(o.ignored, {'a': 1000});
-  });
+    test('borrar a propósito deja lápida; volver a añadir la vence', () {
+      final gone = observe({'a': r(5, 'x')}, {}, removedAt: 90000);
+      expect(gone.records['a']!.isAlive, isFalse);
+      expect(gone.records['a']!.del, 90000);
+      expect(gone.records['a']!.toJson(), {'x': 90000},
+          reason: 'lo borrado no deja su título en Drive');
+      final again =
+          observe(gone.records, {'a': item('x', 10)}, now: 90000);
+      expect(again.records['a']!.isAlive, isTrue);
+    });
 
-  test('las lápidas caducan a los 180 días', () {
-    const day = 86400000;
-    expect(observe({'a': r(1)}, {}, now: 179 * day).records, hasLength(1));
-    expect(observe({'a': r(1)}, {}, now: 181 * day).records, isEmpty);
-  });
+    test('lo que trae una copia restaurada vence a los borrados', () {
+      final o = observe({'a': r(5, 'x')}, {'a': item('x', 5)}, restored: true);
+      expect(
+          mergeRecord(o.records['a']!, const SyncRecord(del: 99999)).isAlive,
+          isTrue);
+      // Sin restaurar, el borrado de otro aparato sí llega.
+      final p = observe({'a': r(5, 'x')}, {'a': item('x', 5)});
+      expect(
+          mergeRecord(p.records['a']!, const SyncRecord(del: 99999)).isAlive,
+          isFalse);
+    });
 
-  test('un aparato nuevo adopta los ajustes, no los impone', () {
-    final mine = observe({}, {'idioma': item('en')}, firstSeenAt: 1);
-    final merged = mergeRecords([mine.records, {'idioma': r(500, 'es')}]);
-    expect(changesToApply(merged: merged, local: mine)['idioma']!.data!['v'],
-        'es');
-  });
+    test('con la fuente sin catálogo se espera, y se pone cuando se puede',
+        () {
+      final o = observe({'a': r(5, 'x')}, {}, unavailable: true);
+      expect(o.pending, {'a'});
+      final merged = mergeRecords([o.records]);
+      final changes = changesToApply(merged: merged, local: o, current: {});
+      expect(changes.keys, ['a']);
+      final m = memoryAfter(
+          merged: merged, local: o, changes: changes, applied: {});
+      expect(m.pending, {'a'});
+      // La siguiente vez la fuente ya está, y sigue sin tomarse por quitado.
+      final later = observe(m.records, {}, pending: m.pending);
+      expect(later.ignored, isEmpty);
+    });
 
-  test('relojes desfasados: las fechas se pasan a un reloj común', () {
-    // El otro va una hora adelantado: su cambio «de las 11» fue a las 10.
-    const hour = 3600000;
-    final other = shiftClock({'k': r(11 * hour, 'viejo')}, -hour);
-    final merged = mergeRecords([other, {'k': r(10 * hour + 1, 'nuevo')}]);
-    expect(merged['k']!.data!['v'], 'nuevo');
+    test('las lápidas caducan a los 180 días', () {
+      const day = 86400000;
+      const dead = {'a': SyncRecord(del: 1)};
+      expect(observe(dead, {}, now: 179 * day).records, hasLength(1));
+      expect(observe(dead, {}, now: 181 * day).records, isEmpty);
+    });
+
+    test('un aparato nuevo adopta los ajustes, no los impone', () {
+      final current = {'idioma': item('en')};
+      final mine = observe({}, current, firstSeenAt: 1);
+      for (final other in [r(500, 'es'), r(1, 'es')]) {
+        final merged = mergeRecords([mine.records, {'idioma': other}]);
+        final changes =
+            changesToApply(merged: merged, local: mine, current: current);
+        expect(changes['idioma']!.data!['v'], 'es');
+      }
+    });
   });
 
   test('registros dañados se descartan uno a uno', () {
-    expect(SyncRecord.tryParse('x'), isNull);
-    expect(SyncRecord.tryParse({'a': 'x'}), isNull);
-    expect(SyncRecord.tryParse({'a': 1, 'd': 3}), isNull);
-    expect(SyncRecord.tryParse({'a': 1})!.isDeleted, isTrue);
+    for (final bad in [
+      'x',
+      {'a': 'x'},
+      {'a': 1, 'd': 3},
+      {'a': 1},
+      {'x': -5},
+    ]) {
+      expect(SyncRecord.tryParse(bad), isNull, reason: '$bad');
+    }
+    expect(SyncRecord.tryParse({'x': 1})!.isAlive, isFalse);
   });
 }

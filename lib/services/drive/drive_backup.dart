@@ -75,12 +75,6 @@ class DriveBackupState {
   }
 }
 
-typedef BackupExport = Future<Uint8List> Function({String? passphrase});
-typedef BackupImport = Future<BackupImportResult> Function(
-  Uint8List bytes, {
-  String? passphrase,
-});
-
 /// Copias de la app en la carpeta «Rensi IPTV» del Drive del usuario.
 ///
 /// Cada copia es un archivo nuevo: dos aparatos nunca se pisan. Se conservan
@@ -88,25 +82,11 @@ typedef BackupImport = Future<BackupImportResult> Function(
 class DriveBackup {
   DriveBackup({
     required this.auth,
-    BackupExport? export,
-    BackupImport? import,
     Future<DriveDevice> Function()? device,
     this.retryDelay = const Duration(seconds: 1),
-  })  : _export = export ?? _defaultExport,
-        _import = import ?? _defaultImport,
-        _device = device ?? DriveDevice.current;
-
-  static Future<Uint8List> _defaultExport({String? passphrase}) =>
-      BackupService.exportBytes(passphrase: passphrase);
-  static Future<BackupImportResult> _defaultImport(
-    Uint8List bytes, {
-    String? passphrase,
-  }) =>
-      BackupService.importBytes(bytes, passphrase: passphrase);
+  }) : _device = device ?? DriveDevice.current;
 
   final DriveAuth auth;
-  final BackupExport _export;
-  final BackupImport _import;
   final Future<DriveDevice> Function() _device;
   final Duration retryDelay;
 
@@ -140,20 +120,26 @@ class DriveBackup {
   Future<DriveBackupEntry>? _running;
 
   /// Hace una copia ahora. Dos llamadas a la vez comparten la misma.
-  Future<DriveBackupEntry> backupNow() =>
-      _running ??= _backupNow().whenComplete(() => _running = null);
+  Future<DriveBackupEntry> backupNow({bool automatic = false}) =>
+      _running ??= _backupNow(automatic).whenComplete(() => _running = null);
 
-  Future<DriveBackupEntry> _backupNow() async {
+  Future<DriveBackupEntry> _backupNow(bool automatic) async {
     final before = await state();
     try {
       final fingerprint = await sourcesFingerprint();
       final client = await _client();
       final device = await _device();
       final passphrase = await auth.store.readPassphrase();
-      final plain = await _export();
-      final bytes =
-          passphrase == null ? plain : await _export(passphrase: passphrase);
-      final counts = _counts(plain);
+      final bytes = await BackupService.exportBackupBytes(
+        passphrase: passphrase,
+        destination: BackupDestination.drive,
+        automatic: automatic,
+      );
+      // Se cuenta lo que se va a subir, que además queda así comprobado.
+      final contents = await BackupService.previewBackupBytes(
+        bytes,
+        passphrase: passphrase,
+      );
       final now = auth.now();
       String two(int n) => '$n'.padLeft(2, '0');
       final stamp = '${now.year}-${two(now.month)}-${two(now.day)}'
@@ -173,8 +159,8 @@ class DriveBackup {
           DriveBackupEntry.kindKey: DriveBackupEntry.kindValue,
           DriveBackupEntry.deviceIdKey: device.id,
           DriveBackupEntry.deviceNameKey: _clip(device.name),
-          if (counts.$1 != null) DriveBackupEntry.playlistsKey: '${counts.$1}',
-          if (counts.$2 != null) DriveBackupEntry.historyKey: '${counts.$2}',
+          DriveBackupEntry.playlistsKey: '${contents.playlists.length}',
+          DriveBackupEntry.historyKey: '${contents.history}',
         },
       );
       if (file.md5.isNotEmpty && file.md5 != md5.convert(bytes).toString()) {
@@ -243,15 +229,9 @@ class DriveBackup {
     return bytes;
   }
 
-  /// Aplica una copia ya descargada. Lanza [BackupFormatException] si la
-  /// contraseña no es correcta o el archivo no es una copia.
-  Future<BackupImportResult> restore(
-    Uint8List bytes, {
-    String? passphrase,
-  }) async {
-    final result = await _import(bytes, passphrase: passphrase);
-    // Lo recién restaurado no es un cambio del usuario: sin esto, a los diez
-    // minutos subiría una copia idéntica.
+  /// Lo recién restaurado no es un cambio del usuario: sin esto, a los diez
+  /// minutos subiría una copia idéntica.
+  Future<void> markRestored() async {
     final s = await state();
     await _save(DriveBackupState(
       lastAt: s.lastAt,
@@ -259,7 +239,6 @@ class DriveBackup {
       lastError: s.lastError,
       fingerprint: await sourcesFingerprint(),
     ));
-    return result;
   }
 
   Future<DriveBackupState> state() async =>
@@ -270,16 +249,6 @@ class DriveBackup {
 
   /// Al desvincular la cuenta, su estado deja de tener sentido.
   Future<void> clearState() => UserPreferences.setDriveBackupState('');
-
-  static (int?, int?) _counts(Uint8List plain) {
-    try {
-      final j = jsonDecode(utf8.decode(plain)) as Map;
-      int? len(Object? v) => v is List ? v.length : null;
-      return (len(j['playlists']), len(j['watchHistory']));
-    } catch (_) {
-      return (null, null);
-    }
-  }
 
   /// Claves que cambian solas al usar la app; no cuentan como «ajustes
   /// cambiados».

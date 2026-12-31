@@ -4,15 +4,15 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
-import 'package:rensi_iptv/screens/app_initializer_screen.dart';
-import 'package:rensi_iptv/screens/drive/drive_passphrase.dart';
+import 'package:rensi_iptv/screens/backup/restore_flow.dart';
+import 'package:rensi_iptv/screens/backup/restore_preview_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_ui.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/drive/drive_backup.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_service.dart';
 
-/// Copias de todos los aparatos; elegir una pide confirmación y la aplica.
+/// Copias de todos los aparatos; elegir una enseña lo que trae.
 class DriveRestoreScreen extends StatefulWidget {
   const DriveRestoreScreen({super.key, required this.service, this.onRestored});
 
@@ -26,7 +26,7 @@ class DriveRestoreScreen extends StatefulWidget {
 class _DriveRestoreScreenState extends State<DriveRestoreScreen> {
   List<DriveBackupEntry>? _entries;
   DriveError? _error;
-  bool _restoring = false;
+  bool _opening = false;
 
   @override
   void initState() {
@@ -54,84 +54,55 @@ class _DriveRestoreScreenState extends State<DriveRestoreScreen> {
     ].join(' · ');
   }
 
+  /// Descarga la copia y la enseña con la misma vista previa que las de
+  /// archivo: ahí se elige cómo combinarla y se confirma.
   Future<void> _restore(DriveBackupEntry entry) async {
-    final l = context.loc;
-    final device =
-        entry.deviceName.isEmpty ? l.drv_unknown_device : entry.deviceName;
-    final ok = await showRensiDialog<bool>(
-      context,
-      title: l.drv_restore_confirm_title,
-      message: '$device · ${driveDate(context, entry.date)}\n'
-          '${_summary(entry)}\n\n${l.drv_restore_confirm_body}',
-      actions: [
-        RensiDialogAction(label: l.drv_cancel, value: false, autofocus: true),
-        RensiDialogAction(
-          label: l.drv_restore_confirm,
-          value: true,
-          style: RensiButtonStyle.destructive,
-        ),
-      ],
-    );
-    if (ok != true || !mounted) return;
-    setState(() => _restoring = true);
+    if (_opening) return;
+    setState(() => _opening = true);
+    var deleted = false;
     try {
-      final done = await _apply(entry);
-      if (!mounted) return;
-      if (!done) return setState(() => _restoring = false);
-      await widget.service.sync.forgetLocal();
-      await widget.service.refresh();
-      if (!mounted) return;
-      RensiToast.show(context, l.drv_restore_done, icon: RensiIcons.check);
-      final after = widget.onRestored;
-      if (after != null) return after();
-      // Todo pudo cambiar (fuentes, última lista): se vuelve a arrancar.
-      await Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
-        MaterialPageRoute<void>(builder: (_) => const AppInitializerScreen()),
-        (_) => false,
-      );
+      final bytes = await widget.service.backup.download(entry);
+      if (mounted) deleted = await _review(entry, bytes);
     } on DriveException catch (e) {
-      _failed(driveErrorText(l, e.error));
-    } on BackupFormatException catch (e) {
-      _failed(e.code == 'backup_schema_unsupported'
-          ? l.drv_restore_newer
-          : l.drv_restore_invalid);
+      if (mounted) {
+        RensiToast.show(context, driveErrorText(context.loc, e.error),
+            isError: true);
+      }
+    } finally {
+      if (mounted) setState(() => _opening = false);
+    }
+    if (deleted && mounted) await _load();
+  }
+
+  Future<bool> _review(DriveBackupEntry entry, Uint8List bytes) async {
+    Future<void> delete() => widget.service.backup.delete(entry);
+    // Con la contraseña guardada en este aparato no hay que teclearla.
+    final password = BackupService.looksEncrypted(bytes)
+        ? await widget.service.auth.store.readPassphrase()
+        : null;
+    if (!mounted) return false;
+    final BackupPreview preview;
+    try {
+      preview =
+          await BackupService.previewBackupBytes(bytes, passphrase: password);
     } catch (_) {
-      _failed(l.drv_restore_invalid);
+      // Pide la contraseña o explica por qué no se puede abrir.
+      return mounted && await reviewBackup(context, bytes, onDelete: delete);
     }
-  }
-
-  void _failed(String message) {
-    if (!mounted) return;
-    setState(() => _restoring = false);
-    RensiToast.show(context, message, isError: true);
-  }
-
-  /// Devuelve false si se canceló al pedir la contraseña.
-  Future<bool> _apply(DriveBackupEntry entry) async {
-    final backup = widget.service.backup;
-    final Uint8List bytes = await backup.download(entry);
-    if (!BackupService.looksEncrypted(bytes)) {
-      await backup.restore(bytes);
-      return true;
-    }
-    // Primero la contraseña guardada: en el mismo aparato no hay que teclear.
-    var pass = await widget.service.auth.store.readPassphrase();
-    var asked = false;
-    while (true) {
-      if (pass == null) {
-        if (!mounted) return false;
-        pass = await askDrivePassphrase(context, wrong: asked);
-        asked = true;
-        if (pass == null) return false;
-      }
-      try {
-        await backup.restore(bytes, passphrase: pass);
-        return true;
-      } on BackupFormatException catch (e) {
-        if (e.code != 'backup_passphrase_invalid') rethrow;
-        pass = null;
-      }
-    }
+    if (!mounted) return false;
+    final after = widget.onRestored;
+    return await Navigator.of(context).push<bool>(MaterialPageRoute(
+          builder: (_) => RestorePreviewScreen(
+            bytes: bytes,
+            preview: preview,
+            password: password,
+            onDelete: delete,
+            restart: after == null
+                ? restartAfterRestore
+                : (_) async => after(),
+          ),
+        )) ??
+        false;
   }
 
   @override
@@ -140,8 +111,8 @@ class _DriveRestoreScreenState extends State<DriveRestoreScreen> {
     final m = RensiMetrics.of(context);
     final entries = _entries, error = _error;
     final Widget body;
-    if (_restoring) {
-      body = DriveBusy(label: l.drv_restoring);
+    if (_opening) {
+      body = DriveBusy(label: l.drv_opening_backup);
     } else if (error != null) {
       body = RensiStateView.error(
           message: driveErrorText(l, error), onAction: _load);
@@ -174,10 +145,6 @@ class _DriveRestoreScreenState extends State<DriveRestoreScreen> {
         },
       );
     }
-    return PopScope(
-      // Interrumpir a medias dejaría la configuración mezclada.
-      canPop: !_restoring,
-      child: DrivePage(title: l.drv_restore, child: body),
-    );
+    return DrivePage(title: l.drv_restore, child: body);
   }
 }

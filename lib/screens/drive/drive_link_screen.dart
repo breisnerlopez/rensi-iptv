@@ -168,7 +168,9 @@ class _DriveLinkScreenState extends State<DriveLinkScreen> {
     } else if (server == null) {
       body = DriveBusy(label: l.drv_preparing);
     } else {
-      body = Padding(
+      body = ValueListenableBuilder(
+        valueListenable: server.pinChanges,
+        builder: (context, _, __) => Padding(
         padding: EdgeInsets.fromLTRB(m.marginH, 0, m.marginH, m.marginV),
         child: Row(children: [
           Expanded(
@@ -191,7 +193,7 @@ class _DriveLinkScreenState extends State<DriveLinkScreen> {
           const SizedBox(width: RensiSpace.s6),
           DriveQr(data: server.qrData, label: l.drv_qr_label, size: 240),
         ]),
-      );
+      ));
     }
     return DrivePage(title: l.drv_link_title, child: body);
   }
