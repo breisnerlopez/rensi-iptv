@@ -8,8 +8,10 @@ import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/catalog_repository.dart';
+import 'package:rensi_iptv/repositories/prefs/descubrir_prefs.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
@@ -21,6 +23,7 @@ import 'package:rensi_iptv/services/trakt/trakt_service.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
+import 'package:rensi_iptv/widgets/tmdb_lookup.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'discovery_library.dart';
@@ -36,13 +39,27 @@ export 'discovery_models.dart';
 /// Una fila «Porque viste ‹título›».
 @immutable
 class BecauseRow {
-  const BecauseRow({required this.seed, required this.id, required this.items});
+  const BecauseRow({
+    required this.seed,
+    required this.id,
+    required this.items,
+    this.seedCategory,
+  });
   final String seed;
 
   /// Estable: `m:603` o `s:1399`.
   final String id;
   final List<CatalogEntry> items;
+  final String? seedCategory;
 }
+
+/// Empareja un título limpio con TMDb. Null: sin coincidencia fiable.
+typedef TitleMatcher = Future<int?> Function(
+  String title, {
+  int? year,
+  required bool series,
+  required Locale locale,
+});
 
 /// Lo que la ficha enseña de un título: solo lo que el usuario tiene.
 @immutable
@@ -82,13 +99,15 @@ class DiscoveryService extends ChangeNotifier {
     EpisodeNotifier? notifier,
     Future<List<Playlist>> Function()? playlists,
     Future<TraktKnowledge> Function()? trakt,
+    TitleMatcher? matchTitle,
     DateTime Function()? now,
     bool Function()? isTelevision,
   })  : _db = database ?? getIt<AppDatabase>(),
         _storage = storage ?? FileDiscoveryStorage(),
         _notifier = notifier ?? SystemEpisodeNotifier(),
         _playlists = playlists ?? PlaylistService.getPlaylists,
-        _trakt = trakt ?? _fromTraktService,
+        _traktOverride = trakt,
+        _matchTitle = matchTitle ?? _matchLikeDetail,
         _now = now ?? DateTime.now,
         _isTelevision =
             isTelevision ?? (() => ResponsiveHelper.isTelevisionDevice) {
@@ -107,7 +126,8 @@ class DiscoveryService extends ChangeNotifier {
   final DiscoveryStorage _storage;
   final EpisodeNotifier _notifier;
   final Future<List<Playlist>> Function() _playlists;
-  final Future<TraktKnowledge> Function() _trakt;
+  final Future<TraktKnowledge> Function()? _traktOverride;
+  final TitleMatcher _matchTitle;
   final DateTime Function() _now;
   final bool Function() _isTelevision;
   late final DiscoveryTmdb tmdb;
@@ -128,11 +148,47 @@ class DiscoveryService extends ChangeNotifier {
   static const _openFor = Duration(days: 45);
 
   List<UpNextItem> _upNext = const [];
-  List<UpNextItem> get upNext => _upNext;
+  List<UpNextItem> get upNext => [
+        for (final i in _upNext) if (_mayShow(i.version.categoryId)) i,
+      ];
   List<NewEpisodesItem> _newEpisodes = const [];
-  List<NewEpisodesItem> get newEpisodes => _newEpisodes;
+  List<NewEpisodesItem> get newEpisodes => [
+        for (final i in _newEpisodes) if (_mayShow(i.version.categoryId)) i,
+      ];
   List<BecauseRow> _because = const [];
-  List<BecauseRow> get because => _because;
+  List<BecauseRow> get because => [
+        for (final r in _because)
+          if (_mayShow(r.seedCategory))
+            if ([
+              for (final e in r.items) if (_mayShow(e.categoryId)) e,
+            ]
+                case final items when items.length >= _becauseMin)
+              BecauseRow(
+                  seed: r.seed,
+                  id: r.id,
+                  items: items,
+                  seedCategory: r.seedCategory),
+      ];
+
+  /// Lo calculado se vuelve a filtrar al enseñarlo: bloquear u ocultar una
+  /// categoría vale desde ese instante, sin esperar al siguiente cálculo.
+  bool _mayShow(String? category) {
+    final prefs = _prefs;
+    if (category == null || prefs == null) return true;
+    List<String> list(String k) => prefs.getStringList(k) ?? const [];
+    if (list('hidden_categories').contains(category)) {
+      return false;
+    }
+    if (ParentalService.instance.isUnlocked) return true;
+    final locked = list('locked_categories');
+    // Si la lista cambió desde el cálculo, no se sabe si ya hay PIN: se tapa.
+    return !locked.contains(category) ||
+        !_hasPin && setEquals(locked.toSet(), _locked);
+  }
+
+  SharedPreferences? _prefs;
+  bool _hasPin = true;
+  Set<String> _locked = const {};
 
   /// Ya hubo un primer cálculo: una lista vacía es que no hay nada.
   bool _ready = false;
@@ -144,7 +200,14 @@ class DiscoveryService extends ChangeNotifier {
 
   /// Hay que ofrecer «Avisarme»: móvil, con novedades y sin respuesta todavía.
   bool get canOfferNotifications =>
-      _ready && _notify == null && !_isTelevision() && _newEpisodes.isNotEmpty;
+      _ready &&
+      _notify == null &&
+      !_denied &&
+      !_isTelevision() &&
+      newEpisodes.isNotEmpty;
+
+  /// Permiso negado en esta sesión: no insistir hasta la próxima.
+  bool _denied = false;
 
   /// La fila del Inicio. Con «Seguir viendo» a la vista, lo que quedó a medias
   /// en la lista activa ya está ahí: no se repite.
@@ -252,15 +315,26 @@ class DiscoveryService extends ChangeNotifier {
 
   String? _scopeKey;
 
-  static Future<Set<String>> _excluded() async => {
-        ...await UserPreferences.getHiddenCategories(),
-        if (!ParentalService.instance.isUnlocked)
-          ...await UserPreferences.getLockedCategories(),
-      };
+  /// Como el catálogo: sin PIN puesto, «bloqueada» no significa nada. Si no se
+  /// puede saber, se supone que lo hay.
+  Future<Set<String>> _excluded() async {
+    _prefs = await SharedPreferences.getInstance();
+    _locked = (await UserPreferences.getLockedCategories()).toSet();
+    try {
+      _hasPin = await ParentalService.instance.hasPin();
+    } catch (_) {
+      _hasPin = true;
+    }
+    return {
+      ...await UserPreferences.getHiddenCategories(),
+      if (!ParentalService.instance.isUnlocked && _hasPin) ..._locked,
+    };
+  }
 
   Future<String> _currentScopeKey() async =>
       '${AppState.currentPlaylist?.id}|'
-      '${((await _excluded()).toList()..sort()).join(',')}';
+      '${((await _excluded()).toList()..sort()).join(',')}|'
+      '${(_locked.toList()..sort()).join(',')}';
 
   Future<DiscoveryScope> scope() async {
     final active = AppState.currentPlaylist;
@@ -272,6 +346,7 @@ class DiscoveryService extends ChangeNotifier {
       ],
       activeId: active?.id,
       excluded: await _excluded(),
+      locked: _locked,
       adult: await library.adultCategories(),
       matches: await _manualMatches(),
     );
@@ -292,7 +367,8 @@ class DiscoveryService extends ChangeNotifier {
     }
   }
 
-  static Future<TraktKnowledge> _fromTraktService() async {
+  Future<TraktKnowledge> _trakt(DiscoveryScope s) async {
+    if (_traktOverride case final f?) return f();
     try {
       final t = TraktService.instance;
       await t.load();
@@ -304,6 +380,7 @@ class DiscoveryService extends ChangeNotifier {
         t.store,
         history: on && t.settings.history,
         progress: on && t.settings.progress,
+        playlists: {for (final p in s.playlists) p.id},
       );
     } catch (e) {
       debugPrint('[descubrir] Trakt: ${scrubCredentials(e)}');
@@ -342,14 +419,20 @@ class DiscoveryService extends ChangeNotifier {
     try {
       if (!_loaded) {
         tracker.load(await _storage.read('episodes'));
-        _dismissed = _decodeDismissed(
-            await UserPreferences.getDiscoveryDismissed());
-        _notify = await UserPreferences.getDiscoveryNotify();
+        _dismissed = _decodeDismissed(await discoveryDismissed.read());
         _loaded = true;
+      }
+      _notify = await discoveryNotify.readOrNull();
+      // Llegó en una copia, o se activó en Ajustes, y este teléfono no ha dado
+      // permiso: se vuelve a ofrecer.
+      if (_notify == true && !_isTelevision() && !await _notifier.hasPermission()) {
+        _notify = null;
       }
       final key = await _currentScopeKey();
       final s = await scope();
-      final trakt = await _trakt();
+      // Con otro ámbito, lo de antes no vale ni aunque el recálculo falle.
+      if (_becauseKey != null && _becauseScope != key) _dropBecause();
+      final trakt = await _trakt(s);
       final detect = _detectDue;
       _detectDue = false;
       if (detect) await _detect(s, trakt);
@@ -361,8 +444,8 @@ class DiscoveryService extends ChangeNotifier {
       _newEpisodes = fresh;
       _ready = true;
       _changed();
-      if (detect) await _announce();
-      if (await _verifyOpen(next) && !_disposed) {
+      if (detect) await _announce(s);
+      if (await _verifyOpen(next, s) && !_disposed) {
         _upNext = await computeUpNext(s, trakt);
         _changed();
       }
@@ -432,11 +515,13 @@ class DiscoveryService extends ChangeNotifier {
   }
 
   /// Pregunta a TMDb por las dudosas, pocas por vuelta. True si se aprendió algo.
-  Future<bool> _verifyOpen(List<UpNextItem> items) async {
+  Future<bool> _verifyOpen(List<UpNextItem> items, DiscoveryScope s) async {
     final ids = [
       for (final i in items)
         if (i.kind == UpNextAction.open && i.version.tmdb != null)
-          if (!_verified.contains(i.version.tmdb)) i.version.tmdb!,
+          if (i.work.versions.every((v) =>
+              s.isPublic(v.playlist.id, v.categoryId, series: true)))
+            if (!_verified.contains(i.version.tmdb)) i.version.tmdb!,
     ];
     if (ids.isEmpty || !await tmdb.isAvailable) return false;
     var learned = false;
@@ -490,12 +575,12 @@ class DiscoveryService extends ChangeNotifier {
     }
     _upNext = [for (final i in _upNext) if (!identical(i, item)) i];
     _changed();
-    await UserPreferences.setDiscoveryDismissed(jsonEncode(_dismissed));
+    await discoveryDismissed.write(jsonEncode(_dismissed));
   }
 
   Future<void> undoDismiss(UpNextItem item) async {
     item.work.keys.forEach(_dismissed.remove);
-    await UserPreferences.setDiscoveryDismissed(jsonEncode(_dismissed));
+    await discoveryDismissed.write(jsonEncode(_dismissed));
     await refresh();
   }
 
@@ -559,8 +644,10 @@ class DiscoveryService extends ChangeNotifier {
         episodes[e.key] = {for (final x in e.value) x.key};
       }
     }
-    if (tracker.update(followed, episodes, now: _now())) {
-      await _storage.write('episodes', tracker.toJson());
+    if (tracker.update(followed, episodes,
+        now: _now(),
+        panels: await library.panelChanges(s, tracker.panelSeen))) {
+      await _storage.save('episodes', tracker.toJson());
     }
   }
 
@@ -616,20 +703,22 @@ class DiscoveryService extends ChangeNotifier {
       for (final i in _newEpisodes) if (!identical(i, item)) i,
     ];
     _changed();
-    await _storage.write('episodes', tracker.toJson());
+    await _storage.save('episodes', tracker.toJson());
   }
 
   /// Respuesta a «Avisarme». Devuelve si los avisos quedaron activos: el sistema
   /// puede negar el permiso.
   Future<bool> setNotifications(bool on) async {
     final ok = on && await _notifier.requestPermission();
-    _notify = ok;
-    await UserPreferences.setDiscoveryNotify(ok);
+    // Una negativa del sistema no es un «no quiero» del usuario.
+    _denied = on && !ok;
+    _notify = _denied ? null : ok;
+    if (!_denied) await discoveryNotify.write(ok);
     _changed();
     return ok;
   }
 
-  Future<void> _announce() async {
+  Future<void> _announce(DiscoveryScope s) async {
     final wanted = _notify == true && !_isTelevision();
     final fresh = [
       for (final f in tracker.found) if (!f.notified) f,
@@ -638,9 +727,13 @@ class DiscoveryService extends ChangeNotifier {
     if (wanted) {
       final l10n = await _l10n();
       var shown = 0;
-      // Lo oculto o protegido no asoma tampoco en el sistema: solo se avisa de
-      // lo que está en la fila.
+      // Solo de lo que está en la fila, y nunca de lo protegido, aunque ahora
+      // esté abierto el PIN: el aviso se queda en la pantalla de bloqueo.
       for (final i in _newEpisodes) {
+        if (!i.work.versions.every((v) =>
+            s.isPublic(v.playlist.id, v.categoryId, series: true))) {
+          continue;
+        }
         final mine = fresh.any((f) => i.work.versions
             .any((v) => NewEpisodesTracker.trackKey(v) == f.track));
         // En Xtream los episodios se conocen al abrir la ficha: avisar entonces
@@ -661,7 +754,7 @@ class DiscoveryService extends ChangeNotifier {
     for (final f in fresh) {
       f.notified = true;
     }
-    await _storage.write('episodes', tracker.toJson());
+    await _storage.save('episodes', tracker.toJson());
   }
 
   static Future<AppLocalizations> _l10n() async {
@@ -682,6 +775,9 @@ class DiscoveryService extends ChangeNotifier {
   /// Similares y saga de [item], solo lo que hay en las fuentes. Vacío sin clave
   /// de TMDb, sin red o sin coincidencia fiable: la ficha se queda con lo suyo.
   ///
+  /// De una categoría de adultos, oculta o bloqueada no se pregunta nada, ni con
+  /// el PIN abierto.
+  ///
   /// [tmdbId]: el que la ficha ya haya resuelto.
   Future<RelatedTitles> relatedTo({
     required String playlistId,
@@ -699,16 +795,21 @@ class DiscoveryService extends ChangeNotifier {
       if (s.matches['$playlistId|${series ? 'tv' : 'movie'}|$id'] == 0) {
         return RelatedTitles.none;
       }
-      final trakt = await _trakt();
+      final trakt = await _trakt(s);
       final self = await library.titleOf(s, trakt,
           playlistId: playlistId, id: id, series: series);
+      if (self == null) return RelatedTitles.none;
+      await _loadLearned();
+      final learnt = '${series ? 's' : 'm'}|${self.key}';
       final known = tmdbId ??
-          self?.tmdb ??
-          (self == null
+          self.tmdb ??
+          _learned[learnt] ??
+          (self.title.isEmpty
               ? null
-              : await tmdb.identify(self.title,
+              : await _matchTitle(self.title,
                   year: self.year, series: series, locale: locale));
       if (known == null || known <= 0) return RelatedTitles.none;
+      if (self.tmdb == null) await _learn(learnt, known);
       final r = await tmdb.related(known, series: series, locale: locale);
       if (r == null) return RelatedTitles.none;
 
@@ -751,8 +852,58 @@ class DiscoveryService extends ChangeNotifier {
   static const _becauseRows = 2, _becauseMin = 4, _becauseMax = 15;
   static const _becauseEvery = Duration(minutes: 15);
   DateTime? _becauseAt;
-  String? _becauseKey;
+  String? _becauseKey, _becauseScope;
   Future<void>? _becauseRun;
+
+  /// Id de TMDb de lo que se abrió, para «Porque viste…»: esa fila se prepara
+  /// sola y no busca títulos; sin id conocido, el título no da fila.
+  Map<String, int> _learned = {};
+  bool _learnedLoaded = false;
+
+  Future<void> _loadLearned() async {
+    if (_learnedLoaded) return;
+    _learnedLoaded = true;
+    final j = await _storage.read('ids');
+    _learned = {
+      for (final e in (j ?? const {}).entries)
+        if (e.value is int) e.key: e.value as int,
+      ..._learned,
+    };
+  }
+
+  Future<void> _learn(String key, int id) async {
+    if (_learned[key] == id) return;
+    _learned
+      ..remove(key)
+      ..[key] = id;
+    while (_learned.length > 500) {
+      _learned.remove(_learned.keys.first);
+    }
+    await _storage.save('ids', _learned);
+  }
+
+  /// La misma función, y la misma caché, con la que las fichas buscan su reparto.
+  static Future<int?> _matchLikeDetail(
+    String title, {
+    int? year,
+    required bool series,
+    required Locale locale,
+  }) async =>
+      (await resolveTmdbDetail(
+        title: title,
+        mediaType: series ? TmdbMediaType.tv : TmdbMediaType.movie,
+        locale: locale,
+        year: year,
+      ))
+          ?.id;
+
+  void _dropBecause() {
+    _becauseAt = null;
+    _becauseKey = null;
+    if (_because.isEmpty) return;
+    _because = const [];
+    _changed();
+  }
 
   /// Prepara «Porque viste…». Llamar al llegar a esa zona del Inicio: es lo único
   /// que puede necesitar red. No repite el trabajo antes de 15 minutos salvo que
@@ -762,7 +913,9 @@ class DiscoveryService extends ChangeNotifier {
 
   Future<void> _loadBecause(Locale locale) async {
     _locale = locale;
-    final key = '${await _currentScopeKey()}|$locale';
+    final scopeKey = await _currentScopeKey();
+    if (_becauseKey != null && _becauseScope != scopeKey) _dropBecause();
+    final key = '$scopeKey|$locale';
     final at = _becauseAt;
     if (at != null &&
         _becauseKey == key &&
@@ -779,19 +932,30 @@ class DiscoveryService extends ChangeNotifier {
       }
       _becauseAt = _now();
       _becauseKey = key;
+      _becauseScope = scopeKey;
+      await _loadLearned();
       final s = await scope();
-      final trakt = await _trakt();
+      final trakt = await _trakt(s);
       final seeds = <(WatchedMovie, bool)>[
         for (final m in await library.watchedMovies(s, trakt)) (m, false),
       ];
       final started = await library.startedSeries(s);
       for (final a in started.take(12)) {
         final g = (await library.followed([a], s, trakt)).firstOrNull;
-        if (g == null) continue; // oculta o ya no está
+        if (g == null ||
+            !g.every((v) =>
+                s.isPublic(v.playlist.id, v.categoryId, series: true))) {
+          continue; // oculta, protegida o ya no está
+        }
         final v = g.first;
         seeds.add((
           WatchedMovie(
-              title: v.title, year: v.year, tmdb: v.tmdb, at: a.at, key: a.key),
+              title: v.title,
+              year: v.year,
+              tmdb: v.tmdb,
+              at: a.at,
+              key: a.key,
+              category: v.categoryId),
           true,
         ));
       }
@@ -804,9 +968,8 @@ class DiscoveryService extends ChangeNotifier {
         if (rows.length >= _becauseRows || _disposed) break;
         final [pid, own] = _splitKey(seed.key);
         if (s.matches['$pid|${series ? 'tv' : 'movie'}|$own'] == 0) continue;
-        final id = seed.tmdb ??
-            await tmdb.identify(seed.title,
-                year: seed.year, series: series, locale: locale);
+        final id =
+            seed.tmdb ?? _learned['${series ? 's' : 'm'}|${seed.key}'];
         if (id == null || !used.add(series ? -id : id)) continue;
         final r = await tmdb.related(id, series: series, locale: locale);
         if (r == null || r.recommended.isEmpty) continue;
@@ -820,7 +983,10 @@ class DiscoveryService extends ChangeNotifier {
         if (items.length < _becauseMin) continue;
         shown.addAll(items.map((e) => e.key));
         rows.add(BecauseRow(
-            seed: seed.title, id: '${series ? 's' : 'm'}:$id', items: items));
+            seed: seed.title,
+            id: '${series ? 's' : 'm'}:$id',
+            items: items,
+            seedCategory: seed.category));
       }
       if (_disposed) return;
       // Con la red caída se conserva lo que hubiera.

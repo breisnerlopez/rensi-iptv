@@ -29,5 +29,7 @@
   "dsc_notify_title": "Nouvel épisode de {title}",
   "dsc_notify_updated": "La série a été mise à jour. Ouvrez-la pour voir les épisodes.",
   "dsc_notify_episodes": "{n, plural, =1{{code} est disponible} other{{n} épisodes, dès {code}}}",
+  "dsc_notify_setting": "Alertes de nouveaux épisodes",
+  "dsc_notify_setting_hint": "Pour les séries que vous suivez, quand Rensi met à jour vos sources",
   "dsc_empty_up_next": "Quand vous commencerez une série, son prochain épisode s’affichera ici."
 }

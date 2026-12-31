@@ -1,3 +1,4 @@
+import 'discovery_library.dart' show PanelChanges;
 import 'discovery_models.dart';
 
 /// Lo que se sabía de una copia de una serie la última vez que se miró.
@@ -143,6 +144,9 @@ class NewEpisodesTracker {
   final Map<String, _Seen> _seen = {};
   final List<FoundEpisodes> found = [];
 
+  /// Lista → fecha más nueva de su catálogo la última vez que se miró.
+  final Map<String, int> panelSeen = {};
+
   static const keepFor = Duration(days: 30);
   static const _maxSeen = 1500;
 
@@ -156,6 +160,12 @@ class NewEpisodesTracker {
   void load(Map<String, dynamic>? j) {
     _seen.clear();
     found.clear();
+    panelSeen.clear();
+    if (j?['panels'] case final Map<String, dynamic> p) {
+      for (final e in p.entries) {
+        if (e.value is int) panelSeen[e.key] = e.value as int;
+      }
+    }
     final s = j?['seen'], f = j?['found'];
     if (s is Map) {
       for (final e in s.entries) {
@@ -174,6 +184,7 @@ class NewEpisodesTracker {
     return {
       'seen': {for (final e in _seen.entries) e.key: e.value.toJson()},
       'found': [for (final f in found) f.toJson()],
+      'panels': panelSeen,
     };
   }
 
@@ -205,6 +216,7 @@ class NewEpisodesTracker {
     List<FollowedSeries> followed,
     Map<String, Set<EpisodeKey>> episodes, {
     required DateTime now,
+    Map<String, PanelChanges> panels = const {},
   }) {
     var dirty = false;
     final hints = <(SeriesVersion, FollowedSeries)>[];
@@ -289,9 +301,23 @@ class NewEpisodesTracker {
       perPanel[v.playlist.id] = (perPanel[v.playlist.id] ?? 0) + 1;
     }
     for (final (v, _) in hints) {
+      final c = panels[v.playlist.id];
+      if (panelSeen.containsKey(v.playlist.id) &&
+          c != null &&
+          c.changed >= 20 &&
+          c.changed * 3 > c.total) {
+        continue;
+      }
       final n = perPanel[v.playlist.id]!;
       if (n >= 6 && n * 2 > watchedPanels[v.playlist.id]!) continue;
       _note(v, const {}, now);
+    }
+
+    for (final p in panels.entries) {
+      // Una fecha futura dejaría la cuenta a cero para siempre.
+      final at = p.value.newest.clamp(0, now.millisecondsSinceEpoch ~/ 1000);
+      if (panelSeen[p.key] != at) dirty = true;
+      panelSeen[p.key] = at;
     }
 
     final before = found.length;
@@ -313,8 +339,9 @@ class NewEpisodesTracker {
       ));
       return;
     }
-    // Pasar de «cambió algo» a saber qué es no merece una segunda notificación.
-    if (old.keys.isNotEmpty || keys.isEmpty) old.notified = false;
+    // Solo se vuelve a notificar si hay episodios concretos nuevos: ni pasar de
+    // «cambió algo» a saber qué es, ni otra «Actualizada» que sigue sin abrirse.
+    if (old.keys.isNotEmpty && keys.isNotEmpty) old.notified = false;
     old
       ..seriesId = v.id
       ..title = v.title

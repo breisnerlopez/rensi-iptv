@@ -4,8 +4,6 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show Locale;
 import 'package:http/http.dart' as http;
-import 'package:rensi_iptv/models/tmdb_search_result.dart';
-import 'package:rensi_iptv/services/tmdb_cast_resolver.dart';
 import 'package:rensi_iptv/services/tmdb_credentials_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -189,7 +187,7 @@ class DiscoveryTmdb {
       final old = hit?['v'];
       return old is Map<String, dynamic> ? old : null;
     }
-    await storage.write('$_prefix$name', {
+    await storage.save('$_prefix$name', {
       'at': _now().millisecondsSinceEpoch,
       'v': fresh.isEmpty ? null : fresh,
     });
@@ -299,52 +297,5 @@ class DiscoveryTmdb {
     });
     if (v == null || v.isEmpty) return null;
     return TmdbSaga('${v['n'] ?? ''}', _titles(v['p']));
-  }
-
-  /// Id de TMDb por título y año, solo si la coincidencia es fiable (el mismo
-  /// criterio que las fichas y el casting).
-  Future<int?> identify(
-    String title, {
-    int? year,
-    required bool series,
-    required Locale locale,
-  }) async {
-    final clean = title.trim();
-    if (clean.isEmpty) return null;
-    final v = await _cached(
-      'id_${series ? 'tv' : 'movie'}_${_hash('$clean|${year ?? ''}')}',
-      () async {
-        final j = await _get('search/${series ? 'tv' : 'movie'}', {
-          'query': clean,
-          'include_adult': 'false',
-          'language': _tag(locale),
-          if (year != null) (series ? 'first_air_date_year' : 'year'): '$year',
-        });
-        if (j == null) return null;
-        final type = series ? TmdbMediaType.tv : TmdbMediaType.movie;
-        final results = <TmdbSearchResult>[
-          if (j['results'] is List)
-            for (final r in j['results'] as List)
-              if (r is Map<String, dynamic> &&
-                  r['id'] is int &&
-                  r['adult'] != true)
-                TmdbSearchResult.fromTmdbJson(
-                    {...r, 'media_type': series ? 'tv' : 'movie'}),
-        ];
-        final best = TmdbCastResolver.pickBest(results, clean, year, type);
-        return best == null ? const {} : {'id': best.id};
-      },
-    );
-    final id = v?['id'];
-    return id is int ? id : null;
-  }
-
-  /// FNV-1a: `String.hashCode` cambia de una ejecución a otra.
-  static String _hash(String s) {
-    var h = 0x811c9dc5;
-    for (final b in utf8.encode(s.toLowerCase())) {
-      h = ((h ^ b) * 0x01000193) & 0xffffffff;
-    }
-    return '${h.toRadixString(16)}_${s.length}';
   }
 }

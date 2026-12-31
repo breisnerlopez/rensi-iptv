@@ -89,7 +89,7 @@ void main() {
       expect(focusedLabel(), 'Ajustes');
       await ok(tester);
       // El riel desborda 12 dp a 540 de alto: es de la navegación, no de aquí.
-      tester.takeException();
+      expect(tester.takeException(), isNull);
     }
 
     bool onRail() => _primary.debugLabel?.startsWith('rail') ?? false;
@@ -98,7 +98,7 @@ void main() {
         (tester) async {
       await openSettings(tester);
       if (onRail()) await right(tester);
-      expect(focusedLabel(), 'Lista de Reproducción');
+      expect(focusedLabel(), 'Listas de reproducción');
 
       await down(tester, times: 7);
       final visited = _primary;
@@ -122,7 +122,7 @@ void main() {
         final rect = _primary.rect;
         expect(rect.top, greaterThanOrEqualTo(72), reason: focusedInfo());
         expect(rect.bottom, lessThanOrEqualTo(540 - 27), reason: focusedInfo());
-        expect(rect.right, lessThanOrEqualTo(960 - 48), reason: focusedInfo());
+        expect(rect.right, lessThanOrEqualTo(960 - 32), reason: focusedInfo());
         if (_primary == seen.last) break; // el final
         expect(seen, isNot(contains(_primary)), reason: 'da vueltas');
         seen.add(_primary);
@@ -133,7 +133,7 @@ void main() {
 
       await up(tester, times: seen.length + 5);
       expect(onRail(), isFalse);
-      expect(focusedLabel(), 'Lista de Reproducción');
+      expect(focusedLabel(), 'Listas de reproducción');
       expect(find.text('Configuración General').hitTestable(), findsOneWidget,
           reason: 'arriba del todo se ve también el título');
     });
@@ -232,7 +232,7 @@ void main() {
       );
       expect(focusedLabel(), 'riel', reason: 'cargar no roba el foco');
       await ok(tester);
-      expect(focusedLabel(), 'Lista de Reproducción');
+      expect(focusedLabel(), 'Listas de reproducción');
       await down(tester);
       rail.requestFocus();
       await settle(tester);
@@ -354,7 +354,7 @@ void main() {
     if (focusedLabel() == 'Ajustes') await right(tester);
     await down(tester, times: 2);
     await ok(tester);
-    tester.takeException(); // desborde del riel, ver arriba
+    expect(tester.takeException(), isNull);
     expect(find.byType(CategorySettingsScreen), findsOneWidget);
     expect(focusedLabel(), 'Seleccionar todo');
     expect(find.text('__ALL__', skipOffstage: false), findsNothing);
@@ -572,7 +572,7 @@ void main() {
             () => Future<void>.delayed(const Duration(milliseconds: 50)));
         await tester.pump(const Duration(milliseconds: 100));
       }
-      tester.takeException();
+      expect(tester.takeException(), isNull);
     }
 
     testWidgets('en TV con lista va directo al inicio', (tester) async {

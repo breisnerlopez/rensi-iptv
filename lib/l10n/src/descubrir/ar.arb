@@ -29,5 +29,7 @@
   "dsc_notify_title": "حلقة جديدة من {title}",
   "dsc_notify_updated": "تم تحديث المسلسل. افتحه لرؤية الحلقات.",
   "dsc_notify_episodes": "{n, plural, =1{{code} متاحة الآن} other{{n} حلقات، بدءًا من {code}}}",
+  "dsc_notify_setting": "تنبيهات الحلقات الجديدة",
+  "dsc_notify_setting_hint": "للمسلسلات التي تتابعها، عندما يحدّث Rensi مصادرك",
   "dsc_empty_up_next": "عندما تبدأ مسلسلًا ستظهر حلقته التالية هنا."
 }

@@ -8,6 +8,9 @@ abstract class EpisodeNotifier {
   /// Pide permiso si hace falta. Se llama cuando el usuario pulsa «Avisarme»,
   /// nunca al arrancar.
   Future<bool> requestPermission();
+
+  /// Sin preguntar nada.
+  Future<bool> hasPermission();
   Future<void> show({
     required int id,
     required String title,
@@ -26,6 +29,18 @@ class SystemEpisodeNotifier implements EpisodeNotifier {
       return await ReminderService.ensureNotificationPermission();
     } catch (e) {
       debugPrint('Avisos de episodios: $e');
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> hasPermission() async {
+    try {
+      final android = _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      return android == null ||
+          (await android.areNotificationsEnabled() ?? false);
+    } catch (_) {
       return false;
     }
   }

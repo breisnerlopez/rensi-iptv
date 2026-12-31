@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/design.dart' show RensiMetrics;
 import 'package:rensi_iptv/redesign/rensi_widgets.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 
@@ -12,7 +13,7 @@ EdgeInsetsGeometry settingsPagePadding(BuildContext context) {
   return EdgeInsetsDirectional.fromSTEB(
     16,
     8,
-    ResponsiveHelper.safeInset(context),
+    RensiMetrics.tv.marginH,
     MediaQuery.sizeOf(context).height * ResponsiveHelper.overscanFraction + 8,
   );
 }

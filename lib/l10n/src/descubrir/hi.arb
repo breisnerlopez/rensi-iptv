@@ -29,5 +29,7 @@
   "dsc_notify_title": "{title} का नया एपिसोड",
   "dsc_notify_updated": "शृंखला अपडेट हुई है। एपिसोड देखने के लिए इसे खोलें।",
   "dsc_notify_episodes": "{n, plural, =1{{code} उपलब्ध है} other{{n} एपिसोड, {code} से}}",
+  "dsc_notify_setting": "नए एपिसोड की सूचनाएँ",
+  "dsc_notify_setting_hint": "जिन शृंखलाओं को आप देखते हैं, जब Rensi आपके स्रोत अपडेट करे",
   "dsc_empty_up_next": "जब आप कोई शृंखला शुरू करेंगे, उसका अगला एपिसोड यहाँ दिखेगा।"
 }

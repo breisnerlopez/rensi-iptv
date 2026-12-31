@@ -29,5 +29,7 @@
   "dsc_notify_title": "《{title}》有新剧集",
   "dsc_notify_updated": "剧集已更新，打开即可查看。",
   "dsc_notify_episodes": "{n, plural, =1{{code} 已上线} other{{n} 集，从 {code} 起}}",
+  "dsc_notify_setting": "新剧集提醒",
+  "dsc_notify_setting_hint": "针对你关注的剧集，在 Rensi 更新来源时提醒",
   "dsc_empty_up_next": "开始看剧后，下一集会显示在这里。"
 }

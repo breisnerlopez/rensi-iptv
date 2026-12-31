@@ -9,7 +9,7 @@
 # Borra las listas y los ajustes de la app QA.
 #
 # Variables: RUN (delante de flutter, p. ej. un semáforo), TMDB_LIVE_KEY (clave
-# real: añade cinco peticiones a TMDb; no se escribe en ningún sitio), QA_PKG,
+# real: añade tres peticiones a TMDb; no se escribe en ningún sitio), QA_PKG,
 # QA_PANEL_PORT (8799), QA_TMDB_PORT (8797).
 set -uo pipefail
 cd "$(dirname "$0")/.."

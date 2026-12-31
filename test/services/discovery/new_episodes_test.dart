@@ -249,10 +249,12 @@ void main() {
       expect(d.notifier.shown.last.$2, '2 episodios, desde T1 E2');
     });
 
-    test('permiso denegado: queda apagada', () async {
+    test('permiso denegado: ni avisos ni insistir', () async {
       d.notifier.grant = false;
       expect(await d.service.setNotifications(true), isFalse);
-      expect(d.service.notificationsEnabled, isFalse);
+      expect(d.service.notificationsEnabled, isNull,
+          reason: 'no es un «no quiero»: se ofrecerá otro día');
+      expect(d.service.canOfferNotifications, isFalse);
     });
 
     test('en la TV no se avisa ni se ofrece', () async {

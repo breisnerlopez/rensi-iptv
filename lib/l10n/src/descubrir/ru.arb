@@ -29,5 +29,7 @@
   "dsc_notify_title": "Новая серия: {title}",
   "dsc_notify_updated": "Сериал обновлён. Откройте его, чтобы увидеть серии.",
   "dsc_notify_episodes": "{n, plural, =1{Доступна {code}} other{Серий: {n}, начиная с {code}}}",
+  "dsc_notify_setting": "Уведомления о новых сериях",
+  "dsc_notify_setting_hint": "По сериалам, за которыми вы следите, когда Rensi обновляет источники",
   "dsc_empty_up_next": "Начните сериал, и здесь появится следующая серия."
 }

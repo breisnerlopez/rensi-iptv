@@ -5,15 +5,29 @@ import 'dart:ui' show Locale;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:rensi_iptv/models/category_type.dart';
+import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/discovery/discovery_service.dart';
 import 'package:rensi_iptv/services/discovery/discovery_storage.dart';
 import 'package:rensi_iptv/services/discovery/discovery_tmdb.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
+import 'package:rensi_iptv/services/tmdb_credentials_service.dart';
+import 'package:rensi_iptv/services/tmdb_service.dart';
+import 'package:rensi_iptv/widgets/tmdb_lookup.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../scripts/fake_panel/tmdb_server.dart';
 import 'discovery_harness.dart';
+
+http.Client http_(FakeTmdb server, bool Function() offline) =>
+    MockClient((r) async {
+      if (offline()) throw http.ClientException('sin red');
+      final x = server.handle(r.method, r.url, r.body);
+      return http.Response.bytes(utf8.encode(jsonEncode(x.body)), x.status,
+          headers: x.headers);
+    });
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -28,21 +42,34 @@ void main() {
         credential: () async => key,
         now: () => d.now,
         delay: (_) async {},
-        client: MockClient((r) async {
-          if (offline) throw http.ClientException('sin red');
-          final x = server.handle(r.method, r.url, r.body);
-          return http.Response.bytes(utf8.encode(jsonEncode(x.body)), x.status,
-              headers: x.headers);
-        }),
+        client: http_(server, () => offline),
       );
 
   setUp(() {
+    FlutterSecureStorage.setMockInitialValues({});
     server = FakeTmdb();
     offline = false;
     key = 'clave';
-    d = Discovery(playlists: [xtream('p1'), xtream('p2')], tmdb: client);
+    d = Discovery(
+      playlists: [xtream('p1'), xtream('p2')],
+      tmdb: client,
+      // La de verdad, contra el simulado.
+      matchTitle: (title, {year, required series, required locale}) async =>
+          (await resolveTmdbDetail(
+            title: title,
+            year: year,
+            mediaType: series ? TmdbMediaType.tv : TmdbMediaType.movie,
+            locale: locale,
+            service: TmdbService(client: http_(server, () => offline)),
+          ))
+              ?.id,
+    );
+    TmdbCredentialsService.debugDefaultOverride = 'clave';
   });
-  tearDown(() => d.close());
+  tearDown(() {
+    TmdbCredentialsService.debugDefaultOverride = null;
+    return d.close();
+  });
 
   /// Película n del panel simulado, con el nombre que le pone un proveedor.
   Future<void> movie(int n, {String p = 'p1', String? name, int? tmdb,
@@ -103,6 +130,8 @@ void main() {
       await d.category('v7', 'Adultos', type: CategoryType.vod);
       await UserPreferences.setHiddenCategories(['v8']);
       await UserPreferences.setLockedCategories(['v9']);
+      await ParentalService.instance.setPin('1234');
+      ParentalService.instance.relock();
       await movie(10);
       await movie(16, category: 'v7');
       await movie(17, category: 'v8');
@@ -191,6 +220,10 @@ void main() {
   });
 
   group('Porque viste…', () {
+    Future<void> movie(int n, {String category = 'v1'}) => d.movie(
+        'm$n', '${FakeTmdb.title(n)} (${1980 + n % 45}) 1080p',
+        tmdb: FakeTmdb.movie0 + n, category: category);
+
     Future<List<BecauseRow>> rows() async {
       await d.service.loadBecause(es);
       return d.service.because;
@@ -245,10 +278,25 @@ void main() {
       expect(server.log, hasLength(n), reason: 'todo estaba guardado');
     });
 
+    test('sin id no busca el título; abrir la ficha lo da a conocer', () async {
+      for (var n = 10; n < 24; n++) {
+        await d.movie('m$n', '${FakeTmdb.title(n)} (${1980 + n}) 1080p');
+      }
+      await d.watchMovie('m10');
+      expect(await rows(), isEmpty);
+      expect(server.log, isEmpty);
+      await related(10);
+      expect(server.log.where((p) => p.startsWith('/search')), hasLength(1));
+      d.service.dispose();
+      d.service = d.create(); // también tras reabrir la app
+      expect((await rows()).single.seed, FakeTmdb.title(10));
+      expect(server.log.where((p) => p.startsWith('/search')), hasLength(1));
+    });
+
     test('a partir de una serie', () async {
       for (var n = 3; n < 12; n++) {
         await d.series('s$n', 'Serie: ${FakeTmdb.title(n)} (${1990 + n})',
-            seasons: {if (n == 3) 1: [1, 2]});
+            tmdb: FakeTmdb.tv0 + n, seasons: {if (n == 3) 1: [1, 2]});
       }
       await d.watch('s3', 1, 1);
       final r = (await rows()).single;
@@ -315,10 +363,10 @@ void main() {
     final dir = await Directory.systemTemp.createTemp('descubrir');
     addTearDown(() => dir.delete(recursive: true));
     final s = FileDiscoveryStorage(directory: () async => dir);
-    await s.write('tmdb_a/b', {'x': 1});
+    await s.save('tmdb_a/b', {'x': 1});
     expect(await s.read('tmdb_a/b'), {'x': 1});
-    await s.write('tmdb_c', {'x': 2});
-    await s.write('episodes', {'x': 3});
+    await s.save('tmdb_c', {'x': 2});
+    await s.save('episodes', {'x': 3});
     File('${dir.path}/discovery/tmdb_c.json').writeAsStringSync('{roto');
     expect(await s.read('tmdb_c'), isNull);
     await s.prune('tmdb_', maxAge: const Duration(days: 1), keep: 1);

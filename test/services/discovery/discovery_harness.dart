@@ -52,6 +52,9 @@ class FakeNotifier implements EpisodeNotifier {
   }
 
   @override
+  Future<bool> hasPermission() async => grant;
+
+  @override
   Future<void> show({
     required int id,
     required String title,
@@ -63,7 +66,11 @@ class FakeNotifier implements EpisodeNotifier {
 
 /// Servicio de descubrimiento sobre una base en memoria.
 class Discovery {
-  Discovery({List<Playlist>? playlists, DiscoveryStorage? storage, this.tmdb})
+  Discovery(
+      {List<Playlist>? playlists,
+      DiscoveryStorage? storage,
+      this.tmdb,
+      this.matchTitle})
       : playlists = playlists ?? [xtream('p1')],
         disk = storage ?? MemoryDiscoveryStorage() {
     SharedPreferences.setMockInitialValues({});
@@ -77,6 +84,7 @@ class Discovery {
   final List<Playlist> playlists;
   final DiscoveryStorage disk;
   final DiscoveryTmdb Function(Discovery)? tmdb;
+  final TitleMatcher? matchTitle;
   final notifier = FakeNotifier();
   late final AppDatabase db;
   late DiscoveryService service;
@@ -93,6 +101,7 @@ class Discovery {
             DiscoveryTmdb(storage: disk, credential: () async => null),
         playlists: () async => playlists,
         trakt: () async => trakt,
+        matchTitle: matchTitle,
         now: () => now,
         isTelevision: () => television,
       );

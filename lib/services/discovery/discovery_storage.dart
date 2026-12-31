@@ -10,7 +10,7 @@ abstract class DiscoveryStorage {
   Future<Map<String, dynamic>?> read(String name);
 
   /// Null borra.
-  Future<void> write(String name, Map<String, dynamic>? value);
+  Future<void> save(String name, Map<String, dynamic>? value);
 
   /// Borra lo escrito hace más de [maxAge] y lo más antiguo que pase de [keep].
   Future<void> prune(String prefix, {required Duration maxAge, required int keep});
@@ -44,7 +44,7 @@ class FileDiscoveryStorage implements DiscoveryStorage {
   }
 
   @override
-  Future<void> write(String name, Map<String, dynamic>? value) async {
+  Future<void> save(String name, Map<String, dynamic>? value) async {
     try {
       final f = await _file(name);
       if (value == null) {
@@ -92,7 +92,7 @@ class MemoryDiscoveryStorage implements DiscoveryStorage {
   }
 
   @override
-  Future<void> write(String name, Map<String, dynamic>? value) async =>
+  Future<void> save(String name, Map<String, dynamic>? value) async =>
       value == null ? data.remove(name) : data[name] = jsonEncode(value);
 
   @override

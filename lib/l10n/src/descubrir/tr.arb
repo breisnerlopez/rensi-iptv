@@ -29,5 +29,7 @@
   "dsc_notify_title": "{title}: yeni bölüm",
   "dsc_notify_updated": "Dizi güncellendi. Bölümleri görmek için aç.",
   "dsc_notify_episodes": "{n, plural, =1{{code} hazır} other{{n} bölüm, {code} itibarıyla}}",
+  "dsc_notify_setting": "Yeni bölüm bildirimleri",
+  "dsc_notify_setting_hint": "Takip ettiğin diziler için, Rensi kaynaklarını güncellediğinde",
   "dsc_empty_up_next": "Bir diziye başladığında sıradaki bölüm burada görünür."
 }

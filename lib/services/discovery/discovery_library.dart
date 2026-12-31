@@ -18,6 +18,7 @@ class DiscoveryScope {
     required this.playlists,
     this.activeId,
     this.excluded = const {},
+    this.locked = const {},
     this.adult = const {},
     this.matches = const {},
   });
@@ -29,6 +30,9 @@ class DiscoveryScope {
   /// Ids de categoría ocultos o bloqueados. Las preferencias no distinguen de
   /// qué lista son, igual que en el catálogo.
   final Set<String> excluded;
+
+  /// Las bloqueadas, esté abierto el PIN o no.
+  final Set<String> locked;
 
   /// `lista|vod|categoría`: contenido para adultos por el nombre de su categoría.
   final Set<String> adult;
@@ -44,6 +48,13 @@ class DiscoveryScope {
       !excluded.contains(categoryId) &&
           !adult.contains(
               '$playlistId|${series ? 'series' : 'vod'}|$categoryId');
+
+  /// Puede salir de la pantalla: a TMDb o a una notificación, que se queda en la
+  /// de bloqueo. Con el PIN abierto se puede ver aquí, pero nunca esto.
+  bool isPublic(String playlistId, String? categoryId,
+          {required bool series}) =>
+      shows(playlistId, categoryId, series: series) &&
+      (categoryId == null || !locked.contains(categoryId));
 
   static final _adult = RegExp(
     r'(^|[^\p{L}\p{N}])(xxx|adults?|adultos?|adulte?s?|erotic\p{L}*|er[oó]tic\p{L}*|'
@@ -71,10 +82,12 @@ class TraktKnowledge {
   final Map<String, TraktLink> links;
 
   /// [history] y [progress]: lo que el usuario permite usar en Ajustes.
+  /// [playlists]: las que quedan; lo volcado en otra se fue con ella.
   factory TraktKnowledge.of(
     TraktStore store, {
     required bool history,
     required bool progress,
+    Set<String>? playlists,
   }) {
     final shows = <int, Map<EpisodeKey, EpisodeEvidence>>{};
     void add(String key, DateTime at, EpisodeEvidence Function(DateTime) make) {
@@ -82,7 +95,11 @@ class TraktKnowledge {
       // Ya se volcó al historial de aquí: esa fila, o su ausencia, es lo que
       // vale.
       final dumped = store.applied[key];
-      if (dumped != null && dumped >= at.millisecondsSinceEpoch) return;
+      if (dumped != null &&
+          dumped >= at.millisecondsSinceEpoch &&
+          (playlists == null || !store.lostWithSource(key, playlists))) {
+        return;
+      }
       final ref = TraktRef.fromKey(key);
       if (ref == null) return;
       final states = shows[ref.tmdb] ??= {};
@@ -109,7 +126,8 @@ class TraktKnowledge {
     if (progress) {
       for (final e in store.remote.playback.entries) {
         final f = e.value.progress / 100;
-        if (f <= 0) continue;
+        // El umbral de lo local: menos es haberlo abierto sin querer.
+        if (f <= 0.02) continue;
         add(
           e.key,
           e.value.pausedAt,
@@ -985,6 +1003,28 @@ class DiscoveryLibrary {
   CatalogRepository repository(Playlist p, {required bool series}) =>
       CatalogRepository(playlist: p, series: series, database: _db);
 
+  /// Cuántas series tiene cada lista y cuántas cambió el proveedor desde
+  /// [since] (segundos).
+  Future<Map<String, PanelChanges>> panelChanges(
+      DiscoveryScope scope, Map<String, int> since) async {
+    final out = <String, PanelChanges>{};
+    for (final p in scope.playlists) {
+      if (p.type == PlaylistType.m3u) continue;
+      final r = (await _run(
+        'SELECT COUNT(*) AS n, COALESCE(SUM(added_at > ?), 0) AS c, '
+        'COALESCE(MAX(added_at), 0) AS m '
+        'FROM series_streams WHERE playlist_id = ?',
+        [since[p.id] ?? 0, p.id],
+      ))
+          .first;
+      out[p.id] = PanelChanges(
+          total: r.read<int>('n'),
+          changed: r.read<int>('c'),
+          newest: r.read<int>('m'));
+    }
+    return out;
+  }
+
   // ── Semillas de «Porque viste…» ───────────────────────────────────────────
 
   /// Películas vistas (al menos la mitad), la más reciente primero.
@@ -1016,24 +1056,29 @@ class DiscoveryLibrary {
       );
       final m = found.firstOrNull;
       if (m == null ||
-          !scope.shows(pid, m.readNullable<String>('c'), series: false)) {
+          !scope.isPublic(pid, m.readNullable<String>('c'), series: false)) {
         continue;
       }
       out.add(WatchedMovie(
-        title: _text(m.readNullable<String>('t')) ??
-            m.readNullable<String>('name') ??
-            '',
+        title: _cleanTitle(m),
         year: m.readNullable<int>('y'),
         tmdb: _tmdbOf(scope, trakt,
             pid: pid, id: id, own: m.readNullable<int>('tmdb'), series: false),
         at: _date(r.read<int>('at')),
         key: '$pid|$id',
+        category: m.readNullable<String>('c'),
       ));
     }
     return out;
   }
 
-  /// Título, año e id de una entrada del catálogo ([id] es el de su ficha).
+  /// El título limpio del catálogo; nunca el nombre del proveedor en bruto.
+  static String _cleanTitle(QueryRow r) =>
+      _text(r.readNullable<String>('t')) ??
+      deriveKeys(CatalogRaw(name: r.readNullable<String>('name') ?? '')).title;
+
+  /// Título, año e id de una entrada del catálogo ([id] es el de su ficha). Null
+  /// si no debe salir de aquí ([DiscoveryScope.isPublic]).
   Future<WatchedMovie?> titleOf(
     DiscoveryScope scope,
     TraktKnowledge trakt, {
@@ -1050,15 +1095,18 @@ class DiscoveryLibrary {
       (true, true) => ('m3u_series', 'series_id', 'NULL'),
     };
     final r = (await _run(
-      'SELECT name, clean_title AS t, release_year AS y, $tmdb AS tmdb '
-      'FROM $table WHERE playlist_id = ? AND $column = ? LIMIT 1',
+      'SELECT name, clean_title AS t, release_year AS y, category_id AS c, '
+      '$tmdb AS tmdb FROM $table WHERE playlist_id = ? AND $column = ? LIMIT 1',
       [playlistId, id],
     ))
         .firstOrNull;
-    if (r == null) return null;
-    final name = r.readNullable<String>('name') ?? '';
+    if (r == null ||
+        !scope.isPublic(playlistId, r.readNullable<String>('c'),
+            series: series)) {
+      return null;
+    }
     return WatchedMovie(
-      title: _text(r.readNullable<String>('t')) ?? name,
+      title: _cleanTitle(r),
       year: r.readNullable<int>('y'),
       tmdb: _tmdbOf(scope, trakt,
           pid: playlistId,
@@ -1071,6 +1119,13 @@ class DiscoveryLibrary {
   }
 }
 
+/// Lo que el proveedor ha tocado de su catálogo de series.
+class PanelChanges {
+  const PanelChanges(
+      {required this.total, required this.changed, required this.newest});
+  final int total, changed, newest;
+}
+
 /// Un título del que partir para recomendar otros.
 class WatchedMovie {
   const WatchedMovie({
@@ -1079,8 +1134,10 @@ class WatchedMovie {
     required this.key,
     this.year,
     this.tmdb,
+    this.category,
   });
   final String title, key;
+  final String? category;
   final int? year, tmdb;
   final DateTime at;
 }

@@ -139,5 +139,7 @@
       }
     }
   },
+  "dsc_notify_setting": "New episode alerts",
+  "dsc_notify_setting_hint": "For series you follow, when Rensi updates your sources",
   "dsc_empty_up_next": "When you start a series, its next episode will appear here."
 }
