@@ -80,6 +80,30 @@ void main() {
     play.close();
   });
 
+  test('un salto a lo ya recibido, con la petición anterior aún abierta, llega '
+      'entero', () async {
+    final url = QuickOpen.urlFor(provider.url('1.mp4'), resume: false);
+    final first = await Reader.open(url, 0);
+    await first.read(3 * _mega);
+    final second = await Reader.open(url, _mega);
+    first.close();
+    expect(await second.read(film.length - _mega), film.sublist(_mega));
+    expect(provider.most, 1);
+    second.close();
+  });
+
+  test('y si la segunda se va, la primera sigue por donde iba', () async {
+    final url = QuickOpen.urlFor(provider.url('1.mp4'), resume: false);
+    final first = await Reader.open(url, 0);
+    await first.read(3 * _mega);
+    final second = await Reader.open(url, _mega);
+    await second.read(100);
+    second.close();
+    expect(await first.read(film.length), film);
+    expect(provider.most, 1);
+    first.close();
+  });
+
   test('un índice de 20 MB también se guarda: la segunda vez no se vuelve a bajar',
       () async {
     Uint8List box(int size, String kind) => Uint8List(size)
@@ -90,7 +114,7 @@ void main() {
       moov[i] = i & 0xff;
     }
     film = Uint8List.fromList(
-        [...box(32, 'ftyp'), ...box(3 * _mega, 'mdat'), ...moov]);
+        [...box(32, 'ftyp'), ...box(12 * _mega, 'mdat'), ...moov]);
     index = film.length - moov.length;
     provider.files['1.mp4'] = film;
     final url = QuickOpen.urlFor(provider.url('1.mp4'), resume: false);

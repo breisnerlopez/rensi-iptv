@@ -276,6 +276,7 @@ class _Proxy {
     final head = t.head;
     if (head != null && head.covers(from)) {
       t.head = null;
+      head.reader = client;
       await client.send(_partial(from, head.total, head.type));
       return _pump(t, head..pinned = false, client, from);
     }
@@ -373,13 +374,24 @@ class _Proxy {
 
   Future<void> _pump(_Title t, _Source first, _Client client, int from,
       {_Recorder? record}) async {
-    var source = first;
+    var source = first..reader = client;
     var at = from;
     Future<_Source?>? next;
     // Quién hizo esperar a quién: el proveedor (red) o el reproductor.
     final network = Stopwatch(), player = Stopwatch();
     try {
       while (!client.isGone) {
+        if (!identical(source.reader, client)) {
+          // Otra petición siguió con esta conexión. Si se va, se abre otra.
+          await Future.any([client.gone, source.reader!.gone]);
+          final more = await _open(t, client, at, source.headers);
+          if (more == null) {
+            await client.gone;
+            break;
+          }
+          source = more..reader = client;
+          continue;
+        }
         client.onLeave = source.wake;
         if (source.retired && next == null && at < source.total) {
           // Se cerró para otra petición. Si aquella ya se fue, o esta es la
@@ -408,7 +420,7 @@ class _Proxy {
               break;
             }
             t.sources.remove(source);
-            source = more;
+            source = more..reader = client;
             continue;
           }
           // Servido entero: que sea el reproductor quien cierre.
@@ -422,7 +434,7 @@ class _Proxy {
         player.start();
         await client.send(chunk);
         player.stop();
-        source.consumed(at);
+        if (identical(source.reader, client)) source.consumed(at);
       }
     } finally {
       main.send((
@@ -442,7 +454,8 @@ class _Proxy {
         }, onError: (Object _) {}));
       }
       // El principio se queda hasta que se vuelva a él (o se salga).
-      if (t.head != source) {
+      // Ni se cierra si ya lee de él otra petición: FFmpeg abre antes de cerrar.
+      if (t.head != source && identical(source.reader, client)) {
         if (source.live) _lastClosed = DateTime.now();
         t.sources.remove(source..cancel());
       }
@@ -498,6 +511,9 @@ class _Source {
   String type = 'application/octet-stream';
   bool partial = false;
   bool opened = false;
+
+  /// El último que se puso a leer de aquí.
+  _Client? reader;
 
   /// Conservar todo desde el principio (hasta [_keepHead]).
   bool pinned = false;
