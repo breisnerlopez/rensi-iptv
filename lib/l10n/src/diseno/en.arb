@@ -1,0 +1,13 @@
+{
+  "dis_new": "New",
+  "dis_live": "Live",
+  "dis_watched": "Watched",
+  "dis_in_my_list": "In My List",
+  "dis_loading": "Loading",
+  "dis_see_all": "See all",
+  "dis_retry": "Try again",
+  "dis_details": "See details",
+  "dis_close": "Close",
+  "dis_cancel": "Cancel",
+  "dis_error_title": "Something went wrong"
+}
