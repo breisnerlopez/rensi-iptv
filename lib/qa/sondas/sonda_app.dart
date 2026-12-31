@@ -195,7 +195,8 @@ class _SondaAppState extends State<SondaApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final player = _player;
-    if (player == null) return;
+    // En el plano lo hace PlaneVideoView, como en la app.
+    if (player == null || (_plane != null && !widget.config.hybrid)) return;
     // Como la app en TV: al salir se pausa, al volver sigue donde estaba.
     // `paused` y no `hidden`: este último se emite también en el camino de vuelta.
     if (state == AppLifecycleState.paused) {

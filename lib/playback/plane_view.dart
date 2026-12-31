@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:media_kit_video/media_kit_video.dart'
     show SubtitleViewConfiguration;
@@ -41,21 +42,54 @@ class PlaneVideoView extends StatefulWidget {
     required this.controller,
     required this.subtitles,
     this.fit = BoxFit.contain,
+    this.subtitleLift,
+    this.pauseInBackground = true,
   });
 
   final MpvPlaneController controller;
   final SubtitleViewConfiguration subtitles;
   final BoxFit fit;
 
+  /// Cuánto suben los subtítulos mientras los controles ocupan la parte baja.
+  final ValueListenable<double>? subtitleLift;
+
+  /// Al salir a INICIO: pausar y seguir al volver (lo que hacía `Video`). Con
+  /// `false` sigue sonando sin imagen.
+  final bool pauseInBackground;
+
   @override
   State<PlaneVideoView> createState() => _PlaneVideoViewState();
 }
 
-class _PlaneVideoViewState extends State<PlaneVideoView> {
+class _PlaneVideoViewState extends State<PlaneVideoView>
+    with WidgetsBindingObserver {
+  static final ValueNotifier<double> _noLift = ValueNotifier(0);
+  bool _resume = false;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(widget.controller.setFit(widget.fit));
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final player = widget.controller.player;
+    // `paused` y no `hidden`: este último se emite también en el camino de vuelta.
+    if (state == AppLifecycleState.paused && widget.pauseInBackground) {
+      _resume = player.state.playing;
+      unawaited(player.pause());
+    } else if (state == AppLifecycleState.resumed && _resume) {
+      _resume = false;
+      unawaited(player.play());
+    }
   }
 
   @override
@@ -71,10 +105,15 @@ class _PlaneVideoViewState extends State<PlaneVideoView> {
         fit: StackFit.expand,
         children: [
           const PlaneHole(),
-          PlaneSubtitles(
-            lines: widget.controller.player.stream.subtitle,
-            initial: widget.controller.player.state.subtitle,
-            configuration: widget.subtitles,
+          ValueListenableBuilder<double>(
+            valueListenable: widget.subtitleLift ?? _noLift,
+            builder: (_, lift, child) => Padding(
+                padding: EdgeInsets.only(bottom: lift), child: child),
+            child: PlaneSubtitles(
+              lines: widget.controller.player.stream.subtitle,
+              initial: widget.controller.player.state.subtitle,
+              configuration: widget.subtitles,
+            ),
           ),
         ],
       );
