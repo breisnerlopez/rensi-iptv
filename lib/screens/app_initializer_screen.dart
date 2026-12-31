@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/diagnostics/diagnostics_boot.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/screens/m3u/m3u_home_screen.dart';
 import 'package:rensi_iptv/screens/onboarding/welcome_screen.dart';
@@ -66,6 +67,9 @@ class _AppInitializerScreenState extends State<AppInitializerScreen> {
     setState(() {
       _isLoading = false;
     });
+    // El arranque llegó a una pantalla útil (modo seguro, lib/diagnostics).
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => DiagnosticsBoot.firstScreen());
   }
 
   @override

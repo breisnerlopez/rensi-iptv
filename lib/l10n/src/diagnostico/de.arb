@@ -152,7 +152,7 @@
   "dia_never_played": "Noch nichts abgespielt",
   "dia_no": "Nein",
   "dia_no_content": "Rensi enthält keine Inhalte: Du fügst die Listen deines Anbieters hinzu.",
-  "dia_no_lan": "Verbinde dieses Gerät per Wi-Fi oder Kabel mit deinem Heimnetzwerk und versuche es erneut.",
+  "dia_no_lan": "Verbinde dieses Gerät per WLAN oder Kabel mit deinem Heimnetzwerk und versuche es erneut.",
   "dia_no_lan_title": "Kein lokales Netzwerk",
   "dia_no_problems": "Keine Probleme gefunden",
   "dia_other_ways": "Andere Möglichkeiten",
@@ -196,7 +196,7 @@
   "dia_screen_mode": "Bildschirmmodus",
   "dia_screen_modes": "Verfügbare Modi",
   "dia_sec_device": "Gerät",
-  "dia_sec_exits": "App-Abstürze",
+  "dia_sec_exits": "Beendigungen der App",
   "dia_sec_export": "Bericht abrufen",
   "dia_sec_lists": "Listen",
   "dia_sec_log": "Protokoll",
@@ -314,5 +314,7 @@
   "dia_welcome_title": "Willkommen bei Rensi",
   "dia_whats_new": "Neuigkeiten",
   "dia_whats_new_none": "Die Hinweise zu dieser Version konnten nicht geladen werden.",
-  "dia_yes": "Ja"
+  "dia_yes": "Ja",
+  "dia_up_older": "Diese Version ist älter als die installierte, und Android erlaubt kein Zurück.",
+  "dia_export_unmasked": "Namen und Konten deiner Listen konnten hier nicht gelesen werden und könnten im Bericht stehen. Lies ihn, bevor du ihn teilst."
 }

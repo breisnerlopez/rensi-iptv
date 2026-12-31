@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
@@ -46,10 +47,42 @@ class SensitiveMask {
     r'''(host lookup: '|address = |host: ?|Host: ?)([^\s',)]+)''',
   );
   static final _assignment = RegExp(
-    r'''\b(user(?:name)?|pass(?:word|wd|phrase)?|pwd|pin|token|access_token|'''
-    r'''refresh_token|client_secret|api_?key|authorization|cookie|mac)'''
-    r'''(["']?\s*[:=]\s*["']?)(?:(?:bearer|basic)\s+)?([^\s"',;&}\]]+)''',
+    r'''\b(user(?:name)?|usuario|pass(?:word|wd|phrase)?|contraseña|clave|pwd|'''
+    r'''pin|secret|(?:(?:access|refresh|id|auth|session|device|user|client)'''
+    r'''[_-]?)?(?:token|secret)|(?:device|user|auth)[_-]?code|'''
+    r'''(?:x-)?api[_-]?key|authorization|cookie|mac)'''
+    r'''(["']?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|'[^']*'|'''
+    r'''(?:(?:bearer|basic)\s+)?[^\s"',;&}\]]+)''',
     caseSensitive: false,
+  );
+
+  /// `code=` solo cuando parece de OAuth: «code: 404» sirve para diagnosticar.
+  static final _oauthCode = RegExp(
+    r'''\b(code)(["']?\s*[:=]\s*["']?)(?=[^\s"',;&}\]]*[A-Za-z/])'''
+    r'''(?=[^\s"',;&}\]]*\d)([^\s"',;&}\]]{6,})''',
+    caseSensitive: false,
+  );
+
+  /// Tokens reconocibles aunque nada diga que lo son: Google y JWT.
+  static final _token = RegExp(
+    r'\bya29\.[\w\-]+|\b1//[\w\-]{8,}|\b4/0[\w\-]{8,}|'
+    r'\beyJ[\w\-]{8,}(?:\.[\w\-]+){0,2}',
+  );
+  static final _ipv6 = RegExp(
+    r'(?<![\w:.])(?:[0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}(?![\w:])',
+  );
+
+  /// `servidor.com:8080` sin esquema, que no es `archivo.dart:42`.
+  static final _hostPort = RegExp(
+    r'(?<![\w./@\-])((?:[a-zA-Z0-9\-]+\.)+([a-zA-Z]{2,})):(\d{2,5})(?![\w:])',
+  );
+  static const _codeFiles = {
+    'dart', 'kt', 'java', 'cc', 'cpp', 'so', 'js', 'json', 'xml', 'html', //
+  };
+
+  /// Ruta de Xtream sin servidor delante.
+  static final _streamPath = RegExp(
+    r'(?<![\w])/(live|movie|series|timeshift)/[^/\s?]+/[^/\s?]+/',
   );
   static final _bearer = RegExp(
     r'\b(bearer|basic)\s+[A-Za-z0-9._~+/=\-]{8,}',
@@ -109,6 +142,13 @@ class SensitiveMask {
       return '${m[1]}://${m[2] ?? ''}${alias(m[3]!)}';
     });
     s = s.replaceAllMapped(_lookup, (m) => '${m[1]}${alias(m[2]!)}');
+    s = s.replaceAllMapped(
+      _hostPort,
+      (m) => _codeFiles.contains(m[2]!.toLowerCase())
+          ? m[0]!
+          : '${alias(m[1]!)}:${m[3]}',
+    );
+    s = s.replaceAllMapped(_streamPath, (m) => '/${m[1]}/***/***/');
     for (final host in _hosts) {
       s = _literal(s, host, alias(host));
     }
@@ -117,10 +157,21 @@ class SensitiveMask {
       s = _literal(s, secret, '***');
     }
     return s
-        .replaceAllMapped(_assignment, (m) => '${m[1]}${m[2]}***')
+        .replaceAllMapped(_assignment, (m) {
+          final quote = RegExp('^["\']').stringMatch(m[3]!) ?? '';
+          return '${m[1]}${m[2]}$quote***$quote';
+        })
+        .replaceAllMapped(_oauthCode, (m) => '${m[1]}${m[2]}***')
+        .replaceAll(_token, '***')
         .replaceAllMapped(_bearer, (m) => '${m[1]} ***')
         .replaceAll(_email, '***@***')
         .replaceAll(_mac, '**:**:**')
+        .replaceAllMapped(
+          _ipv6,
+          (m) => m[0]!.length > 4 && InternetAddress.tryParse(m[0]!) != null
+              ? '*:*'
+              : m[0]!,
+        )
         .replaceAllMapped(
           _ipv4,
           (m) => _publicHosts.contains(m[0]) ? m[0]! : '*.*.*.*',

@@ -75,6 +75,26 @@ void main() {
     expect(file.readAsBytesSync(), fake.apk);
   });
 
+  test('sigue la redirección de GitHub y ninguna otra', () async {
+    fake.redirect = 'https://release-assets.githubusercontent.com/x/a.apk';
+    final file = await downloader().download(asset());
+    expect(file.readAsBytesSync(), fake.apk);
+    file.deleteSync();
+    for (final bad in [
+      'https://evil.example/a.apk',
+      'http://release-assets.githubusercontent.com/a.apk',
+    ]) {
+      fake
+        ..redirect = bad
+        ..requests.clear();
+      await expectLater(
+        downloader().download(asset()),
+        failsWith(DownloadFailure.network),
+      );
+      expect(fake.requests.map((r) => r.url.host).toSet(), {'github.com'});
+    }
+  });
+
   test('un archivo alterado se borra y no se entrega', () async {
     fake.releases.clear();
     fake.add('v2.24.0', digest: 'sha256:${'0' * 64}');

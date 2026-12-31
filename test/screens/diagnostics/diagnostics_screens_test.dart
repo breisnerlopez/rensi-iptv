@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/design/diagnostico_sections.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:rensi_iptv/diagnostics/diagnostic_log.dart';
 import 'package:rensi_iptv/diagnostics/diagnostics_boot.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
@@ -299,6 +300,37 @@ void main() {
       await ok(tester);
       expect(opened, 1);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('un arranque que no llega a pintarse nunca se da por bueno', (
+      tester,
+    ) async {
+      final flutterError = FlutterError.onError;
+      final platformError = tester.binding.platformDispatcher.onError;
+      final print = debugPrint;
+      DiagnosticsBoot.healthyAfter = const Duration(milliseconds: 100);
+      late Map<String, dynamic> hung, shown;
+      await tester.runAsync(() async {
+        Future<Map<String, dynamic>> state() async {
+          final dir = await getApplicationSupportDirectory();
+          return jsonDecode(
+            File('${dir.path}/diagnostics/arranque.json').readAsStringSync(),
+          );
+        }
+
+        await DiagnosticsBoot.start(onContinue: () {});
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        hung = await state();
+        DiagnosticsBoot.firstScreen();
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        shown = await state();
+      });
+      FlutterError.onError = flutterError;
+      tester.binding.platformDispatcher.onError = platformError;
+      debugPrint = print;
+      DiagnosticsBoot.debugReset();
+      expect(hung['open'], isTrue);
+      expect(shown['open'], isFalse);
     });
 
     testWidgets('tres arranques cortados lo abren; al seguir, la app arranca', (

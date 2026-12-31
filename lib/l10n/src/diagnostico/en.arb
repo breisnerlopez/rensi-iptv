@@ -472,5 +472,7 @@
   "dia_welcome_title": "Welcome to Rensi",
   "dia_whats_new": "What's new",
   "dia_whats_new_none": "The notes for this version could not be loaded.",
-  "dia_yes": "Yes"
+  "dia_yes": "Yes",
+  "dia_up_older": "That version is older than the installed one, and Android won't let you go back.",
+  "dia_export_unmasked": "The names and accounts of your lists could not be read here, so they may appear in the report. Read it before sharing it."
 }

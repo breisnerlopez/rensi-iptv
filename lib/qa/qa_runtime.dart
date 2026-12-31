@@ -19,6 +19,7 @@ import 'package:rensi_iptv/repositories/iptv_repository.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/m3u/m3u_data_loader_screen.dart';
 import 'package:rensi_iptv/screens/m3u/m3u_home_screen.dart';
+import 'package:rensi_iptv/screens/onboarding/welcome_screen.dart';
 import 'package:rensi_iptv/screens/playlist_screen.dart';
 import 'package:rensi_iptv/screens/series/episode_screen.dart';
 import 'package:rensi_iptv/screens/tmdb_onboarding_screen.dart';
@@ -441,16 +442,21 @@ class QaRuntime {
     };
   }
 
+  /// Pantallas en las que puede quedar el arranque.
+  @visibleForTesting
+  static bool isSettled(Widget w) =>
+      _isHome(w) ||
+      w is PlaylistScreen ||
+      w is WelcomeScreen ||
+      w is TmdbOnboardingScreen ||
+      w is XtreamCodeDataLoaderScreen ||
+      w is M3uDataLoaderScreen;
+
   /// La app ya decidió su primera pantalla. Navegar antes desmontaría el
   /// arranque a medias.
   Future<void> _waitSettled([Duration limit = const Duration(seconds: 30)]) =>
       _until(
-        () => findInTree((w) =>
-            _isHome(w) ||
-            w is PlaylistScreen ||
-            w is TmdbOnboardingScreen ||
-            w is XtreamCodeDataLoaderScreen ||
-            w is M3uDataLoaderScreen) !=
+        () => findInTree(isSettled) !=
             null,
         limit,
         'la app no terminó de arrancar',

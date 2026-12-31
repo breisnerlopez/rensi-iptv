@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -11,6 +12,7 @@ import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/update/apk_downloader.dart';
 import 'package:rensi_iptv/update/app_version.dart';
 import 'package:rensi_iptv/update/release_feed.dart';
+import 'package:rensi_iptv/update/update_hosts.dart';
 
 enum UpdateStage {
   idle,
@@ -37,6 +39,9 @@ enum UpdateProblem {
   corrupt,
   wrongApp,
   wrongSignature,
+
+  /// Anterior a la instalada: Android no deja volver atrás.
+  older,
 
   /// El instalador del sistema la rechazó: queda la vía de ADB.
   rejected,
@@ -147,14 +152,31 @@ class UpdateController extends ChangeNotifier {
       installed ??= await _readInstalled();
 
   /// Null si aquí no se puede actualizar desde la app.
-  ReleaseFeed? _feed(InstalledApp app, http.Client client) {
+  ReleaseFeed? _feed(InstalledApp app, http.Client client, {File? cache}) {
     if (!_supported) return null;
-    if (!app.isQa) return ReleaseFeed(client: client);
+    if (!app.isQa) return ReleaseFeed(client: client, cache: cache);
     final simulated = Uri.tryParse(_feedOverride);
     // Sin fuente simulada, la variante QA ofrecería el APK de la app real,
     // que es otro paquete y no la puede actualizar.
     if (simulated == null || !simulated.hasScheme) return null;
-    return ReleaseFeed(client: client, base: simulated);
+    return ReleaseFeed(
+      client: client,
+      base: simulated,
+      cache: cache,
+      hosts: UpdateHosts.simulated(simulated),
+    );
+  }
+
+  UpdateHosts get _hosts {
+    final simulated = Uri.tryParse(_feedOverride);
+    return installed?.isQa == true && simulated != null && simulated.hasScheme
+        ? UpdateHosts.simulated(simulated)
+        : const UpdateHosts.github();
+  }
+
+  Future<List<String>> _abis() async {
+    final abis = (await _bridge.deviceReport())['abis'];
+    return abis is List ? abis.whereType<String>().toList() : const [];
   }
 
   /// Busca una versión nueva. [silent]: comprobación periódica; respeta
@@ -169,10 +191,20 @@ class UpdateController extends ChangeNotifier {
       find: (feed, app) async {
         final beta =
             await UserPreferences.getUpdateChannel(isQa: app.isQa) == 'beta';
-        final r = await feed.latest(beta: beta);
+        final found = await feed.latest(beta: beta, abis: await _abis());
         lastCheck = now();
-        await UserPreferences.setUpdateLastCheck(lastCheck!);
-        if (r == null || !r.isNewerThan(app)) return null;
+        // Publicada pero aún sin compilar: se vuelve a mirar en una hora, no
+        // mañana.
+        final waiting = found.waiting?.isNewerThan(app) == true;
+        if (waiting) {
+          await _retryLater();
+        } else {
+          await UserPreferences.setUpdateLastCheck(lastCheck!);
+        }
+        final r = found.release;
+        if (r == null || !r.isNewerThan(app)) {
+          return waiting ? found.waiting : null;
+        }
         if (silent && r.tag == await UserPreferences.getUpdateSkippedTag()) {
           return null;
         }
@@ -185,13 +217,70 @@ class UpdateController extends ChangeNotifier {
   Future<void> offer(String tag) async {
     if (busy || AppVersion.tryParse(tag) == null) return;
     _to(UpdateStage.checking);
-    await _lookUp(find: (feed, app) => feed.byTag(tag));
+    await _lookUp(find: (feed, app) => feed.byTag(tag), exact: true);
+  }
+
+  static const _retryAfter = Duration(hours: 1);
+
+  Future<void> _retryLater() =>
+      UserPreferences.setUpdateRetryAfter(now().add(_retryAfter));
+
+  /// Recupera lo que encontró una comprobación anterior, sin usar la red: el
+  /// aviso no se pierde al cerrar la app.
+  Future<bool> _recall({bool evenSkipped = false}) async {
+    try {
+      final app = await loadInstalled();
+      final raw = await UserPreferences.getUpdateFound();
+      if (app == null || raw.isEmpty || !_supported) return false;
+      final r = AppRelease.fromJson(
+        jsonDecode(raw) as Map<String, dynamic>,
+      )?.from(_hosts);
+      final beta =
+          await UserPreferences.getUpdateChannel(isQa: app.isQa) == 'beta';
+      final asset = r?.apkFor(await _abis());
+      if (r == null ||
+          asset == null ||
+          !r.isNewerThan(app) ||
+          (r.prerelease && !beta && !evenSkipped) ||
+          (!evenSkipped &&
+              r.tag == await UserPreferences.getUpdateSkippedTag())) {
+        return false;
+      }
+      if (busy) return false;
+      release = r;
+      _asset = asset;
+      _apk = await ApkDownloader(dir: await _directory()).ready(asset);
+      _to(_apk == null ? UpdateStage.available : UpdateStage.ready);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Android puede matar la app al conceder el permiso de instalar. Al volver
+  /// a abrirse se sigue donde estaba. Verdadero si hay instalación que retomar
+  /// (entonces hay que llamar a [install]).
+  Future<bool> recallInstall() async {
+    final pending = (await UserPreferences.getUpdatePendingInstall()).split(
+      '|',
+    );
+    if (pending.length != 2) return false;
+    await UserPreferences.setUpdatePendingInstall('');
+    final at = DateTime.fromMillisecondsSinceEpoch(
+      int.tryParse(pending.last) ?? 0,
+    );
+    if (now().difference(at).abs() > const Duration(minutes: 10)) return false;
+    return await _bridge.canInstall() &&
+        await _recall(evenSkipped: true) &&
+        release!.tag == pending.first &&
+        _stage == UpdateStage.ready;
   }
 
   Future<void> _lookUp({
     required Future<AppRelease?> Function(ReleaseFeed, InstalledApp) find,
     bool silent = false,
     UpdateStage restore = UpdateStage.idle,
+    bool exact = false,
   }) async {
     void fail(UpdateProblem p, [String? detail]) {
       if (silent) {
@@ -204,25 +293,31 @@ class UpdateController extends ChangeNotifier {
     final client = _client();
     try {
       final app = await loadInstalled();
-      final feed = app == null ? null : _feed(app, client);
+      final cache = File(
+        '${(await _directory()).parent.path}/update_releases.json',
+      );
+      final feed = app == null ? null : _feed(app, client, cache: cache);
       if (feed == null) return fail(UpdateProblem.unavailable);
       final found = await find(feed, app!);
       if (silent && busy) return; // Empezó otra cosa mientras tanto.
       if (found == null) {
         if (silent && restore != UpdateStage.idle) return;
         release = null;
+        if (!silent) await UserPreferences.setUpdateFound('');
         return _to(UpdateStage.upToDate);
       }
-      final abis = (await _bridge.deviceReport())['abis'];
-      final asset = found.apkFor(
-        abis is List ? abis.whereType<String>().toList() : const [],
-      );
+      if (exact && app.version > found.version) {
+        return fail(UpdateProblem.older, found.tag);
+      }
+      final asset = found.apkFor(await _abis());
       if (asset == null) return fail(UpdateProblem.noApk, found.tag);
       release = found;
       _asset = asset;
       _apk = await ApkDownloader(dir: await _directory()).ready(asset);
+      await UserPreferences.setUpdateFound(jsonEncode(found.toJson()));
       _to(_apk == null ? UpdateStage.available : UpdateStage.ready);
     } on FeedException catch (e) {
+      await _retryLater();
       fail(switch (e.error) {
         FeedError.offline => UpdateProblem.offline,
         FeedError.rateLimited => UpdateProblem.rateLimited,
@@ -248,17 +343,29 @@ class UpdateController extends ChangeNotifier {
     // Un reloj atrasado dejaría la fecha en el futuro y no se miraría nunca.
     if (last != null) {
       final since = now().difference(last);
-      if (!since.isNegative && since < every) return false;
+      if (!since.isNegative && since < every) return _recallOnce();
+    }
+    final retry = await UserPreferences.getUpdateRetryAfter();
+    if (retry != null &&
+        retry.isAfter(now()) &&
+        retry.difference(now()) <= _retryAfter) {
+      return _recallOnce();
     }
     await check(silent: true);
+    if (_stage == UpdateStage.idle) return _recallOnce();
     return _stage == UpdateStage.available || _stage == UpdateStage.ready;
   }
+
+  /// Solo la primera vez en cada arranque: al volver a la app no se repite.
+  Future<bool> _recallOnce() async =>
+      _stage == UpdateStage.idle && await _recall();
 
   /// No volver a avisar de esta versión. La siguiente sí se avisa.
   Future<void> skip() async {
     final r = release;
     if (r == null || busy) return;
     await UserPreferences.setUpdateSkippedTag(r.tag);
+    await UserPreferences.setUpdateFound('');
     release = null;
     _to(UpdateStage.idle);
   }
@@ -276,6 +383,7 @@ class UpdateController extends ChangeNotifier {
         dir: await _directory(),
         client: client,
         freeBytes: _bridge.freeBytes,
+        hosts: _hosts,
       );
       final file = await downloader.download(
         asset,
@@ -290,20 +398,8 @@ class UpdateController extends ChangeNotifier {
         },
         onVerifying: () => _to(UpdateStage.verifying),
       );
-      final check = await _bridge.verifyApk(file.path);
-      if (check != null) {
-        final wrong = check['readable'] != true
-            ? UpdateProblem.corrupt
-            : check['samePackage'] != true
-            ? UpdateProblem.wrongApp
-            : check['sameSignature'] == false
-            ? UpdateProblem.wrongSignature
-            : null;
-        if (wrong != null) {
-          file.deleteSync();
-          return _to(UpdateStage.failed, problem: wrong);
-        }
-      }
+      final wrong = await _verifyPackage(file);
+      if (wrong != null) return _refuse(file, wrong);
       _apk = file;
       _to(UpdateStage.ready);
     } on DownloadCancelled {
@@ -334,14 +430,60 @@ class UpdateController extends ChangeNotifier {
   /// Lo descargado se conserva y la próxima vez se sigue desde ahí.
   void cancelDownload() => _downloader?.cancel();
 
+  /// Lo que dice Android del archivo: la misma app, firmada con la misma clave
+  /// y no más antigua. Sin respuesta clara no se da por bueno.
+  Future<UpdateProblem?> _verifyPackage(File apk) async {
+    final check = await _bridge.verifyApk(apk.path);
+    if (check == null || check['readable'] != true) {
+      return UpdateProblem.corrupt;
+    }
+    if (check['samePackage'] != true) return UpdateProblem.wrongApp;
+    if (check['sameSignature'] != true) return UpdateProblem.wrongSignature;
+    final code = check['versionCode'], mine = check['installedVersionCode'];
+    if (code is int && mine is int && code < mine) return UpdateProblem.older;
+    return null;
+  }
+
+  void _refuse(File apk, UpdateProblem problem) {
+    try {
+      if (apk.existsSync()) apk.deleteSync();
+    } catch (_) {}
+    _apk = null;
+    _to(UpdateStage.failed, problem: problem);
+  }
+
+  bool _handingOver = false;
+
   Future<void> install() async {
-    final apk = _apk;
-    if (apk == null || busy) return;
+    if (_handingOver) return;
+    _handingOver = true;
+    try {
+      await _install();
+    } finally {
+      _handingOver = false;
+    }
+  }
+
+  Future<void> _install() async {
+    final apk = _apk, asset = _asset;
+    if (apk == null || asset == null || busy) return;
     if (!apk.existsSync()) {
       _apk = null;
       return _to(UpdateStage.available);
     }
-    if (!await _bridge.canInstall()) return _to(UpdateStage.needsPermission);
+    if (!await _bridge.canInstall()) {
+      await UserPreferences.setUpdatePendingInstall(
+        '${release?.tag}|${now().millisecondsSinceEpoch}',
+      );
+      return _to(UpdateStage.needsPermission);
+    }
+    await UserPreferences.setUpdatePendingInstall('');
+    // Siempre justo antes de entregarlo: el archivo pudo quedar en disco de una
+    // sesión que murió sin terminar de comprobarlo.
+    _to(UpdateStage.verifying);
+    final intact = await ApkDownloader(dir: apk.parent).ready(asset) != null;
+    final wrong = intact ? await _verifyPackage(apk) : UpdateProblem.corrupt;
+    if (wrong != null) return _refuse(apk, wrong);
     _to(UpdateStage.installing);
     _installSub ??= _bridge.installStatus.listen((e) {
       switch (e.status) {
@@ -367,6 +509,8 @@ class UpdateController extends ChangeNotifier {
     });
     if (!await _bridge.installApk(apk.path) &&
         _stage == UpdateStage.installing) {
+      // El lado nativo repite la comprobación y borra lo que no la pasa.
+      if (!apk.existsSync()) return _refuse(apk, UpdateProblem.wrongSignature);
       _to(UpdateStage.failed, problem: UpdateProblem.noInstaller);
     }
   }

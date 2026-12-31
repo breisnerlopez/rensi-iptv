@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/update/app_version.dart';
 import 'package:rensi_iptv/update/release_feed.dart';
+import 'package:rensi_iptv/update/update_hosts.dart';
 import 'package:rensi_iptv/update/update_texts.dart';
 
 import 'fake_releases.dart';
@@ -14,6 +15,8 @@ InstalledApp installed(String version, int code, {bool qa = false}) =>
       versionCode: code,
     );
 
+const abis = ['armeabi-v7a'];
+
 void main() {
   test('estable: la más alta sin prereleases ni borradores', () async {
     final fake = FakeReleases()
@@ -23,16 +26,25 @@ void main() {
       ..add('v2.24.1')
       ..add('v2.24.0');
     final feed = ReleaseFeed(client: fake.client());
-    expect((await feed.latest(beta: false))!.tag, 'v2.24.1');
-    expect((await feed.latest(beta: true))!.tag, 'v2.25.0-beta.1');
+    expect(
+      (await feed.latest(beta: false, abis: abis)).release!.tag,
+      'v2.24.1',
+    );
+    expect(
+      (await feed.latest(beta: true, abis: abis)).release!.tag,
+      'v2.25.0-beta.1',
+    );
     // Una beta marcada por error como final sigue siendo beta.
     fake.add('v3.0.0-rc.1');
-    expect((await feed.latest(beta: false))!.tag, 'v2.24.1');
+    expect(
+      (await feed.latest(beta: false, abis: abis)).release!.tag,
+      'v2.24.1',
+    );
   });
 
   test('pide sin credenciales a la API pública', () async {
     final fake = FakeReleases()..add('v2.24.0');
-    await ReleaseFeed(client: fake.client()).latest(beta: false);
+    await ReleaseFeed(client: fake.client()).latest(beta: false, abis: abis);
     final r = fake.requests.single;
     expect(
       '${r.url}',
@@ -48,7 +60,9 @@ void main() {
 
   test('a igual versión decide el número de compilación publicado', () async {
     final fake = FakeReleases()..add('v2.24.0', build: 75);
-    final r = (await ReleaseFeed(client: fake.client()).latest(beta: false))!;
+    final r = (await ReleaseFeed(
+      client: fake.client(),
+    ).latest(beta: false, abis: abis)).release!;
     expect(r.build, 75);
     expect(r.isNewerThan(installed('2.24.0', 1074)), isTrue);
     expect(r.isNewerThan(installed('2.24.0', 1075)), isFalse);
@@ -79,12 +93,58 @@ void main() {
     expect(universal.apkFor(['riscv64'])?.name, 'rensi.apk');
   });
 
+  test('una versión sin compilar no tapa la anterior', () async {
+    final fake = FakeReleases()
+      ..add('v2.25.0', abis: [])
+      ..add('v2.24.0');
+    final r = await ReleaseFeed(
+      client: fake.client(),
+    ).latest(beta: false, abis: abis);
+    expect(r.release!.tag, 'v2.24.0');
+    expect(r.waiting!.tag, 'v2.25.0');
+  });
+
+  test('con ETag, si nada cambia se usa lo guardado', () async {
+    final file = File('${Directory.systemTemp.createTempSync('et').path}/c');
+    final fake = FakeReleases()
+      ..etag = '"abc"'
+      ..add('v2.24.0');
+    Future<String> latest() async => (await ReleaseFeed(
+      client: fake.client(),
+      cache: file,
+    ).latest(beta: false, abis: abis)).release!.tag;
+    expect(await latest(), 'v2.24.0');
+    fake.releases.clear();
+    expect(await latest(), 'v2.24.0');
+    expect(fake.requests.last.headers['If-None-Match'], '"abc"');
+  });
+
+  test('solo archivos de este repositorio en GitHub, por HTTPS', () {
+    const hosts = UpdateHosts.github();
+    const good = '${FakeReleases.downloads}/v1/a.apk';
+    expect(hosts.allowsAsset(Uri.parse(good)), isTrue);
+    for (final bad in [
+      'http://evil.example/a.apk',
+      good.replaceFirst('https', 'http'),
+      good.replaceFirst('github.com', 'github.com.evil.example'),
+      good.replaceFirst('github.com', 'x@github.com'),
+      good.replaceFirst('github.com', 'github.com:8443'),
+      good.replaceFirst('rensi-iptv/', 'otro/'),
+      '${FakeReleases.downloads}/../../../../otro/a.apk',
+      '',
+    ]) {
+      expect(hosts.allowsAsset(Uri.parse(bad)), isFalse, reason: bad);
+    }
+  });
+
   test('errores distinguibles', () async {
     Future<FeedError> fail(void Function(FakeReleases) set) async {
       final fake = FakeReleases();
       set(fake);
       try {
-        await ReleaseFeed(client: fake.client()).latest(beta: false);
+        await ReleaseFeed(
+          client: fake.client(),
+        ).latest(beta: false, abis: abis);
       } on FeedException catch (e) {
         return e.error;
       }
@@ -119,7 +179,7 @@ void main() {
   // Contra la API real: RENSI_CONTRACT=1 flutter test test/update/release_feed_test.dart
   test('contrato con GitHub', () async {
     HttpOverrides.global = null;
-    final r = (await ReleaseFeed().latest(beta: false))!;
+    final r = (await ReleaseFeed().latest(beta: false, abis: abis)).release!;
     for (final abi in ['arm64-v8a', 'armeabi-v7a', 'x86_64']) {
       final apk = r.apkFor([abi])!;
       expect(apk.name, contains(abi));

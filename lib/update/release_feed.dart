@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:rensi_iptv/update/app_version.dart';
+import 'package:rensi_iptv/update/update_hosts.dart';
 
 @immutable
 class ReleaseAsset {
@@ -45,19 +47,40 @@ class AppRelease {
       notes: (j['body'] as String? ?? '').trim(),
       prerelease: j['prerelease'] == true || version.isPrerelease,
       publishedAt: DateTime.tryParse(j['published_at'] as String? ?? ''),
+      build: (j['build'] as num?)?.toInt(),
       assets: [
         for (final a in j['assets'] as List<dynamic>? ?? const [])
           if (a is Map<String, dynamic> &&
               (a['state'] ?? 'uploaded') == 'uploaded')
             ReleaseAsset(
               name: a['name'] as String? ?? '',
-              url: Uri.parse(a['browser_download_url'] as String? ?? ''),
+              url:
+                  Uri.tryParse(a['browser_download_url'] as String? ?? '') ??
+                  Uri(),
               size: (a['size'] as num?)?.toInt() ?? 0,
               sha256: _sha(a['digest']),
             ),
       ],
     );
   }
+
+  /// El mismo formato que lee [fromJson], para recordar lo encontrado.
+  Map<String, Object?> toJson() => {
+    'tag_name': tag,
+    'prerelease': prerelease,
+    'body': notes.length > 4000 ? notes.substring(0, 4000) : notes,
+    'published_at': publishedAt?.toIso8601String(),
+    'build': build,
+    'assets': [
+      for (final a in assets)
+        {
+          'name': a.name,
+          'size': a.size,
+          'digest': a.sha256,
+          'browser_download_url': '${a.url}',
+        },
+    ],
+  };
 
   static String? _sha(Object? digest) {
     final m = RegExp(
@@ -76,15 +99,24 @@ class AppRelease {
   final int? build;
   final DateTime? publishedAt;
 
-  AppRelease withBuild(int? build) => AppRelease(
-    tag: tag,
-    version: version,
-    assets: assets,
-    notes: notes,
-    prerelease: prerelease,
+  AppRelease withBuild(int? build) => _copy(build: build);
+
+  /// Sin los archivos que vengan de un servidor no permitido.
+  AppRelease from(UpdateHosts hosts) => _copy(
     build: build,
-    publishedAt: publishedAt,
+    assets: assets.where((a) => hosts.allowsAsset(a.url)).toList(),
   );
+
+  AppRelease _copy({required int? build, List<ReleaseAsset>? assets}) =>
+      AppRelease(
+        tag: tag,
+        version: version,
+        assets: assets ?? this.assets,
+        notes: notes,
+        prerelease: prerelease,
+        build: build,
+        publishedAt: publishedAt,
+      );
 
   ReleaseAsset? get manifest =>
       assets.where((a) => a.name == 'version.json').firstOrNull;
@@ -128,13 +160,22 @@ class FeedException implements Exception {
 /// Versiones publicadas en GitHub. API pública, sin cuenta ni token: solo se
 /// envía el nombre de la app como `User-Agent` (GitHub lo exige).
 class ReleaseFeed {
-  ReleaseFeed({http.Client? client, Uri? base})
-    : _client = client ?? http.Client(),
-      base =
-          base ??
-          Uri.parse('https://api.github.com/repos/breisnerlopez/rensi-iptv');
+  ReleaseFeed({
+    http.Client? client,
+    Uri? base,
+    this.hosts = const UpdateHosts.github(),
+    this.cache,
+  }) : _client = client ?? http.Client(),
+       base =
+           base ??
+           Uri.parse('https://api.github.com/repos/breisnerlopez/rensi-iptv');
 
   final http.Client _client;
+  final UpdateHosts hosts;
+
+  /// Última lista recibida y su ETag: si no ha cambiado, GitHub responde vacío
+  /// y la consulta no gasta del límite por hora.
+  final File? cache;
 
   /// Raíz del repositorio en la API, o una fuente simulada con el mismo formato.
   final Uri base;
@@ -150,15 +191,30 @@ class ReleaseFeed {
     queryParameters: query,
   );
 
-  Future<Object?> _json(Uri uri) async {
+  Map<String, dynamic>? _cached() {
+    try {
+      return jsonDecode(cache!.readAsStringSync()) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Object?> _json(Uri uri, {bool cached = false}) async {
+    final before = cached ? _cached() : null;
+    final known = before?['url'] == '$uri' ? before : null;
     final http.Response r;
     try {
-      r = await _client
-          .get(uri, headers: headers)
+      r = await hosts
+          .get(_client, uri, {
+            ...headers,
+            if (known != null) 'If-None-Match': known['etag'] as String,
+          })
+          .then(http.Response.fromStream)
           .timeout(const Duration(seconds: 20));
     } catch (e) {
       throw FeedException(FeedError.offline, '${e.runtimeType}');
     }
+    if (r.statusCode == 304 && known != null) return known['body'];
     if (r.statusCode == 429 ||
         (r.statusCode == 403 && r.headers['x-ratelimit-remaining'] == '0')) {
       throw const FeedException(FeedError.rateLimited);
@@ -167,29 +223,65 @@ class ReleaseFeed {
       throw FeedException(FeedError.server, '${r.statusCode}');
     }
     try {
-      return jsonDecode(utf8.decode(r.bodyBytes));
+      final body = jsonDecode(utf8.decode(r.bodyBytes));
+      final etag = r.headers['etag'];
+      if (cached && etag != null) _remember(uri, etag, body);
+      return body;
     } catch (_) {
       throw const FeedException(FeedError.badResponse);
     }
   }
 
-  /// La versión más alta del canal, con su número de compilación si lo publica.
-  /// Null si no hay ninguna.
-  Future<AppRelease?> latest({required bool beta}) async {
-    final list = await _json(_uri('releases', {'per_page': '20'}));
-    if (list is! List) throw const FeedException(FeedError.badResponse);
-    AppRelease? best;
-    for (final raw in list) {
-      final r = raw is Map<String, dynamic> ? AppRelease.fromJson(raw) : null;
-      if (r == null || (r.prerelease && !beta)) continue;
-      if (best == null || r.version > best.version) best = r;
+  void _remember(Uri uri, String etag, Object? body) {
+    try {
+      cache
+        ?..parent.createSync(recursive: true)
+        ..writeAsStringSync(
+          jsonEncode({'url': '$uri', 'etag': etag, 'body': body}),
+        );
+    } catch (_) {
+      // Sin disco se vuelve a pedir entera.
     }
-    return best == null ? null : _withBuild(best);
   }
+
+  /// La versión más alta del canal con APK para [abis], con su número de
+  /// compilación si lo publica. Si la más alta de todas aún no lo tiene (GitHub
+  /// la publica antes de compilarla), va en `waiting`.
+  Future<({AppRelease? release, AppRelease? waiting})> latest({
+    required bool beta,
+    required List<String> abis,
+  }) async {
+    final list = await _json(
+      _uri('releases', {'per_page': '20'}),
+      cached: cache != null,
+    );
+    if (list is! List) throw const FeedException(FeedError.badResponse);
+    AppRelease? best, waiting;
+    for (final raw in list) {
+      final r = _parse(raw);
+      if (r == null || (r.prerelease && !beta)) continue;
+      if (r.apkFor(abis) == null) {
+        if (waiting == null || r.version > waiting.version) waiting = r;
+      } else if (best == null || r.version > best.version) {
+        best = r;
+      }
+    }
+    if (best != null && waiting != null && best.version > waiting.version) {
+      waiting = null;
+    }
+    return (
+      release: best == null ? null : await _withBuild(best),
+      waiting: waiting,
+    );
+  }
+
+  AppRelease? _parse(Object? raw) => raw is Map<String, dynamic>
+      ? AppRelease.fromJson(raw)?.from(hosts)
+      : null;
 
   Future<AppRelease?> byTag(String tag) async {
     final raw = await _json(_uri('releases/tags/${Uri.encodeComponent(tag)}'));
-    final r = raw is Map<String, dynamic> ? AppRelease.fromJson(raw) : null;
+    final r = _parse(raw);
     return r == null ? null : _withBuild(r);
   }
 

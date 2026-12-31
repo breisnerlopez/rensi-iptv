@@ -77,6 +77,12 @@ class ApkInstaller(
     fun install(path: String): String {
         val apk = File(path)
         require(apk.isFile)
+        // Whatever Dart checked before: never hand over anything but this app,
+        // signed with this key. The intent route below has no such guard.
+        if (!ApkVerifier.isUpdateOfThisApp(context, path)) {
+            apk.delete()
+            throw SecurityException("apk")
+        }
         return try {
             openSession(apk)
             "session"

@@ -3,19 +3,18 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:rensi_iptv/controllers/locale_provider.dart';
 import 'package:rensi_iptv/controllers/playlist_controller.dart';
-import 'package:rensi_iptv/controllers/theme_provider.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/diagnostico_sections.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
-import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/qa/qa_bridge.dart';
+import 'package:rensi_iptv/qa/qa_mode.dart';
+import 'package:rensi_iptv/screens/backup/restore_preview_screen.dart';
 import 'package:rensi_iptv/screens/onboarding/account_check.dart';
 import 'package:rensi_iptv/screens/onboarding/local_setup_server.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
-import 'package:rensi_iptv/utils/app_themes.dart';
 
 typedef StartSetupServer =
     Future<LocalSetupServer> Function({
@@ -124,11 +123,11 @@ class _PhoneSetupScreenState extends State<PhoneSetupScreen> {
       );
       if (!mounted) return unawaited(server.close());
       // Variante de pruebas: el guion rellena el formulario sin leer la imagen.
-      if (const bool.fromEnvironment('RENSI_QA')) {
-        debugPrint(
-          'RENSI_QA {"ev":"SETUP","code":"${server.code}",'
-          '"port":${server.port}}',
-        );
+      if (kRensiQa) {
+        QaBridge.instance.beacon('SETUP', {
+          'code': server.code,
+          'port': server.port,
+        });
       }
       setState(() => _server = server);
       _patience = Timer(widget.patience, () {
@@ -140,11 +139,11 @@ class _PhoneSetupScreenState extends State<PhoneSetupScreen> {
   }
 
   /// El teléfono tiene que recibir la respuesta antes de cerrar el servidor.
-  void _finish(Playlist playlist) {
+  void _finish(void Function() leave) {
     if (_finished) return;
     _finished = true;
     Timer(const Duration(milliseconds: 600), () {
-      if (mounted) Navigator.of(context).pop(playlist);
+      if (mounted) leave();
     });
   }
 
@@ -173,17 +172,18 @@ class _PhoneSetupScreenState extends State<PhoneSetupScreen> {
       password: r.isXtream ? r.password : null,
     );
     if (playlist == null) return 'other';
-    _finish(playlist);
+    _finish(() => Navigator.of(context).pop(playlist));
     return null;
   }
 
+  /// Comprueba la copia, contesta al teléfono y sigue en la TV: «Revisar la
+  /// copia» la restaura y reabre la app (`restartAfterRestore`).
   Future<String?> _restore(Uint8List bytes, String password) async {
     if (_finished) return null;
+    final pass = password.isEmpty ? null : password;
+    final BackupPreview preview;
     try {
-      await BackupService.importBytes(
-        bytes,
-        passphrase: password.isEmpty ? null : password,
-      );
+      preview = await BackupService.previewBackupBytes(bytes, passphrase: pass);
     } on BackupFormatException catch (e) {
       return e.code.startsWith('backup_passphrase')
           ? 'backup_password'
@@ -191,12 +191,18 @@ class _PhoneSetupScreenState extends State<PhoneSetupScreen> {
     } catch (_) {
       return 'file';
     }
-    PlaylistService.invalidateCache();
-    final all = await PlaylistService.getPlaylists();
-    if (all.isEmpty || !mounted) return 'file';
-    await applyRestoredAppearance(context);
-    final last = await UserPreferences.getLastPlaylist();
-    _finish(all.firstWhere((p) => p.id == last, orElse: () => all.first));
+    if (!mounted) return 'other';
+    _finish(
+      () => Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (_) => RestorePreviewScreen(
+            bytes: bytes,
+            password: pass,
+            preview: preview,
+          ),
+        ),
+      ),
+    );
     return null;
   }
 
@@ -303,22 +309,4 @@ class _PhoneSetupScreenState extends State<PhoneSetupScreen> {
       ),
     );
   }
-}
-
-/// Idioma y tema recién restaurados, sin tener que reabrir la app.
-Future<void> applyRestoredAppearance(BuildContext context) async {
-  final locale = context.read<LocaleProvider>();
-  final theme = context.read<ThemeProvider>();
-  final code = await UserPreferences.getLocale();
-  if (code != null && code.isNotEmpty) await locale.setLocale(Locale(code));
-  await theme.setTheme(await UserPreferences.getThemeMode());
-  await theme.setAmoled(await UserPreferences.getAmoled());
-  final accent = await UserPreferences.getAccentId();
-  await theme.setAccent(
-    AppThemes.accents.firstWhere(
-      (a) => a.id == accent,
-      orElse: () => AppThemes.defaultAccent,
-    ),
-  );
-  await RensiDisplay.instance.load();
 }

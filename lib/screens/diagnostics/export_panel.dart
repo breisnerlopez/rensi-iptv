@@ -6,6 +6,7 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/diagnostico_sections.dart';
 import 'package:rensi_iptv/diagnostics/diagnostic_log.dart';
 import 'package:rensi_iptv/diagnostics/diagnostic_report.dart';
+import 'package:rensi_iptv/diagnostics/diagnostics_boot.dart';
 import 'package:rensi_iptv/diagnostics/report_link.dart';
 import 'package:rensi_iptv/diagnostics/system_bridge.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -148,7 +149,9 @@ class _ExportPanelState extends State<ExportPanel> {
                 RensiSpace.s4,
               ),
               child: Text(
-                loc.dia_export_privacy,
+                DiagnosticsBoot.knowsPlaylists
+                    ? loc.dia_export_privacy
+                    : loc.dia_export_unmasked,
                 style: t.body.copyWith(color: c.text2),
               ),
             ),

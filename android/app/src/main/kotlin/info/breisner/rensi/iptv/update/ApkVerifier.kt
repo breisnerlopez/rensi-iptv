@@ -13,12 +13,12 @@ object ApkVerifier {
         val apk = pm.getPackageArchiveInfo(path, flags())
             ?: return mapOf("readable" to false)
         val mine = pm.getPackageInfo(context.packageName, flags())
-        val theirs = signers(apk)
+        val theirs = signers(apk).ifEmpty { signersFallback(pm, path) }
         return mapOf(
             "readable" to true,
             "samePackage" to (apk.packageName == context.packageName),
             // Some Android versions do not report the signers of a loose file:
-            // null then means "unknown", and the system installer still checks.
+            // null then means "unknown", which callers must treat as a failure.
             "sameSignature" to
                 if (theirs.isEmpty()) null else theirs.any { it in signers(mine) },
             "versionName" to apk.versionName,
@@ -26,6 +26,21 @@ object ApkVerifier {
             "installedVersionCode" to codeOf(mine),
         )
     }
+
+    /** Same package, a signer in common, and not a downgrade. */
+    fun isUpdateOfThisApp(context: Context, path: String): Boolean {
+        val facts = verify(context, path)
+        return facts["samePackage"] == true &&
+            facts["sameSignature"] == true &&
+            (facts["versionCode"] as Long) >= (facts["installedVersionCode"] as Long)
+    }
+
+    /** Android 9 and 10 can leave signingInfo empty for a file not installed. */
+    @Suppress("DEPRECATION")
+    private fun signersFallback(pm: PackageManager, path: String): Set<String> =
+        pm.getPackageArchiveInfo(path, PackageManager.GET_SIGNATURES)
+            ?.signatures.orEmpty().filterNotNull()
+            .map { sha256(it.toByteArray()) }.toSet()
 
     /** SHA-256 of the certificates [info] can prove, including rotated keys. */
     fun signers(info: PackageInfo): Set<String> {

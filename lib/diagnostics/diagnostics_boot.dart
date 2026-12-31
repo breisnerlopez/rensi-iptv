@@ -10,6 +10,8 @@ import 'package:rensi_iptv/diagnostics/diagnostic_log.dart';
 import 'package:rensi_iptv/diagnostics/playback_recorder.dart';
 import 'package:rensi_iptv/diagnostics/sensitive_mask.dart';
 import 'package:rensi_iptv/diagnostics/system_bridge.dart';
+import 'package:rensi_iptv/qa/qa_bridge.dart';
+import 'package:rensi_iptv/qa/qa_mode.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/diagnostics/safe_mode_screen.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
@@ -28,8 +30,13 @@ abstract final class DiagnosticsBoot {
   static Timer? _healthyTimer;
   static AppLifecycleListener? _lifecycle;
 
-  /// Tiempo en marcha tras el que un arranque se da por bueno.
-  static const healthyAfter = Duration(seconds: 20);
+  /// Tiempo con la app ya en pantalla tras el que un arranque se da por bueno.
+  @visibleForTesting
+  static Duration healthyAfter = const Duration(seconds: 20);
+
+  /// El tachado ya conoce los datos literales de las listas guardadas.
+  static bool get knowsPlaylists => _knowsPlaylists;
+  static bool _knowsPlaylists = false;
 
   /// Último cierre inesperado del que aún no se ha avisado, o null.
   static final ValueNotifier<ExitRecord?> crash = ValueNotifier(null);
@@ -67,6 +74,8 @@ abstract final class DiagnosticsBoot {
 
       if (guard.shouldEnterSafeMode && !_skipSafeMode) {
         DiagnosticLog.instance.warning('app', 'modo seguro');
+        guard.markShown();
+        if (kRensiQa) unawaited(_qaSafeMode());
         runApp(
           SafeModeApp(
             onContinue: () {
@@ -77,8 +86,6 @@ abstract final class DiagnosticsBoot {
         );
         return true;
       }
-      _healthyTimer?.cancel();
-      _healthyTimer = Timer(healthyAfter, _onHealthy);
     } catch (e, st) {
       // El diagnóstico nunca impide arrancar.
       DiagnosticLog.instance.error('app', e, st);
@@ -96,9 +103,21 @@ abstract final class DiagnosticsBoot {
     }
   }
 
-  static void _onHealthy() {
-    _guard?.markHealthy();
+  /// La app ya enseña una pantalla que se puede usar. Desde aquí cuenta
+  /// [healthyAfter]; un arranque que se cuelga antes nunca se da por bueno.
+  static void firstScreen() {
+    final guard = _guard;
+    if (guard == null || _healthyTimer != null) return;
+    guard.markShown();
+    _healthyTimer = Timer(healthyAfter, guard.markHealthy);
     unawaited(learnPlaylists());
+  }
+
+  /// El guion de pruebas no espera a una app que no va a arrancar.
+  static Future<void> _qaSafeMode() async {
+    if (await QaBridge.instance.connect() != null) {
+      QaBridge.instance.beacon('SAFE_MODE');
+    }
   }
 
   static void _watchLifecycle() {
@@ -154,6 +173,7 @@ abstract final class DiagnosticsBoot {
           name: p.name,
         );
       }
+      _knowsPlaylists = true;
     } catch (_) {
       // Sin base de datos queda el tachado por estructura.
     }
@@ -207,6 +227,8 @@ abstract final class DiagnosticsBoot {
     _guard = null;
     _skipSafeMode = false;
     _capturing = false;
+    _knowsPlaylists = false;
+    healthyAfter = const Duration(seconds: 20);
     PlaybackRecorder.instance.stop();
     DiagnosticLog.instance.detach();
   }

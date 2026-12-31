@@ -12,6 +12,7 @@ String updateProblemText(AppLocalizations loc, UpdateProblem p) => switch (p) {
   UpdateProblem.corrupt => loc.dia_up_corrupt,
   UpdateProblem.wrongApp ||
   UpdateProblem.wrongSignature => loc.dia_up_signature,
+  UpdateProblem.older => loc.dia_up_older,
   UpdateProblem.rejected => loc.dia_up_rejected,
   UpdateProblem.noInstaller => loc.dia_up_no_installer,
   UpdateProblem.unavailable => loc.dia_up_unavailable,

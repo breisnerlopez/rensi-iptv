@@ -50,6 +50,37 @@ void main() {
     next.detach();
   });
 
+  test('una ráfaga del mismo error es una línea con su cuenta', () {
+    final log = DiagnosticLog()..attach(dir);
+    for (var i = 0; i < 300; i++) {
+      log.error('player', 'Failed to open');
+    }
+    expect(log.entries, hasLength(1));
+    // Uno distinto cierra la cuenta y queda detrás de ella.
+    log.error('player', 'otro');
+    expect(log.entries.map((e) => e.message), [
+      'Failed to open',
+      contains('299'),
+      'otro',
+    ]);
+    log.detach();
+    final again = DiagnosticLog()..attach(dir);
+    expect(again.entries, hasLength(3));
+    again.detach();
+  });
+
+  test('errores distintos seguidos no escriben en disco uno a uno', () {
+    final log = DiagnosticLog()..attach(dir);
+    for (var i = 0; i < 50; i++) {
+      log.error('player', 'fallo $i');
+    }
+    final file = File('${dir.path}/registro.0.jsonl');
+    expect(file.readAsLinesSync(), hasLength(1));
+    log.flush();
+    expect(file.readAsLinesSync(), hasLength(50));
+    log.detach();
+  });
+
   test('ni el archivo contiene credenciales', () {
     final log = DiagnosticLog()
       ..attach(dir)

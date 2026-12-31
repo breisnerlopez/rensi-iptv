@@ -31,6 +31,7 @@ abstract final class UpdatePrompts {
       },
     );
     unawaited(_openLink());
+    unawaited(_resumeInstall());
     Timer(_settle, () {
       if (justUpdated) {
         _tell(
@@ -39,6 +40,21 @@ abstract final class UpdatePrompts {
       }
       unawaited(_checkAndTell());
     });
+  }
+
+  /// Android mató la app al dar el permiso de instalar: se sigue sola.
+  static Future<void> _resumeInstall() async {
+    if (!await UpdateController.instance.recallInstall()) return;
+    await _navigatorReady();
+    unawaited(appNavigatorKey.currentState?.push(UpdateScreen.route()));
+    await UpdateController.instance.install();
+  }
+
+  /// La app puede estar aún pintando su primera pantalla.
+  static Future<void> _navigatorReady() async {
+    for (var i = 0; i < 40 && appNavigatorKey.currentState == null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
   }
 
   static Future<void> _checkAndTell() async {
@@ -71,10 +87,7 @@ abstract final class UpdatePrompts {
     );
     final tag = link?.queryParameters['tag'];
     if (link == null) return;
-    // La app puede estar aún pintando su primera pantalla.
-    for (var i = 0; i < 40 && appNavigatorKey.currentState == null; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 250));
-    }
+    await _navigatorReady();
     unawaited(appNavigatorKey.currentState?.push(UpdateScreen.route(tag: tag)));
   }
 }

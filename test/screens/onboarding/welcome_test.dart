@@ -7,14 +7,27 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/screens/backup/restore_preview_screen.dart';
+import 'package:rensi_iptv/screens/m3u/m3u_home_screen.dart';
 import 'package:rensi_iptv/screens/onboarding/local_setup_server.dart';
 import 'package:rensi_iptv/screens/onboarding/phone_setup_screen.dart';
 import 'package:rensi_iptv/screens/onboarding/welcome_screen.dart';
+import 'package:rensi_iptv/screens/playlist_screen.dart';
 import 'package:rensi_iptv/screens/playlist_type_screen.dart';
+import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 
 import '../../integration/harness.dart';
 import 'support.dart';
+
+/// Una lista cuyo servidor no responde.
+Playlist m3u() => Playlist(
+  id: 'p1',
+  name: 'Restaurada',
+  type: PlaylistType.m3u,
+  url: 'http://127.0.0.1:9/lista.m3u',
+  createdAt: DateTime(2026),
+);
 
 /// Servidor sin red: el test hace de teléfono.
 class _FakeServer implements LocalSetupServer {
@@ -244,6 +257,69 @@ void main() {
       await pumpOn(tester, const WelcomeGate(), tv: true);
       await real(tester);
       expect(find.byType(WelcomeScreen), findsOneWidget);
+      await tester.runAsync(() => PlaylistService.savePlaylist(m3u()));
+      await pumpOn(tester, WelcomeGate(key: UniqueKey()), tv: true);
+      await real(tester);
+      expect(find.byType(WelcomeScreen), findsNothing);
+      expect(find.byType(PlaylistScreen), findsOneWidget);
+    });
+
+    testWidgets('sin red se descarta solo la lista recién escrita', (
+      tester,
+    ) async {
+      Future<int> open({required bool justCreated}) async {
+        await tester.runAsync(() => PlaylistService.savePlaylist(m3u()));
+        late BuildContext context;
+        await pumpOn(
+          tester,
+          Builder(
+            key: UniqueKey(),
+            builder: (c) {
+              context = c;
+              return const Scaffold();
+            },
+          ),
+          tv: true,
+        );
+        unawaited(openNewPlaylist(context, m3u(), justCreated: justCreated));
+        await real(tester, times: 60);
+        return (await tester.runAsync(PlaylistService.getPlaylists))!.length;
+      }
+
+      expect(await open(justCreated: false), 1);
+      expect(find.byType(M3UHomeScreen), findsOneWidget);
+      await tester.runAsync(() => PlaylistService.deletePlaylist('p1'));
+      expect(await open(justCreated: true), 0);
+    });
+
+    testWidgets('copia desde el teléfono: se revisa en la TV, se restaura sin '
+        'red y no se pierde nada', (tester) async {
+      late Uint8List copy;
+      await tester.runAsync(() async {
+        await PlaylistService.savePlaylist(m3u());
+        await UserPreferences.setLastPlaylist('p1');
+        copy = await BackupService.exportBackupBytes(passphrase: 'clave1');
+        await PlaylistService.deletePlaylist('p1');
+        await UserPreferences.removeLastPlaylist();
+      });
+      await pumpOn(tester, phone(), tv: true);
+      await tester.runAsync(() async {
+        expect(await server!.onBackup(copy, 'mala'), 'backup_password');
+        expect(await server!.onBackup(copy, ''), 'backup_password');
+        expect(await server!.onBackup(copy, 'clave1'), isNull);
+      });
+      await real(tester, times: 30);
+      expect(find.byType(RestorePreviewScreen), findsOneWidget);
+      expect(server!.closed, isTrue);
+      expect(await tester.runAsync(PlaylistService.getPlaylists), isEmpty);
+
+      await ok(tester); // «Restaurar», ya enfocado.
+      await real(tester, times: 60);
+      await ok(tester); // «Abrir Rensi».
+      await real(tester, times: 90);
+      expect(find.byType(M3UHomeScreen), findsOneWidget);
+      final lists = await tester.runAsync(PlaylistService.getPlaylists);
+      expect(lists!.single.name, 'Restaurada');
     });
   });
 

@@ -12,6 +12,13 @@ class FakeReleases {
   FakeReleases({List<int>? apk})
     : apk = apk ?? List.generate(300000, (i) => i * 7 % 251);
 
+  static const downloads =
+      'https://github.com/breisnerlopez/rensi-iptv/releases/download';
+
+  /// Adonde redirige la descarga, como hace GitHub; null: directa.
+  String? redirect;
+  String? etag;
+
   final List<int> apk;
   final List<Map<String, dynamic>> releases = [];
   final List<http.BaseRequest> requests = [];
@@ -43,14 +50,14 @@ class FakeReleases {
           'size': apk.length,
           'state': 'uploaded',
           'digest': digest ?? 'sha256:${sha256.convert(apk)}',
-          'browser_download_url': 'https://dl.example/$tag/$abi.apk',
+          'browser_download_url': '$downloads/$tag/$abi.apk',
         },
       if (build != null)
         {
           'name': 'version.json',
           'size': 20,
           'state': 'uploaded',
-          'browser_download_url': 'https://dl.example/$tag/$build.json',
+          'browser_download_url': '$downloads/$tag/$build.json',
         },
     ],
   });
@@ -62,9 +69,19 @@ class FakeReleases {
     http.StreamedResponse json(Object? body) => http.StreamedResponse(
       Stream.value(utf8.encode(jsonEncode(body))),
       status ?? 200,
-      headers: responseHeaders,
+      headers: {...responseHeaders, if (etag != null) 'etag': etag!},
     );
-    if (path.endsWith('.apk')) return _download(request);
+    if (path.endsWith('.apk')) {
+      final to = redirect;
+      if (to != null && request.url.host == 'github.com') {
+        return http.StreamedResponse(
+          const Stream.empty(),
+          302,
+          headers: {'location': to},
+        );
+      }
+      return _download(request);
+    }
     if (path.endsWith('.json')) {
       return json({'build': int.parse(path.split('/').last.split('.').first)});
     }
@@ -74,6 +91,9 @@ class FakeReleases {
       return found == null
           ? http.StreamedResponse(const Stream.empty(), 404)
           : json(found);
+    }
+    if (etag != null && request.headers['If-None-Match'] == etag) {
+      return http.StreamedResponse(const Stream.empty(), 304);
     }
     return json(releases);
   });
@@ -136,7 +156,7 @@ class FakeSystem {
   List<Map<String, Object?>> targets = [
     {'id': 'downloads', 'kind': 'downloads', 'label': null},
   ];
-  Map<String, Object?> verify = {
+  Map<String, Object?>? verify = {
     'readable': true,
     'samePackage': true,
     'sameSignature': true,

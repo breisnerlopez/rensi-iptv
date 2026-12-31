@@ -139,7 +139,43 @@ class DiagnosticLog extends ChangeNotifier {
   static String _shortStack(StackTrace stack) =>
       stack.toString().trim().split('\n').take(25).join('\n');
 
+  /// Un mismo error puede llegar cientos de veces por segundo (reconexión de un
+  /// canal): se apunta una vez y se cuenta, y el disco se toca como mucho una
+  /// vez por segundo.
+  static const _burst = Duration(seconds: 1);
+  String? _lastError;
+  int _repeats = 0;
+  final Stopwatch _sinceError = Stopwatch(), _sinceFlush = Stopwatch();
+
   void add(LogLevel level, String tag, Object? message) {
+    if (level == LogLevel.error) {
+      final key = '$tag|$message';
+      final same =
+          key == _lastError &&
+          _sinceError.elapsed < const Duration(seconds: 10);
+      if (same) {
+        _repeats++;
+        if (_dir != null) _flushTimer ??= Timer(_burst, flush);
+        return;
+      }
+      _closeRepeats();
+      _lastError = key;
+      _sinceError
+        ..reset()
+        ..start();
+    }
+    _append(level, tag, message);
+  }
+
+  void _closeRepeats() {
+    final n = _repeats;
+    if (n == 0) return;
+    _repeats = 0;
+    final tag = _lastError!.split('|').first;
+    _append(LogLevel.warning, tag, 'el error anterior se repitió $n veces');
+  }
+
+  void _append(LogLevel level, String tag, Object? message) {
     var text = mask(message).trim();
     if (text.isEmpty) return;
     if (text.length > 6000) text = '${text.substring(0, 6000)}…';
@@ -148,8 +184,13 @@ class DiagnosticLog extends ChangeNotifier {
     _trim();
     if (_dir != null) {
       _pending.writeln(entry.toJsonLine());
-      if (level == LogLevel.error) {
+      final first = !_sinceFlush.isRunning || _sinceFlush.elapsed >= _burst;
+      if (_pending.length > diskLimit ~/ 8 ||
+          (level == LogLevel.error && first)) {
         flush(); // Puede ser lo último que haga la app.
+      } else if (level == LogLevel.error) {
+        _flushTimer?.cancel();
+        _flushTimer = Timer(_burst, flush);
       } else {
         _flushTimer ??= Timer(const Duration(seconds: 3), flush);
       }
@@ -166,7 +207,11 @@ class DiagnosticLog extends ChangeNotifier {
   void flush() {
     _flushTimer?.cancel();
     _flushTimer = null;
+    _closeRepeats();
     if (_dir == null || _pending.isEmpty) return;
+    _sinceFlush
+      ..reset()
+      ..start();
     final bytes = utf8.encode(_pending.toString());
     _pending.clear();
     try {
@@ -184,6 +229,8 @@ class DiagnosticLog extends ChangeNotifier {
   }
 
   void clear() {
+    _lastError = null;
+    _repeats = 0;
     _entries.clear();
     _pending.clear();
     _size = 0;

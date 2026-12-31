@@ -314,5 +314,7 @@
   "dia_welcome_title": "Rensi'ye hoş geldin",
   "dia_whats_new": "Yenilikler",
   "dia_whats_new_none": "Bu sürümün notları yüklenemedi.",
-  "dia_yes": "Evet"
+  "dia_yes": "Evet",
+  "dia_up_older": "Bu sürüm yüklü olandan daha eski ve Android geri dönmeye izin vermiyor.",
+  "dia_export_unmasked": "Listelerinin adları ve hesapları burada okunamadı, bu yüzden raporda görünebilir. Paylaşmadan önce oku."
 }

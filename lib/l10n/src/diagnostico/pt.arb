@@ -314,5 +314,7 @@
   "dia_welcome_title": "Boas-vindas ao Rensi",
   "dia_whats_new": "Novidades",
   "dia_whats_new_none": "Não foi possível carregar as notas desta versão.",
-  "dia_yes": "Sim"
+  "dia_yes": "Sim",
+  "dia_up_older": "Essa versão é anterior à instalada, e o Android não permite voltar atrás.",
+  "dia_export_unmasked": "Aqui não foi possível ler os nomes nem as contas das suas listas, então eles podem aparecer no relatório. Leia-o antes de compartilhar."
 }

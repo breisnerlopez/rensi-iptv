@@ -74,6 +74,9 @@ class UserPreferences {
     // última versión vista, bienvenida hecha, último cierre avisado).
     _keyUpdateLastCheck,
     _keyUpdateSeenVersion,
+    _keyUpdateRetryAfter,
+    _keyUpdateFound,
+    _keyUpdatePendingInstall,
     _keyWelcomeDone,
     _keyCrashNoticeSeen,
   ];
@@ -770,6 +773,9 @@ class UserPreferences {
   static const String _keyUpdateSkippedTag = 'update_skipped_tag';
   static const String _keyUpdateLastCheck = 'update_last_check';
   static const String _keyUpdateSeenVersion = 'update_seen_version';
+  static const String _keyUpdateRetryAfter = 'update_retry_after';
+  static const String _keyUpdateFound = 'update_found';
+  static const String _keyUpdatePendingInstall = 'update_pending_install';
   static const String _keyShowRemoteHints = 'show_remote_hints';
   static const String _keyRemoteHintCounts = 'remote_hint_counts';
   static const String _keySetupCardDismissed = 'setup_card_dismissed';
@@ -812,6 +818,29 @@ class UserPreferences {
 
   static Future<void> setUpdateLastCheck(DateTime value) async =>
       (await _prefs).setInt(_keyUpdateLastCheck, value.millisecondsSinceEpoch);
+
+  /// No volver a buscar antes de este momento (fallo o versión sin compilar).
+  static Future<DateTime?> getUpdateRetryAfter() async {
+    final ms = (await _prefs).getInt(_keyUpdateRetryAfter);
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+
+  static Future<void> setUpdateRetryAfter(DateTime value) async =>
+      (await _prefs).setInt(_keyUpdateRetryAfter, value.millisecondsSinceEpoch);
+
+  /// Versión encontrada y aún sin instalar, en JSON, o vacío.
+  static Future<String> getUpdateFound() async =>
+      (await _prefs).getString(_keyUpdateFound) ?? '';
+
+  static Future<void> setUpdateFound(String value) async =>
+      (await _prefs).setString(_keyUpdateFound, value);
+
+  /// 'etiqueta|ms' mientras se espera el permiso de instalar, o vacío.
+  static Future<String> getUpdatePendingInstall() async =>
+      (await _prefs).getString(_keyUpdatePendingInstall) ?? '';
+
+  static Future<void> setUpdatePendingInstall(String value) async =>
+      (await _prefs).setString(_keyUpdatePendingInstall, value);
 
   /// Versión instalada la última vez que se abrió la app (para «Novedades»).
   static Future<String?> getUpdateSeenVersion() async =>

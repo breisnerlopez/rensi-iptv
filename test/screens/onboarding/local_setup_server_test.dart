@@ -125,19 +125,21 @@ void main() {
     expect(backups, isEmpty);
   });
 
-  test('a los cinco fallos el código cambia', () async {
+  test('probar códigos no lleva a ninguna parte', () async {
     final old = server.code;
-    for (var i = 0; i < 5; i++) {
-      await send('/lista', const <String, String>{}, code: 'mal');
+    final clock = Stopwatch()..start();
+    var tried = 0, refused = 0;
+    while (clock.elapsedMilliseconds < 2500) {
+      final r = await send('/lista', const <String, String>{}, code: 'mal');
+      r.$1 == 403 ? tried++ : refused++;
     }
-    expect(codes, [server.code]);
-    // Puede repetirse por azar (1 entre 10 000): lo que importa es el aviso.
-    if (server.code != old) {
-      expect(
-        (await send('/lista', const <String, String>{}, code: old)).$1,
-        403,
-      );
-    }
+    // Tres seguidos, y después al segundo y a los dos segundos.
+    expect(tried, inInclusiveRange(3, 5));
+    expect(refused, greaterThan(20));
+    // Durante la espera ni el bueno entra: no se puede saber si acertó.
+    expect(await send('/lista', const <String, String>{}), (429, 'busy'));
+    expect(lists, isEmpty);
+    expect(old, hasLength(4));
   });
 
   test('campos que faltan', () async {

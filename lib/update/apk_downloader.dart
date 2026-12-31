@@ -5,6 +5,7 @@ import 'dart:isolate';
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:rensi_iptv/update/release_feed.dart';
+import 'package:rensi_iptv/update/update_hosts.dart';
 
 enum DownloadFailure { network, noSpace, corrupt, disk }
 
@@ -27,11 +28,13 @@ class ApkDownloader {
     required this.dir,
     http.Client? client,
     this.freeBytes,
+    this.hosts = const UpdateHosts.github(),
     this.stallTimeout = const Duration(seconds: 30),
   }) : _client = client ?? http.Client();
 
   final Directory dir;
   final http.Client _client;
+  final UpdateHosts hosts;
 
   /// Espacio libre en la carpeta, o null si no se sabe.
   final Future<int?> Function(String path)? freeBytes;
@@ -63,6 +66,9 @@ class ApkDownloader {
     void Function()? onVerifying,
   }) async {
     _cancelled = false;
+    if (!hosts.allowsAsset(asset.url)) {
+      throw const DownloadException(DownloadFailure.corrupt, 'origen');
+    }
     final done = await ready(asset);
     if (done != null) return done;
 
@@ -114,14 +120,15 @@ class ApkDownloader {
     void Function(int, int)? onProgress,
   ) async {
     final have = part.existsSync() ? part.lengthSync() : 0;
-    final request = http.Request('GET', asset.url)
-      ..headers['User-Agent'] = 'Rensi-IPTV'
-      ..headers['Accept'] = 'application/octet-stream';
-    if (have > 0) request.headers['Range'] = 'bytes=$have-';
-
     final http.StreamedResponse response;
     try {
-      response = await _client.send(request).timeout(stallTimeout);
+      response = await hosts
+          .get(_client, asset.url, {
+            'User-Agent': 'Rensi-IPTV',
+            'Accept': 'application/octet-stream',
+            if (have > 0) 'Range': 'bytes=$have-',
+          })
+          .timeout(stallTimeout);
     } catch (e) {
       throw DownloadException(DownloadFailure.network, '${e.runtimeType}');
     }

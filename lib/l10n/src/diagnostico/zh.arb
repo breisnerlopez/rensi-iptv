@@ -314,5 +314,7 @@
   "dia_welcome_title": "欢迎使用 Rensi",
   "dia_whats_new": "更新内容",
   "dia_whats_new_none": "无法加载此版本的更新说明。",
-  "dia_yes": "是"
+  "dia_yes": "是",
+  "dia_up_older": "该版本比已安装的版本旧，Android 不允许降级。",
+  "dia_export_unmasked": "此处无法读取你的列表名称和账号，它们可能会出现在报告中。分享前请先查看。"
 }

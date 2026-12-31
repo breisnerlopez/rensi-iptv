@@ -26,17 +26,28 @@ void main() {
   test('un arranque bueno, o salir a propósito, pone la cuenta a cero', () {
     boot();
     boot();
-    boot().markHealthy();
+    boot()
+      ..markShown()
+      ..markHealthy();
     expect(boot().failures, 0);
     expect(boot().failures, 1);
-    boot().markLeft();
+    boot()
+      ..markShown()
+      ..markLeft();
     expect(boot().failures, 0);
   });
 
   test('un cierre forzado por el sistema o la persona no cuenta', () {
     boot();
-    boot();
+    boot().markShown();
     expect(boot(deliberate: true).failures, 0);
+  });
+
+  test('colgada antes de pintarse cuenta, se cierre como se cierre', () {
+    boot().markLeft(); // Inicio, o apagar la TV, harto de esperar.
+    boot().markHealthy();
+    expect(boot(deliberate: true).failures, 2);
+    expect(boot(deliberate: true).shouldEnterSafeMode, isTrue);
   });
 
   test('una versión nueva empieza de cero', () {

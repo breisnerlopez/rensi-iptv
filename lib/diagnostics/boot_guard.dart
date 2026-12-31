@@ -9,8 +9,9 @@ import 'dart:math';
 /// de datos: cualquiera de las dos puede ser la causa del cierre.
 ///
 /// Un arranque queda «abierto» en [begin] y se cierra con [markHealthy] (llevaba
-/// un rato en marcha) o [markLeft] (la persona salió). Si el siguiente [begin]
-/// lo encuentra abierto, falló.
+/// un rato en marcha) o [markLeft] (la persona salió), pero solo si antes llegó a
+/// su primera pantalla ([markShown]): uno colgado no se cierra nunca. Si el
+/// siguiente [begin] lo encuentra abierto, falló.
 class BootGuard {
   BootGuard(this.file, {this.threshold = 3});
 
@@ -43,25 +44,37 @@ class BootGuard {
   /// El arranque anterior no terminó bien. Tras [load] y antes de [begin].
   bool get previousUnfinished => _state['open'] == true;
 
+  /// Llegó a pintar una pantalla que se puede usar.
+  bool get _shown => _state['shown'] != false;
+
+  void markShown() {
+    if (_shown) return;
+    _state['shown'] = true;
+    _save();
+  }
+
   /// Apunta un arranque nuevo. [deliberate]: Android dice que el final anterior
   /// fue a propósito (cerrada por la persona, actualizada…), así que no cuenta.
   /// Una versión distinta empieza de cero: puede traer el arreglo.
   void begin({required String version, bool deliberate = false}) {
-    final failed = previousUnfinished && !deliberate;
+    // Quien cierra a mano una app que no llegó a pintarse la cerró por eso.
+    final failed = previousUnfinished && !(deliberate && _shown);
     final sameVersion = _state['version'] == version;
     _state['failures'] = failed && sameVersion ? failures + 1 : 0;
     _state['version'] = version;
     _state['open'] = true;
+    _state['shown'] = false;
     _save();
   }
 
   void markHealthy() {
+    if (!_shown) return;
     _state['failures'] = 0;
     markLeft();
   }
 
   void markLeft() {
-    if (_state['open'] == false) return;
+    if (_state['open'] == false || !_shown) return;
     _state['open'] = false;
     _save();
   }

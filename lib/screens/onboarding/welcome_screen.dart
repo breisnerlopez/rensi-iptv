@@ -115,7 +115,9 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     final playlist = await Navigator.of(
       context,
     ).push<Playlist>(MaterialPageRoute(builder: (_) => widget.phoneSetup()));
-    if (playlist != null && mounted) await openNewPlaylist(context, playlist);
+    if (playlist != null && mounted) {
+      await openNewPlaylist(context, playlist, justCreated: true);
+    }
   }
 
   Future<void> _restore() async {
@@ -137,20 +139,10 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
       ],
     );
     if (source == null || !mounted) return;
-    final result = await (source == 'file'
+    // Restauran y reabren la app entera; aquí no queda nada que hacer.
+    await (source == 'file'
         ? runBackupImportFlow(context)
         : runBackupImportFromUrlFlow(context));
-    // Con la copia v2 la app ya se ha reabierto sola y no hay resultado.
-    if (result == null || !mounted) return;
-    final all = await PlaylistService.getPlaylists();
-    if (all.isEmpty || !mounted) return;
-    await applyRestoredAppearance(context);
-    final last = await UserPreferences.getLastPlaylist();
-    if (!mounted) return;
-    await openNewPlaylist(
-      context,
-      all.firstWhere((p) => p.id == last, orElse: () => all.first),
-    );
   }
 
   void _type() => Navigator.of(
@@ -190,8 +182,15 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   }
 }
 
-/// Abre una lista recién guardada, descargando antes su catálogo.
-Future<void> openNewPlaylist(BuildContext context, Playlist playlist) async {
+/// Abre una lista sin catálogo todavía, descargándolo antes.
+///
+/// Si no se puede descargar, solo se descarta la que se acaba de escribir
+/// ([justCreated]): borrar otra se llevaría sus favoritos y su historial.
+Future<void> openNewPlaylist(
+  BuildContext context,
+  Playlist playlist, {
+  bool justCreated = false,
+}) async {
   final controller = context.read<PlaylistController>();
   if (playlist.type == PlaylistType.xtream) {
     return controller.openPlaylist(context, playlist);
@@ -214,10 +213,11 @@ Future<void> openNewPlaylist(BuildContext context, Playlist playlist) async {
     if (open) navigator.pop();
   }
   if (items.isEmpty) {
-    await controller.deletePlaylist(playlist.id);
-    if (context.mounted) {
-      RensiToast.show(context, loc.m3u_error, isError: true);
-    }
+    if (justCreated) await controller.deletePlaylist(playlist.id);
+    if (!context.mounted) return;
+    RensiToast.show(context, loc.m3u_error, isError: true);
+    // Se abre igual: desde Ajustes se puede actualizar cuando haya red.
+    if (!justCreated) await controller.openPlaylist(context, playlist);
     return;
   }
   await UserPreferences.setLastPlaylist(playlist.id);

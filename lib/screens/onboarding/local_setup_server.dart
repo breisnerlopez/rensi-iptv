@@ -123,7 +123,8 @@ class SetupPageTexts {
 /// una copia. Todo queda en la red de casa.
 ///
 /// Pide un código de cuatro cifras que solo se ve en la TV. Al quinto intento
-/// fallido se cambia, para que no se pueda ir probando.
+/// fallido se cambia y, desde el tercero, cada fallo obliga a esperar el doble
+/// (hasta 30 s): a ese ritmo, acertar uno de 10.000 lleva días.
 class LocalSetupServer {
   LocalSetupServer._(
     this._server,
@@ -148,7 +149,8 @@ class LocalSetupServer {
   final void Function(String code)? onCodeChanged;
 
   String _code;
-  int _failures = 0;
+  int _failures = 0, _streak = 0;
+  final Stopwatch _sinceFailure = Stopwatch();
   bool _busy = false;
 
   String get code => _code;
@@ -218,6 +220,9 @@ class LocalSetupServer {
       if (request.method != 'POST' || (path != '/lista' && path != '/copia')) {
         return _json(request, HttpStatus.notFound, 'other');
       }
+      if (_mustWait) {
+        return _json(request, HttpStatus.tooManyRequests, 'busy');
+      }
       if (!_codeMatches(request.headers.value('x-codigo'))) {
         return _json(request, HttpStatus.forbidden, 'code');
       }
@@ -259,11 +264,25 @@ class LocalSetupServer {
     }
   }
 
+  static const _longestWait = Duration(seconds: 30);
+
+  /// Mientras dura la espera ni se mira el código, sea el bueno o no.
+  bool get _mustWait {
+    if (_streak < 3) return false;
+    final seconds = 1 << (_streak - 3).clamp(0, 5);
+    final wait = Duration(seconds: seconds);
+    return _sinceFailure.elapsed < (wait > _longestWait ? _longestWait : wait);
+  }
+
   bool _codeMatches(String? given) {
     if (given?.trim() == _code) {
-      _failures = 0;
+      _failures = _streak = 0;
       return true;
     }
+    _streak++;
+    _sinceFailure
+      ..reset()
+      ..start();
     if (++_failures >= 5) {
       _failures = 0;
       _code = _newCode();

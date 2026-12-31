@@ -18,6 +18,24 @@ const diagnosticoPrefs = PrefsFragment(
       scope: PrefScope.device,
       reason: 'cuándo buscó este aparato una actualización',
     ),
+    PrefKey<int>(
+      'update_retry_after',
+      defaultValue: 0,
+      scope: PrefScope.device,
+      reason: 'espera de este aparato tras una búsqueda fallida',
+    ),
+    PrefKey<String>(
+      'update_found',
+      defaultValue: '',
+      scope: PrefScope.device,
+      reason: 'versión encontrada para el procesador de este aparato',
+    ),
+    PrefKey<String>(
+      'update_pending_install',
+      defaultValue: '',
+      scope: PrefScope.device,
+      reason: 'instalación a medias en este aparato',
+    ),
     PrefKey<String>(
       'update_seen_version',
       defaultValue: '',

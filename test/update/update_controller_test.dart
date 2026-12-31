@@ -60,6 +60,7 @@ void main() {
       UpdateStage.downloading,
       UpdateStage.verifying,
       UpdateStage.ready,
+      UpdateStage.verifying,
       UpdateStage.installing,
     ]);
     expect(system.calls, contains('installApk'));
@@ -112,6 +113,94 @@ void main() {
     }
   });
 
+  test('lo que ya estaba en disco se comprueba antes de instalar', () async {
+    // La app murió entre bajar el APK y comprobarlo.
+    final first = make();
+    await first.check();
+    await first.download();
+    system
+      ..calls.clear()
+      ..verify = {
+        'readable': true, 'samePackage': false, 'sameSignature': false, //
+      };
+    final u = make();
+    await u.check();
+    expect(u.stage, UpdateStage.ready);
+    await u.install();
+    expect(u.problem, UpdateProblem.wrongApp);
+    expect(system.calls, isNot(contains('installApk')));
+    expect(Directory('${dir.path}/u').listSync(), isEmpty);
+  });
+
+  test('alterado en disco después de descargarlo', () async {
+    final u = make();
+    await u.check();
+    await u.download();
+    File(u.apkPath!).writeAsBytesSync(List.filled(fake.apk.length, 1));
+    await u.install();
+    expect(u.problem, UpdateProblem.corrupt);
+    expect(system.calls, isNot(contains('installApk')));
+  });
+
+  test('sin una respuesta clara de Android no se instala', () async {
+    for (final verify in <Map<String, Object?>?>[
+      null,
+      {},
+      {'readable': true, 'samePackage': true, 'sameSignature': null},
+    ]) {
+      system.verify = verify;
+      final u = make();
+      await u.check();
+      await u.download();
+      expect(u.stage, UpdateStage.failed, reason: '$verify');
+      await u.install();
+      expect(system.calls, isNot(contains('installApk')));
+    }
+  });
+
+  test('un APK de otro servidor ni se pide', () async {
+    ((fake.releases.first['assets'] as List)[1]
+            as Map)['browser_download_url'] =
+        'http://evil.example/a.apk';
+    final u = make();
+    await u.check();
+    await u.download();
+    expect(fake.requests.map((r) => r.url.host).toSet(), {'api.github.com'});
+    expect(u.stage, isNot(UpdateStage.ready));
+  });
+
+  test('una versión anterior se rechaza antes de bajar 40 MB', () async {
+    final u = make(version: '2.25.0');
+    await u.offer('v2.24.0');
+    expect(u.problem, UpdateProblem.older);
+    system.verify = {
+      'readable': true, 'samePackage': true, 'sameSignature': true,
+      'versionCode': 1070, 'installedVersionCode': 1071, //
+    };
+    final v = make();
+    await v.check();
+    await v.download();
+    expect(v.problem, UpdateProblem.older);
+  });
+
+  test('Android mata la app al dar el permiso: se retoma', () async {
+    system.canInstall = false;
+    final before = make();
+    await before.check();
+    await before.download();
+    await before.install();
+    expect(before.stage, UpdateStage.needsPermission);
+
+    system.canInstall = true;
+    fake.offline = true;
+    final u = make();
+    expect(await u.recallInstall(), isTrue);
+    await u.install();
+    expect(u.stage, UpdateStage.installing);
+    // Solo una vez, y no si pasó mucho tiempo.
+    expect(await make().recallInstall(), isFalse);
+  });
+
   test('el sistema la rechaza: se dice y se puede reintentar', () async {
     final u = make();
     await u.check();
@@ -149,6 +238,9 @@ void main() {
       expect(await u.checkIfDue(), isFalse);
       expect(u.stage, UpdateStage.idle);
       fake.offline = false;
+      // Tras un fallo se espera una hora: la app se abre muchas veces.
+      expect(await u.checkIfDue(), isFalse);
+      now = now.add(const Duration(hours: 1));
       expect(await u.checkIfDue(), isTrue);
       final asked = fake.requests.length;
       now = now.add(const Duration(hours: 23));
@@ -158,6 +250,38 @@ void main() {
       await u.checkIfDue();
       expect(fake.requests.length, greaterThan(asked));
     });
+
+    test('el aviso sobrevive a un reinicio, sin red', () async {
+      expect(await make().checkIfDue(), isTrue);
+      now = now.add(const Duration(hours: 2));
+      fake.offline = true;
+      final u = make();
+      expect(await u.checkIfDue(), isTrue);
+      expect(u.release!.tag, 'v2.24.0');
+      expect(await u.checkIfDue(), isFalse, reason: 'una vez por arranque');
+      await u.skip();
+      expect(await make().checkIfDue(), isFalse);
+      // Y no se ofrece la que ya está instalada.
+      expect(await make(version: '2.24.0').checkIfDue(), isFalse);
+    });
+
+    test(
+      'publicada sin compilar: se ofrece la anterior y se mira en una hora',
+      () async {
+        fake.add('v2.25.0', abis: []);
+        final u = make(version: '2.24.0');
+        expect(await u.checkIfDue(), isFalse);
+        fake.releases.clear();
+        fake.add('v2.25.0');
+        now = now.add(const Duration(hours: 1));
+        expect(await u.checkIfDue(), isTrue);
+        expect(u.release!.tag, 'v2.25.0');
+        fake.add('v2.26.0', abis: []);
+        final manual = make();
+        await manual.check();
+        expect(manual.release!.tag, 'v2.25.0');
+      },
+    );
 
     test('desactivada no usa la red', () async {
       await UserPreferences.setUpdateCheck('never');
