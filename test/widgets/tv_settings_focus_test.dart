@@ -130,13 +130,13 @@ void main() {
         seen.add(_primary);
       }
       expect(seen.length, inInclusiveRange(25, 45));
-      expect(find.text('Detalles de Suscripción').hitTestable(), findsOneWidget,
+      expect(find.text('Detalles de suscripción').hitTestable(), findsOneWidget,
           reason: 'el final de la página debe poder verse');
 
       await up(tester, times: seen.length + 5);
       expect(onRail(), isFalse);
       expect(focusedLabel(), 'Listas de reproducción');
-      expect(find.text('Configuración General').hitTestable(), findsOneWidget,
+      expect(find.text('Configuración general').hitTestable(), findsOneWidget,
           reason: 'arriba del todo se ve también el título');
     });
 
@@ -243,7 +243,7 @@ void main() {
       rail.requestFocus();
       await settle(tester);
       await ok(tester);
-      expect(focusedLabel(), 'Actualizar Contenido');
+      expect(focusedLabel(), 'Actualizar contenido');
     });
 
     testWidgets('sin control previo al que volver, el foco no muere en la raíz',
@@ -295,7 +295,7 @@ void main() {
           _launcher((c) => Navigator.push(c, MaterialPageRoute(
               builder: (_) => const SubtitleSettingsScreen()))));
       await ok(tester);
-      expect(focusedLabel(), 'Tamaño de Fuente',
+      expect(focusedLabel(), 'Tamaño de fuente',
           reason: 'la pantalla abre con el foco puesto');
 
       final labels = <String?>[focusedLabel()];
@@ -304,10 +304,10 @@ void main() {
         labels.add(focusedLabel());
       }
       expect(labels, [
-        'Tamaño de Fuente',
-        'Altura de Línea',
-        'Espaciado de Letras',
-        'Espaciado de Palabras',
+        'Tamaño de fuente',
+        'Altura de línea',
+        'Espaciado de letras',
+        'Espaciado de palabras',
         'Relleno',
       ]);
       expect(await UserPreferences.getSubtitleHeight(), 1.4,
@@ -318,7 +318,7 @@ void main() {
       expect(await UserPreferences.getSubtitleFontSize(), 40);
       await left(tester, times: 20);
       expect(await UserPreferences.getSubtitleFontSize(), 24);
-      expect(focusedLabel(), 'Tamaño de Fuente');
+      expect(focusedLabel(), 'Tamaño de fuente');
 
       await up(tester);
       expect(focusedLabel(), 'Restablecer');
@@ -326,7 +326,7 @@ void main() {
       await ok(tester);
       expect(await UserPreferences.getSubtitleFontSize(), 32);
       await down(tester);
-      expect(focusedLabel(), 'Tamaño de Fuente');
+      expect(focusedLabel(), 'Tamaño de fuente');
       expect(tester.takeException(), isNull);
     });
 

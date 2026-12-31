@@ -168,7 +168,7 @@ void main() {
   });
 
   testWidgets('«Conectado» solo si el panel contesta', (tester) async {
-    for (final (up, text) in [(false, 'Sin Conexión'), (true, 'Conectado')]) {
+    for (final (up, text) in [(false, 'Sin conexión'), (true, 'Conectado')]) {
       XtreamSignInCheck.debugGet = (_) async => up
           ? http.Response('{"user_info":{"auth":1,"status":"Active"}}', 200)
           : throw const SocketException('caído');

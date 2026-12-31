@@ -78,6 +78,53 @@ class PlaylistFormHeader extends StatelessWidget {
   }
 }
 
+/// Botón dentro de un campo («pegar», «ver contraseña»). Con el foco lleva la
+/// placa clara de siempre: el velo gris de Material no se ve desde el sofá.
+class PlaylistFieldButton extends StatelessWidget {
+  const PlaylistFieldButton({
+    super.key,
+    required this.focusNode,
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final FocusNode focusNode;
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = RensiColors.of(context);
+    final tv = ResponsiveHelper.isTenFoot(context);
+    T? whenFocused<T>(Set<WidgetState> states, T? on, T? off) =>
+        tv && states.contains(WidgetState.focused) ? on : off;
+    return IconButton(
+      focusNode: focusNode,
+      icon: Icon(icon),
+      tooltip: tooltip,
+      onPressed: onPressed,
+      style: ButtonStyle(
+        backgroundColor: WidgetStateProperty.resolveWith(
+            (s) => whenFocused(s, c.focus, null)),
+        foregroundColor: WidgetStateProperty.resolveWith(
+            (s) => whenFocused(s, c.onFocus, c.text2)),
+      ),
+    );
+  }
+}
+
+/// Con el mando, al llegar a [submit] sube el formulario lo justo para que se
+/// lea lo que hay debajo (la información no recibe el foco: no hace nada).
+void revealBelowOnFocus(FocusNode submit) => submit.addListener(() {
+      final target = submit.context;
+      if (!submit.hasFocus || target == null) return;
+      if (!ResponsiveHelper.isTenFoot(target)) return;
+      Scrollable.ensureVisible(target,
+          alignment: 0.4, duration: const Duration(milliseconds: 200));
+    });
+
 /// Validates the form and, with a remote, takes the focus to the first field
 /// that is wrong: its message may be scrolled off the top of the panel.
 bool validateAndFocusError(BuildContext context, GlobalKey<FormState> formKey) {

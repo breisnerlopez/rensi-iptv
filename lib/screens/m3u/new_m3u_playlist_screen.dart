@@ -60,6 +60,7 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
   @override
   void initState() {
     super.initState();
+    revealBelowOnFocus(_submitNode);
     _nameController.addListener(_validateForm);
     _urlController.addListener(_validateForm);
   }
@@ -199,7 +200,7 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
                     ),
                   ],
                   SizedBox(height: gap),
-                  TvReadable(child: _buildInfoCard(colorScheme)),
+                  _buildInfoCard(colorScheme),
                 ],
               ),
             ),

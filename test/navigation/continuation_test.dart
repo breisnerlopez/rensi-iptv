@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -537,18 +536,22 @@ void main() {
   });
 
   for (final tv in [true, false]) {
-    testWidgets('ATRÁS mientras carga la lista pregunta antes de cerrar '
+    testWidgets('ATRÁS en la carga, sin catálogo guardado, pregunta antes de cerrar '
         '(${tv ? 'TV' : 'teléfono'})', (t) async {
       await setUpHarness(tv: tv);
       final exits = recordExits(t);
-      late Playlist p;
-      await t.runAsync(() async => p = await seedXtreamHome(harnessDb));
+      // Con catálogo guardado ATRÁS vuelve a él (test/screens/validacion).
+      final p = Playlist(
+        id: 'nueva',
+        name: 'Nueva',
+        type: PlaylistType.xtream,
+        url: 'http://127.0.0.1:9',
+        username: 'usuario',
+        password: 'secreto',
+        createdAt: DateTime(2026),
+      );
       await t.binding.setSurfaceSize(tv ? tv960 : phone390);
       addTearDown(() => t.binding.setSurfaceSize(null));
-      // Un panel que no contesta: si falla, ATRÁS vuelve al catálogo guardado.
-      final before = HttpOverrides.current;
-      HttpOverrides.global = _SilentPanel();
-      addTearDown(() => HttpOverrides.global = before);
       // Sin `pumpScreen`: sus animaciones no paran nunca.
       await t.pumpWidget(MaterialApp(
         theme: AppThemes.darkTheme,
@@ -569,8 +572,6 @@ void main() {
       await t.tap(find.text('Salir'));
       await t.pump(const Duration(milliseconds: 300));
       expect(exits, hasLength(1));
-      await t.pumpWidget(const SizedBox());
-      await t.pump(const Duration(minutes: 5));
     });
   }
 
@@ -637,19 +638,4 @@ class _FlakySource extends LiveChannelSource {
     if (++calls == 1) return Future.error(StateError('base ocupada'));
     return super.page(group, offset, limit: limit);
   }
-}
-
-/// Acepta la petición y no contesta nunca.
-class _SilentPanel extends HttpOverrides {
-  @override
-  HttpClient createHttpClient(SecurityContext? context) => _SilentClient();
-}
-
-class _SilentClient implements HttpClient {
-  @override
-  Future<HttpClientRequest> openUrl(String method, Uri url) =>
-      Completer<HttpClientRequest>().future;
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => null;
 }

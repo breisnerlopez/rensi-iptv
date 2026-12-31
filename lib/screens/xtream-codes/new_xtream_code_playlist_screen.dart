@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/screens/xtream-codes/xtream_code_data_loader_screen.dart';
 import 'package:flutter/material.dart';
@@ -67,6 +68,7 @@ class NewXtreamCodePlaylistScreenState
   @override
   void initState() {
     super.initState();
+    revealBelowOnFocus(_submitNode);
     _nameController.addListener(_validateForm);
     _urlController.addListener(_validateForm);
     _usernameController.addListener(_validateForm);
@@ -113,6 +115,18 @@ class NewXtreamCodePlaylistScreenState
       );
     }
   }
+
+  bool get _tv => ResponsiveHelper.isTenFoot(context);
+
+  /// En una TV no hay de dónde pegar.
+  Widget? _pasteButton(FocusNode node, TextEditingController controller) => _tv
+      ? null
+      : PlaylistFieldButton(
+          focusNode: node,
+          icon: RensiIcons.paste,
+          tooltip: context.loc.paste,
+          onPressed: () => _pasteInto(controller),
+        );
 
   void _validateForm() {
     setState(() {
@@ -200,7 +214,7 @@ class NewXtreamCodePlaylistScreenState
                     ),
                   ],
                   SizedBox(height: gap),
-                  TvReadable(child: _buildInfoCard(colorScheme)),
+                  _buildInfoCard(colorScheme),
                 ],
               ),
             ),
@@ -284,7 +298,7 @@ class NewXtreamCodePlaylistScreenState
         SizedBox(height: 8),
         TvFieldTraversal.editOnOk(
           focusNode: _urlNode,
-          trailingNodes: [_urlPasteNode],
+          trailingNodes: [if (!_tv) _urlPasteNode],
           builder: (context, field) => TextFormField(
           controller: _urlController,
           focusNode: field.focusNode,
@@ -306,15 +320,7 @@ class NewXtreamCodePlaylistScreenState
             errorMaxLines: 2,
             hintText: 'http://example.com:8080',
             prefixIcon: Icon(Icons.link, color: colorScheme.primary),
-            suffixIcon: IconButton(
-              focusNode: _urlPasteNode,
-              icon: Icon(
-                Icons.content_paste,
-                color: colorScheme.onSurface.withOpacity(0.6),
-              ),
-              tooltip: context.loc.paste,
-              onPressed: () => _pasteInto(_urlController),
-            ),
+            suffixIcon: _pasteButton(_urlPasteNode, _urlController),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
               borderSide: BorderSide(color: colorScheme.outline),
@@ -362,7 +368,7 @@ class NewXtreamCodePlaylistScreenState
         SizedBox(height: 8),
         TvFieldTraversal.editOnOk(
           focusNode: _usernameNode,
-          trailingNodes: [_usernamePasteNode],
+          trailingNodes: [if (!_tv) _usernamePasteNode],
           builder: (context, field) => TextFormField(
           controller: _usernameController,
           focusNode: field.focusNode,
@@ -379,15 +385,7 @@ class NewXtreamCodePlaylistScreenState
             errorMaxLines: 2,
             hintText: context.loc.username_placeholder,
             prefixIcon: Icon(Icons.person, color: colorScheme.primary),
-            suffixIcon: IconButton(
-              focusNode: _usernamePasteNode,
-              icon: Icon(
-                Icons.content_paste,
-                color: colorScheme.onSurface.withOpacity(0.6),
-              ),
-              tooltip: context.loc.paste,
-              onPressed: () => _pasteInto(_usernameController),
-            ),
+            suffixIcon: _pasteButton(_usernamePasteNode, _usernameController),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
               borderSide: BorderSide(color: colorScheme.outline),
@@ -428,7 +426,10 @@ class NewXtreamCodePlaylistScreenState
         SizedBox(height: 8),
         TvFieldTraversal.editOnOk(
           focusNode: _passwordNode,
-          trailingNodes: [_passwordPasteNode, _passwordRevealNode],
+          trailingNodes: [
+            if (!_tv) _passwordPasteNode,
+            _passwordRevealNode,
+          ],
           builder: (context, field) => TextFormField(
           controller: _passwordController,
           focusNode: field.focusNode,
@@ -452,21 +453,10 @@ class NewXtreamCodePlaylistScreenState
             suffixIcon: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                IconButton(
-                  focusNode: _passwordPasteNode,
-                  icon: Icon(
-                    Icons.content_paste,
-                    color: colorScheme.onSurface.withOpacity(0.6),
-                  ),
-                  tooltip: context.loc.paste,
-                  onPressed: () => _pasteInto(_passwordController),
-                ),
-                IconButton(
+                ?_pasteButton(_passwordPasteNode, _passwordController),
+                PlaylistFieldButton(
                   focusNode: _passwordRevealNode,
-                  icon: Icon(
-                    _obscurePassword ? Icons.visibility : Icons.visibility_off,
-                    color: colorScheme.onSurface.withOpacity(0.6),
-                  ),
+                  icon: _obscurePassword ? RensiIcons.show : RensiIcons.hide,
                   // Localized label so a screen reader announces the sensitive
                   // reveal-password control (was unlabelled: read as "button").
                   tooltip: _obscurePassword
