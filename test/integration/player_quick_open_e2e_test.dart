@@ -53,6 +53,10 @@ void main() {
     expect(screenHasError(tester), isFalse);
 
     await finish(tester);
+    // media_kit destruye el reproductor 5 s después de cerrarlo, y en una máquina
+    // lenta aún no ha empezado a contar.
+    await until(tester, () => false, seconds: 2);
+    await tester.pump(const Duration(seconds: 6));
     await tester.runAsync(() async {
       await QuickOpen.stop();
       await provider.stop();
