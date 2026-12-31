@@ -1,21 +1,18 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
-import '../../../models/content_type.dart';
-import '../../../services/event_bus.dart';
-import '../../../widgets/loading_widget.dart';
-import '../../../widgets/player_widget.dart';
+import 'package:rensi_iptv/screens/detail/detail_player_page.dart';
+import 'package:rensi_iptv/screens/detail/detail_services.dart';
+import 'package:rensi_iptv/screens/detail/series_detail_model.dart';
+import 'package:rensi_iptv/screens/detail/series_detail_screen.dart'
+    show episodeItem;
 
+/// Reproduce un episodio directamente («Seguir viendo»), con la serie detrás en
+/// orden de visionado para que el siguiente encadene.
 class EpisodeScreen extends StatefulWidget {
-  final SeriesInfosData? seriesInfo;
-  final List<SeasonsData> seasons;
-  final List<EpisodesData> episodes;
-  final ContentItem contentItem;
-  final WatchHistory? watchHistory;
-
   const EpisodeScreen({
     super.key,
     required this.seriesInfo,
@@ -25,113 +22,45 @@ class EpisodeScreen extends StatefulWidget {
     this.watchHistory,
   });
 
+  final SeriesInfosData? seriesInfo;
+  final List<SeasonsData> seasons;
+  final List<EpisodesData> episodes;
+  final ContentItem contentItem;
+  final WatchHistory? watchHistory;
+
   @override
   State<EpisodeScreen> createState() => _EpisodeScreenState();
 }
 
 class _EpisodeScreenState extends State<EpisodeScreen> {
-  late ContentItem contentItem;
-  List<ContentItem> allContents = [];
-  bool allContentsLoaded = false;
-  int selectedContentItemIndex = 0;
-  late StreamSubscription contentItemIndexChangedSubscription;
+  List<ContentItem>? _queue;
+  late ContentItem _item = widget.contentItem;
 
   @override
-  void initState() {
-    super.initState();
-    contentItem = widget.contentItem;
-    _hideSystemUI();
-    _initializeQueue();
-  }
-
-  @override
-  void dispose() {
-    contentItemIndexChangedSubscription.cancel();
-    _showSystemUI();
-    super.dispose();
-  }
-
-  void _hideSystemUI() {
-    SystemChrome.setEnabledSystemUIMode(
-      SystemUiMode.immersiveSticky,
-      overlays: [],
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_queue != null) return;
+    final loc = context.loc;
+    final detail = DetailServices.instance.seriesFromParts(
+      ContentItem(widget.contentItem.seriesId ?? '', '', '', ContentType.series),
+      widget.seriesInfo,
+      widget.episodes,
     );
-    SystemChrome.setSystemUIOverlayStyle(
-      const SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: Brightness.light,
-      ),
-    );
-  }
-
-  void _showSystemUI() {
-    SystemChrome.setEnabledSystemUIMode(
-      SystemUiMode.edgeToEdge,
-      overlays: SystemUiOverlay.values,
-    );
-  }
-
-  Future<void> _initializeQueue() async {
-    // Tüm sezonların tüm bölümlerini ekle (sadece mevcut sezonu değil).
-    // Ordenar ASCENDENTE por (temporada, episodio): el auto-avance —tanto el
-    // local como, sobre todo, el del CASTING (`_onCompleted` avanza a
-    // `_index+1`)— sigue el orden de esta cola. Si la API/BD devuelve los
-    // episodios desordenados (p. ej. el E01 al final del array), `_index+1`
-    // caería fuera de rango y la serie "no continuaría" en la TV. Ordenar aquí
-    // garantiza E01→E02→… en todas las temporadas.
-    final ordered = [...widget.episodes]
-      ..sort((a, b) {
-        final s = a.season.compareTo(b.season);
-        return s != 0 ? s : a.episodeNum.compareTo(b.episodeNum);
-      });
-    allContents = ordered
-        .map((x) {
-      return ContentItem(
-        x.episodeId,
-        x.title,
-        x.movieImage ?? "",
-        ContentType.series,
-        containerExtension: x.containerExtension,
-        season: x.season,
-        seriesId: x.seriesId,
-      );
-    })
-        .toList();
-
-    setState(() {
-      selectedContentItemIndex = allContents.indexWhere(
-            (element) => element.id == widget.contentItem.id,
-      );
-      allContentsLoaded = true;
-    });
-
-    contentItemIndexChangedSubscription = EventBus()
-        .on<int>('player_content_item_index')
-        .listen((int index) {
-      if (!mounted) return;
-
-      setState(() {
-        selectedContentItemIndex = index;
-        contentItem = allContents[selectedContentItemIndex];
-      });
-    });
-  }
-
-
-  @override
-  Widget build(BuildContext context) {
-    if (!allContentsLoaded) {
-      return buildFullScreenLoadingWidget(context);
-    } else {
-      return Scaffold(
-        backgroundColor: Colors.black,
-        body: SafeArea(
-          child: SizedBox.expand(
-            child: PlayerWidget(contentItem: widget.contentItem, queue: allContents),
-          ),
-        ),
-      );
+    final i =
+        detail.episodes.indexWhere((e) => e.id == widget.contentItem.id);
+    // El episodio ya no está en la lista del proveedor: se reproduce suelto.
+    if (i < 0) {
+      _queue = [widget.contentItem];
+      return;
     }
+    _queue = [
+      for (final e in playbackQueue(detail.episodes, detail.episodes[i]))
+        episodeItem(loc, detail.name, e),
+    ];
+    _item = _queue!.firstWhere((q) => q.id == widget.contentItem.id);
   }
 
+  @override
+  Widget build(BuildContext context) =>
+      DetailPlayerPage(item: _item, queue: _queue!);
 }

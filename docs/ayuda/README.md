@@ -42,3 +42,12 @@ Usa `armeabi-v7a` en televisores de 32 bits y `arm64-v8a` en el resto. En Diagn�
 Diagnóstico → Sacar el informe. Puedes pasarlo al teléfono, guardarlo en Descargas o en una memoria USB, o abrir en
 GitHub un informe breve ya escrito. Rensi no envía nada por su cuenta, y el informe va sin direcciones, usuarios,
 contraseñas ni nombres de tus listas. Aun así, léelo antes de publicarlo.
+
+## Más páginas
+
+- [Instalar y actualizar](instalar.md): móvil, TV, Obtainium y ADB
+- [Enviar del móvil a la TV](enviar-a-la-tv.md)
+- [Google Drive](google-drive.md): copia de seguridad y tus vídeos
+- [Trakt](trakt.md)
+- [TV en vivo y guía](tv-en-vivo.md)
+- [Si algo no se ve bien](problemas.md)

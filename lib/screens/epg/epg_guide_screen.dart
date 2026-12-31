@@ -254,18 +254,6 @@ class _EpgGuideScreenState extends State<EpgGuideScreen> {
 
   Timer? _hold;
   bool _down = false;
-  Duration _lastMove = Duration.zero;
-
-  /// Doce movimientos por segundo como mucho al mantener una flecha.
-  bool _tooSoon(KeyEvent e) {
-    if (e is KeyRepeatEvent &&
-        e.timeStamp > _lastMove &&
-        e.timeStamp - _lastMove < const Duration(milliseconds: 83)) {
-      return true;
-    }
-    _lastMove = e.timeStamp;
-    return false;
-  }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent e) {
     if (!node.hasPrimaryFocus || _c.status != EpgGuideStatus.ready) {
@@ -288,19 +276,19 @@ class _EpgGuideScreenState extends State<EpgGuideScreen> {
 
     switch (key) {
       case LogicalKeyboardKey.arrowUp:
-        if (!_tooSoon(e)) _c.moveRows(-1);
+        if (!RensiKeyPace.tooSoon(e)) _c.moveRows(-1);
       case LogicalKeyboardKey.arrowDown:
-        if (!_tooSoon(e)) _c.moveRows(1);
+        if (!RensiKeyPace.tooSoon(e)) _c.moveRows(1);
       case LogicalKeyboardKey.arrowLeft:
-        if (!_tooSoon(e)) rtl ? _c.forward() : _back(e);
+        if (!RensiKeyPace.tooSoon(e)) rtl ? _c.forward() : _back(e);
       case LogicalKeyboardKey.arrowRight:
-        if (!_tooSoon(e)) rtl ? _back(e) : _c.forward();
+        if (!RensiKeyPace.tooSoon(e)) rtl ? _back(e) : _c.forward();
       case LogicalKeyboardKey.channelUp:
       case LogicalKeyboardKey.pageUp:
-        if (!_tooSoon(e)) _c.moveRows(-_c.rows);
+        if (!RensiKeyPace.tooSoon(e)) _c.moveRows(-_c.rows);
       case LogicalKeyboardKey.channelDown:
       case LogicalKeyboardKey.pageDown:
-        if (!_tooSoon(e)) _c.moveRows(_c.rows);
+        if (!RensiKeyPace.tooSoon(e)) _c.moveRows(_c.rows);
       case LogicalKeyboardKey.contextMenu:
         once(_menu);
       case LogicalKeyboardKey.guide:
