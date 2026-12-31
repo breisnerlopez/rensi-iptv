@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/input/key_bindings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
@@ -48,6 +49,10 @@ class UserPreferences {
   // decides what a backup carries. Literal values must match those services.
   static const String _keyRecentSearches = 'recent.searches';
   static const String _keyTmdbWishlist = 'tmdb.wishlist';
+  // Remapeo del mando (lib/input): solo las diferencias con la fábrica. La tabla
+  // de teclas detectadas describe este aparato y no viaja.
+  static const String _keyRemoteBindings = 'remote_bindings_v1';
+  static const String _keyRemoteKeysSeen = 'remote_keys_seen_v1';
 
   /// Keys deliberately kept OUT of the backup because they describe THIS
   /// device/install, not the user's choices: restoring them on another device
@@ -64,6 +69,8 @@ class UserPreferences {
     // One-shot onboarding/hint counters: per-install UX state.
     _keyOkHintCount,
     _keyTmdbOnboardingSeen,
+    // Which buttons THIS remote sends on THIS TV ("Probar mando").
+    _keyRemoteKeysSeen,
   ];
 
   /// Every key a backup carries (read-only view of the allowlist, for tests).
@@ -110,6 +117,7 @@ class UserPreferences {
     _keyTvHomeSeries,
     _keyTvHomeLive,
     _keyTvHomeWatchNext,
+    _keyRemoteBindings,
   ];
 
   static Future<Map<String, Object>> exportSettings() async {
@@ -202,6 +210,7 @@ class UserPreferences {
     _hiddenCategoriesKey: _stringListOrNull,
     _lockedCategoriesKey: _stringListOrNull,
     _keyRecentSearches: _stringListOrNull,
+    _keyRemoteBindings: (v) => KeyBindings.isValid(v) ? v : null,
     _keyTmdbWishlist: (v) {
       if (v is! String) return null;
       try {
@@ -241,6 +250,7 @@ class UserPreferences {
         await prefs.setStringList(key, value.map((item) => '$item').toList());
       }
     }
+    if (values.containsKey(_keyRemoteBindings)) remoteBindingsRevision.value++;
   }
 
   static Future<void> setLastPlaylist(String playlistId) async {
@@ -735,4 +745,29 @@ class UserPreferences {
 
   static Future<void> setTvHomeWatchNext(bool value) async =>
       (await SharedPreferences.getInstance()).setBool(_keyTvHomeWatchNext, value);
+
+  // ── Remote control mapping (see lib/input) ─────────────────────────────────
+
+  /// Bumped when a restored backup replaces the mapping, so the running app
+  /// picks it up without a restart.
+  static final ValueNotifier<int> remoteBindingsRevision = ValueNotifier(0);
+
+  static Future<String?> getRemoteBindings() async =>
+      _stringPref(_keyRemoteBindings);
+
+  static Future<void> setRemoteBindings(String value) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keyRemoteBindings, value);
+
+  static Future<String?> getRemoteKeysSeen() async =>
+      _stringPref(_keyRemoteKeysSeen);
+
+  static Future<void> setRemoteKeysSeen(String value) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_keyRemoteKeysSeen, value);
+
+  static Future<String?> _stringPref(String key) async {
+    final value = (await SharedPreferences.getInstance()).get(key);
+    return value is String ? value : null;
+  }
 }

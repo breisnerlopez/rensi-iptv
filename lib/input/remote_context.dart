@@ -1,0 +1,100 @@
+import 'package:flutter/widgets.dart';
+import 'package:rensi_iptv/input/rensi_action.dart';
+import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/services/player_state.dart';
+import 'package:rensi_iptv/widgets/epg_guide_sheet.dart';
+import 'package:rensi_iptv/widgets/player_widget.dart';
+import 'package:rensi_iptv/widgets/tv/tv_keyboard.dart';
+
+/// Declara en qué contexto está lo que hay debajo. Es opcional: sin él,
+/// [RemoteContextInfo.current] lo deduce del árbol.
+class RemoteContextScope extends StatelessWidget {
+  const RemoteContextScope({
+    super.key,
+    required this.remoteContext,
+    this.controls = false,
+    required this.child,
+  });
+
+  final RemoteContext remoteContext;
+
+  /// La capa tiene controles que se recorren con la cruceta (transporte,
+  /// opciones, selector): cruceta, OK y ATRÁS conservan su función ahí aunque el
+  /// usuario los haya cambiado para el vídeo limpio.
+  final bool controls;
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
+}
+
+class RemoteContextInfo {
+  const RemoteContextInfo(this.context, {this.onControls = false, this.owner});
+
+  final RemoteContext context;
+
+  /// El foco está en un control, no en la superficie de vídeo.
+  final bool onControls;
+
+  /// Elemento que define el contexto (el reproductor, por ejemplo).
+  final BuildContext? owner;
+
+  /// Contexto de lo que tiene el foco ahora mismo.
+  static RemoteContextInfo current() {
+    final focus = FocusManager.instance.primaryFocus;
+    final at = focus?.context;
+    if (focus == null || at == null || !at.mounted) {
+      return const RemoteContextInfo(RemoteContext.navigation);
+    }
+    RemoteContextInfo? found;
+    var typing = false;
+    void visit(Element e) {
+      final w = e.widget;
+      if (w is EditableText || w is TvKeyboard) typing = true;
+      if (found != null) return;
+      if (w is RemoteContextScope) {
+        found = RemoteContextInfo(w.remoteContext,
+            onControls: w.controls, owner: e);
+      } else if (w is EpgGuideSheet) {
+        found = RemoteContextInfo(RemoteContext.guide, owner: e);
+      } else if (w is PlayerWidget) {
+        found = RemoteContextInfo(
+          PlayerState.currentContent?.contentType == ContentType.liveStream
+              ? RemoteContext.livePlayer
+              : RemoteContext.vodPlayer,
+          onControls: _insideFocusable(focus, e),
+          owner: e,
+        );
+      }
+    }
+
+    visit(at as Element);
+    at.visitAncestorElements((e) {
+      visit(e);
+      return !typing;
+    });
+    if (typing) return const RemoteContextInfo(RemoteContext.text);
+    return found ?? const RemoteContextInfo(RemoteContext.navigation);
+  }
+
+  /// El reproductor escucha en un nodo propio que envuelve a sus controles: si
+  /// el foco tiene por encima otro nodo enfocable del mismo reproductor, está en
+  /// un control.
+  static bool _insideFocusable(FocusNode focus, Element player) {
+    for (final n in focus.ancestors) {
+      final c = n.context;
+      if (c == null || !c.mounted) continue;
+      var inside = false;
+      c.visitAncestorElements((e) {
+        inside = e == player;
+        return !inside;
+      });
+      if (!inside) return false;
+      if (n is! FocusScopeNode && n.canRequestFocus && !n.skipTraversal) {
+        return true;
+      }
+    }
+    return false;
+  }
+}

@@ -78,8 +78,14 @@ class MainActivity : AudioServiceActivity() {
     // Any? so the class still loads on older API levels (the type is 31+).
     private var telephonyCallback: Any? = null
 
+    // Raw remote keys for "Probar mando" and the remapping screen (observes only).
+    private var remoteKeys: info.breisner.rensi.iptv.input.RemoteKeyChannel? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        remoteKeys = info.breisner.rensi.iptv.input.RemoteKeyChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+        )
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, pipChannel)
             .setMethodCallHandler { call, result ->
@@ -423,6 +429,7 @@ class MainActivity : AudioServiceActivity() {
     // system volume UI / phone volume never changes. VOLUME_MUTE and every other
     // key — and all keys when not casting — fall through to super unchanged.
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        remoteKeys?.onKeyEvent(event)
         if (castingActive &&
             (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
                 event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
