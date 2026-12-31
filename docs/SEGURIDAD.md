@@ -1,0 +1,73 @@
+# Seguridad
+
+Qué protege Rensi, de quién, y qué prueba lo comprueba. Se actualiza con cada cambio que toque credenciales, red o datos guardados.
+
+## Qué hay que proteger
+
+| Dato | Dónde vive |
+|---|---|
+| Cuenta del proveedor (servidor, usuario, clave) | Almacén seguro (`playlist.<id>.*`). Las direcciones de una lista M3U la llevan dentro, y esas están en la base de datos privada de la app |
+| Sesiones de Trakt, Drive y OpenSubtitles, clave propia de TMDb | Almacén seguro |
+| PIN parental | Almacén seguro: PBKDF2-HMAC-SHA256 con sal al azar, nunca el PIN |
+| Emparejamientos y certificado de casting | Almacén seguro (`cast.*`) |
+
+En IPTV la dirección de un vídeo **es** la cuenta (`/live/USUARIO/CLAVE/1.ts`). Cualquier texto que la cite es una fuga: por eso casi todo lo de abajo trata de textos.
+
+## De quién
+
+1. **Quien recibe un texto de la app**: un informe de diagnóstico, una captura, una incidencia pública, una copia «sin secretos».
+2. **Otra app instalada** en la TV o el teléfono, sin permisos especiales.
+3. **Alguien en la misma red** (invitado, aparato comprometido) o una página web abierta en casa que intenta hablar con la TV.
+4. **Quien mira el tráfico** entre la casa e internet.
+5. **Un niño con el mando**, frente al PIN.
+6. **Quien lee este repositorio**, que es público.
+
+Fuera de alcance: un aparato con root o con `adb` autorizado, el proveedor de IPTV, y el tráfico hacia paneles sin HTTPS, que es casi todos: la cuenta viaja en claro hasta ellos y la app no puede evitarlo.
+
+## Hallazgos
+
+| Gravedad | Hallazgo | Arreglo | Test |
+|---|---|---|---|
+| Alta | La sesión multimedia publicaba la dirección del vídeo (`extras`, identificador, carátula). El servicio de audio es público: **cualquier app instalada** podía leer usuario y clave | `publicMediaItem` limpia todo lo que entra en la sesión | `credential_trap_test` · sesión multimedia |
+| Alta | El historial público del repositorio contiene una cuenta de demostración heredada del proyecto original (vista de iOS) y el nombre de un servidor de proveedor en un comentario | Fuera del código actual. Siguen en el historial: borrarlos exige reescribirlo | `secret_scan_test`; `--historial` |
+| Media | Desde Android 12, `allowBackup="false"` no impide pasar los datos a un teléfono nuevo, y la base lleva las direcciones M3U | `data_extraction_rules.xml` lo excluye todo. **Pendiente de una línea en el manifiesto** | `android_rules_test` |
+| Media | Una copia «sin secretos» llevaba las guías `xmltv.php?username=…` | `withoutEmbeddedCredentials` | `credential_trap_test` · copia |
+| Media | El archivo que se envía a la TV se servía en `/f`, a cualquiera | Ruta al azar, nueva cada vez | `local_file_server_test` |
+| Media | Los servidores locales respondían también a la red móvil, a una VPN o a una web con DNS cambiado | `lanOnly` en los ocho: solo direcciones de casa y cabecera `Host` numérica | `lan_guard_test`, `network_policy_test` |
+| Media | Secretos sin una dirección completa alrededor (ruta suelta, URL codificada, mapa impreso, cabecera) pasaban el tachado | `redactLooseSecrets`, segunda pasada de `scrubCredentials` | `loose_redactor_test`, `credential_trap_test` · registro |
+| Media | Con espera fija de 30 s, los 10.000 PIN se probaban en 17 h; varios intentos a la vez contaban como uno | Esperas de 30 s, 1, 5 y 15 min (unos 20 días); intentos de uno en uno | `parental_service_test` |
+| Baja | Carátulas de TMDb pedidas en claro cuando el panel las da así: se ve qué títulos se miran | `upgradeSecureService` en las carátulas comunes y las tarjetas de Inicio | `network_policy_test` |
+| Baja | La TV devolvía al teléfono emparejado el error con el mensaje entero | Solo el tipo de error | `credential_trap_test` · casting |
+| Baja | Errores escritos o enseñados sin tachar, e informe de Inicio copiable en crudo | Tachado en origen | `log_guard_test`, `credential_trap_test` |
+
+Ya estaba bien y ahora tiene test o se revisó: PIN con sal y comparación en tiempo constante, límite de intentos del código de casting por aparato, certificado fijado al emparejar, tarjetas de Inicio sin direcciones, notificaciones de descarga solo con el nombre del archivo.
+
+## Reglas para quien programa
+
+- Un error que se escribe o se enseña: `scrubCredentials(e)` o `e.runtimeType`. Lo vigila `log_guard_test`.
+- Un informe que sale de casa: además, `SensitiveMask` (servidores, IP, correos).
+- Un servidor local: `HttpServer.bind` + `.lanOnly.listen`, ruta o código al azar, y añadirlo a la lista de `network_policy_test`.
+- Un servicio de internet nuevo: `https`, y su dominio en `secureServiceDomains` y en `network_security_config.xml`. Android solo aplica ese archivo al código nativo; a `dart:io` y a libmpv no les afecta.
+- Un secreto: `SecretPref`, nunca `SharedPreferences`.
+- Una salida nueva (notificación, intent, portapapeles…): un caso en `credential_trap_test`.
+
+## Antes de publicar
+
+```
+dart tool/secret_scan.dart                       # lo que se subiría (también corre con los tests)
+dart tool/secret_scan.dart --historial           # lo que ya se subió alguna vez
+dart tool/secret_scan.dart --privado ~/lista.txt # textos exactos propios, fuera del repositorio
+```
+
+Nunca escribe el secreto, solo dónde está. Un falso positivo se marca en su línea con el comentario `secret-scan:ignore` y el motivo.
+
+## Reducción y ofuscación
+
+R8 ya está activo en la versión publicada. `proguard-rules.pro` conserva lo que se busca por nombre desde fuera de Java: el ayudante de media_kit, el JNI propio y los modelos de `flutter_local_notifications`. La ofuscación de Dart (`--obfuscate`) está apagada; al activarla, `runtimeType` deja de ser legible en registros e informes, y hay que guardar los símbolos de cada versión para leer sus trazas.
+
+## Lo que se acepta
+
+- **La copia normal lleva las cuentas** (y el resumen del PIN), por decisión del proyecto: restaurar tiene que dejarlo todo igual. Sin contraseña va en claro; la app propone cifrarla si contiene cuentas. Un PIN de cuatro cifras se saca de su resumen en minutos.
+- **«Abrir con» y «Copiar dirección»** entregan la dirección completa: es lo que se pide al pulsarlos.
+- **El tráfico hacia el panel** va como lo ofrezca el panel.
+- **Sin `FLAG_SECURE`**: impediría las capturas de las pruebas.
