@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/utils/type_convertions.dart';
+import 'package:rensi_iptv/utils/xtream_json.dart';
 
 class SeriesStream {
   final String playlistId;
@@ -48,16 +49,7 @@ class SeriesStream {
   });
 
   factory SeriesStream.fromJson(Map<String, dynamic> json, String playlistId) {
-    List<String> backdropPaths = [];
-    final rawBackdrop = json['backdrop_path'];
-    if (rawBackdrop is List) {
-      backdropPaths = rawBackdrop.map((item) => safeString(item)).toList();
-    } else if (rawBackdrop is String) {
-      final safeBackdrop = safeString(rawBackdrop);
-      if (safeBackdrop.isNotEmpty) {
-        backdropPaths = [safeBackdrop];
-      }
-    }
+    final backdropPaths = safeBackdropPaths(json['backdrop_path']);
 
     // Canonical "date added to the provider's catalogue" — same logic as
     // VodStream. Prefer `added` (the field VOD uses, and the field a few
@@ -72,21 +64,21 @@ class SeriesStream {
         addedRaw.isNotEmpty ? addedRaw : safeString(json['last_modified']);
 
     return SeriesStream(
-      seriesId: safeString(json['series_id']),
+      seriesId: xtreamId(json['series_id']),
       name: safeString(json['name']),
       cover: safeString(json['cover']),
       plot: safeString(json['plot']),
       cast: safeString(json['cast']),
       director: safeString(json['director']),
       genre: safeString(json['genre']),
-      releaseDate: safeString(json['releaseDate']),
+      releaseDate: safeString(json['releaseDate'] ?? json['release_date']),
       lastModified: lastModifiedRaw,
       rating: safeString(json['rating']),
       rating5based: safeDouble(json['rating_5based']) ?? 0.0,
       backdropPath: backdropPaths,
       youtubeTrailer: safeString(json['youtube_trailer']),
       episodeRunTime: safeString(json['episode_run_time']),
-      categoryId: safeString(json['category_id']),
+      categoryId: xtreamCategoryId(json),
       playlistId: safeString(playlistId),
       // Series bulk lists more often carry `tmdb` than `tmdb_id`; accept both.
       // Most panels only expose it in get_series_info's `info.tmdb_id`, which

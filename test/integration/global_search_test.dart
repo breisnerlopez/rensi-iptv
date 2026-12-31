@@ -18,11 +18,13 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/vod_streams.dart';
-import 'package:rensi_iptv/redesign/rensi_widgets.dart';
 import 'package:rensi_iptv/redesign/search_redesign.dart';
+import 'package:rensi_iptv/screens/search/search_cards.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/widgets/tv/tv_keyboard.dart';
@@ -44,15 +46,13 @@ final _activePlaylist = Playlist(
 );
 
 // --- Spanish strings under test (harness locale) ---------------------------
-const _kInLibrary = 'En tu biblioteca';
-const _kFromIptv = 'Desde tu IPTV';
-const _kDiscover = 'Descubrir en TMDb';
-const _kNotInLists = 'No en tus listas';
+// Lo propio va por tipo (F3.5), no por procedencia: «Películas» también es el
+// rótulo de un filtro, así que la sección se reconoce por sus tarjetas.
+const _kDiscover = 'Fuera de tus listas';
 const _kNotAvailableBody =
     'No está en tus listas. Guárdalo y lo revisamos cuando aparezca.';
 const _kGlobalDisabled =
     'Añade tu clave de TMDb para descubrir títulos fuera de tus listas.';
-const _kKeepTyping = 'Sigue escribiendo para buscar en TMDb';
 const _kWishlistChip = 'Lista de deseos';
 const _kWishlistEmpty =
     'Tu lista de deseos está vacía. Toca el marcador en cualquier resultado de TMDb para guardarlo aquí.';
@@ -157,6 +157,13 @@ Future<void> _typeOnTvKeyboard(WidgetTester tester, String word) async {
   await settle(tester);
 }
 
+/// TMDb espera 400 ms desde la última letra. Sin nada propio en pantalla no hay
+/// animación que mantenga vivo a [settle], y volvería antes de preguntar.
+Future<void> _waitForTmdb(WidgetTester tester) async {
+  await tester.pump(const Duration(milliseconds: 450));
+  await settle(tester);
+}
+
 void main() {
   setUpAll(loadFonts);
   tearDown(tearDownHarness);
@@ -171,9 +178,10 @@ void main() {
     await pumpScreen(tester, SearchRedesign(onOpen: (_) {}), size: phoneSize);
     await tester.enterText(find.byType(TextField), 'dune');
     await settle(tester);
+    await _waitForTmdb(tester);
 
     // Local survived the TMDb failure.
-    expect(find.text(_kFromIptv), findsOneWidget,
+    expect(find.byType(SearchOwnedCard), findsOneWidget,
         reason: 'la sección local debe seguir presente pese al fallo de TMDb');
     expect(find.text('Dune'), findsWidgets,
         reason: 'el título local debe verse');
@@ -185,7 +193,7 @@ void main() {
   // 2) A tmdbOnly result is NOT playable: it carries the neutral badge and a
   //    tap opens the detail sheet, never the player (onOpen must not fire).
   //    Also proves empty sections (library / owned) are hidden.
-  testWidgets('tmdbOnly no reproducible: badge neutro + hoja de detalle',
+  testWidgets('tmdbOnly no reproducible: fila aparte + hoja de detalle',
       (tester) async {
     await setUpHarness(tv: false);
     // No local seeded -> Dune is discover-only.
@@ -195,16 +203,12 @@ void main() {
         tester, SearchRedesign(onOpen: (_) => opened = true), size: phoneSize);
     await tester.enterText(find.byType(TextField), 'dune');
     await settle(tester);
+    await _waitForTmdb(tester);
 
-    // Only the discover section renders; the two reproducible ones are hidden.
+    // Only the discover section renders; nothing pretends to be playable.
     expect(find.text(_kDiscover), findsOneWidget);
-    expect(find.text(_kInLibrary), findsNothing,
-        reason: 'una sección vacía (biblioteca) no debe renderizarse');
-    expect(find.text(_kFromIptv), findsNothing,
+    expect(find.byType(SearchOwnedCard), findsNothing,
         reason: 'una sección vacía (IPTV) no debe renderizarse');
-    // The neutral "not in your lists" badge marks it as discovery.
-    expect(find.text(_kNotInLists), findsOneWidget,
-        reason: 'el póster tmdbOnly lleva la marca neutra');
 
     // Tapping opens the save-only detail sheet, not the player.
     await tester.tap(find.byKey(const ValueKey('tm:1|movie')),
@@ -228,11 +232,14 @@ void main() {
         size: phoneSize);
     await tester.enterText(find.byType(TextField), 'dune');
     await settle(tester);
+    await _waitForTmdb(tester);
 
-    expect(find.text(_kInLibrary), findsOneWidget,
-        reason: 'un título owned+TMDb va a "En tu biblioteca"');
+    expect(find.byType(SearchOwnedCard), findsOneWidget,
+        reason: 'un título propio sale una vez, entre lo propio');
+    expect(find.text(_kDiscover), findsNothing,
+        reason: 'y no se repite como algo que no se tiene');
 
-    await tester.tap(find.byKey(const ValueKey('wl:1|movie')),
+    await tester.tap(find.byType(SearchOwnedCard),
         warnIfMissed: false);
     await settle(tester);
 
@@ -244,30 +251,23 @@ void main() {
         reason: 'con un solo match no debe abrirse la hoja "Reproducir desde"');
   });
 
-  // 4) The three sections render, reproducible-first, in order.
-  testWidgets('las tres secciones se renderizan en orden', (tester) async {
+  // 4) Lo propio primero; lo que no se tiene, después y sin duplicar.
+  testWidgets('lo propio va antes que lo de fuera', (tester) async {
     await setUpHarness(tv: false);
-    // Dune matches a local title (withLocal); Inception has no local (tmdbOnly).
     await _prime(tester,
-        prefs: [_cache('scifi', [_tmdb(1, 'Dune'), _tmdb(2, 'Inception')])],
-        movies: [('Dune', 'scifi'), ('Avatar', 'scifi')]);
+        prefs: [_cache('dun', [_tmdb(1, 'Dune'), _tmdb(2, 'Dunkerque')])],
+        movies: [('Dune', ''), ('Dunas', '')]);
 
     await pumpScreen(tester, SearchRedesign(onOpen: (_) {}),
         size: const Size(420, 2200));
-    await tester.enterText(find.byType(TextField), 'scifi');
+    await tester.enterText(find.byType(TextField), 'dun');
     await settle(tester);
 
-    expect(find.text(_kInLibrary), findsOneWidget);
-    expect(find.text(_kFromIptv), findsOneWidget);
-    expect(find.text(_kDiscover), findsOneWidget);
-
-    final yLibrary = tester.getTopLeft(find.text(_kInLibrary)).dy;
-    final yOwned = tester.getTopLeft(find.text(_kFromIptv)).dy;
-    final yDiscover = tester.getTopLeft(find.text(_kDiscover)).dy;
-    expect(yLibrary, lessThan(yOwned),
-        reason: '"En tu biblioteca" va antes que "Desde tu IPTV"');
-    expect(yOwned, lessThan(yDiscover),
-        reason: '"Desde tu IPTV" va antes que "Descubrir en TMDb"');
+    expect(find.byType(SearchOwnedCard), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('tm:1|movie')), findsNothing);
+    expect(find.byKey(const ValueKey('tm:2|movie')), findsOneWidget);
+    expect(tester.getTopLeft(find.byType(SearchOwnedCard).last).dy,
+        lessThan(tester.getTopLeft(find.text(_kDiscover)).dy));
   });
 
   // 5) Wishlist filter shows saved items; toggling the bookmark updates state.
@@ -288,34 +288,31 @@ void main() {
 
     expect(find.text('Dune'), findsWidgets,
         reason: 'el título guardado debe listarse');
-    expect(find.byIcon(Icons.bookmark_rounded), findsOneWidget,
-        reason: 'el marcador guardado se muestra activo');
 
     // Real-device review (blocker): the wishlist must read as YOUR list, not as
     // discovery. Under the wishlist filter the section header is "Lista de
-    // deseos" and the card badge is "Guardado" — never "Descubrir en TMDb" /
-    // "No en tus listas", which told the user their own saved list was not in
-    // their lists.
+    // deseos" and the card carries the saved mark — never "Fuera de tus
+    // listas", which told the user their own saved list was not in their lists.
     expect(find.text(_kDiscover), findsNothing,
-        reason: 'la wishlist no debe titularse "Descubrir en TMDb"');
-    expect(find.text(_kNotInLists), findsNothing,
-        reason: 'un guardado no debe llevar el badge "No en tus listas"');
-    expect(find.text('Guardado'), findsWidgets,
-        reason: 'el badge de un guardado debe decir "Guardado"');
+        reason: 'la wishlist no debe titularse "Fuera de tus listas"');
+    expect(tester.widget<RensiPosterCard>(find.byType(RensiPosterCard)).favorite,
+        isTrue,
+        reason: 'un guardado lleva su marca');
     expect(find.text(_kWishlistChip), findsWidgets,
         reason: 'la sección de la wishlist se titula "Lista de deseos"');
 
-    // Toggle the bookmark off -> removed -> the browse re-runs empty.
-    await tester.tap(find.byIcon(Icons.bookmark_rounded), warnIfMissed: false);
+    // Long press toggles it off -> removed -> the browse re-runs empty.
+    await tester.longPress(find.byKey(const ValueKey('tm:1|movie')));
     await settle(tester);
 
     expect(find.text(_kWishlistEmpty), findsOneWidget,
         reason: 'quitar el último guardado debe dejar la lista vacía (estado actualizado)');
+    await tester.pump(const Duration(seconds: 7)); // el aviso se va solo
   });
 
-  // 6a) Progressive: at exactly two chars, local shows plus the "keep typing"
-  //     hint where Discover would go — never a spinner, never a discover header.
-  testWidgets('progresivo: a 2 chars se ve lo local + pista, sin TMDb',
+  // 6a) Progressive: at exactly two chars, local shows and TMDb is not
+  //     consulted — never a spinner, never a discover header.
+  testWidgets('progresivo: a 2 chars se ve lo local, sin TMDb',
       (tester) async {
     await setUpHarness(tv: false);
     await _prime(tester, movies: [('Dune', '')]);
@@ -324,10 +321,10 @@ void main() {
     await tester.enterText(find.byType(TextField), 'du');
     await settle(tester);
 
-    expect(find.text(_kFromIptv), findsOneWidget,
-        reason: 'lo local aparece de inmediato (searchLocalFirst)');
-    expect(find.text(_kKeepTyping), findsOneWidget,
-        reason: 'a 2 chars se muestra la pista de "sigue escribiendo"');
+    expect(find.byType(SearchOwnedCard), findsOneWidget,
+        reason: 'lo local aparece de inmediato');
+    expect(find.text(_kGlobalDisabled), findsNothing,
+        reason: 'a 2 chars aún no se consulta TMDb: nada de lo que avisar');
     expect(find.text(_kDiscover), findsNothing,
         reason: 'a 2 chars TMDb no arma: sin sección Descubrir');
     expect(find.byType(CircularProgressIndicator), findsNothing,
@@ -347,13 +344,44 @@ void main() {
     await _typeOnTvKeyboard(tester, 'dune');
 
     // Results have painted (withLocal Dune).
-    expect(find.text(_kInLibrary), findsOneWidget,
+    expect(find.byType(SearchOwnedCard), findsOneWidget,
         reason: 'los resultados deben haberse pintado tras teclear');
     // ...but focus is still on the keyboard, never on a results poster.
     expect(_focusInside<TvKeyboard>(), isTrue,
         reason: 'el foco debe permanecer en el teclado mientras se teclea');
-    expect(_focusInside<RensiPoster>(), isFalse,
+    expect(_focusInside<SearchOwnedCard>(), isFalse,
         reason: 'teclear NO debe mover el foco a un póster de resultados');
+  });
+
+  // 6c) Sin clave, tocar un actor en una ficha abre su filmografía vacía con el
+  //     motivo a la vista, y ATRÁS vuelve a la ficha, no a una búsqueda vacía.
+  testWidgets('initialPerson: aviso de clave y ATRÁS sale de la ruta',
+      (tester) async {
+    await setUpHarness(tv: true);
+    await _prime(tester);
+    final nav = GlobalKey<NavigatorState>();
+    await pumpScreen(
+        tester,
+        Navigator(
+          key: nav,
+          onGenerateRoute: (_) =>
+              MaterialPageRoute<void>(builder: (_) => const Text('FICHA')),
+        ),
+        size: tvSize);
+    nav.currentState!.push(MaterialPageRoute<void>(
+      builder: (_) => SearchRedesign(
+        onOpen: (_) {},
+        initialPerson:
+            const TmdbPerson(id: 1, name: 'Una Actriz', profilePath: null),
+      ),
+    ));
+    await settle(tester);
+    expect(find.text('Una Actriz'), findsOneWidget);
+    expect(find.text(_kGlobalDisabled), findsOneWidget);
+    await nav.currentState!.maybePop();
+    await settle(tester);
+    expect(find.text('FICHA'), findsOneWidget);
+    expect(find.byType(SearchRedesign), findsNothing);
   });
 
   // 7) REGRESSION (BUG): a discover (tmdbOnly) card must render even when there
@@ -377,6 +405,7 @@ void main() {
     await pumpScreen(tester, SearchRedesign(onOpen: (_) {}), size: phoneSize);
     await tester.enterText(find.byType(TextField), 'dune');
     await settle(tester);
+    await _waitForTmdb(tester);
 
     expect(tester.takeException(), isNull,
         reason: 'construir una tarjeta de descubrimiento NO debe lanzar '
@@ -407,7 +436,7 @@ void main() {
       );
       await pumpScreen(tester, SearchRedesign(onOpen: (_) {}), size: tvLogical);
       await _typeOnTvKeyboard(tester, 'dun');
-      expect(find.text(_kInLibrary), findsOneWidget,
+      expect(find.byType(SearchOwnedCard), findsNWidgets(2),
           reason: 'precondition: results painted');
       expect(tester.takeException(), isNull,
           reason: 'the three-section results must not overflow at TV metrics');
@@ -447,7 +476,8 @@ void main() {
       await _prime(tester, prefs: [_cache('dune', [_tmdb(2, longTitle)])]);
       await pumpScreen(tester, SearchRedesign(onOpen: (_) {}), size: tvLogical);
       await _typeOnTvKeyboard(tester, 'dune');
-      await tester.tap(find.text(longTitle).first, warnIfMissed: false);
+      await _waitForTmdb(tester);
+      await tester.tap(find.byKey(const ValueKey('tm:2|movie')));
       await settle(tester);
       expect(tester.takeException(), isNull,
           reason: 'the detail sheet (long overview + buttons) must not '

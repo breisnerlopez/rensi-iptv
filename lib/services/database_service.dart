@@ -2,6 +2,7 @@ import 'package:rensi_iptv/services/service_locator.dart';
 
 import '../database/database.dart';
 import '../models/playlist_model.dart';
+import '../repositories/search_repository.dart';
 
 class DatabaseService {
   static AppDatabase get database => getIt<AppDatabase>();
@@ -19,6 +20,11 @@ class DatabaseService {
   // Playlist sil
   static Future<void> deletePlaylist(String id) async {
     await database.deletePlaylistById(id);
+    try {
+      await SearchRepository.instance.forgetPlaylist(id);
+    } catch (_) {
+      // El índice se corrige solo en la siguiente comprobación.
+    }
   }
 
   // Playlist güncelle
