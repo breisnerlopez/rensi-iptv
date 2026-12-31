@@ -280,6 +280,35 @@ class GlobalSearchService {
     );
   }
 
+  /// The TMDb half alone: what [query] means outside the text of the local
+  /// titles. `withLocal` holds owned copies that go by another name (search "the
+  /// godfather", own "El padrino"); `tmdbOnly`, what is not in any list. The
+  /// search screen pairs it with [SearchRepository.search], which answers first.
+  /// Never throws: a failure comes back typed in `tmdbFailure`.
+  Future<UnifiedSearchResults> discover(
+    String query, {
+    SearchFilter filter = SearchFilter.all,
+    Locale? locale,
+  }) async {
+    List<TmdbSearchResult> raw = const [];
+    TmdbFailure? failure;
+    try {
+      raw = await _tmdbService.search(query, locale: locale);
+    } on TmdbException catch (e) {
+      failure = e.reason;
+    } catch (_) {
+      failure = TmdbFailure.network;
+    }
+    final items = _filterTmdb(raw, filter).toList(growable: false);
+    return _crossReference(
+      items,
+      items.isEmpty ? const [] : await _ownedCandidates(items),
+      await TmdbWishlistService.getKeys(),
+      failure: failure,
+      tmdbOnlyCap: 20,
+    );
+  }
+
   /// The shared cross-reference: given TMDb results, the local matches to test
   /// them against, and the wishlist keys, produces the three reproducible-first
   /// buckets (withLocal / tmdbOnly / localOnly) with owner-dedup. Extracted so

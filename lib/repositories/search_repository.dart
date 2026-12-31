@@ -467,6 +467,22 @@ class SearchRepository {
     return _hydrate([for (final s in scored.take(limit)) s.$2]);
   }
 
+  /// Duración total de un título, si se conoce por haberlo reproducido. Las
+  /// listas no la traen en el catálogo y pedirla costaría una llamada por póster.
+  Future<Duration?> knownDuration(LocalContentMatch match) async {
+    final row = await (_db.select(_db.watchHistories)
+          ..where((t) =>
+              t.playlistId.equals(match.playlist.id) &
+              t.streamId.equals(match.content.id)))
+        .getSingleOrNull();
+    final ms = row?.totalDuration ?? 0;
+    return ms > 0 ? Duration(milliseconds: ms) : null;
+  }
+
+  /// Hay un índice completo. Falso solo los primeros segundos tras instalar o
+  /// actualizar; mientras, se busca directamente en el catálogo.
+  bool get isReady => _complete;
+
   // --- Género ----------------------------------------------------------------
 
   /// Géneros presentes en una lista Xtream, sin leer el catálogo: solo sus
