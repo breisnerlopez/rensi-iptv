@@ -89,6 +89,14 @@ Future<void> tearDownHarness() async {
   await _db.close();
 }
 
+/// Cierra la pantalla y deja vencer lo que En vivo tuviera pedido a la guía. Su
+/// isolate contesta en tiempo real: en una máquina lenta el test acababa antes y
+/// la espera de 30 s quedaba pendiente.
+Future<void> leaveLive(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox());
+  await tester.pump(const Duration(seconds: 31));
+}
+
 /// Access the in-memory DB to seed data for a test.
 AppDatabase get harnessDb => _db;
 

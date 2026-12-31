@@ -93,6 +93,8 @@ montado.
 | URL de guía XMLTV | `xmltv_url` | sí | sí | `xmltv_url` | — |
 | Actualizar la guía ahora | `epg_refresh` | sí | sí | — | — |
 | Invertir el cambio de canal | `zap_invert` | sí | no | `zap_invert` | `false` |
+| Canales en Recientes | `live_recents_count` | sí | sí | `live_recents_count` | `20` |
+| Canales de todas las fuentes | `live_all_sources` | sí | sí | `live_all_sources` | `false` |
 
 ### Apariencia
 

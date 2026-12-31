@@ -95,6 +95,10 @@ const _elsewhere = {
   'backup_auto_target': 'pantalla de copia de seguridad',
   'parental_scope': 'filas parental_scope_*',
   'user_agent_source_': 'tarjeta user_agent_by_source',
+  'live_hidden_channels': 'En vivo → menú del canal y «Ocultos»',
+  'live_locked_channels': 'En vivo → menú del canal',
+  'live_list_order': 'En vivo → menú del grupo',
+  'live_recent_channels': 'En vivo → Recientes',
 };
 
 /// Las de otros flujos, por su prefijo: se cambian en su tarjeta o pantalla.
