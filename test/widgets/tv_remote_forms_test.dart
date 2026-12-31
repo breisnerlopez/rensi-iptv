@@ -346,10 +346,7 @@ void main() {
     testWidgets('con un diálogo abierto ATRÁS cierra teclado y luego diálogo',
         (tester) async {
       await openSettings(tester);
-      final tile = find.text('Exportar listas y ajustes');
-      final tiles = tile.evaluate().isNotEmpty
-          ? tile
-          : find.byIcon(Icons.upload_file);
+      final tiles = find.text('Configurar PIN');
       await tester.ensureVisible(tiles.first);
       await settle(tester);
       await tester.tap(tiles.first);
