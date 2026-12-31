@@ -197,7 +197,9 @@ grabaciones están solo en memoria: por la baliza salen números, nunca un archi
 |---|---|---|
 | `sound-permission` | — | `permiso`: si Android deja grabar lo que toca la propia app |
 | `sound-tones` | — | `tonos`: pista que suena y nivel (dB) de cada canal de origen en la izquierda y la derecha |
-| `sound-sync` | — | `sincronia`: `desfaseMs` entre pitido y destello (positivo: el sonido va detrás) |
+| `sound-sync` | — | `sincronia`: `desfaseMs` entre pitido y destello (positivo: el sonido va detrás). `corregidoMs`: descontada la última calibración. `sonidoVsMpvMs` e `imagenVsMpvMs`: lo visto frente a cuando mpv cree que toca |
+| `sound-calibrate` | — | `calibracion`: lo que tardan la captura (`capturaMs`) y la copia de imagen (`copiaMs`), con un AudioTrack y un dibujo de hora conocida. Sin vídeo abierto |
+| `sound-ao` | `audiotrack` | cambia la salida de mpv; `salida` |
 | `sound-track` | `2` | cambia de pista de audio; `pista` |
 | `sound-mix` | `ruta\|pista` | `mezcla`: la mezcla a estéreo de mpv sola, sin Android ni permisos (`ao=pcm`) |
 | `sound-inputs` | — | `entradas`: micrófonos que ve Android |

@@ -71,11 +71,26 @@ void main() {
     expect(offsetMs(beeps, const []).medianMs, isNull);
   });
 
+  test('error frente al reloj de mpv y desfase sin lo que añade el método', () {
+    const zero = 7000000000;
+    final clock = [for (var i = 0; i < 40; i++) (zero + i * 250000000, i * .25)];
+    List<int> at(double late) =>
+        [for (var s = 1; s < 8; s++) zero + ((s + .48 + late) * 1e9).round()];
+    expect(clockErrorMs(at(.12), clock), 120);
+    expect(clockErrorMs(at(-.03), clock), -30);
+    expect(clockErrorMs(at(0), const []), isNull);
+    // La captura tarda 130 y la copia 10: de 165 quedan 45.
+    expect(correctedMs(165, audioBias: 130, imageBias: 10), 45);
+    expect(correctedMs(165, audioBias: null, imageBias: 10), isNull);
+  });
+
   test('órdenes', () {
     QaCommand one(String cmd, [String? arg]) => parseQaIntent(
         extras: {'qa_cmd': cmd, if (arg != null) 'qa_arg': arg}).single;
     expect((one('sound-listen', '7|6|1') as QaSoundOrder).arg, '7|6|1');
     expect((one('sound-sync') as QaSoundOrder).order, 'sync');
+    expect((one('sound-calibrate') as QaSoundOrder).order, 'calibrate');
+    expect(one('sound-ao'), isA<QaInvalid>());
     expect(one('sound-track'), isA<QaInvalid>());
     expect(one('sound-otra'), isA<QaInvalid>());
   });

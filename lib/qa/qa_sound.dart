@@ -31,6 +31,8 @@ class QaSound {
         'permission' => _permission(),
         'tones' => _tones(),
         'sync' => _sync(),
+        'calibrate' => _calibrate(),
+        'ao' => _output(arg),
         'track' => _track(arg),
         'mix' => _mix(arg),
         'inputs' => _inputs(),
@@ -78,17 +80,93 @@ class QaSound {
         'desde': r['desde'],
       };
 
+  int? _audioBias, _imageBias;
+
+  /// Lo que tardan la captura y la copia de imagen, medido sin mpv.
+  Future<void> _calibrate() async {
+    final r = await _native('sonido_calibra');
+    final light = (r['luz'] as List?)?.cast<int>() ?? const <int>[];
+    final beeps = beepOnsets(_pcm(r), channels: 2, startNs: r['inicioNs']! as int);
+    final flashes = flashOnsets(light);
+    final a = offsetMs(beeps, (r['sonados'] as List?)?.cast<int>() ?? const []);
+    final i = offsetMs(flashes, (r['pintados'] as List?)?.cast<int>() ?? const []);
+    _audioBias = a.medianMs;
+    _imageBias = i.medianMs;
+    _say('calibracion', {
+      ..._facts(r),
+      'capturaMs': a.medianMs,
+      'capturaDispersionMs': a.spreadMs,
+      'pitidos': a.pairs,
+      'copiaMs': i.medianMs,
+      'copiaDispersionMs': i.spreadMs,
+      'destellos': i.pairs,
+      for (final k in const [
+        'marcas', 'marcasDispersionMs', 'bufferMs', 'latenciaDeclaradaMs', //
+      ])
+        k: r[k],
+    });
+  }
+
+  /// Cambia la salida de mpv sobre la marcha: `audiotrack` calcula su retraso con
+  /// las marcas de Android y `opensles` con la latencia declarada.
+  Future<void> _output(String ao) async {
+    final player = _player();
+    if (player == null) throw StateError('no hay reproductor');
+    await MpvProperties.write(player, 'ao', ao);
+    await Future<void>.delayed(const Duration(seconds: 3));
+    _say('salida', await _engine());
+  }
+
+  /// Diferencia entre el reloj de Dart y el de Android, de la lectura más rápida.
+  static Future<int> _clockZero(Stopwatch watch) async {
+    var best = 1 << 62, zero = 0;
+    for (var i = 0; i < 15; i++) {
+      final a = watch.elapsedMicroseconds;
+      final now = await QaBridge.channel.invokeMethod<int>('sonido_ahora') ?? 0;
+      final b = watch.elapsedMicroseconds;
+      if (b - a < best) {
+        best = b - a;
+        zero = now - (a + b) * 500;
+      }
+    }
+    return zero;
+  }
+
+  /// Dónde cree mpv que van el sonido y la imagen mientras se graba.
+  Future<Map<String, List<(int, double)>>> _mpvClock(Future<void> until) async {
+    final watch = Stopwatch()..start();
+    final zero = await _clockZero(watch);
+    final out = {'audio-pts': <(int, double)>[], 'time-pos': <(int, double)>[]};
+    var going = true;
+    unawaited(until.whenComplete(() => going = false));
+    while (going) {
+      for (final name in out.keys) {
+        final a = watch.elapsedMicroseconds;
+        final v = double.tryParse(await _read(name));
+        final b = watch.elapsedMicroseconds;
+        // Una lectura lenta no dice a qué hora valía.
+        if (v != null && b - a < 15000) out[name]!.add((zero + (a + b) * 500, v));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    return out;
+  }
+
   Future<void> _sync() async {
     final engine = await _engine();
     final plane =
         engine.isNotEmpty && await _read('current-vo') == 'mediacodec_embed';
-    var r = await _native(
+    var taking = _native(
         'sonido_graba', {'ms': 10000, 'luz': true, 'plano': plane});
+    var clock = await _mpvClock(taking.then((_) {}, onError: (_) {}));
+    var r = await taking;
     var light = (r['luz'] as List?)?.cast<int>() ?? const <int>[];
     var from = plane ? 'plano' : 'textura';
     if (plane && light.isEmpty) {
       // La textura directa usa la misma salida de mpv que el plano.
-      r = await _native('sonido_graba', {'ms': 10000, 'luz': true});
+      taking = _native('sonido_graba', {'ms': 10000, 'luz': true});
+      clock = await _mpvClock(taking.then((_) {}, onError: (_) {}));
+      r = await taking;
       light = (r['luz'] as List?)?.cast<int>() ?? const <int>[];
       from = 'textura';
     }
@@ -106,6 +184,11 @@ class QaSound {
       'parejas': o.pairs,
       'desfaseMs': o.medianMs,
       'dispersionMs': o.spreadMs,
+      'corregidoMs': correctedMs(o.medianMs,
+          audioBias: _audioBias, imageBias: _imageBias),
+      'sonidoVsMpvMs': clockErrorMs(beeps, clock['audio-pts']!),
+      'imagenVsMpvMs': clockErrorMs(flashes, clock['time-pos']!),
+      'lecturas': clock['audio-pts']!.length,
     });
   }
 

@@ -128,6 +128,7 @@ class QaSoundOrder extends QaCommand {
 
 const _soundOrders = {
   'permission', 'tones', 'sync', 'track', 'mix', 'inputs', 'listen', //
+  'calibrate', 'ao', //
 };
 
 /// Catálogo sintético escrito directamente en la base de datos, sin red.
@@ -401,7 +402,7 @@ QaCommand _control(String raw, String? ms, [String? arg]) {
   if (raw.startsWith('sound-')) {
     final order = raw.substring(6);
     if (!_soundOrders.contains(order)) return const QaInvalid('orden desconocida');
-    if (const {'track', 'mix'}.contains(order) && (arg ?? '').isEmpty) {
+    if (const {'track', 'mix', 'ao'}.contains(order) && (arg ?? '').isEmpty) {
       return QaInvalid('$raw: falta qa_arg');
     }
     return QaSoundOrder(order, arg ?? '');

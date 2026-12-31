@@ -134,3 +134,31 @@ List<int> flashOnsets(List<int> points) {
     pairs: diffs.length,
   );
 }
+
+/// Cuánto se aparta, en la mediana, cada hora de [seen] de la más próxima de
+/// [truth]. Null con menos de tres parejas.
+int? biasMs(List<int> seen, List<int> truth) => offsetMs(seen, truth).medianMs;
+
+/// Separación entre lo que se vio u oyó y cuando mpv cree que toca. [clock] son
+/// lecturas (hora, segundo del vídeo) y [phase] el momento de cada segundo en
+/// que el clip pita y destella. Positivo: sale más tarde de lo que mpv cree.
+int? clockErrorMs(List<int> onsets, List<(int, double)> clock, {double phase = .48}) {
+  if (clock.length < 5 || onsets.length < 3) return null;
+  final zeros = [for (final (t, pts) in clock) t - (pts * 1e9).round()]..sort();
+  final zero = zeros[zeros.length ~/ 2];
+  final errors = [
+    for (final t in onsets)
+      () {
+        final e = (t - zero) / 1e9 - phase;
+        return ((e - e.roundToDouble()) * 1000).round();
+      }(),
+  ]..sort();
+  return errors[errors.length ~/ 2];
+}
+
+/// Desfase sin lo que añade el método: la captura llega [audioBias] tarde y la
+/// copia de imagen ve el cuadro [imageBias] después de pintarlo.
+int? correctedMs(int? raw, {int? audioBias, int? imageBias}) =>
+    raw == null || audioBias == null || imageBias == null
+        ? null
+        : raw - audioBias + imageBias;

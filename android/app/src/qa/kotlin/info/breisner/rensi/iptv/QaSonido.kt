@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.graphics.Color
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
@@ -29,6 +30,7 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
 import android.os.Process
+import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
@@ -57,6 +59,7 @@ object QaSonido {
     private val principal = Handler(Looper.getMainLooper())
 
     fun atiende(call: MethodCall, result: MethodChannel.Result, actividad: Activity?) {
+        if (call.method == "sonido_ahora") return result.success(System.nanoTime())
         if (actividad == null) return result.error("sin_actividad", null, null)
         if (call.method == "sonido_permiso") return pidePermiso(actividad) { principal.post { result.success(it) } }
         thread(name = "qa-sonido") {
@@ -70,6 +73,7 @@ object QaSonido {
                             call.argument<Boolean>("plano") == true,
                         )
                         "sonido_entradas" -> entradas(actividad)
+                        "sonido_calibra" -> calibra(actividad)
                         else -> escucha(
                             actividad,
                             call.argument<Int>("id") ?: 0,
@@ -111,8 +115,11 @@ object QaSonido {
 
     // --- Captura interna --------------------------------------------------------
 
+    private fun graba(a: Activity, ms: Int, luz: Boolean, plano: Boolean): Map<String, Any?> =
+        captura(ms, if (luz) Brillo(a, plano) else null)
+
     @SuppressLint("MissingPermission")
-    private fun graba(a: Activity, ms: Int, luz: Boolean, plano: Boolean): Map<String, Any?> {
+    private fun captura(ms: Int, brillo: Brillo?, alEmpezar: () -> Unit = {}): Map<String, Any?> {
         val p = checkNotNull(proyeccion) { "sin permiso de captura: lanza antes sound-permission" }
         check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
         val formato = formato(AudioFormat.CHANNEL_IN_STEREO)
@@ -122,9 +129,8 @@ object QaSonido {
             .setAudioPlaybackCaptureConfig(
                 AudioPlaybackCaptureConfiguration.Builder(p).addMatchingUid(Process.myUid()).build(),
             ).build()
-        val brillo = if (luz) Brillo(a, plano) else null
         return try {
-            lee(rec, ms, 2) { brillo?.empieza() } + mapOf("luz" to brillo?.acaba())
+            lee(rec, ms, 2) { brillo?.empieza(); alEmpezar() } + mapOf("luz" to brillo?.acaba())
         } finally {
             brillo?.acaba()
             rec.release()
@@ -172,7 +178,7 @@ object QaSonido {
     }
 
     /** Brillo medio del vídeo unas 50 veces por segundo, con la hora de cada copia. */
-    private class Brillo(private val a: Activity, private val plano: Boolean) {
+    private class Brillo(private val a: Activity, private val plano: Boolean, private val fija: SurfaceView? = null) {
         private val hilo = HandlerThread("qa-brillo").apply { start() }
         private val h = Handler(hilo.looper)
         private val puntos = ArrayList<Long>()
@@ -180,7 +186,7 @@ object QaSonido {
         private var sigue = true
 
         fun empieza() = principal.post {
-            val s = busca(a.window.decorView, plano) ?: return@post
+            val s = fija ?: busca(a.window.decorView, plano) ?: return@post
             h.post { copia(s) }
         }
 
@@ -209,6 +215,106 @@ object QaSonido {
             if (v is SurfaceView) return if (plano) null else v
             if (v is ViewGroup) for (i in 0 until v.childCount) busca(v.getChildAt(i), plano)?.let { return it }
             return null
+        }
+    }
+
+    // --- Calibración ------------------------------------------------------------
+
+    /**
+     * Lo que añade el propio método, sin mpv: pitidos de un AudioTrack que dice a
+     * qué hora sale cada muestra, y destellos pintados a mano a una hora conocida.
+     * Todo pasa por la misma captura y la misma copia de imagen que la medida.
+     */
+    private fun calibra(a: Activity): Map<String, Any?> {
+        val lista = CountDownLatch(1)
+        lateinit var vista: SurfaceView
+        principal.post {
+            vista = SurfaceView(a)
+            vista.setZOrderOnTop(true)
+            vista.holder.addCallback(object : SurfaceHolder.Callback {
+                override fun surfaceCreated(h: SurfaceHolder) = lista.countDown()
+                override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, alto: Int) {}
+                override fun surfaceDestroyed(h: SurfaceHolder) {}
+            })
+            a.addContentView(vista, ViewGroup.LayoutParams(640, 360))
+        }
+        try {
+            check(lista.await(3, TimeUnit.SECONDS)) { "sin superficie para calibrar" }
+            val pintados = ArrayList<Long>()
+            val sonados = ArrayList<Long>()
+            val datos = HashMap<String, Any?>()
+            fun pinta(color: Int): Long {
+                val lienzo = vista.holder.lockCanvas() ?: return 0
+                lienzo.drawColor(color)
+                vista.holder.unlockCanvasAndPost(lienzo)
+                return System.nanoTime()
+            }
+            pinta(Color.BLACK)
+            val hilos = ArrayList<Thread>()
+            val r = captura(9000, Brillo(a, false, vista)) {
+                hilos += thread(name = "qa-calibra-sonido") { pitidos(sonados, datos) }
+                hilos += thread(name = "qa-calibra-imagen") {
+                    Thread.sleep(700)
+                    repeat(7) {
+                        val h = pinta(Color.WHITE)
+                        if (h != 0L) synchronized(pintados) { pintados.add(h) }
+                        Thread.sleep(120)
+                        pinta(Color.BLACK)
+                        Thread.sleep(880)
+                    }
+                }
+            }
+            hilos.forEach { it.join(3000) }
+            return r + datos + mapOf(
+                "sonados" to synchronized(sonados) { sonados.toList() },
+                "pintados" to synchronized(pintados) { pintados.toList() },
+            )
+        } finally {
+            principal.post { (vista.parent as? ViewGroup)?.removeView(vista) }
+        }
+    }
+
+    /** Siete pitidos de 120 ms, uno por segundo; [horas]: cuándo suena cada uno según Android. */
+    private fun pitidos(horas: ArrayList<Long>, datos: HashMap<String, Any?>) {
+        val segundos = 8
+        val pcm = ByteBuffer.allocateDirect(HZ * segundos * 4).order(ByteOrder.LITTLE_ENDIAN)
+        for (i in 0 until HZ * segundos) {
+            val dentro = i >= HZ && i % HZ < HZ * 12 / 100
+            val v = if (dentro) (sin(2 * PI * 1000 * i / HZ) * 8230).toInt().toShort() else 0
+            pcm.putShort(v).putShort(v)
+        }
+        pcm.flip()
+        val t = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build(),
+            ).setAudioFormat(formato(AudioFormat.CHANNEL_OUT_STEREO)).build()
+        try {
+            t.play()
+            val ts = AudioTimestamp()
+            val ceros = ArrayList<Long>()
+            while (pcm.hasRemaining()) {
+                t.write(pcm, minOf(pcm.remaining(), HZ / 10 * 4), AudioTrack.WRITE_BLOCKING)
+                // Las primeras marcas bailan.
+                if (pcm.position() > HZ * 4 * 2 && t.getTimestamp(ts) && ts.framePosition > 0) {
+                    ceros.add(ts.nanoTime - ts.framePosition * 1_000_000_000L / HZ)
+                }
+            }
+            Thread.sleep(500)
+            datos["marcas"] = ceros.size
+            datos["marcasDispersionMs"] = if (ceros.isEmpty()) null else (ceros.max() - ceros.min()) / 1_000_000
+            datos["bufferMs"] = t.bufferSizeInFrames * 1000 / HZ
+            datos["latenciaDeclaradaMs"] = try {
+                AudioTrack::class.java.getMethod("getLatency").invoke(t) as? Int
+            } catch (_: ReflectiveOperationException) {
+                null
+            }
+            if (ceros.isNotEmpty()) {
+                val cero = ceros.sorted()[ceros.size / 2]
+                synchronized(horas) { for (s in 1 until segundos) horas.add(cero + s * 1_000_000_000L) }
+            }
+        } finally {
+            t.release()
         }
     }
 
