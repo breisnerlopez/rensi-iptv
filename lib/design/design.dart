@@ -14,6 +14,7 @@ export 'components/overlays.dart';
 export 'components/progress.dart';
 export 'components/skeleton.dart';
 export 'components/state_view.dart';
+export 'rensi_key_pace.dart';
 export 'components/video_scrim.dart';
 export 'rensi_display.dart';
 export 'rensi_focus.dart';
