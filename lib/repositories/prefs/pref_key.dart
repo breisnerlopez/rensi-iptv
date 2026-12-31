@@ -42,6 +42,7 @@ class PrefKey<T extends Object> {
     this.normalize,
     this.setting,
     this.family = false,
+    this.isAccount = false,
   }) : assert(
           scope == PrefScope.backup ||
               scope == PrefScope.backupPerModel ||
@@ -63,6 +64,11 @@ class PrefKey<T extends Object> {
   final SettingDescriptor<T>? setting;
   final bool family;
 
+  /// Dice de quién es una cuenta (su correo, su usuario, su app propia). Como
+  /// las sesiones ([SecretPref.isAccount]): solo sale en una copia cifrada, y
+  /// nunca en la sincronización.
+  final bool isAccount;
+
   /// La clave concreta de una familia.
   PrefKey<T> of(String suffix) {
     assert(family, '$name no es una familia de claves');
@@ -72,6 +78,7 @@ class PrefKey<T extends Object> {
       scope: scope,
       reason: reason,
       normalize: normalize,
+      isAccount: isAccount,
     );
   }
 

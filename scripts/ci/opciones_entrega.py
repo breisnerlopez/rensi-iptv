@@ -1,4 +1,4 @@
-"""Prepara las opciones de `flutter build` para una compilación a mano (build-android.yml).
+"""Prepara las opciones de `flutter build` para build-android.yml (a mano) y release.yml.
 
 Lee NOMBRE, NUMERO y las claves de servicios del entorno. Deja en GITHUB_ENV la variable
 OPCIONES_ENTREGA y, si hay alguna clave, un JSON para --dart-define-from-file fuera del árbol.

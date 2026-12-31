@@ -26,6 +26,7 @@ import 'package:rensi_iptv/utils/app_themes.dart';
 
 import 'backup_widgets.dart';
 import 'restore_preview_screen.dart';
+import 'package:rensi_iptv/services/drive/drive_link.dart';
 
 String backupErrorText(AppLocalizations loc, Object error) =>
     switch (error is BackupFormatException ? error.code : '') {
@@ -170,7 +171,9 @@ Future<List<M3uItem>?> _missingM3uCatalogue(
   BuildContext context,
   Playlist playlist,
 ) async {
-  if (playlist.type != PlaylistType.m3u || isFilePlaylist(playlist)) {
+  if (playlist.type != PlaylistType.m3u ||
+      DriveLink.isSource(playlist) ||
+      isFilePlaylist(playlist)) {
     return null;
   }
   final db = getIt<AppDatabase>();

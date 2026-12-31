@@ -8,6 +8,7 @@ import '../../../models/content_type.dart';
 import '../../../services/event_bus.dart';
 import '../../../widgets/loading_widget.dart';
 import '../../../widgets/player_widget.dart';
+import 'package:rensi_iptv/screens/drive/drive_player_host.dart';
 
 class M3uEpisodeScreen extends StatefulWidget {
   final List<int> seasons;
@@ -122,7 +123,12 @@ class _M3uEpisodeScreenState extends State<M3uEpisodeScreen> {
         backgroundColor: Colors.black,
         body: SafeArea(
           child: SizedBox.expand(
-            child: PlayerWidget(contentItem: widget.contentItem, queue: allContents),
+            child: DrivePlayerGate(
+              item: widget.contentItem,
+              queue: allContents,
+              builder: (item, queue) =>
+                  PlayerWidget(contentItem: item, queue: queue),
+            ),
           ),
         ),
       );

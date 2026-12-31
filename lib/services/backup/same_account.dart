@@ -1,6 +1,5 @@
 import '../../models/playlist_model.dart';
 import '../../repositories/prefs/prefs_registry.dart';
-import '../../utils/source_privacy.dart';
 import 'backup_collector.dart';
 
 /// Lo que identifica a una lista aunque se haya dado de alta dos veces: el
@@ -61,7 +60,7 @@ class IdRemap {
 
   /// El nombre tal como sale en una copia sin contraseña.
   static String _nameOf(Playlist p) =>
-      '${p.type.name} ${SourcePrivacy.openName(p.name).trim().toLowerCase()}';
+      '${p.type.name} ${BackupCollector.openName(p).trim().toLowerCase()}';
 
   String id(String id) => _to[id] ?? id;
 
