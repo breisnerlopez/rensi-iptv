@@ -381,7 +381,7 @@
   },
   "history_cleared": "Historial de reproducción borrado",
   "history_clear_failed": "No se pudo borrar el historial de reproducción",
-  "appearance": "Aspecto",
+  "appearance": "Apariencia",
   "theme": "Tema",
   "standard": "Predeterminado",
   "light": "Claro",
@@ -453,8 +453,8 @@
       }
     }
   },
-  "video_info": "Información del vídeo",
-  "video_info_not_found": "No hay información del vídeo",
+  "video_info": "Datos del vídeo",
+  "video_info_not_found": "No hay datos del vídeo",
   "name": "Nombre",
   "content_type": "Tipo de contenido",
   "plot": "Sinopsis",
