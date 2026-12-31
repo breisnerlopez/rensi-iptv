@@ -9,7 +9,9 @@ import org.json.JSONObject
  */
 object TvHomeRules {
     /** The rows this version publishes (see TvHomeRow in Dart). */
-    val ROW_KEYS = listOf("rensi.home", "rensi.movies", "rensi.series", "rensi.live")
+    val ROW_KEYS = listOf(
+        "rensi.home", "rensi.resume", "rensi.movies", "rensi.series", "rensi.live",
+    )
 
     class Row(val id: Long, val key: String?, val browsable: Boolean)
 
@@ -91,13 +93,15 @@ object TvHomeRules {
  * What may no longer be on the home screen: the cards of some [categories]
  * (hidden, or behind the parental PIN), of a deleted [playlist], or of titles
  * whose history was deleted: all of them, or those with one of [resumeKeys] as
- * `id` or `about`.
+ * `id` or `about`. With [everything], all of it: no playlist is open. What the
+ * user removed by hand stays so, for when it is opened again.
  */
 class TvHomeWithdrawal(
     private val categories: Set<String> = emptySet(),
     private val playlist: String? = null,
     val allResume: Boolean = false,
     private val resumeKeys: Set<String> = emptySet(),
+    private val everything: Boolean = false,
 ) {
     /** The marks of what the user removed by hand that must go too, by the
      *  start of their id: they carry titles, and there is nothing left they
@@ -109,6 +113,7 @@ class TvHomeWithdrawal(
     }
 
     fun covers(card: Map<String, Any?>): Boolean {
+        if (everything) return true
         if (card["category"] in categories) return true
         if (playlist != null && card["playlist"] == playlist) return true
         val isResume = (card["id"] as? String)?.startsWith(RESUME_PREFIX) == true
