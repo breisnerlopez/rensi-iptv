@@ -31,6 +31,13 @@ import 'file_browser_screen.dart';
 
 const _offlinePlaylistId = '__offline__';
 
+/// Lo que falta para que filas y botones, con sus 16 dp propios, queden dentro de
+/// la zona segura de la TV.
+double _tvInset(BuildContext context) {
+  final m = RensiMetrics.of(context);
+  return m.isTv ? m.marginH - 16 : 0;
+}
+
 class DownloadsScreen extends StatelessWidget {
   const DownloadsScreen({super.key});
 
@@ -45,6 +52,7 @@ class DownloadsScreen extends StatelessWidget {
             icon: const Icon(Icons.file_upload_outlined),
             onPressed: () => importLocalVideo(context),
           ),
+          SizedBox(width: _tvInset(context)),
         ],
       ),
       body: StreamBuilder<List<Download>>(
@@ -73,7 +81,9 @@ class DownloadsScreen extends StatelessWidget {
             0,
             (sum, d) => sum + (d.bytesDownloaded),
           );
-          return Column(
+          return Padding(
+            padding: EdgeInsets.symmetric(horizontal: _tvInset(context)),
+            child: Column(
             children: [
               _UsageHeader(
                 usedBytes: usedBytes,
@@ -89,7 +99,7 @@ class DownloadsScreen extends StatelessWidget {
                 ),
               ),
             ],
-          );
+          ));
         },
       ),
     );

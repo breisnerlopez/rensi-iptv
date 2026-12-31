@@ -72,7 +72,8 @@
  "lib/screens/m3u/m3u_data_loader_screen.dart": {
   "color": 26,
   "radio": 5,
-  "icono": 7
+  "icono": 7,
+  "animación": 1
  },
  "lib/screens/m3u/m3u_home_screen.dart": {
   "radio": 2,
@@ -92,12 +93,15 @@
  "lib/screens/m3u/series/m3u_series_screen.dart": {
   "color": 31,
   "radio": 11,
-  "icono": 3
+  "icono": 3,
+  "peso": 2
  },
  "lib/screens/movies/movie_screen.dart": {
   "color": 24,
   "radio": 8,
-  "icono": 11
+  "icono": 11,
+  "peso": 4,
+  "animación": 4
  },
  "lib/screens/series/episode_screen.dart": {
   "color": 1
@@ -105,7 +109,8 @@
  "lib/screens/series/series_screen.dart": {
   "color": 55,
   "radio": 22,
-  "icono": 18
+  "icono": 18,
+  "peso": 2
  },
  "lib/screens/settings/category_settings_section.dart": {
   "icono": 7
@@ -118,7 +123,8 @@
  "lib/screens/settings/subtitle_settings_section.dart": {
   "color": 5,
   "radio": 1,
-  "icono": 15
+  "icono": 15,
+  "peso": 4
  },
  "lib/screens/settings/tv_home_settings_card.dart": {
   "icono": 6
@@ -140,7 +146,8 @@
  "lib/screens/xtream-codes/xtream_code_data_loader_screen.dart": {
   "color": 26,
   "radio": 5,
-  "icono": 7
+  "icono": 7,
+  "animación": 1
  },
  "lib/screens/xtream-codes/xtream_code_home_screen.dart": {
   "radio": 2,
@@ -149,7 +156,8 @@
  "lib/utils/app_themes.dart": {
   "color": 4,
   "fontSize": 2,
-  "radio": 1
+  "radio": 1,
+  "peso": 1
  },
  "lib/utils/backup_import_flow.dart": {
   "icono": 2
@@ -251,7 +259,8 @@
  "lib/widgets/player-buttons/video_settings_widget.dart": {
   "color": 31,
   "radio": 6,
-  "icono": 10
+  "icono": 10,
+  "animación": 1
  },
  "lib/widgets/player-buttons/video_title_widget.dart": {
   "color": 1
@@ -280,7 +289,8 @@
   "icono": 3
  },
  "lib/widgets/slider_tile_widget.dart": {
-  "radio": 1
+  "radio": 1,
+  "peso": 2
  },
  "lib/widgets/status_card_widget.dart": {
   "color": 2,
@@ -294,7 +304,8 @@
   "icono": 1
  },
  "lib/widgets/tmdb_enrichment.dart": {
-  "color": 5
+  "color": 5,
+  "peso": 2
  },
  "lib/widgets/tv/tv_keyboard.dart": {
   "radio": 4

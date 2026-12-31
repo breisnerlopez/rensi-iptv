@@ -37,6 +37,22 @@ class FocusHighlight extends StatefulWidget {
 class _FocusHighlightState extends State<FocusHighlight> {
   bool _focused = false;
 
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addHighlightModeListener(_onMode);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeHighlightModeListener(_onMode);
+    super.dispose();
+  }
+
+  void _onMode(FocusHighlightMode _) {
+    if (mounted && _focused) setState(() {});
+  }
+
   void _onFocusChange(bool focused) {
     if (focused) {
       // Solo se desplaza si no se ve entero: centrar siempre movía la página al
@@ -60,33 +76,77 @@ class _FocusHighlightState extends State<FocusHighlight> {
       onFocusChange: _onFocusChange,
       child: widget.child,
     );
+    // El SITIO del anillo depende de la maquetación (ancha o de TV); que se vea,
+    // de si se navega con mando o teclado.
     if (!ResponsiveHelper.isDesktopOrTV(context)) return observer;
 
-    final ring = AppThemes.focusRing(Theme.of(context).brightness,
-        Theme.of(context).colorScheme.primary);
-    final shape = widget.shape ??
-        RoundedRectangleBorder(
-            borderRadius: widget.borderRadius ??
-                BorderRadius.circular(RensiRadius.control));
+    final theme = Theme.of(context);
+    final visible = _focused && RensiFocusSpec.shows(context);
+    final ring =
+        AppThemes.focusRing(theme.brightness, theme.colorScheme.primary);
+    // Concéntrico con el hijo: su radio más el anillo.
+    const grown = Radius.circular(RensiFocusSpec.ringWidth);
+    final shape = switch (widget.shape) {
+      null => RoundedRectangleBorder(
+          borderRadius: (widget.borderRadius ??
+                  BorderRadius.circular(RensiRadius.control)) +
+              const BorderRadius.all(grown)),
+      final own => own,
+    };
     return RepaintBoundary(
       child: DecoratedBox(
         decoration: ShapeDecoration(
           shape: shape.copyWith(
             side: BorderSide(
-              color: _focused ? ring : Colors.transparent,
+              color: visible ? ring : Colors.transparent,
               width: RensiFocusSpec.ringWidth,
             ),
           ),
         ),
-        child: Padding(
-          // El sitio del anillo está siempre reservado: nada se mueve.
-          padding: const EdgeInsets.all(RensiFocusSpec.ringWidth),
-          // La carátula no se repinta cuando cambia el anillo.
-          child: RepaintBoundary(child: observer),
+        child: CustomPaint(
+          foregroundPainter: _DarkEdges(
+            color: visible ? RensiColors.of(context).bg : null,
+            shape: shape,
+          ),
+          child: Padding(
+            // El sitio del anillo está siempre reservado: nada se mueve.
+            padding: const EdgeInsets.all(RensiFocusSpec.ringWidth),
+            // La carátula no se repinta cuando cambia el anillo.
+            child: RepaintBoundary(child: observer),
+          ),
         ),
       ),
     );
   }
+}
+
+/// Las dos líneas oscuras que separan la crema de lo que haya a cada lado, para
+/// que el foco se vea también en un botón blanco. La de dentro se pinta SOBRE los
+/// 2 dp exteriores del hijo: reservarle sitio agrandaría filas y formularios de
+/// alto fijo de las pantallas antiguas.
+class _DarkEdges extends CustomPainter {
+  const _DarkEdges({required this.color, required this.shape});
+
+  /// Null = sin foco.
+  final Color? color;
+  final OutlinedBorder shape;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = color;
+    if (c == null) return;
+    final box = Offset.zero & size;
+    void line(double inset, double width) => shape
+        .copyWith(
+            side: BorderSide(
+                color: c, width: width, strokeAlign: BorderSide.strokeAlignInside))
+        .paint(canvas, box.deflate(inset));
+    line(-RensiFocusSpec.ringEdge, RensiFocusSpec.ringEdge);
+    line(RensiFocusSpec.ringWidth - 0.5, RensiFocusSpec.ringGap + 0.5);
+  }
+
+  @override
+  bool shouldRepaint(_DarkEdges old) => old.color != color || old.shape != shape;
 }
 
 /// Top/bottom margin a television may crop: 5% of the panel, 27dp at 540dp.
