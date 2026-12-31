@@ -351,6 +351,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
   bool _held = false;
   Duration? _heldStart;
 
+  /// La parada de ese salto, mientras dura. Reabrir antes de que acabe dejaría
+  /// que su final parase lo recién abierto.
+  Future<void>? _stopping;
+  static const _stopLimit = Duration(seconds: 10);
+
   // Experimental DVR (record-while-watching): only surfaced on a live channel
   // when the developer flag is on. _recording tracks an in-flight dump.
   bool _dvrEnabled = false;
@@ -386,6 +391,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   bool _tvInBackground = false; // INICIO: en TV nada suena detrás del lanzador
   bool _tvResumeOnReturn = false;
   int _tvAwaitingPin = 0; // de vuelta, pero con el PIN de la app por dar
+  bool get _tvHidden => _tvInBackground || _tvAwaitingPin > 0;
   bool _tvReopenOnReturn = false; // detrás quedó parado: no basta con `play`
 
   /// El usuario cargó un subtítulo propio (archivo, dirección o búsqueda): el
@@ -2198,40 +2204,52 @@ class _PlayerWidgetState extends State<PlayerWidget>
   void _handlePlaybackError(String error) {
     _errorHandler.handleError(
       error,
-      () async {
-        // Retry: reopen current content (VOD/series resume from position).
-        // Con una apertura aún en marcha se descartaría, y era el último aviso.
-        while (_reopenInProgress && mounted && !_playerDisposed) {
-          await Future<void>.delayed(const Duration(milliseconds: 200));
-        }
-        await _reopenCurrent();
-      },
-      (message) {
-        // Retries exhausted / non-recoverable: show a real error screen with
-        // a Retry button instead of a transient SnackBar over a black frame.
-        if (!mounted) return;
-        _tvControls?.reset();
-        // Que «Preparando…» no siga delante, con el foco puesto.
-        _preBufferTimer?.cancel();
-        _preBufferClock.stop();
-        setState(() {
-          hasError = true;
-          _preBuffering = _preBufferTooSlow = _stuckBuffering = false;
-          // Belt-and-braces: PlayerErrorHandler already scrubs, but this
-          // string goes straight to a full-screen Text().
-          errorMessage = scrubCredentials(message);
-          _offline = false;
-        });
-        debugPrint('PLAYER ERROR -> $errorMessage');
-        unawaited(isDeviceOffline().then((offline) {
-          if (offline && mounted && hasError) setState(() => _offline = true);
-        }));
-        _finish(message.contains('Failed to open')
-            ? PlayerEnd.networkError
-            : PlayerEnd.playbackError);
-      },
+      // Retry: reopen current content (VOD/series resume from position).
+      _reopenWhenFree,
+      _showPlaybackError,
       isLive: contentItem.contentType == ContentType.liveStream,
     );
+  }
+
+  /// Como [_reopenCurrent], sin perderse si hay otra apertura en marcha.
+  Future<void> _reopenWhenFree() async {
+    while (_reopenInProgress) {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      if (!mounted || _playerDisposed) return;
+      // Entretanto llegó otro aviso: ese reintento vale por este.
+      if (_errorHandler.hasPending) return;
+    }
+    try {
+      await _reopenCurrent();
+    } catch (e) {
+      if (!mounted || _playerDisposed) return;
+      _handlePlaybackError('Failed to open: ${scrubCredentials(e)}');
+    }
+  }
+
+  /// Retries exhausted / non-recoverable: show a real error screen with
+  /// a Retry button instead of a transient SnackBar over a black frame.
+  void _showPlaybackError(String message) {
+    if (!mounted) return;
+    _tvControls?.reset();
+    // Que «Preparando…» no siga delante, con el foco puesto.
+    _preBufferTimer?.cancel();
+    _preBufferClock.stop();
+    setState(() {
+      hasError = true;
+      _preBuffering = _preBufferTooSlow = _stuckBuffering = false;
+      // Belt-and-braces: PlayerErrorHandler already scrubs, but this
+      // string goes straight to a full-screen Text().
+      errorMessage = scrubCredentials(message);
+      _offline = false;
+    });
+    debugPrint('PLAYER ERROR -> $errorMessage');
+    unawaited(isDeviceOffline().then((offline) {
+      if (offline && mounted && hasError) setState(() => _offline = true);
+    }));
+    _finish(message.contains('Failed to open')
+        ? PlayerEnd.networkError
+        : PlayerEnd.playbackError);
   }
 
   /// mpv pasa solo al siguiente de la lista cuando uno no se abre: un rechazo
@@ -2239,12 +2257,19 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// queda en el título pedido, con los reintentos y el error de siempre.
   void _holdRefused(Playlist playlist) {
     final media = playlist.medias.elementAtOrNull(_currentItemIndex);
-    if (!_openFailed) _handlePlaybackError('Failed to open ${media?.uri}');
+    // Retenido, sus avisos ya no cuentan: que quede siempre un reintento.
+    if (!_openFailed || (!_errorHandler.hasPending && !hasError)) {
+      _handlePlaybackError('Failed to open ${media?.uri}');
+    }
     _held = true;
     _heldStart = _lastGoodPosition ?? media?.start;
-    unawaited(_player.stop().catchError((Object e) {
+    late final Future<void> stopping;
+    stopping = _player.stop().catchError((Object e) {
       debugPrint('parar tras rechazo: ${scrubCredentials(e)}');
-    }));
+    }).whenComplete(() {
+      if (identical(_stopping, stopping)) _stopping = null;
+    });
+    _stopping = stopping;
   }
 
   /// Reopen the current content. Live streams restart from the live edge;
@@ -2267,15 +2292,31 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // quedaría atascado en true y bloquearía todo reopen futuro).
     // Detrás del lanzador no se ocupa la conexión: se reabrirá al volver.
     // Ni bajo el PIN: se reabrirá al darlo.
-    if (_tvInBackground || _tvAwaitingPin > 0) {
+    if (_tvHidden) {
       _tvResumeOnReturn = _tvReopenOnReturn = true;
       return;
     }
     if (_reopenInProgress) return;
     _reopenInProgress = true;
     try {
+      if (_stopping case final stopping?) {
+        var stuck = false;
+        await stopping.timeout(_stopLimit, onTimeout: () => stuck = true);
+        if (_playerDisposed) return;
+        if (stuck) {
+          // El motor no atiende: otra apertura se quedaría en la misma cola.
+          _errorHandler.reset();
+          if (!hasError) _showPlaybackError('Failed to open: stop');
+          return;
+        }
+      }
       await _freeConnection();
       if (_playerDisposed) return;
+      if (_tvHidden) {
+        // Se fue durante la espera.
+        _tvResumeOnReturn = _tvReopenOnReturn = true;
+        return;
+      }
       startAt ??= _heldStart;
       _heldStart = null;
       _held = false;
@@ -2288,6 +2329,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // _pendingWatchDuration, que se pone a null tras cada guardado de historial
       // → reabría en 0 y "reiniciaba desde el principio"). Live no lleva start.
       final isLive = contentItem.contentType == ContentType.liveStream;
+      var late = false;
       final Duration? start = startAt != null && !isLive
           ? startAt
           : computeReopenStart(
@@ -2313,11 +2355,16 @@ class _PlayerWidgetState extends State<PlayerWidget>
             // Timeout defensivo (auditor): un `open()` colgado NO debe dejar
             // `_reopenInProgress=true` atascado bloqueando toda recuperación
             // futura. En el caso normal (open rápido) es transparente.
-            .timeout(const Duration(seconds: 12), onTimeout: () {});
+            .timeout(const Duration(seconds: 12), onTimeout: () => late = true);
       } else {
         await _player
             .open(Media(contentItem.url, start: start), play: true)
-            .timeout(const Duration(seconds: 12), onTimeout: () {});
+            .timeout(const Duration(seconds: 12), onTimeout: () => late = true);
+      }
+      // Puede que nadie más avise de una apertura que no vuelve.
+      // Con un aviso ya en pantalla (motor bloqueado), manda ese.
+      if (late && mounted && !_playerDisposed && !hasError) {
+        _handlePlaybackError('Failed to open ${contentItem.url}');
       }
     } finally {
       _reopenInProgress = false;
@@ -2380,7 +2427,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
     debugPrint('EXT-HEAL -> retrying with .$next (attempt $_extHealAttempts)');
     _errorHandler.reset();
-    await _reopenCurrent();
+    await _reopenWhenFree();
     return true;
   }
 
@@ -3355,7 +3402,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
         return;
       }
 
-      if (_held) return;
+      // Vacía la deja `stop` al acabar: no es un salto.
+      if (_held || playlist.medias.isEmpty) return;
       // El aviso de mpv puede llegar antes o después que el salto: si el que se
       // deja no llegó a avanzar, tampoco había terminado.
       if (playlist.index != _currentItemIndex &&
@@ -3679,9 +3727,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
         if (!_tvInBackground) break;
         _tvInBackground = false;
         _tvControls?.inBackground = false;
-        if (!_tvResumeOnReturn || _playerDisposed) break;
+        if (_playerDisposed) break;
         // Con «Abrir Rensi» protegido se sigue después del PIN. Mientras tanto
-        // pudo volver a irse, o cerrarse el reproductor.
+        // pudo volver a irse, cerrarse el reproductor o volver la red: por eso se
+        // espera también con el vídeo en pausa.
         _tvAwaitingPin++;
         final opened = await AppLock.opened();
         _tvAwaitingPin--;
