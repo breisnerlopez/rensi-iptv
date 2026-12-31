@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'package:drift/drift.dart' as drift;
 import 'package:flutter/foundation.dart' hide Category;
 import 'package:http/http.dart' as http;
@@ -13,6 +12,7 @@ import 'package:rensi_iptv/models/series_response.dart';
 import 'package:rensi_iptv/models/vod_streams.dart';
 import 'package:rensi_iptv/models/series.dart';
 import 'package:rensi_iptv/utils/type_convertions.dart';
+import 'package:rensi_iptv/utils/xtream_json.dart';
 import '../models/category_type.dart';
 import '../services/service_locator.dart';
 import '../services/http_service.dart';
@@ -79,7 +79,7 @@ class IptvRepository {
       final response = await _makeRequest('player_api.php', cacheBuster: false);
 
       if (response.statusCode == 200) {
-        final jsonData = json.decode(utf8.decode(response.bodyBytes));
+        final jsonData = decodeXtream(response.bodyBytes);
         var apiResponse = ApiResponse.fromJson(jsonData, _playlistId);
 
         await _database.insertOrUpdateUserInfo(apiResponse.userInfo);
@@ -120,16 +120,28 @@ class IptvRepository {
       );
       if (response.statusCode != 200) return null;
 
-      final decoded = json.decode(utf8.decode(response.bodyBytes));
+      final decoded = decodeXtream(response.bodyBytes);
+      // A rejected account, not a channel without a listing.
+      if (decoded is Map &&
+          decoded.containsKey('user_info') &&
+          !decoded.containsKey('epg_listings')) {
+        return null;
+      }
       // Panels disagree on the envelope: some return {"epg_listings": [...]},
-      // others the bare list.
-      final list = decoded is Map
-          ? (decoded['epg_listings'] as List? ?? const [])
-          : (decoded as List? ?? const []);
+      // others the bare list, and any of them may be an object with numbers as
+      // keys, or null or false when there is nothing.
+      final listings = decoded is Map && decoded.containsKey('epg_listings')
+          ? decoded['epg_listings']
+          : decoded;
+      final Iterable<Object?> list = switch (listings) {
+        List() => listings,
+        Map() => listings.values,
+        _ => const [],
+      };
 
       return list
-          .whereType<Map<String, dynamic>>()
-          .map((e) => EpgEntry.fromJson(e, streamId))
+          .whereType<Map>()
+          .map((e) => EpgEntry.fromJson(xtreamMap(e), streamId))
           .whereType<EpgEntry>()
           .toList()
         ..sort((a, b) => a.start.compareTo(b.start));
@@ -157,8 +169,9 @@ class IptvRepository {
       );
 
       if (response.statusCode == 200) {
-        final List<dynamic> jsonData = json.decode(
-          utf8.decode(response.bodyBytes),
+        final jsonData = xtreamRows(
+          decodeXtream(response.bodyBytes),
+          'stream_id',
         );
         var liveStreams = jsonData
             .map((json) => LiveStream.fromJson(json, _playlistId))
@@ -253,8 +266,9 @@ class IptvRepository {
       );
 
       if (response.statusCode == 200) {
-        final List<dynamic> jsonData = json.decode(
-          utf8.decode(response.bodyBytes),
+        final jsonData = xtreamRows(
+          decodeXtream(response.bodyBytes),
+          'stream_id',
         );
         var vodStreams = jsonData
             .map((json) => VodStream.fromJson(json, _playlistId))
@@ -339,8 +353,9 @@ class IptvRepository {
       );
 
       if (response.statusCode == 200) {
-        final List<dynamic> jsonData = json.decode(
-          utf8.decode(response.bodyBytes),
+        final jsonData = xtreamRows(
+          decodeXtream(response.bodyBytes),
+          'series_id',
         );
         var series = jsonData
             .map((json) => SeriesStream.fromJson(json, _playlistId))
@@ -403,13 +418,12 @@ class IptvRepository {
       );
 
       if (response.statusCode == 200) {
-        final jsonData = json.decode(utf8.decode(response.bodyBytes));
-        if (jsonData is Map<String, dynamic>) {
-          return jsonData;
-        } else if (jsonData is Map) {
-          return Map<String, dynamic>.from(jsonData);
-        }
-        return null;
+        final jsonData = xtreamMap(decodeXtream(response.bodyBytes));
+        // "Nothing" comes as [], and a rejected account as user_info.
+        final info = xtreamMap(jsonData['info']);
+        final movie = xtreamMap(jsonData['movie_data']);
+        if (info.isEmpty && movie.isEmpty) return null;
+        return {...jsonData, 'info': info, 'movie_data': movie};
       } else {
         throw Exception(
           'HTTP ${response.statusCode}: ${response.reasonPhrase}',
@@ -481,15 +495,18 @@ class IptvRepository {
       );
 
       if (response.statusCode == 200) {
-        final List<dynamic> jsonData = json.decode(
-          utf8.decode(response.bodyBytes),
+        final jsonData = xtreamRows(
+          decodeXtream(response.bodyBytes),
+          'category_id',
         );
         final categories = jsonData
             .map((json) => Category.fromJson(json, _playlistId, type))
             .toList();
 
-        await _database.deleteCategoriesByTypeAndPlaylist(_playlistId, type);
-        await _database.insertCategories(categories);
+        await _database.transaction(() async {
+          await _database.deleteCategoriesByTypeAndPlaylist(_playlistId, type);
+          await _database.insertCategories(categories);
+        });
 
         return categories;
       } else {
@@ -561,63 +578,8 @@ class IptvRepository {
   }) async {
     try {
       if (!forceRefresh) {
-        final seriesInfo = await _database.getSeriesInfo(seriesId, _playlistId);
-
-        if (seriesInfo != null) {
-          final allSeries = await _database.getSeriesStreamsByPlaylistId(
-            _playlistId,
-          );
-
-          bool isStale = false;
-          // The TMDb id persisted on the series row (backfilled on a previous
-          // network fetch). Captured here so the cache-hit response can carry it
-          // and enrichment no longer loses the id on a DB cache hit.
-          int? cachedTmdbId;
-          try {
-            final seriesItem = allSeries.firstWhere(
-              (s) => s.seriesId == seriesId,
-            );
-            cachedTmdbId = seriesItem.tmdbId;
-
-            final cachedLast = (seriesItem.lastModified ?? '')
-                .toString()
-                .trim();
-            final infoLast = (seriesInfo.lastModified ?? '').toString().trim();
-
-            if (cachedLast.isEmpty ||
-                infoLast.isEmpty ||
-                cachedLast != infoLast) {
-              isStale = true;
-            }
-          } catch (_) {
-            isStale = true;
-          }
-
-          if (!isStale) {
-            final seasons = await _database.getSeasonsBySeriesId(
-              seriesId,
-              _playlistId,
-            );
-            final episodes = await _database.getEpisodesBySeriesId(
-              seriesId,
-              _playlistId,
-            );
-
-            if (seasons.isNotEmpty && episodes.isNotEmpty) {
-              return SeriesDetailResponse(
-                seriesInfo: seriesInfo,
-                seasons: seasons,
-                episodes: episodes,
-                playlistId: _playlistId,
-                // On a cache hit the id comes from the persisted series row, so
-                // enrichment no longer loses it — the bug where the DB cache
-                // path returned a null tmdbId and fell back to a title+year
-                // search.
-                tmdbId: cachedTmdbId,
-              );
-            }
-          }
-        }
+        final cached = await _cachedSeries(seriesId, evenIfStale: false);
+        if (cached != null) return cached;
       }
 
       final response = await _makeRequest(
@@ -625,55 +587,60 @@ class IptvRepository {
         additionalParams: {'action': 'get_series_info', 'series_id': seriesId},
         cacheBuster: true,
       );
-
-      if (response.statusCode == 200) {
-        final jsonData = json.decode(utf8.decode(response.bodyBytes));
-
-        await _saveSeriesDataToDatabase(seriesId, jsonData);
-
-        final seriesInfo = await _database.getSeriesInfo(seriesId, _playlistId);
-        final seasons = await _database.getSeasonsBySeriesId(
-          seriesId,
-          _playlistId,
-        );
-        final episodes = await _database.getEpisodesBySeriesId(
-          seriesId,
-          _playlistId,
-        );
-
-        // Series-level tmdb id from the raw payload (mirrors how movie detail
-        // reads info.tmdb_id). Not persisted (no DB column); handed to the
-        // caller in-memory so TMDb enrichment can use the reliable id path.
-        final rawInfo = jsonData is Map ? jsonData['info'] : null;
-        final rawTmdb = rawInfo is Map ? rawInfo['tmdb_id'] : null;
-        // safeInt yields 0 for absent/unparseable; treat 0 as "no id".
-        final parsedTmdb = safeInt(rawTmdb);
-        // Backfill the persisted series row so this id survives to the DB cache
-        // path (enrichment) AND to global search's id-based dedup. No-op unless
-        // the stored value actually differs.
-        if (parsedTmdb > 0) {
-          await _database.updateSeriesStreamTmdbId(
-            seriesId,
-            _playlistId,
-            parsedTmdb,
-          );
-        }
-        return SeriesDetailResponse(
-          seriesInfo: seriesInfo!,
-          seasons: seasons,
-          episodes: episodes,
-          playlistId: _playlistId,
-          tmdbId: parsedTmdb > 0 ? parsedTmdb : null,
-        );
-      } else {
+      if (response.statusCode != 200) {
         throw Exception(
           'HTTP ${response.statusCode}: ${response.reasonPhrase}',
         );
       }
+
+      final data = xtreamMap(decodeXtream(response.bodyBytes));
+      final tmdbId = await _saveSeriesDataToDatabase(seriesId, data);
+      return await _storedSeries(seriesId, tmdbId: tmdbId);
     } catch (e) {
       _logError('Series Info', e);
+      // Without network, or with a panel that answers nonsense, an old list of
+      // episodes is better than none.
+      try {
+        return await _cachedSeries(seriesId, evenIfStale: true);
+      } catch (e) {
+        _logError('Series Info cache', e);
+        return null;
+      }
+    }
+  }
+
+  /// What is stored of a series, if it has episodes and, unless [evenIfStale],
+  /// the catalogue has not announced a newer version since.
+  Future<SeriesDetailResponse?> _cachedSeries(
+    String seriesId, {
+    required bool evenIfStale,
+  }) async {
+    final stream = await _database.findSeriesById(seriesId, _playlistId);
+    // The TMDb id is kept on the catalogue row: without it enrichment falls
+    // back to searching by title and year.
+    final stored = await _storedSeries(seriesId, tmdbId: stream?.tmdbId);
+    if (stored == null || stored.seasons.isEmpty || stored.episodes.isEmpty) {
       return null;
     }
+    if (evenIfStale) return stored;
+    final announced = (stream?.lastModified ?? '').trim();
+    final saved = (stored.seriesInfo.lastModified ?? '').trim();
+    return announced.isNotEmpty && announced == saved ? stored : null;
+  }
+
+  Future<SeriesDetailResponse?> _storedSeries(
+    String seriesId, {
+    int? tmdbId,
+  }) async {
+    final info = await _database.getSeriesInfo(seriesId, _playlistId);
+    if (info == null) return null;
+    return SeriesDetailResponse(
+      seriesInfo: info,
+      seasons: await _database.getSeasonsBySeriesId(seriesId, _playlistId),
+      episodes: await _database.getEpisodesBySeriesId(seriesId, _playlistId),
+      playlistId: _playlistId,
+      tmdbId: tmdbId,
+    );
   }
 
   Future<List<EpisodesData>> getSeriesEpisodesBySeason(
@@ -706,175 +673,170 @@ class IptvRepository {
     }
   }
 
-  Future<void> _saveSeriesDataToDatabase(
+  /// Stores the answer of `get_series_info` in place of what there was, and
+  /// returns its TMDb id. Throws, without touching anything, when it is not one.
+  Future<int?> _saveSeriesDataToDatabase(
     String seriesId,
     Map<String, dynamic> data,
   ) async {
-    try {
-      await _database.clearSeriesData(seriesId, _playlistId);
+    final info = xtreamMap(data['info']);
+    final declared = switch (data['seasons']) {
+      final List l => [for (final s in l) if (s is Map) xtreamMap(s)],
+      final Map m => [for (final s in m.values) if (s is Map) xtreamMap(s)],
+      _ => const <Map<String, dynamic>>[],
+    };
+    final episodes = xtreamEpisodes(
+      data['episodes'],
+      declaredSeasons: {
+        for (final s in declared)
+          if (safeString(s['season_number']).isNotEmpty)
+            safeInt(s['season_number']),
+      },
+    );
+    if (info.isEmpty && episodes.isEmpty) {
+      throw const FormatException('Neither info nor episodes');
+    }
 
-      final info = data['info'];
-      if (info != null) {
-        final seriesInfoCompanion = SeriesInfosCompanion(
+    // `info` is an empty list on some panels: the catalogue knows the rest.
+    final stream = await _database.findSeriesById(seriesId, _playlistId);
+    String text(List<String> keys, [String? otherwise]) {
+      for (final key in keys) {
+        final value = safeString(info[key]);
+        if (value.isNotEmpty) return value;
+      }
+      return otherwise ?? '';
+    }
+
+    final perSeason = <int, int>{};
+    for (final e in episodes) {
+      perSeason[e.season] = (perSeason[e.season] ?? 0) + 1;
+    }
+    final seasons = <int, SeasonsCompanion>{
+      for (final s in declared)
+        safeString(s['season_number']).isEmpty
+                ? 1
+                : safeInt(s['season_number']):
+            SeasonsCompanion(
           seriesId: drift.Value(seriesId),
           playlistId: drift.Value(_playlistId),
-          name: drift.Value(safeString(info['name'])),
-          cover: drift.Value(safeString(info['cover'])),
-          plot: drift.Value(safeString(info['plot'])),
-          cast: drift.Value(safeString(info['cast'])),
-          director: drift.Value(safeString(info['director'])),
-          genre: drift.Value(safeString(info['genre'])),
-          releaseDate: drift.Value(safeString(info['releaseDate'])),
-          lastModified: drift.Value(safeString(info['last_modified'])),
-          rating: drift.Value(safeString(info['rating'])),
-          rating5based: drift.Value(safeInt(info['rating_5based'])),
-          backdropPath: drift.Value(
-            getFirstBackdropPath(info['backdrop_path']),
+          airDate: drift.Value(safeString(s['air_date'])),
+          episodeCount: drift.Value(safeInt(s['episode_count'])),
+          seasonId: drift.Value(safeInt(s['id'])),
+          name: drift.Value(safeString(s['name'])),
+          overview: drift.Value(safeString(s['overview'])),
+          seasonNumber: drift.Value(
+            safeString(s['season_number']).isEmpty
+                ? 1
+                : safeInt(s['season_number']),
           ),
-          youtubeTrailer: drift.Value(safeString(info['youtube_trailer'])),
-          episodeRunTime: drift.Value(safeString(info['episode_run_time'])),
-          categoryId: drift.Value(safeString(info['category_id'])),
-        );
+          voteAverage: drift.Value(safeInt(s['vote_average'])),
+          cover: drift.Value(safeString(s['cover'])),
+          coverBig: drift.Value(safeString(s['cover_big'])),
+        ),
+    };
+    perSeason.forEach((number, count) {
+      seasons.putIfAbsent(
+        number,
+        () => SeasonsCompanion(
+          seriesId: drift.Value(seriesId),
+          playlistId: drift.Value(_playlistId),
+          airDate: const drift.Value(null),
+          episodeCount: drift.Value(count),
+          seasonId: const drift.Value(0),
+          name: drift.Value('$number'),
+          overview: const drift.Value(null),
+          seasonNumber: drift.Value(number),
+          voteAverage: const drift.Value(null),
+          cover: const drift.Value(null),
+          coverBig: const drift.Value(null),
+        ),
+      );
+    });
 
-        await _database.insertSeriesInfo(seriesInfoCompanion);
+    final rawTmdb = safeInt(info['tmdb_id']);
+    final tmdb = rawTmdb > 0 ? rawTmdb : safeInt(info['tmdb']);
+
+    // At once: two screens may load the same series at the same time.
+    await _database.transaction(() async {
+      await _database.clearSeriesData(seriesId, _playlistId);
+      await _database.insertSeriesInfo(
+        SeriesInfosCompanion(
+          seriesId: drift.Value(seriesId),
+          playlistId: drift.Value(_playlistId),
+          name: drift.Value(text(['name', 'title'], stream?.name)),
+          cover: drift.Value(text(['cover', 'cover_big'], stream?.cover)),
+          plot: drift.Value(text(['plot', 'description'], stream?.plot)),
+          cast: drift.Value(text(['cast', 'actors'], stream?.cast)),
+          director: drift.Value(text(['director'], stream?.director)),
+          genre: drift.Value(text(['genre'], stream?.genre)),
+          releaseDate: drift.Value(
+            text(
+              ['releaseDate', 'release_date', 'releasedate'],
+              stream?.releaseDate,
+            ),
+          ),
+          lastModified: drift.Value(
+            text(['last_modified'], stream?.lastModified),
+          ),
+          rating: drift.Value(text(['rating'], stream?.rating)),
+          rating5based: drift.Value(
+            (safeDouble(info['rating_5based']) ?? stream?.rating5based ?? 0)
+                .toInt(),
+          ),
+          backdropPath: drift.Value(
+            getFirstBackdropPath(info['backdrop_path']) ??
+                getFirstBackdropPath(stream?.backdropPath),
+          ),
+          youtubeTrailer: drift.Value(
+            text(['youtube_trailer'], stream?.youtubeTrailer),
+          ),
+          episodeRunTime: drift.Value(
+            text(['episode_run_time'], stream?.episodeRunTime),
+          ),
+          categoryId: drift.Value(
+            xtreamCategoryId(info).isNotEmpty
+                ? xtreamCategoryId(info)
+                : stream?.categoryId ?? '',
+          ),
+        ),
+      );
+      for (final season in seasons.values) {
+        await _database.insertSeason(season);
       }
-
-      final seasons = data['seasons'];
-      if (seasons is List && seasons.isNotEmpty) {
-        for (final season in seasons) {
-          final seasonCompanion = SeasonsCompanion(
+      for (final e in episodes) {
+        final info = xtreamMap(e.data['info']);
+        await _database.insertEpisode(
+          EpisodesCompanion(
             seriesId: drift.Value(seriesId),
             playlistId: drift.Value(_playlistId),
-            airDate: drift.Value(safeString(season['air_date'])),
-            episodeCount: drift.Value(safeInt(season['episode_count'])),
-            seasonId: drift.Value(safeInt(season['id']) ?? 0),
-            name: drift.Value(safeString(season['name'])),
-            overview: drift.Value(safeString(season['overview'])),
-            seasonNumber: drift.Value(safeInt(season['season_number']) ?? 1),
-            voteAverage: drift.Value(safeInt(season['vote_average'])),
-            cover: drift.Value(safeString(season['cover'])),
-            coverBig: drift.Value(safeString(season['cover_big'])),
-          );
-
-          await _database.insertSeason(seasonCompanion);
-        }
-      }
-
-      final episodes = data['episodes'];
-      Set<int> seasonNumbersFromEpisodes = {};
-
-      if (episodes is Map<String, dynamic>) {
-        for (final seasonKey in episodes.keys) {
-          final seasonEpisodes = episodes[seasonKey];
-
-          if (seasonEpisodes is List) {
-            for (final episode in seasonEpisodes) {
-              dynamic info = episode['info'];
-
-              int seasonNumber = safeInt(episode['season']) ?? 0;
-              if (seasonNumber == 0) {
-                seasonNumber = safeInt(seasonKey) ?? 1;
-              }
-              seasonNumbersFromEpisodes.add(seasonNumber);
-
-              final episodeCompanion = EpisodesCompanion(
-                seriesId: drift.Value(seriesId),
-                playlistId: drift.Value(_playlistId),
-                episodeId: drift.Value(safeString(episode['id'])),
-                episodeNum: drift.Value(safeInt(episode['episode_num']) ?? 0),
-                title: drift.Value(safeString(episode['title'])),
-                containerExtension: drift.Value(
-                  safeString(episode['container_extension']),
-                ),
-                season: drift.Value(seasonNumber),
-                customSid: drift.Value(safeString(episode['custom_sid'])),
-                added: drift.Value(safeString(episode['added'])),
-                directSource: drift.Value(safeString(episode['direct_source'])),
-
-                tmdbId: drift.Value(
-                  safeInt(info is Map ? info['tmdb_id'] : null),
-                ),
-                releasedate: drift.Value(
-                  safeString(info is Map ? info['releasedate'] : null),
-                ),
-                plot: drift.Value(
-                  safeString(info is Map ? info['plot'] : null),
-                ),
-                durationSecs: drift.Value(
-                  safeInt(info is Map ? info['duration_secs'] : null),
-                ),
-                duration: drift.Value(
-                  safeString(info is Map ? info['duration'] : null),
-                ),
-                movieImage: drift.Value(
-                  safeString(info is Map ? info['movie_image'] : null),
-                ),
-                bitrate: drift.Value(
-                  safeInt(info is Map ? info['bitrate'] : null),
-                ),
-                rating: drift.Value(
-                  safeDouble(info is Map ? info['rating'] : null),
-                ),
-              );
-
-              try {
-                await _database.insertEpisode(episodeCompanion);
-              } catch (e) {
-                _logError('Insert Episode ${episode['id']}', e);
-              }
-            }
-          }
-        }
-      }
-
-      if (seasonNumbersFromEpisodes.isNotEmpty) {
-        final existingSeasons = await _database.getSeasonsBySeriesId(
-          seriesId,
-          _playlistId,
+            episodeId: drift.Value(xtreamId(e.data['id'])),
+            episodeNum: drift.Value(e.number),
+            title: drift.Value(safeString(e.data['title'])),
+            containerExtension: drift.Value(
+              xtreamExtension(e.data['container_extension']),
+            ),
+            season: drift.Value(e.season),
+            customSid: drift.Value(safeString(e.data['custom_sid'])),
+            added: drift.Value(safeString(e.data['added'])),
+            directSource: drift.Value(safeString(e.data['direct_source'])),
+            tmdbId: drift.Value(safeInt(info['tmdb_id'])),
+            releasedate: drift.Value(
+              safeString(info['releasedate'] ?? info['release_date']),
+            ),
+            plot: drift.Value(safeString(info['plot'])),
+            durationSecs: drift.Value(safeInt(info['duration_secs'])),
+            duration: drift.Value(safeString(info['duration'])),
+            movieImage: drift.Value(safeString(info['movie_image'])),
+            bitrate: drift.Value(safeInt(info['bitrate'])),
+            rating: drift.Value(safeDouble(info['rating'])),
+          ),
         );
-        final existingSeasonNumbers = existingSeasons
-            .map((s) => s.seasonNumber)
-            .toSet();
-
-        for (final seasonNumber in seasonNumbersFromEpisodes) {
-          if (!existingSeasonNumbers.contains(seasonNumber)) {
-            int episodeCount = 0;
-            if (episodes is Map<String, dynamic>) {
-              for (final seasonKey in episodes.keys) {
-                final seasonEpisodes = episodes[seasonKey];
-                if (seasonEpisodes is List) {
-                  for (final episode in seasonEpisodes) {
-                    final epSeason =
-                        safeInt(episode['season']) ?? safeInt(seasonKey) ?? 1;
-                    if (epSeason == seasonNumber) {
-                      episodeCount++;
-                    }
-                  }
-                }
-              }
-            }
-
-            final seasonCompanion = SeasonsCompanion(
-              seriesId: drift.Value(seriesId),
-              playlistId: drift.Value(_playlistId),
-              airDate: drift.Value(null),
-              episodeCount: drift.Value(episodeCount),
-              seasonId: drift.Value(0),
-              name: drift.Value('$seasonNumber'),
-              overview: drift.Value(null),
-              seasonNumber: drift.Value(seasonNumber),
-              voteAverage: drift.Value(null),
-              cover: drift.Value(null),
-              coverBig: drift.Value(null),
-            );
-
-            await _database.insertSeason(seasonCompanion);
-          }
-        }
       }
-    } catch (e) {
-      _logError('Save series data', e);
-      rethrow;
-    }
+      // Survives to the cached path and to the search's matching by id.
+      if (tmdb > 0) {
+        await _database.updateSeriesStreamTmdbId(seriesId, _playlistId, tmdb);
+      }
+    });
+    return tmdb > 0 ? tmdb : stream?.tmdbId;
   }
 }

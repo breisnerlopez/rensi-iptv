@@ -1192,6 +1192,8 @@ class AppDatabase extends _$AppDatabase {
             categoryId: Value(liveStream.categoryId),
             epgChannelId: Value(liveStream.epgChannelId),
             playlistId: Value(liveStream.playlistId ?? ''),
+            tvArchive: Value(liveStream.tvArchive),
+            tvArchiveDuration: Value(liveStream.tvArchiveDuration),
           ),
         )
         .toList();
@@ -1583,7 +1585,9 @@ class AppDatabase extends _$AppDatabase {
     return (select(seriesInfos)..where(
           (tbl) =>
               tbl.seriesId.equals(seriesId) & tbl.playlistId.equals(playlistId),
-        ))
+        )
+          // Written twice by two loads at once, it would throw for ever.
+          ..limit(1))
         .getSingleOrNull();
   }
 
@@ -1650,7 +1654,9 @@ class AppDatabase extends _$AppDatabase {
           (tbl) =>
               tbl.playlistId.equals(playlistId) &
               tbl.episodeId.equals(episodeId),
-        ))
+        )
+          // Written twice by two loads at once, it would throw for ever.
+          ..limit(1))
         .getSingleOrNull();
   }
 

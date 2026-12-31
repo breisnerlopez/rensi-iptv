@@ -34,6 +34,7 @@ class M3uController extends ChangeNotifier {
   List<M3uItem>? _movies;
   List<M3uItem>? _series;
   List<Category>? _categories;
+  Map<(CategoryType, String), String> _knownCategoryIds = const {};
 
   bool _isLoading = false;
   String? _errorMessage;
@@ -111,6 +112,13 @@ class M3uController extends ChangeNotifier {
 
       if (_allChannels == null) return false;
       _groupedChannels = _groupChannels(_allChannels!);
+      // Same id after a refresh: hidden and PIN-locked categories are kept by
+      // id, and used to come back visible and unlocked.
+      final known = await appDatabase.getAllCategoriesByPlaylist(playlistId);
+      _knownCategoryIds = {
+        for (final list in known.values)
+          for (final c in list) (c.type, c.categoryName): c.categoryId,
+      };
 
       _categories = [
         ..._generateCategories(
@@ -130,7 +138,10 @@ class M3uController extends ChangeNotifier {
         ),
       ];
 
-      await appDatabase.insertCategories(_categories!);
+      await appDatabase.transaction(() async {
+        await appDatabase.deleteAllCategoriesByPlaylist(playlistId);
+        await appDatabase.insertCategories(_categories!);
+      });
 
       notifyListeners();
       return true;
@@ -152,7 +163,8 @@ class M3uController extends ChangeNotifier {
         .where((x) => x.contentType == contentType)
         .map(
           (x) => Category(
-            categoryId: uuid.v4(),
+            categoryId: _knownCategoryIds[(categoryType, x.categoryName)] ??
+                uuid.v4(),
             categoryName: x.categoryName,
             type: categoryType,
             parentId: 0,
@@ -240,13 +252,20 @@ class M3uController extends ChangeNotifier {
 
       if (m3uTempSeries.isNotEmpty) {
         var grouped = groupByName(m3uTempSeries);
-        var m3uSeries = convertToSeriesStreams(playlistId, grouped);
+        // A refresh used to add every show again under a new id, next to the
+        // old one: listed twice, and favourites and history left behind.
+        final known = {
+          for (final s in await (appDatabase.select(appDatabase.m3uSeries)
+                ..where((t) => t.playlistId.equals(playlistId)))
+              .get())
+            s.name: s.seriesId,
+        };
+        var m3uSeries = convertToSeriesStreams(playlistId, grouped, known);
+        final idOf = {for (final s in m3uSeries) s.name: s.seriesId};
         var m3uEpisodes = m3uTempSeries.map((x) {
           return M3uEpisode(
             playlistId: playlistId,
-            seriesId: m3uSeries.firstWhere((series) {
-              return series.name == x.name;
-            }).seriesId,
+            seriesId: idOf[x.name]!,
             seasonNumber: x.seasonNumber,
             episodeNumber: x.episodeNumber,
             name: x.m3uItem.name!,
@@ -255,17 +274,16 @@ class M3uController extends ChangeNotifier {
           );
         }).toList();
 
-        await appDatabase.insertM3uSeries(
-          m3uSeries.map((x) {
-            return x.toCompanion();
-          }).toList(),
-        );
-
-        await appDatabase.insertM3uEpisodes(
-          m3uEpisodes.map((x) {
-            return x.toCompanion();
-          }).toList(),
-        );
+        await appDatabase.transaction(() async {
+          await appDatabase.deleteM3uSeriesByPlaylistId(playlistId);
+          await appDatabase.deleteM3uEpisodesByPlaylistId(playlistId);
+          await appDatabase.insertM3uSeries(
+            m3uSeries.map((x) => x.toCompanion()).toList(),
+          );
+          await appDatabase.insertM3uEpisodes(
+            m3uEpisodes.map((x) => x.toCompanion()).toList(),
+          );
+        });
       }
 
       return true;
@@ -397,8 +415,9 @@ class M3uController extends ChangeNotifier {
 
   List<M3uSerie> convertToSeriesStreams(
     String playlistId,
-    Map<String, List<M3uTempSeries>> grouped,
-  ) {
+    Map<String, List<M3uTempSeries>> grouped, [
+    Map<String, String> knownIds = const {},
+  ]) {
     List<M3uSerie> result = [];
 
     grouped.forEach((name, episodes) {
@@ -409,7 +428,7 @@ class M3uController extends ChangeNotifier {
           playlistId: playlistId,
           categoryId: first.m3uItem.categoryId,
           name: name,
-          seriesId: uuid.v4(),
+          seriesId: knownIds[name] ?? uuid.v4(),
         ),
       );
     });

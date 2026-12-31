@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/utils/type_convertions.dart';
+import 'package:rensi_iptv/utils/xtream_json.dart';
 
 class LiveStream {
   final String streamId;
@@ -32,10 +33,10 @@ class LiveStream {
 
   factory LiveStream.fromJson(Map<String, dynamic> json, String playlistId) {
     return LiveStream(
-      streamId: safeString(json['stream_id']),
+      streamId: xtreamId(json['stream_id']),
       name: safeString(json['name']),
       streamIcon: safeString(json['stream_icon']),
-      categoryId: safeString(json['category_id']),
+      categoryId: xtreamCategoryId(json),
       epgChannelId: safeString(json['epg_channel_id']),
       playlistId: safeString(playlistId),
       tvArchive: _asInt(json['tv_archive']),
@@ -71,9 +72,6 @@ class LiveStream {
 
   /// Xtream returns these as either ints or numeric strings ("0"/"1"/"7").
   static int _asInt(dynamic v) {
-    if (v is int) return v;
-    if (v is num) return v.toInt();
-    if (v is String) return int.tryParse(v.trim()) ?? 0;
-    return 0;
+    return safeInt(v);
   }
 }
