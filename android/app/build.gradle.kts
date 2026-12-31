@@ -15,6 +15,12 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
 
+// Variante QA (`assembleQa`): app aparte que convive con la real en la misma TV.
+// La clave se pasa por entorno o propiedad de Gradle; nunca vive en el repo.
+// Sin ella se usa la clave debug por defecto de la máquina. Ver docs/QA.md.
+fun qaSetting(property: String, env: String): String? =
+    (project.findProperty(property) as String? ?: System.getenv(env))?.takeIf { it.isNotBlank() }
+
 android {
     namespace = "info.breisner.rensi.iptv"
     compileSdk = 36
@@ -42,6 +48,18 @@ android {
                 storePassword = keystoreProperties["storePassword"] as String?
             }
         }
+        create("qa") {
+            val keystore = qaSetting("rensiQaKeystore", "RENSI_QA_KEYSTORE")
+            if (keystore != null) {
+                storeFile = file(keystore)
+                storePassword =
+                    qaSetting("rensiQaKeystorePassword", "RENSI_QA_KEYSTORE_PASSWORD") ?: "android"
+                keyAlias = qaSetting("rensiQaKeyAlias", "RENSI_QA_KEY_ALIAS") ?: "androiddebugkey"
+                keyPassword = qaSetting("rensiQaKeyPassword", "RENSI_QA_KEY_PASSWORD") ?: "android"
+            } else {
+                initWith(getByName("debug"))
+            }
+        }
     }
 
     defaultConfig {
@@ -50,6 +68,7 @@ android {
         targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["appLabel"] = "Rensi IPTV"
     }
 
     buildTypes {
@@ -68,6 +87,32 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // signingConfig tanımlanmıyor - imzasız build
         }
+
+        // App de pruebas: mismo código y optimización que release (AOT, R8),
+        // con otro paquete, nombre, icono y firma. Las órdenes de prueba
+        // (siembra, reproducción directa) exigen además `RENSI_QA` en Dart.
+        create("qa") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("qa")
+            applicationIdSuffix = ".qa"
+            versionNameSuffix = "-qa"
+            manifestPlaceholders["appLabel"] = "Rensi QA"
+        }
+    }
+}
+
+// Flutter copia los build types de la app a cada plugin tal cual, y ahí `qa`
+// rompería (sufijo de paquete) o los minificaría sueltos. Se adelanta un `qa`
+// propio en cada biblioteca, igual a su release; el de Flutter ya no lo pisa.
+rootProject.subprojects {
+    plugins.withId("com.android.library") {
+        extensions.configure<com.android.build.api.dsl.LibraryExtension> {
+            if (buildTypes.findByName("qa") == null) {
+                buildTypes.create("qa") { initWith(buildTypes.getByName("release")) }
+            }
+        }
     }
 }
 
@@ -82,4 +127,8 @@ dependencies {
     // Android TV / Google TV home screen: preview channels (rows) and the
     // "Watch Next" row. See TvHomePublisher.kt.
     implementation("androidx.tvprovider:tvprovider:1.0.0")
+
+    // --- Dependencias SOLO de la variante QA (sondas, herramientas de prueba).
+    // Van aquí con "qaImplementation"("grupo:artefacto:versión"); nunca con
+    // `implementation`, que las metería también en la app real.
 }
