@@ -102,6 +102,10 @@ void main() {
     await real(t);
     expect(find.textContaining('Vuelve a enviarlo'), findsOneWidget);
     await key(t, kUp);
+    expect(focusedKey(), 'f:enviado:ajustes');
+    await key(t, kLeft);
+    expect(focusedKey(), 'f:enviado:restaurar');
+    await key(t, kLeft);
     expect(focusedKey(), 'f:enviado:lista');
     await key(t, kOk);
     await real(t);

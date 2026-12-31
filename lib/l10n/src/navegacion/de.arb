@@ -49,5 +49,6 @@
   "nav_list_none": "Nichts dieser Art in deiner Liste",
   "nav_show": "Einblenden",
   "nav_hide": "Ausblenden",
-  "nav_order_done": "Fertig"
+  "nav_order_done": "Fertig",
+  "nav_settings_no_list_help": "Sprache, Textgröße, Übertragung an den TV, Drive und Diagnose"
 }
