@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/rensi_focus.dart';
 import 'package:rensi_iptv/design/rensi_tokens.dart';
 import 'package:rensi_iptv/design/rensi_typography.dart';
+import 'package:rensi_iptv/l10n/app_localizations.dart';
 
 enum RensiButtonStyle { primary, secondary, text, destructive }
 
@@ -119,7 +120,11 @@ class RensiButton extends StatelessWidget {
       fill: fill,
       tone: tone,
       reveal: reveal,
-      semanticLabel: label,
+      semanticLabel: loading
+          ? [label, AppLocalizations.of(context)?.dis_loading]
+              .whereType<String>()
+              .join(', ')
+          : label,
       selected: selected,
       showEmber: false,
       child: ConstrainedBox(

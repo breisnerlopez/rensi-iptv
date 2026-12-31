@@ -50,6 +50,7 @@ class CastErrorCode {
   static const unsupported = 'unsupported'; // contenedor o códec
   static const network = 'network'; // sin conexión con el servidor
   static const timeout = 'timeout'; // no arrancó a tiempo
+  static const tvClosed = 'tv_closed'; // en segundo plano y sin permiso
   static const badLoad = 'bad_load'; // LOAD ilegible
   static const unknown = 'unknown';
 

@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/a11y/active_localizations.dart';
 import 'package:rensi_iptv/models/category.dart';
 import 'package:rensi_iptv/models/category_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
@@ -68,7 +69,7 @@ class PlaylistContentState {
           );
           items = m3uItems?.map((x) => ContentItem(
             x.id,
-            x.name ?? 'NO NAME',
+            x.name ?? activeLocalizations().acc_no_name,
             x.tvgLogo ?? '',
             ContentType.liveStream,
             m3uItem: x,

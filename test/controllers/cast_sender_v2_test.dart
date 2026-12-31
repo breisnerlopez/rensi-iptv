@@ -339,6 +339,11 @@ void main() {
   test('dirección escrita a mano', () {
     expect(c.connectToAddress('no vale/esto'), isFalse);
     expect(c.connectToAddress(''), isFalse);
+    final typed = CastDevice(name: '10.0.0.5', host: '10.0.0.5', port: 1);
+    expect(typed.named('Salón').name, 'Salón');
+    expect(typed.named('').name, '10.0.0.5');
+    expect(typed.named('Salón').named('Otra').name, 'Salón',
+        reason: 'solo sustituye a la dirección');
   });
 
   test('TV v1: un título por LOAD, como siempre', () async {

@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/a11y/active_localizations.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -114,11 +115,12 @@ class ReminderService {
       return false;
     }
 
-    const details = NotificationDetails(
+    final loc = activeLocalizations();
+    final details = NotificationDetails(
       android: AndroidNotificationDetails(
         'epg_reminders',
-        'Programme reminders',
-        channelDescription: 'Reminds you before a scheduled programme starts',
+        loc.acc_reminders_channel,
+        channelDescription: loc.acc_reminders_channel_help,
         importance: Importance.high,
         priority: Priority.high,
       ),

@@ -12,7 +12,7 @@
   "drv_backup_last": "Copia más reciente: {date} · {device} · {size}",
   "drv_backup_last_failed": "El último intento falló. {reason}",
   "drv_backup_never": "Este aparato aún no tiene copias",
-  "drv_backup_now": "Respaldar ahora",
+  "drv_backup_now": "Hacer una copia ahora",
   "drv_backup_title": "Copia en Google Drive",
   "drv_backup_where": "Las copias están en la carpeta «Rensi IPTV» de tu Drive. Se conservan las 10 últimas de cada aparato.",
   "drv_backup_working": "Guardando la copia…",

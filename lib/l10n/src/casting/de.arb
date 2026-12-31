@@ -105,5 +105,14 @@
   "cst_still_yes": "Weiterschauen",
   "cst_other_version": "Andere Version",
   "cst_forget_all": "Alle vergessen",
-  "cst_trusted_note": "Gekoppelte Telefone verbinden sich ohne Code, bis du sie vergisst."
+  "cst_trusted_note": "Gekoppelte Telefone verbinden sich ohne Code, bis du sie vergisst.",
+  "cst_send_season": "Staffel an den Fernseher senden",
+  "cst_err_tv_closed": "Der Fernseher kann das Video nicht selbst öffnen. Öffne Rensi auf dem Fernseher und versuche es erneut.",
+  "cst_open_alone": "Beim Empfang selbst öffnen",
+  "cst_open_alone_on": "Erlaubt: Rensi öffnet sich auch, wenn du in einer anderen App bist",
+  "cst_open_alone_off": "Aktiviere „Über anderen Apps einblenden“ für Rensi. Sonst muss Rensi auf dem Fernseher geöffnet sein.",
+  "cst_ready_note": "Bereit zum Empfang vom Handy",
+  "cst_channel_receive": "Vom Handy empfangen",
+  "cst_channel_receive_desc": "Hält den Fernseher für Handys erreichbar",
+  "cst_sent_row": "Vom Handy gesendet"
 }
