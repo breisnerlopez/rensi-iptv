@@ -15,6 +15,7 @@ import 'design/design.dart';
 import 'controllers/theme_provider.dart';
 import 'controllers/active_playlist_controller.dart';
 import 'controllers/cast_sender_controller.dart';
+import 'navigation/mobile/cast_entry.dart';
 import 'navigation/mobile/touch_chrome.dart';
 import 'services/app_navigator.dart';
 import 'services/open_with_service.dart';
@@ -22,6 +23,7 @@ import 'services/epg/epg_startup.dart';
 import 'services/tv_home_service.dart';
 import 'package:rensi_iptv/repositories/search_repository.dart';
 import 'package:rensi_iptv/services/assistant_search_service.dart';
+import 'widgets/cast/cast_flow.dart';
 import 'widgets/cast/cast_mini_controller.dart';
 import 'widgets/cast/tv_receiver_host.dart';
 import 'widgets/player/player_app_links.dart';
@@ -65,6 +67,8 @@ Future<void> main() async {
   RemoteKeyInterceptor.instance.install(); // botones del mando (lib/input)
   // Búsquedas del Asistente y Google TV, e índice de búsqueda en reposo.
   unawaited(AssistantSearchService.instance.start());
+  // Botón «Enviar a la TV» de la barra superior y del raíl de tableta.
+  if (!ResponsiveHelper.isTelevisionDevice) CastEntry.openRemote = startCastRemote;
   // «Abrir con Rensi»: listas .m3u y vídeos de otras apps.
   unawaited(OpenWithService.instance.start());
   SearchRepository.warmUpWhenIdle();
