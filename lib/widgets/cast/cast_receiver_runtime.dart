@@ -27,7 +27,9 @@ import '../../services/backup_service.dart';
 import '../../services/cast/cast_device_name.dart';
 import '../../services/cast/cast_events.dart';
 import '../../services/cast/cast_history_link.dart';
+import '../../l10n/app_localizations.dart';
 import '../../services/cast/cast_lan_address.dart';
+import '../../services/cast/cast_receiver_background.dart';
 import '../../services/cast/cast_protocol.dart';
 import '../../services/cast/cast_protocol_v2.dart';
 import '../../services/cast/cast_receiver_session.dart';
@@ -127,17 +129,21 @@ class CastReceiverRuntime extends ChangeNotifier {
     this.preferredPort = kCastDefaultPort,
     Future<List<InternetAddress>> Function()? lanAddresses,
     Stream<Object?>? networkChanges,
+    this.background = const CastReceiverBackground(),
   })  : _lanAddresses = lanAddresses ??
             (advertise
                 ? castLanAddresses
                 : () async => [InternetAddress.loopbackIPv4]),
-        _networkChanges = networkChanges, _navigator = navigator ?? (() => appNavigatorKey.currentState),
+        _networkChanges = networkChanges,
+        _navigator = navigator ?? (() => appNavigatorKey.currentState),
         _playerBuilder = playerBuilder;
 
   static final CastReceiverRuntime instance = CastReceiverRuntime();
 
   final NavigatorState? Function() _navigator;
   final CastPlayerBuilder? _playerBuilder;
+  final CastReceiverBackground background;
+
   /// Direcciones de la red local en las que escuchar; vacío = no hay red. Sin
   /// anuncio (pruebas), la del propio aparato.
   final Future<List<InternetAddress>> Function() _lanAddresses;
@@ -229,6 +235,7 @@ class CastReceiverRuntime extends ChangeNotifier {
         navigator: _navigator,
         resolveSource: _sourceOf,
         playerBuilder: _playerBuilder ?? defaultCastPlayer,
+        background: background,
       );
       late final CastReceiverSession session;
       final service = TvReceiverService(
@@ -271,6 +278,7 @@ class CastReceiverRuntime extends ChangeNotifier {
       }
       _service = service;
       _listen(service, session);
+      if (advertise) unawaited(_keepAlive());
       if (const bool.fromEnvironment('RENSI_QA') ||
           const String.fromEnvironment('RENSI_QA') == '1') {
         // Solo en la app de pruebas: el guion lee de aquí puerto y código.
@@ -341,7 +349,28 @@ class CastReceiverRuntime extends ChangeNotifier {
     }
 
     _networkSub = changes.listen(soon, onError: (_) {});
-    _lifecycle = AppLifecycleListener(onResume: soon);
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        soon();
+        if (_service != null) unawaited(_keepAlive());
+      },
+      onPause: () => _port?.pauseHidden(),
+    );
+  }
+
+  /// Con otra app delante, Android congela las que no tienen un servicio así, y
+  /// la TV dejaría de aparecer en los teléfonos.
+  Future<void> _keepAlive() async {
+    final context = _navigator()?.context;
+    final loc = context != null && context.mounted
+        ? AppLocalizations.of(context)!
+        : lookupAppLocalizations(const Locale('en'));
+    await background.keepAlive(
+      title: _name.isEmpty ? 'Rensi' : _name,
+      text: loc.cst_ready_note,
+      channel: loc.cst_channel_receive,
+      channelDescription: loc.cst_channel_receive_desc,
+    );
   }
 
   bool _rebinding = false;
@@ -425,6 +454,7 @@ class CastReceiverRuntime extends ChangeNotifier {
     _networkSub = null;
     _lifecycle?.dispose();
     _lifecycle = null;
+    unawaited(background.release());
     await _tearDown();
     _setStatus(ReceiverStatus.error);
   }

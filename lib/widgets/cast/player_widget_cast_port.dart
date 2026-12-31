@@ -18,6 +18,7 @@ import '../../services/cast/cast_history_link.dart';
 import '../../services/cast/cast_playback_port.dart';
 import '../../services/cast/cast_player_bridge.dart';
 import '../../services/cast/cast_protocol_v2.dart';
+import '../../services/cast/cast_receiver_background.dart';
 import '../../services/cast/cast_receiver_server.dart';
 import '../../services/event_bus.dart';
 import '../../services/player_state.dart';
@@ -43,6 +44,7 @@ class PlayerWidgetCastPort implements CastPlaybackPort {
     this.resolveSource,
     this.playerBuilder = defaultCastPlayer,
     this.isLocalPlayer = _isPlayerWidget,
+    this.background = const CastReceiverBackground(),
   }) {
     final bus = EventBus();
     _subs.addAll([
@@ -53,8 +55,11 @@ class PlayerWidgetCastPort implements CastPlaybackPort {
                     .current.value?.player.state.buffer.inMilliseconds ??
                 0));
       }),
-      bus.on<bool>('cast_player_playing').listen(
-          (playing) => isOpen ? _add(CastPortPlaying(playing)) : null),
+      bus.on<bool>('cast_player_playing').listen((playing) {
+        if (!isOpen) return;
+        _playing = playing;
+        _add(CastPortPlaying(playing));
+      }),
       bus.on<double>('cast_player_volume').listen(
           (v) => isOpen ? _add(CastPortVolume(v)) : null),
       bus.on<double>('playback_speed_changed').listen(
@@ -71,6 +76,7 @@ class PlayerWidgetCastPort implements CastPlaybackPort {
   }
 
   final NavigatorState? Function() navigator;
+  final CastReceiverBackground background;
 
   /// La lista real de la TV para un LOAD, o null si no tiene esa fuente.
   final Playlist? Function(CastLoadRequest load)? resolveSource;
@@ -87,6 +93,7 @@ class PlayerWidgetCastPort implements CastPlaybackPort {
   ValueNotifier<CastPlayerRequest?>? _request;
   Route<void>? _route;
   int _seq = 0;
+  bool _playing = false;
   List<String> _ids = const [];
 
   /// Tras abrir, el motor puede anunciar un índice de paso antes del bueno.
@@ -193,6 +200,11 @@ class PlayerWidgetCastPort implements CastPlaybackPort {
     // Un «detener» (o un envío posterior) durante cualquiera de estas esperas
     // cambia [_seq] y esta apertura se abandona.
     final seq = ++_seq;
+    if (!await background.bringToFront()) {
+      if (seq == _seq) _add(const CastPortError(CastErrorCode.tvClosed));
+      return;
+    }
+    if (seq != _seq) return;
     if (!isOpen) await _closeLocalPlayer();
     if (seq != _seq) return;
     await _applyLanguages(load);
@@ -405,7 +417,19 @@ class PlayerWidgetCastPort implements CastPlaybackPort {
   }
 
   @override
-  void togglePlay() => EventBus().emit('cast_play_pause', true);
+  void togglePlay() {
+    void toggle() => EventBus().emit('cast_play_pause', true);
+    if (_playing || background.inFront) return toggle();
+    // Reanudar con otra app delante sonaría sin verse: antes, Rensi delante.
+    unawaited(background.bringToFront().then((ok) {
+      if (ok && isOpen) toggle();
+    }));
+  }
+
+  /// Otra app pasó delante: sin imagen no sigue sonando.
+  void pauseHidden() {
+    if (isOpen && _playing) togglePlay();
+  }
 
   @override
   void seek(int ms) => EventBus().emit('cast_seek', ms);

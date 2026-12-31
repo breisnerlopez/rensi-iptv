@@ -54,6 +54,12 @@
          apps' channels. See TvHomePublisher.kt. -->
     <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
 
+    <!-- Receptor de casting en la TV: seguir localizable con otra app delante
+         (CastReceiverService.kt) y poder abrirse al recibir un vídeo. Lo segundo
+         lo concede el usuario en los ajustes del sistema. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
     <!-- Actualizador (GitHub Releases): entregar el APK al instalador del sistema. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
@@ -207,6 +213,12 @@
             android:name="com.pravera.flutter_foreground_task.service.ForegroundService"
             android:foregroundServiceType="dataSync"
             android:stopWithTask="true"
+            android:exported="false" />
+
+        <!-- Receptor de casting de la TV. Ver CastReceiverService.kt. -->
+        <service
+            android:name=".cast.CastReceiverService"
+            android:foregroundServiceType="connectedDevice"
             android:exported="false" />
 
         <!-- Posters of the cards on the TV home screen, read by the launcher

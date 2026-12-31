@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/localization_extension.dart';
 import '../../repositories/user_preferences.dart';
+import '../../services/cast/cast_receiver_background.dart';
 import '../../services/cast/cast_trust_store.dart';
 import '../../utils/responsive_helper.dart';
 import 'cast_flow.dart';
@@ -79,6 +80,7 @@ class _TvCastSettings extends StatelessWidget {
               subtitle: on ? null : Text(loc.cast_retry),
               onTap: runtime.starting ? null : runtime.start,
             ),
+            _OpenAloneTile(runtime.background),
             _Trusted(
               title: loc.cst_trusted_phones,
               note: loc.cst_trusted_note,
@@ -103,6 +105,49 @@ class _TvCastSettings extends StatelessWidget {
   static Future<String?> _askName(BuildContext context, String current) =>
       showDialog<String>(
           context: context, builder: (_) => _NameDialog(current));
+}
+
+/// Permiso para abrirse con otra app delante. Se concede en el sistema: el
+/// estado se vuelve a leer al regresar.
+class _OpenAloneTile extends StatefulWidget {
+  const _OpenAloneTile(this.background);
+  final CastReceiverBackground background;
+  @override
+  State<_OpenAloneTile> createState() => _OpenAloneTileState();
+}
+
+class _OpenAloneTileState extends State<_OpenAloneTile> {
+  late final AppLifecycleListener _lifecycle;
+  bool _allowed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _read);
+    _read();
+  }
+
+  Future<void> _read() async {
+    final allowed = await widget.background.canOpen();
+    if (mounted && allowed != _allowed) setState(() => _allowed = allowed);
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = context.loc;
+    return ListTile(
+      leading: Icon(_allowed ? RensiIcons.watchedOn : RensiIcons.info),
+      title: Text(loc.cst_open_alone),
+      subtitle: Text(_allowed ? loc.cst_open_alone_on : loc.cst_open_alone_off),
+      onTap: widget.background.askOpen,
+    );
+  }
 }
 
 class _NameDialog extends StatefulWidget {
