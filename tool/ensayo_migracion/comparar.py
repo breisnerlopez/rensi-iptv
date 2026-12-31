@@ -32,8 +32,8 @@ NOMBRES = {"favorites": "Favoritos y su orden", "watch_histories": "Historial y 
            "reminders": "Recordatorios"}
 
 
-def compara_tabla(t, a, b, campos=None):
-    dato = NOMBRES.get(t, "Tabla " + t)
+def compara_tabla(t, a, b, campos=None, dato=None):
+    dato = dato or NOMBRES.get(t, "Tabla " + t)
     if isinstance(a, dict):
         return anota(dato, a == b, "%s filas → %s" % (a.get("filas"), b.get("filas", b)))
     if isinstance(b, dict):
@@ -75,8 +75,11 @@ else:
     anota("Listas con su cuenta", ids(antes) == ids(b), "%d" % len(b["listas"]))
     # updated_at y el orden de creación los reescribe quien restaura.
     compara_tabla("favorites", antes["tablas"]["favorites"], b["tablas"]["favorites"],
-                  ("id", "playlist_id", "content_type", "stream_id", "m3u_item_id", "name"))
-    # El orden manual, los recordatorios y las descargas no iban en la copia de 2.23.0.
+                  ("id", "playlist_id", "content_type", "stream_id", "m3u_item_id", "name"), "Favoritos (sin su orden)")
+    orden = lambda x: {json.loads(r)["id"]: json.loads(r)["sort_order"] for r in x["tablas"]["favorites"]}
+    filas.append(("Orden manual de favoritos", "sí" if orden(antes) == orden(b) else "límite de 2.23.0",
+                  "" if orden(antes) == orden(b) else "la copia vieja no lo llevaba"))
+    # Los recordatorios y las descargas no iban en la copia de 2.23.0.
     compara_tabla("watch_histories", antes["tablas"]["watch_histories"], b["tablas"]["watch_histories"],
                   ("playlist_id", "content_type", "stream_id", "series_id", "watch_duration", "total_duration", "last_watched", "title"))
     copia = json.load(open(os.path.join(d, "copia.json"), encoding="utf8"))
