@@ -1868,6 +1868,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _tvControls?.dispose();
     _tvDelegate?.dispose();
     _failedChannelTimer?.cancel();
+    _glitchTimer?.cancel();
     // Cancel timer and save watch history one last time before disposing
     WidgetsBinding.instance.removeObserver(this);
     _watchHistoryTimer?.cancel();
@@ -2250,6 +2251,61 @@ class _PlayerWidgetState extends State<PlayerWidget>
     );
   }
 
+  /// Vigilancia tras un error suelto de descodificación.
+  Timer? _glitchTimer;
+  int _glitchStill = 0;
+
+  /// Un trozo que no se descodifica no detiene nada: solo si la posición se para
+  /// [_glitchLimit] segundos se reabre, con la espera y el tope de «Failed to
+  /// open». Un minuto avanzando lo da por superado.
+  void _watchGlitch(String error) {
+    if (!mounted || _playerDisposed || hasError) return;
+    if (_glitchTimer?.isActive ?? false) return;
+    final key = PlayerLinks.recallKey(contentItem);
+    final isLive = contentItem.contentType == ContentType.liveStream;
+    var last = _player.state.position;
+    var advanced = 0;
+    _glitchStill = 0;
+    _glitchTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted ||
+          _playerDisposed ||
+          hasError ||
+          _held ||
+          PlayerLinks.recallKey(contentItem) != key ||
+          (!isLive && _player.state.completed)) {
+        timer.cancel();
+        return;
+      }
+      final pos = _player.state.position;
+      final moved = pos > last;
+      last = pos;
+      if (moved) {
+        _glitchStill = 0;
+        if (++advanced < 60) return;
+        timer.cancel();
+        if (!_errorHandler.hasPending) _errorHandler.reset();
+        return;
+      }
+      // Parada a propósito, o ya hay quien la reabra.
+      if ((!_player.state.playing && !_player.state.completed) ||
+          _tvHidden ||
+          _seekInProgress ||
+          _pendingSeekTarget != null ||
+          _castCommitted ||
+          _reopenInProgress ||
+          _errorHandler.hasPending) {
+        _glitchStill = 0;
+        return;
+      }
+      if (++_glitchStill < _glitchLimit) return;
+      _glitchStill = advanced = 0;
+      _errorHandler.handleError(error, _reopenWhenFree, _showPlaybackError,
+          isLive: isLive, retry: true);
+    });
+  }
+
+  static const _glitchLimit = 10;
+
   /// Como [_reopenCurrent], sin perderse si hay otra apertura en marcha.
   Future<void> _reopenWhenFree() async {
     while (_reopenInProgress) {
@@ -2432,6 +2488,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   void _resetLiveWatchdogBaseline() {
     _lastLiveAdvanceAt = DateTime.now();
     _lastLivePosMs = _player.state.position.inMilliseconds;
+    _glitchStill = 0;
   }
 
   /// If a VOD failed because its cached container extension is stale, reopen
@@ -3202,7 +3259,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
         Playlist([
           Media(
             contentItem.url,
-            start: Duration(milliseconds: _resumeMsFor(watchHistory)),
+            start: contentItem.contentType == ContentType.liveStream
+                ? null
+                : Duration(milliseconds: _resumeMsFor(watchHistory)),
           ),
         ]),
         play: true,
@@ -3449,7 +3508,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // Keep the resume position fresh, but never index past the current
         // playlist length (guards against RangeError during open/reset).
         final medias = _player.state.playlist.medias;
-        if (currentItemIndex >= 0 && currentItemIndex < medias.length) {
+        // En directo no: mpv usa esta misma lista al cargar, y el canal recién
+        // pedido se abriría con un salto que no admite («Cannot seek»).
+        if (contentItem.contentType != ContentType.liveStream &&
+            currentItemIndex >= 0 &&
+            currentItemIndex < medias.length) {
           medias[currentItemIndex] = Media(contentItem.url, start: position);
         }
         // Debounce: guarda el historial ~5s tras la última actualización.
@@ -3616,6 +3679,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
       if (_plane?.absorbs(error) ?? false) return; // va a pasar a textura
       // Try to self-heal a stale container extension before surfacing anything.
       if (await _tryHealExtension(error)) return;
+      if (PlayerErrorHandler.isDecodeGlitch(error)) {
+        _watchGlitch(error);
+        return;
+      }
       _handlePlaybackError(error);
     });
 
