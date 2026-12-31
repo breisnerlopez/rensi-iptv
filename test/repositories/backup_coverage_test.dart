@@ -378,6 +378,7 @@ const _files = {
   'lib/diagnostics/diagnostic_log.dart': 'registro de este aparato',
   'lib/diagnostics/playback_recorder.dart': 'registro de este aparato',
   'lib/update/apk_downloader.dart': 'instalador descargado',
+  'lib/update/release_feed.dart': 'última respuesta de GitHub',
   'lib/services/drive/drive_library.dart':
       'índice de vídeos de Drive: se vuelve a crear',
   'lib/services/drive/drive_sync.dart':

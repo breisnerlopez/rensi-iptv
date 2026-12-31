@@ -9,6 +9,9 @@
   "color": 1,
   "fontSize": 1
  },
+ "lib/qa/qa_runtime.dart": {
+  "color": 1
+ },
  "lib/redesign/browse_redesign.dart": {
   "color": 4,
   "radio": 3,
@@ -83,9 +86,8 @@
   "color": 1
  },
  "lib/screens/m3u/new_m3u_playlist_screen.dart": {
-  "color": 1,
-  "radio": 19,
-  "icono": 11
+  "radio": 18,
+  "icono": 10
  },
  "lib/screens/m3u/series/m3u_episode_screen.dart": {
   "color": 1
@@ -103,6 +105,10 @@
   "peso": 4,
   "animación": 4
  },
+ "lib/screens/playlist_form_support.dart": {
+  "radio": 1,
+  "icono": 1
+ },
  "lib/screens/series/episode_screen.dart": {
   "color": 1
  },
@@ -113,12 +119,12 @@
   "peso": 2
  },
  "lib/screens/settings/category_settings_section.dart": {
-  "icono": 7
+  "icono": 3
  },
  "lib/screens/settings/general_settings_section.dart": {
   "color": 1,
   "fontSize": 1,
-  "icono": 54
+  "icono": 53
  },
  "lib/screens/settings/subtitle_settings_section.dart": {
   "color": 5,
@@ -127,7 +133,8 @@
   "peso": 4
  },
  "lib/screens/settings/tv_home_settings_card.dart": {
-  "icono": 6
+  "fontSize": 1,
+  "icono": 7
  },
  "lib/screens/tmdb_onboarding_screen.dart": {
   "radio": 3,
@@ -140,8 +147,8 @@
  },
  "lib/screens/xtream-codes/new_xtream_code_playlist_screen.dart": {
   "fontSize": 1,
-  "radio": 9,
-  "icono": 13
+  "radio": 8,
+  "icono": 12
  },
  "lib/screens/xtream-codes/xtream_code_data_loader_screen.dart": {
   "color": 26,
@@ -158,9 +165,6 @@
   "fontSize": 2,
   "radio": 1,
   "peso": 1
- },
- "lib/utils/backup_import_flow.dart": {
-  "icono": 2
  },
  "lib/utils/contrast.dart": {
   "color": 4
@@ -211,8 +215,8 @@
   "radio": 1
  },
  "lib/widgets/color_picker_tile_widget.dart": {
-  "color": 13,
-  "radio": 5
+  "color": 12,
+  "radio": 6
  },
  "lib/widgets/download_button.dart": {
   "color": 2,
@@ -232,6 +236,9 @@
  },
  "lib/widgets/live/now_playing_line.dart": {
   "radio": 1
+ },
+ "lib/widgets/parental_pin_dialog.dart": {
+  "icono": 1
  },
  "lib/widgets/player-buttons/back_button_widget.dart": {
   "color": 1,
@@ -307,8 +314,18 @@
   "color": 5,
   "peso": 2
  },
+ "lib/widgets/tv/tv_field_traversal.dart": {
+  "radio": 1
+ },
  "lib/widgets/tv/tv_keyboard.dart": {
   "radio": 4
+ },
+ "lib/widgets/tv/tv_page_focus.dart": {
+  "radio": 1
+ },
+ "lib/widgets/tv/tv_pin_pad.dart": {
+  "radio": 3,
+  "icono": 2
  },
  "lib/widgets/video_widget.dart": {
   "color": 3,

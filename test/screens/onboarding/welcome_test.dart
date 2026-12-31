@@ -269,6 +269,8 @@ void main() {
     ) async {
       Future<int> open({required bool justCreated}) async {
         await tester.runAsync(() => PlaylistService.savePlaylist(m3u()));
+        // Otra app desde cero: la anterior ya navegó.
+        await tester.pumpWidget(const SizedBox());
         late BuildContext context;
         await pumpOn(
           tester,
@@ -290,6 +292,7 @@ void main() {
       expect(find.byType(M3UHomeScreen), findsOneWidget);
       await tester.runAsync(() => PlaylistService.deletePlaylist('p1'));
       expect(await open(justCreated: true), 0);
+      await tester.pump(const Duration(seconds: 10)); // El aviso se va.
     });
 
     testWidgets('copia desde el teléfono: se revisa en la TV, se restaura sin '
