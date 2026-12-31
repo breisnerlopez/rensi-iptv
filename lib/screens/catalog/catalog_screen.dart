@@ -593,7 +593,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
       return RensiStateView.empty(
         icon: RensiIcons.filter,
         title: loc.cat_empty_filter,
-        message: here,
+        message: '$here\n${labels.filters(_c)}',
         actionLabel: loc.cat_clear_filters,
         onAction: () => _c.setFilter(CatalogFilter.none),
       );

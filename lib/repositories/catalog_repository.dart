@@ -149,6 +149,14 @@ class CatalogQuery {
   /// Categorías ocultas y, con el control parental cerrado, bloqueadas.
   final Set<String> excludedCategoryIds;
 
+  CatalogQuery withCategory(String id) => CatalogQuery(
+        scope: CatalogScope.category(id),
+        sort: sort,
+        filter: filter,
+        excludedCategoryIds: excludedCategoryIds,
+        provisional: provisional,
+      );
+
   CatalogSort get effectiveSort =>
       scope.type == CatalogScopeType.recent ? CatalogSort.added : sort;
 
@@ -230,7 +238,9 @@ class CatalogCategory {
   const CatalogCategory(this.id, this.name, this.count);
   final String id;
   final String name;
-  final int count;
+
+  /// Null si no se sabe (la misma categoría en varias listas).
+  final int? count;
 }
 
 /// Una inicial del catálogo: dónde empieza y cuántos títulos tiene.
