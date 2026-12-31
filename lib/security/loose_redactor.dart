@@ -52,9 +52,37 @@ final _mapEntry = RegExp(
 /// Cabeceras de autorización.
 final _header = RegExp(
   r'\b((?:proxy-)?authorization["' "'" r']?\s*[:=]\s*["' "'" r']?|'
-  r'(?:bearer|basic)\s+)(?:(?:bearer|basic)\s+)?[\w.~+/=\-]{6,}',
+  // Sin la cabecera delante, solo algo que parezca codificado: «Basic
+  // Instinct» es una película.
+  r'(?:bearer|basic)\s+(?=[\w.~+/=\-]*[\d+/=_]|[\w.~\-]{20}))'
+  r'(?:(?:bearer|basic)\s+)?[\w.~+/=\-]{6,}',
   caseSensitive: false,
 );
+
+/// `panel.tv/USUARIO/CLAVE/1.ts` y `panel.tv:8080/…`. Más exigente que
+/// [_hostPath]: en un título, «AC/DC» y «24/7» no son direcciones.
+final _bareAddress = RegExp(
+  r'(?<![\w:/.@\-])(?://)?((?:[\w\-]{1,63}\.){1,8}[a-z]{2,24}|'
+  r'(?:\d{1,3}\.){3}\d{1,3}|localhost)'
+  r'(?::\d{2,5}(?:/\S*)?|(?=/\S*(?:\.\w{2,4}|/\d+|\?\S+)(?:\s|$))/\S+)',
+  caseSensitive: false,
+);
+final _bareUserInfo = RegExp(
+  r'(?<![\w/@:])[^\s:/@]{1,200}:[^\s/@]{1,200}@(?=[\w\-]+(?:\.[\w\-]+)+)',
+);
+final _accountQuery = RegExp(
+  r'\b(username|password)=[^\s&]+',
+  caseSensitive: false,
+);
+
+/// Solo direcciones, para un título: las palabras de una película («Token»,
+/// «Password», «Basic»…) no se tocan aunque en un registro delaten un secreto.
+String redactAddresses(String text) => text
+    .replaceAllMapped(_encodedUrl, (m) => '${m[1]}$_m')
+    .replaceAllMapped(_bareAddress, (m) => '${m[1]}/$_m')
+    .replaceAllMapped(_streamPath, (m) => '/${m[1]}/$_m/$_m')
+    .replaceAllMapped(_accountQuery, (m) => '${m[1]}=$_m')
+    .replaceAll(_bareUserInfo, '$_m@');
 
 /// Reconocibles por su forma: Google (acceso, renovación, clave y secreto de
 /// cliente), JWT y GitHub.

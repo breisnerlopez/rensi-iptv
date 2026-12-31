@@ -53,6 +53,8 @@ void main() {
       r"SnackBar(content: Text('falló: $e'))",
       r"RensiToast.show(context, '$error', isError: true);",
       r"log('player', 'algo $url');",
+      '_set(CastPhase.error, error: e.toString());',
+      r"_error = '$e';",
     ]) {
       expect(rawErrors(bad), isNotEmpty, reason: bad);
     }
@@ -63,6 +65,7 @@ void main() {
       r"debugPrint('$count favoritos');",
       r"Text('S$s E$ep')",
       r"debugPrint('$enabled');",
+      '_set(CastPhase.error, error: scrubCredentials(e));',
     ]) {
       expect(rawErrors(good), isEmpty, reason: good);
     }
@@ -105,5 +108,13 @@ Iterable<(int, String)> rawErrors(String source) sync* {
     var call = source.substring(m.end, i);
     if (cleanUrl) call = call.replaceAll(r'$url', '');
     if (leak.hasMatch(call)) yield (m.start, call);
+  }
+  // Un error guardado para enseñarlo después: `_set(error: e.toString())`.
+  final kept = RegExp(
+    r'(?<=\b(?:\w*[eE]rror|\w*[mM]essage)\s{0,3}[:=]\s{0,20})'
+    r'''(?:(?:e|err|error|ex)\.toString\(\)|["']\$(?:\{)?(?:e|err|error|ex)\}?["'])''',
+  );
+  for (final m in kept.allMatches(source)) {
+    yield (m.start, m[0]!);
   }
 }

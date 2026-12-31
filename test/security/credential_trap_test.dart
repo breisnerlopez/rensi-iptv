@@ -31,6 +31,7 @@ import 'package:rensi_iptv/services/cast/cast_protocol.dart';
 import 'package:rensi_iptv/services/cast/cast_receiver_server.dart';
 import 'package:rensi_iptv/services/cast/local_file_server.dart';
 import 'package:rensi_iptv/services/downloads/direct_download_engine.dart';
+import 'package:rensi_iptv/services/downloads/download_request.dart';
 import 'package:rensi_iptv/services/external_player_service.dart';
 import 'package:rensi_iptv/services/m3u_parser.dart';
 import 'package:rensi_iptv/services/open_with_service.dart';
@@ -441,6 +442,25 @@ void main() {
         '${row.title} ${row.error} ${row.filePath} ${row.taskId}',
         'fila de la descarga',
       );
+    });
+
+    test('una lista que trae la dirección como título o identificador',
+        () async {
+      await h.account('p', 5);
+      for (final title in [trapUrl, '']) {
+        await h.service.enqueueAll([
+          DownloadRequest(
+            contentId: '$title$trapUrl',
+            contentType: 'vod',
+            title: title,
+            url: trapUrl,
+            playlistId: 'p',
+          ),
+        ]);
+        await h.settle();
+        final job = h.engine.started.last;
+        expectNoLeak('${job.title} ${job.path}', 'descarga');
+      }
     });
 
     test('el error de red llega tachado', () {

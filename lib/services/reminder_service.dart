@@ -129,8 +129,8 @@ class ReminderService {
 
     Future<void> doSchedule(AndroidScheduleMode mode) => _plugin.zonedSchedule(
           notifId,
-          title,
-          channelName,
+          scrubTitle(title),
+          channelName == null ? null : scrubTitle(channelName),
           tz.TZDateTime.from(fireAt, tz.local),
           details,
           androidScheduleMode: mode,

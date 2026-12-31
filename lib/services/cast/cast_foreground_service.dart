@@ -118,6 +118,8 @@ class CastForegroundService {
     String? nextLabel,
   }) async {
     init();
+    title = scrubTitle(title);
+    text = scrubTitle(text);
     try {
       final buttons = _buttons(playing, playLabel, pauseLabel, stopLabel,
           previousLabel: previousLabel, nextLabel: nextLabel);

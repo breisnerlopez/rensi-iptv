@@ -225,6 +225,23 @@ String scrubCredentials(Object? input, {String? username, String? password}) {
   return text;
 }
 
+/// [title] without the address a badly made M3U list may carry as a name. Unlike
+/// [scrubCredentials] it only touches addresses: a film may well be called
+/// "Basic Instinct" or "Token".
+String scrubTitle(String title) {
+  // Every address has one of these; a catalogue has a hundred thousand titles.
+  if (!_addressMark.hasMatch(title)) return title;
+  if (title.length > _maxScanLength) {
+    title = '${title.substring(0, _maxScanLength)}…';
+  }
+  return redactAddresses(title.replaceAllMapped(
+    _urlInText,
+    (m) => _maskUrlSafely(m[0]!),
+  ));
+}
+
+final RegExp _addressMark = RegExp('[/@%=]|:[0-9]');
+
 /// Masks a URL for display: shows *where* without showing *who*.
 String scrubUrlForDisplay(String? url) {
   if (url == null || url.isEmpty) return '';

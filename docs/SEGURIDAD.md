@@ -37,6 +37,8 @@ Fuera de alcance: un aparato con root o con `adb` autorizado, el proveedor de IP
 | Media | Secretos sin una dirección completa alrededor (ruta suelta, URL codificada, mapa impreso, cabecera) pasaban el tachado | `redactLooseSecrets`, segunda pasada de `scrubCredentials` | `loose_redactor_test`, `credential_trap_test` · registro |
 | Media | Con espera fija de 30 s, los 10.000 PIN se probaban en 17 h; varios intentos a la vez contaban como uno | Esperas de 30 s, 1, 5 y 15 min (unos 20 días); intentos de uno en uno | `parental_service_test` |
 | Media | Cancelar el PIN justo cuando llegaba el acierto dejaba la sesión desbloqueada y cerraba la pantalla de debajo | Una comprobación cancelada se descarta (si falla, cuenta) | `tv_settings_focus_test`, `pin_hash_test` |
+| Baja | Una lista M3U con la dirección como nombre enseñaba la cuenta en Inicio, avisos y descargas | `scrubTitle` al leer el elemento y al publicarlo: tacha direcciones, nunca palabras («Basic Instinct», «Token») | `scrub_title_test` |
+| Baja | Una carátula con la cuenta de una lista que no es la activa pasaba a la sesión multimedia | Se compara con todas las listas leídas, también en base64 o dentro de otra dirección | `scrub_title_test` |
 | Baja | Carátulas de TMDb pedidas en claro cuando el panel las da así: se ve qué títulos se miran | `upgradeSecureService` en las carátulas comunes y las tarjetas de Inicio | `network_policy_test` |
 | Baja | La TV devolvía al teléfono emparejado el error con el mensaje entero | Solo el tipo de error | `credential_trap_test` · casting |
 | Baja | Errores escritos o enseñados sin tachar, e informe de Inicio copiable en crudo | Tachado en origen | `log_guard_test`, `credential_trap_test` |
@@ -58,6 +60,7 @@ Ya estaba bien y ahora tiene test o se revisó: PIN con sal y comparación en ti
 dart tool/secret_scan.dart                       # lo que se subiría (también corre con los tests)
 dart tool/secret_scan.dart --historial           # lo que ya se subió alguna vez
 dart tool/secret_scan.dart --privado ~/lista.txt # textos exactos propios, fuera del repositorio
+RENSI_SECRET_LIST=$HOME/lista.txt flutter test test/security/secret_scan_test.dart # lo mismo, desde el test
 ```
 
 Nunca escribe el secreto, solo dónde está. Un falso positivo se marca en su línea con el comentario `secret-scan:ignore` y el motivo.
@@ -73,3 +76,8 @@ R8 ya está activo en la versión publicada. `proguard-rules.pro` conserva lo qu
 - **«Abrir con» y «Copiar dirección»** entregan la dirección completa: es lo que se pide al pulsarlos.
 - **El tráfico hacia el panel** va como lo ofrezca el panel.
 - **Sin `FLAG_SECURE`**: impediría las capturas de las pruebas.
+
+## Conectar a la TV por su nombre
+La TV solo atiende peticiones dirigidas a una dirección numérica: un nombre en la cabecera `Host` puede ser una web de fuera que se hace pasar por ella (DNS rebinding). Si en «Conectar a una dirección» se escribe un nombre (`salon.lan`), es el teléfono quien lo resuelve y llama por la dirección (`castNumericHosts`). Un nombre que el teléfono no sabe resolver no conecta.
+
+Un dominio de proveedor sin más señas no se distingue de una web normal: el escáner solo lo ve si está en la lista privada (uno por línea; `#` comenta).

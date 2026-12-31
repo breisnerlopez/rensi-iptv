@@ -318,7 +318,7 @@ class TvHomePayloads {
         'type': 'movie',
         'playlist': playlist.id,
         'category': v.categoryId,
-        'title': v.name,
+        'title': scrubTitle(v.name),
         'poster': safePoster(v.streamIcon, playlist),
         artKey: _art(v.streamIcon),
         'link': TvHomeLink(
@@ -334,7 +334,7 @@ class TvHomePayloads {
         'type': 'series',
         'playlist': playlist.id,
         'category': s.categoryId,
-        'title': s.name,
+        'title': scrubTitle(s.name),
         'poster': safePoster(s.cover, playlist),
         artKey: _art(s.cover),
         if ((s.plot ?? '').isNotEmpty) 'description': s.plot,
@@ -351,7 +351,7 @@ class TvHomePayloads {
         'type': 'live',
         'playlist': playlist.id,
         'category': l.categoryId,
-        'title': l.name,
+        'title': scrubTitle(l.name),
         'poster': safePoster(l.streamIcon, playlist),
         artKey: _art(l.streamIcon),
         'link': TvHomeLink(
@@ -370,7 +370,7 @@ class TvHomePayloads {
       'type': type,
       'playlist': playlist.id,
       'category': item.categoryId,
-      'title': item.name ?? '',
+      'title': scrubTitle(item.name ?? ''),
       'poster': safePoster(item.tvgLogo, playlist),
       artKey: _art(item.tvgLogo),
       groupKey: groupOf(item),
@@ -389,7 +389,7 @@ class TvHomePayloads {
         'type': 'series',
         'playlist': playlist.id,
         'category': s.categoryId,
-        'title': s.name,
+        'title': scrubTitle(s.name),
         'poster': safePoster(s.cover, playlist),
         artKey: _art(s.cover),
         'link': TvHomeLink(
@@ -461,11 +461,11 @@ class TvHomePayloads {
   }) {
     assert(!next || episode != null);
     final isSeries = h.contentType == ContentType.series;
-    final name = show?.name.trim() ?? '';
+    final name = scrubTitle(show?.name.trim() ?? '');
     final image = _art(show?.cover) ?? h.imagePath;
     final streamId = episode?.id ?? id ?? h.streamId;
     final seriesId = show?.id ?? h.seriesId;
-    final title = next ? episode!.title : h.title;
+    final title = scrubTitle(next ? episode!.title : h.title);
     return {
       'id': '$resumeIdPrefix:${h.playlistId}:'
           // Only unique within its show.
