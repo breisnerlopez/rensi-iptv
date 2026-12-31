@@ -206,6 +206,8 @@ class MainActivity : AudioServiceActivity() {
                                                 ?: false,
                                             resumeKeys = call.argument<List<String>>("resume")
                                                 .orEmpty().toSet(),
+                                            everything = call.argument<Boolean>("everything")
+                                                ?: false,
                                         ),
                                     )
                                     else -> tvHome.status()
@@ -226,6 +228,7 @@ class MainActivity : AudioServiceActivity() {
                     }
                 }
             }
+        tvHomeMethodChannel?.let(TvHomeJobService::askWhileAlive)
         // Launched by a home-screen card. Not when the system re-creates the
         // activity or reopens it from Recents: both replay the old intent and
         // would open the same title a second time.
