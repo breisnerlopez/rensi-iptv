@@ -5,9 +5,11 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/database/connection/file_copy_native.dart';
 import 'package:rensi_iptv/database/pre_upgrade_snapshot.dart';
 import 'package:rensi_iptv/repositories/catalog_repository.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/open.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -92,7 +94,20 @@ void main() {
       () async {
     buildV18();
     final old = read(schema);
+    // El volcado trae vacías las tablas que la siembra no toca: una fila en cada
+    // una, para que «intactas» no se cumpla de balde.
+    read((d) {
+      for (final t in old.keys) {
+        if (d.select('SELECT 1 FROM $t LIMIT 1').isNotEmpty) continue;
+        final cols = d.select('PRAGMA table_info($t)');
+        d.execute('INSERT INTO $t VALUES (${cols.map((_) => '?').join(',')})', [
+          for (final c in cols)
+            switch (c['type']) { 'INTEGER' => 1, 'REAL' => 7.5, _ => 'siete' },
+        ]);
+      }
+    });
     final before = read((d) => data(d, old));
+    expect(before.values, everyElement(isNotEmpty));
     expect(before['vod_streams'], hasLength(120));
     expect(before['favorites'], hasLength(1));
     expect(before['watch_histories'], hasLength(1));
@@ -172,18 +187,179 @@ void main() {
         ..execute('PRAGMA wal_autocheckpoint = 0')
         ..execute("DELETE FROM vod_streams WHERE stream_id = 'm1'");
       final copy = await snapshotBeforeUpgrade(File(path), 19);
+      expect(copy, isNotNull);
       live.dispose();
       final raw = sqlite3.open(p.join(copy!.path, 'rensi-iptv.sqlite'));
       expect(raw.select('SELECT COUNT(*) n FROM vod_streams').first['n'], 119);
       raw.dispose();
     });
 
-    test('solo conserva la última', () async {
-      Directory(p.join(root().path, '17')).createSync(recursive: true);
-      Directory(p.join(root().path, 'partial')).createSync();
+    test('la app murió escribiendo: la copia sale de lo último confirmado',
+        () async {
       buildV18();
-      await snapshotBeforeUpgrade(File(path), 19);
-      expect([for (final e in root().listSync()) p.basename(e.path)], ['18']);
+      final live = sqlite3.open(path)
+        ..execute('CREATE TABLE relleno(a INTEGER PRIMARY KEY, b TEXT)')
+        ..execute('WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c '
+            'WHERE x < 20000) INSERT INTO relleno SELECT x, hex(randomblob(100)) '
+            'FROM c')
+        ..execute('PRAGMA cache_size = 5') // desborda: escribe ya en el archivo
+        ..execute('BEGIN')
+        ..execute("UPDATE vod_streams SET name = 'A MEDIAS'")
+        ..execute('DELETE FROM relleno WHERE a % 2 = 0')
+        // Una migración cortada: la cabecera puede decir ya 19.
+        ..execute('PRAGMA user_version = 19');
+      final dead = Directory(p.join(dir.path, 'muerta'))..createSync();
+      final crashed = p.join(dead.path, 'rensi-iptv.sqlite');
+      for (final f in ['', '-journal']) {
+        File('$path$f').copySync('$crashed$f');
+      }
+      live
+        ..execute('ROLLBACK')
+        ..dispose();
+      expect(File('$crashed-journal').lengthSync(), greaterThan(0));
+
+      final copy = await snapshotBeforeUpgrade(File(crashed), 19);
+      for (final file in [p.join(copy!.path, 'rensi-iptv.sqlite'), crashed]) {
+        final raw = sqlite3.open(file);
+        expect(raw.userVersion, 18);
+        expect(raw.select('PRAGMA integrity_check').first.values, ['ok']);
+        expect(raw.select('SELECT COUNT(*) FROM relleno').first.values, [20000]);
+        expect(
+            raw
+                .select("SELECT COUNT(*) FROM vod_streams WHERE name = 'A MEDIAS'")
+                .first
+                .values,
+            [0]);
+        raw.dispose();
+      }
+      expect(copy.listSync().where((f) => f.path.contains('-journal')), isEmpty);
+    });
+
+    test('sin sitio: sacrifica las copias viejas y, si no basta, sigue sin copia',
+        () async {
+      buildV18();
+      final old = File(p.join(root().path, '17', 'rensi-iptv.sqlite'))
+        ..createSync(recursive: true);
+      var free = 1 << 40;
+      expect(await snapshotBeforeUpgrade(File(path), 19, freeBytes: (_) => free),
+          isNotNull);
+      expect(old.existsSync(), isTrue);
+      free = 60 << 20; // cabe dos veces la base, pero no el margen
+      File(path).writeAsBytesSync(List.filled(12 << 20, 0), mode: FileMode.append);
+      expect(await snapshotBeforeUpgrade(File(path), 19, freeBytes: (_) => free),
+          isNull);
+      expect(root().existsSync(), isFalse);
+      await migrate();
+      expect(read((d) => d.userVersion), 19);
+    });
+
+    test('mide el espacio libre de verdad', () {
+      expect(freeBytesAt(dir.path), greaterThan(1 << 20));
+      expect(freeBytesAt('/no/existe'), isNull);
+    });
+
+    test('conserva las dos últimas, y ninguna más de dos semanas', () async {
+      File copyOf(int v, Duration age) =>
+          File(p.join(root().path, '$v', 'rensi-iptv.sqlite'))
+            ..createSync(recursive: true)
+            ..setLastModifiedSync(DateTime.now().subtract(age));
+      copyOf(15, const Duration(days: 1));
+      copyOf(16, const Duration(days: 1));
+      copyOf(17, const Duration(days: 1));
+      Directory(p.join(root().path, 'partial')).createSync();
+      List<String> kept() =>
+          [for (final e in root().listSync()) p.basename(e.path)]..sort();
+      buildV18();
+      await prepareDatabaseFile(File(path), 19);
+      expect(kept(), ['17', '18']);
+      await migrate();
+      copyOf(17, snapshotLife + const Duration(hours: 1));
+      await prepareDatabaseFile(File(path), 19);
+      expect(kept(), ['18']);
+      // Copiada con el reloj sin poner en hora: el plazo empieza ahora.
+      final odd = File(p.join(root().path, '18', 'rensi-iptv.sqlite'))
+        ..setLastModifiedSync(DateTime(1970, 1, 2));
+      await prepareDatabaseFile(File(path), 19);
+      expect(odd.lastModifiedSync().year, DateTime.now().year);
+    });
+
+    group('restaurar', () {
+      setUp(() {
+        TestWidgetsFlutterBinding.ensureInitialized();
+        SharedPreferences.setMockInitialValues(
+            {'tema': 'oscuro', 'n': 3, 'x': 1.0, 'si': true, 'l': ['a']});
+      });
+
+      int titles() =>
+          read((d) => d.select('SELECT COUNT(*) n FROM vod_streams').first['n']
+              as int);
+
+      test('vuelve a la base y las preferencias de antes, y se migra otra vez',
+          () async {
+        buildV18();
+        await prepareDatabaseFile(File(path), 19);
+        await migrate();
+        read((d) => d.execute('DELETE FROM vod_streams'));
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('tema', 'claro');
+        await prefs.setString('nueva', 'v19');
+        await prefs.remove('l');
+
+        final info = await preMigrationSnapshot(directory: dir);
+        expect(info!.schema, 18);
+        expect(info.bytes, greaterThan(0));
+        expect(await restorePreMigrationSnapshot(directory: dir), isTrue);
+        expect(titles(), 0, reason: 'nada cambia hasta el próximo arranque');
+
+        // Un diario ajeno no debe aplicarse a la base restaurada.
+        File('$path-journal').writeAsStringSync('resto');
+        await prepareDatabaseFile(File(path), 19);
+        expect(read((d) => d.userVersion), 18);
+        expect(titles(), 120);
+        expect(File('$path-journal').existsSync(), isFalse);
+        expect(prefs.get('tema'), 'oscuro');
+        expect(prefs.get('n'), 3);
+        expect(prefs.get('x'), 1.0);
+        expect(prefs.get('si'), true);
+        expect(prefs.getStringList('l'), ['a']);
+        expect(prefs.get('nueva'), 'v19');
+
+        await migrate();
+        expect(titles(), 120);
+        await prepareDatabaseFile(File(path), 19);
+        expect(titles(), 120, reason: 'se restaura una sola vez');
+        expect(await preMigrationSnapshot(directory: dir), isNotNull,
+            reason: 'la red sigue puesta');
+        expect(Directory(p.join(root().path, 'sustituida')).existsSync(), isTrue);
+      });
+
+      test('un corte a mitad se termina en el siguiente arranque', () async {
+        buildV18();
+        await prepareDatabaseFile(File(path), 19);
+        await migrate();
+        await restorePreMigrationSnapshot(directory: dir);
+        // La base ya se apartó, pero la copia aún no ocupa su sitio.
+        File(path).renameSync(p.join(
+            (Directory(p.join(root().path, 'sustituida'))..createSync()).path,
+            'rensi-iptv.sqlite'));
+        await prepareDatabaseFile(File(path), 19);
+        expect(read((d) => d.userVersion), 18);
+        expect(titles(), 120);
+      });
+
+      test('sin copia, o con la copia truncada, no toca nada', () async {
+        expect(await restorePreMigrationSnapshot(directory: dir), isFalse);
+        buildV18();
+        await prepareDatabaseFile(File(path), 19);
+        await migrate();
+        expect(await restorePreMigrationSnapshot(directory: dir), isTrue);
+        final copy = File(p.join(root().path, '18', 'rensi-iptv.sqlite'));
+        copy.writeAsBytesSync(copy.readAsBytesSync().sublist(0, 5000));
+        await prepareDatabaseFile(File(path), 19);
+        expect(read((d) => d.userVersion), 19);
+        expect(await preMigrationSnapshot(directory: dir), isNull);
+        expect(await restorePreMigrationSnapshot(directory: dir), isFalse);
+      });
     });
 
     test('instalación nueva o archivo ilegible: ni copia ni error', () async {
