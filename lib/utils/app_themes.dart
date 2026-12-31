@@ -409,14 +409,14 @@ class AppThemes {
       inputDecorationTheme: base.inputDecorationTheme.copyWith(
         focusedBorder: OutlineInputBorder(
           borderSide: BorderSide(color: ring, width: 3),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: RensiRadius.controlAll,
         ),
         // Con error, el anillo de siempre Y el rojo por dentro: solo en rojo, el
         // campo enfocado no se distinguía de los demás que también fallan.
         focusedErrorBorder: _FocusedErrorBorder(
           ring: ring,
           borderSide: BorderSide(color: scheme.error, width: 5),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: RensiRadius.controlAll,
         ),
       ),
     );

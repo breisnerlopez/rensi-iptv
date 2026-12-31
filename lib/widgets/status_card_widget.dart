@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/api_response.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
@@ -61,21 +62,17 @@ class _StatusCardWidgetState extends State<StatusCardWidget> {
   Widget build(BuildContext context) {
     final loc = context.loc;
     final info = widget.serverInfo;
-    final scheme = Theme.of(context).colorScheme;
+    final c = RensiColors.of(context);
     final account = SubscriptionUtils.getStatusColor(info, context);
     final (icon, color, title) = _checking
-        ? (Icons.sync, scheme.onSurfaceVariant, loc.foc_checking_server)
+        ? (RensiIcons.refresh, c.text2, loc.foc_checking_server)
         : _problem != null
-            ? (Icons.error, scheme.error, loc.no_connection)
-            : (
-                account == Colors.orange
-                    ? Icons.warning
-                    : account == Colors.red
-                        ? Icons.error
-                        : Icons.check_circle,
-                account == Colors.grey ? Colors.green : account,
-                loc.connected,
-              );
+            ? (RensiIcons.error, c.errorText, loc.no_connection)
+            : account == Colors.red
+                ? (RensiIcons.error, c.errorText, loc.connected)
+                : account == Colors.orange
+                    ? (RensiIcons.warning, c.gold, loc.connected)
+                    : (RensiIcons.watchedOn, c.ok, loc.connected);
     final details = [
       if (!_checking && _problem != null) _problem!,
       if (info != null)
