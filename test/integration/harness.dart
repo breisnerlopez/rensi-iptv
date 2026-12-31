@@ -285,7 +285,9 @@ String focusedInfo() {
     if (w is ButtonStyleButton) kind = w.runtimeType.toString();
     if (w is FloatingActionButton) kind = 'FAB';
     if (w is InkWell && kind == 'focus') kind = 'InkWell';
-    if (label == null && w is Text && (w.data?.trim().isNotEmpty ?? false)) {
+    if (label == null && w is Text && 
+        // La inicial que hace de carátula no es el nombre.
+        (w.data?.trim().length ?? 0) > 1) {
       label = w.data;
     }
     el.visitChildren(visit);
