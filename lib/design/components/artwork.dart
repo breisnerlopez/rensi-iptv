@@ -119,6 +119,8 @@ class RensiArtwork extends StatelessWidget {
         final w = box.maxWidth.isFinite ? box.maxWidth * dpr : 0.0;
         // La misma dirección para la imagen y su fondo: una sola descarga.
         final source = upgradeSecureService(url!.trim());
+        final decode =
+            w > 0 ? w.round().clamp(1, maxDecodeWidth) : maxDecodeWidth;
         return CachedNetworkImage(
           imageUrl: source,
           fit: logo ? BoxFit.contain : fit,
@@ -126,7 +128,8 @@ class RensiArtwork extends StatelessWidget {
           imageBuilder: !framed && logoInset == 0
               ? null
               : (_, provider) => _compose(
-                    provider,
+                    // `imageBuilder` recibe la imagen SIN `memCacheWidth`.
+                    ResizeImage.resizeIfNeeded(decode, null, provider),
                     // Decodificada a unos pocos píxeles y ampliada, ya es un
                     // desenfoque: no cuesta ningún filtro.
                     framed
@@ -134,8 +137,7 @@ class RensiArtwork extends StatelessWidget {
                             width: _blurWidth)
                         : provider,
                   ),
-          memCacheWidth:
-              w > 0 ? w.round().clamp(1, maxDecodeWidth) : maxDecodeWidth,
+          memCacheWidth: decode,
           fadeInDuration: RensiMotion.resolve(context, RensiMotion.image),
           fadeOutDuration: Duration.zero,
           // Mientras carga, el tinte sin título: el título apareciendo y
