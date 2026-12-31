@@ -53,4 +53,19 @@ void main() {
     expect(find.text('Cargando…'), findsOneWidget);
     expect(find.textContaining('MB/s'), findsNothing);
   });
+
+  testWidgets('solo enseña lo que se ha medido', (tester) async {
+    for (final (secs, speed, text) in [
+      (3.0, 0.0, '3s'),
+      (0.0, 1048576.0, '1.00 MB/s'),
+    ]) {
+      await tester.pumpWidget(_host(PlayerBufferingIndicator(
+        visible: true,
+        label: 'Cargando…',
+        bufferedSecs: secs,
+        speedBps: speed,
+      )));
+      expect(find.text(text), findsOneWidget);
+    }
+  });
 }

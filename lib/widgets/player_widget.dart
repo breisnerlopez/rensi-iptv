@@ -951,6 +951,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   // inicial; el zapping/reconexión no pasan por aquí.
   Timer? _preBufferTimer;
   PreBufferMonitor? _preBuffer;
+  StartupSpeedMeter _preBufferSpeed = StartupSpeedMeter();
   bool _preBuffering = false;
   // Se pidió reproducir y aún no se ha movido nada: sin esto, «Reproducir ahora»
   // con el servidor todavía callado dejaba la pantalla en negro.
@@ -1019,6 +1020,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // demuxer-cache topa en el readahead. VOD readahead=10 → target 7 (colchón
     // razonable y alcanzable); vivo readahead=15 → target 4.
     _preBuffer = PreBufferMonitor(targetSecs: isLive ? 4 : 7);
+    _preBufferSpeed = StartupSpeedMeter();
     _preBuffering = true;
     _awaitingPicture = false;
     _preBufferTooSlow = false; // nuevo pre-buffer: limpiar el estado terminal
@@ -1061,7 +1063,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // eso el timeout). No es lo mismo que una caché vacía: ver PreBufferJudge.
       final buf = await _readMpvNumber('demuxer-cache-duration');
       final spd = await _readMpvNumber('cache-speed');
+      final held = cachedBytes(await _readMpvText('demuxer-cache-state'));
       if (!mounted || !_preBuffering || _preBufferTooSlow) return;
+      _preBufferSpeed.add(
+          at: _preBufferClock.elapsed, totalBytes: held, mpvBps: spd);
       if (buf != null) {
         _preBuffer!.add(PreBufferSample(buf, spd ?? 0, elapsed));
       }
@@ -1127,14 +1132,17 @@ class _PlayerWidgetState extends State<PlayerWidget>
   }
 
   /// Propiedad numérica de mpv, o null si no está disponible.
-  Future<double?> _readMpvNumber(String name) async {
-    final pf = _player.platform;
-    if (pf is! NativePlayer) return null;
+  Future<double?> _readMpvNumber(String name) async =>
+      double.tryParse(await _readMpvText(name));
+
+  /// Propiedad de mpv, o '' si no está disponible.
+  Future<String> _readMpvText(String name) async {
+    if (_player.platform is! NativePlayer) return '';
     try {
-      return double.tryParse(await MpvProperties.read(_player, name)
-          .timeout(const Duration(seconds: 1), onTimeout: () => ''));
+      return await MpvProperties.read(_player, name)
+          .timeout(const Duration(seconds: 1), onTimeout: () => '');
     } catch (_) {
-      return null;
+      return '';
     }
   }
 
@@ -1362,7 +1370,6 @@ class _PlayerWidgetState extends State<PlayerWidget>
       );
     }
     final m = _preBuffer!;
-    final speedMbps = m.speedBps / (1024 * 1024);
     final phase = m.phase == BufferPhase.slow && !_preBufferJudge.looksSlow
         ? BufferPhase.buffering
         : m.phase;
@@ -1389,13 +1396,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
         icon: icon,
         color: color,
         message: status,
-        // Sin dato medido, un guion: "0.00 MB/s" se lee como red caída.
-        detail: m.speedBps > 0
-            ? '${speedMbps.toStringAsFixed(2)} MB/s'
-            : '— MB/s',
-        progress: m.progress,
-        note: '${m.bufferedSecs.toStringAsFixed(0)} s / '
-            '${m.targetSecs.toStringAsFixed(0)} s',
+        // Cada dato sale cuando se ha medido: ni guiones ni ceros, que se leen
+        // como red caída.
+        detail: speedLabel(_preBufferSpeed.bytesPerSecond),
+        progress: m.bufferedSecs > 0 ? m.progress : null,
+        note: switch (bufferedLabel(m.bufferedSecs)) {
+          final secs? => '$secs s / ${m.targetSecs.toStringAsFixed(0)} s',
+          null => null,
+        },
         // Con un solo botón las flechas no llevan a ningún sitio: en directo
         // siguen cambiando de canal.
         actions: Focus(
@@ -6287,7 +6295,11 @@ class PlayerBufferingIndicator extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!visible) return const SizedBox.shrink();
-    final speedMbps = speedBps / (1024 * 1024);
+    final secs = bufferedLabel(bufferedSecs);
+    final measured = [
+      if (secs != null) '${secs}s',
+      if (speedLabel(speedBps) case final speed?) speed,
+    ];
     return Positioned(
       left: 0,
       right: 0,
@@ -6322,11 +6334,10 @@ class PlayerBufferingIndicator extends StatelessWidget {
                         .copyWith(color: Colors.white),
                   ),
                 ),
-                if (bufferedSecs > 0 || speedMbps > 0) ...[
+                if (measured.isNotEmpty) ...[
                   const SizedBox(width: 10),
                   Text(
-                    '${bufferedSecs.toStringAsFixed(0)}s · '
-                    '${speedMbps.toStringAsFixed(2)} MB/s',
+                    measured.join(' · '),
                     style: RensiType.of(context)
                         .body
                         .copyWith(color: Colors.white70),

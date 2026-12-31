@@ -59,6 +59,64 @@ void main() {
       expect(find.text('1 s / 4 s'), findsOneWidget);
     });
 
+    for (final (tipo, abre, meta) in [
+      ('película', (PlayerBench b) => b.abre(pelicula()), 7),
+      (
+        'directo',
+        (PlayerBench b) => b.abre(canales().first, cola: canales()),
+        4
+      ),
+    ]) {
+      testReproductor('$tipo: la velocidad sale antes que `cache-speed`',
+          (b) async {
+        void cache(int bytes) => b.motor.propiedades['demuxer-cache-state'] =
+            '{"eof":false,"total-bytes":$bytes,"fw-bytes":$bytes}';
+        b.motor.propiedades.remove('cache-speed');
+        b.motor.propiedades.remove('demuxer-cache-duration');
+        await abre(b);
+        await b.avanza(_ms * 600);
+        expect(b.capas(), ['prebufer']);
+        expect(find.textContaining('MB/s'), findsNothing);
+        expect(find.textContaining('—'), findsNothing);
+        expect(find.textContaining('$meta s'), findsNothing);
+        expect(find.byType(LinearProgressIndicator), findsNothing);
+
+        cache(5000000); // lo del sondeo: no es velocidad
+        b.motor.propiedades['cache-speed'] = '0';
+        b.motor.propiedades['demuxer-cache-duration'] = '0';
+        await b.avanza(_ms * 500);
+        expect(find.textContaining('MB/s'), findsNothing);
+        expect(find.textContaining('$meta s'), findsNothing);
+
+        await b.esperaReal(_ms * 300);
+        cache(6000000);
+        b.motor.propiedades['demuxer-cache-duration'] = '2';
+        await b.avanza(_ms * 500);
+        expect(find.textContaining(RegExp(r'^\d+\.\d\d MB/s$')), findsOneWidget);
+        expect(find.text('2 s / $meta s'), findsOneWidget);
+        expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      });
+    }
+
+    testReproductor('MP4 lento: ningún campo hasta que entra el primer dato',
+        (b) async {
+      b.motor.cargaSolo = false;
+      for (final p in ['cache-speed', 'demuxer-cache-duration']) {
+        b.motor.propiedades.remove(p); // mpv sigue abriendo: sin demuxer
+      }
+      await b.abre(pelicula());
+      for (var i = 0; i < 6; i++) {
+        await b.avanza(_ms * 500);
+        expect(b.capas(), ['prebufer']);
+        expect(find.textContaining(RegExp('MB/s|—|7 s')), findsNothing);
+      }
+      b.motor.propiedades['demuxer-cache-duration'] = '1';
+      b.motor.propiedades['cache-speed'] = '524288';
+      await b.avanza(_ms * 600);
+      expect(find.text('0.50 MB/s'), findsOneWidget);
+      expect(find.text('1 s / 7 s'), findsOneWidget);
+    });
+
     testReproductor('6 s sin entrar datos: se va y deja mandar al reproductor',
         (b) async {
       await b.abre(pelicula());
