@@ -54,7 +54,6 @@ montado.
 | Ajuste | Id | TV | Teléfono | Clave | Por defecto |
 |---|---|---|---|---|---|
 | Decodificación de video | `video_decoder_mode` | sí | sí | `video_decoder_mode` | `auto` |
-| Salida de vídeo | `video_surface` | sí | no | `video_surface` | `auto` |
 | Velocidad | `playback_speed` | sí | sí | `playback_speed` | `1.0` |
 | Tamaño de la imagen | `video_fit` | sí | sí | `video_fit` | `contain` |
 | Seguir en segundo plano | `background_play` | no | sí | `background_play` | `true` |
@@ -108,6 +107,7 @@ montado.
 | Márgenes de pantalla | `tv_overscan` | sí | no | `tv_overscan` | `0.0` |
 | Al abrir Rensi, ir a | `start_section` | sí | sí | `start_section` | `home` |
 | Datos del título enfocado | `home_context_strip` | sí | no | `home_context_strip` | `true` |
+| Avisos de episodios nuevos | `discovery_notify_episodes` | no | sí | `discovery_notify_episodes` | `false` |
 
 ### Inicio de Google TV
 
@@ -178,6 +178,7 @@ montado.
 | `show_remote_hints` | Apariencia | `true` |
 | `external_player_default` | Reproducción | `false` |
 | `user_agent_global` | Fuentes | `` |
+| `video_surface` | fila de otro flujo | `auto` |
 | `launch_on_boot` | Avanzado y acerca de | `false` |
 
 <!-- tabla generada: fin -->
