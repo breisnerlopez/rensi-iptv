@@ -23,14 +23,17 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/m3u_item.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/navigation/mobile/share_title.dart';
 import 'package:rensi_iptv/repositories/iptv_repository.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol.dart';
 import 'package:rensi_iptv/services/cast/cast_receiver_server.dart';
 import 'package:rensi_iptv/services/cast/local_file_server.dart';
+import 'package:rensi_iptv/services/downloads/direct_download_engine.dart';
 import 'package:rensi_iptv/services/external_player_service.dart';
 import 'package:rensi_iptv/services/m3u_parser.dart';
+import 'package:rensi_iptv/services/open_with_service.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/tv_home_service.dart';
 import 'package:rensi_iptv/utils/audio_handler.dart';
@@ -38,6 +41,7 @@ import 'package:rensi_iptv/utils/player_error_handler.dart';
 import 'package:rensi_iptv/widgets/playlist_states.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/download_harness.dart';
 import '../services/backup/backup_env.dart';
 import 'trap.dart';
 
@@ -285,7 +289,11 @@ void main() {
     for (final playlist in [trapPlaylist, null]) {
       AppState.currentPlaylist = playlist;
       await handler.setQueue([
-        for (final url in [trapUrl, trapBareUrl])
+        for (final url in [
+          trapUrl,
+          trapBareUrl,
+          '$trapServer/$trapUser/$trapPass/pelicula.mkv',
+        ])
           MediaItem(
             id: url, // en una lista M3U el identificador es la dirección
             title: 'Canal 1',
@@ -294,8 +302,8 @@ void main() {
           ),
         MediaItem(id: '7', title: trapUrl),
       ]);
-      expect(handler.queue.value, hasLength(3));
-      expect(handler.queue.value.map((i) => i.id).toSet(), hasLength(3));
+      expect(handler.queue.value, hasLength(4));
+      expect(handler.queue.value.map((i) => i.id).toSet(), hasLength(4));
       for (final i in [...handler.queue.value, handler.mediaItem.value!]) {
         expectNoLeak(all(i), 'sesión multimedia');
       }
@@ -390,6 +398,59 @@ void main() {
     final report = await TvHomeService.instance.diagnostics();
     expect(report['watchNext'], isNotNull, reason: 'lo nativo está');
     expectNoLeak(report, 'informe de Inicio');
+  });
+
+  test('«Abrir con Rensi»: la pregunta dice a quién, no con qué cuenta', () {
+    for (final url in [
+      trapUrl,
+      trapBareUrl,
+      trapM3u,
+      'http://$trapUser:${Uri.encodeComponent(trapPass)}@$trapHost:8080/a.mkv',
+    ]) {
+      final request = OpenWithRequest.tryParse({'uri': url})!;
+      expect(request.host, '$trapHost:8080');
+      expectNoLeak(
+        '${request.host} ${request.title} ${request.safeTitle}',
+        'pregunta de «Abrir con Rensi»',
+      );
+    }
+  });
+
+  test('compartir una película no lleva su dirección', () {
+    final text = shareText(title: 'Película', year: 2020, series: false);
+    expect(text, contains('themoviedb.org'));
+    expectNoLeak(text, 'compartir');
+  });
+
+  group('descargas', () {
+    late DownloadHarness h;
+    setUp(() => (h = DownloadHarness()).install());
+    tearDown(() => h.close());
+
+    test('aviso, nombre de archivo y motivo del fallo', () async {
+      await h.account('p', 5);
+      await h.service.enqueueAll([
+        h.movie('1', url: '$trapServer/movie/$trapUser/$trapPass/1.mkv'),
+      ]);
+      await h.settle();
+      final job = h.engine.started.single;
+      expect(job.url, contains(trapUser), reason: 'sin ella no descarga');
+      expectNoLeak('${job.title} ${job.fileName} ${job.path}', 'descarga');
+      final row = await h.row('1');
+      expectNoLeak(
+        '${row.title} ${row.error} ${row.filePath} ${row.taskId}',
+        'fila de la descarga',
+      );
+    });
+
+    test('el error de red llega tachado', () {
+      for (final error in trapErrors) {
+        expectNoLeak(
+          DirectDownloadEngine.failureOf(1, HttpException(error)).detail,
+          'error de descarga',
+        );
+      }
+    });
   });
 
   test('«Abrir con»: la dirección va solo al reproductor elegido', () {

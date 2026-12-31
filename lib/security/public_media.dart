@@ -12,7 +12,8 @@ import 'package:rensi_iptv/utils/credential_scrubber.dart';
 /// vídeo lleva usuario y clave, y en una lista M3U el identificador es la
 /// propia dirección. Quien reproduce usa su lista, no esta.
 MediaItem publicMediaItem(MediaItem item, int index) => MediaItem(
-  id: _namesAccount(item.id) ? 'item-$index' : item.id,
+  // Una dirección, sea como sea: aquí no se sabe dónde va la cuenta.
+  id: item.id.contains('://') ? 'item-$index' : item.id,
   title: scrubCredentials(item.title),
   album: item.album == null ? null : scrubCredentials(item.album),
   artist: item.artist,
@@ -55,13 +56,5 @@ bool _namesAccount(String text) {
       return true;
     }
   }
-  // Un vídeo siempre delata la cuenta, conozcamos o no la forma de su ruta
-  // (`http://servidor/USUARIO/CLAVE/1`); una imagen no.
-  final uri = Uri.tryParse(text);
-  return uri != null &&
-      uri.hasScheme &&
-      uri.pathSegments.length == 3 &&
-      RegExp(
-        r'^\d+(\.(ts|m3u8|mp4|mkv|avi))?$',
-      ).hasMatch(uri.pathSegments.last);
+  return false;
 }

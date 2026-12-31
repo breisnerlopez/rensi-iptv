@@ -71,18 +71,14 @@ void main() {
     }
   });
 
-  test('el aviso de una descarga solo lleva el nombre del archivo', () {
-    final source = sources['lib/services/download_service.dart']!;
+  test('el aviso de una descarga solo lleva su nombre', () {
+    final source = sources['lib/services/downloads/download_engine.dart']!;
     final notices = RegExp(
-      r"TaskNotification\(\s*'([^']*)',\s*'([^']*)'\s*\)",
+      r"TaskNotification\(\s*\w+,\s*'([^']*)'\s*\)",
     ).allMatches(source).toList();
     expect(notices, hasLength('TaskNotification('.allMatches(source).length));
-    expect(notices.map((m) => m[2]).toSet(), {'{filename}'});
-    // Y ese nombre sale del título y del número de fila, nunca de la dirección.
-    final name = RegExp(
-      r'final safeId =([\s\S]*?)final taskId',
-    ).firstMatch(source)![1]!;
-    expect(name, isNot(contains('url')));
+    expect(notices.map((m) => m[1]).toSet(), {'{displayName}'});
+    expect(source, contains('displayName: job.title'));
   });
 }
 
