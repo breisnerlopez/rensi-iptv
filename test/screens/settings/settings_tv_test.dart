@@ -87,15 +87,22 @@ void main() {
       await tester.sendKeyDownEvent(key);
       await tester.pump(const Duration(milliseconds: 500));
       expect(title('Cuentas'), findsNWidgets(2), reason: 'la primera, enseguida');
-      for (var i = 0; i < 6; i++) {
+      final seen = <String>{};
+      for (var i = 0; i < 10; i++) {
         await tester.sendKeyRepeatEvent(key);
         await tester.pump(const Duration(milliseconds: 50));
+        seen.add(focusedLabel()!);
+        // La primera repetición llega con el dedo ya parado 500 ms: aún se monta.
+        if (seen.length > 2) {
+          expect(title(focusedLabel()!), findsOneWidget,
+              reason: 'su panel no está montado');
+        }
       }
-      expect(focusedLabel(), 'Mando', reason: 'el índice no espera');
-      expect(title('Mando'), findsOneWidget, reason: 'su panel no está montado');
+      expect(seen.length, greaterThan(4), reason: 'el índice no espera');
+      final last = focusedLabel()!;
       await tester.sendKeyUpEvent(key);
       await tester.pump(const Duration(milliseconds: 150));
-      expect(title('Mando'), findsNWidgets(2));
+      expect(title(last), findsNWidgets(2));
     });
 
     testWidgets('DERECHA antes de que se monte entra en la sección enfocada, '
@@ -104,7 +111,7 @@ void main() {
       await pumpTv(tester, const SettingsScreen());
       const key = LogicalKeyboardKey.arrowDown;
       await tester.sendKeyDownEvent(key);
-      for (var i = 0; i < 2; i++) {
+      for (var i = 0; i < 20 && focusedLabel() != 'Audio y subtítulos'; i++) {
         await tester.pump(const Duration(milliseconds: 50));
         await tester.sendKeyRepeatEvent(key);
       }
