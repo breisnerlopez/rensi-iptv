@@ -13,8 +13,10 @@ import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/screens/settings/tv_home_settings_card.dart';
+import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/tv_home_service.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
@@ -44,7 +46,7 @@ VodStream _vod(String id, {String cat = '1', int day = 1, String? icon}) =>
     VodStream(
       streamId: id,
       name: 'Movie $id',
-      streamIcon: icon ?? 'http://img/$id.jpg',
+      streamIcon: icon ?? 'https://img/$id.jpg',
       categoryId: cat,
       rating: '7',
       rating5based: 3.5,
@@ -57,7 +59,7 @@ SeriesStream _series(String id, {String cat = '1'}) => SeriesStream(
       playlistId: _pl,
       seriesId: id,
       name: 'Series $id',
-      cover: 'http://img/s$id.jpg',
+      cover: 'https://img/s$id.jpg',
       plot: 'Plot $id',
       categoryId: cat,
     );
@@ -65,7 +67,7 @@ SeriesStream _series(String id, {String cat = '1'}) => SeriesStream(
 LiveStream _live(String id, {String cat = '1'}) => LiveStream(
       streamId: id,
       name: 'Channel $id',
-      streamIcon: 'http://img/c$id.png',
+      streamIcon: 'https://img/c$id.png',
       categoryId: cat,
       epgChannelId: 'epg$id',
       playlistId: _pl,
@@ -88,7 +90,7 @@ WatchHistory _wh(
       watchDuration: Duration(milliseconds: watchedMs),
       totalDuration: Duration(milliseconds: totalMs),
       lastWatched: DateTime.utc(2026, 3, 4, 5, minute),
-      imagePath: 'http://img/$stream.jpg',
+      imagePath: 'https://img/$stream.jpg',
       title: title,
     );
 
@@ -137,22 +139,22 @@ void main() {
         TvHomePayloads.live(_live('3'), pl),
         // Artwork served from URLs that embed the subscription.
         TvHomePayloads.movie(
-          _vod('4', icon: 'http://sub-user:x@img/4.jpg'),
+          _vod('4', icon: 'https://sub-user:x@img/4.jpg'),
           pl,
         ),
         TvHomePayloads.movie(
-          _vod('5', icon: 'http://img/images/sub-user/abc/5.jpg'),
+          _vod('5', icon: 'https://img/images/sub-user/abc/5.jpg'),
           pl,
         ),
         TvHomePayloads.movie(
-          _vod('6', icon: 'http://img/6.jpg?u=x&p=p%40ss+w0rd'),
+          _vod('6', icon: 'https://img/6.jpg?u=x&p=p%40ss+w0rd'),
           pl,
         ),
         TvHomePayloads.movie(
-          _vod('7', icon: 'http://img/p%40ss%20w0rd/7.jpg'),
+          _vod('7', icon: 'https://img/p%40ss%20w0rd/7.jpg'),
           pl,
         ),
-        TvHomePayloads.movie(_vod('8', icon: 'http://anyone:pw@img/8.jpg'), pl),
+        TvHomePayloads.movie(_vod('8', icon: 'https://anyone:pw@img/8.jpg'), pl),
         TvHomePayloads.watchNextCard(_wh('sub-user'), pl),
       ];
       for (final c in cards) {
@@ -165,10 +167,12 @@ void main() {
         expect(Uri.parse(poster).userInfo, isEmpty, reason: poster);
       }
       expect(cards[0]['type'], 'movie');
-      expect(cards[0]['poster'], 'http://img/1.jpg');
+      expect(cards[0]['poster'], 'https://img/1.jpg');
       expect(cards[1]['description'], 'Plot 2');
+      // The launcher can't load clear-text addresses: no point in sending them.
+      expect(TvHomePayloads.safePoster('http://img/1.jpg', pl), '');
       expect(cards[2]['type'], 'live');
-      expect(cards[2]['poster'], 'http://img/c3.png');
+      expect(cards[2]['poster'], 'https://img/c3.png');
       for (final leaky in cards.sublist(3)) {
         expect(leaky['poster'], '', reason: '${leaky['id']}');
       }
@@ -176,11 +180,11 @@ void main() {
 
     test('a playlist without credentials keeps every clean poster', () {
       final card = TvHomePayloads.movie(_vod('1'), _playlist(username: ''));
-      expect(card['poster'], 'http://img/1.jpg');
+      expect(card['poster'], 'https://img/1.jpg');
     });
 
     test('watchNext keeps resumable titles, one card per series', () {
-      final items = TvHomePayloads.watchNext([
+      final items = TvHomePayloads.watchNextCandidates([
         _wh(
           'ep2',
           type: ContentType.series,
@@ -200,51 +204,80 @@ void main() {
         _wh('tap', watchedMs: 3000, minute: 5), // 3 s → accidental
         _wh('live', type: ContentType.liveStream, minute: 4),
         _wh('orphan', type: ContentType.series, minute: 3), // no seriesId
-      ], _playlist());
-      expect(items.map((e) => e['title']), ['E2', 'Film']);
-      final series = TvHomeLink.tryParse(items[0]['link'] as String)!;
-      expect(series.type, 'series');
-      expect(series.id, 'S');
-      expect(series.play, isFalse);
-      final movie = TvHomeLink.tryParse(items[1]['link'] as String)!;
+      ]);
+      expect(items.map((e) => e.history.title), ['E2', 'Film']);
+      expect(items.any((e) => e.next), isFalse);
+      final series = TvHomeLink.tryParse(
+        TvHomePayloads.watchNextCard(items[0].history, _playlist())['link']!
+            as String,
+      )!;
+      expect(series.type, 'episode');
+      expect(series.id, 'ep2');
+      expect(series.seriesId, 'S');
+      expect(series.play, isTrue);
+      final card = TvHomePayloads.watchNextCard(items[1].history, _playlist());
+      final movie = TvHomeLink.tryParse(card['link']! as String)!;
+      expect(movie.type, 'movie');
       expect(movie.id, 'm1');
       expect(movie.play, isTrue);
-      expect(items[1]['positionMs'], 600000);
-      expect(items[1]['durationMs'], 6000000);
+      expect(card['positionMs'], 600000);
+      expect(card['durationMs'], 6000000);
+    });
+
+    test('a finished episode gives way to the next, a finished film does not',
+        () {
+      final items = TvHomePayloads.watchNextCandidates([
+        _wh('m', watchedMs: 5900000, minute: 9),
+        _wh(
+          'ep2',
+          type: ContentType.series,
+          seriesId: 'S',
+          watchedMs: 5900000,
+          minute: 8,
+        ),
+        // Older and half watched: the user is already past it.
+        _wh('ep1', type: ContentType.series, seriesId: 'S', minute: 7),
+      ]);
+      expect(items.single.history.streamId, 'ep2');
+      expect(items.single.next, isTrue);
     });
 
     test('the mixed row is capped and fills the gaps', () {
       List<Map<String, Object?>> cards(String type, int n) => [
             for (var i = 0; i < n; i++) {'id': '$type$i'},
           ];
-      final full = TvHomePayloads.combined(
-        movies: cards('m', 20),
-        series: cards('s', 20),
-        live: cards('l', 20),
-      ).map((c) => c['id']).toList();
+      List<Object?> mix({int resume = 0, int m = 0, int s = 0, int l = 0}) => [
+            for (final c in TvHomePayloads.combined(
+              resume: [
+                for (var i = 0; i < resume; i++) {'id': 'wn$i', 'about': 'm$i'},
+              ],
+              movies: cards('m', m),
+              series: cards('s', s),
+              live: cards('l', l),
+            ))
+              c['id'],
+          ];
+      final full = mix(m: 20, s: 20, l: 20);
       expect(full.length, TvHomePayloads.maxCards);
-      expect(full.take(6), ['m0', 's0', 'm1', 's1', 'l0', 'm2']);
-      final short = TvHomePayloads.combined(
-        movies: const [],
-        series: cards('s', 1),
-        live: cards('l', 30),
-      ).map((c) => c['id']).toList();
+      expect(full.take(4), ['m0', 's0', 'm1', 's1']);
+      expect(full.skip(16), ['l0', 'l1', 'l2', 'l3']);
+
+      final short = mix(s: 1, l: 30);
       expect(short.length, TvHomePayloads.maxCards);
       expect(short.take(3), ['s0', 'l0', 'l1']);
-      expect(
-        TvHomePayloads.combined(movies: const [], series: const [], live: const []),
-        isEmpty,
-      );
-    });
+      expect(mix(m: 30).length, TvHomePayloads.maxCards);
+      expect(mix(m: 1, s: 1, l: 1), ['m0', 's0', 'l0']);
+      expect(mix(), isEmpty);
 
-    test('watchNext is capped', () {
-      final many = [
-        for (var i = 0; i < 30; i++) _wh('m$i', minute: 59 - i, title: 'M$i'),
-      ];
-      expect(
-        TvHomePayloads.watchNext(many, _playlist()).length,
-        TvHomePayloads.maxWatchNext,
-      );
+      // What is being watched goes first and is not repeated as new.
+      final watching = mix(resume: 9, m: 20, s: 20, l: 20);
+      expect(watching.length, TvHomePayloads.maxCards);
+      expect(watching.take(8), [
+        for (var i = 0; i < TvHomePayloads.maxResume; i++) 'wn$i',
+        'm6',
+        's0',
+      ]);
+      expect(mix(resume: 2), ['wn0', 'wn1']);
     });
   });
 
@@ -281,6 +314,15 @@ void main() {
     final broken = <String>{};
     String cachedUri(String url) =>
         'content://app.tvhome.posters/${Uri.parse(url).pathSegments.last}';
+    // Not even the native side answers: no image at all.
+    var noImages = false;
+
+    /// What the last sync asked to be drawn, by card id.
+    Map<Object?, Map<Object?, Object?>> drawn() => {
+          for (final c in calls.where((c) => c.method == 'prepareCards'))
+            for (final card in (c.arguments as Map)['cards'] as List)
+              (card as Map)['id']: card,
+        };
 
     Future<Object?> answer(MethodCall call) async {
       calls.add(call);
@@ -294,10 +336,17 @@ void main() {
           return true;
         case 'launcher':
           return launcher;
-        case 'cachePosters':
+        case 'prepareCards':
+          if (noImages) return null;
           return {
-            for (final url in (call.arguments as Map)['urls'] as List)
-              if (!broken.contains(url)) url: cachedUri(url as String),
+            for (final card in (call.arguments as Map)['cards'] as List)
+              (card as Map)['id']: switch (card['art']) {
+                final String url when !broken.contains(url) => {
+                    'uri': cachedUri(url),
+                    'art': true,
+                  },
+                _ => {'uri': 'content://app.tvhome.posters/title', 'art': false},
+              },
           };
       }
       return null;
@@ -316,6 +365,7 @@ void main() {
       calls.clear();
       launcher = 'com.google.android.tvlauncher';
       broken.clear();
+      noImages = false;
       messenger.setMockMethodCallHandler(TvHomeService.channel, answer);
       TvHomeService.instance.resetForTest();
       TvHomeService.instance.supportedForTest = true;
@@ -539,10 +589,10 @@ void main() {
         EventBus().emit('history_changed', null);
         await Future<void>.delayed(const Duration(seconds: 3));
         expect(writes(), [
-          'syncChannel',
-          'syncChannel',
-          'syncChannel',
           'syncWatchNext',
+          'syncChannel',
+          'syncChannel',
+          'syncChannel',
         ]);
       },
     );
@@ -565,10 +615,10 @@ void main() {
       expect(writes().length, 16);
       for (var i = 0; i < 16; i += 4) {
         expect(writes().skip(i).take(4), [
-          'syncChannel',
-          'syncChannel',
-          'syncChannel',
           'syncWatchNext',
+          'syncChannel',
+          'syncChannel',
+          'syncChannel',
         ]);
       }
     });
@@ -645,16 +695,16 @@ void main() {
           'series:s1',
           'movie:hidden',
           'series:s2',
-          'live:c1',
           'movie:new',
           'movie:old',
+          'live:c1',
           'live:c2',
         ]);
         final sent = argsOf('syncChannel');
-        expect(sent['name'], 'Rensi IPTV');
+        expect(sent['name'], 'Rensi · Para ti');
         expect(sent['replaces'], ['rensi.movies', 'rensi.series', 'rensi.live']);
         // Deleting the app's default row would lose its place for good.
-        expect(writes(), ['syncChannel', 'syncWatchNext']);
+        expect(writes(), ['syncWatchNext', 'syncChannel']);
         expect(result['rensi.home'], 8);
         expect(result['rensi.movies'], 4);
         expect(result['rensi.series'], 2);
@@ -693,9 +743,9 @@ void main() {
 
     test('posters are published as the cached copy, when there is one',
         () async {
-      broken.add('http://img/new.jpg');
+      broken.add('https://img/new.jpg');
       await db.insertVodStreams([
-        _vod('own', day: 30, icon: 'http://img/user1/pass1/own.jpg'),
+        _vod('own', day: 30, icon: 'https://img/user1/pass1/own.jpg'),
         _vod('none', day: 29, icon: 'not a url'),
       ]);
       AppState.currentPlaylist =
@@ -705,11 +755,11 @@ void main() {
         for (final p in programsOf('rensi.movies')) p['id']: p['poster'],
       };
       expect(posters['movie:old'], 'content://app.tvhome.posters/old.jpg');
-      // Not downloaded: the original, for what it is worth.
-      expect(posters['movie:new'], 'http://img/new.jpg');
+      // Not downloaded, or nothing to download: a card with the title on it.
+      expect(posters['movie:new'], 'content://app.tvhome.posters/title');
       // Artwork behind the subscription can now be shown without leaking it.
       expect(posters['movie:own'], 'content://app.tvhome.posters/own.jpg');
-      expect(posters['movie:none'], '');
+      expect(posters['movie:none'], 'content://app.tvhome.posters/title');
       for (final call in calls.where((c) => c.method == 'syncChannel')) {
         expect('${call.arguments}', isNot(contains('pass1')));
         for (final p in (call.arguments as Map)['programs'] as List) {
@@ -717,9 +767,9 @@ void main() {
         }
       }
 
-      // Downloaded in no time or not at all, the address never leaks.
+      // Without an image of ours, the address still never leaks.
       calls.clear();
-      broken.add('http://img/user1/pass1/own.jpg');
+      noImages = true;
       await TvHomeService.instance.sync(watchNext: false);
       expect(
         programsOf('rensi.movies').first,
@@ -729,7 +779,7 @@ void main() {
 
     test('a failing poster cache does not stop the rows', () async {
       messenger.setMockMethodCallHandler(TvHomeService.channel, (call) async {
-        if (call.method == 'cachePosters') {
+        if (call.method == 'prepareCards') {
           throw PlatformException(code: 'tvhome', message: 'IOException');
         }
         return answer(call);
@@ -737,7 +787,7 @@ void main() {
       final result = await TvHomeService.instance.sync();
       expect(result['rensi.movies'], 4);
       final app = (await TvHomeService.instance.diagnostics())['app']! as Map;
-      expect(app['lastError'], contains('cachePosters'));
+      expect(app['lastError'], contains('prepareCards'));
       expect(app['lastError'], contains('IOException'));
     });
 
@@ -756,7 +806,19 @@ void main() {
       EventBus().emit('history_changed', null);
       await Future<void>.delayed(const Duration(seconds: 3));
 
-      expect(writes(), ['syncWatchNext']);
+      // Google TV does not show the first one, so the row starts with it too.
+      expect(writes(), ['syncWatchNext', 'syncChannel']);
+      final first = programsOf('rensi.home').first;
+      expect(first['id'], 'wn:$_pl:new');
+      expect(first['positionMs'], 300000);
+      expect(programsOf('rensi.home').map((p) => p['id']),
+          isNot(contains('movie:new')));
+      expect(drawn()['wn:$_pl:new'], containsPair('tag', 'Reanudar'));
+      expect(
+        drawn()['wn:$_pl:new']!['progress'],
+        closeTo(300000 / 5400000, 1e-9),
+      );
+      expect(drawn()['series:s1'], containsPair('tag', 'Serie'));
       final card = (argsOf('syncWatchNext')['items'] as List).single as Map;
       expect(card['title'], 'Film');
       expect(card['type'], 'movie');
@@ -795,6 +857,80 @@ void main() {
       expect(card['season'], 2);
       expect(card['episode'], 3);
       expect(card['poster'], 'content://app.tvhome.posters/ss1.jpg');
+    });
+
+    Future<void> addEpisodes() => db.batch((b) {
+          for (final (season, n) in [(1, 1), (1, 2), (2, 1)]) {
+            b.insert(
+              db.episodes,
+              EpisodesCompanion.insert(
+                seriesId: 's1',
+                episodeId: 'e$season$n',
+                episodeNum: n,
+                title: 'Part $season.$n',
+                season: season,
+                playlistId: _pl,
+              ),
+            );
+          }
+        });
+
+    test('after an episode comes the next one, across seasons', () async {
+      launcher = 'com.google.android.apps.tv.launcherx';
+      await addEpisodes();
+      final history = WatchHistoryService();
+      WatchHistory finished(String id) => _wh(
+            id,
+            type: ContentType.series,
+            seriesId: 's1',
+            watchedMs: 5900000,
+          );
+      await history.saveWatchHistory(finished('e12'));
+      await TvHomeService.instance.sync();
+      final card = (argsOf('syncWatchNext')['items'] as List).single as Map;
+      expect(card['id'], 'wn:$_pl:e21');
+      expect(card['next'], isTrue);
+      expect(card['season'], 2);
+      expect(card['episode'], 1);
+      expect(card.keys, isNot(contains('positionMs')));
+      final link = TvHomeLink.tryParse(card['link'] as String)!;
+      expect((link.type, link.id, link.seriesId, link.play),
+          ('episode', 'e21', 's1', true));
+      expect(drawn()[card['id']], containsPair('tag', 'Siguiente episodio'));
+      expect(drawn()[card['id']], containsPair('subtitle', 'T2 E1 · Part 2.1'));
+
+      // The last one there is: nothing left to go on with.
+      calls.clear();
+      await history.saveWatchHistory(finished('e21'));
+      await db.customStatement(
+        "DELETE FROM watch_histories WHERE stream_id = 'e12'",
+      );
+      await TvHomeService.instance.sync();
+      expect(argsOf('syncWatchNext')['items'], isEmpty);
+      expect(programsOf('rensi.home').first['id'], isNot(startsWith('wn:')));
+    });
+
+    test('while a film plays the launcher is not rewritten at every save',
+        () async {
+      addTearDown(() => PlayerState.isPlayerActive = false);
+      await TvHomeService.instance.start();
+      calls.clear();
+      PlayerState.isPlayerActive = true;
+      void saved() => EventBus().emit('history_changed', null);
+      saved();
+      await Future<void>.delayed(const Duration(milliseconds: 2500));
+      expect(writes(), ['syncWatchNext']);
+      calls.clear();
+      saved();
+      await Future<void>.delayed(const Duration(milliseconds: 2500));
+      expect(writes(), isEmpty);
+      // HOME: now it can be seen, so it is written at once.
+      final binding = TestWidgetsFlutterBinding.instance;
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      saved();
+      await Future<void>.delayed(const Duration(milliseconds: 2500));
+      expect(writes(), ['syncWatchNext']);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     });
 
     test('a native failure does not throw', () async {
@@ -868,6 +1004,79 @@ void main() {
       },
     );
 
+    testWidgets(
+      'a card pressed with the player open closes it first, and says so when '
+      'the title is gone',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        await tester.runAsync(() async {
+          await getIt.reset();
+          getIt.registerSingleton<AppDatabase>(createTestDatabase());
+        });
+        AppState.currentPlaylist = _playlist();
+        addTearDown(() async {
+          AppState.currentPlaylist = null;
+          PlayerState.isPlayerActive = false;
+          await tester.runAsync(() async {
+            await getIt<AppDatabase>().close();
+            await getIt.reset();
+          });
+        });
+        await tester.runAsync(TvHomeService.instance.start);
+        // No publish timer: this is about opening.
+        TvHomeService.instance.supportedForTest = false;
+        await tester.pumpWidget(
+          MaterialApp(
+            navigatorKey: appNavigatorKey,
+            theme: AppThemes.darkTheme,
+            locale: const Locale('es'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const _FakeHome(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        // A detail with the player on top, as when a film is playing.
+        for (final name in ['ficha', 'reproductor']) {
+          unawaited(
+            appNavigatorKey.currentState!.push(
+              MaterialPageRoute<void>(
+                builder: (_) => name == 'reproductor'
+                    ? const _FakePlayer()
+                    : Text(name),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+        expect(PlayerState.isPlayerActive, isTrue);
+
+        await tester.runAsync(
+          () => messenger.handlePlatformMessage(
+            TvHomeService.channel.name,
+            TvHomeService.channel.codec
+                .encodeMethodCall(MethodCall('onLink', link)),
+            (_) {},
+          ),
+        );
+        for (var i = 0; i < 20; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(PlayerState.isPlayerActive, isFalse);
+        expect(find.byType(_FakePlayer), findsNothing);
+        expect(find.text('ficha'), findsNothing);
+        expect(find.text('inicio'), findsOneWidget);
+        expect(
+          find.text('Este título ya no está en tu lista'),
+          findsOneWidget,
+        );
+        await tester.pumpAndSettle(const Duration(seconds: 1));
+      },
+    );
+
     test('after a reset no resume observer is left behind', () async {
       await TvHomeService.instance.start();
       TvHomeService.instance.resetForTest();
@@ -910,7 +1119,7 @@ void main() {
                 'rensi.live': 0,
               },
               'cards': {
-                'rensi.home': {'movie': 8, 'series': 8, 'live': 4},
+                'rensi.home': {'movie': 8, 'series': 8, 'live': 4, 'wn': 3},
               },
               'launcher': launcher,
               'requestHandler': requestHandler,
@@ -1016,13 +1225,15 @@ void main() {
       await pumpCard(tester);
       expect(
         find.text(
-          "Rensi's cards appear in a single row; choose what it includes",
+          "Google TV shows a single row per app. Rensi's starts with what you "
+          'left unfinished; choose what follows',
         ),
         findsOneWidget,
       );
       expect(find.text('Include movies'), findsOneWidget);
       expect(find.text("8 cards in Rensi's row"), findsNWidgets(2));
       expect(find.text("4 cards in Rensi's row"), findsOneWidget);
+      expect(find.textContaining("3 in Rensi's row"), findsOneWidget);
       // Its "shown" mark means nothing and there is no dialog to offer.
       expect(find.textContaining('not on the home screen'), findsNothing);
       expect(find.byIcon(Icons.add_to_home_screen), findsNothing);
@@ -1032,6 +1243,69 @@ void main() {
       await tester.pumpAndSettle();
       expect(requested(), isEmpty);
     });
+
+    for (final (name, size, dpr) in [
+      ('a TV', const Size(1920, 1080), 2.0),
+      ('a phone', const Size(1170, 2532), 3.0),
+    ]) {
+      testWidgets('it fits and works with the keys on $name', (tester) async {
+        tester.view
+          ..physicalSize = size
+          ..devicePixelRatio = dpr;
+        addTearDown(tester.view.reset);
+        launcher = 'com.google.android.apps.tv.launcherx';
+        await pumpCard(tester);
+        // Any overflow has already failed the test here.
+        Future<void> press(LogicalKeyboardKey key) async {
+          await tester.sendKeyEvent(key);
+          await tester.pumpAndSettle();
+        }
+
+        bool focused(String key) => find
+            .descendant(
+              of: find.byKey(ValueKey(key)),
+              matching: find.byWidgetPredicate(
+                (w) => w is Focus && (w.focusNode?.hasFocus ?? false),
+              ),
+              matchRoot: true,
+            )
+            .evaluate()
+            .isNotEmpty ||
+            Focus.of(
+                  tester.element(
+                    find
+                        .descendant(
+                          of: find.byKey(ValueKey(key)),
+                          matching: find.byType(Text),
+                        )
+                        .first,
+                  ),
+                ).hasFocus;
+
+        await press(LogicalKeyboardKey.arrowDown);
+        for (final key in [
+          'tvHomeMovies',
+          'tvHomeSeries',
+          'tvHomeLive',
+          'tvHomeWatchNext',
+          'tvHomeDiagnostics',
+        ]) {
+          expect(focused(key), isTrue, reason: key);
+          if (key == 'tvHomeWatchNext') {
+            await press(LogicalKeyboardKey.select);
+            expect(await UserPreferences.getTvHomeWatchNext(), isFalse);
+          }
+          if (key != 'tvHomeDiagnostics') {
+            await press(LogicalKeyboardKey.arrowDown);
+          }
+        }
+        await press(LogicalKeyboardKey.select);
+        expect(find.text('lastWatchNextSync'), findsOneWidget);
+        // The focus starts on "close".
+        await press(LogicalKeyboardKey.select);
+        expect(find.text('lastWatchNextSync'), findsNothing);
+      });
+    }
 
     testWidgets('an unknown launcher is not made to say more than it does', (
       tester,
@@ -1075,4 +1349,51 @@ void main() {
       expect(copied, contains('historyEvents'));
     });
   });
+}
+
+class _FakeHome extends StatefulWidget {
+  const _FakeHome();
+  @override
+  State<_FakeHome> createState() => _FakeHomeState();
+}
+
+class _FakeHomeState extends State<_FakeHome> {
+  @override
+  void initState() {
+    super.initState();
+    TvHomeService.instance.onHomeReady(this);
+  }
+
+  @override
+  void dispose() {
+    TvHomeService.instance.onHomeGone(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const Scaffold(body: Text('inicio'));
+}
+
+/// Holds the audio session until it is disposed, like the real one.
+class _FakePlayer extends StatefulWidget {
+  const _FakePlayer();
+  @override
+  State<_FakePlayer> createState() => _FakePlayerState();
+}
+
+class _FakePlayerState extends State<_FakePlayer> {
+  @override
+  void initState() {
+    super.initState();
+    PlayerState.isPlayerActive = true;
+  }
+
+  @override
+  void dispose() {
+    PlayerState.isPlayerActive = false;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const Text('vídeo');
 }

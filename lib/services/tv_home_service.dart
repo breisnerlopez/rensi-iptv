@@ -984,9 +984,9 @@ class TvHomeService {
   }
 
   /// The "Seguir viendo" card of [resume], or null if there is no episode left
-  /// to watch or its category may not be shown: the history row does not carry the category, so it is read from
-  /// the catalogue. A title that left the catalogue is dropped too — its card
-  /// could not be opened anyway.
+  /// to watch or its category may not be shown (the history row does not carry
+  /// it, so it is read from the catalogue). A title that left the catalogue is
+  /// dropped too: its card could not be opened anyway.
   Future<Map<String, Object?>?> _watchNextCard(
     AppDatabase db,
     TvHomeResume resume,
