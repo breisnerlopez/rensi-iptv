@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:drift/drift.dart' show BooleanExpressionOperators, OrderingTerm;
 import 'package:flutter/foundation.dart';
+import 'package:rensi_iptv/utils/provider_title.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/category_type.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -216,7 +217,7 @@ class EpgGuideController extends ChangeNotifier {
           if (!hidden.contains(c.categoryId))
             if (byCategory[c.categoryId] case final list?)
               EpgGroup(EpgGroupKind.category, 'c:${c.categoryId}',
-                  c.categoryName, list,
+                  cleanGroupName(c.categoryName), list,
                   locked: locked.contains(c.categoryId)),
       ];
       final wanted = groupId ?? group?.id;

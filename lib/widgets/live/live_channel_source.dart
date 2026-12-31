@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
+import 'package:rensi_iptv/utils/provider_title.dart';
 import 'package:rensi_iptv/a11y/active_localizations.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -147,7 +148,7 @@ class LiveChannelSource {
             kind: LiveGroupKind.category,
             id: 'c:${c.categoryId}',
             categoryId: c.categoryId,
-            name: c.categoryName,
+            name: cleanGroupName(c.categoryName),
             count: counts[c.categoryId]!,
             locked: !unlocked && _locked.contains(c.categoryId),
             pinned: _rules.pinned.contains(c.categoryId),
@@ -162,7 +163,9 @@ class LiveChannelSource {
         if (!_rules.pinned.contains(c.categoryId)) c,
     ];
     if (_rules.groupOrder == LiveGroupOrder.name) {
-      final names = {for (final c in rest) c: foldForSearch(c.categoryName)};
+      final names = {
+        for (final c in rest) c: foldForSearch(cleanGroupName(c.categoryName)),
+      };
       rest.sort((a, b) => names[a]!.compareTo(names[b]!));
     }
     return [

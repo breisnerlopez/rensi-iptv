@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' show DateFormat;
+import 'package:rensi_iptv/utils/provider_title.dart' show cleanGroupName;
 import 'package:rensi_iptv/database/database.dart' show Download;
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/fichas_icons.dart';
@@ -243,7 +244,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
     if (mounted) {
       setState(() {
         _similar = similar;
-        _category = category;
+        _category = category == null ? null : cleanGroupName(category);
       });
     }
     // «Ninguna es correcta»: no hay de quién sacar parecidos.

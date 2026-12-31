@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
+import 'package:rensi_iptv/utils/provider_title.dart';
 import 'package:rensi_iptv/database/title_cleaner.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -182,7 +183,7 @@ class CatalogEntry {
     required this.playlist,
     required this.id,
     required this.rawName,
-    required this.title,
+    required String title,
     required this.image,
     this.categoryId,
     this.year,
@@ -190,7 +191,7 @@ class CatalogEntry {
     this.genre,
     this.quality,
     this.lang,
-  });
+  }) : title = cleanProviderTitle(title);
 
   final Playlist playlist;
   final String id;
@@ -198,6 +199,8 @@ class CatalogEntry {
   /// Único también al mezclar fuentes.
   String get key => '${playlist.id}|$id';
   final String rawName;
+
+  /// Para mostrar: sin las marcas que a la columna limpia se le escapan.
   final String title;
   final String image;
   final String? categoryId;
@@ -237,8 +240,10 @@ class CatalogEntry {
 }
 
 class CatalogCategory {
-  const CatalogCategory(this.id, this.name, this.count);
+  CatalogCategory(this.id, String name, this.count) : name = cleanGroupName(name);
   final String id;
+
+  /// Para mostrar.
   final String name;
 
   /// Null si no se sabe (la misma categoría en varias listas).
