@@ -16,8 +16,8 @@ import 'package:rensi_iptv/services/backup_service.dart'
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
 import 'package:rensi_iptv/services/drive/drive_backup.dart';
 import 'package:rensi_iptv/services/drive/drive_backup_scheduler.dart';
-import 'package:rensi_iptv/services/drive/drive_client.dart';
 import 'package:rensi_iptv/services/drive/drive_device.dart';
+import 'package:rensi_iptv/services/drive/drive_endpoints.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_library.dart';
 import 'package:rensi_iptv/services/drive/drive_service.dart';
@@ -149,19 +149,23 @@ void main() {
     ]) {
       expect(text, isNot(contains(k)));
     }
-    // En un archivo (o hacia la TV) sí viaja: es una cuenta del usuario.
-    expect(await inside(await BackupService.exportBackupBytes()),
-        contains(refresh));
+    // La misma regla en un archivo: el permiso es de cada aparato.
+    await auth.store.writeOwnClient(
+        const DriveOAuthClient(id: 'mi-cliente', secret: 'mi-secreto'));
+    await auth.store.writePassphrase('abcd');
+    final file = await inside(await BackupService.exportBackupBytes());
+    for (final k in [refresh, 'drive.tokens', 'mi-secreto', 'mi-cliente',
+        'drive.backup.passphrase']) {
+      expect(file, isNot(contains(k)));
+    }
   });
 
-  test('del teléfono a la TV: enviar la configuración lleva el permiso',
+  test('restaurar no toca el permiso de este aparato y trae sus carpetas',
       () async {
-    // Lo que hace «Enviar mi configuración a la TV»: una copia completa por el
-    // canal cifrado de casting.
     await seed();
-    await connect(drive, auth, DriveGrant.library);
     await UserPreferences.setDriveFolders('[{"id":"cine","name":"Cine"}]');
-    final sent = await BackupService.exportBytes();
+    await UserPreferences.setDriveAccountLabel('persona@example.org');
+    final sent = await BackupService.exportBackupBytes();
 
     resetDriveStorage();
     await freshInstall();
@@ -172,22 +176,15 @@ void main() {
     );
     addTearDown(tv.dispose);
     await tv.refresh();
-    expect(tv.isConnected, isFalse);
     final ready = Completer<void>();
     tv.addListener(() {
-      if (tv.libraryConnected && !ready.isCompleted) ready.complete();
+      if (tv.lostAccount.isNotEmpty && !ready.isCompleted) ready.complete();
     });
     await BackupService.importBackupBytes(sent, withoutUndo: true);
     await ready.future.timeout(const Duration(seconds: 5));
-    expect(tv.backupConnected, isTrue);
+    expect(tv.isConnected, isFalse);
+    expect(tv.lostAccount, 'persona@example.org');
     expect(tv.library.folders.single.id, 'cine');
-    // Y funciona, también al renovarse, sin que el teléfono pierda el suyo.
-    clock = clock.add(const Duration(hours: 2));
-    final client = DriveClient(
-        auth: tv.auth, grant: DriveGrant.library, retryDelay: Duration.zero);
-    expect((await client.about()).account, drive.account);
-    clock = clock.add(const Duration(hours: 2));
-    expect(await auth.accessToken(DriveGrant.library), isNotEmpty);
   });
 
   test('conserva 10 por aparato y no toca las de otros', () async {

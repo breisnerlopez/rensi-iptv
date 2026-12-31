@@ -137,6 +137,5 @@
   "drv_revoke_body": "Google, Rensi iznini tamamen kaldırır: bu ve diğer tüm cihazların bağlantısı kesilir ve yeniden bağlayana kadar yedek almazlar. Drive’ından hiçbir şey silinmez.",
   "drv_revoke_confirm": "Hepsinin bağlantısını kes",
   "drv_revoke_done": "Rensi’nin Google Drive’ına erişimi kalmadı",
-  "drv_opening_backup": "Yedek açılıyor…",
-  "drv_from_phone_hint": "Telefondaki Rensi’de zaten bağladın mı? Orada “Ayarlarımı TV’ye gönder” seçeneğini kullan ve bu adımı atla."
+  "drv_opening_backup": "Yedek açılıyor…"
 }

@@ -296,9 +296,5 @@
   "drv_opening_backup": "Opening the backup…",
   "@drv_opening_backup": {
     "description": "Busy label while downloading a backup"
-  },
-  "drv_from_phone_hint": "Already connected in Rensi on your phone? Use “Send my settings to the TV” there and skip this step.",
-  "@drv_from_phone_hint": {
-    "description": "TV: alternative to the QR. The phone action is in the cast remote"
   }
 }

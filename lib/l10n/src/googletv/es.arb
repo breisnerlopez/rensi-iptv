@@ -1,0 +1,20 @@
+{
+  "tv_home_include_movies": "Incluir películas",
+  "tv_home_include_series": "Incluir series",
+  "tv_home_include_live": "Incluir TV en vivo",
+  "tv_home_in_row": "{count} tarjetas en la fila de Rensi",
+  "tv_home_sent_unknown": "{count} tarjetas enviadas · este inicio no indica si las muestra",
+  "tv_home_diagnostics": "Diagnóstico de la pantalla de inicio",
+  "tv_home_diagnostics_subtitle": "Qué se envió a la TV y qué aceptó",
+  "gtv_row_title": "Rensi · Para ti",
+  "gtv_card_resume": "Reanudar",
+  "gtv_card_next": "Siguiente episodio",
+  "gtv_card_movie": "Película",
+  "gtv_card_series": "Serie",
+  "gtv_card_live": "En vivo",
+  "gtv_card_episode": "T{season} E{episode}",
+  "gtv_card_unavailable": "Este título ya no está en tu lista",
+  "gtv_single_row_subtitle": "Google TV muestra una sola fila por aplicación. La de Rensi empieza por lo que dejaste a medias; elige qué va después",
+  "gtv_resume_in_row": "Empezar por lo que dejaste a medias",
+  "gtv_resume_in_row_subtitle": "{count} en la fila de Rensi, con su avance. Es posible que Google TV no los muestre en su propia fila «Seguir viendo»"
+}

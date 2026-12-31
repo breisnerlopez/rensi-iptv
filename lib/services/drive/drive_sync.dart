@@ -306,6 +306,7 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
         now: now,
         restored: restored,
         firstSeenAt: c.firstSeenAt,
+        same: c.same,
         removed: (key) {
           int? at;
           for (final r in mineOf) {
@@ -328,15 +329,15 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
                   (sources.ids[source] != memory.sources[source]));
         },
       );
-      final merged = mergeRecords([
-        seen.records,
-        for (final o in others) o[c.name] ?? const {},
-      ]);
+      final theirs = [for (final o in others) o[c.name] ?? const <String, SyncRecord>{}];
+      final merged = withoutOldTombstones(
+          mergeRecords([seen.records, ...theirs]), theirs, now);
       final changes = changesToApply(
         merged: merged,
         local: seen,
         current: contents.items,
         returns: c.returns,
+        same: c.same,
       );
       var applied = const <String>{};
       if (changes.isNotEmpty) {

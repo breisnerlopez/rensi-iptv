@@ -1,5 +1,7 @@
 import 'dart:io';
+import 'dart:math';
 
+import 'package:collection/collection.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
@@ -543,6 +545,221 @@ void main() {
       later();
       await tv.run();
       expect(await favorites(), hasLength(2), reason: 'aquí tampoco vuelve');
+    });
+  });
+
+  group('punto fijo: sin cambios no se sube nada', () {
+    Map<String, dynamic> sheet(int id, String title, double vote) => {
+          'id': id,
+          'mediaType': 'movie',
+          'title': title,
+          'voteAverage': vote,
+        };
+    Future<void> wish(int id, String title, double vote) =>
+        TmdbWishlistService.toggle(
+            TmdbSearchResult.fromJson(sheet(id, title, vote)));
+    Future<List<int>> wished() async =>
+        [for (final r in await TmdbWishlistService.getItems()) r.id]..sort();
+    int uploads() =>
+        drive.log.where((l) => l.contains('/upload/drive')).length;
+
+    /// Todo lo que el usuario ve en el aparato encendido.
+    Future<String> state() async {
+      final p = await SharedPreferences.getInstance();
+      final db = _Device._on!.db;
+      final rows = [
+        for (final f in await db.getAllFavorites())
+          'f ${f.streamId} ${f.name} ${f.imagePath} ${f.updatedAt}',
+        for (final h in await WatchHistoryService().getAllWatchHistory())
+          'h ${h.streamId} ${h.title} ${h.watchDuration} ${h.lastWatched}',
+        for (final l in await PlaylistService.getPlaylists())
+          'l ${l.name} ${l.url}',
+        for (final k in UserPreferences.driveSyncedKeys) 'a $k ${p.get(k)}',
+        'w ${await wished()}',
+      ]..sort();
+      return rows.join('\n');
+    }
+
+    /// Deja que se pongan de acuerdo y comprueba que después callan.
+    Future<void> expectQuiet(List<_Device> devices) async {
+      for (var i = 0; i < 3; i++) {
+        for (final d in devices) {
+          await d.run();
+          later();
+        }
+      }
+      final before = {for (final d in devices) d: ''};
+      for (final d in devices) {
+        await d.use();
+        before[d] = await state();
+      }
+      drive.log.clear();
+      for (var i = 0; i < 8; i++) {
+        for (final d in devices) {
+          await d.run();
+          expect(await state(), before[d], reason: '${d.id}, ronda $i');
+          later(const Duration(minutes: 15));
+        }
+      }
+      expect(uploads(), 0);
+    }
+
+    Future<void> named(String id, String name, String url) =>
+        PlaylistService.savePlaylist(Playlist(
+          id: id,
+          name: name,
+          type: PlaylistType.xtream,
+          url: url,
+          username: 'u',
+          password: 'x',
+          createdAt: DateTime(2026),
+        ));
+
+    test('con fichas, direcciones, nombres, ajustes y relojes distintos',
+        () async {
+      phone.skew = const Duration(hours: -3, seconds: 7);
+      await tv.use();
+      await named('a', 'Casa', 'http://panel.example.org/');
+      await wish(5, 'Faro', 7.1);
+      await wish(6, 'Solo en la TV', 5);
+      await favorite(tv.db, 'a', '1');
+      await watch('a', '7', 40);
+      await UserPreferences.setSubtitleTrack('es');
+      await UserPreferences.setXmltvUrl('http://example.org/a.xml');
+      later();
+      await phone.use();
+      await named('b', 'Mi panel', 'http://PANEL.example.org');
+      await wish(5, 'Lighthouse', 7.3);
+      await phone.db.insertFavorite(Favorite(
+        id: 'x',
+        playlistId: 'b',
+        contentType: ContentType.vod,
+        streamId: '1',
+        name: 'El mismo, con otro nombre',
+        imagePath: 'http://example.org/otra.jpg',
+        createdAt: clock,
+        updatedAt: clock,
+      ));
+      await watch('b', '7', 55);
+      await UserPreferences.setSubtitleTrack('en');
+      await expectQuiet([tv, phone]);
+      expect(await wished(), [5, 6]);
+      await tv.use();
+      expect(await wished(), [5, 6]);
+      expect(await minutes('a', '7'), 55);
+    });
+
+    test('quitado de Mi lista con otra ficha: no reaparece en ningún orden',
+        () async {
+      for (final phoneFirst in [true, false]) {
+        final order = phoneFirst ? [phone, tv] : [tv, phone];
+        await tv.use();
+        if (!(await wished()).contains(9)) await wish(9, 'Faro', 7.1);
+        await phone.use();
+        if (!(await wished()).contains(9)) await wish(9, 'Lighthouse', 7.3);
+        for (final d in [tv, phone, tv, phone]) {
+          await d.run();
+          later();
+        }
+        await tv.use();
+        final mine = (await TmdbWishlistService.getItems())
+            .firstWhere((r) => r.id == 9);
+        await SyncJournal.wishlistRemoved(mine);
+        await TmdbWishlistService.remove(mine);
+        await tv.run();
+        later();
+        await expectQuiet(order);
+        for (final d in order) {
+          await d.use();
+          expect(await wished(), isNot(contains(9)), reason: d.id);
+        }
+        later();
+      }
+    });
+
+    test('cambiar el nombre de una fuente se queda, con otra dirección escrita',
+        () async {
+      await tv.use();
+      await named('a', 'Casa', 'http://panel.example.org/');
+      await phone.use();
+      await named('b', 'Casa', 'http://panel.example.org');
+      for (final d in [tv, phone, tv, phone]) {
+        await d.run();
+        later();
+      }
+      await phone.use();
+      final p = (await PlaylistService.getPlaylists()).single;
+      await PlaylistService.updatePlaylist(p.copyWith(name: 'Salón'));
+      await expectQuiet([tv, phone]);
+      for (final (d, url) in [
+        (tv, 'http://panel.example.org/'),
+        (phone, 'http://panel.example.org'),
+      ]) {
+        await d.use();
+        final l = (await PlaylistService.getPlaylists()).single;
+        expect((l.name, l.url), ('Salón', url));
+      }
+    });
+
+    test('tres aparatos y cambios al azar: acaban igual y callan', () async {
+      for (var seed = 0; seed < 6; seed++) {
+        final random = Random(seed);
+        final third = _Device('tableta$seed', drive, root)
+          ..skew = const Duration(hours: 5);
+        addTearDown(third.db.close);
+        final all = [tv, phone, third];
+        for (final d in all) {
+          await d.use();
+          if ((await PlaylistService.getPlaylists()).isEmpty) {
+            await source('l-${d.id}');
+          }
+        }
+        for (var i = 0; i < 25; i++) {
+          final d = all[random.nextInt(3)];
+          await d.use();
+          final list = (await PlaylistService.getPlaylists()).first.id;
+          final id = random.nextInt(4);
+          switch (random.nextInt(6)) {
+            case 0:
+              final has = (await favorites()).any((f) => f.streamId == '$id');
+              has
+                  ? await removeFavorite('$id')
+                  : await favorite(d.db, list, '$id');
+            case 1:
+              final mine = (await TmdbWishlistService.getItems())
+                  .where((r) => r.id == id)
+                  .firstOrNull;
+              if (mine == null) {
+                await wish(id, 'De ${d.id}', random.nextDouble());
+              } else {
+                await SyncJournal.wishlistRemoved(mine);
+                await TmdbWishlistService.remove(mine);
+              }
+            case 2:
+              await watch(list, '$id', random.nextInt(90));
+            case 3:
+              await UserPreferences.setSubtitleTrack('${random.nextInt(5)}');
+            default:
+              await d.run();
+          }
+          later(Duration(seconds: 5 + random.nextInt(600)));
+        }
+        await expectQuiet(all);
+        final seen = <String>{};
+        for (final d in all) {
+          await d.use();
+          final p = await SharedPreferences.getInstance();
+          seen.add([
+            for (final f in await favorites()) 'f${f.streamId}',
+            for (final h in await WatchHistoryService().getAllWatchHistory())
+              'h${h.streamId}${h.watchDuration}',
+            '${await wished()}',
+            '${p.get('subtitle_track')}',
+          ].sorted((a, b) => a.compareTo(b)).join());
+        }
+        expect(seen, hasLength(1), reason: 'semilla $seed');
+        drive.files.removeWhere((_, f) => f.name.contains('tableta'));
+      }
     });
   });
 

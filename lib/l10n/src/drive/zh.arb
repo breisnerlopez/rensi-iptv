@@ -137,6 +137,5 @@
   "drv_revoke_body": "Google 会彻底移除 Rensi 的权限：此设备和其他所有设备都会断开，重新连接前不再备份。不会删除你云端硬盘中的任何内容。",
   "drv_revoke_confirm": "全部断开",
   "drv_revoke_done": "Rensi 已无法访问你的 Google 云端硬盘",
-  "drv_opening_backup": "正在打开备份…",
-  "drv_from_phone_hint": "已在手机版 Rensi 中连接？在手机上使用“把我的配置发送到电视”，即可跳过此步骤。"
+  "drv_opening_backup": "正在打开备份…"
 }

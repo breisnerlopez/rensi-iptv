@@ -137,6 +137,5 @@
   "drv_revoke_body": "Google retire complètement l’autorisation de Rensi : cet appareil et tous les autres sont déconnectés et ne font plus de sauvegardes tant que vous ne les reconnectez pas. Rien n’est supprimé de votre Drive.",
   "drv_revoke_confirm": "Tout déconnecter",
   "drv_revoke_done": "Rensi n’a plus accès à votre Google Drive",
-  "drv_opening_backup": "Ouverture de la sauvegarde…",
-  "drv_from_phone_hint": "Déjà connecté dans Rensi sur le téléphone ? Utilisez-y « Envoyer ma configuration à la TV » et passez cette étape."
+  "drv_opening_backup": "Ouverture de la sauvegarde…"
 }

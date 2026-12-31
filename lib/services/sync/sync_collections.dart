@@ -28,6 +28,12 @@ abstract class SyncCollection {
   /// no se pueda poner (falta su fuente) se intentará la próxima vez.
   Future<Set<String>> apply(SyncRecords changes, SyncSources sources);
 
+  /// Si dos contenidos son el mismo para el usuario. Solo debe mirar lo que
+  /// [apply] escribe de verdad: con cualquier otra cosa los aparatos se
+  /// corregirían sin fin.
+  bool same(Map<String, dynamic> a, Map<String, dynamic> b) =>
+      jsonEncode(a) == jsonEncode(b);
+
   /// Si [key] es de una fuente que está en este aparato. Lo de una fuente que
   /// se quitó no se da por borrado: vuelve si se vuelve a añadir.
   bool belongs(String key, SyncSources sources) => true;
@@ -300,7 +306,9 @@ class FavoritesSync extends SyncCollection {
 
   @override
   Future<SyncContents> read(SyncSources sources) async => SyncContents({
-        for (final f in await _db.getAllFavorites())
+        // Si la misma fuente está dos veces, queda el último.
+        for (final f in (await _db.getAllFavorites())
+          ..sort((a, b) => a.updatedAt.compareTo(b.updatedAt)))
           if (sources.keyOf(f.playlistId) case final source?)
             keyOf(source, f): (
               at: sources.toShared(f.updatedAt),
@@ -321,7 +329,8 @@ class FavoritesSync extends SyncCollection {
   @override
   Future<Set<String>> apply(SyncRecords changes, SyncSources sources) async {
     final local = <String, List<Favorite>>{};
-    for (final f in await _db.getAllFavorites()) {
+    for (final f in (await _db.getAllFavorites())
+      ..sort((a, b) => a.updatedAt.compareTo(b.updatedAt))) {
       final source = sources.keyOf(f.playlistId);
       if (source != null) (local[keyOf(source, f)] ??= []).add(f);
     }
@@ -336,7 +345,7 @@ class FavoritesSync extends SyncCollection {
     );
     final done = <String>{};
     for (final k in keys) {
-      final r = changes[k]!, d = r.data, mine = local[k]?.first;
+      final r = changes[k]!, d = r.data, mine = local[k]?.last;
       if (d == null || !r.isAlive) {
         for (final f in local[k] ?? const <Favorite>[]) {
           await _db.deleteFavorite(f.id);
@@ -379,6 +388,11 @@ class WishlistSync extends SyncCollection {
 
   @override
   String get name => collection;
+
+  /// Está o no está. La ficha (nota, textos en el idioma de la app) es de cada
+  /// aparato y no es un cambio del usuario.
+  @override
+  bool same(Map<String, dynamic> a, Map<String, dynamic> b) => true;
 
   static String keyOf(TmdbSearchResult r) => '${r.mediaType.name}|${r.id}';
 
@@ -441,6 +455,12 @@ class PlaylistsSync extends SyncCollection {
             },
           ),
       });
+
+  /// De una fuente ya conocida solo cambia el nombre: la clave ya dice que la
+  /// dirección, el usuario y la contraseña son los mismos.
+  @override
+  bool same(Map<String, dynamic> a, Map<String, dynamic> b) =>
+      a['n'] == b['n'];
 
   /// Un aparato que se suma no cambia los nombres de los demás.
   @override
@@ -511,6 +531,12 @@ class SettingsSync extends SyncCollection {
           key: value.data!['v'],
     };
     await UserPreferences.importSettings(values);
-    return values.keys.toSet();
+    // Una versión distinta de la app puede no admitir un valor: entonces no
+    // consta como puesto, y el de aquí no pasa por un cambio nuevo.
+    final now = await UserPreferences.exportSettings();
+    return {
+      for (final e in values.entries)
+        if (jsonEncode(now[e.key]) == jsonEncode(e.value)) e.key,
+    };
   }
 }

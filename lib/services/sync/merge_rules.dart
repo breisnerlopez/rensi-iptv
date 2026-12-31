@@ -22,9 +22,6 @@ class SyncRecord {
   int get stamp => max(at, rev);
   bool get isAlive => data != null && stamp >= del;
 
-  bool sameData(Map<String, dynamic>? other) =>
-      jsonEncode(data) == jsonEncode(other);
-
   SyncRecord copyWith({int? del, int? rev}) => SyncRecord(
       at: at, data: data, del: del ?? this.del, rev: rev ?? this.rev);
 
@@ -88,9 +85,17 @@ SyncRecords mergeRecords(Iterable<SyncRecords> sources) {
   return out;
 }
 
+/// Si dos contenidos son el mismo para el usuario. Lo que cada aparato rellena a
+/// su manera (la nota de una ficha, la forma de una dirección) no cuenta: si
+/// contara, cada uno corregiría al otro sin fin.
+typedef SyncSame = bool Function(Map<String, dynamic> a, Map<String, dynamic> b);
+
+bool _identical(Map<String, dynamic> a, Map<String, dynamic> b) =>
+    jsonEncode(a) == jsonEncode(b);
+
 /// La base de datos guarda segundos: una diferencia menor no es un cambio.
 const _rounding = 2000;
-const _tombstoneLife = Duration(days: 180);
+const syncTombstoneLife = Duration(days: 180);
 
 /// Lo que un aparato recuerda de una familia de elementos.
 class SyncMemory {
@@ -138,6 +143,7 @@ SyncObservation observeLocal({
   bool Function(String key)? unavailable,
   bool restored = false,
   int? firstSeenAt,
+  SyncSame same = _identical,
 }) {
   final out = <String, SyncRecord>{};
   final localAt = <String, int>{};
@@ -160,7 +166,7 @@ SyncObservation observeLocal({
       return;
     }
     var next = was;
-    if (!was.sameData(item.data)) {
+    if (!same(was.data!, item.data)) {
       if (own == null) {
         next = SyncRecord(
           at: max(now, was.at + 1),
@@ -184,11 +190,10 @@ SyncObservation observeLocal({
     localAt.putIfAbsent(key, () => next.at);
   });
 
-  final oldest = now - _tombstoneLife.inMilliseconds;
   previous.records.forEach((key, r) {
     if (current.containsKey(key)) return;
     if (!r.isAlive) {
-      if (r.del > oldest) out[key] = r;
+      out[key] = r;
       return;
     }
     final at = removed?.call(key);
@@ -208,6 +213,24 @@ SyncObservation observeLocal({
   return SyncObservation(out, localAt, ignored, pending);
 }
 
+/// Quita las lápidas viejas. Una se queda, por vieja que sea, mientras el
+/// archivo de otro aparato (quizá uno que ya nadie usa) conserve el elemento:
+/// sin ella, volvería.
+SyncRecords withoutOldTombstones(
+  SyncRecords merged,
+  Iterable<SyncRecords> others,
+  int now,
+) {
+  final oldest = now - syncTombstoneLife.inMilliseconds;
+  return {
+    for (final MapEntry(:key, value: r) in merged.entries)
+      if (r.isAlive ||
+          r.del > oldest ||
+          others.any((o) => o[key]?.data != null))
+        key: r,
+  };
+}
+
 /// Lo que hay que cambiar en el aparato para quedar como [merged].
 /// [returns]: si lo que se quitó de aquí vuelve cuando cambia en otro.
 SyncRecords changesToApply({
@@ -215,6 +238,7 @@ SyncRecords changesToApply({
   required SyncObservation local,
   required Map<String, SyncLocalItem> current,
   bool returns = true,
+  SyncSame same = _identical,
 }) {
   final out = <String, SyncRecord>{};
   merged.forEach((key, r) {
@@ -226,11 +250,11 @@ SyncRecords changesToApply({
       out[key] = r;
     } else if (!r.isAlive) {
       out[key] = r;
-    } else if (!r.sameData(here.data)) {
+    } else if (!same(r.data!, here.data)) {
       final at = local.localAt[key]!;
       // A igual fecha solo manda el otro si ganó el desempate.
       if (r.at > at ||
-          (r.at == at && !r.sameData(local.records[key]!.data))) {
+          (r.at == at && !same(r.data!, local.records[key]!.data!))) {
         out[key] = r;
       }
     }

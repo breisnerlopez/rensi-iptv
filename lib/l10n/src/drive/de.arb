@@ -137,6 +137,5 @@
   "drv_revoke_body": "Google entzieht Rensi die Berechtigung vollständig: Dieses und alle anderen Geräte werden getrennt und sichern erst wieder, wenn du sie neu verbindest. In deinem Drive wird nichts gelöscht.",
   "drv_revoke_confirm": "Alle trennen",
   "drv_revoke_done": "Rensi hat keinen Zugriff mehr auf dein Google Drive",
-  "drv_opening_backup": "Sicherung wird geöffnet…",
-  "drv_from_phone_hint": "Schon in Rensi auf dem Telefon verbunden? Nutze dort „Meine Einstellungen an den TV senden“, dann entfällt dieser Schritt."
+  "drv_opening_backup": "Sicherung wird geöffnet…"
 }

@@ -2,6 +2,7 @@ import '../models/playlist_model.dart';
 import 'playlist_secrets_service.dart';
 import 'database_service.dart';
 import 'download_service.dart';
+import 'tv_home_service.dart';
 
 class PlaylistService {
   static final Map<String, Playlist> _hydratedCache = {};
@@ -28,6 +29,8 @@ class PlaylistService {
       await DownloadService.instance.deleteDownloadsForPlaylist(id);
     } catch (_) {}
     await DatabaseService.deletePlaylist(id);
+    // Its cards would stay on the TV's home screen (no-op elsewhere).
+    await TvHomeService.instance.playlistDeleted(id);
   }
 
   static Future<void> updatePlaylist(Playlist playlist) async {

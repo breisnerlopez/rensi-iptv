@@ -1,0 +1,51 @@
+{
+  "tv_home_include_movies": "Include movies",
+  "tv_home_include_series": "Include series",
+  "tv_home_include_live": "Include live TV",
+  "tv_home_in_row": "{count} cards in Rensi's row",
+  "@tv_home_in_row": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "tv_home_sent_unknown": "{count} cards sent · this home screen doesn't say whether it shows them",
+  "@tv_home_sent_unknown": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "tv_home_diagnostics": "Home screen diagnostics",
+  "tv_home_diagnostics_subtitle": "What was sent to the TV and what it accepted",
+  "gtv_row_title": "Rensi · For you",
+  "gtv_card_resume": "Resume",
+  "gtv_card_next": "Next episode",
+  "gtv_card_movie": "Movie",
+  "gtv_card_series": "Series",
+  "gtv_card_live": "Live",
+  "gtv_card_episode": "S{season} E{episode}",
+  "@gtv_card_episode": {
+    "placeholders": {
+      "season": {
+        "type": "int"
+      },
+      "episode": {
+        "type": "int"
+      }
+    }
+  },
+  "gtv_card_unavailable": "This title is no longer in your list",
+  "gtv_single_row_subtitle": "Google TV shows a single row per app. Rensi's starts with what you left unfinished; choose what follows",
+  "gtv_resume_in_row": "Start with what you left unfinished",
+  "gtv_resume_in_row_subtitle": "{count} in Rensi's row, with their progress. Google TV may not show them in its own “Continue watching” row",
+  "@gtv_resume_in_row_subtitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
+}

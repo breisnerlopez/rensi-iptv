@@ -137,6 +137,5 @@
   "drv_revoke_body": "O Google remove por completo a permissão do Rensi: este e todos os outros aparelhos são desconectados e deixam de fazer cópias até você conectá-los de novo. Nada é apagado do seu Drive.",
   "drv_revoke_confirm": "Desconectar todos",
   "drv_revoke_done": "O Rensi não tem mais acesso ao seu Google Drive",
-  "drv_opening_backup": "Abrindo a cópia…",
-  "drv_from_phone_hint": "Já conectou no Rensi do celular? Use lá «Enviar a minha configuração para a TV» e pule esta etapa."
+  "drv_opening_backup": "Abrindo a cópia…"
 }

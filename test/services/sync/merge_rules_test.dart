@@ -175,11 +175,36 @@ void main() {
       expect(later.ignored, isEmpty);
     });
 
-    test('las lápidas caducan a los 180 días', () {
+    test('las lápidas caducan a los 180 días, si nadie conserva lo borrado',
+        () {
       const day = 86400000;
       const dead = {'a': SyncRecord(del: 1)};
-      expect(observe(dead, {}, now: 179 * day).records, hasLength(1));
-      expect(observe(dead, {}, now: 181 * day).records, isEmpty);
+      SyncRecords after(int days, [SyncRecords other = const {}]) =>
+          withoutOldTombstones(dead, [other], days * day);
+      expect(after(179), hasLength(1));
+      expect(after(181), isEmpty);
+      expect(after(181, dead), isEmpty);
+      // El archivo de un aparato que ya no se usa lo haría volver.
+      expect(after(999, {'a': r(1, 'x')}), hasLength(1));
+    });
+
+    test('lo que cada aparato rellena a su manera no es un cambio', () {
+      final current = {'a': item('mío')};
+      final o = observeLocal(
+        previous: SyncMemory(records: {'a': r(5, 'suyo')}),
+        current: current,
+        now: 1000,
+        same: (_, __) => true,
+      );
+      expect(o.records['a']!.at, 5);
+      expect(
+          changesToApply(
+            merged: {'a': r(900, 'otro')},
+            local: o,
+            current: current,
+            same: (_, __) => true,
+          ),
+          isEmpty);
     });
 
     test('un aparato nuevo adopta los ajustes, no los impone', () {
