@@ -643,7 +643,10 @@ void main() {
       addTearDown(tester.view.reset);
       await pumpScreen(tester, const BackupScreen(),
           size: null, locale: locale);
-      await waitFor(tester, find.byType(BackupRow)); // lee del disco
+      // Lee del disco: tarda lo que tarde la máquina.
+      await until(
+          tester, () => find.byType(BackupRow).evaluate().isNotEmpty);
+      await io(tester, 5);
       expect(tester.takeException(), isNull);
       expect(find.byType(BackupRow), findsWidgets);
     });
