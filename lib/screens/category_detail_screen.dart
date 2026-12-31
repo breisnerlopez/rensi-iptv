@@ -4,6 +4,9 @@ import 'package:provider/provider.dart';
 import 'package:rensi_iptv/models/all_category_sentinel.dart';
 import 'package:rensi_iptv/models/category_type.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/repositories/catalog_repository.dart';
+import 'package:rensi_iptv/screens/catalog/catalog_screen.dart';
 import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
 import '../controllers/category_detail_controller.dart';
 import '../widgets/category_detail/category_app_bar.dart';
@@ -17,6 +20,21 @@ class CategoryDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cat = category.category;
+    // Películas y series tienen catálogo propio (paginado, con salto por letra).
+    // Los directos siguen con esta rejilla.
+    if (cat.type != CategoryType.live) {
+      return RensiScreen(
+        child: CatalogScreen(
+          kind: cat.type == CategoryType.series
+              ? CatalogKind.series
+              : CatalogKind.movies,
+          initialScope: isAllCategorySentinel(cat.categoryId)
+              ? const CatalogScope(CatalogScopeType.all)
+              : CatalogScope.category(cat.categoryId),
+        ),
+      );
+    }
     return ChangeNotifierProvider(
       create: (_) => CategoryDetailController(category),
       child: const _CategoryDetailView(),

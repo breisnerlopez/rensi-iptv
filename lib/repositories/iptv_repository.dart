@@ -274,10 +274,7 @@ class IptvRepository {
             .map((json) => VodStream.fromJson(json, _playlistId))
             .toList();
 
-        await _database.transaction(() async {
-          await _database.deleteVodStreamsByPlaylistId(_playlistId);
-          await _database.insertVodStreams(vodStreams);
-        });
+        await _database.replaceVodStreams(_playlistId, vodStreams);
 
         return vodStreams;
       } else {
@@ -361,10 +358,7 @@ class IptvRepository {
             .map((json) => SeriesStream.fromJson(json, _playlistId))
             .toList();
 
-        await _database.transaction(() async {
-          await _database.deleteSeriesStreamsByPlaylistId(_playlistId);
-          await _database.insertSeriesStreams(series);
-        });
+        await _database.replaceSeriesStreams(_playlistId, series);
 
         return series;
       } else {

@@ -152,7 +152,7 @@ Widget _appShell(Widget home, {Locale locale = const Locale('es')}) {
           // Mirror main.dart's TV text-scale wrapper so the capture harness
           // renders type at the same density the real app does (otherwise only
           // dimensional scaling shows and the screenshots under-represent it).
-          final scale = ResponsiveHelper.tvScale(context);
+          final scale = ResponsiveHelper.legacyTvTextScale(context);
           if (scale != 1.0) {
             final mq = MediaQuery.of(context);
             c = MediaQuery(
