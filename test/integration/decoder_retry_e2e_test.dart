@@ -10,7 +10,7 @@ void main() {
       (tester) async {
     broken = VideoDecoderMode.values.toSet();
     await playInWidget(tester, [clipItem('1')],
-        deviceInfo: hisense, waitForPicture: false);
+        deviceInfo: amlogic, waitForPicture: false);
     await until(tester, () => screenHasError(tester));
     expect(applied, ['software']);
     expect(screenHasError(tester), isTrue);

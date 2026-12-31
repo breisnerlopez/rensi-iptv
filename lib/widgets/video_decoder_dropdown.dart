@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/playback/video_surface_strategy.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/video_decoder_service.dart';
 import 'package:rensi_iptv/utils/video_decoder_policy.dart';
@@ -25,16 +28,34 @@ class _VideoDecoderDropdownState extends State<VideoDecoderDropdown> {
   VideoDecoderMode? _resolved;
   bool _softwareBroken = false;
 
+  /// Con «Textura» en una TV MediaTek solo se ve el hardware directo: lo demás no se
+  /// ofrece.
+  bool _onlyDirect = false;
+
+  static const _paintedByMpv = {'hw_copy', 'software'};
+
   @override
   void initState() {
     super.initState();
-    VideoDecoderService.deviceFacts().then((facts) {
-      if (mounted && facts != null) {
-        setState(() {
-          _resolved = chooseDecoder(facts: facts).mode;
-          _softwareBroken = isMediaTekTv(facts);
-        });
-      }
+    unawaited(_load());
+  }
+
+  /// La salida de vídeo se cambia en esta misma pantalla.
+  @override
+  void didUpdateWidget(VideoDecoderDropdown old) {
+    super.didUpdateWidget(old);
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    final facts = await VideoDecoderService.deviceFacts();
+    final onlyDirect = !mpvPaintsOnTexture(facts) &&
+        await loadVideoSurfaceMode() == VideoSurfaceMode.textura;
+    if (!mounted || facts == null) return;
+    setState(() {
+      _resolved = chooseDecoder(facts: facts).mode;
+      _softwareBroken = softwareMayBeBlack(facts);
+      _onlyDirect = onlyDirect;
     });
   }
 
@@ -78,24 +99,31 @@ class _VideoDecoderDropdownState extends State<VideoDecoderDropdown> {
     final options = [
       ('auto', auto),
       ('hw_direct', loc.video_decoding_hw),
-      ('hw_copy', loc.dec_hw_copy),
-      (
-        'software',
-        _softwareBroken
-            ? loc.son_software_discouraged
-            : loc.video_decoding_software
-      ),
+      if (!_onlyDirect) ...[
+        ('hw_copy', loc.dec_hw_copy),
+        (
+          'software',
+          _softwareBroken
+              ? loc.son_software_discouraged
+              : loc.video_decoding_software
+        ),
+      ],
     ];
-    // Un valor que esta versión no conoce se enseña como «Automático».
+    // Un valor que no se ofrece se enseña como «Automático».
     final value =
-        videoDecoderPreferences.contains(widget.value) ? widget.value : 'auto';
+        options.any((o) => o.$1 == widget.value) ? widget.value : 'auto';
     final label = options.firstWhere((o) => o.$1 == value).$2;
     // En el teléfono no cabe al lado del nombre: va debajo.
     final tv = RensiFormFactor.of(context).isTv;
     return RensiListRow(
       title: loc.video_decoding_label,
       value: tv ? label : null,
-      subtitle: tv ? null : label,
+      subtitle: !tv
+          ? label
+          : _onlyDirect
+              ? loc.son_texture_only_direct
+              : null,
+      subtitleLines: 3,
       onPressed: () async {
         final chosen = await showRensiChoice<String>(context,
             title: loc.video_decoding_label, options: options, current: value);

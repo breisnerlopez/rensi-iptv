@@ -2,11 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
-import 'package:rensi_iptv/playback/plane_hookup.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/services/video_decoder_service.dart';
+import 'package:rensi_iptv/utils/video_decoder_policy.dart';
 
-/// Decodificar por software deja la pantalla azul o negra en las TV MediaTek
-/// medidas, y mpv no se entera: la posición avanza y no hay error. Lo único que
+/// Lo que mpv pinta en una textura sale azul o negro en las TV MediaTek medidas, y mpv no se entera: la posición avanza y no hay error. Lo único que
 /// lo sabe es quien mira, así que la primera vez se le pregunta y, si nadie
 /// contesta, se vuelve a «Automático».
 class SoftwareTrial {
@@ -28,10 +28,11 @@ class SoftwareTrial {
   Duration? _last;
   int _seen = 0;
 
-  /// ¿Hace falta con [preference] en este aparato?
+  /// ¿Hace falta con [preference] en este aparato? En una TV MediaTek reconocida
+  /// no: ahí va por el plano. Sí en las que solo lo parecen ([softwareMayBeBlack]).
   static Future<bool> isNeeded(String preference) async =>
       preference == 'software' &&
-      await planeIsDefaultHere() &&
+      softwareMayBeBlack(await VideoDecoderService.deviceFacts()) &&
       !await UserPreferences.getSoftwareDecoderOk();
 
   void start() => _timer ??=

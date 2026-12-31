@@ -12,6 +12,7 @@ class AudioPlan {
     'ad-lavc-ac3drc': '0',
     'audio-swresample-o': '',
     'audio-normalize-downmix': 'no',
+    // Siempre vacío: sin decodificar no se manda nada (no hay equipo donde probarlo).
     'audio-spdif': '',
     'audio-channels': 'auto-safe',
     'af': '',
@@ -43,7 +44,6 @@ class AudioPlan {
 AudioPlan planAudio({
   required String surround,
   required AudioOutput output,
-  required bool canPassthrough,
   bool night = false,
   int dialogue = 0,
   int session = 0,
@@ -51,21 +51,15 @@ AudioPlan planAudio({
   bool canFilter = true,
 }) {
   final p = Map.of(AudioPlan.factory);
-  final direct = surround == 'passthrough' &&
-      canPassthrough &&
-      output.iec61937 &&
-      output.codecs.isNotEmpty &&
-      !failed;
   final wide = surround != 'stereo' && output.isMultichannel && !failed;
-  if (direct) p['audio-spdif'] = (output.codecs.toList()..sort()).join(',');
   if (wide) {
     p['audio-channels'] =
         output.maxChannels >= 8 ? '7.1,5.1,stereo' : '5.1,stereo';
   }
   // El efecto del sistema no llega a las salidas directas de varios canales.
-  final effect = night && !wide && !direct && session > 0 && !failed;
+  final effect = night && !wide && session > 0 && !failed;
   if (night && !effect) p['ad-lavc-ac3drc'] = '1';
-  if (dialogue > 0 && !direct) {
+  if (dialogue > 0) {
     if (!wide) {
       p['audio-swresample-o'] = dialogue == 1
           ? 'center_mix_level=1.0,surround_mix_level=0.41'
@@ -73,7 +67,7 @@ AudioPlan planAudio({
     }
     if (canFilter) p['af'] = dialogueFilter(dialogue);
   }
-  if (direct || wide || effect) {
+  if (wide || effect) {
     p['ao'] = 'audiotrack,opensles';
     if (session > 0) p['audiotrack-session-id'] = '$session';
   }

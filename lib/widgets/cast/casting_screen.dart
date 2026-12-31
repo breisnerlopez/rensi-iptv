@@ -13,6 +13,7 @@ import '../../l10n/localization_extension.dart';
 import '../../redesign/rensi_widgets.dart';
 import '../../services/app_navigator.dart';
 import '../../services/cast/cast_protocol_v2.dart';
+import '../../services/cinema/engine_features.dart';
 import '../../utils/app_themes.dart';
 import 'cast_flow.dart';
 import 'cast_format.dart';
@@ -702,6 +703,9 @@ class TrackSheetBodyState extends State<TrackSheetBody> {
                 ),
               for (final t in tracks)
                 ListTile(
+                  // La TV lleva el mismo motor: lo que aquí no se lee, allí tampoco.
+                  enabled: audio ||
+                      EngineFeatures.current.canShowSubtitle(t.codec),
                   leading: Icon(
                       t.selected ? RensiIcons.check : Icons.circle_outlined,
                       color: t.selected ? r.accent : r.text3),
@@ -710,7 +714,13 @@ class TrackSheetBodyState extends State<TrackSheetBody> {
                           color: Theme.of(context).colorScheme.onSurface)),
                   subtitle: castTrackDetail(context.loc, t).isEmpty
                       ? null
-                      : Text(castTrackDetail(context.loc, t),
+                      : Text(
+                          !audio &&
+                                  !EngineFeatures.current
+                                      .canShowSubtitle(t.codec)
+                              ? '${castTrackDetail(context.loc, t)} · '
+                                  '${context.loc.son_subs_unsupported}'
+                              : castTrackDetail(context.loc, t),
                           style: castLabelStyle(context)),
                   onTap: () {
                     audio ? c.selectAudio(t.id) : c.selectSubtitle(t.id);

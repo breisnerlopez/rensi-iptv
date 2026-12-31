@@ -1,7 +1,6 @@
 {
   "cin_surround": "Surround ses",
   "cin_surround_help": "Otomatik, cihazın destekliyorsa 5.1 veya 7.1 kullanır. Ses çıkmazsa Stereo'yu seç.",
-  "cin_passthrough": "Doğrudan çıkış",
   "cin_output_now": "Şu an: {output} · {channels}",
   "cin_out_arc": "ses sistemi (HDMI ARC)",
   "cin_out_hdmi": "HDMI",

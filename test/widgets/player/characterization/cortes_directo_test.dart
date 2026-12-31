@@ -1,7 +1,6 @@
 // Cortes del directo: aviso con el número de intento, espera creciente y tope.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/services/player_state.dart';
-import 'package:rensi_iptv/widgets/player/controls/player_links.dart';
 
 import '../../../helpers/player/player_bench.dart';
 import 'estados.dart';
@@ -91,6 +90,7 @@ void main() {
       b.motor.cargaSolo = false;
       for (final e in [1, 2, 4, 8, 16, 0]) {
         b.motor.emiteCompletado(true); // mpv da también el final
+        b.motor.emiteHttp(403);
         b.motor.emiteError(_noAbre);
         await b.avanza(_s * e + const Duration(milliseconds: 100));
       }
@@ -119,7 +119,6 @@ void main() {
     testReproductor('servidor caído: sigue más allá de 5 y vuelve sola',
         (b) async {
       await _viendo(b);
-      PlayerLinks.serverDown = (_) async => true;
       b.motor.cargaSolo = false;
       b.motor.emiteError(_noAbre);
       var seg = 0;
@@ -148,7 +147,6 @@ void main() {
           (b) async {
         await _viendo(b);
         final rechaza = como == 'rechaza la conexión';
-        PlayerLinks.serverDown = (_) async => rechaza;
         b.motor.cargaSolo = false;
         rechaza ? b.motor.emiteError(_noAbre) : b.motor.emiteBuffering(true);
         for (var seg = 0; seg < minutos * 60; seg++) {
@@ -174,19 +172,24 @@ void main() {
     testReproductor('esperando, un rechazo repetido (403) sí es definitivo',
         (b) async {
       await _viendo(b);
-      PlayerLinks.serverDown = (_) async => true;
       b.motor.cargaSolo = false;
       b.motor.emiteError(_noAbre);
+      var estado = 0;
       Future<void> pasa(int n) async {
         for (var seg = 0; seg < n; seg++) {
           final antes = _aperturas(b);
           await b.avanza(_s);
-          if (_aperturas(b) > antes) b.motor.emiteError(_noAbre);
+          if (_aperturas(b) == antes) continue;
+          if (estado > 0) b.motor.emiteHttp(estado);
+          b.motor.emiteError(_noAbre);
         }
       }
 
       await pasa(300);
-      PlayerLinks.serverDown = (_) async => false;
+      estado = 502; // el proxy contesta, la emisión sigue caída
+      await pasa(300);
+      expect(b.capas(), isNot(contains('error')));
+      estado = 403;
       b.motor.ordenes.clear();
       await pasa(600);
       expect(_aperturas(b), 3);

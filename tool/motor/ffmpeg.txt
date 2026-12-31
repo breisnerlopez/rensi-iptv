@@ -1,9 +1,5 @@
-# Lo que Rensi añade a la compilación «default» de media_kit. Nada exige GPL.
+# Lo que Rensi añade a la compilación «default» de media_kit: subtítulos de imagen y
+# nada más. Nada exige GPL.
 --enable-decoder=pgssub      # subtítulos de Blu-ray
---enable-demuxer=sup         # los mismos, en archivo aparte
 --enable-parser=dvbsub       # sin él los DVB de un directo no se decodifican
 --enable-parser=dvdsub
---enable-muxer=spdif         # paso directo de AC3, E-AC3, DTS y TrueHD
---enable-parser=mlp
---enable-decoder=truehd      # sin paso directo, TrueHD hoy no suena
---enable-decoder=mlp

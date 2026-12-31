@@ -1,7 +1,6 @@
 {
   "cin_surround": "الصوت المحيطي",
   "cin_surround_help": "يستخدم الوضع التلقائي 5.1 أو 7.1 إذا كان جهازك يدعمه. إذا لم تسمع شيئًا فاختر ستيريو.",
-  "cin_passthrough": "إخراج مباشر",
   "cin_output_now": "الآن: {output} · {channels}",
   "cin_out_arc": "نظام صوت (HDMI ARC)",
   "cin_out_hdmi": "HDMI",

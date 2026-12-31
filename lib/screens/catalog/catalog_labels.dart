@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart';
+import 'package:rensi_iptv/utils/provider_title.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/repositories/catalog_repository.dart';
@@ -88,14 +89,16 @@ class CatalogLabels {
       return parts.isEmpty ? null : parts.join(' · ');
     }
     if (e.pending != null) return loc.cat_pending(e.pending!);
-    return e.quality == '4K' || e.quality == 'CAM' ? e.quality : null;
+    return e.quality == '4K' || e.quality == 'CAM'
+        ? qualityLabel(e.rawName, e.quality)
+        : null;
   }
 
   /// «2024 · Acción, Aventura · 4K · LAT». La nota ya va en el póster.
   String details(CatalogEntry e) => [
     if (e.year != null) '${e.year}',
-    if (e.genre != null && e.genre!.trim().isNotEmpty) e.genre!.trim(),
-    if (e.quality != null) e.quality!,
+    ?cleanGenre(e.genre),
+    ?qualityLabel(e.rawName, e.quality),
     if (e.lang != null) e.lang!,
   ].join(' · ');
 }

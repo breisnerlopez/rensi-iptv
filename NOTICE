@@ -31,8 +31,7 @@ repository at the tag of the release:
     (LGPL-2.1-or-later);
   - parches/ffmpeg_dvbsub_256_colores.patch: two later FFmpeg fixes for DVB
     subtitles (LGPL-2.1-or-later);
-  - ffmpeg.txt: extra FFmpeg components (PGS, TrueHD and MLP decoders, SUP demuxer,
-    DVB, DVD and MLP subtitle/audio parsers, spdif muxer);
+  - ffmpeg.txt: extra FFmpeg components (PGS decoder, DVB and DVD subtitle parsers);
   - parches/receta.patch: changes to the build scripts.
 tool/motor/compilar.sh rebuilds that exact file. The complete source code is attached
 to every release that carries it (tool/motor/fuentes.sh).
@@ -104,5 +103,5 @@ SERVICES
 ========
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
-Rensi uses the Trakt API but is not endorsed or certified by Trakt.
+Rensi IPTV uses Trakt but is not endorsed or certified by Trakt.
 Online subtitles come from OpenSubtitles.com.

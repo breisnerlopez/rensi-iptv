@@ -31,7 +31,8 @@ internal object MotorMpv : MotorPlano<Surface> {
 
 internal fun uneConMpv(aviso: (evento: String, datos: Map<String, Any>) -> Unit): MpvPlaneBinding<Surface> {
     val principal = Handler(Looper.getMainLooper())
-    return MpvPlaneBinding(MotorMpv, ColaMpv.unica, { principal.post(it) }, { que, datos -> Baliza.emite(que, *datos) }, aviso)
+    return MpvPlaneBinding(MotorMpv, ColaMpv.unica, { principal.post(it) }, { que, datos -> Baliza.emite(que, *datos) },
+        { ms, tarea -> principal.postDelayed(tarea, ms) }, aviso)
 }
 
 /**
@@ -50,12 +51,16 @@ internal class MpvPlaneBinding<S : Any>(
     private val cola: ColaMpv,
     private val enPrincipal: (() -> Unit) -> Unit,
     private val baliza: (String, Array<out Pair<String, Any?>>) -> Unit,
+    private val despues: (ms: Long, tarea: () -> Unit) -> Unit,
     private val aviso: (evento: String, datos: Map<String, Any>) -> Unit,
 ) {
     // Solo se tocan desde el hilo principal.
     private var handle = 0L
     private var hwdec = "mediacodec"
+    private var salida: String? = null
     private var surface: S? = null
+    private var tamano = ""
+    private var medida = 0
 
     // Solo se tocan desde [cola].
     private var referencia = 0L
@@ -65,11 +70,13 @@ internal class MpvPlaneBinding<S : Any>(
     /** Ningún reproductor tiene el plano. */
     val libre get() = handle == 0L
 
-    fun asocia(nuevo: Long, decodificador: String) {
+    /** [salida] nula = la del motor (`mediacodec_embed`); «gpu» para decodificar por software. */
+    fun asocia(nuevo: Long, decodificador: String, salida: String? = null) {
         // Sin esperar: el enganche del nuevo va detrás en la misma cola.
         if (handle != 0L && handle != nuevo) suelta("cambio_reproductor")
         handle = nuevo
         hwdec = decodificador
+        this.salida = salida
         engancha()
     }
 
@@ -79,10 +86,45 @@ internal class MpvPlaneBinding<S : Any>(
         engancha()
     }
 
+    /**
+     * Con `vo=gpu` pinta mpv y solo se entera del tamaño nuevo si se le dice; con
+     * MediaCodec lo escala el compositor.
+     *
+     * En pausa no basta con una vez: ese único dibujo cae en el búfer que EGL ya
+     * tenía pedido con el tamaño viejo, y se queda en pantalla recortado o
+     * encogido. Hacen falta más dibujos, y mpv ignora un valor igual al que tiene:
+     * se le da uno distinto y otra vez el bueno.
+     */
+    fun mide(ancho: Int, alto: Int) {
+        tamano = "${ancho}x$alto"
+        val esta = ++medida
+        val h = handle
+        val t = tamano
+        if (h == 0L || (salida ?: motor.salida) != GPU) return
+        cola.encola {
+            if (manejado != h) return@encola
+            motor.propiedad(h, "android-surface-size", t)
+            if (motor.texto(h, "pause") != "yes") return@encola
+            enPrincipal {
+                repinta(esta, h, "${ancho}x${alto + 2}") { repinta(esta, h, t) {} }
+            }
+        }
+    }
+
+    /** Un dibujo más, si entretanto no ha cambiado el tamaño ni el reproductor. */
+    private fun repinta(cual: Int, h: Long, valor: String, luego: () -> Unit) = despues(REPINTA_MS) {
+        if (cual == medida && h == handle) {
+            cola.encola { if (manejado == h) motor.propiedad(h, "android-surface-size", valor) }
+            luego()
+        }
+    }
+
     private fun engancha() {
         val s = surface ?: return
         val h = handle
         val decodificador = hwdec
+        val vo = salida ?: motor.salida
+        val t = tamano
         if (h == 0L) return
         cola.encola {
             // La validez se mira aquí: con la cola atascada pudo pasar mucho rato.
@@ -94,7 +136,12 @@ internal class MpvPlaneBinding<S : Any>(
             motor.propiedad(h, "vo", "null")
             val a = motor.propiedad(h, "wid", ref.toString())
             motor.propiedad(h, "hwdec", decodificador)
-            val b = motor.propiedad(h, "vo", motor.salida)
+            if (vo == GPU) {
+                motor.propiedad(h, "gpu-context", "android")
+                motor.propiedad(h, "opengl-es", "yes")
+                if (t.isNotEmpty()) motor.propiedad(h, "android-surface-size", t)
+            }
+            val b = motor.propiedad(h, "vo", vo)
             val c = motor.propiedad(h, "vid", "auto")
             referencia = ref
             manejado = h
@@ -185,4 +232,11 @@ internal class MpvPlaneBinding<S : Any>(
     private fun milis(desde: Long) = (System.nanoTime() - desde) / 1_000_000
 
     private fun emite(que: String, vararg datos: Pair<String, Any?>) = baliza(que, datos)
+
+    private companion object {
+        const val GPU = "gpu"
+
+        /** Da tiempo a que mpv dibuje y entregue cada tamaño por separado. */
+        const val REPINTA_MS = 100L
+    }
 }

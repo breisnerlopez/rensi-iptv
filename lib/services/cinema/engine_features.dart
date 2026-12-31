@@ -5,16 +5,12 @@ import 'package:flutter/foundation.dart';
 import 'package:media_kit/ffi/ffi.dart';
 
 /// Qué trae compilado el libmpv de la app. En Android media_kit reparte una
-/// versión recortada: sin decodificador de PGS (`pgssub`) y sin el empaquetador
-/// `spdif` que necesita el paso directo. Se pregunta a la biblioteca en vez de
-/// darlo por hecho: con otra compilación, las dos funciones aparecen solas.
+/// versión recortada, sin decodificador de PGS (`pgssub`). Se pregunta a la
+/// biblioteca en vez de darlo por hecho: con la nuestra (`tool/motor/`), los PGS
+/// aparecen solos.
 @immutable
 class EngineFeatures {
-  const EngineFeatures(
-      {required this.passthrough, required this.missing, this.equalizer = true});
-
-  /// Puede mandar Dolby y DTS sin decodificar.
-  final bool passthrough;
+  const EngineFeatures({required this.missing, this.equalizer = true});
 
   /// Trae el filtro del refuerzo de diálogos.
   final bool equalizer;
@@ -25,7 +21,7 @@ class EngineFeatures {
   bool canShowSubtitle(String? codec) =>
       codec == null || !missing.contains(codec.toLowerCase());
 
-  static const _full = EngineFeatures(passthrough: true, missing: {});
+  static const _full = EngineFeatures(missing: {});
   static EngineFeatures? _current;
 
   static EngineFeatures get current => _current ??= _probe();
@@ -48,10 +44,6 @@ class EngineFeatures {
     if (!Platform.isAndroid) return _full;
     try {
       final lib = DynamicLibrary.open('libmpv.so');
-      final format = lib.lookupFunction<
-          Pointer<Void> Function(Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>),
-          Pointer<Void> Function(Pointer<Utf8>, Pointer<Utf8>,
-              Pointer<Utf8>)>('av_guess_format');
       final decoder = lib.lookupFunction<
           Pointer<Void> Function(Pointer<Utf8>),
           Pointer<Void> Function(
@@ -68,7 +60,6 @@ class EngineFeatures {
 
       return EngineFeatures(
         equalizer: has('equalizer', filter),
-        passthrough: has('spdif', (n) => format(n, nullptr, nullptr)),
         missing: {
           for (final MapEntry(key: codec, value: name)
               in _subtitleDecoders.entries)
@@ -78,7 +69,6 @@ class EngineFeatures {
     } catch (e) {
       debugPrint('RENSI_CINE motor sin consultar: ${e.runtimeType}');
       return const EngineFeatures(
-          passthrough: false,
           equalizer: false,
           missing: {'hdmv_pgs_subtitle'});
     }

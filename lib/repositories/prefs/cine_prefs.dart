@@ -11,12 +11,13 @@ String? Function(String) _oneOf(Set<String> valid) =>
 
 /// De fábrica nada cambia respecto a no tener estos ajustes.
 ///
-/// `auto`: multicanal si el equipo lo admite · `stereo` · `passthrough`.
+/// `auto`: multicanal si el equipo lo admite · `stereo`. El `passthrough` que
+/// pueda traer una copia de seguridad vieja se lee como `auto`, que es lo que hacía.
 final audioPassthroughPref = PrefKey<String>(
   'audio_passthrough',
   defaultValue: 'stereo',
   scope: PrefScope.backupPerModel,
-  normalize: _oneOf(const {'auto', 'stereo', 'passthrough'}),
+  normalize: (v) => _oneOf(const {'auto', 'stereo'})(v == 'passthrough' ? 'auto' : v),
 );
 
 /// Baja lo fuerte y sube lo bajo.

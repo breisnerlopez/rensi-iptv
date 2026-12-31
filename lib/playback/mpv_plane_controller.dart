@@ -10,7 +10,9 @@ import 'package:rensi_iptv/playback/image_subtitles.dart';
 import 'package:rensi_iptv/playback/open/quick_open.dart';
 import 'package:rensi_iptv/playback/plane_fallback.dart';
 import 'package:rensi_iptv/playback/plane_geometry.dart';
+import 'package:rensi_iptv/playback/video_surface_strategy.dart';
 import 'package:rensi_iptv/qa/qa_mode.dart';
+import 'package:rensi_iptv/services/cinema/engine_features.dart';
 import 'package:rensi_iptv/services/video_decoder_session.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
 
@@ -50,7 +52,11 @@ class MpvPlaneController {
   static void resetForTests() => _current = null;
 
   final Player player;
-  String _hwdec = 'mediacodec';
+  String? _hwdec;
+  PlaneEngine engine = PlaneEngine.direct;
+
+  /// Decodifica el procesador.
+  bool get software => engine == PlaneEngine.software;
 
   /// Motivo por el que este título debe reabrirse con textura. Se fija una vez.
   final ValueNotifier<PlaneFallbackReason?> fallback = ValueNotifier(null);
@@ -89,6 +95,9 @@ class MpvPlaneController {
   String? _imageCodec;
   String? _imageTrack;
 
+  /// El procesador no llega al tamaño de este vídeo (más de 1080p).
+  final ValueNotifier<bool> tooBigForSoftware = ValueNotifier(false);
+
   /// Perfil del códec del título, si mpv llegó a decirlo.
   String codecProfile = '';
 
@@ -108,7 +117,7 @@ class MpvPlaneController {
   bool _disposed = false;
   bool _isLive = false;
 
-  /// ¿Da imagen el decodificador por software en este aparato? Si no, los
+  /// ¿Da imagen el decodificador por software EN TEXTURA? Si no, los
   /// subtítulos de imagen se rechazan en vez de perder el vídeo.
   bool softwareWorks = true;
   Future<void>? _closing;
@@ -137,9 +146,10 @@ class MpvPlaneController {
     Player player, {
     BoxFit fit = BoxFit.contain,
     double overscan = 0,
-    String hwdec = 'mediacodec',
+    String? hwdec,
     bool isLive = false,
     bool softwareWorks = true,
+    PlaneEngine engine = PlaneEngine.direct,
     Duration timeout = const Duration(seconds: 4),
   }) async {
     final platform = player.platform;
@@ -151,6 +161,7 @@ class MpvPlaneController {
       .._fit = fit
       .._overscan = overscan
       .._hwdec = hwdec
+      ..engine = engine
       .._isLive = isLive
       ..softwareWorks = softwareWorks;
     _current = c;
@@ -192,13 +203,15 @@ class MpvPlaneController {
     _native.release.add(dispose);
     // Lo que `AndroidVideoController.create` fija y aquí sigue haciendo falta.
     // `vo`, `wid`, `hwdec` y `vid` los pone el lado nativo, en su orden.
-    for (final e in const {
+    for (final e in {
       'vo': 'null',
       'force-window': 'yes',
       'hwdec-codecs': 'h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1',
       // El desentrelazado lo hace el decodificador; el filtro de mpv no sabe
       // leer búferes de MediaCodec y dejaría el título sin imagen.
-      'deinterlace': 'no',
+      'deinterlace': software ? 'yes' : 'no',
+      // La superficie ya tiene la forma del vídeo ([planeRect]).
+      'keepaspect': engine.mpvPaints ? 'no' : 'yes',
     }.entries) {
       // Como orden: `setProperty` es síncrona y para el hilo principal.
       await _native.command(['set', e.key, e.value]);
@@ -216,7 +229,11 @@ class MpvPlaneController {
 
   Future<void> _open() async => _setWindow(
       await channel.invokeMapMethod<String, dynamic>(
-          'abrir', {'handle': _handle, 'hwdec': _hwdec}));
+          'abrir', {
+        'handle': _handle,
+        'hwdec': _hwdec ?? engine.hwdec,
+        if (engine.mpvPaints) 'salida': engine.vo,
+      }));
 
   NativePlayer get _native => player.platform as NativePlayer;
 
@@ -286,7 +303,8 @@ class MpvPlaneController {
   void _newEpoch() {
     _epoch++;
     _suspicious = 0;
-    _still = _noPicture = _healthy = 0;
+    _still = _frozen = _noPicture = _healthy = 0;
+    _lastPicture = null;
     _grace = _isLive ? _liveGrace : 0;
     hasFrame.value = false;
   }
@@ -297,10 +315,16 @@ class MpvPlaneController {
         final w = p.dw ?? 0;
         final h = p.dh ?? 0;
         if (w <= 0 || h <= 0) return;
-        final size = Size(w.toDouble(), h.toDouble());
+        // Si pinta mpv, la imagen llega ya girada.
+        final turned = engine.mpvPaints && (p.rotate ?? 0) % 180 != 0;
+        final size = turned
+            ? Size(h.toDouble(), w.toDouble())
+            : Size(w.toDouble(), h.toDouble());
         // La cadencia, siempre: dos episodios del mismo tamaño pueden ir a 24 y
         // a 25 fotogramas por segundo.
         unawaited(_applyFrameRate());
+        tooBigForSoftware.value =
+            software && !softwareCanHandle(size.width * size.height);
         if (size == _video) return;
         _video = size;
         unawaited(_applyGeometry());
@@ -312,7 +336,7 @@ class MpvPlaneController {
             : null;
         if (uri != _uri) _reopened = false;
         _uri = uri;
-        starved.value = false;
+        starved.value = tooBigForSoftware.value = false;
         _codecError = false;
         codecProfile = '';
         dolbyVisionProfile.value = null;
@@ -455,11 +479,15 @@ class MpvPlaneController {
   static const _maxMissed = 3;
   static const _maxStill = 5;
   static const _maxNoPicture = 4;
+
+  /// Latidos con la misma imagen en la superficie y la posición avanzando (30 s).
+  static const _maxFrozen = 15;
   Timer? _pulseTimer;
   bool _awaitingPulse = false;
   int _missed = 0;
   int _still = 0;
   int _noPicture = 0;
+  int _frozen = 0;
 
   /// Latidos de margen tras cada enganche en directo: no se puede saltar, y la
   /// imagen espera al siguiente fotograma clave (los hay cada 14 s).
@@ -500,9 +528,13 @@ class MpvPlaneController {
   ///  - parado con datos: lo mismo con datos por delante;
   ///  - imagen perdida: `audio-pts` avanza y la posición no, porque la lleva el
   ///    último fotograma. Si mpv llega a dar el vídeo por terminado, la posición
-  ///    pasa a seguir al sonido y `avsync` queda en 0 exacto.
+  ///    pasa a seguir al sonido y `avsync` queda en 0. Eso solo es un indicio: un
+  ///    vídeo sano también se lee «-0.000000» sin parar tras un salto (mpv redondea a
+  ///    seis decimales). Lo decide si cambia la imagen de la superficie
+  ///    ([_pictureStill]), con más margen porque hay escenas quietas.
   /// `estimated-frame-number` no sirve: mpv lo calcula a partir de la posición.
   Future<void> _beat() async {
+    final epoch = _epoch;
     final p = await _read(const [
       'pause',
       'paused-for-cache',
@@ -533,7 +565,7 @@ class MpvPlaneController {
         ![p['paused-for-cache'], p['seeking'], p['eof-reached']]
             .contains('yes');
     if (!shouldAdvance) {
-      _still = _noPicture = _dry = 0;
+      _still = _frozen = _noPicture = _dry = 0;
       starved.value = false;
       return;
     }
@@ -549,33 +581,58 @@ class MpvPlaneController {
     final ending = s.duration > Duration.zero &&
         s.duration - s.position < const Duration(seconds: 30);
     // Un pase de diapositivas tarda más que esto en cambiar de fotograma.
-    final slow = (double.tryParse(p['container-fps'] ?? '') ?? 25) < 1;
-    final pictureLost = heard &&
-        !ending &&
-        !slow &&
-        (!moved || double.tryParse(p['avsync'] ?? '') == 0);
+    // Solo si el archivo lo declara: muchos no dicen su cadencia (vacía o 0).
+    final fps = double.tryParse(p['container-fps'] ?? '') ?? 0;
+    final slow = fps > 0 && fps < 1;
+    final suspect = heard && !ending && !slow;
+    final unsynced =
+        suspect && moved && double.tryParse(p['avsync'] ?? '') == 0;
+    if (!unsynced) _lastPicture = null;
+    final still = unsynced && await _pictureStill();
+    if (_disposed || epoch != _epoch) return;
+    _frozen = still ? _frozen + 1 : 0;
+    final pictureLost = suspect && !moved;
     // Parado del todo: en directo lo reabre ya el vigilante del reproductor.
     final stopped = !_isLive && !moved && !heard;
     final cache = double.tryParse(p['demuxer-cache-duration'] ?? '') ?? 0;
     _dry = stopped && cache < 1 ? _dry + 1 : 0;
     starved.value = _dry >= 2;
     _still = pictureLost || stopped && cache >= 1 ? _still + 1 : 0;
-    _healthy = moved && !pictureLost ? _healthy + 1 : 0;
+    _healthy = moved && !still ? _healthy + 1 : 0;
     if (_healthy >= _healthyBeats) _reopened = false;
-    if (_still < _maxStill) return;
+    if (_still < _maxStill && _frozen < _maxFrozen) return;
+    final noPicture = pictureLost || still;
     if (!_reopened) {
       _reopened = true;
-      _still = 0;
+      _still = _frozen = 0;
       debugPrint('RENSI_DEC parado salida=plano accion=reabrir'
-          ' motivo=${pictureLost ? 'sin_imagen' : 'posicion'}'
+          ' motivo=${noPicture ? 'sin_imagen' : 'posicion'}'
           ' cache=${cache.toStringAsFixed(1)}'
           ' pos=${s.position.inMilliseconds}');
       reopenRequests.value++;
     } else {
-      _loseTitle(pictureLost
+      _loseTitle(noPicture
           ? PlaneFallbackReason.noPicture
           : PlaneFallbackReason.stalled);
     }
+  }
+
+  String? _lastPicture;
+
+  /// ¿Sigue en la superficie la misma imagen que en el latido anterior? En el
+  /// primero, sin nada con que comparar, sí: hacen falta [_maxFrozen] seguidos. Si no
+  /// se puede mirar, no: ante la duda no se reabre.
+  Future<bool> _pictureStill() async {
+    String? now;
+    try {
+      final s = await sample().timeout(const Duration(seconds: 1));
+      if (s.code == 0) now = s.hash;
+    } catch (_) {
+      // Sin muestra.
+    }
+    final still = now != null && (_lastPicture == null || _lastPicture == now);
+    _lastPicture = now;
+    return still;
   }
 
   bool get _hasVideo => player.state.tracks.video.any((t) =>
@@ -596,10 +653,12 @@ class MpvPlaneController {
         : 'RENSI_DEC desbloqueo salida=plano ok=true');
   }
 
-  /// ¿Admite este título los subtítulos de imagen? Sin saber el tamaño, sí.
-  bool get canShowImageSubtitles {
-    if (imageSubtitles != null) return true;
-    if (!softwareWorks) return false;
+  /// ¿Admite este título los subtítulos de imagen?
+  bool get canShowImageSubtitles =>
+      imageSubtitles != null || softwareWorks && softwareKeepsUp;
+
+  /// ¿Llega el procesador a este tamaño? Sin saberlo, sí.
+  bool get softwareKeepsUp {
     var pixels = _video.width * _video.height;
     for (final t in player.state.tracks.video) {
       pixels = math.max(pixels, (t.w ?? 0) * (t.h ?? 0).toDouble());
@@ -616,7 +675,7 @@ class MpvPlaneController {
         !tracks.video.any((t) => real(t.id)) &&
             tracks.audio.any((t) => real(t.id))) {
       _watch?.cancel();
-      _logLevel('error');
+      _logLevel('warn');
       return;
     }
     final epoch = _epoch;
@@ -634,7 +693,7 @@ class MpvPlaneController {
         (state.playing ? state.position > Duration.zero : true)) {
       hasFrame.value = true;
       if (!_firstFrame.isCompleted) _firstFrame.complete();
-      _logLevel('error');
+      _logLevel('warn');
       // La superficie nueva no recuerda la cadencia que tenía la anterior.
       unawaited(_applyFrameRate());
     }
@@ -649,12 +708,14 @@ class MpvPlaneController {
       rotate: int.tryParse(p['video-params/rotate'] ?? '') ?? 0,
       subtitleCodec: imageSubtitles == null ? sub.codec : null,
       codecErrorWithoutFrame: _codecError && !hasFrame.value,
+      mpvPaints: engine.mpvPaints,
     ));
     if (reason != PlaneFallbackReason.imageSubtitles) _refused = null;
     if (reason == null) {
       _suspicious = 0;
     } else if (reason == PlaneFallbackReason.imageSubtitles &&
-        !canShowImageSubtitles) {
+        !(canShowImageSubtitles &&
+            EngineFeatures.current.canShowSubtitle(sub.codec))) {
       if (_refused == sub.id) return; // la orden de quitarla ya va en camino
       _refused = sub.id;
       await player.setSubtitleTrack(SubtitleTrack.no());

@@ -703,8 +703,11 @@ class TvPlayerController extends ChangeNotifier {
       showToast(loc.rep_toast_subs_off);
     } else if (real.isEmpty) {
       showToast(loc.rep_no_subs);
+    } else if (onlyUnreadableSubtitles) {
+      showToast(loc.son_subs_only_unsupported);
     } else {
-      final t = activeTrack(real, _lastSubtitle ?? '') ?? real.first;
+      final t = activeTrack(real, _lastSubtitle ?? '') ??
+          real.firstWhere(delegate.canShowSubtitle);
       delegate.selectSubtitle(t.id);
       showToast(loc.rep_toast_subs(
           trackLabel(t, loc, ordinal: real.indexOf(t) + 1)));
@@ -712,6 +715,12 @@ class TvPlayerController extends ChangeNotifier {
   }
 
   String? _lastSubtitle;
+
+  /// Hay subtítulos, pero ninguno que el motor sepa leer.
+  bool get onlyUnreadableSubtitles {
+    final real = realTracks(_snap.subtitleTracks);
+    return real.isNotEmpty && !real.any(delegate.canShowSubtitle);
+  }
 
   void _toggleFavorite() {
     if (!_snap.canFavorite) {
@@ -1419,6 +1428,9 @@ class TvPlayerController extends ChangeNotifier {
       return;
     }
     if (!_canShow(TvPlayerLayer.panel)) return;
+    if (kind == TvPanelKind.subtitles && onlyUnreadableSubtitles) {
+      showToast(loc.son_subs_only_unsupported);
+    }
     if (_layer == TvPlayerLayer.panel) {
       if (panelKind == kind) {
         _close();

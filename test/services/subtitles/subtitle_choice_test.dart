@@ -106,7 +106,7 @@ void main() {
     });
     test('lo que el motor no sabe pintar no se elige', () {
       const android =
-          EngineFeatures(passthrough: false, missing: {'hdmv_pgs_subtitle'});
+          EngineFeatures(missing: {'hdmv_pgs_subtitle'});
       final of = [
         _t('1', 'spa', null, 'hdmv_pgs_subtitle'),
         _t('2', 'eng', null, 'subrip'),

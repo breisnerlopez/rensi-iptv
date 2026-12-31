@@ -30,7 +30,7 @@ class UpNextCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final a = actions ?? DiscoveryActions();
     return RensiLandscapeCard(
-      title: cleanProviderTitle(item.title),
+      title: catalogTitle(item.version.name, item.title),
       subtitle: DiscoveryLabels.upNext(context.loc, item),
       imageUrl: item.image,
       badge: item.version.label,
@@ -65,7 +65,7 @@ class NewEpisodesCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final a = actions ?? DiscoveryActions();
     return RensiLandscapeCard(
-      title: cleanProviderTitle(item.title),
+      title: catalogTitle(item.version.name, item.title),
       subtitle: DiscoveryLabels.newEpisodes(context.loc, item),
       imageUrl: item.image,
       isNew: item.episodes.isNotEmpty,

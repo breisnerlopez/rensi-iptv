@@ -108,9 +108,6 @@ def main():
        '-map', '2:s', '-map', '2:s', *x264, '-c:a', 'ac3', '-b:a', '448k',
        '-c:s', 'copy', '-metadata:s:s:0', 'language=spa',
        '-metadata:s:s:1', 'language=eng', 'cine-pgs.mkv')
-    # Los tres formatos de paso directo, sin vídeo.
-    for codec, extra in (('ac3', ()), ('eac3', ()), ('dca', ('-strict', '-2'))):
-        ff(*sonido, '-c:a', codec, *extra, f'sonido-{codec}.mkv')
     # Directo: TS con DVB, en 16:9 y en 4:3.
     for nombre, tamano in (('dvb-16x9.ts', '1280x720'), ('dvb-4x3.ts', '768x576')):
         ff('-canvas_size', '1920x1080', '-i', 'pgs.sup', *video(tamano), '-map', '1:v',

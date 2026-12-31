@@ -167,11 +167,14 @@ class QaPlayerProbe {
         'vo-configured',
         'seeking',
         'estimated-frame-number',
+        'container-fps',
+        'video-params/w',
+        'time-pos',
       ]);
       final vo = p['current-vo'] ?? 'null';
       final real = vo != 'null' && p['vo-configured'] == 'yes';
       final seeking = p['seeking'] == 'yes';
-      final frame = int.tryParse(p['estimated-frame-number'] ?? '');
+      final frame = qaPictureProgress(p);
       if (player != _player || _firstFrame) return;
       if (!real || seeking || frame == null) {
         _baseFrame = null;
@@ -301,7 +304,8 @@ class QaPlayerProbe {
       'pixfmt': p['video-params/pixelformat'],
       'fps': number(p['container-fps']),
       'fpsReal': number(p['estimated-vf-fps']),
-      'frame': number(p['estimated-frame-number']),
+      // Sin cadencia declarada mpv daría siempre 0: mejor nada.
+      'frame': declaresFps(p) ? number(p['estimated-frame-number']) : null,
       'dropVo': number(p['frame-drop-count']),
       'dropDec': number(p['decoder-frame-drop-count']),
       'avsync': number(p['avsync']),
@@ -331,4 +335,22 @@ class QaPlayerProbe {
       ...data,
     });
   }
+}
+
+/// ¿Dice el archivo a cuántos fotogramas por segundo va?
+bool declaresFps(Map<String, String> p) =>
+    (double.tryParse(p['container-fps'] ?? '') ?? 0) > 0;
+
+/// Un número que crece mientras la imagen avanza; null si no hay imagen.
+///
+/// `estimated-frame-number` sale de la cadencia que declara el archivo: sin ella
+/// se queda en 0 con la imagen a la vista. Entonces vale la posición (en ms), que
+/// con vídeo es la del último fotograma, en cuanto se ha decodificado alguno. No
+/// se usa `estimated-vf-fps`: en la TV tampoco lo daba (pedido 066).
+int? qaPictureProgress(Map<String, String> p) {
+  if (declaresFps(p)) return int.tryParse(p['estimated-frame-number'] ?? '');
+  final at = double.tryParse(p['time-pos'] ?? '');
+  return (p['video-params/w'] ?? '').isEmpty || at == null
+      ? null
+      : (at * 1000).round();
 }

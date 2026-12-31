@@ -335,6 +335,7 @@ class _RedesignHomeState extends State<RedesignHome>
         sent: _sent,
         discovery: _discovery,
         layout: _layout,
+        filling: widget.loading,
         playlistId: AppState.currentPlaylist?.id ?? '',
         onCustomize: _customize,
         onOpenMine: _openMine,

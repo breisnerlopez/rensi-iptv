@@ -9,11 +9,12 @@ import '../app_lock.dart';
 import '../service_locator.dart';
 import '../trakt/trakt_library.dart';
 import '../trakt/trakt_store.dart';
+import 'cast_protocol.dart';
 
-/// Lo que la TV no cuenta a los teléfonos emparejados: lo de categorías
-/// ocultas, bloqueadas o de adultos, se haya dado o no el PIN, y nada en
-/// absoluto con la app cerrada con PIN. Lo que no se sabe de qué categoría es
-/// tampoco sale.
+/// Lo que ni la TV ni el teléfono se cuentan al compartir el historial: lo de
+/// categorías ocultas, bloqueadas o de adultos, se haya dado o no el PIN, y nada
+/// en absoluto con la app cerrada con PIN. Lo que no se sabe de qué categoría es
+/// tampoco sale. Al recibir, ver [receivable].
 abstract final class CastPrivacy {
   static TraktLibrary get _library =>
       TraktLibrary(getIt<AppDatabase>(), TraktStore(MemoryTraktStorage()));
@@ -31,6 +32,45 @@ abstract final class CastPrivacy {
             // no hay categoría que mirar, y él ya lo conoce.
             !(known[h.streamId] ?? !h.playlistId.startsWith('__cast__')))
           h,
+    ];
+  }
+
+  /// De [items], recibidos del otro aparato para la lista [playlistId], lo que
+  /// se puede guardar: fuera lo que AQUÍ esté oculto, bloqueado o sea de adultos,
+  /// aunque el otro no lo sepa o sea de una versión que no filtra.
+  ///
+  /// Lo que no está en el catálogo sí pasa: se guarda sin título, que no se
+  /// enseña, y es la posición de un episodio aún sin cargar.
+  static Future<List<HistorySyncItem>> receivable(
+      String playlistId, List<HistorySyncItem> items) async {
+    if (playlistId.isEmpty || items.isEmpty) return const [];
+    final rows = <WatchHistory>[
+      for (final i in items)
+        if (i.contentTypeIndex >= 0 &&
+            i.contentTypeIndex < ContentType.values.length)
+          WatchHistory(
+            playlistId: playlistId,
+            contentType: ContentType.values[i.contentTypeIndex],
+            streamId: i.streamId,
+            lastWatched: DateTime.fromMillisecondsSinceEpoch(0),
+            title: '',
+          ),
+    ];
+    String key(int type, String id) => '$type|$id';
+    final private = {
+      for (final e in await _library.resolve(rows))
+        if (e.id.private) key(e.row.contentType.index, e.row.streamId),
+      for (final r in rows)
+        if (r.contentType == ContentType.liveStream &&
+            await hides(
+                playlistId: playlistId.startsWith('__cast__') ? '' : playlistId,
+                contentType: 'live',
+                streamId: r.streamId))
+          key(r.contentType.index, r.streamId),
+    };
+    return [
+      for (final i in items)
+        if (!private.contains(key(i.contentTypeIndex, i.streamId))) i,
     ];
   }
 
