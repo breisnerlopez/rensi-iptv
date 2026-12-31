@@ -50,5 +50,13 @@
   "nav_show": "Einblenden",
   "nav_hide": "Ausblenden",
   "nav_order_done": "Fertig",
+  "nav_saved_titles": "{count, plural, =1{1 gespeicherter Titel} other{{count} gespeicherte Titel}}",
+  "nav_list_clear": "Diese Liste leeren",
+  "nav_list_clear_confirm": "{count, plural, =1{1 Titel wird aus „Meine Liste“ entfernt.} other{{count} Titel werden aus „Meine Liste“ entfernt.}}",
+  "nav_move_first": "An den Anfang verschieben",
+  "nav_go_to_detail": "Zu den Details",
+  "nav_home_customize_help": "Welche Reihen erscheinen und in welcher Reihenfolge.",
+  "nav_home_locked_title": "Einige Inhalte sind mit PIN geschützt",
+  "nav_home_locked_hint": "Gib die PIN ein, um deine Filme und Serien hier zu sehen.",
   "nav_settings_no_list_help": "Sprache, Textgröße, Übertragung an den TV, Drive und Diagnose"
 }

@@ -14,6 +14,7 @@ import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/trakt/trakt_endpoints.dart';
 import 'package:rensi_iptv/services/trakt/trakt_models.dart';
 import 'package:rensi_iptv/services/trakt/trakt_service.dart';
+import 'package:rensi_iptv/services/watch_history_service.dart';
 
 import '../../../scripts/fake_panel/tmdb_server.dart';
 import '../../fakes/trakt_harness.dart';
@@ -213,6 +214,45 @@ void main() {
       final a = [for (final i in await upNext()) code(i)];
       // Y si aquí vuelve a poner el 1, se le propone el 2, visto en Trakt.
       expect(a, ['1x4 next']);
+    });
+
+    Future<int> rows() async =>
+        (await d.db.select(d.db.watchHistories).get()).length;
+
+    test('S1 lo borrado a mano no vuelve al quitar después su fuente',
+        () async {
+      for (final p in ['p1', 'p2']) {
+        await d.series('g$p', 'Game of Thrones', p: p, tmdb: 1399, seasons: {
+          1: [1, 2, 3],
+        });
+      }
+      h.server.addPlay(1399, season: 1, number: 1, at: ago(5));
+      await h.connect();
+      final where = h.service.store.appliedTo.values.single;
+      await WatchHistoryService().deleteWatchHistory(where, 'g$where-1-1');
+      await h.service.syncNow();
+      expect(await rows(), 0);
+      await d.db.deletePlaylistById(where);
+      h.clock.advance(const Duration(hours: 7));
+      await h.service.syncNow();
+      expect(await rows(), 0);
+    });
+
+    test('S1 lo que se fue con su fuente sí vuelve en la otra', () async {
+      for (final p in ['p1', 'p2']) {
+        await d.series('g$p', 'Game of Thrones', p: p, tmdb: 1399, seasons: {
+          1: [1, 2, 3],
+        });
+      }
+      h.server.addPlay(1399, season: 1, number: 1, at: ago(5));
+      await h.connect();
+      final where = h.service.store.appliedTo.values.single;
+      await h.service.syncNow(); // la fila sigue: no se olvida de dónde
+      expect(h.service.store.appliedTo.values.single, where);
+      await d.db.deletePlaylistById(where);
+      h.clock.advance(const Duration(hours: 7));
+      await h.service.syncNow();
+      expect(await rows(), 1);
     });
 
     test('R7 abrir sin querer (1 %) en otro aparato algo ya visto', () async {

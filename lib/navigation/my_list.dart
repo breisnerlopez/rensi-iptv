@@ -7,6 +7,7 @@ import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/global_search_service.dart';
+import 'package:rensi_iptv/services/home_filter.dart';
 import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
 
 /// Un favorito de «Mi lista», que es global: junta los de todas las listas.
@@ -56,7 +57,10 @@ abstract final class MyList {
   /// Un mismo título guardado desde dos listas es UNA tarjeta (con la clave de
   /// título y año de la búsqueda); se prefiere la copia de la lista activa, que
   /// se abre sin cambiar de credenciales, y si no la más reciente.
-  static Future<List<MyListCard>> favorites({int? limit}) async {
+  ///
+  /// [filter]: solo lo que puede asomar en el Inicio.
+  static Future<List<MyListCard>> favorites(
+      {int? limit, HomeFilter? filter}) async {
     final repo = FavoritesRepository();
     final activeId = AppState.currentPlaylist?.id;
     final cards = <String, MyListCard>{};
@@ -66,6 +70,10 @@ abstract final class MyList {
       final resolved = await repo.resolveFavorite(f);
       // Su lista se borró: no hay con qué abrirlo.
       if (resolved == null) continue;
+      if (filter != null &&
+          !await filter.showsItem(resolved.origin.id, resolved.content)) {
+        continue;
+      }
       final active = resolved.origin.id == activeId;
       final key =
           _titleKey(resolved.content.name, resolved.content.contentType);

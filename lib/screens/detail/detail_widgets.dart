@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -787,7 +788,7 @@ Future<T?> showDetailPanel<T>(
 
 /// Esqueleto táctil común: cabecera 16:9 que se pliega, bloque de título con
 /// póster, contenido en slivers y la acción principal anclada abajo.
-class DetailTouchScaffold extends StatelessWidget {
+class DetailTouchScaffold extends StatefulWidget {
   const DetailTouchScaffold({
     super.key,
     required this.title,
@@ -807,7 +808,45 @@ class DetailTouchScaffold extends StatelessWidget {
   final ScrollController? scroll;
 
   @override
+  State<DetailTouchScaffold> createState() => _DetailTouchScaffoldState();
+}
+
+class _DetailTouchScaffoldState extends State<DetailTouchScaffold> {
+  /// La fila de acciones y lo que la sigue en su bloque.
+  final _content = FocusNode(
+    debugLabel: 'ficha:contenido',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+
+  @override
+  void dispose() {
+    _content.dispose();
+    super.dispose();
+  }
+
+  /// La acción principal está anclada abajo: con teclado o mando, por geometría
+  /// ABAJO se saltaría las acciones, que quedan por encima.
+  void _toActions() {
+    final first = _content.traversalDescendants.firstOrNull;
+    if (first == null) return;
+    focusExplicitly(first);
+    if (first.context case final BuildContext c) {
+      unawaited(Scrollable.ensureVisible(c, alignment: 0.5));
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final DetailTouchScaffold(
+      :title,
+      :backdrop,
+      :poster,
+      :header,
+      :slivers,
+      :bottom,
+      :scroll,
+    ) = widget;
     final c = RensiColors.of(context);
     final m = RensiMetrics.of(context);
     final size = MediaQuery.sizeOf(context);
@@ -874,10 +913,19 @@ class DetailTouchScaffold extends StatelessWidget {
                   ),
                 ),
               ),
-              for (final s in slivers)
+              for (final (i, s) in slivers.indexed)
                 SliverPadding(
                   padding: EdgeInsets.symmetric(horizontal: side),
-                  sliver: s,
+                  sliver: i > 0
+                      ? s
+                      : Focus(
+                          focusNode: _content,
+                          canRequestFocus: false,
+                          skipTraversal: true,
+                          // Una caja de semántica no cabe entre slivers.
+                          includeSemantics: false,
+                          child: s,
+                        ),
                 ),
               const SliverToBoxAdapter(child: SizedBox(height: 16)),
             ],
@@ -898,7 +946,13 @@ class DetailTouchScaffold extends StatelessWidget {
                   m.marginH + side,
                   10,
                 ),
-                child: bottom,
+                child: CallbackShortcuts(
+                  bindings: {
+                    const SingleActivator(LogicalKeyboardKey.arrowDown):
+                        _toActions,
+                  },
+                  child: bottom,
+                ),
               ),
             ),
           ),

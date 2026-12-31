@@ -236,6 +236,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 600));
       await tester.sendKeyUpEvent(kOk);
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Quitar del historial'));
+      await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(TextButton, 'Eliminar'));
       await tester.pumpAndSettle();
       expect(find.text('Seguir viendo'), findsNothing);
@@ -243,13 +245,13 @@ void main() {
       expect(_host(tester).log, hasLength(1));
     });
 
-    testWidgets('OK mantenido en Seguir viendo: el diálogo se queda',
+    testWidgets('OK mantenido en Seguir viendo: el menú se queda',
         (tester) async {
       await pumpAt(tester, const _Host(), tv960);
       await holdAndroidKey(
           tester, kOk, const Duration(milliseconds: 1500));
       await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(focusedKey(), 'f:menu:0');
       expect(_host(tester).watching, hasLength(6));
       expect(_host(tester).log, isEmpty);
     });
@@ -359,6 +361,8 @@ void main() {
       await tester.sendKeyDownEvent(kOk);
       await tester.pump(const Duration(milliseconds: 900));
       await tester.sendKeyUpEvent(kOk);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Quitar del historial'));
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsOneWidget);
       expect(resumed, ['h4']);

@@ -124,6 +124,12 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await letDataIn(tester);
     expect(await UserPreferences.getCastTvName(), 'Salón');
+    // El nombre nuevo reabre el receptor y tarda (genera su certificado):
+    // apagarlo a medias deja vivo su temporizador.
+    for (var i = 0; i < 400 && CastReceiverRuntime.instance.starting; i++) {
+      await letDataIn(tester);
+    }
+    expect(CastReceiverRuntime.instance.starting, isFalse);
     await tester.runAsync(CastReceiverRuntime.instance.stop);
   });
 

@@ -293,6 +293,15 @@ class TraktSync {
     final entries = await library.resolve(rows);
     store.forgetLostSources(
         await library.existingSources(store.appliedTo.values.toSet()));
+    final present = <String, Set<String>>{};
+    final unsure = <String>{};
+    for (final e in entries) {
+      final ref = e.id.ref;
+      ref == null
+          ? unsure.add(e.row.playlistId)
+          : (present[ref.key] ??= {}).add(e.row.playlistId);
+    }
+    store.forgetRemovedRows(present, unsure);
 
     // Un título puede tener varias filas (dos copias, dos listas): la más
     // reciente representa la posición; con que una esté entera, está visto.
