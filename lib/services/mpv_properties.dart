@@ -20,7 +20,9 @@ abstract final class MpvProperties {
   /// reproductor 5 s después de cerrarlo.
   static const Duration _expiry = Duration(seconds: 3);
 
-  static Future<SendPort>? _worker;
+  /// Un isolate por reproductor: si el núcleo de uno se cuelga, los demás se
+  /// siguen pudiendo leer.
+  static final _workers = Expando<Future<SendPort>>();
   static final _pending = <int, Completer<String>>{};
   static int _next = 0;
 
@@ -29,7 +31,12 @@ abstract final class MpvProperties {
     final platform = player.platform;
     if (platform is! NativePlayer || platform.disposed) return '';
     final handle = await platform.handle;
-    final worker = await (_worker ??= Zone.root.run<Future<SendPort>>(_spawn));
+    var starting = _workers[platform];
+    if (starting == null) {
+      starting = _workers[platform] = Zone.root.run<Future<SendPort>>(_spawn);
+      platform.release.add(() async => (await starting!).send(null));
+    }
+    final worker = await starting;
     if (platform.disposed) return '';
     final id = _next++;
     final answer = _pending[id] = Completer<String>();
@@ -53,6 +60,8 @@ abstract final class MpvProperties {
           ready.complete(worker);
         case (final int id, final String value):
           _pending.remove(id)?.complete(value);
+        case null:
+          port.close();
       }
     });
     await Isolate.spawn(_serve, (port.sendPort, NativeLibrary.path),
@@ -72,6 +81,11 @@ abstract final class MpvProperties {
     final requests = ReceivePort();
     replies.send(requests.sendPort);
     requests.listen((message) {
+      if (message == null) {
+        requests.close();
+        replies.send(null);
+        return;
+      }
       final (int id, int handle, String name, int sentAt) =
           message as (int, int, String, int);
       var value = '';

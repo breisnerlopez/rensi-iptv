@@ -169,12 +169,52 @@ void _run(String name, void Function(FakeAsync async) body) =>
         }));
 
 void main() {
+  _run('10 aperturas seguidas: cada una espera a que la anterior suelte',
+      (async) {
+    for (var i = 0; i < 10; i++) {
+      var free = false;
+      VideoDecoderSession.previousReleased().then((_) => free = true);
+      async.elapse(const Duration(milliseconds: 1));
+      expect(free, isTrue);
+
+      final r = _Rig(async, live: i.isOdd)..open('$i');
+      async.elapse(const Duration(seconds: 10));
+      expect(r.events('primer_fotograma'), hasLength(1), reason: 'apertura $i');
+      expect(r.player.log, isEmpty, reason: 'nada heredado de la anterior');
+
+      final releasing = r.player.releasing = Completer<void>();
+      r.session.close();
+      r.session.close(); // cerrar dos veces no cuenta doble
+      free = false;
+      VideoDecoderSession.previousReleased().then((_) => free = true);
+      async.elapse(const Duration(seconds: 1));
+      expect(free, isFalse, reason: 'el decodificador sigue ocupado');
+      releasing.complete();
+      async.elapse(const Duration(milliseconds: 1));
+      expect(free, isTrue);
+      expect(r.events('soltar').single, contains('n=1 '));
+      expect(VideoDecoderSession.current, isNull);
+    }
+  });
+
+  _run('si el decodificador no se suelta, el siguiente título no espera sin fin',
+      (async) {
+    final r = _Rig(async)..open('1');
+    r.player.releasing = Completer<void>();
+    r.session.close();
+    var free = false;
+    VideoDecoderSession.previousReleased().then((_) => free = true);
+    async.elapse(const Duration(seconds: 4));
+    expect(free, isTrue);
+    expect(r.events('soltar_fallido'), hasLength(1));
+  });
+
   _run('TV MediaTek: directo desde el principio, sin reabrir', (async) {
     final r = _Rig(async)..open('1');
     async.elapse(const Duration(seconds: 20));
     expect(r.player.log, isEmpty);
     expect(
-        r.lines.first,
+        r.events('modo').first,
         'RENSI_DEC modo mode=hw_direct vo=mediacodec_embed hwdec=mediacodec '
         'motivo=tv_mediatek plataforma=merak codec=?');
     expect(r.events('modo').last, contains('codec=h264'));

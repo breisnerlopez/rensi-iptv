@@ -583,7 +583,7 @@ class MediaKitDecoderPort implements DecoderPort {
     await controller.platform.future;
     await _set('vid', 'no');
     await _set('hwdec', configuration.effectiveHwdec);
-    await _mountOutput(restorePosition: false);
+    await _mountOutput(selectTrack: false);
     await _set('vid', 'auto');
   }
 
@@ -617,7 +617,7 @@ class MediaKitDecoderPort implements DecoderPort {
 
   void _onSurfaceChanged() {
     log('RENSI_DEC superficie n=$number montada=${_wid != '0'}');
-    unawaited(_mountOutput(restorePosition: true));
+    unawaited(_mountOutput(selectTrack: true));
   }
 
   // ignore: avoid_dynamic_calls
@@ -625,7 +625,12 @@ class MediaKitDecoderPort implements DecoderPort {
 
   /// Lo mismo que `AndroidVideoController.widListener`, sin bloquear: con wid=0
   /// el vo tiene que ser null, y android-surface-size va antes que vo.
-  Future<void> _mountOutput({required bool restorePosition}) async {
+  ///
+  /// Y sin su `seek` final: vaciaba el decodificador a los pocos milisegundos de
+  /// crearlo, y MediaCodec a veces no volvía a entregar búferes de entrada. mpv
+  /// los espera sin límite, así que el reproductor quedaba colgado en negro. No
+  /// hace falta: al reactivar la pista mpv ya retoma en la posición actual.
+  Future<void> _mountOutput({required bool selectTrack}) async {
     final dynamic android = _android;
     if (android == null) return;
     // ignore: avoid_dynamic_calls
@@ -639,11 +644,9 @@ class MediaKitDecoderPort implements DecoderPort {
       await _set('android-surface-size', size);
       await _set('wid', wid);
       await _set('vo', wid == '0' ? 'null' : configuration.vo!);
-      if (!restorePosition) return;
-      if (configuration.mode == VideoDecoderMode.direct) {
+      if (selectTrack && configuration.mode == VideoDecoderMode.direct) {
         await _set('vid', wid == '0' ? 'no' : 'auto');
       }
-      if (!_released) await player.seek(player.state.position);
     });
   }
 
