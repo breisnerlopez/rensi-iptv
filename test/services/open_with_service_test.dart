@@ -1,17 +1,22 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:rensi_iptv/controllers/playlist_controller.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/navigation/mobile/share_title.dart';
+import 'package:rensi_iptv/screens/m3u/m3u_data_loader_screen.dart';
 import 'package:rensi_iptv/screens/m3u/new_m3u_playlist_screen.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/open_with_service.dart';
+import 'package:rensi_iptv/services/tv_home_service.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
 
 import '../navigation/nav_harness.dart';
@@ -46,9 +51,32 @@ void main() {
         {'uri': 'rensi://open?x=1'},
         {'uri': 'javascript:alert(1)'},
         {'uri': 'http://x/${'a' * 9000}'},
+        {'uri': 'http:///sin-anfitrion.m3u'},
+        // El almacén privado de la app, por el camino que sea.
+        {'uri': 'file:///data/data/info.breisner.rensi.iptv/shared_prefs/x.xml'},
+        {'uri': 'file:///data/user/0/info.breisner.rensi.iptv/databases/x.db'},
+        {'uri': 'file:///storage/../data/data/x.m3u'},
+        {'uri': 'file:///storage/%2e%2e/data/data/x.m3u'},
+        {'uri': 'file:///storage/..%2fdata/data/x.m3u'},
+        {'uri': 'file://equipo/storage/x.m3u'},
+        {'uri': 'file:///proc/self/environ'},
       ]) {
         expect(OpenWithRequest.tryParse(raw), isNull);
       }
+    });
+
+    test('un archivo del almacenamiento compartido sí vale', () {
+      expect(_request('file:///storage/emulated/0/Download/a.m3u').maybePlaylist,
+          isTrue);
+    });
+
+    test('el anfitrión, sin credenciales; el nombre, sin trucos', () {
+      expect(_request('http://ana:clave@x.test:8080/a.m3u').host, 'x.test:8080');
+      expect(_request('https://banco.test@malo.test/a.mp4').host, 'malo.test');
+      expect(
+          _request('content://a/1', name: 'uno\n\u202Edos${'x' * 90}.mp4')
+              .safeTitle,
+          'uno dos${'x' * 53}…');
     });
 
     test('título sin extensión', () {
@@ -104,12 +132,138 @@ void main() {
           .setMockMethodCallHandler(OpenWithService.channel, null));
     }
 
-    Future<void> open(WidgetTester tester, OpenWithRequest request) async {
+    Future<void> ask(WidgetTester tester, OpenWithRequest request) async {
       OpenWithService.instance.open(request).ignore();
       // Sin ninguna lista no hay Inicio: se abre igual al vencer la espera.
       await tester.pump(OpenWithService.homeWait);
       await tester.pumpAndSettle();
     }
+
+    Future<void> open(WidgetTester tester, OpenWithRequest request) async {
+      await ask(tester, request);
+      await tester.tap(find.text('Abrir'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+    }
+
+    /// El reproductor de pega; devuelve lo que se ha reproducido.
+    List<ContentItem> player() {
+      final original = OpenWithService.playerBuilder;
+      addTearDown(() => OpenWithService.playerBuilder = original);
+      final played = <ContentItem>[];
+      OpenWithService.playerBuilder = (item) {
+        played.add(item);
+        return const Scaffold(body: Text('vídeo'));
+      };
+      return played;
+    }
+
+    /// [body] con la red simulada; devuelve las peticiones que se hicieron.
+    Future<List<Uri>> net(Future<void> Function() body,
+        {String answer = _list}) async {
+      final hits = <Uri>[];
+      await http.runWithClient(
+          body,
+          () => MockClient((request) async {
+                hits.add(request.url);
+                return http.Response(answer, 200);
+              }));
+      return hits;
+    }
+
+    for (final tv in [false, true]) {
+      final where = tv ? 'TV' : 'teléfono';
+      for (final (what, uri, mime) in [
+        ('lista', 'http://ana:clave@192.0.2.1/borrar.m3u?x=1', 'audio/x-mpegurl'),
+        ('m3u8', 'http://ana:clave@192.0.2.1/borrar.m3u8', 'audio/x-mpegurl'),
+        ('vídeo', 'http://ana:clave@192.0.2.1/x.mp4', 'video/mp4'),
+      ]) {
+        testWidgets('$where, enlace a $what: pregunta antes; Cancelar no toca nada',
+            (tester) async {
+          await tearDownHarness();
+          resetNavigation();
+          await setUpHarness(tv: tv);
+          final played = player();
+          await pump(tester);
+          final hits = await net(() async {
+            await ask(tester, _request(uri, mime: mime));
+            expect(find.textContaining('192.0.2.1'), findsOne);
+            expect(find.textContaining('ana:'), findsNothing);
+            expect(find.textContaining('clave'), findsNothing);
+            // El foco empieza en Cancelar: OK a ciegas no abre nada.
+            await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+            await tester.pumpAndSettle();
+          });
+          expect(find.text('raíz'), findsOne);
+          expect(hits, isEmpty);
+          expect(played, isEmpty);
+          expect(find.byType(NewM3uPlaylistScreen), findsNothing);
+        });
+      }
+    }
+
+    testWidgets('enlace .m3u aceptado: al alta, sin pedirlo antes',
+        (tester) async {
+      await pump(tester);
+      final hits = await net(
+          () => open(tester, _request('http://x.test/tv.m3u')));
+      expect(find.byType(NewM3uPlaylistScreen), findsOne);
+      expect(hits, isEmpty);
+    });
+
+    testWidgets('enlace .m3u8 aceptado: lo mira y decide', (tester) async {
+      final played = player();
+      await pump(tester);
+      final hits = await net(
+          () => open(tester, _request('http://x.test/directo.m3u8')),
+          answer: _hls);
+      expect(hits, hasLength(1));
+      expect(played.single.url, 'http://x.test/directo.m3u8');
+    });
+
+    testWidgets('app bloqueada: ni pregunta hasta el PIN', (tester) async {
+      final service = TvHomeService.instance;
+      final original = service.appUnlocked;
+      addTearDown(() => service.appUnlocked = original);
+      final pin = Completer<bool>();
+      service.appUnlocked = () => pin.future;
+      await pump(tester);
+      await ask(tester, _request('http://x.test/a.mp4'));
+      expect(find.text('¿Abrir con Rensi?'), findsNothing);
+      pin.complete(true);
+      await tester.pumpAndSettle();
+      expect(find.text('¿Abrir con Rensi?'), findsOne);
+    });
+
+    testWidgets('dos seguidas: solo queda la pregunta de la última',
+        (tester) async {
+      await pump(tester);
+      await ask(tester, _request('http://uno.test/a.mp4'));
+      await ask(tester, _request('http://dos.test/b.mp4'));
+      expect(find.textContaining('uno.test'), findsNothing);
+      expect(find.textContaining('dos.test'), findsOne);
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(find.text('raíz'), findsOne);
+    });
+
+    testWidgets('espera a que acabe la carga inicial', (tester) async {
+      await pump(tester);
+      appNavigatorKey.currentState!.push(MaterialPageRoute<void>(
+          builder: (_) => _FakeLoader(playlist: fakePlaylist, m3uItems: const [])))
+          .ignore();
+      await tester.pumpAndSettle();
+      await ask(tester, _request('http://x.test/a.mp4'));
+      await tester.pump(const Duration(seconds: 20));
+      expect(find.text('¿Abrir con Rensi?'), findsNothing);
+      appNavigatorKey.currentState!.pushAndRemoveUntil(
+          MaterialPageRoute<void>(builder: (_) => const Text('inicio')),
+          (_) => false).ignore();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(OpenWithService.homeWait);
+      await tester.pumpAndSettle();
+      expect(find.text('¿Abrir con Rensi?'), findsOne);
+    });
 
     testWidgets('archivo .m3u: alta de fuente con el archivo puesto',
         (tester) async {
@@ -159,4 +313,18 @@ void main() {
       });
     }
   });
+}
+
+// ignore: must_be_immutable
+class _FakeLoader extends M3uDataLoaderScreen {
+  _FakeLoader({required super.playlist, required super.m3uItems});
+
+  @override
+  M3uDataLoaderScreenState createState() => _FakeLoaderState();
+}
+
+class _FakeLoaderState extends State<M3uDataLoaderScreen>
+    implements M3uDataLoaderScreenState {
+  @override
+  Widget build(BuildContext context) => const Text('cargando');
 }

@@ -292,7 +292,7 @@ class MainActivity : AudioServiceActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         assistantSearch.onNewIntent(intent)
-        openWith.onNewIntent(intent)
+        openWith.onNewIntent(applicationContext, intent)
         val link = tvLinkOf(intent) ?: return
         val channel = tvHomeMethodChannel
         if (channel == null) {

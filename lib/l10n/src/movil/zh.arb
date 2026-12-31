@@ -1,5 +1,11 @@
 {
   "mov_share": "分享",
   "mov_cast_short": "投屏",
-  "mov_open_failed": "无法打开此文件"
+  "mov_open_failed": "无法打开此文件",
+  "mov_open_title": "用 Rensi 打开？",
+  "mov_open_host": "Rensi 将连接到 {host}。",
+  "mov_open_play": "将播放“{name}”。",
+  "mov_open_add": "将打开添加新列表的页面，并填入“{name}”。",
+  "mov_open_either": "“{name}”将根据内容作为视频或新列表打开。",
+  "mov_open_confirm": "打开"
 }

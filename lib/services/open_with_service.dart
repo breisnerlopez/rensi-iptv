@@ -11,8 +11,10 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/m3u_item.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/screens/m3u/m3u_data_loader_screen.dart';
 import 'package:rensi_iptv/screens/m3u/m3u_player_screen.dart';
 import 'package:rensi_iptv/screens/m3u/new_m3u_playlist_screen.dart';
+import 'package:rensi_iptv/screens/xtream-codes/xtream_code_data_loader_screen.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/tv_home_service.dart';
@@ -34,10 +36,26 @@ class OpenWithRequest {
         !const {'content', 'file', 'http', 'https'}.contains(uri.scheme)) {
       return null;
     }
+    final web = uri.scheme.startsWith('http');
+    if (web && uri.host.isEmpty) return null;
+    if (uri.scheme == 'file' && !_isShared(uri)) return null;
     final mime = raw['mime'], name = raw['name'];
     return OpenWithRequest(uri,
         mime: mime is String ? mime.toLowerCase() : null,
         name: name is String && name.trim().isNotEmpty ? name.trim() : null);
+  }
+
+  /// Solo el almacenamiento compartido; nunca el privado de la app. La ruta
+  /// real (enlaces simbólicos) la comprueba OpenWith.kt.
+  static bool _isShared(Uri uri) {
+    try {
+      final path = Uri.decodeComponent(uri.path);
+      return uri.host.isEmpty &&
+          !path.split('/').contains('..') &&
+          const ['/storage/', '/sdcard/', '/mnt/'].any(path.startsWith);
+    } catch (_) {
+      return false;
+    }
   }
 
   bool get isRemote => uri.scheme == 'http' || uri.scheme == 'https';
@@ -59,6 +77,22 @@ class OpenWithRequest {
     return dot > 0 ? last.substring(0, dot) : last;
   }
 
+  /// A quién se va a conectar: sin usuario, contraseña ni ruta.
+  String get host => uri.hasPort ? '${uri.host}:${uri.port}' : uri.host;
+
+  static final RegExp _invisible =
+      RegExp(r'[\s\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]+');
+
+  /// [title] para el aviso: lo elige quien manda el archivo, así que ni saltos
+  /// de línea ni cambios de sentido con los que imitar el texto de la app.
+  String get safeTitle {
+    final clean = title.replaceAll(_invisible, ' ').trim().characters;
+    return clean.length > 60 ? '${clean.take(60)}…' : '$clean';
+  }
+
+  /// Por la dirección ya se sabe que es una lista: no hace falta mirarla.
+  bool get isSurePlaylist => uri.path.toLowerCase().endsWith('.m3u');
+
   /// ¿Es un vídeo HLS y no una lista de canales?
   static bool isHls(List<int> bytes) {
     final head = utf8.decode(bytes.take(4096).toList(), allowMalformed: true);
@@ -68,6 +102,9 @@ class OpenWithRequest {
 
 /// «Abrir con Rensi» (ver OpenWith.kt): una lista va al alta de fuentes con el
 /// archivo ya puesto; un vídeo se reproduce. Fuera de Android no hace nada.
+///
+/// Cualquier app o página web puede provocarlo: sin el PIN de la app (si lo
+/// tiene) y un «sí» del usuario no se lee, ni se pide a la red, ni suena nada.
 class OpenWithService {
   OpenWithService._();
   static final OpenWithService instance = OpenWithService._();
@@ -115,23 +152,47 @@ class OpenWithService {
     if (request != null) unawaited(open(request));
   }
 
+  /// Manda la última petición: las anteriores se abandonan.
+  int _turn = 0;
+
+  /// La pregunta que está en pantalla.
+  Route<Object?>? _question;
+
   @visibleForTesting
   Future<void> open(OpenWithRequest request) async {
+    final turn = ++_turn;
+    if (_question case final old?) {
+      _question = null;
+      if (old.isActive) old.navigator?.removeRoute(old);
+    }
     await _homeReady();
+    // Al terminar, la carga inicial vacía el navegador: se llevaría la pregunta.
+    if (_loading) {
+      while (_loading && turn == _turn) {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
+      if (turn == _turn) await _homeReady();
+    }
+    if (turn != _turn || !await TvHomeService.instance.appUnlocked()) return;
+    if (turn != _turn || !await _confirm(request) || turn != _turn) return;
+
     Uint8List? bytes;
     var playlist = request.maybePlaylist;
     if (playlist && request.isRemote) {
-      // Un `.m3u` remoto es una lista salvo que diga lo contrario; de un
-      // `.m3u8` que no contesta, lo probable es que sea un vídeo.
-      final head = await _head(request.uri);
-      playlist = head == null
-          ? !request.uri.path.toLowerCase().endsWith('.m3u8')
-          : !OpenWithRequest.isHls(head);
+      if (!request.isSurePlaylist) {
+        // De un `.m3u8` que no contesta, lo probable es que sea un vídeo.
+        final head = await _head(request.uri);
+        playlist = head == null
+            ? !request.uri.path.toLowerCase().endsWith('.m3u8')
+            : !OpenWithRequest.isHls(head);
+      }
     } else if (playlist) {
       bytes = await _read(request.uri);
       if (bytes == null) return _failed();
       playlist = !OpenWithRequest.isHls(bytes);
     }
+    // Pudo bloquearse, o llegar otra petición, mientras se miraba el archivo.
+    if (!await TvHomeService.instance.appUnlocked() || turn != _turn) return;
     // Cierra antes lo que haya encima: el vídeo seguiría sonando debajo.
     if (TvHomeService.instance.homeReady.value) {
       await TvHomeService.instance.backToHome();
@@ -149,6 +210,54 @@ class OpenWithService {
       return;
     }
     await _play(navigator, request);
+  }
+
+  /// El foco empieza en Cancelar: una pulsación de más no abre nada.
+  Future<bool> _confirm(OpenWithRequest request) async {
+    final context = appNavigatorKey.currentContext;
+    if (context == null || !context.mounted) return false;
+    final loc = context.loc;
+    final name = request.safeTitle;
+    Route<Object?>? mine;
+    final yes = await showRensiDialog<bool>(
+      context,
+      title: loc.mov_open_title,
+      message: [
+        if (request.isRemote) loc.mov_open_host(request.host),
+        if (!request.maybePlaylist)
+          loc.mov_open_play(name)
+        else if (request.isRemote && request.isSurePlaylist)
+          loc.mov_open_add(name)
+        else
+          loc.mov_open_either(name),
+      ].join('\n'),
+      content: Builder(builder: (context) {
+        mine = _question = ModalRoute.of(context);
+        return const SizedBox.shrink();
+      }),
+      actions: [
+        RensiDialogAction(
+            label: loc.dis_cancel, value: false, autofocus: true),
+        RensiDialogAction(label: loc.mov_open_confirm, value: true),
+      ],
+    );
+    if (identical(_question, mine)) _question = null;
+    return yes ?? false;
+  }
+
+  /// ¿Está en pantalla la carga inicial de una lista?
+  bool get _loading {
+    var found = false;
+    void visit(Element element) {
+      if (found) return;
+      final widget = element.widget;
+      found = widget is M3uDataLoaderScreen ||
+          widget is XtreamCodeDataLoaderScreen;
+      if (!found) element.visitChildren(visit);
+    }
+
+    appNavigatorKey.currentContext?.visitChildElements(visit);
+    return found;
   }
 
   /// Igual que una descarga: hace falta una lista «M3U» activa para que la

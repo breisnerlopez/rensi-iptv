@@ -1,5 +1,11 @@
 {
   "mov_share": "مشاركة",
   "mov_cast_short": "إرسال",
-  "mov_open_failed": "تعذّر فتح هذا الملف"
+  "mov_open_failed": "تعذّر فتح هذا الملف",
+  "mov_open_title": "هل تريد الفتح باستخدام Rensi؟",
+  "mov_open_host": "سيتصل Rensi بـ {host}.",
+  "mov_open_play": "سيتم تشغيل «{name}».",
+  "mov_open_add": "ستُفتح شاشة إضافة قائمة جديدة مع «{name}».",
+  "mov_open_either": "سيُفتح «{name}» كفيديو أو كقائمة جديدة حسب محتواه.",
+  "mov_open_confirm": "فتح"
 }

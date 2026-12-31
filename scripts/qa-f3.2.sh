@@ -74,10 +74,20 @@ back; check "ATRÁS en Inicio sale" not front
 echo "== abrir con"
 sh_ "am start -n $A" >/dev/null; sleep 4
 sh_ "am start -a android.intent.action.VIEW -d 'http://10.0.2.2:8799/list.m3u' -p $P" >/dev/null; sleep 8
+shot abrir-pregunta; check "un enlace pregunta y dice el anfitrión" has '10\.0\.2\.2:8799'
+tap Cancelar; check "Cancelar no abre nada" selected Inicio
+sh_ "am start -a android.intent.action.VIEW -d 'http://10.0.2.2:8799/list.m3u' -p $P" >/dev/null; sleep 4; tap Abrir; sleep 4
 shot abrir-lista; back # el teclado tapa la dirección
 check "una lista .m3u abre el alta de fuente" has 'list\.m3u'
 sh_ am force-stop $P; sh_ "am start -n $A" >/dev/null; sleep 8
-sh_ logcat -c; sh_ "am start -a android.intent.action.VIEW -t video/mp4 -d 'http://10.0.2.2:8799/movie/qa/qa/1001.mp4' -p $P" >/dev/null; sleep 10
+sh_ logcat -c; sh_ "am start -a android.intent.action.VIEW -t video/mp4 -d 'http://10.0.2.2:8799/movie/qa/qa/1001.mp4' -p $P" >/dev/null; sleep 8
+check "un vídeo no suena sin confirmar" sh -c "! adb -s $S logcat -d -s RENSI_QA | grep -q '\"state\":\"\(first_frame\|playing\)'"
+tap Abrir; sleep 8
 shot abrir-video; check "un vídeo abre el reproductor y arranca" sh -c "adb -s $S logcat -d -s RENSI_QA | grep -q '\"state\":\"\(first_frame\|no_video\|playing\)'"
+sh_ am force-stop $P; sh_ "am start -n $A" >/dev/null; sleep 8; sh_ logcat -c
+for u in "file:///data/data/$P/shared_prefs/x.m3u" "file:///sdcard/../data/data/$P/x.m3u" "content://$P.fileprovider/x.m3u"; do
+  sh_ "am start -n $A -a android.intent.action.VIEW -t audio/x-mpegurl -d '$u'" >/dev/null; sleep 2
+done
+check "los archivos propios de Rensi se rechazan" [ "$(sh_ logcat -d -s RensiAbrirCon | grep -c rechazado)" = 3 ]
 check "sin cierres" [ -z "$(sh_ logcat -b crash -d | grep "$P")" ]
 echo; [ $FAILS = 0 ] && echo "VERDE" || { echo "ROJO: $FAILS"; exit 1; }

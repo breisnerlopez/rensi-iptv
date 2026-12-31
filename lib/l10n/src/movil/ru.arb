@@ -1,5 +1,11 @@
 {
   "mov_share": "Поделиться",
   "mov_cast_short": "На ТВ",
-  "mov_open_failed": "Не удалось открыть этот файл"
+  "mov_open_failed": "Не удалось открыть этот файл",
+  "mov_open_title": "Открыть в Rensi?",
+  "mov_open_host": "Rensi подключится к {host}.",
+  "mov_open_play": "Будет воспроизведено «{name}».",
+  "mov_open_add": "Откроется добавление нового списка с «{name}».",
+  "mov_open_either": "«{name}» откроется как видео или как новый список — в зависимости от содержимого.",
+  "mov_open_confirm": "Открыть"
 }

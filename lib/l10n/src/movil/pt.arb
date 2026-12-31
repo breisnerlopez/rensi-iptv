@@ -1,5 +1,11 @@
 {
   "mov_share": "Compartilhar",
   "mov_cast_short": "Enviar",
-  "mov_open_failed": "Não foi possível abrir este arquivo"
+  "mov_open_failed": "Não foi possível abrir este arquivo",
+  "mov_open_title": "Abrir com o Rensi?",
+  "mov_open_host": "O Rensi vai se conectar a {host}.",
+  "mov_open_play": "“{name}” será reproduzido.",
+  "mov_open_add": "O cadastro de uma nova lista será aberto com “{name}”.",
+  "mov_open_either": "“{name}” será aberto como vídeo ou como nova lista, conforme o conteúdo.",
+  "mov_open_confirm": "Abrir"
 }
