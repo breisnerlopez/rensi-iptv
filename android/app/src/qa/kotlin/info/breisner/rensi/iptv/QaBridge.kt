@@ -13,10 +13,17 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.os.SystemClock
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
+import android.view.InputDevice
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
 import com.ryanheise.audioservice.AudioServicePlugin
+import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.plugin.common.MethodChannel
+import java.lang.ref.WeakReference
 
 /**
  * Puente de órdenes de prueba. Solo se compila en la variante QA: en la app
@@ -32,6 +39,8 @@ object QaBridge : Application.ActivityLifecycleCallbacks {
 
     private val pending = ArrayDeque<Map<String, Any?>>()
     private var channel: MethodChannel? = null
+    private var engine: FlutterEngine? = null
+    private var current = WeakReference<Activity>(null)
     private lateinit var app: Context
 
     fun install(application: Application) {
@@ -55,15 +64,55 @@ object QaBridge : Application.ActivityLifecycleCallbacks {
         extras.keys.forEach(intent::removeExtra)
         if (uri != null) intent.data = null
         pending.add(mapOf("extras" to extras, "uri" to uri))
+        connect()
         channel?.invokeMethod("wake", null)
     }
 
+    /**
+     * Mantiene pulsada [key] (código o nombre, `DPAD_DOWN`) durante [ms] con la
+     * cadencia del sistema: primera repetición a los 500 ms y después cada 50.
+     * `input keyevent` no sabe hacerlo. [done] recibe si la tecla era válida.
+     */
+    private fun hold(key: String, ms: Long, done: (Boolean) -> Unit) {
+        val code = key.toIntOrNull() ?: KeyEvent.keyCodeFromString("KEYCODE_" + key.uppercase())
+        if (code <= 0 || current.get() == null) return done(false)
+        val handler = Handler(Looper.getMainLooper())
+        val down = SystemClock.uptimeMillis()
+        fun send(action: Int, repeat: Int) {
+            current.get()?.dispatchKeyEvent(
+                KeyEvent(
+                    down, SystemClock.uptimeMillis(), action, code, repeat, 0,
+                    KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
+                    if (repeat > 0) KeyEvent.FLAG_LONG_PRESS else 0, InputDevice.SOURCE_DPAD,
+                ),
+            )
+        }
+        send(KeyEvent.ACTION_DOWN, 0)
+        var repeat = 0
+        val tick = object : Runnable {
+            override fun run() {
+                if (SystemClock.uptimeMillis() - down >= ms) {
+                    send(KeyEvent.ACTION_UP, 0)
+                    done(true)
+                } else {
+                    send(KeyEvent.ACTION_DOWN, ++repeat)
+                    handler.postDelayed(this, minOf(50L, maxOf(1L, down + ms - SystemClock.uptimeMillis())))
+                }
+            }
+        }
+        handler.postDelayed(tick, minOf(500L, ms))
+    }
+
     private fun connect() {
-        if (channel != null) return
-        // audio_service guarda en caché el motor que usa MainActivity y sobrevive a ella.
-        val engine =
-            FlutterEngineCache.getInstance().get(AudioServicePlugin.getFlutterEngineId()) ?: return
-        channel = MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL).apply {
+        // audio_service guarda en caché el motor de MainActivity, y lo destruye al
+        // salir de la app aunque el proceso siga vivo: la siguiente apertura trae
+        // otro. Sin motor las órdenes esperan en la cola.
+        val live = FlutterEngineCache.getInstance().get(AudioServicePlugin.getFlutterEngineId())
+        if (live === engine) return
+        engine = live
+        channel = null
+        if (live == null) return
+        channel = MethodChannel(live.dartExecutor.binaryMessenger, CHANNEL).apply {
             setMethodCallHandler { call, result ->
                 when (call.method) {
                     "take" -> {
@@ -74,6 +123,11 @@ object QaBridge : Application.ActivityLifecycleCallbacks {
                         Log.i(TAG, call.arguments as? String ?: "")
                         result.success(null)
                     }
+                    "hold" -> hold(
+                        call.argument<String>("key") ?: "",
+                        call.argument<Number>("ms")?.toLong() ?: 0,
+                        result::success,
+                    )
                     "info" -> result.success(
                         mapOf(
                             "pkg" to app.packageName,
@@ -102,10 +156,13 @@ object QaBridge : Application.ActivityLifecycleCallbacks {
 
     override fun onActivityResumed(activity: Activity) {
         if (activity !is MainActivity) return
+        current = WeakReference(activity)
         connect()
         val replayed =
             ((activity.intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
         if (!replayed) offer(activity.intent)
+        // Siempre: al volver también se busca un qa-seed.json nuevo.
+        channel?.invokeMethod("wake", null)
     }
 
     override fun onActivityStarted(activity: Activity) {}
