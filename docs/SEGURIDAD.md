@@ -36,6 +36,7 @@ Fuera de alcance: un aparato con root o con `adb` autorizado, el proveedor de IP
 | Media | Los servidores locales respondían también a la red móvil, a una VPN o a una web con DNS cambiado | `lanOnly` en los ocho: solo direcciones de casa y cabecera `Host` numérica | `lan_guard_test`, `network_policy_test` |
 | Media | Secretos sin una dirección completa alrededor (ruta suelta, URL codificada, mapa impreso, cabecera) pasaban el tachado | `redactLooseSecrets`, segunda pasada de `scrubCredentials` | `loose_redactor_test`, `credential_trap_test` · registro |
 | Media | Con espera fija de 30 s, los 10.000 PIN se probaban en 17 h; varios intentos a la vez contaban como uno | Esperas de 30 s, 1, 5 y 15 min (unos 20 días); intentos de uno en uno | `parental_service_test` |
+| Media | Cancelar el PIN justo cuando llegaba el acierto dejaba la sesión desbloqueada y cerraba la pantalla de debajo | Una comprobación cancelada se descarta (si falla, cuenta) | `tv_settings_focus_test`, `pin_hash_test` |
 | Baja | Carátulas de TMDb pedidas en claro cuando el panel las da así: se ve qué títulos se miran | `upgradeSecureService` en las carátulas comunes y las tarjetas de Inicio | `network_policy_test` |
 | Baja | La TV devolvía al teléfono emparejado el error con el mensaje entero | Solo el tipo de error | `credential_trap_test` · casting |
 | Baja | Errores escritos o enseñados sin tachar, e informe de Inicio copiable en crudo | Tachado en origen | `log_guard_test`, `credential_trap_test` |

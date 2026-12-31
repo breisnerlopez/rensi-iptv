@@ -512,7 +512,7 @@ void main() {
         ]),
       });
       FlutterSecureStorage.setMockInitialValues({
-        'parental.pin': '${base64Encode([1, 2])}:${base64Encode([3, 4])}',
+        'parental.pin': '${base64Encode([1, 2])}:${base64Encode(List.filled(32, 3))}',
         'trakt.tokens': 'token-de-trakt-trampa',
         'drive.tokens.drive': 'token-de-drive-trampa',
       });
