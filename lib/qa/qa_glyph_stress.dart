@@ -102,10 +102,11 @@ class QaGlyphStress {
     broken.addAll(short(ink).map((i) => from + i));
   }
 
-  /// Tamaños vecinos pesan casi igual: si a uno le falta una letra, se nota.
+  /// Tamaños vecinos pesan casi igual (salvo saltos de redondeo de un 5–10 %), y todas
+  /// las letras de una tanda son nuevas: si se pierde, falta la palabra entera.
   static List<int> short(List<int> ink) => [
         for (var i = 0; i < ink.length; i++)
-          if (ink[i] < 0.95 * _around(ink, i)) i,
+          if (ink[i] < 0.6 * _around(ink, i)) i,
       ];
 
   static int _around(List<int> ink, int i) {
@@ -120,7 +121,9 @@ class _StressPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint());
+    canvas
+      ..drawRect(Offset.zero & size, Paint())
+      ..scale(1 / stress.scale); // en píxeles, como la comprobación
     final last = stress._next - 1;
     for (var n = last; n >= 0 && n > last - QaGlyphStress.visible; n--) {
       stress._paint(canvas, n, n % QaGlyphStress.visible);
