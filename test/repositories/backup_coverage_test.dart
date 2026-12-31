@@ -493,6 +493,8 @@ const _files = {
       'respuestas de TMDb y qué episodios se conocían aquí: se rehace solo',
   'lib/services/trakt/trakt_store.dart':
       'cola y estado de Trakt de este aparato: se vuelve a sincronizar',
+  'lib/services/subtitles/subtitle_store.dart':
+      'subtítulos descargados: se vuelven a buscar',
   'lib/screens/remote/remote_test_screen.dart':
       'resultado de la prueba del mando, para enviarlo',
 };

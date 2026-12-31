@@ -466,6 +466,8 @@ class PlayerWidgetCastPort implements CastPlaybackPort {
 Widget defaultCastPlayer(BuildContext context, CastPlayerRequest r) => PlayerWidget(
       contentItem: r.queue[r.index],
       queue: r.queue,
+      // Es la TV receptora: el reproductor lo sabe sin esperar a la detección.
+      castReceiver: true,
       // Ficha TMDb que envió el móvil: el panel de pausa la pinta sin que la TV
       // necesite clave.
       castMeta: r.load.meta,
