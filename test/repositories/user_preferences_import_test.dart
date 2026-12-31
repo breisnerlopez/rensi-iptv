@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/repositories/prefs/pref_key.dart';
 import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,9 +11,11 @@ void main() {
 
   group('UserPreferences.importSettings', () {
     test('rejects volume values outside [0, 100]', () {
-      final volume = PrefsRegistry.find('volume')!;
-      expect(volume.coerce(9001.0), 100.0);
-      expect(volume.coerce(-5.0), 0.0);
+      Object? restored(double value) => PrefsRegistry.parse({'volume': value},
+              scope: PrefScope.backupPerModel)
+          .values['volume'];
+      expect(restored(9001), 100.0);
+      expect(restored(-5), 0.0);
     });
 
     test('el volumen es de cada modelo: no entra como un ajuste más', () async {
