@@ -589,33 +589,38 @@ void main() {
         (t) async {
       await openPlaying(t);
       frozen = true;
-      await play(t, 14, picture: picture, avsync: avsync);
+      await play(t, picture ? 34 : 14, picture: picture, avsync: avsync);
       expect(engine.ordenes.where((o) => o.startsWith('open')), hasLength(1));
       expect(find.byType(PlaneVideoView), findsOneWidget);
       frozen = false;
       await play(t, 3, avsync: '0.000014');
       frozen = true;
-      await play(t, 14, picture: picture, avsync: avsync);
+      await play(t, picture ? 34 : 14, picture: picture, avsync: avsync);
       expect(find.byType(PlaneVideoView), findsNothing);
       expect(find.byType(Video), findsOneWidget);
       await close(t);
     });
   }
 
-  // mpv da `avsync` con seis decimales: bien sincronizado, se lee «0.000000».
-  testPlane('vídeo sano con `avsync` redondeado a 0: no se reabre nunca',
+  // Medido con la libmpv de la app: antes de saltar `avsync` ronda 0.00001; después
+  // decae y se queda en «-0.000000», con la imagen avanzando.
+  testPlane('vídeo sano con `avsync` en 0 tras un salto: no se reabre nunca',
       (t) async {
     await openPlaying(t);
+    await play(t, 6, avsync: '0.000009');
+    engine.state =
+        engine.state.copyWith(position: const Duration(seconds: 60));
+    await play(t, 2, avsync: '-0.000001');
     final lines =
-        await logged(() => play(t, 11 * 60, avsync: '0.000000'));
+        await logged(() => play(t, 11 * 60, avsync: '-0.000000'));
     expect(lines, isEmpty);
     expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty);
     expect(find.byType(PlaneVideoView), findsOneWidget);
     expect(samples, greaterThan(0));
-    // Una escena quieta más corta que el límite tampoco.
+    // El cero no se va: una escena quieta (créditos, un rótulo) tampoco cuenta.
     for (var i = 0; i < 5; i++) {
       frozen = true;
-      await play(t, 6);
+      await play(t, 26);
       frozen = false;
       await play(t, 4);
     }

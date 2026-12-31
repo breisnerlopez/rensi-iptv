@@ -295,7 +295,7 @@ class MpvPlaneController {
   void _newEpoch() {
     _epoch++;
     _suspicious = 0;
-    _still = _noPicture = _healthy = 0;
+    _still = _frozen = _noPicture = _healthy = 0;
     _lastPicture = null;
     _grace = _isLive ? _liveGrace : 0;
     hasFrame.value = false;
@@ -446,11 +446,15 @@ class MpvPlaneController {
   static const _maxMissed = 3;
   static const _maxStill = 5;
   static const _maxNoPicture = 4;
+
+  /// Latidos con la misma imagen en la superficie y la posición avanzando (30 s).
+  static const _maxFrozen = 15;
   Timer? _pulseTimer;
   bool _awaitingPulse = false;
   int _missed = 0;
   int _still = 0;
   int _noPicture = 0;
+  int _frozen = 0;
 
   /// Latidos de margen tras cada enganche en directo: no se puede saltar, y la
   /// imagen espera al siguiente fotograma clave (los hay cada 14 s).
@@ -492,8 +496,9 @@ class MpvPlaneController {
   ///  - imagen perdida: `audio-pts` avanza y la posición no, porque la lleva el
   ///    último fotograma. Si mpv llega a dar el vídeo por terminado, la posición
   ///    pasa a seguir al sonido y `avsync` queda en 0. Eso solo es un indicio: un
-  ///    vídeo sano bien sincronizado también se lee «0.000000» (mpv redondea a seis
-  ///    decimales). Lo decide si cambia la imagen de la superficie ([_pictureStill]).
+  ///    vídeo sano también se lee «-0.000000» sin parar tras un salto (mpv redondea a
+  ///    seis decimales). Lo decide si cambia la imagen de la superficie
+  ///    ([_pictureStill]), con más margen porque hay escenas quietas.
   /// `estimated-frame-number` no sirve: mpv lo calcula a partir de la posición.
   Future<void> _beat() async {
     final epoch = _epoch;
@@ -527,7 +532,7 @@ class MpvPlaneController {
         ![p['paused-for-cache'], p['seeking'], p['eof-reached']]
             .contains('yes');
     if (!shouldAdvance) {
-      _still = _noPicture = _dry = 0;
+      _still = _frozen = _noPicture = _dry = 0;
       starved.value = false;
       return;
     }
@@ -548,28 +553,30 @@ class MpvPlaneController {
     final unsynced =
         suspect && moved && double.tryParse(p['avsync'] ?? '') == 0;
     if (!unsynced) _lastPicture = null;
-    final pictureLost =
-        suspect && !moved || unsynced && await _pictureStill();
+    final still = unsynced && await _pictureStill();
     if (_disposed || epoch != _epoch) return;
+    _frozen = still ? _frozen + 1 : 0;
+    final pictureLost = suspect && !moved;
     // Parado del todo: en directo lo reabre ya el vigilante del reproductor.
     final stopped = !_isLive && !moved && !heard;
     final cache = double.tryParse(p['demuxer-cache-duration'] ?? '') ?? 0;
     _dry = stopped && cache < 1 ? _dry + 1 : 0;
     starved.value = _dry >= 2;
     _still = pictureLost || stopped && cache >= 1 ? _still + 1 : 0;
-    _healthy = moved && !pictureLost ? _healthy + 1 : 0;
+    _healthy = moved && !still ? _healthy + 1 : 0;
     if (_healthy >= _healthyBeats) _reopened = false;
-    if (_still < _maxStill) return;
+    if (_still < _maxStill && _frozen < _maxFrozen) return;
+    final noPicture = pictureLost || still;
     if (!_reopened) {
       _reopened = true;
-      _still = 0;
+      _still = _frozen = 0;
       debugPrint('RENSI_DEC parado salida=plano accion=reabrir'
-          ' motivo=${pictureLost ? 'sin_imagen' : 'posicion'}'
+          ' motivo=${noPicture ? 'sin_imagen' : 'posicion'}'
           ' cache=${cache.toStringAsFixed(1)}'
           ' pos=${s.position.inMilliseconds}');
       reopenRequests.value++;
     } else {
-      _loseTitle(pictureLost
+      _loseTitle(noPicture
           ? PlaneFallbackReason.noPicture
           : PlaneFallbackReason.stalled);
     }
@@ -578,7 +585,7 @@ class MpvPlaneController {
   String? _lastPicture;
 
   /// ¿Sigue en la superficie la misma imagen que en el latido anterior? En el
-  /// primero, sin nada con que comparar, sí: hacen falta [_maxStill] seguidos. Si no
+  /// primero, sin nada con que comparar, sí: hacen falta [_maxFrozen] seguidos. Si no
   /// se puede mirar, no: ante la duda no se reabre.
   Future<bool> _pictureStill() async {
     String? now;
