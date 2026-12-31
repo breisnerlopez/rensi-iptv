@@ -47,6 +47,8 @@ class LiveGuide {
       // Sin guía guardada: se prueba con el panel.
     }
     final panel = service;
+    final known = panel?.cached(item.id);
+    if (known != null) return _fromNow(known, now);
     if (panel == null || wanted?.call() == false) return const [];
     await _acquire();
     try {
@@ -90,11 +92,15 @@ class LiveGuideBuilder extends StatefulWidget {
     required this.guide,
     required this.builder,
     this.delay = LiveGuide.settle,
+    this.enabled = true,
   });
 
   final ContentItem item;
   final LiveGuide guide;
   final Duration delay;
+
+  /// Con false no pregunta nada (canal con candado).
+  final bool enabled;
 
   /// [now] es null si no se sabe qué se emite; [loaded] distingue «aún no».
   final Widget Function(
@@ -151,7 +157,9 @@ class _LiveGuideBuilderState extends State<LiveGuideBuilder> {
   @override
   void didUpdateWidget(LiveGuideBuilder old) {
     super.didUpdateWidget(old);
-    if (old.item.id != widget.item.id || old.guide != widget.guide) {
+    if (old.item.id != widget.item.id ||
+        old.guide != widget.guide ||
+        old.enabled != widget.enabled) {
       _entries = const [];
       _loaded = false;
       _schedule();
@@ -186,7 +194,7 @@ class _LiveGuideBuilderState extends State<LiveGuideBuilder> {
 
   void _schedule() {
     _settle?.cancel();
-    if (!_active) return;
+    if (!_active || !widget.enabled) return;
     _settle = Timer(widget.delay, () {
       // Construida por adelantado pero aún fuera de la vista: ya se pedirá al
       // llegar a ella.

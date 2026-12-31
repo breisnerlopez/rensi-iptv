@@ -10,12 +10,15 @@ import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/screens/epg/epg_format.dart';
+import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/epg/epg_channels.dart';
 import 'package:rensi_iptv/services/epg/epg_models.dart';
+import 'package:rensi_iptv/services/live/live_archive.dart';
+import 'package:rensi_iptv/services/live/live_rules.dart';
 import 'package:rensi_iptv/services/reminder_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
-import 'package:rensi_iptv/utils/build_media_url.dart';
 import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
+import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
 
 /// Reproduce [item]; por defecto, abre el reproductor de directo encima.
@@ -48,14 +51,26 @@ Future<void> epgPlayArchive(
   required String streamId,
   required EpgProgramme programme,
   String? categoryId,
+
+  /// Por defecto, la activa. [streamId] es el id del canal en ella (en M3U, el
+  /// de su fila).
+  Playlist? playlist,
+
+  /// Clave del canal, para su candado si lo tiene.
+  String? channelKey,
 }) async {
   if (!await parentalAllowsCategory(context, categoryId)) return;
+  playlist ??= AppState.currentPlaylist;
+  if (playlist != null &&
+      channelKey != null &&
+      await LiveRules.asksPinForKey(playlist.id, channelKey)) {
+    if (!context.mounted || !await showParentalPinDialog(context)) return;
+  }
+  final url = playlist == null
+      ? null
+      : await LiveArchive.url(playlist, streamId,
+          start: programme.startTime, minutes: programme.minutes);
   if (!context.mounted) return;
-  final url = buildTimeshiftUrl(
-    streamId: streamId,
-    start: programme.startTime,
-    durationMinutes: programme.minutes,
-  );
   if (url == null) {
     RensiToast.show(context, context.loc.epg_catchup_unavailable,
         isError: true);
