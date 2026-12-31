@@ -186,5 +186,7 @@
   "aju_adult_none": "Aucune catégorie pour adultes trouvée",
   "aju_account_status": "État du compte",
   "aju_access_data": "Données d’accès",
-  "aju_access_data_help": "Serveur, utilisateur et mot de passe de la liste active. Demande d’abord le code, s’il y en a un."
+  "aju_access_data_help": "Serveur, utilisateur et mot de passe de la liste active. Demande d’abord le code, s’il y en a un.",
+  "aju_start_last": "Là où j’en étais",
+  "aju_start_channel": "La dernière chaîne"
 }

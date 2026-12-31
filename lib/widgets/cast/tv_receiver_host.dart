@@ -165,6 +165,10 @@ class TvReceiverHost extends StatefulWidget {
   final Widget child;
   final String deviceName;
 
+  /// En los tests, el servicio que se escucha en vez de abrir uno en la red.
+  @visibleForTesting
+  static TvReceiverService? debugService;
+
   @override
   State<TvReceiverHost> createState() => _TvReceiverHostState();
 }
@@ -353,6 +357,9 @@ class _TvReceiverHostState extends State<TvReceiverHost> {
   /// the other (its server never stopped, its subs never cancelled, and no
   /// reference left anywhere to `dispose()` it later).
   Future<void> _start() async {
+    if (TvReceiverHost.debugService case final service?) {
+      return _listen(service);
+    }
     if (_starting) return;
     _starting = true;
     _setStatus(ReceiverStatus.error);
@@ -442,8 +449,7 @@ class _TvReceiverHostState extends State<TvReceiverHost> {
           _sendState(_lastPos, _lastDur);
         }
       });
-      _loadSub = service.onLoad.listen(_play);
-      _commandSub = service.onCommand.listen(_handleCommand);
+      _listen(service);
       _historySub = service.onHistorySync.listen(_onHistorySync);
     } finally {
       _starting = false;
@@ -452,6 +458,11 @@ class _TvReceiverHostState extends State<TvReceiverHost> {
       // early return above never calls `_setStatus` on its own).
       if (mounted) _status.value = (_status.value.$1, false);
     }
+  }
+
+  void _listen(TvReceiverService service) {
+    _loadSub = service.onLoad.listen(_play);
+    _commandSub = service.onCommand.listen(_handleCommand);
   }
 
   /// Arms (restarting if already armed) the abandoned-pairing recovery: if
@@ -475,15 +486,25 @@ class _TvReceiverHostState extends State<TvReceiverHost> {
   }
 
   /// Aplica en la TV los comandos que envía el móvil (control remoto).
-  void _handleCommand(Map<String, dynamic> msg) {
+  Future<void> _handleCommand(Map<String, dynamic> msg) async {
     switch (msg['c']) {
       case CmdType.playPause:
+        // Al bloquear ya se pausó: aquí solo podría volver a sonar.
+        if (await AppLock.blocksPlayback()) break;
         EventBus().emit('cast_play_pause', true);
         break;
       case CmdType.stop:
+        _playTurn++; // lo que esperaba al PIN tampoco se pone
         if (_playing) {
           _stopPositionForwarding(sendFinal: true);
-          Navigator.of(context, rootNavigator: true).maybePop();
+          final navigator = Navigator.of(context, rootNavigator: true);
+          if (AppLock.locked.value && _castRouteOpen) {
+            // `maybePop` bajo el bloqueo saldría de la app.
+            navigator.pop();
+            unawaited(AppLock.check());
+          } else {
+            unawaited(navigator.maybePop());
+          }
         }
         break;
       case CmdType.getTracks:
@@ -563,7 +584,7 @@ class _TvReceiverHostState extends State<TvReceiverHost> {
     // Con la app cerrada con PIN sonaría detrás del bloqueo; al abrirla se pone
     // lo último que se envió.
     final turn = ++_playTurn;
-    if (AppLock.locked.value && !await AppLock.opened()) return;
+    if (!await AppLock.opened()) return;
     if (!mounted || turn != _playTurn) return;
     // Un LOAD real llegó: la sesión de pairing (si había una PIN pendiente)
     // se completó, así que el timeout de abandono ya no aplica.

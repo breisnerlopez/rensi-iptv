@@ -423,14 +423,25 @@ class _MoreBelow extends StatefulWidget {
 }
 
 class _MoreBelowState extends State<_MoreBelow> {
+  static const double _mark = RensiSpace.s4;
+
+  /// No cabe entero: se reserva sitio para la flecha, que así no tapa la fila
+  /// enfocada.
+  bool _overflows = false;
   bool _more = false;
 
   bool _measure(ScrollMetrics metrics) {
-    final more = metrics.extentAfter > 1;
-    if (more != _more) {
+    final overflows =
+        metrics.maxScrollExtent - (_overflows ? _mark : 0) > 1;
+    final more = overflows && metrics.extentAfter > 1;
+    if (more != _more || overflows != _overflows) {
       // La medida puede llegar en plena construcción.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(() => _more = more);
+        if (!mounted) return;
+        setState(() {
+          _overflows = overflows;
+          _more = more;
+        });
       });
       WidgetsBinding.instance.scheduleFrame();
     }
@@ -438,41 +449,30 @@ class _MoreBelowState extends State<_MoreBelow> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final c = RensiColors.of(context);
-    return Padding(
-      padding: EdgeInsets.only(bottom: widget.safeArea),
-      child: Stack(
-        children: [
-          NotificationListener<ScrollMetricsNotification>(
-            onNotification: (n) => _measure(n.metrics),
-            child: NotificationListener<ScrollUpdateNotification>(
-              onNotification: (n) => _measure(n.metrics),
-              child: SingleChildScrollView(child: widget.child),
-            ),
-          ),
-          if (_more)
-            PositionedDirectional(
-              start: 0,
-              end: 0,
-              bottom: 0,
-              child: IgnorePointer(
-                child: DecoratedBox(
-                  key: const ValueKey('ajustes:indice:sigue'),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [c.bg.withValues(alpha: 0), c.bg],
-                    ),
-                  ),
-                  child: Icon(RensiIcons.chevronDown,
-                      size: RensiMetrics.of(context).iconSize, color: c.text2),
+  Widget build(BuildContext context) => Padding(
+        padding: EdgeInsets.only(bottom: widget.safeArea),
+        child: Column(
+          children: [
+            Expanded(
+              child: NotificationListener<ScrollMetricsNotification>(
+                onNotification: (n) => _measure(n.metrics),
+                child: NotificationListener<ScrollUpdateNotification>(
+                  onNotification: (n) => _measure(n.metrics),
+                  child: SingleChildScrollView(child: widget.child),
                 ),
               ),
             ),
-        ],
-      ),
-    );
-  }
+            if (_overflows)
+              SizedBox(
+                height: _mark,
+                child: _more
+                    ? Icon(RensiIcons.chevronDown,
+                        key: const ValueKey('ajustes:indice:sigue'),
+                        size: _mark,
+                        color: RensiColors.of(context).text2)
+                    : null,
+              ),
+          ],
+        ),
+      );
 }

@@ -7,6 +7,7 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/redesign/search_redesign.dart';
 import 'package:rensi_iptv/repositories/search_repository.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/global_search_service.dart';
@@ -112,6 +113,8 @@ class AssistantSearchService {
   }
 
   Future<void> _open(AssistantLink link) async {
+    // Con la app cerrada con PIN espera a que se dé.
+    if (!await AppLock.opened()) return;
     final query = link.query;
     if (query != null) {
       // Con Buscar abierto se escribe ahí; no se apila otro.

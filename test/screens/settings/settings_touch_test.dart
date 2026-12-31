@@ -31,7 +31,7 @@ void main() {
       (tester) async {
     await seedSource(tester);
     await _open(tester, _phone);
-    expect(find.text('Mando'), findsNothing);
+    expect(_index(SettingsCategory.remote), findsNothing, reason: 'solo TV');
     var opened = 0;
     for (final c in SettingsCategory.values) {
       if (_index(c).evaluate().isEmpty) continue;

@@ -57,9 +57,9 @@ montado.
 | Picture-in-Picture al salir | `auto_pip_on_home` | no | sí | `auto_pip_on_home` | `true` |
 | Gesto de brillo | `brightness_gesture` | no | sí | `brightness_gesture` | `true` |
 | Gesto de volumen | `volume_gesture` | no | sí | `volume_gesture` | `true` |
-| Gesto de búsqueda | `seek_gesture` | no | sí | `seek_gesture` | `true` |
+| Gesto de avance y retroceso | `seek_gesture` | no | sí | `seek_gesture` | `true` |
 | Acelerar con presión larga | `speed_up_on_long_press` | no | sí | `speed_up_on_long_press` | `true` |
-| Buscar con doble toque | `seek_on_double_tap` | no | sí | `seek_on_double_tap` | `true` |
+| Avanzar o retroceder con doble toque | `seek_on_double_tap` | no | sí | `seek_on_double_tap` | `true` |
 
 ### Audio y subtítulos
 
@@ -116,6 +116,12 @@ montado.
 | Abrir Rensi | `parental_scope_app` | sí | sí | — | — |
 | Entrar en Ajustes | `parental_scope_settings` | sí | sí | — | — |
 | Cambiar listas o copias | `parental_scope_sources` | sí | sí | — | — |
+
+### Mando
+
+| Ajuste | Id | TV | Teléfono | Clave | Por defecto |
+|---|---|---|---|---|---|
+| Mando | `remote` | sí | no | — | — |
 
 ### Enviar a la TV
 

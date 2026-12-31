@@ -28,6 +28,7 @@ import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol.dart';
 import 'package:rensi_iptv/services/tmdb_cast_resolver.dart';
 import 'package:rensi_iptv/utils/pre_buffer_monitor.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/widgets/cast/cast_flow.dart';
 import 'package:rensi_iptv/widgets/cast/cast_mini_controller.dart';
@@ -2532,6 +2533,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // Keep the screen on while actually playing; release it on pause/stop so
     // we don't hold the wakelock in the background.
     _playingSubscription = _player.stream.playing.listen((playing) {
+      // Arranque quien arranque (reconexión, siguiente episodio, una orden de
+      // fuera): con la app cerrada con PIN no suena nada.
+      if (playing && AppLock.locked.value) unawaited(_player.pause());
       // FIX-2: la TV receptora reenvía su estado play/pausa REAL al móvil (junto
       // al 'cast_player_position'), para que el emisor no lo tenga que INFERIR por
       // el avance de la posición (que en pausa se congela y no distingue bien).

@@ -13,7 +13,7 @@ import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
 
 import 'package:rensi_iptv/screens/settings/trakt_settings_card.dart';
 // @drive import 'package:rensi_iptv/screens/settings/drive_settings_card.dart';
-// @mando import 'package:rensi_iptv/screens/settings/remote_settings_card.dart';
+import 'package:rensi_iptv/screens/settings/remote_settings_card.dart';
 // @casting import 'package:rensi_iptv/widgets/cast/cast_settings_section.dart';
 // @casting import 'package:rensi_iptv/redesign/rensi_settings.dart';
 // @decoder import 'package:rensi_iptv/redesign/rensi_settings.dart' as deco;
@@ -21,7 +21,7 @@ import 'package:rensi_iptv/screens/settings/trakt_settings_card.dart';
 
 import 'settings_category.dart' as trakt;
 // @drive import 'settings_category.dart' as drive;
-// @mando import 'settings_category.dart' as mando;
+import 'settings_category.dart' as mando;
 // @casting import 'settings_category.dart' as casting;
 // @decoder import 'settings_category.dart' as decoder;
 import 'settings_entry.dart';
@@ -63,13 +63,13 @@ final externalEntries = <SettingsEntry>[
   // @drive   title: (_) => 'Google Drive',
   // @drive   builder: (_, __) => const DriveSettingsCard(),
   // @drive ),
-  // @mando CardEntry(
-  // @mando   id: 'remote',
-  // @mando   category: mando.SettingsCategory.remote,
-  // @mando   title: (loc) => loc.aju_cat_remote,
-  // @mando   audience: SettingAudience.tvOnly,
-  // @mando   builder: (_, __) => const RemoteSettingsCard(),
-  // @mando ),
+  CardEntry(
+    id: 'remote',
+    category: mando.SettingsCategory.remote,
+    title: (loc) => loc.aju_cat_remote,
+    audience: SettingAudience.tvOnly,
+    builder: (_, __) => const RemoteSettingsCard(),
+  ),
   // @casting CardEntry(
   // @casting   id: 'casting',
   // @casting   category: casting.SettingsCategory.casting,

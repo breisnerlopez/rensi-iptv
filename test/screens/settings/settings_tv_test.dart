@@ -15,6 +15,7 @@ import 'package:rensi_iptv/repositories/prefs/ajustes_prefs.dart';
 
 import 'package:rensi_iptv/screens/settings/sections/subtitles_section.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:rensi_iptv/services/tv_home_service.dart';
 import 'settings_harness.dart';
 
 // Ajustes en la TV SOLO con cruceta, OK y ATRÁS (960×540 dp, dpr 2).
@@ -27,6 +28,7 @@ const _sections = [
   'TV en vivo y guía',
   'Apariencia',
   'Control parental',
+  'Mando',
   'Descargas',
   'Copia de seguridad',
   'Avanzado y acerca de',
@@ -63,7 +65,8 @@ void main() {
       for (final s in _sections.skip(1)) {
         await down(tester);
         expect(focusedLabel(), s);
-        expect(find.text(s), findsNWidgets(2), reason: 'índice y título');
+        expect(find.text(s), findsAtLeastNWidgets(2),
+            reason: 'índice y título');
         expect(tester.takeException(), isNull, reason: s);
       }
       await down(tester);
@@ -192,27 +195,41 @@ void main() {
       expect(await settingsLastSection.read(), 'live');
     });
 
-    testWidgets('el índice entero cabe en la zona segura; si no, lo dice',
+    testWidgets('el índice no sale de la zona segura; si no cabe, lo dice',
         (tester) async {
       await seedSource(tester);
-      await pumpTv(tester, const SettingsScreen());
-      final last = find.byKey(const ValueKey('f:ajustes:indice:advanced'));
-      // Y sobra sitio para «Inicio de Google TV», que aquí no sale.
-      final row = tester.getRect(last);
-      expect(row.bottom + row.height, lessThanOrEqualTo(540 - 24));
+      TvHomeService.instance.supportedForTest = true;
+      addTearDown(TvHomeService.instance.resetForTest);
       const mark = ValueKey('ajustes:indice:sigue');
-      expect(find.byKey(mark), findsNothing);
-
-      SettingsAppFrame.overscan.value = tvOverscanMax;
-      addTearDown(() => SettingsAppFrame.overscan.value = 0);
-      await pumpTv(tester, const SettingsAppFrame(child: SettingsScreen()));
-      await letDataIn(tester);
-      SettingsAppFrame.overscan.value = tvOverscanMax;
-      await settle(tester);
-      expect(find.byKey(mark), findsOneWidget);
-      await enterSection(tester, 'Avanzado y acerca de');
-      await left(tester);
-      expect(find.byKey(mark), findsNothing);
+      for (final margin in [0.0, tvOverscanMax]) {
+        addTearDown(() => SettingsAppFrame.overscan.value = 0);
+        await tester.pumpWidget(const SizedBox());
+        await pumpTv(tester, const SettingsAppFrame(child: SettingsScreen()));
+        SettingsAppFrame.overscan.value = margin;
+        await settle(tester);
+        expect(find.byKey(mark), findsOneWidget, reason: '12 secciones');
+        if (focusedLabel() != 'Fuentes') await up(tester, times: 14);
+        final seen = <String?>[focusedLabel()];
+        while (true) {
+          final edge = 24 + 540 * margin / 100;
+          expect(primary.rect.bottom, lessThanOrEqualTo(540 - edge),
+              reason: focusedInfo());
+          expect(primary.rect.top, greaterThanOrEqualTo(edge),
+              reason: focusedInfo());
+          if (find.byKey(mark).evaluate().isNotEmpty) {
+            expect(primary.rect.bottom,
+                lessThanOrEqualTo(tester.getRect(find.byKey(mark)).top),
+                reason: 'la flecha no tapa la fila');
+          }
+          await down(tester);
+          if (focusedLabel() == seen.last) break;
+          seen.add(focusedLabel());
+        }
+        expect(seen, hasLength(12));
+        expect(seen, containsAll(['Inicio de Google TV', 'Mando']));
+        expect(seen.last, 'Avanzado y acerca de');
+        expect(find.byKey(mark), findsNothing);
+      }
     });
 
     testWidgets('todas las filas se alcanzan con ABAJO, a la vista y sin saltos',
@@ -458,7 +475,7 @@ void main() {
   testWidgets('tarjeta de otro flujo: se recorre, se ve y se recuerda',
       (tester) async {
     SettingsRegistry.add(CardEntry(
-      id: 'ajena',
+      id: 'remote', // sustituye a la tarjeta del mando
       category: SettingsCategory.remote,
       title: (_) => 'Ajena',
       builder: (_, __) => Column(children: [

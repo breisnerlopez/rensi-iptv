@@ -17,12 +17,16 @@ final tvOverscan = PrefKey<double>(
 
 const double tvOverscanMax = 6;
 
-/// Sección con la que se abre la app: 'home' | 'movies' | 'series' | 'live'.
+const startSectionValues = [
+  'home', 'movies', 'series', 'live', 'last', 'channel', //
+];
+
+/// Con qué se abre la app: una sección, donde se dejó ('last') o el último
+/// canal ('channel').
 final startSection = PrefKey<String>(
   'start_section',
   defaultValue: 'home',
-  normalize: (v) =>
-      const {'home', 'movies', 'series', 'live'}.contains(v) ? v : null,
+  normalize: (v) => startSectionValues.contains(v) ? v : null,
   setting: SettingDescriptor.choice(
     section: SettingSection.appearance,
     title: (loc) => loc.aju_start_section,
@@ -33,6 +37,8 @@ final startSection = PrefKey<String>(
       SettingOption('movies', (loc) => loc.movies),
       SettingOption('series', (loc) => loc.series_plural),
       SettingOption('live', (loc) => loc.live),
+      SettingOption('last', (loc) => loc.aju_start_last),
+      SettingOption('channel', (loc) => loc.aju_start_channel),
     ],
   ),
 );

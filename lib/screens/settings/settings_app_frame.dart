@@ -64,7 +64,7 @@ class _SettingsAppFrameState extends State<SettingsAppFrame>
     SettingsAppFrame.reload();
     AppLock.attach(_check);
     AppLock.set(true); // hasta saber si lo está
-    _check();
+    unawaited(AppLock.check());
   }
 
   @override
@@ -78,7 +78,7 @@ class _SettingsAppFrameState extends State<SettingsAppFrame>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _check();
+    if (state == AppLifecycleState.resumed) unawaited(AppLock.check());
   }
 
   Future<void> _check() async {
@@ -88,7 +88,15 @@ class _SettingsAppFrameState extends State<SettingsAppFrame>
     } catch (_) {
       // Sin almacenamiento seguro no hay PIN con el que comparar.
     }
-    if (!mounted || locked == _locked) return;
+    if (!mounted) return;
+    if (locked == _locked) {
+      // La pantalla de debajo pudo cambiar (el teléfono paró el envío).
+      if (locked) {
+        _release();
+        _hold();
+      }
+      return;
+    }
     if (!locked) return _open();
     _before = FocusManager.instance.primaryFocus;
     setState(() => _locked = true);

@@ -248,5 +248,7 @@
   "aju_adult_none": "No adult categories found",
   "aju_account_status": "Account status",
   "aju_access_data": "Access details",
-  "aju_access_data_help": "Server, username and password of the active playlist. Asks for the PIN first, if there is one."
+  "aju_access_data_help": "Server, username and password of the active playlist. Asks for the PIN first, if there is one.",
+  "aju_start_last": "Where I left off",
+  "aju_start_channel": "The last channel"
 }

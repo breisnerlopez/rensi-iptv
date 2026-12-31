@@ -186,5 +186,7 @@
   "aju_adult_none": "Yetişkin kategorisi bulunamadı",
   "aju_account_status": "Hesap durumu",
   "aju_access_data": "Erişim bilgileri",
-  "aju_access_data_help": "Etkin listenin sunucusu, kullanıcı adı ve parolası. PIN varsa önce sorulur."
+  "aju_access_data_help": "Etkin listenin sunucusu, kullanıcı adı ve parolası. PIN varsa önce sorulur.",
+  "aju_start_last": "Kaldığım yer",
+  "aju_start_channel": "Son kanal"
 }

@@ -186,5 +186,7 @@
   "aju_adult_none": "未找到成人分类",
   "aju_account_status": "账户状态",
   "aju_access_data": "访问信息",
-  "aju_access_data_help": "当前列表的服务器、用户名和密码。如已设置 PIN，将先要求输入。"
+  "aju_access_data_help": "当前列表的服务器、用户名和密码。如已设置 PIN，将先要求输入。",
+  "aju_start_last": "上次离开的位置",
+  "aju_start_channel": "上一个频道"
 }

@@ -107,6 +107,8 @@ const _byFlow = {
   'drive_': 'tarjeta de Google Drive',
   'epg_': 'pantalla de guías',
   'trakt_': 'tarjeta de Trakt',
+  'home_rows': 'Inicio → Personalizar',
+  'source_order': 'panel de fuentes → Ordenar',
 };
 
 void main() {
@@ -186,7 +188,7 @@ void main() {
       'licences',
       'github',
     });
-    expect(tv.difference(phone), {'tv_home', 'tv_text_scale'});
+    expect(tv.difference(phone), {'tv_home', 'tv_text_scale', 'remote'});
     // Con tema claro no hay negro puro; en la TV el tema es siempre oscuro.
     await tester.runAsync(() => store.write('theme_mode', 'light'));
     final amoled = byId()['amoled_enabled']!;
