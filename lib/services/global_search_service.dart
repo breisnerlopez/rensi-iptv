@@ -1,27 +1,38 @@
 import 'dart:ui';
 
 import 'package:meta/meta.dart';
+import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/global_search_result.dart';
-import 'package:rensi_iptv/models/m3u_item.dart';
-import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/series_response.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/repositories/m3u_repository.dart';
 import 'package:rensi_iptv/repositories/iptv_repository.dart';
+import 'package:rensi_iptv/repositories/search_repository.dart';
+import 'package:rensi_iptv/repositories/search_text.dart';
 import 'package:rensi_iptv/models/api_configuration_model.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/database_service.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/tmdb_service.dart';
 import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
-import 'package:rensi_iptv/utils/genre_utils.dart';
-import 'package:rensi_iptv/utils/type_convertions.dart';
 
+/// Cruce del catálogo propio con TMDb.
+///
+/// Una sola instancia en toda la app (`GlobalSearchService()` devuelve siempre
+/// la misma): Inicio, Buscar, Explorar y Mi lista tenían cada uno la suya, con
+/// su propia copia del catálogo en memoria. La parte local la responde
+/// [SearchRepository] en SQL.
 class GlobalSearchService {
-  GlobalSearchService({TmdbService? tmdbService})
-    : _tmdbService = tmdbService ?? TmdbService();
+  factory GlobalSearchService({TmdbService? tmdbService}) =>
+      tmdbService == null
+          ? _shared ??= GlobalSearchService._(TmdbService())
+          : GlobalSearchService._(tmdbService);
+
+  GlobalSearchService._(this._tmdbService);
+
+  static GlobalSearchService? _shared;
 
   final TmdbService _tmdbService;
 
@@ -84,7 +95,9 @@ class GlobalSearchService {
       _titleKey(name, type, year: year);
 
   static String _normalizeTitle(String value) {
-    final squashed = value
+    // Provider tags go first: "4K - Dune" and "ES| Dune HD" are "Dune".
+    final squashed = splitProviderTags(value)
+        .title
         .toLowerCase()
         .replaceAll(RegExp(r'\([^)]*\)|\[[^]]*\]'), ' ')
         .replaceAll(RegExp(r'\b(19|20)\d{2}\b'), ' ')
@@ -110,7 +123,8 @@ class GlobalSearchService {
     // token — so two short titles differing solely by a connector never merge,
     // while every spelling of a genuine connector title ("rick & morty" /
     // "rick y morty" / "rick and morty") collapses to "rick and morty".
-    final tokens = squashed.split(' ');
+    // Accents fold too: a list that writes "Invasion" owns "Invasión".
+    final tokens = foldSearchText(squashed).split(' ');
     for (var i = 0; i < tokens.length; i++) {
       if (_connectorTokens.contains(tokens[i])) tokens[i] = 'and';
     }
@@ -251,14 +265,11 @@ class GlobalSearchService {
     final localResults = _filterLocal(await localFuture, filter)
         .toList(growable: false);
 
-    // The full cross-playlist catalogue lets a card claim a same-title copy in a
-    // playlist whose name never matched the typed query (e.g. an English "Rick
-    // and Morty" in another list). Only needed when there is a TMDb card to fold
-    // into, so skip the (memoized, but first-time heavy) load otherwise — an
-    // offline/local-only/live search never pays for it. globalCatalogue() is the
-    // same memoized read Browse uses, so the cost is shared, not doubled.
+    // A copy in another playlist may carry a name the typed query never matches
+    // (an English "Rick and Morty" in another list): look those up by TMDb id
+    // and by exact title in both languages, straight in SQL.
     final crossPlaylist =
-        tmdbResults.isEmpty ? null : await globalCatalogue();
+        tmdbResults.isEmpty ? null : await _ownedCandidates(tmdbResults);
 
     return _crossReference(
       tmdbResults,
@@ -496,36 +507,38 @@ class GlobalSearchService {
     );
   }
 
-  /// The subset of the FULL local catalogue that reconciles with any of
-  /// [tmdbItems] by the SAME robust keys the main search dedups by — a persisted
-  /// tmdb_id OR an exact normalized title in BOTH languages (localized +
-  /// original) — deduped by dedupKey. The filmography views ([searchByPerson],
-  /// [searchByCompany]) use this instead of a single-language `name LIKE %title%`
-  /// per credit, which searched the local catalogue by the credit's title in ONE
-  /// language and so MISSED an owned copy named in another language (TMDb credit
-  /// "The Invasion" vs owned "La invasión"): the LIKE never returned it, so it
-  /// never entered the buckets and never showed as OWNED. Keying on id and the
-  /// original-language title recovers it. Reads the memoized [globalCatalogue]
-  /// (the same one Browse uses) once, rather than N per-title DB fan-outs. Live
-  /// streams have no TMDb credit and are skipped.
+  /// The owned streams that reconcile with any of [tmdbItems] by the SAME robust
+  /// keys the main search dedups by — a persisted tmdb_id OR an exact normalized
+  /// title in BOTH languages (localized + original) — deduped by dedupKey, so a
+  /// copy named in another language than the credit ("The Invasion" vs "La
+  /// invasión") is still recovered.
   Future<List<LocalContentMatch>> _localMatchesForCredits(
     List<TmdbSearchResult> tmdbItems,
   ) async {
     if (tmdbItems.isEmpty) return const [];
-    final creditKeys = <String>{};
-    for (final t in tmdbItems) {
-      creditKeys.addAll(_tmdbTitleIdKeys(t));
-    }
-    final seen = <String>{};
-    final out = <LocalContentMatch>[];
-    for (final local in await globalCatalogue()) {
-      if (local.content.contentType == ContentType.liveStream) continue;
-      if (_variantKeys(local).any(creditKeys.contains)) {
-        if (seen.add(local.dedupKey)) out.add(local);
-      }
-    }
-    return out;
+    final creditKeys = <String>{
+      for (final t in tmdbItems) ..._tmdbTitleIdKeys(t),
+    };
+    return [
+      for (final local in await _ownedCandidates(tmdbItems))
+        if (_variantKeys(local).any(creditKeys.contains)) local,
+    ];
   }
+
+  /// Superset of the owned copies of [items], by id or title. The exact keys are
+  /// decided by the caller; this only spares reading the catalogue.
+  Future<List<LocalContentMatch>> _ownedCandidates(
+    List<TmdbSearchResult> items,
+  ) =>
+      SearchRepository.instance.findOwned(
+        tmdbIds: [for (final t in items) t.id],
+        titles: [
+          for (final t in items) ...[
+            t.title,
+            if (t.originalTitle != null) t.originalTitle!,
+          ],
+        ],
+      );
 
   // --- Search by studio ----------------------------------------------------
 
@@ -578,88 +591,30 @@ class GlobalSearchService {
   // --- Search by genre -----------------------------------------------------
 
   /// The distinct genre names present in the CURRENT playlist's VOD + series
-  /// catalogue, sorted case-insensitively via [enumerateGenres]. LOCAL-ONLY:
-  /// no TMDb call, no failure surface — this answers "what genres do I own?".
-  /// Returns an empty list (never throws) when there is no current playlist or
-  /// it carries no genre data (e.g. an M3U playlist, whose items don't carry
-  /// the packed `genre` string the helper reads).
+  /// catalogue, sorted case-insensitively. LOCAL-ONLY: no TMDb call, no failure
+  /// surface. Empty (never throws) without a current Xtream playlist — M3U items
+  /// carry no `genre`.
   Future<List<String>> enumerateLocalGenres() async {
-    return enumerateGenres(await _currentPlaylistCatalogue());
-  }
-
-  /// Every owned title in the CURRENT playlist that carries [genre] as one of
-  /// its tokens (exact, accent-safe token match via [itemHasGenre]), wrapped as
-  /// [LocalContentMatch] EXACTLY like the text-search builders in [_searchXtream]
-  /// so the UI plays them through the same owned-content path. LOCAL-ONLY;
-  /// returns an empty list (never throws) when nothing matches / no playlist.
-  Future<List<LocalContentMatch>> searchLocalByGenre(String genre) async {
-    final playlist = AppState.currentPlaylist;
-    if (playlist == null) return const [];
-    final out = <LocalContentMatch>[];
-    for (final item in await _currentPlaylistCatalogue()) {
-      if (itemHasGenre(item, genre)) {
-        out.add(LocalContentMatch(playlist: playlist, content: item));
-      }
-    }
-    return out;
-  }
-
-  // Memoized full catalogue, keyed by playlist id. Entering the genre mode
-  // enumerates genres (one full load) and every genre tap filters the catalogue;
-  // without this each tap re-read every VOD+series row on the UI isolate (jank on
-  // weak TV boxes with large catalogues). Invalidated when the playlist changes.
-  List<ContentItem>? _catalogueCache;
-  String? _catalogueCacheKey;
-
-  /// The current playlist's full VOD + series catalogue as [ContentItem]s,
-  /// wrapped exactly as [_searchXtream] does (so genre matching sees the same
-  /// `vodStream`/`seriesStream` the search path builds). Only Xtream playlists
-  /// carry the packed `genre` string; M3U items and live channels don't, so a
-  /// non-Xtream or absent current playlist yields an empty catalogue.
-  Future<List<ContentItem>> _currentPlaylistCatalogue() async {
     final playlist = AppState.currentPlaylist;
     if (playlist == null || playlist.type != PlaylistType.xtream) {
       return const [];
     }
-    if (_catalogueCacheKey == playlist.id && _catalogueCache != null) {
-      return _catalogueCache!;
+    return SearchRepository.instance.genres(playlist.id);
+  }
+
+  /// A page of owned titles in the CURRENT playlist that carry [genre] as one of
+  /// its tokens (exact match: "Drama" never brings "Melodrama").
+  Future<LocalSearchPage> localByGenre(
+    String genre, {
+    int offset = 0,
+    int limit = 60,
+  }) async {
+    final playlist = AppState.currentPlaylist;
+    if (playlist == null || playlist.type != PlaylistType.xtream) {
+      return LocalSearchPage.empty;
     }
-    final db = DatabaseService.database;
-    final out = <ContentItem>[];
-    final movies = await db.getVodStreamsByPlaylistId(playlist.id);
-    for (final movie in movies) {
-      out.add(
-        _contentForPlaylist(
-          playlist,
-          () => ContentItem(
-            movie.streamId,
-            movie.name,
-            movie.streamIcon,
-            ContentType.vod,
-            containerExtension: movie.containerExtension,
-            vodStream: movie,
-          ),
-        ),
-      );
-    }
-    final series = await db.getSeriesStreamsByPlaylistId(playlist.id);
-    for (final serie in series) {
-      out.add(
-        _contentForPlaylist(
-          playlist,
-          () => ContentItem(
-            serie.seriesId,
-            serie.name,
-            serie.cover ?? '',
-            ContentType.series,
-            seriesStream: serie,
-          ),
-        ),
-      );
-    }
-    _catalogueCache = out;
-    _catalogueCacheKey = playlist.id;
-    return out;
+    return SearchRepository.instance
+        .byGenre(playlist, genre, offset: offset, limit: limit);
   }
 
   // Memoized GLOBAL catalogue (every playlist), keyed by the set of playlist
@@ -672,6 +627,7 @@ class GlobalSearchService {
   // playlist does NOT change the key — same staleness contract as
   // [_currentPlaylistCatalogue].)
   List<LocalContentMatch>? _globalCatalogueCache;
+  AppDatabase? _globalCatalogueDb;
   String? _globalCatalogueCacheKey;
 
   /// The FULL VOD + series catalogue across ALL playlists, each item wrapped as
@@ -687,7 +643,10 @@ class GlobalSearchService {
   Future<List<LocalContentMatch>> globalCatalogue() async {
     final playlists = await PlaylistService.getPlaylists();
     final key = playlists.map((p) => p.id).join('|');
-    if (_globalCatalogueCacheKey == key && _globalCatalogueCache != null) {
+    final db = DatabaseService.database;
+    if (_globalCatalogueCacheKey == key &&
+        identical(_globalCatalogueDb, db) &&
+        _globalCatalogueCache != null) {
       return _globalCatalogueCache!;
     }
     final jobs = <Future<List<LocalContentMatch>>>[];
@@ -699,6 +658,7 @@ class GlobalSearchService {
     final results = await Future.wait(jobs);
     final out = results.expand((e) => e).toList();
     _globalCatalogueCache = out;
+    _globalCatalogueDb = db;
     _globalCatalogueCacheKey = key;
     return out;
   }
@@ -721,60 +681,27 @@ class GlobalSearchService {
   /// one — the fan-out never repoints AppState.
   Future<List<LocalContentMatch>> _xtreamCatalogue(Playlist playlist) async {
     final db = DatabaseService.database;
-    final out = <LocalContentMatch>[];
-    final movies = await db.getVodStreamsByPlaylistId(playlist.id);
-    for (final movie in movies) {
-      out.add(LocalContentMatch(
-        playlist: playlist,
-        content: _contentForPlaylist(
-          playlist,
-          () => ContentItem(
-            movie.streamId,
-            movie.name,
-            movie.streamIcon,
-            ContentType.vod,
-            containerExtension: movie.containerExtension,
-            vodStream: movie,
-          ),
-        ),
-      ));
-    }
-    final series = await db.getSeriesStreamsByPlaylistId(playlist.id);
-    for (final serie in series) {
-      out.add(LocalContentMatch(
-        playlist: playlist,
-        content: _contentForPlaylist(
-          playlist,
-          () => ContentItem(
-            serie.seriesId,
-            serie.name,
-            serie.cover ?? '',
-            ContentType.series,
-            seriesStream: serie,
-          ),
-        ),
-      ));
-    }
-    return out;
+    return [
+      for (final m in await db.getVodStreamsByPlaylistId(playlist.id))
+        SearchRepository.matchVod(playlist, m),
+      for (final s in await db.getSeriesStreamsByPlaylistId(playlist.id))
+        SearchRepository.matchSeries(playlist, s),
+    ];
   }
 
   /// One M3U playlist's VOD + series items, wrapped as [LocalContentMatch] via
-  /// the same [_m3uContent] the search path uses. Live channels are dropped
+  /// the same builder the search path uses. Live channels are dropped
   /// (Browse is movies+series). M3U items carry no genre/tmdbId/createdAt, so
   /// downstream they degrade gracefully (no genre chip, no id-dedup, no date
   /// sort) — they still show and still play through the same M3U route.
   Future<List<LocalContentMatch>> _m3uCatalogue(Playlist playlist) async {
     final items =
         await DatabaseService.database.getM3uItemsByPlaylist(playlist.id);
-    final out = <LocalContentMatch>[];
-    for (final item in items) {
-      if (item.contentType == ContentType.liveStream) continue;
-      out.add(LocalContentMatch(
-        playlist: playlist,
-        content: _contentForPlaylist(playlist, () => _m3uContent(item)),
-      ));
-    }
-    return out;
+    return [
+      for (final item in items)
+        if (item.contentType != ContentType.liveStream)
+          SearchRepository.matchM3u(playlist, item),
+    ];
   }
 
   /// The instant, local-only first paint of a progressive search. Everything
@@ -940,126 +867,17 @@ class GlobalSearchService {
       (mediaType == TmdbMediaType.movie && ct == ContentType.vod) ||
       (mediaType == TmdbMediaType.tv && ct == ContentType.series);
 
-  /// Case variants of a query, to work around SQLite's LIKE folding only ASCII.
-  /// 'дюна' would not match a stored 'Дюна' or 'ДЮНА', so a Cyrillic (or
-  /// accented-Latin) user could miss their own title. Searching the query plus
-  /// its lower/UPPER/Title forms and unioning covers the shapes panels actually
-  /// use. Scripts without case (Arabic, CJK, Devanagari) collapse to one variant.
-  static Set<String> _caseVariants(String query) {
-    final q = query.trim();
-    if (q.isEmpty) return const {};
-    final title = q.substring(0, 1).toUpperCase() + q.substring(1).toLowerCase();
-    return {q, q.toLowerCase(), q.toUpperCase(), title};
-  }
-
+  /// The best local matches of every type for [query], most relevant first.
   Future<List<LocalContentMatch>> _searchAllLocal(String query) async {
-    final playlists = await PlaylistService.getPlaylists();
-    final variants = _caseVariants(query);
-    final jobs = <Future<List<LocalContentMatch>>>[];
-    for (final playlist in playlists) {
-      for (final v in variants) {
-        jobs.add(playlist.type == PlaylistType.xtream
-            ? _searchXtream(playlist, v)
-            : _searchM3u(playlist, v));
-      }
-    }
-    final results = await Future.wait(jobs);
-    // A stream matched by more than one variant is still one row.
-    final seen = <String>{};
-    final out = <LocalContentMatch>[];
-    for (final m in results.expand((e) => e)) {
-      if (seen.add(m.dedupKey)) out.add(m);
-    }
-    return out;
-  }
-
-  Future<List<LocalContentMatch>> _searchXtream(
-    Playlist playlist,
-    String query,
-  ) async {
-    final db = DatabaseService.database;
-    final matches = <LocalContentMatch>[];
-
-    final movies = await db.searchMovieBroad(playlist.id, query);
-    for (final movie in movies) {
-      matches.add(
-        LocalContentMatch(
-          playlist: playlist,
-          content: _contentForPlaylist(
-            playlist,
-            () => ContentItem(
-              movie.streamId,
-              movie.name,
-              movie.streamIcon,
-              ContentType.vod,
-              containerExtension: movie.containerExtension,
-              vodStream: movie,
-            ),
-          ),
-        ),
-      );
-    }
-
-    final series = await db.searchSeriesBroad(playlist.id, query);
-    for (final serie in series) {
-      matches.add(
-        LocalContentMatch(
-          playlist: playlist,
-          content: _contentForPlaylist(
-            playlist,
-            () => ContentItem(
-              serie.seriesId,
-              serie.name,
-              serie.cover ?? '',
-              ContentType.series,
-              seriesStream: serie,
-            ),
-          ),
-        ),
-      );
-    }
-
-    final channels = await db.searchLiveStreams(playlist.id, query);
-    for (final channel in channels) {
-      matches.add(
-        LocalContentMatch(
-          playlist: playlist,
-          content: _contentForPlaylist(
-            playlist,
-            // liveStream: is MANDATORY — LiveStreamScreen reads
-            // content.liveStream!.categoryId on playback and crashes without it.
-            () => ContentItem(
-              channel.streamId,
-              channel.name,
-              channel.streamIcon,
-              ContentType.liveStream,
-              liveStream: channel,
-            ),
-          ),
-        ),
-      );
-    }
-
-    return matches;
-  }
-
-  Future<List<LocalContentMatch>> _searchM3u(
-    Playlist playlist,
-    String query,
-  ) async {
-    final items = await DatabaseService.database.searchM3uItems(
-      playlist.id,
-      query,
-      limit: 15,
-    );
-    return items
-        .map(
-          (item) => LocalContentMatch(
-            playlist: playlist,
-            content: _contentForPlaylist(playlist, () => _m3uContent(item)),
-          ),
-        )
-        .toList(growable: false);
+    final repository = SearchRepository.instance;
+    return [
+      for (final (type, limit) in const [
+        (ContentType.vod, 60),
+        (ContentType.series, 60),
+        (ContentType.liveStream, 20),
+      ])
+        ...(await repository.search(query, type: type, limit: limit)).items,
+    ];
   }
 
   /// Wishlist as if it were a search result set. Useful for the "show me
@@ -1077,13 +895,10 @@ class GlobalSearchService {
 
     final withLocal = <GlobalSearchResult>[];
     final tmdbOnly = <GlobalSearchResult>[];
-    for (final t in filtered) {
-      // Search local BY THIS ITEM'S TITLE. The old code did one broad search on
-      // the (empty) browse query, which is `LIKE '%%'` capped at 30 arbitrary
-      // alphabetical rows — so a wishlisted title you DO own but that sorts past
-      // row 30 was misclassified as "not in your lists". Querying per title
-      // makes the lookup relevant instead of alphabetical.
-      final localForItem = await _searchAllLocal(t.title);
+    final items = filtered.toList(growable: false);
+    // One lookup for the whole wishlist, by id and title.
+    final localForItem = await _ownedCandidates(items);
+    for (final t in items) {
       final matches = _findMatchesFor(t, localForItem);
       if (matches.isNotEmpty) {
         withLocal.add(
@@ -1184,9 +999,10 @@ class GlobalSearchService {
   ) async {
     if (tmdbItems.isEmpty) return const [];
     final wishlistKeys = await TmdbWishlistService.getKeys();
+    // One SQL lookup for the whole rail; it used to be a full search per title.
+    final local = await _ownedCandidates(tmdbItems);
     final out = <GlobalSearchResult>[];
     for (final tmdb in tmdbItems) {
-      final local = await _searchAllLocal(tmdb.title);
       final matches = _findMatchesFor(tmdb, local);
       out.add(GlobalSearchResult(
         tmdb: tmdb,
@@ -1344,28 +1160,5 @@ class GlobalSearchService {
     } else {
       AppState.m3uRepository = M3uRepository();
     }
-  }
-
-  ContentItem _contentForPlaylist(
-    Playlist playlist,
-    ContentItem Function() build,
-  ) {
-    final previous = AppState.currentPlaylist;
-    AppState.currentPlaylist = playlist;
-    try {
-      return build();
-    } finally {
-      AppState.currentPlaylist = previous;
-    }
-  }
-
-  ContentItem _m3uContent(M3uItem item) {
-    return ContentItem(
-      item.id,
-      item.name ?? safeString(item.tvgName),
-      item.tvgLogo ?? '',
-      item.contentType,
-      m3uItem: item,
-    );
   }
 }

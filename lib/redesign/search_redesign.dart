@@ -592,7 +592,7 @@ class _SearchRedesignState extends State<SearchRedesign> {
       _results = null;
       _loading = true;
     });
-    final matches = await _service.searchLocalByGenre(genre);
+    final matches = (await _service.localByGenre(genre)).items;
     if (!mounted || token != _reqToken) return;
     setState(() {
       _results = UnifiedSearchResults(
