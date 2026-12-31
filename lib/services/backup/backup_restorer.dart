@@ -91,8 +91,11 @@ class ParsedBackup {
       invalid += ownParsed.invalid.length;
     }
     if (header.formatVersion == 1) {
-      ownParsed = _untaggedDecoder(map(payload['settings']));
-      if (ownParsed != null) ignored.remove(_decoderMode);
+      final untagged = _untaggedSettings(map(payload['settings']));
+      ignored.removeWhere((name) =>
+          untagged.values.containsKey(name) || untagged.invalid.contains(name));
+      invalid += untagged.invalid.length;
+      if (untagged.values.isNotEmpty) ownParsed = untagged;
     }
     models.removeWhere((_, v) => v is! Map<String, dynamic>);
 
@@ -193,21 +196,25 @@ class ParsedBackup {
 
   static const _decoderMode = 'video_decoder_mode';
 
-  /// El formato 1 llevaba el decodificador entre los demás ajustes, sin decir de
-  /// qué aparato era: se da por elegido en este. Salvo `hw_copy`: ninguna versión
-  /// publicada con ese formato lo ofrecía, y en algunas TV deja la imagen
-  /// corrupta sin que la app pueda notarlo.
-  static ImportedPrefs? _untaggedDecoder(Map<String, dynamic> settings) {
-    final mode = settings[_decoderMode];
-    if (mode == null ||
-        mode == 'hw_copy' ||
-        // Versión de pruebas que anotaba el aparato: no se sabe si es este.
-        settings.containsKey('video_decoder_mode_device')) {
-      return null;
-    }
-    return PrefsRegistry.parse({_decoderMode: mode},
-        scope: PrefScope.backupPerModel);
-  }
+  /// Ajustes que hoy son de cada modelo de aparato y que el formato 1 llevaba
+  /// entre los demás, sin decir de cuál eran: se dan por elegidos en este.
+  /// El resto de claves de 2.23.0 se llama igual y no necesita equivalencia.
+  static const _untagged = ['volume', _decoderMode];
+
+  static ImportedPrefs _untaggedSettings(Map<String, dynamic> settings) =>
+      PrefsRegistry.parse({
+        for (final name in _untagged)
+          if (settings.containsKey(name) &&
+              (name != _decoderMode || _decoderTravels(settings)))
+            name: settings[name],
+      }, scope: PrefScope.backupPerModel);
+
+  /// `hw_copy` no: ninguna versión publicada con ese formato lo ofrecía, y en
+  /// algunas TV deja la imagen corrupta sin que la app pueda notarlo.
+  static bool _decoderTravels(Map<String, dynamic> settings) =>
+      settings[_decoderMode] != 'hw_copy' &&
+      // Versión de pruebas que anotaba el aparato: no se sabe si es este.
+      !settings.containsKey('video_decoder_mode_device');
 
   static Iterable<({String table, Object? rows})> _pages(
     DecodedBackup backup,

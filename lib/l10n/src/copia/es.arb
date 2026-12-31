@@ -79,6 +79,7 @@
   "bak_included": "Incluido",
   "bak_damaged": "Datos dañados que se saltan: {count}",
   "bak_other_model_note": "Viene de otro modelo de aparato. Los ajustes que dependen de la pantalla o del vídeo se guardan, pero aquí no se aplican.",
+  "bak_old_format_note": "Es de una versión anterior, que no guardaba el PIN, las categorías bloqueadas ni el orden de los favoritos. Revísalos después de restaurar.",
   "bak_mode_title": "Qué hacer con lo que ya hay",
   "bak_mode_merge": "Combinar",
   "bak_mode_merge_sub": "Manda la copia; se queda lo que solo está aquí y lo que has visto después",

@@ -52,7 +52,9 @@ Future<List<Directory>> findFilePlaces() async {
         const <Directory>[]) {
       // `/storage/1234-ABCD/Android/data/…` está en un USB: interesa entero.
       final volume = own.path.split('/Android/').first;
-      if (volume != shared && await Directory(volume).exists()) {
+      if (volume != shared &&
+          volume != own.path &&
+          await Directory(volume).exists()) {
         places.add(Directory(volume));
       }
       places.add(own);

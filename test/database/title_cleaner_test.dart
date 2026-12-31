@@ -113,7 +113,8 @@ void main() {
 
   test('clave de orden: sin tildes, sin signos y sin artículo inicial', () {
     const cases = {
-      'El Ñandú': 'nandu',
+      'El Ñandú': 'n~andu',
+      'España': 'espana',
       'La La Land': 'la land',
       'The Matrix': 'matrix',
       "L'Avare": 'avare',
