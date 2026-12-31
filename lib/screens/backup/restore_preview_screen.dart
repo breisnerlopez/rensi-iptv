@@ -178,6 +178,7 @@ class _RestorePreviewScreenState extends State<RestorePreviewScreen> {
     final c = RensiColors.of(context);
     final notes = [
       if (onlySettings) loc.bak_settings_only_note,
+      if (p.header.formatVersion == 1) loc.bak_old_format_note,
       if (p.invalidItems > 0) loc.bak_damaged(p.invalidItems),
       if (!p.sameDevice && p.header.deviceModel != null)
         loc.bak_other_model_note,
