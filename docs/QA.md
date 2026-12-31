@@ -188,6 +188,11 @@ Acepta cualquier usuario y clave. Películas desde el id 1001, series desde el
 - Los desbordes de diseño no se pueden detectar aquí: Flutter solo los comprueba
   en compilaciones debug (los cubren los tests de widget).
 
+- Lo abierto con `qa_play_url` puede aparecer como «QA» en «Seguir viendo» hasta
+  que Inicio se recargue; para capturas de Inicio, usa `qa_play`.
+- Con dos apps QA instaladas a la vez, filtra las balizas por aplicación:
+  `adb logcat --uid=<uid> -s RENSI_QA`.
+
 ### Del emulador
 
 - En la imagen Google TV API 36 con render por software, mpv no consigue abrir la
