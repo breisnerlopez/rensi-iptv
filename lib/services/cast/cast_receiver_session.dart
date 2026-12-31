@@ -622,7 +622,7 @@ class CastReceiverSession {
   void _armClose(Duration after) {
     _closeTimer?.cancel();
     _closeTimer = Timer(after, () {
-      if (isActive) _port.close();
+      if (isActive) stop();
     });
   }
 

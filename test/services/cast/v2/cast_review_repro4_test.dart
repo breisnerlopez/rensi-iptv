@@ -77,6 +77,8 @@ void main() {
   for (final ct in ['series', 'live']) {
     test('TV cerrada sin permiso ($ct): la sesión acaba sola', () async {
       final (c, _) = await start(ct);
+      // Como en la TV: no llegó a abrir nada, así que cerrar no avisa.
+      player.isOpen = false;
       player.raw(const CastPortError(CastErrorCode.tvClosed));
       await _wait(700);
       expect(session.isActive, isFalse);
