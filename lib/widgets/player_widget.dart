@@ -2252,15 +2252,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
     final decoderMode = await UserPreferences.getVideoDecoder()
         .timeout(const Duration(seconds: 4), onTimeout: () => 'auto');
     if (!mounted || _playerDisposed) return;
-    // Los ajustes de arranque ponen `deinterlace=yes` y el plano exige `no`: que
-    // no lleguen después.
-    await _tuning.timeout(const Duration(seconds: 4), onTimeout: () {});
-    if (!mounted || _playerDisposed) return;
     final onPlane = await openOnPlane(
       _player,
       decoderMode: decoderMode,
       fit: PlayerState.videoFit.value,
       isLive: widget.contentItem.contentType == ContentType.liveStream,
+      tuned: _tuning,
     );
     // Si se cerró entre medias, `_player.dispose()` ya suelta el plano.
     if (!mounted || _playerDisposed || onPlane.closed) return;

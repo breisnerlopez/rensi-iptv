@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState, Playlist;
 import 'package:media_kit_video/media_kit_video.dart' show Video;
+import 'package:meta/meta.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
@@ -30,10 +31,18 @@ class _Engine extends FakePlayer {
   final commands = <String>[];
   bool _closed = false;
 
+  /// Solo el plano recibe un handle, y una vez: `VideoController` lo usaría con
+  /// la libmpv de verdad (sin él se queda esperando, como en `FakePlayer`).
+  bool givesHandle = false;
+
   @override
   bool get disposed => _closed;
   @override
-  Future<int> get handle async => _handle;
+  Future<int> get handle {
+    if (!givesHandle) return Completer<int>().future;
+    givesHandle = false;
+    return Future.value(_handle);
+  }
   @override
   Future<void> command(List<String> command,
           {bool waitForInitialization = true}) async =>
@@ -60,6 +69,23 @@ class _Audio extends MyAudioHandler {
   }
 }
 
+/// `testWidgets` sin el aviso interno que media_kit da al crear sus controles en
+/// modo depuración (ver `player_bench.dart`).
+@isTest
+void testPlane(String name, Future<void> Function(WidgetTester t) body) =>
+    testWidgets(name, (t) async {
+      final original = FlutterError.onError;
+      FlutterError.onError = (d) {
+        if (d.exceptionAsString().contains('MaterialVideoControlsTheme')) return;
+        original?.call(d);
+      };
+      try {
+        await body(t);
+      } finally {
+        FlutterError.onError = original;
+      }
+    });
+
 void main() {
   late _Engine engine;
   late List<MethodCall> native;
@@ -81,12 +107,12 @@ void main() {
       {String surface = 'plano',
       bool tv = true,
       ContentItem? item,
-      int settleMs = 1500}) async {
+      int settleMs = 6000}) async {
     await setUpHarness(prefs: {
       'ok_hint_shown_count': 4,
       if (surface.isNotEmpty) 'video_surface': surface,
     }, tv: tv);
-    engine = _Engine();
+    engine = _Engine()..givesHandle = surface == 'plano' && tv;
     native = [];
     answers = true;
     props = {
@@ -150,24 +176,17 @@ void main() {
     ('con el ajuste en textura', 'textura', true),
     ('en el teléfono, aunque la copia traiga «plano»', 'plano', false),
   ]) {
-    testWidgets('$name no se toca el plano', (t) async {
-      final original = FlutterError.onError;
-      FlutterError.onError = (d) {
-        // Aviso interno de media_kit en modo depuración (ver player_bench.dart).
-        if (d.exceptionAsString().contains('MaterialVideoControlsTheme')) return;
-        original?.call(d);
-      };
+    testPlane('$name no se toca el plano', (t) async {
       await open(t, surface: surface, tv: tv);
       expect(native, isEmpty);
       expect(find.byType(PlaneVideoView), findsNothing);
       expect(find.byType(Video), findsOneWidget);
       expect(engine.ordenes, isNotEmpty);
       await close(t);
-      FlutterError.onError = original;
     });
   }
 
-  testWidgets('con «plano» en TV: engancha antes de abrir y no crea textura',
+  testPlane('con «plano» en TV: engancha antes de abrir y no crea textura',
       (t) async {
     await open(t);
     expect(find.byType(PlaneVideoView), findsOneWidget);
@@ -181,33 +200,36 @@ void main() {
     expect(engine.ordenes.last, 'dispose');
   });
 
-  testWidgets('en directo limita la memoria del demultiplexor', (t) async {
+  testPlane('en directo limita la memoria del demultiplexor', (t) async {
     await open(t, item: canales().first);
     expect(engine.commands, contains('set demuxer-max-bytes 96MiB'));
     await close(t);
   });
 
-  testWidgets('salir mientras se engancha no crea nada después', (t) async {
+  testPlane('salir mientras se engancha no crea nada después', (t) async {
     await open(t, settleMs: 0);
     answers = false;
-    await settle(t, 300);
+    for (var i = 0; i < 200 && !names().contains('abrir'); i++) {
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    expect(names(), contains('abrir'));
     await close(t);
     expect(names().where((m) => m == 'cerrar').length,
         names().where((m) => m == 'abrir').length);
     expect(engine.ordenes, ['dispose']);
   });
 
-  testWidgets('si la superficie no llega, sigue con textura', (t) async {
+  testPlane('si la superficie no llega, sigue con textura', (t) async {
     await open(t, settleMs: 0);
     answers = false;
-    await settle(t, 6000);
+    await settle(t, 11000);
     expect(find.byType(PlaneVideoView), findsNothing);
     expect(find.byType(Video), findsOneWidget);
     expect(engine.ordenes, contains(startsWith('open')));
     await close(t);
   });
 
-  testWidgets('códec no admitido: suelta el plano, avisa y reabre', (t) async {
+  testPlane('códec no admitido: suelta el plano, avisa y reabre', (t) async {
     await open(t);
     expect(find.byType(PlaneVideoView), findsOneWidget);
     engine.state = engine.state.copyWith(
@@ -225,7 +247,7 @@ void main() {
     await close(t);
   });
 
-  testWidgets('subtítulos de imagen: por software y con la MISMA pista',
+  testPlane('subtítulos de imagen: por software y con la MISMA pista',
       (t) async {
     await open(t);
     const pgs = SubtitleTrack('3', 'Forzados', 'spa', codec: 'hdmv_pgs_subtitle');
@@ -249,7 +271,7 @@ void main() {
     await close(t);
   });
 
-  testWidgets('Dolby Vision perfil 5 avisa de los colores y sigue', (t) async {
+  testPlane('Dolby Vision perfil 5 avisa de los colores y sigue', (t) async {
     await open(t);
     // ignore: invalid_use_of_protected_member
     engine.logController.add(const PlayerLog(
@@ -262,7 +284,7 @@ void main() {
     await close(t);
   });
 
-  testWidgets('dos títulos seguidos: el segundo engancha tras soltar el primero',
+  testPlane('dos títulos seguidos: el segundo engancha tras soltar el primero',
       (t) async {
     await open(t);
     await close(t);
