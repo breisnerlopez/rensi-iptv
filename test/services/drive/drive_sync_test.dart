@@ -763,6 +763,31 @@ void main() {
     });
   });
 
+  test('quitar varios del historial a la vez se lleva solo esos', () async {
+    await tv.use();
+    await source('a');
+    for (final id in ['1', '2', '3']) {
+      await watch('a', id, 10);
+    }
+    await phone.use();
+    await source('b');
+    for (final d in [tv, phone, tv]) {
+      await d.run();
+      later();
+    }
+    await SyncJournal.historyRemovedAll('a', ['1', '2']);
+    for (final id in ['1', '2']) {
+      await WatchHistoryService().deleteWatchHistory('a', id);
+    }
+    await tv.run();
+    later();
+    await phone.run();
+    expect(
+      [for (final h in await WatchHistoryService().getAllWatchHistory()) h.streamId],
+      ['3'],
+    );
+  });
+
   test('vaciar el historial lo vacía en todos', () async {
     await tv.use();
     await source('a');

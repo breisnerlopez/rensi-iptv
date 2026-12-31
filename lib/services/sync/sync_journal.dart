@@ -46,18 +46,30 @@ abstract final class SyncJournal {
         FavoritesSync.collection,
         (sources) {
           final source = sources.keyOf(f.playlistId);
-          return source == null ? null : FavoritesSync.keyOf(source, f);
+          return [if (source != null) FavoritesSync.keyOf(source, f)];
         },
       );
 
   static Future<void> historyRemoved(String playlistId, String streamId) =>
-      _add(HistorySync.collection,
-          (sources) => HistorySync.keyOf(sources, playlistId, streamId));
+      historyRemovedAll(playlistId, [streamId]);
+
+  /// Varios de una vez: los episodios de una serie, una sección entera.
+  static Future<void> historyRemovedAll(
+    String playlistId,
+    Iterable<String> streamIds,
+  ) =>
+      _add(
+        HistorySync.collection,
+        (sources) async => [
+          for (final id in streamIds)
+            if (await HistorySync.keyOf(sources, playlistId, id) case final k?) k,
+        ],
+      );
 
   static Future<void> historyCleared() => _add(HistorySync.collection, null);
 
   static Future<void> wishlistRemoved(TmdbSearchResult item) =>
-      _add(WishlistSync.collection, (_) => WishlistSync.keyOf(item));
+      _add(WishlistSync.collection, (_) => [WishlistSync.keyOf(item)]);
 
   /// Ejecuta [work] sin anotar: lo que borra la propia sincronización ya consta.
   static Future<T> silenced<T>(Future<T> Function() work) =>
@@ -65,17 +77,20 @@ abstract final class SyncJournal {
 
   static Future<void> _add(
     String collection,
-    FutureOr<String?> Function(SyncSources)? key,
+    FutureOr<List<String>> Function(SyncSources)? keys,
   ) async {
     if (Zone.current[#rensiSyncApplying] == true) return;
     try {
       if (!await driveSyncEnabled.read()) return;
       final at = now().millisecondsSinceEpoch;
-      final k = key == null ? null : await key(await SyncSources.load());
-      if (key != null && k == null) return;
+      final gone =
+          keys == null ? const [null] : await keys(await SyncSources.load());
+      if (gone.isEmpty) return;
       await _locked(() async {
         final all = [...await driveSyncJournal.read()];
-        all.add(SyncRemoval(collection, k, at)._encode());
+        for (final k in gone) {
+          all.add(SyncRemoval(collection, k, at)._encode());
+        }
         await driveSyncJournal.write(
             all.length > _max ? all.sublist(all.length - _max) : all);
       });

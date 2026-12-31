@@ -62,6 +62,15 @@ class _FakeConsentServer extends DriveConsentServer {
   Future<void> start() async {}
 }
 
+/// En TV un campo no se edita hasta pulsar OK (aquí, tocarlo).
+Future<void> typeIn(WidgetTester tester, Finder field, String text) async {
+  await tester.ensureVisible(field);
+  await tester.tap(field);
+  await tester.pump();
+  await tester.pump();
+  await tester.enterText(field, text);
+}
+
 void main() {
   late FakeGoogleDrive drive;
   late DriveAuth auth;
@@ -315,13 +324,13 @@ void main() {
         final a = find.byKey(const ValueKey('f:drive-clave:campo'));
         final b = find.byKey(const ValueKey('f:drive-clave:repetir'));
         final accept = find.byKey(const ValueKey('f:drive-clave:aceptar'));
-        await tester.enterText(a, 'secreta');
-        await tester.enterText(b, 'otra');
+        await typeIn(tester, a, 'secreta');
+        await typeIn(tester, b, 'otra');
         await tester.ensureVisible(accept);
         await tester.tap(accept);
         await settle(tester);
         expect(find.text('Las dos contraseñas no coinciden.'), findsOneWidget);
-        await tester.enterText(b, 'secreta');
+        await typeIn(tester, b, 'secreta');
         await tester.ensureVisible(accept);
         await tester.tap(accept);
         await settle(tester);
@@ -433,10 +442,9 @@ void main() {
       await showPushed(tester, DriveOwnClientScreen(service: service), surface);
       await tap('guardar');
       expect(find.textContaining('Escribe un ID que acabe'), findsOneWidget);
-      await tester.enterText(
-          find.byKey(const ValueKey('f:drive-cliente:id')),
+      await typeIn(tester, find.byKey(const ValueKey('f:drive-cliente:id')),
           'yo.apps.googleusercontent.com');
-      await tester.enterText(
+      await typeIn(tester,
           find.byKey(const ValueKey('f:drive-cliente:secreto')), 's3');
       await tap('guardar');
       expect(auth.config.desktopClient.id, startsWith('yo.'));
