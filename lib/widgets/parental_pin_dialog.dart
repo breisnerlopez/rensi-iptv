@@ -180,13 +180,23 @@ mixin ParentalPinEntry<T extends StatefulWidget> on State<T> {
       _checking = true;
       _wrong = false;
     });
+    final service = ParentalService.instance;
+    final route = ModalRoute.of(context);
+    final locks = service.locks;
+    // Closed while it was checking (the closing animation still has it
+    // mounted), covered by another screen (closing would take that one), or
+    // left and locked again: the answer no longer matters.
+    bool cancelled() =>
+        !mounted ||
+        service.locks != locks ||
+        (route != null && !route.isCurrent);
     var ok = false;
     try {
-      ok = await ParentalService.instance.verifyPin(pin);
+      ok = await service.verifyPin(pin, cancelled: cancelled);
     } finally {
       if (mounted) setState(() => _checking = false);
     }
-    if (!mounted) return ok;
+    if (cancelled()) return false;
     setState(() => _wrong = !ok);
     if (ok) {
       onPinAccepted();

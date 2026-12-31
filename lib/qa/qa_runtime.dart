@@ -24,6 +24,7 @@ import 'package:rensi_iptv/screens/m3u/m3u_data_loader_screen.dart';
 import 'package:rensi_iptv/screens/m3u/m3u_home_screen.dart';
 import 'package:rensi_iptv/screens/onboarding/welcome_screen.dart';
 import 'package:rensi_iptv/screens/playlist_screen.dart';
+import 'package:rensi_iptv/screens/search/search_model.dart';
 import 'package:rensi_iptv/screens/series/episode_screen.dart';
 import 'package:rensi_iptv/screens/tmdb_onboarding_screen.dart';
 import 'package:rensi_iptv/screens/xtream-codes/xtream_code_data_loader_screen.dart';
@@ -157,6 +158,7 @@ class QaRuntime {
           _context().read<LocaleProvider>().setLocale(Locale(code)),
         QaTvRows(:final on) => _tvRows(on),
         QaVoice(:final text) => _voice(text),
+        QaSearchProbe(:final text) => _searchProbe(text),
         QaSeedDb() => _seedDb(command),
         QaSoundOrder(:final order, :final arg) => _sound.run(order, arg),
       };
@@ -485,6 +487,33 @@ class QaRuntime {
   Future<void> _audioProbe() {
     _needPlayer();
     return _player.audio();
+  }
+
+  /// Baliza `SEARCH`: ms hasta los resultados propios de cada letra añadida.
+  Future<void> _searchProbe(String text) async {
+    final model = SearchModel();
+    final clock = Stopwatch()..start();
+    final ms = <int>[];
+    try {
+      unawaited(model.start());
+      for (var n = 1; n <= text.length; n++) {
+        final settled = Completer<void>();
+        void check() {
+          if (model.localSettled && !settled.isCompleted) settled.complete();
+        }
+
+        clock.reset();
+        model
+          ..addListener(check)
+          ..setQuery(text.substring(0, n));
+        await settled.future.timeout(const Duration(seconds: 30));
+        model.removeListener(check);
+        ms.add(clock.elapsedMilliseconds);
+      }
+      _bridge.beacon('SEARCH', {'ms': ms});
+    } finally {
+      model.dispose();
+    }
   }
 
   Future<void> _dump(String event, List<Map<String, Object?>> items) async {

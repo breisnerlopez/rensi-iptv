@@ -13,5 +13,18 @@
   "son_surface_restart": "Rensi muss für die TV-Ebene neu starten.",
   "son_surface_restart_now": "Jetzt neu starten",
   "son_surface_restart_later": "Später",
-  "son_output_used": "Verwendete Videoausgabe"
+  "son_output_used": "Verwendete Videoausgabe",
+  "son_image_subs_unsupported": "Dieser Untertitel kann auf diesem TV nicht angezeigt werden",
+  "son_software_discouraged": "Software (auf diesem TV nicht empfohlen)",
+  "son_software_warning": "Auf diesem TV kann das Bild blau oder schwarz werden. Beim nächsten Video fragen wir, ob das Bild stimmt; ohne Antwort geht es zurück zu Automatisch.",
+  "son_software_use_anyway": "Trotzdem verwenden",
+  "son_software_check": "Ist das Bild in Ordnung?",
+  "son_software_check_help": "Ohne Antwort in {seconds} s geht es zurück zu Automatisch.",
+  "son_software_check_yes": "Ja, alles gut",
+  "son_software_check_no": "Nein, zurück zu Automatisch",
+  "son_software_reverted": "Decoder auf Automatisch gestellt",
+  "son_surface_texture_risk": "Auf diesem TV kann Textur bei manchen HEVC-Videos einfrieren.",
+  "son_plane_failed": "Dieser TV konnte das Video nicht anzeigen. Ein neuer Versuch öffnet es an derselben Stelle.",
+  "son_texture_blocked": "Der Player reagiert nicht mehr. Mit der Videoausgabe Textur kann dieser TV einfrieren; Automatisch verhindert das. Die App startet neu.",
+  "son_texture_leave": "Zu Automatisch wechseln"
 }

@@ -13,5 +13,25 @@
   "son_surface_restart": "Rensi needs to restart to use the TV plane.",
   "son_surface_restart_now": "Restart now",
   "son_surface_restart_later": "Later",
-  "son_output_used": "Video output in use"
+  "son_output_used": "Video output in use",
+  "son_image_subs_unsupported": "This subtitle can't be shown on this TV",
+  "son_software_discouraged": "Software (not recommended on this TV)",
+  "son_software_warning": "On this TV the screen may turn blue or black. During the next video we'll ask if it looks right; with no answer, it goes back to Automatic.",
+  "son_software_use_anyway": "Use anyway",
+  "son_software_check": "Does the video look right?",
+  "son_software_check_help": "With no answer in {seconds} s, it goes back to Automatic.",
+  "son_software_check_yes": "Yes, it looks right",
+  "son_software_check_no": "No, back to Automatic",
+  "son_software_reverted": "Decoder set to Automatic",
+  "@son_software_check_help": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "son_surface_texture_risk": "On this TV, Texture may freeze with some HEVC videos.",
+  "son_plane_failed": "This TV couldn't show the video. Retrying reopens it where you left off.",
+  "son_texture_blocked": "The player stopped responding. With the Texture video output this TV can freeze; Automatic avoids it. The app will restart.",
+  "son_texture_leave": "Switch to Automatic"
 }

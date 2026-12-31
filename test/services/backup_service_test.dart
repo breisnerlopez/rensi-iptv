@@ -6,6 +6,7 @@ import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/backup/backup_format.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
+import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/tmdb_credentials_service.dart';
@@ -117,11 +118,20 @@ void main() {
         },
       };
 
+      // Quien guarda las listas en memoria (el receptor) las vuelve a leer con
+      // este aviso: al llegar, ya tienen que estar las restauradas.
+      final seen = <List<String>>[];
+      final sub = EventBus().on<Object?>('playlists_changed').listen((_) async {
+        seen.add([for (final p in await PlaylistService.getPlaylists()) p.id]);
+      });
+      addTearDown(sub.cancel);
       final result = await BackupService.importBytes(
         Uint8List.fromList(utf8.encode(jsonEncode(payload))),
       );
       final playlist = await PlaylistService.getPlaylistById('playlist-1');
 
+      await pumpEventQueue();
+      expect(seen.last, ['playlist-1']);
       expect(result.created, 1);
       expect(result.updated, 0);
       expect(result.skipped, 0);

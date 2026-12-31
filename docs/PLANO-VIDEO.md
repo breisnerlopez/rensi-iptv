@@ -69,8 +69,16 @@ el compositor de hardware la escala y la procesa. Flutter pinta los controles en
 13. **Subtítulos de imagen (PGS, VobSub, DVB):** mpv no puede pintarlos en el plano ni los entrega como imagen, así
     que no hay capa propia. Por el idioma guardado solo se eligen pistas de texto; si no hay, se avisa. Elegidos a
     mano, hasta 1080p pasan el título a software; por encima se rechazan con un aviso y el vídeo sigue en hardware.
+    **En TV MediaTek se rechazan siempre**, también por textura: ahí `vo=gpu` sale azul o negro aunque mpv dé todo por
+    bueno. Por eso «Software» en Ajustes pide confirmación y, en el primer vídeo, `SoftwareTrial` pregunta a los 8 s si
+    se ve; sin respuesta vuelve a «Automático». Ninguna propiedad de mpv delata este fallo.
 14. **El respaldo vale para un título.** El siguiente vuelve al plano, salvo que falle por el mismo códec y perfil. El
     plano respeta `video_decoder_mode` y lo aprendido por `DecoderMemory`: solo se usa si tocaría `hw_direct`.
+15. **En TV MediaTek, HEVC nunca cae a textura:** se bloquea y el rescate no lo recupera (2 de 8 aperturas en la TV). Si el
+    plano falla, se insiste una vez y después sale un error con «Intentar de nuevo»; el título siguiente vuelve al plano.
+    H.264 sí cae a textura. Si se bloquea con «Textura» puesta a mano, el aviso ofrece pasar a «Automática».
+    Con el error a la vista mpv queda parado (`_held`): zapear, reelegir o reintentar montan antes el plano y
+    vuelven a tener su reintento. Nunca sonido sin imagen.
 
 ## Pruebas
 
@@ -101,6 +109,11 @@ Compilar: `rensi-qa-build <árbol> sonda -- -Ptarget=lib/qa/sondas/main_sondas.d
 (sin capas Flutter solo pinta con cada fotograma, como la app con los controles ocultos). `BLOQUEO` = 8 s sin avanzar;
 `SERIE_FIN reproducido_ms=` da el tiempo útil. En S0 cada LATIDO trae `ui_gpu_p50_us` (dibujo), `tex_retenidas` y
 `tex_en_cola` (imágenes que la textura no ha devuelto al decodificador).
+
+**Software sin imagen en MediaTek:** `--es hwdec no` en S0 usa `vo=gpu`, como la app; `--ez surface_texture true` cambia
+el `ImageReader` de Flutter por `SurfaceTexture`; `--es vo gpu` en S4a y S4b dibuja con mpv sobre el plano.
+Sospecha principal: antes de Android 13, Flutter no espera la valla del `ImageReader` (`maybeWaitOnFence`), y con
+`vo=gpu` el búfer llega sin acabar de pintar. `--es mpv 'opengl-glfinish=yes'` lo comprueba.
 
 Van **mudas** salvo `--ez sonido true`. Opciones de mpv: `--es mpv 'opcion=valor;opcion=valor'`.
 

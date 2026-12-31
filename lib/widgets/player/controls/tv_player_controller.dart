@@ -14,6 +14,7 @@ import 'package:flutter/widgets.dart' show KeyEventResult;
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 
 import 'player_controls_delegate.dart';
+import 'player_links.dart';
 import 'player_key_map.dart';
 import 'seek_accumulator.dart';
 import 'track_labels.dart';
@@ -1090,8 +1091,12 @@ class TvPlayerController extends ChangeNotifier {
     }
     if (!_moveAllowed(repeat)) return;
     var next = bannerIndex;
+    final wraps = PlayerLinks.zapWraps?.call() ?? true;
     for (var i = 0; i < n; i++) {
-      next = (next + direction) % n;
+      final to = next + direction;
+      // Al borde del trozo cargado se espera a que se corra.
+      if (!wraps && (to < 0 || to >= n)) return _showBanner();
+      next = to % n;
       if (delegate.showsQueueIndex(next)) break;
     }
     _goToChannel(next, wait: true);
@@ -1118,6 +1123,9 @@ class TvPlayerController extends ChangeNotifier {
     _pendingChannel = index;
     _zapTimer?.cancel();
     void commit() {
+      // La cola pudo correrse mientras se esperaba (ver [_onSnapshot]).
+      final index = _pendingChannel;
+      if (index == null) return;
       _expectedChange = true;
       if (index != _snap.queueIndex) {
         delegate.playQueueIndex(index);
@@ -1217,8 +1225,19 @@ class TvPlayerController extends ChangeNotifier {
     goToNumber(n);
   }
 
+  bool _loadingNumber = false;
+
   void goToNumber(int n) {
     final index = delegate.queueIndexOfNumber(n);
+    final load = PlayerLinks.loadNumber;
+    if (index == null && _snap.isLive && load != null && !_loadingNumber) {
+      _loadingNumber = true;
+      unawaited(load(n).catchError((_) => false).then((_) {
+        if (!_disposed) goToNumber(n);
+        _loadingNumber = false;
+      }));
+      return;
+    }
     if (index == null) {
       showToast(loc.rep_toast_no_channel('$n'));
       return;
@@ -1723,7 +1742,18 @@ class TvPlayerController extends ChangeNotifier {
     _snap = delegate.snapshot.value;
     final focusedRow = _focusedRowId;
     if (_panelDependsOn(old)) _panelData = null;
-    if (old.itemId != _snap.itemId) _onItemChanged(old);
+    if (old.itemId != _snap.itemId) {
+      _onItemChanged(old);
+    } else if (old.queueRevision != _snap.queueRevision &&
+        old.queueIndex != _snap.queueIndex) {
+      // Mismo canal en otro puesto: la cola es otra ventana del mismo grupo.
+      final moved = _pendingChannel;
+      if (moved != null) {
+        final to = moved + _snap.queueIndex - old.queueIndex;
+        _pendingChannel = to >= 0 && to < _snap.queueLength ? to : null;
+      }
+      _programmes.clear();
+    }
     if (_pendingChannel != null && _pendingChannel == _snap.queueIndex) {
       _pendingChannel = null;
     }

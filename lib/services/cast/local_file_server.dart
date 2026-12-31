@@ -1,11 +1,16 @@
 // Servidor HTTP mínimo para reenviar un archivo LOCAL del móvil a la TV por
-// la LAN: el móvil sirve el archivo en /f (con soporte de Range para que el
-// player pueda hacer seek) y la TV lo reproduce por URL, sin usar Internet.
+// la LAN: el móvil sirve el archivo en /<ruta al azar>/f (con soporte de Range
+// para que el player pueda hacer seek) y la TV lo reproduce por URL, sin usar
+// Internet. La ruta solo la conoce quien recibe el LOAD por el canal emparejado.
 //
 // `serve()` empieza de cero con un archivo en /f; `addFile()` suma otros al
 // mismo servidor (la cola de una serie descargada, un subtítulo).
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
+
+import 'package:rensi_iptv/security/lan_guard.dart';
 
 /// Rango de bytes ya resuelto (absoluto, ambos extremos inclusive) contra la
 /// longitud del archivo.
@@ -18,11 +23,12 @@ class _ByteRange {
 class LocalFileServer {
   HttpServer? _server;
   final Map<String, File> _files = {}; // ruta de la URL → archivo
+  String _secret = ''; // nueva cada vez que se levanta el servidor
   StreamSubscription<HttpRequest>? _sub;
 
-  /// Levanta el server y sirve [filePath] en `/f`. Devuelve la URL LAN que
+  /// Levanta el server y sirve [filePath] en `/<azar>/f`. Devuelve la URL LAN que
   /// hay que enviar en el LOAD del canal de casting, p.ej.
-  /// `http://192.168.1.23:41231/f`.
+  /// `http://192.168.1.23:41231/Xk3…/f`.
   ///
   /// Si ya había un archivo sirviéndose, lo detiene primero (un solo archivo
   /// activo a la vez).
@@ -35,8 +41,8 @@ class LocalFileServer {
     }
 
     await _start();
-    _files['/f'] = file;
-    return _urlFor('/f');
+    _files['/$_secret/f'] = file;
+    return _urlFor('/$_secret/f');
   }
 
   /// Publica un archivo más sin tocar los que ya se sirven y devuelve su URL.
@@ -49,7 +55,7 @@ class LocalFileServer {
     for (final e in _files.entries) {
       if (e.value.path == filePath) return _urlFor(e.key);
     }
-    final path = '/f/${_files.length}';
+    final path = '/$_secret/f/${_files.length}';
     _files[path] = file;
     return _urlFor(path);
   }
@@ -62,7 +68,9 @@ class LocalFileServer {
   Future<void> _start() async {
     final server = await HttpServer.bind(InternetAddress.anyIPv4, 0);
     _server = server;
-    _sub = server.listen(
+    final random = Random.secure();
+    _secret = base64Url.encode(List.generate(12, (_) => random.nextInt(256)));
+    _sub = server.lanOnly.listen(
       (request) {
         // No dejamos que un request roto tumbe el server completo.
         unawaited(_handle(request).catchError((_) async {

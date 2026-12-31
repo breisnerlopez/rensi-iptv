@@ -35,6 +35,10 @@ RENSI_QA_KEYSTORE=/ruta/clave.keystore ./gradlew assembleQa \
   de la máquina. Todos los APK QA deben llevar la misma o `install -r` fallará.
 - `versionCode` sale de `pubspec.yaml`. Para instalar un APK más antiguo:
   `adb uninstall info.breisner.rensi.iptv.qa` (borra solo los datos de QA).
+- Comparar motores de dibujo: `-PrensiQaImpeller=false` compila la QA con Skia en vez de
+  Impeller (logcat lo dice al arrancar).
+- `tool/perf/perf_tv.py SERIE ETIQUETA` mide arranque, Inicio, catálogo, fichas, búsqueda y
+  memoria en una TV con la app QA ya sembrada.
 - Dependencias solo para pruebas: `"qaImplementation"(…)`, en el lugar marcado de
   `android/app/build.gradle.kts`.
 
@@ -136,6 +140,7 @@ app; `qa_play_url` empieza siempre en `qa_ms` (0 por defecto) y no toca el histo
 | `tv-rows` | `1` / `0` | publica o retira las filas de Google TV y «Seguir viendo»; responde `ROWS` |
 | `locale` | `es` | cambia el idioma |
 | `voice-result` | texto | como si se hubiera dictado (con Buscar a la vista; si no, `CMD` da error) |
+| `search-probe` | texto | escribe el texto letra a letra en el buscador, sin pantalla: baliza `SEARCH` con los ms de cada letra |
 | `keep` | — | marca la lista activa para que `reset` la conserve |
 | `reset` | — | borra listas, historial, ajustes y filas; el idioma y el tema en memoria cambian al reiniciar |
 

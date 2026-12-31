@@ -1,3 +1,44 @@
+# [2.24.0](https://github.com/breisnerlopez/rensi-iptv/compare/v2.23.0...v2.24.0) (sin publicar)
+
+Se instala encima de la 2.23.0 y conserva listas, favoritos, historial, ajustes y PIN. No se puede volver a
+la 2.23.0 sin desinstalar, y desinstalar borra los datos: antes de actualizar, haz una copia desde Ajustes.
+
+
+### Features
+
+* **La aplicación completa en la TV:** Inicio, Películas, Series, TV en vivo, Guía, Buscar y Ajustes se manejan enteros con la cruceta, OK y Atrás. Antes la TV solo recibía lo que enviaba el móvil
+* **Diseño nuevo** en TV, móvil y tableta, con un foco visible y siempre igual, e icono y arranque nuevos
+* **Catálogos grandes sin esperas:** películas y series se cargan por páginas, con filtros, orden y salto de la A a la Z. La búsqueda ignora tildes y agrupa las versiones de una misma obra
+* **Fichas de película y serie:** el episodio que toca, versiones disponibles, títulos limpios y recomendaciones
+* **Reproductor para el mando de la TV:** barra, listas de audio, subtítulos y episodios, y salida con una sola pulsación de Atrás
+* **TV en vivo y guía:** canales por grupo con número, favoritos, recientes, ocultos y bloqueados; vista previa, y guía en rejilla
+* **Inicio de Google TV:** «Seguir viendo» y una fila de Rensi con lo que elijas en Ajustes. Lo bloqueado y lo de adultos no aparece ahí
+* **Enviar a la TV renovado:** la cola vive en la TV, el móvil reconecta solo y puedes seguir viendo en el otro aparato
+* **Copia de seguridad ampliada:** incluye todos los ajustes elegidos, el PIN y los bloqueos, con vista previa antes de restaurar. Las copias de la 2.23.0 siguen sirviendo
+* **Trakt y Google Drive (opcionales):** registro de lo visto en Trakt y copias en tu Drive. Vienen apagados hasta que los conectes
+* **Descargas con cola:** respeta el límite de conexiones de tu lista, comprueba el espacio, reanuda y admite USB y SD
+* **Actualizaciones desde la app:** a partir de esta versión, Ajustes avisa cuando hay una nueva. Nunca se instala sola
+* **Botones del mando configurables**, diagnóstico que se guarda solo en tu aparato, modo seguro y textos revisados en diez idiomas
+
+
+### Bug Fixes
+
+* **Vídeo en TV con procesador MediaTek:** usa la salida de vídeo directa de la TV, que evita las paradas de imagen con archivos HEVC
+* **Un códec que falla ya no congela la app:** se prueba otra vía y se dice qué ha pasado
+* **Los formularios se rellenan con el mando** sin quedar atrapado en un campo
+* **Lo enviado desde el móvil con la 2.23.0** sigue a la vista en el Inicio de la TV
+
+
+### Privacidad
+
+* **Una copia sin contraseña ya no lleva credenciales:** ni claves de listas, ni sesiones, ni PIN; al restaurarla hay que volver a escribirlas. Con contraseña se recupera todo. Las copias hechas con versiones anteriores sí pueden llevarlas: bórralas cuando no las necesites
+
+
+### Problemas conocidos
+
+* En algunas TV MediaTek el decodificador «Software» no muestra imagen: deja «Automático»
+
+
 ## [2.23.0](https://github.com/breisnerlopez/rensi-iptv/compare/v2.22.0...v2.23.0) (2026-08-24)
 
 

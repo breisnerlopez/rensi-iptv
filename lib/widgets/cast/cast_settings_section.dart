@@ -63,25 +63,35 @@ class _TvCastSettings extends StatelessWidget {
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ListTile(
-              autofocus: autofocus,
-              leading: const Icon(RensiIcons.castOn),
-              title: Text(loc.cst_tv_name),
-              subtitle: Text(runtime.deviceName),
-              onTap: () async {
-                final name = await _askName(context, runtime.deviceName);
-                if (name != null) await runtime.rename(name);
-              },
+            SwitchListTile(
+              key: const ValueKey('cast_receive'),
+              secondary: const Icon(RensiIcons.cast),
+              title: Text(loc.cst_channel_receive),
+              subtitle: Text(loc.cst_receive_help),
+              value: runtime.enabled,
+              onChanged: runtime.setEnabled,
             ),
-            ListTile(
-              leading: Icon(on ? RensiIcons.castOn : RensiIcons.offline),
-              title: Text(on
-                  ? loc.cst_receiver_on(runtime.address)
-                  : loc.cst_receiver_off),
-              subtitle: on ? null : Text(loc.cast_retry),
-              onTap: runtime.starting ? null : runtime.start,
-            ),
-            _OpenAloneTile(runtime.background),
+            if (runtime.enabled) ...[
+              ListTile(
+                autofocus: autofocus,
+                leading: const Icon(RensiIcons.castOn),
+                title: Text(loc.cst_tv_name),
+                subtitle: Text(runtime.deviceName),
+                onTap: () async {
+                  final name = await _askName(context, runtime.deviceName);
+                  if (name != null) await runtime.rename(name);
+                },
+              ),
+              ListTile(
+                leading: Icon(on ? RensiIcons.castOn : RensiIcons.offline),
+                title: Text(on
+                    ? loc.cst_receiver_on(runtime.address)
+                    : loc.cst_receiver_off),
+                subtitle: on ? null : Text(loc.cast_retry),
+                onTap: runtime.starting ? null : runtime.start,
+              ),
+              _OpenAloneTile(runtime.background),
+            ],
             _Trusted(
               title: loc.cst_trusted_phones,
               note: loc.cst_trusted_note,

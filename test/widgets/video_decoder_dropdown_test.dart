@@ -3,8 +3,10 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/video_decoder_service.dart';
 import 'package:rensi_iptv/widgets/video_decoder_dropdown.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const _channel = MethodChannel('info.breisner.rensi.iptv/pip');
 
@@ -12,7 +14,7 @@ void main() {
   setUp(VideoDecoderService.resetForTests);
 
   Future<void> pump(WidgetTester tester, Map<String, Object>? info,
-      {Locale locale = const Locale('es'), Size size = const Size(960, 540)}) async {
+      {Locale locale = const Locale('es'), Size size = const Size(960, 540), ValueChanged<String?>? onChanged}) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -25,7 +27,7 @@ void main() {
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(
-          body: VideoDecoderDropdown(value: 'auto', onChanged: (_) {})),
+          body: VideoDecoderDropdown(value: 'auto', onChanged: onChanged ?? (_) {})),
     ));
     await tester.pumpAndSettle();
   }
@@ -39,6 +41,33 @@ void main() {
   testWidgets('TV MediaTek: Automático (hardware directo)', (tester) async {
     await pump(tester, mtkTv);
     expect(find.text('Automático (hardware directo)'), findsOneWidget);
+  });
+
+  testWidgets('MediaTek: «Software» no se recomienda y pide confirmación',
+      (tester) async {
+    SharedPreferences.setMockInitialValues(
+        {'video_decoder_software_ok': true});
+    final chosen = <String?>[];
+    await pump(tester, mtkTv, onChanged: chosen.add);
+    Future<void> pick() async {
+      await tester.tap(find.byType(DropdownButton<String>));
+      await tester.pumpAndSettle();
+      await tester
+          .tap(find.text('Software (no recomendado en esta TV)').last);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+    }
+
+    await pick();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter); // el foco, en Cancelar
+    await tester.pumpAndSettle();
+    expect(chosen, isEmpty);
+    await pick();
+    await tester.tap(find.text('Usar de todos modos'));
+    await tester.pumpAndSettle();
+    expect(chosen, ['software']);
+    expect(await UserPreferences.getSoftwareDecoderOk(), isFalse,
+        reason: 'se vuelve a preguntar en el primer vídeo');
   });
 
   testWidgets('teléfono: Automático (hardware)', (tester) async {
