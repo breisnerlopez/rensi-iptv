@@ -5,7 +5,7 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/drive_connect.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/screens/drive/drive_ui.dart';
-import 'package:rensi_iptv/services/drive/drive_config.dart';
+import 'package:rensi_iptv/services/drive/drive_endpoints.dart';
 import 'package:rensi_iptv/services/drive/drive_consent_server.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_service.dart';

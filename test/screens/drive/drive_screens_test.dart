@@ -17,7 +17,7 @@ import 'package:rensi_iptv/screens/drive/drive_library_screen.dart';
 import 'package:rensi_iptv/screens/settings/drive_settings_card.dart';
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
 import 'package:rensi_iptv/services/drive/drive_backup.dart';
-import 'package:rensi_iptv/services/drive/drive_config.dart';
+import 'package:rensi_iptv/services/drive/drive_endpoints.dart';
 import 'package:rensi_iptv/services/drive/drive_consent_server.dart';
 import 'package:rensi_iptv/services/drive/drive_device.dart';
 import 'package:rensi_iptv/services/drive/drive_library.dart';

@@ -7,7 +7,7 @@ import 'package:rensi_iptv/services/drive/drive_auth.dart';
 import 'package:rensi_iptv/services/drive/drive_backup.dart';
 import 'package:rensi_iptv/services/drive/drive_backup_scheduler.dart';
 import 'package:rensi_iptv/services/drive/drive_client.dart';
-import 'package:rensi_iptv/services/drive/drive_config.dart';
+import 'package:rensi_iptv/services/drive/drive_endpoints.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_library.dart';
 import 'package:rensi_iptv/services/drive/drive_sync.dart';

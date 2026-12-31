@@ -5,7 +5,7 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:http/http.dart' as http;
-import 'package:rensi_iptv/services/drive/drive_config.dart';
+import 'package:rensi_iptv/services/drive/drive_endpoints.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_tokens.dart';
 
