@@ -524,6 +524,23 @@ void main() {
       expect(find.textContaining('20:25'), findsOneWidget);
     });
 
+    testWidgets('de la 2.24.0 con el registro apagado: el envío sale apagado',
+        (tester) async {
+      await tester.runAsync(() async {
+        await h.connect();
+        final old = (await h.disk.read('state'))!..remove('sending');
+        await h.disk.write('state', old);
+        SharedPreferences.setMockInitialValues({'trakt_sync_scrobble': false});
+        h.service.dispose();
+        h.service = h.create();
+      });
+      await show(tester, card(), tv: true);
+      final row = tester.widget<SwitchListTile>(
+          find.byKey(const ValueKey('f:trakt:enviar_lo_visto')));
+      expect(row.value, isFalse);
+      expect(row.onChanged, isNotNull);
+    });
+
     testWidgets('interruptor de envío y línea de última sincronización',
         (tester) async {
       await tester.runAsync(() async {
