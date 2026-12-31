@@ -53,6 +53,7 @@ class RemoteList extends StatefulWidget {
     this.onCross,
     this.axis = Axis.vertical,
     this.padding = EdgeInsets.zero,
+    this.ahead,
   });
 
   final int itemCount;
@@ -88,6 +89,11 @@ class RemoteList extends StatefulWidget {
   final ValueChanged<int>? onCross;
   final Axis axis;
   final EdgeInsets padding;
+
+  /// Elementos construidos de más por cada lado; null = una pantalla y uno.
+  /// Con muchos carriles a la vez, una pantalla de más duplica lo que cuesta
+  /// que entre cada uno.
+  final int? ahead;
 
   @override
   State<RemoteList> createState() => _RemoteListState();
@@ -416,7 +422,10 @@ class _RemoteListState extends State<RemoteList> {
           itemExtent: widget.itemExtent,
           itemCount: widget.itemCount,
           // Una pantalla por cada lado: el destino de un salto ya existe.
-          cacheExtent: _viewport + widget.itemExtent,
+          cacheExtent: switch (widget.ahead) {
+            final n? => n * widget.itemExtent,
+            null => _viewport + widget.itemExtent,
+          },
           findChildIndexCallback: widget.itemKey == null
               ? null
               : (key) {

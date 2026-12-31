@@ -17,6 +17,7 @@ import 'package:rensi_iptv/navigation/home/home_layout.dart';
 import 'package:rensi_iptv/navigation/home/home_rows.dart';
 import 'package:rensi_iptv/navigation/home/home_shelves.dart';
 import 'package:rensi_iptv/navigation/home/popular_controller.dart';
+import 'package:rensi_iptv/navigation/home/staged_card.dart';
 import 'package:rensi_iptv/navigation/my_list.dart';
 import 'package:rensi_iptv/navigation/title_menu.dart';
 import 'package:rensi_iptv/navigation/resume_point.dart';
@@ -815,9 +816,16 @@ class _HomeTvState extends State<HomeTv> {
                   : _sides,
               onFocusIndex: (index) => _onCardFocus(r.id, index),
               onCross: (d) => _cross(r.id, d),
+              ahead: 1,
               itemBuilder: (context, index, node) => Align(
                 alignment: AlignmentDirectional.topStart,
-                child: r.build(context, node, index),
+                child: StagedCard(
+                  // Hasta que se pulsa algo no hay fila que entre: todo de una.
+                  now: !_touched ||
+                      r.id == _focusedRow ||
+                      r.keys[index] == (_remembered[r.id] ?? r.keys.first),
+                  builder: (context) => r.build(context, node, index),
+                ),
               ),
             ),
           ),

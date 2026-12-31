@@ -1,7 +1,11 @@
+import 'dart:ui' as ui;
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:rensi_iptv/design/rensi_tokens.dart';
 import 'package:rensi_iptv/design/rensi_typography.dart';
+import 'package:rensi_iptv/utils/responsive_helper.dart';
 
 /// Imagen remota decodificada al tamaño al que se pinta, con la carátula
 /// tipográfica ([RensiTitleArt]) cuando falta o falla. Rellena su hueco: dale
@@ -47,8 +51,16 @@ class RensiArtwork extends StatelessWidget {
     final c = RensiColors.of(context);
     final fallback = RensiTitleArt(
         title: title, compact: logo || circle, bottomInset: titleInset);
-    Widget image;
     final provider = imageProvider;
+    final address = url?.trim() ?? '';
+    if (!circle &&
+        !logo &&
+        fit == BoxFit.cover &&
+        (provider != null || address.isNotEmpty) &&
+        ResponsiveHelper.isTenFoot(context)) {
+      return _flat(context, c, fallback, provider, address);
+    }
+    Widget image;
     if (provider != null) {
       image = Image(image: provider, fit: fit, alignment: alignment);
     } else if (url == null || url!.trim().isEmpty) {
@@ -73,6 +85,42 @@ class RensiArtwork extends StatelessWidget {
         );
       });
     }
+    return _framed(c, image);
+  }
+
+  /// En TV la imagen se dibuja ya redondeada: sin recorte, sin capa de fundido y
+  /// sin trazo. Con treinta carátulas a la vista, eso son treinta máscaras y
+  /// treinta trazos menos en cada cuadro.
+  Widget _flat(BuildContext context, RensiColors c, Widget fallback,
+          ImageProvider? provider, String address) =>
+      LayoutBuilder(builder: (context, box) {
+        final dpr = MediaQuery.devicePixelRatioOf(context);
+        final w = box.maxWidth.isFinite ? (box.maxWidth * dpr).round() : 0;
+        return Image(
+          image: provider ??
+              ResizeImage.resizeIfNeeded(
+                  w > 0 ? w.clamp(1, maxDecodeWidth) : maxDecodeWidth,
+                  null,
+                  CachedNetworkImageProvider(address)),
+          fit: fit,
+          alignment: alignment,
+          filterQuality: FilterQuality.low,
+          excludeFromSemantics: true,
+          errorBuilder: (_, __, ___) => _framed(c, fallback),
+          frameBuilder: (_, child, frame, __) {
+            if (child is! RawImage) return child; // el hueco de error
+            if (child.image == null) {
+              return _framed(
+                  c, RensiTitleArt(title: title, showTitle: false));
+            }
+            return _RoundedImage(child,
+                radius: radius,
+                edge: Color.alphaBlend(c.hairline, c.surface2));
+          },
+        );
+      });
+
+  Widget _framed(RensiColors c, Widget image) {
     // Recorte de rectángulo redondeado y no de trazado (el de `Container` con
     // `ShapeDecoration`): con treinta carátulas a la vista, Impeller tenía que
     // teselar treinta trazados por cuadro.
@@ -192,5 +240,99 @@ class RensiTitleArt extends StatelessWidget {
         );
       }),
     );
+  }
+}
+
+/// La imagen de [source] pintada como relleno de un rectángulo redondeado.
+class _RoundedImage extends RawImage {
+  _RoundedImage(RawImage source, {required this.radius, required this.edge})
+      : super(
+          image: source.image,
+          fit: source.fit,
+          alignment: source.alignment,
+          filterQuality: source.filterQuality,
+        );
+
+  final double radius;
+
+  /// Filo de 1 dp: un relleno debajo, no un trazo encima.
+  final Color edge;
+
+  @override
+  RenderImage createRenderObject(BuildContext context) => _RenderRoundedImage(
+        image: image?.clone(),
+        fit: fit,
+        alignment: alignment,
+        filterQuality: filterQuality,
+        radius: radius,
+        edge: edge,
+      );
+
+  @override
+  void updateRenderObject(BuildContext context, RenderImage renderObject) {
+    super.updateRenderObject(context, renderObject);
+    (renderObject as _RenderRoundedImage)
+      ..radius = radius
+      ..edge = edge;
+  }
+}
+
+class _RenderRoundedImage extends RenderImage {
+  _RenderRoundedImage({
+    super.image,
+    super.fit,
+    super.alignment,
+    super.filterQuality,
+    required double radius,
+    required Color edge,
+  })  : _radius = radius,
+        _edge = edge;
+
+  double _radius;
+  set radius(double v) {
+    if (v == _radius) return;
+    _radius = v;
+    markNeedsPaint();
+  }
+
+  Color _edge;
+  set edge(Color v) {
+    if (v == _edge) return;
+    _edge = v;
+    markNeedsPaint();
+  }
+
+  @override
+  void performLayout() => size = constraints.biggest;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final picture = image;
+    if (picture == null || size.isEmpty) return;
+    final all = offset & size;
+    final pixels =
+        Size(picture.width.toDouble(), picture.height.toDouble());
+    final cut = applyBoxFit(BoxFit.cover, pixels, size).source;
+    final from = alignment.resolve(null).inscribe(cut, Offset.zero & pixels);
+    final scale = size.width / from.width;
+    final shader = ui.ImageShader(
+      picture,
+      TileMode.clamp,
+      TileMode.clamp,
+      (Matrix4.identity()
+            ..translateByDouble(all.left - from.left * scale,
+                all.top - from.top * scale, 0, 1)
+            ..scaleByDouble(scale, scale, 1, 1))
+          .storage,
+      filterQuality: filterQuality,
+    );
+    context.canvas
+      ..drawRRect(RRect.fromRectAndRadius(all, Radius.circular(_radius)),
+          Paint()..color = _edge)
+      ..drawRRect(
+          RRect.fromRectAndRadius(
+              all.deflate(1), Radius.circular(_radius - 1)),
+          Paint()..shader = shader);
+    shader.dispose();
   }
 }

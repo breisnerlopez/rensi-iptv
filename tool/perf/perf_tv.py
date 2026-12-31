@@ -2,6 +2,13 @@
 """Mide la interfaz de la app QA en una TV, con teclas del mando y por adb.
 
     python3 -I perf_tv.py SERIE ETIQUETA [frio,inicio,catalogo,fichas,busqueda,letras]
+    python3 -I perf_tv.py SERIE comparar IMPELLER.apk SKIA.apk
+    python3 -I perf_tv.py SERIE siembra fake_panel.py [VECES]
+
+`comparar` alterna los dos motores (I S S I I S) con las carátulas ya vistas y da
+la mediana de las tres pasadas de cada uno. `siembra` busca letras que falten
+sembrando de cero un panel falso local, con capturas durante la carga; deja la
+lista que estaba activa, pero borra los ajustes de la app QA.
 
 Hace falta la app QA con una lista ya sembrada y en Inicio. No reproduce nada.
 Deja `perf-ETIQUETA/resumen.txt` y `perf-ETIQUETA/datos.json`: solo números, sin
@@ -10,6 +17,7 @@ solo descarga las capturas que salen distintas (llevan el nombre de la lista: no
 se publican).
 """
 import collections
+import hashlib
 import json
 import os
 import re
@@ -249,6 +257,91 @@ class Run:
         self.data["busqueda_ms"] = runs
         self.say("búsqueda, ms por letra: %s" % runs)
 
+    # --- comparación de motores -----------------------------------------------
+
+    def fluidez(self):
+        """Los recorridos que no cumplían, con todo ya visto una vez."""
+        tv = self.tv
+        self.launch()
+        time.sleep(5)
+        self.engine = ("Impeller" if "Impeller" in tv.adb("logcat", "-d", "-s", "flutter")
+                       else "sin línea de Impeller")
+        # Memoria y disco calientes: se pasa por lo mismo que se va a medir.
+        tv.order("hold", arg="20", ms=5000)
+        time.sleep(7)
+        tv.order("hold", arg="19", ms=5000)
+        time.sleep(6)
+        self.burst("Inicio: ABAJO mantenida 5 s", lambda: tv.order("hold", arg="20", ms=5000), 5)
+        self.burst("Inicio: ARRIBA mantenida 5 s", lambda: tv.order("hold", arg="19", ms=5000), 5)
+
+        def slow():
+            for _ in range(8):
+                tv.key(DOWN)
+                time.sleep(0.7)
+        self.burst("Inicio: ABAJO de una en una ×8", slow, 0)
+        if not self.rail("Películas"):
+            return self.say("catálogo: NO se llegó a «Películas» desde el raíl")
+        tv.key(OK)
+        time.sleep(4)
+        tv.key(DOWN)
+        self.burst("Catálogo: ABAJO mantenida 5 s", lambda: tv.order("hold", arg="20", ms=5000), 5)
+        self.burst("Catálogo: ARRIBA mantenida 5 s", lambda: tv.order("hold", arg="19", ms=5000), 5)
+
+    # --- letras que faltan ---------------------------------------------------
+
+    def siembra(self, panel, times=4):
+        tv, port, seen = self.tv, 8797, []
+        server = subprocess.Popen([sys.executable, "-I", panel, "--port", str(port), "--movies", "40000",
+                                   "--series", "5000", "--live", "2900"],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            tv.adb("reverse", "tcp:%d" % port, "tcp:%d" % port)
+            tv.clear()
+            tv.order("keep")
+            kept = tv.wait(lambda b: b["e"] == "CMD", 10)
+            if not kept or not kept.get("ok"):
+                return self.say("siembra: no se pudo marcar la lista activa; no se sigue")
+            for i in range(times):
+                tv.sh("am force-stop " + P)
+                time.sleep(2)
+                tv.clear()
+                tv.sh("am start -n %s --es qa_seed_xtream 'http://127.0.0.1:%d|qa|qa|Panel QA'" % (ACT, port))
+                n, end, state = 0, time.time() + 120, None
+                while time.time() < end and not state:
+                    shot = tv.adb("exec-out", "screencap", "-p", binary=True)
+                    with open("%s/carga-%d-%02d.png" % (tv.out, i, n), "wb") as f:
+                        f.write(shot)
+                    n += 1
+                    state = next((b["state"] for b in tv.beacons("SEED")
+                                  if b.get("state") in ("done", "error")), None)
+                time.sleep(5)
+                sums = {}
+                for place in ("inicio", "peliculas", "ajustes"):
+                    if place != "inicio":
+                        if not self.rail("Películas" if place == "peliculas" else "Ajustes"):
+                            continue
+                        tv.key(OK)
+                        time.sleep(4)
+                    shot = tv.adb("exec-out", "screencap", "-p", binary=True)
+                    sums[place] = hashlib.md5(shot).hexdigest()
+                    with open("%s/tras-%d-%s.png" % (tv.out, i, place), "wb") as f:
+                        f.write(shot)
+                seen.append({"siembra": state, "capturas": n, "pantallas": sums})
+                tv.clear()
+                tv.order("reset")
+                tv.wait(lambda b: b["e"] == "CMD", 60)
+            odd = {}
+            for place in ("inicio", "peliculas", "ajustes"):
+                got = [s["pantallas"].get(place) for s in seen]
+                usual = collections.Counter(g for g in got if g).most_common(1)
+                odd[place] = [i for i, g in enumerate(got) if not usual or g != usual[0][0]]
+            self.data["siembra"] = {"pasadas": seen, "distintas": odd}
+            self.say("siembra: %s; capturas de carga %s; pasadas distintas a la habitual: %s" % (
+                [s["siembra"] for s in seen], [s["capturas"] for s in seen], odd))
+        finally:
+            server.terminate()
+            tv.adb("reverse", "--remove", "tcp:%d" % port)
+
     def letras(self, times=10):
         tv, seen = self.tv, []
         for i in range(times):
@@ -278,6 +371,33 @@ class Run:
                  % (len(seen), seen.count(None), odd or "ninguna"))
 
 
+def compare(tv, say, apks):
+    """I S S I I S: ninguno sale siempre con la ventaja de ir después."""
+    runs = {"impeller": [], "skia": []}
+    for n, engine in enumerate(("impeller", "skia", "skia", "impeller", "impeller", "skia")):
+        got = tv.adb("install", "-r", "-d", apks[engine])
+        if "Success" not in got:
+            sys.exit("No se instaló %s: %s" % (engine, got.strip()[-200:]))
+        run = Run(tv, say)
+        say("— pasada %d · %s" % (n + 1, engine))
+        run.fluidez()
+        say("  motor según el registro: " + run.engine)
+        runs[engine].append(run.data.get("cuadros", {}))
+    say("— mediana de las pasadas: % tardíos · build p50/p90/p99 · raster p50/p90/p99 (ms)")
+    names = list(dict.fromkeys(k for e in runs.values() for r in e for k in r))
+    for name in names:
+        for engine, all_ in runs.items():
+            f = [x for r in all_ for x in r.get(name, []) if x]
+            if f:
+                mid = lambda get: round(statistics.median(map(get, f)), 1)
+                say("%-32s %-9s %3d%%  %s · %s   (%d pasadas: %s)" % (
+                    name, engine, mid(lambda x: 100 * x["tardios"] / x["n"]),
+                    "/".join(str(mid(lambda x, i=i: x["build"][i])) for i in range(3)),
+                    "/".join(str(mid(lambda x, i=i: x["raster"][i])) for i in range(3)), len(f),
+                    " ".join("%d%%" % round(100 * x["tardios"] / x["n"]) for x in f)))
+    return runs
+
+
 def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
@@ -299,6 +419,12 @@ def main():
         sys.exit("La app QA no llegó a Inicio: ¿instalada y con la lista sembrada?")
     ready = tv.beacons("READY")
     say("%s · compilación %s" % (label, ready[-1].get("build") if ready else "?"))
+    if label == "comparar":
+        run.data = compare(tv, say, {"impeller": sys.argv[3], "skia": sys.argv[4]})
+        steps = []
+    elif label == "siembra":
+        run.siembra(sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else 4)
+        steps = []
     for step in steps:
         try:
             getattr(run, step)()
