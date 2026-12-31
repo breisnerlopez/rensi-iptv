@@ -127,7 +127,7 @@ abstract final class BackupCodec {
     final head = header.toJson();
     var rows = 0;
     for (final table in (payload['tables'] as Map? ?? const {}).values) {
-      rows += (table as List).length;
+      if (table is List) rows += table.length;
     }
     // ~200 bytes por fila: por debajo no compensa arrancar un isolate.
     final plain = rows * 200 < _isolateThreshold

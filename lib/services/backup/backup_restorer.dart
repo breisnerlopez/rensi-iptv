@@ -373,7 +373,7 @@ class BackupRestorer {
   }
 
   Future<int> _applySecrets() async {
-    final current = await SecretPref.storage.readAll();
+    final current = Map.of(await SecretPref.storage.readAll());
     var written = 0;
     if (_replace && backup.complete) {
       for (final name in current.keys) {
