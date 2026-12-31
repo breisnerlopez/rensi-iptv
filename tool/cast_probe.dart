@@ -5,6 +5,8 @@
 //       y reconexión, y móvil v1 ↔ TV v2. Código de salida 0 si todo va bien.
 //   dart run tool/cast_probe.dart receive [--port N]
 //       Hace de TV con un reproductor simulado e imprime el código y lo que recibe.
+//   dart run tool/cast_probe.dart discover [--seconds N]
+//       Busca por mDNS las TV de la red e imprime nombre, dirección y puerto.
 //   dart run tool/cast_probe.dart send --to HOST[:PUERTO] --pin NNNNNN \
 //       --url URL [--url URL…] [--start MS] [--insecure]
 //       Envía a una TV una cola de URL directas e imprime su estado. Órdenes por
@@ -19,6 +21,7 @@ import 'package:rensi_iptv/services/cast/cast_receiver_server.dart';
 import 'package:rensi_iptv/services/cast/cast_receiver_session.dart';
 import 'package:rensi_iptv/services/cast/cast_sender_channel.dart';
 
+import 'castqa/mdns_discover.dart';
 import 'castqa/simulated_player.dart';
 
 Future<void> main(List<String> args) async {
@@ -37,6 +40,12 @@ Future<void> main(List<String> args) async {
       exit(await _selftest() ? 0 : 1);
     case 'receive':
       await _receive(int.tryParse(opt('port') ?? '') ?? kCastDefaultPort);
+    case 'discover':
+      final tvs = await discoverTvs(kCastServiceType,
+          wait: Duration(seconds: int.tryParse(opt('seconds') ?? '') ?? 4));
+      tvs.forEach(stdout.writeln);
+      if (tvs.isEmpty) stdout.writeln('Ninguna TV en la red');
+      exit(tvs.isEmpty ? 1 : 0);
     case 'send' when opt('to') != null && options['url'] != null:
       await _send(
         to: opt('to')!,
@@ -46,7 +55,7 @@ Future<void> main(List<String> args) async {
         secure: !options.containsKey('insecure'),
       );
     default:
-      stdout.writeln('Uso: selftest | receive | send --to HOST --pin N --url U');
+      stdout.writeln('Uso: selftest | receive | discover | send --to HOST --pin N --url U');
       exit(64);
   }
 }
