@@ -123,12 +123,16 @@ void main() {
       ('tecla multimedia', handler.play),
       ('siguiente', handler.skipToNext),
       ('un arranque interno', () => unawaited(handler.current!.play())),
+      // Lo que hace el servicio de Android al quedarse sin sesión.
+      ('parar', () => unawaited(handler.stop())),
     ]) {
       await order(send);
       expect(playing(), isFalse, reason: name);
       expect(published(), isFalse, reason: name);
     }
 
+    expect(handler.current!.state.playlist.medias, isNotEmpty,
+        reason: 'el vídeo sigue cargado');
     await order(() => AppLock.set(false));
     expect(published(), isTrue, reason: 'vuelve con el PIN');
     await order(handler.play);

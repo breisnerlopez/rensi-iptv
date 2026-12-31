@@ -8,6 +8,7 @@ import '../../l10n/localization_extension.dart';
 import '../../repositories/user_preferences.dart';
 import '../../services/cast/cast_trust_store.dart';
 import '../../utils/responsive_helper.dart';
+import '../tv/tv_field_traversal.dart';
 import 'cast_flow.dart';
 import 'cast_receiver_runtime.dart';
 
@@ -126,11 +127,13 @@ class _NameDialogState extends State<_NameDialog> {
     final loc = context.loc;
     return AlertDialog(
       title: Text(loc.cst_tv_name),
-      content: TextField(
-        controller: _name,
-        autofocus: true,
-        maxLength: 40,
-        onSubmitted: (v) => Navigator.pop(context, v),
+      content: TvFieldTraversal(
+        child: TextField(
+          controller: _name,
+          autofocus: true,
+          maxLength: 40,
+          onSubmitted: (v) => Navigator.pop(context, v),
+        ),
       ),
       actions: [
         TextButton(

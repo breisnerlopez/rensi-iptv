@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/screens/settings/settings_gate.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/diagnostics/diagnostics_boot.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -32,12 +33,20 @@ class SetupTask {
 /// versión nueva, novedades, y «Completa tu configuración». Sin nada que decir
 /// no ocupa sitio.
 class HomeNotices extends StatefulWidget {
-  const HomeNotices({super.key, this.tasks = const [], this.updater});
+  const HomeNotices({
+    super.key,
+    this.tasks = const [],
+    this.updater,
+    this.padding,
+  });
 
   /// Lo que añaden otros módulos a «Completa tu configuración». La clave de
   /// TMDb ya viene puesta.
   final List<SetupTask> tasks;
   final UpdateController? updater;
+
+  /// Alrededor de la tarjeta; por defecto, los márgenes de la pantalla.
+  final EdgeInsetsGeometry? padding;
 
   @override
   State<HomeNotices> createState() => _HomeNoticesState();
@@ -47,14 +56,15 @@ class _HomeNoticesState extends State<HomeNotices> {
   late final _updater = widget.updater ?? UpdateController.instance;
   List<SetupTask> _pending = const [];
   bool _dismissed = true;
-  bool _asked = false;
+  bool _visible = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_asked) return;
-    _asked = true;
-    unawaited(_loadTasks());
+    // Una cuenta se conecta también desde Ajustes: se mira al volver al Inicio.
+    final visible = TickerMode.of(context);
+    if (visible && !_visible) unawaited(_loadTasks());
+    _visible = visible;
   }
 
   Future<void> _loadTasks() async {
@@ -65,7 +75,11 @@ class _HomeNoticesState extends State<HomeNotices> {
         title: context.loc.dia_task_tmdb,
         isDone: TmdbCredentialsService.hasStoredCredential,
         open: (context) =>
-            TmdbOnboardingScreen(onDone: () => Navigator.of(context).pop()),
+            // Es un ajuste: si Ajustes pide el PIN, aquí también.
+            SettingsGate(
+          child:
+              TmdbOnboardingScreen(onDone: () => Navigator.of(context).pop()),
+        ),
       ),
       ...widget.tasks,
     ];
@@ -113,6 +127,7 @@ class _HomeNoticesState extends State<HomeNotices> {
       final loc = context.loc;
       if (DiagnosticsBoot.crash.value != null) {
         return _NoticeCard(
+          padding: widget.padding,
           id: 'cierre',
           icon: RensiIcons.warning,
           title: loc.dia_crash_title,
@@ -136,6 +151,7 @@ class _HomeNoticesState extends State<HomeNotices> {
       if (_updater.stage == UpdateStage.available ||
           _updater.stage == UpdateStage.ready) {
         return _NoticeCard(
+          padding: widget.padding,
           id: 'version',
           icon: RensiIcons.refresh,
           title: loc.dia_update_toast('${_updater.release?.version ?? ''}'),
@@ -151,6 +167,7 @@ class _HomeNoticesState extends State<HomeNotices> {
       }
       if (_updater.justUpdated) {
         return _NoticeCard(
+          padding: widget.padding,
           id: 'novedades',
           icon: RensiIcons.check,
           title: loc.dia_updated_to('${_updater.installed?.version ?? ''}'),
@@ -163,6 +180,7 @@ class _HomeNoticesState extends State<HomeNotices> {
       }
       if (_dismissed || _pending.isEmpty) return const SizedBox.shrink();
       return _NoticeCard(
+        padding: widget.padding,
         id: 'configurar',
         icon: RensiIcons.settings,
         title: loc.dia_setup_title,
@@ -185,6 +203,7 @@ class _HomeNoticesState extends State<HomeNotices> {
 
 class _NoticeCard extends StatefulWidget {
   const _NoticeCard({
+    required this.padding,
     required this.id,
     required this.icon,
     required this.title,
@@ -192,6 +211,7 @@ class _NoticeCard extends StatefulWidget {
     required this.actions,
   });
 
+  final EdgeInsetsGeometry? padding;
   final String id, title, body;
   final IconData icon;
   final List<(String, FutureOr<void> Function())> actions;
@@ -215,7 +235,7 @@ class _NoticeCardState extends State<_NoticeCard> {
     final t = RensiType.of(context);
     final m = RensiMetrics.of(context);
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: m.marginH),
+      padding: widget.padding ?? EdgeInsets.symmetric(horizontal: m.marginH),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: c.surface,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/rensi_focus.dart';
 import 'package:rensi_iptv/design/rensi_tokens.dart';
 import 'package:rensi_iptv/design/rensi_typography.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
@@ -367,21 +368,29 @@ class AppThemes {
           ? base.textSelectionTheme
               .copyWith(selectionHandleColor: Colors.transparent)
           : base.textSelectionTheme,
-      // Botones de Material (pantallas antiguas): velo crema + el anillo de
-      // [FocusHighlight]. No llevan la PLACA porque muchos hijos fijan su color
+      // Botones de Material (pantallas y diálogos antiguos): velo y anillo
+      // crema, tengan el color que tengan. No llevan la PLACA porque muchos hijos fijan su color
       // de texto y quedarían claros sobre crema; para eso está `RensiButton`.
       // Se MEZCLA con el estilo base: sustituirlo tiraba el relleno accesible.
       filledButtonTheme: FilledButtonThemeData(
-        style: _tvButtonStyle(focusOverlay).merge(base.filledButtonTheme.style),
+        style: _tvButtonStyle(focusOverlay, ring).merge(base.filledButtonTheme.style),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
-        style: _tvButtonStyle(focusOverlay).merge(base.elevatedButtonTheme.style),
+        style: _tvButtonStyle(focusOverlay, ring).merge(base.elevatedButtonTheme.style),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
-        style: _tvButtonStyle(focusOverlay).merge(base.outlinedButtonTheme.style),
+        style: _tvButtonStyle(focusOverlay, ring)
+            .merge(base.outlinedButtonTheme.style)
+            .copyWith(
+              side: WidgetStateProperty.resolveWith((states) =>
+                  states.contains(WidgetState.focused)
+                      ? BorderSide(
+                          color: ring, width: RensiFocusSpec.ringWidth)
+                      : base.outlinedButtonTheme.style?.side?.resolve(states)),
+            ),
       ),
       textButtonTheme: TextButtonThemeData(
-        style: _tvButtonStyle(focusOverlay).merge(base.textButtonTheme.style),
+        style: _tvButtonStyle(focusOverlay, ring).merge(base.textButtonTheme.style),
       ),
       iconButtonTheme: IconButtonThemeData(
         style: ButtonStyle(
@@ -422,7 +431,12 @@ class AppThemes {
     );
   }
 
-  static ButtonStyle _tvButtonStyle(Color overlay) => ButtonStyle(
+  /// Sin el anillo, en un diálogo parecía enfocado el botón relleno.
+  static ButtonStyle _tvButtonStyle(Color overlay, Color ring) => ButtonStyle(
+        side: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.focused)
+                ? BorderSide(color: ring, width: RensiFocusSpec.ringWidth)
+                : null),
         overlayColor: WidgetStateProperty.resolveWith((states) =>
             states.contains(WidgetState.focused) ? overlay : null),
       );

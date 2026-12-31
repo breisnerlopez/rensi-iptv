@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:rensi_iptv/design/design.dart' show RensiMetrics;
+import 'package:rensi_iptv/design/design.dart'
+    show RensiColors, RensiFocusSpec, RensiMetrics, RensiRadius;
 import 'package:rensi_iptv/redesign/rensi_widgets.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 
@@ -52,9 +53,91 @@ class RensiSettingsCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(color: r.hairline),
       ),
-      child: child,
+      child: ResponsiveHelper.isTenFoot(context)
+          ? _RowRing(child: child)
+          : child,
     );
     if (margin == null) return card;
     return Padding(padding: margin!, child: card);
   }
+}
+
+/// El anillo de foco de la app sobre las filas de Material, que por su cuenta
+/// solo se aclaran un poco y de lejos no se distinguen.
+class _RowRing extends StatefulWidget {
+  const _RowRing({required this.child});
+  final Widget child;
+
+  @override
+  State<_RowRing> createState() => _RowRingState();
+}
+
+class _RowRingState extends State<_RowRing> {
+  /// La fila enfocada, si es de esta tarjeta.
+  final ValueNotifier<RenderBox?> _row = ValueNotifier(null);
+
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addListener(_find);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeListener(_find);
+    _row.dispose();
+    super.dispose();
+  }
+
+  void _find() {
+    final focused = FocusManager.instance.primaryFocus?.context;
+    var row = false, here = false;
+    if (focused != null && focused.mounted) {
+      focused.visitAncestorElements((e) {
+        row = row || e.widget is ListTile || e.widget is DropdownButton;
+        here = identical(e, context);
+        return !here;
+      });
+    }
+    final box = row && here ? focused!.findRenderObject() : null;
+    _row.value = box is RenderBox ? box : null;
+  }
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+        foregroundPainter: _RingPainter(
+            _row, () => this.context.findRenderObject(), RensiColors.of(context)),
+        child: widget.child,
+      );
+}
+
+class _RingPainter extends CustomPainter {
+  _RingPainter(this.row, this.card, this.colors) : super(repaint: row);
+
+  final ValueNotifier<RenderBox?> row;
+  final RenderObject? Function() card;
+  final RensiColors colors;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final box = row.value;
+    if (box == null || !box.attached || !box.hasSize) return;
+    final own = card();
+    // Al cerrarse la pantalla, la fila puede haberse ido ya de aquí.
+    RenderObject? up = box;
+    while (up != null && !identical(up, own)) {
+      up = up.parent;
+    }
+    if (up == null) return;
+    final rect = box.localToGlobal(Offset.zero, ancestor: own) & box.size;
+    RensiFocusSpec.paintRing(
+      canvas,
+      RensiRadius.containerAll.toRRect(rect.deflate(2)),
+      ring: colors.focus,
+      dark: colors.bg,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_RingPainter old) => true;
 }

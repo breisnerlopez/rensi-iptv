@@ -164,6 +164,7 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
 
   void dispose() {
     _disposed = true;
+    PlayerState.incognito.value = false;
     _pauseTimer?.cancel();
     _seekSettleTimer?.cancel();
     for (final s in _subs) {
@@ -728,6 +729,7 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   @override
   void setIncognito(bool value) {
     _incognito = value;
+    PlayerState.incognito.value = value;
     _refresh();
   }
 

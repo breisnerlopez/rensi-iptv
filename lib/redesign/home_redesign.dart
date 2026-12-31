@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:rensi_iptv/design/design.dart' show RensiIcons;
+import 'package:rensi_iptv/design/design.dart' show RensiIcons, RensiMetrics;
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
@@ -16,6 +16,8 @@ import 'package:rensi_iptv/navigation/home/home_tv.dart';
 import 'package:rensi_iptv/navigation/home/popular_controller.dart';
 import 'package:rensi_iptv/navigation/my_list.dart';
 import 'package:rensi_iptv/redesign/rensi_widgets.dart';
+import 'package:rensi_iptv/screens/onboarding/home_notices.dart';
+import 'package:rensi_iptv/screens/onboarding/setup_tasks.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/discovery/discovery_service.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
@@ -79,6 +81,7 @@ class _RedesignHomeState extends State<RedesignHome> {
   final DiscoveryService _discovery = DiscoveryService.instance;
   HomeLayout _layout = const HomeLayout();
   bool? _visible;
+  late final _tasks = accountSetupTasks();
   Map<String, EpisodeLabel> _episodes = const {};
 
   @override
@@ -170,25 +173,8 @@ class _RedesignHomeState extends State<RedesignHome> {
   }
 
   Future<void> _confirmRemove(WatchHistory h) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.loc.remove_from_history),
-        content: Text(context.loc.remove_from_history_confirmation),
-        actions: [
-          TextButton(
-            autofocus: true,
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(context.loc.cancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(context.loc.remove),
-          ),
-        ],
-      ),
-    );
-    if (ok == true && mounted) widget.onRemove(h);
+    final ok = await confirmRemoveFromHistory(context);
+    if (ok && mounted) widget.onRemove(h);
   }
 
   @override
@@ -216,6 +202,7 @@ class _RedesignHomeState extends State<RedesignHome> {
     }
     if (ResponsiveHelper.isTenFoot(context)) {
       return HomeTv(
+        notices: HomeNotices(tasks: _tasks, padding: EdgeInsets.zero),
         continueWatching: widget.continueWatching,
         episodes: _episodes,
         categories: categories,
@@ -234,6 +221,11 @@ class _RedesignHomeState extends State<RedesignHome> {
       );
     }
     return HomeTouch(
+      notices: HomeNotices(
+        tasks: _tasks,
+        padding: EdgeInsets.symmetric(
+            horizontal: RensiMetrics.of(context).marginH, vertical: 12),
+      ),
       continueWatching: widget.continueWatching,
       episodes: _episodes,
       categories: categories,

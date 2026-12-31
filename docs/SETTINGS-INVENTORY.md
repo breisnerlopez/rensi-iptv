@@ -149,6 +149,7 @@ montado.
 | Ajuste | Id | TV | Teléfono | Clave | Por defecto |
 |---|---|---|---|---|---|
 | Mis descargas | `downloads_open` | sí | sí | — | — |
+| Guardar en | `dl_location` | sí | sí | `dl_location` | `internal` |
 | Solo con Wi-Fi | `dl_wifi_only` | no | sí | `dl_wifi_only` | `true` |
 | Descargas a la vez | `dl_max_parallel` | sí | sí | `dl_max_parallel` | `2` |
 | Espacio para descargas | `dl_quota_gb` | sí | sí | `dl_quota_gb` | `0` |
@@ -172,9 +173,11 @@ montado.
 | Limpiar todo el historial | `clear_history` | sí | sí | — | — |
 | Desarrollador | `developer` | sí | sí | — | — |
 | Actualizaciones | `updates` | sí | sí | — | — |
+| Buscar versiones nuevas | `update_check` | sí | sí | `update_check` | `daily` |
+| Recibir versiones de prueba | `update_channel` | sí | sí | `update_channel` | `stable` |
 | Diagnóstico | `diagnostics` | sí | sí | — | — |
 | Versión de la aplicación | `app_version` | sí | sí | — | — |
-| Licencias | `licences` | no | sí | — | — |
+| Acerca de Rensi y licencias | `licences` | sí | sí | — | — |
 | Apoyar en GitHub | `github` | no | sí | — | — |
 | Descargas en la TV | `dl_tv_preview` | sí | no | `dl_tv_preview` | `false` |
 

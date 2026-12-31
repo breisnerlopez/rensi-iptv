@@ -3,7 +3,10 @@
 // `recuperacion_tiempo_real_test.dart`.
 import 'dart:async';
 
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
@@ -37,6 +40,25 @@ void main() {
       await b.asienta();
       expect(b.capas(), ['error']);
       expect(b.foco(), 'Intentar de nuevo');
+      expect(find.textContaining('Failed to open'), findsNothing);
+      expect(find.textContaining('El servidor no responde'), findsOneWidget);
+    });
+
+    testReproductor('error mientras se prepara: el botón nace enfocado',
+        (b) async {
+      await b.abre(pelicula());
+      expect(b.capas(), contains('prebufer'));
+      b.motor.cargaSolo = false;
+      for (final espera in [1, 2, 4, 8, 16, 0]) {
+        b.motor.emiteError('Failed to open http://panel.invalid/pelicula.mkv.');
+        await b.avanza(_s * espera + const Duration(milliseconds: 100));
+      }
+      await b.asienta();
+      expect(b.capas(), ['error']);
+      expect(b.foco(), 'Intentar de nuevo');
+      b.motor.ordenes.clear();
+      await b.pulsa(Tecla.ok);
+      expect(b.motor.ordenes, isNotEmpty, reason: 'OK reintenta');
     });
 
     // Reabrir pone la posición del motor a 0; ese 0 no es avance y no debe borrar
@@ -197,7 +219,23 @@ void main() {
       b.motor.emiteError('Cannot seek in this stream.');
       await b.asienta();
       expect(b.capas(), ['error']);
-      expect(find.text('Cannot seek in this stream.'), findsOneWidget);
+      expect(find.textContaining('Cannot seek'), findsNothing,
+          reason: 'la frase de mpv es para el registro');
+      expect(find.textContaining('en un formato que'), findsOneWidget);
+    });
+
+    testReproductor('sin red, la pantalla de error lo dice', (b) async {
+      await peliculaReproduciendo(b);
+      const canal = MethodChannel('dev.fluttercommunity.plus/connectivity');
+      final mensajero =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      mensajero.setMockMethodCallHandler(canal, (_) async => ['none']);
+      addTearDown(() => mensajero.setMockMethodCallHandler(canal, null));
+      b.motor.emiteError('Cannot seek in this stream.');
+      await b.asienta();
+      expect(b.capas(), ['error']);
+      expect(find.text(lookupAppLocalizations(const Locale('es')).dat_offline),
+          findsOneWidget);
     });
 
     testReproductor('el detalle no enseña credenciales', (b) async {
@@ -209,7 +247,7 @@ void main() {
       await b.asienta();
       expect(b.capas(), ['error']);
       expect(find.textContaining('clave'), findsNothing);
-      expect(find.textContaining('Fallo en'), findsOneWidget);
+      expect(find.textContaining('en un formato que'), findsOneWidget);
     });
 
     testReproductor('«Intentar de nuevo» reabre y devuelve el foco al mando',
