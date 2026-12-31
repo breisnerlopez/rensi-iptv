@@ -40,7 +40,7 @@ Fuera de alcance: un aparato con root o con `adb` autorizado, el proveedor de IP
 | Baja | La TV devolvía al teléfono emparejado el error con el mensaje entero | Solo el tipo de error | `credential_trap_test` · casting |
 | Baja | Errores escritos o enseñados sin tachar, e informe de Inicio copiable en crudo | Tachado en origen | `log_guard_test`, `credential_trap_test` |
 
-Ya estaba bien y ahora tiene test o se revisó: PIN con sal y comparación en tiempo constante, límite de intentos del código de casting por aparato, certificado fijado al emparejar, tarjetas de Inicio sin direcciones, notificaciones de descarga solo con el nombre del archivo.
+Ya estaba bien y ahora tiene test o se revisó: PIN con sal y comparación en tiempo constante, límite de intentos del código de casting por aparato, certificado fijado al emparejar, tarjetas de Inicio sin direcciones, notificaciones de descarga solo con el título, y «Abrir con Rensi», que pregunta antes, enseña solo el servidor y no lee los archivos privados de la app.
 
 ## Reglas para quien programa
 
