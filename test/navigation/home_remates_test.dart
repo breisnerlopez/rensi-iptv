@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:rensi_iptv/models/category.dart';
 import 'package:rensi_iptv/models/category_type.dart';
+import 'package:rensi_iptv/models/category_view_model.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/live_stream.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
@@ -70,7 +71,12 @@ CatalogEntry _entry(String id, String title, {int? year, String? genre}) =>
         genre: genre,
         rating: 7.4);
 
-Widget _home({List<WatchHistory> watching = const [], List<String>? log}) =>
+enum _Pin { none, closed, open }
+
+Widget _home(
+        {List<WatchHistory> watching = const [],
+        List<CategoryViewModel> movies = const [],
+        List<String>? log}) =>
     HomeShell(
       playlist: fakePlaylist,
       sections: AppSection.values,
@@ -79,7 +85,7 @@ Widget _home({List<WatchHistory> watching = const [], List<String>? log}) =>
       pageBuilder: (_, s) => s != AppSection.home
           ? const SizedBox()
           : RedesignHome(
-              movieCategories: const [],
+              movieCategories: movies,
               seriesCategories: const [],
               continueWatching: watching,
               onOpen: (_) {},
@@ -283,13 +289,16 @@ void main() {
       expect(await spotlightOfWatched(h), isNull);
       await UserPreferences.setHiddenCategories([]);
       await UserPreferences.setLockedCategories(['c']);
-      expect(await spotlightOfWatched(h), isNull);
-      // Con el PIN abierto se ve aquí, pero no se pregunta por ella.
+      // Sin PIN puesto, o con él abierto, se ve; pero no se pregunta por ella.
       addTearDown(ParentalService.instance.relock);
-      await ParentalService.instance.setPin('1234');
-      final open = (await spotlightOfWatched(h))!;
-      expect(open.tmdbId, isNull);
-      expect(open.movie, isNotNull);
+      for (final pin in [false, true]) {
+        if (pin) await ParentalService.instance.setPin('1234');
+        final open = (await spotlightOfWatched(h))!;
+        expect(open.tmdbId, isNull);
+        expect(open.movie, isNotNull);
+      }
+      ParentalService.instance.relock();
+      expect(await spotlightOfWatched(h), isNull);
     });
   });
 
@@ -297,7 +306,7 @@ void main() {
     /// Una película, una serie y un canal de la categoría «z», a medias y en Mi
     /// lista. Devuelve lo que se pidió a TMDb.
     Future<List<Uri>> open(WidgetTester t, String how, ContentType type,
-        {bool pin = false}) async {
+        {_Pin pin = _Pin.closed}) async {
       late Playlist p;
       final asked = <Uri>[];
       TmdbCredentialsService.debugDefaultOverride = 'clave';
@@ -379,7 +388,8 @@ void main() {
               ? LiveRules.setLocked
               : LiveRules.setHidden)(p.id, [LiveRules.keyOf(item)], true);
         }
-        if (pin) await ParentalService.instance.setPin('1234');
+        if (pin != _Pin.none) await ParentalService.instance.setPin('1234');
+        if (pin == _Pin.closed) ParentalService.instance.relock();
       });
       addTearDown(ParentalService.instance.relock);
       // Alta, para que se construyan todas las filas de arriba.
@@ -417,9 +427,108 @@ void main() {
       }
     }
 
+    for (final (type, how) in [
+      for (final type in ContentType.values)
+        for (final how in ['bloqueada', 'adultos']) (type, how),
+      (ContentType.liveStream, 'canal bloqueado'),
+    ]) {
+      testWidgets('${type.name}, $how: sin PIN puesto se ve, como en el '
+          'catálogo', (t) async {
+        final asked = await open(t, how, type, pin: _Pin.none);
+        expect(title, findsWidgets);
+        expect(asked.where((u) => u.path.endsWith('/5')), isEmpty);
+        await _close(t);
+      });
+    }
+
+    testWidgets('sin PIN puesto, lo oculto sigue oculto', (t) async {
+      await open(t, 'oculta', ContentType.series, pin: _Pin.none);
+      expect(title, findsNothing);
+      await _close(t);
+    });
+
+    testWidgets('el PIN caduca en segundo plano: al volver no queda nada',
+        (t) async {
+      await open(t, 'bloqueada', ContentType.series, pin: _Pin.open);
+      expect(title, findsWidgets);
+      final b = t.binding;
+      for (final s in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ]) {
+        b.handleAppLifecycleStateChanged(s);
+      }
+      ParentalService.instance.relock();
+      for (final s in [
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        b.handleAppLifecycleStateChanged(s);
+      }
+      await _still(t);
+      await _still(t);
+      expect(title, findsNothing);
+      expect(plot, findsNothing);
+      await _close(t);
+    });
+
+    for (final tv in [true, false]) {
+      testWidgets('todo bloqueado (${tv ? 'TV' : 'teléfono'}): lo dice, y con '
+          'el PIN aparece', (t) async {
+        await t.runAsync(() async {
+          await harnessDb.insertVodStreams([_movie('m', 'Prohibida')]);
+          await UserPreferences.setLockedCategories(['c']);
+          await ParentalService.instance.setPin('1234');
+          ParentalService.instance.relock();
+        });
+        addTearDown(ParentalService.instance.relock);
+        DiscoveryService.instance = _Discovery(const []);
+        final movie = ContentItem('m', 'Prohibida', '', ContentType.vod,
+            vodStream: _movie('m', 'Prohibida'));
+        await pumpAt(
+            t,
+            _home(movies: [
+              CategoryViewModel(
+                  category: Category(
+                      categoryId: 'c',
+                      categoryName: 'Zeta',
+                      parentId: 0,
+                      playlistId: 'p1',
+                      type: CategoryType.vod),
+                  contentItems: [movie]),
+            ]),
+            tv ? tv960 : const Size(390, 844));
+        await _still(t);
+        expect(find.text('Hay contenido protegido con PIN'), findsOneWidget);
+        expect(find.textContaining('Todavía no hay'), findsNothing);
+        expect(title, findsNothing);
+        final button = find.text('Introduce el PIN');
+        if (tv) {
+          expect(focusedLabel(), 'Introduce el PIN');
+          await key(t, kOk);
+        } else {
+          await t.tap(button);
+        }
+        await _still(t);
+        expect(find.byType(Dialog), findsOneWidget);
+        // El teclado del PIN ya tiene sus pruebas: aquí, que al darlo se ve.
+        await t.runAsync(() => ParentalService.instance.verifyPin('1234'));
+        t.state<NavigatorState>(find.byType(Navigator).last).pop(true);
+        await _still(t);
+        await _still(t);
+        expect(find.text('Hay contenido protegido con PIN'), findsNothing);
+        expect(title, findsWidgets);
+        expect(t.takeException(), isNull);
+        await _close(t);
+      });
+    }
+
     testWidgets('con el PIN abierto se ve lo bloqueado, sin preguntar a TMDb; '
         'al cerrarlo se va', (t) async {
-      final asked = await open(t, 'bloqueada', ContentType.series, pin: true);
+      final asked = await open(t, 'bloqueada', ContentType.series,
+          pin: _Pin.open);
       expect(title, findsWidgets);
       expect(plot, findsWidgets);
       expect(asked.where((u) => u.path.endsWith('/5')), isEmpty);

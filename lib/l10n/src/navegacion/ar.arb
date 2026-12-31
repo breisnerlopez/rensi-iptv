@@ -55,5 +55,7 @@
   "nav_list_clear_confirm": "{count, plural, =1{ستتم إزالة عنوان واحد من قائمتي.} =2{ستتم إزالة عنوانين من قائمتي.} few{ستتم إزالة {count} عناوين من قائمتي.} many{ستتم إزالة {count} عنوانًا من قائمتي.} other{ستتم إزالة {count} عنوان من قائمتي.}}",
   "nav_move_first": "نقل إلى البداية",
   "nav_go_to_detail": "الانتقال إلى التفاصيل",
-  "nav_home_customize_help": "الصفوف التي تظهر وترتيبها."
+  "nav_home_customize_help": "الصفوف التي تظهر وترتيبها.",
+  "nav_home_locked_title": "يوجد محتوى محمي بالرمز",
+  "nav_home_locked_hint": "أدخل الرمز لعرض أفلامك ومسلسلاتك هنا."
 }

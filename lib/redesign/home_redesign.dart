@@ -21,6 +21,7 @@ import 'package:rensi_iptv/screens/onboarding/setup_tasks.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/discovery/discovery_service.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
+import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 
 /// «Inicio»: lo que dejaste a medias y el catálogo en carriles. Elige la
 /// variante de mando ([HomeTv]) o la táctil ([HomeTouch]) y pone los datos que
@@ -75,7 +76,8 @@ class RedesignHome extends StatefulWidget {
   State<RedesignHome> createState() => _RedesignHomeState();
 }
 
-class _RedesignHomeState extends State<RedesignHome> {
+class _RedesignHomeState extends State<RedesignHome>
+    with WidgetsBindingObserver {
   final PopularController _popular = PopularController();
   final HomeShelves _shelves = HomeShelves();
   final DiscoveryService _discovery = DiscoveryService.instance;
@@ -87,6 +89,7 @@ class _RedesignHomeState extends State<RedesignHome> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _popular.addListener(_onPopular);
     _shelves.addListener(_onPopular);
     unawaited(_shelves.load());
@@ -107,6 +110,20 @@ class _RedesignHomeState extends State<RedesignHome> {
       unawaited(_shelves.refreshIfFiltered());
     }
     _visible = visible;
+  }
+
+  /// El plazo del PIN puede haber caducado con la app en segundo plano.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_shelves.refreshIfFiltered());
+    }
+  }
+
+  Future<void> _enterPin() async {
+    if (await showParentalPinDialog(context) && mounted) {
+      await _shelves.refreshIfFiltered();
+    }
   }
 
   Future<void> _loadLayout() async {
@@ -138,6 +155,7 @@ class _RedesignHomeState extends State<RedesignHome> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _popular
       ..removeListener(_onPopular)
       ..dispose();
@@ -202,16 +220,25 @@ class _RedesignHomeState extends State<RedesignHome> {
         _discovery.upNext.isEmpty &&
         _discovery.because.isEmpty &&
         _popular.results.isEmpty) {
+      final locked = filter.pinHides(widget.movieCategories) ||
+          filter.pinHides(widget.seriesCategories);
       return Material(
         color: Theme.of(context).scaffoldBackgroundColor,
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: RensiEmptyState(
-            icon: RensiIcons.movies,
-            title: context.loc.home_empty_title,
-            body: context.loc.home_empty_hint,
-            actionLabel: context.loc.search,
-            onAction: () => widget.onSearch?.call(),
+            // Otro aviso, otro botón: con el foco puesto en el suyo.
+            key: ValueKey(locked),
+            icon: locked ? RensiIcons.lock : RensiIcons.movies,
+            title: locked
+                ? context.loc.nav_home_locked_title
+                : context.loc.home_empty_title,
+            body: locked
+                ? context.loc.nav_home_locked_hint
+                : context.loc.home_empty_hint,
+            actionLabel:
+                locked ? context.loc.parental_enter_pin : context.loc.search,
+            onAction: locked ? _enterPin : () => widget.onSearch?.call(),
           ),
         ),
       );

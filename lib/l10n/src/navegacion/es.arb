@@ -55,5 +55,7 @@
   "nav_list_clear_confirm": "{count, plural, =1{Se quitará 1 título de Mi lista.} other{Se quitarán {count} títulos de Mi lista.}}",
   "nav_move_first": "Mover al principio",
   "nav_go_to_detail": "Ir a la ficha",
-  "nav_home_customize_help": "Qué filas salen y en qué orden."
+  "nav_home_customize_help": "Qué filas salen y en qué orden.",
+  "nav_home_locked_title": "Hay contenido protegido con PIN",
+  "nav_home_locked_hint": "Introduce el PIN para ver aquí tus películas y series."
 }

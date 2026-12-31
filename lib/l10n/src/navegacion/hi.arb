@@ -55,5 +55,7 @@
   "nav_list_clear_confirm": "{count, plural, =1{मेरी सूची से 1 शीर्षक हटाया जाएगा।} other{मेरी सूची से {count} शीर्षक हटाए जाएंगे।}}",
   "nav_move_first": "सबसे ऊपर ले जाएं",
   "nav_go_to_detail": "विवरण पर जाएं",
-  "nav_home_customize_help": "कौन-सी पंक्तियाँ दिखें और किस क्रम में।"
+  "nav_home_customize_help": "कौन-सी पंक्तियाँ दिखें और किस क्रम में।",
+  "nav_home_locked_title": "कुछ सामग्री PIN से सुरक्षित है",
+  "nav_home_locked_hint": "अपनी फ़िल्में और सीरीज़ यहाँ देखने के लिए PIN दर्ज करें।"
 }

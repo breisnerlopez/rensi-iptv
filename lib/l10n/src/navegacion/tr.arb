@@ -55,5 +55,7 @@
   "nav_list_clear_confirm": "{count} içerik Listem'den kaldırılacak.",
   "nav_move_first": "En başa taşı",
   "nav_go_to_detail": "Ayrıntılara git",
-  "nav_home_customize_help": "Hangi satırların hangi sırayla görüneceği."
+  "nav_home_customize_help": "Hangi satırların hangi sırayla görüneceği.",
+  "nav_home_locked_title": "PIN ile korunan içerik var",
+  "nav_home_locked_hint": "Filmlerinizi ve dizilerinizi burada görmek için PIN girin."
 }

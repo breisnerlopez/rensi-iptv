@@ -55,5 +55,7 @@
   "nav_list_clear_confirm": "Будет удалено из «Моего списка»: {count}.",
   "nav_move_first": "Переместить в начало",
   "nav_go_to_detail": "Открыть описание",
-  "nav_home_customize_help": "Какие ряды показывать и в каком порядке."
+  "nav_home_customize_help": "Какие ряды показывать и в каком порядке.",
+  "nav_home_locked_title": "Часть контента защищена PIN-кодом",
+  "nav_home_locked_hint": "Введите PIN, чтобы увидеть здесь свои фильмы и сериалы."
 }

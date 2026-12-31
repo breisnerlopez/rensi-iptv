@@ -15,16 +15,19 @@ import 'package:rensi_iptv/services/service_locator.dart';
 
 /// Qué puede asomar en el Inicio, que lo ve quien pase por delante. Un solo
 /// filtro para tarjetas, franja y fondo: lo oculto, nunca; lo bloqueado y lo de
-/// adultos, solo con el PIN abierto. Es una foto de los ajustes; el PIN se mira
+/// adultos, solo con el PIN abierto. Quien no tiene PIN no tiene con qué abrirlo:
+/// se ve, como en el catálogo y la búsqueda. Es una foto de los ajustes; el PIN se mira
 /// en cada consulta.
 @immutable
 class HomeFilter {
-  const HomeFilter._(this.hidden, this.locked, this.adult, this._unlocked);
+  const HomeFilter._(this.hidden, this.locked, this.adult, this._hasPin, this._unlocked);
 
   final Set<String> hidden, locked;
 
   /// `lista|tipo|categoría`, como en [DiscoveryScope.adult].
   final Set<String> adult;
+
+  final bool _hasPin;
 
   /// Cómo estaba el PIN al leerlo: solo para saber si hay que rehacer las filas.
   final bool _unlocked;
@@ -36,10 +39,24 @@ class HomeFilter {
         (await UserPreferences.getHiddenCategories()).toSet(),
         (await UserPreferences.getLockedCategories()).toSet(),
         await _library.adultCategories(),
+        await _readPin(),
         ParentalService.instance.isUnlocked,
       );
 
+  /// Si no se puede saber, se supone que lo hay.
+  static Future<bool> _readPin() async {
+    try {
+      return await ParentalService.instance.hasPin();
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// El PIN esconde algo ahora mismo.
+  bool get _closed => _hasPin && !ParentalService.instance.isUnlocked;
+
   bool sameAs(HomeFilter other) =>
+      _hasPin == other._hasPin &&
       _unlocked == other._unlocked &&
       setEquals(hidden, other.hidden) &&
       setEquals(locked, other.locked) &&
@@ -58,13 +75,12 @@ class HomeFilter {
   bool _shows(String playlistId, String? categoryId, String type) =>
       categoryId == null ||
       !hidden.contains(categoryId) &&
-          (ParentalService.instance.isUnlocked ||
-              !_private(playlistId, categoryId, type));
+          !(_closed && _private(playlistId, categoryId, type));
 
   bool shows(String playlistId, String? categoryId, ContentType type) =>
       _shows(playlistId, categoryId, _name(type));
 
-  /// Se puede preguntar por él a TMDb: con el PIN abierto se ve aquí, pero no
+  /// Se puede preguntar por él a TMDb: con el PIN abierto, o sin PIN, se ve aquí, pero no
   /// sale del aparato.
   bool isPublic(String playlistId, String? categoryId, ContentType type) =>
       categoryId == null ||
@@ -76,7 +92,7 @@ class HomeFilter {
     final prefix = '$playlistId|${_name(type)}|';
     return {
       ...hidden,
-      if (!ParentalService.instance.isUnlocked) ...[
+      if (_closed) ...[
         ...locked,
         for (final a in adult)
           if (a.startsWith(prefix)) a.substring(prefix.length),
@@ -104,6 +120,17 @@ class HomeFilter {
     return out;
   }
 
+  /// Si algo de [all] falta en el Inicio por el PIN, y no por estar oculto.
+  bool pinHides(List<CategoryViewModel> all) => _closed && all.any((c) {
+        final k = c.category;
+        bool held(String? id, String type) =>
+            id != null && !hidden.contains(id) && _private(k.playlistId, id, type);
+        return isAllCategorySentinel(k.categoryId)
+            ? c.contentItems
+                .any((i) => held(categoryIdOf(i), _name(i.contentType)))
+            : c.contentItems.isNotEmpty && held(k.categoryId, k.type.value);
+      });
+
   /// Un favorito de [playlistId]. Los canales también se ocultan y se bloquean
   /// de uno en uno.
   Future<bool> showsItem(String playlistId, ContentItem item) async {
@@ -114,7 +141,7 @@ class HomeFilter {
     if (!shows(playlistId, category, item.contentType)) return false;
     if (item.contentType != ContentType.liveStream) return true;
     final rules = await LiveRules.load(playlistId);
-    return !rules.isHidden(item) && !rules.asksPin(item);
+    return !rules.isHidden(item) && !(_hasPin && rules.asksPin(item));
   }
 
   /// Lo de «Seguir viendo» de [playlistId] que se puede enseñar.

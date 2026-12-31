@@ -55,5 +55,7 @@
   "nav_list_clear_confirm": "{count, plural, =1{1 titre sera retiré de Ma liste.} other{{count} titres seront retirés de Ma liste.}}",
   "nav_move_first": "Placer au début",
   "nav_go_to_detail": "Voir la fiche",
-  "nav_home_customize_help": "Quelles rangées s'affichent et dans quel ordre."
+  "nav_home_customize_help": "Quelles rangées s'affichent et dans quel ordre.",
+  "nav_home_locked_title": "Du contenu est protégé par un code",
+  "nav_home_locked_hint": "Saisissez le code pour voir ici vos films et séries."
 }
