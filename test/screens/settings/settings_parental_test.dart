@@ -10,28 +10,6 @@ import 'package:rensi_iptv/widgets/tv/tv_pin_pad.dart';
 
 import 'settings_harness.dart';
 
-Future<void> _type(WidgetTester tester, String digits) async {
-  for (final d in digits.split('')) {
-    await dpad(tester, LogicalKeyboardKey(0x30 + int.parse(d)));
-  }
-  final done = find.descendant(
-      of: find.byType(TvPinPad), matching: find.bySemanticsLabel('Confirmar'));
-  await tester.tap(done);
-  // La derivación corre en un isolate: tiempo real.
-  for (var i = 0; i < 60; i++) {
-    await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 50)));
-    await tester.pump(const Duration(milliseconds: 20));
-    if (find.byType(TvPinPad).evaluate().isEmpty ||
-        find.textContaining('incorrecto').evaluate().isNotEmpty ||
-        find.textContaining('Espera').evaluate().isNotEmpty) {
-      break;
-    }
-  }
-  await settle(tester);
-  await letDataIn(tester);
-}
-
 void main() {
   final service = ParentalService.instance;
   setUpAll(loadFonts);
@@ -119,7 +97,7 @@ void main() {
     await enterSection(tester, 'Control parental');
     await downTo(tester, 'Entrar en Ajustes');
     await ok(tester);
-    await letDataIn(tester);
+    await typePin(tester, '1234');
     expect(await parentalScopePref.read(), ['settings']);
     expect(focusedLabel(), 'Entrar en Ajustes');
 
@@ -135,9 +113,9 @@ void main() {
     await ok(tester);
     expect(focusedLabel(), 'Poner el PIN');
     await ok(tester);
-    await _type(tester, '9999');
+    await typePin(tester, '9999');
     expect(find.text('PIN incorrecto'), findsOneWidget);
-    await _type(tester, '1234');
+    await typePin(tester, '1234');
     expect(find.text('Ajustes está protegido'), findsNothing);
     expectFocused();
     expect(focusedLabel(), 'Control parental');
@@ -157,6 +135,50 @@ void main() {
     expect(focusedLabel(), 'Cambiar listas o copias');
   });
 
+  testWidgets('dentro del plazo, quitar o cambiar el PIN lo pide igualmente',
+      (tester) async {
+    await setPin(tester, '1234', unlocked: true);
+    await seedSource(tester);
+    await pumpTv(tester, const SettingsScreen());
+    await enterSection(tester, 'Control parental');
+    expect(service.isUnlocked, isTrue);
+    for (final row in [
+      'PIN',
+      'Quitar PIN',
+      'Categorías bloqueadas',
+      'Entrar en Ajustes',
+    ]) {
+      await up(tester, times: 12);
+      await downTo(tester, row);
+      await ok(tester);
+      expect(find.byType(TvPinPad), findsOneWidget, reason: row);
+      await systemBack(tester);
+      expect(focusedLabel(), row);
+    }
+    await up(tester, times: 12);
+    await downTo(tester, 'Volver a pedirlo');
+    await ok(tester);
+    await up(tester);
+    await ok(tester);
+    expect(find.byType(TvPinPad), findsOneWidget);
+    await systemBack(tester);
+    expect(await parentalGraceMinutes.read(), 30);
+    expect(await service.hasPin(), isTrue);
+
+    // Con el PIN, y diciendo que sí.
+    await up(tester, times: 12);
+    await downTo(tester, 'Quitar PIN');
+    await ok(tester);
+    await typePin(tester, '1234');
+    expect(focusedLabel(), 'Cancelar');
+    expect(await service.hasPin(), isTrue);
+    await right(tester);
+    await ok(tester);
+    await letDataIn(tester);
+    expect(await service.hasPin(), isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('demasiados intentos: cuenta atrás visible', (tester) async {
     await setPin(tester, '1234');
     await tester.runAsync(() => parentalFailures.write(4));
@@ -164,7 +186,7 @@ void main() {
     await enterSection(tester, 'Control parental');
     await downTo(tester, 'Cambiar listas o copias');
     await ok(tester);
-    await _type(tester, '0000');
+    await typePin(tester, '0000');
     expect(find.textContaining('Espera'), findsOneWidget);
     await systemBack(tester);
     // Cerrar y abrir no se salta la espera.
@@ -201,7 +223,7 @@ void main() {
       expect(find.text('app', skipOffstage: false), findsNothing);
       expect(find.text('Rensi está bloqueado'), findsOneWidget);
       expect(focusedLabel(), '1');
-      await _type(tester, '1234');
+      await typePin(tester, '1234');
       expect(find.text('Rensi está bloqueado'), findsNothing);
       expect(focusedLabel(), 'app');
 
@@ -211,7 +233,7 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await letDataIn(tester);
       expect(find.text('Rensi está bloqueado'), findsOneWidget);
-      await _type(tester, '1234');
+      await typePin(tester, '1234');
       expect(focusedLabel(), 'app');
       expect(tester.takeException(), isNull);
     });

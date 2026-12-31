@@ -17,9 +17,13 @@ const int parentalPinMinLength = 4;
 /// Prompts for the parental PIN to open locked content. Returns true when it is
 /// already unlocked, when no PIN is set (nothing to gate), or when the entered
 /// PIN verifies; false if cancelled.
-Future<bool> showParentalPinDialog(BuildContext context) async {
+///
+/// With [always] the grace period does not count: it is for what would undo the
+/// protection itself (see [confirmParentalPin]).
+Future<bool> showParentalPinDialog(BuildContext context,
+    {bool always = false}) async {
   final svc = ParentalService.instance;
-  if (svc.isUnlocked) return true;
+  if (svc.isUnlocked && !always) return true;
   if (!await svc.hasPin()) return true; // can't gate without a PIN set
   if (!context.mounted) return false;
   final ok = await showDialog<bool>(
@@ -27,6 +31,20 @@ Future<bool> showParentalPinDialog(BuildContext context) async {
     builder: (_) => const _ParentalPinDialog(),
   );
   return ok ?? false;
+}
+
+/// Asks for the CURRENT PIN even within the grace period: changing or removing
+/// it, what it protects, or the locks. Whoever finds the TV unlocked must not
+/// be able to take the protection away.
+Future<bool> confirmParentalPin(BuildContext context) =>
+    showParentalPinDialog(context, always: true);
+
+/// To be called before `BackupService.importBackupBytes`, `undoLastRestore` or
+/// going back to an earlier version: those replace the PIN.
+Future<bool> parentalAllowsRestore(BuildContext context) async {
+  if (!await confirmParentalPin(context)) return false;
+  ParentalService.instance.allowRestore();
+  return true;
 }
 
 /// True when [scope] may be opened: it is not protected, or the PIN was given.

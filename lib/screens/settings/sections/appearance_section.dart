@@ -35,6 +35,7 @@ final appearanceEntries = <SettingsEntry>[
     category: SettingsCategory.appearance,
     order: 10,
     title: (loc) => loc.app_language,
+    help: (loc) => loc.aju_language_help,
     options: [
       SettingOption(_systemLanguage, (loc) => loc.aju_language_system),
       for (final l in supportedLanguages)
@@ -59,7 +60,11 @@ final appearanceEntries = <SettingsEntry>[
     SettingDescriptor<String>.choice(
       section: _section,
       title: (loc) => loc.theme,
+      subtitle: (loc) => loc.aju_theme_help,
       order: 20,
+      // En la TV Rensi es siempre oscura (`MyApp.themeMode`): aquí la fila no
+      // haría nada.
+      audience: SettingAudience.touchOnly,
       options: [
         SettingOption('dark', (loc) => loc.dark),
         SettingOption('light', (loc) => loc.light),
@@ -81,7 +86,7 @@ final appearanceEntries = <SettingsEntry>[
       subtitle: (loc) => loc.aju_amoled_help,
       order: 21,
     ),
-    enabledWhen: (s) => s.value('theme_mode', 'dark') != 'light',
+    enabledWhen: (s) => s.tv || s.value('theme_mode', 'dark') != 'light',
     onChanged: (context, store, v) async {
       await context.read<ThemeProvider>().setAmoled(v as bool);
       store.refresh();
@@ -92,6 +97,7 @@ final appearanceEntries = <SettingsEntry>[
     category: SettingsCategory.appearance,
     order: 22,
     title: (loc) => loc.accent_color,
+    help: (loc) => loc.aju_accent_help,
     options: [
       for (final a in AppThemes.accents) SettingOption(a.id, _accentName(a.id)),
     ],

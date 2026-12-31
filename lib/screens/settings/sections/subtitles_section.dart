@@ -6,6 +6,7 @@ import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
 
 import '../registry/settings_category.dart';
 import '../registry/settings_entry.dart';
+import '../settings_actions.dart';
 import '../settings_store.dart';
 
 const _section = SettingSection.audioSubtitles;
@@ -105,6 +106,7 @@ final subtitleEntries = <SettingsEntry>[
     category: SettingsCategory.audioSubtitles,
     order: 30,
     title: (loc) => loc.preview,
+    pinned: true,
     builder: (_, store) => SubtitlePreview(store: store),
   ),
   _slider('subtitle_font_size', (loc) => loc.font_size, 40, 24, 96, 4),
@@ -113,6 +115,7 @@ final subtitleEntries = <SettingsEntry>[
     SettingDescriptor<int>.choice(
       section: _section,
       title: (loc) => loc.text_color,
+      subtitle: (loc) => loc.aju_text_color_help,
       order: 41,
       options: _textColors,
     ),
@@ -172,7 +175,15 @@ final subtitleEntries = <SettingsEntry>[
     title: (loc) => loc.aju_subtitle_reset,
     group: (loc) => loc.aju_group_style,
     onPressed: (context, store) async {
-      final message = context.loc.aju_subtitle_reset_done;
+      final loc = context.loc;
+      final message = loc.aju_subtitle_reset_done;
+      final sure = await confirmDestructive(
+        context,
+        title: loc.aju_subtitle_reset,
+        message: loc.aju_subtitle_reset_body,
+        action: loc.aju_subtitle_reset_action,
+      );
+      if (!sure) return;
       for (final name in subtitleStyleKeys) {
         await store.write(name, PrefsRegistry.find(name)!.defaultValue);
       }
@@ -200,6 +211,7 @@ class SubtitlePreview extends StatelessWidget {
         decoration: BoxDecoration(
           // Como el vídeo: oscuro también con el tema claro.
           color: RensiColors.dark().bg,
+          border: Border.all(color: RensiColors.of(context).hairline),
           borderRadius: RensiRadius.controlAll,
         ),
         child: SizedBox(

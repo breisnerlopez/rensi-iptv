@@ -19,6 +19,7 @@ import '../../models/playlist_content_model.dart';
 import '../../models/playlist_model.dart';
 import '../../models/series.dart';
 import '../../redesign/rensi_widgets.dart';
+import '../../services/app_lock.dart';
 import '../../services/app_state.dart';
 import '../../services/cast/cast_protocol.dart';
 import '../../services/cast/cast_tls.dart';
@@ -556,8 +557,14 @@ class _TvReceiverHostState extends State<TvReceiverHost> {
     ];
   }
 
+  int _playTurn = 0;
+
   Future<void> _play(CastLoadRequest req) async {
-    if (!mounted) return;
+    // Con la app cerrada con PIN sonaría detrás del bloqueo; al abrirla se pone
+    // lo último que se envió.
+    final turn = ++_playTurn;
+    if (AppLock.locked.value && !await AppLock.opened()) return;
+    if (!mounted || turn != _playTurn) return;
     // Un LOAD real llegó: la sesión de pairing (si había una PIN pendiente)
     // se completó, así que el timeout de abandono ya no aplica.
     _cancelPinTimeout();

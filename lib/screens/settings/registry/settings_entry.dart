@@ -421,12 +421,17 @@ class CardEntry extends SettingsEntry {
     required super.category,
     required super.title,
     required this.builder,
+    this.pinned = false,
     super.order,
     super.audience,
     super.visibleWhen,
   });
 
   final Widget Function(BuildContext context, SettingsStore store) builder;
+
+  /// En dos paneles se queda quieta sobre las filas: sin verla no se sabe qué
+  /// se está cambiando. Sin controles dentro.
+  final bool pinned;
 
   @override
   Widget build(BuildContext context, SettingsStore store, EntryHost host) =>

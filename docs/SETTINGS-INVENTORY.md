@@ -35,15 +35,14 @@ montado.
 | Categorías | `sources_categories` | sí | sí | — | — |
 | User-Agent | `user_agent_by_source` | sí | sí | — | — |
 | Mis listas | `sources_summary` | sí | sí | — | — |
-| Conectado | `source_status` | sí | sí | — | — |
-| Información de la Lista | `source_info` | sí | sí | — | — |
-| Detalles de Suscripción | `source_subscription` | sí | sí | — | — |
-| Información del Servidor | `source_server` | sí | sí | — | — |
+| Estado de la cuenta | `source_status` | sí | sí | — | — |
+| Datos de acceso | `source_access` | sí | sí | — | — |
 
 ### Cuentas
 
 | Ajuste | Id | TV | Teléfono | Clave | Por defecto |
 |---|---|---|---|---|---|
+| Trakt | `trakt` | sí | sí | — | — |
 | Clave de TMDb | `tmdb_key` | sí | sí | — | — |
 | Quitar la clave de TMDb | `tmdb_key_remove` | sí | sí | — | — |
 
@@ -56,6 +55,10 @@ montado.
 | Tamaño de la imagen | `video_fit` | sí | sí | `video_fit` | `contain` |
 | Seguir en segundo plano | `background_play` | no | sí | `background_play` | `true` |
 | Picture-in-Picture al salir | `auto_pip_on_home` | no | sí | `auto_pip_on_home` | `true` |
+| Controles en pantalla | `player_menu_duration` | sí | sí | `player_menu_duration` | `normal` |
+| Reproducir el siguiente episodio | `autoplay_next` | sí | sí | `autoplay_next` | `true` |
+| Ofrecer el siguiente episodio | `next_episode_card_s` | sí | sí | `next_episode_card_s` | `30` |
+| Preguntar si sigues ahí | `still_there_enabled` | sí | sí | `still_there_enabled` | `true` |
 | Gesto de brillo | `brightness_gesture` | no | sí | `brightness_gesture` | `true` |
 | Gesto de volumen | `volume_gesture` | no | sí | `volume_gesture` | `true` |
 | Gesto de búsqueda | `seek_gesture` | no | sí | `seek_gesture` | `true` |
@@ -86,17 +89,18 @@ montado.
 |---|---|---|---|---|---|
 | URL de guía XMLTV | `xmltv_url` | sí | sí | `xmltv_url` | — |
 | Actualizar la guía ahora | `epg_refresh` | sí | sí | — | — |
+| Invertir el cambio de canal | `zap_invert` | sí | no | `zap_invert` | `false` |
 
 ### Apariencia
 
 | Ajuste | Id | TV | Teléfono | Clave | Por defecto |
 |---|---|---|---|---|---|
 | Idioma de la App | `locale` | sí | sí | `locale` | — |
-| Tema | `theme_mode` | sí | sí | `theme_mode` | `dark` |
+| Tema | `theme_mode` | no | sí | `theme_mode` | `dark` |
 | AMOLED (negro puro) | `amoled_enabled` | sí | sí | `amoled_enabled` | `false` |
 | Color de acento | `accent_id` | sí | sí | `accent_id` | — |
-| Tamaño del texto | `tv_text_scale` | sí | no | `tv_text_scale` | — |
-| Reducir animaciones | `tv_reduce_motion` | sí | sí | `tv_reduce_motion` | — |
+| Tamaño del texto | `tv_text_scale` | sí | no | `tv_text_scale` | `1.0` |
+| Reducir animaciones | `tv_reduce_motion` | sí | sí | `tv_reduce_motion` | `false` |
 | Márgenes de pantalla | `tv_overscan` | sí | no | `tv_overscan` | `0.0` |
 
 ### Inicio de Google TV

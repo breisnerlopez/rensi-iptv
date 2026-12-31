@@ -31,7 +31,7 @@ SettingsEntry _scope(
       enabledWhen: _pin,
       value: (s) => s.parentalScope.contains(scope.name),
       onChanged: (context, store, on) async {
-        if (!await showParentalPinDialog(context)) return;
+        if (!await confirmParentalPin(context)) return;
         await parentalScopePref.write([
           for (final s in ParentalScope.values)
             if (s == scope ? on : store.parentalScope.contains(s.name)) s.name,
@@ -55,6 +55,7 @@ final parentalEntries = <SettingsEntry>[
     category: _category,
     order: 11,
     title: (loc) => loc.parental_remove_pin,
+    help: (loc) => loc.aju_remove_pin_help,
     visibleWhen: _pin,
     onPressed: removePin,
   ),
@@ -92,7 +93,7 @@ final parentalEntries = <SettingsEntry>[
     ],
     value: (s) => s.read(parentalGraceMinutes),
     onChanged: (context, store, v) async {
-      if (!await showParentalPinDialog(context)) return;
+      if (!await confirmParentalPin(context)) return;
       await store.write(parentalGraceMinutes.name, v);
       // El plazo en marcha era el de antes.
       ParentalService.instance.relock();

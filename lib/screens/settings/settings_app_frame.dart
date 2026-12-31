@@ -1,7 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/repositories/prefs/ajustes_prefs.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
+import 'package:rensi_iptv/services/app_navigator.dart';
+import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
@@ -47,18 +53,25 @@ class _SettingsAppFrameState extends State<SettingsAppFrame>
   /// Dónde estaba el foco al bloquear.
   FocusNode? _before;
 
+  /// La ruta de debajo, que ATRÁS no debe cerrar mientras no se ve.
+  (ModalRoute<Object?>, _LeaveApp)? _held;
+
   @override
   void initState() {
     super.initState();
     SettingsAppFrame._mounted++;
     WidgetsBinding.instance.addObserver(this);
     SettingsAppFrame.reload();
+    AppLock.attach(_check);
+    AppLock.set(true); // hasta saber si lo está
     _check();
   }
 
   @override
   void dispose() {
     SettingsAppFrame._mounted--;
+    _release();
+    AppLock.detach();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -76,18 +89,45 @@ class _SettingsAppFrameState extends State<SettingsAppFrame>
       // Sin almacenamiento seguro no hay PIN con el que comparar.
     }
     if (!mounted || locked == _locked) return;
-    if (locked) _before = FocusManager.instance.primaryFocus;
-    setState(() {
-      _locked = locked;
-      if (!locked) _started = true;
-    });
+    if (!locked) return _open();
+    _before = FocusManager.instance.primaryFocus;
+    setState(() => _locked = true);
+    AppLock.set(true);
+    // Lo que se estuviera viendo no puede seguir sonando debajo.
+    EventBus().emit('player_pause', true);
+    _hold();
   }
 
-  void _unlocked() {
+  void _hold() {
+    if (_held != null) return;
+    Route<Object?>? top;
+    appNavigatorKey.currentState?.popUntil((route) {
+      top = route;
+      return true;
+    });
+    if (top case final ModalRoute<Object?> route) {
+      final entry = _LeaveApp();
+      route.registerPopEntry(entry);
+      _held = (route, entry);
+    }
+  }
+
+  void _release() {
+    if (_held case (final route, final entry)) {
+      route.unregisterPopEntry(entry);
+      entry.canPopNotifier.dispose();
+    }
+    _held = null;
+  }
+
+  void _open() {
+    _release();
     setState(() {
       _locked = false;
       _started = true;
     });
+    // Después de que la app vuelva a verse: lo que esperaba abre pantallas.
+    WidgetsBinding.instance.addPostFrameCallback((_) => AppLock.set(false));
     final before = _before;
     _before = null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -109,7 +149,7 @@ class _SettingsAppFrameState extends State<SettingsAppFrame>
           )
         else
           ColoredBox(color: RensiColors.of(context).bg),
-        if (_locked ?? false) ParentalLockScreen(onUnlocked: _unlocked),
+        if (_locked ?? false) ParentalLockScreen(onUnlocked: _open),
       ],
     );
     if (!ResponsiveHelper.isTenFoot(context)) return app;
@@ -137,6 +177,23 @@ class _SettingsAppFrameState extends State<SettingsAppFrame>
       },
     );
   }
+}
+
+/// ATRÁS bajo el bloqueo: se sale de la app, no de la pantalla que hay debajo.
+class _LeaveApp extends PopEntry<Object?> {
+  @override
+  final ValueNotifier<bool> canPopNotifier = ValueNotifier(false);
+
+  @override
+  void onPopInvokedWithResult(bool didPop, Object? result) {
+    if (!didPop) leaveLockedApp();
+  }
+}
+
+/// Se marcha sin dar el PIN.
+void leaveLockedApp() {
+  AppLock.abandon();
+  unawaited(SystemNavigator.pop());
 }
 
 /// PIN a pantalla completa. No usa diálogos: se pinta por encima del navegador.
@@ -173,6 +230,16 @@ class _ParentalLockScreenState extends State<ParentalLockScreen>
           color: c.bg,
           child: FocusScope(
             autofocus: true,
+            // Como tecla, para que el sistema no la reparta además a la
+            // pantalla de debajo.
+            onKeyEvent: (_, event) {
+              if (event.logicalKey != LogicalKeyboardKey.goBack &&
+                  event.logicalKey != LogicalKeyboardKey.escape) {
+                return KeyEventResult.ignored;
+              }
+              if (event is KeyDownEvent) leaveLockedApp();
+              return KeyEventResult.handled;
+            },
             child: FocusTraversalGroup(
               policy: RensiTraversalPolicy(),
               child: Center(

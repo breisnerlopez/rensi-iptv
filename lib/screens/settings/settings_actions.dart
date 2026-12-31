@@ -11,6 +11,7 @@ import 'package:rensi_iptv/screens/m3u/m3u_home_screen.dart';
 import 'package:rensi_iptv/screens/playlist_screen.dart';
 import 'package:rensi_iptv/screens/xtream-codes/xtream_code_data_loader_screen.dart';
 import 'package:rensi_iptv/screens/xtream-codes/xtream_code_home_screen.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/cast/standalone_consent_store.dart';
 import 'package:rensi_iptv/services/epg_refresh_service.dart';
@@ -159,11 +160,14 @@ Future<void> openCategories(BuildContext context, SettingsStore store) async {
   final playlist = AppState.currentPlaylist;
   if (playlist == null) return;
   // Mostrar una categoría oculta o quitarle el candado es cosa de quien tiene
-  // el PIN.
-  if (!await showParentalPinDialog(context) || !context.mounted) return;
+  // el PIN: el plazo tras haberlo dado para ver algo no vale.
+  if (!await confirmParentalPin(context) || !context.mounted) return;
   final changed = await pushSettingsPage<bool>(
       context, CategorySettingsScreen(playlist: playlist));
   if (changed != true || !context.mounted) return;
+  // Avisa antes de irse: si no, volver al inicio parece un fallo.
+  RensiToast.show(context, context.loc.aju_categories_applied,
+      icon: RensiIcons.check);
   // El catálogo se vuelve a montar con lo guardado; no hace falta descargarlo.
   _restartAt(
     context,
@@ -207,10 +211,7 @@ Future<void> refreshGuide(BuildContext context, SettingsStore store) async {
 
 Future<void> changePin(BuildContext context, SettingsStore store) async {
   final service = ParentalService.instance;
-  final had = await service.hasPin();
-  if (!context.mounted) return;
-  if (had && !await showParentalPinDialog(context)) return;
-  if (!context.mounted) return;
+  if (!await confirmParentalPin(context) || !context.mounted) return;
   final pin = await showNewParentalPinDialog(context);
   if (pin == null) return;
   await service.setPin(pin);
@@ -219,7 +220,15 @@ Future<void> changePin(BuildContext context, SettingsStore store) async {
 }
 
 Future<void> removePin(BuildContext context, SettingsStore store) async {
-  if (!await showParentalPinDialog(context)) return;
+  final loc = context.loc;
+  if (!await confirmParentalPin(context) || !context.mounted) return;
+  final sure = await confirmDestructive(
+    context,
+    title: loc.parental_remove_pin,
+    message: loc.aju_remove_pin_body,
+    action: loc.parental_remove_pin,
+  );
+  if (!sure) return;
   await ParentalService.instance.clearPin();
   await store.reloadSecurity();
 }
@@ -228,6 +237,8 @@ Future<void> lockNow(BuildContext context, SettingsStore store) async {
   ParentalService.instance.relock();
   RensiToast.show(context, context.loc.aju_locked_now);
   store.refresh();
+  // Si lo protegido es la app entera, se cierra ya.
+  await AppLock.check();
 }
 
 // ── Datos ───────────────────────────────────────────────────────────────────

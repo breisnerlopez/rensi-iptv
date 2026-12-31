@@ -111,6 +111,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   StreamSubscription? _externalSubDataSubscription;
   StreamSubscription? _playbackSpeedSubscription;
   StreamSubscription? _castPlayPauseSubscription;
+  StreamSubscription<bool>? _pauseSubscription;
   StreamSubscription? _castSetVolumeSubscription;
   StreamSubscription? _castSeekSubscription;
   Duration? _seekPos;
@@ -1453,6 +1454,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
       _revealInfoBar();
     });
 
+    // El bloqueo con PIN tapa la app entera: aquí debajo no debe seguir sonando.
+    _pauseSubscription = EventBus()
+        .on<bool>('player_pause')
+        .listen((_) => _player.pause());
+
     // Cast: el móvil movió el slider de volumen del sheet de control; aplicar
     // en el player receptor (la TV). Escala 0-100 (igual que UserPreferences).
     _castSetVolumeSubscription =
@@ -1613,6 +1619,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _externalSubDataSubscription?.cancel();
     _playbackSpeedSubscription?.cancel();
     _castPlayPauseSubscription?.cancel();
+    _pauseSubscription?.cancel();
     _castSetVolumeSubscription?.cancel();
     _castSeekSubscription?.cancel();
     _seekHideTimer?.cancel();

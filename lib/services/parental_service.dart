@@ -29,6 +29,11 @@ Future<List<int>> _deriveKeyInIsolate(Map<String, dynamic> args) async {
 /// and revoking a TV's permission always ask for it.
 enum ParentalScope { app, settings, sources }
 
+/// A backup was about to be restored without the current PIN.
+class ParentalPinRequired implements Exception {
+  const ParentalPinRequired();
+}
+
 /// Parental control: a PIN (hashed, never stored in clear) that gates locked
 /// categories. The PIN is derived with PBKDF2-HMAC-SHA256 (same primitive the
 /// encrypted backup uses) over a random salt; only `salt:hash` (base64) is kept
@@ -132,6 +137,24 @@ class ParentalService {
     return true;
   }
 
+  /// How long a PIN given for a restore is good for: enough to be told there is
+  /// no room for the undo snapshot and to go ahead anyway.
+  static const Duration restoreWindow = Duration(minutes: 2);
+  DateTime? _restoreUntil;
+
+  /// The current PIN has just been checked in order to restore a backup, which
+  /// may bring another one (or none), other scopes and other locks.
+  void allowRestore() => _restoreUntil = clock().add(restoreWindow);
+
+  /// Restoring replaces the PIN and what it protects: with one set, it takes
+  /// having given it for this very purpose ([allowRestore]). Being within the
+  /// grace period is not enough.
+  Future<void> checkRestoreAllowed() async {
+    final until = _restoreUntil;
+    if (until != null && clock().isBefore(until)) return;
+    if (await hasPin()) throw const ParentalPinRequired();
+  }
+
   /// Remove the PIN entirely (requires the caller to have verified first).
   Future<void> clearPin() async {
     await _storage.delete(key: _key);
@@ -143,6 +166,7 @@ class ParentalService {
   void relock() {
     _unlocked = false;
     _until = null;
+    _restoreUntil = null;
   }
 
   Future<List<int>> _derive(String pin, List<int> salt) {

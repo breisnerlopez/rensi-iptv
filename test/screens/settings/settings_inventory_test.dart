@@ -70,9 +70,9 @@ const _before = {
   'GitHub': 'github',
   // Fichas de la lista activa
   'Estado de la conexión': 'source_status',
-  'Información de la lista': 'source_info',
-  'Suscripción': 'source_subscription',
-  'Servidor': 'source_server',
+  'Información de la lista': 'source_access',
+  'Suscripción': 'sources_summary',
+  'Servidor': 'source_access',
 };
 
 /// Preferencias que viajan en la copia y no tienen fila propia, con el sitio
@@ -93,6 +93,20 @@ const _elsewhere = {
   'backup_auto_target': 'pantalla de copia de seguridad',
   'parental_scope': 'filas parental_scope_*',
   'user_agent_source_': 'tarjeta user_agent_by_source',
+};
+
+/// Las de otros flujos, por su prefijo: se cambian en su tarjeta o pantalla.
+const _byFlow = {
+  'cast_': 'tarjeta de Enviar a la TV',
+  'catalog_view_': 'cabecera de cada catálogo',
+  'skip_intro_by_series': 'reproductor',
+  'video_decoder_mode_device': 'la elige sola el reproductor',
+  'update_': 'aviso de versión nueva',
+  'remote_': 'tarjeta del mando',
+  'setup_card_dismissed': 'aviso del Inicio',
+  'drive_': 'tarjeta de Google Drive',
+  'epg_': 'pantalla de guías',
+  'trakt_': 'tarjeta de Trakt',
 };
 
 void main() {
@@ -123,6 +137,7 @@ void main() {
         if (k.scope.travels &&
             !ids.containsKey(k.name) &&
             !_elsewhere.containsKey(k.name) &&
+            !_byFlow.keys.any(k.name.startsWith) &&
             !awaitingConsumer.contains(k.name))
           k.name,
     ];
@@ -153,12 +168,11 @@ void main() {
             if (e.isVisible(store, tv: tv)) e.id,
         };
     final tv = shown(tv: true), phone = shown(tv: false);
-    const needsLiveAccount = {'source_server'};
     for (final id in _before.values) {
-      if (needsLiveAccount.contains(id)) continue;
       expect(tv.contains(id) || phone.contains(id), isTrue, reason: id);
     }
     expect(phone.difference(tv), {
+      'theme_mode',
       'background_play',
       'auto_pip_on_home',
       'brightness_gesture',
@@ -172,7 +186,13 @@ void main() {
       'licences',
       'github',
     });
-    expect(tv.difference(phone), {'tv_home', 'tv_text_scale'});
+    expect(tv.difference(phone), {'tv_home', 'tv_text_scale', 'zap_invert'});
+    // Con tema claro no hay negro puro; en la TV el tema es siempre oscuro.
+    await tester.runAsync(() => store.write('theme_mode', 'light'));
+    final amoled = byId()['amoled_enabled']!;
+    expect(amoled.isEnabled(store), isFalse);
+    store.tv = true;
+    expect(amoled.isEnabled(store), isTrue);
     store.dispose();
   });
 

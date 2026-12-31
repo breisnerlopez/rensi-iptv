@@ -842,8 +842,10 @@ void main() {
       addTearDown(() => BackupRestorer.debugCancelReminder = null);
       final empty = await BackupService.exportBackupBytes();
       await fill();
+      ParentalService.instance.allowRestore(); // hay PIN: se dio
       await BackupService.importBackupBytes(empty);
       expect(cancelled, isEmpty, reason: 'combinar no quita ninguno');
+      ParentalService.instance.allowRestore(); // hay PIN: se dio
       await BackupService.importBackupBytes(empty,
           strategy: BackupMergeStrategy.replace);
       expect(cancelled, [99]);
@@ -863,6 +865,7 @@ void main() {
       expect(await BackupService.undoPoint(), isNotNull);
       expect(await PlaylistService.getPlaylists(), hasLength(3));
 
+      ParentalService.instance.allowRestore(); // hay PIN: se dio
       await BackupService.undoLastRestore();
       expect(await env.dump(), before);
       expect(await BackupService.undoPoint(), isNull);

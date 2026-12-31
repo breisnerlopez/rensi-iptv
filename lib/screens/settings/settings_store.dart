@@ -43,6 +43,9 @@ class SettingsStore extends ChangeNotifier {
   SharedPreferences? _prefs;
   bool _disposed = false;
 
+  /// Se está viendo en una TV. Lo pone la pantalla al dibujarse.
+  bool tv = false;
+
   String appVersion = '';
   bool hasPin = false;
   bool hasTmdbKey = false;
@@ -52,6 +55,9 @@ class SettingsStore extends ChangeNotifier {
   List<SourceSummary> sources = const [];
   List<({String tvId, String providerId})> grants = const [];
   ApiResponse? account;
+
+  /// Ya se preguntó por la cuenta: sin [account], no hay conexión.
+  bool accountKnown = false;
   bool epgRefreshing = false;
 
   bool get ready => _prefs != null;
@@ -73,8 +79,13 @@ class SettingsStore extends ChangeNotifier {
           tvHomeSupported = await TvHomeService.instance.isSupported()),
       _fact(() async => grants = await StandaloneConsentStore.listGranted()),
       _fact(() async => sources = await _loadSources()),
-      _fact(() async =>
-          account = await AppState.xtreamCodeRepository?.getPlayerInfo()),
+      _fact(() async {
+        try {
+          account = await AppState.xtreamCodeRepository?.getPlayerInfo();
+        } finally {
+          accountKnown = true;
+        }
+      }),
     ]);
   }
 

@@ -1,13 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/repositories/prefs/ajustes_prefs.dart';
 import 'package:rensi_iptv/utils/get_playlist_type.dart';
-import 'package:rensi_iptv/widgets/playlist_info_widget.dart';
-import 'package:rensi_iptv/widgets/server_info_widget.dart';
-import 'package:rensi_iptv/widgets/status_card_widget.dart';
-import 'package:rensi_iptv/widgets/subscription_info_widget.dart';
+import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 
 import '../registry/external_entries.dart';
 import '../registry/settings_category.dart';
@@ -81,37 +79,28 @@ final sourcesEntries = <SettingsEntry>[
       children: [for (final x in s.sources) _summary(context, s, x)],
     ),
   ),
-  CardEntry(
+  InfoEntry(
     id: 'source_status',
     category: SettingsCategory.sources,
     order: 210,
-    title: (loc) => loc.connected,
-    visibleWhen: _isXtream,
-    builder: (_, s) => ExcludeFocus(child: StatusCardWidget(serverInfo: s.account)),
+    title: (loc) => loc.aju_account_status,
+    subtitle: (loc, s) => switch (s.account?.userInfo) {
+      final user? => '${loc.active_connection}: ${user.activeCons} · '
+          '${loc.maximum_connection}: ${user.maxConnections}',
+      null => null,
+    },
+    value: (loc, s) => s.account == null ? loc.no_connection : loc.connected,
+    visibleWhen: (s) => _isXtream(s) && s.accountKnown,
   ),
-  CardEntry(
-    id: 'source_info',
+  ActionEntry(
+    id: 'source_access',
     category: SettingsCategory.sources,
     order: 220,
-    title: (loc) => loc.playlist_information,
+    title: (loc) => loc.aju_access_data,
+    help: (loc) => loc.aju_access_data_help,
+    opens: true,
     visibleWhen: _hasSource,
-    builder: (_, s) => PlaylistInfoWidget(playlist: s.activeSource!),
-  ),
-  CardEntry(
-    id: 'source_subscription',
-    category: SettingsCategory.sources,
-    order: 230,
-    title: (loc) => loc.subscription_details,
-    visibleWhen: _isXtream,
-    builder: (_, s) => SubscriptionInfoWidget(serverInfo: s.account),
-  ),
-  CardEntry(
-    id: 'source_server',
-    category: SettingsCategory.sources,
-    order: 240,
-    title: (loc) => loc.server_information,
-    visibleWhen: (s) => _isXtream(s) && s.account != null,
-    builder: (_, s) => ServerInfoWidget(serverInfo: s.account!),
+    onPressed: _showAccess,
   ),
 ];
 
@@ -131,6 +120,91 @@ Widget _summary(BuildContext context, SettingsStore s, SourceSummary x) {
     value: x.playlist.id == s.activeSource?.id ? loc.aju_active : null,
     onPressed: null,
   );
+}
+
+/// Servidor, usuario y contraseña de la lista activa: es la suscripción entera,
+/// así que con PIN no se enseñan sin darlo.
+Future<void> _showAccess(BuildContext context, SettingsStore s) async {
+  final source = s.activeSource!;
+  if (!await confirmParentalPin(context) || !context.mounted) return;
+  final loc = context.loc;
+  final server = s.account?.serverInfo;
+  final message = s.account?.userInfo.message;
+  final tv = RensiFormFactor.of(context).isTv;
+  final facts = <(String, String?)>[
+    (loc.server_url, source.url),
+    if (isXtreamCode) (loc.username, source.username),
+    if (isXtreamCode) (loc.password, source.password),
+    if (server != null) (loc.timezone, server.timezone),
+    if (message != null && message.isNotEmpty) (loc.server_message, message),
+  ];
+  await showRensiPanel<void>(
+    context,
+    title: source.name,
+    builder: (context) => ListView(
+      shrinkWrap: true,
+      padding: EdgeInsets.zero,
+      children: [
+        for (final (i, (label, value)) in facts.indexed)
+          _AccessRow(
+            label: label,
+            value: value ?? '—',
+            autofocus: tv && i == 0,
+            // En una TV no hay dónde pegar.
+            onPressed: tv || value == null
+                ? null
+                : () async {
+                    await Clipboard.setData(ClipboardData(text: value));
+                    if (context.mounted) {
+                      RensiToast.show(context, loc.copied_to_clipboard);
+                    }
+                  },
+          ),
+      ],
+    ),
+  );
+}
+
+/// Un dato que puede ocupar varias líneas: una dirección cortada no sirve.
+class _AccessRow extends StatelessWidget {
+  const _AccessRow({
+    required this.label,
+    required this.value,
+    required this.onPressed,
+    this.autofocus = false,
+  });
+
+  final String label, value;
+  final VoidCallback? onPressed;
+  final bool autofocus;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = RensiMetrics.of(context);
+    final t = RensiType.of(context);
+    return RensiFocusable(
+      autofocus: autofocus,
+      onPressed: onPressed,
+      semanticLabel: '$label, $value',
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+            horizontal: m.rowPadding, vertical: RensiSpace.s3),
+        child: Builder(builder: (context) {
+          final tone = RensiTone.of(context);
+          return ExcludeSemantics(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(label, style: t.caption.copyWith(color: tone.secondary)),
+                Text(value, style: t.body.copyWith(color: tone.primary)),
+              ],
+            ),
+          );
+        }),
+      ),
+    );
+  }
 }
 
 Widget _userAgents(BuildContext context, SettingsStore s) {

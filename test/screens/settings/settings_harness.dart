@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/screens/settings/settings_screen.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
+import 'package:rensi_iptv/widgets/tv/tv_pin_pad.dart';
 
 import '../../integration/harness.dart';
 import '../../integration/seed.dart';
@@ -89,4 +91,26 @@ Future<void> setPin(WidgetTester tester, String pin,
     {bool unlocked = false}) async {
   await tester.runAsync(() => ParentalService.instance.setPin(pin));
   if (!unlocked) ParentalService.instance.relock();
+}
+
+Future<void> typePin(WidgetTester tester, String digits) async {
+  for (final d in digits.split('')) {
+    await dpad(tester, LogicalKeyboardKey(0x30 + int.parse(d)));
+  }
+  final done = find.descendant(
+      of: find.byType(TvPinPad), matching: find.bySemanticsLabel('Confirmar'));
+  await tester.tap(done);
+  // La derivación corre en un isolate: tiempo real.
+  for (var i = 0; i < 60; i++) {
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump(const Duration(milliseconds: 20));
+    if (find.byType(TvPinPad).evaluate().isEmpty ||
+        find.textContaining('incorrecto').evaluate().isNotEmpty ||
+        find.textContaining('Espera').evaluate().isNotEmpty) {
+      break;
+    }
+  }
+  await settle(tester);
+  await letDataIn(tester);
 }

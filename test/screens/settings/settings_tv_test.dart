@@ -13,6 +13,8 @@ import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/widgets/confirm_exit_scope.dart';
 import 'package:rensi_iptv/repositories/prefs/ajustes_prefs.dart';
 
+import 'package:rensi_iptv/screens/settings/sections/subtitles_section.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'settings_harness.dart';
 
 // Ajustes en la TV SOLO con cruceta, OK y ATRÁS (960×540 dp, dpr 2).
@@ -165,6 +167,54 @@ void main() {
       expect(focusedLabel(), 'Apariencia');
     });
 
+    testWidgets('el armazón enfoca la primera fila: se queda en la última '
+        'sección', (tester) async {
+      await seedSource(tester);
+      await tester.runAsync(() => settingsLastSection.write('appearance'));
+      final scope = FocusScopeNode(), rail = FocusNode();
+      addTearDown(scope.dispose);
+      addTearDown(rail.dispose);
+      await pumpTv(tester, inShell(scope: scope, rail: rail));
+
+      // Lo que hace `HomeShell._focusFirst`: el primer foco del ámbito.
+      final first = FocusTraversalGroup.of(
+              tester.element(find.byType(SettingsScreen)))
+          .findFirstFocus(scope, ignoreCurrentFocus: true)!;
+      expect(first.debugLabel, 'ajustes:indice:sources');
+      first.requestFocus();
+      await settle(tester);
+      expect(focusedLabel(), 'Apariencia');
+      expect(await settingsLastSection.read(), 'appearance');
+
+      // Y desde ahí se mueve con normalidad.
+      await up(tester);
+      expect(focusedLabel(), 'TV en vivo y guía');
+      expect(await settingsLastSection.read(), 'live');
+    });
+
+    testWidgets('el índice entero cabe en la zona segura; si no, lo dice',
+        (tester) async {
+      await seedSource(tester);
+      await pumpTv(tester, const SettingsScreen());
+      final last = find.byKey(const ValueKey('f:ajustes:indice:advanced'));
+      // Y sobra sitio para «Inicio de Google TV», que aquí no sale.
+      final row = tester.getRect(last);
+      expect(row.bottom + row.height, lessThanOrEqualTo(540 - 24));
+      const mark = ValueKey('ajustes:indice:sigue');
+      expect(find.byKey(mark), findsNothing);
+
+      SettingsAppFrame.overscan.value = tvOverscanMax;
+      addTearDown(() => SettingsAppFrame.overscan.value = 0);
+      await pumpTv(tester, const SettingsAppFrame(child: SettingsScreen()));
+      await letDataIn(tester);
+      SettingsAppFrame.overscan.value = tvOverscanMax;
+      await settle(tester);
+      expect(find.byKey(mark), findsOneWidget);
+      await enterSection(tester, 'Avanzado y acerca de');
+      await left(tester);
+      expect(find.byKey(mark), findsNothing);
+    });
+
     testWidgets('todas las filas se alcanzan con ABAJO, a la vista y sin saltos',
         (tester) async {
       await seedSource(tester);
@@ -266,6 +316,10 @@ void main() {
 
       await downTo(tester, 'Volver al aspecto original');
       await ok(tester);
+      await right(tester);
+      expect(focusedLabel(), 'Restablecer');
+      await ok(tester);
+      await settle(tester);
       expect(await UserPreferences.getSubtitleFontSize(), 32);
       expect(await UserPreferences.getSubtitleHeight(), 1.4);
       await tester.pump(const Duration(seconds: 7)); // caduca el aviso
@@ -288,7 +342,7 @@ void main() {
     testWidgets('tamaño del texto se aplica en vivo', (tester) async {
       await pumpTv(tester, const SettingsScreen());
       await enterSection(tester, 'Apariencia');
-      double height() => tester.getSize(find.text('Tema')).height;
+      double height() => tester.getSize(find.text('Color de acento')).height;
       final before = height();
       await downTo(tester, 'Tamaño del texto');
       await ok(tester);
@@ -298,21 +352,6 @@ void main() {
       expect(height(), greaterThan(before));
       expect(focusedLabel(), 'Tamaño del texto');
       expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('una fila que no aplica se salta', (tester) async {
-      await pumpTv(tester, const SettingsScreen());
-      await enterSection(tester, 'Apariencia');
-      await downTo(tester, 'Tema');
-      await down(tester);
-      expect(focusedLabel(), 'AMOLED (negro puro)');
-      await up(tester);
-      await ok(tester);
-      await down(tester); // Claro
-      await ok(tester);
-      expect(await UserPreferences.getThemeMode(), ThemeMode.light);
-      await down(tester);
-      expect(focusedLabel(), 'Color de acento');
     });
 
     testWidgets('texto: no abre el teclado hasta OK, valida y guarda',
@@ -339,6 +378,55 @@ void main() {
       await systemBack(tester);
       expect(find.byType(AlertDialog), findsNothing);
       expect(primary, same(row));
+    });
+  });
+
+  testWidgets('en TV no hay «Tema» y AMOLED funciona aunque se guardara claro',
+      (tester) async {
+    await tester.runAsync(() async =>
+        (await SharedPreferences.getInstance()).setString('theme_mode', 'light'));
+    await pumpTv(tester, const SettingsScreen());
+    await enterSection(tester, 'Apariencia');
+    expect(find.text('Tema'), findsNothing);
+    await downTo(tester, 'AMOLED (negro puro)');
+    await ok(tester);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('amoled_enabled'), isTrue);
+  });
+
+  testWidgets('la muestra de subtítulos no se va al cambiar su aspecto',
+      (tester) async {
+    await pumpTv(tester, const SettingsScreen());
+    await enterSection(tester, 'Audio y subtítulos');
+    final at = tester.getRect(find.byType(SubtitlePreview));
+    await downTo(tester, 'Volver al aspecto original');
+    expect(tester.getRect(find.byType(SubtitlePreview)), at);
+    await ok(tester);
+    expect(focusedLabel(), 'Cancelar');
+    await systemBack(tester);
+    expect(tester.takeException(), isNull);
+  });
+
+  group('Fuentes', () {
+    testWidgets('datos de acceso: con PIN se piden, y en TV no se copian',
+        (tester) async {
+      final p = await seedSource(tester);
+      await setPin(tester, '1234', unlocked: true);
+      await pumpTv(tester, const SettingsScreen());
+      await enterSection(tester, 'Fuentes');
+      expect(find.text(p.password!), findsNothing);
+      await downTo(tester, 'Datos de acceso');
+      await ok(tester);
+      expect(find.text(p.password!), findsNothing);
+      await typePin(tester, '1234');
+      expect(find.text(p.password!), findsOneWidget);
+      expect(find.text(p.url!), findsOneWidget);
+      expectFocused();
+      await ok(tester);
+      expect(find.text(p.password!), findsOneWidget);
+      await systemBack(tester);
+      expect(focusedLabel(), 'Datos de acceso');
+      expect(tester.takeException(), isNull);
     });
   });
 
@@ -475,12 +563,14 @@ void main() {
     test('reconoce las categorías de adultos por su nombre', () {
       for (final n in [
         'XXX | Movies', 'ADULTOS', 'Adult 18+', '+18 Películas', 'For Adults',
-        'ES: Adultos +18', 'Взрослые', '成人',
+        'ES: Adultos +18', 'Взрослые', '成人', 'Playboy TV', 'PORNSTARS',
+        'DE Erotik', 'XXX+18',
       ]) {
         expect(looksAdult(n), isTrue, reason: n);
       }
       for (final n in [
         'Acción', 'Adulting comedies', '2018+', 'Sexto sentido', 'Drama 1980',
+        'Adult Swim', 'Young Adult', 'Canal+ 18',
       ]) {
         expect(looksAdult(n), isFalse, reason: n);
       }

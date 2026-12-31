@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/services/parental_categories.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 import '../screens/live_stream/live_stream_screen.dart';
@@ -16,13 +17,11 @@ import '../screens/series/series_screen.dart';
 /// through). Returns true when playback may proceed: content not in a locked
 /// category, session already unlocked, or the PIN verifies. This covers the
 /// routes a category-open-only gate would miss.
-Future<bool> _parentalAllows(BuildContext context, ContentItem content) {
-  final catId = content.liveStream?.categoryId ??
-      content.vodStream?.categoryId ??
-      content.seriesStream?.categoryId ??
-      content.m3uItem?.categoryId;
-  return parentalAllowsCategory(context, catId);
-}
+///
+/// The player's own channel list and zapping switch content without opening a
+/// route, so they call it too (see also [ParentalCategories]).
+Future<bool> parentalAllowsContent(BuildContext context, ContentItem content) =>
+    parentalAllowsCategory(context, categoryIdOf(content));
 
 /// Public parental check by category id — for the few playback entry points that
 /// push a player DIRECTLY without going through [navigateByContentType] (e.g.
@@ -47,7 +46,7 @@ Future<bool> parentalAllowsCategory(
 /// awaited it, got control back the instant the route was pushed, and reloaded
 /// the history of a film that had not started playing yet.
 Future<void> playByContentType(BuildContext context, ContentItem content) async {
-  if (!await _parentalAllows(context, content)) return;
+  if (!await parentalAllowsContent(context, content)) return;
   if (!context.mounted) return;
   final isXtreamVod = content.contentType == ContentType.vod &&
       !(isM3u && content.m3uItem != null && content.m3uItem!.groupTitle == null);
@@ -65,7 +64,7 @@ Future<void> playByContentType(BuildContext context, ContentItem content) async 
 /// Returns when the pushed route is popped. See [playByContentType].
 Future<void> navigateByContentType(
     BuildContext context, ContentItem content) async {
-  if (!await _parentalAllows(context, content)) return;
+  if (!await parentalAllowsContent(context, content)) return;
   if (!context.mounted) return;
   if (isM3u &&
       ((content.m3uItem != null && content.m3uItem!.groupTitle == null) ||

@@ -41,12 +41,16 @@ enum CategoryAccess {
 }
 
 final _adultWords = RegExp(
-    r'(^|[^a-z0-9])(xxx|adults?|adultos?|adulte?s?|erwachsene|porno?|hentai|'
-    r'erotica?s?|yetiskin|for adults)([^a-z0-9]|$)|\+ ?18(?!\d)|(?<!\d)18 ?\+');
+    r'(^|[^a-z0-9])(xxx|adults?|adultos?|adulte?s?|erwachsene|porn[a-z]*|'
+    r'hentai|erot(ic|ik|isch)[a-z]*|yetiskin|playboy|brazzers|hustler)'
+    r'([^a-z0-9]|$)|(^|[^a-z])\+ ?18(?!\d)|(?<!\d)18 ?\+');
+
+/// Lo que lleva «adult» en el nombre y no lo es.
+final _notAdult = RegExp(r'(adult swim|(young|new) adults?)');
 
 /// Si el nombre que da el proveedor delata contenido para adultos.
 bool looksAdult(String categoryName) =>
-    _adultWords.hasMatch(foldForSearch(categoryName)) ||
+    _adultWords.hasMatch(foldForSearch(categoryName).replaceAll(_notAdult, ' ')) ||
     categoryName.contains('🔞') ||
     RegExp('взросл|成人|للكبار', caseSensitive: false).hasMatch(categoryName);
 
@@ -151,7 +155,12 @@ class _CategorySettingsScreenState extends State<CategorySettingsScreen> {
     if (adult.isNotEmpty) await _set(adult, locked: true);
     if (!mounted) return;
     if (adult.isEmpty || await ParentalService.instance.hasPin()) {
-      if (mounted) RensiToast.show(context, loc.aju_adult_locked(adult.length));
+      if (!mounted) return;
+      RensiToast.show(
+          context,
+          adult.isEmpty
+              ? loc.aju_adult_none
+              : loc.aju_adult_locked(adult.length));
     }
   }
 

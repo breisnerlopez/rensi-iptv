@@ -11,7 +11,7 @@
 import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
 
-// @trakt import 'package:rensi_iptv/screens/settings/trakt_settings_card.dart';
+import 'package:rensi_iptv/screens/settings/trakt_settings_card.dart';
 // @drive import 'package:rensi_iptv/screens/settings/drive_settings_card.dart';
 // @mando import 'package:rensi_iptv/screens/settings/remote_settings_card.dart';
 // @casting import 'package:rensi_iptv/widgets/cast/cast_settings_section.dart';
@@ -19,7 +19,7 @@ import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
 // @decoder import 'package:rensi_iptv/redesign/rensi_settings.dart' as deco;
 // @decoder import 'package:rensi_iptv/widgets/video_decoder_dropdown.dart';
 
-// @trakt import 'settings_category.dart' as trakt;
+import 'settings_category.dart' as trakt;
 // @drive import 'settings_category.dart' as drive;
 // @mando import 'settings_category.dart' as mando;
 // @casting import 'settings_category.dart' as casting;
@@ -43,13 +43,13 @@ const awaitingConsumer = <String>{
 bool _declared(String name) => PrefsRegistry.find(name) != null;
 
 final externalEntries = <SettingsEntry>[
-  // @trakt CardEntry(
-  // @trakt   id: 'trakt',
-  // @trakt   category: trakt.SettingsCategory.accounts,
-  // @trakt   order: 10,
-  // @trakt   title: (_) => 'Trakt',
-  // @trakt   builder: (_, __) => const TraktSettingsCard(),
-  // @trakt ),
+  CardEntry(
+    id: 'trakt',
+    category: trakt.SettingsCategory.accounts,
+    order: 10,
+    title: (_) => 'Trakt',
+    builder: (_, __) => const TraktSettingsCard(),
+  ),
   // @drive CardEntry(
   // @drive   id: 'google_drive',
   // @drive   category: drive.SettingsCategory.accounts,

@@ -49,6 +49,9 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
       debugLabel: 'ajustes:detalle', canRequestFocus: false, skipTraversal: true);
   final _scroll = ScrollController();
 
+  /// El foco estaba dentro de Ajustes antes del cambio que se está avisando.
+  bool _inside = false;
+
   bool _inDetail = false;
   SettingsEntry? _focused;
   String _query = '';
@@ -97,6 +100,7 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
     if (!mounted || !_tv) return;
     final primary = FocusManager.instance.primaryFocus;
     if (primary == null) return;
+    _inside = primary.ancestors.contains(_root);
 
     if (primary.ancestors.contains(_detail)) {
       for (final MapEntry(key: id, value: slot) in _slots.entries) {
@@ -159,6 +163,17 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
 
   void _toIndex() => focusAfresh(_indexNode(_category));
 
+  void _onIndexFocus(SettingsCategory c) {
+    if (_inDetail) setState(() => _inDetail = false);
+    if (!_inside && c != _category) {
+      // Viene de fuera (el armazón enfoca la primera fila; el raíl, la que le
+      // queda a la altura): se vuelve a la sección en la que se estuvo.
+      _toIndex();
+      return;
+    }
+    _select(c);
+  }
+
   void _select(SettingsCategory c) {
     if (c == _category) return;
     setState(() {
@@ -220,6 +235,7 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
   @override
   Widget build(BuildContext context) {
     final m = RensiMetrics.of(context);
+    _store.tv = m.isTv;
     final categories = SettingsRegistry.categories(_store, tv: m.isTv);
     if (!categories.contains(_category) && categories.isNotEmpty) {
       _category = categories.first;
@@ -258,17 +274,12 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
   Widget _indexPane(BuildContext context, List<SettingsCategory> categories) {
     final loc = context.loc;
     final m = RensiMetrics.of(context);
-    final t = RensiType.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (m.isTv)
-          Padding(
-            padding: EdgeInsetsDirectional.only(
-                start: m.rowPadding, bottom: RensiSpace.s3),
-            child: Text(loc.nav_settings, style: t.title),
-          )
-        else
+        // En TV, sin título: con él la última sección caía fuera de la zona
+        // segura.
+        if (!m.isTv)
           Padding(
             padding: const EdgeInsets.only(bottom: RensiSpace.s3),
             child: SettingsSearchField(
@@ -276,8 +287,8 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
           ),
         Expanded(
           child: RensiFocusZone(
-            child: SingleChildScrollView(
-              padding: EdgeInsets.only(bottom: m.marginV),
+            child: _MoreBelow(
+              safeArea: m.isTv ? m.marginV : 0,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -289,9 +300,7 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
                       title: c.title(loc),
                       selected: c == _category,
                       onFocusChange: (focused) {
-                        if (!focused || !m.isTv) return;
-                        if (_inDetail) setState(() => _inDetail = false);
-                        _select(c);
+                        if (focused && m.isTv) _onIndexFocus(c);
                       },
                       onKeyEvent: m.isTv ? _onIndexKey : null,
                       onPressed: () {
@@ -316,8 +325,9 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
     final m = RensiMetrics.of(context);
     final t = RensiType.of(context);
     final searching = _query.trim().isNotEmpty;
-    final entries =
-        SettingsRegistry.visible(_store, _category, tv: m.isTv);
+    final all = SettingsRegistry.visible(_store, _category, tv: m.isTv);
+    bool isPinned(SettingsEntry e) => e is CardEntry && e.pinned;
+    final entries = [for (final e in all) if (!isPinned(e)) e];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -330,6 +340,16 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
               overflow: TextOverflow.ellipsis,
               style: t.heading),
         ),
+        if (!searching)
+          for (final e in all.where(isPinned))
+            Padding(
+              padding: const EdgeInsets.only(bottom: RensiSpace.s2),
+              child: ListenableBuilder(
+                listenable: _store,
+                builder: (context, _) =>
+                    (e as CardEntry).builder(context, _store),
+              ),
+            ),
         Expanded(
           child: Focus(
             focusNode: _detail,
@@ -386,6 +406,73 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: t.label.copyWith(color: c.text2)),
+    );
+  }
+}
+
+/// Desplaza [child] y, si queda algo por debajo, lo dice con una flecha.
+/// [safeArea]: lo que hay que dejar libre al pie de la pantalla.
+class _MoreBelow extends StatefulWidget {
+  const _MoreBelow({required this.safeArea, required this.child});
+
+  final double safeArea;
+  final Widget child;
+
+  @override
+  State<_MoreBelow> createState() => _MoreBelowState();
+}
+
+class _MoreBelowState extends State<_MoreBelow> {
+  bool _more = false;
+
+  bool _measure(ScrollMetrics metrics) {
+    final more = metrics.extentAfter > 1;
+    if (more != _more) {
+      // La medida puede llegar en plena construcción.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _more = more);
+      });
+      WidgetsBinding.instance.scheduleFrame();
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = RensiColors.of(context);
+    return Padding(
+      padding: EdgeInsets.only(bottom: widget.safeArea),
+      child: Stack(
+        children: [
+          NotificationListener<ScrollMetricsNotification>(
+            onNotification: (n) => _measure(n.metrics),
+            child: NotificationListener<ScrollUpdateNotification>(
+              onNotification: (n) => _measure(n.metrics),
+              child: SingleChildScrollView(child: widget.child),
+            ),
+          ),
+          if (_more)
+            PositionedDirectional(
+              start: 0,
+              end: 0,
+              bottom: 0,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  key: const ValueKey('ajustes:indice:sigue'),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [c.bg.withValues(alpha: 0), c.bg],
+                    ),
+                  ),
+                  child: Icon(RensiIcons.chevronDown,
+                      size: RensiMetrics.of(context).iconSize, color: c.text2),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
