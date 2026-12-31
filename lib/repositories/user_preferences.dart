@@ -5,6 +5,7 @@ import 'package:rensi_iptv/input/key_bindings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
+import 'prefs/drive_prefs.dart';
 import 'prefs/prefs_registry.dart';
 
 class UserPreferences {
@@ -767,6 +768,35 @@ class UserPreferences {
     final value = (await SharedPreferences.getInstance()).get(key);
     return value is String ? value : null;
   }
+
+  // ── Google Drive (lib/services/drive) ─────────────────────────────────────
+
+  /// Ajustes que la sincronización por Drive lleva de un aparato a otro: los de
+  /// la persona. Tamaños, gestos, volumen o decodificador son del aparato.
+  static const List<String> driveSyncedKeys = [
+    _keyLocale,
+    _keyAudioTrack,
+    _keySubtitleTrack,
+    _keyThemeMode,
+    _keyAmoled,
+    _keyAccentId,
+    _keyXmltvUrl,
+  ];
+
+  // Declaradas en `prefs/drive_prefs.dart`; aquí, los nombres de siempre.
+  static Future<bool> getDriveSyncEnabled() => driveSyncEnabled.read();
+  static Future<void> setDriveSyncEnabled(bool v) => driveSyncEnabled.write(v);
+  static Future<bool> getDriveBackupAuto() => driveBackupAuto.read();
+  static Future<void> setDriveBackupAuto(bool v) => driveBackupAuto.write(v);
+  static Future<String> getDriveAccountLabel() => driveAccountLabel.read();
+  static Future<void> setDriveAccountLabel(String v) =>
+      driveAccountLabel.write(v);
+  static Future<String> getDriveFolders() => driveFolders.read();
+  static Future<void> setDriveFolders(String v) => driveFolders.write(v);
+  static Future<String> getDriveBackupState() => driveBackupState.read();
+  static Future<void> setDriveBackupState(String v) =>
+      driveBackupState.write(v);
+
   // ── Trakt (ver lib/services/trakt/) ────────────────────────────────────────
   static const String _keyTraktEnabled = 'trakt_enabled';
   static const String _keyTraktSyncScrobble = 'trakt_sync_scrobble';
