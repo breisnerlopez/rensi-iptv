@@ -42,6 +42,7 @@ class RensiPosterCard extends StatelessWidget {
     this.favorite = false,
     this.progress,
     this.showTitle = true,
+    this.logo = false,
     this.autofocus = false,
     this.focusNode,
     this.reveal = const RensiReveal.minimal(),
@@ -69,6 +70,9 @@ class RensiPosterCard extends StatelessWidget {
   /// Avance de 0 a 1.
   final double? progress;
   final bool showTitle, autofocus;
+
+  /// La imagen es un logo de canal: entero y con aire, sin recortar.
+  final bool logo;
   final FocusNode? focusNode;
   final RensiReveal reveal;
 
@@ -139,6 +143,8 @@ class RensiPosterCard extends StatelessWidget {
             url: imageUrl,
             imageProvider: imageProvider,
             title: title,
+            logo: logo,
+            logoInset: logo ? RensiSpace.s3 : 0,
             titleInset: rating != null ? 26 : (progress != null ? 8 : 0),
           ),
         ),
@@ -258,6 +264,7 @@ class RensiLandscapeCard extends StatelessWidget {
             imageProvider: imageProvider,
             title: title,
             logo: logo,
+            framed: true,
             titleInset: progress != null ? 8 : 0,
           ),
         ),

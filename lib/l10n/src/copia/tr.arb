@@ -2,7 +2,7 @@
   "bak_title": "Yedekleme",
   "bak_status_none": "Bu cihazda henüz yedek yok.",
   "bak_status_latest": "Son yedek: {backup}",
-  "bak_local_warning": "Rensi’yi kaldırırsan uygulama klasöründeki ve USB’deki yedekler silinir. İndirilenler’dekiler korunur.",
+  "bak_local_warning": "Rensi’yi kaldırırsan uygulama klasöründeki yedekler silinir. İndirilenler’dekiler korunur.",
   "bak_create_section": "Oluştur",
   "bak_create": "Şimdi yedekle",
   "bak_create_subtitle": "Giriş bilgileriyle listeler, hesaplar, ayarlar, favoriler ve geçmiş",

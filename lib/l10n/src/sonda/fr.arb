@@ -29,5 +29,6 @@
   "son_texture_leave": "Passer à Automatique",
   "son_subs_unsupported": "Non compatible avec cet appareil",
   "son_subs_only_unsupported": "Ce titre n'a que des sous-titres en image, que cet appareil ne peut pas afficher. Cherchez en ligne ou chargez un fichier",
-  "son_texture_only_direct": "Avec la sortie Texture, cette TV n'affiche l'image qu'avec le matériel direct."
+  "son_texture_only_direct": "Avec la sortie Texture, cette TV n'affiche l'image qu'avec le matériel direct.",
+  "son_software_too_big": "Cet appareil ne peut pas lire cette vidéo en mode logiciel : elle sera saccadée. Choisis « Automatique » pour le décodage vidéo dans les réglages"
 }

@@ -251,6 +251,20 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('los filtros caben enteros, sin pestaña cortada',
+        (tester) async {
+      for (final code in ['es', 'en']) {
+        await _start(tester, locale: Locale(code));
+        final last = find.byKey(const ValueKey('f:buscar:filtro:wishlist'));
+        expect(tester.getRect(last).right, lessThanOrEqualTo(960 - 27),
+            reason: code);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+        await tearDownHarness();
+      }
+      await setUpHarness();
+    });
+
     testWidgets('con la búsqueda ya puesta, ATRÁS sale: no se escribió aquí',
         (tester) async {
       await _start(tester,

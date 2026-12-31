@@ -14,6 +14,7 @@ private class MotorFalso : MotorPlano<String> {
     val pasos: MutableList<String> = Collections.synchronizedList(mutableListOf())
     val validas = Collections.synchronizedSet(mutableSetOf("A", "B"))
     @Volatile var audio = "1"
+    @Volatile var pausa = "no"
     @Volatile var atasco: CountDownLatch? = null
     private var ref = 100L
 
@@ -22,6 +23,7 @@ private class MotorFalso : MotorPlano<String> {
     override fun borrarReferencia(ref: Long) { pasos += "ref-$ref" }
     override fun texto(handle: Long, nombre: String): String {
         if (nombre == "current-tracks/audio/id") return audio
+        if (nombre == "pause") return pausa
         pasos += "$handle lee $nombre"
         return "v"
     }
@@ -37,7 +39,14 @@ class MpvPlaneBindingTest {
     private val motor = MotorFalso()
     private val cola = ColaMpv(limiteMs = 200)
     private val avisos: MutableList<Pair<String, Any?>> = Collections.synchronizedList(mutableListOf())
-    private fun une() = MpvPlaneBinding(motor, cola, { it() }, { _, _ -> }) { e, d -> avisos += e to d["handle"] }
+    private val pendientes: MutableList<() -> Unit> = Collections.synchronizedList(mutableListOf())
+    private fun pasaElTiempo() {
+        vacia()
+        while (pendientes.isNotEmpty()) pendientes.removeAt(0)()
+        vacia()
+    }
+    private fun tamanos() = motor.pasos.filter { "surface-size" in it }.map { it.substringAfter('=') }
+    private fun une() = MpvPlaneBinding(motor, cola, { it() }, { _, _ -> }, { _, f -> pendientes += f }) { e, d -> avisos += e to d["handle"] }
     private val union = une()
 
     private fun vacia() = cola.encola {}.get(5, TimeUnit.SECONDS)
@@ -77,6 +86,48 @@ class MpvPlaneBindingTest {
         vacia()
         assertTrue("8 vo=mediacodec_embed" in motor.pasos)
         assertFalse(motor.pasos.any { "surface-size" in it || "gpu" in it })
+    }
+
+    @Test fun `en pausa, un tamano nuevo se dibuja mas de una vez y acaba en el bueno`() {
+        union.superficie("A")
+        union.asocia(7, "no", "gpu")
+        union.mide(1440, 1080)
+        pasaElTiempo()
+        assertEquals("reproduciendo basta una vez", listOf("1440x1080"), tamanos())
+
+        motor.pausa = "yes"
+        motor.pasos.clear()
+        union.mide(1920, 1080) // Estirar
+        pasaElTiempo()
+        // mpv ignora un valor repetido: el de en medio tiene que ser distinto.
+        assertEquals(listOf("1920x1080", "1920x1082", "1920x1080"), tamanos())
+
+        motor.pasos.clear()
+        union.mide(1440, 1080) // Ajustar
+        pasaElTiempo()
+        assertEquals(listOf("1440x1080", "1440x1082", "1440x1080"), tamanos())
+    }
+
+    @Test fun `en pausa, los redibujados viejos no pisan un tamano o un reproductor nuevos`() {
+        motor.pausa = "yes"
+        union.superficie("A")
+        union.asocia(7, "no", "gpu")
+        union.mide(1920, 1080)
+        vacia()
+        union.mide(1440, 1080)
+        pasaElTiempo()
+        assertEquals(listOf("1920x1080", "1440x1080", "1440x1082", "1440x1080"), tamanos())
+
+        motor.pasos.clear()
+        union.mide(800, 600)
+        vacia()
+        union.asocia(8, "mediacodec")
+        pasaElTiempo()
+        assertEquals(listOf("800x600"), tamanos())
+        // Con MediaCodec escala el compositor: nada que redibujar.
+        union.mide(640, 480)
+        pasaElTiempo()
+        assertEquals(listOf("800x600"), tamanos())
     }
 
     @Test fun `sin audio nunca pone vid=no`() {

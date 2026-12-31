@@ -562,11 +562,13 @@ class _ChannelCell extends StatelessWidget {
               logo,
               const SizedBox(width: RensiSpace.s2),
               Expanded(
+                // Entero en dos líneas antes que cortado en una.
                 child: Text(
                   channel.name,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: t.bodyStrong.copyWith(
+                  style: t.label.weight(700).copyWith(
+                      height: 1.15,
                       color: focused || active ? tone.primary : c.text2),
                 ),
               ),

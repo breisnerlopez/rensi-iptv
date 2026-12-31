@@ -18,7 +18,7 @@ void main() {
     expect(find.textContaining('Preparando…'), findsOneWidget);
     await b.esperaReal(const Duration(milliseconds: 8100));
     await b.avanza(_s);
-    expect(b.motor.ordenes, ['open pelicula.mkv @0s', 'open pelicula.mkv @0s']);
+    expect(b.motor.ordenes, ['open pelicula.mkv', 'open pelicula.mkv']);
     expect(b.capas(), isEmpty);
 
     // El reintento también se cuelga: el contador empieza de nuevo.

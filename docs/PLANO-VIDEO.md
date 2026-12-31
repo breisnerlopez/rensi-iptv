@@ -82,6 +82,13 @@ el compositor de hardware la escala y la procesa. Flutter pinta los controles en
     aviso de bloqueo ofrece pasar a «Automática».
     Con el error a la vista mpv queda parado (`_held`): zapear, reelegir o reintentar montan antes el plano y
     vuelven a tener su reintento. Nunca sonido sin imagen.
+17. **Con `vo=gpu` y en pausa, un tamaño nuevo se dibuja tres veces** (`MpvPlaneBinding.mide`): el primer dibujo cae en
+    el búfer que EGL ya tenía con el tamaño viejo y, sin más fotogramas, se quedaba recortado (061). mpv ignora un
+    valor igual al que tiene, así que entre medias se le da uno distinto.
+18. **«Software» elegido a mano con más de 1080p** se reproduce, pero avisa: en la TV de 65, 4K de 10 bits perdió 348
+    cuadros en 24 s (061). El respaldo automático nunca lo intenta.
+19. **No decidas nada con `estimated-frame-number` ni `container-fps`:** hay archivos que no declaran la cadencia, y mpv
+    deja entonces el primero en 0 con la imagen a la vista. De ahí salía el `no_video` de la sonda QA.
 
 ## Decodificador × salida en TV MediaTek
 

@@ -29,5 +29,6 @@
   "son_texture_leave": "Zu Automatisch wechseln",
   "son_subs_unsupported": "Auf diesem Gerät nicht unterstützt",
   "son_subs_only_unsupported": "Dieser Titel hat nur Bild-Untertitel, die dieses Gerät nicht anzeigen kann. Suche online oder lade eine Datei",
-  "son_texture_only_direct": "Mit der Ausgabe „Textur“ zeigt dieser TV nur bei direkter Hardware-Decodierung ein Bild."
+  "son_texture_only_direct": "Mit der Ausgabe „Textur“ zeigt dieser TV nur bei direkter Hardware-Decodierung ein Bild.",
+  "son_software_too_big": "Dieses Gerät schafft dieses Video per Software nicht: Es wird ruckeln. Wähle in den Einstellungen bei „Video-Dekodierung“ die Option „Automatisch“"
 }

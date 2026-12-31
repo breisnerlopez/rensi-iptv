@@ -116,6 +116,7 @@ montado.
 | Tema | `theme_mode` | no | sí | `theme_mode` | `dark` |
 | AMOLED (negro puro) | `amoled_enabled` | sí | sí | `amoled_enabled` | `false` |
 | Color de acento | `accent_id` | sí | sí | `accent_id` | — |
+| Personalizar Inicio | `home_customize` | sí | sí | — | — |
 | Tamaño del texto | `tv_text_scale` | sí | no | `tv_text_scale` | `1.0` |
 | Reducir animaciones | `tv_reduce_motion` | sí | sí | `tv_reduce_motion` | `false` |
 | Márgenes de pantalla | `tv_overscan` | sí | no | `tv_overscan` | `0.0` |
@@ -183,6 +184,7 @@ montado.
 | Ajuste | Id | TV | Teléfono | Clave | Por defecto |
 |---|---|---|---|---|---|
 | Ayuda | `help` | sí | sí | — | — |
+| Preparar la película en la ficha | `index_ahead` | sí | no | `index_ahead` | `false` |
 | Borrar todo el historial | `clear_history` | sí | sí | — | — |
 | Desarrollador | `developer` | sí | sí | — | — |
 | Actualizaciones | `updates` | sí | sí | — | — |
@@ -233,7 +235,7 @@ montado.
 | `catalog_*` | en el propio catálogo | catálogo |
 | `home_rows` | en el propio Inicio | navegación |
 | `remote_bindings_v1` | Mando | remapeo del mando |
-| `trakt_*` | Cuentas | Trakt |
+| `trakt_*` (con `trakt_send`, «Enviar a Trakt lo que veo») | Cuentas | Trakt |
 | `drive_*` | Cuentas | Google Drive |
 | `cast_*` | Enviar a la TV | casting |
 | `dl_*` | Descargas | descargas |

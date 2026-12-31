@@ -124,6 +124,15 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await letDataIn(tester);
     expect(await UserPreferences.getCastTvName(), 'Salón');
+    // El nombre nuevo reabre el receptor y tarda (genera su certificado):
+    // apagarlo a medias deja vivo su temporizador.
+    // `starting` a secas no basta: aún puede no haber empezado.
+    final receiver = CastReceiverRuntime.instance;
+    bool reopened() => receiver.deviceName == 'Salón' && !receiver.starting;
+    for (var i = 0; i < 400 && !reopened(); i++) {
+      await letDataIn(tester);
+    }
+    expect(reopened(), isTrue);
     await tester.runAsync(CastReceiverRuntime.instance.stop);
   });
 
@@ -135,7 +144,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Enviar a la TV').first);
     await letDataIn(tester);
-    await tester.tap(find.byType(SwitchListTile).first);
+    await tester.tap(find.byType(RensiSwitchMark).first);
     await letDataIn(tester);
     expect(await UserPreferences.getCastVolumeKeys(), isFalse);
     expect(tester.takeException(), isNull);

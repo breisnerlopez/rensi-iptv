@@ -196,5 +196,7 @@
   "aju_drive_sync_locked": "要同步，请先用密码保护备份",
   "aju_list_edit": "编辑列表",
   "aju_list_no_access": "缺少登录信息",
-  "aju_list_no_access_help": "此列表恢复时不含登录信息。请补全后继续观看：你的收藏和历史记录仍然保留。"
+  "aju_list_no_access_help": "此列表恢复时不含登录信息。请补全后继续观看：你的收藏和历史记录仍然保留。",
+  "aju_ahead": "在详情页预先准备影片",
+  "aju_ahead_help": "在“播放”上停留几秒时，应用会提前下载索引，让影片更快开始。仅在账号允许两个或更多连接时有效。"
 }

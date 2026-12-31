@@ -12,6 +12,7 @@ import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/backup/source_references.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/history_received.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/sync/merge_rules.dart';
@@ -263,6 +264,12 @@ class HistorySync extends SyncCollection {
         }
         final existing = await service.getWatchHistory(playlistId, id);
         final series = d['s'] as String? ?? existing?.seriesId;
+        final at = sources.toLocal(r.at);
+        // Antes de guardarla: quien la vea ya sabe que no es de aquí.
+        if (existing == null ||
+            existing.lastWatched.difference(at).inSeconds != 0) {
+          HistoryReceived([(playlistId: playlistId, at: at)]).emit();
+        }
         await service.saveWatchHistory(WatchHistory(
           playlistId: playlistId,
           contentType: ContentType.values[type],
@@ -270,7 +277,7 @@ class HistorySync extends SyncCollection {
           seriesId: series,
           watchDuration: Duration(milliseconds: d['p'] as int? ?? 0),
           totalDuration: Duration(milliseconds: d['d'] as int? ?? 0),
-          lastWatched: sources.toLocal(r.at),
+          lastWatched: at,
           imagePath: d['i'] as String? ??
               existing?.imagePath ??
               await _references.image(playlistId, ContentType.values[type], id,
@@ -346,7 +353,9 @@ class FavoritesSync extends SyncCollection {
     for (final k in keys) {
       final r = changes[k]!, d = r.data, mine = local[k]?.last;
       if (d == null || !r.isAlive) {
-        for (final f in local[k] ?? const <Favorite>[]) {
+        final gone = local[k] ?? const <Favorite>[];
+        SavedReceived(goneFavorites: {for (final f in gone) _rowOf(f)}).emit();
+        for (final f in gone) {
           await _db.deleteFavorite(f.id);
         }
         done.add(k);
@@ -359,7 +368,7 @@ class FavoritesSync extends SyncCollection {
       final m3u = ids[(playlistId, stream)];
       if (sources.isM3u(source) && m3u == null) continue;
       final at = sources.toLocal(r.at);
-      await _db.restoreFavorite(Favorite(
+      final saved = Favorite(
         id: mine?.id ?? const Uuid().v4(),
         playlistId: playlistId,
         contentType: ContentType.values[type],
@@ -375,11 +384,19 @@ class FavoritesSync extends SyncCollection {
             ? sources.toLocal(d['c'] as int)
             : at,
         updatedAt: at,
-      ));
+      );
+      // Antes de guardarlo: quien lo vea ya sabe que no es de aquí.
+      SavedReceived(favorites: [
+        (row: _rowOf(saved), at: saved.createdAt, had: mine?.createdAt),
+      ]).emit();
+      await _db.restoreFavorite(saved);
       done.add(k);
     }
     return done;
   }
+
+  static String _rowOf(Favorite f) =>
+      '${f.playlistId}|${f.contentType.name}|${f.streamId}';
 
   @override
   void announce() => EventBus().emit('favorites_changed', null);
@@ -397,6 +414,7 @@ class WishlistSync extends SyncCollection {
   bool same(Map<String, dynamic> a, Map<String, dynamic> b) => true;
 
   static String keyOf(TmdbSearchResult r) => '${r.mediaType.name}|${r.id}';
+  static String _wishOf(TmdbSearchResult r) => '${r.id}|${r.mediaType.name}';
 
   @override
   Future<SyncContents> read(SyncSources sources) async => SyncContents({
@@ -417,10 +435,15 @@ class WishlistSync extends SyncCollection {
       };
       final mine = items[key], data = value.data;
       if (data == null || !value.isAlive) {
-        if (mine != null) await TmdbWishlistService.remove(mine);
+        if (mine != null) {
+          SavedReceived(goneWishes: {_wishOf(mine)}).emit();
+          await TmdbWishlistService.remove(mine);
+        }
       } else if (mine == null) {
         try {
-          await TmdbWishlistService.toggle(TmdbSearchResult.fromJson(data));
+          final wish = TmdbSearchResult.fromJson(data);
+          SavedReceived(wishes: {_wishOf(wish)}).emit();
+          await TmdbWishlistService.toggle(wish);
         } catch (_) {
           continue;
         }

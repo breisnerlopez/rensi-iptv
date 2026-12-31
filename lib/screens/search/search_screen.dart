@@ -1004,7 +1004,7 @@ class _FilterBar extends StatelessWidget {
       (SearchFilter.people, l.bus_row_people),
       (SearchFilter.studio, l.search_filter_studios),
       (SearchFilter.genre, l.search_filter_genre),
-      (SearchFilter.wishlist, l.search_filter_wishlist),
+      (SearchFilter.wishlist, l.dp5_filter_wishlist),
     ];
     final text = RensiType.of(context).label;
     final line = MediaQuery.textScalerOf(context).scale(text.fontSize!) *
@@ -1036,9 +1036,11 @@ class _FilterBar extends StatelessWidget {
                 key: ValueKey('f:buscar:filtro:${filter.name}'),
                 label: label,
                 selected: filter == current,
+                dense: m.isTv,
                 onPressed: () => onFilter(filter),
               ),
-              const SizedBox(width: RensiSpace.s2),
+              if (filter != filters.last.$1)
+                SizedBox(width: m.isTv ? RensiSpace.s1 : RensiSpace.s2),
             ],
           ],
         ),

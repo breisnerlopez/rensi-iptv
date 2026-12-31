@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/utils/provider_title.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/repositories/catalog_repository.dart';
@@ -29,7 +30,7 @@ class UpNextCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final a = actions ?? DiscoveryActions();
     return RensiLandscapeCard(
-      title: item.title,
+      title: cleanProviderTitle(item.title),
       subtitle: DiscoveryLabels.upNext(context.loc, item),
       imageUrl: item.image,
       badge: item.version.label,
@@ -64,7 +65,7 @@ class NewEpisodesCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final a = actions ?? DiscoveryActions();
     return RensiLandscapeCard(
-      title: item.title,
+      title: cleanProviderTitle(item.title),
       subtitle: DiscoveryLabels.newEpisodes(context.loc, item),
       imageUrl: item.image,
       isNew: item.episodes.isNotEmpty,

@@ -1,6 +1,8 @@
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/repositories/favorites_repository.dart';
+import 'package:rensi_iptv/repositories/prefs/drive_prefs.dart';
 import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:rensi_iptv/utils/adult_content.dart';
@@ -106,15 +108,19 @@ class TraktSync {
       // La marca solo avanza si todo lo anterior salió bien; apagado, conserva
       // la suya para bajarlo al encenderlo.
       store.activities = store.activities.withWatchlist(act.watchlist);
+      // La lista de seguimiento trae títulos que quizá no se habían visto.
+      await library.linkByTitle();
     }
     store.lastSyncAt = _now();
+    await _countReceived(options);
 
     // Lo de antes de conectar (o de restaurar una copia) pide permiso, salvo
     // que ya lo diera y no cupiera entonces en la cola.
     final ask = [
       for (final o in up.old)
         if (!store.approved.contains(o.target) &&
-            store.decision != TraktUploadDecision.downloadOnly)
+            store.decision != TraktUploadDecision.downloadOnly &&
+            outbox.admits(o))
           o,
     ]..sort((a, b) => a.at.compareTo(b.at));
     final plan = TraktUploadPlan(ask);
@@ -124,6 +130,18 @@ class TraktSync {
     await store.saveCache();
     await outbox.flush(fresh: media);
     return TraktSyncResult(localWrites: writes, plan: plan);
+  }
+
+  /// Cuánto hay de Trakt aquí y cuánto está en las listas: lo que enseña la
+  /// línea «Última sincronización».
+  Future<void> _countReceived(TraktSyncOptions options) async {
+    final all = store.remote.received(
+      history: options.history,
+      progress: options.progress,
+      watchlist: options.watchlist,
+    );
+    store.received = all.length;
+    store.matched = (await library.availableWishes(all)).length;
   }
 
   /// Quita de la cola lo que se ocultó o bloqueó mientras esperaba. Quitar algo
@@ -164,6 +182,7 @@ class TraktSync {
         at: o.at,
         progress: o.progress,
         bulk: true,
+        ambiguous: o.ambiguous,
         session: store.session,
       ));
     }
@@ -176,16 +195,30 @@ class TraktSync {
     final act = await client.lastActivities();
     final old = store.activities;
     final first = store.lastSyncAt == null;
-    final moviesNew = first || act.moviesWatched != old.moviesWatched;
-    final showsNew = first || act.episodesWatched != old.episodesWatched;
+    final uncounted = store.remote.plays == null;
+    final moviesNew =
+        first || uncounted || act.moviesWatched != old.moviesWatched;
+    final showsNew =
+        first || uncounted || act.episodesWatched != old.episodesWatched;
     final playbackNew = first ||
         moviesNew ||
         showsNew ||
         act.moviesPaused != old.moviesPaused ||
         act.episodesPaused != old.episodesPaused;
-    if (moviesNew) await _pullMovies();
-    if (showsNew) await _pullShows();
-    if (!playbackNew) return act;
+    try {
+      if (moviesNew) await _pullMovies();
+      if (showsNew) await _pullShows();
+    } catch (_) {
+      // Contadas a medias no valen: la próxima vez se bajan otra vez las dos.
+      if (uncounted) store.remote.plays = null;
+      rethrow;
+    }
+    if (!playbackNew) {
+      // Aunque en Trakt no haya cambiado nada, el catálogo de aquí sí pudo: los
+      // títulos se buscaron quizá antes de que se cargara.
+      if (await library.linkByTitle() > 0) await store.saveCache();
+      return act;
+    }
     await _pullPlayback();
     await library.linkByTitle();
     // Primero la copia y luego la marca: al revés, un cierre entre medias daría
@@ -199,8 +232,11 @@ class TraktSync {
     final list = await client.watchedMovies();
     final r = store.remote;
     r.watched.removeWhere((k, _) => k.startsWith('m:'));
+    final plays = r.plays ??= {}
+      ..removeWhere((k, _) => k.startsWith('m:'));
     for (final m in list) {
       r.watched[m.ref.key] = m.watchedAt;
+      plays[m.ref.key] = m.plays;
       r.titles[m.ref.key] = (m.ref.title, m.ref.year, m.runtimeMinutes);
     }
   }
@@ -209,10 +245,14 @@ class TraktSync {
     final list = await client.watchedShows();
     final r = store.remote;
     r.watched.removeWhere((k, _) => k.startsWith('e:'));
+    final plays = r.plays ??= {}
+      ..removeWhere((k, _) => k.startsWith('e:'));
     for (final s in list) {
       r.titles['s:${s.tmdb}'] = (s.title, s.year, s.runtimeMinutes);
       for (final e in s.episodes.entries) {
-        r.watched['e:${s.tmdb}:${e.key.$1}:${e.key.$2}'] = e.value;
+        final key = 'e:${s.tmdb}:${e.key.$1}:${e.key.$2}';
+        r.watched[key] = e.value;
+        plays[key] = s.plays[e.key] ?? 1;
       }
     }
   }
@@ -249,6 +289,15 @@ class TraktSync {
     return w > p ? w : p;
   }
 
+  /// El usuario quitó estos vistos aquí: lo que Trakt sabe hoy de ellos no se
+  /// vuelve a escribir; lo que cambie allí después, sí.
+  void keepAway(Iterable<String> keys) {
+    for (final k in keys) {
+      final stamp = _remoteStamp(k);
+      if (stamp > 0) store.applied[k] = stamp;
+    }
+  }
+
   /// Aplica lo de Trakt aquí y apunta en [up] lo que falta allí.
   Future<int> _merge(
     TraktSyncOptions options,
@@ -261,6 +310,15 @@ class TraktSync {
     final entries = await library.resolve(rows);
     store.forgetLostSources(
         await library.existingSources(store.appliedTo.values.toSet()));
+    final present = <String, Set<String>>{};
+    final unsure = <String>{};
+    for (final e in entries) {
+      final ref = e.id.ref;
+      ref == null
+          ? unsure.add(e.row.playlistId)
+          : (present[ref.key] ??= {}).add(e.row.playlistId);
+    }
+    store.forgetRemovedRows(present, unsure);
 
     // Un título puede tener varias filas (dos copias, dos listas): la más
     // reciente representa la posición; con que una esté entera, está visto.
@@ -324,6 +382,9 @@ class TraktSync {
               ? options.history
               : options.progress;
           if (!wanted || store.applied[key] == _remoteStamp(key)) break;
+          // Se desmarcó aquí después de eso: no se repone, aunque Trakt lo
+          // devuelva con otra fecha (redondea) o acabe de recibirlo.
+          if (_remoteStamp(key) <= (store.unwatched[key] ?? 0)) break;
           if (entry != null) {
             if (await _write(key, action, entry: entry)) writes++;
           } else {
@@ -364,10 +425,20 @@ class TraktSync {
     );
   }
 
-  /// Lo anterior a «Solo descargar» no se envía nunca.
+  /// Lo anterior a «Solo lo nuevo» no se envía nunca. Lo visto con el envío
+  /// apagado lo para después [TraktOutbox.admits].
   bool _mayUpload(TraktLocalEntry e) {
     final ref = e.id.ref!;
+    // Fechado en el futuro (el reloj de la TV estaba mal): no se sabe si se vio
+    // con el envío encendido, y Trakt lo registraría en una fecha absurda.
+    if (e.row.lastWatched.difference(_now()) > const Duration(days: 1)) {
+      return false;
+    }
     if (e.id.private || !e.id.confident || store.excluded.contains(ref.key)) return false;
+    // Se vio en otro aparato: contarlo a Trakt es cosa de aquel.
+    if (store.isForeign(e.row.playlistId, e.row.lastWatched)) {
+      return false;
+    }
     final since = store.connectedAt;
     return store.decision != TraktUploadDecision.downloadOnly ||
         since == null ||
@@ -512,9 +583,12 @@ class TraktSync {
 
   /// Reaplica lo ya bajado, sin red: tras abrir por primera vez una serie, sus
   /// episodios acaban de aparecer en el catálogo.
+  /// O tras cargar el catálogo: los títulos sin id se buscan en él otra vez.
   Future<int> applyKnown(TraktSyncOptions options, {String? preferred}) async {
+    final linked = await library.linkByTitle();
     final n = await _merge(options, preferred, _Uploads());
-    if (n > 0) {
+    if (store.lastSyncAt != null) await _countReceived(options);
+    if (n > 0 || linked > 0) {
       await store.save();
       await store.saveCache();
     }
@@ -531,8 +605,40 @@ class TraktSync {
     return applyKnown(options, preferred: preferred);
   }
 
+  /// El envío se enciende de nuevo: lo añadido y quitado en «Mi lista» mientras
+  /// estuvo apagado se queda solo aquí.
+  Future<void> muteWishes() async {
+    // Sin copia común aún no se ha comparado nada: ya se pedirá permiso.
+    if (store.wishBefore == null) return;
+    final local = {
+      for (final i in await TmdbWishlistService.getItems())
+        '${i.id}|${i.mediaType.name}',
+      ...(await library.favorites()).byKey.keys,
+    };
+    store.mutedAdds.addAll(local.difference(store.wishBase));
+    store.mutedRemovals.addAll(store.wishBase.difference(local));
+  }
+
+  /// Hasta cuándo llega lo visto aquí. Con el reloj atrasado respecto a cuando
+  /// se vio, «ahora» no bastaría para dejarlo atrás.
+  Future<DateTime> seenUntil() async {
+    final now = _now();
+    var last = now;
+    for (final r in await _history.getAllWatchHistory()) {
+      if (r.lastWatched.isAfter(last) &&
+          r.lastWatched.difference(now) <= const Duration(days: 1)) {
+        last = r.lastWatched;
+      }
+    }
+    return last;
+  }
+
   // ── Deseos ────────────────────────────────────────────────────────────────
 
+  /// «Mi lista» es una sola: los títulos guardados sin estar en ninguna lista
+  /// (los deseos) y los favoritos de película y serie. Con el envío encendido,
+  /// añadir o quitar en un sitio lo hace en el otro. Apagado, los favoritos no
+  /// se mueven por lo que pase en Trakt: solo entran y salen deseos.
   Future<void> _syncWatchlist(
     _Uploads up, {
     required bool changed,
@@ -540,14 +646,63 @@ class TraktSync {
     final items = await TmdbWishlistService.getItems();
     String keyOf(TmdbSearchResult i) => '${i.id}|${i.mediaType.name}';
     final byKey = {for (final i in items) keyOf(i): i};
-    final local = byKey.keys.toSet();
+    await store.keepForeignWishes(byKey.keys.toSet());
+    final favs = await library.favorites();
+    final known = store.wishFavorites;
+    final local = {
+      ...byKey.keys,
+      ...favs.byKey.keys,
+      // Su favorito sigue ahí, pero hoy no se reconoce (catálogo sin cargar,
+      // categoría recién ocultada): no se ha quitado.
+      for (final e in (known ?? const {}).entries)
+        if (e.value.any(favs.rows.contains)) e.key,
+    };
+    var lost = false;
+    for (final e in (known ?? const <String, List<String>>{}).entries) {
+      // Se fue con su lista: si está en Trakt, vuelve como deseo.
+      if (!local.contains(e.key) &&
+          !e.value.any((r) => favs.playlists.contains(r.split('|').first))) {
+        if (store.wishBase.remove(e.key)) lost = true;
+      }
+    }
+    store.wishFavorites = {
+      for (final e in (known ?? const <String, List<String>>{}).entries)
+        if (local.contains(e.key) && e.value.any(favs.rows.contains))
+          e.key: e.value,
+      for (final e in favs.byKey.entries)
+        e.key: [for (final f in e.value) TraktFavorites.rowKey(f)],
+    };
     final before = store.wishBefore ??= {...local};
-    if (!changed && local.length == store.wishBase.length &&
+    // Los favoritos de antes de que contaran no suben sin permiso.
+    if (known == null) before.addAll(favs.byKey.keys);
+    // Lo que aún no está en Trakt pudo llegar de otro aparato antes de que se
+    // señalara: con la sincronización de Drive encendida, se pregunta.
+    if (!store.savedOriginKnown) {
+      if (await driveSyncEnabled.read()) {
+        before.addAll(local.difference(store.wishBase));
+      }
+      store.savedOriginKnown = true;
+    }
+    // Callados mientras sigan como estaban: si después se quita y se vuelve a
+    // añadir con el envío encendido, eso ya es algo nuevo.
+    store.mutedAdds.retainAll(local);
+    store.mutedRemovals.removeAll(local);
+    before.retainAll(local);
+    store.excluded.removeWhere((k) => k.contains('|') && !local.contains(k));
+    if (!changed &&
+        !lost &&
+        store.remote.wishes != null &&
+        local.length == store.wishBase.length &&
         local.containsAll(store.wishBase)) {
       return;
     }
     final remoteItems = await client.watchlist();
     final remote = {for (final t in remoteItems) t.wishKey: t};
+    store.remote.wishes = remote.keys.toSet();
+    for (final t in remoteItems) {
+      store.remote.titles['${t.isShow ? 's' : 'm'}:${t.tmdb}'] ??=
+          (t.title, t.year, null);
+    }
     // Lo que espera en la cola ya cuenta como hecho.
     final there = remote.keys.toSet();
     for (final o in store.outbox) {
@@ -560,8 +715,21 @@ class TraktSync {
       remote: there,
     );
 
+    // Vuelve desde Trakt: quitarlo aquí después ya es cosa de este aparato.
+    store.mutedRemovals.removeAll(m.addLocal);
+
     for (final k in m.removeLocal) {
-      await TmdbWishlistService.remove(byKey[k]!);
+      if (byKey[k] case final item?) await TmdbWishlistService.remove(item);
+      final rows = favs.byKey[k];
+      // Solo recibiendo, un favorito es de este aparato: no se toca.
+      if (rows == null || !client.mayWrite()) {
+        // Tampoco se devuelve allí lo que el usuario quitó allí.
+        if (byKey[k] == null) store.mutedAdds.add(k);
+        continue;
+      }
+      await FavoritesRepository()
+          .removeFavorites([for (final f in rows) f.id], forgetWish: false);
+      store.wishFavorites!.remove(k);
     }
     // Se insertan al principio: del más antiguo al más reciente.
     for (final t in remoteItems.reversed) {
@@ -589,13 +757,20 @@ class TraktSync {
     final now = _now();
     final private = await library.privateTitles(m.addRemote.toSet());
     for (final k in m.addRemote) {
-      if (private.contains(k) || isAdultTitle(byKey[k]!.title)) continue;
+      final title = byKey[k]?.title ?? favs.byKey[k]?.first.name;
+      // Sin título: un favorito que hoy no se reconoce.
+      if (title == null || private.contains(k) || isAdultTitle(title)) continue;
+      // Se guardó en otro aparato: contarlo a Trakt es cosa de aquel.
+      final own = byKey.containsKey(k) && !store.isForeignWish(k) ||
+          (favs.byKey[k] ?? const []).any((f) =>
+              !store.isForeignFavorite(TraktFavorites.rowKey(f), f.createdAt));
+      if (!own) continue;
       // Con la lista de Trakt llena, insistir en cada vuelta no la vacía.
       if (store.excluded.contains(k) || store.accountLimitHit) continue;
       (before.contains(k) ? up.old : up.recent).add(TraktOp(
         type: TraktOpType.wishAdd,
         target: k,
-        title: byKey[k]!.title,
+        title: title,
         at: now,
         bulk: true,
       ));

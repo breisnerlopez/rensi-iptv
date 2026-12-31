@@ -175,6 +175,27 @@ void main() {
       expect((await zorro()).progress, isNull);
     });
 
+    test('«vista» guarda el título original, no el limpio', () async {
+      const raw = 'La Muestra [60 FPS] (DUAL) (2024)';
+      await db.insertVodStreams([
+        VodStream(
+            streamId: 'cruda',
+            name: raw,
+            streamIcon: '',
+            categoryId: 'v1',
+            rating: '',
+            rating5based: 0,
+            containerExtension: 'mkv',
+            playlistId: catalogPlaylist.id,
+            createdAt: DateTime(2026)),
+      ]);
+      final r = repo();
+      final e = (await r.entriesById(['cruda']))['cruda']!;
+      expect(e.title, 'La Muestra');
+      await r.setMovieWatched((await r.resolve(e))!, true);
+      expect((await db.select(db.watchHistories).getSingle()).title, raw);
+    });
+
     test('posición de un título', () async {
       expect(await repo().indexOf(const CatalogQuery(scope: all), '${catalogPlaylist.id}|1'), 3);
       expect(await repo().indexOf(const CatalogQuery(scope: all), '${catalogPlaylist.id}|no'), isNull);

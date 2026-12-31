@@ -59,10 +59,11 @@ void main() {
     expect(tester.takeException(), isNull,
         reason: 'el home de una playlist vacía no debe crashear');
     expect(find.byType(XtreamCodeHomeScreen), findsOneWidget);
-    // Estado vacío decente (no un "—" en blanco) + foco garantizado.
-    expect(find.textContaining('no hay películas'), findsOneWidget,
-        reason: 'debe mostrar un estado vacío útil, no un placeholder en blanco');
-    expect(focusedInfo(), contains('Buscar'),
-        reason: 'el mando debe tener un objetivo de foco en el home vacío');
+    // El servidor no contesta: no se sabe si la lista está vacía, así que no se
+    // afirma. Se dice que falló, con el foco en reintentar.
+    expect(find.textContaining('no hay películas'), findsNothing);
+    expect(find.text('Cargando tu lista…'), findsNothing);
+    expect(focusedInfo(), contains('Reintentar'),
+        reason: 'el mando debe tener un objetivo de foco');
   }, timeout: const Timeout(Duration(seconds: 60)));
 }

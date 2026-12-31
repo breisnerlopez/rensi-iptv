@@ -19,7 +19,6 @@ import 'package:rensi_iptv/qa/qa_bridge.dart';
 import 'package:rensi_iptv/qa/qa_player_probe.dart';
 import 'package:rensi_iptv/services/cinema/engine_features.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
-import 'package:rensi_iptv/services/cinema/engine_features.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/player_state.dart' as rensi;
@@ -664,6 +663,89 @@ void main() {
         engine.state.copyWith(position: const Duration(minutes: 59, seconds: 35));
     await play(t, 20, avsync: '0.0');
     await quiet('el vídeo acaba antes que el sonido');
+    await close(t);
+  });
+
+  // Archivos que no declaran la cadencia: mpv no da `container-fps` y su
+  // `estimated-frame-number` se queda en 0 con la imagen a la vista (pedido 061).
+  for (final decoder in ['auto', 'hw_copy', 'software']) {
+    testPlane('sin cadencia declarada ($decoder): ni respaldo ni reapertura',
+        (t) async {
+      await open(t, surface: '', facts: const {
+        'isTelevision': true,
+        'socManufacturer': 'Mediatek'
+      }, extra: {
+        'video_decoder_mode': decoder
+      });
+      props.addAll(healthy);
+      props.remove('container-fps');
+      props['estimated-frame-number'] = '0';
+      await play(t, 6);
+      engine.ordenes.clear();
+      final lines = await logged(() => play(t, 90));
+      expect(lines, isEmpty);
+      expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty);
+      expect(find.byType(PlaneVideoView), findsOneWidget);
+      expect(find.text('Intentar de nuevo'), findsNothing);
+      await close(t);
+    });
+  }
+
+  for (final (decoder, w, h, warns) in [
+    ('software', 3840, 2160, true),
+    ('software', 1920, 1080, false),
+    ('auto', 3840, 2160, false),
+  ]) {
+    testPlane('$decoder con ${w}x$h: ${warns ? 'avisa una vez' : 'sin aviso'}',
+        (t) async {
+      await open(t, surface: '', facts: const {
+        'isTelevision': true,
+        'socManufacturer': 'Mediatek'
+      }, extra: {
+        'video_decoder_mode': decoder
+      });
+      Finder notice() => find.textContaining('no puede con este vídeo por software');
+      // ignore: invalid_use_of_protected_member
+      void size() => engine.videoParamsController
+          .add(VideoParams(w: w, h: h, dw: w, dh: h));
+      size();
+      await settle(t, 500);
+      expect(notice(), warns ? findsOneWidget : findsNothing);
+      await settle(t, 6000);
+      size(); // vuelve de INICIO o se reabre: no se repite
+      await settle(t, 500);
+      expect(notice(), findsNothing);
+      await close(t);
+    });
+  }
+
+  testPlane('cambiar la pantalla en pausa manda la geometría de cada modo',
+      (t) async {
+    addTearDown(() => rensi.PlayerState.videoFit.value = BoxFit.contain);
+    await open(t, surface: '', facts: const {
+      'isTelevision': true,
+      'socManufacturer': 'Mediatek'
+    }, extra: {
+      'video_decoder_mode': 'software',
+      'video_fit': 'contain'
+    });
+    // ignore: invalid_use_of_protected_member
+    engine.videoParamsController
+        .add(const VideoParams(w: 640, h: 480, dw: 640, dh: 480));
+    engine.state = engine.state.copyWith(playing: false);
+    await settle(t, 500);
+    Map<Object?, Object?> sent() =>
+        native.lastWhere((c) => c.method == 'geometria').arguments as Map;
+    final fitted = sent();
+    expect((fitted['ancho'] as int) / (fitted['alto'] as int),
+        closeTo(4 / 3, 0.01));
+    rensi.PlayerState.videoFit.value = BoxFit.fill;
+    await settle(t, 500);
+    expect((sent()['x'], sent()['y']), (0, 0));
+    expect(sent()['ancho'], greaterThan(fitted['ancho'] as int));
+    rensi.PlayerState.videoFit.value = BoxFit.contain;
+    await settle(t, 500);
+    expect(sent(), fitted);
     await close(t);
   });
 

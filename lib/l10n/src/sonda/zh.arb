@@ -29,5 +29,6 @@
   "son_texture_leave": "切换为“自动”",
   "son_subs_unsupported": "此设备不支持",
   "son_subs_only_unsupported": "此影片只有图像字幕，此设备无法显示。请在线搜索或加载文件",
-  "son_texture_only_direct": "使用“纹理”输出时，此电视仅在硬件直接解码下有画面。"
+  "son_texture_only_direct": "使用“纹理”输出时，此电视仅在硬件直接解码下有画面。",
+  "son_software_too_big": "此设备无法用软件解码流畅播放该视频，会出现卡顿。请在设置的视频解码中选择“自动”"
 }

@@ -8,12 +8,12 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/repositories/prefs/copia_prefs.dart';
 import 'package:rensi_iptv/services/backup/auto_backup.dart';
+import 'package:rensi_iptv/services/backup/backup_defaults.dart';
 import 'package:rensi_iptv/services/backup/backup_local_store.dart';
 import 'package:rensi_iptv/services/backup/upgrade_guard.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/shared_files.dart';
-import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -52,6 +52,7 @@ class _BackupScreenState extends State<BackupScreen> {
   bool _auto = true;
   bool _autoFailed = false;
   BackupPlace _autoPlace = BackupPlace.app;
+  bool _autoKept = false;
 
   @override
   void initState() {
@@ -61,14 +62,18 @@ class _BackupScreenState extends State<BackupScreen> {
 
   Future<void> _load() async {
     LocalBackup? latest;
+    BackupLocation? target;
     try {
       latest = (await LocalBackupStore.instance.list()).firstOrNull;
+      // El sitio de verdad: el elegido puede no estar o necesitar permiso.
+      target = await LocalBackupStore.instance
+          .locationFor((await AutoBackup.target()).name);
     } catch (_) {/* sin almacenamiento: se dirá al intentar guardar */}
     final undo = await BackupService.undoPoint();
     final before = await UpgradeGuard.available();
     final auto = await backupAuto.read();
     final failed = await backupLastFailed.read();
-    final place = await AutoBackup.target();
+    final place = target?.place ?? await AutoBackup.target();
     if (!mounted) return;
     setState(() {
       _latest = latest;
@@ -77,6 +82,7 @@ class _BackupScreenState extends State<BackupScreen> {
       _auto = auto;
       _autoFailed = failed;
       _autoPlace = place;
+      _autoKept = target?.public ?? false;
       _loading = false;
     });
   }
@@ -91,12 +97,15 @@ class _BackupScreenState extends State<BackupScreen> {
 
   /// Contraseña y bytes de una copia nueva, o null si se cancela o falla.
   /// [settingsOnly] no lleva secretos: no hace falta protegerla. [local]: se
-  /// queda en este aparato y lo lleva todo.
+  /// queda en este aparato y lo lleva todo. [asked]: la contraseña, si ya se
+  /// preguntó.
   Future<Uint8List?> _build({
     bool settingsOnly = false,
     bool local = false,
+    String? asked,
   }) async {
-    final password = settingsOnly ? '' : await _askPassword(local: local);
+    final password =
+        settingsOnly ? '' : asked ?? await _askPassword(local: local);
     if (password == null || !mounted) return null;
     return withBackupProgress(
       context,
@@ -136,14 +145,18 @@ class _BackupScreenState extends State<BackupScreen> {
         final locations = await _locations();
         if (!mounted) return;
         if (locations.isEmpty) return showBackupMessage(context, loc.bak_no_place);
+        String? password;
+        if (!settingsOnly && BackupDefaults.byProtection) {
+          password = await _askPassword(local: true);
+          if (password == null || !mounted) return;
+        }
         final location = locations.length == 1
             ? locations.single
             : await askBackupLocation(context, locations,
-                selected: ResponsiveHelper.isTelevisionDevice
-                    ? BackupPlace.downloads
-                    : null);
+                selected: BackupDefaults.place(plain: password == ''));
         if (location == null || !mounted) return;
-        final bytes = await _build(settingsOnly: settingsOnly, local: true);
+        final bytes = await _build(
+            settingsOnly: settingsOnly, local: true, asked: password);
         if (bytes == null) return;
         await store.save(bytes, location);
         await _load();
@@ -255,7 +268,11 @@ class _BackupScreenState extends State<BackupScreen> {
         await askBackupLocation(context, locations, selected: _autoPlace);
     if (chosen == null) return;
     await backupAutoTarget.write(chosen.place.name);
-    if (mounted) setState(() => _autoPlace = chosen.place);
+    if (!mounted) return;
+    setState(() {
+      _autoPlace = chosen.place;
+      _autoKept = chosen.public;
+    });
   }
 
   @override
@@ -365,7 +382,7 @@ class _BackupScreenState extends State<BackupScreen> {
                 icon: CopiaIcons.folder,
                 title: loc.bak_auto_target,
                 subtitle: '${backupPlaceName(loc, _autoPlace)} · '
-                    '${backupPlaceFate(loc, _autoPlace)}',
+                    '${backupPlaceFate(loc, kept: _autoKept)}',
                 chevron: true,
                 onPressed: _chooseAutoPlace,
               ),

@@ -120,6 +120,16 @@ void main() {
     expect(tester.takeException(), isNull);
   }
 
+  /// Restaurar, con la copia encontrada ya enfocada: antes de leer la lista, OK
+  /// caería en otra fila.
+  Future<void> showFound(WidgetTester tester, {bool tv = true}) async {
+    await show(tester, const RestoreScreen(), tv: tv);
+    // Una cifrada no dice de qué aparato es; el tamaño sale siempre.
+    final size = RegExp(r' · [\d.,]+ [kKM]?B');
+    await until(tester, () => focusedLabel()?.contains(size) ?? false);
+    expect(focusedLabel(), contains(size));
+  }
+
   /// ATRÁS del mando: en Android llega como petición de cerrar la ruta.
   Future<void> goBack(WidgetTester tester) async {
     await tester.binding.handlePopRoute();
@@ -243,8 +253,8 @@ void main() {
       await start(tv: tv);
       await show(tester, const BackupScreen(), tv: tv);
       expect(find.textContaining(es.bak_local_warning), findsOneWidget);
-      final loss = tv ? es.bak_place_kept : es.bak_place_lost;
-      final row = find.textContaining(loss);
+      // Aquí no hay Descargas: la automática acaba en la carpeta de la app.
+      final row = find.textContaining(es.bak_place_lost);
       await tester.scrollUntilVisible(row, 200,
           scrollable: find.byType(Scrollable).first);
       expect(row, findsOneWidget);
@@ -324,7 +334,7 @@ void main() {
         SharedPreferences.setMockInitialValues({});
         await addPlaylist('local');
       });
-      await show(tester, const RestoreScreen(), tv: tv);
+      await showFound(tester, tv: tv);
 
       // La copia más reciente recibe el foco.
       expect(focusedLabel(), contains('Hisense 65'));
@@ -381,7 +391,7 @@ void main() {
       await LocalBackupStore.instance.save(
           bytes, (await LocalBackupStore.instance.locations()).first);
     });
-    await show(tester, const RestoreScreen(), tv: true);
+    await showFound(tester);
     await press(tester, ok);
     await waitFor(tester, find.text(es.bak_password_needed));
     // El teclado solo se abre con OK, y ATRÁS lo cierra sin perder el diálogo.
@@ -413,7 +423,7 @@ void main() {
       File('${root.path}/app/backups/x.json').writeAsStringSync(
           jsonEncode({...json, 'sha256': 'no'}));
     });
-    await show(tester, const RestoreScreen(), tv: true);
+    await showFound(tester);
     await press(tester, ok);
     await io(tester);
     await waitFor(tester, find.text(es.bak_err_corrupt));
@@ -428,10 +438,7 @@ void main() {
           await BackupService.exportBackupBytes(),
           (await LocalBackupStore.instance.locations()).first,
         ));
-    await show(tester, const RestoreScreen(), tv: true);
-    // Leer la lista tarda lo que tarde el disco; antes, OK caería en otra fila.
-    await until(tester, () => focusedLabel()?.contains('Hisense') ?? false);
-    expect(focusedLabel(), contains('Hisense'));
+    await showFound(tester);
     await press(tester, ok);
     await waitFor(tester, find.text(es.bak_delete));
     await downTo(tester, es.bak_delete);
@@ -481,7 +488,7 @@ void main() {
     expect(preview.playlists, isEmpty);
     await toastGone(tester);
 
-    await show(tester, const RestoreScreen(), tv: true);
+    await showFound(tester);
     await press(tester, ok);
     await io(tester);
     await waitFor(tester, find.text(es.bak_settings_only_note));
@@ -501,7 +508,7 @@ void main() {
       );
       await PlaylistService.deletePlaylist('a');
     });
-    await show(tester, const RestoreScreen(), tv: true);
+    await showFound(tester);
     await press(tester, ok);
     await io(tester);
 
@@ -735,6 +742,8 @@ void main() {
       addTearDown(tester.view.reset);
       await pumpScreen(tester, const BackupScreen(),
           size: null, locale: locale);
+      await until(tester, () => find.byType(BackupRow).evaluate().isNotEmpty);
+      // Lo que cambie al acabar de cargar tampoco puede desbordar.
       await io(tester);
       expect(tester.takeException(), isNull);
       expect(find.byType(BackupRow), findsWidgets);

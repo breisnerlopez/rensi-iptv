@@ -119,6 +119,23 @@ void main() {
       expect(focusKey(), 'bienvenida:escribir');
     });
 
+    testWidgets('las descripciones se leen a tres metros', (tester) async {
+      await pumpOn(tester, const WelcomeScreen(), tv: true);
+      await ok(tester);
+      await ok(tester);
+      await ok(tester);
+      expect(focusKey(), 'bienvenida:telefono');
+      final rows = find.byType(RensiListRow);
+      expect(rows, findsAtLeastNWidgets(3));
+      for (final text in tester.widgetList<Text>(
+        find.descendant(of: rows, matching: find.byType(Text)),
+      )) {
+        expect(text.style!.fontSize, greaterThanOrEqualTo(13),
+            reason: text.data);
+      }
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('ATRÁS retrocede de paso en paso y al final pregunta', (
       tester,
     ) async {

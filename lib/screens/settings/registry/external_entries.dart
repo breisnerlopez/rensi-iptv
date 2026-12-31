@@ -19,8 +19,6 @@ import 'package:rensi_iptv/screens/settings/trakt_settings_card.dart';
 import 'package:rensi_iptv/screens/settings/drive_settings_card.dart';
 import 'package:rensi_iptv/screens/settings/remote_settings_card.dart';
 import 'package:rensi_iptv/widgets/cast/cast_settings_section.dart';
-import 'package:rensi_iptv/redesign/rensi_settings.dart';
-import 'package:rensi_iptv/redesign/rensi_settings.dart' as deco;
 import 'package:rensi_iptv/widgets/video_decoder_dropdown.dart';
 
 import 'package:rensi_iptv/screens/diagnostics/diagnostics_settings_entry.dart';
@@ -64,6 +62,7 @@ final externalEntries = <SettingsEntry>[
     category: SettingsCategory.accounts,
     order: 95,
     title: (loc) => loc.rep_os_title,
+    help: (loc) => loc.rep_os_hint,
     builder: (_, __) => const OpenSubtitlesKeyCard(),
   ),
   CardEntry(
@@ -85,8 +84,7 @@ final externalEntries = <SettingsEntry>[
     category: casting.SettingsCategory.casting,
     order: 10,
     title: (loc) => loc.aju_cat_casting,
-    builder: (_, __) =>
-        const RensiSettingsCard(child: CastSettingsSection()),
+    builder: (_, __) => const CastSettingsSection(),
   ),
   // Las unidades se conocen al preguntar al aparato, no por el registro.
   CardEntry(
@@ -102,13 +100,12 @@ final externalEntries = <SettingsEntry>[
     category: decoder.SettingsCategory.playback,
     order: 10,
     title: (loc) => loc.video_decoding_label,
-    builder: (_, store) => deco.RensiSettingsCard(
-      child: VideoDecoderDropdown(
-        value: store.value('video_decoder_mode', 'auto') as String,
-        onChanged: (v) {
-          if (v != null) store.write('video_decoder_mode', v);
-        },
-      ),
+    help: (loc) => loc.video_decoding_description,
+    builder: (_, store) => VideoDecoderDropdown(
+      value: store.value('video_decoder_mode', 'auto') as String,
+      onChanged: (v) {
+        if (v != null) store.write('video_decoder_mode', v);
+      },
     ),
   ),
 
@@ -169,11 +166,10 @@ final externalEntries = <SettingsEntry>[
     order: 12,
     title: (loc) => loc.aju_surface,
     audience: SettingAudience.tvOnly,
-    builder: (_, store) => RensiSettingsCard(
-      child: VideoSurfaceSettingTile(
-        value: store.value('video_surface', 'auto') as String,
-        onChanged: (v) => store.write('video_surface', v),
-      ),
+    help: (loc) => loc.son_surface_description,
+    builder: (_, store) => VideoSurfaceSettingTile(
+      value: store.value('video_surface', 'auto') as String,
+      onChanged: (v) => store.write('video_surface', v),
     ),
   ),
 

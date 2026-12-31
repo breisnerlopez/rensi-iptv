@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:rensi_iptv/playback/open/quick_open.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/mpv_properties.dart';
 import 'package:rensi_iptv/services/video_decoder_service.dart';
@@ -282,6 +283,9 @@ class VideoDecoderSession {
 
   /// mpv no responde ni devolviéndole búferes: en este proceso no va a volver.
   bool get isDead => _dead;
+
+  /// Aún comprueba si hay imagen, o está cambiando de modo.
+  bool get isWatching => _switching || (_timer?.isActive ?? false);
   bool _dead = false;
 
   void giveUp() {
@@ -687,7 +691,8 @@ class MediaKitDecoderPort implements DecoderPort {
   @override
   Stream<OpenedMedia> get opened => player.stream.playlist
       .where((p) => p.index >= 0 && p.index < p.medias.length)
-      .map((p) => OpenedMedia(p.medias[p.index].uri, p.medias[p.index].start));
+      .map((p) => OpenedMedia(QuickOpen.original(p.medias[p.index].uri),
+          p.medias[p.index].start));
 
   @override
   Stream<void> get tracksChanged => player.stream.tracks;
@@ -746,6 +751,7 @@ class MediaKitDecoderPort implements DecoderPort {
     if (_android == null) await controller.platform.future;
     await _set('vid', 'no');
     await _set('hwdec', configuration.effectiveHwdec);
+    await _fitSurface();
     await _mountOutput(selectTrack: false);
     await _set('vid', 'auto');
   }
@@ -781,6 +787,7 @@ class MediaKitDecoderPort implements DecoderPort {
       return e is! TimeoutException;
     }
     attachSurface(android);
+    await mountEarly();
     return true;
   }
 
@@ -793,9 +800,101 @@ class MediaKitDecoderPort implements DecoderPort {
     _android = android;
     // ignore: avoid_dynamic_calls
     if (android.wid.value != null) _onSurfaceChanged();
+    // El tamaño de la Surface también lo lleva esta clase (ver [mountEarly]).
+    // ignore: avoid_dynamic_calls
+    unawaited(android.videoParamsSubscription?.cancel() as Future<void>?);
+    _params = player.stream.videoParams.listen((p) {
+      final (w, h) =
+          (p.rotate ?? 0) % 180 == 0 ? (p.dw, p.dh) : (p.dh, p.dw);
+      final size = Size((w ?? 0).toDouble(), (h ?? 0).toDouble());
+      if (size.isEmpty || size == _video) return;
+      _video = size;
+      unawaited(_fitSurface());
+    });
+  }
+
+  StreamSubscription<VideoParams>? _params;
+  Size? _video; // null hasta que mpv sabe el tamaño
+  Size? _surface;
+
+  /// Monta la salida directa ANTES de abrir el título, con un tamaño cualquiera.
+  ///
+  /// media_kit espera a saber el tamaño del vídeo, y poner entonces la salida
+  /// obliga a mpv a volver a empezar en la posición actual: otra conexión con el
+  /// proveedor, varios segundos. MediaCodec impone su propio tamaño a los búferes,
+  /// así que aquí el de la Surface da igual; `vo=gpu` sí dibuja a su medida.
+  Future<void> mountEarly() async {
+    final dynamic android = _android;
+    if (android == null || configuration.mode != VideoDecoderMode.direct) return;
+    final mounted = Completer<void>();
+    void check() {
+      if (_wid != '0' && !mounted.isCompleted) mounted.complete();
+    }
+
+    // ignore: avoid_dynamic_calls
+    android.wid.addListener(check);
+    try {
+      await _resizeSurface(const Size(1920, 1080));
+      check();
+      await mounted.future.timeout(const Duration(seconds: 2));
+      // Las órdenes de montaje ya están en la cola de este cerrojo.
+      // ignore: avoid_dynamic_calls
+      await android.lock.synchronized(() async {}).timeout(_timeout);
+    } catch (e) {
+      // Se montará al saber el tamaño, como hace media_kit.
+      _surface = null;
+      log('RENSI_DEC superficie_tarde n=$number ${e.runtimeType}');
+    } finally {
+      // ignore: avoid_dynamic_calls
+      android.wid.removeListener(check);
+    }
+  }
+
+  Future<void> _resizeSurface(Size size) async {
+    _surface = size;
+    await resizeSurface(
+        await (player.platform as NativePlayer).handle, size);
+  }
+
+  @visibleForTesting
+  Future<void> resizeSurface(int handle, Size size) =>
+      const MethodChannel('com.alexmercerind/media_kit_video')
+          .invokeMethod('VideoOutputManager.SetSurfaceSize', {
+        'handle': '$handle',
+        'width': '${size.width.toInt()}',
+        'height': '${size.height.toInt()}',
+      });
+
+  /// Ajusta lo que ve Flutter al tamaño del vídeo y, si hace falta, la Surface.
+  Future<void> _fitSurface() async {
+    final dynamic android = _android;
+    final video = _video;
+    if (android == null || video == null) return;
+    // ignore: avoid_dynamic_calls
+    await android.lock.synchronized(() async {
+      if (_released) return;
+      if (_surface != video &&
+          (_surface == null || configuration.mode != VideoDecoderMode.direct)) {
+        await _resizeSurface(video);
+      }
+      _showVideoSize();
+      // ignore: avoid_dynamic_calls
+      final first = android.waitUntilFirstFrameRenderedCompleter as Completer;
+      if (!first.isCompleted) first.complete();
+    });
+  }
+
+  void _showVideoSize() {
+    final video = _video;
+    if (video == null) return;
+    // ignore: avoid_dynamic_calls
+    _android.rect.value = Offset.zero & video;
   }
 
   void _onSurfaceChanged() {
+    // Al recrearse, la Surface anuncia su tamaño, que no tiene por qué ser el del
+    // vídeo.
+    _showVideoSize();
     log('RENSI_DEC superficie n=$number montada=${_wid != '0'}');
     unawaited(_mountOutput(selectTrack: true));
   }
@@ -867,6 +966,7 @@ class MediaKitDecoderPort implements DecoderPort {
   Future<DecoderRelease> release() async {
     if (_released) return DecoderRelease.clean;
     _released = true;
+    unawaited(_params?.cancel());
     final done = () async {
       await write('vid', 'no');
       // Si algo reactivara la pista mientras se cierra, que no pida el hardware.

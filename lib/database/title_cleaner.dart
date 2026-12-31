@@ -134,6 +134,9 @@ const Map<String, String> _origin = {
   'hulu': '', 'paramount': '', 'peacock': '', 'starz': '', 'tv': '',
 };
 
+/// Las claves de [_origin], para que la limpieza de los rótulos quite lo mismo.
+Iterable<String> get originPrefixes => _origin.keys;
+
 /// Idiomas que en MAYÚSCULAS y sueltos al final son claramente una marca. Los
 /// códigos de dos letras quedan fuera salvo tras otra marca.
 const Set<String> _trailingLang = {

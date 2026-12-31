@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/playback/video_surface_setting_tile.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
-import 'package:rensi_iptv/redesign/rensi_settings.dart' show RensiSettingsCard;
+import 'package:rensi_iptv/screens/settings/settings_entry_list.dart';
 import 'package:rensi_iptv/screens/about/about_screen.dart';
 import 'package:rensi_iptv/screens/settings/category_settings_section.dart';
 import 'package:rensi_iptv/screens/settings/overscan_screen.dart';
@@ -77,6 +77,51 @@ void main() {
       expect(focusedLabel(), _sections.last, reason: 'sin vuelta circular');
       await up(tester, times: 20);
       expect(focusedLabel(), 'Fuentes');
+    });
+
+    testWidgets('con ABAJO mantenida el panel espera a que se pare', (tester) async {
+      await seedSource(tester);
+      await pumpTv(tester, const SettingsScreen());
+      const key = LogicalKeyboardKey.arrowDown;
+      Finder title(String s) => find.text(s);
+      await tester.sendKeyDownEvent(key);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(title('Cuentas'), findsNWidgets(2), reason: 'la primera, enseguida');
+      final seen = <String>{};
+      for (var i = 0; i < 10; i++) {
+        await tester.sendKeyRepeatEvent(key);
+        await tester.pump(const Duration(milliseconds: 50));
+        seen.add(focusedLabel()!);
+        // La primera repetición llega con el dedo ya parado 500 ms: aún se monta.
+        if (seen.length > 2) {
+          expect(title(focusedLabel()!), findsOneWidget,
+              reason: 'su panel no está montado');
+        }
+      }
+      expect(seen.length, greaterThan(4), reason: 'el índice no espera');
+      final last = focusedLabel()!;
+      await tester.sendKeyUpEvent(key);
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(title(last), findsNWidgets(2));
+    });
+
+    testWidgets('DERECHA antes de que se monte entra en la sección enfocada, '
+        'no en la anterior', (tester) async {
+      await seedSource(tester);
+      await pumpTv(tester, const SettingsScreen());
+      const key = LogicalKeyboardKey.arrowDown;
+      await tester.sendKeyDownEvent(key);
+      for (var i = 0; i < 20 && focusedLabel() != 'Audio y subtítulos'; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.sendKeyRepeatEvent(key);
+      }
+      await tester.sendKeyUpEvent(key);
+      await tester.pump();
+      expect(focusedLabel(), 'Audio y subtítulos');
+      await right(tester);
+      expect(focusedLabel(), 'Audio preferido');
+      await left(tester);
+      expect(focusedLabel(), 'Audio y subtítulos');
     });
 
     testWidgets('DERECHA u OK entran; IZQUIERDA o ATRÁS vuelven a la sección',
@@ -540,27 +585,34 @@ void main() {
     expect(find.byType(AboutScreen), findsOneWidget);
   });
 
-  testWidgets('en las tarjetas el foco es el anillo de la marca, no un gris',
+  testWidgets('las secciones de otros flujos son filas como las demás',
       (tester) async {
     await pumpTv(tester, const SettingsScreen());
     for (final (section, row) in [
       ('Mando', 'Probar mando'),
       ('Enviar a la TV', 'Teléfonos emparejados'),
+      ('Reproducción', 'Decodificación de vídeo'),
+      ('Cuentas', 'Subtítulos en línea'),
     ]) {
       await enterSection(tester, section);
       await letDataIn(tester);
-      if (section == 'Mando') await down(tester);
-      final card = find.byType(RensiSettingsCard);
-      final ring = RensiColors.of(tester.element(card)).focus;
-      expect(find.descendant(of: card, matching: find.text(row)), findsOneWidget);
-      // Un interruptor pinta además los suyos: vale con que el anillo esté.
+      expect(find.descendant(
+              of: find.byType(SettingsEntryList), matching: find.byType(ListTile)),
+          findsNothing, reason: section);
       expect(
-          card,
-          paints
-            ..something((method, args) =>
-                method == #drawRRect &&
-                (args[1] as Paint).color.toARGB32() == ring.toARGB32()),
-          reason: '$section: ${focusedLabel()}');
+          find.descendant(
+              of: find.byType(SettingsEntryList),
+              matching: find.widgetWithText(RensiListRow, row)),
+          findsOneWidget, reason: section);
+      // Placa crema, no un anillo sobre gris.
+      await downTo(tester, row);
+      expect(
+          tester.renderObject(find.widgetWithText(RensiFocusable, row).last),
+          paints..rrect(
+              color: RensiColors.of(tester.element(find.text(row))).focus),
+          reason: section);
+      // El nombre de la sección sale en el índice y en la cabecera: ni uno más.
+      expect(find.text(section), findsNWidgets(2), reason: section);
       await left(tester);
     }
   });
@@ -639,6 +691,24 @@ void main() {
       await downTo(tester, 'Acción');
       await tester.pump(const Duration(seconds: 7)); // caduca el aviso
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('enseña el nombre original: aquí hay que saber cuál es cuál',
+        (tester) async {
+      final p = await seedSource(tester);
+      await tester.runAsync(() async {
+        for (final (id, name) in [
+          ('live_1', '★VOD-ACCION★'),
+          ('live_2', 'ACCION'),
+        ]) {
+          await harnessDb.customStatement(
+              "UPDATE categories SET category_name = '$name' "
+              "WHERE category_id = '$id'");
+        }
+      });
+      await pumpTv(tester, CategorySettingsScreen(playlist: p));
+      expect(find.text('★VOD-ACCION★'), findsOneWidget);
+      expect(find.text('ACCION'), findsOneWidget);
     });
 
     test('reconoce las categorías de adultos por su nombre', () {

@@ -345,11 +345,15 @@ class RensiPill extends StatelessWidget {
     this.focusNode,
     this.onFocusChange,
     this.reveal = const RensiReveal.minimal(),
+    this.dense = false,
   });
 
   final String label;
   final VoidCallback? onPressed;
   final bool selected, autofocus;
+
+  /// Menos aire a los lados, para una tira que debe caber entera.
+  final bool dense;
   final IconData? icon;
 
   /// Número a la derecha, en tono secundario.
@@ -392,7 +396,8 @@ class RensiPill extends StatelessWidget {
       child: ConstrainedBox(
         constraints: BoxConstraints(minHeight: m.chipHeight),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+          padding: EdgeInsets.symmetric(
+              horizontal: dense ? 12 : 14, vertical: 4),
           child: Builder(builder: (context) {
             final tone = RensiTone.of(context);
             final color = selected && m.isTv && !tone.onPlate

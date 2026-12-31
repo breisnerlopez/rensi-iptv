@@ -113,6 +113,10 @@ class _RemoteListState extends State<RemoteList> {
   /// La lista cambió estando tapada: hay que recolocar el foco al volver.
   bool _restore = false;
   bool _routeCurrent = true;
+
+  /// Elemento sin construir al que va el foco en el próximo cuadro. Entretanto
+  /// la ruta que vuelve puede dárselo a un vecino: no cuenta.
+  Object? _awaited;
   int _repeats = 0;
 
   bool get _horizontal => widget.axis == Axis.horizontal;
@@ -289,7 +293,9 @@ class _RemoteListState extends State<RemoteList> {
     final i = index.clamp(0, widget.itemCount - 1);
     _current = i;
     _currentKey = _keyAt(i);
-    if (_nodes[_currentKey]?.context != null) {
+    final key = _currentKey;
+    _awaited = null;
+    if (_nodes[key]?.context != null) {
       _node(i).requestFocus();
       return;
     }
@@ -299,8 +305,11 @@ class _RemoteListState extends State<RemoteList> {
       s.jumpTo(_offsetFor(i, s.offset)
           .clamp(s.position.minScrollExtent, s.position.maxScrollExtent));
     }
+    _awaited = key;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _current == i) _node(i).requestFocus();
+      if (!mounted || _awaited != key) return;
+      _awaited = null;
+      if (_current == i) _node(i).requestFocus();
     });
   }
 
@@ -313,6 +322,7 @@ class _RemoteListState extends State<RemoteList> {
   }
 
   void _onRowFocus(int index) {
+    if (_restore || _awaited != null && _keyAt(index) != _awaited) return;
     _current = index;
     _currentKey = _keyAt(index);
     _reveal(index);

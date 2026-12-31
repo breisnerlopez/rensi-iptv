@@ -7,9 +7,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:rensi_iptv/utils/provider_title.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
+import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/navigation/app_section.dart';
@@ -22,7 +24,6 @@ import 'package:rensi_iptv/navigation/my_list.dart';
 import 'package:rensi_iptv/navigation/title_menu.dart';
 import 'package:rensi_iptv/navigation/resume_point.dart';
 import 'package:rensi_iptv/redesign/home_redesign.dart';
-import 'package:rensi_iptv/redesign/rensi_widgets.dart' show RensiKeyArt;
 import 'package:rensi_iptv/screens/catalog/catalog_labels.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/discovery/discovery_labels.dart';
@@ -83,6 +84,7 @@ class HomeTv extends StatefulWidget {
     required this.categories,
     required this.popular,
     required this.shelves,
+    required this.sent,
     required this.discovery,
     this.layout = const HomeLayout(),
     this.playlistId = '',
@@ -90,6 +92,7 @@ class HomeTv extends StatefulWidget {
     required this.onOpenMine,
     required this.onResume,
     required this.onRemove,
+    required this.onMenu,
     required this.onOpen,
     this.onSeeAll,
     this.onSeeAllContinue,
@@ -100,6 +103,7 @@ class HomeTv extends StatefulWidget {
   final List<CategoryViewModel> categories;
   final PopularController popular;
   final HomeShelves shelves;
+  final CastHistoryStore sent;
   final DiscoveryService discovery;
   final HomeLayout layout;
   final String playlistId;
@@ -109,6 +113,9 @@ class HomeTv extends StatefulWidget {
 
   /// Ya con confirmación.
   final void Function(WatchHistory) onRemove;
+
+  /// «Más opciones» de «Seguir viendo».
+  final void Function(BuildContext tile, WatchHistory) onMenu;
   final void Function(ContentItem) onOpen;
   final void Function(CategoryViewModel)? onSeeAll;
   final VoidCallback? onSeeAllContinue;
@@ -168,12 +175,10 @@ class _HomeTvState extends State<HomeTv> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
-    _sent
-      ..addListener(_onSent)
-      ..load();
+    _sent.addListener(_onSent);
   }
 
-  final CastHistoryStore _sent = CastHistoryStore();
+  late final CastHistoryStore _sent = widget.sent;
   void _onSent() => setState(_update);
 
   @override
@@ -194,7 +199,7 @@ class _HomeTvState extends State<HomeTv> {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
-    _sent.dispose();
+    _sent.removeListener(_onSent);
     _spotTimer?.cancel();
     _scroll.dispose();
     _spotlight.dispose();
@@ -338,7 +343,7 @@ class _HomeTvState extends State<HomeTv> {
                 for (final c in rows.shown)
                   ..._itemsRow(
                     'c:${c.category.type.name}:${c.category.categoryId}',
-                    homeRowTitle(context, c),
+                    homeRowTitle(context, c, rows.shown),
                     c.contentItems,
                     onMore: _seeAll(c),
                   ),
@@ -388,7 +393,7 @@ class _HomeTvState extends State<HomeTv> {
                 entry: cw[i],
                 episode: widget.episodes[cw[i].streamId],
                 onTap: () => widget.onResume(cw[i]),
-                onRemove: () => widget.onRemove(cw[i]),
+                onMenu: (tile) => widget.onMenu(tile, cw[i]),
               ),
       ),
     ];
@@ -411,7 +416,7 @@ class _HomeTvState extends State<HomeTv> {
           entry: sent[i],
           episode: null,
           onTap: () => CastHistoryReplay.play(context, sent[i]),
-          onRemove: () => widget.onRemove(sent[i]),
+          onMenu: (_) => widget.onRemove(sent[i]),
         ),
       ),
     ];
@@ -438,7 +443,7 @@ class _HomeTvState extends State<HomeTv> {
         keys: [for (final i in items) i.id],
         spotlight: (n) => HomeSpotlight(
           id: 'dsc:${items[n].id}',
-          title: items[n].title,
+          title: cleanProviderTitle(items[n].title),
           meta: DiscoveryLabels.details(context.loc, items[n],
               source: !items[n].isFrom(AppState.currentPlaylist)),
           synopsis: items[n].episode?.title,
@@ -466,7 +471,7 @@ class _HomeTvState extends State<HomeTv> {
         keys: [for (final i in items) i.id],
         spotlight: (n) => HomeSpotlight(
           id: 'dsc:${items[n].id}',
-          title: items[n].title,
+          title: cleanProviderTitle(items[n].title),
           meta: [DiscoveryLabels.newEpisodes(context.loc, items[n])],
           backdrop: items[n].version.backdrop,
         ),
@@ -485,11 +490,16 @@ class _HomeTvState extends State<HomeTv> {
         for (final row in widget.discovery.because)
           _HomeRow(
             id: 'because:${row.id}',
-            title: context.loc.dsc_because(row.seed),
+            title: context.loc.dsc_because(cleanProviderTitle(row.seed)),
             cards: _posterRow,
             keys: [for (final e in row.items) e.key],
-            spotlight: (n) =>
-                HomeSpotlight(id: row.items[n].key, title: row.items[n].title),
+            spotlight: (n) => HomeSpotlight.entry(
+              row.items[n],
+              series: row.id.startsWith('s:'),
+              tmdbId: row.tmdb[row.items[n].key],
+              resolve: () => widget.discovery.resolve(row.items[n],
+                  series: row.id.startsWith('s:')),
+            ),
             build: (context, node, n) => DiscoveryPosterCard(
               key: ValueKey('f:home:because:${row.items[n].key}'),
               entry: row.items[n],
@@ -510,7 +520,7 @@ class _HomeTvState extends State<HomeTv> {
         title: context.loc.nav_my_list,
         cards: _posterRow,
         keys: [for (final c in mine) c.key],
-        spotlight: (i) => HomeSpotlight.item(mine[i].content),
+        spotlight: (i) => _itemSpotlight(mine[i].content, mine[i].origin.id),
         build: (context, node, i) => _PosterCard(
           node: node,
           item: mine[i].content,
@@ -586,7 +596,7 @@ class _HomeTvState extends State<HomeTv> {
         cards: _posterRow,
         keys: [for (final it in items) _itemKey(it), if (more) _more],
         spotlight: (i) =>
-            i >= items.length ? null : HomeSpotlight.item(items[i]),
+            i >= items.length ? null : _itemSpotlight(items[i], widget.playlistId),
         build: (context, node, i) => i >= items.length
             ? _SeeAllCard(
                 node: node,
@@ -604,13 +614,24 @@ class _HomeTvState extends State<HomeTv> {
     ];
   }
 
+  HomeSpotlight _itemSpotlight(ContentItem item, String playlistId) =>
+      HomeSpotlight.item(item,
+          ask: widget.shelves.filter?.isPublicItem(playlistId, item) ?? false);
+
   HomeSpotlight _continueSpotlight(WatchHistory h) {
     final e = widget.episodes[h.streamId];
+    Future<HomeSpotlight?>? found;
     return HomeSpotlight(
       id: 'h:${h.streamId}',
       title: watchTitle(h, e),
-      meta: [watchCaption(context, h, e)],
-      synopsis: e != null && h.title != e.series ? h.title : null,
+      meta: [
+        watchCaption(context, h, e),
+        // El título del episodio; la sinopsis es la de la serie.
+        if (e != null && h.title != e.series) h.title,
+      ],
+      series: h.contentType == ContentType.series,
+      lookup: () => found ??=
+          spotlightOfWatched(h).catchError((Object _) => null),
     );
   }
 
@@ -751,7 +772,7 @@ class _HomeTvState extends State<HomeTv> {
               start: 16,
               end: 32,
               top: 24,
-              height: widget.layout.strip ? 132 : 24,
+              height: widget.layout.strip ? _ContextStrip.height : 24,
               child: ValueListenableBuilder(
                 valueListenable: _atTop,
                 builder: (context, atTop, _) => atTop && _noticeHeight > 0
@@ -927,6 +948,8 @@ class _ContextStrip extends StatelessWidget {
   const _ContextStrip({required this.spotlight});
   final ValueNotifier<HomeSpotlight?> spotlight;
 
+  static const double height = 132;
+
   @override
   Widget build(BuildContext context) {
     final t = RensiType.of(context);
@@ -935,23 +958,37 @@ class _ContextStrip extends StatelessWidget {
       spotlight: spotlight,
       builder: (context, s) {
         if (s == null) return const SizedBox.shrink();
+        // Solo se mide al cambiar de título, no en cada cuadro.
+        final scaler = MediaQuery.textScalerOf(context);
+        double line(TextStyle style) =>
+            scaler.scale(style.fontSize!) * (style.height ?? 1.2);
+        final short = _fits(context, s.title, t.display, scaler);
+        final title = short ? t.display : t.title;
+        final titleLines =
+            short || _fits(context, s.title, title, scaler) ? 1 : 2;
+        final meta = math.max(22.0, line(t.body));
+        final room = height -
+            titleLines * line(title) -
+            RensiSpace.s1 -
+            meta;
+        final lines = (room / line(t.body) + 0.01).floor().clamp(0, 3);
         return ExcludeSemantics(
           // La tarjeta enfocada ya lo dice todo: leerlo aquí sería repetir.
           child: Column(
             key: const ValueKey('home_context'),
             crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.end,
+            // Desde arriba: la sinopsis llega después y no debe mover el título.
             children: [
               ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 620),
+                constraints: const BoxConstraints(maxWidth: _titleWidth),
                 child: Text(s.title,
-                    maxLines: 1,
+                    maxLines: titleLines,
                     overflow: TextOverflow.ellipsis,
-                    style: t.display.copyWith(color: c.text)),
+                    style: title.copyWith(color: c.text)),
               ),
               const SizedBox(height: RensiSpace.s1),
               SizedBox(
-                height: 22,
+                height: meta,
                 child: Row(children: [
                   if (s.rating != null) ...[
                     Icon(RensiIcons.favoriteOn, size: 16, color: c.gold),
@@ -973,21 +1010,35 @@ class _ContextStrip extends StatelessWidget {
                   ),
                 ]),
               ),
-              SizedBox(
-                height: 24,
-                child: ConstrainedBox(
+              if (lines > 0 && s.synopsis != null)
+                ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 560),
-                  child: Text(s.synopsis ?? '',
-                      maxLines: 1,
+                  child: Text(s.synopsis!,
+                      key: const ValueKey('home_synopsis'),
+                      maxLines: lines,
                       overflow: TextOverflow.ellipsis,
                       style: t.body.copyWith(color: c.text2)),
                 ),
-              ),
             ],
           ),
         );
       },
     );
+  }
+
+  static const double _titleWidth = 620;
+
+  static bool _fits(BuildContext context, String text, TextStyle style,
+      TextScaler scaler) {
+    final p = TextPainter(
+      text: TextSpan(text: text, style: style),
+      maxLines: 1,
+      textScaler: scaler,
+      textDirection: Directionality.of(context),
+    )..layout(maxWidth: _titleWidth);
+    final fits = !p.didExceedMaxLines;
+    p.dispose();
+    return fits;
   }
 }
 
@@ -1088,7 +1139,8 @@ class _Backdrop extends StatelessWidget {
       );
 }
 
-/// Completa la película enfocada con su sinopsis y fondo ([MovieDetail]).
+/// Completa el título enfocado con lo guardado ([HomeSpotlight.lookup]) y, si
+/// falta sinopsis o fondo, con [MovieDetail].
 class _SpotlightDetail extends StatefulWidget {
   const _SpotlightDetail({required this.spotlight, required this.builder});
   final ValueNotifier<HomeSpotlight?> spotlight;
@@ -1136,11 +1188,22 @@ class _SpotlightDetailState extends State<_SpotlightDetail> {
 
   Future<void> _complete() async {
     _panelTimer?.cancel();
-    final s = _shown;
+    var s = _shown;
     if (!mounted || s == null || _isComplete(s)) return;
+    if (s.lookup case final lookup?) {
+      final found = await lookup();
+      // Mientras tanto pudo cambiar de título, o cerrarse.
+      if (!mounted || !identical(_shown, s)) return;
+      if (found != null) {
+        s = s.completedBy(found);
+        setState(() => _shown = s);
+        if (_isComplete(s)) return;
+      }
+    }
     final known = MovieDetail.known(s);
     if (known == null) {
-      _panelTimer = Timer(MovieDetail.panelDelay, () => _askPanel(s));
+      final asked = s;
+      _panelTimer = Timer(MovieDetail.panelDelay, () => _askPanel(asked));
     }
     // TMDb manda; el panel solo rellena.
     _add(s, await MovieDetail.fromTmdb(s, Localizations.localeOf(context)));
@@ -1160,7 +1223,8 @@ class _SpotlightDetailState extends State<_SpotlightDetail> {
   void _add(HomeSpotlight s, MovieDetail? d) {
     if (!mounted || d == null || _shown?.id != s.id) return;
     setState(() => _shown =
-        _shown!.withDetail(synopsis: d.synopsis, backdrop: d.backdrop));
+        _shown!.withDetail(
+            synopsis: d.synopsis, backdrop: d.backdrop, meta: d.meta));
   }
 
   @override
@@ -1190,6 +1254,7 @@ class _PosterCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final live = item.contentType == ContentType.liveStream;
     final rating = double.tryParse(
         item.vodStream?.rating ?? item.seriesStream?.rating ?? '');
     return RensiPosterCard(
@@ -1197,12 +1262,13 @@ class _PosterCard extends StatelessWidget {
       focusNode: node,
       width: RensiMetrics.tv.posterWidth,
       reveal: const RensiReveal.none(),
-      title: item.name,
+      title: displayName(item),
+      logo: live,
       imageUrl: item.imagePath.isEmpty ? null : item.imagePath,
       rating: rating == null || rating <= 0
           ? null
           : CatalogLabels(context, series: false).rating(rating),
-      badge: badge,
+      badge: badge ?? (live ? null : cardBadge(item.name)),
       onPressed: onTap,
       onLongPress: () => onMenu(context),
     );
@@ -1215,13 +1281,16 @@ class _ContinueCard extends StatelessWidget {
     required this.entry,
     required this.episode,
     required this.onTap,
-    required this.onRemove,
+    required this.onMenu,
   });
 
   final FocusNode node;
   final WatchHistory entry;
   final EpisodeLabel? episode;
-  final VoidCallback onTap, onRemove;
+  final VoidCallback onTap;
+
+  /// OK mantenido o MENU.
+  final void Function(BuildContext tile) onMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -1235,7 +1304,7 @@ class _ContinueCard extends StatelessWidget {
       kind: RensiFocusKind.ring,
       reveal: const RensiReveal.none(),
       onPressed: onTap,
-      onLongPress: onRemove,
+      onLongPress: () => onMenu(context),
       semanticLabel: '$title, $caption',
       footer: ExcludeSemantics(
         child: WatchLabel(
@@ -1244,6 +1313,7 @@ class _ContinueCard extends StatelessWidget {
       child: ExcludeSemantics(
         child: WatchThumbnail(
           entry: entry,
+          wideArt: episode?.art,
           width: m.landscapeWidth,
           height: m.landscapeHeight,
         ),
@@ -1255,9 +1325,16 @@ class _ContinueCard extends StatelessWidget {
 /// Miniatura 16:9 de algo a medias, con su barra de progreso.
 class WatchThumbnail extends StatelessWidget {
   const WatchThumbnail(
-      {super.key, required this.entry, required this.width, required this.height});
+      {super.key,
+      required this.entry,
+      required this.width,
+      required this.height,
+      this.wideArt});
 
   final WatchHistory entry;
+
+  /// Imagen apaisada, si hay una mejor que la del historial.
+  final String? wideArt;
   final double width, height;
 
   @override
@@ -1269,11 +1346,12 @@ class WatchThumbnail extends StatelessWidget {
         width: width,
         height: height,
         child: Stack(fit: StackFit.expand, children: [
-          RensiKeyArt.raw(
-            seed: entry.streamId,
-            title: entry.title,
-            imagePath: entry.imagePath ?? '',
-            titleScale: 0,
+          RensiArtwork(
+            url: wideArt ?? entry.imagePath,
+            title: cleanProviderTitle(entry.title),
+            framed: true,
+            // El nombre ya va debajo.
+            compactFallback: true,
           ),
           Positioned(
             left: 0,

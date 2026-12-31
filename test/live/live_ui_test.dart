@@ -142,6 +142,53 @@ void main() {
       expect(played, isEmpty);
     });
 
+    testWidgets('grupos: sin adornos del proveedor y el nombre largo corre al '
+        'enfocarlo', (tester) async {
+      await tester.runAsync(() async {
+        await harnessDb.insertPlaylist(fakePlaylist);
+        AppState.currentPlaylist = fakePlaylist;
+        await seedXtream(harnessDb);
+        await harnessDb.customStatement(
+            "UPDATE categories SET category_name = "
+            "'⭐GRUPO DE EJEMPLO CON UN NOMBRE LARGUÍSIMO⭐' "
+            "WHERE type = 'live'");
+      });
+      await pumpLive(tester, tv960);
+      const clean = 'GRUPO DE EJEMPLO CON UN NOMBRE LARGUÍSIMO';
+      final group = find.widgetWithText(RensiMarquee, clean).first;
+      expect(tester.widget<RensiMarquee>(group).active, isFalse);
+      expect(find.textContaining('⭐'), findsNothing);
+      await key(tester, kLeft);
+      for (var i = 0; i < 9; i++) {
+        if (tester.widget<RensiMarquee>(group).active) break;
+        await key(tester, kDown);
+      }
+      expect(tester.widget<RensiMarquee>(group).active, isTrue);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('dos grupos que se quedarían iguales enseñan su nombre original',
+        (tester) async {
+      await tester.runAsync(() async {
+        await harnessDb.insertPlaylist(fakePlaylist);
+        AppState.currentPlaylist = fakePlaylist;
+        await seedXtream(harnessDb);
+        for (final (old, name) in [
+          ('Noticias', '⭐MUESTRA⭐'),
+          ('Deportes', 'MUESTRA'),
+        ]) {
+          await harnessDb.customStatement(
+              "UPDATE categories SET category_name = '$name' "
+              "WHERE category_name = '$old'");
+        }
+      });
+      await pumpLive(tester, tv960);
+      expect(find.widgetWithText(RensiMarquee, '⭐MUESTRA⭐'), findsWidgets);
+      expect(find.widgetWithText(RensiMarquee, 'MUESTRA'), findsWidgets);
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('ocultar desde el menú y recuperarlo en «Ocultos»',
         (tester) async {
       await seed(tester);

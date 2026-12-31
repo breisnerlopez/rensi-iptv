@@ -29,5 +29,6 @@
   "son_texture_leave": "Mudar para Automática",
   "son_subs_unsupported": "Não compatível com este aparelho",
   "son_subs_only_unsupported": "Este título só tem legendas de imagem, que este aparelho não consegue exibir. Busque online ou carregue um arquivo",
-  "son_texture_only_direct": "Com a saída Textura, esta TV só mostra imagem com o hardware direto."
+  "son_texture_only_direct": "Com a saída Textura, esta TV só mostra imagem com o hardware direto.",
+  "son_software_too_big": "Este aparelho não dá conta deste vídeo por software: vai travar. Escolha “Automático” na decodificação de vídeo, em Ajustes"
 }

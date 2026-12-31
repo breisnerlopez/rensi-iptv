@@ -2,15 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/design/design.dart' show RensiListRow;
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/video_decoder_service.dart';
 import 'package:rensi_iptv/widgets/video_decoder_dropdown.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../design/design_harness.dart';
+
 const _channel = MethodChannel('info.breisner.rensi.iptv/pip');
 
 void main() {
+  setUpAll(loadDesignFonts);
   setUp(VideoDecoderService.resetForTests);
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
@@ -27,8 +31,23 @@ void main() {
       locale: locale,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
+      builder: (context, app) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+            navigationMode: size.width > 900
+                ? NavigationMode.directional
+                : NavigationMode.traditional),
+        child: app!,
+      ),
+      // En TV, el ancho del panel de Ajustes.
       home: Scaffold(
-          body: VideoDecoderDropdown(value: value, onChanged: onChanged ?? (_) {})),
+        body: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: size.width > 900 ? 560 : null,
+            child: VideoDecoderDropdown(value: value, onChanged: onChanged ?? (_) {}),
+          ),
+        ),
+      ),
     ));
     await tester.pumpAndSettle();
   }
@@ -49,7 +68,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final chosen = <String?>[];
     await pump(tester, mtkTv, onChanged: chosen.add);
-    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.tap(find.byType(RensiListRow).first);
     await tester.pumpAndSettle();
     expect(find.textContaining('no recomendado'), findsNothing);
     await tester.tap(find.text('Software').last);
@@ -66,7 +85,7 @@ void main() {
         reason: 'lo guardado no vale aquí');
     expect(find.textContaining('solo da imagen con el hardware directo'),
         findsOneWidget);
-    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.tap(find.byType(RensiListRow).first);
     await tester.pumpAndSettle();
     expect(find.text('Software'), findsNothing);
     expect(find.textContaining('copia'), findsNothing);
@@ -83,7 +102,7 @@ void main() {
       'decoders': ['c2.mtk.avc.decoder|video/avc|1'],
     }, onChanged: chosen.add);
     Future<void> pick() async {
-      await tester.tap(find.byType(DropdownButton<String>));
+      await tester.tap(find.byType(RensiListRow).first);
       await tester.pumpAndSettle();
       await tester
           .tap(find.text('Software (no recomendado en esta TV)').last);
