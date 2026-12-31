@@ -38,9 +38,8 @@ class GlyphSheet {
     for (final style in styles.values) {
       for (final letter in letters.split('')) {
         final text = TextPainter(
-          text: TextSpan(
-              text: letter,
-              style: style.copyWith(color: const Color(0xFFFFFFFF))),
+          // Sin color propio, el texto sale blanco.
+          text: TextSpan(text: letter, style: style),
           textDirection: TextDirection.ltr,
           textScaler: textScaler,
         )..layout();
@@ -110,7 +109,7 @@ class GlyphSheetPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas
-      ..drawRect(Offset.zero & size, Paint()..color = const Color(0xFF000000))
+      ..drawRect(Offset.zero & size, Paint())
       ..scale(1 / sheet.scale);
     sheet.paint(canvas);
   }
