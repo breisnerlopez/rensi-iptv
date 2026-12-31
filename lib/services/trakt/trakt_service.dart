@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
@@ -179,6 +180,7 @@ class TraktService extends ChangeNotifier
     auth.config = await TraktConfig.load();
     _settings = await TraktSettings.load();
     await store.load();
+    await _loadMatches();
     try {
       auth.userAgent =
           'RensiIPTV/${(await PackageInfo.fromPlatform()).version}';
@@ -221,6 +223,9 @@ class TraktService extends ChangeNotifier
     _subs.add(EventBus()
         .on<dynamic>('catalogue_changed')
         .listen((_) => store.scannedTitles.clear()));
+    _subs.add(EventBus()
+        .on<dynamic>('backup_restored')
+        .listen((_) => reloadAfterRestore()));
     _syncTimer = Timer.periodic(syncEvery, (_) => syncNow());
     await load();
     await syncNow();
@@ -517,6 +522,7 @@ class TraktService extends ChangeNotifier
     store.links[item.link] = TraktLink(title.tmdb, title.title, title.year);
     store.unmatched.removeWhere((u) => u.link == item.link);
     await store.save();
+    await _saveMatches();
     _notify();
     _syncSoon();
   }
@@ -525,6 +531,7 @@ class TraktService extends ChangeNotifier
     store.ignored.add(item.link);
     store.unmatched.removeWhere((u) => u.link == item.link);
     await store.save();
+    await _saveMatches();
     _notify();
   }
 
@@ -687,63 +694,60 @@ class TraktService extends ChangeNotifier
 
   // ── Copia de seguridad ────────────────────────────────────────────────────
 
-  /// Cuenta y correspondencias para la copia (D-12: los tokens viajan). Null si
-  /// no hay nada que guardar.
-  Future<Map<String, dynamic>?> exportForBackup() async {
-    await load();
-    final tokens = await auth.tokens();
-    final links = {
-      for (final e in store.links.entries)
-        if (!e.value.auto) e.key: e.value.toJson(),
-    };
-    if (tokens == null && links.isEmpty && store.ignored.isEmpty) return null;
-    return {
-      if (tokens != null) 'tokens': tokens.toJson(),
-      if (tokens != null) 'username': store.username,
-      if (tokens != null) 'decision': store.decision.name,
-      if (links.isNotEmpty) 'links': links,
-      if (store.ignored.isNotEmpty) 'ignored': store.ignored.toList(),
-    };
-  }
+  /// Las correspondencias hechas a mano van también a una preferencia: es
+  /// trabajo del usuario y así viaja en la copia como cualquier otro ajuste.
+  Future<void> _saveMatches() => UserPreferences.setTraktMatches(jsonEncode({
+        'links': {
+          for (final e in store.links.entries)
+            if (!e.value.auto) e.key: e.value.toJson(),
+        },
+        'ignored': store.ignored.toList(),
+      }));
 
-  /// Restaura lo de [exportForBackup]. Con [keepLocal] no pisa una cuenta ya
-  /// conectada. Tolera cualquier basura: la copia es un archivo del usuario.
-  Future<void> importFromBackup(Object? raw, {bool keepLocal = false}) async {
+  /// Tolera cualquier basura: la copia es un archivo del usuario.
+  Future<void> _loadMatches() async {
+    Object? raw;
+    try {
+      raw = jsonDecode(await UserPreferences.getTraktMatches());
+    } on FormatException {
+      return;
+    }
     if (raw is! Map) return;
-    await load();
     final links = raw['links'];
+    final ignored = raw['ignored'];
+    store.links.removeWhere((_, l) => !l.auto);
     if (links is Map) {
       for (final e in links.entries) {
         final l = TraktLink.fromJson(e.value);
-        if (l == null || (keepLocal && store.links.containsKey(e.key))) {
-          continue;
+        if (l != null) {
+          store.links['${e.key}'] = TraktLink(l.tmdb, l.title, l.year);
         }
-        store.links['${e.key}'] = TraktLink(l.tmdb, l.title, l.year);
       }
     }
-    if (raw['ignored'] is List) {
-      store.ignored.addAll((raw['ignored'] as List).whereType<String>());
-    }
-    final tokens = TraktTokens.fromJson(raw['tokens']);
-    final current = await auth.tokens();
-    if (tokens != null && (current == null || !keepLocal)) {
-      if (current == null || current.refresh != tokens.refresh) {
-        await store.clearAccount();
-        await _tokens.write(tokens);
-        store.username =
-            raw['username'] is String ? raw['username'] as String : '';
-        store.connectedAt = _now();
-        store.unverifiedAccount = true;
-        store.decision =
-            TraktUploadDecision.values.asNameMap()[raw['decision']] ??
-                TraktUploadDecision.pending;
-      }
-    }
-    await store.save();
-    // Los ajustes llegaron con las preferencias de la misma copia.
+    store.ignored
+      ..clear()
+      ..addAll([if (ignored is List) ...ignored.whereType<String>()]);
+    store.unmatched.removeWhere((u) =>
+        store.links.containsKey(u.link) || store.ignored.contains(u.link));
+  }
+
+  /// Se restauró una copia: ajustes, correspondencias y sesión (D-12: los
+  /// tokens viajan) pueden ser otros. La cuenta se comprueba antes de usar lo
+  /// que había en cola.
+  Future<void> reloadAfterRestore() async {
+    await load();
+    await _run;
     auth.config = await TraktConfig.load();
     _settings = await TraktSettings.load();
+    await _loadMatches();
+    plan = TraktUploadPlan.empty;
+    lastError = null;
+    if (await auth.tokens() != null) {
+      store.needsReconnect = false;
+      store.unverifiedAccount = true;
+    }
+    await store.save();
     await _refreshStatus();
-    if (_started) unawaited(syncNow());
+    if (_started) await syncNow();
   }
 }

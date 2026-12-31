@@ -116,6 +116,7 @@ class UserPreferences {
     _keyTraktSyncProgress,
     _keyTraktSyncWatchlist,
     _keyTraktClientIdCustom,
+    _keyTraktMatches,
   ];
 
   static Future<Map<String, Object>> exportSettings() async {
@@ -749,6 +750,7 @@ class UserPreferences {
   static const String _keyTraktSyncProgress = 'trakt_sync_progress';
   static const String _keyTraktSyncWatchlist = 'trakt_sync_watchlist';
   static const String _keyTraktClientIdCustom = 'trakt_client_id_custom';
+  static const String _keyTraktMatches = 'trakt_matches';
 
   // Lectura tolerante: una copia editada a mano puede traer otro tipo.
   static Future<bool> _traktFlag(String key) async =>
@@ -789,4 +791,13 @@ class UserPreferences {
   static Future<void> setTraktClientIdCustom(String v) async =>
       (await SharedPreferences.getInstance())
           .setString(_keyTraktClientIdCustom, v.trim());
+
+  /// Títulos emparejados a mano, en JSON.
+  static Future<String> getTraktMatches() async {
+    final v = (await SharedPreferences.getInstance()).get(_keyTraktMatches);
+    return v is String ? v : '';
+  }
+
+  static Future<void> setTraktMatches(String json) async =>
+      (await SharedPreferences.getInstance()).setString(_keyTraktMatches, json);
 }

@@ -500,21 +500,52 @@ void main() {
       expect(plays(), {'m:603'});
     });
 
-    test('copia de seguridad: ida y vuelta, y tolera basura', () async {
+    test('copia restaurada en otro aparato: sesión y correspondencias',
+        () async {
       await h.connect();
-      h.service.store.links['m|p1|10'] = const TraktLink(603, 'M', 1999);
-      final data = await h.service.exportForBackup();
+      await h.service.link(
+        const TraktUnmatched(
+            link: 'm|p1|10', title: 'M', isShow: false, year: 1999),
+        const TraktTitle(tmdb: 603, title: 'M', year: 1999, isShow: false),
+      );
+      final sp = await SharedPreferences.getInstance();
+      expect(UserPreferences.backupKeys, contains('trakt_matches'));
+      final matches = sp.getString('trakt_matches')!;
 
+      await sp.setString('trakt_matches', 'basura');
       final other = TraktHarness(db: db);
       addTearDown(other.service.dispose);
-      await other.service.importFromBackup('basura');
-      await other.service.importFromBackup({'tokens': 3, 'links': []});
+      await other.service.reloadAfterRestore();
       expect(other.service.status, TraktStatus.disconnected);
-      await other.service.importFromBackup(data);
+      expect(other.service.store.links, isEmpty);
+
+      await sp.setString('trakt_matches', matches);
+      other.server
+        ..access = h.server.access
+        ..refresh = h.server.refresh;
+      await other.tokens.write(h.tokens.tokens);
+      await other.service.reloadAfterRestore();
       expect(other.service.status, TraktStatus.connected);
-      expect(other.service.username, 'cuenta-demo');
-      expect(other.tokens.tokens!.refresh, h.tokens.tokens!.refresh);
       expect(other.service.store.links['m|p1|10']!.tmdb, 603);
+      await other.service.syncNow();
+      expect(other.service.username, 'cuenta-demo');
+      expect(other.service.store.unverifiedAccount, isFalse);
+    });
+
+    test('copia con la sesión de otra cuenta: la cola no se le envía',
+        () async {
+      await h.connect();
+      h.service.outbox.add(TraktOp(
+        type: TraktOpType.history,
+        target: 'm:603',
+        at: h.clock.value,
+      ));
+      h.server.username = 'otra-cuenta';
+      await h.service.reloadAfterRestore();
+      await h.service.syncNow();
+      expect(h.service.username, 'otra-cuenta');
+      expect(h.server.plays, isEmpty);
+      expect(h.service.pendingCount, 0);
     });
   });
 
