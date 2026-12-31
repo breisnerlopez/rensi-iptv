@@ -28,5 +28,6 @@
   "son_texture_blocked": "Oynatıcı yanıt vermiyor. Doku video çıkışıyla bu TV donabilir; Otomatik bunu önler. Uygulama yeniden başlayacak.",
   "son_texture_leave": "Otomatik'e geç",
   "son_subs_unsupported": "Bu cihazda desteklenmiyor",
-  "son_subs_only_unsupported": "Bu içerikte yalnızca görüntü altyazıları var ve bu cihaz bunları gösteremiyor. Çevrimiçi ara veya dosya yükle"
+  "son_subs_only_unsupported": "Bu içerikte yalnızca görüntü altyazıları var ve bu cihaz bunları gösteremiyor. Çevrimiçi ara veya dosya yükle",
+  "son_texture_only_direct": "Doku çıkışında bu TV yalnızca doğrudan donanımla görüntü verir."
 }

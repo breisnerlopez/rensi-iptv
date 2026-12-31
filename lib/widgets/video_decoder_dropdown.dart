@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -25,34 +27,41 @@ class VideoDecoderDropdown extends StatefulWidget {
 
 class _VideoDecoderDropdownState extends State<VideoDecoderDropdown> {
   VideoDecoderMode? _resolved;
-  /// En una TV MediaTek el software solo da imagen en el plano: con «Textura»
-  /// puesta a mano sigue saliendo azul o negro.
   bool _softwareBroken = false;
 
-  static Future<bool> _isBroken(DeviceVideoFacts? facts) async =>
-      isMediaTekTv(facts) &&
-      await loadVideoSurfaceMode() == VideoSurfaceMode.textura;
+  /// Con «Textura» en una TV MediaTek solo se ve el hardware directo: lo demás no se
+  /// ofrece.
+  bool _onlyDirect = false;
+
+  static const _paintedByMpv = {'hw_copy', 'software'};
 
   @override
   void initState() {
     super.initState();
-    VideoDecoderService.deviceFacts().then((facts) async {
-      final broken = await _isBroken(facts);
-      if (mounted && facts != null) {
-        setState(() {
-          _resolved = chooseDecoder(facts: facts).mode;
-          _softwareBroken = broken;
-        });
-      }
+    unawaited(_load());
+  }
+
+  /// La salida de vídeo se cambia en esta misma pantalla.
+  @override
+  void didUpdateWidget(VideoDecoderDropdown old) {
+    super.didUpdateWidget(old);
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    final facts = await VideoDecoderService.deviceFacts();
+    final onlyDirect = !mpvPaintsOnTexture(facts) &&
+        await loadVideoSurfaceMode() == VideoSurfaceMode.textura;
+    if (!mounted || facts == null) return;
+    setState(() {
+      _resolved = chooseDecoder(facts: facts).mode;
+      _softwareBroken = softwareMayBeBlack(facts);
+      _onlyDirect = onlyDirect;
     });
   }
 
   Future<void> _pick(String? value) async {
-    // La salida pudo cambiarse en esta misma pantalla.
-    final broken = await _isBroken(await VideoDecoderService.deviceFacts());
-    if (!mounted) return;
-    if (broken != _softwareBroken) setState(() => _softwareBroken = broken);
-    if (value == 'software' && broken) {
+    if (value == 'software' && _softwareBroken) {
       final loc = context.loc;
       final sure = await showDialog<bool>(
         context: context,
@@ -91,21 +100,26 @@ class _VideoDecoderDropdownState extends State<VideoDecoderDropdown> {
     return DropdownTileWidget<String>(
       icon: RensiIcons.quality,
       label: loc.video_decoding_label,
-      description: loc.video_decoding_description,
-      // Un valor que esta versión no conoce no debe romper el desplegable.
-      value: videoDecoderPreferences.contains(widget.value)
+      description: _onlyDirect
+          ? '${loc.video_decoding_description} ${loc.son_texture_only_direct}'
+          : loc.video_decoding_description,
+      // Un valor que no se ofrece no debe romper el desplegable.
+      value: videoDecoderPreferences.contains(widget.value) &&
+              !(_onlyDirect && _paintedByMpv.contains(widget.value))
           ? widget.value
           : 'auto',
       items: [
         DropdownMenuItem(value: 'auto', child: Text(auto)),
         DropdownMenuItem(
             value: 'hw_direct', child: Text(loc.video_decoding_hw)),
-        DropdownMenuItem(value: 'hw_copy', child: Text(loc.dec_hw_copy)),
-        DropdownMenuItem(
-            value: 'software',
-            child: Text(_softwareBroken
-                ? loc.son_software_discouraged
-                : loc.video_decoding_software)),
+        if (!_onlyDirect) ...[
+          DropdownMenuItem(value: 'hw_copy', child: Text(loc.dec_hw_copy)),
+          DropdownMenuItem(
+              value: 'software',
+              child: Text(_softwareBroken
+                  ? loc.son_software_discouraged
+                  : loc.video_decoding_software)),
+        ],
       ],
       onChanged: _pick,
     );

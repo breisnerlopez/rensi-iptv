@@ -35,5 +35,6 @@
   "son_texture_blocked": "The player stopped responding. With the Texture video output this TV can freeze; Automatic avoids it. The app will restart.",
   "son_texture_leave": "Switch to Automatic",
   "son_subs_unsupported": "Not supported on this device",
-  "son_subs_only_unsupported": "This title only has image subtitles, which this device can't show. Search online or load a file"
+  "son_subs_only_unsupported": "This title only has image subtitles, which this device can't show. Search online or load a file",
+  "son_texture_only_direct": "With the Texture output, this TV only shows a picture with direct hardware decoding."
 }

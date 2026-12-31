@@ -75,14 +75,43 @@ el compositor de hardware la escala y la procesa. Flutter pinta los controles en
     El plano respeta `video_decoder_mode` y lo aprendido por `DecoderMemory`.
 15. **En TV MediaTek, el software va por el plano** (`vo=gpu`, `hwdec=no`, `MpvPlaneController.software`): visto en la
     TV de 65 con imagen perfecta, mientras que por textura sale azul o negro. Ahí pinta mpv, así que hay que decirle el
-    tamaño de la superficie (`android-surface-size`). La pregunta «¿Se ve bien el vídeo?» (`SoftwareTrial`) solo queda
-    para «Textura» puesta a mano; ninguna propiedad de mpv delata ese fallo.
+    tamaño de la superficie (`android-surface-size`). Con «Textura» puesta a mano no se ofrece.
 16. **En TV MediaTek nada cae a textura si el hardware falla:** HEVC insiste una vez, después se decodifica por
     software en el plano, y si tampoco (o pasa de 1080p) sale un error con «Intentar de nuevo». Solo si la superficie no
     engancha se usa textura, y nunca con HEVC, que ahí se bloquea (2 de 8 aperturas). Con «Textura» puesta a mano, el
     aviso de bloqueo ofrece pasar a «Automática».
     Con el error a la vista mpv queda parado (`_held`): zapear, reelegir o reintentar montan antes el plano y
     vuelven a tener su reintento. Nunca sonido sin imagen.
+
+## Decodificador × salida en TV MediaTek
+
+Medido en la TV de 65 (022): **lo que mpv pinta (`vo=gpu`) en una textura de Flutter sale en negro**, decodifique quien
+decodifique, y sin error. En el plano, el mismo `vo=gpu` da imagen perfecta. Por eso la textura solo se usa con el
+hardware directo. Lo fija `test/playback/output_matrix_test.dart`.
+
+| «Salida de vídeo» | «Decodificador» | Lo que hace la app (`vo` + `hwdec`) | ¿Se ve? |
+|---|---|---|---|
+| `auto` | `auto` | plano, `mediacodec_embed` + `mediacodec` | sí (013, 017) |
+| `auto` | `hw_direct` | plano, `mediacodec_embed` + `mediacodec` | sí (013, 017) |
+| `auto` | `hw_copy` | plano, `gpu` + `mediacodec` | sí (022, variante 8, H.264 1080p) |
+| `auto` | `software` | plano, `gpu` + `no` | sí (022, variante 7, H.264 1080p) |
+| `plano` | `auto` | plano, `mediacodec_embed` + `mediacodec` | sí (013, 017) |
+| `plano` | `hw_direct` | plano, `mediacodec_embed` + `mediacodec` | sí (013, 017) |
+| `plano` | `hw_copy` | plano, `gpu` + `mediacodec` | sí (022, variante 8, H.264 1080p) |
+| `plano` | `software` | plano, `gpu` + `no` | sí (022, variante 7, H.264 1080p) |
+| `textura` | `auto` | textura, `mediacodec_embed` + `mediacodec` | sí, pero puede bloquearse con HEVC (012) |
+| `textura` | `hw_direct` | textura, `mediacodec_embed` + `mediacodec` | sí, pero puede bloquearse con HEVC (012) |
+| `textura` | `hw_copy` | textura, `mediacodec_embed` + `mediacodec` | como `auto`: esa opción no se ofrece |
+| `textura` | `software` | textura, `mediacodec_embed` + `mediacodec` | como `auto`: esa opción no se ofrece |
+
+- **Automático + Automática** es plano con hardware directo. Si falla: software en el plano (hasta 1080p) y, si tampoco,
+  error con «Intentar de nuevo».
+- **«Hardware con copia» no copia aquí:** `hwdec=mediacodec-copy` sale en negro por textura (022, variante 5) y no se ha
+  probado en el plano; se usa la variante 8, que decodifica igual y pinta mpv.
+- **Combinaciones que la app no usa:** textura con `gpu` + `no` y con `gpu` + `auto-safe`: negro.
+- **Sin probar en la TV:** HEVC, 10 bits, entrelazado y formatos que no sean 16:9 con `vo=gpu` en el plano.
+- En otros chips nada cambia: `gpu` va por textura. Una TV que solo parece MediaTek por sus códecs va por textura, y ahí
+  «Software» pide confirmación y se pregunta si se ve (`SoftwareTrial`).
 
 ## Pruebas
 

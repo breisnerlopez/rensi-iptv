@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:media_kit/media_kit.dart';
 import 'package:rensi_iptv/playback/plane_fallback.dart';
 import 'package:rensi_iptv/playback/plane_geometry.dart';
+import 'package:rensi_iptv/playback/video_surface_strategy.dart';
 import 'package:rensi_iptv/services/cinema/engine_features.dart';
 import 'package:rensi_iptv/services/video_decoder_session.dart';
 
@@ -47,10 +48,11 @@ class MpvPlaneController {
   static void resetForTests() => _current = null;
 
   final Player player;
-  String _hwdec = 'mediacodec';
+  String? _hwdec;
+  PlaneEngine engine = PlaneEngine.direct;
 
-  /// Decodifica el procesador y pinta mpv (`vo=gpu`) en la misma superficie.
-  bool software = false;
+  /// Decodifica el procesador.
+  bool get software => engine == PlaneEngine.software;
 
   /// Motivo por el que este título debe reabrirse con textura. Se fija una vez.
   final ValueNotifier<PlaneFallbackReason?> fallback = ValueNotifier(null);
@@ -130,10 +132,10 @@ class MpvPlaneController {
     Player player, {
     BoxFit fit = BoxFit.contain,
     double overscan = 0,
-    String hwdec = 'mediacodec',
+    String? hwdec,
     bool isLive = false,
     bool softwareWorks = true,
-    bool software = false,
+    PlaneEngine engine = PlaneEngine.direct,
     Duration timeout = const Duration(seconds: 4),
   }) async {
     final platform = player.platform;
@@ -144,8 +146,8 @@ class MpvPlaneController {
     final c = MpvPlaneController._(player)
       .._fit = fit
       .._overscan = overscan
-      .._hwdec = software ? 'no' : hwdec
-      ..software = software
+      .._hwdec = hwdec
+      ..engine = engine
       .._isLive = isLive
       ..softwareWorks = softwareWorks;
     _current = c;
@@ -195,7 +197,7 @@ class MpvPlaneController {
       // leer búferes de MediaCodec y dejaría el título sin imagen.
       'deinterlace': software ? 'yes' : 'no',
       // La superficie ya tiene la forma del vídeo ([planeRect]).
-      'keepaspect': software ? 'no' : 'yes',
+      'keepaspect': engine.mpvPaints ? 'no' : 'yes',
     }.entries) {
       // Como orden: `setProperty` es síncrona y para el hilo principal.
       await _native.command(['set', e.key, e.value]);
@@ -215,8 +217,8 @@ class MpvPlaneController {
       await channel.invokeMapMethod<String, dynamic>(
           'abrir', {
         'handle': _handle,
-        'hwdec': _hwdec,
-        if (software) 'salida': 'gpu',
+        'hwdec': _hwdec ?? engine.hwdec,
+        if (engine.mpvPaints) 'salida': engine.vo,
       }));
 
   NativePlayer get _native => player.platform as NativePlayer;
@@ -298,8 +300,8 @@ class MpvPlaneController {
         final w = p.dw ?? 0;
         final h = p.dh ?? 0;
         if (w <= 0 || h <= 0) return;
-        // Por software mpv sí gira la imagen.
-        final turned = software && (p.rotate ?? 0) % 180 != 0;
+        // Si pinta mpv, la imagen llega ya girada.
+        final turned = engine.mpvPaints && (p.rotate ?? 0) % 180 != 0;
         final size = turned
             ? Size(h.toDouble(), w.toDouble())
             : Size(w.toDouble(), h.toDouble());
@@ -619,7 +621,7 @@ class MpvPlaneController {
       rotate: int.tryParse(p['video-params/rotate'] ?? '') ?? 0,
       subtitleCodec: sub.codec,
       codecErrorWithoutFrame: _codecError && !hasFrame.value,
-      software: software,
+      mpvPaints: engine.mpvPaints,
     ));
     if (reason != PlaneFallbackReason.imageSubtitles) _refused = null;
     if (reason == null) {

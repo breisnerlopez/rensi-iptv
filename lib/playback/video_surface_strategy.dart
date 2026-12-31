@@ -25,10 +25,37 @@ enum VideoSurfaceStrategy {
   hardwarePlane,
 }
 
+/// Quién decodifica y quién pinta en el plano. Las combinaciones, y cuáles se ven,
+/// en `docs/PLANO-VIDEO.md`.
+enum PlaneEngine {
+  /// MediaCodec entrega el fotograma a la superficie; mpv no lo toca.
+  direct('mediacodec_embed', 'mediacodec'),
+
+  /// Decodifica MediaCodec y pinta mpv, sin copiar a memoria.
+  hardware('gpu', 'mediacodec'),
+
+  /// Decodifica el procesador y pinta mpv.
+  software('gpu', 'no');
+
+  const PlaneEngine(this.vo, this.hwdec);
+  final String vo;
+  final String hwdec;
+
+  bool get mpvPaints => vo == 'gpu';
+
+  /// Para un valor de `video_decoder_mode`. «Hardware con copia» no copia aquí: en
+  /// las TV MediaTek la copia sale corrupta.
+  static PlaneEngine of(String decoderMode) => switch (decoderMode) {
+        'software' => software,
+        'hw_copy' => hardware,
+        _ => direct,
+      };
+}
+
 /// Decisión pura, sin mirar la imagen. El plano exige TV, pantalla completa y un
-/// decodificador directo a superficie: con `software` pinta mpv, y solo se ha visto
-/// bien en TV MediaTek ([softwareOnPlane]); con
-/// `hw_copy` el usuario ha pedido justo lo contrario. [autoUsesPlane]: ver
+/// decodificador directo a superficie: con `software` y `hw_copy` pinta mpv, que
+/// en el plano solo se ha visto bien en TV MediaTek ([mpvPaintsOnPlane]).
+/// [autoUsesPlane]: ver
 /// `isMediaTekTv`; lo mismo decide `VideoPlaneHost.activoPara` al nacer la ventana.
 VideoSurfaceStrategy resolveVideoSurface({
   required VideoSurfaceMode mode,
@@ -38,7 +65,7 @@ VideoSurfaceStrategy resolveVideoSurface({
   String decoderMode = 'auto',
   bool titleNeedsTexture = false,
   bool autoUsesPlane = false,
-  bool softwareOnPlane = false,
+  bool mpvPaintsOnPlane = false,
 }) {
   final wanted = switch (mode) {
     VideoSurfaceMode.plano => true,
@@ -51,7 +78,7 @@ VideoSurfaceStrategy resolveVideoSurface({
           planeAvailable &&
           !titleNeedsTexture &&
           (const {'auto', 'hw_direct'}.contains(decoderMode) ||
-              softwareOnPlane && decoderMode == 'software')
+              mpvPaintsOnPlane)
       ? VideoSurfaceStrategy.hardwarePlane
       : VideoSurfaceStrategy.texture;
 }

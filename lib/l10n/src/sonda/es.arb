@@ -28,5 +28,6 @@
   "son_texture_blocked": "El reproductor dejó de responder. Con la salida de vídeo «Textura» esta TV puede bloquearse; «Automática» lo evita. La app se reiniciará.",
   "son_texture_leave": "Cambiar a «Automática»",
   "son_subs_unsupported": "No compatible en este aparato",
-  "son_subs_only_unsupported": "Este título solo trae subtítulos de imagen y este aparato no puede mostrarlos. Búscalos en línea o carga un archivo"
+  "son_subs_only_unsupported": "Este título solo trae subtítulos de imagen y este aparato no puede mostrarlos. Búscalos en línea o carga un archivo",
+  "son_texture_only_direct": "Con la salida «Textura», esta TV solo da imagen con el hardware directo."
 }

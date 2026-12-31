@@ -76,7 +76,7 @@ void main() {
       String decoder = 'auto',
       bool needsTexture = false,
       bool autoUsesPlane = false,
-      bool softwareOnPlane = false,
+      bool mpvPaintsOnPlane = false,
     }) =>
         resolveVideoSurface(
           mode: mode,
@@ -86,7 +86,7 @@ void main() {
           decoderMode: decoder,
           titleNeedsTexture: needsTexture,
           autoUsesPlane: autoUsesPlane,
-          softwareOnPlane: softwareOnPlane,
+          mpvPaintsOnPlane: mpvPaintsOnPlane,
         );
 
     test('automática: textura salvo que el aparato diga otra cosa', () {
@@ -111,14 +111,14 @@ void main() {
     });
 
     test('por software en el plano, solo donde se sabe que se ve', () {
-      expect(pick(decoder: 'software', softwareOnPlane: true),
+      expect(pick(decoder: 'software', mpvPaintsOnPlane: true),
           VideoSurfaceStrategy.hardwarePlane);
       for (final s in [
-        pick(decoder: 'hw_copy', softwareOnPlane: true),
+        pick(decoder: 'hw_copy'),
         pick(
             mode: VideoSurfaceMode.textura,
             decoder: 'software',
-            softwareOnPlane: true),
+            mpvPaintsOnPlane: true),
       ]) {
         expect(s, VideoSurfaceStrategy.texture);
       }

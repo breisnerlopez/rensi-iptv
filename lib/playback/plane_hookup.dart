@@ -46,7 +46,7 @@ class VideoOutputStatus {
   final VideoSurfaceMode mode;
   final bool plane;
 
-  /// Por qué va por textura; en el plano, «software» si no decodifica la TV.
+  /// Por qué va por textura; en el plano, el motor si pinta mpv.
   final String reason;
 }
 
@@ -97,7 +97,7 @@ Future<PlaneAttempt> openOnPlane(
         : await _decoderFor(decoderMode, key),
     titleNeedsTexture: needsTexture,
     autoUsesPlane: autoUsesPlane,
-    softwareOnPlane: mediaTek,
+    mpvPaintsOnPlane: mediaTek,
   );
   final wanted =
       await choose(isLive ? '' : titleKey,
@@ -126,11 +126,14 @@ Future<PlaneAttempt> openOnPlane(
   final fit = rensi.PlayerState.videoFitFromString(
       await UserPreferences.getVideoFit());
   rensi.PlayerState.videoFit.value = fit;
-  final learned = mediaTek &&
-      await _decoderFor(decoderMode, isLive ? '' : titleKey) == 'software';
-  final bySoftware = mediaTek && (software || failed != null || learned);
+  final engine = !mediaTek
+      ? PlaneEngine.direct
+      : software || failed != null
+          ? PlaneEngine.software
+          : PlaneEngine.of(
+              await _decoderFor(decoderMode, isLive ? '' : titleKey));
   // El título siguiente vuelve al hardware, salvo que el usuario eligiera esto.
-  final lost = !bySoftware || decoderMode == 'software'
+  final lost = engine != PlaneEngine.software || decoderMode == 'software'
       ? null
       : failed ??
           (
@@ -142,7 +145,7 @@ Future<PlaneAttempt> openOnPlane(
       fit: fit,
       isLive: isLive,
       softwareWorks: !mediaTek,
-      software: bySoftware);
+      engine: engine);
   try {
     late final MpvPlaneController plane;
     try {
@@ -159,7 +162,7 @@ Future<PlaneAttempt> openOnPlane(
       // el tope es 96. Como orden: `setProperty` pararía el hilo principal.
       unawaited(platform.command(['set', 'demuxer-max-bytes', '96MiB']));
     }
-    logVideoOutput(mode, plane: true, reason: bySoftware ? 'software' : '');
+    logVideoOutput(mode, plane: true, reason: engine.mpvPaints ? '${engine.name}_gpu' : '');
     return PlaneAttempt._(plane, false, lost);
   } on PlaneUnavailable catch (e) {
     if (e.closed) return const PlaneAttempt._(null, true);

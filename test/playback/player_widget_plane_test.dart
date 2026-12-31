@@ -499,6 +499,12 @@ void main() {
 
   const mediaTek = {'isTelevision': true, 'socManufacturer': 'Mediatek'};
   const amlogic = {'isTelevision': true, 'socManufacturer': 'Amlogic'};
+  // Lo parece por sus códecs, pero no está reconocida: va por textura.
+  const maybeMediaTek = {
+    'isTelevision': true,
+    'hardware': 'otro',
+    'decoders': ['c2.mtk.avc.decoder|video/avc|1'],
+  };
   for (final (name, surface, chip, plane) in const [
     ('automática en MediaTek: plano', '', mediaTek, true),
     ('automática en otro chip: textura', '', amlogic, false),
@@ -784,9 +790,9 @@ void main() {
   /// ¿Decodifica el procesador en el último plano que se pidió?
   bool bySoftware() {
     final opened = native.lastWhere((c) => c.method == 'abrir').arguments as Map;
-    expect(opened['hwdec'], opened['salida'] == 'gpu' ? 'no' : 'mediacodec');
+    if (opened['hwdec'] == 'no') expect(opened['salida'], 'gpu');
     return find.byType(PlaneVideoView).evaluate().isNotEmpty &&
-        opened['salida'] == 'gpu';
+        opened['hwdec'] == 'no';
   }
 
   for (final reopened in [false, true]) {
@@ -823,7 +829,7 @@ void main() {
     });
   }
 
-  group('TV MediaTek: por textura, el software no da imagen', () {
+  group('subtítulos de imagen en MediaTek y pregunta por la imagen', () {
     Future<void> choose(WidgetTester t, SubtitleTrack sub) async {
       engine.state = engine.state
           .copyWith(track: engine.state.track.copyWith(subtitle: sub));
@@ -862,7 +868,7 @@ void main() {
     ]) {
       testPlane('«Software» elegido: pregunta a los 8 s; $name', (t) async {
         const extra = {'video_decoder_mode': 'software'};
-        await open(t, surface: 'textura', facts: mediaTek, extra: extra);
+        await open(t, surface: '', facts: maybeMediaTek, extra: extra);
         await announce(t, film(1920, 1080, const []));
         expect(find.byType(Video), findsOneWidget);
         await play(t, 5);
@@ -892,8 +898,8 @@ void main() {
     testPlane('«Software» con solo audio: no hay imagen por la que preguntar',
         (t) async {
       await open(t,
-          surface: 'textura',
-          facts: mediaTek,
+          surface: '',
+          facts: maybeMediaTek,
           extra: {'video_decoder_mode': 'software'});
       await announce(t, const Tracks(audio: [AudioTrack('1', null, null)]));
       await play(t, 30);
@@ -933,7 +939,7 @@ void main() {
       expect(find.byType(Video), findsNothing);
       expect(engine.commands, contains('set keepaspect no'));
       expect(engine.commands, contains('set deinterlace yes'));
-      expect(lastVideoOutput?.reason, 'software');
+      expect(lastVideoOutput?.reason, 'software_gpu');
       engine.ordenes.clear();
       await play(t, 30);
       expect(find.byType(AlertDialog), findsNothing);
@@ -945,6 +951,29 @@ void main() {
       await settle(t, 3000);
       expect(names(), isNot(contains('abrir')), reason: 'sigue montado');
       expect(await UserPreferences.getVideoDecoder(), 'software');
+      await close(t);
+    });
+
+    testPlane('«Hardware con copia» va por el plano y lo pinta mpv', (t) async {
+      await open(t,
+          surface: '',
+          facts: mediaTek,
+          extra: {'video_decoder_mode': 'hw_copy'});
+      await announce(t, video('h264'));
+      props.addAll(healthy);
+      expect(find.byType(Video), findsNothing);
+      final opened = native.lastWhere((c) => c.method == 'abrir').arguments;
+      expect(opened, containsPair('salida', 'gpu'));
+      expect(opened, containsPair('hwdec', 'mediacodec'));
+      expect(engine.commands, contains('set deinterlace no'));
+      expect(lastVideoOutput?.reason, 'hardware_gpu');
+      await play(t, 3);
+      // Y si no puede, software, como los demás.
+      props['vid'] = 'no';
+      await settle(t, 1200);
+      props['vid'] = '1';
+      await settle(t, 4000);
+      expect(bySoftware(), isTrue);
       await close(t);
     });
 

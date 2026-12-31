@@ -15,7 +15,7 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   Future<void> pump(WidgetTester tester, Map<String, Object>? info,
-      {Locale locale = const Locale('es'), Size size = const Size(960, 540), ValueChanged<String?>? onChanged}) async {
+      {String value = 'auto', Locale locale = const Locale('es'), Size size = const Size(960, 540), ValueChanged<String?>? onChanged}) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -28,7 +28,7 @@ void main() {
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(
-          body: VideoDecoderDropdown(value: 'auto', onChanged: onChanged ?? (_) {})),
+          body: VideoDecoderDropdown(value: value, onChanged: onChanged ?? (_) {})),
     ));
     await tester.pumpAndSettle();
   }
@@ -58,12 +58,30 @@ void main() {
     expect(chosen, ['software']);
   });
 
-  testWidgets('MediaTek con «Textura»: «Software» pide confirmación',
+  testWidgets('MediaTek con «Textura»: no ofrece lo que sale en negro',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({'video_surface': 'textura'});
+    await pump(tester, mtkTv, value: 'software');
+    expect(find.text('Automático (hardware directo)'), findsOneWidget,
+        reason: 'lo guardado no vale aquí');
+    expect(find.textContaining('solo da imagen con el hardware directo'),
+        findsOneWidget);
+    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.pumpAndSettle();
+    expect(find.text('Software'), findsNothing);
+    expect(find.textContaining('copia'), findsNothing);
+  });
+
+  testWidgets('TV que solo lo parece: «Software» pide confirmación',
       (tester) async {
     SharedPreferences.setMockInitialValues(
-        {'video_decoder_software_ok': true, 'video_surface': 'textura'});
+        {'video_decoder_software_ok': true});
     final chosen = <String?>[];
-    await pump(tester, mtkTv, onChanged: chosen.add);
+    await pump(tester, const {
+      'isTelevision': true,
+      'hardware': 'otro',
+      'decoders': ['c2.mtk.avc.decoder|video/avc|1'],
+    }, onChanged: chosen.add);
     Future<void> pick() async {
       await tester.tap(find.byType(DropdownButton<String>));
       await tester.pumpAndSettle();

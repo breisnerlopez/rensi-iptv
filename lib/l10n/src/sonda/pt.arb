@@ -28,5 +28,6 @@
   "son_texture_blocked": "O reprodutor parou de responder. Com a saída de vídeo Textura esta TV pode travar; Automática evita isso. O app será reiniciado.",
   "son_texture_leave": "Mudar para Automática",
   "son_subs_unsupported": "Não compatível com este aparelho",
-  "son_subs_only_unsupported": "Este título só tem legendas de imagem, que este aparelho não consegue exibir. Busque online ou carregue um arquivo"
+  "son_subs_only_unsupported": "Este título só tem legendas de imagem, que este aparelho não consegue exibir. Busque online ou carregue um arquivo",
+  "son_texture_only_direct": "Com a saída Textura, esta TV só mostra imagem com o hardware direto."
 }

@@ -2810,7 +2810,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       ? context.loc.son_image_subs_too_big
       : context.loc.son_image_subs_unsupported;
 
-  /// TV donde el decodificador por software no da imagen en textura (en el plano sí).
+  /// TV donde lo que pinta mpv no se ve en textura (en el plano sí).
   bool _softwareBroken = false;
 
   /// Por textura y con hardware, mpv tampoco puede pintar subtítulos de imagen:
@@ -2822,8 +2822,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   SoftwareTrial? _softwareTrial;
 
-  /// Solo en textura, que es donde puede no verse, y si lo eligió el usuario: en un
-  /// respaldo no hay otra cosa que ofrecer.
+  /// Solo en textura, y si lo eligió el usuario: en un respaldo no hay otra cosa que
+  /// ofrecer.
   Future<void> _watchSoftware() async {
     _softwareTrial?.cancel();
     _softwareTrial = null;
