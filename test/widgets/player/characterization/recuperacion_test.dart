@@ -1,0 +1,232 @@
+// Recuperación: errores, reintentos, cortes de red y vigilantes que usan
+// temporizadores (tiempo falso). Los que miden tiempo real están en
+// `recuperacion_tiempo_real_test.dart`.
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/playlist_content_model.dart';
+
+import '../../../helpers/player/player_bench.dart';
+import 'estados.dart';
+
+const _s = Duration(seconds: 1);
+
+void main() {
+  setUpAll(PlayerBench.prepara);
+
+  group('«Failed to open»', () {
+    testReproductor('5 reintentos a 1, 2, 4, 8 y 16 s; después, error',
+        (b) async {
+      await peliculaReproduciendo(b);
+      b.motor.cargaSolo = false;
+      for (final espera in [1, 2, 4, 8, 16]) {
+        b.motor.ordenes.clear();
+        b.motor.emiteError('Failed to open http://panel.invalid/pelicula.mkv.');
+        await b.avanza(_s * espera - const Duration(milliseconds: 100));
+        expect(b.motor.ordenes, isEmpty, reason: 'antes de $espera s');
+        await b.avanza(const Duration(milliseconds: 200));
+        // Reanuda en la última posición buena aunque el motor vuelva a 0.
+        expect(b.motor.ordenes, ['open pelicula.mkv @600s']);
+        expect(b.capas(), ['rebufer'], reason: 'única señal del reintento');
+      }
+      b.motor.emiteError('Failed to open http://panel.invalid/pelicula.mkv.');
+      await b.asienta();
+      expect(b.capas(), ['error']);
+      expect(b.foco(), 'Intentar de Nuevo');
+    });
+
+    // Defecto actual, con pérdida de datos: reabrir pone la posición del motor a
+    // 0 y ese 0 cuenta como avance. Si el intento no llega a cargar en 5 s, el
+    // historial («Continuar viendo») queda en 0:00.
+    testReproductor('un reintento fallido pone a 0 la posición guardada',
+        (b) async {
+      final p = pelicula();
+      await b.reproduce(p);
+      await b.avanza(_s * 6);
+      expect((await b.historial(p))?.watchDuration, const Duration(minutes: 10));
+      b.motor.cargaSolo = false;
+      // El guardado diferido se rearma como mucho una vez por segundo REAL.
+      await b.esperaReal(const Duration(milliseconds: 1100));
+      b.motor.emiteError('Failed to open http://panel.invalid/pelicula.mkv.');
+      await b.avanza(_s * 7);
+      expect((await b.historial(p))?.watchDuration, Duration.zero);
+    });
+
+    testReproductor('directo: reabre sin posición', (b) async {
+      await directoReproduciendo(b);
+      b.motor.emiteError('Failed to open http://panel.invalid/canal1.ts.');
+      await b.avanza(const Duration(milliseconds: 1100));
+      expect(b.motor.ordenes.first, 'open canal1.ts');
+    });
+
+    testReproductor('serie: reabre la cola entera en el mismo episodio',
+        (b) async {
+      await serieReproduciendo(b);
+      b.motor.emiteError('Failed to open http://panel.invalid/ep2.mkv.');
+      await b.avanza(const Duration(milliseconds: 1100));
+      expect(b.motor.ordenes, ['open ep2.mkv [2/3] @600s']);
+    });
+  });
+
+  group('otros errores', () {
+    testReproductor('«cannot seek» en directo se ignora', (b) async {
+      await directoReproduciendo(b);
+      b.motor.emiteError('Cannot seek in this stream.');
+      await b.avanza(_s * 2);
+      expect(b.motor.ordenes, isEmpty);
+      expect(b.capas(), isEmpty);
+    });
+
+    testReproductor('en una película, a la pantalla de error', (b) async {
+      await peliculaReproduciendo(b);
+      b.motor.emiteError('Cannot seek in this stream.');
+      await b.asienta();
+      expect(b.capas(), ['error']);
+      expect(find.text('Cannot seek in this stream.'), findsOneWidget);
+    });
+
+    testReproductor('el detalle no enseña credenciales', (b) async {
+      b.usaXtream();
+      final p = ContentItem('7', 'Película', '', ContentType.series,
+          containerExtension: 'mkv');
+      await b.reproduce(p);
+      b.motor.emiteError('Fallo en ${p.url}');
+      await b.asienta();
+      expect(b.capas(), ['error']);
+      expect(find.textContaining('clave'), findsNothing);
+      expect(find.textContaining('Fallo en'), findsOneWidget);
+    });
+
+    testReproductor('«Intentar de Nuevo» reabre y devuelve el foco al mando',
+        (b) async {
+      await conError(b);
+      await b.pulsa(Tecla.ok);
+      expect(b.motor.ordenes, ['open pelicula.mkv @600s']);
+      expect(b.capas(), isEmpty);
+      expect(b.foco(), 'mando');
+    });
+  });
+
+  group('extensión caducada (película Xtream)', () {
+    testReproductor('prueba mp4 y avi, y a la tercera muestra el error',
+        (b) async {
+      b.usaXtream();
+      final p = ContentItem('7', 'Película', '', ContentType.vod,
+          containerExtension: 'mkv');
+      await b.reproduce(p);
+      const fallo = 'Failed to recognize file format.';
+      b.motor.cargaSolo = false;
+      // El segundo intento empieza en 0: la URL nueva cuenta como un cambio de
+      // episodio y borra la posición buena.
+      for (final o in ['mp4 @600s', 'avi @0s']) {
+        b.motor.emiteError(fallo);
+        await b.asienta();
+        expect(b.motor.ordenes, ['open 7.$o']);
+        b.motor.ordenes.clear();
+      }
+      b.motor.emiteError(fallo);
+      await b.asienta();
+      expect(b.motor.ordenes, isEmpty);
+      expect(b.capas(), ['error']);
+    });
+
+    testReproductor('en una lista M3U no se intenta', (b) async {
+      await peliculaReproduciendo(b);
+      b.motor.emiteError('Failed to recognize file format.');
+      await b.asienta();
+      expect(b.motor.ordenes, isEmpty);
+      expect(b.capas(), ['error']);
+    });
+  });
+
+  group('directo atascado', () {
+    testReproductor('15 s de búfer seguidos: reabre', (b) async {
+      await directoReproduciendo(b);
+      b.motor.emiteBuffering(true);
+      await b.avanza(const Duration(milliseconds: 14900));
+      expect(b.motor.ordenes, isEmpty);
+      await b.avanza(const Duration(milliseconds: 200));
+      expect(b.motor.ordenes.first, 'open canal1.ts');
+    });
+
+    testReproductor('si se recupera antes, no', (b) async {
+      await directoReproduciendo(b);
+      b.motor.emiteBuffering(true);
+      await b.avanza(_s * 10);
+      b.motor.emiteBuffering(false);
+      await b.avanza(_s * 10);
+      expect(b.motor.ordenes, isEmpty);
+    });
+
+    testReproductor('una película en búfer no se reabre sola', (b) async {
+      await peliculaReproduciendo(b);
+      await pausaYVuelve(b);
+      b.motor.emiteBuffering(true);
+      await b.avanza(_s * 40);
+      expect(b.motor.ordenes, isEmpty);
+      expect(b.capas(), ['rebufer']);
+    });
+
+    testReproductor('fin inesperado del directo: reabre', (b) async {
+      await directoReproduciendo(b);
+      b.motor.emiteCompletado(true);
+      await b.asienta();
+      expect(b.motor.ordenes.first, 'open canal1.ts');
+    });
+  });
+
+  // El aviso «atascado» exige que el contenido no haya llegado a reproducir.
+  // En la primera apertura el pre-búfer siempre ordena `play`, así que en la
+  // práctica solo se llega tras cambiar de episodio.
+  group('episodio que no arranca', () {
+    Future<void> atascado(PlayerBench b) async {
+      final e = episodios();
+      await b.reproduce(e[0], cola: e);
+      b.motor.avanzaSolo(1);
+      b.motor.emitePlaying(false);
+      b.motor.emiteBuffering(true);
+      await b.avanza(const Duration(milliseconds: 11800));
+      expect(b.capas(), isNot(contains('tarda')));
+      await b.avanza(const Duration(milliseconds: 400));
+      expect(b.capas(), contains('tarda'));
+    }
+
+    testReproductor('a los 12 s ofrece Reintentar; el foco sigue en el mando',
+        (b) async {
+      await atascado(b);
+      expect(find.text('Reintentar'), findsOneWidget);
+      expect(b.foco(), 'mando');
+    });
+
+    testReproductor('OK reintenta el episodio nuevo desde 0', (b) async {
+      await atascado(b);
+      await b.pulsa(Tecla.ok);
+      expect(b.motor.ordenes, ['open ep2.mkv [2/3] @0s']);
+      expect(b.capas(), isEmpty);
+    });
+  });
+
+  group('red', () {
+    testReproductor('corte y vuelta con el vídeo parado: avisa y reabre',
+        (b) async {
+      await peliculaReproduciendo(b);
+      await b.cambiaRed('wifi'); // la primera lectura solo fija el estado
+      await b.cambiaRed('none');
+      expect(find.text('No Connection'), findsOneWidget);
+      b.motor.emiteBuffering(true);
+      await b.asienta();
+      await b.cambiaRed('wifi');
+      await b.avanza(_s);
+      expect(find.text('Online'), findsOneWidget);
+      expect(b.motor.ordenes, ['open pelicula.mkv @600s']);
+    });
+
+    testReproductor('corte breve que no paró el vídeo: no reabre', (b) async {
+      await peliculaReproduciendo(b);
+      await b.cambiaRed('wifi');
+      await b.cambiaRed('none');
+      await b.cambiaRed('wifi');
+      await b.asienta();
+      expect(b.motor.ordenes, isEmpty);
+    });
+  });
+}
