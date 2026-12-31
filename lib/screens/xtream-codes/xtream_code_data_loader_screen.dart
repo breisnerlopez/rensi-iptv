@@ -11,6 +11,7 @@ import 'package:provider/provider.dart';
 import 'xtream_code_home_screen.dart';
 import '../playlist_screen.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
+import 'package:rensi_iptv/widgets/confirm_exit_scope.dart';
 
 class XtreamCodeDataLoaderScreen extends StatefulWidget {
   final Playlist playlist;
@@ -123,6 +124,7 @@ class XtreamCodeDataLoaderScreenState extends State<XtreamCodeDataLoaderScreen>
       // A full load counts as a sync; the after-4h background refresh measures
       // from here so a fresh login/refresh doesn't immediately re-fetch.
       await UserPreferences.setLastSync(widget.playlist.id, DateTime.now());
+      if (!mounted) return; // se salió con ATRÁS a la pantalla de debajo
       Navigator.pushAndRemoveUntil(
         context,
         MaterialPageRoute(
@@ -151,8 +153,17 @@ class XtreamCodeDataLoaderScreenState extends State<XtreamCodeDataLoaderScreen>
     }
   }
 
+  /// Sin nada debajo, ATRÁS cerraría la app en silencio y las teclas siguientes
+  /// irían a parar al lanzador: se pregunta antes.
   @override
   Widget build(BuildContext context) {
+    final screen = _screen(context);
+    return ModalRoute.of(context)?.isFirst ?? true
+        ? ConfirmExitScope(always: true, child: screen)
+        : screen;
+  }
+
+  Widget _screen(BuildContext context) {
     return Scaffold(
       body: Container(
         decoration: BoxDecoration(

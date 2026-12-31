@@ -14,7 +14,7 @@
 // Screenshots produced (build/screenshots/<name>.png via the driver):
 //   continue_watching_seeall, studio_picker, studio_filmography,
 //   popular_rail, popular_year, recent_searches, cast_rail,
-//   browse_genre, live_selector, live_picker, search_genre,
+//   live_selector, search_genre,
 //   search_genre_results.
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -27,7 +27,6 @@ import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/supported_languages.dart';
 import 'package:rensi_iptv/models/category.dart';
 import 'package:rensi_iptv/models/category_type.dart';
-import 'package:rensi_iptv/models/category_view_model.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/global_search_result.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
@@ -36,7 +35,7 @@ import 'package:rensi_iptv/models/series.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/vod_streams.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
-import 'package:rensi_iptv/redesign/browse_redesign.dart';
+import 'package:rensi_iptv/models/live_stream.dart';
 import 'package:rensi_iptv/redesign/continue_watching_all_screen.dart';
 import 'package:rensi_iptv/redesign/home_redesign.dart';
 import 'package:rensi_iptv/redesign/live_redesign.dart';
@@ -328,110 +327,46 @@ void main() {
   });
 
   // ---------------------------------------------------------------------------
-  // 6) browse_genre — NO token, NO DB. BrowseRedesign derives its genre chip
-  //    row from the ContentItems in the CategoryViewModels it is handed. The
-  //    full-catalogue load (initState._loadFull) has no real repository here, so
-  //    it degrades to preview-only — exactly the guard being exercised — and the
-  //    chips/grid render from these synthetic previews. Tapping "Terror" filters
-  //    the grid. AppState is untouched (still null), so ContentItem urls fall
-  //    back to their id (isXtreamCode == false) and nothing throws.
+  // live_selector — grupos y canales, desde una base sembrada.
   // ---------------------------------------------------------------------------
-  testWidgets('browse_genre chip filters the grid', (tester) async {
-    final movies = _cat('m1', 'Populares', CategoryType.vod, [
-      _movieItem('101', 'Sombras', 'Terror'),
-      _movieItem('102', 'Ecos', 'Comedia, Drama'),
-      _movieItem('103', 'El Salto', 'Acción'),
-      _movieItem('104', 'Nébula', 'Ciencia ficción'),
-      _movieItem('105', 'Grito', 'Terror'),
-      _movieItem('106', 'Duelo', 'Acción, Aventura'),
+  testWidgets('live_selector groups and channels', (tester) async {
+    const names = ['Deportes', 'Noticias', 'Infantil', 'Música', 'Premium'];
+    final playlist = Playlist(
+      id: 'live-demo',
+      name: 'Demo',
+      type: PlaylistType.xtream,
+      url: 'http://example.test',
+      username: 'u',
+      password: 'p',
+      createdAt: DateTime(2026, 1, 1),
+    );
+    final db = getIt<AppDatabase>();
+    await db.insertCategories([
+      for (final n in names)
+        Category(
+          categoryId: n,
+          categoryName: n,
+          parentId: 0,
+          playlistId: playlist.id,
+          type: CategoryType.live,
+        ),
     ]);
-    final series = _cat('s1', 'Series destacadas', CategoryType.series, [
-      _seriesItem('201', 'Penumbra', 'Terror / Suspense'),
-      _seriesItem('202', 'La Oficina', 'Comedia'),
-      _seriesItem('203', 'Fronteras', 'Action & Adventure'),
-      _seriesItem('204', 'Laboratorio', 'Ciencia ficción, Drama'),
+    await db.insertLiveStreams([
+      for (final n in names)
+        for (final suffix in ['HD', '24h', 'Plus'])
+          LiveStream(
+            streamId: '$n $suffix',
+            name: '$n $suffix',
+            streamIcon: '',
+            categoryId: n,
+            epgChannelId: '',
+            playlistId: playlist.id,
+          ),
     ]);
-    await tester.pumpWidget(wrap(BrowseRedesign(
-      movieCategories: [movies],
-      seriesCategories: [series],
-      onOpen: _noopOpen,
-    )));
-    await tester.pumpAndSettle(const Duration(milliseconds: 600));
-
-    // The genre chips are a lazy horizontal ListView; "Terror" sorts last and is
-    // off-screen at 960dp, so reveal it the same way studio_search reveals the
-    // "Estudios" chip, then tap to filter the grid. Guarded so a miss still
-    // captures the (unfiltered) chip row rather than failing the run.
-    try {
-      final terror = find.text('Terror');
-      final chipRow = find
-          .byWidgetPredicate(
-              (w) => w is ListView && w.scrollDirection == Axis.horizontal)
-          .first;
-      await tester.scrollUntilVisible(
-        terror,
-        120,
-        scrollable: find
-            .descendant(of: chipRow, matching: find.byType(Scrollable))
-            .first,
-        maxScrolls: 20,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(terror);
-      await tester.pumpAndSettle(const Duration(milliseconds: 400));
-    } catch (_) {
-      // Chip reveal/tap failed; the chip row itself is still the subject.
-    }
-    await binding.takeScreenshot('browse_genre');
-  });
-
-  // ---------------------------------------------------------------------------
-  // 7) live_selector — NO token, NO DB. LiveRedesign builds its category chip
-  //    row straight from the CategoryViewModels it is handed. With >8 real
-  //    categories it also mounts the "jump to category" button, so we pump 9
-  //    synthetic live categories to capture the row + that button, then open the
-  //    searchable picker sheet for a second shot when the button is present.
-  // ---------------------------------------------------------------------------
-  testWidgets('live_selector category row and jump button', (tester) async {
-    const names = [
-      'Deportes',
-      'Noticias',
-      'Películas',
-      'Infantil',
-      'Música',
-      'Documentales',
-      'Nacionales',
-      'Internacionales',
-      'Premium',
-    ];
-    final cats = <CategoryViewModel>[
-      for (var i = 0; i < names.length; i++)
-        _cat('l$i', names[i], CategoryType.live, [
-          _channel('c${i}0', '${names[i]} HD'),
-          _channel('c${i}1', '${names[i]} 24h'),
-          _channel('c${i}2', '${names[i]} Plus'),
-        ], playlistId: 'live-demo'),
-    ];
-    await tester.pumpWidget(wrap(LiveRedesign(
-      liveCategories: cats,
-      onPlay: _noopOpen,
-    )));
+    await tester.pumpWidget(
+        wrap(LiveRedesign(playlist: playlist, onPlay: _noopOpen)));
     await tester.pumpAndSettle(const Duration(milliseconds: 600));
     await binding.takeScreenshot('live_selector');
-
-    // 9 real categories (>8) mount the jump-to-category button. Opening its
-    // searchable sheet is a bonus shot; guarded so a failure never fails the run
-    // and never affects the already-captured row.
-    try {
-      final pickerBtn = find.byIcon(Icons.category_outlined);
-      if (pickerBtn.evaluate().isNotEmpty) {
-        await tester.tap(pickerBtn.first);
-        await tester.pumpAndSettle(const Duration(milliseconds: 500));
-        await binding.takeScreenshot('live_picker');
-      }
-    } catch (_) {
-      // Sheet open failed; live_selector is already captured.
-    }
   });
 
   // ---------------------------------------------------------------------------
@@ -520,71 +455,6 @@ void main() {
 
 // A const no-op ContentItem sink so `const SearchRedesign(...)` stays const.
 Future<void> _noopOpen(ContentItem _) async {}
-
-// --- Genre-filter capture builders -----------------------------------------
-// Poster art is left empty on purpose: the chip rows, grids and pickers are the
-// subject of these shots, not network posters (which would just 404 → key-art).
-
-/// A VOD [ContentItem] carrying a packed `genre` string in its [VodStream], the
-/// exact shape Browse's full-catalogue filter and GlobalSearchService read.
-ContentItem _movieItem(String id, String title, String genre) => ContentItem(
-      id,
-      title,
-      '',
-      ContentType.vod,
-      containerExtension: 'mp4',
-      vodStream: VodStream(
-        streamId: id,
-        name: title,
-        streamIcon: '',
-        categoryId: '1',
-        rating: '0',
-        rating5based: 0,
-        containerExtension: 'mp4',
-        createdAt: null,
-        genre: genre,
-      ),
-    );
-
-/// A series [ContentItem] carrying a packed `genre` string in its [SeriesStream]
-/// (genre_utils reads `seriesStream.genre` for series, `vodStream.genre` else).
-ContentItem _seriesItem(String id, String title, String genre) => ContentItem(
-      id,
-      title,
-      '',
-      ContentType.series,
-      seriesStream: SeriesStream(
-        playlistId: 'p',
-        seriesId: id,
-        name: title,
-        genre: genre,
-      ),
-    );
-
-/// A live channel [ContentItem]. Live rows carry no genre and no stream object —
-/// the Live screen only needs a name + (optional) art.
-ContentItem _channel(String id, String name) =>
-    ContentItem(id, name, '', ContentType.liveStream);
-
-/// A [CategoryViewModel] wrapping [items] under a named [Category] of [type] —
-/// how Browse and Live receive their categories.
-CategoryViewModel _cat(
-  String id,
-  String name,
-  CategoryType type,
-  List<ContentItem> items, {
-  String playlistId = 'demo',
-}) =>
-    CategoryViewModel(
-      category: Category(
-        categoryId: id,
-        categoryName: name,
-        parentId: 0,
-        playlistId: playlistId,
-        type: type,
-      ),
-      contentItems: items,
-    );
 
 /// A [VodStream] row for the seeded DB (search_genre). `createdAt` is required
 /// but nullable — null lets the Drift column apply its default.

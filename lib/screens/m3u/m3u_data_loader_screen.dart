@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import '../playlist_screen.dart';
 import 'm3u_home_screen.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
+import 'package:rensi_iptv/widgets/confirm_exit_scope.dart';
 
 class M3uDataLoaderScreen extends StatefulWidget {
   final Playlist playlist;
@@ -118,6 +119,7 @@ class M3uDataLoaderScreenState extends State<M3uDataLoaderScreen>
 
       AppState.currentPlaylist = widget.playlist;
       await UserPreferences.setLastPlaylist(widget.playlist.id);
+      if (!mounted) return; // se salió con ATRÁS a la pantalla de debajo
       Navigator.pushAndRemoveUntil(
         context,
         MaterialPageRoute(
@@ -146,8 +148,17 @@ class M3uDataLoaderScreenState extends State<M3uDataLoaderScreen>
     }
   }
 
+  /// Sin nada debajo, ATRÁS cerraría la app en silencio y las teclas siguientes
+  /// irían a parar al lanzador: se pregunta antes.
   @override
   Widget build(BuildContext context) {
+    final screen = _screen(context);
+    return ModalRoute.of(context)?.isFirst ?? true
+        ? ConfirmExitScope(always: true, child: screen)
+        : screen;
+  }
+
+  Widget _screen(BuildContext context) {
     return Scaffold(
       body: Container(
         decoration: BoxDecoration(

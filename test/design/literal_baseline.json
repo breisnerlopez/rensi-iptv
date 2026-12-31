@@ -19,29 +19,8 @@
   "color": 7,
   "fontSize": 2
  },
- "lib/redesign/browse_redesign.dart": {
-  "color": 4,
-  "radio": 3,
-  "icono": 1
- },
- "lib/redesign/continue_watching_all_screen.dart": {
-  "color": 5,
-  "radio": 3,
-  "icono": 1
- },
- "lib/redesign/home_redesign.dart": {
-  "color": 22,
-  "radio": 14,
-  "icono": 10
- },
- "lib/redesign/list_redesign.dart": {
-  "radio": 1,
-  "icono": 4
- },
  "lib/redesign/live_redesign.dart": {
-  "color": 7,
-  "radio": 17,
-  "icono": 5
+  "radio": 1
  },
  "lib/redesign/rensi_settings.dart": {
   "radio": 1
@@ -79,10 +58,6 @@
   "radio": 5,
   "icono": 7,
   "animación": 1
- },
- "lib/screens/m3u/m3u_home_screen.dart": {
-  "radio": 2,
-  "icono": 12
  },
  "lib/screens/m3u/m3u_player_screen.dart": {
   "color": 1
@@ -126,7 +101,7 @@
  "lib/screens/settings/general_settings_section.dart": {
   "color": 1,
   "fontSize": 1,
-  "icono": 53
+  "icono": 52
  },
  "lib/screens/settings/subtitle_settings_section.dart": {
   "color": 5,
@@ -176,10 +151,6 @@
   "radio": 5,
   "icono": 7,
   "animación": 1
- },
- "lib/screens/xtream-codes/xtream_code_home_screen.dart": {
-  "radio": 2,
-  "icono": 12
  },
  "lib/utils/app_themes.dart": {
   "color": 4,
@@ -240,16 +211,8 @@
   "radio": 4,
   "icono": 1
  },
- "lib/widgets/epg_guide_sheet.dart": {
-  "color": 1,
-  "radio": 2,
-  "icono": 4
- },
  "lib/widgets/info_tile_widget.dart": {
   "color": 1
- },
- "lib/widgets/live/now_playing_line.dart": {
-  "radio": 1
  },
  "lib/widgets/parental_pin_dialog.dart": {
   "icono": 1
@@ -287,10 +250,10 @@
   "color": 1
  },
  "lib/widgets/player_widget.dart": {
-  "color": 89,
+  "color": 84,
   "fontSize": 1,
   "radio": 14,
-  "icono": 29
+  "icono": 27
  },
  "lib/widgets/playlist_info_widget.dart": {
   "color": 2,

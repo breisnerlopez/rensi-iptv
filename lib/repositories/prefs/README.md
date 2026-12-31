@@ -26,7 +26,7 @@ La pregunta es **de quién es el dato**, no en qué archivo está:
   (`drive_sync_enabled`), y lo dice en su `reason`.
 - Con `backupPerModel`, de una TV a un teléfono (o a otra TV) el valor viaja guardado e inactivo, y vuelve a
   aplicarse al restaurar en el modelo de origen. **Lo aprendido no cruza nunca**, ni guardado.
-- Dos claves que solo tienen sentido juntas llevan el mismo `scope` (`video_decoder_mode` y su `_device`).
+- Dos claves que solo tienen sentido juntas llevan el mismo `scope`.
 - Si el valor ya lleva dentro el modelo (`remote_bindings_v1`), viaja como `backup` y lo filtra quien lo lee.
 
 ## Detalles

@@ -61,7 +61,8 @@ void main() {
     ]);
     await tester.pumpAndSettle();
 
-    expect(find.text('Mad Max'), findsOneWidget);
+    // En la tarjeta y en la franja de contexto, que sigue al foco.
+    expect(find.text('Mad Max'), findsNWidgets(2));
     final bar = tester.widget<LinearProgressIndicator>(
         find.byType(LinearProgressIndicator));
     expect(bar.value, closeTo(0.3, 0.001),
@@ -104,7 +105,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.longPress(find.text('John Wick'));
+    await tester.longPress(find.text('John Wick').last);
     await tester.pumpAndSettle();
 
     expect(removed, isNull,
@@ -127,7 +128,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.longPress(find.text('John Wick'));
+    await tester.longPress(find.text('John Wick').last);
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Cancelar'));
     await tester.pumpAndSettle();

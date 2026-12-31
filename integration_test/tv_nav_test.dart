@@ -27,24 +27,24 @@ void main() {
     expect(find.byType(AppInitializerScreen), findsOneWidget);
   });
 
-  testWidgets('TV real: home sembrado — foco al hero, rail alcanzable, cambio de pestaña con mando',
+  testWidgets('TV real: home sembrado — foco al contenido, rail alcanzable, cambio de pestaña con mando',
       (tester) async {
     late Playlist p;
     await tester.runAsync(() async => p = await seedXtreamHome(harnessDb));
     await pumpScreen(tester, XtreamCodeHomeScreen(playlist: p));
     await settle(tester);
 
-    // 1) Hero takes initial focus (commercial TV behaviour).
-    expect(focusedInfo(), contains('Comenzar a ver'),
-        reason: 'el foco inicial debe caer en el hero');
+    // 1) El foco inicial cae en la primera tarjeta, no en el raíl.
+    expect(focusedInfo(), contains('El Conjuro'),
+        reason: 'el foco inicial debe caer en el contenido');
 
     // 2) The side rail is reachable with LEFT (real DPAD event on the real engine).
     await left(tester);
-    bool onRail() => ['Inicio', 'Explorar', 'vivo', 'lista', 'Configuración']
+    bool onRail() => ['Inicio', 'Películas', 'Series', 'vivo', 'lista', 'Configuración']
         .any((s) => focusedInfo().contains(s));
     expect(onRail(), isTrue, reason: 'el rail debe alcanzarse con LEFT');
 
-    // 3) Move to "En vivo" and activate it; seeded live channels appear.
+    // 3) Move to "TV en vivo" and activate it; seeded live channels appear.
     for (var i = 0; i < 6 && !focusedInfo().contains('vivo'); i++) {
       await up(tester);
     }

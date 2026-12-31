@@ -242,7 +242,6 @@ void main() {
     test('lo aprendido por un decodificador no cruza a otro aparato', () {
       for (final (name, scope) in [
         ('video_decoder_mode', PrefScope.backupPerModel),
-        ('video_decoder_mode_device', PrefScope.backupPerModel),
         ('video_decoder_auto_memory', PrefScope.device),
         ('decoder_matrix_v1', PrefScope.cache),
       ]) {
