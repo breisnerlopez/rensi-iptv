@@ -199,7 +199,6 @@ class DiagnosticLog extends ChangeNotifier {
   }
 
   /// Deja de escribir en disco (tests).
-  @visibleForTesting
   void detach() {
     flush();
     _flushTimer?.cancel();

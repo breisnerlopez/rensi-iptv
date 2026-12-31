@@ -171,8 +171,9 @@ class PlaybackRecorder {
       ..add(
         player.stream.position.listen((p) {
           final now = _current;
-          if (now == null || now.firstFrameMs != null || p <= Duration.zero)
+          if (now == null || now.firstFrameMs != null || p <= Duration.zero) {
             return;
+          }
           now.firstFrameMs = _opening.elapsedMilliseconds;
           unawaited(_sample());
         }),

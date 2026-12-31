@@ -127,8 +127,9 @@ class ApkDownloader {
     }
     final resumed = response.statusCode == 206;
     if (!resumed && response.statusCode != 200) {
-      if (response.statusCode == 416)
+      if (response.statusCode == 416) {
         part.deleteSync(); // Trozo que ya no vale.
+      }
       throw DownloadException(
         DownloadFailure.network,
         'http ${response.statusCode}',

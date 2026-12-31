@@ -489,8 +489,9 @@ class DiagnosticReport {
     for (final s in DiagSection.values) {
       out.writeln('\n## ${title(s)}');
       for (final r in rows(s)) {
-        if (!r.private)
+        if (!r.private) {
           out.writeln('${r.bad ? '! ' : '  '}${r.label}: ${r.value}');
+        }
       }
     }
     final traces = data.exits.where((e) => e.trace != null || e.isCrash);
