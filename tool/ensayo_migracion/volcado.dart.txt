@@ -80,7 +80,13 @@ Future<Map<String, Object?>> volcar(
     'esquema': version.first.values.first,
     ...await _tablas(consulta, cols),
     'ajustes': {for (final k in prefs.getKeys()) k: prefs.get(k)},
-    'secretos': {for (final e in secretos.entries) e.key: resumen(e.value)},
+    'secretos': {
+      for (final e in secretos.entries)
+        // La versión nueva añade campos a cada móvil: cuenta que siga el token.
+        e.key: resumen(e.key == 'cast.tv.tokens'
+            ? [for (final m in jsonDecode(e.value) as List) m['t']]
+            : e.value),
+    },
     'pin_correcto': await ParentalService.instance.verifyPin(pinDeEnsayo),
     'pin_incorrecto': await ParentalService.instance.verifyPin('0000'),
   };

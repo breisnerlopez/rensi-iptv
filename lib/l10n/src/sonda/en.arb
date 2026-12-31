@@ -29,5 +29,9 @@
         "type": "int"
       }
     }
-  }
+  },
+  "son_surface_texture_risk": "On this TV, Texture may freeze with some HEVC videos.",
+  "son_plane_failed": "This TV couldn't show the video. Retrying reopens it where you left off.",
+  "son_texture_blocked": "The player stopped responding. With the Texture video output this TV can freeze; Automatic avoids it. The app will restart.",
+  "son_texture_leave": "Switch to Automatic"
 }

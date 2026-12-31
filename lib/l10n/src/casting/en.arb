@@ -256,5 +256,6 @@
   "cst_ready_note": "Ready to receive from your phone",
   "cst_channel_receive": "Receiving from phone",
   "cst_channel_receive_desc": "Keeps the TV available to phones",
-  "cst_sent_row": "Sent from your phone"
+  "cst_sent_row": "Sent from your phone",
+  "cst_receive_help": "With paired phones, the TV stays available even while you use another app. Turned off, it receives nothing."
 }

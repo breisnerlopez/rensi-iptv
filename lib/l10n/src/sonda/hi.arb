@@ -22,5 +22,9 @@
   "son_software_check_help": "{seconds} सेकंड में जवाब न मिलने पर यह ऑटोमैटिक पर लौट जाएगा।",
   "son_software_check_yes": "हाँ, ठीक है",
   "son_software_check_no": "नहीं, ऑटोमैटिक पर लौटें",
-  "son_software_reverted": "डिकोडर ऑटोमैटिक पर सेट"
+  "son_software_reverted": "डिकोडर ऑटोमैटिक पर सेट",
+  "son_surface_texture_risk": "इस TV पर टेक्सचर कुछ HEVC वीडियो में अटक सकता है।",
+  "son_plane_failed": "यह TV वीडियो नहीं दिखा सका। फिर से कोशिश करने पर यह वहीं से खुलेगा।",
+  "son_texture_blocked": "प्लेयर ने जवाब देना बंद कर दिया। टेक्सचर वीडियो आउटपुट से यह TV अटक सकता है; ऑटोमैटिक इससे बचाता है। ऐप फिर से शुरू होगा।",
+  "son_texture_leave": "ऑटोमैटिक पर जाएँ"
 }
