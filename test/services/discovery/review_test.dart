@@ -14,7 +14,6 @@ import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/trakt/trakt_endpoints.dart';
 import 'package:rensi_iptv/services/trakt/trakt_models.dart';
 import 'package:rensi_iptv/services/trakt/trakt_service.dart';
-import 'package:rensi_iptv/services/trakt/trakt_store.dart';
 
 import '../../../scripts/fake_panel/tmdb_server.dart';
 import '../../fakes/trakt_harness.dart';
