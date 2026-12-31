@@ -11,10 +11,27 @@ class WatchHistoryService {
   WatchHistoryService();
 
   Future<void> saveWatchHistory(WatchHistory history) async {
-    await _database
-        .into(_database.watchHistories)
-        .insertOnConflictUpdate(history.toDriftCompanion());
+    var row = history.toDriftCompanion();
+    // Position 0 is not progress: it is what the player reports while it opens,
+    // or reopens after an error, and it used to erase where the user was. To
+    // start over, the first second played already counts.
+    if (_isZero(history.watchDuration) || _isZero(history.totalDuration)) {
+      final saved = await getWatchHistory(history.playlistId, history.streamId);
+      if (_isZero(history.watchDuration) && !_isZero(saved?.watchDuration)) {
+        row = row.copyWith(
+          watchDuration: Value(saved!.watchDuration!.inMilliseconds),
+        );
+      }
+      if (_isZero(history.totalDuration) && !_isZero(saved?.totalDuration)) {
+        row = row.copyWith(
+          totalDuration: Value(saved!.totalDuration!.inMilliseconds),
+        );
+      }
+    }
+    await _database.into(_database.watchHistories).insertOnConflictUpdate(row);
   }
+
+  static bool _isZero(Duration? d) => d == null || d <= Duration.zero;
 
   /// Todas las filas de historial de TODAS las playlists. Usado por el backup.
   Future<List<WatchHistory>> getAllWatchHistory() async {

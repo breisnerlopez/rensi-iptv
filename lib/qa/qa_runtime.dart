@@ -528,13 +528,12 @@ class QaRuntime {
     });
   }
 
+  /// Como si se hubiera dictado: solo la pantalla Buscar a la vista lo recibe.
   Future<void> _voice(String text) async {
-    try {
-      // `inject` llega con feat/busqueda; hasta entonces la orden lo dice.
-      await (voiceSearchService as dynamic).inject(text);
-    } on NoSuchMethodError {
-      throw const _QaError('esta compilación no admite voice-result');
+    if (!(voiceSearchService.searchOnTop?.call() ?? false)) {
+      throw const _QaError('voice-result: Buscar no está a la vista');
     }
+    voiceSearchService.inject(text);
   }
 
   /// Marca la lista activa para que `reset` no la borre.

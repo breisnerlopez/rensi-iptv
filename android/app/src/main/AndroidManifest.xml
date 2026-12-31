@@ -147,6 +147,20 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <data android:scheme="rensi" android:host="update"/>
             </intent-filter>
+            <!-- Búsqueda desde el Asistente y Google TV. Ver AssistantSearch.kt. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEARCH"/>
+                <action android:name="com.google.android.gms.actions.SEARCH_ACTION"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="rensi" android:host="search"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.app.searchable"
+                android:resource="@xml/searchable" />
         </activity>
 
         <!-- Don't delete the meta-data below.
@@ -154,6 +168,15 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+
+        <!-- Títulos propios en la búsqueda global del sistema. En su propio
+             proceso: ver por qué en SearchSuggestionsProvider.kt. -->
+        <provider
+            android:name=".SearchSuggestionsProvider"
+            android:authorities="${applicationId}.search"
+            android:process=":busqueda"
+            android:readPermission="android.permission.GLOBAL_SEARCH"
+            android:exported="true" />
 
         <!-- Audio Service -->
         <service android:name="com.ryanheise.audioservice.AudioService"

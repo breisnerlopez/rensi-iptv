@@ -49,11 +49,6 @@
   "radio": 5,
   "icono": 6
  },
- "lib/redesign/search_redesign.dart": {
-  "color": 2,
-  "radio": 7,
-  "icono": 21
- },
  "lib/screens/category_detail_screen.dart": {
   "icono": 3
  },
@@ -71,12 +66,6 @@
  "lib/screens/live_stream/live_stream_screen.dart": {
   "color": 4,
   "icono": 1
- },
- "lib/screens/m3u/m3u_data_loader_screen.dart": {
-  "color": 26,
-  "radio": 5,
-  "icono": 7,
-  "animación": 1
  },
  "lib/screens/m3u/m3u_home_screen.dart": {
   "radio": 2,
@@ -168,12 +157,6 @@
   "fontSize": 1,
   "radio": 8,
   "icono": 12
- },
- "lib/screens/xtream-codes/xtream_code_data_loader_screen.dart": {
-  "color": 26,
-  "radio": 5,
-  "icono": 7,
-  "animación": 1
  },
  "lib/screens/xtream-codes/xtream_code_home_screen.dart": {
   "radio": 2,

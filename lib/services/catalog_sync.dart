@@ -89,7 +89,10 @@ class CatalogSync {
     }
     if (AppState.currentPlaylist?.id != playlist.id) return;
     if (!complete) return _tell((loc) => loc.dia_sync_failed, isError: true);
-    EventBus().emit('catalogue_changed', null);
+    // El controlador de M3U ya lo avisa por su cuenta.
+    if (playlist.type == PlaylistType.xtream) {
+      EventBus().emit('catalogue_changed', null);
+    }
     if (_homes.isEmpty) {
       return _tell((loc) => loc.dia_sync_done, open: playlist);
     }
@@ -151,12 +154,9 @@ class CatalogSync {
         'url': playlist.url!,
       });
       if (items.isEmpty) return null;
-      // Lo guardado a medias se sustituye entero, ya con lo nuevo en la mano.
-      final db = getIt<AppDatabase>();
-      await db.deleteAllM3uItems(playlist.id);
-      await db.deleteAllCategoriesByPlaylist(playlist.id);
-      await db.deleteM3uSeriesByPlaylistId(playlist.id);
-      await db.deleteM3uEpisodesByPlaylistId(playlist.id);
+      // Lo guardado a medias se sustituye, ya con lo nuevo en la mano. De las
+      // categorías y series se ocupa el controlador, que conserva sus ids.
+      await getIt<AppDatabase>().deleteAllM3uItems(playlist.id);
       return M3uController(
         playlistId: playlist.id,
         m3uItems: items,

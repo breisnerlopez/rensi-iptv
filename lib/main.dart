@@ -15,6 +15,8 @@ import 'controllers/active_playlist_controller.dart';
 import 'controllers/cast_sender_controller.dart';
 import 'services/app_navigator.dart';
 import 'services/tv_home_service.dart';
+import 'package:rensi_iptv/repositories/search_repository.dart';
+import 'package:rensi_iptv/services/assistant_search_service.dart';
 import 'widgets/cast/cast_mini_controller.dart';
 import 'widgets/cast/tv_receiver_host.dart';
 import 'l10n/app_localizations.dart';
@@ -49,6 +51,9 @@ Future<void> main() async {
   // Android TV home screen (rows + "Seguir viendo"): wire the native channel
   // and pick up a card that launched the app. No-op off Android TV.
   unawaited(TvHomeService.instance.start());
+  // Búsquedas del Asistente y Google TV, e índice de búsqueda en reposo.
+  unawaited(AssistantSearchService.instance.start());
+  SearchRepository.warmUpWhenIdle();
   // Variante QA (docs/QA.md): constante falsa en la app real, se elimina.
   if (kRensiQa) unawaited(QaRuntime.instance.start());
   runApp(
