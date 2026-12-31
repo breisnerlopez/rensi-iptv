@@ -139,6 +139,29 @@ const legalComponents = <LegalComponent>[
         'and Kotlin coroutines.',
   ),
   LegalComponent(
+    name: 'desugar_jdk_libs (OpenJDK)',
+    version: '2.1.4',
+    license: 'GPL-2.0-only WITH Classpath-exception-2.0',
+    source:
+        'https://github.com/google/desugar_jdk_libs/tree/'
+        '50d9c1fb3e85fa4c00161525a45484f712c1f003',
+    texts: ['$_dir/GPL-2.0-CE.txt'],
+    note:
+        'Compiled by D8 into the app so that java.time works on older '
+        'Android versions. The Classpath Exception allows linking it from an '
+        'app under another license.',
+  ),
+  LegalComponent(
+    name: 'hls.js',
+    version: '1.4.10',
+    license: 'Apache-2.0',
+    source: 'https://github.com/video-dev/hls.js/tree/v1.4.10',
+    texts: ['$_dir/hls.js.txt', '$_dir/Apache-2.0.txt'],
+    note:
+        'Bundled by the media_kit package for its web player; not u'
+        'sed on Android.',
+  ),
+  LegalComponent(
     name: 'Bricolage Grotesque',
     license: 'OFL-1.1',
     source: 'https://github.com/ateliertriay/bricolage',

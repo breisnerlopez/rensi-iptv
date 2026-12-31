@@ -79,4 +79,15 @@ void main() {
       expect(m[2], 'default');
     }
   });
+
+  test('la biblioteca de desugaring citada es la que se compila', () {
+    final gradle = File('android/app/build.gradle.kts').readAsStringSync();
+    final deps =
+        RegExp(r'coreLibraryDesugaring\("([^"]+)"\)').allMatches(gradle);
+    final cited =
+        legalComponents.firstWhere((c) => c.name.startsWith('desugar'));
+    expect(deps.map((m) => m[1]),
+        ['com.android.tools:desugar_jdk_libs:${cited.version}'],
+        reason: 'revisar lib/legal/rensi_licenses.dart y NOTICE, enlace incluido');
+  });
 }

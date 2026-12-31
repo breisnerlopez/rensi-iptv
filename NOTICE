@@ -68,6 +68,16 @@ and then rebuild and re-sign this open source app with your copy.
   Source:  https://github.com/androidx/androidx
   Also under this license: Media3, Guava, Gson, Okio, Tink, ReLinker and Kotlin coroutines.
 
+* desugar_jdk_libs (OpenJDK) 2.1.4
+  License: GPL-2.0-only WITH Classpath-exception-2.0
+  Source:  https://github.com/google/desugar_jdk_libs/tree/50d9c1fb3e85fa4c00161525a45484f712c1f003
+  Compiled by D8 into the app so that java.time works on older Android versions. The Classpath Exception allows linking it from an app under another license.
+
+* hls.js 1.4.10
+  License: Apache-2.0
+  Source:  https://github.com/video-dev/hls.js/tree/v1.4.10
+  Bundled by the media_kit package for its web player; not used on Android.
+
 * Bricolage Grotesque
   License: OFL-1.1
   Source:  https://github.com/ateliertriay/bricolage

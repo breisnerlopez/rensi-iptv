@@ -25,3 +25,6 @@ que no aceptan un vector.
 **Alternativa.** `docs/marca/alternativas/` tiene el monograma con el trazo de
 puntas rectas. Para adoptarlo: `monograma-recto` como valor por defecto en
 `Marca(...)` y volver a generar.
+
+**Fuera de alcance.** `native/ios` es la app nativa del proyecto original, conserva
+su icono y no se distribuye con Rensi.
