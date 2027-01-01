@@ -25,6 +25,10 @@ class FakeTvBox {
     registry
       ..registerAll(app.commands)
       ..registerAll(eventCommands(registry.events));
+    for (final topic in HubTopic.all) {
+      registry.events.define(
+          topic, (c) => app.switchOn && c.can(companionPermission));
+    }
   }
 
   static int _made = 0;
