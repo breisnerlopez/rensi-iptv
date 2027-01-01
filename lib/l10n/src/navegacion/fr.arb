@@ -68,5 +68,9 @@
   "nav_voice_mic_body": "Android va demander l’accès au micro. L’écoute ne démarre que lorsque tu appuies sur Voix. Le son est traité par le service vocal de ton appareil, pas par Rensi : Rensi reçoit le texte et n’enregistre ni ne conserve ta voix.",
   "nav_voice_mic_allow": "Continuer",
   "nav_voice_mic_later": "Pas maintenant",
-  "nav_voice_mic_denied": "Rensi n’a pas accès au micro. Autorise-le dans les réglages Android ou utilise le clavier."
+  "nav_voice_mic_denied": "Rensi n’a pas accès au micro. Autorise-le dans les réglages Android ou utilise le clavier.",
+  "nav_voice_use_system": "Utiliser la dictée de Google",
+  "nav_voice_system_denied": "Pas d’accès au micro : l’écran de Google est utilisé.",
+  "nav_voice_system_fix": "Pour dicter dans Rensi, autorise le micro dans les réglages Android.",
+  "nav_voice_system_failed": "Le service vocal ne répond pas : l’écran de Google est utilisé."
 }

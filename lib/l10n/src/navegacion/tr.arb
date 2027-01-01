@@ -68,5 +68,9 @@
   "nav_voice_mic_body": "Android mikrofon izni isteyecek. Yalnızca sesli aramayı başlattığında dinlenir. Sesi Rensi değil, cihazının ses hizmeti işler: Rensi metni alır, sesini kaydetmez ve saklamaz.",
   "nav_voice_mic_allow": "Devam",
   "nav_voice_mic_later": "Şimdi değil",
-  "nav_voice_mic_denied": "Rensi’nin mikrofon izni yok. Android ayarlarından aç veya klavyeyi kullan."
+  "nav_voice_mic_denied": "Rensi’nin mikrofon izni yok. Android ayarlarından aç veya klavyeyi kullan.",
+  "nav_voice_use_system": "Google sesle yazmayı kullan",
+  "nav_voice_system_denied": "Mikrofon izni yok: Google ekranı kullanılıyor.",
+  "nav_voice_system_fix": "Rensi içinde sesle yazmak için Android ayarlarından mikrofonu aç.",
+  "nav_voice_system_failed": "Ses hizmeti yanıt vermiyor: Google ekranı kullanılıyor."
 }

@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -27,8 +28,10 @@ import io.flutter.plugin.common.MethodChannel
 class VoiceListener(private val activity: Activity, private val channel: MethodChannel) {
     private val main = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
-    private var session = 0
+    private val rules = VoiceRules()
     private var pendingPermission: MethodChannel.Result? = null
+    private var explainedBefore = false
+    private var askedAt = 0L
 
     /** Falso si la llamada no es de las suyas. */
     fun handle(call: MethodCall, result: MethodChannel.Result): Boolean {
@@ -36,7 +39,9 @@ class VoiceListener(private val activity: Activity, private val channel: MethodC
             "listenState" -> result.success(state())
             "askMicrophone" -> ask(result)
             "startListening" -> {
-                start(call.argument<Int>("session") ?: 0, call.argument<String>("locale"))
+                release()
+                rules.begin(call.argument<Int>("session") ?: 0, call.argument<String>("locale"))
+                open()
                 result.success(null)
             }
             "stopListening" -> {
@@ -47,6 +52,7 @@ class VoiceListener(private val activity: Activity, private val channel: MethodC
                 result.success(null)
             }
             "cancelListening" -> {
+                rules.end()
                 release()
                 result.success(null)
             }
@@ -55,12 +61,27 @@ class VoiceListener(private val activity: Activity, private val channel: MethodC
         return true
     }
 
-    /** none · sin servicio de voz; granted; ask · se puede pedir; denied · ya dijo que no. */
-    private fun state(): String = when {
-        !SpeechRecognizer.isRecognitionAvailable(activity) -> "none"
-        granted() -> "granted"
-        prefs().getBoolean(DECLINED, false) -> "denied"
-        else -> "ask"
+    /**
+     * none · sin servicio de voz; granted; ask · se puede pedir, también tras una
+     * negativa; denied · Android ya no lo pregunta.
+     */
+    private fun state(): String {
+        if (!SpeechRecognizer.isRecognitionAvailable(activity)) return "none"
+        if (granted()) {
+            remember(false)
+            return "granted"
+        }
+        return if (prefs().getBoolean(DECLINED, false) && !canExplain()) "denied" else "ask"
+    }
+
+    /** Ya dijo que no una vez y Android deja volver a preguntar. */
+    private fun canExplain() =
+        activity.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
+
+    private fun remember(declined: Boolean) {
+        if (prefs().getBoolean(DECLINED, false) != declined) {
+            prefs().edit().putBoolean(DECLINED, declined).apply()
+        }
     }
 
     private fun granted() =
@@ -73,6 +94,8 @@ class VoiceListener(private val activity: Activity, private val channel: MethodC
         if (granted()) return result.success(true)
         if (pendingPermission != null) return result.success(false)
         pendingPermission = result
+        explainedBefore = canExplain()
+        askedAt = SystemClock.elapsedRealtime()
         try {
             activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST)
         } catch (_: Exception) {
@@ -86,17 +109,24 @@ class VoiceListener(private val activity: Activity, private val channel: MethodC
         val pending = pendingPermission ?: return
         pendingPermission = null
         val ok = results.firstOrNull() == PackageManager.PERMISSION_GRANTED
-        // Sin respuesta (el diálogo se interrumpió) se podrá volver a pedir.
-        if (results.isNotEmpty()) prefs().edit().putBoolean(DECLINED, !ok).apply()
+        remember(
+            !ok && VoiceRules.declinedForGood(
+                answered = results.isNotEmpty(),
+                couldExplain = explainedBefore,
+                canExplain = canExplain(),
+                tookMs = SystemClock.elapsedRealtime() - askedAt,
+            ),
+        )
         pending.success(ok)
     }
 
-    private fun start(id: Int, locale: String?, retry: Boolean = true) {
-        release()
-        session = id
+    /** Abre el micrófono para el dictado en curso de [rules]. */
+    private fun open() {
+        val id = rules.session
         val made = try {
             SpeechRecognizer.createSpeechRecognizer(activity)
         } catch (_: Exception) {
+            rules.end()
             return send(id, "error", code = "failed")
         }
         recognizer = made
@@ -104,7 +134,9 @@ class VoiceListener(private val activity: Activity, private val channel: MethodC
             private fun live() = recognizer === made
 
             override fun onReadyForSpeech(params: Bundle?) {
-                if (live()) send(id, "ready")
+                if (!live()) return
+                rules.ready()
+                send(id, "ready")
             }
 
             override fun onBeginningOfSpeech() {
@@ -122,6 +154,7 @@ class VoiceListener(private val activity: Activity, private val channel: MethodC
 
             override fun onResults(results: Bundle?) {
                 if (!live()) return
+                rules.end()
                 release()
                 send(id, "final", textOf(results))
             }
@@ -129,18 +162,15 @@ class VoiceListener(private val activity: Activity, private val channel: MethodC
             override fun onError(error: Int) {
                 if (!live()) return
                 release()
-                // El servicio aún suelta el dictado anterior, o no tiene ese
-                // idioma: un segundo intento, y solo uno.
-                if (retry && error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
-                    main.postDelayed({
-                        if (session == id && recognizer == null) start(id, locale, false)
-                    }, 400)
+                val wait = rules.retryAfter(error)
+                if (wait == null) {
+                    rules.end()
+                    send(id, "error", code = VoiceRules.codeOf(error))
                     return
                 }
-                if (retry && locale != null && error in NO_LANGUAGE) {
-                    return start(id, null, false)
-                }
-                send(id, "error", code = codeOf(error))
+                main.postDelayed({
+                    if (rules.session == id && recognizer == null) open()
+                }, wait)
             }
 
             override fun onRmsChanged(rmsdB: Float) {}
@@ -154,11 +184,12 @@ class VoiceListener(private val activity: Activity, private val channel: MethodC
             )
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, activity.packageName)
-            if (!locale.isNullOrBlank()) putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
+            rules.locale?.let { putExtra(RecognizerIntent.EXTRA_LANGUAGE, it) }
         }
         try {
             made.startListening(intent)
         } catch (_: Exception) {
+            rules.end()
             release()
             send(id, "error", code = "failed")
         }
@@ -166,7 +197,6 @@ class VoiceListener(private val activity: Activity, private val channel: MethodC
 
     /** Suelta el micrófono. Lo que llegue después de ese reconocedor no cuenta. */
     private fun release() {
-        session = 0
         val old = recognizer ?: return
         recognizer = null
         try {
@@ -181,8 +211,9 @@ class VoiceListener(private val activity: Activity, private val channel: MethodC
 
     /** La app deja de verse: no se escucha por detrás. */
     fun onStop() {
-        val id = session
+        val id = rules.session
         if (id == 0) return
+        rules.end()
         release()
         send(id, "error", code = "stopped")
     }
@@ -209,17 +240,8 @@ class VoiceListener(private val activity: Activity, private val channel: MethodC
         results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
             ?.firstOrNull { !it.isNullOrBlank() }
 
-    private fun codeOf(error: Int): String = when (error) {
-        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "no_match"
-        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "network"
-        else -> "failed"
-    }
-
     private companion object {
         const val REQUEST = 0x564D // 'VM'
         const val DECLINED = "microphone_declined"
-
-        // ERROR_LANGUAGE_NOT_SUPPORTED y ERROR_LANGUAGE_UNAVAILABLE (API 31).
-        val NO_LANGUAGE = setOf(12, 13)
     }
 }

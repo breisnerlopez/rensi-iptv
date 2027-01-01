@@ -68,5 +68,9 @@
   "nav_voice_mic_body": "Android fragt nach der Berechtigung für das Mikrofon. Zugehört wird nur, wenn du die Sprachsuche startest. Den Ton verarbeitet der Sprachdienst deines Geräts, nicht Rensi: Rensi erhält den Text und nimmt deine Stimme weder auf noch speichert sie.",
   "nav_voice_mic_allow": "Weiter",
   "nav_voice_mic_later": "Nicht jetzt",
-  "nav_voice_mic_denied": "Rensi darf das Mikrofon nicht verwenden. Erlaube es in den Android-Einstellungen oder nutze die Tastatur."
+  "nav_voice_mic_denied": "Rensi darf das Mikrofon nicht verwenden. Erlaube es in den Android-Einstellungen oder nutze die Tastatur.",
+  "nav_voice_use_system": "Google-Spracheingabe nutzen",
+  "nav_voice_system_denied": "Keine Mikrofonberechtigung: Der Google-Bildschirm wird genutzt.",
+  "nav_voice_system_fix": "Um in Rensi zu diktieren, erlaube das Mikrofon in den Android-Einstellungen.",
+  "nav_voice_system_failed": "Der Sprachdienst antwortet nicht: Der Google-Bildschirm wird genutzt."
 }

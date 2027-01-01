@@ -68,5 +68,9 @@
   "nav_voice_mic_body": "O Android vai pedir permissão para usar o microfone. Só há escuta quando você toca em Voz. O áudio é processado pelo serviço de voz do seu aparelho, não pelo Rensi: o Rensi recebe o texto e não grava nem guarda sua voz.",
   "nav_voice_mic_allow": "Continuar",
   "nav_voice_mic_later": "Agora não",
-  "nav_voice_mic_denied": "O Rensi não tem permissão para o microfone. Ative-a nas configurações do Android ou use o teclado."
+  "nav_voice_mic_denied": "O Rensi não tem permissão para o microfone. Ative-a nas configurações do Android ou use o teclado.",
+  "nav_voice_use_system": "Usar o ditado do Google",
+  "nav_voice_system_denied": "Sem permissão de microfone: será usada a tela do Google.",
+  "nav_voice_system_fix": "Para ditar dentro do Rensi, ative o microfone nas configurações do Android.",
+  "nav_voice_system_failed": "O serviço de voz não responde: será usada a tela do Google."
 }

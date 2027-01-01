@@ -55,6 +55,9 @@ class SearchScreen extends StatefulWidget {
   State<SearchScreen> createState() => _SearchScreenState();
 }
 
+@visibleForTesting
+void voiceReasonsForgotten() => _SearchScreenState._explained.clear();
+
 class _SearchScreenState extends State<SearchScreen>
     with WidgetsBindingObserver
     implements SearchActions {
@@ -404,55 +407,67 @@ class _SearchScreenState extends State<SearchScreen>
     await WidgetsBinding.instance.endOfFrame;
   }
 
+  /// Por qué se ha usado ya la pantalla del sistema. Se explica una vez por
+  /// motivo; después lo recuerda el texto que enseña esa pantalla.
+  static final Set<String> _explained = {};
+
   /// Escucha aquí mismo. Sin servicio de voz, sin permiso o si falla, abre la
-  /// pantalla de dictado del sistema. Null si no hay nada que decir.
+  /// pantalla de dictado del sistema y dice por qué. Null si no hay nada que
+  /// decir.
   Future<VoiceResult?> _dictate() async {
     final service = voiceSearchService;
+    final l = context.loc;
     final tag = _speechTag(Localizations.localeOf(context));
-    final prompt = context.loc.search_placeholder;
     var state = await service.listenState();
+    final system = await service.isAvailable();
     if (!mounted) return null;
+
+    var chosen = false;
     if (state == ListenState.ask) {
-      final go = await showRensiDialog<bool>(
-        context,
-        title: context.loc.nav_voice_mic_title,
-        message: context.loc.nav_voice_mic_body,
-        actions: [
-          RensiDialogAction(
-            label: context.loc.nav_voice_mic_allow,
-            value: true,
-            style: RensiButtonStyle.primary,
-            autofocus: true,
-          ),
-          RensiDialogAction(
-              label: context.loc.nav_voice_mic_later, value: false),
-        ],
-      );
+      final go = await _askVoice(l.nav_voice_mic_title, l.nav_voice_mic_body, [
+        (l.nav_voice_mic_allow, true),
+        (system ? l.nav_voice_use_system : l.nav_voice_mic_later, false),
+      ]);
       if (go == null || !mounted) return null;
       if (go) {
         state = await service.askMicrophone()
             ? ListenState.granted
             : ListenState.denied;
         if (!mounted) return null;
+      } else if (system) {
+        chosen = true;
+      } else {
+        return null;
       }
     }
+
     if (state == ListenState.granted) {
       final heard = await service.listen(localeTag: tag);
       if (!mounted || heard.outcome == VoiceOutcome.cancelled) return null;
       if (heard.outcome != VoiceOutcome.failed) return heard;
     }
-    if (!await service.isAvailable()) {
-      if (!mounted) return null;
-      if (state != ListenState.denied) {
-        return state == ListenState.ask
-            ? null
-            : const VoiceResult(VoiceOutcome.failed);
-      }
-      RensiToast.show(context, context.loc.nav_voice_mic_denied, isError: true);
+
+    final denied = state == ListenState.denied;
+    if (!system) {
+      if (!denied) return const VoiceResult(VoiceOutcome.failed);
+      RensiToast.show(context, l.nav_voice_mic_denied, isError: true);
       return null;
     }
-    if (!mounted) return null;
-    final result = await service.dictate(localeTag: tag, prompt: prompt);
+    final why = switch (state) {
+      ListenState.denied => l.nav_voice_system_denied,
+      ListenState.granted => l.nav_voice_system_failed,
+      _ => null,
+    };
+    if (why != null && !chosen && _explained.add(state.name)) {
+      final go = await _askVoice(l.nav_voice_mic_title,
+          denied ? '$why ${l.nav_voice_system_fix}' : why,
+          [(l.nav_voice_use_system, true)]);
+      if (go == null || !mounted) return null;
+    }
+    final result = await service.dictate(
+      localeTag: tag,
+      prompt: why ?? l.search_placeholder,
+    );
     _voiceEcho = Timer(_voiceEchoTime, () {
       if (!mounted) return;
       setState(() {});
@@ -460,6 +475,25 @@ class _SearchScreenState extends State<SearchScreen>
     });
     return result;
   }
+
+  /// Null si se cierra con ATRÁS: no se hace nada.
+  Future<bool?> _askVoice(
+          String title, String message, List<(String, bool)> options) =>
+      showRensiDialog<bool>(
+        context,
+        title: title,
+        message: message,
+        actions: [
+          for (final (i, (label, value)) in options.indexed)
+            RensiDialogAction(
+              label: label,
+              value: value,
+              autofocus: i == 0,
+              style:
+                  i == 0 ? RensiButtonStyle.primary : RensiButtonStyle.secondary,
+            ),
+        ],
+      );
 
   /// La app sabe el idioma pero no el país; el reconocedor acierta más con el
   /// acento del equipo («es-PE» en vez de «es»).

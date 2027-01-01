@@ -68,5 +68,9 @@
   "nav_voice_mic_body": "سيطلب Android إذن استخدام الميكروفون. لا يتم الاستماع إلا عند بدء البحث بالصوت. تعالج الصوتَ خدمةُ الكلام في جهازك وليس Rensi: يتلقى Rensi النص فقط ولا يسجل صوتك ولا يحفظه.",
   "nav_voice_mic_allow": "متابعة",
   "nav_voice_mic_later": "ليس الآن",
-  "nav_voice_mic_denied": "لا يملك Rensi إذن الميكروفون. فعّله من إعدادات Android أو استخدم لوحة المفاتيح."
+  "nav_voice_mic_denied": "لا يملك Rensi إذن الميكروفون. فعّله من إعدادات Android أو استخدم لوحة المفاتيح.",
+  "nav_voice_use_system": "استخدام إملاء Google",
+  "nav_voice_system_denied": "لا يوجد إذن للميكروفون: ستُستخدم شاشة Google.",
+  "nav_voice_system_fix": "للإملاء داخل Rensi، فعّل الميكروفون من إعدادات Android.",
+  "nav_voice_system_failed": "خدمة الكلام لا تستجيب: ستُستخدم شاشة Google."
 }

@@ -126,14 +126,10 @@
              cloud Auto Backup. tools:replace ensures our value wins any
              library manifest merge. -->
 
-        <!-- singleTask y no singleTop: con el dictado de Google (u otra
-             pantalla ajena) encima, un Intent para Rensi abría una segunda
-             MainActivity sobre el mismo motor y la de abajo no volvía a
-             recibir el resultado. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTask"
+            android:launchMode="singleTop"
             android:taskAffinity=""
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"

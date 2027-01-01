@@ -15,6 +15,8 @@ import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/redesign/search_redesign.dart';
 import 'package:rensi_iptv/repositories/search_repository.dart';
 import 'package:rensi_iptv/screens/search/search_cards.dart';
+import 'package:rensi_iptv/screens/search/search_screen.dart'
+    show voiceReasonsForgotten;
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/recent_searches_service.dart';
@@ -607,7 +609,10 @@ void main() {
     });
 
     group('escuchar aquí mismo:', () {
-      setUp(() => _mic = _Mic());
+      setUp(() {
+        _mic = _Mic();
+        voiceReasonsForgotten();
+      });
       tearDown(() => _mic = null);
 
       Future<void> toVoice(WidgetTester tester) async {
@@ -735,25 +740,38 @@ void main() {
         await tester.pump(const Duration(seconds: 7));
       });
 
-      testWidgets('el servicio no arranca o falla: pantalla del sistema',
+      testWidgets('el servicio no arranca o falla: lo dice y abre la del sistema',
           (tester) async {
         for (final silent in [true, false]) {
+          voiceReasonsForgotten();
           _mic = _Mic();
-          await _start(tester,
-              voice: true,
-              onVoice: (_) => 'dune',
-              seed: () => _movies(['Dune']));
-          await toVoice(tester);
-          await press(tester);
-          if (silent) {
-            await tester.pump(VoiceSearchService.openLimit);
-          } else {
-            await _mic!.says(tester, 'error', code: 'failed');
+          final prompts = <Object?>[];
+          await _start(tester, voice: true, onVoice: (c) {
+            prompts.add((c.arguments as Map)['prompt']);
+            return 'dune';
+          }, seed: () => _movies(['Dune']));
+          for (var i = 1; i <= 2; i++) {
+            await toVoice(tester);
+            await press(tester);
+            if (silent) {
+              await tester.pump(VoiceSearchService.openLimit);
+            } else {
+              await _mic!.says(tester, 'error', code: 'failed');
+            }
+            expect(_mic!.open, isNull);
+            await tester.pump(const Duration(milliseconds: 400));
+            // La explicación, solo la primera vez.
+            expect(prompts.length, i - 1 + (i == 1 ? 0 : 1));
+            if (i == 1) {
+              expect(find.textContaining('El servicio de voz no responde'),
+                  findsOneWidget);
+              await ok(tester);
+            }
+            await tester.pump(const Duration(milliseconds: 700));
+            await land(tester);
+            expect(_card(), 'Dune', reason: 'silencioso: $silent');
           }
-          expect(_mic!.open, isNull);
-          await tester.pump(const Duration(milliseconds: 700));
-          await land(tester);
-          expect(_card(), 'Dune', reason: 'silencioso: $silent');
+          expect(prompts, everyElement(contains('no responde')));
           await tester.pumpWidget(const SizedBox());
         }
       });
@@ -777,7 +795,7 @@ void main() {
         expect(_card(), 'Dune');
       });
 
-      testWidgets('permiso denegado: pantalla del sistema, sin volver a pedirlo',
+      testWidgets('permiso denegado una vez, se vuelve a pedir; dos, ya no',
           (tester) async {
         _mic = _Mic(state: 'ask', grants: false);
         var overlay = 0;
@@ -785,17 +803,48 @@ void main() {
           overlay++;
           return 'dune';
         }, seed: () => _movies(['Dune']));
-        for (var i = 1; i <= 2; i++) {
+        for (var i = 1; i <= 3; i++) {
+          // Tras la primera negativa Android aún deja preguntar.
+          if (i == 2) _mic!.state = 'ask';
           await toVoice(tester);
           await ok(tester);
-          if (i == 1) await ok(tester); // Continuar
+          if (i < 3) {
+            expect(find.text('Usar el dictado de Google'), findsOneWidget);
+            await ok(tester); // Continuar
+            expect(_mic!.asked, i);
+          }
+          if (i == 1) {
+            expect(find.textContaining('Sin permiso de micrófono'),
+                findsOneWidget);
+            expect(overlay, 0);
+            await ok(tester);
+          }
           await tester.pump(const Duration(milliseconds: 700));
           await land(tester);
           expect(overlay, i);
           expect(_card(), 'Dune');
         }
-        expect(_mic!.asked, 1);
+        expect(_mic!.asked, 2);
         expect(_mic!.started, 0);
+      });
+
+      testWidgets('se puede elegir el dictado de Google sin dar el permiso',
+          (tester) async {
+        _mic = _Mic(state: 'ask');
+        var overlay = 0;
+        await _start(tester, voice: true, onVoice: (_) {
+          overlay++;
+          return 'dune';
+        }, seed: () => _movies(['Dune']));
+        await toVoice(tester);
+        await ok(tester);
+        await dpad(tester, LogicalKeyboardKey.arrowRight);
+        await ok(tester);
+        await tester.pump(const Duration(milliseconds: 700));
+        await land(tester);
+        expect(overlay, 1);
+        expect(_mic!.asked, 0);
+        expect(_card(), 'Dune');
       });
 
       testWidgets('permiso denegado y sin pantalla del sistema: lo explica',

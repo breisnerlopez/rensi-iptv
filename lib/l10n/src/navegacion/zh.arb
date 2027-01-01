@@ -68,5 +68,9 @@
   "nav_voice_mic_body": "Android 将请求麦克风权限。只有在你启动语音搜索时才会聆听。音频由设备的语音服务处理，而非 Rensi：Rensi 只接收文字，不会录制或保存你的声音。",
   "nav_voice_mic_allow": "继续",
   "nav_voice_mic_later": "暂不",
-  "nav_voice_mic_denied": "Rensi 没有麦克风权限。请在 Android 设置中开启，或使用键盘。"
+  "nav_voice_mic_denied": "Rensi 没有麦克风权限。请在 Android 设置中开启，或使用键盘。",
+  "nav_voice_use_system": "使用 Google 语音输入",
+  "nav_voice_system_denied": "没有麦克风权限：将使用 Google 的界面。",
+  "nav_voice_system_fix": "若要在 Rensi 内语音输入，请在 Android 设置中开启麦克风。",
+  "nav_voice_system_failed": "语音服务没有响应：将使用 Google 的界面。"
 }
