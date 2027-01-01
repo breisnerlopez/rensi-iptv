@@ -34,7 +34,7 @@ class FakeEngine implements LiveShiftEngine {
   }
 
   @override
-  Future<String> read(String name) async => switch (name) {
+  Future<String> option(String name) async => switch (name) {
         'time-pos' => '$pos',
         'demuxer-cache-state' => '{"cache-end":$end,"total-bytes":${(end - start) * 20000 ~/ 1},'
             '"file-cache-bytes":$fileBytes,'
@@ -43,7 +43,7 @@ class FakeEngine implements LiveShiftEngine {
       };
 
   @override
-  Future<void> write(String name, String value) async {
+  Future<void> setOption(String name, String value) async {
     props[name] = value;
     log.add('$name=$value');
   }
@@ -305,6 +305,27 @@ void main() {
     await live(s, 10);
     expect(s.state.value!.available.inSeconds, lessThan(12));
     expect(s.state.value!.atLive, isTrue);
+    await s.dispose();
+  });
+
+  test('la emisión reinicia sus tiempos en el MISMO archivo: se sigue liberando',
+      () async {
+    final s = make();
+    await s.applyOptions();
+    engine.end = 3;
+    await live(s, 17 * 60);
+    final before = s.trimmer.liveBytes;
+    // Reconexión interna: los tiempos vuelven a cero, el archivo sigue.
+    engine
+      ..end = 2
+      ..pos = 0
+      ..start = 0;
+    await live(s, 5 * 60);
+    expect(s.trimmer.liveBytes, lessThan(before + 20 * mb));
+    expect(punched.last.$2, greaterThan(20 * 60 * mb - 960 * mb));
+    // Y solo se ofrece lo que hay desde el reinicio.
+    expect(s.state.value!.available.inSeconds, inInclusiveRange(280, 300));
+    expect(engine.reopened, 0);
     await s.dispose();
   });
 

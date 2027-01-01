@@ -44,7 +44,7 @@ class LiveShiftHost {
   Future<void> prepare() async {
     if (!isLive || _disposed || player.platform is! NativePlayer) return;
     try {
-      final minutes = await liveShiftMinutes.read();
+      final minutes = await liveShiftMinutes();
       if (minutes <= 0 || _disposed) return;
       final session = await LiveShiftSession.open(
         engine: MpvLiveShiftEngine(player, onReopen: onReopen),

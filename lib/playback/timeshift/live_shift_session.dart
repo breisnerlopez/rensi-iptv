@@ -15,8 +15,8 @@ import 'live_shift.dart';
 
 /// Lo que la sesión necesita del motor; las pruebas ponen uno de mentira.
 abstract class LiveShiftEngine {
-  Future<String> read(String name);
-  Future<void> write(String name, String value);
+  Future<String> option(String name);
+  Future<void> setOption(String name, String value);
   Future<void> seek(double seconds);
   Future<void> play();
 
@@ -30,10 +30,10 @@ class MpvLiveShiftEngine implements LiveShiftEngine {
   final VoidCallback onReopen;
 
   @override
-  Future<String> read(String name) => MpvProperties.read(player, name);
+  Future<String> option(String name) => MpvProperties.read(player, name);
 
   @override
-  Future<void> write(String name, String value) =>
+  Future<void> setOption(String name, String value) =>
       MpvProperties.write(player, name, value);
 
   @override
@@ -214,25 +214,25 @@ class LiveShiftSession {
     try {
       if (_before.isEmpty) {
         for (final name in _optionNames) {
-          _before[name] = await engine.read(name);
+          _before[name] = await engine.option(name);
         }
       }
       final secs = minutes * 60;
       await Future.wait([
-        engine.write('cache-on-disk', 'yes'),
-        engine.write('demuxer-cache-dir', directory.path),
+        engine.setOption('cache-on-disk', 'yes'),
+        engine.setOption('demuxer-cache-dir', directory.path),
         // mpv borra su archivo al cerrar el canal; lo que quede de un cierre
         // brusco lo quita [sweep].
-        engine.write('demuxer-cache-unlink-files', 'whendone'),
+        engine.setOption('demuxer-cache-unlink-files', 'whendone'),
         // Con la caché en disco estos topes cuentan solo el índice en memoria
         // (~20 KB por segundo de vídeo); se afinan al medirlo.
-        engine.write('demuxer-max-bytes', '${_indexCap(secs * 24 * 1024)}'),
-        engine.write('demuxer-max-back-bytes', '${4 * 1024 * 1024}'),
+        engine.setOption('demuxer-max-bytes', '${_indexCap(secs * 24 * 1024)}'),
+        engine.setOption('demuxer-max-back-bytes', '${4 * 1024 * 1024}'),
         // En pausa se sigue recibiendo hasta llenar la ventana; ahí mpv deja
         // de leer solo.
-        engine.write('cache-secs', '$_readAhead'),
+        engine.setOption('cache-secs', '$_readAhead'),
         // Un directo no deja saltar en origen: se salta dentro de lo guardado.
-        engine.write('demuxer-seekable-cache', 'yes'),
+        engine.setOption('demuxer-seekable-cache', 'yes'),
       ]);
     } catch (_) {}
     _resetTracking();
@@ -243,7 +243,7 @@ class LiveShiftSession {
     try {
       await Future.wait([
         for (final e in _before.entries)
-          if (e.value.isNotEmpty) engine.write(e.key, e.value),
+          if (e.value.isNotEmpty) engine.setOption(e.key, e.value),
       ]);
     } catch (_) {}
   }
@@ -255,8 +255,8 @@ class LiveShiftSession {
   static int _indexCap(int bytes) =>
       bytes.clamp(16 * 1024 * 1024, 256 * 1024 * 1024);
 
-  void _resetTracking() {
-    trimmer.reset();
+  void _resetTracking({bool keepFile = false}) {
+    if (!keepFile) trimmer.reset();
     _following = true;
     _baseLag = null;
     _cacheEnd = null;
@@ -294,9 +294,9 @@ class LiveShiftSession {
   }
 
   Future<void> _step() async {
-    final cache = CacheState.parse(await engine.read('demuxer-cache-state'));
-    final pos = double.tryParse(await engine.read('time-pos'));
-    final paused = await engine.read('pause') == 'yes';
+    final cache = CacheState.parse(await engine.option('demuxer-cache-state'));
+    final pos = double.tryParse(await engine.option('time-pos'));
+    final paused = await engine.option('pause') == 'yes';
     if (_disposed || cache == null || pos == null) return;
     final now = _now();
     _ticks++;
@@ -304,7 +304,10 @@ class LiveShiftSession {
     // El canal se reabrió (corte, recarga): archivo y tiempos nuevos.
     final last = _cacheEnd;
     if (last != null && (cache.cacheEnd < last - 10 || cache.cacheEnd > last + 120)) {
-      _resetTracking();
+      // Si la conexión se repuso por dentro, el archivo es el mismo y sigue
+      // creciendo: el recortador (que va por reloj y por bytes) no se toca, o
+      // lo anterior al salto se quedaría sin liberar.
+      _resetTracking(keepFile: true);
     }
     _cacheEnd = cache.cacheEnd;
     _rangeStart = cache.rangeStart;
@@ -352,7 +355,7 @@ class LiveShiftSession {
       _limitTold = false;
       if (_readingStopped) {
         _readingStopped = false;
-        await engine.write('cache-secs', '$_readAhead');
+        await engine.setOption('cache-secs', '$_readAhead');
       }
     } else if (!_limitTold && behind >= window - const Duration(seconds: 2)) {
       _limitTold = true;
@@ -389,7 +392,7 @@ class LiveShiftSession {
         // No cabe más y no se puede soltar lo que aún no se ha visto: se deja
         // de recibir hasta que se siga viendo.
         _readingStopped = true;
-        await engine.write('cache-secs', '1');
+        await engine.setOption('cache-secs', '1');
         if (!_limitTold) onNotice?.call(LiveShiftNotice.pauseLimit);
         _limitTold = true;
       }
@@ -411,7 +414,7 @@ class LiveShiftSession {
     if (span < 60 || cache.indexBytes <= 0) return;
     final perSecond = cache.indexBytes / span;
     final cap = _indexCap((perSecond * (minutes * 60 + 180) * 1.3).round());
-    await engine.write('demuxer-max-bytes', '$cap');
+    await engine.setOption('demuxer-max-bytes', '$cap');
   }
 
   /// Pone la imagen [behind] por detrás del directo (cero = directo).
