@@ -228,6 +228,11 @@ class Proveedor extends DirectoDePrueba {
   /// Entrega a ráfagas: [pulso] s mandando y [pulso] s callado, sin cerrar.
   int pulso = 0;
 
+  /// Como una reemisión por segmentos: el contenido sale de [segmentos] en
+  /// [segmentos] s, y entre medias no hay nada nuevo para nadie (tampoco para
+  /// una conexión recién abierta).
+  int segmentos = 0;
+
   /// Al reconectar, lo que tarda el primer byte tras las cabeceras.
   int primerByte = 0;
 
@@ -305,6 +310,11 @@ class Proveedor extends DirectoDePrueba {
           continue;
         }
         var hasta = byte(_reloj.elapsedMilliseconds + rafaga * 1000);
+        if (segmentos > 0) {
+          final tramo = segmentos * 1000;
+          hasta = byte(_reloj.elapsedMilliseconds ~/ tramo * tramo +
+              rafaga * 1000);
+        }
         if (ritmo != null) {
           final tope = enviado + (porSegundo * ritmo! / 10).round() ~/ 188 * 188;
           if (hasta > tope) hasta = tope;

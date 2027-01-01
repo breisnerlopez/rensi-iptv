@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:rensi_iptv/playback/live_relay/ts_splicer.dart';
+import 'package:rensi_iptv/qa/qa_mode.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Relevo local del directo. Muchos proveedores cierran la conexión de un canal
@@ -71,7 +72,8 @@ abstract final class LiveRelay {
   static const silenceDefault = 5000;
 
   /// Clave (orden QA `qa_pref`) para probar otro umbral sin recompilar, en
-  /// milisegundos. Se lee al abrir cada canal.
+  /// milisegundos. Solo la leen las compilaciones de pruebas, al abrir el
+  /// reproductor.
   static const silencePreference = 'live_relay_silence_ms';
 
   /// `relevo corte`, `relevo empalme …`, `relevo discontinuidad`, `relevo fin`.
@@ -88,10 +90,12 @@ abstract final class LiveRelay {
     try {
       final prefs = await SharedPreferences.getInstance();
       _enabled = forced ?? prefs.getBool(preference) ?? true;
-      final ms = prefs.get(silencePreference);
-      if (ms is num) {
-        silence = Duration(milliseconds: ms.round().clamp(500, 60000));
-      }
+      // Solo en compilaciones de pruebas: en las demás, siempre el de fábrica
+      // (aunque una de pruebas instalada antes dejara escrita la clave).
+      final ms = kRensiQa ? prefs.get(silencePreference) : null;
+      silence = Duration(
+          milliseconds:
+              ms is num ? ms.round().clamp(500, 60000) : silenceDefault);
     } catch (_) {
       _enabled = forced ?? true;
     }
@@ -612,7 +616,7 @@ class _Channel {
 
   int get _threshold {
     final top = _silenceMs > _silenceTop ? _silenceMs : _silenceTop;
-    if (_needless >= _needlessMax) return top;
+    if (_needless >= _needlessMax || _pinned) return top;
     var ms = _silenceMs;
     if (_silenceLevel > 0) {
       final step = _silenceSteps[
@@ -661,21 +665,34 @@ class _Channel {
       return false;
     }
     _silenceCapped = false;
+    final threshold = _threshold;
     _silenceCuts.add(now);
+    _allCuts.add(now);
+    // Hicieran falta o no: demasiados cortes por silencio en una sesión es
+    // que este proveedor es así. Al techo, y ahí se queda.
+    if (_allCuts.length >= _cutsInSession ||
+        _allCuts.where((t) => now - t <= 120000).length >= _cutsInTwoMinutes) {
+      _pinned = true;
+    }
     _note('silencio', {
       'ms': waited,
-      'umbral': _threshold,
+      'umbral': threshold,
       'seguidas': _silenceCuts.length,
       'colchon_ms': _ahead ?? -1,
     });
-    _judge = (_sent, now);
+    _judge = (_sent, now, waited);
     return true;
   }
 
   bool _silenceCapped = false;
 
+  /// Todos los cortes por silencio de la sesión, y si ya se fijó el techo.
+  final _allCuts = <int>[];
+  bool _pinned = false;
+  static const _cutsInSession = 6, _cutsInTwoMinutes = 3;
+
   /// Tras un corte por silencio: lo entregado entonces y cuándo fue.
-  (int, int)? _judge;
+  (int, int, int)? _judge;
 
   /// ¿Hacía falta el último corte por silencio? Si al reconectar el proveedor
   /// da enseguida contenido nuevo, estaba sano: era una pausa de las suyas.
@@ -683,10 +700,21 @@ class _Channel {
     final judge = _judge;
     if (judge == null || _sent == judge.$1) return;
     _judge = null;
-    if (_alive.elapsedMilliseconds - judge.$2 > 3000) return;
-    _needless++;
-    if (_silenceLevel < _silenceSteps.length) _silenceLevel++;
-    _note('umbral', {'ms': _threshold, 'innecesarios': _needless});
+    final after = _alive.elapsedMilliseconds - judge.$2;
+    // Lo que duró de verdad el silencio, corte incluido, es una pausa vista:
+    // el umbral no baja de dos veces la más larga.
+    final pause = judge.$3 + after;
+    if (pause > _longestPause) _longestPause = pause;
+    if (after <= 3000) {
+      _needless++;
+      if (_silenceLevel < _silenceSteps.length) _silenceLevel++;
+    }
+    _note('umbral', {
+      'ms': _threshold,
+      'pausa_ms': pause,
+      'innecesarios': _needless,
+      'cortes': _allCuts.length,
+    });
   }
 
   Future<void> _pump(StreamIterator<List<int>> input,
