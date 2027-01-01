@@ -13,6 +13,7 @@ import 'package:rensi_iptv/playback/live_relay/live_relay.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
 import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart';
+import 'package:rensi_iptv/services/dvr/ts_head.dart';
 import 'package:rensi_iptv/services/mpv_properties.dart';
 
 /// Una grabación guardada en este aparato.
@@ -380,7 +381,9 @@ class DvrService {
       'canal' => DvrProblem.channelClosed,
       _ => DvrProblem.failed,
     };
-    onStopped?.call(problem, _keep(path));
+    final kept = _keep(path);
+    if (kept == null) return onStopped?.call(problem, null);
+    unawaited(tidyTsHead(kept).whenComplete(() => onStopped?.call(problem, kept)));
   }
 
   void _clear() {
@@ -421,7 +424,11 @@ class DvrService {
       try {
         await relayStop(relayUrl!);
       } catch (_) {}
-      return _keep(path);
+      final kept = _keep(path);
+      // El relevo empieza a copiar en cualquier paquete: que el archivo
+      // arranque en una imagen completa.
+      if (kept != null) await tidyTsHead(kept);
+      return kept;
     }
     final platform = player.platform;
     if (platform is NativePlayer && !platform.disposed) {

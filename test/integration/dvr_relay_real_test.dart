@@ -152,6 +152,7 @@ void main() {
           'grabación fin', {'motivo': reason, 'bytes': 500, 'ms': 4000});
       expect(dvr.isRecording, isFalse);
       expect(dvr.since.value, isNull);
+      await wait(100); // se ordena el principio del archivo y se avisa
       expect(told, [(problem, path)]);
       expect(stopped, isEmpty, reason: 'el relevo ya cerró el archivo');
       // Se puede volver a grabar.
