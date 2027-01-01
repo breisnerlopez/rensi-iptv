@@ -10,6 +10,7 @@ import 'package:rensi_iptv/services/groups/firestore_group_backend.dart';
 import 'package:rensi_iptv/services/groups/group_backend.dart';
 import 'package:rensi_iptv/services/groups/group_endpoints.dart';
 import 'package:rensi_iptv/services/groups/group_person.dart';
+import 'package:rensi_iptv/services/groups/group_watch.dart';
 
 import '../../../tool/fake_grupos/fake_firestore.dart';
 import '../../../tool/fake_grupos/memory_group_backend.dart';
@@ -53,7 +54,10 @@ class MemoryWorld extends GroupWorld {
   int get writes => server.writes;
   @override
   bool get isEmpty =>
-      server.groups.isEmpty && server.docs.isEmpty && server.owners.isEmpty;
+      server.groups.isEmpty &&
+      server.docs.isEmpty &&
+      server.owners.isEmpty &&
+      server.watch.isEmpty;
 }
 
 class MemoryIdentity extends GroupIdentityStore {
@@ -625,6 +629,52 @@ void groupBackendContract(String name, GroupWorld Function() make) {
       await beto.claim('g1');
       expect((await beto.group('g1')).ownerId, await beto.signIn());
       await beto.deleteGroup('g1');
+      expect(world.isEmpty, isTrue);
+    });
+
+    test('«ver a la vez»: cada aparato dice su estado, lo leen los miembros '
+        'y nadie más', () async {
+      await casa();
+      await beto.enter('g1', 'inv1', bytes('beto'));
+      final a = ana as GroupWatchChannel, b = beto as GroupWatchChannel;
+      expect(await b.readWatch('g1'), isEmpty);
+      await a.putWatch('g1', bytes('ana ve algo'));
+      final got = (await b.readWatch('g1')).single;
+      expect(got.memberId, await ana.signIn());
+      expect(utf8.decode(got.blob), 'ana ve algo');
+      // No entra en la consulta normal del grupo.
+      expect((await beto.read('g1')).map((d) => utf8.decode(d.blob)),
+          isNot(contains('ana ve algo')));
+      final c = caro as GroupWatchChannel;
+      await expectLater(c.readWatch('g1'), failsWith(GroupError.expelled));
+      await expectLater(c.putWatch('g1', bytes('x')), failsSomehow);
+      await expectLater(a.putWatch('g1', Uint8List(2049)),
+          failsWith(GroupError.tooLarge));
+      // No más de una vez cada pocos segundos.
+      world.advance(const Duration(seconds: 2));
+      await expectLater(a.putWatch('g1', bytes('otra vez')), failsSomehow);
+      world.advance(a.minWatchGap);
+      await a.putWatch('g1', bytes('ahora sí'));
+      expect(utf8.decode((await b.readWatch('g1')).single.blob), 'ahora sí');
+      await a.clearWatch('g1');
+      await a.clearWatch('g1');
+      expect(await b.readWatch('g1'), isEmpty);
+    });
+
+    test('«ver a la vez»: al salir o al quitar un aparato no queda su estado, '
+        'y al borrar el grupo, nada', () async {
+      await casa();
+      await beto.enter('g1', 'inv1', bytes('beto'));
+      await caro.enter('g1', 'inv1', bytes('caro'));
+      for (final d in [ana, beto, caro]) {
+        await (d as GroupWatchChannel).putWatch('g1', bytes('x'));
+      }
+      await beto.remove('g1', await beto.signIn());
+      await ana.remove('g1', await caro.signIn(), ban: true);
+      final left = await (ana as GroupWatchChannel).readWatch('g1');
+      expect(left.single.memberId, await ana.signIn());
+      await ana.deleteInvite('inv1');
+      await ana.deleteGroup('g1');
       expect(world.isEmpty, isTrue);
     });
 

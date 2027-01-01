@@ -665,6 +665,32 @@ class FakeFirestore {
       return false;
     }
 
+    if (seg.length == 4 && seg[0] == 'groups' && seg[2] == 'watch') {
+      final g = seg[1], u = seg[3];
+      bool valid(_Fields d) =>
+          _only(d, {'blob', 'at', 'v'}) &&
+          (_bytesLength(d['blob']) ?? 1 << 30) <= 2048 &&
+          _micros(d['at']) == r.now &&
+          _int(d['v']) != null;
+      switch (op) {
+        case 'get':
+        case 'list':
+          return isMember(g);
+        case 'create':
+          return u == me && isMember(g) && valid(after!);
+        case 'update':
+          return u == me &&
+              isMember(g) &&
+              valid(after!) &&
+              r.now >= _micros(before!['at']) + 5 * 1000000;
+        case 'delete':
+          return u == me ||
+              !r.exists('groups/$g') ||
+              (isMember(g) && !r.existsAfter(head(g, u)));
+      }
+      return false;
+    }
+
     if (seg.length == 4 && seg[0] == 'groups' && seg[2] == 'banned') {
       if (ownerOf(seg[1]) != me) return false;
       return switch (op) {

@@ -223,6 +223,16 @@ void main() {
       c2: caro.person.id,
     });
 
+    // «Ver a la vez»: cada uno su estado; lo leen los miembros y nadie más.
+    await beto.putWatch(g, bytes('beto ve algo'));
+    expect((await ana.readWatch(g)).single.memberId, b);
+    await expectLater(beto.putWatch(g, bytes('muy seguido')), failsSomehow);
+    await expectLater(intruso.readWatch(g), failsWith(GroupError.expelled));
+    await expectLater(intruso.putWatch(g, bytes('x')), failsSomehow);
+    await tv.putWatch(g, bytes('la tv también'));
+    await caro2.putWatch(g, bytes('caro'));
+    expect(await ana.readWatch(g), hasLength(3));
+
     // Solo lo nuevo, y sin novedades, nada.
     final since = all.map((d) => d.at).reduce(max);
     expect(await ana.read(g, since: since), isEmpty);
@@ -266,6 +276,8 @@ void main() {
     await tv.remove(g, await tv.signIn());
     await beto.remove(g, b);
     expect({for (final d in await ana.read(g)) d.memberId}, {a});
+    expect(await ana.readWatch(g), isEmpty,
+        reason: 'quien sale o es quitado no deja su estado');
     info = await ana.group(g);
     expect([info.persons, info.devices], [1, 1]);
 

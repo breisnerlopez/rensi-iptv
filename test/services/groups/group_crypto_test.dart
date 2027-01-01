@@ -15,6 +15,19 @@ GroupCrypto fastCrypto([int seed = 1]) => GroupCrypto(
     );
 
 void main() {
+  test('el enlace de invitación lleva el código tras la almohadilla y se '
+      'vuelve a leer al pegarlo', () {
+    expect(GroupCode.link('K7QM2XRD'), isNull,
+        reason: 'sin página publicada se comparte el código');
+    final link =
+        GroupCode.link('K7QM2XRD', base: 'https://ejemplo.github.io/grupo/');
+    expect(link, 'https://ejemplo.github.io/grupo/#K7QM-2XRD');
+    expect(GroupCode.parse(link!), 'K7QM2XRD');
+    expect(GroupCode.parse('  $link \n'), 'K7QM2XRD');
+    expect(GroupCode.parse('https://ejemplo.github.io/grupo/'), isNull);
+    expect(GroupCode.parse('https://ejemplo.github.io/#no'), isNull);
+  });
+
   group('código de invitación', () {
     test('ocho caracteres de un alfabeto sin letras que se confunden', () {
       expect(GroupCode.alphabet.length, 32);

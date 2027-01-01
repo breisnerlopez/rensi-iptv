@@ -1,6 +1,9 @@
 import 'dart:math';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:get_it/get_it.dart';
+import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/services/groups/group_backend.dart';
@@ -69,6 +72,26 @@ class GroupDevice {
   /// Cómo se llama el aparato.
   final String deviceName;
 
+  /// Los emparejamientos de Trakt de este aparato.
+  final trakt = TraktStore(MemoryTraktStorage());
+
+  /// Lo que corrigió a mano en una ficha («Corregir coincidencia»).
+  Future<void> match(String id, int tmdb, {bool isShow = false}) async {
+    await use();
+    await UserPreferences.setTmdbMatch(
+        '$playlist|${isShow ? 'tv' : 'movie'}|$id', tmdb);
+  }
+
+  /// Una película de una lista M3U: sin identidad, como vienen.
+  Future<void> m3uMovie(String id, String title) =>
+      db.into(db.m3uItems).insert(M3uItemsCompanion.insert(
+            id: id,
+            playlistId: playlist,
+            url: 'http://proveedor-de-$name.example/$id.mkv',
+            name: Value(title),
+            contentType: ContentType.vod.index,
+          ));
+
   /// Quién soy en los grupos: lo que viaja en la copia de seguridad.
   final persons = MemoryGroupPersons();
 
@@ -97,7 +120,8 @@ class GroupDevice {
         backend: backend,
         progress: GroupProgress(
           db,
-          TraktLibrary(db, TraktStore(MemoryTraktStorage())),
+          TraktLibrary(db, trakt),
+          links: trakt,
           preferred: () => playlist,
         ),
         deviceName: () async => deviceName,

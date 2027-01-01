@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:rensi_iptv/services/groups/group_backend.dart';
+import 'package:rensi_iptv/services/groups/group_watch.dart';
 
 /// Un grupo, como lo guarda el servicio.
 class MemoryGroup {
@@ -39,6 +40,10 @@ class MemoryGroupServer {
   /// Grupo → «aparato|parte» → documento.
   final docs = <String, Map<String, GroupDoc>>{};
   final banned = <String, Set<String>>{};
+
+  /// «Ver a la vez»: grupo → aparato → estado.
+  final watch = <String, Map<String, GroupDoc>>{};
+  static const watchGap = Duration(seconds: 5);
   final invites = <String, ({GroupInvite invite, String by})>{};
 
   /// Qué partes se han escrito alguna vez, en orden.
@@ -79,7 +84,7 @@ class MemoryGroupServer {
       };
 }
 
-class MemoryGroupBackend extends GroupBackend {
+class MemoryGroupBackend extends GroupBackend implements GroupWatchChannel {
   MemoryGroupBackend(this.server);
 
   final MemoryGroupServer server;
@@ -368,6 +373,7 @@ class MemoryGroupBackend extends GroupBackend {
     _cost(reads: 3);
     final before = all.length;
     all.removeWhere((_, d) => d.memberId == memberId);
+    server.watch[groupId]?.remove(memberId);
     if (server.devicesOf(groupId, target.person).isEmpty) {
       g.persons.remove(target.person);
     }
@@ -433,6 +439,49 @@ class MemoryGroupBackend extends GroupBackend {
     server.groups.remove(groupId);
     server.docs.remove(groupId);
     server.banned.remove(groupId);
+    server.watch.remove(groupId);
     server.owners.remove(me);
+  }
+
+  // ── «Ver a la vez» ────────────────────────────────────────────────────────
+
+  @override
+  Duration get minWatchGap => MemoryGroupServer.watchGap;
+
+  @override
+  Future<void> putWatch(String groupId, Uint8List blob) async {
+    if (blob.length > 2048) throw const GroupException(GroupError.tooLarge);
+    final me = _me;
+    _cost(reads: 1);
+    final all = server.watch[groupId] ??= {};
+    final old = all[me];
+    final now = server.stamp();
+    if (!_isMember(groupId, me) ||
+        (old != null &&
+            now - old.at < MemoryGroupServer.watchGap.inMilliseconds)) {
+      throw const GroupException(GroupError.server, 'estado rechazado');
+    }
+    all[me] = GroupDoc(
+        memberId: me, part: GroupPart.head, blob: blob, at: now);
+    _cost(writes: 1);
+  }
+
+  @override
+  Future<List<GroupDoc>> readWatch(String groupId) async {
+    final me = _me;
+    if (!_isMember(groupId, me)) {
+      _cost(reads: 1);
+      _denied();
+    }
+    final out = [...?server.watch[groupId]?.values];
+    _cost(reads: 1 + (out.isEmpty ? 1 : out.length));
+    return out;
+  }
+
+  @override
+  Future<void> clearWatch(String groupId) async {
+    final me = _me;
+    server.watch[groupId]?.remove(me);
+    _cost(writes: 1);
   }
 }
