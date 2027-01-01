@@ -41,6 +41,10 @@ class VoiceSearchService {
   static const MethodChannel _channel =
       MethodChannel('info.breisner.rensi.iptv/voice');
 
+  /// Lo que se deja abierto un dictado que no contesta. Google cierra el suyo a
+  /// los pocos segundos de silencio.
+  static const Duration limit = Duration(seconds: 60);
+
   final StreamController<String> _injected = StreamController.broadcast();
   Future<VoiceResult>? _session;
 
@@ -87,10 +91,16 @@ class VoiceSearchService {
       }).timeout(
         // Safety net: if the OS destroys the Activity while the overlay is up,
         // the native Result can be orphaned and never complete. This bounds the
-        // await so the mic affordance can never hang; the system overlay itself
-        // finishes in seconds, so a legitimate dictation never reaches this.
-        const Duration(seconds: 120),
-        onTimeout: () => null,
+        // await so the mic affordance can never hang.
+        limit,
+        onTimeout: () {
+          // Se quita de delante; si no, el lado nativo seguiría ocupado y no
+          // abriría otro dictado.
+          unawaited(_channel
+              .invokeMethod<void>('cancelVoiceSearch')
+              .catchError((_) {}));
+          return null;
+        },
       );
       final text = cleanDictation(res ?? '');
       if (text.isNotEmpty) return VoiceResult(VoiceOutcome.recognized, text);

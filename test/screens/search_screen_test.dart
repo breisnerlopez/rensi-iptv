@@ -1,3 +1,5 @@
+import 'dart:async';
+
 // Buscar, manejada como con el mando: cruceta, OK y ATRÁS (el botón del sistema)
 // en un lienzo de TV de 960×540 a dpr 2, y al tacto en un teléfono de 390×844.
 import 'dart:ui' show PointerDeviceKind;
@@ -409,7 +411,7 @@ void main() {
       expect(_card(), '[ES] Niño');
     });
 
-    testWidgets('voz: si el sistema la rechaza se dice; si se cancela, no',
+    testWidgets('voz: si el sistema la rechaza se dice',
         (tester) async {
       await _start(tester,
           voice: true, onVoice: (_) => throw PlatformException(code: 'x'));
@@ -419,6 +421,129 @@ void main() {
           findsOneWidget);
       expect(_onKeyed(const ValueKey('f:buscar:voz')), isTrue);
       await tester.pump(const Duration(seconds: 7));
+    });
+
+    testWidgets('voz: diez dictados seguidos, cortos, largos, tardíos y fallidos',
+        (tester) async {
+      const long = 'el larguísimo viaje de vuelta a la isla del tesoro';
+      final answers = <Object?>[
+        'dune', long, null, 'dune', //
+        PlatformException(code: 'no_match'), long, 'dune', 'dune',
+        PlatformException(code: 'network'), long,
+      ];
+      var opened = 0;
+      late Completer<Object?> answer;
+      await _start(tester, voice: true, onVoice: (_) {
+        opened++;
+        return (answer = Completer<Object?>()).future;
+      }, seed: () => _movies(['Dune', long]));
+      var shown = '';
+      for (final (i, a) in answers.indexed) {
+        if (!_onKeyed(const ValueKey('f:buscar:voz'))) {
+          await dpad(tester, LogicalKeyboardKey.arrowLeft);
+          for (var n = 0;
+              n < 9 && !_onKeyed(const ValueKey('f:buscar:voz'));
+              n++) {
+            await up(tester);
+          }
+        }
+        await ok(tester);
+        expect(opened, i + 1, reason: 'dictado ${i + 1}');
+        // Tarda, y entretanto se insiste con OK.
+        await tester.pump(const Duration(seconds: 9));
+        await ok(tester);
+        expect(opened, i + 1);
+        a is PlatformException ? answer.completeError(a) : answer.complete(a);
+        await tester.pump();
+        await settle(tester);
+        await tester.pump(const Duration(seconds: 7));
+        if (a is String) shown = a;
+        expect(_query(tester), shown, reason: 'dictado ${i + 1}');
+        if (a is String) {
+          expect(_card()?.toLowerCase(), a, reason: 'dictado ${i + 1}');
+        } else {
+          expect(_onKeyed(const ValueKey('f:buscar:voz')), isTrue);
+        }
+      }
+      expect(_opened, isEmpty);
+    });
+
+    testWidgets('voz: el OK que se escapa al cerrarse no abre nada',
+        (tester) async {
+      for (final said in ['dune', null]) {
+        var opened = 0;
+        final answer = Completer<Object?>();
+        await _start(tester, voice: true, onVoice: (_) {
+          opened++;
+          return answer.future;
+        }, seed: () => _movies(['Dune']));
+        await up(tester);
+        await ok(tester);
+        answer.complete(said);
+        await tester.pump();
+        for (var i = 0; i < 4; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.select);
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(opened, 1, reason: '$said');
+        expect(_opened, isEmpty, reason: '$said');
+        await tester.pump(const Duration(milliseconds: 400));
+        await settle(tester);
+        if (said != null) {
+          expect(_card(), 'Dune');
+        } else {
+          expect(find.textContaining('El dictado no ha devuelto texto'),
+              findsOneWidget);
+          await ok(tester);
+          expect(opened, 2, reason: 'pasado el eco, Voz responde');
+        }
+        await tester.pump(const Duration(seconds: 7));
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('voz: un reconocedor que no contesta se cierra y se puede repetir',
+        (tester) async {
+      final calls = <String>[];
+      await _start(tester, voice: true, onVoice: (c) {
+        calls.add(c.method);
+        if (c.method == 'cancelVoiceSearch') return null;
+        return calls.length == 1 ? Completer<Object?>().future : 'dune';
+      }, seed: () => _movies(['Dune']));
+      await up(tester);
+      await ok(tester);
+      await tester.pump(VoiceSearchService.limit);
+      await tester.pump(const Duration(seconds: 1));
+      expect(calls, ['startVoiceSearch', 'cancelVoiceSearch']);
+      await ok(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(calls.last, 'startVoiceSearch');
+      expect(_card(), 'Dune');
+    });
+
+    testWidgets('voz: con el teclado del sistema abierto, primero se cierra',
+        (tester) async {
+      await _start(tester,
+          voice: true,
+          onVoice: (_) {
+            expect(tester.testTextInput.isVisible, isFalse);
+            return 'dune';
+          },
+          seed: () => _movies(['Dune']));
+      await up(tester);
+      await dpad(tester, LogicalKeyboardKey.arrowRight);
+      await ok(tester);
+      expect(find.byType(EditableText), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('f:buscar:voz')));
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+      await settle(tester);
+      expect(find.byType(EditableText), findsNothing);
+      expect(_card(), 'Dune');
     });
 
     testWidgets('texto dictado por otra vía (prueba, Asistente)',

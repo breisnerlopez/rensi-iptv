@@ -86,6 +86,21 @@ class _SearchScreenState extends State<SearchScreen>
 
   bool _voiceAvailable = false;
   bool _voiceBusy = false;
+
+  /// Recién cerrado un dictado: el OK que se le estaba dando a la pantalla de
+  /// Google no debe abrir otro ni el primer resultado.
+  Timer? _voiceEcho;
+  static const _voiceEchoTime = Duration(milliseconds: 600);
+
+  /// El foco va camino de los resultados de lo que se acaba de dictar.
+  bool _voiceLanding = false;
+
+  /// La tecla Voz no admite otra pulsación: se está escuchando, o lo dictado
+  /// aún no tiene resultados. Otro dictado los taparía.
+  bool get _voiceHeld =>
+      _voiceBusy ||
+      (_voiceEcho?.isActive ?? false) ||
+      (_voiceLanding && _goToResults);
   StreamSubscription<String>? _injected;
 
   /// TV: se está escribiendo con el teclado del sistema.
@@ -155,6 +170,7 @@ class _SearchScreenState extends State<SearchScreen>
       voiceSearchService.searchOnTop = null;
     }
     _durationTimer?.cancel();
+    _voiceEcho?.cancel();
     _model
       ..removeListener(_onModel)
       ..dispose();
@@ -231,6 +247,7 @@ class _SearchScreenState extends State<SearchScreen>
 
   void _tryGoToResults() {
     if (!_goToResults || !_routeIsCurrent) return;
+    if (_voiceEcho?.isActive ?? false) return; // lo repite él al acabar
     final first = SearchColumn.firstResult(_resultsColumn);
     final drill = _model.drill != null;
     final waiting = drill
@@ -238,6 +255,7 @@ class _SearchScreenState extends State<SearchScreen>
         : !_model.localSettled || (first == null && _model.remotePending);
     if (waiting) return;
     _goToResults = false;
+    if (_voiceLanding) setState(() => _voiceLanding = false);
     if (first != null) {
       first.requestFocus();
     } else if (!_enterResults()) {
@@ -294,7 +312,10 @@ class _SearchScreenState extends State<SearchScreen>
   /// dígitos de otros mandos: escriben aunque el foco esté en una tecla.
   KeyEventResult _onRootKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
-    if (event is KeyDownEvent) _goToResults = false;
+    if (event is KeyDownEvent && _goToResults) {
+      _goToResults = false;
+      if (_voiceLanding) setState(() => _voiceLanding = false);
+    }
     if (_editing || !_isTv) return KeyEventResult.ignored;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.backspace) {
@@ -326,7 +347,9 @@ class _SearchScreenState extends State<SearchScreen>
   }
 
   Future<void> _startVoice() async {
-    if (_voiceBusy) return;
+    if (_voiceHeld) return;
+    // El campo suelta el teclado del sistema, que traería su propio micrófono.
+    if (_editing) _stopEditing(goToResults: false);
     setState(() => _voiceBusy = true);
     final locale = Localizations.localeOf(context);
     final result = await voiceSearchService.dictate(
@@ -334,12 +357,24 @@ class _SearchScreenState extends State<SearchScreen>
       prompt: context.loc.search_placeholder,
     );
     if (!mounted) return;
-    setState(() => _voiceBusy = false);
+    setState(() {
+      _voiceBusy = false;
+      _voiceLanding = _isTv && result.outcome == VoiceOutcome.recognized;
+      _voiceEcho = Timer(_voiceEchoTime, () {
+        if (!mounted) return;
+        setState(() {});
+        _tryGoToResults();
+      });
+    });
     switch (result.outcome) {
       case VoiceOutcome.recognized:
         _useDictation(result.text!);
       case VoiceOutcome.cancelled:
-        break;
+        // Google también vuelve así cuando no oye nada: callar parecería que
+        // la tecla no funciona.
+        if (_routeIsCurrent) {
+          RensiToast.show(context, context.loc.nav_voice_empty);
+        }
       case VoiceOutcome.nothingHeard:
         RensiToast.show(context, context.loc.bus_voice_nothing);
       case VoiceOutcome.offline:
@@ -366,12 +401,15 @@ class _SearchScreenState extends State<SearchScreen>
     if (!mounted) return;
     if (_editing) _stopEditing(goToResults: false);
     _setQuery(text);
+    _model.searchNow();
     _model.rememberIfFound(text);
     if (_isTv) {
       _goToResults = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _tryGoToResults();
       });
+      // Repetir la misma frase no cambia nada y no pediría fotograma.
+      WidgetsBinding.instance.ensureVisualUpdate();
     } else {
       _field.unfocus();
     }
@@ -741,8 +779,8 @@ class _SearchScreenState extends State<SearchScreen>
                   onKey: (c) => _append(c.toLowerCase()),
                   onBackspace: _backspace,
                   onClear: () => _setQuery(''),
-                  onVoice: _voiceAvailable && !_voiceBusy ? _startVoice : null,
-                  voiceBusy: _voiceBusy,
+                  onVoice: _voiceAvailable && !_voiceHeld ? _startVoice : null,
+                  voiceBusy: _voiceHeld,
                   onSystemKeyboard: _editWithSystemKeyboard,
                   onResults: _enterResults,
                   editor: _editing ? _tvEditor(context) : null,
@@ -923,7 +961,7 @@ class _SearchScreenState extends State<SearchScreen>
                       action(RensiIcons.close, l.bus_clear_query, clearQuery),
                     if (_voiceAvailable)
                       action(RensiIcons.mic, l.search_voice,
-                          _voiceBusy ? null : _startVoice),
+                          _voiceHeld ? null : _startVoice),
                   ],
                 ),
               ),

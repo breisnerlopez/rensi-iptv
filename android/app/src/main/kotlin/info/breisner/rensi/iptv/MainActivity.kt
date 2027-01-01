@@ -203,6 +203,10 @@ class MainActivity : AudioServiceActivity() {
                         call.argument<String>("prompt"),
                         result,
                     )
+                    "cancelVoiceSearch" -> {
+                        endVoiceSearch(null)
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -339,7 +343,10 @@ class MainActivity : AudioServiceActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        assistantSearch.onNewIntent(intent)
+        // Google may answer a dictation with a search intent instead of a
+        // result, leaving its overlay in front: that text ends the dictation.
+        val dictated = if (pendingVoiceResult == null) null else assistantSearch.queryOf(intent)
+        if (dictated != null) endVoiceSearch(dictated) else assistantSearch.onNewIntent(intent)
         openWith.onNewIntent(applicationContext, intent)
         val link = tvLinkOf(intent) ?: return
         val channel = tvHomeMethodChannel
@@ -623,6 +630,9 @@ class MainActivity : AudioServiceActivity() {
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
             )
+            // The words show up in the overlay while they are being said, where
+            // the recognizer supports it.
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             if (!prompt.isNullOrBlank()) {
                 putExtra(RecognizerIntent.EXTRA_PROMPT, prompt)
             }
@@ -637,6 +647,18 @@ class MainActivity : AudioServiceActivity() {
             pendingVoiceResult = null
             result.error("unavailable", null, null)
         }
+    }
+
+    // Answers the dictation in flight and takes its overlay off the screen. Its
+    // late onActivityResult finds nobody waiting, and closing brings no text.
+    private fun endVoiceSearch(text: String?) {
+        val pending = pendingVoiceResult ?: return
+        pendingVoiceResult = null
+        try {
+            finishActivity(voiceRequestCode)
+        } catch (_: Exception) {
+        }
+        pending.success(text)
     }
 
     // Text, null when the user closed it, or an error code that
