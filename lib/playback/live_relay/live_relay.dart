@@ -403,12 +403,12 @@ class _Channel {
         answer.statusCode = HttpStatus.gatewayTimeout;
         return answer.close();
       }
-      if (kind == ResponseKind.web ||
-          kind == ResponseKind.json ||
-          kind == ResponseKind.text) {
-        // Una página, un JSON, un texto: no es el canal, y el reproductor
-        // tampoco lo iba a poder leer. Se apunta lo que dice y no se le manda
-        // a pedirlo otra vez por su cuenta (sería otra conexión de la cuenta).
+      if (kind == ResponseKind.web || kind == ResponseKind.json) {
+        // Una página o un JSON: no es el canal, y el reproductor tampoco lo
+        // iba a poder leer. Se apunta lo que dice y no se le manda a pedirlo
+        // otra vez por su cuenta (sería otra conexión de la cuenta). Lo que no
+        // sea claramente eso (una lista sin cabecera, un DASH, un texto, otro
+        // contenedor) sigue el camino de siempre: lo abre el reproductor.
         _respond(RawResponse.of(first, asked: url, body: start));
         _note('fin', {'motivo': 'no_es_video', 'clase': kind.name});
         answer.statusCode = HttpStatus.badGateway;

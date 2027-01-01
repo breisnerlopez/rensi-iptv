@@ -17,11 +17,14 @@ import 'package:rensi_iptv/diagnostics/live_events.dart';
 
 /// Tapa en un texto todo lo que identifica la cuenta o al proveedor.
 ///
-/// Sabe qué buscar porque conoce las direcciones del contenido ([urls]): el
-/// usuario y la clave de Xtream van en la ruta (`/{usuario}/{clave}/{id}`) o
-/// en la consulta (`?username=&password=`, `token=`), y una página de error
-/// del proveedor puede repetirlos. Además, sin saber nada: direcciones
-/// enteras, servidores, IP, correos y todo lo que parezca `clave=valor`.
+/// Dos capas. La primera sabe qué buscar porque conoce las direcciones del
+/// contenido y de cada salto ([urls]): el usuario y la clave de Xtream van en
+/// la ruta (`/{usuario}/{clave}/{id}`) o en la consulta (`?username=&password=`,
+/// `token=`), y una página de error del proveedor puede repetirlos, tal cual o
+/// codificados. La segunda no sabe nada y tapa POR DEFECTO todo lo que parezca
+/// una dirección o un identificador: cualquier `palabra.palabra`, IP en
+/// cualquier forma, `:puerto`, rutas de más de un tramo, ristras con cifras,
+/// correos, `clave=valor`. Lo que queda es prosa. Mejor tapar de más.
 ///
 /// Los servidores quedan como «servidor A», «servidor B»: se ve si dos son el
 /// mismo sin saber cuál es.
@@ -34,11 +37,16 @@ class ProviderMask {
 
   static const hidden = '***';
 
-  /// Palabras de ruta que son del protocolo, no de la cuenta.
-  static const _pathWords = {
+  /// Tipos de Xtream. Solo se respetan en su sitio: delante de usuario, clave
+  /// e id (cuatro tramos o más). En cualquier otro, ese tramo puede ser el
+  /// usuario.
+  static const _typeWords = {
     'live', 'movie', 'movies', 'series', 'timeshift', 'hls', 'hlsr', 'play',
-    'stream', 'streaming', 'vod', 'get.php', 'player_api.php', //
+    'stream', 'streaming', 'vod', //
   };
+
+  /// Nombres de archivo del protocolo.
+  static const _fileWords = {'get.php', 'player_api.php', 'xmltv.php'};
 
   /// Valores de consulta que no son secretos (los de estas claves).
   static const _plainQueryKeys = {'type', 'output', 'action', 'extension'};
@@ -50,22 +58,34 @@ class ProviderMask {
     final uri = Uri.tryParse(url.trim());
     if (uri == null) return;
     if (uri.host.isNotEmpty) _alias(uri.host);
+    if (uri.hasPort) _secret(':${uri.port}', forms: false);
+    final pairs = <String>[];
     if (uri.userInfo.isNotEmpty) {
-      uri.userInfo.split(':').forEach(_secret);
+      final parts = uri.userInfo.split(':');
+      parts.forEach(_secret);
+      pairs.addAll(parts);
     }
     final segments = [
       for (final s in uri.pathSegments)
         if (s.isNotEmpty) s
     ];
+    final closed = uri.path.endsWith('/');
     for (final (i, segment) in segments.indexed) {
-      if (_pathWords.contains(segment.toLowerCase())) continue;
+      final low = segment.toLowerCase();
+      if (_fileWords.contains(low)) continue;
+      if (i == 0 && segments.length >= 4 && _typeWords.contains(low)) continue;
       // El último suele ser el número del canal o del título (`123.ts`):
-      // taparlo por todo el texto se llevaría cualquier cifra igual.
+      // taparlo por todo el texto se llevaría cualquier cifra igual. Solo si
+      // de verdad está en el sitio del id: tras usuario y clave, y sin `/`
+      // detrás.
       if (i == segments.length - 1 &&
+          !closed &&
+          segments.length >= 3 &&
           RegExp(r'^\d{1,9}(\.\w{1,5})?$').hasMatch(segment)) {
         continue;
       }
       _secret(segment);
+      pairs.add(segment);
       // `clave.ts`: también sin la extensión.
       final dot = segment.lastIndexOf('.');
       if (i == segments.length - 1 && dot > 0) {
@@ -74,12 +94,26 @@ class ProviderMask {
     }
     uri.queryParametersAll.forEach((key, values) {
       if (_plainQueryKeys.contains(key.toLowerCase())) return;
-      values.forEach(_secret);
+      for (final v in values) {
+        _secret(v);
+        pairs.add(v);
+      }
     });
+    // `usuario:clave` junto y en base64 (la cabecera de siempre).
+    for (var i = 0; i + 1 < pairs.length; i++) {
+      final both = '${pairs[i]}:${pairs[i + 1]}';
+      _secrets
+        ..add(both)
+        ..add(base64.encode(utf8.encode(both)));
+    }
   }
 
-  void _secret(String raw) {
+  void _secret(String raw, {bool forms = true}) {
     if (raw.isEmpty) return;
+    if (!forms) {
+      _secrets.add(raw);
+      return;
+    }
     String? decoded;
     try {
       decoded = Uri.decodeComponent(raw);
@@ -95,7 +129,8 @@ class ProviderMask {
   }
 
   String _alias(String host) {
-    final h = host.toLowerCase();
+    var h = host.toLowerCase();
+    if (h.startsWith('[') && h.endsWith(']')) h = h.substring(1, h.length - 1);
     var at = _hosts.indexOf(h);
     if (at < 0) {
       _hosts.add(h);
@@ -107,57 +142,91 @@ class ProviderMask {
   static String _letter(int n) =>
       n < 26 ? String.fromCharCode(0x41 + n) : 'Z${n - 25}';
 
-  static final _address = RegExp(
-    r'''[a-zA-Z][a-zA-Z0-9+.\-]*:(?://|%2[fF]%2[fF])[^\s"'<>\\)\]}]+''',
-  );
-  static final _encodedAddress = RegExp(
-    r'''[a-zA-Z][a-zA-Z0-9+.\-]*%3[aA]%2[fF]%2[fF][^\s"'<>\\)\]}&]+''',
-  );
-  static final _mail = RegExp(r'[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+');
-  static final _ipv4 =
-      RegExp(r'(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?(?![\d.])');
-  static final _ipv6 = RegExp(
-    r'(?<![\w:.])(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{0,4}(?![\w:])|'
-    r'(?<![\w:.])(?:[0-9a-fA-F]{0,4}:){1,6}:[0-9a-fA-F]{1,4}(?![\w:])',
-  );
+  /// Donde acaba una dirección dentro de un texto.
+  static const _stop = r'''\s"'<>\\)\]}''';
+
+  /// Con esquema (`http://…`, también con `%2F%2F`).
+  static final _address =
+      RegExp('[a-zA-Z][a-zA-Z0-9+.\\-]*:(?://|%2[fF]%2[fF])[^$_stop]+');
+  static final _encodedAddress =
+      RegExp('[a-zA-Z][a-zA-Z0-9+.\\-]*%3[aA]%2[fF]%2[fF][^$_stop&]+');
+
+  /// Sin esquema: `//servidor:puerto/ruta`.
+  static final _bareAddress = RegExp('(?<![:\\w/])//[^$_stop/]+[^$_stop]*');
+  static final _mail = RegExp(r'[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)*');
   static final _mac =
       RegExp(r'(?<![\w:])(?:[0-9a-fA-F]{2}[:\-]){5}[0-9a-fA-F]{2}(?![\w:])');
 
-  /// Nombres de servidor sueltos (`panel.ejemplo.tv`, con o sin puerto).
-  static final _domain = RegExp(
-    r'(?<![\w.\-@/])(?:[a-zA-Z0-9](?:[a-zA-Z0-9\-]*[a-zA-Z0-9])?\.)+'
-    r'([a-zA-Z]{2,24})(?::\d{1,5})?(?![\w\-])',
+  /// IPv6 en cualquier forma (con `::` donde sea, entre corchetes, con puerto,
+  /// con una IPv4 al final).
+  static final _ipv6 = RegExp(
+    r'(?<![\w:.])\[?(?:[0-9a-fA-F]{0,4}:){2,7}'
+    r'(?:(?:\d{1,3}\.){3}\d{1,3}|[0-9a-fA-F]{0,4})(?:%\w+)?\]?(?::\d{1,5})?'
+    r'(?![\w:])',
+  );
+  static final _clock = RegExp(r'^\d{1,2}:\d{2}:\d{2}$');
+  static final _ipv4 =
+      RegExp(r'(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?(?![\d.])');
+
+  /// Un nombre con su puerto (`nodo7:8080`).
+  static final _named = RegExp(
+    r'(?<![\w.\-@/])((?:[A-Za-z0-9\-]+\.)*[A-Za-z0-9\-]*[A-Za-z][A-Za-z0-9\-]*)'
+    r':\d{1,5}(?![\w])',
   );
 
-  /// Terminaciones que son de archivo, no de servidor.
-  static const _fileEndings = {
-    'html', 'htm', 'php', 'js', 'css', 'json', 'xml', 'txt', 'ts', 'm3u',
-    'mp4', 'mkv', 'avi', 'png', 'jpg', 'gif', 'ico', 'svg', 'asp', 'aspx',
-    'jsp', 'cgi', 'log', 'conf', 'ini', 'md', //
-  };
+  /// Cualquier `palabra.palabra(.palabra)` con alguna letra: un servidor, un
+  /// archivo, lo que sea.
+  static final _dotted = RegExp(
+    r'(?<![\w.\-@/])[A-Za-z0-9\-_]+(?:\.[A-Za-z0-9\-_]+)+(?![\w\-])',
+  );
+  static final _anyLetter = RegExp('[A-Za-z]');
 
-  static final _assignment = RegExp(
-    r'''((?:["']?)\b(?:user(?:[_\-]?name)?|usuario|login|account|cuenta|'''
-    r'''pass(?:word|wd|phrase)?|contrase(?:ñ|n)a|clave|pwd|pin|mac|sid|'''
-    r'''session(?:[_\-]?id)?|secret|auth(?:orization)?|cookie|'''
-    r'''(?:[\w\-]*[_\-])?(?:token|key|secret|hash|signature|sig))'''
-    r'''(?:["']?)\s*(?:[:=]|%3[dD])\s*)'''
-    r'''("(?:[^"\\]|\\.)*"|'[^']*'|(?:(?:bearer|basic)\s+)?[^\s"'<>,;&}\]]+)''',
+  /// Un puerto suelto: `:8080` (no una hora, `12:30`) o «port 8080».
+  static final _port = RegExp(r'(?<![\d\w]):\d{2,5}(?!\d)|(?<=\]):\d{1,5}');
+  static final _portWord = RegExp(
+    r'\b(port|puerto|porta|порт)(\s*[:=#]?\s*)\d{2,5}\b',
     caseSensitive: false,
   );
 
-  /// Ristras largas sin sentido: casi siempre una clave o un identificador.
-  static final _blob = RegExp(r'(?<![\w\-])[A-Za-z0-9_\-+/=]{28,}(?![\w\-])');
+  /// Rutas de más de un tramo (`/live/play/…`, `a/b/c`). Una fecha (`12/03/24`)
+  /// no.
+  static final _path =
+      RegExp('(?<![\\w/.])[^$_stop/,;]*(?:/[^$_stop/,;]+){2,}/?');
+  static final _date = RegExp(r'^[\d/]+$');
+
+  /// Una ruta desde la raíz, aunque tenga un solo tramo (`/soporte`).
+  static final _rooted =
+      RegExp('(?<![\\w/.<])/[A-Za-z0-9_\\-.~%]+(?:/[^$_stop,;]*)?');
+
+  static final _assignment = RegExp(
+    r"""((?:["']?)\b(?:user(?:[_\-]?name)?|usuario|login|account|cuenta|"""
+    r"""pass(?:word|wd|phrase)?|contrase(?:ñ|n)a|clave|pwd|pin|mac|sid|"""
+    r"""session(?:[_\-]?id)?|secret|auth(?:orization)?|cookie|"""
+    r"""(?:[\w\-]*[_\-])?(?:token|key|secret|hash|signature|sig))"""
+    r"""(?:["']?)\s*(?:[:=]|%3[dD])\s*)"""
+    r"""("(?:[^"\\]|\\.)*"|'[^']*'|(?:(?:bearer|basic)\s+)?[^\s"'<>,;&}\]]+)""",
+    caseSensitive: false,
+  );
+
+  /// Ristras de letras y cifras: casi siempre una clave o un identificador.
+  static final _id = RegExp(
+    r'(?<![\w\-])(?=[A-Za-z0-9_\-+=]*\d)(?=[A-Za-z0-9_\-+=]*[A-Za-z])'
+    r'[A-Za-z0-9_\-+=]{8,}(?![\w\-])',
+  );
+  static final _blob = RegExp(r'(?<![\w\-])[A-Za-z0-9_\-+/=]{24,}(?![\w\-])');
 
   /// [text] sin nada que identifique la cuenta ni al proveedor.
   String apply(String text) {
-    var out = text;
-    // Lo aprendido de las direcciones, en todas sus formas, de más largo a más
-    // corto (que una clave no deje a medias otra que la contiene).
+    // `http:\/\/…` (JSON) es lo mismo que `http://…`.
+    var out = text.replaceAll(r'\/', '/');
+    // 1. Lo aprendido de las direcciones, en todas sus formas, de más largo a
+    //    más corto (que una clave no deje a medias otra que la contiene).
     final secrets = _secrets.toList()
       ..sort((a, b) => b.length.compareTo(a.length));
     for (final secret in secrets) {
-      if (secret.length >= 3) {
+      if (secret.startsWith(':')) {
+        continue; // un puerto: después de las direcciones enteras
+      } else if (secret.length >= 3) {
         out = out.replaceAll(
             RegExp(RegExp.escape(secret), caseSensitive: false), hidden);
       } else {
@@ -167,13 +236,24 @@ class ProviderMask {
             hidden);
       }
     }
+    // 2. Sin saber nada: fuera todo lo que parezca dirección o identificador.
     out = out.replaceAllMapped(_encodedAddress, (_) => '[dirección]');
     out = out.replaceAllMapped(_address, _maskAddress);
+    out = out.replaceAllMapped(_bareAddress, (m) => _maskAddress(m, 'x:'));
+    for (final port in secrets.where((s) => s.startsWith(':'))) {
+      out = out.replaceAll(
+          RegExp('${RegExp.escape(port)}(?!\\d)'), ':$hidden');
+    }
     out = out.replaceAll(_mail, '[correo]');
     out = out.replaceAll(_mac, '[mac]');
     out = out.replaceAllMapped(_assignment, (m) => '${m[1]}$hidden');
-    // Los servidores conocidos, también sueltos y aunque no parezcan un
-    // nombre de dominio (`mipanel`, `localhost`).
+    out = out.replaceAllMapped(_ipv6, (m) {
+      final t = m[0]!;
+      if (_clock.hasMatch(t)) return t;
+      final end = t.lastIndexOf(']');
+      return _alias(end > 0 ? t.substring(0, end + 1) : t);
+    });
+    out = out.replaceAllMapped(_ipv4, (m) => _alias(m[0]!.split(':').first));
     for (final (i, host) in _hosts.indexed.toList()) {
       if (host.length < 3) continue;
       out = out.replaceAll(
@@ -182,25 +262,35 @@ class ProviderMask {
               caseSensitive: false),
           'servidor ${_letter(i)}');
     }
-    out = out.replaceAllMapped(_ipv4, (m) => _alias(m[0]!.split(':').first));
-    out = out.replaceAllMapped(_ipv6, (m) => _alias(m[0]!));
-    out = out.replaceAllMapped(_domain, (m) {
-      if (_fileEndings.contains(m[1]!.toLowerCase())) return m[0]!;
-      return _alias(m[0]!.split(':').first);
+    out = out.replaceAllMapped(_named, (m) {
+      final name = m[1]!;
+      // `panel.tv:8080` es un servidor; `nodo7:8080` o `code:404`, a saber:
+      // fuera las dos mitades.
+      return name.contains('.') ? _alias(name) : '$hidden:$hidden';
     });
+    out = out.replaceAllMapped(_dotted, (m) {
+      final t = m[0]!;
+      // `1.18.0`, `12.5`: una versión o un número, no un nombre.
+      return _anyLetter.hasMatch(t) ? _alias(t) : t;
+    });
+    out = out.replaceAllMapped(_portWord, (m) => '${m[1]}${m[2]}$hidden');
+    out = out.replaceAll(_port, ':$hidden');
+    out = out.replaceAllMapped(_path, (m) {
+      final t = m[0]!;
+      return _date.hasMatch(t) ? t : '[ruta]';
+    });
+    out = out.replaceAllMapped(_rooted, (m) => '[ruta]');
+    out = out.replaceAll(_id, hidden);
     out = out.replaceAll(_blob, hidden);
     return out;
   }
 
-  String _maskAddress(Match m) {
-    final uri = Uri.tryParse(m[0]!.replaceAll(RegExp('%2[fF]'), '/'));
+  String _maskAddress(Match m, [String scheme = '']) {
+    final uri =
+        Uri.tryParse('$scheme${m[0]!.replaceAll(RegExp('%2[fF]'), '/')}');
     final host = uri?.host ?? '';
     return host.isEmpty ? '[dirección]' : '[dirección en ${_alias(host)}]';
   }
-
-  /// ¿Es [host] el servidor al que se pidió primero?
-  bool isFirst(String host) =>
-      _hosts.isNotEmpty && _hosts.first == host.toLowerCase();
 }
 
 /// Qué clase de cosa ha contestado el proveedor.
@@ -220,7 +310,15 @@ abstract final class ResponseText {
     if (body.isEmpty) return ResponseKind.empty;
     final t = type.toLowerCase();
     final head = _decode(body.take(256).toList()).trimLeft().toLowerCase();
-    if (t.contains('mpegurl') || head.startsWith('#extm3u')) {
+    // Una lista de reproducción, lleve o no su primera línea: HLS, DASH,
+    // Smooth. No es un error: la abre el reproductor.
+    if (t.contains('mpegurl') ||
+        t.contains('dash+xml') ||
+        t.contains('vnd.ms-sstr') ||
+        head.startsWith('#extm3u') ||
+        RegExp(r'(^|\n)\s*#ext(inf|-x-)').hasMatch(head) ||
+        head.contains('<mpd') ||
+        head.contains('<smoothstreamingmedia')) {
       return ResponseKind.list;
     }
     if (_isTs(body) || t.startsWith('video/') || t.startsWith('audio/')) {
@@ -344,6 +442,7 @@ class ProviderResponse {
     required this.headers,
     required this.at,
     required this.live,
+    this.times = 1,
   });
 
   /// 0: no contestó (calló o no se llegó).
@@ -370,6 +469,34 @@ class ProviderResponse {
   final Map<String, String> headers;
   final DateTime at;
   final bool live;
+
+  /// Veces seguidas que ha contestado lo mismo ([at] es la última).
+  final int times;
+
+  bool sameAs(ProviderResponse o) =>
+      status == o.status &&
+      type == o.type &&
+      kind == o.kind &&
+      bytes == o.bytes &&
+      hops == o.hops &&
+      otherServer == o.otherServer &&
+      text == o.text &&
+      live == o.live;
+
+  ProviderResponse _with({DateTime? at, int? times, bool bare = false}) =>
+      ProviderResponse(
+        status: status,
+        type: type,
+        bytes: bytes,
+        hops: hops,
+        otherServer: otherServer,
+        kind: kind,
+        text: bare ? '' : text,
+        headers: bare ? const {} : headers,
+        at: at ?? this.at,
+        live: live,
+        times: times ?? this.times,
+      );
 
   /// No es un rechazo ni un «no existe»: puede pasarse solo.
   bool get temporary => !const {401, 403, 404, 410}.contains(status);
@@ -400,6 +527,7 @@ class ProviderResponse {
 
   Map<String, Object> toJson() => {
         'at': at.toUtc().toIso8601String(),
+        'times': times,
         'live': live,
         'status': status,
         'type': type,
@@ -423,7 +551,7 @@ class RawResponse {
     this.otherServer = false,
     this.headers = const {},
     this.body = const [],
-    this.hosts = const [],
+    this.urls = const [],
   });
 
   final int status;
@@ -436,26 +564,18 @@ class RawResponse {
   final Map<String, String> headers;
   final List<int> body;
 
-  /// Servidores por los que pasó (solo para enmascararlos en el texto).
-  final List<String> hosts;
+  /// Direcciones de cada salto, enteras: solo para que el enmascarado
+  /// aprenda de ellas (servidor, ruta, parámetros). Nunca se guardan.
+  final List<String> urls;
 
-  /// Cabeceras que se miran. Nunca `set-cookie`, `authorization` ni
-  /// `location`.
+  /// Cabeceras que se miran: lista blanca corta. Nunca `set-cookie`,
+  /// `authorization`, `location` ni las que nombran nodos (`via`, `x-backend`…).
   static bool wanted(String name) {
     final n = name.toLowerCase();
-    if (const {'server', 'retry-after', 'connection', 'via'}.contains(n)) {
-      return true;
-    }
-    if (!n.startsWith('x-')) return false;
-    // Las de seguridad del navegador las pone cualquier servidor: no dicen nada.
-    if (const {
-      'x-frame-options', 'x-xss-protection', 'x-content-type-options',
-      'x-ua-compatible', 'x-dns-prefetch-control', 'x-download-options',
-      'x-permitted-cross-domain-policies', 'x-robots-tag', //
-    }.contains(n)) {
-      return false;
-    }
-    return !RegExp(r'cookie|auth|token|key|session|sid|user|pass|secret|sign')
+    if (const {'server', 'retry-after', 'connection'}.contains(n)) return true;
+    // Las `x-…` que son un mensaje para quien lee.
+    return RegExp(r'^x-(?:[a-z]+-)*(?:error|reason|message|msg|status|detail|'
+            r'cause|info)(?:-[a-z]+)*$')
         .hasMatch(n);
   }
 
@@ -468,31 +588,50 @@ class RawResponse {
     List<int> already = const [],
   }) async {
     final body = BytesBuilder()..add(already);
-    try {
-      if (body.length < ResponseText.capture) {
-        await for (final chunk in response.timeout(within)) {
+    // Plazo TOTAL, no por tramo: un servidor que gotea no lo alarga.
+    final done = Completer<void>();
+    StreamSubscription<List<int>>? listening;
+    final timer = Timer(within, () {
+      if (!done.isCompleted) done.complete();
+    });
+    if (body.length < ResponseText.capture) {
+      listening = response.listen(
+        (chunk) {
           body.add(chunk);
-          if (body.length >= ResponseText.capture) break;
-        }
-      }
-    } catch (_) {
-      // Lo leído hasta aquí vale.
+          if (body.length >= ResponseText.capture && !done.isCompleted) {
+            done.complete();
+          }
+        },
+        onError: (Object _) {
+          if (!done.isCompleted) done.complete();
+        },
+        onDone: () {
+          if (!done.isCompleted) done.complete();
+        },
+        cancelOnError: true,
+      );
+      await done.future;
     }
+    timer.cancel();
+    unawaited(listening?.cancel().catchError((_) {}));
     return of(response, asked: asked, body: body.takeBytes());
   }
 
   /// Con el cuerpo (o su principio) ya leído.
   static RawResponse of(HttpClientResponse response,
       {required String asked, required List<int> body}) {
-    final first = Uri.tryParse(asked)?.host.toLowerCase() ?? '';
-    final hosts = <String>[if (first.isNotEmpty) first];
-    var last = first;
+    var at = Uri.tryParse(asked) ?? Uri();
+    final first = at.host.toLowerCase();
+    final urls = <String>[];
     for (final r in response.redirects) {
-      final h = r.location.host.toLowerCase();
-      if (h.isEmpty) continue; // relativa: mismo servidor
-      hosts.add(h);
-      last = h;
+      try {
+        at = at.resolveUri(r.location); // puede ser relativa
+      } catch (_) {
+        at = r.location;
+      }
+      urls.add('$at');
     }
+    final last = at.host.toLowerCase();
     final headers = <String, String>{};
     response.headers.forEach((name, values) {
       if (wanted(name) && headers.length < 8) {
@@ -515,7 +654,7 @@ class RawResponse {
       body: body.length > ResponseText.capture
           ? body.sublist(0, ResponseText.capture)
           : body,
-      hosts: hosts,
+      urls: urls,
     );
   }
 
@@ -528,7 +667,7 @@ class RawResponse {
         'otro': otherServer,
         'cabeceras': headers,
         'cuerpo': Uint8List.fromList(body),
-        'servidores': hosts,
+        'saltos_url': urls,
       };
 
   static RawResponse? fromMessage(Map<String, Object> m) {
@@ -536,7 +675,7 @@ class RawResponse {
     if (status is! int) return null;
     final headers = m['cabeceras'];
     final body = m['cuerpo'];
-    final hosts = m['servidores'];
+    final urls = m['saltos_url'];
     final length = m['largo'];
     return RawResponse(
       status: status,
@@ -548,7 +687,7 @@ class RawResponse {
           ? {for (final e in headers.entries) '${e.key}': '${e.value}'}
           : const {},
       body: body is List<int> ? body : const [],
-      hosts: hosts is List ? [for (final h in hosts) '$h'] : const [],
+      urls: urls is List ? [for (final u in urls) '$u'] : const [],
     );
   }
 }
@@ -563,7 +702,17 @@ class ProviderResponses extends ChangeNotifier {
 
   /// El ajuste «Guardar el texto de la respuesta del proveedor». Lo pone al
   /// día quien lo lee (el reproductor, al abrir).
-  bool saveText = true;
+  bool get saveText => _saveText;
+  bool _saveText = true;
+  set saveText(bool save) {
+    _saveText = save;
+    if (save) return;
+    // Apagado: tampoco se conserva el texto (ni las cabeceras) ya guardado.
+    for (var i = 0; i < _recent.length; i++) {
+      _recent[i] = _recent[i]._with(bare: true);
+    }
+    _byContent.updateAll((_, r) => r._with(bare: true));
+  }
 
   @visibleForTesting
   DateTime Function() clock = DateTime.now;
@@ -589,7 +738,7 @@ class ProviderResponses extends ChangeNotifier {
   /// Enmascara, guarda y apunta. Devuelve null si era vídeo (nada que contar).
   ProviderResponse? capture(RawResponse raw,
       {required String url, required bool live}) {
-    final mask = ProviderMask([url, for (final h in raw.hosts) 'http://$h/']);
+    final mask = ProviderMask([url, ...raw.urls]);
     final kind = raw.status == 0
         ? ResponseKind.empty
         : ResponseText.kind(raw.type, raw.body);
@@ -608,9 +757,10 @@ class ProviderResponses extends ChangeNotifier {
       kind: kind,
       text: text,
       headers: {
-        for (final e in raw.headers.entries)
-          if (RawResponse.wanted(e.key))
-            e.key.toLowerCase(): _cut(mask.apply(e.value), 80),
+        if (saveText)
+          for (final e in raw.headers.entries)
+            if (RawResponse.wanted(e.key))
+              e.key.toLowerCase(): _cut(mask.apply(e.value), 80),
       },
       at: clock(),
       live: live,
@@ -618,6 +768,17 @@ class ProviderResponses extends ChangeNotifier {
     if (response.isVideo) {
       _byContent.remove(url);
       return null;
+    }
+    // Lo mismo otra vez (un canal en espera pregunta cada poco): una sola
+    // entrada, con su cuenta.
+    final last = _recent.lastOrNull;
+    if (last != null && last.sameAs(response)) {
+      final again = last._with(at: response.at, times: last.times + 1);
+      _recent[_recent.length - 1] = again;
+      _byContent[url] = again;
+      LiveEvents.instance.note('respuesta', {...again.line, 'veces': again.times});
+      notifyListeners();
+      return again;
     }
     _byContent[url] = response;
     _recent.add(response);

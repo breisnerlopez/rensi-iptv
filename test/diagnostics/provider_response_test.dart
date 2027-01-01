@@ -31,6 +31,7 @@ void _limpio(String out) {
 
 void main() {
   informe();
+  revisor();
   group('enmascarado', () {
     test('Xtream `/{usuario}/{clave}/{id}`: usuario, clave y servidor fuera, '
         'aunque el cuerpo los repita', () {
@@ -67,7 +68,6 @@ void main() {
           'username=$_user password=$_pass token=tok_9f8e7d6c5b4a type=m3u_plus '
           '{"user":"$_user","auth_token":"tok_9f8e7d6c5b4a"}');
       _limpio(out);
-      expect(out, contains('type=m3u_plus'));
     });
 
     test('la clave codificada en el texto (%XX, +, entidades HTML, base64)',
@@ -119,12 +119,12 @@ void main() {
     test('lo que sí se lee: el mensaje, los códigos y el nombre del programa '
         'servidor', () {
       final out = ProviderMask(['http://$_host/$_user/$_pass/5']).apply(
-          '403 Forbidden — nginx/1.18.0. Su cuenta ha caducado el 12/03. '
-          'Máximo de conexiones: 1. Ver index.html');
+          '403 Forbidden — nginx/1.18.0. Su cuenta ha caducado el 12/03 a '
+          'las 12:30. Máximo de conexiones: 1. Too many connections (2 of 1).');
       expect(
           out,
-          '403 Forbidden — nginx/1.18.0. Su cuenta ha caducado el 12/03. '
-          'Máximo de conexiones: 1. Ver index.html');
+          '403 Forbidden — nginx/1.18.0. Su cuenta ha caducado el 12/03 a '
+          'las 12:30. Máximo de conexiones: 1. Too many connections (2 of 1).');
     });
 
     test('una clave de uno o dos caracteres solo se tapa suelta', () {
@@ -206,7 +206,7 @@ void main() {
           length: 512,
           hops: 2,
           otherServer: true,
-          hosts: const [_host, 'cdn9.otro-sitio.com'],
+          urls: const ['http://cdn9.otro-sitio.com/x/$_user'],
           headers: const {
             'server': 'nginx',
             'x-error': 'user $_user expired at cdn9.otro-sitio.com',
@@ -312,13 +312,28 @@ void informe() {
           length: 300,
           hops: 1,
           otherServer: true,
-          hosts: const [_host, 'cdn9.otro-sitio.com'],
+          urls: const ['http://cdn9.otro-sitio.com/x'],
           headers: const {'server': 'nginx', 'retry-after': '120'},
           body: utf8.encode('<title>Expired</title>User $_user ($_pass) at '
               'http://cdn9.otro-sitio.com/$_user'),
         ),
         url: url,
         live: true);
+    // Otra vez lo mismo: una sola entrada, con su cuenta.
+    ProviderResponses.instance.capture(
+        RawResponse(
+          status: 200,
+          type: 'text/html',
+          length: 300,
+          hops: 1,
+          otherServer: true,
+          urls: const ['http://cdn9.otro-sitio.com/x'],
+          body: utf8.encode('<title>Expired</title>User $_user ($_pass) at '
+              'http://cdn9.otro-sitio.com/$_user'),
+        ),
+        url: url,
+        live: true);
+    expect(ProviderResponses.instance.recent.single.times, 2);
     final vacio = DiagnosticReport(const DiagnosticData(), loc);
     expect(vacio.rows(DiagSection.provider).single.value,
         'Ninguna respuesta anómala en esta sesión');
@@ -327,7 +342,7 @@ void informe() {
     expect(r.title(DiagSection.provider), 'Respuestas del proveedor');
     final fila = r.rows(DiagSection.provider).single;
     expect(fila.label, endsWith('· 200 text/html'));
-    expect(fila.value, contains('web'));
+    expect(fila.value, contains('web · ×2'));
     expect(fila.value, contains('3xx×1 ≠'));
     expect(fila.value, contains('retry-after: 120'));
     expect(fila.value, contains('«Expired — User *** (***) at '));
@@ -336,5 +351,221 @@ void informe() {
     expect(texto, contains('Expired — User *** (***)'));
     _limpio(texto);
     expect(texto, isNot(contains('otro-sitio')));
+  });
+}
+
+
+// --- Casos del revisor ------------------------------------------------------
+void revisor() {
+  group('revisor', () {
+    String tapa(String texto, [List<String> urls = const []]) =>
+        ProviderMask(urls).apply(texto);
+    void sin(String out, List<String> nada) {
+      for (final n in nada) {
+        expect(out.toLowerCase(), isNot(contains(n.toLowerCase())),
+            reason: '«$n» en «$out»');
+      }
+    }
+
+    test('IPv6 con `::` en medio, entre corchetes, con puerto o con IPv4', () {
+      final out = tapa('Your IP 2a02:9130:85a3::8a2e:370:7334 is blocked. '
+          'Also [2001:db8::1]:8080, ::1, fe80::1%eth0 and ::ffff:203.0.113.9.');
+      sin(out, ['2a02', '9130', '7334', '2001', 'db8', '8080', 'fe80', 'eth0',
+          '203.0', '::']);
+      expect(out, startsWith('Your IP servidor A is blocked.'));
+    });
+
+    test('un token en la ruta del destino de una redirección', () {
+      final m = ProviderMask([
+        'http://$_host/$_user/$_pass/4412',
+        'http://cdn.otro.net/live/play/TOK9f3aBc12/4412',
+      ]);
+      final out = m.apply('Not found: /live/play/TOK9f3aBc12/4412 '
+          '(TOK9f3aBc12, tok9f3abc12)');
+      sin(out, ['TOK9f3aBc12', '/live/play', 'cdn.otro']);
+      expect(out, startsWith('Not found: '));
+    });
+
+    test('y en sus parámetros, en una captura entera', () {
+      ProviderResponses.instance
+        ..clear()
+        ..saveText = true;
+      final r = ProviderResponses.instance.capture(
+          RawResponse(
+            status: 404,
+            type: 'text/plain',
+            hops: 2,
+            otherServer: true,
+            urls: const [
+              'http://nodo3.cdn-x.org:2095/go?st=Zx81kQpLm&e=1700000000',
+              'http://nodo4.cdn-x.org:2095/hls/Zx81kQpLm/idx',
+            ],
+            body: utf8.encode('No such stream Zx81kQpLm at nodo4.cdn-x.org '
+                '(st=Zx81kQpLm e=1700000000) /hls/Zx81kQpLm/idx'),
+          ),
+          url: 'http://$_host/$_user/$_pass/5',
+          live: true)!;
+      sin('${r.text} ${r.line}', ['Zx81kQpLm', 'nodo3', 'nodo4', 'cdn-x',
+          '2095', '1700000000', '/hls/']);
+    });
+
+    test('servidor desconocido sin esquema o con barras escapadas', () {
+      final out = tapa(r'ir a //panel.otro.net:2095/x o a '
+          r'http:\/\/cdn77.otracosa.net:25461\/live\/a, luego panel.otro.net');
+      sin(out, ['panel.otro', 'otro.net', '2095', 'cdn77', 'otracosa',
+          '25461', '/live']);
+    });
+
+    test('un puerto suelto', () {
+      final out = tapa('connect to port 8080 failed; puerto: 25461; '
+          'upstream :8443 down; nodo7:8080; a las 12:30 y 08:05:09');
+      sin(out, ['8080', '25461', '8443', 'nodo7']);
+      expect(out, contains('a las 12:30 y 08:05:09'), reason: 'una hora, no');
+    });
+
+    test('cabeceras: lista blanca corta, y su valor enmascarado', () {
+      expect(RawResponse.wanted('Server'), isTrue);
+      expect(RawResponse.wanted('Retry-After'), isTrue);
+      expect(RawResponse.wanted('X-Error-Message'), isTrue);
+      expect(RawResponse.wanted('X-Reason'), isTrue);
+      for (final no in [
+        'via', 'x-backend', 'x-served-by', 'x-cache', 'x-forwarded-for',
+        'x-real-ip', 'set-cookie', 'authorization', 'location', 'x-auth-token',
+        'x-session-status', 'x-frame-options', 'x-powered-by', 'x-request-id',
+      ]) {
+        expect(RawResponse.wanted(no), no == 'x-session-status', reason: no);
+      }
+      ProviderResponses.instance
+        ..clear()
+        ..saveText = true;
+      final r = ProviderResponses.instance.capture(
+          const RawResponse(status: 502, headers: {
+            'via': '1.1 nodo7 (squid)',
+            'x-backend': 'nodo7:8080',
+            'x-error': 'upstream nodo7:8080 (10.1.2.3) failed for $_user',
+            'server': 'nginx/1.18.0 (nodo7.interno.lan)',
+          }),
+          url: 'http://$_host/$_user/$_pass/5',
+          live: false)!;
+      expect(r.headers.keys, unorderedEquals(['x-error', 'server']));
+      sin('${r.headers} ${r.line}', ['nodo7', '8080', '10.1.2.3', _user,
+          'interno', 'squid', 'via']);
+      expect(r.headers['server'], startsWith('nginx/1.18.0'));
+    });
+
+    test('una lista sin su primera línea, un DASH o un Smooth son listas, no '
+        'un error', () {
+      List<int> b(String s) => utf8.encode(s);
+      expect(
+          ResponseText.kind(
+              'text/plain', b('#EXT-X-VERSION:3\n#EXTINF:4,\nseg1.ts\n')),
+          ResponseKind.list);
+      expect(ResponseText.kind('text/html', b('\n#EXTINF:-1,Canal\nhttp://x/1')),
+          ResponseKind.list);
+      expect(
+          ResponseText.kind('application/dash+xml',
+              b('<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash"><Period>')),
+          ResponseKind.list);
+      expect(
+          ResponseText.kind(
+              'text/xml', b('<?xml version="1.0"?>\n<MPD type="dynamic">')),
+          ResponseKind.list);
+      expect(ResponseText.kind('', b('<SmoothStreamingMedia Major="2">')),
+          ResponseKind.list);
+      expect(ResponseText.kind('text/xml', b('<?xml version="1.0"?><error/>')),
+          ResponseKind.text, reason: 'un XML cualquiera no es una página');
+    });
+
+    test('el usuario se llama como un tipo (`live`, `stream`, `play`, `vod`)',
+        () {
+      for (final u in ['live', 'stream', 'play', 'vod']) {
+        final out = tapa('cuenta $u con clave Secreta99x',
+            ['http://$_host/$u/Secreta99x/7']);
+        sin(out, ['Secreta99x', ' $u ']);
+      }
+      // En su sitio (tipo/usuario/clave/id) el tipo se respeta.
+      expect(tapa('live ok', ['http://$_host/live/$_user/$_pass/7.ts']),
+          'live ok');
+    });
+
+    test('clave numérica en una dirección acabada en `/`', () {
+      final out = tapa('pin 482915 de pepe', ['http://$_host/pepe/482915/']);
+      sin(out, ['482915', 'pepe']);
+      sin(tapa('a 77', ['http://$_host/pepe/77']), ['77']);
+    });
+
+    test('`usuario:clave` junto y en base64', () {
+      final b64 = base64.encode(utf8.encode('$_user:$_pass'));
+      final out = tapa('Basic $b64 / $_user:$_pass / '
+          '${base64.encode(utf8.encode(_pass))}',
+          ['http://$_host/$_user/$_pass/7']);
+      sin(out, [b64, _user, _pass, base64.encode(utf8.encode(_pass))]);
+    });
+
+    test('por defecto: palabra.palabra, rutas e identificadores, fuera; la '
+        'prosa, dentro', () {
+      final out = tapa('Servicio suspendido por impago. Contacte con su '
+          'distribuidor en soporte.mitele-x.app o escriba a ayuda@mitele-x, '
+          'ref AB12CD34EF, panel /cliente/area, archivo backup_2024.sql.');
+      sin(out, ['mitele', 'AB12CD34EF', '/cliente', 'backup_2024', 'ayuda@']);
+      expect(out, startsWith('Servicio suspendido por impago. Contacte con su '
+          'distribuidor en servidor A o escriba a [correo], ref ***, panel '
+          '[ruta], archivo '));
+    });
+
+    test('`forget`: lo que contestó antes no se reutiliza', () {
+      ProviderResponses.instance.clear();
+      const url = 'http://$_host/$_user/$_pass/5';
+      ProviderResponses.instance
+          .capture(const RawResponse(status: 503), url: url, live: true);
+      expect(ProviderResponses.instance.of(url), isNotNull);
+      ProviderResponses.instance.forget(url);
+      expect(ProviderResponses.instance.of(url), isNull);
+    });
+
+    test('lo mismo repetido (un canal en espera) no llena la lista: una '
+        'entrada con su cuenta', () {
+      ProviderResponses.instance.clear();
+      const url = 'http://$_host/$_user/$_pass/5';
+      for (var i = 0; i < 30; i++) {
+        ProviderResponses.instance.capture(
+            RawResponse(status: 200, type: 'text/html', body: utf8.encode('x')),
+            url: url,
+            live: true);
+      }
+      ProviderResponses.instance
+          .capture(const RawResponse(status: 503), url: url, live: true);
+      final r = ProviderResponses.instance.recent;
+      expect(r, hasLength(2));
+      expect(r.first.times, 30);
+      expect(r.last.times, 1);
+    });
+
+    test('apagar el ajuste borra el texto y las cabeceras ya guardados, y no '
+        'guarda más', () {
+      ProviderResponses.instance
+        ..clear()
+        ..saveText = true;
+      const url = 'http://$_host/$_user/$_pass/5';
+      RawResponse r() => RawResponse(
+          status: 200,
+          type: 'text/html',
+          headers: const {'server': 'nginx', 'x-error': 'mal'},
+          body: utf8.encode('<p>Mantenimiento</p>'));
+      ProviderResponses.instance.capture(r(), url: url, live: true);
+      expect(ProviderResponses.instance.of(url)!.text, 'Mantenimiento');
+      ProviderResponses.instance.saveText = false;
+      expect(ProviderResponses.instance.of(url)!.text, '');
+      expect(ProviderResponses.instance.of(url)!.headers, isEmpty);
+      expect(ProviderResponses.instance.recent.single.text, '');
+      expect(ProviderResponses.instance.recent.single.headers, isEmpty);
+      final after = ProviderResponses.instance
+          .capture(r(), url: '${url}6', live: true)!;
+      expect(after.text, '');
+      expect(after.headers, isEmpty);
+      expect(after.status, 200);
+      expect(after.kind, ResponseKind.web);
+      ProviderResponses.instance.saveText = true;
+    });
   });
 }

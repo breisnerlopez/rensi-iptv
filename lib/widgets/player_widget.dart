@@ -285,6 +285,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
   void _forgetResponse() {
     _response = null;
     _diagnosed = false;
+    // Lo que contestó antes ya no vale para lo que se abra ahora.
+    ProviderResponses.instance.forget(contentItem.url);
   }
 
   /// La última respuesta apuntada de lo que se está viendo, si es de ahora.
@@ -358,7 +360,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// un 5xx, nada): no es un rechazo ni un «no existe». Se dice lo que pasa y
   /// se sigue probando, sin que haya que cambiar de canal. Lo demás, a la
   /// pantalla de error de siempre.
-  Future<void> _liveFailed(String message) async {
+  Future<void> _liveFailed(String message) {
+    // Otro error mientras se pregunta: es el mismo fallo, una sola respuesta.
+    return _liveFailing ??=
+        _liveFailedOnce(message).whenComplete(() => _liveFailing = null);
+  }
+
+  Future<void>? _liveFailing;
+
+  Future<void> _liveFailedOnce(String message) async {
     final key = PlayerLinks.recallKey(contentItem);
     var r = _freshResponse();
     if (r == null && !_diagnosed) {

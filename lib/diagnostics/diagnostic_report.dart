@@ -502,6 +502,7 @@ class DiagnosticReport {
               '${r.type.isEmpty ? '' : ' ${r.type}'}',
               _join([
                 r.kind.name,
+                if (r.times > 1) '×${r.times}',
                 bytes(r.bytes),
                 if (r.hops > 0) '3xx×${r.hops}${r.otherServer ? ' ≠' : ' ='}',
                 for (final h in r.headers.entries) '${h.key}: ${h.value}',
