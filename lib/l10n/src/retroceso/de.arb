@@ -1,6 +1,6 @@
 {
   "ret_setting": "Live-Zurückspulen",
-  "ret_setting_help": "Speichert den letzten Teil des laufenden Senders, damit du pausieren, zurück- und vorspulen kannst. Wird beim Senderwechsel und beim Verlassen gelöscht. Lässt immer 1 GB frei: Reicht der Platz nicht, wird weniger gespeichert oder es schaltet sich ab.",
+  "ret_setting_help": "Speichert das Letzte vom Sender zum Pausieren und Spulen. Bei Senderwechsel oder Verlassen gelöscht. Lässt 1 GB frei, speichert sonst weniger oder schaltet ab.",
   "ret_off": "Aus",
   "ret_option": "{minutes} Min. · bis ~{gb} GB",
   "ret_already_live": "Du bist bereits live",
