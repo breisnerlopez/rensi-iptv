@@ -87,7 +87,7 @@ ahora el código.
 
 Por eso la página **no deja marcar carpetas**: se entra en ellas y se marcan
 los vídeos (selección múltiple; en el selector, dentro de una carpeta, se pueden
-marcar todos de una vez). Es menos cómodo con cientos de archivos: ese es el
+marcar varios de una vez). Es menos cómodo con cientos de archivos: ese es el
 coste del camino sin avisos ni revisión.
 
 **Carpetas enteras** siguen disponibles por el camino antiguo («Otras formas de
@@ -388,7 +388,8 @@ funciona.
 
 1. En la rama `gh-pages`: copiar `docs/vincular/*` (sin `prueba/`) a `vincular/`.
 2. Rellenar `vincular/config.js` con los tres valores del paso 8.
-3. Añadir a `privacy.html` un enlace a `vincular/privacidad.html` (opcional).
+3. Regenerar `privacy.html` desde `docs/PRIVACIDAD.md` (ya menciona la página)
+   y añadirle un enlace a `vincular/privacidad.html`.
 4. Empujar `gh-pages`. Abrir `https://breisnerlopez.github.io/rensi-iptv/vincular/`
    en un teléfono: debe salir «Elegir mis vídeos».
 5. Compilar la app con

@@ -1487,6 +1487,15 @@ void main() {
       await key(tester, _ok);
       expect(find.text(drive.lastUserCode), findsOneWidget);
       expect(qr(tester), contains('c=${drive.lastUserCode}'));
+      // Salir sin aceptar el código nuevo: la cuenta anterior sigue valiendo.
+      await back(tester);
+      expect(result, isTrue);
+      expect((await auth.tokens(DriveGrant.library))!.refreshToken, first);
+      await tester.tap(find.text('abrir'));
+      await settle(tester);
+      expect(find.text('Cuenta: persona@example.org'), findsOneWidget);
+      await key(tester, _right);
+      await key(tester, _ok);
       await accept(tester);
       expect(find.text('Cuenta: otra@example.org'), findsOneWidget);
       expect((await auth.tokens(DriveGrant.library))!.refreshToken,
@@ -1537,6 +1546,9 @@ void main() {
       expect(service.libraryConnected, isFalse);
       await key(tester, _ok); // otro código
       expect(find.text(drive.lastUserCode), findsOneWidget);
+      // Sin permiso, salir ya no cuenta como vinculada.
+      await back(tester);
+      expect(result, isNot(true));
       await finish(tester);
     });
 

@@ -58,6 +58,10 @@ class _DrivePairScreenState extends State<DrivePairScreen> {
   DriveDeviceCode? _code;
   DriveError? _error;
   bool _linked = false;
+
+  /// Hay permiso guardado aunque ahora se esté pidiendo otro código («Vincular
+  /// otra cuenta»): si se sale sin aceptarlo, la cuenta anterior sigue valiendo.
+  bool _hasGrant = false;
   int? _videos;
   DriveCancelToken _cancel = DriveCancelToken();
   Timer? _clock;
@@ -96,7 +100,7 @@ class _DrivePairScreenState extends State<DrivePairScreen> {
     final t = await _auth.tokens(DriveGrant.library);
     if (!mounted) return;
     if (t != null && t.viaDevice && t.canReadLibrary) {
-      setState(() => _linked = true);
+      setState(() => _linked = _hasGrant = true);
       unawaited(_count());
     } else {
       await _start();
@@ -151,7 +155,7 @@ class _DrivePairScreenState extends State<DrivePairScreen> {
       RensiToast.show(context, context.loc.drv_connected_toast,
           icon: RensiIcons.check);
       setState(() {
-        _linked = true;
+        _linked = _hasGrant = true;
         _offline = false;
         _countEvery = widget.countEvery;
       });
@@ -177,7 +181,12 @@ class _DrivePairScreenState extends State<DrivePairScreen> {
       if (e.error == DriveError.reconnect ||
           e.error == DriveError.notConnected) {
         await widget.service.refresh();
-        if (mounted) setState(() => _error = e.error);
+        if (mounted) {
+          setState(() {
+            _error = e.error;
+            _linked = _hasGrant = false;
+          });
+        }
         return;
       }
       // Sin red o Google ocupado: se vuelve a mirar, más despacio.
@@ -224,7 +233,7 @@ class _DrivePairScreenState extends State<DrivePairScreen> {
         (u) => launchUrl(u, mode: LaunchMode.externalApplication))(url);
   }
 
-  void _close() => Navigator.of(context).pop(_linked);
+  void _close() => Navigator.of(context).pop(_hasGrant);
 
   @override
   Widget build(BuildContext context) {
@@ -232,7 +241,7 @@ class _DrivePairScreenState extends State<DrivePairScreen> {
     final error = _error, code = _code;
     return PopScope(
       // Ya vinculada, ATRÁS también cuenta como «hecho».
-      canPop: !_linked,
+      canPop: !_hasGrant,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _close();
       },

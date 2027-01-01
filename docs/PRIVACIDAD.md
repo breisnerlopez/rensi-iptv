@@ -100,7 +100,9 @@ Solo si conectas tu cuenta. Son dos permisos distintos:
    cambia ni los borra, aunque el permiso `drive.file` de Google lo permitiría
    técnicamente con lo que eliges. Ver carpetas enteras
    requiere el permiso de lectura de todo tu Drive (`drive.readonly`), que solo se pide
-   si lo eliges.
+   si lo eliges. Desde una TV, los vídeos se pueden elegir en el teléfono con una página
+   web de Rensi que solo abre la página de Google y su selector de archivos: no guarda nada
+   ni envía nada a Rensi.
 
 Rensi también lee el correo o el nombre de la cuenta conectada para enseñarte cuál está
 en uso.

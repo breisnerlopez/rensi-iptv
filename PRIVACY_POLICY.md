@@ -99,7 +99,9 @@ Only if you connect your account. There are two separate permissions:
    It never changes or deletes them, although Google's `drive.file` permission would
    technically allow it for the items you pick. Listing whole folders needs
    the permission to read your entire Drive (`drive.readonly`), which is requested only
-   if you choose it.
+   if you choose it. From a TV, the videos can be chosen on your phone through a Rensi web
+   page that only opens Google's own page and file picker: it stores nothing and sends
+   nothing to Rensi.
 
 Rensi also reads the email address or name of the connected account to show you
 which one is in use.
