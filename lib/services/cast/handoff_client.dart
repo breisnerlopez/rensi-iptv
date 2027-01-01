@@ -23,7 +23,9 @@ extension HandoffCalls on HubClient {
   /// reproduce (`player.now` con `st: playing`): quien envía no debe soltar lo
   /// suyo antes. Si en [confirmWithin] no llega a verse, se le pide que lo
   /// suelte y se contesta `timeout`. Un aparato que no dice `st` (anterior) o
-  /// que no deja preguntar se da por bueno al abrir, como antes.
+  /// que no deja preguntar se da por bueno al abrir, como antes. Si el otro
+  /// reproduce algo que no cuenta (lo tiene oculto), `player.now` contesta
+  /// `playing` con `st` y sin `ref`: vale igual para saber que ya se ve.
   Future<HandoffReply> push(
     HandoffRef ref, {
     int posMs = 0,
@@ -38,7 +40,7 @@ extension HandoffCalls on HubClient {
     if (opened.code != HandoffCode.opened) return opened;
     final limit = DateTime.now().add(confirmWithin);
     while (true) {
-      final now = await pull();
+      final now = await playingNow();
       if (now.code == HandoffCode.playing) {
         if (now.state.isEmpty || now.reallyPlaying) return opened;
       } else if (now.code != HandoffCode.nothing) {
@@ -56,7 +58,16 @@ extension HandoffCalls on HubClient {
     return const HandoffReply(HandoffCode.timeout);
   }
 
-  Future<HandoffReply> pull() async =>
+  /// «¿Qué ves?», para traérselo: `playing` siempre trae `ref`. Si el otro
+  /// reproduce algo que no cuenta, aquí es `nothing`.
+  Future<HandoffReply> pull() async {
+    final now = await playingNow();
+    return now.untold ? const HandoffReply(HandoffCode.nothing) : now;
+  }
+
+  /// Lo mismo sin adaptar: `playing` puede venir SIN `ref` (reproduce algo
+  /// que no cuenta) y con `state`. Para saber si lo enviado ya se ve.
+  Future<HandoffReply> playingNow() async =>
       HandoffReply.fromResult(await call(HandoffCommands.now));
 
   Future<HandoffReply> release() async =>

@@ -140,6 +140,7 @@ class CastReceiverRuntime extends ChangeNotifier {
   HubEvents get _events => _commands.events;
   HubEvents get events => _events;
   PlayerFeed? _feed;
+  Timer? _pruner;
 
   /// Lo que se ve ahora, contado para [c]: lo mismo que `player.now` más el
   /// estado del motor. Vacío si no hay nada que contar.
@@ -296,15 +297,54 @@ class CastReceiverRuntime extends ChangeNotifier {
   static final List<void Function(CastReceiverRuntime runtime)> beforeStart =
       [];
 
-  /// Usuario, clave y servidor de la lista activa: no salen por ninguna
-  /// puerta (AppCommands.secrets).
-  static Iterable<String> _secrets() sync* {
-    final list = AppState.currentPlaylist;
+  /// Usuario, clave y servidor de TODAS las listas guardadas: no salen por
+  /// ninguna puerta (AppCommands.secrets). Se releen cada poco, sin frenar
+  /// las órdenes.
+  static Set<String> _secretCache = {};
+  static DateTime _secretsAt = DateTime.fromMillisecondsSinceEpoch(0);
+  static Future<void>? _secretsLoading;
+
+  static Iterable<String> _of(Playlist? list) sync* {
     if (list == null) return;
     yield list.username ?? '';
     yield list.password ?? '';
-    final host = Uri.tryParse(list.url ?? '')?.host ?? '';
-    yield host;
+    final uri = Uri.tryParse(list.url ?? '');
+    yield uri?.host ?? '';
+    // Una lista M3U lleva a veces las credenciales en la propia dirección.
+    yield* uri?.queryParameters.values ?? const <String>[];
+  }
+
+  static Future<void> refreshSecrets() => _secretsLoading ??= () async {
+        try {
+          final all = await PlaylistService.getPlaylists();
+          _secretCache = {
+            for (final p in all) ..._of(p),
+          }..remove('');
+          _secretsAt = DateTime.now();
+        } catch (_) {
+          // Sin lista de listas: vale la activa y la regla de direcciones.
+        } finally {
+          _secretsLoading = null;
+        }
+      }();
+
+  static Iterable<String> _secrets() {
+    if (DateTime.now().difference(_secretsAt) > const Duration(seconds: 30)) {
+      unawaited(refreshSecrets());
+    }
+    return {..._secretCache, ..._of(AppState.currentPlaylist)}..remove('');
+  }
+
+  /// ¿App cerrada con PIN? Cerrada se sabe al instante; «abierta» se vuelve a
+  /// comprobar como mucho cada dos segundos (se pregunta en cada orden y en
+  /// cada aviso).
+  static DateTime _lockAt = DateTime.fromMillisecondsSinceEpoch(0);
+  static Future<bool> _locked() async {
+    if (AppLock.locked.value) return true;
+    final now = DateTime.now();
+    if (now.difference(_lockAt) < const Duration(seconds: 2)) return false;
+    _lockAt = now;
+    return AppLock.blocksPlayback();
   }
 
   /// Carga los archivos de la página del navegador que trae la app
@@ -446,7 +486,7 @@ class CastReceiverRuntime extends ChangeNotifier {
       // Con la app cerrada con PIN nadie de fuera pide ni escucha nada; y
       // nada que lleve las credenciales de la lista sale, lo pida quien lo pida.
       _commands
-        ..locked = AppLock.blocksPlayback
+        ..locked = _locked
         ..secrets = _secrets;
       // Lo que se ve: quien puede traérselo (con «Enviar a otro aparato»
       // encendido) o manejarlo (con «Conectar el móvil» encendido).
@@ -456,6 +496,11 @@ class CastReceiverRuntime extends ChangeNotifier {
               (handoffOn && c.can(HubPermission.bring)) ||
               (companionOn && c.can(HubPermission.control)));
       _hub.gate.deviceName = () => _name;
+      await refreshSecrets();
+      // Lo caducado sale de la lista aunque el puerto de la web no escuche.
+      _pruner?.cancel();
+      _pruner = Timer.periodic(
+          const Duration(minutes: 10), (_) => _sessions.prune());
       _feed = PlayerFeed(_events, _playerSnapshot);
       LocalHub.current = _hub;
       unawaited(_hub.sync());
@@ -644,6 +689,8 @@ class CastReceiverRuntime extends ChangeNotifier {
     _subs.clear();
     _feed?.dispose();
     _feed = null;
+    _pruner?.cancel();
+    _pruner = null;
     if (identical(LocalHub.current, _hub)) LocalHub.current = null;
     unawaited(_hub.stop());
     final session = _session, service = _service, port = _port;
