@@ -165,8 +165,34 @@ void main() {
         }
       }
       expect(b.host.confirmations, isEmpty);
-      // El tráiler por nombre recorta lo que busca.
-      expect(b.host.log.single.length, lessThan(200));
+      // Decisión posterior (endurece): el tráiler solo sale de títulos del
+      // catálogo. Un nombre enorme que no lo es no lanza nada.
+      expect(b.host.log, isEmpty);
+      final t = await b.run('play_trailer', {'title': enorme});
+      expect(t.result['error'], 'not_in_catalog');
+      expect(jsonEncode(t.result).length, lessThan(400));
+      expect(b.host.log, isEmpty);
+    });
+
+    test('tráiler de un título del catálogo con relleno enorme en los demás '
+        'argumentos: sale el del catálogo, y nada del relleno', () async {
+      final enorme = 'x' * 250000;
+      final reloj = Stopwatch()..start();
+      final o = await b.run('play_trailer', {
+        'title': 'Duna',
+        'year': enorme,
+        'query': enorme,
+        'url': 'https://ejemplo.invalid/$enorme',
+        'relleno': {'a': enorme, 'b': [enorme, enorme]},
+      });
+      expect(reloj.elapsed, lessThan(const Duration(seconds: 5)));
+      expect(o.isError, isFalse, reason: '${o.result}');
+      expect(jsonEncode(o.result).length, lessThan(400));
+      final linea = b.host.log.single;
+      expect(linea, startsWith('trailer:'));
+      expect(linea.length, lessThan(200));
+      expect(linea, isNot(contains('xxxx')));
+      expect(linea, isNot(contains('ejemplo.invalid')));
     });
 
     test('nombres inventados, con mayúsculas o espacios: «no existe», y sigue',

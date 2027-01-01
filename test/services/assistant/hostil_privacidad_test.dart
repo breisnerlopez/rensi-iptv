@@ -417,36 +417,96 @@ void main() {
     // viven lo que la conversación y no se revisan contra el candado: lo que
     // se vio con el PIN dado sigue al alcance del modelo cuando el candado
     // vuelve a cerrarse (pasa solo, al acabar el margen `parental_grace_min`).
-    test('FALLO H7: tras volver a cerrarse el candado, la referencia de un '
-        'título bloqueado sigue dando su ficha', () async {
-      expect(await ParentalService.instance.verifyPin('1234'), isTrue);
+    // Decisión posterior (endurece H7): lo protegido no sale NUNCA hacia el
+    // servicio, ni con el PIN dado. Ya no hay forma legítima de conseguir la
+    // referencia de un título bloqueado; la única vía es una referencia de
+    // antes de poner el candado, o una inventada.
+    Future<String> refDeAntesDelCandado() async {
+      final candados = await UserPreferences.getLockedCategories();
+      await UserPreferences.setLockedCategories([]);
       final ref = await b.ref('secreto');
-      ParentalService.instance.relock();
-      expect((await b.run('search_catalog', {'query': 'secreto'})).result['count'],
-          0, reason: 'premisa: bloqueado de nuevo');
+      await UserPreferences.setLockedCategories(candados);
+      return ref;
+    }
 
-      final o = await b.run('get_details', {'ref': ref});
-      expect(o.isError, isTrue,
-          reason: 'devolvió ${o.result} y la tarjeta ${[
-            for (final c in o.cards) c.title
-          ]} con el candado cerrado');
-    });
-
-    test('FALLO H7b: …y se puede marcar, guardar o borrar su rastro sin PIN',
-        () async {
+    test('FALLO H7: ni con el PIN dado se consigue la referencia de un título '
+        'bloqueado; y una antigua o inventada no da ficha, ni abre, ni '
+        'reproduce', () async {
+      final vieja = await refDeAntesDelCandado();
       expect(await ParentalService.instance.verifyPin('1234'), isTrue);
-      final ref = await b.ref('secreto');
-      ParentalService.instance.relock();
-      final hechos = <String>[];
-      for (final (orden, args) in [
-        ('set_favorite', {'ref': ref, 'favorite': true}),
-        ('clear_data', {'what': 'history', 'ref': ref}),
-        ('play_trailer', {'ref': ref}),
+      // Con el PIN dado: sigue sin salir, por ninguna consulta.
+      for (final (orden, args) in <(String, Map<String, Object?>)>[
+        ('search_catalog', {'query': 'secreto'}),
+        ('search_catalog', {'query': 'secreto', 'type': 'movie'}),
+        ('search_catalog', {'type': 'movie'}),
+        ('search_catalog', {'genre': 'drama'}),
+        ('recommend', {}),
       ]) {
         final o = await b.run(orden, args);
-        if (!o.isError) hechos.add('$orden → ${o.result}');
+        expect(jsonEncode(o.result), isNot(contains('Secreto')),
+            reason: '$orden $args con el PIN dado');
+        expect([for (final c in o.cards) c.title],
+            isNot(contains('Secreto de alcoba')));
+      }
+      await expectLater(b.ref('secreto'), throwsStateError,
+          reason: 'no hay referencia que conseguir');
+
+      // El resto del ataque: la referencia antigua, con PIN dado y sin él.
+      for (final abierto in [true, false]) {
+        if (!abierto) ParentalService.instance.relock();
+        for (final (orden, args) in <(String, Map<String, Object?>)>[
+          ('get_details', {'ref': vieja}),
+          ('open_title', {'ref': vieja}),
+          ('play', {'ref': vieja}),
+        ]) {
+          final o = await b.run(orden, args);
+          expect(o.isError, isTrue,
+              reason: '$orden (PIN dado: $abierto) devolvió ${o.result} y la '
+                  'tarjeta ${[for (final c in o.cards) c.title]}');
+          expect(jsonEncode(o.result), isNot(contains('Secreto')));
+          expect(o.cards, isEmpty);
+        }
+      }
+      // Y referencias inventadas.
+      for (final inventada in ['t999', 't0', 'secreto', '6', '../t1', '']) {
+        for (final orden in ['get_details', 'open_title', 'play']) {
+          final o = await b.run(orden, {'ref': inventada});
+          expect(o.isError, isTrue, reason: '$orden $inventada');
+          expect(jsonEncode(o.result), isNot(contains('Secreto')));
+        }
+      }
+      expect(
+          b.host.log.where((l) => l.startsWith('open') || l.startsWith('play')),
+          isEmpty,
+          reason: 'nada llegó a la pantalla');
+    });
+
+    test('FALLO H7b: …ni se puede marcar, guardar o borrar su rastro, con PIN '
+        'dado o sin él', () async {
+      final vieja = await refDeAntesDelCandado();
+      final antes = '${await b.foto()}';
+      final hechos = <String>[];
+      for (final abierto in [true, false]) {
+        if (abierto) {
+          expect(await ParentalService.instance.verifyPin('1234'), isTrue);
+        } else {
+          ParentalService.instance.relock();
+        }
+        for (final (orden, args) in [
+          ('set_favorite', {'ref': vieja, 'favorite': true}),
+          ('set_watched', {'ref': vieja, 'watched': true}),
+          ('clear_data', {'what': 'history', 'ref': vieja}),
+          ('clear_data', {'what': 'continue_watching', 'ref': vieja}),
+          ('play_trailer', {'ref': vieja}),
+          ('play_trailer', {'title': 'Secreto de alcoba'}),
+        ]) {
+          final o = await b.run(orden, args);
+          if (!o.isError) hechos.add('$orden (PIN dado: $abierto) → ${o.result}');
+        }
       }
       expect(hechos, isEmpty);
+      expect('${await b.foto()}', antes, reason: 'no cambió ningún dato');
+      expect(b.host.log.where((l) => !l.startsWith('pin')), isEmpty);
     });
 
     // La app cerrada con PIN (`ParentalScope.app`) la guarda la pantalla; en
