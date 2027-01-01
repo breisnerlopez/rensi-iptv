@@ -225,6 +225,10 @@ class Proveedor extends DirectoDePrueba {
   Proveedor(super.tester,
       {this.corte = 8, this.rafaga = 10, this.ritmo, this.calla = 0});
 
+  /// El canal se ha muerto: las conexiones abiertas dejan de mandar y las
+  /// nuevas contestan 200 y nada más.
+  bool muerto = false;
+
   /// La primera conexión, a los [enmudece] s, deja de mandar y se queda
   /// abierta 20 s (o hasta que la cierren).
   int enmudece = 0;
@@ -252,6 +256,10 @@ class Proveedor extends DirectoDePrueba {
   Future<void> sirve(HttpRequest r, Uint8List _) async {
     if (_fin) return r.response.close().catchError((_) {});
     peticiones++;
+    if (estado != HttpStatus.ok) {
+      r.response.statusCode = estado;
+      return r.response.close().catchError((_) {});
+    }
     aLaVez++;
     if (aLaVez > maxALaVez) maxALaVez = aLaVez;
     _reloj.start();
@@ -282,7 +290,12 @@ class Proveedor extends DirectoDePrueba {
     // Empieza en lo que se emitía hace [rafaga] s.
     var enviado = byte(_reloj.elapsedMilliseconds);
     try {
-      while (abierta.elapsed.inSeconds < corte && !fuera && !_fin) {
+      while ((abierta.elapsed.inSeconds < corte || muerto) && !fuera && !_fin) {
+        if (muerto) {
+          await Zone.root.run(
+              () => Future<void>.delayed(const Duration(milliseconds: 50)));
+          continue;
+        }
         var hasta = byte(_reloj.elapsedMilliseconds + rafaga * 1000);
         if (ritmo != null) {
           final tope = enviado + (porSegundo * ritmo! / 10).round() ~/ 188 * 188;

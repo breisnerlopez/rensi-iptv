@@ -448,19 +448,91 @@ class _Channel {
   /// La última conexión no se cerró: se quedó callada.
   bool _silent = false;
 
+  // Vigilante de silencio, con retroceso: cortar a los 2 s está bien una vez;
+  // contra un proveedor que calla a ratos sería llamarle sin parar.
+  int _silenceFactor = 1, _silenceRuns = 0, _markSent = 0;
+  int? _markClock;
+  final _silenceCuts = <int>[];
+  final _alive = Stopwatch()..start();
+
+  /// Lo más que crece el umbral (2 → 4 → 8 s).
+  static const _silenceMaxFactor = 4;
+
+  /// Cortes por silencio que se permiten en un minuto. Superado, ya no se
+  /// corta por silencio: decide el camino de siempre (latido y su tope).
+  static const _silenceCutsPerMinute = 6;
+
+  /// Contenido nuevo seguido que devuelve el umbral al de partida.
+  static const _freshSeconds = 10;
+
+  /// Desde el último corte por silencio ya se han entregado [_freshSeconds]
+  /// de contenido nuevo: ese proveedor vuelve a merecer el umbral corto.
+  void _forgive() {
+    if (_silenceRuns == 0 || _sent == _markSent) return;
+    final now = _splicer.clock, mark = _markClock;
+    final bool fresh;
+    if (now != null && mark != null) {
+      var diff = (now - mark) % (1 << 33);
+      if (diff > 1 << 32) diff -= 1 << 33;
+      fresh = diff >= _freshSeconds * 90000;
+    } else {
+      fresh = _sent - _markSent >= 4 << 20; // sin reloj: por tamaño
+    }
+    if (fresh) {
+      _silenceFactor = 1;
+      _silenceRuns = 0;
+    }
+  }
+
+  /// Ha vencido el umbral con la conexión abierta y muda. ¿Se corta?
+  bool _onSilence(int waited) {
+    final now = _alive.elapsedMilliseconds;
+    _silenceCuts.removeWhere((t) => now - t > 60000);
+    if (_silenceCuts.length >= _silenceCutsPerMinute) {
+      if (!_silenceCapped) {
+        _silenceCapped = true;
+        _note('silencio', {'ms': waited, 'tope': _silenceCutsPerMinute});
+      }
+      return false;
+    }
+    _silenceCapped = false;
+    _silenceCuts.add(now);
+    _silenceRuns++;
+    _note('silencio', {
+      'ms': waited,
+      'umbral': _silenceMs * _silenceFactor,
+      'seguidas': _silenceRuns,
+    });
+    // La siguiente, con más paciencia, hasta que vuelva a dar contenido.
+    if (_silenceFactor < _silenceMaxFactor) _silenceFactor *= 2;
+    _markSent = _sent;
+    _markClock = _splicer.clock;
+    return true;
+  }
+
+  bool _silenceCapped = false;
+
   Future<void> _pump(StreamIterator<List<int>> input) async {
     try {
-      // Abierta y muda: se da por cortada. Fuera, y a por otra.
-      final patience = Duration(milliseconds: _silenceMs);
-      while (!_gone &&
-          await input.moveNext().timeout(patience, onTimeout: () {
+      while (!_gone) {
+        final next = input.moveNext();
+        bool more;
+        try {
+          more = await next
+              .timeout(Duration(milliseconds: _silenceMs * _silenceFactor));
+        } on TimeoutException {
+          // Abierta y muda: se da por cortada. Fuera, y a por otra.
+          if (_onSilence(_silenceMs * _silenceFactor)) {
             _silent = true;
-            _note('silencio', {'ms': patience.inMilliseconds});
-            return false;
-          })) {
+            break;
+          }
+          more = await next; // sin cortes que gastar: decide el latido
+        }
+        if (!more) break;
         final chunk = input.current;
         await _send(_splicer
             .add(chunk is Uint8List ? chunk : Uint8List.fromList(chunk)));
+        _forgive();
       }
     } catch (_) {
     } finally {

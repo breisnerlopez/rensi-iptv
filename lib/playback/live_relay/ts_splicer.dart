@@ -58,6 +58,9 @@ class TsSplicer {
   bool get seeking => _seeking;
 
   /// La conexión con el proveedor se acabó: lo siguiente viene de otra.
+  /// El reloj (PCR, en 1/90000 s) de lo último entregado, si lo hay.
+  int? get clock => _lastPcr;
+
   void cut({String? why}) {
     _rest = Uint8List(0);
     _seeking = true;
