@@ -19,12 +19,41 @@ extension HandoffCalls on HubClient {
     return draft.ref.withUrlKey(await urlKey(draft.url));
   }
 
-  Future<HandoffReply> push(HandoffRef ref, {int posMs = 0}) async {
+  /// «Abre esto ahí». Contesta `opened` solo cuando el otro aparato YA
+  /// reproduce (`player.now` con `st: playing`): quien envía no debe soltar lo
+  /// suyo antes. Si en [confirmWithin] no llega a verse, se le pide que lo
+  /// suelte y se contesta `timeout`. Un aparato que no dice `st` (anterior) o
+  /// que no deja preguntar se da por bueno al abrir, como antes.
+  Future<HandoffReply> push(
+    HandoffRef ref, {
+    int posMs = 0,
+    Duration confirmWithin = const Duration(seconds: 20),
+    Duration every = const Duration(milliseconds: 500),
+  }) async {
     if (!ref.isValid) return const HandoffReply(HandoffCode.rejected);
-    return HandoffReply.fromResult(await call(HandoffCommands.open, {
+    final opened = HandoffReply.fromResult(await call(HandoffCommands.open, {
       'ref': ref.toJson(),
       if (posMs > 0) 'pos': posMs,
     }));
+    if (opened.code != HandoffCode.opened) return opened;
+    final limit = DateTime.now().add(confirmWithin);
+    while (true) {
+      final now = await pull();
+      if (now.code == HandoffCode.playing) {
+        if (now.state.isEmpty || now.reallyPlaying) return opened;
+      } else if (now.code != HandoffCode.nothing) {
+        // No deja preguntar (sin permiso de «traer») o se fue: no se puede
+        // saber más; vale lo que dijo al abrir.
+        return now.code == HandoffCode.unreachable ||
+                now.code == HandoffCode.timeout
+            ? now
+            : opened;
+      }
+      if (!DateTime.now().isBefore(limit)) break;
+      await Future<void>.delayed(every);
+    }
+    await release();
+    return const HandoffReply(HandoffCode.timeout);
   }
 
   Future<HandoffReply> pull() async =>

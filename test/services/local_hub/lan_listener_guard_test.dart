@@ -6,44 +6,72 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/services/local_hub/lan_listener.dart';
 
-/// Pendientes de migrar a la base. Quitar de aquí al migrar; NO añadir.
+/// Cuántas veces nombra cada archivo una clase que abre puertos (tipos,
+/// llamadas, tear-offs, alias y comentarios: todo cuenta, así no hay atajo).
+/// La cifra solo puede BAJAR; un archivo nuevo no entra.
+///
+/// Pendientes de migrar a la base (escuchan en la red por su cuenta):
 const _legacy = {
-  'lib/screens/onboarding/local_setup_server.dart',
-  'lib/services/drive/drive_stream_proxy.dart',
-  'lib/services/trakt/trakt_relay.dart',
-  'lib/services/drive/drive_consent_server.dart',
-  'lib/services/backup/backup_lan_link.dart',
-  'lib/services/cast/local_file_server.dart',
-  'lib/diagnostics/report_link.dart',
+  'lib/screens/onboarding/local_setup_server.dart': 4,
+  'lib/services/drive/drive_stream_proxy.dart': 4,
+  'lib/services/trakt/trakt_relay.dart': 2,
+  'lib/services/drive/drive_consent_server.dart': 3,
+  'lib/services/backup/backup_lan_link.dart': 2,
+  'lib/services/cast/local_file_server.dart': 2,
+  'lib/diagnostics/report_link.dart': 2,
+};
+
+/// Solo hacia sí mismos (127.0.0.1) o solo el tipo.
+const _local = {
+  'lib/playback/live_relay/live_relay.dart': 1,
+  'lib/playback/open/quick_open_server.dart': 1,
+  'lib/security/lan_guard.dart': 1,
 };
 
 /// La base.
 const _base = {
-  'lib/services/local_hub/lan_listener.dart',
-  'lib/services/cast/cast_receiver_server.dart',
+  'lib/services/local_hub/lan_listener.dart': 5,
+  'lib/services/cast/cast_receiver_server.dart': 5,
 };
 
-final _bind = RegExp(
-    r'(HttpServer|ServerSocket|SecureServerSocket|RawServerSocket)\s*\.\s*bind\w*\(\s*([^,)]*)');
+final _opener = RegExp(
+    r'\b(HttpServer|ServerSocket|SecureServerSocket|RawServerSocket|RawSecureServerSocket|RawDatagramSocket|RawSocket)\b');
+
+Map<String, int> _mentions() => {
+      for (final f in Directory('lib')
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.dart')))
+        if (_opener.allMatches(f.readAsStringSync()).length case final n
+            when n > 0)
+          f.path.replaceAll(r'\', '/'): n
+    };
 
 void main() {
-  test('ningún archivo nuevo abre un puerto hacia la red', () {
-    final toNetwork = <String>{};
-    for (final f in Directory('lib')
-        .listSync(recursive: true)
-        .whereType<File>()
-        .where((f) => f.path.endsWith('.dart'))) {
-      for (final m in _bind.allMatches(f.readAsStringSync())) {
-        // A sí mismo (127.0.0.1) no es abrirse a la red.
-        if (m.group(2)!.trim() == 'InternetAddress.loopbackIPv4') continue;
-        toNetwork.add(f.path.replaceAll(r'\', '/'));
-      }
-    }
-    expect(toNetwork.difference({..._legacy, ..._base}), isEmpty,
+  test('ningún archivo nuevo nombra una clase que abre puertos, y los que ya '
+      'lo hacían no lo hacen más veces', () {
+    final allowed = {..._legacy, ..._local, ..._base};
+    final found = _mentions();
+    expect(found.keys.toSet().difference(allowed.keys.toSet()), isEmpty,
         reason: 'para escuchar en la red local se usa LanListener '
             '(docs/dev/servicio-de-control.md)');
-    expect(_legacy.difference(toNetwork), isEmpty,
+    for (final MapEntry(key: file, value: n) in found.entries) {
+      expect(n, lessThanOrEqualTo(allowed[file]!),
+          reason: '$file abre algo más que antes');
+    }
+    expect(_legacy.keys.toSet().difference(found.keys.toSet()), isEmpty,
         reason: 'ya migrado: quítalo de _legacy');
+  });
+
+  test('los que solo se escuchan a sí mismos siguen atados a 127.0.0.1', () {
+    for (final file in [
+      'lib/playback/live_relay/live_relay.dart',
+      'lib/playback/open/quick_open_server.dart',
+    ]) {
+      expect(File(file).readAsStringSync(),
+          contains('HttpServer.bind(InternetAddress.loopbackIPv4, 0)'),
+          reason: file);
+    }
   });
 
   test('tampoco con shelf ni otros atajos', () {

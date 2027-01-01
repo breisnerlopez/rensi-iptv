@@ -16,11 +16,21 @@ abstract final class HandoffCommands {
   static const release = 'player.release';
 
   static const names = [open, now, release];
+
+  /// Aperturas por minuto, sumando a todos los que piden.
+  static const maxOpensPerMinute = 10;
 }
 
 String Function(String url) _urlKeyOf(CommandContext c) =>
     // Por una puerta sin cifrar no hay huellas: ninguna dirección coincide.
     c.urlKey ?? (_) => '';
+
+Future<CommandResult> _open(HandoffHost host, HandoffRef ref,
+        Map<String, dynamic> a, CommandContext c, String from) async =>
+    _result(HandoffReply(await host.open(ref,
+        posMs: wireInt(a['pos']).clamp(0, 1 << 40),
+        urlKey: _urlKeyOf(c),
+        from: from)));
 
 CommandResult _result(HandoffReply r) =>
     r.ok ? CommandResult.ok(r.toJson()) : CommandResult.error(r.code);
@@ -31,6 +41,12 @@ List<AppCommand> handoffCommands(
   bool Function()? enabled,
   String Function()? unknownDevice,
 }) {
+  // De una en una, venga por la puerta que venga: dos a la vez dejarían dos
+  // reproductores y dos preguntas de PIN apiladas.
+  var opening = false;
+  // Abrir puede hacer que ESTE aparato pregunte a su proveedor (una serie que
+  // aún no conoce): pocas por minuto, entre todos.
+  final opens = <DateTime>[];
   String who(CommandContext c) =>
       c.deviceName.isNotEmpty ? c.deviceName : (unknownDevice?.call() ?? '');
   return [
@@ -46,10 +62,20 @@ List<AppCommand> handoffCommands(
       run: (c, a) async {
         final ref = HandoffRef.fromJson(wireMap(a['ref']));
         if (ref == null) return const CommandResult.error(CommandError.bad);
-        return _result(HandoffReply(await host.open(ref,
-            posMs: wireInt(a['pos']).clamp(0, 1 << 40),
-            urlKey: _urlKeyOf(c),
-            from: who(c))));
+        if (opening) return const CommandResult.error(HandoffCode.busy);
+        final now = DateTime.now();
+        opens.removeWhere(
+            (t) => now.difference(t) > const Duration(minutes: 1));
+        if (opens.length >= HandoffCommands.maxOpensPerMinute) {
+          return const CommandResult.error(CommandError.rate);
+        }
+        opens.add(now);
+        opening = true;
+        try {
+          return await _open(host, ref, a, c, who(c));
+        } finally {
+          opening = false;
+        }
       },
     ),
     AppCommand(
