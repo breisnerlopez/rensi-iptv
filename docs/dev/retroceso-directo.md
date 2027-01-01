@@ -3,6 +3,90 @@
 Código: `lib/playback/timeshift/`, `lib/services/dvr_service.dart`, `lib/screens/recordings_screen.dart`.
 En `player_widget.dart` solo hay enganches (`LiveShiftHost`).
 
+## Encendido de fábrica (15 min)
+
+`live_shift_level` vale 1 si no hay nada guardado (`liveShiftDefaultLevel`). Quien ya tenía la app y nunca tocó el
+ajuste no tiene la clave: pasa a encendido. Quien eligió «Apagado» tiene un 0 guardado y se respeta; ese 0 viaja en
+su copia (por modelo de aparato). Una copia sin la clave no trae nada que aplicar: queda lo de fábrica, salvo que
+este aparato ya tuviera un valor suyo, que no se toca. Tests: `test/repositories/live_shift_default_test.dart`.
+
+Como ahora lo tiene todo el mundo sin haberlo pedido:
+
+- **Nunca más de una cuarta parte de lo libre** (`kLiveShiftFreeShare`), además del último GB que no se toca y del
+  techo de 190 MB/min. Con 4 GB libres, 1 GB; con 1,3 GB libres, 300 MB (unos 7 min de un canal HD).
+- **Si no cabe (menos de 1 GB + 150 MB libres), no se apaga: guarda en memoria.** La caché de fábrica del directo
+  ya conserva 32 MiB de lo visto; se usa eso y nada más (`LiveShiftSession.memory`, tope de 90 s). No escribe en
+  disco, no reabre el canal y no gasta más memoria que antes con el colchón de 15 s (con 30 o 60 s, que no
+  guardaban nada de lo visto, 16 MiB). En ese modo la pausa es la de siempre (al seguir, vuelve al directo):
+  `LiveShift.canPause` es falso y la ficha «Pausa» no sale.
+- **Sin aviso en cada canal.** Que no cabe se dice una vez por sesión de la app (`LiveShiftHost._toldNoSpace`) y el
+  motivo queda en el texto del ajuste (`liveShiftLimit`: poco espacio, o el almacenamiento no devuelve trozos), que
+  se calcula también al arrancar (`LiveShiftSession.startUp`).
+- **`fallocate(PUNCH_HOLE)` se prueba al abrir** con un archivo de 64 KB: si el almacenamiento no sabe, se guarda
+  en memoria desde el principio en vez de reabrir el canal cada vez que se llena el tope. El plan B (reabrir) queda
+  solo para cuando la liberación falla con el canal ya abierto.
+- Si el sitio se acaba con el canal abierto: la caché vuelve a memoria, se reabre una vez y sigue en ese modo.
+
+### Teclas
+
+Con el retroceso encendido, en la TV en vivo:
+
+| Tecla | Antes | Ahora |
+|---|---|---|
+| IZQUIERDA | lista de canales | retroceder en lo guardado |
+| DERECHA | último canal | avanzar hasta el directo |
+| ATRÁS (por detrás del directo) | salir del canal | volver al directo; la siguiente sale |
+| ATRÁS (en directo) | salir | salir |
+
+La lista sigue en **OK › Canales** y en la tecla **GUÍA**; el último canal, en las teclas TV y «último canal» de los
+mandos que las tienen. No se ha ocupado otra tecla: en el directo no queda ninguna libre que tengan todos los mandos
+(los colores, MENÚ, INFO y la estrella ya tienen oficio). Las teclas son del retroceso desde que el ajuste está
+encendido, aunque aún no haya nada guardado (dicen «Aún no hay nada guardado»): no cambian de oficio según el
+momento. Si el usuario puso otra acción en IZQUIERDA o DERECHA desde «Mando», manda la suya. La guía rápida del
+mando dice «Retroceder / Avanzar». Las tres primeras veces que sale el banner, una línea dice dónde quedó la lista y
+qué hace ATRÁS (`live_shift_keys`, con «Mostrar ayudas del mando»). Con el ajuste apagado, todo como antes.
+
+### Peor caso: llenar el almacenamiento
+
+| Camino | Qué pasa | Test |
+|---|---|---|
+| Varios cierres a la fuerza seguidos | cada arranque y cada canal abierto barren las carpetas que no son de una sesión viva ANTES de medir lo libre: como mucho quedan los restos de UN cierre (≤ el tope) hasta el siguiente arranque | `varios cierres a la fuerza seguidos…` |
+| Arranque con restos que llenan el aparato | `startUp` barre y después mide; también con el ajuste apagado | `arranque con restos…` |
+| Cambio de nivel con un canal abierto | el canal abierto sigue con su ventana y su tope hasta cerrarse (el ajuste se lee al crear el reproductor); uno nuevo mide lo libre ya descontado lo del otro | `cambio de nivel con un canal abierto…` |
+| Otra app llena la memoria | cada 15 s se mira lo libre: baja el tope y, sin el mínimo, a memoria | `el aparato se queda sin sitio…` (+ libmpv real) |
+| App cerrada a la fuerza y no se vuelve a abrir | los restos (≤ 25 % de lo libre, en la carpeta de caché de la app) se quedan; Android puede borrar esa carpeta si necesita sitio | — (límite conocido) |
+
+### Coste y riesgos
+
+Banco (`test/integration/live_shift_cost_bench_test.dart`, libmpv de escritorio, TS 1080p a ritmo de emisión, 6
+rondas, mediana):
+
+| | Apagado | Encendido (15 min) |
+|---|---|---|
+| Abrir el canal | 72 ms | 69 ms |
+| Cambiar de canal | 127 ms | 133 ms |
+| Escritura en disco a 6 Mb/s | 0 | 2,46 GB/h (42 MB/min) |
+| Escritura en disco a 12 Mb/s | 0 | 4,95 GB/h (84 MB/min) |
+
+En el banco el disco es rápido: la diferencia al abrir no se distingue del ruido. En la TV real (65", 32 bits, canal
+1080 real, medido por el validador): ~41 MB/min, plano desde el minuto 16 (645 MB), ~2,5 GB/h, 643 MB de restos
+tras `am force-stop` que el barrido libera al abrir.
+
+**Riesgo: desgaste de la memoria flash.** Con el retroceso encendido se escribe TODO lo que se ve: ~2,5 GB por hora
+de TV (6 Mb/s); el doble en un canal de 12 Mb/s. Cuatro horas al día son ~10 GB/día, ~3,6 TB al año. La eMMC de una
+TV (8–16 GB, sin dato público de aguante) suele aguantar del orden de unos miles de ciclos de borrado: en una de
+8 GB, ~3,6 TB al año son ~450 reescrituras completas al año, más la amplificación de escritura del propio
+almacenamiento (mayor cuanto más lleno está). Es el coste de fondo de tenerlo encendido para todos, y no se ve en
+ninguna prueba corta. Lo que lo acota hoy: el 25 % de lo libre no reduce lo ESCRITO (solo lo ocupado). Si preocupa:
+bajar el valor de fábrica a «en memoria» en aparatos con poca memoria interna, o escribir solo tras la primera
+pausa o retroceso.
+
+**Otro riesgo: tirones.** `LiveBuffer` anota que en la memoria interna de una TV la caché en disco daba tirones
+(por eso el directo de fábrica la tenía en memoria). En la TV medida no se han visto con 15 min; falta medir
+abrir/zapear con poco sitio, 30/60 min y aparatos más lentos.
+
+Para probar poco sitio en una TV o emulador (solo app de pruebas): `qa_pref qa_free_mb=900`.
+
 ## Qué se eligió y por qué
 
 **La caché de mpv, en disco, con un recortador propio.** Con el ajuste encendido (15, 30 o 60 min) el canal se abre
@@ -33,9 +117,9 @@ interfaz nunca deja saltar a lo liberado.
 
 ## Espacio
 
-- Nunca se toca el último GB libre (`kLiveShiftReserveBytes`). Si al abrir no caben 150 MB, el canal se ve sin
-  retroceso y se avisa.
-- Tope = lo libre menos ese GB, con techo de 190 MB por minuto de ventana. Si el tope es menor que la ventana, se
+- Nunca se toca el último GB libre (`kLiveShiftReserveBytes`). Si al abrir no caben 150 MB, se guarda en memoria
+  (ver «Encendido de fábrica»).
+- Tope = lo libre menos ese GB, nunca más de un cuarto de lo libre, con techo de 190 MB por minuto de ventana. Si el tope es menor que la ventana, se
   guarda menos tiempo.
 - Cada 15 s se vuelve a mirar lo libre: si otra cosa llenó la memoria, el tope baja; si no queda ni el mínimo, se
   devuelve la caché a memoria en el motor, DESPUÉS se reabre el canal (mpv decide dónde guarda al abrir) y se
