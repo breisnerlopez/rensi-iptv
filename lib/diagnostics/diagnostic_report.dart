@@ -26,6 +26,7 @@ class DiagnosticData {
     this.exits = const [],
     this.network,
     this.nativeLog = '',
+    this.liveLog = '',
   });
 
   final InstalledApp? app;
@@ -39,6 +40,9 @@ class DiagnosticData {
   final List<ExitRecord> exits;
   final NetworkCheckResult? network;
   final String nativeLog;
+
+  /// Lo apuntado en los canales en directo (`LiveEvents`).
+  final String liveLog;
 
   Map<String, Object?> section(String key) => switch (device[key]) {
     final Map<String, Object?> m => m,
@@ -505,6 +509,11 @@ class DiagnosticReport {
     out.writeln('\n## ${loc.dia_sec_log}');
     for (final e in log ?? DiagnosticLog.instance.entries) {
       out.writeln(e.toText());
+    }
+    if (data.liveLog.trim().isNotEmpty) {
+      out
+        ..writeln('\n## RENSI_LIVE')
+        ..writeln(data.liveLog.trim());
     }
     if (data.nativeLog.trim().isNotEmpty) {
       out

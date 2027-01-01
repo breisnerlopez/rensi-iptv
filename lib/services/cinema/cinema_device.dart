@@ -139,6 +139,13 @@ abstract final class CinemaDevice {
   /// 0 = el que quiera el sistema.
   static Future<void> setScreenMode(int id) => _ask<void>('pon_modo', id);
 
+  /// Una línea a logcat con [tag]. Falso si no hay lado nativo que la escriba.
+  static Future<bool> log(String tag, String line) async =>
+      await _ask<bool>('anota', {'etiqueta': tag, 'linea': line}) ?? false;
+
+  /// «id ancho×alto hz» del modo de pantalla puesto ahora.
+  static Future<String?> activeScreenMode() => _ask<String>('modo_activo');
+
   static Future<T?> _ask<T>(String method, [Object? args]) async {
     if (!_native) return null;
     try {

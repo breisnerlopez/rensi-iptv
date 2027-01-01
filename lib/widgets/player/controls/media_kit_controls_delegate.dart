@@ -88,6 +88,7 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
     ]);
     SleepTimerService.instance.remaining.addListener(_refresh);
     PlayerState.videoFit.addListener(_refresh);
+    PlayerState.liveAudioOff.addListener(_refresh);
     _cinemaValues.addListener(_refresh);
     OpenSubtitlesCredentials.revision.addListener(_loadOnline);
     unawaited(_loadOnline());
@@ -190,6 +191,7 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
     }
     SleepTimerService.instance.remaining.removeListener(_refresh);
     PlayerState.videoFit.removeListener(_refresh);
+    PlayerState.liveAudioOff.removeListener(_refresh);
     _cinemaValues.removeListener(_refresh);
     OpenSubtitlesCredentials.revision.removeListener(_loadOnline);
     _subtitlesClient?.close();
@@ -299,7 +301,9 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
             bitrate: t.bitrate,
           ),
       ],
-      audioTrackId: s.track.audio.id,
+      audioTrackId: PlayerState.liveAudioOff.value
+          ? PlayerTrack.offId
+          : s.track.audio.id,
       resolvedAudioId: _resolvedAudioId,
       subtitleTrackId: s.track.subtitle.id,
       videoTrackId: s.track.video.id,

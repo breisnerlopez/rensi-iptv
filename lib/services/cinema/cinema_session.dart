@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:rensi_iptv/diagnostics/live_events.dart';
 import 'package:rensi_iptv/playback/plane_fallback.dart';
 import 'package:rensi_iptv/repositories/prefs/cine_prefs.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
@@ -24,13 +25,18 @@ class CinemaSession {
     required String Function() titleKey,
     VoidCallback? onSurroundFailed,
     VoidCallback? onDialogueFailed,
+    VoidCallback? reopenLive,
+    bool Function()? isRecording,
   })  : _titleKey = titleKey,
         audio = CinemaAudio(player,
             onSurroundFailed: onSurroundFailed,
-            onDialogueFailed: onDialogueFailed),
+            onDialogueFailed: onDialogueFailed,
+            reopenLive: isLive ? reopenLive : null,
+            isRecording: isRecording),
         _frameRate = FrameRateMatcher(player, isLive: isLive),
         _isLive = isLive {
     current = this;
+    if (isLive) _live = LiveMonitor(player);
     _subs = [
       player.stream.track.listen((t) => _showImages(t.subtitle)),
       EventBus()
@@ -44,6 +50,7 @@ class CinemaSession {
   final Player player;
   final CinemaAudio audio;
   final FrameRateMatcher _frameRate;
+  LiveMonitor? _live;
   final bool _isLive;
   final String Function() _titleKey;
   late final List<StreamSubscription<dynamic>> _subs;
@@ -170,5 +177,6 @@ class CinemaSession {
     }
     audio.dispose();
     _frameRate.dispose();
+    _live?.dispose();
   }
 }
