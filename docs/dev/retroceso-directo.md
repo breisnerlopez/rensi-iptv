@@ -10,6 +10,10 @@ ajuste no tiene la clave: pasa a encendido. Quien eligió «Apagado» tiene un 0
 su copia (por modelo de aparato). Una copia sin la clave no trae nada que aplicar: queda lo de fábrica, salvo que
 este aparato ya tuviera un valor suyo, que no se toca. Tests: `test/repositories/live_shift_default_test.dart`.
 
+**Solo en el reproductor de TV (con mando).** El táctil (móvil, tableta) aún no tiene controles para retroceder:
+ahí «de fábrica» no guarda nada (`liveShiftMinutes(withRemote: false)`), para no escribir en el aparato sin que
+sirva; si el usuario elige un valor a mano en Ajustes, se respeta como antes.
+
 Como ahora lo tiene todo el mundo sin haberlo pedido:
 
 - **Nunca más de una cuarta parte de lo libre** (`kLiveShiftFreeShare`), además del último GB que no se toca y del

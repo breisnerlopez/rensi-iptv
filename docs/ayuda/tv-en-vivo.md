@@ -19,6 +19,8 @@ Reproducción › Retroceso en directo: apagado, 15, 30 o 60 min).
   nunca se usa más de una cuarta parte del espacio libre.
 - Con poco espacio libre solo se puede volver a ver el último minuto; Ajustes lo dice.
 - Con el retroceso apagado, ◀ abre la lista de canales y ▶ vuelve al canal anterior.
+- Es cosa de la TV (con mando): en el móvil o la tableta todavía no se puede retroceder
+  y no se guarda nada.
 
 **Un canal no tiene guía:** el proveedor no la da, o su identificador no coincide
 con el de la guía.
