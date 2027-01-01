@@ -61,6 +61,10 @@ class ProviderGate {
   }
 
   Future<void>? _line;
+
+  /// Ni canal abriéndose ni consultas en cola: no hay que pedir [turn] (quien
+  /// pregunta sigue sin ceder el hilo, como siempre).
+  bool get free => !busy && _waiting == 0;
   int _waiting = 0;
 
   /// El turno de una consulta. Sin canal abriéndose ni cola, ya. Las que
@@ -68,7 +72,7 @@ class ProviderGate {
   /// lo devuelto): soltarlas juntas al llegar la imagen dejaría al canal
   /// siguiente detrás de todas si se zapea enseguida.
   Future<void Function()> turn() async {
-    if (!busy && _waiting == 0) return () {};
+    if (free) return () {};
     _waiting++;
     final before = _line;
     final mine = Completer<void>();

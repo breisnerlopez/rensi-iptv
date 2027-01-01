@@ -139,7 +139,7 @@ class EpgService {
       // detrás, segundos. Las que esperaron salen de una en una, y la que ya
       // no se quiere (otro canal, la fila ya no se ve) no sale.
       final gate = ProviderGate.instance;
-      final next = await gate.turn();
+      final next = gate.free ? null : await gate.turn();
       final List<EpgEntry>? entries;
       try {
         if (epoch != _epoch || isPaused || wanted?.call() == false) {
@@ -152,7 +152,7 @@ class EpgService {
           done();
         }
       } finally {
-        next();
+        next?.call();
       }
       // Invalidated meanwhile: the answer belongs to another playlist.
       if (epoch != _epoch) return const [];
