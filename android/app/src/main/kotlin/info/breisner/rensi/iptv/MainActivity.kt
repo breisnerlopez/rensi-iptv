@@ -60,6 +60,7 @@ class MainActivity : AudioServiceActivity() {
     // onActivityResult, or by a search intent (see [searchEndsDictation]). Only
     // one at a time, so a second launch can't orphan the first Result.
     private val voiceRequestCode = 0x5645 // 'VE'
+    private var tookOverDictation = false
 
     // Dictation inside the search screen, with no overlay.
     private var voiceListener: VoiceListener? = null
@@ -468,11 +469,12 @@ class MainActivity : AudioServiceActivity() {
         // Read before super.onCreate: that is what calls configureFlutterEngine.
         restoredFromState = savedInstanceState != null
         super.onCreate(savedInstanceState)
-        if (dartHandlesBack) setFrameworkHandlesBack(true)
+        // Only for the instance that took over a dictation: Dart said it to the
+        // one below and won't repeat it, and Android 16 would close the app on BACK.
+        if (tookOverDictation && dartHandlesBack) setFrameworkHandlesBack(true)
     }
 
-    // Dart only says it when it changes, and it may have said it to another
-    // instance on the same engine: without it, Android 16 closes the app on BACK.
+    // Just remembers what Dart last said.
     override fun setFrameworkHandlesBack(frameworkHandlesBack: Boolean) {
         dartHandlesBack = frameworkHandlesBack
         super.setFrameworkHandlesBack(frameworkHandlesBack)
@@ -694,6 +696,7 @@ class MainActivity : AudioServiceActivity() {
     private fun searchEndsDictation(intent: Intent?): Boolean {
         val text = assistantSearch.queryOf(intent) ?: return false
         val pending = overlayDictation.claim() ?: return false
+        tookOverDictation = pending.owner !== this
         pending.close(this)
         pending.result.success(text)
         return true
