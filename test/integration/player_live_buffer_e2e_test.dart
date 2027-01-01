@@ -6,14 +6,14 @@ import 'live_cut_support.dart';
 import 'live_burst_support.dart';
 import 'player_e2e_support.dart';
 
-// Con el libmpv de verdad: el colchón se gana viendo el canal un poco más
-// despacio, una entrega lenta que el colchón cubre no se ve ni se avisa, y el
+// Con el libmpv de verdad: el directo va siempre a 1,00× con el colchón que
+// deja la ráfaga, una entrega lenta que el colchón cubre no se ve ni se avisa, y el
 // aviso sale cuando de verdad se acaba. (Cómo se repone una conexión que el
 // servidor cierra no es cosa de esta prueba.)
 void main() {
   preparaCortes();
 
-  testWidgets('colchón del directo: se gana sin parar, cubre cortes y avisa '
+  testWidgets('colchón del directo: a 1,00× siempre, cubre cortes y avisa '
       'solo al acabarse', (tester) async {
     await liveBufferSeconds.write(30);
     final d = ConRafaga(tester, rafaga: 26);
@@ -25,27 +25,29 @@ void main() {
     expect(reloj.elapsed.inSeconds, lessThan(8),
         reason: 'arranca con la ráfaga, sin esperar a llenar el colchón');
 
-    // 1. Por debajo del objetivo: más despacio, y el colchón crece.
-    await d.hasta(() => lineas('ritmo 0.96').isNotEmpty, 20);
-    expect(lineas('bufer objetivo=30'), hasLength(1));
-    expect(lineas('ritmo 0.96'), hasLength(1));
-    expect(await d.lee('speed'), closeTo(0.96, 0.001));
+    // 1. A 1,00× siempre: el colchón es el que dejó la ráfaga, ni se gana ni
+    // se toca el ritmo para ganarlo.
+    await d.hasta(() => lineas('bufer tope=30').isNotEmpty, 20);
+    expect(lineas('bufer tope=30').single, contains('ritmo=1.00'));
     final antes = await d.lee('demuxer-cache-duration');
     final p0 = d.posicion;
     final t0 = reloj.elapsed;
-    await d.hasta(() => lineas('ritmo 1.00').isNotEmpty, 200);
-    final ganando = (reloj.elapsed - t0).inMilliseconds / 1000;
+    var ritmos = <double>{};
+    for (var i = 0; i < 15; i++) {
+      await d.hasta(() => false, 2);
+      ritmos.add(await d.lee('speed'));
+    }
+    final rato = (reloj.elapsed - t0).inMilliseconds / 1000;
     final visto = (d.posicion - p0).inMilliseconds / 1000;
     final despues = await d.lee('demuxer-cache-duration');
     debugPrint('BUFER de ${antes.toStringAsFixed(1)} a '
-        '${despues.toStringAsFixed(1)} s en ${ganando.toStringAsFixed(0)} s; '
-        'ritmo medido ${(visto / ganando).toStringAsFixed(3)}');
-    expect(lineas('ritmo 1.00').single, contains('motivo=objetivo'));
-    expect(despues, greaterThanOrEqualTo(29.5));
-    expect(visto / ganando, closeTo(0.96, 0.02));
-    expect(await d.lee('speed'), closeTo(1, 0.001));
-    // Con la textura de las pruebas el motor no siempre da el contador (−1).
-    expect(await d.lee('frame-drop-count'), lessThanOrEqualTo(0));
+        '${despues.toStringAsFixed(1)} s en ${rato.toStringAsFixed(0)} s; '
+        'ritmo medido ${(visto / rato).toStringAsFixed(3)} speed=$ritmos');
+    expect(ritmos, {1.0}, reason: 'nadie toca `speed` en directo');
+    expect(lineas('ritmo '), isEmpty, reason: 'no hay control de ritmo');
+    expect(visto / rato, closeTo(1, 0.02));
+    expect(despues, closeTo(antes, 1.5), reason: 'el de la ráfaga');
+    expect(despues, greaterThan(20));
     expect(d.aviso(), isFalse);
 
     // 2. Entrega lenta: el colchón baja, la imagen sigue y no hay aviso.
@@ -83,7 +85,6 @@ void main() {
     expect(d.proveedor.maxALaVez, lessThanOrEqualTo(2));
     debugPrint('BUFER registro:\n${[
       ...lineas('bufer'),
-      ...lineas('ritmo'),
       ...lineas('aviso_conexion'),
     ].join('\n')}');
     await disposePlayerCleanly(tester);
