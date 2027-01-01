@@ -50,6 +50,8 @@ void main() {
     // Otro alfabeto o vacío: un nombre genérico, nunca uno sin letras.
     expect(Recording.fileName('قناة الجزيرة', at), 'canal-20270105-213007.ts');
     expect(Recording.fileName('  ', at), 'canal-20270105-213007.ts');
+    expect(Recording.fileName('Kanal D \u015eov \u0130zle', at),
+        'Kanal_D_Sov_Izle-20270105-213007.ts');
     expect(Recording.fileName('x' * 90, at).length, 40 + 19);
     for (final name in ['La 1 HD', 'Ñandú|*<>"\\:', 'DE: Das Erste ᴴᴰ']) {
       final file = Recording.fileName(name, at);
