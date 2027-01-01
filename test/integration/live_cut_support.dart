@@ -216,7 +216,11 @@ void pruebaHls(String nombre,
 /// [rafaga] s de contenido ya emitido (el reproductor va eso por detrás del
 /// directo) y sigue a tiempo real; y cierra cada [corte] s.
 class Proveedor extends DirectoDePrueba {
-  Proveedor(super.tester, {this.corte = 8, this.rafaga = 10});
+  Proveedor(super.tester, {this.corte = 8, this.rafaga = 10, this.ritmo});
+
+  /// La ráfaga no llega de golpe sino a [ritmo] veces el tiempo real (una red
+  /// lenta): mientras llega lo ya visto, al reproductor no le entra nada.
+  final double? ritmo;
 
   final int corte, rafaga;
   final _clip = File('test/fixtures/directo_dos_pistas.ts').readAsBytesSync();
@@ -253,7 +257,11 @@ class Proveedor extends DirectoDePrueba {
     var enviado = byte(_reloj.elapsedMilliseconds);
     try {
       while (abierta.elapsed.inSeconds < corte && !fuera && !_fin) {
-        final hasta = byte(_reloj.elapsedMilliseconds + rafaga * 1000);
+        var hasta = byte(_reloj.elapsedMilliseconds + rafaga * 1000);
+        if (ritmo != null) {
+          final tope = enviado + (porSegundo * ritmo! / 10).round() ~/ 188 * 188;
+          if (hasta > tope) hasta = tope;
+        }
         if (hasta > enviado) {
           s.add(Uint8List.sublistView(_clip, enviado, hasta));
           enviado = hasta;

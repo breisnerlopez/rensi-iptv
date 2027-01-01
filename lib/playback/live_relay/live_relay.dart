@@ -153,6 +153,7 @@ abstract final class LiveRelay {
       for (var i = 0; i < 16; i++) random.nextInt(256).toRadixString(16)
     ].join();
     final sessions = <int, (String, String)>{};
+    final open = <int, _Channel>{};
     final commands = ReceivePort();
     commands.listen((message) {
       if (message case ('open', final int id, final String url, final String a)) {
@@ -171,9 +172,14 @@ abstract final class LiveRelay {
         unawaited(request.response.close().catchError((_) {}));
         return;
       }
-      unawaited(_Channel(request, session.$1, session.$2, main)
-          .run()
-          .catchError((_) {}));
+      // El reproductor recarga el canal sin haber soltado aún la conexión
+      // anterior: se cierra aquí antes de abrir otra con el proveedor.
+      final id = int.parse(parts[1]);
+      open.remove(id)?._leave();
+      final channel = open[id] = _Channel(request, session.$1, session.$2, main);
+      unawaited(channel.run().catchError((_) {}).whenComplete(() {
+        if (identical(open[id], channel)) open.remove(id);
+      }));
     });
   }
 }
@@ -259,6 +265,7 @@ class _Channel {
       await input.cancel();
       _client?.close(force: true);
       main.send(('direct', url));
+      _note('directo', {'motivo': type.isEmpty ? 'no_es_ts' : type});
       answer.statusCode = HttpStatus.found;
       answer.headers.set(HttpHeaders.locationHeader, url);
       return answer.close();
@@ -270,6 +277,7 @@ class _Channel {
     final down = _down = await answer.detachSocket();
     // Callado no escribe: solo así se entera de que el reproductor se fue.
     down.listen((_) {}, onDone: _leave, onError: (_) => _leave());
+    _note('activo', const {});
     await _send(_splicer.add(start));
     if (!ended) await _pump(input);
     // Conexiones seguidas de las que no salió nada que entregar (una página,
@@ -277,6 +285,7 @@ class _Channel {
     var empty = 0;
     while (!_gone) {
       _splicer.cut();
+      _beat();
       final next = await _again(empty);
       if (next == null) break;
       final before = _sent;
@@ -298,6 +307,46 @@ class _Channel {
     return synced;
   }
 
+  /// Un paquete de relleno (PID 0x1FFF): no lleva nada, pero son bytes.
+  static final _filler = Uint8List(TsSplicer.packet)
+    ..fillRange(0, TsSplicer.packet, 0xff)
+    ..setAll(0, const [0x47, 0x1f, 0xff, 0x10]);
+
+  /// Lo más que se espera, latiendo, a dar con el punto donde seguir.
+  static const _seekPatience = Duration(seconds: 25);
+
+  Timer? _beating;
+
+  /// Mientras se repone la conexión y se descarta lo ya entregado, al
+  /// reproductor no le llega nada; a los 5 s de silencio daría la conexión por
+  /// muerta y, al acabarse lo descargado, el canal por terminado. Un paquete de
+  /// relleno cada poco le dice que esto sigue vivo. Con tope: si no se da con el
+  /// punto, se acaba el flujo y manda el reintento de siempre.
+  void _beat() {
+    if (_beating != null) return;
+    final since = Stopwatch()..start();
+    _beating = Timer.periodic(const Duration(milliseconds: 400), (timer) {
+      if (_gone || !_splicer.seeking) {
+        timer.cancel();
+        _beating = null;
+        return;
+      }
+      if (since.elapsed > _seekPatience) {
+        _note('fin', const {'motivo': 'sin_empalme'});
+        return _leave();
+      }
+      final down = _down;
+      if (down == null || _writing) return;
+      try {
+        down.add(_filler);
+      } catch (_) {
+        _leave();
+      }
+    });
+  }
+
+  bool _writing = false;
+
   Future<void> _pump(StreamIterator<List<int>> input) async {
     try {
       while (!_gone && await input.moveNext()) {
@@ -316,11 +365,14 @@ class _Channel {
     final down = _down;
     if (data.isEmpty || down == null || _gone) return;
     _sent += data.length;
+    _writing = true;
     try {
       down.add(data);
       await down.flush();
     } catch (_) {
       _leave();
+    } finally {
+      _writing = false;
     }
   }
 
@@ -344,6 +396,7 @@ class _Channel {
   void _leave() {
     if (_gone) return;
     _gone = true;
+    _beating?.cancel();
     _client?.close(force: true);
     _down?.destroy();
   }
