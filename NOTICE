@@ -31,7 +31,8 @@ repository at the tag of the release:
     (LGPL-2.1-or-later);
   - parches/ffmpeg_dvbsub_256_colores.patch: two later FFmpeg fixes for DVB
     subtitles (LGPL-2.1-or-later);
-  - ffmpeg.txt: extra FFmpeg components (PGS decoder, DVB and DVD subtitle parsers);
+  - ffmpeg.txt: extra FFmpeg components (PGS decoder, DVB and DVD subtitle parsers,
+    MPEG-TS muxer);
   - parches/rensi_vd_bsf.patch: mpv can put FFmpeg bitstream filters in front of
     the video decoder (option vd-lavc-bsf);
   - parches/ffmpeg_h264_rensi_campos.patch and ffmpeg/h264_rensi_campos_bsf.c: a new

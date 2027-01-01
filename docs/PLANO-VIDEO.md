@@ -114,6 +114,8 @@ el compositor de hardware la escala y la procesa. Flutter pinta los controles en
     (`n`, cambios de la marca anunciada; `cod_cambia`, cambios en cómo está codificado, que ningún filtro arregla).
     En la app de pruebas se cambia sin reinstalar: `set-pref?k=qa_entrelazado&v=off|mira|marca|quita`, y vale desde
     el canal siguiente. Con la libmpv de media_kit no hay filtro ni aviso, y la app va como antes.
+    Ojo: el registro de FFmpeg (`av_log`) solo llega a la primera instancia de mpv del proceso (`common/av_log.c`,
+    `log_mpv_instance`); por eso el filtro deja su informe en una opción y es mpv quien lo escribe (`vd`).
     Sin aparato: `tool/motor/muestra_entrelazado.py`, `tool/motor/prueba_campos.sh` y
     `test/integration/interlaced_marks_libmpv_test.dart`.
 

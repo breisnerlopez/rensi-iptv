@@ -1,5 +1,6 @@
 # Lo que Rensi añade a la compilación «default» de media_kit: subtítulos de imagen y
-# nada más. Nada exige GPL.
+# poder grabar un directo. Nada exige GPL.
 --enable-decoder=pgssub      # subtítulos de Blu-ray
 --enable-parser=dvbsub       # sin él los DVB de un directo no se decodifican
 --enable-parser=dvdsub
+--enable-muxer=mpegts        # grabar el directo (`stream-record`); el protocolo `file` ya viene
