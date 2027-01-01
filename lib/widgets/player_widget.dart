@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:rensi_iptv/playback/live_relay/live_relay.dart';
+import 'package:rensi_iptv/playback/live_audio_choice.dart';
 import 'package:rensi_iptv/playback/live_audio_rescue.dart';
 import 'package:rensi_iptv/diagnostics/live_events.dart';
 import 'package:rensi_iptv/qa/qa_mode.dart';
@@ -1722,6 +1724,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _player = Player(
       configuration: PlayerConfiguration(
         bufferSize: (isLiveStream ? 64 : 32) * 1024 * 1024,
+        // En directo, también los avisos: FFmpeg dice ahí cuándo repone la
+        // conexión ([LiveMonitor]).
+        logLevel: isLiveStream ? MPVLogLevel.warn : MPVLogLevel.error,
       ),
     );
     if (widget.castReceiver) CastPlayerBridge.attach(_player);
@@ -2382,7 +2387,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
   }
 
   Media _quickMedia(String url, Duration? at, {bool direct = false}) {
+    // Un canal va por el relevo, que no deja que se acabe cuando el proveedor
+    // cierra la conexión.
     final start = mediaStart(at);
+    if (contentItem.contentType == ContentType.liveStream) {
+      return Media(LiveRelay.urlFor(url), start: start);
+    }
     return Media(
         ResponsiveHelper.isTelevisionDevice && !direct
             ? QuickOpen.urlFor(url, resume: start != null)
@@ -2406,12 +2416,19 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
     _glitchRetry = false;
     final within = _errorHandler.nextDelay;
+    // Un canal que se veía, se cortó y al recargar contesta algo que no es
+    // vídeo (una página, medio paquete): es el mismo corte, no un fallo
+    // definitivo. Se reintenta con las esperas y el tope de siempre.
+    final badReload = live &&
+        _wasPlaying &&
+        error.toLowerCase().contains('failed to recognize file format');
     _errorHandler.handleError(
       error,
       // Retry: reopen current content (VOD/series resume from position).
       _autoReopen,
       _giveUp,
       isLive: live,
+      retry: badReload,
       maxRetries: live ? null : 4, // 1, 2, 4 y 8 s
     );
     if (!live && first && !cut && _errorHandler.hasPending) {
@@ -2847,7 +2864,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
         .timeout(const Duration(seconds: 1), onTimeout: () => '');
     if (!mounted || _playerDisposed) return;
     final auto = track.id == 'auto';
-    final same = auto ? _liveAudio == null : track.id == now;
+    // «Automático» que acaba en la pista que ya suena no cambia nada: reabrir
+    // serían dos segundos de negro para oír lo mismo.
+    final same = auto
+        ? _liveAudio == null || await _autoAudioId() == now
+        : track.id == now;
+    if (!mounted || _playerDisposed) return;
     _liveAudio = auto ? null : (PlayerLinks.recallKey(contentItem), track.id);
     // Reabrir partiría la grabación en curso.
     if (same || DvrService.instance.isRecording) {
@@ -2858,6 +2880,22 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
     LiveEvents.instance.note('pista reabre');
     await _reopenWhenFree();
+  }
+
+  /// Ver [autoAudioTrackId]; se pregunta a mpv, que es quien elige.
+  Future<String?> _autoAudioId() async {
+    Future<String> ask(String name) => MpvProperties.read(_player, name)
+        .timeout(const Duration(seconds: 1), onTimeout: () => '');
+    final count = int.tryParse(await ask('track-list/count')) ?? 0;
+    final audio = <({String id, bool isDefault})>[];
+    for (var i = 0; i < count; i++) {
+      if (await ask('track-list/$i/type') != 'audio') continue;
+      audio.add((
+        id: await ask('track-list/$i/id'),
+        isDefault: await ask('track-list/$i/default') == 'yes',
+      ));
+    }
+    return autoAudioTrackId(audio);
   }
 
   Future<void> _silenceLive(bool off) async {
@@ -2915,6 +2953,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
         const {'auto', 'null', 'no'}.contains(language) ? '' : language);
     await MpvProperties.write(_player, 'aid', _liveAudio?.$2 ?? 'auto');
   }
+
+  /// Lo que hace la vuelta de la red, un vigilante o un reintento tardío.
+  @visibleForTesting
+  Future<void> debugReopen() => _reopenCurrent();
 
   /// Como [_reopenCurrent], sin perderse si hay otra apertura en marcha.
   Future<void> _reopenWhenFree() async {
@@ -3023,6 +3065,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // Vuelve a haber imagen: que no suene bajo la pantalla de error.
       if (hasError && mounted) setState(() => hasError = false);
       return _remountOutput(startAt);
+    }
+    // Con la pantalla de error delante nada reproduce ni suena por detrás (la
+    // vuelta de la red, un vigilante o un reintento que quedara vivo). Quien
+    // reintenta de verdad la quita antes ([_retryPlayback]).
+    if (hasError) {
+      debugPrint('RENSI_DIRECTO reapertura=descartada motivo=pantalla_de_error');
+      LiveEvents.instance.note('reapertura descartada', {'motivo': 'error'});
+      return;
     }
     _reopenInProgress = true;
     LiveEvents.instance.note('reapertura', {'n': _opens + 1});
@@ -3941,7 +3991,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // puesta después, mpv calla lo adelantado y puede quedarse colgado.
         await _primeLiveAudio();
         if (_playerDisposed) return;
-        await _player.open(Media(contentItem.url));
+        await _player.open(Media(LiveRelay.urlFor(contentItem.url)));
       }
       _loadStage = 'ready';
     } else {
@@ -4044,6 +4094,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
             // stream no debe forzar un reopen (rebuffer/reinicio sin motivo).
             if ((hasError && _offline) || _waiting) {
               _retryPlayback(); // el error era la falta de red
+            } else if (hasError) {
+              // Un error que no era de red (401, 403…) no lo arregla que
+              // vuelva: se queda parado, con su pantalla.
             } else if (!_player.state.playing || _player.state.buffering) {
               // Live vuelve al borde; VOD/series reanudan en su posición real.
               await _reopenCurrent();
@@ -4648,7 +4701,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
             } else {
               await _primeLiveAudio();
               if (_playerDisposed || !identical(contentItem, item)) return;
-              await _player.open(Playlist([Media(item.url)]), play: true);
+              await _player.open(
+                  Playlist([Media(LiveRelay.urlFor(item.url))]),
+                  play: true);
             }
             // Cambio de canal en vivo: reiniciar la línea base del watchdog para no
             // arrastrar la posición del canal anterior.
@@ -4975,6 +5030,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (_player.platform is NativePlayer) {
       final isLive =
           widget.contentItem.contentType == ContentType.liveStream;
+      if (isLive) {
+        LiveRelay.onEvent = (event, data) =>
+            LiveEvents.instance.note('relevo $event', data);
+        await LiveRelay.ready();
+        // Sin esperarlo: el nombre de fábrica ya es el del reproductor.
+        unawaited(MpvProperties.read(_player, 'user-agent').then((agent) {
+          if (agent.isNotEmpty) LiveRelay.agent = agent;
+        }).catchError((_) {}));
+      }
       // Todas de una vez, sin esperar una a una: tienen que llegar a mpv antes de
       // abrir el título.
       final sent = <Future<void>>[];
