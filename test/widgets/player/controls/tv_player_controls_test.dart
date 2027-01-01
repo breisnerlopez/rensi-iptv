@@ -964,6 +964,35 @@ void main() {
       expect(epg(d), hasLength(1));
     });
 
+    run('si el canal tarda en ser el actual (PIN), su guía no se pierde',
+        FakeControlsDelegate.live, (t, h, d) async {
+      d.holdSwitch = true;
+      await send(t, [chUp]);
+      final a = h.c.bannerIndex;
+      await t.pump(s(4));
+      expect(opened(d), ['index $a']);
+      expect(epg(d), isEmpty, reason: 'aún no se ha abierto');
+      d.release();
+      await t.pump(s(0.1));
+      expect(epg(d), isEmpty, reason: 'ahora se abre: tampoco compite');
+      d.at(s(0.3));
+      await t.pump(s(0.1));
+      expect(epg(d), ['epg $a']);
+    });
+
+    run('tras el PIN y sin imagen, a los 2,5 s de abrirse',
+        FakeControlsDelegate.live, (t, h, d) async {
+      d.holdSwitch = true;
+      await send(t, [chUp]);
+      final a = h.c.bannerIndex;
+      await t.pump(s(4));
+      d.release();
+      await t.pump(s(2.0));
+      expect(epg(d), isEmpty);
+      await t.pump(s(0.6));
+      expect(epg(d), ['epg $a']);
+    });
+
     run('volver a zapear antes de la imagen descarta la del canal que se deja',
         FakeControlsDelegate.live, (t, h, d) async {
       await send(t, [chUp]);

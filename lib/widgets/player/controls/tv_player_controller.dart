@@ -1307,6 +1307,12 @@ class TvPlayerController extends ChangeNotifier {
   void _checkProgrammesAfterOpen() {
     final index = _epgAfterOpen;
     if (index == null || _snap.queueIndex != index) return;
+    if (_epgAfterOpenTimer == null) {
+      // Tardó más que el plazo en ser el canal actual (un PIN, por ejemplo):
+      // su apertura empieza ahora, y el plazo con ella.
+      _epgOpenedAt = _now();
+      _epgAfterOpenTimer = Timer(epgOpenGrace, _askProgrammesAfterOpen);
+    }
     final position = delegate.progress.value.position;
     final baseline = _epgBaseline ??= position;
     if (_snap.buffering || delegate.phase != PlayerPhase.ready) return;
@@ -1318,6 +1324,12 @@ class TvPlayerController extends ChangeNotifier {
   void _askProgrammesAfterOpen() {
     final index = _epgAfterOpen;
     final since = _epgOpenedAt;
+    if (index != null && !_disposed && _snap.queueIndex != index) {
+      // Aún no es el canal actual: la petición no se pierde, espera a que lo
+      // sea (ver [_checkProgrammesAfterOpen]).
+      _epgAfterOpenTimer = null;
+      return;
+    }
     _dropProgrammesAfterOpen();
     if (index == null || _disposed || !_snap.isLive) return;
     LiveEvents.instance.note('epg pedida', {

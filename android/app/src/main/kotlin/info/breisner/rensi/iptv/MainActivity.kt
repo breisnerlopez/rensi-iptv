@@ -730,6 +730,8 @@ class MainActivity : AudioServiceActivity() {
             if (resultCode == Activity.RESULT_OK && text != null &&
                 !overlayDictation.echoes(text, now)
             ) {
+                // Also an answer: its search intent, if it comes, is an echo.
+                overlayDictation.answered(text, now)
                 assistantSearch.onOrphanDictation(text)
             }
             return
