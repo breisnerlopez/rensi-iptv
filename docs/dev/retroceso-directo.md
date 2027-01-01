@@ -196,6 +196,11 @@ mpv tiene abierto es una dirección suya (`LiveRelay.original`), y el aviso `dir
   oyente), dejaría de copiar sin avisar. Hasta que el relevo separe la grabación de la entrega (su R1), la
   app cierra la grabación al pausar (`_stopRecordingForPause`): guardada, con aviso y motivo `paused` en la
   ficha. Nunca queda un REC contando en falso.
+- «Grabaciones» se abre desde TV en vivo › Opciones (`LiveGroupAction.recordings`) y desde Ajustes ›
+  Reproducción. En el reproductor táctil el botón de grabar sale apagado, con su motivo al tocarlo, cuando el
+  canal no se puede grabar; la marca REC dice al lector de pantalla «Grabando, N minutos»
+  (`TvRecordingMark.spoken`). Al empezar se dice cuánto cabe (`DvrService.fits()`: lo libre menos el margen a
+  45 MB/min, sin pasar de la duración máxima).
 - **Ficha por grabación** (`lib/services/dvr/recording_card.dart`, `<archivo>.ts.json`): canal como se veía,
   programa de la guía al empezar, por qué terminó (`RecordingEnd`), por dónde se dejó de ver, si está vista y
   el nombre puesto a mano. Nunca la dirección del canal. Sin ficha la grabación sigue valiendo. El progreso

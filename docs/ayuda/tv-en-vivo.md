@@ -26,13 +26,15 @@ Reproducción › Retroceso en directo: apagado, 15, 30 o 60 min).
 ## Grabar un canal
 
 - En un canal en directo: **OK › Grabar** empieza; otra vez, para. Mientras graba se ve **REC** y el tiempo.
+  En el teléfono o la tableta, el botón redondo de arriba a la izquierda. Al empezar, la app dice cuánto
+  cabe más o menos («Caben unas 2 h 10 min aquí»).
 - Se graba el directo del canal desde que lo pides (aunque hayas retrocedido: lo que se guarda es lo que
   se emite en ese momento, no lo que tienes en pantalla).
 - Al cambiar de canal, salir o **poner el canal en pausa**, la grabación se cierra y queda guardada (la app
   te lo dice, y la fila de la grabación recuerda por qué terminó).
 - Para sola si queda poco espacio (siempre se deja 1 GB libre en la memoria del aparato) o al llegar a la
   duración máxima: 3 horas, o lo que pongas en Ajustes › Reproducción › Duración máxima al grabar.
-- **Ajustes › Reproducción › Grabaciones**: la lista con el nombre del programa (si el canal tiene guía),
+- **Grabaciones** (TV en vivo › Opciones, o Ajustes › Reproducción): la lista con el nombre del programa (si el canal tiene guía),
   canal, fecha, duración y tamaño, y cuánto espacio queda. OK sobre una: verla, continuar donde la
   dejaste o borrarla. «Borrar varias» deja elegir cuáles o borrar de una vez las ya vistas.
 - En una unidad USB con formato FAT32 un archivo no puede pasar de 4 GB: al llegar, la grabación se
