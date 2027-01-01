@@ -259,7 +259,8 @@ void main() {
       }
     });
 
-    testReproductor('si de verdad rechaza (403), lo confirma y acaba en error',
+    testReproductor(
+        'si de verdad rechaza (403), lo confirma dos veces y acaba en error',
         (b) async {
       await serieReproduciendo(b);
       b.motor.estadoHttp = 403;
@@ -267,6 +268,10 @@ void main() {
       await rechaza(b);
       await b.avanza(_s * 2 + const Duration(milliseconds: 100));
       expect(b.motor.ordenes, ['stop', 'open ep2.mkv [2/3] @600s']);
+      expect(b.capas(), isNot(contains('error')));
+      // Un 403 suelto puede ser la conexión recién cortada, que aún cuenta.
+      await rechaza(b);
+      await b.avanza(_s * 4 + const Duration(milliseconds: 100));
       expect(b.capas(), isNot(contains('error')));
       await rechaza(b);
       await b.avanza(_s);

@@ -6,7 +6,8 @@
 - **Una película o un episodio se corta:** Rensi avisa «Se perdió la conexión.
   Reintentando…» y vuelve sola al mismo punto: reintenta a los 2, 4, 8, 15 y
   30 s, luego cada 30 s durante cinco minutos y después cada 2 minutos, mientras
-  sigas en el reproductor. Pasado medio minuto sale el aviso grande con
+  sigas en el reproductor (en una caída de un día entero, unas 960 peticiones
+  al proveedor, contando las comprobaciones de por qué no abre). Pasado medio minuto sale el aviso grande con
   «Intentar de nuevo», que reintenta en el acto; también lo hace al volver la
   red. Solo se para, con la pantalla de error, si el proveedor contesta que no
   deja o que ya no lo tiene. Límites que conviene saber:

@@ -89,7 +89,10 @@ class PeliculaDePrueba extends DirectoDePrueba {
       final sinRed = caida == 'calla';
       final paso = (app && callaALaApp) || sinRed
           ? 'calla'
-          : guion.isEmpty ? HttpStatus.ok : guion.removeAt(0);
+          // [estado]: mientras no sea 200, eso contesta a todo.
+          : estado != HttpStatus.ok
+              ? estado
+              : guion.isEmpty ? HttpStatus.ok : guion.removeAt(0);
       if (paso == 'calla') {
         while (!fuera && (!sinRed || caida == 'calla')) {
           await Future<void>.delayed(const Duration(milliseconds: 50));

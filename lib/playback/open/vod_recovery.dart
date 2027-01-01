@@ -87,12 +87,24 @@ abstract final class VodRecovery {
   /// por qué. Al abrir se pregunta una sola vez ([asked]). Tras un corte, de
   /// vez en cuando ([askEvery]): durante una caída larga puede caducar el
   /// permiso, y seguiría reintentándose para siempre algo que ya no va a abrir.
+  ///
+  /// [confirming]: la última respuesta fue que no; se vuelve a preguntar a la
+  /// siguiente para confirmarlo.
   static bool shouldAsk(
-      {required bool wasPlaying, required int failures, required bool asked}) {
+      {required bool wasPlaying,
+      required int failures,
+      required bool asked,
+      bool confirming = false}) {
     if (failures < failuresToAsk) return false;
     if (!wasPlaying) return !asked;
-    return (failures - failuresToAsk) % askEvery == 0;
+    return confirming || (failures - failuresToAsk) % askEvery == 0;
   }
+
+  /// Respuestas seguidas de «no deja» o «no existe» para dejar de insistir.
+  /// Tras un corte, dos (de dos reaperturas distintas): el proveedor que aún
+  /// cuenta la conexión recién cortada contesta 403 unos segundos, y eso se
+  /// pasa solo. Al abrir basta una, ya con dos aperturas fallidas.
+  static int refusalsToStop({required bool wasPlaying}) => wasPlaying ? 2 : 1;
 
   /// ¿Acabó de verdad? [reached]: hasta dónde se vio; [total]: lo que dura
   /// (cero si no se sabe, y entonces no hay cómo dudar).

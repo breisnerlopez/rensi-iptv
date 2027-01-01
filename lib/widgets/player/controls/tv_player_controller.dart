@@ -2095,6 +2095,7 @@ class TvPlayerController extends ChangeNotifier {
       _arm();
     }
     _openedAtEnd = false;
+    _endDoubtAt = null;
     if (_snap.isEpisode && !expected && old.itemId.isNotEmpty) {
       _autoEpisodes++;
       final last = _lastKeyAt;
@@ -2131,15 +2132,30 @@ class TvPlayerController extends ChangeNotifier {
     if (_layer != TvPlayerLayer.panel) _arm();
   }
 
+  /// Dónde acabó cerca del final sin llegar a él ([VodEnd.doubtful]).
+  Duration? _endDoubtAt;
+
   void _onCompleted() {
     if (_snap.isLive || _inBackground) return;
     final p = delegate.progress.value;
     // Un corte de red también se anuncia como «terminado»: solo cuenta el final
     // de verdad.
-    // Tampoco cerca del final sin llegar a él: el reproductor lo comprueba
-    // reabriendo en ese punto, y salir ahora lo dejaría a medias.
-    final atEnd = p.duration > Duration.zero &&
-        VodRecovery.endOf(p.position, p.duration) == VodEnd.real;
+    // Cerca del final sin llegar a él, el reproductor lo comprueba reabriendo
+    // en ese punto: mientras, ni se sale ni se abre nada. Si vuelve a acabar
+    // ahí, era el final.
+    final end = p.duration > Duration.zero
+        ? VodRecovery.endOf(p.position, p.duration)
+        : VodEnd.cut;
+    final before = _endDoubtAt;
+    final confirmed = end == VodEnd.doubtful &&
+        before != null &&
+        (p.position - before).abs() <= const Duration(seconds: 5);
+    if (end == VodEnd.doubtful && !confirmed) {
+      _endDoubtAt = p.position;
+      _exitTimer?.cancel();
+      return;
+    }
+    final atEnd = end == VodEnd.real || confirmed;
     final stay = _sleepAtEnd || _snap.hasNextEpisode || !atEnd || !_snap.canExitAtEnd;
     if (_sleepAtEnd) {
       _sleepAtEnd = false;

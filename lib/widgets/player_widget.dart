@@ -2548,6 +2548,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         return;
       }
       _heldStart ??= _lastGoodPosition ?? media?.start;
+      _doubtQuiet = false; // no era el final: no abre
       _handlePlaybackError('Failed to open ${failure.url}');
     });
   }
@@ -2577,7 +2578,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _heldStart = null;
     _vodResume = null;
     _doubtAt = null;
-    _doubtHolding = false;
+    _doubtBlind = 0;
+    _doubtHolding = _doubtQuiet = false;
     _reopenOnResume = false;
     _setVodWaiting(false);
   }
@@ -2827,7 +2829,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _errorHandler.reset();
     _cutAt = null;
     _cutRepeats = 0;
-    _failures = 0;
+    _failures = _definitive = 0;
     _failureSeen = _asked = false;
   }
 
@@ -2867,15 +2869,17 @@ class _PlayerWidgetState extends State<PlayerWidget>
     await Future<void>.delayed(const Duration(milliseconds: 300));
     if (mine != _asks || hasError) return;
     if (uri != null && QuickOpen.original(uri) != uri) {
-      // Igual que sin él: dos aperturas fallidas, y la respuesta es que no.
+      // Igual que sin él: al abrir, dos aperturas fallidas y que la respuesta
+      // sea que no; tras un corte, que lo sea en dos reaperturas seguidas.
       final failure = OpenFailure.of(QuickOpen.statusOf(QuickOpen.original(uri)));
-      if (_failures < VodRecovery.failuresToAsk ||
-          VodRecovery.after(failure) == VodStep.retry) {
-        return;
-      }
+      if (!_wasPlaying && _failures < VodRecovery.failuresToAsk) return;
+      if (!_refuses(failure)) return;
     } else {
       if (!VodRecovery.shouldAsk(
-          wasPlaying: _wasPlaying, failures: _failures, asked: _asked)) {
+          wasPlaying: _wasPlaying,
+          failures: _failures,
+          asked: _asked,
+          confirming: _definitive > 0)) {
         return;
       }
       if (_stopping case final stopping?) {
@@ -2891,9 +2895,24 @@ class _PlayerWidgetState extends State<PlayerWidget>
         if (_errorHandler.cancelPending()) unawaited(_autoReopen());
         return;
       }
-      if (VodRecovery.after(OpenFailure.of(status)) == VodStep.retry) return;
+      if (!_refuses(OpenFailure.of(status))) return;
     }
     if (_errorHandler.cancelPending()) _showPlaybackError(error);
+  }
+
+  /// Respuestas definitivas seguidas.
+  int _definitive = 0;
+
+  /// Verdadero cuando ya no hay que insistir ([VodRecovery.refusalsToStop]).
+  bool _refuses(OpenFailure failure) {
+    if (VodRecovery.after(failure) == VodStep.retry) {
+      _definitive = 0;
+      return false;
+    }
+    // El corte mismo no cuenta: aún no se ha reabierto ni una vez.
+    if (_wasPlaying && _lossTries == 0) return false;
+    return ++_definitive >=
+        VodRecovery.refusalsToStop(wasPlaying: _wasPlaying);
   }
 
   /// Una película o un episodio que acaba antes de tiempo: un corte, salvo que
@@ -2924,6 +2943,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       return !live && _lossTries > 0 ? loc.vivo_retrying_n(_lossTries) : null;
     }
     if (_waitCard) return null; // lo dice el aviso grande
+    if (_doubtQuiet) return null; // comprobando un final: sin alarmar
     // Se ve y queda colchón: lo que pase con la conexión no llega a la imagen.
     if (live && (_liveBuffer?.covers ?? false)) return null;
     if (_lossTries > 0) return loc.vivo_conn_lost_n(_lossTries);
@@ -3153,11 +3173,18 @@ class _PlayerWidgetState extends State<PlayerWidget>
         (at! - before).abs() > const Duration(seconds: 5);
   }
 
+  /// Veces seguidas que la comprobación acaba sin dar ni una posición.
+  int _doubtBlind = 0;
+
+  /// Mientras se comprueba no se dice nada: lo normal es que sea el final de
+  /// un archivo que declara más de lo que trae. Si la reapertura no abre, sí.
+  bool _doubtQuiet = false;
+
   /// Verdadero si hay que comprobarlo: se apunta dónde, y quien llama reabre.
   bool _doubtEnd() {
     if (!_endDoubtful) return false;
     _doubtAt = _lastGoodPosition;
-    _doubtHolding = true;
+    _doubtHolding = _doubtQuiet = true;
     return true;
   }
 
@@ -4859,6 +4886,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
         }
         if (_response != null) _forgetResponse(); // ya hay imagen
         _vodResume = null; // vuelve a avanzar: manda la posición de verdad
+        _doubtQuiet = false;
+        _doubtBlind = 0;
         _setVodWaiting(false);
         if (_waiting) _resetLiveTries(); // ha vuelto
         if (_lossTries > 0) {
@@ -5078,6 +5107,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       if (_held) return; // de los que venían detrás del título retenido
       if (error.contains('Failed to open') || error.contains('recognize')) {
         _openFailed = true;
+        _doubtQuiet = false; // no era el final: no abre
       }
       debugPrint('PLAYER ERROR -> ${scrubCredentials(error)}');
       // Solo el detalle: detrás viene «Failed to open», que es el que se
@@ -5110,7 +5140,17 @@ class _PlayerWidgetState extends State<PlayerWidget>
       if (_held || playlist.medias.isEmpty) return;
       // El aviso de mpv puede llegar antes o después que el salto: si el que se
       // deja no llegó a avanzar, tampoco había terminado.
+      // Reabierto para comprobar un final, abre sin error y vuelve a acabar sin
+      // dar ni una posición, dos veces: era el final. Sin esto, un motor que
+      // no avisa de la posición antes de acabar se quedaría reabriendo ahí.
+      final blindEnd = playlist.index != _currentItemIndex &&
+          !_jumpRequested &&
+          !_openFailed &&
+          _lastGoodPosition == null &&
+          _doubtAt != null &&
+          ++_doubtBlind >= 2;
       if (playlist.index != _currentItemIndex &&
+          !blindEnd &&
           !_jumpRequested &&
           // Sin mirar al decodificador: ya está con el archivo siguiente. Ni
           // a cuántas veces va: lejos del final nunca es haber terminado.
@@ -5786,12 +5826,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
             'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,'
                 'reconnect_delay_max=5$_qaLavf');
         // Quien reengancha de verdad es la conexión (mpv le pone de fábrica
-        // hasta cuatro intentos, a 0, 1, 3 y 7 s). En cine y series, uno solo y
-        // en el acto (el servidor que cierra una conexión ociosa): si no
-        // conecta, las reaperturas las lleva la app con sus esperas
+        // hasta cuatro intentos, a 0, 1, 3 y 7 s). En cine y series, dos: en el
+        // acto y al segundo, que absorben sin que se note el servidor que
+        // cierra una conexión ociosa y el microcorte de la red. Si no conecta,
+        // las reaperturas las lleva la app con sus esperas
         // ([VodRecovery]), y las dos cosas a la vez eran el doble de peticiones
         // al proveedor. El directo va por el relevo local.
-        if (!isLive) set('stream-lavf-o', 'reconnect_delay_max=0');
+        if (!isLive) set('stream-lavf-o', 'reconnect_delay_max=1');
         // DESENTRELAZADO: mucho contenido IPTV es ENTRELAZADO (1080i/576i) y sin
         // desentrelazar se ve con microcortes/"peine" — justo el síntoma de
         // "algunos formatos cortan". mpv solo desentrelaza los frames MARCADOS
