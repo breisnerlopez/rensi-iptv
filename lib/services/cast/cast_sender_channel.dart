@@ -10,6 +10,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:cryptography/cryptography.dart';
 
+import 'cast_handoff.dart';
 import 'cast_protocol.dart';
 import 'cast_protocol_v2.dart';
 
@@ -235,6 +236,7 @@ class CastSenderChannel {
     _ws!.pingInterval = _kPingInterval;
     _sub = _ws!.listen(_onMessage, onDone: () {
       _waiting?.cancel();
+      _failHandoffs(HandoffCode.unreachable);
       if (_pairResult?.isCompleted == false) _pairResult!.complete(false);
       // Tras `superseded` el cierre es esperado (nos cedieron el control): NO
       // notificar caída, o el controlador intentaría reconectar contra la TV.
@@ -437,9 +439,88 @@ class CastSenderChannel {
     _send(MsgType.historySync, encodeHistorySyncBody(items, done: done));
   }
 
+  // ── Relevo entre aparatos (cast_handoff.dart) ─────────────────────────────
+
+  /// El otro aparato abre contenido por referencia y cuenta lo que ve.
+  bool get peerHandoff => _peerHello?.caps.contains(CastCap.handoff) ?? false;
+
+  int _handoffN = 0;
+  int _handoffSeen = 0;
+  final Map<int, Completer<HandoffReply>> _handoffWaiting = {};
+  List<int>? _keyBytes;
+
+  /// Huella de [url] con la clave de esta conexión.
+  Future<String> handoffUrlKeyOf(String url) async {
+    final key = _sessionKey;
+    if (key == null) throw StateError('no emparejado');
+    return handoffUrlKey(_keyBytes ??= await key.extractBytes(), url);
+  }
+
+  /// Lo mismo sin esperar; solo tras una primera llamada a [handoffUrlKeyOf].
+  String handoffUrlKeySync(String url) => handoffUrlKey(_keyBytes!, url);
+
+  /// Pide un relevo ([HandoffKind]) y espera la respuesta autenticada. Sin
+  /// respuesta a tiempo devuelve [HandoffCode.timeout]; no lanza.
+  Future<HandoffReply> handoff(
+    String kind, {
+    HandoffRef? ref,
+    int posMs = 0,
+    Duration timeout = const Duration(seconds: 12),
+  }) async {
+    final key = _sessionKey;
+    if (key == null) throw StateError('no emparejado');
+    if (ref != null && !ref.isValid) {
+      throw ArgumentError('referencia no válida');
+    }
+    final n = ++_handoffN;
+    final done = _handoffWaiting[n] = Completer<HandoffReply>();
+    try {
+      _send(
+          MsgType.handoff,
+          await HandoffCodec.seal(key, dir: HandoffCodec.request, n: n, body: {
+            'k': kind,
+            if (ref != null) 'ref': ref.toJson(),
+            if (posMs > 0) 'pos': posMs,
+          }));
+      return await done.future.timeout(timeout,
+          onTimeout: () => const HandoffReply(HandoffCode.timeout));
+    } finally {
+      _handoffWaiting.remove(n);
+    }
+  }
+
+  Future<void> _onHandoffResult(Map<String, dynamic> msg) async {
+    final key = _sessionKey;
+    if (key == null) return;
+    try {
+      final clear = await HandoffCodec.open(key, msg,
+          dir: HandoffCodec.response, after: _handoffSeen);
+      _handoffSeen = wireInt(clear['n']);
+      final waiting = _handoffWaiting[wireInt(clear['re'], -1)];
+      if (waiting != null && !waiting.isCompleted) {
+        waiting.complete(HandoffReply.fromJson(clear));
+      }
+    } on HandoffAuthError {
+      // No lo firmó el aparato emparejado: como si no hubiera llegado.
+    }
+  }
+
+  void _failHandoffs(String code) {
+    for (final w in _handoffWaiting.values.toList()) {
+      if (!w.isCompleted) w.complete(HandoffReply(code));
+    }
+  }
+
   void _onMessage(dynamic data) {
     final msg = decodeMsg(data as String);
     switch (msg['t']) {
+      case MsgType.handoffResult:
+        unawaited(_onHandoffResult(msg));
+        break;
+      case MsgType.error:
+        // El otro no aceptó la caja: no va a haber respuesta.
+        if (msg['e'] == 'handoff') _failHandoffs(HandoffCode.rejected);
+        break;
       case MsgType.pairChallenge:
         _salt = base64.decode(msg['salt'] as String);
         _nonce = base64.decode(msg['nonce'] as String);

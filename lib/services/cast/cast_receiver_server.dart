@@ -14,6 +14,7 @@ import 'dart:io';
 import 'package:cryptography/cryptography.dart';
 
 import '../../security/lan_guard.dart';
+import 'cast_handoff.dart';
 import 'cast_protocol.dart';
 import 'cast_protocol_v2.dart';
 import 'cast_socket_guard.dart';
@@ -195,6 +196,19 @@ class CastConfigTransfer {
   const CastConfigTransfer(this.peer, this.bytes);
 }
 
+/// Un relevo pedido por un aparato emparejado, ya autenticado.
+class CastHandoffEvent {
+  final CastPeer peer;
+  final HandoffRequest request;
+
+  /// Contesta por el mismo socket y en la misma caja. Una sola vez.
+  final Future<void> Function(HandoffReply reply) reply;
+
+  /// Huella de una dirección con la clave de ESTA conexión.
+  final String Function(String url) urlKey;
+  const CastHandoffEvent(this.peer, this.request, this.reply, this.urlKey);
+}
+
 class CastReceiverServer {
   CastReceiverServer({
     required this.deviceName,
@@ -352,6 +366,15 @@ class CastReceiverServer {
 
   /// Copias de seguridad enviadas por un móvil emparejado.
   Stream<CastConfigTransfer> get onConfig => _configController.stream;
+
+  final _handoffController = StreamController<CastHandoffEvent>.broadcast();
+
+  /// Relevos de aparatos emparejados. Sin nadie escuchando se contesta
+  /// [HandoffCode.off].
+  Stream<CastHandoffEvent> get onHandoff => _handoffController.stream;
+
+  /// Relevos que un aparato puede pedir por minuto.
+  static const _maxHandoffsPerMinute = 12;
 
   final _loadController = StreamController<CastLoadRequest>.broadcast();
   final _commandController = StreamController<Map<String, dynamic>>.broadcast();
@@ -536,6 +559,7 @@ class CastReceiverServer {
     _peerController.close();
     _pendingController.close();
     _configController.close();
+    _handoffController.close();
   }
 
   Future<void> _handleHttpRequest(HttpRequest req) async {
@@ -654,6 +678,13 @@ class CastReceiverServer {
     // cerrarse el socket (nada que limpiar en un mapa global).
     var loadDeviceId = '';
 
+    // Relevo: contadores de esta conexión (lo ya visto no se acepta otra vez) y
+    // la clave en bytes, para las huellas de dirección.
+    var handoffSeen = 0;
+    var handoffSent = 0;
+    final handoffTimes = <DateTime>[];
+    List<int>? keyBytes;
+
     // Reto de emparejamiento en cuanto conecta.
     ws.add(encodeMsg(MsgType.pairChallenge, {
       'salt': base64.encode(salt),
@@ -771,6 +802,58 @@ class CastReceiverServer {
             if (!_configController.isClosed) {
               _configController.add(CastConfigTransfer(peerInfo, bytes));
             }
+            break;
+
+          case MsgType.handoff:
+            final key = sessionKey;
+            if (!paired || key == null) {
+              ws.add(encodeMsg(MsgType.error, {'e': 'not_paired'}));
+              return;
+            }
+            final Map<String, dynamic> clear;
+            try {
+              clear = await HandoffCodec.open(key, msg,
+                  dir: HandoffCodec.request, after: handoffSeen);
+            } on HandoffAuthError {
+              // Ni falsificado ni repetido: no llega a la app.
+              sendMessageTo(ws, MsgType.error, {'e': 'handoff'});
+              return;
+            }
+            final n = handoffSeen = wireInt(clear['n']);
+            var answered = false;
+            Future<void> reply(HandoffReply r) async {
+              if (answered) return;
+              answered = true;
+              sendMessageTo(
+                  ws,
+                  MsgType.handoffResult,
+                  await HandoffCodec.seal(key,
+                      dir: HandoffCodec.response,
+                      n: ++handoffSent,
+                      body: {...r.toJson(), 're': n}));
+            }
+
+            final request = HandoffRequest.fromClear(clear);
+            final now = DateTime.now();
+            handoffTimes.removeWhere(
+                (t) => now.difference(t) > const Duration(minutes: 1));
+            handoffTimes.add(now);
+            if (request.version > kHandoffVersion) {
+              return reply(const HandoffReply(HandoffCode.version));
+            }
+            if (handoffTimes.length > _maxHandoffsPerMinute) {
+              return reply(const HandoffReply(HandoffCode.busy));
+            }
+            // Sin saludo no se sabe de quién es: no hay a quién nombrar en el
+            // aviso ni en la lista de emparejados.
+            if (peerInfo.hello == null ||
+                !_handoffController.hasListener ||
+                _handoffController.isClosed) {
+              return reply(const HandoffReply(HandoffCode.off));
+            }
+            final bytes = keyBytes ??= await key.extractBytes();
+            _handoffController.add(CastHandoffEvent(
+                peerInfo, request, reply, (url) => handoffUrlKey(bytes, url)));
             break;
 
           case MsgType.remoteKey:

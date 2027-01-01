@@ -41,6 +41,9 @@ class CastCap {
   static const audioDelay = 'audio_delay';
   static const remote = 'remote';
   static const config = 'config';
+
+  /// Abre contenido por referencia y cuenta lo que ve (cast_handoff.dart).
+  static const handoff = 'handoff';
 }
 
 /// Código de error del receptor (campo `err.code` de `state`).

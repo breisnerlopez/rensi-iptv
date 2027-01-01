@@ -87,6 +87,14 @@ class MsgType {
 
   /// TV → móvil: resultado de [config].
   static const configResult = 'config_result';
+
+  /// Relevo entre aparatos (ver cast_handoff.dart): «abre esto», «¿qué ves?» y
+  /// «déjalo, lo sigo yo», en una caja autenticada con la clave de la sesión.
+  /// Solo hacia un aparato que anuncia la capacidad `handoff`.
+  static const handoff = 'handoff';
+
+  /// Respuesta a [handoff], en su misma caja.
+  static const handoffResult = 'handoff_result';
 }
 
 /// Comandos de control remoto (payload de MsgType.command → campo `c`).
