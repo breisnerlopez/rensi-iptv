@@ -57,12 +57,15 @@ class AssistantSearch {
         })
     }
 
-    private fun linkOf(intent: Intent?): String? = when (intent?.action) {
+    /** Lo que pide buscar un Intent del Asistente, o null si es otra cosa. */
+    fun queryOf(intent: Intent?): String? = when (intent?.action) {
         Intent.ACTION_SEARCH, ACTION_GMS_SEARCH ->
-            intent.getStringExtra(SearchManager.QUERY)
-                ?.trim()
-                ?.takeIf { it.isNotEmpty() }
-                ?.let(::queryLink)
+            intent.getStringExtra(SearchManager.QUERY)?.trim()?.takeIf { it.isNotEmpty() }
+        else -> null
+    }
+
+    private fun linkOf(intent: Intent?): String? = when (intent?.action) {
+        Intent.ACTION_SEARCH, ACTION_GMS_SEARCH -> queryOf(intent)?.let(::queryLink)
         Intent.ACTION_VIEW ->
             intent.data
                 ?.takeIf { it.scheme == "rensi" && it.host == "search" }

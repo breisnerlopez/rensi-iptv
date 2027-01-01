@@ -57,10 +57,10 @@ class MainActivity : AudioServiceActivity() {
 
     // The system voice overlay is a foreign activity: we hand its result back
     // to Dart through a saved MethodChannel.Result, completed exactly once in
-    // onActivityResult. Guarded so a second launch while one is pending can't
-    // orphan the first Result.
+    // onActivityResult, or by a search intent (see [searchEndsDictation]). Only
+    // one at a time, so a second launch can't orphan the first Result.
     private val voiceRequestCode = 0x5645 // 'VE'
-    private var pendingVoiceResult: MethodChannel.Result? = null
+    private var tookOverDictation = false
 
     // Dictation inside the search screen, with no overlay.
     private var voiceListener: VoiceListener? = null
@@ -318,7 +318,9 @@ class MainActivity : AudioServiceActivity() {
         val replayed = restoredFromState ||
             ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
         if (!replayed) tvLinkOf(intent)?.let { pendingTvLink = it }
-        assistantSearch.attach(flutterEngine, if (replayed) null else intent)
+        // With the voice overlay on top, its search intent opens this instance.
+        val searched = !replayed && !searchEndsDictation(intent)
+        assistantSearch.attach(flutterEngine, if (searched) intent else null)
         VisibleFiles.attach(applicationContext, flutterEngine)
         openWith.attach(applicationContext, flutterEngine, if (replayed) null else intent)
 
@@ -350,7 +352,7 @@ class MainActivity : AudioServiceActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        assistantSearch.onNewIntent(intent)
+        if (!searchEndsDictation(intent)) assistantSearch.onNewIntent(intent)
         openWith.onNewIntent(applicationContext, intent)
         val link = tvLinkOf(intent) ?: return
         val channel = tvHomeMethodChannel
@@ -467,6 +469,15 @@ class MainActivity : AudioServiceActivity() {
         // Read before super.onCreate: that is what calls configureFlutterEngine.
         restoredFromState = savedInstanceState != null
         super.onCreate(savedInstanceState)
+        // Only for the instance that took over a dictation: Dart said it to the
+        // one below and won't repeat it, and Android 16 would close the app on BACK.
+        if (tookOverDictation && dartHandlesBack) setFrameworkHandlesBack(true)
+    }
+
+    // Just remembers what Dart last said.
+    override fun setFrameworkHandlesBack(frameworkHandlesBack: Boolean) {
+        dartHandlesBack = frameworkHandlesBack
+        super.setFrameworkHandlesBack(frameworkHandlesBack)
     }
 
     override fun onStop() {
@@ -487,8 +498,7 @@ class MainActivity : AudioServiceActivity() {
         voiceListener?.onDestroy()
         // Same for a dictation in flight: its answer, if any, goes to the next
         // instance (see onVoiceResult).
-        pendingVoiceResult?.let {
-            pendingVoiceResult = null
+        overlayDictation.take(this)?.let {
             try {
                 it.error("destroyed", null, null)
             } catch (_: Throwable) {
@@ -632,12 +642,6 @@ class MainActivity : AudioServiceActivity() {
         prompt: String?,
         result: MethodChannel.Result,
     ) {
-        // Only one session at a time. If one is already pending, decline the
-        // newcomer with null rather than drop the in-flight Result on the floor.
-        if (pendingVoiceResult != null) {
-            result.error("busy", null, null)
-            return
-        }
         val recognizer = voiceRecognizer()
         if (recognizer == null) {
             result.error("unavailable", null, null)
@@ -659,11 +663,22 @@ class MainActivity : AudioServiceActivity() {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
             }
         }
-        pendingVoiceResult = result
+        val started = overlayDictation.begin(this, result) { by ->
+            try {
+                finishActivity(voiceRequestCode)
+            } catch (_: Exception) {
+            }
+            // The engine already moved to [by]: this one would stay below, blank.
+            if (by !== this) finish()
+        }
+        if (!started) {
+            result.error("busy", null, null)
+            return
+        }
         try {
             startActivityForResult(intent, voiceRequestCode)
         } catch (_: Exception) {
-            pendingVoiceResult = null
+            overlayDictation.take(this)
             result.error("unavailable", null, null)
         }
     }
@@ -671,20 +686,26 @@ class MainActivity : AudioServiceActivity() {
     // Gives up on the dictation in flight and takes its overlay off the screen.
     // Its late onActivityResult finds nobody waiting, and closing brings no text.
     private fun cancelVoiceSearch() {
-        val pending = pendingVoiceResult ?: return
-        pendingVoiceResult = null
-        try {
-            finishActivity(voiceRequestCode)
-        } catch (_: Exception) {
-        }
-        pending.success(null)
+        val pending = overlayDictation.claim() ?: return
+        pending.close(this)
+        pending.result.success(null)
+    }
+
+    // Google may answer a dictation with a search intent instead of a result,
+    // leaving its overlay in front: that text is the answer, once.
+    private fun searchEndsDictation(intent: Intent?): Boolean {
+        val text = assistantSearch.queryOf(intent) ?: return false
+        val pending = overlayDictation.claim() ?: return false
+        tookOverDictation = pending.owner !== this
+        pending.close(this)
+        pending.result.success(text)
+        return true
     }
 
     // Text, null when the user closed it, or an error code that
     // VoiceSearchService turns into a message.
     private fun onVoiceResult(resultCode: Int, data: Intent?) {
-        val pending = pendingVoiceResult
-        pendingVoiceResult = null
+        val pending = overlayDictation.take(this)
         val text = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
             ?.firstOrNull()?.takeIf { it.isNotBlank() }
         if (pending == null) {
@@ -767,5 +788,10 @@ class MainActivity : AudioServiceActivity() {
             value > 2.39f -> Rational(239, 100)
             else -> r
         }
+    }
+
+    private companion object {
+        val overlayDictation = OverlayDictation<MethodChannel.Result>()
+        var dartHandlesBack = false
     }
 }
