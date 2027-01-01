@@ -837,6 +837,13 @@ void main() {
       expect(find.text('Usar las elegidas (2)'), findsOneWidget);
       expect(marked('sueltos'), isTrue);
       expect(marked('root'), isFalse);
+      // La carpeta elegida está dentro de «Mi unidad»: también se ve aquí.
+      expect(marked('pelis'), isTrue);
+      expect(
+          tester.widgetList<RensiListRow>(find.byType(RensiListRow))
+              .where((r) => r.selected),
+          hasLength(2),
+          reason: 'tantas filas marcadas como dice el contador');
       await key(tester, _right);
       await settle(tester);
       expect(marked('pelis'), isTrue);

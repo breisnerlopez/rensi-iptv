@@ -53,6 +53,14 @@ class _DriveFolderScreenState extends State<DriveFolderScreen> {
     for (final f in widget.service.library.folders)
       if (!f.isPicked && !f.file && (!f.byLink || f.missing)) f,
   };
+
+  /// Lo elegido está a veces muy dentro: en la raíz se enseña también, para
+  /// que lo marcado se vea sin ir a buscarlo. Lo que se desmarca sigue ahí
+  /// hasta salir, por si fue sin querer.
+  late final Set<DriveFolderRef> _pinned = {
+    for (final f in _chosen)
+      if (!f.missing) f,
+  };
   late final int _loose = widget.service.library.looseFiles.length;
   late bool _keepLoose = _loose > 0;
 
@@ -100,12 +108,17 @@ class _DriveFolderScreenState extends State<DriveFolderScreen> {
           rethrow;
         }
       }
+      final top = {'root', _sharedId, for (final d in drives) d.id};
       return [
         const DriveFile(
             id: 'root', name: '', mimeType: DriveFile.folderMime),
         const DriveFile(
             id: _sharedId, name: '', mimeType: DriveFile.folderMime),
         ...drives,
+        if (widget.pick)
+          for (final f in _pinned)
+            if (!top.contains(f.id))
+              DriveFile(id: f.id, name: f.name, mimeType: DriveFile.folderMime),
         // Los vídeos elegidos uno a uno en Google: una fila para quitarlos.
         if (widget.pick && _loose > 0)
           const DriveFile(
@@ -152,7 +165,11 @@ class _DriveFolderScreenState extends State<DriveFolderScreen> {
     if (f.id == _looseId) return setState(() => _keepLoose = !_keepLoose);
     if (!_canPick(f)) return _enter(f);
     final ref = _missing(f) ?? DriveFolderRef(f.id, _name(f));
-    setState(() => _chosen.remove(ref) || _chosen.add(ref));
+    setState(() {
+      if (_chosen.remove(ref)) return;
+      _chosen.add(ref);
+      _pinned.add(ref);
+    });
   }
 
   void _play(DriveFile f) {
