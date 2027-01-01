@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:rensi_iptv/services/commands/app_commands.dart';
 import 'package:rensi_iptv/services/commands/areas/event_commands.dart';
 import 'package:rensi_iptv/services/local_hub/hub_gate.dart';
+import 'package:rensi_iptv/services/local_hub/hub_pages.dart';
 import 'package:rensi_iptv/services/local_hub/hub_sessions.dart';
 import 'package:rensi_iptv/services/local_hub/lan_listener.dart';
 
@@ -15,36 +16,18 @@ import '../commands/areas/companion_fakes.dart';
 
 const pageRoot = 'assets/companion';
 
-/// La política que la página necesita (y con la que tiene que funcionar): sin
-/// nada en línea, sin orígenes de fuera salvo las carátulas públicas.
-String pageCsp(String host) => "default-src 'none'; script-src 'self'; "
-    "style-src 'self'; img-src 'self' https://image.tmdb.org; "
-    "connect-src 'self' ws://$host; manifest-src 'self'; base-uri 'none'; "
-    "form-action 'none'; frame-ancestors 'none'";
-
 Map<String, String> pageManifest() {
   final j = jsonDecode(File('$pageRoot/manifest.json').readAsStringSync())
       as Map<String, dynamic>;
   return Map<String, String>.from(j['files'] as Map);
 }
 
-/// Sirve los archivos del manifiesto: ruta exacta o nada. Es el gancho
-/// `pages` de la puerta; la app lo hará con `HubPages` desde el paquete.
-Future<bool> Function(HttpRequest) servePages() {
-  final files = pageManifest();
-  return (request) async {
-    final path = request.uri.path == '/' ? '/index.html' : request.uri.path;
-    final type = files[path];
-    if (type == null) return false;
-    request.response
-      ..headers.set(HttpHeaders.contentTypeHeader, type)
-      ..headers.set('Content-Security-Policy',
-          pageCsp(request.headers.value(HttpHeaders.hostHeader) ?? ''))
-      ..add(File('$pageRoot$path').readAsBytesSync());
-    await request.response.close();
-    return true;
-  };
-}
+/// Los archivos del manifiesto, servidos por la pieza de verdad (`HubPages`),
+/// igual que los carga `CastReceiverRuntime.loadCompanionPages` del paquete.
+HubPages companionPages() => HubPages({
+      for (final MapEntry(key: path, value: type) in pageManifest().entries)
+        path: HubPage(type, File('$pageRoot$path').readAsBytesSync()),
+    });
 
 /// Una TV entera en 127.0.0.1.
 class PageTv {
@@ -71,12 +54,13 @@ class PageTv {
         commands: commands,
         sessions: sessions,
         enabled: () => self.on,
-        pages: servePages(),
+        pages: companionPages().call,
         // La batería pide 40 órdenes seguidas; la página nunca va tan deprisa
         // (el freno de verdad, 20 por segundo, lo prueba hub_gate_test).
         maxCallsPerSecond: 500);
     final lan =
         (await LanListener.open(addresses: [InternetAddress.loopbackIPv4]))!;
+    gate.deviceName = () => 'Salón';
     lan.requests.listen(gate.handle);
     return self = PageTv._(tv, commands, sessions, gate, lan);
   }

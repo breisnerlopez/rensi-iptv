@@ -219,6 +219,7 @@ void main() {
     final report = jsonDecode(out) as Map<String, dynamic>;
     expect(report['fase'], 'lista');
     expect(report['papel'], 'web');
+    expect(report['tv'], 'Salón');
     final expected = await direct(CommandRole.web);
     final got = (report['respuestas'] as List).cast<Map<String, dynamic>>();
     expect(got, hasLength(b.length));

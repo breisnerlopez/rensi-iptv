@@ -35,8 +35,8 @@ test('Ver después: guardar desde la hoja y verlo en la lista', async () => {
   await p.pulsar('Ver después');
   await p.avanzar(50);
   assert.equal(tv.despues.length, 1);
-  assert.match(p.texto(), /Guardado en Ver después/);
-  assert.ok(nombres(p).includes('Quitar de Ver después'));
+  assert.match(p.texto(), /Guardado para ver después/);
+  assert.ok(nombres(p).includes('Quitar de la lista'));
   await p.pulsar('Cerrar');
   await p.pulsar('Borrar la búsqueda');
   await p.avanzar(50);

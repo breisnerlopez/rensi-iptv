@@ -74,6 +74,37 @@ void main() {
     expect(outside, {'https://image.tmdb.org'});
   });
 
+  test('comprimido para el teléfono: app.js viaja en menos de la mitad',
+      () async {
+    final raw = HttpClient()..autoUncompress = false;
+    addTearDown(() => raw.close(force: true));
+    final req = await raw.getUrl(tv.base.replace(path: '/app.js'));
+    req.headers.set('accept-encoding', 'gzip');
+    final res = await req.close();
+    final sent = await res.fold<int>(0, (a, b) => a + b.length);
+    expect(res.headers.value('content-encoding'), 'gzip');
+    expect(sent, lessThan(File('$pageRoot/app.js').lengthSync() ~/ 2));
+  });
+
+  test('la política deja abrir el canal de órdenes a esta misma dirección',
+      () async {
+    final (_, _, headers) = await get('/');
+    expect(headers.value('content-security-policy'),
+        contains("connect-src 'self' ws://${tv.base.host}:${tv.base.port};"));
+  });
+
+  test('`/api/v1/me`: sin pase 401; con pase, papel, órdenes y nombre de la TV',
+      () async {
+    expect((await browser.get('/api/v1/me')).statusCode, 401);
+    await browser.pair();
+    final res = await browser.get('/api/v1/me');
+    expect(res.statusCode, 200);
+    final r = (jsonDecode(await utf8.decodeStream(res)) as Map)['r'] as Map;
+    expect(r['role'], 'web');
+    expect(r['tv'], 'Salón');
+    expect(r['commands'], containsAll(['text.set', 'item.watch', 'player.state']));
+  });
+
   test('lo que no es de la página no existe: ni rutas vecinas ni del proyecto',
       () async {
     for (final path in [

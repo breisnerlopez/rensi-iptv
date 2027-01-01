@@ -48,7 +48,7 @@ const lista = new Promise((hecho, mal) => {
 enlace.empezar(secreto, 'Prueba con Node');
 await lista;
 
-const informe = { fase: enlace.estado.fase, papel: enlace.estado.papel, respuestas: [] };
+const informe = { fase: enlace.estado.fase, papel: enlace.estado.papel, tv: enlace.estado.tv, respuestas: [] };
 for (const { m, a } of bateria) informe.respuestas.push(await enlace.llamar(m, a, 5000));
 await enlace.salir();
 informe.trasSalir = enlace.estado.fase;

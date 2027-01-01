@@ -41,7 +41,6 @@ export function crearTv(opciones = {}) {
     web: true,              // interruptor de la página
     companero: true,        // interruptor «Conectar el móvil» (órdenes)
     bloqueada: false,       // app cerrada con PIN
-    conMe: true,            // la base ya tiene GET /api/v1/me
     version: MANIFIESTO.v,
     ordenes: { ...PAPELES },
     invitacion: null,
@@ -131,10 +130,9 @@ export function crearTv(opciones = {}) {
       const pase = 'pase-' + (tv.pases.size + 1) + '-' + Math.random().toString(36).slice(2);
       tv.pases.set(pase, { papel: inv.papel, nombre: cuerpo.name });
       tarro.pase = pase;
-      return json(200, { ok: true, r: { role: inv.papel, commands: tv.ordenesDe(inv.papel) } });
+      return json(200, { ok: true, r: { role: inv.papel, commands: tv.ordenesDe(inv.papel), tv: tv.nombre } });
     }
     if (ruta === '/api/v1/me') {
-      if (!tv.conMe) return json(404, null);
       const p = tv.pases.get(tarro.pase);
       if (!p) return json(401, null);
       return json(200, { ok: true, r: { role: p.papel, commands: tv.ordenesDe(p.papel), tv: tv.nombre } });

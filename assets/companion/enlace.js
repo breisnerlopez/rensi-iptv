@@ -96,8 +96,6 @@
     var intento = 0;
     var caidaDesde = null;
     var relojDeVuelta = null;
-    var sinAbrir = 0;          // sockets seguidos que no llegaron a abrir
-    var conMe = true;          // la TV tiene /api/v1/me
     var credenciales = null;   // lo último con lo que se intentó emparejar
     var turno = 0;             // invalida lo que estuviera en marcha
 
@@ -153,7 +151,7 @@
       });
     }
 
-    /** Qué hay al otro lado: 'pase', 'sin_pase', 'sin_me', 'apagada', 'anticuada' o 'sin_red'. */
+    /** Qué hay al otro lado: 'pase', 'sin_pase', 'apagada', 'anticuada' o 'sin_red'. */
     function sondear() {
       return Promise.all([pedir('/api/v1/me'), pedir('/version.json')]).then(function (r) {
         var me = r[0], v = r[1];
@@ -161,16 +159,12 @@
           return 'anticuada';
         }
         if (me.estado === 200 && me.json && me.json.ok) {
-          conMe = true;
           apuntar(me.json.r);
           return 'pase';
         }
-        if (me.estado === 401) { conMe = true; return 'sin_pase'; }
-        if (me.estado === 404) {
-          // Apagada contesta 404 a todo; una TV sin `/me` sí sirve la página.
-          if (v.estado === 200) { conMe = false; return 'sin_me'; }
-          if (v.estado === 404) return 'apagada';
-        }
+        if (me.estado === 401) return 'sin_pase';
+        // Apagada, la TV contesta 404 a todo: tampoco sirve la página.
+        if (me.estado === 404 && v.estado === 404) return 'apagada';
         return 'sin_red';
       });
     }
@@ -264,22 +258,12 @@
       function cerrado() {
         quitar(tope);
         if (ws !== s || miTurno !== turno) return;
-        var llego = abierto;
-        if (!llego) sinAbrir++;
-        // Sin `/me`, un socket que la TV rechaza dos veces con la página a la
-        // vista es un pase que ya no vale.
-        if (!llego && !conMe && sinAbrir >= 2) {
-          sinAbrir = 0;
-          soltarSocket();
-          return sinPase();
-        }
         caer();
       }
       s.onopen = function () {
         if (ws !== s) return;
         quitar(tope);
         abierto = true;
-        sinAbrir = 0;
         intento = 0;
         caidaDesde = null;
         tardes = 0;
@@ -369,17 +353,7 @@
           intento = 0;
           caidaDesde = null;
           pasar(FASE.conectando);
-          abrir(miTurno);
-          // El nombre de la TV no viene al emparejar: se pregunta aparte.
-          if (!estado.tv) {
-            pedir('/api/v1/me').then(function (me) {
-              if (miTurno !== turno || me.estado !== 200 || !me.json || !me.json.ok) return;
-              apuntar(me.json.r);
-              var f = foto();
-              oyentes.slice().forEach(function (o) { o(f); });
-            });
-          }
-          return;
+          return abrir(miTurno);
         }
         if (r.estado === 404) { credenciales = null; return pasar(FASE.apagada); }
         if (r.estado === 0) return pasar(FASE.codigo, MOTIVO.sin_red);
@@ -390,7 +364,7 @@
           // Un QR viejo en un navegador que ya tiene pase: se entra con el pase.
           return sondear().then(function (que) {
             if (miTurno !== turno) return;
-            if (que === 'pase' || que === 'sin_me') { pasar(FASE.conectando); return abrir(miTurno); }
+            if (que === 'pase') { pasar(FASE.conectando); return abrir(miTurno); }
             if (que === 'anticuada') return pasar(FASE.anticuada);
             e.recuerdo.borrar();
             pasar(FASE.codigo, MOTIVO.caducado);

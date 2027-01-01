@@ -220,19 +220,6 @@ test('versión distinta tras actualizar la TV: pide recargar y recarga', async (
   assert.equal(p.ventana.location.recargas, 1);
 });
 
-test('TV sin `/api/v1/me`: con pase entra; sin pase acaba pidiendo el código', async () => {
-  const tv = crearTv({ conMe: false });
-  const p = await conectada(tv);
-  assert.equal(p.fase(), 'lista');
-  assert.match(p.texto(), /Conectado a la TV/);
-
-  const otra = crearTv({ conMe: false });
-  const q = await abrir({ tv: otra, tarro: { pase: 'no-vale', local: { 'rensi.pase': '1' } } });
-  await q.avanzar(3000);
-  assert.equal(q.fase(), 'codigo');
-  assert.match(q.texto(), /Vuelve a escanear/);
-  assert.ok(otra.intentosDeSocket <= 2, 'no martillea la puerta');
-});
 
 test('ni los textos llegan (la TV se fue al abrir): un botón para reintentar, en su idioma', async () => {
   const tv = crearTv({ encendida: false });
@@ -464,12 +451,4 @@ test('con avisos de la TV, un aviso de posición por segundo no dispara pregunta
   }
   const porMinuto = tv.recibidas.length - antes;
   assert.ok(porMinuto <= 60, `${porMinuto} órdenes en un minuto viendo un vídeo`);
-});
-
-test('QR viejo con pase en una TV sin `/api/v1/me`: entra con su pase', async () => {
-  const tv = crearTv({ conMe: false });
-  const pase = tv.conPase();
-  const p = await abrir({ tv, hash: '#s=' + 'v'.repeat(22), tarro: { pase, local: { 'rensi.pase': '1' } } });
-  await p.avanzar(100);
-  assert.equal(p.fase(), 'lista');
 });
