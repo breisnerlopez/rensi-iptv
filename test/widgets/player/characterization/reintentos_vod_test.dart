@@ -109,9 +109,34 @@ void main() {
     await b.avanza(_s * 2);
     expect(b.motor.ordenes, ['stop', 'open ep2.mkv [2/3] @600s']);
     expect(PlayerState.currentContent!.id, episodios()[1].id);
-    // Otra vez en el mismo sitio: es que el archivo acaba ahí.
+    // Otra vez en el mismo sitio, nada más volver: tampoco pasa. El archivo
+    // acaba ahí: se dice y se queda en el episodio, como una película.
     b.motor.ordenes.clear();
     b.motor.avanzaSolo(2);
+    await b.avanza(_s * 20);
+    expect(b.motor.ordenes, ['stop']);
+    expect(PlayerState.currentContent!.id, episodios()[1].id);
+    expect(find.textContaining('Se cortó antes del final'), findsOneWidget);
+  });
+
+  testReproductor('cortes seguidos en sitios distintos: siempre el mismo episodio',
+      (b) async {
+    await serieReproduciendo(b);
+    for (final seg in [600, 700, 800]) {
+      b.motor.ordenes.clear();
+      b.motor.avanzaSolo(2);
+      await b.avanza(_s * 9);
+      expect(b.motor.ordenes, ['stop', 'open ep2.mkv [2/3] @${seg}s']);
+      expect(PlayerState.currentContent!.id, episodios()[1].id);
+      b.motor.emitePosicion(Duration(seconds: seg + 100));
+      await b.avanza(_s);
+    }
+  });
+
+  testReproductor('el final de verdad sí pasa al siguiente', (b) async {
+    await serieReproduciendo(b);
+    b.motor.ordenes.clear();
+    b.motor.terminaYSigue(2);
     await b.avanza(_s * 2);
     expect(b.motor.ordenes, isEmpty);
     expect(PlayerState.currentContent!.id, episodios()[2].id);

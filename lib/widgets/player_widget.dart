@@ -2867,10 +2867,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// queda en el título pedido, con los reintentos y el error de siempre.
   void _holdRefused(Playlist playlist) {
     final media = playlist.medias.elementAtOrNull(_currentItemIndex);
-    // Retenido, sus avisos ya no cuentan: que quede siempre un reintento.
-    if (!_openFailed || (!_errorHandler.hasPending && !hasError)) {
-      _handlePlaybackError('Failed to open ${media?.uri}',
-          cut: !_openFailed && _lastGoodPosition != null);
+    final cut = !_openFailed && _lastGoodPosition != null;
+    if (cut && !_isNewCut()) {
+      // Dos veces en el mismo sitio: el archivo acaba ahí. Se dice, como en
+      // una película; pasar al siguiente lo decide quien mira.
+      _errorHandler.cancelPending();
+      _showPlaybackError(context.loc.vivo_cut_short);
+    } else if (!_openFailed || (!_errorHandler.hasPending && !hasError)) {
+      // Retenido, sus avisos ya no cuentan: que quede siempre un reintento.
+      _handlePlaybackError('Failed to open ${media?.uri}', cut: cut);
     }
     _held = true;
     _heldStart = _lastGoodPosition ?? media?.start;
@@ -4337,10 +4342,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // deja no llegó a avanzar, tampoco había terminado.
       if (playlist.index != _currentItemIndex &&
           !_jumpRequested &&
-          // Sin mirar al decodificador: ya está con el archivo siguiente.
-          (_openFailed ||
-              _lastGoodPosition == null ||
-              _endedEarly && _isNewCut())) {
+          // Sin mirar al decodificador: ya está con el archivo siguiente. Ni
+          // a cuántas veces va: lejos del final nunca es haber terminado.
+          (_openFailed || _lastGoodPosition == null || _endedEarly)) {
         _holdRefused(playlist);
         return;
       }
