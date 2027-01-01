@@ -196,3 +196,29 @@ class LiveRetimeBudget {
 
   void reset() => _at.clear();
 }
+
+/// Por qué NO se re-temporiza un canal, para el registro: toda negativa deja
+/// su motivo. `null` si sí toca. [here]: es una TV de las medidas y el plano
+/// es su salida de fábrica. [container]: el `container-fps` del reproductor.
+String? liveRetimeWhyNot({
+  required bool here,
+  required bool isLive,
+  required String decoder,
+  required bool interlaced,
+  required double? fps,
+  required int height,
+  required double? container,
+}) {
+  if (!isLive) return 'no_directo';
+  if (!here) return 'plano';
+  if (decoder != 'auto') return 'decodificador';
+  if (interlaced) return 'entrelazado';
+  if (fps == null) return 'sin_cadencia';
+  if (height <= 0 || height > liveCadenceMaxHeight) return 'alto';
+  if (!liveCadenceAffected(interlaced: false, fps: fps, height: height)) {
+    return 'cadencia';
+  }
+  if (container == null) return 'sin_fps_contenedor';
+  if (!liveRetimeAgrees(fps, container)) return 'fps_contenedor';
+  return null;
+}
