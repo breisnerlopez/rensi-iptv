@@ -372,6 +372,9 @@ class MpvPlaneController {
 
   /// mpv solo cuenta el perfil en el registro detallado, y este tiene coste: se
   /// pide al abrir cada título y se quita en cuanto hay imagen.
+  /// En directo se dejan los avisos: FFmpeg cuenta ahí las reconexiones.
+  String get _quiet => _isLive ? 'warn' : 'error';
+
   void _logLevel(String level) =>
       unawaited(_invoke('registro', {'handle': _handle, 'nivel': level}));
 
@@ -656,7 +659,7 @@ class MpvPlaneController {
         !tracks.video.any((t) => real(t.id)) &&
             tracks.audio.any((t) => real(t.id))) {
       _watch?.cancel();
-      _logLevel('error');
+      _logLevel(_quiet);
       return;
     }
     final epoch = _epoch;
@@ -674,7 +677,7 @@ class MpvPlaneController {
         (state.playing ? state.position > Duration.zero : true)) {
       hasFrame.value = true;
       if (!_firstFrame.isCompleted) _firstFrame.complete();
-      _logLevel('error');
+      _logLevel(_quiet);
       // La superficie nueva no recuerda la cadencia que tenía la anterior.
       unawaited(_applyFrameRate());
     }
