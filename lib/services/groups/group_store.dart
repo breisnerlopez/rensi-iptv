@@ -9,14 +9,18 @@ import 'package:rensi_iptv/services/groups/group_records.dart';
 import 'package:rensi_iptv/services/sync/merge_rules.dart';
 
 /// El grupo de este aparato y lo que hace falta para hablar en él. Es un
-/// secreto: lleva la clave del grupo.
+/// secreto: lleva la clave del grupo. No viaja en la copia.
 class GroupMembership {
   const GroupMembership({
     required this.groupId,
-    required this.key,
+    required this.keys,
     required this.memberId,
+    required this.person,
+    required this.seed,
+    required this.box,
     required this.name,
     required this.nick,
+    this.epoch = 0,
     this.isOwner = false,
     this.share = true,
     this.inviteCode = '',
@@ -25,16 +29,36 @@ class GroupMembership {
   });
 
   final String groupId;
-  final Uint8List key;
 
-  /// Mi identidad en el servicio.
+  /// Las claves del grupo que conozco, la vigente al final. Las anteriores
+  /// solo sirven para leer lo que otros aún no han vuelto a subir.
+  final List<Uint8List> keys;
+
+  /// Cuántas veces se ha cambiado la clave.
+  final int epoch;
+
+  /// La clave con la que escribo.
+  Uint8List get key => keys.last;
+
+  /// Este aparato en el servicio.
   final String memberId;
+
+  /// La persona que soy en el grupo (varios aparatos, un miembro), y su
+  /// semilla: con ella invito a otro aparato mío.
+  final String person;
+  final Uint8List seed;
+
+  /// El secreto con el que este aparato abre la clave nueva cuando se
+  /// reparte.
+  final Uint8List box;
 
   /// Nombre del grupo.
   final String name;
 
   /// Cómo me ven los demás.
   final String nick;
+
+  /// Este aparato es el que lleva el grupo.
   final bool isOwner;
 
   /// Cuento al grupo lo que veo.
@@ -47,8 +71,11 @@ class GroupMembership {
   final int inviteExpires;
 
   GroupMembership copyWith({
+    List<Uint8List>? keys,
+    int? epoch,
     String? name,
     String? nick,
+    bool? isOwner,
     bool? share,
     String? inviteCode,
     String? inviteId,
@@ -56,11 +83,15 @@ class GroupMembership {
   }) =>
       GroupMembership(
         groupId: groupId,
-        key: key,
+        keys: keys ?? this.keys,
+        epoch: epoch ?? this.epoch,
         memberId: memberId,
+        person: person,
+        seed: seed,
+        box: box,
         name: name ?? this.name,
         nick: nick ?? this.nick,
-        isOwner: isOwner,
+        isOwner: isOwner ?? this.isOwner,
         share: share ?? this.share,
         inviteCode: inviteCode ?? this.inviteCode,
         inviteId: inviteId ?? this.inviteId,
@@ -69,8 +100,12 @@ class GroupMembership {
 
   String encode() => jsonEncode({
         'g': groupId,
-        'k': base64Encode(key),
+        'keys': [for (final k in keys) base64Encode(k)],
+        'epoch': epoch,
         'm': memberId,
+        'person': person,
+        'seed': base64Encode(seed),
+        'box': base64Encode(box),
         'name': name,
         'nick': nick,
         'owner': isOwner,
@@ -84,10 +119,18 @@ class GroupMembership {
     if (raw == null || raw.isEmpty) return null;
     try {
       final j = jsonDecode(raw) as Map<String, dynamic>;
+      final keys = [
+        for (final k in j['keys'] as List) base64Decode(k as String),
+      ];
+      if (keys.isEmpty) return null;
       return GroupMembership(
         groupId: j['g'] as String,
-        key: base64Decode(j['k'] as String),
+        keys: keys,
+        epoch: j['epoch'] as int? ?? 0,
         memberId: j['m'] as String,
+        person: j['person'] as String,
+        seed: base64Decode(j['seed'] as String),
+        box: base64Decode(j['box'] as String),
         name: j['name'] as String,
         nick: j['nick'] as String,
         isOwner: j['owner'] == true,
@@ -129,6 +172,9 @@ class GroupPeer {
     this.device = '',
     this.share = false,
     this.at = 0,
+    this.person = '',
+    this.box = '',
+    this.headAt = 0,
     this.hasHead = true,
     this.state = GroupPeerState.ok,
     this.progress = const {},
@@ -136,12 +182,27 @@ class GroupPeer {
     this.marks = const {},
   });
 
+  /// El aparato.
   final String id;
   final String name, device;
   final bool share;
 
-  /// Cuándo escribió por última vez, en la hora del servicio (ms).
+  /// De qué persona es, según el servicio. Vacío si aún no se sabe.
+  final String person;
+
+  /// La persona a efectos de juntar aparatos: sin etiqueta, cada aparato es
+  /// la suya.
+  String get personId => person.isEmpty ? id : person;
+
+  /// Su clave pública para repartirle la clave nueva del grupo.
+  final String box;
+
+  /// Cuándo escribió por última vez, en la hora del servicio.
   final int at;
+
+  /// Cuándo escribió su cabecera: así se sabe si quien lleva el grupo sigue
+  /// dando señal.
+  final int headAt;
 
   /// Se conoce su cabecera: sin ella aún no se sabe quién es y no se enseña.
   final bool hasHead;
@@ -156,6 +217,9 @@ class GroupPeer {
     String? device,
     bool? share,
     int? at,
+    String? person,
+    String? box,
+    int? headAt,
     bool? hasHead,
     GroupPeerState? state,
     SyncRecords? progress,
@@ -168,6 +232,9 @@ class GroupPeer {
         device: device ?? this.device,
         share: share ?? this.share,
         at: at ?? this.at,
+        person: person ?? this.person,
+        box: box ?? this.box,
+        headAt: headAt ?? this.headAt,
         hasHead: hasHead ?? this.hasHead,
         state: state ?? this.state,
         progress: progress ?? this.progress,
@@ -181,6 +248,9 @@ class GroupPeer {
         'device': device,
         'share': share,
         'at': at,
+        'person': person,
+        'box': box,
+        'headAt': headAt,
         'head': hasHead,
         'state': state.name,
         'progress': encodeRecords(progress),
@@ -196,6 +266,9 @@ class GroupPeer {
       device: j['device'] is String ? j['device'] as String : '',
       share: j['share'] == true,
       at: j['at'] is int ? j['at'] as int : 0,
+      person: j['person'] is String ? j['person'] as String : '',
+      box: j['box'] is String ? j['box'] as String : '',
+      headAt: j['headAt'] is int ? j['headAt'] as int : 0,
       hasHead: j['head'] != false,
       state: GroupPeerState.values.asNameMap()['${j['state']}'] ??
           GroupPeerState.ok,
@@ -273,6 +346,10 @@ class GroupMemory {
     this.lastAt = 0,
     this.usage = const GroupUsage(),
     this.quotaUntil = 0,
+    this.hidden = const {},
+    this.keysDoc = const {},
+    this.claimAt = 0,
+    this.device = '',
   });
 
   static const version = 1;
@@ -319,6 +396,20 @@ class GroupMemory {
   /// aquí, ms). 0 = no.
   final int quotaUntil;
 
+  /// Títulos que he pedido no compartir, por clave de contenido.
+  final Set<String> hidden;
+
+  /// Si llevo el grupo y se cambió la clave: el reparto que publico (a cada
+  /// aparato, la clave vigente cifrada para él).
+  final Map<String, dynamic> keysDoc;
+
+  /// La última vez que intenté recoger el grupo por estar sin dueño (hora de
+  /// aquí, ms).
+  final int claimAt;
+
+  /// Cómo se llama este aparato, como lo ven los demás.
+  final String device;
+
   GroupMemory copyWith({
     SyncMemory? progress,
     SyncRecords? list,
@@ -335,6 +426,10 @@ class GroupMemory {
     int? lastAt,
     GroupUsage? usage,
     int? quotaUntil,
+    Set<String>? hidden,
+    Map<String, dynamic>? keysDoc,
+    int? claimAt,
+    String? device,
   }) =>
       GroupMemory(
         progress: progress ?? this.progress,
@@ -352,6 +447,10 @@ class GroupMemory {
         lastAt: lastAt ?? this.lastAt,
         usage: usage ?? this.usage,
         quotaUntil: quotaUntil ?? this.quotaUntil,
+        hidden: hidden ?? this.hidden,
+        keysDoc: keysDoc ?? this.keysDoc,
+        claimAt: claimAt ?? this.claimAt,
+        device: device ?? this.device,
       );
 
   Map<String, dynamic> toJson() => {
@@ -375,6 +474,10 @@ class GroupMemory {
         'last': lastAt,
         'usage': usage.toJson(),
         'quota': quotaUntil,
+        'hidden': hidden.toList()..sort(),
+        'keysDoc': keysDoc,
+        'claimAt': claimAt,
+        'device': device,
       };
 
   factory GroupMemory.fromJson(Map<String, dynamic> j) {
@@ -407,6 +510,16 @@ class GroupMemory {
       lastAt: j['last'] as int,
       usage: GroupUsage.parse(j['usage']),
       quotaUntil: j['quota'] as int,
+      hidden: {
+        if (j['hidden'] is List)
+          for (final k in j['hidden'] as List)
+            if (k is String) k,
+      },
+      keysDoc: j['keysDoc'] is Map
+          ? (j['keysDoc'] as Map).cast<String, dynamic>()
+          : const {},
+      claimAt: j['claimAt'] is int ? j['claimAt'] as int : 0,
+      device: j['device'] is String ? j['device'] as String : '',
     );
   }
 }

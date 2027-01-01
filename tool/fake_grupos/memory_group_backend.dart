@@ -1,9 +1,23 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:rensi_iptv/services/groups/group_backend.dart';
 
+/// Un grupo, como lo guarda el servicio.
+class MemoryGroup {
+  MemoryGroup({required this.owner, required this.meta});
+  String owner;
+  final Uint8List meta;
+  int gen = 1;
+
+  /// Persona → candado, veces abierto.
+  final persons = <String, ({String lock, int index})>{};
+}
+
 /// El servicio de grupos en memoria, con las mismas condiciones que las reglas
-/// de `docs/dev/grupos.rules` y el mismo coste en lecturas y escrituras.
+/// de `docs/dev/grupos.rules` y un coste parecido en lecturas y escrituras
+/// (exacto en lo de cada día: consultar y subir).
 /// Varios [MemoryGroupBackend] sobre el mismo servidor son varios aparatos.
 class MemoryGroupServer {
   MemoryGroupServer({DateTime Function()? clock})
@@ -18,12 +32,11 @@ class MemoryGroupServer {
   bool exhausted = false;
 
   static const maxBlob = 200000, maxHead = 4096;
-  static const maxMembers = 8;
   static const writeGap = Duration(minutes: 1);
 
-  final groups = <String, ({String owner, Uint8List meta, int gen})>{};
+  final groups = <String, MemoryGroup>{};
 
-  /// Grupo → «miembro|parte» → documento.
+  /// Grupo → «aparato|parte» → documento.
   final docs = <String, Map<String, GroupDoc>>{};
   final banned = <String, Set<String>>{};
   final invites = <String, ({GroupInvite invite, String by})>{};
@@ -50,15 +63,20 @@ class MemoryGroupServer {
   static String keyOf(String memberId, GroupPart part) =>
       '$memberId|${part.name}';
 
+  /// Los aparatos que están en el grupo.
   Set<String> membersOf(String groupId) => {
         for (final d in docs[groupId]?.values ?? const <GroupDoc>[])
           if (d.part == GroupPart.head) d.memberId,
       };
 
-  void bump(String groupId) {
-    final g = groups[groupId]!;
-    groups[groupId] = (owner: g.owner, meta: g.meta, gen: g.gen + 1);
-  }
+  GroupDoc? headOf(String groupId, String uid) =>
+      docs[groupId]?[keyOf(uid, GroupPart.head)];
+
+  /// Los aparatos de una persona.
+  Set<String> devicesOf(String groupId, String person) => {
+        for (final d in docs[groupId]?.values ?? const <GroupDoc>[])
+          if (d.part == GroupPart.head && d.person == person) d.memberId,
+      };
 }
 
 class MemoryGroupBackend extends GroupBackend {
@@ -66,6 +84,9 @@ class MemoryGroupBackend extends GroupBackend {
 
   final MemoryGroupServer server;
   String? _uid;
+
+  /// Vacío hasta la primera petición.
+  String get uid => _uid ?? '';
 
   @override
   Duration get minWriteGap => MemoryGroupServer.writeGap;
@@ -96,9 +117,12 @@ class MemoryGroupBackend extends GroupBackend {
   }
 
   bool _isMember(String groupId, String uid) =>
-      server.docs[groupId]
-          ?.containsKey(MemoryGroupServer.keyOf(uid, GroupPart.head)) ??
-      false;
+      server.headOf(groupId, uid) != null;
+
+  static bool _validSeat(GroupSeat seat) =>
+      seat.person.length >= 16 &&
+      seat.person.length <= 64 &&
+      seat.lock.length == 64;
 
   @override
   Future<String> signIn() async => _me;
@@ -111,20 +135,31 @@ class MemoryGroupBackend extends GroupBackend {
 
   @override
   Future<void> createGroup(
-      String groupId, Uint8List meta, Uint8List head) async {
+      String groupId, Uint8List meta, Uint8List head, GroupSeat seat) async {
     final me = _me;
     _size(head);
-    if (server.owners.containsKey(me)) {
-      throw const GroupException(GroupError.alreadyOwner);
+    final mine = server.owners[me];
+    if (mine != null) {
+      // Un apunte viejo de un grupo que ya no es mío no cuenta.
+      if (server.groups[mine]?.owner == me) {
+        throw const GroupException(GroupError.alreadyOwner);
+      }
+      server.owners.remove(me);
     }
-    if (server.groups.containsKey(groupId)) _denied();
-    server.groups[groupId] = (owner: me, meta: meta, gen: 1);
+    if (server.groups.containsKey(groupId) || !_validSeat(seat)) _denied();
+    server.groups[groupId] = MemoryGroup(owner: me, meta: meta)
+      ..persons[seat.person] = (lock: seat.lock, index: seat.index);
     server.owners[me] = groupId;
     server.docs[groupId] = {
       MemoryGroupServer.keyOf(me, GroupPart.head): GroupDoc(
-          memberId: me, part: GroupPart.head, blob: head, at: server.stamp()),
+        memberId: me,
+        part: GroupPart.head,
+        blob: head,
+        at: server.stamp(),
+        person: seat.person,
+      ),
     };
-    _cost(reads: 3, writes: 3);
+    _cost(reads: 4, writes: 4);
   }
 
   @override
@@ -133,7 +168,13 @@ class MemoryGroupBackend extends GroupBackend {
     _cost(reads: 1);
     final g = server.groups[groupId];
     if (g == null) throw const GroupException(GroupError.gone);
-    return GroupInfo(ownerId: g.owner, meta: g.meta, gen: g.gen);
+    return GroupInfo(
+      ownerId: g.owner,
+      meta: g.meta,
+      gen: g.gen,
+      persons: g.persons.length,
+      devices: server.membersOf(groupId).length,
+    );
   }
 
   @override
@@ -141,10 +182,12 @@ class MemoryGroupBackend extends GroupBackend {
     final me = _me;
     _cost(reads: 1);
     final life = invite.expires.difference(server.clock());
-    if (server.groups[invite.groupId]?.owner != me ||
-        life <= Duration.zero ||
-        life > const Duration(days: 7) ||
-        invite.wrappedKey.length > 128) {
+    final g = server.groups[invite.groupId];
+    final ok = invite.isForDevice
+        ? server.headOf(invite.groupId, me)?.person == invite.person &&
+            life <= GroupBackend.deviceInviteLife
+        : g?.owner == me && life <= const Duration(days: 7);
+    if (!ok || life <= Duration.zero || invite.wrappedKey.length > 160) {
       throw const GroupException(GroupError.notOwner);
     }
     server.invites[invite.id] = (invite: invite, by: me);
@@ -169,28 +212,76 @@ class MemoryGroupBackend extends GroupBackend {
   }
 
   @override
-  Future<void> join(String groupId, String inviteId, Uint8List head) async {
+  Future<GroupSeatInfo?> seat(String groupId, String person) async {
+    _me;
+    _cost(reads: 1);
+    final p = server.groups[groupId]?.persons[person];
+    if (p == null) return null;
+    return GroupSeatInfo(
+      devices: server.devicesOf(groupId, person).length,
+      index: p.index,
+    );
+  }
+
+  @override
+  Future<void> join(GroupInvite invite, Uint8List head, GroupSeat seat) async {
     final me = _me;
     _size(head);
-    // Las reglas consultan la invitación, el veto y el grupo.
-    _cost(reads: 4);
-    final i = server.invites[inviteId]?.invite;
+    final groupId = invite.groupId;
+    // Las reglas consultan el grupo, la invitación, quién la creó, el veto,
+    // la persona y mi cabecera.
+    _cost(reads: 6);
+    final stored = server.invites[invite.id];
+    final g = server.groups[groupId];
     final all = server.docs[groupId];
-    if (i == null ||
+    if (g == null) throw const GroupException(GroupError.gone);
+    if (stored == null ||
         all == null ||
-        i.groupId != groupId ||
-        !i.expires.isAfter(server.clock()) ||
+        stored.invite.groupId != groupId ||
+        !stored.invite.expires.isAfter(server.clock()) ||
+        !_isMember(groupId, stored.by) ||
         (server.banned[groupId]?.contains(me) ?? false) ||
-        _isMember(groupId, me)) {
+        _isMember(groupId, me) ||
+        !_validSeat(seat)) {
       _denied();
     }
-    if (server.membersOf(groupId).length >= MemoryGroupServer.maxMembers) {
+    final known = g.persons[seat.person];
+    final devices = server.devicesOf(groupId, seat.person).length;
+    var index = known?.index ?? seat.index, lock = known?.lock ?? seat.lock;
+    if (stored.invite.isForDevice) {
+      if (stored.invite.person != seat.person || known == null) _denied();
+    } else if (known != null) {
+      // Vuelve a su sitio: abre el candado y deja el siguiente.
+      if (sha256.convert(utf8.encode(seat.proof)).toString() != known.lock ||
+          seat.index != known.index + 1) {
+        _denied();
+      }
+      index = seat.index;
+      lock = seat.lock;
+    } else if (g.persons.length >= GroupBackend.maxPersons) {
       throw const GroupException(GroupError.full);
     }
+    if (devices >= GroupBackend.maxDevicesPerPerson) {
+      throw const GroupException(GroupError.tooManyDevices);
+    }
+    if (server.membersOf(groupId).length >= GroupBackend.maxDevices) {
+      throw const GroupException(GroupError.full);
+    }
+    g.persons[seat.person] = (lock: lock, index: index);
     all[MemoryGroupServer.keyOf(me, GroupPart.head)] = GroupDoc(
-        memberId: me, part: GroupPart.head, blob: head, at: server.stamp());
-    server.bump(groupId);
-    _cost(writes: 2);
+      memberId: me,
+      part: GroupPart.head,
+      blob: head,
+      at: server.stamp(),
+      person: seat.person,
+    );
+    g.gen++;
+    var writes = 3;
+    if (stored.invite.isForDevice) {
+      server.invites.remove(invite.id);
+      writes++;
+    }
+    _cost(writes: writes);
   }
 
   @override
@@ -214,7 +305,8 @@ class MemoryGroupBackend extends GroupBackend {
   Future<void> put(String groupId, GroupPart part, Uint8List blob) async {
     _size(blob, part);
     final me = _me;
-    if (!_isMember(groupId, me)) {
+    final head = server.headOf(groupId, me);
+    if (head == null) {
       _cost(reads: 1);
       _denied();
     }
@@ -228,8 +320,13 @@ class MemoryGroupBackend extends GroupBackend {
     // Las partes que no son la cabecera comprueban que lo sigo siendo.
     if (part != GroupPart.head) _cost(reads: 1);
     server.everWritten.add(part);
-    server.docs[groupId]![key] =
-        GroupDoc(memberId: me, part: part, blob: blob, at: now);
+    server.docs[groupId]![key] = GroupDoc(
+      memberId: me,
+      part: part,
+      blob: blob,
+      at: now,
+      person: part == GroupPart.head ? head.person : '',
+    );
     _cost(writes: 1);
   }
 
@@ -237,20 +334,92 @@ class MemoryGroupBackend extends GroupBackend {
   Future<void> remove(String groupId, String memberId,
       {bool ban = false}) async {
     final me = _me;
-    final owner = server.groups[groupId]?.owner;
-    _cost(reads: 1);
-    if (memberId != me && owner != me) {
+    final g = server.groups[groupId];
+    final all = server.docs[groupId];
+    _cost(reads: 2);
+    if (g == null || all == null) {
+      // El grupo ya no existe: no queda nada de lo que salir.
+      if (memberId == me) return;
       throw const GroupException(GroupError.notOwner);
     }
-    if (ban && owner == me) {
+    final mine = server.headOf(groupId, me);
+    if (mine == null) {
+      if (memberId == me) _denied();
+      throw const GroupException(GroupError.notOwner);
+    }
+    final target = server.headOf(groupId, memberId);
+    final isOwner = g.owner == me;
+    if (target == null) {
+      if (!isOwner) throw const GroupException(GroupError.notOwner);
+      if (ban) {
+        (server.banned[groupId] ??= {}).add(memberId);
+        _cost(writes: 1);
+      }
+      return;
+    }
+    if (memberId != me && !isOwner && target.person != mine.person) {
+      throw const GroupException(GroupError.notOwner);
+    }
+    if (ban) {
+      if (!isOwner) throw const GroupException(GroupError.notOwner);
       (server.banned[groupId] ??= {}).add(memberId);
       _cost(writes: 1);
     }
-    final all = server.docs[groupId];
-    if (all == null || !_isMember(groupId, memberId)) return;
+    _cost(reads: 3);
+    final before = all.length;
     all.removeWhere((_, d) => d.memberId == memberId);
-    server.bump(groupId);
-    _cost(writes: 4);
+    if (server.devicesOf(groupId, target.person).isEmpty) {
+      g.persons.remove(target.person);
+    }
+    g.gen++;
+    // Sus documentos, el contador de su persona y el del grupo.
+    _cost(writes: before - all.length + 2);
+  }
+
+  @override
+  Future<void> transfer(String groupId, String memberId) async {
+    final me = _me;
+    final g = server.groups[groupId];
+    _cost(reads: 3);
+    if (g == null) throw const GroupException(GroupError.gone);
+    if (g.owner != me || memberId == me || !_isMember(groupId, memberId)) {
+      throw const GroupException(GroupError.notOwner);
+    }
+    final theirs = server.owners[memberId];
+    if (theirs != null && server.groups[theirs]?.owner == memberId) {
+      throw const GroupException(GroupError.alreadyOwner);
+    }
+    g.owner = memberId;
+    g.gen++;
+    server.owners
+      ..remove(me)
+      ..[memberId] = groupId;
+    _cost(writes: 3);
+  }
+
+  @override
+  Future<void> claim(String groupId) async {
+    final me = _me;
+    final g = server.groups[groupId];
+    _cost(reads: 3);
+    if (g == null) throw const GroupException(GroupError.gone);
+    if (!_isMember(groupId, me)) _denied();
+    final head = server.headOf(groupId, g.owner);
+    final silent = head != null &&
+        server.clock().millisecondsSinceEpoch - head.at >
+            GroupBackend.orphanAfter.inMilliseconds;
+    if (g.owner == me || (head != null && !silent)) {
+      throw const GroupException(GroupError.notOwner);
+    }
+    final mine = server.owners[me];
+    if (mine != null && server.groups[mine]?.owner == me) {
+      throw const GroupException(GroupError.alreadyOwner);
+    }
+    server.owners.remove(g.owner);
+    g.owner = me;
+    g.gen++;
+    server.owners[me] = groupId;
+    _cost(writes: 2);
   }
 
   @override
@@ -259,11 +428,11 @@ class MemoryGroupBackend extends GroupBackend {
     final g = server.groups[groupId];
     if (g == null) return;
     if (g.owner != me) throw const GroupException(GroupError.notOwner);
-    _cost(writes: 2 + (server.docs[groupId]?.length ?? 0));
+    _cost(
+        writes: 2 + (server.docs[groupId]?.length ?? 0) + g.persons.length);
     server.groups.remove(groupId);
     server.docs.remove(groupId);
     server.banned.remove(groupId);
     server.owners.remove(me);
-    server.invites.removeWhere((_, i) => i.invite.groupId == groupId);
   }
 }

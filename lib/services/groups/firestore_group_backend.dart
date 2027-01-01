@@ -214,6 +214,9 @@ class FirestoreGroupBackend extends GroupBackend {
     await identity.write(jsonEncode({'uid': uid, 'refresh': refresh}));
   }
 
+  /// Vacío hasta que hay identidad.
+  String get uid => _uid ?? '';
+
   @override
   Future<String> signIn() async {
     await _bearer();
@@ -303,18 +306,6 @@ class FirestoreGroupBackend extends GroupBackend {
 
   Map<String, dynamic> _delete(String path) => {'delete': config.name(path)};
 
-  /// Entra o sale alguien: el contador y su número de cambios, en el servicio
-  /// y sin leer antes.
-  Map<String, dynamic> _count(String groupId, int step) => {
-        'transform': {
-          'document': config.name('groups/$groupId'),
-          'fieldTransforms': [
-            {'fieldPath': 'n', 'increment': _int(step)},
-            {'fieldPath': 'gen', 'increment': _int(1)},
-          ],
-        },
-      };
-
   Future<void> _commit(List<Map<String, dynamic>> writes) =>
       _send('POST', config.commit, body: {'writes': writes});
 
@@ -328,49 +319,119 @@ class FirestoreGroupBackend extends GroupBackend {
     }
   }
 
-  static String _docId(String memberId, GroupPart part) => switch (part) {
-        GroupPart.head => memberId,
-        GroupPart.progress => '$memberId.p',
-        GroupPart.list => '$memberId.l',
-      };
+  static const _suffix = {
+    GroupPart.head: '',
+    GroupPart.progress: '.p',
+    GroupPart.list: '.l',
+    GroupPart.keys: '.k',
+  };
 
   String _member(String groupId, String memberId, GroupPart part) =>
-      'groups/$groupId/members/${_docId(memberId, part)}';
+      'groups/$groupId/members/$memberId${_suffix[part]}';
+
+  String _person(String groupId, String person) =>
+      'groups/$groupId/persons/$person';
 
   Never _unexpected(_Rejected e, String what) => throw GroupException(
       GroupError.invalidResponse, '$what ${e.status} ${e.code}');
 
+  /// Cambia campos sueltos de un documento y, de paso, mueve contadores en
+  /// el servicio sin leerlos antes.
+  Map<String, dynamic> _patch(
+    String path, {
+    Map<String, dynamic> fields = const {},
+    Map<String, int> add = const {},
+  }) =>
+      fields.isEmpty
+          ? {
+              'transform': {
+                'document': config.name(path),
+                'fieldTransforms': [
+                  for (final e in add.entries)
+                    {'fieldPath': e.key, 'increment': _int(e.value)},
+                ],
+              },
+              'currentDocument': {'exists': true},
+            }
+          : {
+              'update': {'name': config.name(path), 'fields': fields},
+              'updateMask': {'fieldPaths': fields.keys.toList()},
+              'updateTransforms': [
+                for (final e in add.entries)
+                  {'fieldPath': e.key, 'increment': _int(e.value)},
+              ],
+              'currentDocument': {'exists': true},
+            };
+
+  Map<String, dynamic> _plain(String path, Map<String, dynamic> fields) => {
+        'update': {'name': config.name(path), 'fields': fields},
+        'currentDocument': {'exists': false},
+      };
+
   // ── Grupos ────────────────────────────────────────────────────────────────
 
-  @override
-  Future<void> createGroup(
-      String groupId, Uint8List meta, Uint8List head) async {
-    _size(head, GroupPart.head);
-    final me = await signIn();
-    try {
-      await _commit([
-        _set('owners/$me', {'g': _str(groupId)}, isNew: true, stamp: 'at')
-          ..remove('updateTransforms'),
+  Future<void> _create(String me, String groupId, Uint8List meta,
+          Uint8List head, GroupSeat seat) =>
+      _commit([
+        _plain('owners/$me', {'g': _str(groupId)}),
         _set(
           'groups/$groupId',
-          {'owner': _str(me), 'meta': _bytes(meta), 'n': _int(1), 'gen': _int(1)},
+          {
+            'owner': _str(me),
+            'meta': _bytes(meta),
+            'n': _int(1),
+            'pn': _int(1),
+            'gen': _int(1),
+          },
           isNew: true,
           stamp: 'created',
         ),
+        _plain(_person(groupId, seat.person), {
+          'n': _int(1),
+          'h': _str(seat.lock),
+          'i': _int(seat.index),
+        }),
         _set(
           _member(groupId, me, GroupPart.head),
-          {'blob': _bytes(head), 'inv': _str(''), 'v': _int(format)},
+          {
+            'blob': _bytes(head),
+            'inv': _str(''),
+            'v': _int(format),
+            'p': _str(seat.person),
+          },
           isNew: true,
         ),
       ]);
-      // Las reglas consultan tres documentos: cada uno, una lectura.
-      _cost(reads: 3, writes: 3);
+
+  @override
+  Future<void> createGroup(
+      String groupId, Uint8List meta, Uint8List head, GroupSeat seat) async {
+    _size(head, GroupPart.head);
+    final me = await signIn();
+    try {
+      await _create(me, groupId, meta, head, seat);
+      // Las reglas consultan cuatro documentos: cada uno, una lectura.
+      _cost(reads: 4, writes: 4);
+      return;
     } on _Rejected catch (e) {
-      // Lo único que lo impide con datos bien formados: ya creé otro grupo.
-      if (await _get('owners/$me') != null) {
-        _cost(reads: 1);
+      // Lo único que lo impide con datos bien formados: ya consto como dueño
+      // de un grupo.
+      final mine = await _get('owners/$me');
+      _cost(reads: 1);
+      if (mine == null) _unexpected(e, 'crear');
+      final old = await _get('groups/${_readStr(mine['g'])}');
+      _cost(reads: 1);
+      if (old != null && _readStr(old['owner']) == me) {
         throw const GroupException(GroupError.alreadyOwner);
       }
+    }
+    // El apunte era de un grupo que ya no existe o que ya no es mío.
+    try {
+      await _commit([_delete('owners/$me')]);
+      _cost(reads: 1, writes: 1);
+      await _create(me, groupId, meta, head, seat);
+      _cost(reads: 4, writes: 4);
+    } on _Rejected catch (e) {
       _unexpected(e, 'crear');
     }
   }
@@ -384,6 +445,8 @@ class FirestoreGroupBackend extends GroupBackend {
       ownerId: _readStr(f['owner']),
       meta: _readBytes(f['meta']),
       gen: _readInt(f['gen']),
+      persons: _readInt(f['pn']),
+      devices: _readInt(f['n']),
     );
   }
 
@@ -392,19 +455,17 @@ class FirestoreGroupBackend extends GroupBackend {
     final me = await signIn();
     try {
       await _commit([
-        _set(
-          'invites/${invite.id}',
-          {
-            'g': _str(invite.groupId),
-            'k': _bytes(invite.wrappedKey),
-            'exp': _time(invite.expires),
-            'by': _str(me),
-          },
-          isNew: true,
-        )..remove('updateTransforms'),
+        _plain('invites/${invite.id}', {
+          'g': _str(invite.groupId),
+          'k': _bytes(invite.wrappedKey),
+          'exp': _time(invite.expires),
+          'by': _str(me),
+          if (invite.isForDevice) 'p': _str(invite.person),
+        }),
       ]);
       _cost(reads: 1, writes: 1);
     } on _Rejected catch (e) {
+      _cost(reads: 1);
       if (e.denied) throw const GroupException(GroupError.notOwner);
       _unexpected(e, 'invitar');
     }
@@ -432,33 +493,90 @@ class FirestoreGroupBackend extends GroupBackend {
       groupId: _readStr(f['g']),
       wrappedKey: _readBytes(f['k']),
       expires: _readTime(f['exp']),
+      person: _readStr(f['p']),
     );
   }
 
   @override
-  Future<void> join(String groupId, String inviteId, Uint8List head) async {
+  Future<GroupSeatInfo?> seat(String groupId, String person) async {
+    final f = await _get(_person(groupId, person));
+    _cost(reads: 1);
+    if (f == null) return null;
+    return GroupSeatInfo(devices: _readInt(f['n']), index: _readInt(f['i']));
+  }
+
+  @override
+  Future<void> join(GroupInvite invite, Uint8List head, GroupSeat seat) async {
     _size(head, GroupPart.head);
     final me = await signIn();
+    final groupId = invite.groupId;
+    final seatPath = _person(groupId, seat.person);
+    final isReturn = !invite.isForDevice && seat.proof.isNotEmpty;
+    final isNew = !invite.isForDevice && !isReturn;
     try {
       await _commit([
         _set(
           _member(groupId, me, GroupPart.head),
-          {'blob': _bytes(head), 'inv': _str(inviteId), 'v': _int(format)},
+          {
+            'blob': _bytes(head),
+            'inv': _str(invite.id),
+            'v': _int(format),
+            'p': _str(seat.person),
+          },
           isNew: true,
         ),
-        _count(groupId, 1),
+        if (isNew)
+          _plain(seatPath, {
+            'n': _int(1),
+            'h': _str(seat.lock),
+            'i': _int(seat.index),
+          })
+        else if (isReturn)
+          _patch(
+            seatPath,
+            fields: {
+              'h': _str(seat.lock),
+              'i': _int(seat.index),
+              'proof': _str(seat.proof),
+            },
+            add: const {'n': 1},
+          )
+        else
+          _patch(seatPath, add: const {'n': 1}),
+        // La de aparato se gasta al usarla.
+        if (invite.isForDevice) _delete('invites/${invite.id}'),
+        _patch('groups/$groupId',
+            add: {'n': 1, 'pn': isNew ? 1 : 0, 'gen': 1}),
       ]);
-      // Grupo, invitación, veto y mi cabecera.
-      _cost(reads: 4, writes: 2);
+      // Grupo, invitación, quien la creó, veto, persona y mi cabecera.
+      _cost(reads: 6, writes: invite.isForDevice ? 4 : 3);
     } on _Rejected catch (e) {
-      _cost(reads: 4);
-      if (!e.denied && e.code != 'ALREADY_EXISTS') _unexpected(e, 'unirse');
+      _cost(reads: 6);
+      if (!e.denied && !e.missing && e.code != 'ALREADY_EXISTS') {
+        _unexpected(e, 'unirse');
+      }
       // Las reglas no dicen por qué: se mira si es que no cabe nadie más.
       final f = await _get('groups/$groupId');
       _cost(reads: 1);
       if (f == null) throw const GroupException(GroupError.gone);
-      if (_readInt(f['n']) >= 8) throw const GroupException(GroupError.full);
+      final known = await _seatOrNull(groupId, seat.person);
+      if (known != null &&
+          known.devices >= GroupBackend.maxDevicesPerPerson) {
+        throw const GroupException(GroupError.tooManyDevices);
+      }
+      if (_readInt(f['n']) >= GroupBackend.maxDevices ||
+          (known == null && _readInt(f['pn']) >= GroupBackend.maxPersons)) {
+        throw const GroupException(GroupError.full);
+      }
       throw const GroupException(GroupError.expelled);
+    }
+  }
+
+  Future<GroupSeatInfo?> _seatOrNull(String groupId, String person) async {
+    try {
+      return await seat(groupId, person);
+    } on _Rejected {
+      return null;
     }
   }
 
@@ -501,18 +619,20 @@ class FirestoreGroupBackend extends GroupBackend {
         final id = '${doc['name']}'.split('/').last;
         final fields = doc['fields'];
         if (fields is! Map) continue;
-        final (member, part) = switch (id) {
-          _ when id.endsWith('.p') =>
-            (id.substring(0, id.length - 2), GroupPart.progress),
-          _ when id.endsWith('.l') =>
-            (id.substring(0, id.length - 2), GroupPart.list),
-          _ => (id, GroupPart.head),
-        };
+        var part = GroupPart.head, member = id;
+        for (final e in _suffix.entries) {
+          if (e.value.isNotEmpty && id.endsWith(e.value)) {
+            part = e.key;
+            member = id.substring(0, id.length - e.value.length);
+          }
+        }
         out.add(GroupDoc(
           memberId: member,
           part: part,
           blob: _readBytes(fields['blob']),
           at: _readMicros(fields['at']),
+          written: _readMicros(fields['at']) ~/ 1000,
+          person: part == GroupPart.head ? _readStr(fields['p']) : '',
         ));
       }
     }
@@ -532,7 +652,7 @@ class FirestoreGroupBackend extends GroupBackend {
         _set(
           _member(groupId, me, part),
           {'blob': _bytes(blob), 'v': _int(format)},
-          // La cabecera conserva la invitación con la que entró.
+          // La cabecera conserva la invitación con la que entró y su persona.
           only: isHead ? const ['blob', 'v'] : null,
           isNew: isHead ? false : null,
         ),
@@ -556,37 +676,154 @@ class FirestoreGroupBackend extends GroupBackend {
     }
   }
 
+  List<Map<String, dynamic>> _deleteAll(String groupId, String memberId) => [
+        for (final part in GroupPart.values)
+          _delete(_member(groupId, memberId, part)),
+      ];
+
   @override
   Future<void> remove(String groupId, String memberId,
       {bool ban = false}) async {
     final me = await signIn();
-    final docs = [
-      for (final part in GroupPart.values)
-        _delete(_member(groupId, memberId, part)),
-    ];
+    final isMe = memberId == me;
+    // De quién es el aparato que sale y cuántos le quedan a esa persona.
+    Map<String, dynamic>? head;
     try {
-      await _commit([
-        if (ban && memberId != me)
-          _set('groups/$groupId/banned/$memberId', const {}, isNew: true),
-        ...docs,
-        _count(groupId, -1),
-      ]);
-      _cost(reads: 2, writes: docs.length + (ban && memberId != me ? 2 : 1));
-    } on _Rejected catch (e) {
+      head = await _get(_member(groupId, memberId, GroupPart.head));
       _cost(reads: 2);
-      if (!e.denied && !e.missing) _unexpected(e, 'salir');
-      if (memberId != me) throw const GroupException(GroupError.notOwner);
-      // Puede que el grupo ya no exista: entonces solo queda retirar lo mío.
-      if (await _get('groups/$groupId') != null) {
-        _cost(reads: 1);
-        throw const GroupException(GroupError.expelled);
+    } on _Rejected catch (e) {
+      _cost(reads: 1);
+      if (!e.denied) _unexpected(e, 'salir');
+      // No me dejan leer: o no soy miembro, o el grupo ya no existe.
+      final left = await _get('groups/$groupId');
+      _cost(reads: 1);
+      if (left != null) {
+        throw GroupException(isMe ? GroupError.expelled : GroupError.notOwner);
       }
+      if (!isMe) throw const GroupException(GroupError.notOwner);
+      // Solo queda retirar lo mío.
       try {
-        await _commit(docs);
-        _cost(reads: 1, writes: docs.length);
+        await _commit(_deleteAll(groupId, me));
+        _cost(reads: 1, writes: GroupPart.values.length);
       } on _Rejected {
         // Ya no quedaba nada.
       }
+      return;
+    }
+    final banDoc = _set('groups/$groupId/banned/$memberId', const {});
+    if (head == null) {
+      if (isMe) throw const GroupException(GroupError.expelled);
+      // Ya no está: como mucho, que no vuelva.
+      try {
+        await _commit([
+          if (ban) banDoc,
+          for (final part in GroupPart.values)
+            if (part != GroupPart.head)
+              _delete(_member(groupId, memberId, part)),
+        ]);
+        _cost(reads: 1, writes: ban ? 4 : 3);
+      } on _Rejected catch (e) {
+        _cost(reads: 1);
+        if (e.denied) throw const GroupException(GroupError.notOwner);
+        _unexpected(e, 'quitar');
+      }
+      return;
+    }
+    final person = _readStr(head['p']);
+    final seatPath = _person(groupId, person);
+    final known = await _get(seatPath);
+    _cost(reads: 1);
+    final isLast = known == null || _readInt(known['n']) <= 1;
+    try {
+      await _commit([
+        if (ban) banDoc,
+        ..._deleteAll(groupId, memberId),
+        if (isLast) _delete(seatPath) else _patch(seatPath, add: const {'n': -1}),
+        _patch(
+          'groups/$groupId',
+          fields: {'out': _str(memberId)},
+          add: {'n': -1, 'pn': isLast ? -1 : 0, 'gen': 1},
+        ),
+      ]);
+      // Grupo, la cabecera que sale y su persona.
+      _cost(reads: 3, writes: GroupPart.values.length + 2 + (ban ? 1 : 0));
+    } on _Rejected catch (e) {
+      _cost(reads: 3);
+      if (!e.denied && !e.missing) _unexpected(e, 'salir');
+      throw GroupException(isMe ? GroupError.expelled : GroupError.notOwner);
+    }
+  }
+
+  @override
+  Future<void> transfer(String groupId, String memberId) async {
+    final me = await signIn();
+    try {
+      await _commit([
+        _patch('groups/$groupId',
+            fields: {'owner': _str(memberId)}, add: const {'gen': 1}),
+        _delete('owners/$me'),
+        _plain('owners/$memberId', {'g': _str(groupId)}),
+      ]);
+      _cost(reads: 4, writes: 3);
+    } on _Rejected catch (e) {
+      _cost(reads: 4);
+      if (e.code == 'ALREADY_EXISTS') {
+        throw const GroupException(GroupError.alreadyOwner);
+      }
+      if (e.missing) throw const GroupException(GroupError.gone);
+      if (e.denied) throw const GroupException(GroupError.notOwner);
+      _unexpected(e, 'traspasar');
+    }
+  }
+
+  @override
+  Future<void> claim(String groupId) async {
+    final me = await signIn();
+    final f = await _get('groups/$groupId');
+    _cost(reads: 1);
+    if (f == null) throw const GroupException(GroupError.gone);
+    final old = _readStr(f['owner']);
+    if (old == me) throw const GroupException(GroupError.notOwner);
+    Future<void> attempt() => _commit([
+          _patch('groups/$groupId',
+              fields: {'owner': _str(me)}, add: const {'gen': 1}),
+          _plain('owners/$me', {'g': _str(groupId)}),
+          _delete('owners/$old'),
+        ]);
+    try {
+      try {
+        await attempt();
+      } on _Rejected catch (e) {
+        if (e.code != 'ALREADY_EXISTS') rethrow;
+        _cost(reads: 4);
+        // Consto como dueño de otro grupo: si ya no lo soy, se limpia.
+        final mine = await _get('owners/$me');
+        final other =
+            mine == null ? null : await _get('groups/${_readStr(mine['g'])}');
+        _cost(reads: 2);
+        if (other != null && _readStr(other['owner']) == me) {
+          throw const GroupException(GroupError.alreadyOwner);
+        }
+        await _commit([_delete('owners/$me')]);
+        _cost(reads: 1, writes: 1);
+        await attempt();
+      }
+      _cost(reads: 4, writes: 3);
+    } on _Rejected catch (e) {
+      _cost(reads: 4);
+      if (e.denied) {
+        // O no soy miembro, o el grupo tiene dueño.
+        try {
+          await _get(_member(groupId, me, GroupPart.head));
+          _cost(reads: 2);
+        } on _Rejected {
+          _cost(reads: 1);
+          throw const GroupException(GroupError.expelled);
+        }
+        throw const GroupException(GroupError.notOwner);
+      }
+      if (e.missing) throw const GroupException(GroupError.gone);
+      _unexpected(e, 'recoger');
     }
   }
 
@@ -614,20 +851,28 @@ class FirestoreGroupBackend extends GroupBackend {
       _unexpected(e, 'borrar');
     }
     // Lo de todos, y mi cabecera al final: mientras existe, puedo retirar lo
-    // de los demás. De ocho en ocho, que es lo que admiten las reglas.
+    // de los demás. De ocho en ocho, para no pasar de lo que las reglas
+    // pueden consultar en una escritura.
     final paths = [
       for (final d in all)
         if (!(d.memberId == me && d.part == GroupPart.head))
           _member(groupId, d.memberId, d.part),
+      for (final p in {
+        for (final d in all)
+          if (d.part == GroupPart.head && d.person.isNotEmpty) d.person,
+      })
+        _person(groupId, p),
     ];
     for (var i = 0; i < paths.length; i += 8) {
       final chunk = paths.sublist(i, i + 8 > paths.length ? paths.length : i + 8);
       try {
         await _commit([for (final p in chunk) _delete(p)]);
-        // Mis partes las borro sin más; para las ajenas las reglas miran
-        // que el grupo ya no existe y que yo estaba en él.
-        final others = chunk.any((p) => !p.contains('/$me.'));
-        _cost(reads: others ? 2 : 0, writes: chunk.length);
+        // Mis partes las borro sin más; para lo demás las reglas miran que
+        // el grupo ya no existe y que yo estaba en él.
+        final mineOnly = chunk.every((p) => p.contains('/members/$me.'));
+        final members = chunk.any(
+            (p) => p.contains('/members/') && !p.contains('/members/$me.'));
+        _cost(reads: mineOnly ? 0 : (members ? 2 : 1), writes: chunk.length);
       } on _Rejected {
         // Lo que quede lo retira cada miembro al enterarse.
       }

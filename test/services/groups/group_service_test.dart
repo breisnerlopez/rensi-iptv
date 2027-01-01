@@ -606,7 +606,7 @@ void main() {
       expect(server.membersOf(server.groups.keys.single), hasLength(1));
       expect(
           server.docs.values.single.values
-              .every((d) => d.memberId == ana.idOf(ana)),
+              .every((d) => d.memberId == ana.deviceOf(ana)),
           isTrue);
       expect(await ana.sync(full: true), isTrue);
       expect([for (final m in ana.service.members) m.name], ['Ana']);
@@ -1134,20 +1134,26 @@ void main() {
       await ana.watch('a-17', 0.4);
       await settle([ana, beto, caro]);
       final g = ana.service.membership!.groupId;
-      final anaId = caro.idOf(ana), betoId = caro.idOf(beto);
+      final anaId = caro.deviceOf(ana), betoId = caro.deviceOf(beto);
+      final betoPerson = caro.idOf(beto);
       // El servicio (o quien lo controle) pone lo de Ana en el sitio de Beto.
       for (final part in [GroupPart.head, GroupPart.progress]) {
         final stolen = server.docs[g]![MemoryGroupServer.keyOf(anaId, part)]!;
         server.docs[g]![MemoryGroupServer.keyOf(betoId, part)] = GroupDoc(
-            memberId: betoId, part: part, blob: stolen.blob, at: server.stamp());
+          memberId: betoId,
+          part: part,
+          blob: stolen.blob,
+          at: server.stamp(),
+          person: part == GroupPart.head ? betoPerson : '',
+        );
       }
       expect(await caro.sync(), isTrue);
-      final seen = caro.service.members.firstWhere((m) => m.id == betoId);
+      final seen = caro.service.members.firstWhere((m) => m.id == betoPerson);
       expect(seen.state, GroupPeerState.damaged);
       expect(seen.name, 'Beto');
-      expect(caro.service.activityOf(betoId), isEmpty);
+      expect(caro.service.activityOf(betoPerson), isEmpty);
       // Y no estropea a nadie más.
-      expect(caro.service.activityOf(anaId), hasLength(1));
+      expect(caro.service.activityOf(caro.idOf(ana)), hasLength(1));
     });
 
     test('un documento de una versión posterior se ignora sin borrar lo que '
@@ -1192,7 +1198,7 @@ void main() {
       });
       expect(await ana.sync(), isTrue);
       expect(ana.service.members.last.state, GroupPeerState.ok);
-      expect(ana.service.activityOf(m.memberId).single.key, 'm:603');
+      expect(ana.service.activityOf(m.person).single.key, 'm:603');
     });
 
     test('un apodo ajeno desmesurado se recorta al enseñarlo', () async {

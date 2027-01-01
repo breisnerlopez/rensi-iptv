@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:rensi_iptv/services/groups/firestore_group_backend.dart';
 import 'package:rensi_iptv/services/groups/group_backend.dart';
 import 'package:rensi_iptv/services/groups/group_endpoints.dart';
+import 'package:rensi_iptv/services/groups/group_person.dart';
 
 import '../../../tool/fake_grupos/fake_firestore.dart';
 import '../../../tool/fake_grupos/memory_group_backend.dart';
@@ -51,10 +53,7 @@ class MemoryWorld extends GroupWorld {
   int get writes => server.writes;
   @override
   bool get isEmpty =>
-      server.groups.isEmpty &&
-      server.docs.isEmpty &&
-      server.owners.isEmpty &&
-      server.invites.isEmpty;
+      server.groups.isEmpty && server.docs.isEmpty && server.owners.isEmpty;
 }
 
 class MemoryIdentity extends GroupIdentityStore {
@@ -157,6 +156,48 @@ class LoopbackWorld extends FirestoreWorld {
         ..bodyBytes = body;
 }
 
+final _people = Expando<GroupPerson>();
+final _seeds = Random(7);
+
+/// Atajos para las pruebas: cada aparato es, salvo que se diga, una persona
+/// distinta.
+extension GroupBackendTesting on GroupBackend {
+  GroupPerson get person => _people[this] ??= GroupPerson(
+      Uint8List.fromList(List.generate(32, (_) => _seeds.nextInt(256))));
+  set person(GroupPerson p) => _people[this] = p;
+
+  Future<void> make(String groupId, Uint8List meta, Uint8List head) =>
+      createGroup(groupId, meta, head,
+          GroupSeat(person: person.id, lock: person.lock(0)));
+
+  /// Entra como lo haría la app: mira la invitación y, si la persona ya
+  /// estuvo, vuelve a su sitio.
+  Future<void> enter(String groupId, String inviteId, Uint8List head) async {
+    final found = await findInvite(inviteId);
+    final invite = GroupInvite(
+      id: inviteId,
+      groupId: groupId,
+      wrappedKey: found?.wrappedKey ?? Uint8List(0),
+      expires: found?.expires ?? DateTime.utc(2000),
+      person: found?.person ?? '',
+    );
+    final p = person;
+    final known = invite.isForDevice ? null : await seat(groupId, p.id);
+    return join(
+      invite,
+      head,
+      known == null
+          ? GroupSeat(person: p.id, lock: p.lock(0))
+          : GroupSeat(
+              person: p.id,
+              lock: p.lock(known.index + 1),
+              index: known.index + 1,
+              proof: p.proof(known.index),
+            ),
+    );
+  }
+}
+
 Uint8List bytes(String s) => Uint8List.fromList(utf8.encode(s));
 
 Matcher failsWith(GroupError error) =>
@@ -182,7 +223,7 @@ void groupBackendContract(String name, GroupWorld Function() make) {
 
     /// Ana crea `g1` e invita con `inv1`.
     Future<void> casa() async {
-      await ana.createGroup('g1', bytes('meta'), bytes('ana'));
+      await ana.make('g1', bytes('meta'), bytes('ana'));
       await ana.putInvite(invite('inv1', 'g1'));
     }
 
@@ -211,7 +252,7 @@ void groupBackendContract(String name, GroupWorld Function() make) {
     });
 
     test('quien crea el grupo es su dueño y su primer miembro', () async {
-      await ana.createGroup('g1', bytes('meta'), bytes('ana'));
+      await ana.make('g1', bytes('meta'), bytes('ana'));
       final info = await ana.group('g1');
       expect(info.ownerId, await ana.signIn());
       expect(utf8.decode(info.meta), 'meta');
@@ -223,13 +264,13 @@ void groupBackendContract(String name, GroupWorld Function() make) {
     });
 
     test('una identidad, un grupo creado a la vez', () async {
-      await ana.createGroup('g1', bytes('meta'), bytes('ana'));
+      await ana.make('g1', bytes('meta'), bytes('ana'));
       await expectLater(
-          ana.createGroup('g2', bytes('meta'), bytes('ana')),
+          ana.make('g2', bytes('meta'), bytes('ana')),
           failsWith(GroupError.alreadyOwner));
       await expectLater(ana.group('g2'), failsWith(GroupError.gone));
       await ana.deleteGroup('g1');
-      await ana.createGroup('g2', bytes('meta'), bytes('ana'));
+      await ana.make('g2', bytes('meta'), bytes('ana'));
       expect((await ana.group('g2')).gen, 1);
     });
 
@@ -280,7 +321,7 @@ void groupBackendContract(String name, GroupWorld Function() make) {
     test('anular una invitación: solo quien la creó; la que no existe no '
         'molesta', () async {
       await casa();
-      await beto.join('g1', 'inv1', bytes('beto'));
+      await beto.enter('g1', 'inv1', bytes('beto'));
       try {
         await beto.deleteInvite('inv1');
       } on GroupException catch (e) {
@@ -294,7 +335,7 @@ void groupBackendContract(String name, GroupWorld Function() make) {
 
     test('con invitación viva se entra, y consta en el grupo', () async {
       await casa();
-      await beto.join('g1', 'inv1', bytes('beto'));
+      await beto.enter('g1', 'inv1', bytes('beto'));
       expect((await ana.group('g1')).gen, 2);
       final docs = await beto.read('g1');
       expect({for (final d in docs) utf8.decode(d.blob)}, {'ana', 'beto'});
@@ -304,37 +345,303 @@ void groupBackendContract(String name, GroupWorld Function() make) {
     test('no se entra dos veces, ni sin invitación, ni con la de otro grupo, '
         'ni con una caducada', () async {
       await casa();
-      await beto.createGroup('g2', bytes('meta'), bytes('beto'));
+      await beto.make('g2', bytes('meta'), bytes('beto'));
       await beto.putInvite(invite('inv-de-g2', 'g2'));
       await expectLater(
-          caro.join('g1', 'no-existe', bytes('caro')), failsSomehow);
+          caro.enter('g1', 'no-existe', bytes('caro')), failsSomehow);
       await expectLater(
-          caro.join('g1', 'inv-de-g2', bytes('caro')), failsSomehow);
-      await expectLater(caro.join('g1', '', bytes('caro')), failsSomehow);
+          caro.enter('g1', 'inv-de-g2', bytes('caro')), failsSomehow);
+      await expectLater(caro.enter('g1', '', bytes('caro')), failsSomehow);
       world.advance(const Duration(hours: 49));
-      await expectLater(caro.join('g1', 'inv1', bytes('caro')), failsSomehow);
+      await expectLater(caro.enter('g1', 'inv1', bytes('caro')), failsSomehow);
       await expectLater(caro.read('g1'), failsWith(GroupError.expelled));
       expect((await ana.group('g1')).gen, 1);
       // Con una nueva sí; y repetir no la mete otra vez.
       await ana.putInvite(invite('inv3', 'g1'));
-      await caro.join('g1', 'inv3', bytes('caro'));
-      await expectLater(caro.join('g1', 'inv3', bytes('caro')), failsSomehow);
+      await caro.enter('g1', 'inv3', bytes('caro'));
+      await expectLater(caro.enter('g1', 'inv3', bytes('caro')), failsSomehow);
       expect((await ana.group('g1')).gen, 2);
     });
 
-    test('caben ocho y ni uno más', () async {
+    test('caben ocho personas y ni una más', () async {
       await casa();
       for (var i = 0; i < 7; i++) {
-        await world.device().join('g1', 'inv1', bytes('m$i'));
+        await world.device().enter('g1', 'inv1', bytes('m$i'));
       }
-      await expectLater(world.device().join('g1', 'inv1', bytes('noveno')),
+      await expectLater(world.device().enter('g1', 'inv1', bytes('novena')),
           failsWith(GroupError.full));
+      final info = await ana.group('g1');
+      expect([info.persons, info.devices], [8, 8]);
       expect(await ana.read('g1'), hasLength(8));
+    });
+
+    GroupInvite mine(String id, GroupBackend from,
+            {Duration life = const Duration(minutes: 9)}) =>
+        GroupInvite(
+          id: id,
+          groupId: 'g1',
+          wrappedKey: bytes('clave-y-semilla'),
+          expires: world.now.add(life),
+          person: from.person.id,
+        );
+
+    test('otro aparato mío: cualquier miembro se invita a sí mismo, entra '
+        'como la misma persona y el código se gasta', () async {
+      await casa();
+      await beto.enter('g1', 'inv1', bytes('beto'));
+      // Beto no lleva el grupo, pero mete su otro aparato.
+      await beto.putInvite(mine('mio', beto));
+      final tv = world.device()..person = beto.person;
+      await tv.enter('g1', 'mio', bytes('tv de beto'));
+      final info = await ana.group('g1');
+      expect([info.persons, info.devices, info.gen], [2, 3, 3]);
+      final heads = {
+        for (final d in await ana.read('g1'))
+          if (d.part == GroupPart.head) d.memberId: d.person,
+      };
+      expect(heads[await tv.signIn()], beto.person.id);
+      expect(heads[await beto.signIn()], beto.person.id);
+      expect(heads[await ana.signIn()], ana.person.id);
+      expect((await ana.seat('g1', beto.person.id))!.devices, 2);
+      // De un solo uso.
+      expect(await caro.findInvite('mio'), isNull);
+      final otra = world.device()..person = beto.person;
+      await expectLater(otra.enter('g1', 'mio', bytes('x')), failsSomehow);
+    });
+
+    test('la invitación de aparato no sirve para meter a otra persona, ni '
+        'dura más de diez minutos, ni se hace a nombre de otro', () async {
+      await casa();
+      await beto.enter('g1', 'inv1', bytes('beto'));
+      await expectLater(
+          beto.putInvite(mine('larga', beto, life: const Duration(minutes: 11))),
+          failsSomehow);
+      await expectLater(beto.putInvite(mine('de-ana', ana)), failsSomehow);
+      await expectLater(caro.putInvite(mine('de-fuera', caro)), failsSomehow);
+      await beto.putInvite(mine('mio', beto));
+      // Caro la usa diciendo ser ella misma: no entra.
+      await expectLater(
+          caro.join(mine('mio', beto), bytes('caro'),
+              GroupSeat(person: caro.person.id, lock: caro.person.lock(0))),
+          failsSomehow);
+      await expectLater(caro.read('g1'), failsWith(GroupError.expelled));
+      expect((await ana.group('g1')).persons, 2);
+      // Caducada tampoco.
+      world.advance(const Duration(minutes: 10));
+      final tv = world.device()..person = beto.person;
+      await expectLater(tv.enter('g1', 'mio', bytes('tv')), failsSomehow);
+    });
+
+    test('con la invitación general no se entra como alguien que ya está',
+        () async {
+      await casa();
+      await beto.enter('g1', 'inv1', bytes('beto'));
+      // Caro conoce la etiqueta de Beto (la ve cualquier miembro), no su
+      // semilla.
+      final fake = GroupPerson(Uint8List(32));
+      await expectLater(
+          caro.join(
+              GroupInvite(
+                  id: 'inv1',
+                  groupId: 'g1',
+                  wrappedKey: Uint8List(0),
+                  expires: world.now),
+              bytes('caro'),
+              GroupSeat(
+                person: beto.person.id,
+                lock: fake.lock(1),
+                index: 1,
+                proof: fake.proof(0),
+              )),
+          failsSomehow);
+      await expectLater(
+          caro.join(
+              GroupInvite(
+                  id: 'inv1',
+                  groupId: 'g1',
+                  wrappedKey: Uint8List(0),
+                  expires: world.now),
+              bytes('caro'),
+              GroupSeat(person: beto.person.id, lock: fake.lock(0))),
+          failsSomehow);
+      expect((await ana.seat('g1', beto.person.id))!.devices, 1);
+    });
+
+    test('quien restaura su copia vuelve a su sitio: misma persona, y la '
+        'prueba no sirve dos veces', () async {
+      await casa();
+      await beto.enter('g1', 'inv1', bytes('beto'));
+      final nuevo = world.device()..person = beto.person;
+      await nuevo.enter('g1', 'inv1', bytes('beto, restaurado'));
+      final info = await ana.group('g1');
+      expect([info.persons, info.devices], [2, 3]);
+      final seat = (await ana.seat('g1', beto.person.id))!;
+      expect([seat.devices, seat.index], [2, 1]);
+      // Quien vio pasar la prueba no puede repetirla.
+      await expectLater(
+          caro.join(
+              GroupInvite(
+                  id: 'inv1',
+                  groupId: 'g1',
+                  wrappedKey: Uint8List(0),
+                  expires: world.now),
+              bytes('caro'),
+              GroupSeat(
+                person: beto.person.id,
+                lock: GroupPerson(Uint8List(32)).lock(0),
+                index: 2,
+                proof: beto.person.proof(0),
+              )),
+          failsSomehow);
+      // Y con la siguiente, otra vez.
+      final otro = world.device()..person = beto.person;
+      await otro.enter('g1', 'inv1', bytes('tercero'));
+      expect((await ana.seat('g1', beto.person.id))!.devices, 3);
+    });
+
+    test('una persona, cuatro aparatos como mucho', () async {
+      await casa();
+      for (var i = 0; i < 3; i++) {
+        await ana.putInvite(mine('mio$i', ana));
+        final d = world.device()..person = ana.person;
+        await d.enter('g1', 'mio$i', bytes('ana $i'));
+      }
+      await ana.putInvite(mine('mio4', ana));
+      final quinto = world.device()..person = ana.person;
+      await expectLater(quinto.enter('g1', 'mio4', bytes('ana 5')),
+          failsWith(GroupError.tooManyDevices));
+      final info = await ana.group('g1');
+      expect([info.persons, info.devices], [1, 4]);
+    });
+
+    test('un aparato quita a otro de su misma persona, y a nadie más',
+        () async {
+      await casa();
+      await beto.enter('g1', 'inv1', bytes('beto'));
+      await caro.enter('g1', 'inv1', bytes('caro'));
+      final viejo = world.device()..person = beto.person;
+      await viejo.enter('g1', 'inv1', bytes('el de antes'));
+      await viejo.put('g1', GroupPart.progress, bytes('p'));
+      await expectLater(caro.remove('g1', await viejo.signIn()),
+          failsWith(GroupError.notOwner));
+      await expectLater(
+          beto.remove('g1', await caro.signIn()), failsWith(GroupError.notOwner));
+      await beto.remove('g1', await viejo.signIn());
+      final info = await ana.group('g1');
+      expect([info.persons, info.devices], [3, 3]);
+      expect((await ana.seat('g1', beto.person.id))!.devices, 1);
+      expect(
+          (await ana.read('g1')).where((d) => d.memberId == _idOf(viejo)),
+          isEmpty);
+      await expectLater(viejo.read('g1'), failsWith(GroupError.expelled));
+      // El último aparato de una persona se lleva a la persona.
+      await beto.remove('g1', await beto.signIn());
+      expect(await ana.seat('g1', beto.person.id), isNull);
+      expect((await ana.group('g1')).persons, 2);
+    });
+
+    test('las invitaciones de quien ya no está dejan de valer', () async {
+      await casa();
+      await beto.enter('g1', 'inv1', bytes('beto'));
+      await beto.putInvite(mine('mio', beto));
+      await ana.remove('g1', await beto.signIn(), ban: true);
+      final tv = world.device()..person = beto.person;
+      await expectLater(tv.enter('g1', 'mio', bytes('tv')), failsSomehow);
+      await expectLater(tv.read('g1'), failsWith(GroupError.expelled));
+    });
+
+    test('traspaso: quien lleva el grupo lo pasa a otro miembro, y desde '
+        'entonces manda el otro', () async {
+      await casa();
+      await beto.enter('g1', 'inv1', bytes('beto'));
+      await caro.enter('g1', 'inv1', bytes('caro'));
+      final b = await beto.signIn(), c = await caro.signIn();
+      await expectLater(
+          beto.transfer('g1', c), failsWith(GroupError.notOwner));
+      await expectLater(
+          ana.transfer('g1', 'nadie'), failsWith(GroupError.notOwner));
+      await ana.transfer('g1', b);
+      final info = await caro.group('g1');
+      expect(info.ownerId, b);
+      expect(info.gen, 4);
+      // Ana ya no invita ni quita; Beto sí.
+      await expectLater(
+          ana.putInvite(invite('inv2', 'g1')), failsWith(GroupError.notOwner));
+      await expectLater(
+          ana.remove('g1', c, ban: true), failsWith(GroupError.notOwner));
+      await beto.putInvite(invite('inv3', 'g1'));
+      await beto.remove('g1', c, ban: true);
+      // Ana queda libre para crear otro; Beto, no.
+      await ana.remove('g1', await ana.signIn());
+      await ana.make('g2', bytes('meta'), bytes('ana'));
+      await expectLater(beto.make('g3', bytes('meta'), bytes('beto')),
+          failsWith(GroupError.alreadyOwner));
+    });
+
+    test('no se traspasa a quien ya lleva otro grupo', () async {
+      await casa();
+      await beto.make('g2', bytes('meta'), bytes('beto'));
+      await beto.putInvite(invite('inv2', 'g2'));
+      await ana.putInvite(mine('x', ana));
+      final otro = world.device();
+      await otro.make('g3', bytes('meta'), bytes('otro'));
+      await otro.enter('g1', 'inv1', bytes('otro'));
+      await expectLater(ana.transfer('g1', await otro.signIn()),
+          failsWith(GroupError.alreadyOwner));
+      expect((await ana.group('g1')).ownerId, await ana.signIn());
+    });
+
+    test('grupo sin dueño: mientras quien lo lleva da señal, nadie lo recoge; '
+        'tras 45 días callado, un miembro sí', () async {
+      await casa();
+      await beto.enter('g1', 'inv1', bytes('beto'));
+      await expectLater(beto.claim('g1'), failsWith(GroupError.notOwner));
+      await expectLater(caro.claim('g1'), failsSomehow);
+      world.advance(const Duration(days: 44));
+      await expectLater(beto.claim('g1'), failsWith(GroupError.notOwner));
+      // Ana da señal: vuelve a empezar la cuenta.
+      await ana.put('g1', GroupPart.head, bytes('ana sigue'));
+      world.advance(const Duration(days: 44));
+      await expectLater(beto.claim('g1'), failsWith(GroupError.notOwner));
+      world.advance(const Duration(days: 2));
+      await beto.claim('g1');
+      expect((await ana.group('g1')).ownerId, await beto.signIn());
+      // Quien lo recoge da señal enseguida: si no, se lo podrían recoger a él.
+      await beto.put('g1', GroupPart.head, bytes('beto lo lleva'));
+      await beto.putInvite(invite('inv9', 'g1'));
+      // Ana vuelve: es un miembro más, y puede crear otro grupo.
+      await expectLater(
+          ana.putInvite(invite('inv8', 'g1')), failsWith(GroupError.notOwner));
+      await expectLater(ana.claim('g1'), failsWith(GroupError.notOwner));
+      await ana.make('g2', bytes('meta'), bytes('ana'));
+    });
+
+    test('grupo sin dueño: si quien lo lleva se fue sin pasarlo, se recoge '
+        'ya', () async {
+      await casa();
+      await beto.enter('g1', 'inv1', bytes('beto'));
+      await ana.remove('g1', await ana.signIn());
+      await ana.deleteInvite('inv1');
+      await beto.claim('g1');
+      expect((await beto.group('g1')).ownerId, await beto.signIn());
+      await beto.deleteGroup('g1');
+      expect(world.isEmpty, isTrue);
+    });
+
+    test('el reparto de claves es un documento más de cada aparato',
+        () async {
+      await casa();
+      await beto.enter('g1', 'inv1', bytes('beto'));
+      await ana.put('g1', GroupPart.keys, bytes('reparto'));
+      final got = (await beto.read('g1'))
+          .singleWhere((d) => d.part == GroupPart.keys);
+      expect(got.memberId, await ana.signIn());
+      expect(utf8.decode(got.blob), 'reparto');
     });
 
     test('cada uno escribe solo lo suyo, en tres partes', () async {
       await casa();
-      await beto.join('g1', 'inv1', bytes('beto'));
+      await beto.enter('g1', 'inv1', bytes('beto'));
       await beto.put('g1', GroupPart.progress, bytes('avances de beto'));
       await beto.put('g1', GroupPart.list, bytes('lista de beto'));
       final me = await beto.signIn();
@@ -358,7 +665,7 @@ void groupBackendContract(String name, GroupWorld Function() make) {
     test('«lo escrito después de»: ni se repite lo ya visto ni se pierde lo '
         'nuevo', () async {
       await casa();
-      await beto.join('g1', 'inv1', bytes('beto'));
+      await beto.enter('g1', 'inv1', bytes('beto'));
       var since = 0;
       Future<List<String>> fresh() async {
         final docs = await ana.read('g1', since: since);
@@ -414,7 +721,7 @@ void groupBackendContract(String name, GroupWorld Function() make) {
     test('quien sale no deja nada, y puede volver con una invitación',
         () async {
       await casa();
-      await beto.join('g1', 'inv1', bytes('beto'));
+      await beto.enter('g1', 'inv1', bytes('beto'));
       await beto.put('g1', GroupPart.progress, bytes('p'));
       await beto.put('g1', GroupPart.list, bytes('l'));
       final me = await beto.signIn();
@@ -423,15 +730,15 @@ void groupBackendContract(String name, GroupWorld Function() make) {
       expect((await ana.group('g1')).gen, 3);
       await expectLater(beto.read('g1'), failsWith(GroupError.expelled));
       world.advance(const Duration(minutes: 2));
-      await beto.join('g1', 'inv1', bytes('beto'));
+      await beto.enter('g1', 'inv1', bytes('beto'));
       expect(await beto.read('g1'), hasLength(2));
     });
 
     test('solo el dueño quita a otro; el quitado no vuelve con esa identidad',
         () async {
       await casa();
-      await beto.join('g1', 'inv1', bytes('beto'));
-      await caro.join('g1', 'inv1', bytes('caro'));
+      await beto.enter('g1', 'inv1', bytes('beto'));
+      await caro.enter('g1', 'inv1', bytes('caro'));
       await caro.put('g1', GroupPart.progress, bytes('p'));
       final c = await caro.signIn();
       await expectLater(
@@ -444,7 +751,7 @@ void groupBackendContract(String name, GroupWorld Function() make) {
           caro.put('g1', GroupPart.progress, bytes('x')),
           failsWith(GroupError.expelled));
       await expectLater(
-          caro.join('g1', 'inv1', bytes('caro')),
+          caro.enter('g1', 'inv1', bytes('caro')),
           failsWith(GroupError.expelled));
       // Beto sigue.
       expect(await beto.read('g1'), hasLength(2));
@@ -452,7 +759,7 @@ void groupBackendContract(String name, GroupWorld Function() make) {
 
     test('borrar el grupo: solo el dueño, y no queda nada', () async {
       await casa();
-      await beto.join('g1', 'inv1', bytes('beto'));
+      await beto.enter('g1', 'inv1', bytes('beto'));
       await beto.put('g1', GroupPart.progress, bytes('p'));
       await expectLater(beto.deleteGroup('g1'), failsWith(GroupError.notOwner));
       await ana.deleteInvite('inv1');
@@ -487,7 +794,7 @@ void groupBackendContract(String name, GroupWorld Function() make) {
       await expectLater(ana.group('g1'), failsWith(GroupError.quota));
       await expectLater(beto.findInvite('inv1'), failsWith(GroupError.quota));
       await expectLater(
-          beto.join('g1', 'inv1', bytes('beto')), failsWith(GroupError.quota));
+          beto.enter('g1', 'inv1', bytes('beto')), failsWith(GroupError.quota));
       world.exhausted = false;
       expect(await ana.read('g1'), hasLength(1));
     });
@@ -504,7 +811,7 @@ void groupBackendContract(String name, GroupWorld Function() make) {
       await casa();
       await beto.findInvite('inv1');
       await beto.group('g1');
-      await beto.join('g1', 'inv1', bytes('beto'));
+      await beto.enter('g1', 'inv1', bytes('beto'));
       await beto.read('g1');
       await beto.put('g1', GroupPart.progress, bytes('p'));
       world.advance(const Duration(minutes: 2));
@@ -525,7 +832,7 @@ void groupBackendContract(String name, GroupWorld Function() make) {
       await beto.put('g1', GroupPart.progress, bytes('p2'));
       expect([world.reads - r, world.writes - w], [1, 1]);
       // Lo raro también se cuenta: quitar, salir y borrar.
-      await caro.join('g1', 'inv1', bytes('caro'));
+      await caro.enter('g1', 'inv1', bytes('caro'));
       await caro.put('g1', GroupPart.list, bytes('l'));
       await ana.remove('g1', await caro.signIn(), ban: true);
       await beto.remove('g1', await beto.signIn());
@@ -537,6 +844,12 @@ void groupBackendContract(String name, GroupWorld Function() make) {
     });
   });
 }
+
+String _idOf(GroupBackend b) => switch (b) {
+      MemoryGroupBackend m => m.uid,
+      FirestoreGroupBackend f => f.uid,
+      _ => '',
+    };
 
 abstract final class _Total {
   static int reads = 0, writes = 0;

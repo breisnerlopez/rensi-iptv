@@ -70,7 +70,7 @@ class GroupScheduler with WidgetsBindingObserver {
       _app = GroupScheduler(service)..start();
     } catch (e) {
       // Los grupos nunca impiden abrir la app.
-      debugPrint('grupos: no arrancan ($e)');
+      debugPrint('grupos: no arrancan (${e.runtimeType})');
     }
   }
 
