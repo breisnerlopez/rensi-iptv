@@ -196,6 +196,71 @@ El descubrimiento no está en el cliente: lo da `PhoneSenderService.discover()`
   certificado y el id de la TV, están en el almacén cifrado del sistema, no en
   las preferencias: no hay clave que excluir.
 
+## Reglas que la base hace cumplir (tras la revisión de seguridad)
+
+Ninguna depende de que cada orden se acuerde: están en el despacho y en la
+emisión de avisos.
+
+- **App cerrada con PIN** (`AppCommands.locked`): toda orden de fuera contesta
+  `locked` y no sale ningún aviso.
+- **Canario** (`AppCommands.secrets` + `leaks`): una respuesta o un aviso que
+  contenga el usuario, la clave o el servidor de la lista activa, o cualquier
+  dirección que no sea una carátula de `image.tmdb.org`, NO se envía (la orden
+  contesta `failed`). Hoy se apuntan los de la lista ACTIVA; los de otras
+  listas guardadas los cubre solo la regla de direcciones.
+- **Avisos con permiso e interruptor por TEMA**: `HubEvents.define(tema,
+  regla)`; un tema sin declarar no lo escucha nadie. La regla se mira al
+  suscribir Y en cada envío, con el pase releído (`CommandContext.refresh`):
+  «Olvidar», quitar un permiso o apagar valen desde el siguiente aviso.
+  `player`: quien puede `bring` con `cast_handoff`, o `control` con
+  `companion_control`. Los temas `text` y `state` los declara su área.
+- **Apagar `companion_web`** cierra los sockets abiertos y rechaza órdenes.
+- **`item.open` de una en una** por cualquier puerta (`busy`) y **10 por
+  minuto entre todos** (`rate`): abrir puede hacer que la TV consulte a su
+  proveedor.
+- **El origen solo suelta cuando el destino YA reproduce**: `push()` de la
+  extensión del relevo no contesta `opened` hasta ver `st: playing` en
+  `player.now`; si no llega en 20 s pide `player.release` al destino y contesta
+  `timeout`. Quien use `call('item.open')` a mano tiene que hacer lo mismo.
+- **El `deviceId` no da derecho a nada**: lo declara quien llega. Ya no retira
+  el pase de otro aparato que diga el mismo; un aparato que vuelve a
+  emparejarse deja su pase viejo en la lista hasta «Olvidar».
+- **Cada puerta, sus pases**: el de un navegador no vale por el canal cifrado
+  (ni al reiniciar) y el de un aparato no vale por HTTP. Dos pestañas por pase.
+- **Guarda de puertos**: cuenta cada mención de una clase que abre puertos
+  (también tear-offs, alias y sockets crudos), por archivo y con tope.
+
+### Decisiones con las caras
+
+- **Una orden, un interruptor.** `item.open` / `player.now` / `player.release`
+  son de «Enviar a otro aparato» (`cast_handoff`, permisos `send` / `bring`).
+  La cara app añade `item.watch {ref, pos?}` y `player.stop` con
+  `companion_control` y permiso `control`, sobre el mismo `AppHandoffHost`.
+  No se mezclan interruptores en una misma orden.
+- **Enganche al arrancar**: `CastReceiverRuntime.beforeStart.add((runtime) { … })` (se
+  ejecuta antes de cada arranque; idempotente) y, dentro, `areas.add(...)` y
+  `AppCommands.instance.events.define(...)`.
+- **Pegar claves desde la web** (`text.offer {value}` → `accepted` ·
+  `rejected | timeout | no_field`): la orden vive en el área de texto (cara
+  app); la pregunta en pantalla la pinta la cara de pantallas de TV detrás de
+  una interfaz que declara el área de texto. La base no la implementa: ya
+  garantiza que el valor no vuelve en ninguna respuesta ni aviso si coincide
+  con un secreto apuntado.
+
+### Límites conocidos (documentados, no corregidos aquí)
+
+- El primer emparejamiento por código no autentica a la TV ante quien envía y
+  el código se puede adivinar sin conexión por quien esté en medio en ese
+  instante (heredado del protocolo publicado).
+- El código de 6 cifras de la TV (canal cifrado) se frena por conexión y
+  vale hasta el siguiente emparejado. El de la puerta HTTP: 5 fallos lo
+  queman, 6 intentos por minuto y dirección y 20 por minuto entre todas.
+- La cookie del navegador va en claro y los navegadores no la separan por
+  puerto: otra página servida desde la MISMA IP en otro puerto la recibiría.
+- Los 7 servidores antiguos siguen escuchando en todas las interfaces y el
+  LOAD teléfono → TV sigue llevando dirección, usuario y clave dentro del
+  canal cifrado. Ambos se corrigen en `feat/servicio-control-migracion`.
+
 ## Puerta HTTP (navegadores)
 
 `lib/services/local_hub/{lan_listener,hub_gate,local_hub}.dart`. Puerto 48656
@@ -208,7 +273,8 @@ POST /api/v1/pair    {s | code, name}   → 200 {ok, r:{role, commands}} + cooki
 POST /api/v1/leave                      → olvida este navegador
 GET  /api/v1/ws      (cookie)           → {i, m, a}  ⇄  {i, ok, e?, r?}   ·   {ev, d}
 GET|POST /o/<ruta>                      → página de un solo uso
-GET  lo demás                           → `pages` (archivos de la cara web) o 404
+GET  /api/v1/me      (cookie)           → 200 {ok, r:{role, commands, tv?}} · 401 · 404 apagado
+GET  lo demás                           → `HubPages` (archivos de la cara web) o 404
 ```
 
 ```dart
@@ -220,6 +286,12 @@ Future<OneTimeSession?> publishOnce({required OneTimePage page,
     Duration life, int maxTries});
 ```
 
+- **Archivos de la página** (`hub_pages.dart`): `HubPages({ruta: HubPage(tipo,
+  bytes)})`; solo ruta exacta, `/` = `/index.html`. `runtime.loadCompanionPages()` (lo llama la cara web
+  desde su enganche de `beforeStart`) los carga de
+  `assets/companion/manifest.json` (`{"v": n, "files": {"/index.html":
+  "text/html; charset=utf-8", …}}`) + `assets/companion<ruta>`. CSP fija, con
+  `connect-src 'self' ws://<Host>` solo si el `Host` es una IP con puerto.
 - **Invitación**: el QR lleva un secreto de 128 bits tras `#` (el navegador no
   lo manda al pedir la página); quien no escanea escribe 6 cifras. Un uso,
   5 minutos, 5 fallos la queman, 6 intentos por minuto y dirección.

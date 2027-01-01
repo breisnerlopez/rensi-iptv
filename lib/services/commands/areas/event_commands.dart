@@ -14,6 +14,8 @@ List<AppCommand> eventCommands(HubEvents events) {
         for (final t in (a['topics'] as List? ?? const []))
           if (t is String && HubTopic.all.contains(t)) t
       ];
+  // El permiso y el interruptor son de cada TEMA (HubEvents.define): se miran
+  // aquí, al suscribir, y otra vez en cada envío.
   return [
     AppCommand(
       name: EventCommands.subscribe,
@@ -22,10 +24,14 @@ List<AppCommand> eventCommands(HubEvents events) {
       args: const {'topics': CommandArg(ArgType.list, required: true, max: 8)},
       run: (c, a) {
         final connection = c.connection, send = c.send;
-        final topics = topicsOf(a);
+        final asked = topicsOf(a);
         // Solo por una conexión que se queda abierta.
-        if (connection == null || send == null || topics.isEmpty) {
+        if (connection == null || send == null || asked.isEmpty) {
           return const CommandResult.error(CommandError.bad);
+        }
+        final topics = asked.where((t) => events.allows(t, c)).toList();
+        if (topics.isEmpty) {
+          return const CommandResult.error(CommandError.forbidden);
         }
         return events.subscribe(connection, c, send, topics)
             ? CommandResult.ok({'topics': topics})

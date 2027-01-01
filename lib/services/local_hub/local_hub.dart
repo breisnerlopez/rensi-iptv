@@ -65,6 +65,10 @@ class LocalHub {
   /// Abre o cierra el puerto según haga falta. Llamar al arrancar, al cambiar
   /// el interruptor y al olvidar un pase.
   Future<void> sync() => _busy = _busy.then((_) async {
+        // Lo caducado deja de contar (y de tener el puerto abierto).
+        sessions.prune();
+        // Apagado: ni una orden más por los sockets que ya estaban abiertos.
+        if (!(webEnabled?.call() ?? false)) gate.dropAll();
         if (_wanted && _lan == null) {
           // El puerto de siempre si está libre (los marcadores del navegador
           // siguen valiendo); si no, uno cualquiera.
@@ -73,12 +77,17 @@ class LocalHub {
           if (lan == null) return;
           lan.requests.listen(gate.handle, onError: (_) {});
           _lan = lan;
+          _tick ??= Timer.periodic(const Duration(minutes: 5), (_) => sync());
         } else if (!_wanted && _lan != null) {
           final lan = _lan;
           _lan = null;
+          _tick?.cancel();
+          _tick = null;
           await lan?.close();
         }
       });
+
+  Timer? _tick;
 
   void _release() {
     if (_holds > 0) _holds--;
@@ -151,6 +160,8 @@ class LocalHub {
   Future<void> stop() async {
     _holds = 0;
     _inviting = false;
+    _tick?.cancel();
+    _tick = null;
     await gate.close();
     await sync();
     final lan = _lan;
