@@ -220,7 +220,7 @@ RemoteTextTarget? focusedTextTarget() {
 /// desde fuera. Se mira por lo que ES la ruta (una ventana emergente con su
 /// barrera), no por una lista de nombres: un diálogo nuevo queda cubierto sin
 /// que nadie se acuerde de apuntarlo. Lo único emergente que sí se recorre
-/// desde fuera son las hojas de opciones de Flutter, que no confirman nada.
+/// desde fuera son los paneles que su pantalla marcó con `RemoteNavigable`.
 bool tvDialogOnTop([NavigatorState? navigator]) {
   final nav = navigator ?? appNavigatorKey.currentState;
   if (nav == null) return false;
@@ -229,7 +229,9 @@ bool tvDialogOnTop([NavigatorState? navigator]) {
     top = r;
     return true;
   });
-  return top is PopupRoute && top is! ModalBottomSheetRoute;
+  return top is PopupRoute &&
+      top is! ModalBottomSheetRoute &&
+      !TvOnlyPrompts.navigable.contains(top);
 }
 
 // ── Teclas ──────────────────────────────────────────────────────────────────
@@ -521,6 +523,7 @@ class AppSearchHost implements SearchHost {
     if (now.difference(_lastDetail) < const Duration(milliseconds: 1500)) {
       return CommandError.rate;
     }
+    _lastDetail = now;
     final item = await _c.itemOf(key, urlKey);
     if (item == null) return CompanionCode.notFound;
     // La ficha de una serie que aquí no se abrió pide sus episodios al

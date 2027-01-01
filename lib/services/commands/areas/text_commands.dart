@@ -104,24 +104,39 @@ class RemoteTextOffer {
 /// Dos maneras de declararla: [enter]/[leave] alrededor de la pregunta, o una
 /// comprobación en [checks] (la app añade «hay un diálogo encima»).
 abstract final class TvOnlyPrompts {
-  static final Map<Object, String> _open = {};
+  static final Map<Object, ({String reason, bool screen, bool allowsText})>
+      _open = {};
 
   /// Comprobaciones de la app: true = hay una pregunta en pantalla.
   static final List<bool Function()> checks = [];
+
+  /// Las ventanas emergentes que SÍ se recorren desde fuera (las apunta
+  /// `RemoteNavigable`): paneles que ni conceden ni destruyen nada. Todo lo
+  /// emergente que no esté aquí es una pregunta.
+  static final Set<Object> navigable = {};
 
   /// Empieza una pregunta ([reason], para el registro). Devuelve el asa con
   /// la que cerrarla.
   static Object enter(String reason) {
     final handle = Object();
-    _open[handle] = reason;
+    _open[handle] = (reason: reason, screen: false, allowsText: false);
+    return handle;
+  }
+
+  /// Una PANTALLA que solo se maneja delante de la TV (conectar el móvil,
+  /// control parental, alta de listas): mientras esté puesta, de fuera no
+  /// llega ninguna tecla salvo «atrás», que solo sirve para salir de ella.
+  /// [allowsText]: se puede escribir desde fuera en el campo que enfocó quien
+  /// está delante (un formulario), pero no enviarlo.
+  static Object enterScreen(String reason, {bool allowsText = false}) {
+    final handle = Object();
+    _open[handle] = (reason: reason, screen: true, allowsText: allowsText);
     return handle;
   }
 
   static void leave(Object handle) => _open.remove(handle);
 
-  /// Hay una pregunta abierta ahora.
-  static bool get active {
-    if (_open.isNotEmpty) return true;
+  static bool get _checked {
     for (final check in checks.toList()) {
       try {
         if (check()) return true;
@@ -133,10 +148,29 @@ abstract final class TvOnlyPrompts {
     return false;
   }
 
+  /// Hay una pregunta abierta o una pantalla solo de la TV puesta.
+  static bool get active => _open.isNotEmpty || _checked;
+
+  /// Una tecla de fuera no pasa. [back]: es «atrás», lo único que se deja
+  /// pasar en una pantalla solo de la TV (nunca en una pregunta).
+  static bool blocksKey({required bool back}) {
+    if (!back) return active;
+    return _open.values.any((e) => !e.screen) || _checked;
+  }
+
+  /// No se puede escribir desde fuera.
+  static bool get blocksText =>
+      _open.values.any((e) => !e.allowsText) || _checked;
+
+  /// Por qué está cerrado ahora (para pruebas y registro).
+  static List<String> get reasons =>
+      [for (final e in _open.values) e.reason];
+
   /// Solo para pruebas.
   static void reset() {
     _open.clear();
     checks.clear();
+    navigable.clear();
   }
 }
 
@@ -357,7 +391,7 @@ List<AppCommand> textCommands(RemoteTextTarget? Function() current) {
           if (t == null) {
             return const CommandResult.error(CompanionCode.noField);
           }
-          if (TvOnlyPrompts.active) {
+          if (TvOnlyPrompts.blocksText) {
             return const CommandResult.error(HandoffCode.busy);
           }
           if (t.secret && !_mayWriteSecret(c)) {

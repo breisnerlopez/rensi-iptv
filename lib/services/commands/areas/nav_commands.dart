@@ -50,7 +50,7 @@ List<AppCommand> navCommands(NavHost host) => [
             return const CommandResult.error(CommandError.bad);
           }
           // Lo que la TV pregunta al que está delante no lo contesta otro.
-          if (TvOnlyPrompts.active) {
+          if (TvOnlyPrompts.blocksKey(back: key == NavCommands.back)) {
             return const CommandResult.error(HandoffCode.busy);
           }
           if (key == NavCommands.back) {
