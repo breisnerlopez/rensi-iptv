@@ -463,20 +463,41 @@ void main() {
     HlsSource fuente(String url) => HlsSource(
           url: Uri.parse(url),
           client: HttpClient.new,
+          net: HlsNet(),
           note: (_, __) {},
           limits: (maxHeight: 1080, hevc: false, maxBandwidth: 0),
           isTs: (_) => true,
         );
-    Future<bool> va(HlsSource f, String destino) async =>
-        (await f.reachable(Uri.parse(destino))).isNotEmpty;
+
+    /// Una red cuyo origen es de la clase [origen], que apunta a qué
+    /// direcciones llega a intentar conectarse (sin conectarse a nada).
+    (HlsNet, List<String>) red(int origen) {
+      final intentos = <String>[];
+      final net = HlsNet(dial: (a, _) async {
+        intentos.add(a.address);
+        throw const SocketException('prueba');
+      })
+        ..origin = origen;
+      return (net, intentos);
+    }
+
+    /// ¿Llega a intentar conectarse a [destino]?
+    Future<bool> va((HlsNet, List<String>) r, String destino) async {
+      r.$2.clear();
+      try {
+        final tarea = await r.$1.connect(Uri.parse(destino), null, null);
+        await tarea.socket;
+      } catch (_) {}
+      return r.$2.isNotEmpty;
+    }
 
     test('de qué red es cada dirección (IPv4 e IPv6)', () {
-      int red(String ip) => HlsSource.netOf(InternetAddress(ip));
+      int red(String ip) => HlsNet.netOf(InternetAddress(ip));
       expect([red('192.0.2.7'), red('2001:db8::1')], [0, 0]);
       expect([red('127.0.0.1'), red('127.9.9.9'), red('0.0.0.0'), red('::1'),
         red('::'), red('::ffff:127.0.0.1')], everyElement(1));
       expect([red('169.254.169.254'), red('fe80::1')], everyElement(2));
-      expect([red('10.0.0.2'), red('172.20.1.9'), 
+      expect([red('10.0.0.2'), red('172.20.1.9'),
         red('192.168.1.1'), red('100.70.1.2'), red('fd00::1'),
         red('::ffff:10.0.0.2')], everyElement(3));
       expect([red('172.32.0.1'), red('100.128.0.1'), red('192.169.0.1')],
@@ -485,7 +506,7 @@ void main() {
 
     test('una lista de fuera no lleva a este aparato ni a una red privada',
         () async {
-      final f = fuente('http://192.0.2.7/canal.m3u8');
+      final f = red(0);
       expect(await va(f, 'http://192.0.2.99/t.ts'), isTrue);
       expect(await va(f, 'https://192.0.2.99/t.ts'), isTrue);
       for (final dentro in [
@@ -503,24 +524,68 @@ void main() {
         'http://[fd00::1]/t.ts',
       ]) {
         expect(await va(f, dentro), isFalse, reason: dentro);
+        expect(f.$1.blocked, isTrue);
       }
-      for (final otro in ['file:///etc/hosts', 'ftp://192.0.2.99/t.ts', 'data:,x']) {
+      for (final otro in ['file:///etc/hosts', 'ftp://192.0.2.99/t.ts']) {
         expect(await va(f, otro), isFalse, reason: otro);
       }
     });
 
     test('con el servidor en casa, a esa misma clase de red sí; a otra no',
         () async {
-      final casa = fuente('http://192.168.1.10/canal.m3u8');
+      final casa = red(3);
       expect(await va(casa, 'http://192.168.1.9/t.ts'), isTrue);
       expect(await va(casa, 'http://10.0.0.2/t.ts'), isTrue);
       expect(await va(casa, 'http://192.0.2.99/t.ts'), isTrue);
       expect(await va(casa, 'http://127.0.0.1/t.ts'), isFalse);
       expect(await va(casa, 'http://169.254.169.254/t.ts'), isFalse);
-      final aqui = fuente('http://127.0.0.1:8080/canal.m3u8');
+      final aqui = red(1);
       expect(await va(aqui, 'http://127.0.0.1:9090/t.ts'), isTrue);
       expect(await va(aqui, 'http://localhost/t.ts'), isTrue);
       expect(await va(aqui, 'http://192.168.1.9/t.ts'), isFalse);
+    });
+
+    test('la clase de red del origen se fija con la PRIMERA conexión de '
+        'verdad y no se vuelve a preguntar: un DNS que contesta primero una '
+        'dirección de fuera y luego una de casa no abre la puerta', () async {
+      final servidor = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(servidor.close);
+      servidor.listen((s) => s.destroy());
+      var consultas = 0;
+      final marcadas = <String>[];
+      final net = HlsNet(
+        // El mismo nombre: la 1.ª vez, de fuera; después, de dentro.
+        resolve: (host) async => [
+          InternetAddress(consultas++ == 0 ? '192.0.2.7' : '192.168.1.10')
+        ],
+        // Adonde diga que marca, la prueba contesta desde aquí.
+        dial: (address, port) {
+          marcadas.add(address.address);
+          return Socket.connect(InternetAddress.loopbackIPv4, servidor.port);
+        },
+      );
+      final canal = Uri.parse('http://canal.example/lista.m3u8');
+      final primera = await net.connect(canal, null, null);
+      (await primera.socket).destroy();
+      expect(net.origin, 0, reason: 'de fuera, por adonde se conectó');
+      expect(marcadas, ['192.0.2.7']);
+      // El mismo servidor «pasa a ser» de casa, y un trozo apunta a casa.
+      for (final luego in [
+        'http://canal.example/t1.ts',
+        'http://192.168.1.9/t1.ts',
+        'http://otro.example/t1.ts',
+      ]) {
+        Object? fallo;
+        try {
+          await (await net.connect(Uri.parse(luego), null, null)).socket;
+        } catch (e) {
+          fallo = e;
+        }
+        expect(fallo, isA<SocketException>(), reason: luego);
+      }
+      expect(net.origin, 0, reason: 'no cambia');
+      expect(net.blocked, isTrue);
+      expect(marcadas, ['192.0.2.7'], reason: 'a las de dentro ni se marca');
     });
 
     test('las galletas vuelven solo a quien las puso; con Domain, a los '
@@ -528,21 +593,33 @@ void main() {
       final f = fuente('http://tv.ejemplo.example/canal.m3u8');
       f.keepCookie('tv.ejemplo.example', 'a', '1');
       f.keepCookie('tv.ejemplo.example', 'b', '2', '.ejemplo.example');
-      // De otro dominio, o tan ancho como un sufijo: no se guardan.
+      // De otro dominio: no se guarda. Tan ancho como un sufijo, o sin saber
+      // cuál es su dominio: solo para quien la puso.
       f.keepCookie('tv.ejemplo.example', 'c', '3', 'otro.example');
       f.keepCookie('tv.ejemplo.example', 'd', '4', 'example');
       f.keepCookie('tv.ejemplo.co.uk', 'e', '5', 'co.uk');
       f.keepCookie('192.0.2.7', 'f', '6', '0.2.7');
-      expect(f.cookiesFor('tv.ejemplo.example'), 'a=1; b=2');
+      // Dominios cortos con sufijo de dos letras: a ojo no se sabe si
+      // `abc.tv` es un dominio o un sufijo, así que no se ensancha.
+      f.keepCookie('cdn.abc.tv', 'h', '8', 'abc.tv');
+      f.keepCookie('x.yy.me', 'i', '9', '.yy.me');
+      expect(f.cookiesFor('cdn.abc.tv'), 'h=8');
+      expect(f.cookiesFor('otro.abc.tv'), '');
+      expect(f.cookiesFor('abc.tv'), '');
+      expect(f.cookiesFor('x.yy.me'), 'i=9');
+      expect(f.cookiesFor('z.yy.me'), '');
+      expect(f.cookiesFor('tv.ejemplo.co.uk'), 'e=5');
+      expect(f.cookiesFor('otra.ejemplo.co.uk'), '');
+      expect(f.cookiesFor('tv.ejemplo.example'), 'a=1; b=2; d=4');
       expect(f.cookiesFor('cdn.ejemplo.example'), 'b=2');
       expect(f.cookiesFor('ejemplo.example'), 'b=2');
       expect(f.cookiesFor('otro.example'), '');
       expect(f.cookiesFor('malejemplo.example'), '');
       expect(f.cookiesFor('example'), '');
       expect(f.cookiesFor('ejemplo.co.uk'), '');
-      expect(f.cookiesFor('192.0.2.7'), '');
+      expect(f.cookiesFor('192.0.2.7'), 'f=6');
       f.keepCookie('192.0.2.7', 'g', '7');
-      expect(f.cookiesFor('192.0.2.7'), 'g=7');
+      expect(f.cookiesFor('192.0.2.7'), 'f=6; g=7');
       expect(f.cookiesFor('192.0.2.8'), '');
       expect(HlsSource.registrable('a.b.ejemplo.co.uk'), 'ejemplo.co.uk');
       expect(HlsSource.registrable('a.ejemplo.example'), 'ejemplo.example');
@@ -566,6 +643,7 @@ void main() {
       final f = HlsSource(
         url: url,
         client: () => cliente,
+        net: HlsNet(),
         note: (e, d) {
           if (e == 'hls_fallo') dicho.add(d);
         },
@@ -790,34 +868,6 @@ void main() {
         'ilegible',
         (p) => p.cuerpo = lista(2, ['file:///etc/hosts'])
       ),
-      // La lista vino de este aparato (la prueba): un trozo en una red
-      // privada es OTRA clase de red, y no se pide.
-      (
-        'trozo_en_red_privada',
-        'destino',
-        (p) => p.cuerpo = lista(2, ['http://10.2.3.4/t1.ts'])
-      ),
-      (
-        'trozo_en_enlace_local',
-        'destino',
-        (p) => p.cuerpo = lista(2, ['http://169.254.169.254/t1.ts'])
-      ),
-      (
-        'trozo_en_privada_ipv6',
-        'destino',
-        (p) => p.cuerpo = lista(2, ['http://[fd00::1]/t1.ts'])
-      ),
-      (
-        'trozo_que_redirige_a_red_privada',
-        'destino',
-        (p) => p.trozoRedirige = 'http://192.168.1.20/t.ts'
-      ),
-      (
-        'calidad_en_red_privada',
-        'destino',
-        (p) => p.cuerpo = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\n'
-            'http://10.2.3.4/v.m3u8\n'
-      ),
     ];
     for (final (nombre, motivo, prepara) in noCubierto) {
       test('no cubierto ($nombre): lo abre el reproductor, con su aviso',
@@ -845,6 +895,105 @@ void main() {
         o.cierra();
       });
     }
+
+    // Adonde el relevo no va (SSRF) no es «no cubierto»: es un fallo. No se
+    // manda al reproductor a abrirlo por su cuenta, que pediría esas mismas
+    // direcciones.
+    final haciaDentro = <(String, void Function(_Hls))>[
+      // La lista vino de este aparato (la prueba): un trozo en una red
+      // privada es OTRA clase de red, y no se pide.
+      (
+        'trozo_en_red_privada',
+        (p) => p.cuerpo = lista(2, ['http://10.2.3.4/t1.ts'])
+      ),
+      (
+        'trozo_en_enlace_local',
+        (p) => p.cuerpo = lista(2, ['http://169.254.169.254/t1.ts'])
+      ),
+      (
+        'trozo_en_privada_ipv6',
+        (p) => p.cuerpo = lista(2, ['http://[fd00::1]/t1.ts'])
+      ),
+      (
+        'trozo_que_redirige_a_red_privada',
+        (p) => p.trozoRedirige = 'http://192.168.1.20/t.ts'
+      ),
+      (
+        'calidad_en_red_privada',
+        (p) => p.cuerpo = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\n'
+            'http://10.2.3.4/v.m3u8\n'
+      ),
+        ];
+    for (final (nombre, prepara) in haciaDentro) {
+      test('hacia dentro ($nombre): fallo, sin mandar al reproductor',
+          () async {
+        prepara(p);
+        final url = p.canal('$nombre.m3u8');
+        final o = _Oyente();
+        await o.abre(LiveRelay.urlFor(url));
+        expect(o.estado, HttpStatus.badGateway);
+        expect(o.destino, isNull, reason: 'sin Location');
+        await _hasta(() => de('fin').isNotEmpty);
+        expect(de('fin').last, {'motivo': 'destino'});
+        expect(de('directo'), isEmpty);
+        expect(de('activo'), isEmpty);
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        expect(LiveRelay.urlFor(url), isNot(url),
+            reason: 'no queda marcado para abrirse por fuera');
+        o.cierra();
+      });
+    }
+
+    test('el servidor de dentro al que apunta la lista no recibe NI UNA '
+        'petición', () async {
+      // Otra clase de red que la del origen (este aparato): la dirección de
+      // esta máquina en su red, si la tiene.
+      InternetAddress? propia;
+      for (final i in await NetworkInterface.list(
+          type: InternetAddressType.IPv4)) {
+        for (final a in i.addresses) {
+          if (HlsNet.netOf(a) > 1) propia = a;
+        }
+      }
+      if (propia == null) {
+        markTestSkipped('esta máquina no tiene dirección en una red privada');
+        return;
+      }
+      var recibidas = 0;
+      final dentro = await HttpServer.bind(propia, 0);
+      addTearDown(() => dentro.close(force: true));
+      dentro.listen((r) {
+        recibidas++;
+        r.response.close();
+      });
+      final destino = 'http://${propia.address}:${dentro.port}';
+      // De verdad se llega a él desde aquí (si no, la prueba no diría nada).
+      final c = HttpClient();
+      await (await (await c.getUrl(Uri.parse('$destino/x'))).close()).drain<void>();
+      c.close(force: true);
+      expect(recibidas, 1);
+
+      p.cuerpo = lista(2, ['$destino/t1.ts', '$destino/t2.ts']);
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(p.canal('uno.m3u8')));
+      expect(o.estado, HttpStatus.badGateway);
+      p
+        ..cuerpo = null
+        ..trozoRedirige = '$destino/t.ts';
+      final o2 = _Oyente();
+      await o2.abre(LiveRelay.urlFor(p.canal('dos.m3u8')));
+      expect(o2.estado, HttpStatus.badGateway);
+      p
+        ..trozoRedirige = null
+        ..cuerpo = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\n$destino/v.m3u8\n';
+      final o3 = _Oyente();
+      await o3.abre(LiveRelay.urlFor(p.canal('tres.m3u8')));
+      expect(o3.estado, HttpStatus.badGateway);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(recibidas, 1, reason: 'solo la de comprobación de la prueba');
+      expect(de('fin').map((e) => e['motivo']), everyElement('destino'));
+      expect(de('directo'), isEmpty);
+    });
 
     test('EXT-X-DISCONTINUITY llega aguas abajo como «discontinuidad», con '
         'los contadores seguidos', () async {
@@ -1077,6 +1226,27 @@ void main() {
       continuo = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       continuo.listen((r) async {
         conexiones++;
+        // /salta/N/…: N redirecciones (a un «balanceador») antes del canal.
+        // /lento/N/…: lo mismo, tardando 2 s cada una. /sinfin/…: siempre.
+        final partes = r.uri.pathSegments;
+        if (partes.first == 'sinfin') {
+          r.response.statusCode = HttpStatus.found;
+          r.response.headers.set(HttpHeaders.locationHeader,
+              '/sinfin/${int.parse(partes[1]) + 1}/c');
+          return r.response.close();
+        }
+        if (partes.first == 'salta' || partes.first == 'lento') {
+          final quedan = int.parse(partes[1]);
+          if (quedan > 0) {
+            if (partes.first == 'lento') {
+              await Future<void>.delayed(const Duration(seconds: 2));
+            }
+            r.response.statusCode = HttpStatus.found;
+            r.response.headers.set(HttpHeaders.locationHeader,
+                '/${partes.first}/${quedan - 1}/${partes.skip(2).join('/')}');
+            return r.response.close();
+          }
+        }
         r.response.headers.contentType = ContentType('video', 'mp2t');
         r.response.contentLength = -1;
         try {
@@ -1151,8 +1321,80 @@ void main() {
       expect(salidas[1], emitido, reason: 'encendido: tal cual también');
       expect(avisos[0], avisos[1], reason: 'y los mismos avisos');
     }, timeout: const Timeout(Duration(seconds: 60)));
+
+    test('un flujo continuo tras una o dos redirecciones (un balanceador) '
+        'sale byte a byte igual, con los mismos avisos y las mismas '
+        'conexiones, con el interruptor apagado y encendido', () async {
+      for (final saltos in [1, 2]) {
+        final salidas = <Uint8List>[];
+        final avisos = <List<String>>[];
+        final pedidas = <int>[];
+        for (final encendido in [false, true]) {
+          LiveRelay.hls = encendido;
+          pasa.clear();
+          conexiones = 0;
+          final url = 'http://127.0.0.1:${continuo.port}/salta/$saltos/u/p/'
+              '${encendido ? 'b' : 'a'}$saltos';
+          final o = _Oyente();
+          await o.abre(LiveRelay.urlFor(url));
+          expect(o.estado, 200);
+          await _hasta(() => o.ts.length >= emitido.length);
+          o.cierra();
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+          salidas.add(o.ts);
+          avisos.add(_avisos(pasa));
+          pedidas.add(conexiones);
+        }
+        expect(salidas[0], emitido, reason: 'apagado, $saltos saltos');
+        expect(salidas[1], emitido, reason: 'encendido, $saltos saltos');
+        expect(avisos[0].first, 'abre 200 ${saltos + 1}');
+        expect(avisos[1], avisos[0], reason: '$saltos saltos');
+        expect(pedidas, [saltos + 1, saltos + 1]);
+      }
+    }, timeout: const Timeout(Duration(seconds: 90)));
+
+    test('redirecciones sin fin: un fallo (504), nunca un 3xx sin destino, '
+        'igual apagado que encendido', () async {
+      for (final encendido in [false, true]) {
+        LiveRelay.hls = encendido;
+        pasa.clear();
+        conexiones = 0;
+        final o = _Oyente();
+        await o.abre(LiveRelay.urlFor(
+            'http://127.0.0.1:${continuo.port}/sinfin/0/${encendido ? 'b' : 'a'}'));
+        expect(o.estado, HttpStatus.gatewayTimeout, reason: '$encendido');
+        expect(o.destino, isNull);
+        expect(conexiones, 6, reason: 'la petición y cinco saltos');
+        expect(_avisos(pasa), ['abre fallo null']);
+        o.cierra();
+      }
+    });
+
+    test('la cadena de redirecciones entera tiene 5 s, no 5 s por salto, '
+        'igual apagado que encendido', () async {
+      for (final encendido in [false, true]) {
+        LiveRelay.hls = encendido;
+        final reloj = Stopwatch()..start();
+        final o = _Oyente();
+        // Cuatro saltos de 2 s: 8 s en total, cada uno dentro de su plazo.
+        await o.abre(LiveRelay.urlFor(
+            'http://127.0.0.1:${continuo.port}/lento/4/${encendido ? 'b' : 'a'}'));
+        expect(o.estado, HttpStatus.gatewayTimeout, reason: '$encendido');
+        expect(reloj.elapsedMilliseconds, inInclusiveRange(4500, 6500),
+            reason: '$encendido');
+        o.cierra();
+      }
+    }, timeout: const Timeout(Duration(seconds: 60)));
   });
 }
+
+/// Nombre de cada aviso y, de `abre`, su estado y sus conexiones.
+List<String> _avisos(List<(String, Map<String, Object>)> pasa) => [
+      for (final e in pasa)
+        e.$1 == 'abre'
+            ? 'abre ${e.$2['estado']} ${e.$2['conexiones']}'
+            : e.$1
+    ];
 
 List<Map<String, Object>> de0(
         List<(String, Map<String, Object>)> pasa, String evento) =>

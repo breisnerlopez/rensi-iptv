@@ -918,13 +918,20 @@ class _Channel {
   /// Un cliente nuevo para hablar con el proveedor, con el anterior cerrado.
   HttpClient _newClient() {
     _client?.close(force: true);
-    return _client = HttpClient()
+    final client = _client = HttpClient()
       ..userAgent = agent
       ..autoUncompress = false
       ..connectionTimeout = _patience
       // Como el reproductor, que no comprueba el certificado.
       ..badCertificateCallback = (_, __, ___) => true;
+    // Con HLS encendido, toda conexión del canal pasa por la comprobación de
+    // red, desde la primera (que fija de qué red es el origen).
+    if (_hlsOn) client.connectionFactory = (_net ??= HlsNet()).connect;
+    return client;
   }
+
+  /// A dónde puede conectarse el canal (solo con HLS encendido).
+  HlsNet? _net;
 
   // --------------------------------------------------------------- HLS ---
 
@@ -962,6 +969,7 @@ class _Channel {
     final hls = HlsSource(
       url: asked,
       client: () => _client!,
+      net: _net ??= HlsNet(),
       note: _note,
       limits: _hlsLimits,
       isTs: (bytes) => _isTs('', bytes),
@@ -972,13 +980,6 @@ class _Channel {
       }
     }
     hls.keepCookies(from, first);
-    // La primera petición llevó a otra red (una redirección hacia dentro):
-    // hasta aquí. Nada de lo leído se usa.
-    if ((await hls.reachable(from)).isEmpty) {
-      return const HlsUnsupported('destino');
-    }
-    // Desde ahora, toda conexión del canal pasa por la comprobación de red.
-    _client?.connectionFactory = hls.connect;
     final begun = await hls.start(
         utf8.decode(body.takeBytes(), allowMalformed: true), from);
     if (begun is! Stream<List<int>>) return begun;
@@ -991,10 +992,18 @@ class _Channel {
 
   /// Otra sesión del cliente HLS (hace de «otra conexión»).
   Future<Object?> _hlsOpen(HlsSource hls) async {
-    _newClient().connectionFactory = hls.connect;
+    _newClient();
     final clock = Stopwatch()..start();
     final got = await hls.reopen();
     if (_gone) return null;
+    if (got is HlsUnsupported && got.why == 'destino') {
+      // Quiere ir adonde no puede: se acaba, y NO se manda al reproductor a
+      // abrirlo por su cuenta (pediría esas mismas direcciones).
+      _client?.close(force: true);
+      _note('fin', const {'motivo': 'destino'});
+      _end();
+      return null;
+    }
     if (got is HlsUnsupported) {
       // La lista ha pasado a ser algo que el relevo no cubre: el canal se
       // acaba aquí y, al recargar, lo abre el reproductor.
@@ -1044,8 +1053,20 @@ class _Channel {
       var hops = 0;
       _openCookies.clear();
       HttpClientResponse response;
+      // A mano, la cadena de redirecciones entera tiene el mismo plazo que
+      // cuando las sigue el cliente solo: el de la respuesta.
+      final seen = {at.toString()};
+      Stopwatch? chain;
+      Duration left() {
+        final since = chain;
+        if (since == null) return _patience;
+        final ms = _patience.inMilliseconds - since.elapsedMilliseconds;
+        if (ms <= 0) throw TimeoutException('redirecciones');
+        return Duration(milliseconds: ms);
+      }
+
       while (true) {
-        final call = await client.getUrl(at).timeout(_patience);
+        final call = await client.getUrl(at).timeout(left());
         // Con HLS encendido las redirecciones se siguen a mano: así no se
         // pierden las galletas que ponga el proveedor al redirigir, que los
         // trozos pueden necesitar.
@@ -1053,18 +1074,23 @@ class _Channel {
         call.headers
           ..removeAll(HttpHeaders.acceptEncodingHeader)
           ..set(HttpHeaders.acceptHeader, '*/*');
-        response = await call.close().timeout(_patience);
+        chain ??= Stopwatch()..start();
+        response = await call.close().timeout(left());
         if (!_hlsOn || !response.isRedirect) break;
         final location = response.headers.value(HttpHeaders.locationHeader);
-        if (location == null || hops >= HlsSource.maxRedirects) break;
+        // Como cuando las sigue el cliente solo: sin destino, con demasiados
+        // saltos o en bucle, es un fallo (no un 3xx para el reproductor).
+        if (location == null || hops >= HlsSource.maxRedirects) {
+          throw const HttpException('redirección sin salida');
+        }
         try {
           _openCookies.add((at, response.cookies.toList()));
         } catch (_) {}
-        await response
-            .drain<void>()
-            .timeout(const Duration(seconds: 2))
-            .catchError((_) {});
+        await response.drain<void>().timeout(left()).catchError((_) {});
         at = at.resolve(location);
+        if (!seen.add(at.toString())) {
+          throw const HttpException('redirección en bucle');
+        }
         hops++;
       }
       for (final hop in response.redirects) {
@@ -1105,6 +1131,12 @@ class _Channel {
     final first = await _open();
     final answer = request.response;
     if (first is! HttpClientResponse) {
+      if (first == null && (_net?.blocked ?? false)) {
+        // La propia dirección del canal redirige adonde el relevo no va.
+        _note('fin', const {'motivo': 'destino'});
+        answer.statusCode = HttpStatus.badGateway;
+        return answer.close();
+      }
       answer.statusCode = first is int ? first : HttpStatus.gatewayTimeout;
       return answer.close();
     }
@@ -1150,6 +1182,16 @@ class _Channel {
         _client?.close(force: true);
         _note('fin', const {'motivo': 'hls_sin_respuesta'});
         answer.statusCode = begun is int ? begun : HttpStatus.gatewayTimeout;
+        return answer.close();
+      }
+      if (begun.why == 'destino') {
+        // La lista lleva adonde el relevo no va. Tampoco se manda al
+        // reproductor a abrirla por su cuenta: pediría esas mismas
+        // direcciones y el bloqueo no serviría de nada.
+        await input.cancel().catchError((_) {});
+        _client?.close(force: true);
+        _note('fin', const {'motivo': 'destino'});
+        answer.statusCode = HttpStatus.badGateway;
         return answer.close();
       }
       hlsWhy = 'hls_${begun.why}';
@@ -1282,9 +1324,11 @@ class _Channel {
       await input.cancel().catchError((_) {});
       _client?.close(force: true);
       _note('fin', {
-        'motivo': begun is HlsUnsupported
-            ? 'hls_${begun.why}'
-            : 'hls_sin_respuesta'
+        'motivo': begun is! HlsUnsupported
+            ? 'hls_sin_respuesta'
+            : begun.why == 'destino'
+                ? 'destino'
+                : 'hls_${begun.why}'
       });
       return;
     }

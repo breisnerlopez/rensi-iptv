@@ -6,6 +6,119 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:rensi_iptv/playback/live_relay/hls_playlist.dart';
 
+/// A dónde puede conectarse un canal del relevo. Solo vale con HLS
+/// encendido: es la fábrica de conexiones de su cliente HTTP, así que TODA
+/// conexión del canal pasa por aquí y lo que se comprueba es exactamente la
+/// dirección a la que se conecta (se resuelve una vez y se conecta a esa).
+///
+/// La primera conexión del canal (la de su propia dirección) fija de qué
+/// clase de red es el origen, con la dirección a la que de verdad se conectó
+/// y para siempre: no se vuelve a preguntar al DNS por ello. Después, a este
+/// aparato, al enlace local o a una red privada solo se va si el origen es de
+/// esa misma clase (hay quien tiene el servidor en casa; una lista de fuera
+/// no manda al relevo a husmear dentro).
+class HlsNet {
+  HlsNet({
+    Future<List<InternetAddress>> Function(String host)? resolve,
+    Future<Socket> Function(InternetAddress address, int port)? dial,
+  })  : _resolve = resolve ?? lookup,
+        _dial = dial ?? _open;
+
+  final Future<List<InternetAddress>> Function(String host) _resolve;
+  final Future<Socket> Function(InternetAddress address, int port) _dial;
+
+  static const _patience = Duration(seconds: 5);
+
+  /// La clase de red del origen (`null`: aún no se ha conectado).
+  int? origin;
+
+  /// Se ha negado alguna conexión (el canal quería ir adonde no puede).
+  bool blocked = false;
+
+  static Future<Socket> _open(InternetAddress address, int port) =>
+      Socket.connect(address, port, timeout: _patience);
+
+  /// Las direcciones del servidor [host].
+  static Future<List<InternetAddress>> lookup(String host) async {
+    var name = host;
+    if (name.startsWith('[') && name.endsWith(']')) {
+      name = name.substring(1, name.length - 1);
+    }
+    final literal = InternetAddress.tryParse(name);
+    if (literal != null) return [literal];
+    return InternetAddress.lookup(name).timeout(_patience);
+  }
+
+  /// De qué red es una dirección: 0 pública, 1 este aparato, 2 enlace local,
+  /// 3 red privada.
+  static int netOf(InternetAddress address) {
+    final b = address.rawAddress;
+    if (b.length == 4) {
+      if (b[0] == 127 || b[0] == 0) return 1;
+      if (b[0] == 169 && b[1] == 254) return 2;
+      if (b[0] == 10 ||
+          (b[0] == 172 && b[1] >= 16 && b[1] < 32) ||
+          (b[0] == 192 && b[1] == 168) ||
+          (b[0] == 100 && b[1] >= 64 && b[1] < 128)) {
+        return 3;
+      }
+      return 0;
+    }
+    if (b.length == 16) {
+      final zeros = b.take(10).every((x) => x == 0);
+      // Una IPv4 metida en una IPv6.
+      if (zeros && b[10] == 0xff && b[11] == 0xff) {
+        return netOf(InternetAddress.fromRawAddress(
+            Uint8List.fromList(b.sublist(12))));
+      }
+      if (zeros && b.skip(10).take(5).every((x) => x == 0) && b[15] <= 1) {
+        return 1;
+      }
+      if (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) return 2;
+      if ((b[0] & 0xfe) == 0xfc) return 3;
+    }
+    return 0;
+  }
+
+  /// ¿Se puede ir a [address]?
+  bool allows(InternetAddress address) {
+    final net = netOf(address);
+    return origin == null || net == 0 || net == origin;
+  }
+
+  /// La fábrica de conexiones del cliente HTTP del canal.
+  Future<ConnectionTask<Socket>> connect(
+      Uri uri, String? proxyHost, int? proxyPort) async {
+    if (!(uri.isScheme('http') || uri.isScheme('https'))) {
+      throw const SocketException('esquema no permitido');
+    }
+    final all = await _resolve(uri.host);
+    final allowed = all.where(allows).toList();
+    if (allowed.isEmpty) {
+      if (all.isNotEmpty) blocked = true;
+      throw const SocketException('destino no permitido');
+    }
+    Future<Socket> dial() async {
+      Object? last;
+      for (final address in allowed) {
+        try {
+          final socket = await _dial(address, uri.port);
+          // El origen es adonde se ha conectado de verdad la primera vez.
+          origin ??= netOf(address);
+          if (!uri.isScheme('https')) return socket;
+          return await SecureSocket.secure(socket,
+              host: uri.host, onBadCertificate: (_) => true);
+        } catch (e) {
+          last = e;
+        }
+      }
+      throw last ?? const SocketException('sin dirección');
+    }
+
+    return ConnectionTask.fromSocket(dial(), () {});
+  }
+}
+
 /// El relevo no puede con esta lista: la abre el reproductor, como siempre.
 class HlsUnsupported {
   const HlsUnsupported(this.why);
@@ -30,6 +143,7 @@ class HlsSource {
   HlsSource({
     required this.url,
     required this.client,
+    required this.net,
     required this.note,
     required this.limits,
     required this.isTs,
@@ -40,6 +154,9 @@ class HlsSource {
 
   /// El cliente con el que se pide ahora (lo pone y lo cierra el canal).
   final HttpClient Function() client;
+
+  /// A dónde puede ir (lo comprueba al conectar; ver [HlsNet]).
+  final HlsNet net;
   final void Function(String event, Map<String, Object> data) note;
   final HlsLimits limits;
 
@@ -97,111 +214,6 @@ class HlsSource {
   /// Lo más que se espera una lista entera (una servida a goteo).
   static const listPatience = Duration(seconds: 15);
 
-  /// De qué red es una dirección: 0 pública, 1 este aparato, 2 enlace local,
-  /// 3 red privada.
-  static int netOf(InternetAddress address) {
-    final b = address.rawAddress;
-    if (b.length == 4) {
-      if (b[0] == 127 || b[0] == 0) return 1;
-      if (b[0] == 169 && b[1] == 254) return 2;
-      if (b[0] == 10 ||
-          (b[0] == 172 && b[1] >= 16 && b[1] < 32) ||
-          (b[0] == 192 && b[1] == 168) ||
-          (b[0] == 100 && b[1] >= 64 && b[1] < 128)) {
-        return 3;
-      }
-      return 0;
-    }
-    if (b.length == 16) {
-      final zeros = b.take(10).every((x) => x == 0);
-      // Una IPv4 metida en una IPv6.
-      if (zeros && b[10] == 0xff && b[11] == 0xff) {
-        return netOf(InternetAddress.fromRawAddress(
-            Uint8List.fromList(b.sublist(12))));
-      }
-      if (zeros && b.skip(10).take(5).every((x) => x == 0) && b[15] <= 1) {
-        return 1;
-      }
-      if (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) return 2;
-      if ((b[0] & 0xfe) == 0xfc) return 3;
-    }
-    return 0;
-  }
-
-  /// Las direcciones del servidor [host].
-  static Future<List<InternetAddress>> _resolve(String host) async {
-    var name = host;
-    if (name.startsWith('[') && name.endsWith(']')) {
-      name = name.substring(1, name.length - 1);
-    }
-    final literal = InternetAddress.tryParse(name);
-    if (literal != null) return [literal];
-    return InternetAddress.lookup(name).timeout(patience);
-  }
-
-  Future<int>? _origin;
-
-  /// La red de la que vino la lista del canal (la peor de sus direcciones).
-  Future<int> _originNet() => _origin ??= () async {
-        var net = 0;
-        try {
-          for (final a in await _resolve(url.host)) {
-            final n = netOf(a);
-            if (n != 0) net = n;
-          }
-        } catch (_) {}
-        return net;
-      }();
-
-  /// Las direcciones de [target] a las que se puede ir: solo HTTP(S); y a
-  /// este aparato, al enlace local o a una red privada, solo si la lista del
-  /// canal vino de esa misma clase de red (hay quien tiene el servidor en
-  /// casa; una lista de fuera no manda al relevo a husmear dentro). Se mira
-  /// la dirección ya resuelta, que es a la que luego se conecta.
-  Future<List<InternetAddress>> reachable(Uri target) async {
-    if (!_web(target) || target.host.isEmpty) return const [];
-    final List<InternetAddress> all;
-    try {
-      all = await _resolve(target.host);
-    } catch (_) {
-      return const [];
-    }
-    final origin = await _originNet();
-    return [
-      for (final a in all)
-        if (netOf(a) == 0 || netOf(a) == origin) a
-    ];
-  }
-
-  /// Conecta con quien sirve [uri], a una de sus direcciones permitidas
-  /// ([reachable]) y a ninguna otra: lo usa el cliente HTTP del canal, así
-  /// que lo que se comprueba es exactamente a lo que se conecta.
-  Future<ConnectionTask<Socket>> connect(
-      Uri uri, String? proxyHost, int? proxyPort) async {
-    final allowed = await reachable(uri);
-    if (allowed.isEmpty) {
-      unsupported ??= 'destino';
-      throw const SocketException('destino no permitido');
-    }
-    Future<Socket> dial() async {
-      Object? last;
-      for (final address in allowed) {
-        try {
-          final socket =
-              await Socket.connect(address, uri.port, timeout: patience);
-          if (!uri.isScheme('https')) return socket;
-          return await SecureSocket.secure(socket,
-              host: uri.host, onBadCertificate: (_) => true);
-        } catch (e) {
-          last = e;
-        }
-      }
-      throw last ?? const SocketException('sin dirección');
-    }
-
-    return ConnectionTask.fromSocket(dial(), () {});
-  }
-
   /// Lo que es normal estar sin datos entre un trozo y el siguiente.
   int get quietMs => 2 * reloadMs + 2000;
 
@@ -231,7 +243,8 @@ class HlsSource {
 
   /// Guarda una galleta que puso [host]. Con `Domain`, vale para ese dominio
   /// y sus subdominios solo si [host] es de él y no es más ancho que su
-  /// dominio registrable; si no, solo para [host].
+  /// dominio registrable; si es más ancho, solo para [host]; si es de otro
+  /// dominio, no se guarda.
   void keepCookie(String host, String name, String value, [String? domain]) {
     final from = host.toLowerCase();
     var scope = (domain ?? '').toLowerCase();
@@ -239,12 +252,16 @@ class HlsSource {
     var wide = false;
     if (scope.isNotEmpty) {
       final own = registrable(from);
-      if (own == null ||
-          !(from == scope || from.endsWith('.$scope')) ||
-          !(scope == own || scope.endsWith('.$own'))) {
-        return; // de otro dominio, o demasiado ancho: no se guarda
+      if (!(from == scope || from.endsWith('.$scope'))) {
+        return; // de otro dominio: no se guarda
       }
-      wide = true;
+      if (own != null && (scope == own || scope.endsWith('.$own'))) {
+        wide = true;
+      } else {
+        // Más ancho que su dominio registrable (o no se sabe cuál es): vale
+        // solo para quien la puso.
+        scope = from;
+      }
     } else {
       scope = from;
     }
@@ -370,13 +387,7 @@ class HlsSource {
     var at = uri;
     try {
       for (var hop = 0; hop <= maxRedirects; hop++) {
-        if (run != _run) return null;
-        if ((await reachable(at)).isEmpty) {
-          // Ni se pide ni se sigue: que lo abra el reproductor, como hoy.
-          unsupported ??= 'destino';
-          return null;
-        }
-        if (run != _run) return null;
+        if (run != _run || !_web(at)) return null;
         requests++;
         final call = await client().getUrl(at).timeout(patience);
         call.followRedirects = false;
@@ -408,6 +419,8 @@ class HlsSource {
         return code;
       }
     } catch (_) {}
+    // Quería ir adonde no puede: ni se ha pedido ni se sigue.
+    if (net.blocked) unsupported ??= 'destino';
     return null;
   }
 

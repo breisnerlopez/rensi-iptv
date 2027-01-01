@@ -393,18 +393,20 @@ del cliente HLS: los reintentos, sus esperas y sus topes son los mismos que con 
   `kbps`; `hls_fallo`: `que` = `lista`/`trozo`, `estado`). Lo que conteste el proveedor al negar un trozo no
   se lee. Las galletas que da el proveedor (también las de una redirección de la primera petición) se devuelven
   solo al servidor que las puso; con `Domain`, a ese dominio y sus subdominios si quien la pone es de él y no
-  es más ancho que su dominio registrable (calculado a ojo, sin lista de sufijos públicos: `a.b` o `a.co.uk`),
-  nunca a otro dominio. Mismo agente de usuario que el flujo continuo; las redirecciones se siguen a mano
+  es más ancho que su dominio registrable. Ese se calcula a ojo, sin lista de sufijos públicos (`a.b`, o
+  `a.co.uk` si el sufijo es de dos letras con un segundo nivel corto); en la duda (`cdn.abc.tv` con
+  `Domain=abc.tv`) no se ensancha: vale solo para quien la puso. De otro dominio, no se guarda. Mismo agente de usuario que el flujo continuo; las redirecciones se siguen a mano
   (hasta 5) y los trozos se resuelven contra la dirección final de la lista.
-- **A dónde va (SSRF).** Solo `http`/`https` (nunca `file:` ni otro esquema). La lista de la calidad, los
-  trozos y cualquier redirección hacia este aparato (127/8, `::1`), enlace local (169.254/16, `fe80::/10`) o
-  red privada (10/8, 172.16/12, 192.168/16, 100.64/10, `fc00::/7`, y las IPv4 metidas en IPv6) solo se piden
-  si la lista original vino de esa misma clase de red (hay quien tiene el servidor en casa); si no,
-  `hls_destino` y lo abre el reproductor como hoy. Se comprueba la dirección ya resuelta y se conecta a esa
-  misma (`HlsSource.connect`, la fábrica de conexiones del cliente), para que no se salte con DNS. Límite: en
-  la PRIMERA sesión las conexiones al servidor de la lista original van por el camino normal (ese servidor es
-  el origen); y si la primera petición redirige hacia dentro, esa petición ya se ha hecho cuando se ve (no se
-  usa nada de ella: `hls_destino`).
+- **A dónde va (SSRF).** Solo `http`/`https` (nunca `file:` ni otro esquema). Con el interruptor encendido,
+  TODA conexión del canal (también la primera, y también si luego resulta ser un flujo continuo) sale por
+  `HlsNet.connect`, la fábrica de conexiones de su cliente: resuelve el nombre una vez y conecta a esa misma
+  dirección. La primera conexión fija la clase de red del origen con la dirección a la que de verdad se
+  conectó, una vez y sin volver a preguntar al DNS (un DNS que contesta primero una dirección de fuera y luego
+  una de casa no cambia nada). Después, a este aparato (127/8, `::1`), enlace local (169.254/16, `fe80::/10`)
+  o red privada (10/8, 172.16/12, 192.168/16, 100.64/10, `fc00::/7`, y las IPv4 metidas en IPv6) solo se
+  conecta si el origen es de esa misma clase (hay quien tiene el servidor en casa). Si la lista de la calidad,
+  un trozo o una redirección llevan adonde no se puede, NO se manda al reproductor a abrirlo (pediría esas
+  mismas direcciones): el canal falla con 502 y `fin` (`motivo: destino`), y en marcha se acaba con ese `fin`.
 - **Lo que NO cubre** cae al 302 de hoy (lo abre el reproductor) con `directo` y su motivo, y esa dirección ya
   no vuelve a pasar por el relevo en esta ejecución:
 
@@ -418,7 +420,6 @@ del cliente HLS: los reintentos, sus esperas y sus topes son los mismos que con 
   | `hls_baja_latencia` | LL-HLS (`EXT-X-PART`, `PART-INF`, `PRELOAD-HINT`, `SKIP`) |
   | `hls_sin_variante` | Ninguna calidad con la que el aparato pueda |
   | `hls_ilegible` | Sin trozos, `TARGETDURATION` fuera de 2–30 s, de más de 2 MiB / 2000 trozos / 64 calidades, o direcciones que no son HTTP(S) |
-  | `hls_destino` | La calidad, un trozo o una redirección llevan a este aparato o a una red privada y la lista no vino de ahí |
   | `hls_no_ts` | Los trozos no son MPEG-TS (por su extensión o por cómo empieza el primero) |
 
   Si la lista pasa a ser algo de esto con el canal en marcha, el canal se acaba con ese `directo` y al recargar
@@ -429,5 +430,7 @@ del cliente HLS: los reintentos, sus esperas y sus topes son los mismos que con 
   bajada (8 s sin bytes) se ocupa el cliente HLS. No se apunta `pausa` entre trozos.
 - **Límites conocidos.** `EXT-X-PROGRAM-DATE-TIME` se ignora. Con el interruptor encendido, la primera
   petición de CUALQUIER canal sigue sus redirecciones a mano (para guardar esas galletas), también si luego
-  resulta ser un flujo continuo. No probado: en Android/TV, con lo ya visto (anillo) ni
+  resulta ser un flujo continuo: con el mismo plazo total (5 s la cadena entera), el mismo tope (5 saltos) y el
+  mismo final si no hay salida (fallo y 504, nunca un 3xx al reproductor); y sus conexiones pasan por la
+  comprobación de red de arriba (un flujo continuo de fuera que redirija a una red privada deja de abrirse). No probado: en Android/TV, con lo ya visto (anillo) ni
   con proveedores reales; el reproductor recibe el contenido a golpes de un trozo, no a ritmo continuo.
