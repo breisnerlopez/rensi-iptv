@@ -2150,6 +2150,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _periodicHistoryTimer?.cancel();
     _liveWatchdogTimer?.cancel();
     _audioRescue.cancel();
+    _stopQaCadence();
     _liveBuffer?.dispose();
     _liveStart?.dispose();
     // Solo lo suyo: si otro reproductor ya abrió su canal, ese sigue.
@@ -5531,12 +5532,39 @@ class _PlayerWidgetState extends State<PlayerWidget>
             debugPrint('RENSI_QA_MPV ${e.key}=${e.value} '
                 'leido=${now.isEmpty ? '-' : now}');
           }
+          if (isLive) await _startQaCadence();
         }
       } catch (_) {
         // Best-effort; defaults are fine if a property is unsupported.
       }
     }
   }
+
+  /// Solo la app de pruebas: contadores de cadencia del directo, cada segundo.
+  Future<void> _startQaCadence() async {
+    _stopQaCadence();
+    final every = (await qaFrameTypesMs.read()).clamp(0, 1000);
+    final log = _qaCadence = QaCadenceLog(
+        (name) => MpvProperties.read(_player, name), debugPrint,
+        everyMs: every);
+    _qaCadenceTimers = [
+      Timer.periodic(const Duration(seconds: 1), (_) => log.tick()),
+      if (every >= 10)
+        Timer.periodic(Duration(milliseconds: every), (_) => log.look()),
+    ];
+  }
+
+  void _stopQaCadence() {
+    _qaCadence?.close();
+    _qaCadence = null;
+    for (final t in _qaCadenceTimers) {
+      t.cancel();
+    }
+    _qaCadenceTimers = const [];
+  }
+
+  QaCadenceLog? _qaCadence;
+  List<Timer> _qaCadenceTimers = const [];
 
   void _showSeekFeedback(Duration pos, Duration dur,
       {Duration hold = const Duration(milliseconds: 1500)}) {

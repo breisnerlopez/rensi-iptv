@@ -45,6 +45,15 @@ const qaMpv = PrefKey<String>(
   reason: 'solo la app de pruebas: opciones que se están midiendo',
 );
 
+/// Cada cuántos milisegundos se mira el tipo (I/P/B) de la imagen en pantalla
+/// para el registro de cadencia; 0 = no se mira. Ver `qa_cadencia.dart`.
+const qaFrameTypesMs = PrefKey<int>(
+  'qa_frame_types_ms',
+  defaultValue: 0,
+  scope: PrefScope.device,
+  reason: 'solo la app de pruebas: opciones que se están midiendo',
+);
+
 /// Claves, secretos y tablas del flujo «qa».
 /// Cómo se añade uno: lib/repositories/prefs/README.md
 const qaPrefs = PrefsFragment(
@@ -55,6 +64,7 @@ const qaPrefs = PrefsFragment(
     qaFreeMb,
     qaPlaneHintPref,
     qaMpv,
+    qaFrameTypesMs,
     PrefKey<String>(
       'qa_seed_file_done',
       defaultValue: '',

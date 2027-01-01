@@ -42,4 +42,47 @@ void main() {
     expect(qaPlaneHint('30', 29.97), 30);
     expect(qaPlaneHint('otra', 25), 25);
   });
+
+  test('registro de cadencia: contadores y tipos de imagen del segundo',
+      () async {
+    final lines = <String>[];
+    final values = {
+      'frame-drop-count': '12',
+      'decoder-frame-drop-count': '0',
+      'vo-delayed-frame-count': '3',
+      'audio-params/samplerate': '48000',
+      'audio-out-params/samplerate': '44100',
+      'audio-out-params/format': 's16',
+      'video-frame-info/picture-type': 'B',
+      'time-pos': '1.0',
+    };
+    final log = QaCadenceLog((n) async => values[n] ?? '', lines.add,
+        everyMs: 15);
+    await log.look();
+    await log.look(); // la misma imagen no cuenta dos veces
+    values['time-pos'] = '1.033';
+    await log.look();
+    values
+      ..['time-pos'] = '1.066'
+      ..['video-frame-info/picture-type'] = 'P';
+    await log.look();
+    await log.tick();
+    expect(lines.single,
+        'RENSI_QA_CAD descarta_vo=12 descarta_dec=0 tarde=3 hz=48000 '
+        'hz_salida=44100 formato_salida=s16 tipos=P1B2');
+    // El segundo siguiente empieza de cero, y sin dato se dice «-».
+    values.remove('audio-params/samplerate');
+    await log.tick();
+    expect(lines.last, contains('hz=- '));
+    expect(lines.last, endsWith('tipos=-'));
+    log.close();
+    await log.tick();
+    expect(lines, hasLength(2));
+  });
+
+  test('registro de cadencia: sin mirar tipos no los nombra', () async {
+    final lines = <String>[];
+    await QaCadenceLog((n) async => '', lines.add).tick();
+    expect(lines.single, isNot(contains('tipos')));
+  });
 }
