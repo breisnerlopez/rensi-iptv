@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -10,11 +11,16 @@ import 'package:rensi_iptv/services/groups/group_endpoints.dart';
 
 import '../../../tool/fake_grupos/fake_firestore.dart';
 import '../../../tool/fake_grupos/memory_group_backend.dart';
+import '../../../tool/fake_grupos/serve.dart';
 
 /// Un servicio de grupos y los aparatos que hablan con él.
 abstract class GroupWorld {
   DateTime now = DateTime.utc(2027, 1, 10, 20);
   void advance(Duration d) => now = now.add(d);
+
+  /// Lo que haga falta antes y después de cada prueba.
+  Future<void> start() async {}
+  Future<void> stop() async {}
 
   /// Un aparato nuevo, con su propia identidad.
   GroupBackend device();
@@ -66,9 +72,7 @@ class FirestoreWorld extends GroupWorld {
   late final server = FakeFirestore(clock: () => now);
   bool _offline = false;
 
-  static const config =
-      GroupConfig(projectId: 'qa', apiKey: 'qa-key', authBase: 'http://fake',
-          tokenBase: 'http://fake', storeBase: 'http://fake');
+  GroupConfig get config => const GroupConfig().withQaBase('http://fake');
 
   http.Client get client => MockClient((request) async {
         if (_offline) throw http.ClientException('sin red');
@@ -114,6 +118,45 @@ class FirestoreWorld extends GroupWorld {
   bool get isEmpty => server.docs.isEmpty;
 }
 
+/// Lo mismo, pero por la red de verdad: el servidor de
+/// `tool/fake_grupos/serve.dart` escuchando en 127.0.0.1.
+class LoopbackWorld extends FirestoreWorld {
+  HttpServer? _server;
+  final _clients = <http.Client>[];
+
+  @override
+  Future<void> start() async =>
+      _server = await serveFakeFirestore(server);
+
+  @override
+  Future<void> stop() async {
+    for (final c in _clients) {
+      c.close();
+    }
+    await _server?.close(force: true);
+  }
+
+  @override
+  GroupConfig get config =>
+      const GroupConfig().withQaBase('http://127.0.0.1:${_server!.port}/');
+
+  @override
+  http.Client get client {
+    final real = http.Client();
+    _clients.add(real);
+    return MockClient.streaming((request, body) async {
+      // «Sin red»: un puerto de este equipo donde no escucha nadie.
+      if (!_offline) return real.send(_copy(request, await body.toBytes()));
+      throw const SocketException('sin red');
+    });
+  }
+
+  static http.Request _copy(http.BaseRequest r, List<int> body) =>
+      http.Request(r.method, r.url)
+        ..headers.addAll(r.headers)
+        ..bodyBytes = body;
+}
+
 Uint8List bytes(String s) => Uint8List.fromList(utf8.encode(s));
 
 Matcher failsWith(GroupError error) =>
@@ -143,8 +186,10 @@ void groupBackendContract(String name, GroupWorld Function() make) {
       await ana.putInvite(invite('inv1', 'g1'));
     }
 
-    setUp(() {
+    setUp(() async {
       world = make();
+      await world.start();
+      addTearDown(world.stop);
       ana = world.device();
       beto = world.device();
       caro = world.device();

@@ -4,13 +4,20 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart' show md5;
 import 'package:flutter/foundation.dart';
+import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/groups/firestore_group_backend.dart';
 import 'package:rensi_iptv/services/groups/group_backend.dart';
 import 'package:rensi_iptv/services/groups/group_crypto.dart';
+import 'package:rensi_iptv/services/groups/group_device.dart';
+import 'package:rensi_iptv/services/groups/group_endpoints.dart';
 import 'package:rensi_iptv/services/groups/group_progress.dart';
 import 'package:rensi_iptv/services/groups/group_quota.dart';
 import 'package:rensi_iptv/services/groups/group_store.dart';
 import 'package:rensi_iptv/services/groups/group_records.dart';
+import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/sync/merge_rules.dart';
+import 'package:rensi_iptv/services/trakt/trakt_service.dart';
 
 /// Un miembro, para enseñarlo.
 class GroupMember {
@@ -134,6 +141,38 @@ class GroupService extends ChangeNotifier {
         _clock = clock ?? DateTime.now,
         _random = random ?? Random() {
     backend?.onCost = _spent;
+  }
+
+  static GroupService? _instance;
+  static Future<GroupService>? _creating;
+
+  /// El grupo de esta instalación. Crear el servicio no toca la red; si la
+  /// app se compiló sin los valores del servicio, [isConfigured] es false y
+  /// nada de grupos debe enseñarse.
+  static Future<GroupService> instance() async {
+    final ready = _instance;
+    if (ready != null) return ready;
+    return _creating ??= () async {
+      final config = await GroupConfig.load();
+      final s = GroupService(
+        backend:
+            config.isConfigured ? FirestoreGroupBackend(config: config) : null,
+        progress: GroupProgress(
+          getIt<AppDatabase>(),
+          TraktService.instance.library,
+          preferred: () => AppState.currentPlaylist?.id,
+        ),
+        deviceName: groupDeviceName,
+      );
+      await s.load();
+      return _instance ??= s;
+    }();
+  }
+
+  @visibleForTesting
+  static set debugInstance(GroupService? value) {
+    _instance = value;
+    _creating = null;
   }
 
   /// Null si la app se compiló sin servicio: la función no existe.

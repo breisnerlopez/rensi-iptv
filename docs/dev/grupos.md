@@ -366,3 +366,35 @@ que hay que mandar, cómo comprobarlo y cómo ver el uso. Región recomendada pa
   reglas publicadas se comportan como el simulado dice, con el simulador de reglas de la consola.
 - Prueba en dos aparatos reales con proveedores distintos.
 - Texto de privacidad (`docs/PRIVACIDAD.md`) cuando se encienda de verdad.
+
+## Cómo se prueba
+
+| Qué | Dónde | Cuándo corre |
+|---|---|---|
+| Lógica del grupo (fusión, seguir, lista, presupuesto, cuota, privacidad) con 2–5 aparatos | `test/services/groups/group_service_test.dart`, sobre `MemoryGroupBackend` | siempre |
+| El contrato del servicio, idéntico para tres implementaciones: memoria, cliente REST contra Firestore simulado, y lo mismo por red en 127.0.0.1 | `group_backend_contract.dart`, `group_backend_test.dart` | siempre |
+| Cuándo se sincroniza sola la app | `group_scheduler_test.dart` | siempre |
+| **Las reglas de verdad** con el cliente de verdad | `group_real_rules_test.dart` | solo a mano |
+
+`tool/fake_grupos/fake_firestore.dart` repite las reglas a mano: sirve para probar el cliente, no las reglas.
+Cada cambio en `grupos.rules` se pasa por el emulador oficial antes de publicarlo:
+
+```sh
+# Una vez, en una carpeta fuera del repositorio (no pide cuenta; necesita Node y Java 25):
+npm install firebase-tools
+cp <repo>/docs/dev/grupos.rules firestore.rules
+echo '{"firestore":{"rules":"firestore.rules"},"emulators":{"auth":{"host":"127.0.0.1","port":9099},
+  "firestore":{"host":"127.0.0.1","port":8080},"ui":{"enabled":false},"singleProjectMode":true}}' > firebase.json
+node_modules/.bin/firebase emulators:start --only auth,firestore --project demo-rensi-grupos
+
+# Y en el repositorio:
+GRUPOS_EMULADOR=1 flutter test test/services/groups/group_real_rules_test.dart
+```
+
+Un proyecto `demo-*` no existe en Google: el emulador no sale de este equipo.
+
+Contra el proyecto real, la misma prueba con `GRUPOS_REAL=1 GRUPOS_PROJECT_ID=… GRUPOS_API_KEY=…`: un grupo de
+principio a fin con cuatro identidades, unas 60 lecturas y 40 escrituras, y borra todo lo que crea
+(documentos e identidades). De tarde en tarde y nunca en la suite.
+
+Para la app de pruebas: `dart tool/fake_grupos/serve.dart` y `qa_base_grupos` apuntando a él.

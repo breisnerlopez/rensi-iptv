@@ -220,6 +220,20 @@ class FirestoreGroupBackend extends GroupBackend {
     return _uid!;
   }
 
+  /// Borra esta identidad del servicio y del aparato. No borra documentos:
+  /// antes hay que salir del grupo o borrarlo.
+  Future<void> deleteAccount() async {
+    final token = await _bearer();
+    try {
+      await _send('POST', config.deleteAccount,
+          auth: false, body: {'idToken': token});
+    } on _Rejected catch (e) {
+      _unexpected(e, 'baja');
+    }
+    _uid = _refresh = _token = null;
+    await identity.delete();
+  }
+
   @override
   Future<DateTime> now() async {
     if (_skew == null) {

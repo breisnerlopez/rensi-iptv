@@ -58,6 +58,10 @@ class GroupConfig {
       Uri.parse('$authBase/v1/accounts:signUp').replace(queryParameters: {
         'key': apiKey,
       });
+  Uri get deleteAccount =>
+      Uri.parse('$authBase/v1/accounts:delete').replace(queryParameters: {
+        'key': apiKey,
+      });
   Uri get refresh =>
       Uri.parse('$tokenBase/v1/token').replace(queryParameters: {
         'key': apiKey,

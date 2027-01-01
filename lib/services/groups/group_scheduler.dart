@@ -55,6 +55,25 @@ class GroupScheduler with WidgetsBindingObserver {
     bool Function()? isBusy,
   }) : _isBusy = isBusy ?? (() => PlayerState.isPlayerActive);
 
+  static GroupScheduler? _app;
+
+  /// El de la app. Null hasta [startForApp] o si no hay servicio.
+  static GroupScheduler? get app => _app;
+
+  /// Se llama una vez al abrir la app. Sin servicio configurado no hace nada;
+  /// sin grupo, espera a que se cree o se entre en uno sin tocar la red.
+  static Future<void> startForApp() async {
+    if (_app != null) return;
+    try {
+      final service = await GroupService.instance();
+      if (!service.isConfigured || _app != null) return;
+      _app = GroupScheduler(service)..start();
+    } catch (e) {
+      // Los grupos nunca impiden abrir la app.
+      debugPrint('grupos: no arrancan ($e)');
+    }
+  }
+
   final GroupService service;
   final GroupTiming timing;
   final bool Function() _isBusy;
